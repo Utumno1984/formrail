@@ -74,14 +74,9 @@ test.describe('Pro/RebaseNotice', () => {
     await expect(list).toHaveAttribute('data-more', '');
     expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight + 1)).toBe(true);
     expect(await list.evaluate((el) => getComputedStyle(el).maskImage)).toContain('linear-gradient');
-    // The cut is at about 12 rows (the threshold), or 70% of the viewport when that is lower: never fewer rows than a list that does not scroll.
-    const cut = await list.evaluate((el) => {
-      const items = el.querySelectorAll('li');
-      const twelve = items[11]!.getBoundingClientRect().bottom - items[0]!.getBoundingClientRect().top;
-      return { shown: el.clientHeight, twelve, viewport: window.innerHeight };
-    });
-    expect(cut.shown).toBeGreaterThanOrEqual(Math.min(cut.twelve, cut.viewport * 0.7) - 2);
-    expect(cut.shown).toBeLessThanOrEqual(cut.viewport * 0.7 + 1);
+    // The cut is at the default cap (45rem) or 70% of the viewport when that is lower.
+    const cut = await list.evaluate((el) => ({ shown: el.clientHeight, cap: 45 * parseFloat(getComputedStyle(document.documentElement).fontSize), viewport: window.innerHeight }));
+    expect(Math.abs(cut.shown - Math.min(cut.cap, cut.viewport * 0.7))).toBeLessThanOrEqual(2);
     await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
     await expect(list).not.toHaveAttribute('data-more');
     await expect(list).toHaveAttribute('tabindex', '0');
@@ -96,6 +91,39 @@ test.describe('Pro/RebaseNotice', () => {
     const { shown, scroll } = await list.evaluate((el) => ({ shown: el.clientHeight, scroll: el.scrollHeight }));
     expect(scroll).toBeGreaterThan(shown);
     expect(shown).toBeLessThanOrEqual(667 * 0.7 + 1);
+  });
+
+  test('twelve fields on a tall viewport (1280x1400): the cut falls visibly inside a row, never a few pixels short of a row end', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    await gotoStory(page, 'pro-rebasenotice--twelve-applied');
+    const list = page.getByRole('list', { name: 'Updated fields' });
+    const geometry = await list.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const rows = [...el.querySelectorAll('li')].map((li) => li.getBoundingClientRect());
+      return { scrolls: el.scrollHeight > el.clientHeight + 1, bottom: box.bottom, rows: rows.map((r) => [r.top, r.bottom]) };
+    });
+    if (!geometry.scrolls) return;
+    // Some row straddles the bottom edge with at least 8px on both sides: the cut is visible, not a sliver.
+    expect(geometry.rows.some(([top = 0, bottom = 0]) => top < geometry.bottom - 8 && bottom > geometry.bottom + 8)).toBe(true);
+    await expect(list).toHaveAttribute('tabindex', '0');
+  });
+
+  test('the list keeps the focus when it stops scrolling under it, and loses the tab stop on blur', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 500 });
+    await gotoStory(page, 'pro-rebasenotice--twelve-applied');
+    const list = page.getByRole('list', { name: 'Updated fields' });
+    await expect(list).toHaveAttribute('tabindex', '0');
+    await list.focus();
+    await expect(list).toBeFocused();
+    // The list no longer overflows (taller viewport, higher cap) while it has the focus.
+    await page.addStyleTag({ content: ':root { --rop-pro-rebase-applied-max-height: 1000rem; }' });
+    await page.setViewportSize({ width: 1280, height: 3000 });
+    await expect.poll(() => list.evaluate((el) => el.scrollHeight > el.clientHeight + 1)).toBe(false);
+    await expect(list).toBeFocused();
+    await expect(list).toHaveAttribute('tabindex', '0');
+    await list.evaluate((el) => el.blur());
+    await expect(list).not.toHaveAttribute('tabindex');
+    await expect(list).not.toHaveAttribute('data-more');
   });
 
   test('four fields on a wide viewport (1440): nothing is cut, the list is not a tab stop', async ({ page }) => {

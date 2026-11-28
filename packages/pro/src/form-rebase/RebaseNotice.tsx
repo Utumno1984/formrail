@@ -158,20 +158,24 @@ const NO_BREAK_SPACE = '\u00a0';
  * The list of applied fields. Its height is always capped by the stylesheet (the smaller of
  * `--rop-pro-rebase-applied-max-height` and 70% of the viewport height), whatever the number of fields: a short
  * list is never cut, a long one (or any list on a short viewport) scrolls on its own. It is a tab stop only while it
- * really scrolls, measured (`scrollHeight > clientHeight`, kept current with a `ResizeObserver` and on scroll), never
- * inferred from the number of fields: a keyboard user must be able to read the hidden rows, and a list that fits is
- * not a tab stop. Before the first measure, and on the server, it is not a tab stop. `data-more` marks that rows are
- * still hidden below (the stylesheet fades the bottom).
+ * really scrolls, measured (`scrollHeight > clientHeight`, kept current with a `ResizeObserver`, a `MutationObserver`
+ * on its content and on scroll), never inferred from the number of fields: a keyboard user must be able to read the
+ * hidden rows, and a list that fits is not a tab stop. Before the first measure, and on the server, it is not a tab
+ * stop. While it holds the focus it stays a tab stop whatever the measure says (the focus would fall to the body),
+ * and the measure is applied again on blur. `data-more` marks that rows are still hidden below (the stylesheet fades
+ * the bottom).
  *
  * Custom properties (set them on the notice or any ancestor):
- * - `--rop-pro-rebase-applied-max-height` (default `50rem`, about 12 rows): the height cap, itself limited to 70dvh.
- *   `none` is not valid inside `min()`: to lift the cap use a large value, such as `1000rem`.
+ * - `--rop-pro-rebase-applied-max-height` (default `45rem`, about 10.5 rows at the default density, so the cut falls
+ *   inside a row and is visible): the height cap, itself limited to 70dvh. `none` is not valid inside `min()`: to lift
+ *   the cap use a large value, such as `1000rem`.
  * - `--rop-pro-rebase-applied-fade` (default `4.5rem`): the height of the fade at the bottom while rows are hidden.
  *   `0` without a unit invalidates the whole mask: write `0px` to switch the fade off.
  */
 function AppliedList({ label, count, children }: { label: string; count: number; children: ReactNode }) {
   const ref = useRef<HTMLUListElement>(null);
   const [state, setState] = useState({ scrolls: false, more: false });
+  const [focused, setFocused] = useState(false);
   const measure = useCallback(() => {
     const el = ref.current;
     if (el === null) return;
@@ -186,9 +190,13 @@ function AppliedList({ label, count, children }: { label: string; count: number;
     details?.addEventListener('toggle', measure);
     const observer = typeof ResizeObserver === 'undefined' || el === null ? null : new ResizeObserver(measure);
     if (el !== null) observer?.observe(el);
+    // The content can change with the box already at its cap (same count, other text): the box does not resize then.
+    const mutations = typeof MutationObserver === 'undefined' || el === null ? null : new MutationObserver(measure);
+    if (el !== null) mutations?.observe(el, { childList: true, subtree: true, characterData: true });
     return () => {
       details?.removeEventListener('toggle', measure);
       observer?.disconnect();
+      mutations?.disconnect();
     };
   }, [measure, count]);
   // The wrapper draws the focus ring: the fade is a mask on the list, and a mask would clip an outline drawn on the list itself.
@@ -199,9 +207,17 @@ function AppliedList({ label, count, children }: { label: string; count: number;
         aria-label={label}
         className={`${RN}__applied`}
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a region that scrolls on its own must be reachable by keyboard
-        tabIndex={state.scrolls ? 0 : undefined}
+        tabIndex={state.scrolls || focused ? 0 : undefined}
         data-more={state.more ? '' : undefined}
         onScroll={measure}
+        onFocus={(event) => {
+          if (event.target === event.currentTarget) setFocused(true);
+        }}
+        onBlur={(event) => {
+          if (event.target !== event.currentTarget) return;
+          setFocused(false);
+          measure();
+        }}
       >
         {children}
       </ul>
@@ -607,7 +623,7 @@ export const RebaseNotice = /* @__PURE__ */ forwardRef<HTMLDivElement, RebaseNot
                   const [beforeText, afterText] = renderValue ? ['', ''] : entryTexts(entry);
                   return (
                     <li key={entry.path} className={`${RN}__item`}>
-                      <span className={`${RN}__label`}>{entry.label}</span>{' '}
+                      <span className={`${RN}__label`}>{entry.label || entry.path}</span>{' '}
                       <span className={`${RN}__values`}>
                         <span className={`${RN}__side`}>
                           <span className={`${RN}__side-label`}>{`${labels.appliedBefore}:`}</span>{' '}

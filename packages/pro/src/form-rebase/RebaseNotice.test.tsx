@@ -1,7 +1,7 @@
 import { act, createRef, useRef, useState, type ReactNode } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChangeEntry } from '../change-summary/types';
@@ -204,6 +204,54 @@ describe('<RebaseNotice />: which fields were applied (#722)', () => {
       expect(ul.hasAttribute('tabindex')).toBe(false);
       expect(ul.hasAttribute('data-more')).toBe(false);
       view.unmount();
+    }
+  });
+
+  it('a row without a label shows its path in the list, as the names in the sentence fall back to the count', () => {
+    const view = render(<RebaseNotice {...props({ applied: [entry('a', 'A'), entry('b', 'B'), entry('c', 'C'), entry('lines.1.qty', '')] })} />);
+    const rows = view.container.querySelectorAll('ul.rop-pro-rebase-notice__applied li');
+    expect(rows).toHaveLength(4);
+    expect(rows[3]!.querySelector('.rop-pro-rebase-notice__label')!.textContent).toBe('lines.1.qty');
+  });
+
+  it('the tab stop follows a content change that keeps the count and the box size (the observers on the content, not only on the box)', async () => {
+    let overflows = false;
+    const heights = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => (overflows ? 500 : 100));
+    const client = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100);
+    try {
+      const four = (suffix: string) => ['a', 'b', 'c', 'd'].map((id) => entry(id, `${id.toUpperCase()}${suffix}`));
+      const view = render(<RebaseNotice {...props({ applied: four('') })} />);
+      const list = () => view.container.querySelector('ul.rop-pro-rebase-notice__applied')!;
+      expect(list().hasAttribute('tabindex')).toBe(false);
+      overflows = true;
+      view.rerender(<RebaseNotice {...props({ applied: four(' (new text)') })} />);
+      await waitFor(() => expect(list().getAttribute('tabindex')).toBe('0'));
+      expect(list().hasAttribute('data-more')).toBe(true);
+    } finally {
+      heights.mockRestore();
+      client.mockRestore();
+    }
+  });
+
+  it('the list keeps its tab stop while it has the focus, and applies the measure again on blur', async () => {
+    let overflows = true;
+    const heights = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => (overflows ? 500 : 100));
+    const client = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100);
+    try {
+      const view = render(<RebaseNotice {...props({ applied: ['a', 'b', 'c', 'd'].map((id) => entry(id, id)) })} />);
+      const list = view.container.querySelector<HTMLElement>('ul.rop-pro-rebase-notice__applied')!;
+      await waitFor(() => expect(list.getAttribute('tabindex')).toBe('0'));
+      act(() => list.focus());
+      expect(document.activeElement).toBe(list);
+      overflows = false;
+      fireEvent.scroll(list);
+      expect(list.getAttribute('tabindex')).toBe('0');
+      expect(document.activeElement).toBe(list);
+      act(() => list.blur());
+      await waitFor(() => expect(list.hasAttribute('tabindex')).toBe(false));
+    } finally {
+      heights.mockRestore();
+      client.mockRestore();
     }
   });
 

@@ -168,11 +168,15 @@ export const FourApplied: Story = {
   },
   play: async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByText('4 fields were updated.'));
-    await expect(within(canvasElement).getByRole('list', { name: 'Updated fields' })).toBeVisible();
+    const list = within(canvasElement).getByRole('list', { name: 'Updated fields' });
+    await expect(within(list).getAllByRole('listitem')).toHaveLength(4);
+    // It fits whatever the viewport: no scroll of its own, so no tab stop and no fade.
+    await waitFor(() => expect(list).not.toHaveAttribute('tabindex'));
+    await expect(list).not.toHaveAttribute('data-more');
   },
 };
 
-/** Twelve fields (the old threshold): the height cap applies whatever the number of fields, so on a short viewport the list scrolls. */
+/** Twelve fields: the height cap applies whatever the number of fields; whether the list scrolls depends on the height available (a short viewport, or the 45rem cap). */
 export const TwelveApplied: Story = {
   args: {
     conflicts: [],
@@ -180,7 +184,10 @@ export const TwelveApplied: Story = {
   },
   play: async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByText('12 fields were updated.'));
-    await expect(within(canvasElement).getByRole('list', { name: 'Updated fields' })).toBeVisible();
+    const list = within(canvasElement).getByRole('list', { name: 'Updated fields' });
+    await expect(within(list).getAllByRole('listitem')).toHaveLength(12);
+    // What is deterministic whatever the canvas height: the tab stop is there exactly when the list overflows.
+    await waitFor(() => expect(list.hasAttribute('tabindex')).toBe(list.scrollHeight > list.clientHeight + 1));
   },
 };
 
