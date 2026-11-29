@@ -25,8 +25,24 @@ import type { RebaseConflict } from './types';
 export interface RebaseNoticeLabels {
   /** Title of the notice, first sentence of the announcement. Default "This record was updated while you were editing." */
   title: string;
-  /** The count of server changes applied. Default `1 field was updated.` / `N fields were updated.` */
+  /**
+   * The count of server changes applied. Default `1 field was updated.` / `N fields were updated.` Also the
+   * summary of the expandable list of fields (more than three), and the whole text when `labels.applied` is
+   * overridden without `labels.appliedFields` (the notice then keeps counting, as before).
+   */
   applied: (count: number) => string;
+  /**
+   * Names the applied fields, from one up to three of them, with the label of each. Default `Price was updated.` /
+   * `Price and Stock were updated.` / `Price, Stock and Tax were updated.` Beyond three the notice shows `applied(count)`
+   * and a list of the fields with the value before and after, closed until the user opens it.
+   */
+  appliedFields: (labels: string[]) => string;
+  /** Accessible name of the list of applied fields. Default `Updated fields`. */
+  appliedList: string;
+  /** Before the value the field had in the previous version. Default `Before`. */
+  appliedBefore: string;
+  /** Before the value the field has in the new version. Default `Now`. */
+  appliedAfter: string;
   /** Above the conflicts. Default `1 field you edited was also changed on the server.` / `N fields you edited were also changed on the server.` */
   conflicts: (count: number) => string;
   /** Accessible name of the list of conflicts. Default `Conflicts`. */
@@ -64,6 +80,11 @@ export interface RebaseNoticeLabels {
 export const DEFAULT_REBASE_NOTICE_LABELS: RebaseNoticeLabels = {
   title: 'This record was updated while you were editing.',
   applied: (count) => (count === 1 ? '1 field was updated.' : `${count} fields were updated.`),
+  appliedFields: (names) =>
+    names.length < 2 ? `${names.join('')} was updated.` : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} were updated.`,
+  appliedList: 'Updated fields',
+  appliedBefore: 'Before',
+  appliedAfter: 'Now',
   conflicts: (count) =>
     count === 1
       ? '1 field you edited was also changed on the server.'
@@ -133,6 +154,188 @@ export interface RebaseNoticeProps extends Omit<HTMLAttributes<HTMLDivElement>, 
 
 const RN = 'rop-pro-rebase-notice';
 const NO_BREAK_SPACE = '\u00a0';
+/** Inline custom property holding the fade height measured for the cut row (read by the stylesheet after the public one). */
+const FIT_FADE = '--_rop-pro-rebase-fit-fade';
+/** Inline custom property holding the height the list is cut to; the stylesheet never lets it exceed the CSS cap. */
+const SNAP = '--_rop-pro-rebase-snap';
+/** Marks the invisible grid item that is as tall as the whole content (rows and gaps), see `AppliedList`. */
+const CONTENT_PROBE = 'rop-pro-rebase-notice__applied-content';
+
+/**
+ * Where to cut a list that does not fit under its cap. `rows` are the vertical extents of the rows in the scroll
+ * content (top, bottom), `cap` the height the stylesheet allows. The cut goes through the middle of the row that
+ * crosses the cap, so it is always visible and never a sliver of a few pixels. When the middle of that row is
+ * below the cap (the cap falls in its upper half, or in the gap before it) the cut goes through the middle of the
+ * previous row that fits, the first row included, so the box never exceeds the cap. Returns `null` when there is
+ * nothing to snap to: the content fits (the last row ends at or above the cap), or the first row itself crosses the
+ * cap (a single row taller than the cap keeps the cap).
+ */
+export function snapListHeight(rows: readonly (readonly [number, number])[], cap: number): number | null {
+  if (!Number.isFinite(cap)) return null;
+  const last = rows[rows.length - 1];
+  if (last === undefined || last[1] <= cap) return null;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const [top, bottom] = rows[i]!;
+    if (top >= cap) continue;
+    // Only the first row crossing the cap leaves nothing to snap to; a later one cuts the row before it.
+    if (i === 0 && bottom > cap) return null;
+    const middle = top + (bottom - top) / 2;
+    if (middle <= cap) return middle;
+  }
+  return null;
+}
+
+const frame = (callback: () => void): number =>
+  typeof requestAnimationFrame === 'function' ? requestAnimationFrame(callback) : (setTimeout(callback, 0) as unknown as number);
+const cancelFrame = (id: number): void => (typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame(id) : clearTimeout(id));
+
+/**
+ * The list of applied fields. Its height is capped by the stylesheet at `min(--rop-pro-rebase-applied-max-height,
+ * 40dvh)` (the CSS cap), whatever the number of fields; a list that fits is not affected. When the content is taller
+ * than the CSS cap the list scrolls on its own, and its height is moved down to the middle of a row (the custom
+ * property `--_rop-pro-rebase-snap`, which the stylesheet clamps to the CSS cap: the list is never taller than it, so
+ * a lower cap takes effect at once, whatever the row height: wrapped labels, stacked Before/Now, coarse pointer). The
+ * CSS cap is read from the computed style each time, never deduced, with the snap taken off first, so a measure never
+ * depends on the previous one. When even the first row is taller than the cap there is nothing to cut in half and the
+ * cap stays.
+ *
+ * A measure runs when the details open, on window resize, and whenever one of two invisible boxes changes size: a probe
+ * as tall as the CSS cap, and a grid item that spans every row of the list and so is as tall as the whole content, gaps
+ * and margins included (the list itself is not observed: its height is the result of the measure, and nothing about it
+ * can change without one of the two probes changing too). The cap probe is what notices a cap that goes up (a new value of the
+ * custom property, a taller viewport): the snapped list itself would not change size then. The content probe is what
+ * notices anything that moves the rows without the list changing size (an image or a web font arriving, a class, a gap
+ * or a style sheet changing, a narrower container). A `MutationObserver` on the content covers the rest. Known limit: a
+ * CSS `zoom` or `transform: scale` on an ancestor is compensated for with the ratio between the box and its layout
+ * height, within a couple of percent of rounding.
+ *
+ * The list is a tab stop only while it really scrolls (`scrollHeight > clientHeight`) or while it holds the focus (the
+ * focus would fall to the body otherwise; the state is read again on blur), never inferred from the number of fields.
+ * Before the first measure, and on the server, it is not a tab stop. `data-more` marks that rows are still hidden
+ * below (the stylesheet fades the bottom).
+ *
+ * Custom properties (set them on the notice or any ancestor):
+ * - `--rop-pro-rebase-applied-max-height` (default `20rem`, about 4 to 5 rows): the height cap, itself limited to 40dvh; the edge is then
+ *   moved up to the middle of a row. `none` is not valid inside `min()`: to lift the cap use a large value, such as
+ *   `1000rem`.
+ * - `--rop-pro-rebase-applied-fade`: the height of the fade at the bottom while rows are hidden. Without a value the
+ *   fade covers only the cut row (measured: from its top, just under the divider of the last whole row, to the edge),
+ *   so every whole row stays at full contrast; when the cut cannot be moved to the middle of a row (a single row taller
+ *   than the cap) it is `4.5rem`. When you set it, your value always wins over the measured one. `0` without a unit
+ *   invalidates the whole mask: write `0px` to switch the fade off.
+ */
+function AppliedList({ label, count, children }: { label: string; count: number; children: ReactNode }) {
+  const ref = useRef<HTMLUListElement>(null);
+  const capProbe = useRef<HTMLSpanElement>(null);
+  const contentProbe = useRef<HTMLLIElement>(null);
+  const [state, setState] = useState({ scrolls: false, more: false });
+  const [focused, setFocused] = useState(false);
+  /** Only the state: the overflow and whether rows are hidden below (cheap, safe on every scroll event). */
+  const read = useCallback(() => {
+    const el = ref.current;
+    if (el === null) return;
+    const scrolls = el.scrollHeight > el.clientHeight + 1;
+    const more = scrolls && el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+    setState((prev) => (prev.scrolls === scrolls && prev.more === more ? prev : { scrolls, more }));
+  }, []);
+  /** Re-snap the list to the middle of a row, then read the state. */
+  const measure = useCallback(() => {
+    const el = ref.current;
+    if (el === null) return;
+    const scrollTop = el.scrollTop;
+    // The CSS cap as the stylesheet says it: with no snap, the computed max-height is the cap itself.
+    el.style.removeProperty(SNAP);
+    const cap = parseFloat(getComputedStyle(el).maxHeight);
+    const box = el.getBoundingClientRect();
+    // A CSS zoom or scale on an ancestor makes the rects larger than the layout units the cap is in.
+    const ratio = el.offsetHeight > 0 ? box.height / el.offsetHeight : 1;
+    const scale = Math.abs(ratio - 1) > 0.02 ? ratio : 1;
+    const origin = box.top - el.scrollTop * scale;
+    const rows = Array.from(el.children)
+      .filter((row) => row !== contentProbe.current)
+      .map((row): [number, number] => {
+        const rect = row.getBoundingClientRect();
+        return [(rect.top - origin) / scale, (rect.bottom - origin) / scale];
+      });
+    const snapped = snapListHeight(rows, cap);
+    if (snapped === null) {
+      el.style.removeProperty(FIT_FADE);
+    } else {
+      el.style.setProperty(SNAP, `${snapped}px`);
+      // The fade covers the cut row only: from its top (just under the divider of the last whole row) to the edge.
+      const cut = rows.find(([top, bottom]) => top < snapped && bottom > snapped);
+      if (cut === undefined) el.style.removeProperty(FIT_FADE);
+      else el.style.setProperty(FIT_FADE, `${snapped - cut[0]}px`);
+    }
+    el.scrollTop = scrollTop;
+    read();
+  }, [read]);
+  useIsomorphicLayoutEffect(() => {
+    measure();
+    const el = ref.current;
+    if (el === null) return undefined;
+    // Observer callbacks measure on the next frame, once: a measure that resizes what is observed from inside the
+    // callback would raise the browser's "ResizeObserver loop" error.
+    let pending: number | null = null;
+    const later = () => {
+      if (pending !== null) return;
+      pending = frame(() => {
+        pending = null;
+        measure();
+      });
+    };
+    const details = el.closest('details');
+    details?.addEventListener('toggle', measure);
+    window.addEventListener('resize', measure);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(later);
+    if (capProbe.current !== null) observer?.observe(capProbe.current);
+    if (contentProbe.current !== null) observer?.observe(contentProbe.current);
+    // The content can change with every size staying the same (other text): measure once more.
+    const mutations = typeof MutationObserver === 'undefined' ? null : new MutationObserver(later);
+    mutations?.observe(el, { childList: true, subtree: true, characterData: true });
+    return () => {
+      details?.removeEventListener('toggle', measure);
+      window.removeEventListener('resize', measure);
+      observer?.disconnect();
+      mutations?.disconnect();
+      if (pending !== null) cancelFrame(pending);
+    };
+  }, [measure, count]);
+  // The wrapper draws the focus ring: the fade is a mask on the list, and a mask would clip an outline drawn on the list itself.
+  return (
+    <div className={`${RN}__applied-ring`}>
+      {/* Invisible and out of the layout: as tall as the CSS cap, so that a cap that goes up is noticed (see above). */}
+      <span aria-hidden="true" className={`${RN}__applied-probe`}>
+        <span ref={capProbe} />
+      </span>
+      <ul
+        ref={ref}
+        aria-label={label}
+        className={`${RN}__applied`}
+        style={{ gridTemplateRows: `repeat(${count}, auto)` }}
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a region that scrolls on its own must be reachable by keyboard
+        tabIndex={state.scrolls || focused ? 0 : undefined}
+        data-more={state.more ? '' : undefined}
+        onScroll={read}
+        onFocus={(event) => {
+          if (event.target === event.currentTarget) setFocused(true);
+        }}
+        onBlur={(event) => {
+          if (event.target !== event.currentTarget) return;
+          setFocused(false);
+          read();
+        }}
+      >
+        {children}
+        {/* Spans every row: as tall as the content, gaps included, whatever the list height is capped to. */}
+        <li ref={contentProbe} aria-hidden="true" className={CONTENT_PROBE} />
+      </ul>
+    </div>
+  );
+}
+
+/** Up to this many applied fields are named in the sentence; more go in the list. */
+const NAMED_MAX = 3;
 type Action = 'theirs' | 'mine' | 'all';
 
 /** The element focused inside the notice, and where it was (to find its heir once it is gone). */
@@ -264,6 +467,21 @@ function reveal(active: HTMLElement, container: Element): void {
  * the conflict that takes its place (the next one, else the previous one), else to `focusTargetFor(conflict)`
  * (the field the conflict was about), else back to where it was before entering the notice, else to the
  * notice itself (focusable from script only). A callback that moves the focus itself wins.
+ *
+ * **The list of applied fields** (more than three): closed until opened, and its height is always capped at the CSS
+ * cap, `min(--rop-pro-rebase-applied-max-height, 40dvh)`, whatever the number of fields; a list that fits is not
+ * affected. When it is taller it scrolls on its own, its height is moved down to the middle of a row (never above the
+ * CSS cap; when even the first row is taller than the cap there is nothing to cut in half and the cap stays), it fades
+ * at the bottom, and it is a tab stop only while it scrolls or holds the focus. Custom properties, set on the notice
+ * or any ancestor:
+ * - `--rop-pro-rebase-applied-max-height`, default `20rem`: the cap. `none` is not valid inside `min()`: to lift the
+ *   cap use a large value, such as `1000rem`.
+ * - `--rop-pro-rebase-applied-fade`, default the height of the cut row (measured; `4.5rem` when there is no row to cut
+ *   in half): the height of the fade, over the cut row only so the whole rows above stay at full contrast. A value you
+ *   set always wins. `0` without a unit invalidates the whole mask: write `0px` to switch the fade off.
+ *
+ * Known limit: a CSS `zoom` or `transform: scale` on an ancestor is compensated for with the ratio between the list
+ * box and its layout height, within a couple of percent of rounding.
  */
 export const RebaseNotice = /* @__PURE__ */ forwardRef<HTMLDivElement, RebaseNoticeProps>(function RebaseNotice(
   {
@@ -303,7 +521,14 @@ export const RebaseNotice = /* @__PURE__ */ forwardRef<HTMLDivElement, RebaseNot
     pending: false,
     count: 0,
   });
-  const message = [labels.title, applied.length > 0 ? labels.applied(applied.length) : '', conflicts.length > 0 ? labels.conflicts(conflicts.length) : '']
+  // Names when each applied field has a label and `labels.applied` was not replaced on its own (backward compatible).
+  const named =
+    applied.length > 0 &&
+    applied.length <= NAMED_MAX &&
+    (labelsProp?.applied === undefined || labelsProp.appliedFields !== undefined) &&
+    applied.every((entry) => entry.label.length > 0);
+  const appliedText = applied.length === 0 ? '' : named ? labels.appliedFields(applied.map((entry) => entry.label)) : labels.applied(applied.length);
+  const message = [labels.title, appliedText, conflicts.length > 0 ? labels.conflicts(conflicts.length) : '']
     .filter(Boolean)
     .join(' ');
   useEffect(() => {
@@ -477,6 +702,14 @@ export const RebaseNotice = /* @__PURE__ */ forwardRef<HTMLDivElement, RebaseNot
     );
   };
 
+  const entryTexts = (entry: ChangeEntry): [string, string] => {
+    const one = (value: unknown, missing: boolean, level: 0 | 1 | 2 | 3) => (missing ? labels.missing : formatChangeValueAt(value, format, level));
+    return distinctValueTexts(
+      (which, level) => (which === 0 ? one(entry.before, entry.beforeMissing, level) : one(entry.after, entry.afterMissing, level)),
+      labels.contentsDiffer,
+    );
+  };
+
   // Keys: the path, plus its occurrence when two conflicts share one (an item removed by each side).
   const seen = new Map<string, number>();
   const keyOf = (path: string) => {
@@ -505,7 +738,32 @@ export const RebaseNotice = /* @__PURE__ */ forwardRef<HTMLDivElement, RebaseNot
           className={cn(RN, className)}
         >
           {pending ? <p className={`${RN}__text`}>{labels.pending}</p> : null}
-          {applied.length > 0 ? <p className={`${RN}__text`}>{labels.applied(applied.length)}</p> : null}
+          {applied.length > 0 && applied.length <= NAMED_MAX ? <p className={`${RN}__text`}>{appliedText}</p> : null}
+          {applied.length > NAMED_MAX ? (
+            <details className={`${RN}__details`}>
+              <summary className={`${RN}__summary`}>{appliedText}</summary>
+              <AppliedList label={labels.appliedList} count={applied.length}>
+                {applied.map((entry) => {
+                  const [beforeText, afterText] = renderValue ? ['', ''] : entryTexts(entry);
+                  return (
+                    <li key={entry.path} className={`${RN}__item`}>
+                      <span className={`${RN}__label`}>{entry.label || entry.path}</span>{' '}
+                      <span className={`${RN}__values`}>
+                        <span className={`${RN}__side`}>
+                          <span className={`${RN}__side-label`}>{`${labels.appliedBefore}:`}</span>{' '}
+                          {entry.beforeMissing ? <span className="rop-pro-change-summary__value rop-pro-change-summary__value--muted">{labels.missing}</span> : valueNode(entry.before, entry, beforeText)}
+                        </span>{' '}
+                        <span className={`${RN}__side`}>
+                          <span className={`${RN}__side-label`}>{`${labels.appliedAfter}:`}</span>{' '}
+                          {entry.afterMissing ? <span className="rop-pro-change-summary__value rop-pro-change-summary__value--muted">{labels.missing}</span> : valueNode(entry.after, entry, afterText)}
+                        </span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </AppliedList>
+            </details>
+          ) : null}
           {conflicts.length > 0 ? (
             <>
               <p className={`${RN}__text`}>{labels.conflicts(conflicts.length)}</p>
