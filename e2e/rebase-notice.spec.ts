@@ -119,6 +119,9 @@ test.describe('Pro/RebaseNotice', () => {
       return {
         scrolls: el.scrollHeight > el.clientHeight + 1,
         excess: el.scrollHeight - el.clientHeight,
+        shown: el.clientHeight,
+        top: box.top,
+        fade: Number(/calc\(100% - ([\d.]+)px\)/.exec(getComputedStyle(el).maskImage)?.[1]),
         bottom: box.bottom,
         rows: [...el.querySelectorAll('li')].map((li) => {
           const r = li.getBoundingClientRect();
@@ -133,6 +136,10 @@ test.describe('Pro/RebaseNotice', () => {
     expect(g.bottom - row[0]).toBeGreaterThanOrEqual(height / 3);
     expect(row[1] - g.bottom).toBeGreaterThanOrEqual(height / 3);
     expect(g.excess).toBeGreaterThanOrEqual(height / 2 - 1);
+    // Every whole row is at full contrast: the fade starts below the last whole row (the mask is opaque down to there).
+    const fadeStart = g.shown - g.fade;
+    const lastWhole = g.rows.filter(([, bottom]) => bottom <= g.bottom).at(-1)!;
+    expect(lastWhole[1] - g.top).toBeLessThanOrEqual(fadeStart + 1);
     await expect(list).toHaveAttribute('tabindex', '0');
     await expect(list).toHaveAttribute('data-more', '');
   };
@@ -215,14 +222,26 @@ test.describe('Pro/RebaseNotice', () => {
     expect(await list.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
   });
 
-  test('the fade is tall enough to cover the gap between two rows', async ({ page }) => {
+  test('the fade covers only the cut row: it starts at the top of that row, not 72px above the edge', async ({ page }) => {
     await gotoStory(page, 'pro-rebasenotice--beyond-scroll-threshold');
     const list = page.getByRole('list', { name: 'Updated fields' });
-    // The fade as the browser computes it from the mask of the list: `calc(100% - 72px)` for 4.5rem.
-    const mask = await list.evaluate((el) => getComputedStyle(el).maskImage);
-    expect(mask).toContain('linear-gradient');
-    const px = Number(/calc\(100% - ([\d.]+)px\)/.exec(mask)?.[1]);
-    expect(px).toBeGreaterThanOrEqual(72);
+    const m = await list.evaluate((el) => {
+      const mask = getComputedStyle(el).maskImage;
+      const box = el.getBoundingClientRect();
+      const cut = [...el.querySelectorAll('li')].map((li) => li.getBoundingClientRect()).find((r) => r.top < box.bottom && r.bottom > box.bottom)!;
+      return { mask, shown: el.clientHeight, cutTop: cut.top - box.top, cutHeight: cut.height };
+    });
+    expect(m.mask).toContain('linear-gradient');
+    const px = Number(/calc\(100% - ([\d.]+)px\)/.exec(m.mask)?.[1]);
+    expect(Math.abs(px - (m.shown - m.cutTop))).toBeLessThanOrEqual(1);
+    expect(px).toBeLessThan(m.cutHeight);
+  });
+
+  test('a consumer value of --rop-pro-rebase-applied-fade wins over the measured one', async ({ page }) => {
+    await gotoStory(page, 'pro-rebasenotice--beyond-scroll-threshold');
+    const list = page.getByRole('list', { name: 'Updated fields' });
+    await page.addStyleTag({ content: ':root { --rop-pro-rebase-applied-fade: 10px; }' });
+    await expect.poll(() => list.evaluate((el) => getComputedStyle(el).maskImage)).toContain('calc(100% - 10px)');
   });
 
   test.describe('coarse pointer', () => {

@@ -154,6 +154,9 @@ export interface RebaseNoticeProps extends Omit<HTMLAttributes<HTMLDivElement>, 
 
 const RN = 'rop-pro-rebase-notice';
 const NO_BREAK_SPACE = '\u00a0';
+/** Inline custom property holding the fade height measured for the cut row (read by the stylesheet after the public one). */
+const FIT_FADE = '--_rop-pro-rebase-fit-fade';
+
 /**
  * Where to cut a list that does not fit under its cap. `rows` are the vertical extents of the rows in the scroll
  * content (top, bottom), `cap` the height the stylesheet allows. The cut goes through the middle of the row that
@@ -194,8 +197,11 @@ export function snapListHeight(rows: readonly (readonly [number, number])[], cap
  * - `--rop-pro-rebase-applied-max-height` (default `45rem`): the height cap, itself limited to 70dvh; the edge is then
  *   moved up to the middle of a row. `none` is not valid inside `min()`: to lift the cap use a large value, such as
  *   `1000rem`.
- * - `--rop-pro-rebase-applied-fade` (default `4.5rem`): the height of the fade at the bottom while rows are hidden.
- *   `0` without a unit invalidates the whole mask: write `0px` to switch the fade off.
+ * - `--rop-pro-rebase-applied-fade`: the height of the fade at the bottom while rows are hidden. Without a value the
+ *   fade covers only the cut row (measured: from its top, just under the divider of the last whole row, to the edge),
+ *   so every whole row stays at full contrast; when the cut cannot be moved to the middle of a row (a single row taller
+ *   than the cap) it is `4.5rem`. When you set it, your value always wins over the measured one. `0` without a unit
+ *   invalidates the whole mask: write `0px` to switch the fade off.
  */
 function AppliedList({ label, count, children }: { label: string; count: number; children: ReactNode }) {
   const ref = useRef<HTMLUListElement>(null);
@@ -223,7 +229,15 @@ function AppliedList({ label, count, children }: { label: string; count: number;
       return [box.top - origin, box.bottom - origin];
     });
     const snapped = snapListHeight(rows, cap);
-    if (snapped !== null) el.style.maxHeight = `${snapped}px`;
+    if (snapped === null) {
+      el.style.removeProperty(FIT_FADE);
+    } else {
+      el.style.maxHeight = `${snapped}px`;
+      // The fade covers the cut row only: from its top (just under the divider of the last whole row) to the edge.
+      const cut = rows.find(([top, bottom]) => top < snapped && bottom > snapped);
+      if (cut === undefined) el.style.removeProperty(FIT_FADE);
+      else el.style.setProperty(FIT_FADE, `${snapped - cut[0]}px`);
+    }
     el.scrollTop = scrollTop;
     read();
   }, [read]);

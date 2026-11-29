@@ -271,11 +271,14 @@ describe('<RebaseNotice />: which fields were applied (#722)', () => {
       const list = view.container.querySelector<HTMLElement>('ul.rop-pro-rebase-notice__applied')!;
       // Row 4 spans [276, 333] and crosses the 300px cap, its middle (304.5) is below it: the cut goes through row 3.
       expect(list.style.maxHeight).toBe('235.5px');
+      // The fade covers the cut row only: from its top (207) to the edge (235.5).
+      expect(list.style.getPropertyValue('--_rop-pro-rebase-fit-fade')).toBe('28.5px');
       expect(list.getAttribute('tabindex')).toBe('0');
       // Fewer fields: the content fits under the CSS cap, the inline value goes away.
       contentHeight = 4 * 69 - 12;
       view.rerender(<RebaseNotice {...props({ applied: eight.slice(0, 4) })} />);
       expect(list.style.maxHeight).toBe('');
+      expect(list.style.getPropertyValue('--_rop-pro-rebase-fit-fade')).toBe('');
       expect(list.hasAttribute('tabindex')).toBe(false);
     } finally {
       scroll.mockRestore();

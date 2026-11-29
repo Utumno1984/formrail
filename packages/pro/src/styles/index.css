@@ -279,9 +279,11 @@
     }
   }
 
-  /* Rows still hidden below: fade the bottom edge so the cut is visible (a mask only reads the alpha, any opaque token does). */
+  /* Rows still hidden below: fade the bottom edge so the cut is visible (a mask only reads the alpha, any opaque token does).
+     The height is, in order: the consumer's `--rop-pro-rebase-applied-fade`, the one measured by RebaseNotice.tsx (the cut row
+     only, so the whole rows above stay at full contrast), else 4.5rem. */
   .rop-pro-rebase-notice__applied[data-more] {
-    mask-image: linear-gradient(to bottom, var(--color-rop-primary) calc(100% - var(--rop-pro-rebase-applied-fade, 4.5rem)), transparent);
+    mask-image: linear-gradient(to bottom, var(--color-rop-primary) calc(100% - var(--rop-pro-rebase-applied-fade, var(--_rop-pro-rebase-fit-fade, 4.5rem))), transparent);
   }
 
   .rop-pro-rebase-notice__actions {
