@@ -247,27 +247,63 @@
   }
 
   /* The focus ring of the list sits on this wrapper, not on the list: the list carries the fade mask, which clips
-     anything drawn outside its border box (WCAG 2.4.7). */
+     anything drawn outside its border box (WCAG 2.4.7). The ring stands 5px off the list, so after a scroll the text
+     of the first visible row does not rest on it. `position: relative` is for the cap probe below. */
   .rop-pro-rebase-notice__applied-ring {
-    @apply mt-2 min-w-0;
+    @apply relative mt-2 min-w-0;
+    /* The CSS cap of the list: the one place it is written. The list is never taller than this. */
+    --_rop-pro-rebase-cap: min(var(--rop-pro-rebase-applied-max-height, 45rem), 70dvh);
 
     &:has(> .rop-pro-rebase-notice__applied:focus-visible) {
       outline: 2px solid var(--color-rop-primary);
-      outline-offset: 2px;
+      outline-offset: 5px;
     }
   }
 
-  /* The height is always capped at min(45rem, 70dvh), whatever the number of fields; a list that fits is not
-     affected. When the content is taller the list scrolls on its own, with a fade while rows are hidden, and
-     RebaseNotice.tsx moves the cap (an inline max-height, never above this one) so that its edge always cuts a row in
-     half. `none` is not valid inside min(): to lift the cap, set `--rop-pro-rebase-applied-max-height` to a large value. */
+  /* An invisible box as tall as the CSS cap, observed by RebaseNotice.tsx to notice a cap that goes up (a new value of
+     the custom property, a taller viewport): the snapped list does not change size then. Out of the layout, and the
+     inner box is clipped so that it adds nothing to the scrollable area of the page. */
+  .rop-pro-rebase-notice__applied-probe {
+    @apply pointer-events-none invisible absolute start-0 top-0 size-0 overflow-hidden;
+
+    & > span {
+      display: block;
+      inline-size: 1px;
+      block-size: var(--_rop-pro-rebase-cap);
+    }
+  }
+
+  /* The list is always capped, whatever the number of fields; a list that fits is not affected. The cap is the CSS cap
+     (`min(--rop-pro-rebase-applied-max-height, 70dvh)`, 45rem by default). When the content is taller the list scrolls
+     on its own, with a fade while rows are hidden, and RebaseNotice.tsx sets `--_rop-pro-rebase-snap` so that the edge
+     cuts a row in half; the snap is clamped to the CSS cap here, so the list is never taller than it, and a lower cap
+     applies at once. `none` is not valid inside min(): to lift the cap, set the public property to a large value.
+     A grid, not a flex column: the last item spans every row (see below), so a gap or a margin that changes is seen. */
   .rop-pro-rebase-notice__applied {
-    @apply m-0 flex list-none flex-col gap-3 overflow-y-auto p-0;
-    max-height: min(var(--rop-pro-rebase-applied-max-height, 45rem), 70dvh);
+    @apply m-0 grid list-none overflow-y-auto p-0;
+    grid-template-columns: minmax(0, 1fr) 0;
+    row-gap: 0.75rem;
+    column-gap: 0;
+    max-height: min(var(--_rop-pro-rebase-snap, var(--_rop-pro-rebase-cap)), var(--_rop-pro-rebase-cap));
+
+    & > li {
+      grid-column: 1;
+    }
+
+    & > .rop-pro-rebase-notice__applied-content {
+      grid-column: 2;
+      grid-row: 1 / -1;
+    }
 
     &:focus-visible {
       outline: none;
     }
+  }
+
+  /* Invisible item that spans every row, in a column of its own with no width: it is as tall as the whole content, gaps
+     and margins included, so observing it notices anything that moves the rows (the list itself has a capped height). */
+  .rop-pro-rebase-notice__applied-content {
+    @apply pointer-events-none invisible m-0 p-0;
   }
 
   /* Without :has() the wrapper cannot draw the ring: put it back on the list (the fade mask may clip part of it, but

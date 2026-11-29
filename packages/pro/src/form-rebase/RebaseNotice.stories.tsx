@@ -195,6 +195,19 @@ const openAndCount = (n: number) => async ({ canvasElement }: { canvasElement: H
   const list = within(canvasElement).getByRole('list', { name: 'Updated fields' });
   await expect(within(list).getAllByRole('listitem')).toHaveLength(n);
   await waitFor(() => expect(list.hasAttribute('tabindex')).toBe(list.scrollHeight > list.clientHeight + 1));
+  // Whatever the canvas height: when the list scrolls, its edge cuts a row in half (at least a third of the row on each
+  // side of the edge), and at least half a row is hidden.
+  if (list.scrollHeight > list.clientHeight + 1) {
+    const box = list.getBoundingClientRect();
+    const row = Array.from(list.querySelectorAll('li:not([aria-hidden])'))
+      .map((li) => li.getBoundingClientRect())
+      .find((rect) => rect.top < box.bottom && rect.bottom > box.bottom);
+    await expect(row).toBeDefined();
+    const height = row!.bottom - row!.top;
+    await expect(box.bottom - row!.top).toBeGreaterThanOrEqual(height / 3);
+    await expect(row!.bottom - box.bottom).toBeGreaterThanOrEqual(height / 3);
+    await expect(list.scrollHeight - list.clientHeight).toBeGreaterThanOrEqual(height / 2 - 1);
+  }
 };
 
 /** Seven fields: on a short wide screen (1366x652) the 70dvh cap would hide a few pixels of the last row; the cap moves to the middle of a row. */

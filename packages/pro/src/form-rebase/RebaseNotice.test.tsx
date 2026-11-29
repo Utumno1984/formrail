@@ -200,7 +200,7 @@ describe('<RebaseNotice />: which fields were applied (#722)', () => {
       const list = Array.from({ length: n }, (_, i) => entry(`f${i}`, `F${i}`));
       const view = render(<RebaseNotice {...props({ applied: list })} />);
       const ul = view.container.querySelector('ul.rop-pro-rebase-notice__applied')!;
-      expect(ul.querySelectorAll('li')).toHaveLength(n);
+      expect(ul.querySelectorAll('li:not([aria-hidden])')).toHaveLength(n);
       expect(ul.hasAttribute('tabindex')).toBe(false);
       expect(ul.hasAttribute('data-more')).toBe(false);
       view.unmount();
@@ -244,53 +244,133 @@ describe('<RebaseNotice />: which fields were applied (#722)', () => {
       expect(cut).toBeLessThanOrEqual(400);
     });
 
-    it('a single row taller than the cap keeps the cap', () => {
+    it('a single row taller than the cap keeps the cap: only when the FIRST row crosses it', () => {
       expect(snapListHeight([[0, 300]], 200)).toBeNull();
       expect(snapListHeight([[0, 300], [312, 612]], 100)).toBeNull();
+      expect(snapListHeight([[0, 300], [312, 612]], 299)).toBeNull();
+    });
+
+    it('a cap in the upper half of the second row, or in the gap after the first, cuts the first row in half', () => {
+      // The cut goes through row 0 (its middle, 50), not "nothing": the box would otherwise show a sliver of row 1.
+      expect(snapListHeight([[0, 100], [112, 300]], 120)).toBe(50);
+      expect(snapListHeight([[0, 100], [112, 300]], 105)).toBe(50);
+      expect(snapListHeight([[0, 100], [112, 300]], 100)).toBe(50);
+    });
+
+    it('content exactly as tall as the cap fits: nothing to cut', () => {
+      expect(snapListHeight(rows(4), 4 * 69 - 12)).toBeNull();
+      expect(snapListHeight(rows(4), 4 * 69 - 12 - 1)).not.toBeNull();
     });
   });
 
-  it('the list moves its cap to the middle of a row and clears it when the content fits', () => {
+  /** The layout jsdom does not have: rows of 57px every 69px under a 300px CSS cap, a scroll position, a clamp on measure. */
+  const SNAP_PROPERTY = '--_rop-pro-rebase-snap';
+  function layout(rowCount: number) {
+    const state = { rows: rowCount, scrollTop: 0, clamp: false };
+    const content = () => state.rows * 69 - 12;
     const style = document.createElement('style');
     style.textContent = '.rop-pro-rebase-notice__applied { max-height: 300px; }';
     document.head.append(style);
-    let contentHeight = 8 * 69 - 12;
-    const scroll = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => contentHeight);
-    const client = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
-      return Math.min(contentHeight, parseFloat(this.style.maxHeight || '300'));
-    });
-    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-      const index = this.tagName === 'LI' ? Array.from(this.parentElement!.children).indexOf(this) : -1;
-      const top = index < 0 ? 0 : index * 69;
-      const height = index < 0 ? contentHeight : 57;
-      return { top, bottom: top + height, left: 0, right: 0, width: 0, height, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
-    });
+    const spies = [
+      vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(content),
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+        return Math.min(content(), parseFloat(this.style.getPropertyValue(SNAP_PROPERTY) || '300'));
+      }),
+      vi.spyOn(Element.prototype, 'scrollTop', 'get').mockImplementation(() => state.scrollTop),
+      vi.spyOn(Element.prototype, 'scrollTop', 'set').mockImplementation((value: number) => {
+        state.scrollTop = value;
+      }),
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const isRow = this.tagName === 'LI';
+        if (!isRow && state.clamp) state.scrollTop = 0; // the browser clamps the scroll position when the box changes size
+        const index = isRow ? Array.from(this.parentElement!.children).indexOf(this) : -1;
+        const top = index < 0 ? 0 : index * 69 - state.scrollTop;
+        const height = index < 0 ? content() : 57;
+        return { top, bottom: top + height, left: 0, right: 0, width: 0, height, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+      }),
+    ];
+    return {
+      state,
+      /** The CSS cap in px (the stylesheet of the real component says `min(var, 70dvh)`; jsdom has no layout, so a plain value). */
+      setCap: (px: number) => {
+        style.textContent = `.rop-pro-rebase-notice__applied { max-height: ${px}px; }`;
+      },
+      list: (view: { container: HTMLElement }) => view.container.querySelector<HTMLElement>('ul.rop-pro-rebase-notice__applied')!,
+      snap: (list: HTMLElement) => list.style.getPropertyValue(SNAP_PROPERTY),
+      restore: () => {
+        for (const spy of spies) spy.mockRestore();
+        style.remove();
+      },
+    };
+  }
+  const fields = (n: number) => Array.from({ length: n }, (_, i) => entry(`f${i}`, `F${i}`));
+
+  it('the list moves its height to the middle of a row and clears it when the content fits', () => {
+    const l = layout(8);
     try {
-      const eight = Array.from({ length: 8 }, (_, i) => entry(`f${i}`, `F${i}`));
-      const view = render(<RebaseNotice {...props({ applied: eight })} />);
-      const list = view.container.querySelector<HTMLElement>('ul.rop-pro-rebase-notice__applied')!;
+      const view = render(<RebaseNotice {...props({ applied: fields(8) })} />);
+      const list = l.list(view);
       // Row 4 spans [276, 333] and crosses the 300px cap, its middle (304.5) is below it: the cut goes through row 3.
-      expect(list.style.maxHeight).toBe('235.5px');
+      expect(l.snap(list)).toBe('235.5px');
       // The fade covers the cut row only: from its top (207) to the edge (235.5).
       expect(list.style.getPropertyValue('--_rop-pro-rebase-fit-fade')).toBe('28.5px');
       expect(list.getAttribute('tabindex')).toBe('0');
-      // Fewer fields: the content fits under the CSS cap, the inline value goes away.
-      contentHeight = 4 * 69 - 12;
-      view.rerender(<RebaseNotice {...props({ applied: eight.slice(0, 4) })} />);
-      expect(list.style.maxHeight).toBe('');
+      // Fewer fields: the content fits under the CSS cap, the snap goes away.
+      l.state.rows = 4;
+      view.rerender(<RebaseNotice {...props({ applied: fields(4) })} />);
+      expect(l.snap(list)).toBe('');
       expect(list.style.getPropertyValue('--_rop-pro-rebase-fit-fade')).toBe('');
       expect(list.hasAttribute('tabindex')).toBe(false);
     } finally {
-      scroll.mockRestore();
-      client.mockRestore();
-      rect.mockRestore();
-      style.remove();
+      l.restore();
+    }
+  });
+
+  it('a list that has been scrolled is measured in content coordinates (the scroll position is part of the origin)', () => {
+    const l = layout(8);
+    l.state.scrollTop = 100;
+    try {
+      const list = l.list(render(<RebaseNotice {...props({ applied: fields(8) })} />));
+      expect(l.snap(list)).toBe('235.5px');
+    } finally {
+      l.restore();
+    }
+  });
+
+  it('the scroll position is put back after a measure (the browser clamps it while the snap is off)', () => {
+    const l = layout(8);
+    l.state.scrollTop = 100;
+    l.state.clamp = true;
+    try {
+      render(<RebaseNotice {...props({ applied: fields(8) })} />);
+      expect(l.state.scrollTop).toBe(100);
+    } finally {
+      l.restore();
+    }
+  });
+
+  it('a window resize and the opening of the details measure again (the browsers without observers, and the cases they miss)', () => {
+    const l = layout(8);
+    l.setCap(1000);
+    try {
+      const view = render(<RebaseNotice {...props({ applied: fields(8) })} />);
+      const list = l.list(view);
+      expect(l.snap(list)).toBe('');
+      // The viewport got shorter: the CSS cap is lower than the content now.
+      l.setCap(300);
+      window.dispatchEvent(new Event('resize'));
+      expect(l.snap(list)).toBe('235.5px');
+      l.setCap(1000);
+      view.container.querySelector('details')!.dispatchEvent(new Event('toggle'));
+      expect(l.snap(list)).toBe('');
+    } finally {
+      l.restore();
     }
   });
 
   it('a row without a label shows its path in the list, as the names in the sentence fall back to the count', () => {
     const view = render(<RebaseNotice {...props({ applied: [entry('a', 'A'), entry('b', 'B'), entry('c', 'C'), entry('lines.1.qty', '')] })} />);
-    const rows = view.container.querySelectorAll('ul.rop-pro-rebase-notice__applied li');
+    const rows = view.container.querySelectorAll('ul.rop-pro-rebase-notice__applied li:not([aria-hidden])');
     expect(rows).toHaveLength(4);
     expect(rows[3]!.querySelector('.rop-pro-rebase-notice__label')!.textContent).toBe('lines.1.qty');
   });
@@ -314,7 +394,7 @@ describe('<RebaseNotice />: which fields were applied (#722)', () => {
     }
   });
 
-  it('the list keeps its tab stop while it has the focus, and applies the measure again on blur', async () => {
+  it('the list keeps its tab stop while it has the focus, and drops it on blur once it no longer overflows (blur reads the state; it does not snap again)', async () => {
     let overflows = true;
     const heights = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => (overflows ? 500 : 100));
     const client = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100);

@@ -101,7 +101,7 @@ test.describe('Pro/RebaseNotice', () => {
     const list = page.getByRole('list', { name: 'Updated fields' });
     const geometry = await list.evaluate((el) => {
       const box = el.getBoundingClientRect();
-      const rows = [...el.querySelectorAll('li')].map((li) => li.getBoundingClientRect());
+      const rows = [...el.querySelectorAll('li:not([aria-hidden])')].map((li) => li.getBoundingClientRect());
       return { scrolls: el.scrollHeight > el.clientHeight + 1, bottom: box.bottom, rows: rows.map((r) => [r.top, r.bottom]) };
     });
     expect(geometry.scrolls).toBe(true);
@@ -123,7 +123,7 @@ test.describe('Pro/RebaseNotice', () => {
         top: box.top,
         fade: Number(/calc\(100% - ([\d.]+)px\)/.exec(getComputedStyle(el).maskImage)?.[1]),
         bottom: box.bottom,
-        rows: [...el.querySelectorAll('li')].map((li) => {
+        rows: [...el.querySelectorAll('li:not([aria-hidden])')].map((li) => {
           const r = li.getBoundingClientRect();
           return [r.top, r.bottom] as [number, number];
         }),
@@ -159,7 +159,7 @@ test.describe('Pro/RebaseNotice', () => {
   test('labels on two lines (375x667): taller rows, the cut still goes through the middle of a row', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 });
     await gotoStory(page, 'pro-rebasenotice--wrapped-labels');
-    const rowHeight = await page.locator('.rop-pro-rebase-notice__applied li').first().evaluate((li) => li.getBoundingClientRect().height);
+    const rowHeight = await page.locator('.rop-pro-rebase-notice__applied li:not([aria-hidden])').first().evaluate((li) => li.getBoundingClientRect().height);
     // A row with single-line label and values is 44px: this one wraps.
     expect(rowHeight).toBeGreaterThan(55);
     await expectCutInsideARow(page, 9);
@@ -177,21 +177,92 @@ test.describe('Pro/RebaseNotice', () => {
   });
 
   test('the list keeps the focus when it stops scrolling under it, and loses the tab stop on blur', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 500 });
+    // Only the custom property changes (no viewport change): a cap that goes UP must be noticed by the list.
+    await page.setViewportSize({ width: 1280, height: 1400 });
     await gotoStory(page, 'pro-rebasenotice--twelve-applied');
     const list = page.getByRole('list', { name: 'Updated fields' });
     await expect(list).toHaveAttribute('tabindex', '0');
     await list.focus();
     await expect(list).toBeFocused();
-    // The list no longer overflows (taller viewport, higher cap) while it has the focus.
     await page.addStyleTag({ content: ':root { --rop-pro-rebase-applied-max-height: 1000rem; }' });
-    await page.setViewportSize({ width: 1280, height: 3000 });
     await expect.poll(() => list.evaluate((el) => el.scrollHeight > el.clientHeight + 1)).toBe(false);
     await expect(list).toBeFocused();
     await expect(list).toHaveAttribute('tabindex', '0');
     await list.evaluate((el) => el.blur());
     await expect(list).not.toHaveAttribute('tabindex');
     await expect(list).not.toHaveAttribute('data-more');
+  });
+
+  test('a lower cap (only the custom property changes) applies at once and the cut stays inside a row', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 945 });
+    await gotoStory(page, 'pro-rebasenotice--ten-applied');
+    await expectCutInsideARow(page, 10);
+    await page.addStyleTag({ content: ':root { --rop-pro-rebase-applied-max-height: 20rem; }' });
+    const list = page.getByRole('list', { name: 'Updated fields' });
+    await expect.poll(() => list.evaluate((el) => el.clientHeight)).toBeLessThanOrEqual(320);
+    await expectCutInsideARow(page, 10);
+  });
+
+  test('a higher cap (only the custom property changes) is noticed: the list grows, and stops scrolling when it fits', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    await gotoStory(page, 'pro-rebasenotice--twelve-applied');
+    const list = page.getByRole('list', { name: 'Updated fields' });
+    await expectCutInsideARow(page, 12);
+    const before = await list.evaluate((el) => el.clientHeight);
+    await page.addStyleTag({ content: ':root { --rop-pro-rebase-applied-max-height: 30rem; }' });
+    await expect.poll(() => list.evaluate((el) => el.clientHeight)).toBeLessThan(before);
+    await page.addStyleTag({ content: ':root { --rop-pro-rebase-applied-max-height: 50rem; }' });
+    await expect.poll(() => list.evaluate((el) => el.clientHeight)).toBeGreaterThan(before);
+    await expectCutInsideARow(page, 12);
+    await page.addStyleTag({ content: ':root { --rop-pro-rebase-applied-max-height: 1000rem; }' });
+    await expect.poll(() => list.evaluate((el) => el.scrollHeight > el.clientHeight + 1)).toBe(false);
+    await expect(list).not.toHaveAttribute('tabindex');
+  });
+
+  test('rows that change height with no text change (a style sheet, a font size) keep the cut inside a row', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 945 });
+    await gotoStory(page, 'pro-rebasenotice--ten-applied');
+    await expectCutInsideARow(page, 10);
+    await page.addStyleTag({ content: '.rop-pro-rebase-notice__item { padding-block: 1.1rem; }' });
+    await expectCutInsideARow(page, 10);
+    await page.addStyleTag({ content: '.rop-pro-rebase-notice__item { font-size: 1.4rem; }' });
+    await expectCutInsideARow(page, 10);
+  });
+
+  test('a gap that changes at run time keeps the cut inside a row (the gap is part of the observed content)', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 945 });
+    await gotoStory(page, 'pro-rebasenotice--ten-applied');
+    await expectCutInsideARow(page, 10);
+    await page.addStyleTag({ content: '.rop-pro-rebase-notice__applied { row-gap: 2.4rem; }' });
+    await expectCutInsideARow(page, 10);
+    await page.addStyleTag({ content: '.rop-pro-rebase-notice__applied { row-gap: 1.3rem; }' });
+    await expectCutInsideARow(page, 10);
+  });
+
+  test('a container that gets narrower (no window resize) wraps the rows, and the cut still falls inside a row', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await gotoStory(page, 'pro-rebasenotice--wrapped-labels');
+    const rowBefore = await page.locator('.rop-pro-rebase-notice__applied li:not([aria-hidden])').first().evaluate((li) => li.getBoundingClientRect().height);
+    await page.evaluate(() => {
+      (document.querySelector('.rop-pro-rebase-notice') as HTMLElement).style.width = '380px';
+    });
+    await expect
+      .poll(() => page.locator('.rop-pro-rebase-notice__applied li:not([aria-hidden])').first().evaluate((li) => li.getBoundingClientRect().height))
+      .toBeGreaterThan(rowBefore + 10);
+    await expectCutInsideARow(page, 9);
+  });
+
+  test('the details closed, a viewport resize, then opened again: the cut falls inside a row', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 945 });
+    await gotoStory(page, 'pro-rebasenotice--ten-applied');
+    await expectCutInsideARow(page, 10);
+    const summary = page.locator('.rop-pro-rebase-notice summary');
+    await summary.click();
+    await expect(page.locator('.rop-pro-rebase-notice details')).not.toHaveAttribute('open');
+    await page.setViewportSize({ width: 1280, height: 700 });
+    await summary.click();
+    await expect(page.locator('.rop-pro-rebase-notice details')).toHaveAttribute('open', '');
+    await expectCutInsideARow(page, 10);
   });
 
   test('four fields on a wide viewport (1440): nothing is cut, the list is not a tab stop', async ({ page }) => {
@@ -210,7 +281,7 @@ test.describe('Pro/RebaseNotice', () => {
     const ring = page.locator('.rop-pro-rebase-notice__applied-ring');
     const box = (await ring.boundingBox())!;
     // The strip just outside the left edge of the list, where the 2px ring (offset 2px) is drawn.
-    const clip = { x: box.x - 5, y: box.y + 40, width: 4, height: 200 };
+    const clip = { x: box.x - 8, y: box.y + 40, width: 6, height: 200 };
     const before = await page.screenshot({ clip });
     await list.focus();
     await expect(list).toBeFocused();
@@ -228,7 +299,7 @@ test.describe('Pro/RebaseNotice', () => {
     const m = await list.evaluate((el) => {
       const mask = getComputedStyle(el).maskImage;
       const box = el.getBoundingClientRect();
-      const cut = [...el.querySelectorAll('li')].map((li) => li.getBoundingClientRect()).find((r) => r.top < box.bottom && r.bottom > box.bottom)!;
+      const cut = [...el.querySelectorAll('li:not([aria-hidden])')].map((li) => li.getBoundingClientRect()).find((r) => r.top < box.bottom && r.bottom > box.bottom)!;
       return { mask, shown: el.clientHeight, cutTop: cut.top - box.top, cutHeight: cut.height };
     });
     expect(m.mask).toContain('linear-gradient');
@@ -258,11 +329,25 @@ test.describe('Pro/RebaseNotice', () => {
       }
     });
 
+    test('a tap near the top and the bottom edge of the summary opens and closes the details', async ({ page }) => {
+      await gotoStory(page, 'pro-rebasenotice--four-applied');
+      const details = page.locator('.rop-pro-rebase-notice details');
+      const summary = page.locator('.rop-pro-rebase-notice summary');
+      await expect(details).toHaveAttribute('open', '');
+      const box = (await summary.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      await page.touchscreen.tap(box.x + 20, box.y + 3);
+      await expect(details).not.toHaveAttribute('open');
+      const closed = (await summary.boundingBox())!;
+      await page.touchscreen.tap(closed.x + 20, closed.y + closed.height - 3);
+      await expect(details).toHaveAttribute('open', '');
+    });
+
     test('the 44px box overlaps nothing: the title above and the first row below are not taken by the summary', async ({ page }) => {
       await gotoStory(page, 'pro-rebasenotice--beyond-scroll-threshold');
       const summary = page.locator('.rop-pro-rebase-notice summary');
       const box = (await summary.boundingBox())!;
-      const firstRow = (await page.locator('.rop-pro-rebase-notice__applied li').first().boundingBox())!;
+      const firstRow = (await page.locator('.rop-pro-rebase-notice__applied li:not([aria-hidden])').first().boundingBox())!;
       const title = (await page.getByText('This invoice was updated while you were editing.').first().boundingBox())!;
       const hits = await page.evaluate(
         ([x, yRow, yTitle]) => [yRow, yTitle].map((y) => !!document.elementFromPoint(x!, y!)?.closest('summary')),
