@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { inlineSvgs, jsxAttributeName, optimiseMarkup, run, svgAttributeName, toJsx } from './svg-check.mjs';
+import svgoConfig, { protectAttributes, restoreAttributes } from '../svgo.config.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dirs = [];
@@ -36,9 +37,34 @@ describe('the shared SVGO configuration never removes what the components rely o
     ['stroke="none" (a default, but inherited from the HTML inline)', '<svg viewBox="0 0 24 24" stroke="none"><path d="M1 1h2"/></svg>', 'stroke="none"'],
     ['an empty data-* hook', '<svg data-rop-icon="" viewBox="0 0 24 24"><path d="M1 1h2"/></svg>', 'data-rop-icon=""'],
     ['an id referenced by aria-labelledby', '<svg aria-labelledby="t1" viewBox="0 0 24 24"><title id="t1">Close</title><path d="M1 1h2"/></svg>', 'id="t1"'],
+    ['a <title id> named by an aria-labelledby outside the SVG', '<svg viewBox="0 0 24 24"><title id="close-title">Close</title><path d="M1 1h2"/></svg>', '<title id="close-title">Close</title>'],
+    ['a sprite <symbol id> that no <use> of the file references', '<svg xmlns="http://www.w3.org/2000/svg"><symbol id="icon-close" viewBox="0 0 24 24"><path d="M1 1h2"/></symbol></svg>', '<symbol id="icon-close" viewBox="0 0 24 24"><path d="M1 1h2"/></symbol>'],
+    ['a gradient used as url(#g) from a class outside the SVG', '<svg viewBox="0 0 24 24"><defs><linearGradient id="g"><stop offset="0" stop-color="red"/></linearGradient></defs><path class="a" d="M1 1h2"/></svg>', '<linearGradient id="g">'],
+    ['a gradient referenced with href="#g"', '<svg viewBox="0 0 24 24"><defs><linearGradient id="base"><stop offset="0" stop-color="red"/></linearGradient><linearGradient id="g" href="#base"/></defs><rect fill="url(#g)" width="2" height="2"/></svg>', 'href="#base"'],
+    ['a <g> with transform, class and id (an animation target)', '<svg viewBox="0 0 24 24"><g id="mark" class="rop-mark" transform="rotate(45 12 12)"><path d="M1 1h2"/></g></svg>', '<g id="mark" class="rop-mark" transform="rotate(45 12 12)">'],
+    ['a class matched by a <style> rule (no inlineStyles)', '<svg viewBox="0 0 24 24"><style>.a{fill:red}</style><path class="a" d="M1 1h2"/></svg>', 'class="a"'],
+    ['stroke-width="1", an inherited default', '<svg viewBox="0 0 24 24" stroke-width="1"><path d="M1 1h2"/></svg>', 'stroke-width="1"'],
+    ['fill="#000", an inherited default', '<svg viewBox="0 0 24 24"><path fill="#000" d="M1 1h2"/></svg>', 'fill="#000"'],
+    ['opacity="1", a default', '<svg viewBox="0 0 24 24"><path opacity="1" d="M1 1h2"/></svg>', 'opacity="1"'],
   ];
   it.each(kept)('keeps %s', (_, markup, expected) => {
     expect(optimised(markup)).toContain(expected);
+  });
+
+  it('keeps an externally referenced id under its own name (a minifying cleanupIds would break it)', () => {
+    const markup = '<svg viewBox="0 0 24 24"><title id="close-title">Close</title><path d="M1 1h2"/></svg>';
+    expect(optimised(markup)).toContain('id="close-title"');
+    const preset = svgoConfig.plugins.find((p) => p.name === 'preset-default');
+    expect(preset.params.overrides).toMatchObject({ cleanupIds: false, removeHiddenElems: false, removeUselessDefs: false, collapseGroups: false, inlineStyles: false });
+  });
+
+  it('puts the protected attributes back even after a plugin removed them (pathLength, aria-*, data-*, role, focusable, id)', () => {
+    const stripAll = { name: 'stripAll', fn: () => ({ element: { enter(node) { for (const name of Object.keys(node.attributes)) delete node.attributes[name]; } } }) };
+    const config = { ...svgoConfig, multipass: false, plugins: [protectAttributes, stripAll, restoreAttributes] };
+    const markup = '<svg viewBox="0 0 24 24" role="img" aria-label="Close" focusable="false" data-rop-icon="x"><path id="p" pathLength="1" aria-hidden="true" d="M1 1h2"/></svg>';
+    expect(optimiseMarkup(markup, config).optimised.trim()).toBe(
+      '<svg viewBox="0 0 24 24" role="img" aria-label="Close" focusable="false" data-rop-icon="x"><path id="p" pathLength="1" aria-hidden="true"/></svg>',
+    );
   });
 
   it('keeps the attributes in their original order (no sortAttrs)', () => {
@@ -58,7 +84,7 @@ describe('the shared SVGO configuration never removes what the components rely o
   it('optimises an unoptimised path, editor metadata, a default value and excess decimals', () => {
     expect(optimised('<svg viewBox="0 0 24 24"><path d="M6 6L18 18"/></svg>')).toContain('d="m6 6 12 12"');
     expect(optimised('<svg viewBox="0 0 24 24"><path d="M1.123456 1h2"/></svg>')).toContain('d="M1.123 1h2"');
-    expect(optimiseMarkup('<svg viewBox="0 0 24 24"><rect width="2" height="2" fill-opacity="1"/></svg>').changed).toBe(true);
+    expect(optimised('<svg viewBox="0 0 24 24"><rect x="0" width="2" height="2"/></svg>')).not.toContain('x="0"');
     const inkscape = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" inkscape:version="1.0" viewBox="0 0 2 2"><path d="M0 0h1"/></svg>';
     expect(optimised(inkscape)).not.toContain('inkscape');
   });
@@ -99,9 +125,20 @@ describe('inline JSX <svg>', () => {
   });
 
   it('leaves out an element whose needed attribute is an expression, instead of a false "remove it"', () => {
-    const [svg] = inlineSvgs('export const a = <svg viewBox="0 0 16 16"><path d={pathFor(x)} /><path d="M6 6L8 8" /></svg>;');
-    expect(svg.skipped.map((s) => s.what)).toContain('element <path> (an expression attribute it needs is set aside)');
+    // SVGO keeps a `<path>` whose `d` is set aside (no plugin drops it), so it is checked with a placeholder.
+    const [kept] = inlineSvgs('export const a = <svg viewBox="0 0 16 16"><path d={pathFor(x)} /><path d="m6 6 2 2" /></svg>;');
+    expect(kept.skipped.map((s) => s.what)).toEqual(['attribute d={pathFor(x)}']);
+    expect(optimiseMarkup(kept.markup).changed).toBe(false);
+    // An empty `<g {...rest} />` would be dropped as an empty container: it is left out, and said so.
+    const [svg] = inlineSvgs('export const a = <svg viewBox="0 0 16 16"><g {...rest} /><path d="M6 6L8 8" /></svg>;');
+    expect(svg.skipped.map((s) => s.what)).toContain('element <g> (an expression attribute it needs is set aside)');
     expect(svg.markup).toBe('<svg viewBox="0 0 16 16"><path d="M6 6L8 8"/></svg>');
+  });
+
+  it('also checks SVG markup written as a string (a data:image/svg+xml URL built from literals)', () => {
+    const [svg] = inlineSvgs("const PHOTO = `data:image/svg+xml,${encodeURIComponent(\n  '<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 2 2\">' +\n    '<path d=\"M0 0L1 0\"/></svg>',\n)}`;");
+    expect(svg).toMatchObject({ line: 2, string: true, markup: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><path d="M0 0L1 0"/></svg>' });
+    expect(optimiseMarkup(svg.markup).changed).toBe(true);
   });
 
   it('takes the outermost <svg> only, and ignores <svg> written in comments', () => {

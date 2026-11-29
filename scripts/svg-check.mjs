@@ -3,7 +3,8 @@
 //
 //   1. Every `.svg` file under packages/, site-root/ and .storybook/ (Storybook assets) goes through SVGO: the check
 //      fails when the optimised output differs from the file, with the command that fixes it.
-//   2. The inline SVG of the components (`<svg>` elements in packages/*/src/**/*.tsx, stories and tests excluded) is
+//   2. The inline SVG of the components (`<svg>` elements in packages/*/src/**/*.tsx, stories and tests excluded, and
+//      SVG markup written as a string, such as a `data:image/svg+xml,` URL built from literals) is
 //      read on the TypeScript AST, serialised, and run through the same configuration: the check fails on what SVGO
 //      can optimise (editor metadata, redundant attributes, path data with more decimals than configured, default
 //      values), naming the file, the line and the suggested output.
@@ -215,12 +216,30 @@ export function optimiseMarkup(markup, config = svgoConfig) {
   return { neutral, optimised, changed: neutral !== optimised };
 }
 
-/** The outermost `<svg>` elements of a TSX source. */
+/** The text of a string literal, or of a `+` chain of string literals; otherwise undefined. */
+function stringValue(node) {
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const left = stringValue(node.left);
+    const right = stringValue(node.right);
+    return left !== undefined && right !== undefined ? left + right : undefined;
+  }
+  if (ts.isParenthesizedExpression(node)) return stringValue(node.expression);
+  return undefined;
+}
+
+/** The outermost `<svg>` elements of a TSX source, and SVG markup written as a string literal. */
 export function inlineSvgs(text, fileName = 'file.tsx') {
   const sourceFile = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const objects = literalObjects(sourceFile);
   const found = [];
   const visit = (node) => {
+    // SVG markup written as a string (a `data:image/svg+xml,` URL built from literals, as in Avatar.example.tsx).
+    const text = stringValue(node);
+    if (text !== undefined && /^\s*<svg[\s>]/.test(text)) {
+      found.push({ line: lineOf(sourceFile, node), markup: text, variants: [text], placeholders: [], skipped: [], string: true });
+      return;
+    }
     if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
       const opening = ts.isJsxElement(node) ? node.openingElement : node;
       if (opening.tagName.getText(sourceFile) === 'svg') {
@@ -278,7 +297,12 @@ export function run({ root = REPO, config = svgoConfig } = {}) {
       for (const markup of svg.variants) {
         const { optimised, changed } = optimiseMarkup(markup, config);
         if (changed) {
-          findings.push({ file: rel, line: svg.line, message: 'inline <svg> can be optimised. Suggested output:', suggestion: toJsx(optimised, svg.placeholders) });
+          findings.push({
+            file: rel,
+            line: svg.line,
+            message: `${svg.string ? 'SVG string' : 'inline <svg>'} can be optimised. Suggested output:`,
+            suggestion: svg.string ? optimised.trim() : toJsx(optimised, svg.placeholders),
+          });
         }
       }
     }

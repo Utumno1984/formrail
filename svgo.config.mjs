@@ -5,36 +5,36 @@
 // It never removes or rewrites what the components rely on. Those attributes are recorded before `preset-default`
 // runs and put back afterwards, with their original value and in their original position (the plugins still see
 // them, so their analysis is unchanged: a `stroke` that is set keeps `stroke-width` and round-cap dots alive):
-//   viewBox, pathLength, role, focusable, every aria-* and data-* attribute (the data-* also carry the JSX
-//   expressions set aside by the check), `fill`/`stroke` equal to `none` or `currentColor` (inline, an SVG
-//   inherits paint from the HTML around it, so a "default" value is not redundant there), and an `id` referenced
-//   by an aria-* attribute of the same SVG. An element that the optimiser removes altogether is not put back.
-// Off in `preset-default`: `sortAttrs` (attribute order is not an optimisation, it would flag every icon),
-// `mergePaths` (separate paths can be animated or targeted on their own), id minification (an id can be
-// referenced from outside the SVG).
+//   - viewBox, pathLength, role, focusable, every aria-* and data-* attribute (the data-* also carry the JSX
+//     expressions set aside by the check), and every `id` (a sprite symbol, a gradient used as `url(#g)` from a
+//     class, a `<title id>` named by an `aria-labelledby` outside the SVG: none of them is visible from inside);
+//   - the inheritable presentation attributes (fill, stroke and stroke-*, opacity, color, ...), whatever their
+//     value: inline, an SVG inherits them from the HTML around it, so `stroke-width="1"` or `fill="#000"` is not a
+//     redundant default there, and an animation may target them.
+// An element that the optimiser removes altogether is not put back, so the plugins that remove or move elements
+// by what they reference are off:
+//   cleanupIds          drops an id referenced only from outside the SVG (and minification would rename it);
+//   removeHiddenElems   drops a `<symbol>` that no `<use>` of the same file references (a sprite);
+//   removeUselessDefs   drops `<defs>` content it believes unused;
+//   collapseGroups      merges a `<g>` into its child, moving its transform/class/id: a `<g>` can be the target of
+//                       an animation (#817);
+//   inlineStyles        moves `<style>` rules onto elements (and drops the class they matched);
+//   moveGroupAttrsToElems, moveElemsAttrsToGroup, convertPathData.applyTransforms
+//                       move a transform (or other attributes) between a `<g>` and its children, or bake it into
+//                       the path data;
+//   mergePaths          joins separate paths, which can be animated or targeted on their own;
+//   sortAttrs           attribute order is not an optimisation, it would flag every icon.
 
-const ALWAYS = new Set(['viewbox', 'pathlength', 'role', 'focusable']);
-const PAINT = new Set(['fill', 'stroke']);
-const PAINT_VALUES = new Set(['none', 'currentcolor']);
-const ID_REFERENCES = /^aria-(labelledby|describedby|details|controls|owns|activedescendant|flowto|errormessage)$/i;
+const ALWAYS = new Set(['viewbox', 'pathlength', 'role', 'focusable', 'id']);
+const PRESENTATION = new Set([
+  'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit',
+  'stroke-dasharray', 'stroke-dashoffset', 'stroke-opacity', 'opacity', 'color', 'clip-rule', 'paint-order', 'visibility',
+  'vector-effect', 'shape-rendering', 'marker-start', 'marker-mid', 'marker-end',
+]);
 
-function referencedIds(node, ids = new Set()) {
-  for (const [name, value] of Object.entries(node.attributes ?? {})) {
-    if (ID_REFERENCES.test(name)) for (const id of String(value).split(/\s+/)) if (id) ids.add(id);
-  }
-  for (const child of node.children ?? []) referencedIds(child, ids);
-  return ids;
-}
-
-export function isProtected(name, value, ids = new Set()) {
+export function isProtected(name) {
   const lower = name.toLowerCase();
-  return (
-    ALWAYS.has(lower) ||
-    lower.startsWith('aria-') ||
-    lower.startsWith('data-') ||
-    (PAINT.has(lower) && PAINT_VALUES.has(String(value).toLowerCase())) ||
-    (lower === 'id' && ids.has(value))
-  );
+  return ALWAYS.has(lower) || PRESENTATION.has(lower) || lower.startsWith('aria-') || lower.startsWith('data-');
 }
 
 // Element -> its attributes as they were before `preset-default` (one optimisation pass at a time).
@@ -42,18 +42,15 @@ const recorded = new WeakMap();
 
 export const protectAttributes = {
   name: 'formrailProtectAttributes',
-  fn: (root) => {
-    const ids = referencedIds(root);
-    return {
-      element: {
-        enter(node) {
-          const order = Object.keys(node.attributes);
-          const kept = Object.fromEntries(Object.entries(node.attributes).filter(([name, value]) => isProtected(name, value, ids)));
-          if (Object.keys(kept).length) recorded.set(node, { order, kept });
-        },
+  fn: () => ({
+    element: {
+      enter(node) {
+        const order = Object.keys(node.attributes);
+        const kept = Object.fromEntries(Object.entries(node.attributes).filter(([name]) => isProtected(name)));
+        if (Object.keys(kept).length) recorded.set(node, { order, kept });
       },
-    };
-  },
+    },
+  }),
 };
 
 export const restoreAttributes = {
@@ -89,7 +86,15 @@ export default {
         overrides: {
           sortAttrs: false,
           mergePaths: false,
-          cleanupIds: { minify: false },
+          cleanupIds: false,
+          removeHiddenElems: false,
+          removeUselessDefs: false,
+          collapseGroups: false,
+          inlineStyles: false,
+          moveGroupAttrsToElems: false,
+          moveElemsAttrsToGroup: false,
+          // A transform stays an attribute of its element (also a target for an animation), never baked into `d`.
+          convertPathData: { applyTransforms: false },
         },
       },
     },
