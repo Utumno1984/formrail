@@ -399,7 +399,8 @@ export const Locales: Story = {
   render: ({ onValueChange }) => (
     <div style={column}>
       {(['it-IT', 'de-DE', 'ja-JP', 'en-US'] as const).map((locale) => (
-        <div key={locale} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        // One column: at 16px a locale placeholder (DD/MM/YYYY) does not fit half of a 340px column.
+        <div key={locale} style={{ display: 'grid', gap: 8 }}>
           <Field label={`${locale}, empty`}>
             <DatePicker locale={locale} today={TODAY} onValueChange={onValueChange} />
           </Field>
