@@ -1,11 +1,11 @@
 import { act, createRef, useRef, useState, type ReactNode } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChangeEntry } from '../change-summary/types';
-import { RebaseNotice, type RebaseNoticeProps } from './RebaseNotice';
+import { RebaseNotice, snapListHeight, type RebaseNoticeProps } from './RebaseNotice';
 import type { RebaseConflict } from './types';
 
 afterEach(cleanup);
@@ -67,17 +67,17 @@ describe('<RebaseNotice />: rendering', () => {
     expect(live()).toHaveClass('rop-pro-rebase-notice__live');
   });
 
-  it('applied only: information tone, the count, no list of conflicts', () => {
+  it('applied only: information tone, the names of the fields, no list of conflicts', () => {
     render(<RebaseNotice {...props({ applied: [entry('status', 'Status'), entry('amount', 'Amount')] })} />);
     const node = strip()!;
-    expect(readText(node)).toBe('Information: This record was updated while you were editing.2 fields were updated.');
+    expect(readText(node)).toBe('Information: This record was updated while you were editing.Status and Amount were updated.');
     expect(within(node).queryByRole('list')).toBeNull();
     expect(node.querySelector('.text-rop-info')).not.toBeNull();
   });
 
-  it('one applied change is singular', () => {
+  it('one applied change names its field', () => {
     render(<RebaseNotice {...props({ applied: [entry('status', 'Status')] })} />);
-    expect(strip()).toHaveTextContent('1 field was updated.');
+    expect(strip()).toHaveTextContent('Status was updated.');
   });
 
   it('conflicts: warning tone, a named list, both values (formatted with locale/timeZone) and the two named choices', async () => {
@@ -186,6 +186,316 @@ describe('<RebaseNotice />: rendering', () => {
   });
 });
 
+describe('<RebaseNotice />: which fields were applied (#722)', () => {
+  const change = (path: string, label: string, before: unknown, after: unknown, missing: Partial<Pick<ChangeEntry, 'beforeMissing' | 'afterMissing'>> = {}): ChangeEntry => ({
+    ...entry(path, label),
+    before,
+    after,
+    beforeMissing: missing.beforeMissing ?? false,
+    afterMissing: missing.afterMissing ?? false,
+  });
+
+  it('the list of applied fields is a tab stop only when it measurably scrolls, never by the number of fields (no layout here: never)', () => {
+    for (const n of [4, 12, 13, 40]) {
+      const list = Array.from({ length: n }, (_, i) => entry(`f${i}`, `F${i}`));
+      const view = render(<RebaseNotice {...props({ applied: list })} />);
+      const ul = view.container.querySelector('ul.rop-pro-rebase-notice__applied')!;
+      expect(ul.querySelectorAll('li:not([aria-hidden])')).toHaveLength(n);
+      // The invisible probe item is a list item for the DOM only: hidden from the accessibility tree by aria-hidden alone.
+      expect(within(ul as HTMLElement).getAllByRole('listitem')).toHaveLength(n);
+      expect(within(ul as HTMLElement).getAllByRole('listitem', { hidden: true })).toHaveLength(n + 1);
+      expect(ul.hasAttribute('tabindex')).toBe(false);
+      expect(ul.hasAttribute('data-more')).toBe(false);
+      view.unmount();
+    }
+  });
+
+  describe('the cap is moved so that its edge cuts a row in half (snapListHeight)', () => {
+    // Rows of 57px every 69px (the default density): [0,57], [69,126], ...
+    const rows = (n: number, height = 57, pitch = 69): [number, number][] => Array.from({ length: n }, (_, i) => [i * pitch, i * pitch + height]);
+
+    it('nothing to snap when the content fits under the cap', () => {
+      expect(snapListHeight(rows(4), 400)).toBeNull();
+      expect(snapListHeight([], 400)).toBeNull();
+      expect(snapListHeight(rows(4), Number.NaN)).toBeNull();
+      expect(snapListHeight(rows(4), Infinity)).toBeNull();
+    });
+
+    it('a cap in the lower half of a row cuts through the middle of that row', () => {
+      // Row 4 spans [276, 333], its middle is 304.5.
+      expect(snapListHeight(rows(8), 320)).toBe(304.5);
+      expect(snapListHeight(rows(8), 304.5)).toBe(304.5);
+    });
+
+    it('a cap in the upper half of a row (or in the gap before it) cuts the previous row in half: never above the cap', () => {
+      expect(snapListHeight(rows(8), 280)).toBe(207 + 28.5);
+      expect(snapListHeight(rows(8), 340)).toBe(276 + 28.5);
+    });
+
+    it('a few pixels of overflow become half a row: the last row is cut in the middle', () => {
+      // 7 rows are 471px tall; a 469px cap would hide 2px of the last row.
+      const cut = snapListHeight(rows(7), 469)!;
+      expect(cut).toBe(414 + 28.5);
+      expect(471 - cut).toBeGreaterThanOrEqual(28);
+    });
+
+    it('rows of any height: wrapped labels and stacked values', () => {
+      const tall = rows(6, 101, 113);
+      const cut = snapListHeight(tall, 400)!;
+      const row = tall.find(([top, bottom]) => top < cut && bottom > cut)!;
+      expect(cut).toBe(row[0] + (row[1] - row[0]) / 2);
+      expect(cut).toBeLessThanOrEqual(400);
+    });
+
+    it('a single row taller than the cap keeps the cap: only when the FIRST row crosses it', () => {
+      expect(snapListHeight([[0, 300]], 200)).toBeNull();
+      expect(snapListHeight([[0, 300], [312, 612]], 100)).toBeNull();
+      expect(snapListHeight([[0, 300], [312, 612]], 299)).toBeNull();
+    });
+
+    it('a cap in the upper half of the second row, or in the gap after the first, cuts the first row in half', () => {
+      // The cut goes through row 0 (its middle, 50), not "nothing": the box would otherwise show a sliver of row 1.
+      expect(snapListHeight([[0, 100], [112, 300]], 120)).toBe(50);
+      expect(snapListHeight([[0, 100], [112, 300]], 105)).toBe(50);
+      expect(snapListHeight([[0, 100], [112, 300]], 100)).toBe(50);
+    });
+
+    it('content exactly as tall as the cap fits: nothing to cut', () => {
+      expect(snapListHeight(rows(4), 4 * 69 - 12)).toBeNull();
+      expect(snapListHeight(rows(4), 4 * 69 - 12 - 1)).not.toBeNull();
+    });
+  });
+
+  /** The layout jsdom does not have: rows of 57px every 69px under a 300px CSS cap, a scroll position, a clamp on measure. */
+  const SNAP_PROPERTY = '--_rop-pro-rebase-snap';
+  function layout(rowCount: number) {
+    const state = { rows: rowCount, scrollTop: 0, clamp: false };
+    const content = () => state.rows * 69 - 12;
+    const style = document.createElement('style');
+    style.textContent = '.rop-pro-rebase-notice__applied { max-height: 300px; }';
+    document.head.append(style);
+    const spies = [
+      vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(content),
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+        return Math.min(content(), parseFloat(this.style.getPropertyValue(SNAP_PROPERTY) || '300'));
+      }),
+      vi.spyOn(Element.prototype, 'scrollTop', 'get').mockImplementation(() => state.scrollTop),
+      vi.spyOn(Element.prototype, 'scrollTop', 'set').mockImplementation((value: number) => {
+        state.scrollTop = value;
+      }),
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const isRow = this.tagName === 'LI';
+        if (!isRow && state.clamp) state.scrollTop = 0; // the browser clamps the scroll position when the box changes size
+        const index = isRow ? Array.from(this.parentElement!.children).indexOf(this) : -1;
+        const top = index < 0 ? 0 : index * 69 - state.scrollTop;
+        const height = index < 0 ? content() : 57;
+        return { top, bottom: top + height, left: 0, right: 0, width: 0, height, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+      }),
+    ];
+    return {
+      state,
+      /** The CSS cap in px (the stylesheet of the real component says `min(var, 40dvh)`; jsdom has no layout, so a plain value). */
+      setCap: (px: number) => {
+        style.textContent = `.rop-pro-rebase-notice__applied { max-height: ${px}px; }`;
+      },
+      list: (view: { container: HTMLElement }) => view.container.querySelector<HTMLElement>('ul.rop-pro-rebase-notice__applied')!,
+      snap: (list: HTMLElement) => list.style.getPropertyValue(SNAP_PROPERTY),
+      restore: () => {
+        for (const spy of spies) spy.mockRestore();
+        style.remove();
+      },
+    };
+  }
+  const fields = (n: number) => Array.from({ length: n }, (_, i) => entry(`f${i}`, `F${i}`));
+
+  it('the list moves its height to the middle of a row and clears it when the content fits', () => {
+    const l = layout(8);
+    try {
+      const view = render(<RebaseNotice {...props({ applied: fields(8) })} />);
+      const list = l.list(view);
+      // Row 4 spans [276, 333] and crosses the 300px cap, its middle (304.5) is below it: the cut goes through row 3.
+      expect(l.snap(list)).toBe('235.5px');
+      // The fade covers the cut row only: from its top (207) to the edge (235.5).
+      expect(list.style.getPropertyValue('--_rop-pro-rebase-fit-fade')).toBe('28.5px');
+      expect(list.getAttribute('tabindex')).toBe('0');
+      // Fewer fields: the content fits under the CSS cap, the snap goes away.
+      l.state.rows = 4;
+      view.rerender(<RebaseNotice {...props({ applied: fields(4) })} />);
+      expect(l.snap(list)).toBe('');
+      expect(list.style.getPropertyValue('--_rop-pro-rebase-fit-fade')).toBe('');
+      expect(list.hasAttribute('tabindex')).toBe(false);
+    } finally {
+      l.restore();
+    }
+  });
+
+  it('a list that has been scrolled is measured in content coordinates (the scroll position is part of the origin)', () => {
+    const l = layout(8);
+    l.state.scrollTop = 100;
+    try {
+      const list = l.list(render(<RebaseNotice {...props({ applied: fields(8) })} />));
+      expect(l.snap(list)).toBe('235.5px');
+    } finally {
+      l.restore();
+    }
+  });
+
+  it('the scroll position is put back after a measure (the browser clamps it while the snap is off)', () => {
+    const l = layout(8);
+    l.state.scrollTop = 100;
+    l.state.clamp = true;
+    try {
+      render(<RebaseNotice {...props({ applied: fields(8) })} />);
+      expect(l.state.scrollTop).toBe(100);
+    } finally {
+      l.restore();
+    }
+  });
+
+  it('a window resize and the opening of the details measure again (the browsers without observers, and the cases they miss)', () => {
+    const l = layout(8);
+    l.setCap(1000);
+    try {
+      const view = render(<RebaseNotice {...props({ applied: fields(8) })} />);
+      const list = l.list(view);
+      expect(l.snap(list)).toBe('');
+      // The viewport got shorter: the CSS cap is lower than the content now.
+      l.setCap(300);
+      window.dispatchEvent(new Event('resize'));
+      expect(l.snap(list)).toBe('235.5px');
+      l.setCap(1000);
+      view.container.querySelector('details')!.dispatchEvent(new Event('toggle'));
+      expect(l.snap(list)).toBe('');
+    } finally {
+      l.restore();
+    }
+  });
+
+  it('a row without a label shows its path in the list, as the names in the sentence fall back to the count', () => {
+    const view = render(<RebaseNotice {...props({ applied: [entry('a', 'A'), entry('b', 'B'), entry('c', 'C'), entry('lines.1.qty', '')] })} />);
+    const rows = view.container.querySelectorAll('ul.rop-pro-rebase-notice__applied li:not([aria-hidden])');
+    expect(rows).toHaveLength(4);
+    expect(rows[3]!.querySelector('.rop-pro-rebase-notice__label')!.textContent).toBe('lines.1.qty');
+  });
+
+  it('the tab stop follows a content change that keeps the count and the box size (the observers on the content, not only on the box)', async () => {
+    let overflows = false;
+    const heights = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => (overflows ? 500 : 100));
+    const client = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100);
+    try {
+      const four = (suffix: string) => ['a', 'b', 'c', 'd'].map((id) => entry(id, `${id.toUpperCase()}${suffix}`));
+      const view = render(<RebaseNotice {...props({ applied: four('') })} />);
+      const list = () => view.container.querySelector('ul.rop-pro-rebase-notice__applied')!;
+      expect(list().hasAttribute('tabindex')).toBe(false);
+      overflows = true;
+      view.rerender(<RebaseNotice {...props({ applied: four(' (new text)') })} />);
+      await waitFor(() => expect(list().getAttribute('tabindex')).toBe('0'));
+      expect(list().hasAttribute('data-more')).toBe(true);
+    } finally {
+      heights.mockRestore();
+      client.mockRestore();
+    }
+  });
+
+  it('the list keeps its tab stop while it has the focus, and drops it on blur once it no longer overflows (blur reads the state; it does not snap again)', async () => {
+    let overflows = true;
+    const heights = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => (overflows ? 500 : 100));
+    const client = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100);
+    try {
+      const view = render(<RebaseNotice {...props({ applied: ['a', 'b', 'c', 'd'].map((id) => entry(id, id)) })} />);
+      const list = view.container.querySelector<HTMLElement>('ul.rop-pro-rebase-notice__applied')!;
+      await waitFor(() => expect(list.getAttribute('tabindex')).toBe('0'));
+      act(() => list.focus());
+      expect(document.activeElement).toBe(list);
+      overflows = false;
+      fireEvent.scroll(list);
+      expect(list.getAttribute('tabindex')).toBe('0');
+      expect(document.activeElement).toBe(list);
+      act(() => list.blur());
+      await waitFor(() => expect(list.hasAttribute('tabindex')).toBe(false));
+    } finally {
+      heights.mockRestore();
+      client.mockRestore();
+    }
+  });
+
+  it.each([
+    [['Price'], 'Price was updated.'],
+    [['Price', 'Stock'], 'Price and Stock were updated.'],
+    [['Price', 'Stock', 'Tax'], 'Price, Stock and Tax were updated.'],
+  ])('%j are named in the sentence, with no list', (names, sentence) => {
+    render(<RebaseNotice {...props({ applied: names.map((n) => entry(n, n)) })} />);
+    expect(readText(strip()!)).toBe(`Information: This record was updated while you were editing.${sentence}`);
+    expect(strip()!.querySelector('details')).toBeNull();
+    expect(live()).toHaveTextContent(`${sentence}`);
+  });
+
+  it('more than three: the count, and the fields in a list closed until opened, each with the value before and after', async () => {
+    const applied = [
+      change('a', 'Price', 10, 12),
+      change('b', 'Stock', 1, 2),
+      change('c', 'Tax', 'x', 'y'),
+      change('d', 'Note', null, ''),
+      change('e', 'Lines > Item 2 > Qty', 2, 3),
+    ];
+    render(<RebaseNotice {...props({ applied })} />);
+    const details = strip()!.querySelector('details')!;
+    expect(details).not.toHaveAttribute('open');
+    expect(within(details).getByText('5 fields were updated.').tagName).toBe('SUMMARY');
+    const rows = within(within(details).getByRole('list', { name: 'Updated fields', hidden: true })).getAllByRole('listitem', { hidden: true }).filter((li) => !li.hasAttribute('aria-hidden'));
+    expect(rows).toHaveLength(5);
+    expect(rows[0]).toHaveTextContent('Price Before: 10 Now: 12');
+    // `null` and `''` stay two different texts.
+    const [before, after] = Array.from(rows[3]!.querySelectorAll('.rop-pro-rebase-notice__side'), (n) => n.textContent!.replace(/^\w+:\s*/, ''));
+    expect(before).not.toBe('');
+    expect(after).not.toBe('');
+    expect(before).not.toBe(after);
+    // An array path is a readable label, not a technical id.
+    expect(rows[4]).toHaveTextContent('Lines > Item 2 > Qty Before: 2 Now: 3');
+    await userEvent.click(within(details).getByText('5 fields were updated.'));
+    expect(details).toHaveAttribute('open');
+  });
+
+  it('a side with no value reads "Removed"', () => {
+    const applied = [change('a', 'A', 1, undefined, { afterMissing: true }), entry('b', 'B'), entry('c', 'C'), entry('d', 'D')];
+    render(<RebaseNotice {...props({ applied })} />);
+    expect(strip()!.querySelector('details')).toHaveTextContent('A Before: 1 Now: Removed');
+  });
+
+  it('opening the list does not move the focus, and the summary is the only new tab stop before the list', async () => {
+    const applied = ['A', 'B', 'C', 'D'].map((n) => entry(n, n));
+    render(
+      <>
+        <input aria-label="Price" />
+        <RebaseNotice {...props({ applied })} />
+      </>,
+    );
+    const input = screen.getByRole('textbox', { name: 'Price' });
+    input.focus();
+    strip()!.querySelector('details')!.open = true;
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('conflicts only: no "0 fields were updated" text', () => {
+    render(<RebaseNotice {...props({ conflicts: [NOTES] })} />);
+    expect(strip()).not.toHaveTextContent(/updated\./);
+    expect(strip()!.querySelector('details')).toBeNull();
+  });
+
+  it('an entry without a label falls back to the count', () => {
+    render(<RebaseNotice {...props({ applied: [entry('a', ''), entry('b', 'B')] })} />);
+    expect(strip()).toHaveTextContent('2 fields were updated.');
+  });
+
+  it('replacing `labels.applied` alone keeps counting (backward compatible); `appliedFields` brings the names back', () => {
+    const applied = [entry('a', 'Price'), entry('b', 'Stock')];
+    const view = render(<RebaseNotice {...props({ applied, labels: { applied: (n) => `${n} changes` } })} />);
+    expect(strip()).toHaveTextContent('2 changes');
+    view.rerender(<RebaseNotice {...props({ applied, labels: { applied: (n) => `${n} changes`, appliedFields: (l) => `Changed: ${l.join('+')}` } })} />);
+    expect(strip()).toHaveTextContent('Changed: Price+Stock');
+  });
+});
+
 describe('<RebaseNotice />: announcement', () => {
   /**
    * The texts the live region had, one per commit that changed it (a change of its text is what a screen reader
@@ -211,7 +521,7 @@ describe('<RebaseNotice />: announcement', () => {
     // The same element as before the update: never a region created together with its message.
     expect(live()).toBe(region);
     expect(texts).toEqual([
-      'This record was updated while you were editing. 1 field was updated. 2 fields you edited were also changed on the server.',
+      'This record was updated while you were editing. Status was updated. 2 fields you edited were also changed on the server.',
     ]);
     // A conflict resolved (same `applied`), a re-render with a new conflicts array: nothing more.
     view.rerender(<RebaseNotice {...props({ applied, conflicts: [NOTES] })} />);
@@ -255,7 +565,7 @@ describe('<RebaseNotice />: announcement', () => {
     take();
     expect(texts.map((t) => t.trim())).toEqual([
       'This record was updated while you were editing. Applying server update after saving…',
-      'This record was updated while you were editing. 1 field was updated.',
+      'This record was updated while you were editing. Status was updated.',
     ]);
     stop();
   });
