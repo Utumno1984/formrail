@@ -138,6 +138,9 @@ function longDateFormatter(locale: string | undefined): (date: IsoDate) => strin
  * DatePicker: a text input in the locale's numeric format plus a button that opens a `Calendar` in
  * a popover. The value is a calendar date `YYYY-MM-DD`, like the Calendar's.
  *
+ * The typed input sets no `inputMode`: the locale format contains separators that the numeric keypad of
+ * iOS lacks. `inputMode` and `enterKeyHint` given by the consumer reach the input.
+ *
  * - Typing: the order and separator come from the locale (`en-US` `MM/DD/YYYY`, `it-IT`
  *   `DD/MM/YYYY`), shown as the placeholder. The text is committed when the focus leaves the input and on Enter: a valid date
  *   is reformatted; an ISO date (`2026-03-15`, e.g. pasted) is accepted in every locale; see
