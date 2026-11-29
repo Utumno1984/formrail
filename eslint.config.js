@@ -3,6 +3,12 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
+import { cssBaselineConfig } from './scripts/css-baseline-config.mjs';
+
+// The shared JS/TS configurations carry no `files` of their own: scoped to code files, so they do not run on the
+// stylesheets linted by the CSS language below (ticket #813).
+const CODE_FILES = ['**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts}'];
+const forCode = (config) => ({ ...config, files: config.files ?? CODE_FILES });
 
 export default tseslint.config(
   {
@@ -18,8 +24,8 @@ export default tseslint.config(
       '.tickets-draft/**',
     ],
   },
-  js.configs.recommended,
-  ...tseslint.configs.recommended,
+  forCode(js.configs.recommended),
+  ...tseslint.configs.recommended.map(forCode),
   {
     files: ['**/*.{js,jsx,ts,tsx}'],
     plugins: { 'react-hooks': reactHooks },
@@ -218,4 +224,8 @@ export default tseslint.config(
     languageOptions: { sourceType: 'commonjs' },
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
+  // Progressive-enhancement rule (spec §1.13.6, ticket #813): a CSS feature that is not Baseline "Widely
+  // available" is used only behind `@supports`, or through a reviewed entry of scripts/css-baseline.allowlist.mjs.
+  // Same configuration for the compiled CSS of every package (scripts/css-baseline.mjs, after the build).
+  cssBaselineConfig({ files: ['packages/*/src/**/*.css'] }),
 );

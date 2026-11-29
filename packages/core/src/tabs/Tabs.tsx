@@ -390,7 +390,7 @@ export const TabsList = /* @__PURE__ */ forwardRef<HTMLDivElement, TabsListProps
           focusable="false"
         >
           {/* Points at the hidden tabs: left for start in LTR, right for end in LTR, mirrored in RTL. */}
-          <path d={towardsRight ? 'M10 3L5 8l5 5' : 'M6 3l5 5-5 5'} />
+          <path d={towardsRight ? 'M10 3 5 8l5 5' : 'm6 3 5 5-5 5'} />
         </svg>
       </div>
     );

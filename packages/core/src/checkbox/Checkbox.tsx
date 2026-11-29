@@ -191,7 +191,7 @@ export const Checkbox = /* @__PURE__ */ forwardRef<HTMLInputElement, CheckboxPro
           focusable="false"
           className={cn(MARK, 'peer-[:checked:not(:indeterminate)]:block')}
         >
-          <path d="M5 12.5l5 5L19 7" />
+          <path d="m5 12.5 5 5L19 7" />
         </svg>
         <svg
           viewBox="0 0 24 24"

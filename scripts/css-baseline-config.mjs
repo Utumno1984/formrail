@@ -1,0 +1,302 @@
+// The CSS Baseline check (spec §1.13.6, "Progressive-enhancement rule"), shared by `npm run lint` (source CSS,
+// eslint.config.js) and scripts/css-baseline.mjs (the compiled CSS of every package): one configuration, so the
+// two cannot drift apart.
+//
+// `css/use-baseline` of `@eslint/css` with `available: "widely"`. Its Baseline data is a snapshot of the
+// `web-features` package taken when that `@eslint/css` version was released: the version pinned (exact) in
+// package.json and package-lock.json is the data version. Updating the data means bumping `@eslint/css`.
+//
+// `formrail-css/baseline-gaps` covers what `css/use-baseline` does not see, reusing its own code and data (no
+// second source of truth):
+//   1. declarations placed directly inside a conditional at-rule nested in a rule (`.a { @media (...) { x: y } }`),
+//      which is how Tailwind v4 compiles some utilities (`container`, the colour-opacity fallbacks), and the body of
+//      a Tailwind `@utility` in the sources: the upstream rule only checks `Rule > Block > Declaration`;
+//   2. functions and units nested inside another function (`min(20rem, 40dvh)`, `repeat(2, fit-content(1px))`):
+//      the upstream rule only checks the top-level parts of a value;
+//   3. vendor-prefixed names that the data does not know (`-webkit-line-clamp`, `::-webkit-scrollbar`): the
+//      upstream rule skips any unknown name, this rule reports it unless it is guarded or allowlisted;
+//   4. the `onlyIn` scope of an allowlisted function (`fit-content()` only in grid track lists).
+// Both rules honour `@supports`: a feature named in the condition of an enclosing `@supports` block is guarded,
+// except under `not` (the negative branch is the fallback, so it must use only Widely available features).
+import css from '@eslint/css';
+import { tailwind4 } from 'tailwind-csstree';
+import { CSS_BASELINE_ALLOWLIST } from './css-baseline.allowlist.mjs';
+
+const baseRule = css.rules['use-baseline'];
+
+// The data file of the pinned `@eslint/css`, read by file URL (it is not in the package `exports`). Same data the
+// rule itself imports; a version bump that moves it fails here, loudly, instead of silently checking nothing.
+const DATA_URL = new URL('./data/baseline-data.js', import.meta.resolve('@eslint/css'));
+export const baselineData = await import(DATA_URL.href);
+for (const key of ['properties', 'propertyValues', 'atRules', 'functions', 'selectors', 'mediaConditions']) {
+  if (!(baselineData[key] instanceof Map)) {
+    throw new Error(`@eslint/css: ${DATA_URL.href} has no "${key}" map. Review scripts/css-baseline-config.mjs after the upgrade.`);
+  }
+}
+
+const DECLARATION_HANDLER = 'Rule > Block > Declaration';
+const SUPPORTS_HANDLERS = [
+  'Atrule[name=/^supports$/i]',
+  'Atrule[name=/^supports$/i] > AtrulePrelude > Condition',
+  'Atrule[name=/^supports$/i]:exit',
+];
+// Conditional group rules that hold declarations when nested inside a style rule (CSS nesting).
+const NESTED_GROUP = 'Atrule[name=/^(media|supports|container|layer|scope|starting-style)$/i]';
+// A Tailwind `@utility` body (source CSS only: the build turns it into a style rule).
+const UTILITY = 'Atrule[name=/^utility$/i]';
+const VENDOR = /^-[a-z]+-/i;
+// Properties whose values are property names, not keywords: `-webkit-backdrop-filter` there names a property.
+const VALUES_ARE_PROPERTY_NAMES = new Set(['transition', 'transition-property', 'will-change']);
+
+/** Positive features of an `@supports` condition (a name after `not` is the fallback branch, never a guard). */
+function supportsGuards(condition) {
+  const guards = { properties: new Set(), selectors: new Set() };
+  const children = condition.children ?? [];
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i];
+    if (child.type === 'Identifier' && child.name.toLowerCase() === 'not') {
+      i++;
+      continue;
+    }
+    if (child.type === 'SupportsDeclaration') guards.properties.add(child.declaration.property.toLowerCase());
+    if (child.type === 'FeatureFunction' && child.feature.toLowerCase() === 'selector') {
+      for (const s of child.value.children ?? []) {
+        if (s.type === 'PseudoClassSelector' || s.type === 'PseudoElementSelector') guards.selectors.add(s.name.toLowerCase());
+      }
+    }
+  }
+  return guards;
+}
+
+/** Function and Dimension nodes nested inside a top-level function of a value (any depth). */
+function nestedValueParts(value) {
+  const found = [];
+  const visit = (node, depth) => {
+    if (depth > 0 && (node.type === 'Function' || node.type === 'Dimension')) found.push(node);
+    for (const child of node.children ?? []) visit(child, node.type === 'Function' ? depth + 1 : depth);
+  };
+  for (const child of value?.children ?? []) visit(child, 0);
+  return found;
+}
+
+/** Every Function node of a value, at any depth. */
+function allFunctions(value) {
+  const found = [];
+  const visit = (node) => {
+    if (node.type === 'Function') found.push(node);
+    for (const child of node.children ?? []) visit(child);
+  };
+  for (const child of value?.children ?? []) visit(child);
+  return found;
+}
+
+/** Every Identifier node of a value, at any depth (`var()` names are dashed idents, never vendor-prefixed). */
+function allIdentifiers(value) {
+  const found = [];
+  const visit = (node) => {
+    if (node.type === 'Identifier') found.push(node);
+    for (const child of node.children ?? []) visit(child);
+  };
+  for (const child of value?.children ?? []) visit(child);
+  return found;
+}
+
+const gapsSchema = {
+  type: 'object',
+  properties: {
+    useBaseline: { type: 'object' },
+    vendor: {
+      type: 'object',
+      properties: {
+        properties: { type: 'array', items: { type: 'string' } },
+        selectors: { type: 'array', items: { type: 'string' } },
+        values: { type: 'object', additionalProperties: { type: 'array', items: { type: 'string' } } },
+      },
+      additionalProperties: false,
+    },
+    onlyIn: { type: 'object', additionalProperties: { type: 'array', items: { type: 'string' } } },
+  },
+  additionalProperties: false,
+};
+
+const baselineGaps = {
+  meta: {
+    type: 'problem',
+    languages: ['css/css'],
+    docs: { description: 'What css/use-baseline does not check: nested at-rule declarations, nested functions, vendor prefixes, allowlist scope' },
+    schema: [gapsSchema],
+    messages: {
+      ...baseRule.meta.messages,
+      vendorProperty:
+        "Vendor-prefixed property '{{name}}' has no Baseline data: use the standard property, guard it with @supports, or allowlist it with a reason (scripts/css-baseline.allowlist.mjs).",
+      vendorValue:
+        "Vendor-prefixed value '{{name}}' of property '{{property}}' has no Baseline data: guard it with @supports or allowlist it with a reason (scripts/css-baseline.allowlist.mjs).",
+      vendorSelector:
+        "Vendor-prefixed selector '{{name}}' has no Baseline data: guard it with @supports selector(...) or allowlist it with a reason (scripts/css-baseline.allowlist.mjs).",
+      vendorName:
+        "Vendor-prefixed {{what}} '{{name}}' has no Baseline data: use the standard form or allowlist it with a reason (scripts/css-baseline.allowlist.mjs).",
+      outOfScope:
+        "Function '{{name}}' is allowlisted only in {{scope}}, not in '{{property}}' (scripts/css-baseline.allowlist.mjs).",
+    },
+  },
+  create(context) {
+    const options = context.options[0] ?? {};
+    const vendorProperties = new Set(options.vendor?.properties ?? []);
+    const vendorSelectors = new Set(options.vendor?.selectors ?? []);
+    const vendorValues = new Map(Object.entries(options.vendor?.values ?? {}).map(([p, v]) => [p, new Set(v)]));
+    const onlyIn = new Map(Object.entries(options.onlyIn ?? {}).map(([f, p]) => [f, new Set(p)]));
+
+    // The upstream rule, run on our behalf with the same options: its reports come out under this rule id.
+    let nestedPart = false;
+    const delegate = Object.create(context, {
+      options: { value: [{ ...baseRule.meta.defaultOptions[0], ...options.useBaseline }] },
+      report: {
+        value(descriptor) {
+          // While checking a nested part, the property itself was already checked with the whole declaration.
+          if (nestedPart && descriptor.messageId === 'notBaselineProperty') return;
+          context.report(descriptor);
+        },
+      },
+    });
+    const upstream = baseRule.create(delegate);
+    for (const key of [DECLARATION_HANDLER, ...SUPPORTS_HANDLERS]) {
+      if (typeof upstream[key] !== 'function') {
+        throw new Error(`@eslint/css use-baseline has no "${key}" handler: review scripts/css-baseline-config.mjs after the upgrade.`);
+      }
+    }
+    const checkDeclaration = upstream[DECLARATION_HANDLER];
+
+    const guards = [];
+    const guardedProperty = (name) => guards.some((g) => g.properties.has(name));
+    const guardedSelector = (name) => guards.some((g) => g.selectors.has(name));
+
+    function declaration(node, direct) {
+      const property = node.property.toLowerCase();
+      if (direct) checkDeclaration(node);
+      for (const part of nestedValueParts(node.value)) {
+        nestedPart = true;
+        try {
+          checkDeclaration({ ...node, value: { ...node.value, children: [part] } });
+        } finally {
+          nestedPart = false;
+        }
+      }
+      for (const fn of allFunctions(node.value)) {
+        const name = fn.name.toLowerCase();
+        const scope = onlyIn.get(name);
+        if (scope && !scope.has(property)) {
+          context.report({ loc: fn.loc, messageId: 'outOfScope', data: { name: `${fn.name}()`, scope: [...scope].join(', '), property } });
+        }
+        if (VENDOR.test(name) && !baselineData.functions.has(name)) {
+          context.report({ loc: fn.loc, messageId: 'vendorName', data: { what: 'function', name: `${fn.name}()` } });
+        }
+      }
+      if (property.startsWith('--')) return;
+      if (VENDOR.test(property) && !baselineData.properties.has(property)) {
+        if (!vendorProperties.has(property) && !guardedProperty(property)) {
+          context.report({ loc: node.loc, messageId: 'vendorProperty', data: { name: node.property } });
+        }
+        return;
+      }
+      if (VALUES_ARE_PROPERTY_NAMES.has(property)) return;
+      for (const id of allIdentifiers(node.value)) {
+        const value = id.name.toLowerCase();
+        if (!VENDOR.test(value) || baselineData.propertyValues.get(property)?.has(value)) continue;
+        if (vendorValues.get(property)?.has(value) || guardedProperty(property)) continue;
+        context.report({ loc: id.loc, messageId: 'vendorValue', data: { name: id.name, property: node.property } });
+      }
+    }
+
+    return {
+      'Atrule[name=/^supports$/i]'(node) {
+        upstream['Atrule[name=/^supports$/i]'](node);
+        guards.push({ properties: new Set(), selectors: new Set() });
+      },
+      'Atrule[name=/^supports$/i] > AtrulePrelude > Condition'(node) {
+        upstream['Atrule[name=/^supports$/i] > AtrulePrelude > Condition'](node);
+        const found = supportsGuards(node);
+        for (const name of found.properties) guards.at(-1).properties.add(name);
+        for (const name of found.selectors) guards.at(-1).selectors.add(name);
+      },
+      'Atrule[name=/^supports$/i]:exit'(node) {
+        upstream['Atrule[name=/^supports$/i]:exit'](node);
+        guards.pop();
+      },
+      'Rule > Block > Declaration'(node) {
+        declaration(node, false);
+      },
+      [`Rule ${NESTED_GROUP} > Block > Declaration, ${UTILITY} > Block > Declaration, ${UTILITY} ${NESTED_GROUP} > Block > Declaration`](node) {
+        declaration(node, true);
+      },
+      'PseudoClassSelector, PseudoElementSelector'(node) {
+        const name = node.name.toLowerCase();
+        if (!VENDOR.test(name) || baselineData.selectors.has(name)) return;
+        if (vendorSelectors.has(name) || guardedSelector(name)) return;
+        const prefix = node.type === 'PseudoElementSelector' ? '::' : ':';
+        context.report({ loc: node.loc, messageId: 'vendorSelector', data: { name: `${prefix}${node.name}` } });
+      },
+      Atrule(node) {
+        const name = node.name.toLowerCase();
+        if (VENDOR.test(name) && !baselineData.atRules.has(name)) {
+          context.report({ loc: node.loc, messageId: 'vendorName', data: { what: 'at-rule', name: `@${node.name}` } });
+        }
+      },
+      'Atrule[name=/^media$/i] Feature'(node) {
+        const name = node.name.toLowerCase();
+        if (VENDOR.test(name) && !baselineData.mediaConditions.has(name)) {
+          context.report({ loc: node.loc, messageId: 'vendorName', data: { what: 'media feature', name: node.name } });
+        }
+      },
+    };
+  },
+};
+
+export const formrailCssPlugin = { meta: { name: 'formrail-css' }, rules: { 'baseline-gaps': baselineGaps } };
+
+const STANDARD_KINDS = { atRule: 'allowAtRules', property: 'allowProperties', function: 'allowFunctions', selector: 'allowSelectors' };
+const VENDOR_KINDS = new Set(['vendorProperty', 'vendorValue', 'vendorSelector']);
+
+/** The options of the two rules for a list of allowlist entries. */
+export function ruleOptions(entries = CSS_BASELINE_ALLOWLIST) {
+  const useBaseline = { available: 'widely', allowAtRules: [], allowFunctions: [], allowProperties: [], allowSelectors: [], allowPropertyValues: {} };
+  const vendor = { properties: [], selectors: [], values: {} };
+  const onlyIn = {};
+  for (const entry of entries) {
+    if (STANDARD_KINDS[entry.kind]) useBaseline[STANDARD_KINDS[entry.kind]].push(entry.name);
+    else if (entry.kind === 'propertyValue') (useBaseline.allowPropertyValues[entry.property] ??= []).push(entry.name);
+    else if (entry.kind === 'vendorProperty') vendor.properties.push(entry.name);
+    else if (entry.kind === 'vendorSelector') vendor.selectors.push(entry.name);
+    else if (entry.kind === 'vendorValue') (vendor.values[entry.property] ??= []).push(entry.name);
+    else throw new Error(`css-baseline allowlist: unknown kind "${entry.kind}" for "${entry.name}"`);
+    if (entry.onlyIn) {
+      if (entry.kind !== 'function') throw new Error(`css-baseline allowlist: "onlyIn" is supported for functions only ("${entry.name}")`);
+      onlyIn[entry.name] = entry.onlyIn;
+    }
+  }
+  return { useBaseline, gaps: { useBaseline, vendor, onlyIn } };
+}
+
+export { VENDOR_KINDS };
+
+/**
+ * The flat-config block of the check, for the given files. `entries` defaults to the reviewed allowlist; the
+ * script passes `[]` to lint a probe without it.
+ */
+export function cssBaselineConfig({ files, entries = CSS_BASELINE_ALLOWLIST, tolerant = true }) {
+  const options = ruleOptions(entries);
+  return {
+    files,
+    plugins: { css, 'formrail-css': formrailCssPlugin },
+    language: 'css/css',
+    // Tailwind v4 syntax (@theme, @utility, @source, @custom-variant, @apply, --value(), ...) parsed as such.
+    // `tolerant` for the sources: what the Tailwind syntax still cannot read (`@keyframes` inside `@theme`,
+    // `@import ... theme(...)`, an `@apply` list with `@container` or an arbitrary `[prop:value]`) is kept as raw
+    // text instead of failing the file. Those parts end up in the compiled CSS, which scripts/css-baseline.mjs
+    // parses with `tolerant: false` (plain CSS: anything unreadable there is an error, never a silent skip).
+    languageOptions: { customSyntax: tailwind4, tolerant },
+    rules: {
+      'css/use-baseline': ['error', options.useBaseline],
+      'formrail-css/baseline-gaps': ['error', options.gaps],
+    },
+  };
+}

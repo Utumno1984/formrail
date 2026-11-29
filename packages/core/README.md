@@ -52,6 +52,13 @@ export function SupplierForm() {
 [Object Page](https://formrail.dev/storybook/?path=/docs/floorplans-object-page-layout--docs)
 (`ObjectPage`, `useObjectPageForm`, `useDirtyGuard`) documentation pages.
 
+## Browser support
+
+Everything a component needs to work uses only web platform features that are
+[Baseline Widely available](https://web.dev/baseline), that is supported in all major browsers for
+at least two and a half years. Newer features are used only as progressive enhancements, behind
+`@supports` or a feature detect: without them a component behaves the same, with less motion or polish.
+
 ## License
 
 [MIT](./LICENSE) © Daniele Ingusci
