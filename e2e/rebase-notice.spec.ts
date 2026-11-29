@@ -52,16 +52,26 @@ test.describe('Pro/RebaseNotice', () => {
     await expect(page.getByRole('list', { name: 'Updated fields' }).getByRole('listitem')).toHaveCount(6);
   });
 
-  test('six applied fields: all rows are visible, nothing scrolls, and the list is not a tab stop', async ({ page }) => {
+  test('six applied fields scroll under the default cap (20rem), with the cut inside a row', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1400 });
     await expectPlayToPass(page, 'pro-rebasenotice--many-applied');
+    const list = page.getByRole('list', { name: 'Updated fields' });
+    // 6 rows are about 390px, the default cap 20rem = 320px (the rem decides here: 40dvh of 1400 is 560px).
+    expect(await list.evaluate((el) => el.clientHeight)).toBeLessThanOrEqual(320);
+    await expectCutInsideARow(page, 6);
+  });
+
+  test('six applied fields with a cap of 30rem on a tall viewport: all rows are visible, nothing scrolls, and the list is not a tab stop', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    await gotoStory(page, 'pro-rebasenotice--many-applied');
+    await page.addStyleTag({ content: ':root { --rop-pro-rebase-applied-max-height: 30rem; }' });
     const list = page.getByRole('list', { name: 'Updated fields' });
     const rows = list.getByRole('listitem');
     await expect(rows).toHaveCount(6);
+    await expect.poll(() => list.evaluate((el) => el.scrollHeight > el.clientHeight + 1)).toBe(false);
     for (let i = 0; i < 6; i++) await expect(rows.nth(i)).toBeInViewport();
-    const metrics = await list.evaluate((el) => ({ scrolls: el.scrollHeight > el.clientHeight + 1, overflowY: getComputedStyle(el).overflowY }));
-    expect(metrics.scrolls).toBe(false);
-    // The cap now always applies (overflow auto): a list that fits simply has nothing to scroll.
-    expect(metrics.overflowY).toBe('auto');
+    // The cap always applies (overflow auto): a list that fits simply has nothing to scroll.
+    expect(await list.evaluate((el) => getComputedStyle(el).overflowY)).toBe('auto');
     await expect(list).not.toHaveAttribute('tabindex');
     await expect(list).not.toHaveAttribute('data-more');
   });
@@ -74,9 +84,9 @@ test.describe('Pro/RebaseNotice', () => {
     await expect(list).toHaveAttribute('data-more', '');
     expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight + 1)).toBe(true);
     expect(await list.evaluate((el) => getComputedStyle(el).maskImage)).toContain('linear-gradient');
-    // The cut is at or below the default cap (45rem) or 70% of the viewport, within one row pitch of it, and inside a row.
-    const cut = await list.evaluate((el) => ({ shown: el.clientHeight, cap: 45 * parseFloat(getComputedStyle(document.documentElement).fontSize), viewport: window.innerHeight }));
-    const limit = Math.min(cut.cap, cut.viewport * 0.7);
+    // The cut is at or below the default cap (20rem) or 40% of the viewport, within one row pitch of it, and inside a row.
+    const cut = await list.evaluate((el) => ({ shown: el.clientHeight, cap: 20 * parseFloat(getComputedStyle(document.documentElement).fontSize), viewport: window.innerHeight }));
+    const limit = Math.min(cut.cap, cut.viewport * 0.4);
     expect(cut.shown).toBeLessThanOrEqual(limit + 1);
     expect(cut.shown).toBeGreaterThan(limit - 70);
     await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
@@ -92,7 +102,8 @@ test.describe('Pro/RebaseNotice', () => {
     await expect(list).toHaveAttribute('data-more', '');
     const { shown, scroll } = await list.evaluate((el) => ({ shown: el.clientHeight, scroll: el.scrollHeight }));
     expect(scroll).toBeGreaterThan(shown);
-    expect(shown).toBeLessThanOrEqual(667 * 0.7 + 1);
+    // 40dvh of 667 is 267px, less than 20rem: the viewport decides here.
+    expect(shown).toBeLessThanOrEqual(667 * 0.4 + 1);
   });
 
   test('twelve fields on a tall viewport (1280x1400): the cut falls visibly inside a row, never a few pixels short of a row end', async ({ page }) => {
@@ -144,13 +155,13 @@ test.describe('Pro/RebaseNotice', () => {
     await expect(list).toHaveAttribute('data-more', '');
   };
 
-  test('seven fields on 1366x652: the 70dvh cap would hide a few pixels, the cut goes through the middle of a row', async ({ page }) => {
+  test('seven fields on 1366x652 (40dvh = 261px decides): the cut goes through the middle of a row', async ({ page }) => {
     await page.setViewportSize({ width: 1366, height: 652 });
     await gotoStory(page, 'pro-rebasenotice--seven-applied');
     await expectCutInsideARow(page, 7);
   });
 
-  test('ten fields on 1280x945: the cut goes through the middle of a row', async ({ page }) => {
+  test('ten fields on 1280x945 (20rem = 320px decides): the cut goes through the middle of a row', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 945 });
     await gotoStory(page, 'pro-rebasenotice--ten-applied');
     await expectCutInsideARow(page, 10);
@@ -165,20 +176,25 @@ test.describe('Pro/RebaseNotice', () => {
     await expectCutInsideARow(page, 9);
   });
 
-  test('the cut follows a viewport resize: still inside a row, and no scroll once everything fits', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+  test('the cut follows a viewport resize (40dvh decides at each size): still inside a row, growing and shrinking with it', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 600 });
     await gotoStory(page, 'pro-rebasenotice--ten-applied');
-    await expectCutInsideARow(page, 10);
-    await page.setViewportSize({ width: 1280, height: 1400 });
     const list = page.getByRole('list', { name: 'Updated fields' });
-    await expect.poll(() => list.evaluate((el) => el.scrollHeight > el.clientHeight + 1)).toBe(false);
-    await expect.poll(() => list.evaluate((el) => (el as HTMLElement).style.maxHeight)).toBe('');
-    await expect(list).not.toHaveAttribute('tabindex');
+    await expectCutInsideARow(page, 10);
+    const small = await list.evaluate((el) => el.clientHeight);
+    expect(small).toBeLessThanOrEqual(600 * 0.4 + 1);
+    await page.setViewportSize({ width: 1280, height: 780 });
+    await expect.poll(() => list.evaluate((el) => el.clientHeight)).toBeGreaterThan(small);
+    await expectCutInsideARow(page, 10);
+    await page.setViewportSize({ width: 1280, height: 420 });
+    await expect.poll(() => list.evaluate((el) => el.clientHeight)).toBeLessThan(small);
+    await expectCutInsideARow(page, 10);
   });
 
   test('the list keeps the focus when it stops scrolling under it, and loses the tab stop on blur', async ({ page }) => {
     // Only the custom property changes (no viewport change): a cap that goes UP must be noticed by the list.
-    await page.setViewportSize({ width: 1280, height: 1400 });
+    // 3000px tall: 40dvh is 1200px, so the 20rem default decides, and a 1000rem value is limited by the viewport to 1200px.
+    await page.setViewportSize({ width: 1280, height: 3000 });
     await gotoStory(page, 'pro-rebasenotice--twelve-applied');
     const list = page.getByRole('list', { name: 'Updated fields' });
     await expect(list).toHaveAttribute('tabindex', '0');
@@ -197,21 +213,21 @@ test.describe('Pro/RebaseNotice', () => {
     await page.setViewportSize({ width: 1280, height: 945 });
     await gotoStory(page, 'pro-rebasenotice--ten-applied');
     await expectCutInsideARow(page, 10);
-    await page.addStyleTag({ content: ':root { --rop-pro-rebase-applied-max-height: 20rem; }' });
+    await page.addStyleTag({ content: ':root { --rop-pro-rebase-applied-max-height: 12rem; }' });
     const list = page.getByRole('list', { name: 'Updated fields' });
-    await expect.poll(() => list.evaluate((el) => el.clientHeight)).toBeLessThanOrEqual(320);
+    await expect.poll(() => list.evaluate((el) => el.clientHeight)).toBeLessThanOrEqual(192);
     await expectCutInsideARow(page, 10);
   });
 
   test('a higher cap (only the custom property changes) is noticed: the list grows, and stops scrolling when it fits', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 1400 });
+    // 3000px tall: 40dvh is 1200px, the custom property decides until the content (about 800px) fits under it.
+    await page.setViewportSize({ width: 1280, height: 3000 });
     await gotoStory(page, 'pro-rebasenotice--twelve-applied');
     const list = page.getByRole('list', { name: 'Updated fields' });
     await expectCutInsideARow(page, 12);
     const before = await list.evaluate((el) => el.clientHeight);
+    expect(before).toBeLessThanOrEqual(320);
     await page.addStyleTag({ content: ':root { --rop-pro-rebase-applied-max-height: 30rem; }' });
-    await expect.poll(() => list.evaluate((el) => el.clientHeight)).toBeLessThan(before);
-    await page.addStyleTag({ content: ':root { --rop-pro-rebase-applied-max-height: 50rem; }' });
     await expect.poll(() => list.evaluate((el) => el.clientHeight)).toBeGreaterThan(before);
     await expectCutInsideARow(page, 12);
     await page.addStyleTag({ content: ':root { --rop-pro-rebase-applied-max-height: 1000rem; }' });

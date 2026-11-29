@@ -175,7 +175,7 @@ export const FourApplied: Story = {
   },
 };
 
-/** Twelve fields: the height cap applies whatever the number of fields; whether the list scrolls depends on the height available (a short viewport, or the 45rem cap). */
+/** Twelve fields: the height cap applies whatever the number of fields; whether the list scrolls depends on the height available (the 20rem cap, or 40% of a short viewport). */
 export const TwelveApplied: Story = {
   args: {
     conflicts: [],
@@ -210,13 +210,13 @@ const openAndCount = (n: number) => async ({ canvasElement }: { canvasElement: H
   }
 };
 
-/** Seven fields: on a short wide screen (1366x652) the 70dvh cap would hide a few pixels of the last row; the cap moves to the middle of a row. */
+/** Seven fields: on a short wide screen (1366x652) the cap is 40dvh; the list scrolls and its edge cuts a row in half. */
 export const SevenApplied: Story = {
   args: { conflicts: [], applied: Array.from({ length: 7 }, (_, i) => applied(`field${i + 1}`, `Field ${i + 1}`, i, i + 1)) },
   play: openAndCount(7),
 };
 
-/** Ten fields: at 1280x945 the 70dvh cap would hide a few pixels of the last row; the cap moves to the middle of a row. */
+/** Ten fields: at 1280x945 the 20rem cap decides; the list scrolls and its edge cuts a row in half. */
 export const TenApplied: Story = {
   args: { conflicts: [], applied: Array.from({ length: 10 }, (_, i) => applied(`field${i + 1}`, `Field ${i + 1}`, i, i + 1)) },
   play: openAndCount(10),

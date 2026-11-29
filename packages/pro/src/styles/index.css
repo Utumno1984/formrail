@@ -252,7 +252,7 @@
   .rop-pro-rebase-notice__applied-ring {
     @apply relative mt-2 min-w-0;
     /* The CSS cap of the list: the one place it is written. The list is never taller than this. */
-    --_rop-pro-rebase-cap: min(var(--rop-pro-rebase-applied-max-height, 45rem), 70dvh);
+    --_rop-pro-rebase-cap: min(var(--rop-pro-rebase-applied-max-height, 20rem), 40dvh);
 
     &:has(> .rop-pro-rebase-notice__applied:focus-visible) {
       outline: 2px solid var(--color-rop-primary);
@@ -274,7 +274,7 @@
   }
 
   /* The list is always capped, whatever the number of fields; a list that fits is not affected. The cap is the CSS cap
-     (`min(--rop-pro-rebase-applied-max-height, 70dvh)`, 45rem by default). When the content is taller the list scrolls
+     (`min(--rop-pro-rebase-applied-max-height, 40dvh)`, 20rem by default). When the content is taller the list scrolls
      on its own, with a fade while rows are hidden, and RebaseNotice.tsx sets `--_rop-pro-rebase-snap` so that the edge
      cuts a row in half; the snap is clamped to the CSS cap here, so the list is never taller than it, and a lower cap
      applies at once. `none` is not valid inside min(): to lift the cap, set the public property to a large value.

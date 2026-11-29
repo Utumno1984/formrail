@@ -191,7 +191,7 @@ const cancelFrame = (id: number): void => (typeof cancelAnimationFrame === 'func
 
 /**
  * The list of applied fields. Its height is capped by the stylesheet at `min(--rop-pro-rebase-applied-max-height,
- * 70dvh)` (the CSS cap), whatever the number of fields; a list that fits is not affected. When the content is taller
+ * 40dvh)` (the CSS cap), whatever the number of fields; a list that fits is not affected. When the content is taller
  * than the CSS cap the list scrolls on its own, and its height is moved down to the middle of a row (the custom
  * property `--_rop-pro-rebase-snap`, which the stylesheet clamps to the CSS cap: the list is never taller than it, so
  * a lower cap takes effect at once, whatever the row height: wrapped labels, stacked Before/Now, coarse pointer). The
@@ -215,7 +215,7 @@ const cancelFrame = (id: number): void => (typeof cancelAnimationFrame === 'func
  * below (the stylesheet fades the bottom).
  *
  * Custom properties (set them on the notice or any ancestor):
- * - `--rop-pro-rebase-applied-max-height` (default `45rem`): the height cap, itself limited to 70dvh; the edge is then
+ * - `--rop-pro-rebase-applied-max-height` (default `20rem`, about 4 to 5 rows): the height cap, itself limited to 40dvh; the edge is then
  *   moved up to the middle of a row. `none` is not valid inside `min()`: to lift the cap use a large value, such as
  *   `1000rem`.
  * - `--rop-pro-rebase-applied-fade`: the height of the fade at the bottom while rows are hidden. Without a value the
@@ -469,12 +469,12 @@ function reveal(active: HTMLElement, container: Element): void {
  * notice itself (focusable from script only). A callback that moves the focus itself wins.
  *
  * **The list of applied fields** (more than three): closed until opened, and its height is always capped at the CSS
- * cap, `min(--rop-pro-rebase-applied-max-height, 70dvh)`, whatever the number of fields; a list that fits is not
+ * cap, `min(--rop-pro-rebase-applied-max-height, 40dvh)`, whatever the number of fields; a list that fits is not
  * affected. When it is taller it scrolls on its own, its height is moved down to the middle of a row (never above the
  * CSS cap; when even the first row is taller than the cap there is nothing to cut in half and the cap stays), it fades
  * at the bottom, and it is a tab stop only while it scrolls or holds the focus. Custom properties, set on the notice
  * or any ancestor:
- * - `--rop-pro-rebase-applied-max-height`, default `45rem`: the cap. `none` is not valid inside `min()`: to lift the
+ * - `--rop-pro-rebase-applied-max-height`, default `20rem`: the cap. `none` is not valid inside `min()`: to lift the
  *   cap use a large value, such as `1000rem`.
  * - `--rop-pro-rebase-applied-fade`, default the height of the cut row (measured; `4.5rem` when there is no row to cut
  *   in half): the height of the fade, over the cut row only so the whole rows above stay at full contrast. A value you

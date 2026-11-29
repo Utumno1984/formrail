@@ -291,7 +291,7 @@ describe('<RebaseNotice />: which fields were applied (#722)', () => {
     ];
     return {
       state,
-      /** The CSS cap in px (the stylesheet of the real component says `min(var, 70dvh)`; jsdom has no layout, so a plain value). */
+      /** The CSS cap in px (the stylesheet of the real component says `min(var, 40dvh)`; jsdom has no layout, so a plain value). */
       setCap: (px: number) => {
         style.textContent = `.rop-pro-rebase-notice__applied { max-height: ${px}px; }`;
       },
