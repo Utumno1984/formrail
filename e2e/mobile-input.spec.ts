@@ -11,11 +11,11 @@ const CONTROLS = 'input:not([type=hidden]):not([type=checkbox]):not([type=radio]
 const STORIES = [
   'forms-input--looks',
   'forms-textarea--looks',
-  'forms-number-input--quantity',
+  'forms-numberinput--quantity',
   'forms-select--base',
   'forms-combobox--base',
-  'forms-multi-select--chips',
-  'forms-date-picker--example',
+  'forms-multiselect--chips',
+  'forms-datepicker--example',
 ];
 
 const fontSize = (el: Locator) => el.evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
@@ -107,14 +107,20 @@ test.describe('control height does not change with the text size', () => {
     ['forms-input--looks', 'textbox', 'Size md (default)'],
     ['forms-input--looks', 'textbox', 'Size sm'],
     ['forms-select--base', 'combobox', ''],
-    ['forms-number-input--quantity', 'spinbutton', ''],
+    ['forms-numberinput--quantity', 'spinbutton', ''],
   ];
 
   for (const [id, role, name] of GEOMETRY) {
     test(`${id} ${role} ${name}: same box at 375 px and at 1280 px`, async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 800 });
       await expectPlayToPass(page, id);
-      const target = () => (name ? page.getByRole(role as 'textbox', { name }) : page.getByRole(role as 'textbox').first());
+      // The Select's play leaves its list open, which hides the page from the role queries: use CSS there.
+      const target = () =>
+        role === 'combobox'
+          ? page.locator('[role="combobox"]').first()
+          : name
+            ? page.getByRole(role as 'textbox', { name })
+            : page.getByRole(role as 'textbox').first();
       const wide = await height(target());
       await page.setViewportSize(MOBILE_VIEWPORT);
       expect(Math.abs((await height(target())) - wide)).toBeLessThanOrEqual(0.5);
