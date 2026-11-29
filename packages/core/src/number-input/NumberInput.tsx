@@ -90,7 +90,7 @@ export interface NumberInputProps extends Omit<
 
 // Same box as Input (32px / 36px), with the end padding reserving the two 24px stepper buttons.
 const INPUT =
-  'block max-w-full min-w-0 rounded-rop-md border border-rop-border bg-rop-surface ps-3 pe-[3.75rem] font-rop-sans text-rop-control text-rop-text ' +
+  'block max-w-full min-w-0 rounded-rop-md border border-rop-border bg-rop-surface ps-3 pe-[3.75rem] font-rop-sans text-rop-control-responsive text-rop-text ' +
   'placeholder:text-rop-text-muted focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-2 ' +
   'read-only:bg-rop-readonly-surface read-only:not-disabled:border-dashed disabled:cursor-not-allowed disabled:opacity-50';
 const SIZE_CLASS: Record<NumberInputSize, string> = {

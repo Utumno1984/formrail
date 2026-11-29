@@ -74,6 +74,30 @@ describe('a Tailwind v4 consumer (theme.css + @source), requires a prior build',
     expect(css).toMatch(/\{ background-color: var\(--color-rop-primary-hover\); \}/);
   });
 
+  it('control text size: a consumer `@theme` override of both tokens reaches the utility, on every screen', () => {
+    const css = squash(compile('override-control.css'));
+    // Declared once each, with the consumer's value: the library never redefines them under a media query
+    // (inside a layer that would beat the consumer's `@theme` on a phone or a touch screen).
+    expect(css.match(/--text-rop-control: [^;]*;/g)).toEqual(['--text-rop-control: 1.25rem;']);
+    expect(css.match(/--text-rop-control-touch: [^;]*;/g)).toEqual(['--text-rop-control-touch: 1.5rem;']);
+    expect(css).toMatch(
+      /\.text-rop-control-responsive \{[^}]*font-size: var\(--text-rop-control\);[^}]*@media \(max-width: 767\.98px\), \(pointer: coarse\) \{ font-size: var\(--text-rop-control-touch\); \}/,
+    );
+    // The line height is fixed: no token of the touch size carries one.
+    expect(css).toContain('line-height: var(--text-rop-control--line-height)');
+  });
+
+  it('control text size: the compiled styles.css declares each token once, in the theme layer, outside any media query', () => {
+    const css = readFileSync(join(packageDir, 'dist/styles.css'), 'utf8');
+    for (const name of ['--text-rop-control', '--text-rop-control-touch']) {
+      const declarations = css.match(new RegExp(`${name}:`, 'g')) ?? [];
+      expect(declarations, name).toHaveLength(1);
+    }
+    const theme = /@layer rop\.theme \{[\s\S]*?\n\}/.exec(css)?.[0] ?? '';
+    expect(theme).toContain('--text-rop-control: 0.875rem;');
+    expect(theme).toContain('--text-rop-control-touch: 1rem;');
+  });
+
   it('importing styles.css on top of theme.css is unsupported (duplication) but does not crash', () => {
     const css = compile('both.css');
     expect(css).toContain('.z-rop-popover');

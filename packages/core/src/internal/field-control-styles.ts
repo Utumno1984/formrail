@@ -13,6 +13,6 @@ export const CONTROL_INVALID = 'aria-invalid:border-rop-error';
 // focus indicator is the same arbitrary declaration as in Button. Vertical padding is the caller's.
 /** Shared box of `Input` and `Textarea`: border, radius, horizontal padding, type, focus ring, read-only look. */
 export const TEXT_CONTROL_BOX =
-  'block max-w-full min-w-0 rounded-rop-md border border-rop-border bg-rop-surface px-3 font-rop-sans text-rop-control text-rop-text ' +
+  'block max-w-full min-w-0 rounded-rop-md border border-rop-border bg-rop-surface px-3 font-rop-sans text-rop-control-responsive text-rop-text ' +
   'placeholder:text-rop-text-muted focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-2 ' +
   'read-only:bg-rop-readonly-surface read-only:not-disabled:border-dashed disabled:cursor-not-allowed disabled:opacity-50';

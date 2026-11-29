@@ -11,7 +11,7 @@
  */
 export const MULTI_SELECT_BOX =
   'flex min-w-0 max-w-full cursor-text flex-wrap items-center gap-1 rounded-rop-md border border-rop-border bg-rop-surface px-3 ' +
-  'font-rop-sans text-rop-control text-rop-text has-[input:focus-visible]:[outline:2px_solid_var(--color-rop-primary)] has-[input:focus-visible]:outline-offset-2 ' +
+  'font-rop-sans text-rop-control-responsive text-rop-text has-[input:focus-visible]:[outline:2px_solid_var(--color-rop-primary)] has-[input:focus-visible]:outline-offset-2 ' +
   'data-[readonly]:bg-rop-readonly-surface data-[readonly]:not-data-[disabled]:border-dashed data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 ' +
   'data-[invalid]:border-rop-error';
 
@@ -22,7 +22,7 @@ export const MULTI_SELECT_SIZE = {
 
 /** The text input inside the box: no box of its own, it takes the rest of the last row (at least 4rem). */
 export const MULTI_SELECT_INPUT =
-  'm-0 block min-w-16 max-w-full grow basis-16 border-0 bg-transparent p-0 font-rop-sans text-rop-control text-rop-text outline-none ' +
+  'm-0 block min-w-16 max-w-full grow basis-16 border-0 bg-transparent p-0 font-rop-sans text-rop-control-responsive text-rop-text outline-none ' +
   'placeholder:text-rop-text-muted disabled:cursor-not-allowed';
 
 /**

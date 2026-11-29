@@ -73,14 +73,20 @@ describe('control text token (#808)', () => {
     ['Combobox', COMBOBOX_INPUT],
     ['MultiSelect box', MULTI_SELECT_BOX],
     ['MultiSelect input', MULTI_SELECT_INPUT],
-  ])('%s uses text-rop-control, not text-rop-body', (_name, classes) => {
-    expect(classes).toContain('text-rop-control');
+  ])('%s uses text-rop-control-responsive, not text-rop-body', (_name, classes) => {
+    expect(classes).toContain('text-rop-control-responsive');
     expect(classes).not.toContain('text-rop-body');
+  });
+
+  it('the responsive size is a font size to cn: it keeps a text color and yields to another size', () => {
+    expect(cn('text-rop-control-responsive', 'text-rop-error')).toBe('text-rop-control-responsive text-rop-error');
+    expect(cn('text-rop-control-responsive', 'text-rop-title-md')).toBe('text-rop-title-md');
+    expect(cn('text-rop-control-responsive', 'text-rop-control-touch')).toBe('text-rop-control-touch');
   });
 
   it('a consumer text size still wins over the token (tailwind-merge)', () => {
     const merged = cn(TEXT_CONTROL_BOX, 'text-lg');
-    expect(merged).not.toContain('text-rop-control');
+    expect(merged).not.toContain('text-rop-control-responsive');
     expect(merged).toContain('text-lg');
   });
 });

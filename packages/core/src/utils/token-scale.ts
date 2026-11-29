@@ -11,6 +11,8 @@ export type TokenScale = Record<TokenGroup, string[]>;
 // `--text-rop-body--line-height` are not tokens of their own and are skipped.
 const TOKEN_RE = /--(color|text|font|radius|z-index)-(rop)-([a-z0-9-]+)\s*:/g;
 
+const UTILITY_TEXT_RE = /@utility\s+text-rop-([a-z0-9-]+)\s*\{/g;
+
 /** The CSS source without its comments. */
 export function stripComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -27,6 +29,11 @@ export function parseTokenScale(css: string): TokenScale {
     if (name.includes('--')) continue;
     const key = `${namespace}-${name}`;
     if (!scale[group].includes(key)) scale[group].push(key);
+  }
+  // A font-size utility written by hand (`@utility text-rop-<name>`): not a token, but a size all the same.
+  for (const match of stripComments(css).matchAll(UTILITY_TEXT_RE)) {
+    const key = `rop-${match[1]}`;
+    if (!scale.text.includes(key)) scale.text.push(key);
   }
   return scale;
 }

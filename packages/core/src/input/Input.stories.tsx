@@ -57,6 +57,8 @@ const meta: Meta<DemoArgs> = {
           '| Filters and searches | `Input type="search"` | `search` |',
           '',
           '`enterKeyHint` labels the action key: `next` inside a form, `done` on the last field, `search` for filters (the List Report search already sets it). `DatePicker` sets no `inputMode`: the locale format has separators that the numeric keypad of iOS lacks.',
+          '',
+          'The 16 px size follows the primary pointer: a hybrid laptop (`pointer: fine` with `any-pointer: coarse`) stays at 14 px, by decision, like the hover rules (`rop-hover`). Both sizes are tokens (`--text-rop-control`, `--text-rop-control-touch`, see Theming).',
         ].join('\n'),
       },
     },

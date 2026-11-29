@@ -1,0 +1,9 @@
+@import 'tailwindcss';
+@import '@formrail/core/theme.css';
+/* The consumer sets both control text sizes with `@theme`. */
+@theme {
+  --text-rop-control: 1.25rem;
+  --text-rop-control-touch: 1.5rem;
+}
+@source '../../../dist';
+@source './src';

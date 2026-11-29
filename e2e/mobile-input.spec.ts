@@ -136,3 +136,30 @@ test.describe('control height does not change with the text size', () => {
     expect(Math.abs((await height(target())) - wide)).toBeLessThanOrEqual(0.5);
   });
 });
+
+test.describe('a consumer override of the tokens (mode a: un-layered CSS over styles.css)', () => {
+  const OVERRIDE = ':root { --text-rop-control: 1.25rem; --text-rop-control-touch: 1.5rem; }';
+
+  test('wins on desktop (--text-rop-control) and on a phone (--text-rop-control-touch)', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expectPlayToPass(page, 'forms-input--looks');
+    await page.addStyleTag({ content: OVERRIDE });
+    const input = page.getByRole('textbox', { name: 'Size sm' });
+    expect(await fontSize(input)).toBe(20);
+    await page.setViewportSize(MOBILE_VIEWPORT);
+    expect(await fontSize(input)).toBe(24);
+  });
+
+});
+
+test.describe('a consumer override of the tokens on a wide touch screen', () => {
+  test.use({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true });
+
+  test('the touch token wins, and the line height stays 20 px', async ({ page }) => {
+    await expectPlayToPass(page, 'forms-input--looks');
+    await page.addStyleTag({ content: ':root { --text-rop-control: 1.25rem; --text-rop-control-touch: 1.5rem; }' });
+    const input = page.getByRole('textbox', { name: 'Size sm' });
+    expect(await fontSize(input)).toBe(24);
+    expect(await input.evaluate((node) => getComputedStyle(node).lineHeight)).toBe('20px');
+  });
+});
