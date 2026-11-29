@@ -557,8 +557,12 @@ in a reviewed PR (the CI result never changes on its own when new data is publis
 same, only with less motion or less polish:
 - in CSS, inside an `@supports` block that tests that same feature (in a Tailwind class string, the
   `supports-[...]:` variant). The negative branch of `@supports not (...)` is the fallback and uses only Widely
-  available features. In `@supports (a) and (b)` both count as guarded. A proxy test (one feature guarding
-  another, such as `@supports (transition-behavior: allow-discrete)` around `@starting-style`) is not a guard;
+  available features. In `@supports (a) and (b)` both count as guarded; `@supports (a) or (b)` is not a guard
+  (either feature may be missing while the block applies) and is reported, except around custom properties only,
+  which guard nothing (Tailwind's own `@layer properties` block). A proxy test (one feature guarding another, such
+  as `@supports (transition-behavior: allow-discrete)` around `@starting-style`, or `@supports (display: grid)`
+  around `display: -webkit-box`) is not a guard: a vendor value is guarded only by a test of that same value on
+  that same property;
 - in JS, through a feature detect in the single module introduced by the JS check ticket (a separate ticket that
   depends on this one), never an inline `'x' in document` scattered in components.
 
@@ -579,28 +583,38 @@ build output is not post-processed.
 **Interoperable forms the data does not see.** When the data marks a feature as not Widely available because it
 tracks a different form of it, while the form used works in every major engine for years, the entry goes in list
 `interoperable`, scoped as narrowly as possible: `fit-content()` only in grid track lists (part of CSS Grid; the
-data tracks `width: fit-content(...)`), and the `-webkit-line-clamp` trio that Tailwind emits for `line-clamp-*`.
+data tracks `width: fit-content(...)`), and the `-webkit-line-clamp` trio that Tailwind emits for `line-clamp-*`
+(`-webkit-line-clamp` and `-webkit-box-orient` only in a rule that also sets `display: -webkit-box`, the only place
+where they have an effect).
 
 **Self-emptying allowlist.** Every entry has a probe snippet. `scripts/css-baseline.mjs` lints it without the
 list: an entry whose probe is no longer reported is now Widely available and fails the check until it is removed;
 an entry used by no source or compiled stylesheet fails too. The list can only shrink.
 
 **The automatic check.**
-- `npm run lint` runs `css/use-baseline` of `@eslint/css` (`available: "widely"`) on `packages/*/src/**/*.css`,
-  with the Tailwind v4 syntax parsed by `tailwind-csstree`.
+- `npm run lint` runs `css/use-baseline` of `@eslint/css` (`available: "widely"`) on `packages/*/src/**/*.css`
+  and on `site-root/**/*.css` (the published landing page), with the Tailwind v4 syntax parsed by
+  `tailwind-csstree`. Each report says what to do: `@supports` or a reviewed allowlist entry.
 - `node scripts/css-baseline.mjs` (CI `build` job, end of `npm run check`) runs the same configuration on the
   **compiled** CSS of every package, so the Tailwind classes written in `.tsx` and `*-styles.ts` files are checked
   too, and prints the file, the feature and the source file of the class.
 - A companion rule, `formrail-css/baseline-gaps` (`scripts/css-baseline-config.mjs`), covers what the upstream
   rule does not check: declarations placed directly in an at-rule nested inside a rule (Tailwind emits
   `.x { @supports (...) { ... } }` and `.container { @media (...) { ... } }`), the body of a Tailwind
-  `@utility`, functions nested inside another function (`min(10rem, anchor-size(width))`), vendor-prefixed
-  names the data does not know (reported, never allowed silently), and the scope of a scoped entry.
-- Known limits: the value of a custom property is not parsed (`--x: anchor(...)` is seen only where it is used,
-  and then only as `var(--x)`); `@supports (a) or (b)` counts both features as guarded; in the sources, what the
-  Tailwind syntax cannot read (`@keyframes` inside `@theme`, `@import ... theme(...)`, an `@apply` list with
-  `@container` or an arbitrary `[prop:value]`) is recovered as raw text, and is checked in the compiled CSS,
-  which is parsed strictly.
+  `@utility`, functions nested inside another function (`min(10rem, anchor-size(width))`), the value of a custom
+  property and the fallback of `var()` (raw text for the parser, parsed again: `--x: light-dark(red, blue)`,
+  `var(--w, anchor-size(width))`; a guard of a custom property, `@supports (--x: ...)`, tests nothing),
+  `@supports ... or ...`, vendor-prefixed names the data does not know (reported, never allowed silently), and
+  the scope of a scoped entry.
+- Out of the check, by design or as a declared limit:
+  - in the sources, what the Tailwind syntax cannot read (`@keyframes` inside `@theme`, `@import ... theme(...)`,
+    an `@apply` list with `@container` or an arbitrary `[prop:value]`) is recovered as raw text; it is checked in
+    the compiled CSS, which is parsed strictly;
+  - React inline style objects (`style={{ ... }}`) are neither CSS nor a JS API, so neither this check nor the
+    JS check (#814) sees them. They are reserved to run-time values of Widely available properties (a measured
+    height, a position); a newer property there is a review finding;
+  - the descriptors of `@font-face` and `@property` (`font-display`, `syntax`, ...) and the `supports()` condition
+    of `@import` are not checked; none is used by the packages today.
 
 **How the fallback branch is tested.** By the fallback harness (a separate ticket that depends on this one): the
 component is rendered with the feature disabled and must keep its behaviour, its accessibility tree and its
