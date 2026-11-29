@@ -67,6 +67,15 @@ describe('the shared SVGO configuration never removes what the components rely o
     );
   });
 
+  it('keeps a transform as an attribute (never baked into the path data)', () => {
+    expect(optimised('<svg viewBox="0 0 4 4"><path transform="translate(1 1)" d="M0 0h1"/></svg>')).toContain('transform="translate(1 1)"');
+  });
+
+  it('does not move the shared attributes of children onto their group', () => {
+    const markup = '<svg viewBox="0 0 4 4"><g><path fill="red" d="M0 0h1"/><path fill="red" d="M0 1h1"/></g></svg>';
+    expect(optimised(markup)).toContain('<g><path');
+  });
+
   it('keeps the attributes in their original order (no sortAttrs)', () => {
     const markup = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1 1h2"/></svg>';
     expect(optimiseMarkup(markup).changed).toBe(false);
@@ -141,6 +150,30 @@ describe('inline JSX <svg>', () => {
     expect(optimiseMarkup(svg.markup).changed).toBe(true);
   });
 
+  it('reads a data URL written whole: utf8, URL-encoded or base64', () => {
+    const markup = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><path d="M0 0L1 0"/></svg>';
+    const b64 = Buffer.from(markup).toString('base64');
+    const svgs = inlineSvgs(
+      `const a = 'data:image/svg+xml;utf8,${markup}';\nconst b = 'data:image/svg+xml,${encodeURIComponent(markup)}';\nconst c = 'data:image/svg+xml;base64,${b64}';`,
+    );
+    expect(svgs.map((s) => [s.line, s.markup])).toEqual([[1, markup], [2, markup], [3, markup]]);
+    expect(svgs.every((s) => optimiseMarkup(s.markup).changed)).toBe(true);
+  });
+
+  it('turns markup that is not SVG into an explicit finding, never a crash', () => {
+    expect(optimiseMarkup('<svg> files are not accepted').error).toBeTruthy();
+    const root = tree({
+      'packages/x/src/A.tsx': "export const message = '<svg> files are not accepted';\n",
+      'site-root/broken.svg': '<svg><path d="M0 0"></svg>\n',
+    });
+    const result = run({ root });
+    expect(result.ok).toBe(false);
+    expect(result.findings.map((f) => `${f.file}:${f.line} ${f.message}`)).toEqual([
+      'site-root/broken.svg:1 is not valid SVG markup:',
+      'packages/x/src/A.tsx:1 SVG string is not valid SVG markup:',
+    ]);
+  });
+
   it('takes the outermost <svg> only, and ignores <svg> written in comments', () => {
     const svgs = inlineSvgs('// <svg viewBox="0 0 1 1"/>\nexport const a = <svg viewBox="0 0 2 2"><g><path d="M0 0h1"/></g></svg>;');
     expect(svgs).toHaveLength(1);
@@ -186,5 +219,6 @@ describe('scripts/svg-check.mjs', () => {
     expect(out.status).toBe(0);
     const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
     expect(pkg.scripts.lint).toBe('eslint . && node scripts/svg-check.mjs');
-  });
+    // Spawns a Node process that loads ESLint or SVGO: seconds on a loaded machine, not the 5 s default.
+  }, 30_000);
 });

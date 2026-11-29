@@ -211,9 +211,29 @@ export function toJsx(markup, placeholders) {
 
 /** SVGO with the shared configuration, and the same parse/serialise round trip without any plugin. */
 export function optimiseMarkup(markup, config = svgoConfig) {
-  const neutral = optimize(markup, { ...config, multipass: false, plugins: [] }).data;
-  const optimised = optimize(markup, config).data;
-  return { neutral, optimised, changed: neutral !== optimised };
+  try {
+    const neutral = optimize(markup, { ...config, multipass: false, plugins: [] }).data;
+    const optimised = optimize(markup, config).data;
+    return { neutral, optimised, changed: neutral !== optimised };
+  } catch (error) {
+    // Not SVG (a sentence that happens to start with `<svg`), or broken markup: a finding, never a crash.
+    return { error: String(error.message ?? error).split('\n')[0] };
+  }
+}
+
+/** SVG markup from a string value: itself when it starts with `<svg`, the payload of an SVG data URL. */
+function svgText(value) {
+  if (value === undefined) return undefined;
+  const data = /^\s*data:image\/svg\+xml(;[^,]*)?,(.*)$/is.exec(value);
+  let text = value;
+  if (data) {
+    try {
+      text = /;base64/i.test(data[1] ?? '') ? Buffer.from(data[2], 'base64').toString('utf8') : decodeURIComponent(data[2]);
+    } catch {
+      text = data[2];
+    }
+  }
+  return /^\s*<svg[\s>]/.test(text) ? text : undefined;
 }
 
 /** The text of a string literal, or of a `+` chain of string literals; otherwise undefined. */
@@ -234,9 +254,10 @@ export function inlineSvgs(text, fileName = 'file.tsx') {
   const objects = literalObjects(sourceFile);
   const found = [];
   const visit = (node) => {
-    // SVG markup written as a string (a `data:image/svg+xml,` URL built from literals, as in Avatar.example.tsx).
-    const text = stringValue(node);
-    if (text !== undefined && /^\s*<svg[\s>]/.test(text)) {
+    // SVG markup written as a string: plain, or a whole `data:image/svg+xml[;base64],...` URL literal, or a
+    // `data:` URL built from literals around `encodeURIComponent(...)` (as in Avatar.example.tsx).
+    const text = svgText(stringValue(node));
+    if (text !== undefined) {
       found.push({ line: lineOf(sourceFile, node), markup: text, variants: [text], placeholders: [], skipped: [], string: true });
       return;
     }
@@ -247,8 +268,8 @@ export function inlineSvgs(text, fileName = 'file.tsx') {
         // An element whose needed attribute is a set-aside expression (a `<path d={...}>`) looks empty to SVGO,
         // which would drop it: those elements are left out of the check instead (listed in the summary).
         const lost = svg.variants.some((markup) => {
-          const { neutral, optimised } = optimiseMarkup(markup);
-          return (optimised.match(/data-jsx-/g) ?? []).length < (neutral.match(/data-jsx-/g) ?? []).length;
+          const { neutral, optimised, error } = optimiseMarkup(markup);
+          return !error && (optimised.match(/data-jsx-/g) ?? []).length < (neutral.match(/data-jsx-/g) ?? []).length;
         });
         found.push({ line: lineOf(sourceFile, node), ...(lost ? serialiseJsxSvg(node, sourceFile, objects, { dropExpressionElements: true }) : svg) });
         return;
@@ -279,9 +300,15 @@ export function run({ root = REPO, config = svgoConfig } = {}) {
   const svgFiles = FILE_ROOTS.flatMap((r) => walk(join(root, r), (p) => p.endsWith('.svg')));
   for (const file of svgFiles) {
     const text = readFileSync(file, 'utf8');
-    const optimised = optimize(text, { ...config, path: file }).data;
+    const rel = relative(root, file);
+    let optimised;
+    try {
+      optimised = optimize(text, { ...config, path: file }).data;
+    } catch (error) {
+      findings.push({ file: rel, line: 1, message: 'is not valid SVG markup:', suggestion: String(error.message ?? error).split('\n')[0] });
+      continue;
+    }
     if (optimised !== text) {
-      const rel = relative(root, file);
       findings.push({ file: rel, line: 1, message: `not optimised. Fix: npx svgo --config svgo.config.mjs ${rel}`, suggestion: optimised.trim() });
     }
   }
@@ -289,14 +316,16 @@ export function run({ root = REPO, config = svgoConfig } = {}) {
   let inlineCount = 0;
   for (const file of tsxFiles) {
     const text = readFileSync(file, 'utf8');
-    if (!text.includes('<svg')) continue;
+    if (!text.includes('<svg') && !text.includes('data:image/svg+xml')) continue;
     const rel = relative(root, file);
     for (const svg of inlineSvgs(text, file)) {
       inlineCount++;
       for (const s of svg.skipped) skipped.push(`${rel}:${s.line} ${s.what}`);
       for (const markup of svg.variants) {
-        const { optimised, changed } = optimiseMarkup(markup, config);
-        if (changed) {
+        const { optimised, changed, error } = optimiseMarkup(markup, config);
+        if (error) {
+          findings.push({ file: rel, line: svg.line, message: `${svg.string ? 'SVG string' : 'inline <svg>'} is not valid SVG markup:`, suggestion: error });
+        } else if (changed) {
           findings.push({
             file: rel,
             line: svg.line,

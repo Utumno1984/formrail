@@ -585,7 +585,9 @@ tracks a different form of it, while the form used works in every major engine f
 `interoperable`, scoped as narrowly as possible: `fit-content()` only in grid track lists (part of CSS Grid; the
 data tracks `width: fit-content(...)`), and the `-webkit-line-clamp` trio that Tailwind emits for `line-clamp-*`
 (`-webkit-line-clamp` and `-webkit-box-orient` only in a rule that also sets `display: -webkit-box`, the only place
-where they have an effect).
+where they have an effect, and `display: -webkit-box` only in a rule that also sets `-webkit-line-clamp`: elsewhere it
+is the legacy flexbox). A font family name such as `-apple-system` is a name, not a feature: in `font-family` it is
+not checked, in a custom property holding a font stack it is an entry for that custom property.
 
 **Self-emptying allowlist.** Every entry has a probe snippet. `scripts/css-baseline.mjs` lints it without the
 list: an entry whose probe is no longer reported is now Widely available and fails the check until it is removed;
@@ -603,7 +605,8 @@ an entry used by no source or compiled stylesheet fails too. The list can only s
   `.x { @supports (...) { ... } }` and `.container { @media (...) { ... } }`), the body of a Tailwind
   `@utility`, functions nested inside another function (`min(10rem, anchor-size(width))`), the value of a custom
   property and the fallback of `var()` (raw text for the parser, parsed again: `--x: light-dark(red, blue)`,
-  `var(--w, anchor-size(width))`; a guard of a custom property, `@supports (--x: ...)`, tests nothing),
+  `var(--w, anchor-size(width))`: functions, units and keywords, `-moz-available` or `text-wrap: pretty`; a guard
+  of a custom property, `@supports (--x: ...)`, tests nothing),
   `@supports ... or ...`, vendor-prefixed names the data does not know (reported, never allowed silently), and
   the scope of a scoped entry.
 - Out of the check, by design or as a declared limit:
@@ -613,8 +616,13 @@ an entry used by no source or compiled stylesheet fails too. The list can only s
   - React inline style objects (`style={{ ... }}`) are neither CSS nor a JS API, so neither this check nor the
     JS check (#814) sees them. They are reserved to run-time values of Widely available properties (a measured
     height, a position); a newer property there is a review finding;
-  - the descriptors of `@font-face` and `@property` (`font-display`, `syntax`, ...) and the `supports()` condition
-    of `@import` are not checked; none is used by the packages today.
+  - the descriptors of `@font-face` and `@property` (`font-display`, `syntax`, `inherits`, `initial-value`) and the
+    `supports()` condition of `@import` are not checked. The packages declare no `@font-face` and no
+    `@import ... supports()`; the only `@property` rules are those Tailwind emits for its `--tw-*` variables in the
+    compiled CSS (the at-rule itself is the `tailwind` allowlist entry);
+  - in the SVG check, SVG markup is read from JSX `<svg>` elements and from string literals (plain markup, or a
+    `data:image/svg+xml` URL, URL-encoded or base64, written whole or built from literals around
+    `encodeURIComponent`); an SVG built at run time from variables is not seen.
 
 **How the fallback branch is tested.** By the fallback harness (a separate ticket that depends on this one): the
 component is rendered with the feature disabled and must keep its behaviour, its accessibility tree and its
