@@ -69,6 +69,9 @@ const THEME = 'Atrule[name=/^theme$/i]';
 const VENDOR = /^-[a-z]+-/i;
 // Properties whose values are property names, not keywords: `-webkit-backdrop-filter` there names a property.
 const VALUES_ARE_PROPERTY_NAMES = new Set(['transition', 'transition-property', 'will-change']);
+// Properties whose identifiers are font family names (`-apple-system`), not keywords: an unknown family is skipped
+// by font matching, never a missing feature.
+const VALUES_ARE_FONT_NAMES = new Set(['font-family', 'font']);
 
 const emptyGuards = () => ({ properties: new Set(), values: new Map(), functions: new Set(), units: new Set(), selectors: new Set(), or: false });
 
@@ -160,10 +163,13 @@ function meets(encoded, available) {
   return Number(encoded.split(':')[0]) >= (available === 'newly' ? 5 : 10);
 }
 
-/** Does a style block declare `property` with the keyword `value`? */
+/** Does a style block declare `property` (with the keyword `value`, when one is given)? */
 function blockHas(block, property, value) {
   return (block?.children ?? []).some(
-    (d) => d.type === 'Declaration' && d.property.toLowerCase() === property && allIdentifiers(d.value).some((i) => i.name.toLowerCase() === value),
+    (d) =>
+      d.type === 'Declaration' &&
+      d.property.toLowerCase() === property &&
+      (value === undefined || allIdentifiers(d.value).some((i) => i.name.toLowerCase() === value)),
   );
 }
 
@@ -180,6 +186,13 @@ function hasStandardDeclaration(block) {
   return found;
 }
 
+const REQUIREMENT_SCHEMA = {
+  type: 'object',
+  properties: { property: { type: 'string' }, value: { type: 'string' } },
+  required: ['property'],
+  additionalProperties: false,
+};
+
 const gapsSchema = {
   type: 'object',
   properties: {
@@ -190,15 +203,9 @@ const gapsSchema = {
         properties: { type: 'array', items: { type: 'string' } },
         selectors: { type: 'array', items: { type: 'string' } },
         values: { type: 'object', additionalProperties: { type: 'array', items: { type: 'string' } } },
-        requires: {
-          type: 'object',
-          additionalProperties: {
-            type: 'object',
-            properties: { property: { type: 'string' }, value: { type: 'string' } },
-            required: ['property', 'value'],
-            additionalProperties: false,
-          },
-        },
+        // Vendor property -> the declaration its rule must also hold; `valueRequires` is keyed `property: value`.
+        requires: { type: 'object', additionalProperties: REQUIREMENT_SCHEMA },
+        valueRequires: { type: 'object', additionalProperties: REQUIREMENT_SCHEMA },
       },
       additionalProperties: false,
     },
@@ -238,6 +245,8 @@ const baselineGaps = {
     const vendorValues = new Map(Object.entries(options.vendor?.values ?? {}).map(([p, v]) => [p, new Set(v)]));
     const onlyIn = new Map(Object.entries(options.onlyIn ?? {}).map(([f, p]) => [f, new Set(p)]));
     const requires = new Map(Object.entries(options.vendor?.requires ?? {}));
+    const valueRequires = new Map(Object.entries(options.vendor?.valueRequires ?? {}));
+    const requirementText = (req) => (req.value === undefined ? req.property : `${req.property}: ${req.value}`);
     const available = options.useBaseline?.available ?? 'widely';
     const allowFunctions = new Set(options.useBaseline?.allowFunctions ?? []);
     const allowUnits = new Set(options.useBaseline?.allowUnits ?? []);
@@ -267,11 +276,48 @@ const baselineGaps = {
     const guardedProperty = (name) => guards.some((g) => g.properties.has(name));
     // A vendor value is guarded only by a test of that same value on that same property (no proxy).
     const guardedValue = (property, value) => guards.some((g) => g.values.get(property)?.has(value));
+    // In a custom property the property that will read the value is unknown: a test of that value on any property.
+    const guardedValueAnywhere = (value) => guards.some((g) => [...g.values.values()].some((values) => values.has(value)));
+    const upstreamOptions = { ...upstreamRule.meta.defaultOptions[0], ...options.useBaseline };
+    const allowedPairs = new Map(Object.entries(upstreamOptions.allowPropertyValues ?? {}).map(([p, v]) => [p, new Set(v)]));
+
+    /**
+     * A vendor-prefixed keyword the data does not know, or a keyword the data marks below the floor for `property`
+     * (`text-wrap: pretty`). `property` is a custom property (`--x`) when the value is a custom property's: then only
+     * vendor keywords can be judged, and an allowlisted vendor value counts when its entry names this custom property,
+     * or a standard property without a `withDeclaration` requirement (the rule that will read it is unknown).
+     */
+    function checkKeyword(id, loc, property) {
+      if (VALUES_ARE_FONT_NAMES.has(property)) return;
+      const value = id.name.toLowerCase();
+      const custom = property.startsWith('--');
+      if (VENDOR.test(value) && !(!custom && baselineData.propertyValues.get(property)?.has(value))) {
+        if (custom) {
+          // An entry for this very custom property, or one for a standard property with no companion requirement.
+          const listed =
+            vendorValues.get(property)?.has(value) ||
+            [...vendorValues].some(([p, values]) => !p.startsWith('--') && values.has(value) && !valueRequires.has(`${p}: ${value}`));
+          if (listed || guardedValueAnywhere(value)) return;
+        } else if (vendorValues.get(property)?.has(value) || guardedValue(property, value)) {
+          const req = valueRequires.get(`${property}: ${value}`);
+          if (req && !guardedValue(property, value) && !blockHas(blocks.at(-1), req.property, req.value)) {
+            context.report({ loc, messageId: 'requiresDeclaration', data: { name: `${property}: ${id.name}`, requirement: requirementText(req) } });
+          }
+          return;
+        }
+        context.report({ loc, messageId: 'vendorValue', data: { name: id.name, property } });
+        return;
+      }
+      if (custom || VALUES_ARE_PROPERTY_NAMES.has(property)) return;
+      const status = baselineData.propertyValues.get(property)?.get(value);
+      if (status === undefined || meets(status, available) || allowedPairs.get(property)?.has(value) || guardedValue(property, value)) return;
+      context.report({ loc, messageId: 'notBaselinePropertyValue', data: { property, value: id.name, availability: available } });
+    }
     const guardedFunction = (name) => guards.some((g) => g.functions.has(name));
     const guardedUnit = (unit) => guards.some((g) => g.units.has(unit));
     const guardedSelector = (name) => guards.some((g) => g.selectors.has(name));
 
-    /** Raw text the parser did not read (a custom property value, a `var()` fallback): functions and units. */
+    /** Raw text the parser did not read (a custom property value, a `var()` fallback): functions, units, keywords. */
     function checkRaw(text, loc, property) {
       let tree;
       try {
@@ -297,6 +343,7 @@ const baselineGaps = {
             context.report({ loc, messageId: 'notBaselineUnit', data: { unit: node.unit, availability: available } });
           }
         }
+        if (node.type === 'Identifier') checkKeyword(node, loc, property);
         if (node.type === 'Raw') checkRaw(node.value, loc, property);
       }
     }
@@ -335,17 +382,15 @@ const baselineGaps = {
         } else if (requires.has(property)) {
           const req = requires.get(property);
           if (!blockHas(blocks.at(-1), req.property, req.value)) {
-            context.report({ loc: node.loc, messageId: 'requiresDeclaration', data: { name: node.property, requirement: `${req.property}: ${req.value}` } });
+            context.report({ loc: node.loc, messageId: 'requiresDeclaration', data: { name: node.property, requirement: requirementText(req) } });
           }
         }
         return;
       }
       if (VALUES_ARE_PROPERTY_NAMES.has(property)) return;
       for (const id of allIdentifiers(node.value)) {
-        const value = id.name.toLowerCase();
-        if (!VENDOR.test(value) || baselineData.propertyValues.get(property)?.has(value)) continue;
-        if (vendorValues.get(property)?.has(value) || guardedValue(property, value)) continue;
-        context.report({ loc: id.loc, messageId: 'vendorValue', data: { name: id.name, property: node.property } });
+        // Non-vendor keywords of a parsed value are upstream's (top level); only vendor keywords are judged here.
+        if (VENDOR.test(id.name)) checkKeyword(id, id.loc, property);
       }
     }
 
@@ -364,6 +409,11 @@ const baselineGaps = {
         upstream['Atrule[name=/^supports$/i] > AtrulePrelude > Condition'](node);
         const found = supportsGuards(node);
         const current = guards.at(-1);
+        if (found.or) {
+          // Not a guard: nothing is registered (Tailwind's custom-property block guards nothing either way).
+          if (hasStandardDeclaration(current.node.block)) context.report({ loc: current.node.loc, messageId: 'orGuard' });
+          return;
+        }
         for (const name of found.properties) current.properties.add(name);
         for (const [property, values] of found.values) {
           if (!current.values.has(property)) current.values.set(property, new Set());
@@ -372,9 +422,6 @@ const baselineGaps = {
         for (const name of found.functions) current.functions.add(name);
         for (const unit of found.units) current.units.add(unit);
         for (const name of found.selectors) current.selectors.add(name);
-        if (found.or && hasStandardDeclaration(current.node.block)) {
-          context.report({ loc: current.node.loc, messageId: 'orGuard' });
-        }
       },
       'Atrule[name=/^supports$/i]:exit'(node) {
         upstream['Atrule[name=/^supports$/i]:exit'](node);
@@ -431,10 +478,9 @@ export function ruleOptions(entries = CSS_BASELINE_ALLOWLIST) {
       onlyIn[entry.name] = entry.onlyIn;
     }
     if (entry.withDeclaration) {
-      if (entry.kind !== 'vendorProperty') {
-        throw new Error(`css-baseline allowlist: "withDeclaration" is supported for vendor properties only ("${entry.name}")`);
-      }
-      (vendor.requires ??= {})[entry.name] = entry.withDeclaration;
+      if (entry.kind === 'vendorProperty') (vendor.requires ??= {})[entry.name] = entry.withDeclaration;
+      else if (entry.kind === 'vendorValue') (vendor.valueRequires ??= {})[`${entry.property}: ${entry.name}`] = entry.withDeclaration;
+      else throw new Error(`css-baseline allowlist: "withDeclaration" is supported for vendor properties and values only ("${entry.name}")`);
     }
   }
   // A duplicated entry is reported by scripts/css-baseline.mjs; the rule options themselves stay valid (unique items).

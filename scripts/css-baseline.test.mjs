@@ -147,6 +147,18 @@ describe('the configuration: css/use-baseline at "widely" plus formrail-css/base
       expect(await messagesOf('@supports (width: -moz-available) { .a { width: -moz-available; } }')).toEqual([]);
     });
 
+    it('does not accept the same vendor value tested on another property', async () => {
+      const css = '@supports (width: -webkit-box) { .a { display: -webkit-box; } }';
+      expect(await messagesOf(css, { entries: [] })).toEqual([expect.stringContaining("Vendor-prefixed value '-webkit-box' of property 'display'")]);
+    });
+
+    it('registers no guard at all from an @supports ... or ...: raw values inside stay unguarded', async () => {
+      const fn = '@supports (color: light-dark(red, blue)) or (display: grid) { :root { --c: light-dark(red, blue); } }';
+      expect(await messagesOf(fn)).toEqual([`Function 'light-dark' is not a widely available baseline feature.${MESSAGE_HINT}`]);
+      const unit = '@supports (width: 1rcap) or (display: grid) { :root { --g: 1rcap; } }';
+      expect(await messagesOf(unit)).toEqual([`Unit 'rcap' is not a widely available baseline feature.${MESSAGE_HINT}`]);
+    });
+
     it('treats a vendor property after `not` as unguarded', async () => {
       const css = '@supports not (-webkit-box-orient: vertical) { .a { -webkit-box-orient: vertical; } }';
       expect(await messagesOf(css, { entries: [] })).toEqual([expect.stringContaining("Vendor-prefixed property '-webkit-box-orient'")]);
@@ -199,11 +211,51 @@ describe('the configuration: css/use-baseline at "widely" plus formrail-css/base
       expect(await messagesOf('.a { width: var(--w, 10rem); }')).toEqual([]);
     });
 
+    it('checks the keywords of raw values: vendor keywords, and property/value pairs in a var() fallback', async () => {
+      const vendor = expect.stringContaining("Vendor-prefixed value '-moz-available'");
+      expect(await messagesOf('.a { width: var(--w, -moz-available); }')).toEqual([vendor]);
+      expect(await messagesOf('.a { --w: -moz-available; width: var(--w); }')).toEqual([vendor]);
+      expect(await messagesOf('@theme { --w: -moz-available; }', { tolerant: true })).toEqual([vendor]);
+      expect(await messagesOf('.a { text-wrap: var(--x, pretty); }')).toEqual([
+        `Value 'pretty' of property 'text-wrap' is not a widely available baseline feature.${MESSAGE_HINT}`,
+      ]);
+      expect(await messagesOf('.a { text-wrap: var(--x, wrap); width: var(--w, auto); }')).toEqual([]);
+    });
+
+    it('honours the same guards and allowlist for raw keywords', async () => {
+      expect(await messagesOf('@supports (width: -moz-available) { .a { --w: -moz-available; width: var(--w, -moz-available); } }')).toEqual([]);
+      expect(await messagesOf('@supports (text-wrap: pretty) { .a { text-wrap: var(--x, pretty); } }')).toEqual([]);
+      // An allowlisted value whose entry needs a companion declaration cannot be judged in a custom property.
+      expect(await messagesOf(':root { --d: -webkit-box; }')).toEqual([expect.stringContaining("Vendor-prefixed value '-webkit-box'")]);
+      // Font family names are names, not keywords; a vendor name in a custom property is allowlisted per token.
+      expect(await messagesOf('.a { font-family: var(--f, -apple-system, sans-serif); }')).toEqual([]);
+      expect(await messagesOf(':root { --font-rop-sans: -apple-system, sans-serif; }')).toEqual([]);
+      expect(await messagesOf(':root { --font-x: -apple-system, sans-serif; }')).toEqual([expect.stringContaining("'-apple-system'")]);
+    });
+
+    it('reports a vendor function in a raw value, and keeps the allowlist and the unit guards for raw values', async () => {
+      expect(await messagesOf(':root { --x: -webkit-gradient(linear, left top, left bottom, from(red), to(blue)); }')).toEqual([
+        expect.stringContaining("Vendor-prefixed function '-webkit-gradient()'"),
+      ]);
+      expect(await messagesOf('.a { grid-template-columns: var(--c, fit-content(10rem)); }')).toEqual([]);
+      expect(await messagesOf('@supports (width: 1rcap) { :root { --g: 1rcap; } }')).toEqual([]);
+    });
+
     it('honours @supports for raw values too, and the scope of an allowlisted function', async () => {
       expect(await messagesOf('@supports (color: light-dark(red, blue)) { :root { --x: light-dark(red, blue); } }')).toEqual([]);
       expect(await messagesOf('@supports (--x: light-dark(red, blue)) { :root { --x: light-dark(red, blue); } }')).toHaveLength(1);
       expect(await messagesOf(':root { --cols: fit-content(40%) 1fr; }')).toEqual([expect.stringContaining("Function 'fit-content()' is allowlisted only in")]);
     });
+  });
+
+  it('allows display: -webkit-box only in a rule that also sets -webkit-line-clamp', async () => {
+    expect(await messagesOf('.a { display: -webkit-box; }')).toEqual([expect.stringContaining("'display: -webkit-box' is allowlisted only next to '-webkit-line-clamp'")]);
+    expect(await messagesOf('.a { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }')).toEqual([]);
+  });
+
+  it('looks for the companion declaration in the same rule, not in an enclosing one', async () => {
+    const css = '.a { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; & .b { -webkit-line-clamp: 2; } }';
+    expect(await messagesOf(css)).toEqual([expect.stringContaining("'-webkit-line-clamp' is allowlisted only next to 'display: -webkit-box'")]);
   });
 
   it('allows the -webkit-line-clamp trio only in a rule that also sets display: -webkit-box', async () => {
@@ -215,7 +267,7 @@ describe('the configuration: css/use-baseline at "widely" plus formrail-css/base
   it('rejects an onlyIn on an entry that is not a function, and a withDeclaration on one that is not a vendor property', () => {
     expect(() => ruleOptions([{ kind: 'property', name: 'resize', onlyIn: ['textarea'] }])).toThrow('"onlyIn" is supported for functions only');
     expect(() => ruleOptions([{ kind: 'property', name: 'resize', withDeclaration: { property: 'display', value: 'x' } }])).toThrow(
-      '"withDeclaration" is supported for vendor properties only',
+      '"withDeclaration" is supported for vendor properties and values only',
     );
   });
 
@@ -361,6 +413,14 @@ describe('scripts/css-baseline.mjs on compiled CSS', () => {
     ]);
   });
 
+  it('reports the iOS height hack written as a custom property in class strings', async () => {
+    const root = compiledFixture('[--h:-webkit-fill-available] h-(--h)');
+    const result = await run({ root, checkUsage: false });
+    expect(result.violations.map((v) => [v.message.split(' has ')[0], v.className])).toEqual([
+      ["Vendor-prefixed value '-webkit-fill-available' of property '--h'", '[--h:-webkit-fill-available]'],
+    ]);
+  });
+
   it('passes when the same feature comes only through the supports-[...] variant', async () => {
     const root = compiledFixture('flex supports-[animation-timeline:scroll()]:[animation-timeline:scroll()]');
     const result = await run({ root, checkUsage: false });
@@ -374,7 +434,8 @@ describe('scripts/css-baseline.mjs on compiled CSS', () => {
     expect(out.status).toBe(1);
     expect(out.stdout).toContain("packages/fixture/dist/styles.css:3:3  Property 'animation-timeline' is not a widely available baseline feature.");
     expect(out.stdout).toContain('source: packages/fixture/src/Scratch.tsx:2');
-  });
+    // Spawns a Node process that loads ESLint or SVGO: seconds on a loaded machine, not the 5 s default.
+  }, 30_000);
 
   it('fails with a clear message when dist/ is missing (the build was not run)', () => {
     const root = tempDir('css-baseline-nodist-');
@@ -383,7 +444,8 @@ describe('scripts/css-baseline.mjs on compiled CSS', () => {
     const out = spawnSync('node', [SCRIPT, '--root', root], { encoding: 'utf8' });
     expect(out.status).toBe(1);
     expect(out.stdout).toContain('packages/core/dist is missing: run `npm run build` first');
-  });
+    // Spawns a Node process that loads ESLint or SVGO: seconds on a loaded machine, not the 5 s default.
+  }, 30_000);
 
   it('says so for a package built without CSS output and checks only what exists', async () => {
     const root = compiledFixture('flex');

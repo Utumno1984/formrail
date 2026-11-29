@@ -19,8 +19,11 @@
 //   atRule, property, function, selector, propertyValue   `css/use-baseline` options (allowAtRules, ...)
 //   vendorProperty, vendorValue, vendorSelector             `formrail-css/baseline-gaps`: prefixed names the
 //                                                          data does not know, never allowed silently;
-//                                                          `withDeclaration` limits a vendor property to rules
-//                                                          that also hold that declaration
+//                                                          `withDeclaration` limits a vendor property or value to
+//                                                          rules that also hold that declaration (`value`
+//                                                          optional); a vendor value in a custom property counts
+//                                                          only for an entry without it, or one naming that custom
+//                                                          property
 //
 // `probe` is a CSS snippet that uses the feature. scripts/css-baseline.mjs lints it WITHOUT this list: if the
 // pinned data no longer reports it, the feature is now Widely available and the entry must be removed (the list
@@ -76,6 +79,15 @@ export const CSS_BASELINE_ALLOWLIST = [
   },
   {
     list: 'ignorable',
+    kind: 'vendorValue',
+    property: '--font-rop-sans',
+    name: '-apple-system',
+    probe: ':root { --font-rop-sans: -apple-system, sans-serif; }',
+    reason:
+      'A font family name in the system font stack of tokens.css, not a CSS feature: an engine that does not know it skips it and uses the next family of the stack.',
+  },
+  {
+    list: 'ignorable',
     kind: 'vendorSelector',
     name: '-webkit-scrollbar',
     probe: 'a::-webkit-scrollbar { display: none; }',
@@ -111,16 +123,17 @@ export const CSS_BASELINE_ALLOWLIST = [
     kind: 'vendorValue',
     property: 'display',
     name: '-webkit-box',
-    probe: 'a { display: -webkit-box; }',
+    withDeclaration: { property: '-webkit-line-clamp' },
+    probe: 'a { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }',
     reason:
-      'Part of the multi-line clamp that Tailwind emits for `line-clamp-*` (display: -webkit-box, -webkit-box-orient, -webkit-line-clamp). The data tracks only the unprefixed `line-clamp`, which no engine ships yet; the prefixed form works in Chrome, Edge, Safari and Firefox (since 68, 2019).',
+      'Part of the multi-line clamp that Tailwind emits for `line-clamp-*` (display: -webkit-box, -webkit-box-orient, -webkit-line-clamp). The data tracks only the unprefixed `line-clamp`, which no engine ships yet; the prefixed form works in Chrome, Edge, Safari and Firefox (since 68, 2019). Allowed only in a rule that also sets -webkit-line-clamp: elsewhere `-webkit-box` is the legacy flexbox, which is not this entry.',
   },
   {
     list: 'interoperable',
     kind: 'vendorProperty',
     name: '-webkit-box-orient',
     withDeclaration: { property: 'display', value: '-webkit-box' },
-    probe: 'a { display: -webkit-box; -webkit-box-orient: vertical; }',
+    probe: 'a { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }',
     reason:
       'Part of the multi-line clamp of `line-clamp-*` (see display: -webkit-box); allowed only in a rule that also sets display: -webkit-box, where it has an effect.',
   },
@@ -129,7 +142,7 @@ export const CSS_BASELINE_ALLOWLIST = [
     kind: 'vendorProperty',
     name: '-webkit-line-clamp',
     withDeclaration: { property: 'display', value: '-webkit-box' },
-    probe: 'a { display: -webkit-box; -webkit-line-clamp: 2; }',
+    probe: 'a { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }',
     reason:
       'Part of the multi-line clamp of `line-clamp-*` (see display: -webkit-box); allowed only in a rule that also sets display: -webkit-box, where it has an effect.',
   },

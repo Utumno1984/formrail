@@ -76,7 +76,9 @@ export async function checkAllowlist(entries = CSS_BASELINE_ALLOWLIST) {
       problems.push(`allowlist: the probe of ${label} does not parse: ${fatal[0].message}`);
       continue;
     }
-    const named = raw.filter((m) => m.message.toLowerCase().includes(String(entry.name).toLowerCase()));
+    // The quoted name, so `-webkit-box` does not match a report about `-webkit-box-orient`.
+    const quoted = new RegExp(`'(?:@|::?)?${String(entry.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\(\\))?'`, 'i');
+    const named = raw.filter((m) => quoted.test(m.message));
     if (!named.length) {
       problems.push(
         `allowlist: ${label} is now Widely available in the pinned Baseline data (its probe is no longer reported): remove the entry from scripts/css-baseline.allowlist.mjs.`,
