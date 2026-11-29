@@ -214,7 +214,7 @@ export const WrappedLabels: Story = {
   args: {
     conflicts: [],
     applied: Array.from({ length: 9 }, (_, i) =>
-      applied(`field${i + 1}`, `Customer shipping address > Delivery instructions for the courier, line ${i + 1}`, `before ${i}`, `after ${i + 1}`),
+      applied(`field${i + 1}`, `Section > A long descriptive label that has to wrap onto two lines, number ${i + 1}`, `before ${i}`, `after ${i + 1}`),
     ),
   },
   play: openAndCount(9),
