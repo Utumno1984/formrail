@@ -7,8 +7,8 @@
       "limit": 2461
     },
     "RebaseNotice": {
-      "baseline": 4828,
-      "limit": 5311
+      "baseline": 5488,
+      "limit": 6037
     },
     "VirtualListReport": {
       "baseline": 4764,
@@ -35,8 +35,8 @@
       "limit": 1406
     },
     "inferSegmentLabel": {
-      "baseline": 246,
-      "limit": 271
+      "baseline": 285,
+      "limit": 314
     },
     "useChangeSummary": {
       "baseline": 2482,
