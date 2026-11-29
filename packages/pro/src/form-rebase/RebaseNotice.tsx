@@ -155,20 +155,45 @@ export interface RebaseNoticeProps extends Omit<HTMLAttributes<HTMLDivElement>, 
 const RN = 'rop-pro-rebase-notice';
 const NO_BREAK_SPACE = '\u00a0';
 /**
- * The list of applied fields. Its height is always capped by the stylesheet (the smaller of
- * `--rop-pro-rebase-applied-max-height` and 70% of the viewport height), whatever the number of fields: a short
- * list is never cut, a long one (or any list on a short viewport) scrolls on its own. It is a tab stop only while it
- * really scrolls, measured (`scrollHeight > clientHeight`, kept current with a `ResizeObserver`, a `MutationObserver`
- * on its content and on scroll), never inferred from the number of fields: a keyboard user must be able to read the
- * hidden rows, and a list that fits is not a tab stop. Before the first measure, and on the server, it is not a tab
- * stop. While it holds the focus it stays a tab stop whatever the measure says (the focus would fall to the body),
- * and the measure is applied again on blur. `data-more` marks that rows are still hidden below (the stylesheet fades
- * the bottom).
+ * Where to cut a list that does not fit under its cap. `rows` are the vertical extents of the rows in the scroll
+ * content (top, bottom), `cap` the height the stylesheet allows. The cut goes through the middle of the row that
+ * crosses the cap, so it is always visible and never a sliver of a few pixels: when the middle of that row is
+ * below the cap (the cap falls in its upper half, or in the gap before it) the cut goes through the middle of the
+ * previous row instead, so the box never exceeds the cap. Returns `null` when there is nothing to snap to (the
+ * content fits, or the cap falls inside the first row: a single row taller than the cap keeps the cap).
+ */
+export function snapListHeight(rows: readonly (readonly [number, number])[], cap: number): number | null {
+  if (!Number.isFinite(cap)) return null;
+  const last = rows[rows.length - 1];
+  if (last === undefined || last[1] <= cap) return null;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const [top, bottom] = rows[i]!;
+    if (top >= cap) continue;
+    // The cap falls inside the first row: a single row taller than the cap, nothing to snap.
+    if (i === 0) return null;
+    const middle = top + (bottom - top) / 2;
+    if (middle <= cap) return middle;
+  }
+  return null;
+}
+
+/**
+ * The list of applied fields. Its height is capped by the stylesheet (the smaller of
+ * `--rop-pro-rebase-applied-max-height` and 70% of the viewport height), whatever the number of fields; a list that
+ * fits is not affected. When the content is taller than that cap the list scrolls on its own, and the cap is moved
+ * (an inline `max-height`, never above the CSS one) so that its edge always cuts a row in half: the cut is plainly
+ * visible, whatever the row height (wrapped labels, stacked Before/Now, coarse pointer) and the viewport. The CSS cap
+ * is read from the computed style each time, never deduced, and the measure always starts from it, not from the
+ * inline value. It is a tab stop only while it really scrolls (`scrollHeight > clientHeight`, kept current with a
+ * `ResizeObserver`, a `MutationObserver` on its content and on scroll) or while it holds the focus (the focus would
+ * fall to the body otherwise; the measure is applied again on blur), never inferred from the number of fields.
+ * Before the first measure, and on the server, it is not a tab stop. `data-more` marks that rows are still hidden
+ * below (the stylesheet fades the bottom).
  *
  * Custom properties (set them on the notice or any ancestor):
- * - `--rop-pro-rebase-applied-max-height` (default `45rem`, about 10.5 rows at the default density, so the cut falls
- *   inside a row and is visible): the height cap, itself limited to 70dvh. `none` is not valid inside `min()`: to lift
- *   the cap use a large value, such as `1000rem`.
+ * - `--rop-pro-rebase-applied-max-height` (default `45rem`): the height cap, itself limited to 70dvh; the edge is then
+ *   moved up to the middle of a row. `none` is not valid inside `min()`: to lift the cap use a large value, such as
+ *   `1000rem`.
  * - `--rop-pro-rebase-applied-fade` (default `4.5rem`): the height of the fade at the bottom while rows are hidden.
  *   `0` without a unit invalidates the whole mask: write `0px` to switch the fade off.
  */
@@ -176,18 +201,38 @@ function AppliedList({ label, count, children }: { label: string; count: number;
   const ref = useRef<HTMLUListElement>(null);
   const [state, setState] = useState({ scrolls: false, more: false });
   const [focused, setFocused] = useState(false);
-  const measure = useCallback(() => {
+  /** Only the state: the overflow and whether rows are hidden below (cheap, safe on every scroll event). */
+  const read = useCallback(() => {
     const el = ref.current;
     if (el === null) return;
     const scrolls = el.scrollHeight > el.clientHeight + 1;
     const more = scrolls && el.scrollTop + el.clientHeight < el.scrollHeight - 1;
     setState((prev) => (prev.scrolls === scrolls && prev.more === more ? prev : { scrolls, more }));
   }, []);
+  /** Re-snap the cap to the middle of a row, then read the state. */
+  const measure = useCallback(() => {
+    const el = ref.current;
+    if (el === null) return;
+    const scrollTop = el.scrollTop;
+    // From the CSS cap, not from the inline one: clearing it for the read makes the result independent of the last pass.
+    el.style.maxHeight = '';
+    const cap = parseFloat(getComputedStyle(el).maxHeight);
+    const origin = el.getBoundingClientRect().top - el.scrollTop;
+    const rows = Array.from(el.children, (row): [number, number] => {
+      const box = row.getBoundingClientRect();
+      return [box.top - origin, box.bottom - origin];
+    });
+    const snapped = snapListHeight(rows, cap);
+    if (snapped !== null) el.style.maxHeight = `${snapped}px`;
+    el.scrollTop = scrollTop;
+    read();
+  }, [read]);
   useIsomorphicLayoutEffect(() => {
     measure();
     const el = ref.current;
     const details = el?.closest('details');
     details?.addEventListener('toggle', measure);
+    window.addEventListener('resize', measure);
     const observer = typeof ResizeObserver === 'undefined' || el === null ? null : new ResizeObserver(measure);
     if (el !== null) observer?.observe(el);
     // The content can change with the box already at its cap (same count, other text): the box does not resize then.
@@ -195,6 +240,7 @@ function AppliedList({ label, count, children }: { label: string; count: number;
     if (el !== null) mutations?.observe(el, { childList: true, subtree: true, characterData: true });
     return () => {
       details?.removeEventListener('toggle', measure);
+      window.removeEventListener('resize', measure);
       observer?.disconnect();
       mutations?.disconnect();
     };
@@ -209,14 +255,14 @@ function AppliedList({ label, count, children }: { label: string; count: number;
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a region that scrolls on its own must be reachable by keyboard
         tabIndex={state.scrolls || focused ? 0 : undefined}
         data-more={state.more ? '' : undefined}
-        onScroll={measure}
+        onScroll={read}
         onFocus={(event) => {
           if (event.target === event.currentTarget) setFocused(true);
         }}
         onBlur={(event) => {
           if (event.target !== event.currentTarget) return;
           setFocused(false);
-          measure();
+          read();
         }}
       >
         {children}

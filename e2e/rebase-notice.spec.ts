@@ -74,9 +74,11 @@ test.describe('Pro/RebaseNotice', () => {
     await expect(list).toHaveAttribute('data-more', '');
     expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight + 1)).toBe(true);
     expect(await list.evaluate((el) => getComputedStyle(el).maskImage)).toContain('linear-gradient');
-    // The cut is at the default cap (45rem) or 70% of the viewport when that is lower.
+    // The cut is at or below the default cap (45rem) or 70% of the viewport, within one row pitch of it, and inside a row.
     const cut = await list.evaluate((el) => ({ shown: el.clientHeight, cap: 45 * parseFloat(getComputedStyle(document.documentElement).fontSize), viewport: window.innerHeight }));
-    expect(Math.abs(cut.shown - Math.min(cut.cap, cut.viewport * 0.7))).toBeLessThanOrEqual(2);
+    const limit = Math.min(cut.cap, cut.viewport * 0.7);
+    expect(cut.shown).toBeLessThanOrEqual(limit + 1);
+    expect(cut.shown).toBeGreaterThan(limit - 70);
     await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
     await expect(list).not.toHaveAttribute('data-more');
     await expect(list).toHaveAttribute('tabindex', '0');
@@ -102,10 +104,69 @@ test.describe('Pro/RebaseNotice', () => {
       const rows = [...el.querySelectorAll('li')].map((li) => li.getBoundingClientRect());
       return { scrolls: el.scrollHeight > el.clientHeight + 1, bottom: box.bottom, rows: rows.map((r) => [r.top, r.bottom]) };
     });
-    if (!geometry.scrolls) return;
+    expect(geometry.scrolls).toBe(true);
     // Some row straddles the bottom edge with at least 8px on both sides: the cut is visible, not a sliver.
     expect(geometry.rows.some(([top = 0, bottom = 0]) => top < geometry.bottom - 8 && bottom > geometry.bottom + 8)).toBe(true);
     await expect(list).toHaveAttribute('tabindex', '0');
+  });
+
+  /** When the list scrolls, a row straddles its bottom edge with at least a third of the row on each side, and at least half a row is hidden. */
+  const expectCutInsideARow = async (page: import('@playwright/test').Page, count: number) => {
+    const list = page.getByRole('list', { name: 'Updated fields' });
+    await expect(list.getByRole('listitem')).toHaveCount(count);
+    const g = await list.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return {
+        scrolls: el.scrollHeight > el.clientHeight + 1,
+        excess: el.scrollHeight - el.clientHeight,
+        bottom: box.bottom,
+        rows: [...el.querySelectorAll('li')].map((li) => {
+          const r = li.getBoundingClientRect();
+          return [r.top, r.bottom] as [number, number];
+        }),
+      };
+    });
+    expect(g.scrolls).toBe(true);
+    const row = g.rows.find(([top, bottom]) => top < g.bottom && bottom > g.bottom)!;
+    expect(row).toBeDefined();
+    const height = row[1] - row[0];
+    expect(g.bottom - row[0]).toBeGreaterThanOrEqual(height / 3);
+    expect(row[1] - g.bottom).toBeGreaterThanOrEqual(height / 3);
+    expect(g.excess).toBeGreaterThanOrEqual(height / 2 - 1);
+    await expect(list).toHaveAttribute('tabindex', '0');
+    await expect(list).toHaveAttribute('data-more', '');
+  };
+
+  test('seven fields on 1366x652: the 70dvh cap would hide a few pixels, the cut goes through the middle of a row', async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 652 });
+    await gotoStory(page, 'pro-rebasenotice--seven-applied');
+    await expectCutInsideARow(page, 7);
+  });
+
+  test('ten fields on 1280x945: the cut goes through the middle of a row', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 945 });
+    await gotoStory(page, 'pro-rebasenotice--ten-applied');
+    await expectCutInsideARow(page, 10);
+  });
+
+  test('labels on two lines (375x667): taller rows, the cut still goes through the middle of a row', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await gotoStory(page, 'pro-rebasenotice--wrapped-labels');
+    const rowHeight = await page.locator('.rop-pro-rebase-notice__applied li').first().evaluate((li) => li.getBoundingClientRect().height);
+    // A row with single-line label and values is 44px: this one wraps.
+    expect(rowHeight).toBeGreaterThan(55);
+    await expectCutInsideARow(page, 9);
+  });
+
+  test('the cut follows a viewport resize: still inside a row, and no scroll once everything fits', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await gotoStory(page, 'pro-rebasenotice--ten-applied');
+    await expectCutInsideARow(page, 10);
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    const list = page.getByRole('list', { name: 'Updated fields' });
+    await expect.poll(() => list.evaluate((el) => el.scrollHeight > el.clientHeight + 1)).toBe(false);
+    await expect.poll(() => list.evaluate((el) => (el as HTMLElement).style.maxHeight)).toBe('');
+    await expect(list).not.toHaveAttribute('tabindex');
   });
 
   test('the list keeps the focus when it stops scrolling under it, and loses the tab stop on blur', async ({ page }) => {

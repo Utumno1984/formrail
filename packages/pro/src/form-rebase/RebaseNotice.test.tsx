@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChangeEntry } from '../change-summary/types';
-import { RebaseNotice, type RebaseNoticeProps } from './RebaseNotice';
+import { RebaseNotice, snapListHeight, type RebaseNoticeProps } from './RebaseNotice';
 import type { RebaseConflict } from './types';
 
 afterEach(cleanup);
@@ -204,6 +204,84 @@ describe('<RebaseNotice />: which fields were applied (#722)', () => {
       expect(ul.hasAttribute('tabindex')).toBe(false);
       expect(ul.hasAttribute('data-more')).toBe(false);
       view.unmount();
+    }
+  });
+
+  describe('the cap is moved so that its edge cuts a row in half (snapListHeight)', () => {
+    // Rows of 57px every 69px (the default density): [0,57], [69,126], ...
+    const rows = (n: number, height = 57, pitch = 69): [number, number][] => Array.from({ length: n }, (_, i) => [i * pitch, i * pitch + height]);
+
+    it('nothing to snap when the content fits under the cap', () => {
+      expect(snapListHeight(rows(4), 400)).toBeNull();
+      expect(snapListHeight([], 400)).toBeNull();
+      expect(snapListHeight(rows(4), Number.NaN)).toBeNull();
+      expect(snapListHeight(rows(4), Infinity)).toBeNull();
+    });
+
+    it('a cap in the lower half of a row cuts through the middle of that row', () => {
+      // Row 4 spans [276, 333], its middle is 304.5.
+      expect(snapListHeight(rows(8), 320)).toBe(304.5);
+      expect(snapListHeight(rows(8), 304.5)).toBe(304.5);
+    });
+
+    it('a cap in the upper half of a row (or in the gap before it) cuts the previous row in half: never above the cap', () => {
+      expect(snapListHeight(rows(8), 280)).toBe(207 + 28.5);
+      expect(snapListHeight(rows(8), 340)).toBe(276 + 28.5);
+    });
+
+    it('a few pixels of overflow become half a row: the last row is cut in the middle', () => {
+      // 7 rows are 471px tall; a 469px cap would hide 2px of the last row.
+      const cut = snapListHeight(rows(7), 469)!;
+      expect(cut).toBe(414 + 28.5);
+      expect(471 - cut).toBeGreaterThanOrEqual(28);
+    });
+
+    it('rows of any height: wrapped labels and stacked values', () => {
+      const tall = rows(6, 101, 113);
+      const cut = snapListHeight(tall, 400)!;
+      const row = tall.find(([top, bottom]) => top < cut && bottom > cut)!;
+      expect(cut).toBe(row[0] + (row[1] - row[0]) / 2);
+      expect(cut).toBeLessThanOrEqual(400);
+    });
+
+    it('a single row taller than the cap keeps the cap', () => {
+      expect(snapListHeight([[0, 300]], 200)).toBeNull();
+      expect(snapListHeight([[0, 300], [312, 612]], 100)).toBeNull();
+    });
+  });
+
+  it('the list moves its cap to the middle of a row and clears it when the content fits', () => {
+    const style = document.createElement('style');
+    style.textContent = '.rop-pro-rebase-notice__applied { max-height: 300px; }';
+    document.head.append(style);
+    let contentHeight = 8 * 69 - 12;
+    const scroll = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => contentHeight);
+    const client = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return Math.min(contentHeight, parseFloat(this.style.maxHeight || '300'));
+    });
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const index = this.tagName === 'LI' ? Array.from(this.parentElement!.children).indexOf(this) : -1;
+      const top = index < 0 ? 0 : index * 69;
+      const height = index < 0 ? contentHeight : 57;
+      return { top, bottom: top + height, left: 0, right: 0, width: 0, height, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+    });
+    try {
+      const eight = Array.from({ length: 8 }, (_, i) => entry(`f${i}`, `F${i}`));
+      const view = render(<RebaseNotice {...props({ applied: eight })} />);
+      const list = view.container.querySelector<HTMLElement>('ul.rop-pro-rebase-notice__applied')!;
+      // Row 4 spans [276, 333] and crosses the 300px cap, its middle (304.5) is below it: the cut goes through row 3.
+      expect(list.style.maxHeight).toBe('235.5px');
+      expect(list.getAttribute('tabindex')).toBe('0');
+      // Fewer fields: the content fits under the CSS cap, the inline value goes away.
+      contentHeight = 4 * 69 - 12;
+      view.rerender(<RebaseNotice {...props({ applied: eight.slice(0, 4) })} />);
+      expect(list.style.maxHeight).toBe('');
+      expect(list.hasAttribute('tabindex')).toBe(false);
+    } finally {
+      scroll.mockRestore();
+      client.mockRestore();
+      rect.mockRestore();
+      style.remove();
     }
   });
 

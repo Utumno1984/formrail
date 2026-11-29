@@ -257,10 +257,10 @@
     }
   }
 
-  /* The height is always capped, whatever the number of fields: about 10.5 rows (the cut falls inside a row, so it is visible), never more than 70% of the viewport
-     (on a short viewport the viewport limit wins and fewer rows show). A list shorter than the cap is not affected;
-     one that exceeds it scrolls on its own, with a fade while rows are hidden. `none` is not valid inside min():
-     to lift the cap, set `--rop-pro-rebase-applied-max-height` to a large value. */
+  /* The height is always capped at min(45rem, 70dvh), whatever the number of fields; a list that fits is not
+     affected. When the content is taller the list scrolls on its own, with a fade while rows are hidden, and
+     RebaseNotice.tsx moves the cap (an inline max-height, never above this one) so that its edge always cuts a row in
+     half. `none` is not valid inside min(): to lift the cap, set `--rop-pro-rebase-applied-max-height` to a large value. */
   .rop-pro-rebase-notice__applied {
     @apply m-0 flex list-none flex-col gap-3 overflow-y-auto p-0;
     max-height: min(var(--rop-pro-rebase-applied-max-height, 45rem), 70dvh);

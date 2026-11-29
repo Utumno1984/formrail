@@ -170,9 +170,8 @@ export const FourApplied: Story = {
     await userEvent.click(within(canvasElement).getByText('4 fields were updated.'));
     const list = within(canvasElement).getByRole('list', { name: 'Updated fields' });
     await expect(within(list).getAllByRole('listitem')).toHaveLength(4);
-    // It fits whatever the viewport: no scroll of its own, so no tab stop and no fade.
-    await waitFor(() => expect(list).not.toHaveAttribute('tabindex'));
-    await expect(list).not.toHaveAttribute('data-more');
+    // The tab stop is there exactly when the list overflows (a very short canvas can make even four rows scroll).
+    await waitFor(() => expect(list.hasAttribute('tabindex')).toBe(list.scrollHeight > list.clientHeight + 1));
   },
 };
 
@@ -189,6 +188,36 @@ export const TwelveApplied: Story = {
     // What is deterministic whatever the canvas height: the tab stop is there exactly when the list overflows.
     await waitFor(() => expect(list.hasAttribute('tabindex')).toBe(list.scrollHeight > list.clientHeight + 1));
   },
+};
+
+const openAndCount = (n: number) => async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+  await userEvent.click(within(canvasElement).getByText(`${n} fields were updated.`));
+  const list = within(canvasElement).getByRole('list', { name: 'Updated fields' });
+  await expect(within(list).getAllByRole('listitem')).toHaveLength(n);
+  await waitFor(() => expect(list.hasAttribute('tabindex')).toBe(list.scrollHeight > list.clientHeight + 1));
+};
+
+/** Seven fields: on a short wide screen (1366x652) the 70dvh cap would hide a few pixels of the last row; the cap moves to the middle of a row. */
+export const SevenApplied: Story = {
+  args: { conflicts: [], applied: Array.from({ length: 7 }, (_, i) => applied(`field${i + 1}`, `Field ${i + 1}`, i, i + 1)) },
+  play: openAndCount(7),
+};
+
+/** Ten fields: at 1280x945 the 70dvh cap would hide a few pixels of the last row; the cap moves to the middle of a row. */
+export const TenApplied: Story = {
+  args: { conflicts: [], applied: Array.from({ length: 10 }, (_, i) => applied(`field${i + 1}`, `Field ${i + 1}`, i, i + 1)) },
+  play: openAndCount(10),
+};
+
+/** Labels long enough to wrap onto two lines on a narrow screen: the rows are taller, the cut still falls in the middle of a row. */
+export const WrappedLabels: Story = {
+  args: {
+    conflicts: [],
+    applied: Array.from({ length: 9 }, (_, i) =>
+      applied(`field${i + 1}`, `Customer shipping address > Delivery instructions for the courier, line ${i + 1}`, `before ${i}`, `after ${i + 1}`),
+    ),
+  },
+  play: openAndCount(9),
 };
 
 /** Sixteen fields: the list is capped and scrolls, with a fade while rows are hidden. */
