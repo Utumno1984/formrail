@@ -127,12 +127,14 @@ test.describe('Pro/RebaseNotice', () => {
     await expect(list.getByRole('listitem')).toHaveCount(count);
     const g = await list.evaluate((el) => {
       const box = el.getBoundingClientRect();
+      // Layout lengths (scrollHeight, the fade) are in CSS px; rects are zoomed or scaled when an ancestor says so.
+      const ratio = (el as HTMLElement).offsetHeight > 0 ? box.height / (el as HTMLElement).offsetHeight : 1;
       return {
         scrolls: el.scrollHeight > el.clientHeight + 1,
-        excess: el.scrollHeight - el.clientHeight,
-        shown: el.clientHeight,
+        excess: (el.scrollHeight - el.clientHeight) * ratio,
+        shown: box.height,
         top: box.top,
-        fade: Number(/calc\(100% - ([\d.]+)px\)/.exec(getComputedStyle(el).maskImage)?.[1]),
+        fade: Number(/calc\(100% - ([\d.]+)px\)/.exec(getComputedStyle(el).maskImage)?.[1]) * ratio,
         bottom: box.bottom,
         rows: [...el.querySelectorAll('li:not([aria-hidden])')].map((li) => {
           const r = li.getBoundingClientRect();
@@ -146,6 +148,8 @@ test.describe('Pro/RebaseNotice', () => {
     const height = row[1] - row[0];
     expect(g.bottom - row[0]).toBeGreaterThanOrEqual(height / 3);
     expect(row[1] - g.bottom).toBeGreaterThanOrEqual(height / 3);
+    // The edge is at the middle of that row (to the pixel), not merely somewhere inside it.
+    expect(Math.abs(g.bottom - row[0] - height / 2)).toBeLessThanOrEqual(2);
     expect(g.excess).toBeGreaterThanOrEqual(height / 2 - 1);
     // Every whole row is at full contrast: the fade starts below the last whole row (the mask is opaque down to there).
     const fadeStart = g.shown - g.fade;
@@ -266,6 +270,41 @@ test.describe('Pro/RebaseNotice', () => {
       .poll(() => page.locator('.rop-pro-rebase-notice__applied li:not([aria-hidden])').first().evaluate((li) => li.getBoundingClientRect().height))
       .toBeGreaterThan(rowBefore + 10);
     await expectCutInsideARow(page, 9);
+  });
+
+  test('a CSS zoom on an ancestor (1.25): the cut still falls inside a row', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 945 });
+    await gotoStory(page, 'pro-rebasenotice--ten-applied');
+    await page.evaluate(() => {
+      (document.querySelector('.rop-pro-rebase-notice')!.parentElement as HTMLElement).style.setProperty('zoom', '1.25');
+    });
+    await expect.poll(() => page.evaluate(() => (document.querySelector('.rop-pro-rebase-notice')!.parentElement as HTMLElement).style.zoom)).toBe('1.25');
+    await expectCutInsideARow(page, 10);
+  });
+
+  test('a transform scale(.6) on an ancestor: the cut still falls inside a row', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 945 });
+    await gotoStory(page, 'pro-rebasenotice--ten-applied');
+    await page.evaluate(() => {
+      const parent = document.querySelector('.rop-pro-rebase-notice')!.parentElement as HTMLElement;
+      parent.style.transform = 'scale(.6)';
+      parent.style.transformOrigin = 'top left';
+      // A transform changes no layout size, so no observer fires: a resize makes the list measure under the scale.
+      window.dispatchEvent(new Event('resize'));
+    });
+    await expectCutInsideARow(page, 10);
+  });
+
+  test('a lower cap applies synchronously: right after the custom property changes, the list is already within it', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 945 });
+    await gotoStory(page, 'pro-rebasenotice--ten-applied');
+    await expectCutInsideARow(page, 10);
+    const height = await page.evaluate(() => {
+      document.documentElement.style.setProperty('--rop-pro-rebase-applied-max-height', '8rem');
+      // Same task, no frame in between: the stylesheet alone (the snap is clamped by min()) must already respect the new cap.
+      return (document.querySelector('.rop-pro-rebase-notice__applied') as HTMLElement).clientHeight;
+    });
+    expect(height).toBeLessThanOrEqual(128);
   });
 
   test('the details closed, a viewport resize, then opened again: the cut falls inside a row', async ({ page }) => {

@@ -159,7 +159,7 @@ const FIT_FADE = '--_rop-pro-rebase-fit-fade';
 /** Inline custom property holding the height the list is cut to; the stylesheet never lets it exceed the CSS cap. */
 const SNAP = '--_rop-pro-rebase-snap';
 /** Marks the invisible grid item that is as tall as the whole content (rows and gaps), see `AppliedList`. */
-const CONTENT_PROBE = `${RN}__applied-content`;
+const CONTENT_PROBE = 'rop-pro-rebase-notice__applied-content';
 
 /**
  * Where to cut a list that does not fit under its cap. `rows` are the vertical extents of the rows in the scroll
@@ -328,7 +328,7 @@ function AppliedList({ label, count, children }: { label: string; count: number;
       >
         {children}
         {/* Spans every row: as tall as the content, gaps included, whatever the list height is capped to. */}
-        <li ref={contentProbe} aria-hidden="true" role="presentation" className={CONTENT_PROBE} />
+        <li ref={contentProbe} aria-hidden="true" className={CONTENT_PROBE} />
       </ul>
     </div>
   );

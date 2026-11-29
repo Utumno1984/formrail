@@ -35,8 +35,8 @@
       "limit": 1406
     },
     "inferSegmentLabel": {
-      "baseline": 285,
-      "limit": 314
+      "baseline": 246,
+      "limit": 271
     },
     "useChangeSummary": {
       "baseline": 2482,

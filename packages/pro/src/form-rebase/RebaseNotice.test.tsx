@@ -201,6 +201,9 @@ describe('<RebaseNotice />: which fields were applied (#722)', () => {
       const view = render(<RebaseNotice {...props({ applied: list })} />);
       const ul = view.container.querySelector('ul.rop-pro-rebase-notice__applied')!;
       expect(ul.querySelectorAll('li:not([aria-hidden])')).toHaveLength(n);
+      // The invisible probe item is a list item for the DOM only: hidden from the accessibility tree by aria-hidden alone.
+      expect(within(ul as HTMLElement).getAllByRole('listitem')).toHaveLength(n);
+      expect(within(ul as HTMLElement).getAllByRole('listitem', { hidden: true })).toHaveLength(n + 1);
       expect(ul.hasAttribute('tabindex')).toBe(false);
       expect(ul.hasAttribute('data-more')).toBe(false);
       view.unmount();
@@ -439,7 +442,7 @@ describe('<RebaseNotice />: which fields were applied (#722)', () => {
     const details = strip()!.querySelector('details')!;
     expect(details).not.toHaveAttribute('open');
     expect(within(details).getByText('5 fields were updated.').tagName).toBe('SUMMARY');
-    const rows = within(within(details).getByRole('list', { name: 'Updated fields', hidden: true })).getAllByRole('listitem', { hidden: true });
+    const rows = within(within(details).getByRole('list', { name: 'Updated fields', hidden: true })).getAllByRole('listitem', { hidden: true }).filter((li) => !li.hasAttribute('aria-hidden'));
     expect(rows).toHaveLength(5);
     expect(rows[0]).toHaveTextContent('Price Before: 10 Now: 12');
     // `null` and `''` stay two different texts.
