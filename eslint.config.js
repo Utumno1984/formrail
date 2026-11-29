@@ -227,5 +227,6 @@ export default tseslint.config(
   // Progressive-enhancement rule (spec §1.13.6, ticket #813): a CSS feature that is not Baseline "Widely
   // available" is used only behind `@supports`, or through a reviewed entry of scripts/css-baseline.allowlist.mjs.
   // Same configuration for the compiled CSS of every package (scripts/css-baseline.mjs, after the build).
-  cssBaselineConfig({ files: ['packages/*/src/**/*.css'] }),
+  // site-root/ holds the stylesheet of the published landing page (formrail.dev).
+  cssBaselineConfig({ files: ['packages/*/src/**/*.css', 'site-root/**/*.css'] }),
 );

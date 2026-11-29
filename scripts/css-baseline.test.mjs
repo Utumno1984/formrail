@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CSS_BASELINE_ALLOWLIST } from './css-baseline.allowlist.mjs';
-import { ruleOptions } from './css-baseline-config.mjs';
+import { MESSAGE_HINT, ruleOptions } from './css-baseline-config.mjs';
 import { checkAllowlist, compiledStylesheets, enclosingClass, lintCss, run, unusedEntries } from './css-baseline.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -29,7 +29,7 @@ const messagesOf = async (code, options) => (await lintCss(code, options)).map((
 describe('the configuration: css/use-baseline at "widely" plus formrail-css/baseline-gaps', () => {
   it('fails on animation-timeline outside @supports and names the feature', async () => {
     const messages = await messagesOf('.a { animation-timeline: scroll(); }');
-    expect(messages).toEqual(["Property 'animation-timeline' is not a widely available baseline feature."]);
+    expect(messages).toEqual([`Property 'animation-timeline' is not a widely available baseline feature.${MESSAGE_HINT}`]);
   });
 
   it('passes with the same declaration inside @supports (animation-timeline: scroll())', async () => {
@@ -44,7 +44,7 @@ describe('the configuration: css/use-baseline at "widely" plus formrail-css/base
 
   it('treats the negative branch of @supports not (...) as the fallback: it is not a guard', async () => {
     const messages = await messagesOf('@supports not (animation-timeline: scroll()) { .a { animation-timeline: scroll(); } }');
-    expect(messages).toEqual(["Property 'animation-timeline' is not a widely available baseline feature."]);
+    expect(messages).toEqual([`Property 'animation-timeline' is not a widely available baseline feature.${MESSAGE_HINT}`]);
   });
 
   it('counts both features of @supports (a) and (b) as guarded', async () => {
@@ -53,12 +53,12 @@ describe('the configuration: css/use-baseline at "widely" plus formrail-css/base
     expect(await messagesOf(css)).toEqual([]);
     // Each alone guards only itself.
     const one = await messagesOf('@supports (animation-timeline: scroll()) { .a { view-transition-name: x; } }');
-    expect(one).toEqual(["Property 'view-transition-name' is not a widely available baseline feature."]);
+    expect(one).toEqual([`Property 'view-transition-name' is not a widely available baseline feature.${MESSAGE_HINT}`]);
   });
 
   it('reports a feature guarded by a different feature (a proxy test), unless an "ignorable" entry allows it', async () => {
     const css = '@supports (transition-behavior: allow-discrete) { .a { @starting-style { opacity: 0; } } }';
-    expect(await messagesOf(css)).toEqual(["At-rule '@starting-style' is not a widely available baseline feature."]);
+    expect(await messagesOf(css)).toEqual([`At-rule '@starting-style' is not a widely available baseline feature.${MESSAGE_HINT}`]);
     const ignorable = [{ list: 'ignorable', kind: 'atRule', name: 'starting-style', probe: '', reason: 'fixture' }];
     expect(await messagesOf(css, { entries: ignorable })).toEqual([]);
   });
@@ -73,7 +73,7 @@ describe('the configuration: css/use-baseline at "widely" plus formrail-css/base
       '.a { @container (width > 1px) { animation-timeline: scroll(); } }',
       '.a { &:hover { animation-timeline: scroll(); } }',
     ]) {
-      expect(await messagesOf(css), css).toEqual(["Property 'animation-timeline' is not a widely available baseline feature."]);
+      expect(await messagesOf(css), css).toEqual([`Property 'animation-timeline' is not a widely available baseline feature.${MESSAGE_HINT}`]);
     }
     expect(await messagesOf('.a { @supports (animation-timeline: scroll()) { animation-timeline: scroll(); } }')).toEqual([]);
     expect(await messagesOf('.a { @supports not (animation-timeline: scroll()) { animation-timeline: scroll(); } }')).toHaveLength(1);
@@ -81,10 +81,10 @@ describe('the configuration: css/use-baseline at "widely" plus formrail-css/base
 
   it('checks functions nested inside another function, honouring @supports', async () => {
     expect(await messagesOf('.a { width: min(10rem, anchor-size(width)); }')).toEqual([
-      "Function 'anchor-size' is not a widely available baseline feature.",
+      `Function 'anchor-size' is not a widely available baseline feature.${MESSAGE_HINT}`,
     ]);
     expect(await messagesOf('.a { color: color-mix(in oklab, light-dark(red, blue) 50%, white); }')).toEqual([
-      "Function 'light-dark' is not a widely available baseline feature.",
+      `Function 'light-dark' is not a widely available baseline feature.${MESSAGE_HINT}`,
     ]);
     expect(await messagesOf('@supports (width: anchor-size(width)) { .a { width: min(10rem, anchor-size(width)); } }')).toEqual([]);
     // A not-Widely property is reported once, not again for its nested parts.
@@ -133,6 +133,92 @@ describe('the configuration: css/use-baseline at "widely" plus formrail-css/base
     expect(await messagesOf('.a { grid-template-columns: repeat(2, fit-content(10rem)); }')).toEqual([]);
   });
 
+  it('says, in a source stylesheet too, what to do about a report', async () => {
+    const [message] = await messagesOf('.a { animation-timeline: scroll(); }');
+    expect(message).toContain('Use @supports or a reviewed allowlist entry (scripts/css-baseline.allowlist.mjs, spec §1.13.6).');
+  });
+
+  describe('guards: only a test of the same feature counts', () => {
+    it('does not accept a proxy guard for a vendor value: the same value of the same property must be tested', async () => {
+      const vendor = (name, property) => expect.stringContaining(`Vendor-prefixed value '${name}' of property '${property}'`);
+      expect(await messagesOf('@supports (display: grid) { .a { display: -webkit-box; } }', { entries: [] })).toEqual([vendor('-webkit-box', 'display')]);
+      expect(await messagesOf('@supports (width: 1px) { .a { width: -moz-available; } }')).toEqual([vendor('-moz-available', 'width')]);
+      expect(await messagesOf('@supports (display: -webkit-box) { .a { display: -webkit-box; } }', { entries: [] })).toEqual([]);
+      expect(await messagesOf('@supports (width: -moz-available) { .a { width: -moz-available; } }')).toEqual([]);
+    });
+
+    it('treats a vendor property after `not` as unguarded', async () => {
+      const css = '@supports not (-webkit-box-orient: vertical) { .a { -webkit-box-orient: vertical; } }';
+      expect(await messagesOf(css, { entries: [] })).toEqual([expect.stringContaining("Vendor-prefixed property '-webkit-box-orient'")]);
+    });
+
+    it('does not let a guard leak past the end of its @supports block', async () => {
+      const css = '@supports (-webkit-mask-composite: xor) { .a { -webkit-mask-composite: xor; } } .b { -webkit-mask-composite: xor; }';
+      expect(await messagesOf(css)).toEqual([expect.stringContaining("Vendor-prefixed property '-webkit-mask-composite'")]);
+      const values = '@supports (width: -moz-available) { .a { width: -moz-available; } } .b { width: -moz-available; }';
+      expect(await messagesOf(values)).toHaveLength(1);
+      const raw = '@supports (color: light-dark(red, blue)) { :root { --x: light-dark(red, blue); } } :root { --y: light-dark(red, blue); }';
+      expect(await messagesOf(raw)).toHaveLength(1);
+    });
+
+    it('reports an @supports (a) or (b) around real declarations, not Tailwind\'s custom-property fallback block', async () => {
+      const css = '@supports (animation-timeline: scroll()) or (view-transition-name: x) { .a { animation-timeline: scroll(); } }';
+      expect(await messagesOf(css)).toEqual([expect.stringContaining('@supports with `or` is not a guard')]);
+      const nested = '.a { @supports (animation-timeline: scroll()) or (top: 1cap) { animation-timeline: scroll(); } }';
+      expect(await messagesOf(nested)).toEqual([expect.stringContaining('@supports with `or` is not a guard')]);
+      const tailwind = `@layer properties {
+        @supports ((-webkit-hyphens: none) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {
+          *, ::before, ::after, ::backdrop { --tw-border-style: solid; --tw-content: ""; }
+        }
+      }`;
+      expect(await messagesOf(tailwind)).toEqual([]);
+    });
+
+    it('reports a vendor-prefixed media feature that the data does not know', async () => {
+      expect(await messagesOf('@media (-webkit-foo: 2) { .a { color: red; } }')).toEqual([
+        expect.stringContaining("Vendor-prefixed media feature '-webkit-foo'"),
+      ]);
+      expect(await messagesOf('@media (-webkit-min-device-pixel-ratio: 2) { .a { color: red; } }')).toEqual([]);
+    });
+  });
+
+  describe('custom property values and var() fallbacks (raw text for the parser)', () => {
+    it('checks the functions and units of a custom property value', async () => {
+      expect(await messagesOf(':root { --color-rop-probe: light-dark(red, blue); }')).toEqual([`Function 'light-dark' is not a widely available baseline feature.${MESSAGE_HINT}`]);
+      expect(await messagesOf(':root { --rop-gap: calc(1rcap + 2px); }')).toEqual([`Unit 'rcap' is not a widely available baseline feature.${MESSAGE_HINT}`]);
+      expect(await messagesOf(':root { --rop-ok: color-mix(in srgb, red 50%, white); --rop-len: min(20rem, 40dvh); }')).toEqual([]);
+    });
+
+    it('checks a custom property in a Tailwind @theme block (source CSS)', async () => {
+      expect(await messagesOf('@theme { --color-rop-probe: light-dark(red, blue); }', { tolerant: true })).toHaveLength(1);
+    });
+
+    it('checks the fallback of var(), at any depth', async () => {
+      expect(await messagesOf('.a { width: var(--w, anchor-size(width)); }')).toEqual([`Function 'anchor-size' is not a widely available baseline feature.${MESSAGE_HINT}`]);
+      expect(await messagesOf('.a { width: calc(var(--w, var(--v, anchor-size(width))) + 1px); }')).toHaveLength(1);
+      expect(await messagesOf('.a { width: var(--w, 10rem); }')).toEqual([]);
+    });
+
+    it('honours @supports for raw values too, and the scope of an allowlisted function', async () => {
+      expect(await messagesOf('@supports (color: light-dark(red, blue)) { :root { --x: light-dark(red, blue); } }')).toEqual([]);
+      expect(await messagesOf('@supports (--x: light-dark(red, blue)) { :root { --x: light-dark(red, blue); } }')).toHaveLength(1);
+      expect(await messagesOf(':root { --cols: fit-content(40%) 1fr; }')).toEqual([expect.stringContaining("Function 'fit-content()' is allowlisted only in")]);
+    });
+  });
+
+  it('allows the -webkit-line-clamp trio only in a rule that also sets display: -webkit-box', async () => {
+    expect(await messagesOf('.a { -webkit-line-clamp: 2; }')).toEqual([expect.stringContaining("'-webkit-line-clamp' is allowlisted only next to 'display: -webkit-box'")]);
+    expect(await messagesOf('.a { -webkit-box-orient: vertical; }')).toEqual([expect.stringContaining("'-webkit-box-orient' is allowlisted only next to 'display: -webkit-box'")]);
+    expect(await messagesOf('.a { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }')).toEqual([]);
+  });
+
+  it('rejects an onlyIn on an entry that is not a function, and a withDeclaration on one that is not a vendor property', () => {
+    expect(() => ruleOptions([{ kind: 'property', name: 'resize', onlyIn: ['textarea'] }])).toThrow('"onlyIn" is supported for functions only');
+    expect(() => ruleOptions([{ kind: 'property', name: 'resize', withDeclaration: { property: 'display', value: 'x' } }])).toThrow(
+      '"withDeclaration" is supported for vendor properties only',
+    );
+  });
+
   it('parses the Tailwind v4 syntax (@theme, @utility, @source, @custom-variant, @apply) without errors', async () => {
     const css = `@source '../';
       @source not '../**/*.stories.*';
@@ -153,12 +239,12 @@ describe('the configuration: css/use-baseline at "widely" plus formrail-css/base
       .b { animation-timeline: scroll(); }`;
     expect((await lintCss(css, { tolerant: false })).some((m) => m.fatal)).toBe(true);
     // The sources are linted tolerant (eslint.config.js): no parse error, and the feature after them is reported.
-    expect(await messagesOf(css, { tolerant: true })).toEqual(["Property 'animation-timeline' is not a widely available baseline feature."]);
+    expect(await messagesOf(css, { tolerant: true })).toEqual([`Property 'animation-timeline' is not a widely available baseline feature.${MESSAGE_HINT}`]);
   });
 
   it('applies to packages/*/src/**/*.css from eslint.config.js, with the same options as the compiled check', async () => {
     const eslint = new ESLint({ cwd: ROOT });
-    for (const file of ['packages/core/src/styles/tokens.css', 'packages/pro/src/styles/index.css']) {
+    for (const file of ['packages/core/src/styles/tokens.css', 'packages/pro/src/styles/index.css', 'site-root/landing.css']) {
       const config = await eslint.calculateConfigForFile(join(ROOT, file));
       const options = ruleOptions();
       expect(config.rules['css/use-baseline']).toEqual([2, { ...options.useBaseline, allowMediaConditions: [], allowUnits: [] }]);
@@ -195,6 +281,13 @@ describe('the allowlist', () => {
       { list: 'ignorable', kind: 'property', name: 'resize', probe: '.a { resize: none; scrollbar-width: none; }', reason: 'A fixture entry whose probe needs two entries.' },
     ];
     expect((await checkAllowlist(notCovering)).problems).toEqual([expect.stringContaining('property "resize" does not cover its probe')]);
+  });
+
+  it('fails on an entry listed twice, and on a probe that does not parse', async () => {
+    const entry = { list: 'ignorable', kind: 'property', name: 'resize', probe: '.a { resize: none; }', reason: 'A fixture entry, listed twice on purpose.' };
+    expect((await checkAllowlist([entry, { ...entry }])).problems).toEqual([expect.stringContaining('property "resize" is listed twice')]);
+    const broken = [{ ...entry, probe: '.a { resize: none; ' }];
+    expect((await checkAllowlist(broken)).problems).toEqual([expect.stringContaining('the probe of property "resize" does not parse')]);
   });
 
   it('reports an entry that no stylesheet uses any more', async () => {
@@ -241,14 +334,31 @@ describe('scripts/css-baseline.mjs on compiled CSS', () => {
     expect(result.ok).toBe(false);
     // In the order of the compiled file; the supports-[...] utility is guarded and not reported.
     expect(result.violations.map((v) => [v.file, v.message, v.className, v.hints])).toEqual([
-      ['packages/fixture/dist/styles.css', "Function 'light-dark' is not a widely available baseline feature.", 'bg-[light-dark(#f00,#00f)]/50', ['packages/fixture/src/Scratch.tsx:2']],
-      ['packages/fixture/dist/styles.css', "Property 'animation-timeline' is not a widely available baseline feature.", '[animation-timeline:scroll()]', ['packages/fixture/src/Scratch.tsx:2']],
-      ['packages/fixture/dist/styles.css', "Property 'animation-timeline' is not a widely available baseline feature.", 'hover:[animation-timeline:scroll()]', ['packages/fixture/src/Scratch.tsx:2']],
+      ['packages/fixture/dist/styles.css', `Function 'light-dark' is not a widely available baseline feature.${MESSAGE_HINT}`, 'bg-[light-dark(#f00,#00f)]/50', ['packages/fixture/src/Scratch.tsx:2']],
+      ['packages/fixture/dist/styles.css', `Property 'animation-timeline' is not a widely available baseline feature.${MESSAGE_HINT}`, '[animation-timeline:scroll()]', ['packages/fixture/src/Scratch.tsx:2']],
+      ['packages/fixture/dist/styles.css', `Property 'animation-timeline' is not a widely available baseline feature.${MESSAGE_HINT}`, 'hover:[animation-timeline:scroll()]', ['packages/fixture/src/Scratch.tsx:2']],
     ]);
     const report = result.lines.join('\n');
     expect(report).toContain('packages/fixture/dist/styles.css:');
     expect(report).toContain('source: packages/fixture/src/Scratch.tsx:2 (class "[animation-timeline:scroll()]")');
     expect(report).toContain('css-baseline: FAILED');
+  });
+
+  it('does not take a proxy supports-[...] variant as a guard for a vendor value', async () => {
+    const root = compiledFixture('supports-[width:1px]:[width:-moz-available] supports-[width:-moz-available]:[width:-moz-available]');
+    const result = await run({ root, checkUsage: false });
+    expect(result.violations.map((v) => [v.message.split(':')[0], v.className])).toEqual([
+      ["Vendor-prefixed value '-moz-available' of property 'width' has no Baseline data", 'supports-[width:1px]:[width:-moz-available]'],
+    ]);
+  });
+
+  it('checks custom property values and var() fallbacks written in class strings', async () => {
+    const root = compiledFixture('[--x:light-dark(red,blue)] w-[var(--w,anchor-size(width))]');
+    const result = await run({ root, checkUsage: false });
+    expect(result.violations.map((v) => [v.message.split(' is ')[0], v.className])).toEqual([
+      ["Function 'anchor-size'", 'w-[var(--w,anchor-size(width))]'],
+      ["Function 'light-dark'", '[--x:light-dark(red,blue)]'],
+    ]);
   });
 
   it('passes when the same feature comes only through the supports-[...] variant', async () => {

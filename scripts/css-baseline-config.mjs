@@ -15,20 +15,40 @@
 //      the upstream rule only checks the top-level parts of a value;
 //   3. vendor-prefixed names that the data does not know (`-webkit-line-clamp`, `::-webkit-scrollbar`): the
 //      upstream rule skips any unknown name, this rule reports it unless it is guarded or allowlisted;
-//   4. the `onlyIn` scope of an allowlisted function (`fit-content()` only in grid track lists).
+//   4. the value of a custom property and the fallback of `var()`, which the parser keeps as raw text
+//      (`--x: light-dark(red, blue)`, `width: var(--w, anchor-size(width))`): parsed again here, and their
+//      functions and units checked against the same data;
+//   5. an `@supports (a) or (b)` around real declarations: not a guard (either feature may be missing). Tailwind's
+//      own `@layer properties` block uses `or` around custom properties only, which guard nothing, so it passes;
+//   6. the `onlyIn` scope of an allowlisted function (`fit-content()` only in grid track lists) and the
+//      `withDeclaration` requirement of an allowlisted vendor property (`-webkit-line-clamp` only next to
+//      `display: -webkit-box`).
 // Both rules honour `@supports`: a feature named in the condition of an enclosing `@supports` block is guarded,
 // except under `not` (the negative branch is the fallback, so it must use only Widely available features).
 import css from '@eslint/css';
+import { parse as parseCss } from '@eslint/css-tree';
 import { tailwind4 } from 'tailwind-csstree';
 import { CSS_BASELINE_ALLOWLIST } from './css-baseline.allowlist.mjs';
 
-const baseRule = css.rules['use-baseline'];
+const upstreamRule = css.rules['use-baseline'];
+
+// The same rule, with the way out added to each message, so a report on a source stylesheet says what to do (the
+// compiled check prints the same advice). Only the texts change: `create` and the data are the upstream ones.
+export const MESSAGE_HINT = ' Use @supports or a reviewed allowlist entry (scripts/css-baseline.allowlist.mjs, spec §1.13.6).';
+const baseRule = {
+  ...upstreamRule,
+  meta: {
+    ...upstreamRule.meta,
+    messages: Object.fromEntries(Object.entries(upstreamRule.meta.messages).map(([id, text]) => [id, `${text}${MESSAGE_HINT}`])),
+  },
+};
+const cssPlugin = { ...css, rules: { ...css.rules, 'use-baseline': baseRule } };
 
 // The data file of the pinned `@eslint/css`, read by file URL (it is not in the package `exports`). Same data the
 // rule itself imports; a version bump that moves it fails here, loudly, instead of silently checking nothing.
 const DATA_URL = new URL('./data/baseline-data.js', import.meta.resolve('@eslint/css'));
 export const baselineData = await import(DATA_URL.href);
-for (const key of ['properties', 'propertyValues', 'atRules', 'functions', 'selectors', 'mediaConditions']) {
+for (const key of ['properties', 'propertyValues', 'atRules', 'functions', 'units', 'selectors', 'mediaConditions']) {
   if (!(baselineData[key] instanceof Map)) {
     throw new Error(`@eslint/css: ${DATA_URL.href} has no "${key}" map. Review scripts/css-baseline-config.mjs after the upgrade.`);
   }
@@ -44,13 +64,32 @@ const SUPPORTS_HANDLERS = [
 const NESTED_GROUP = 'Atrule[name=/^(media|supports|container|layer|scope|starting-style)$/i]';
 // A Tailwind `@utility` body (source CSS only: the build turns it into a style rule).
 const UTILITY = 'Atrule[name=/^utility$/i]';
+// A Tailwind `@theme` body: custom properties only, whose values are checked like any other custom property.
+const THEME = 'Atrule[name=/^theme$/i]';
 const VENDOR = /^-[a-z]+-/i;
 // Properties whose values are property names, not keywords: `-webkit-backdrop-filter` there names a property.
 const VALUES_ARE_PROPERTY_NAMES = new Set(['transition', 'transition-property', 'will-change']);
 
-/** Positive features of an `@supports` condition (a name after `not` is the fallback branch, never a guard). */
+const emptyGuards = () => ({ properties: new Set(), values: new Map(), functions: new Set(), units: new Set(), selectors: new Set(), or: false });
+
+/** Every node of a value tree, at any depth. */
+function allNodes(value) {
+  const found = [];
+  const visit = (node) => {
+    found.push(node);
+    for (const child of node.children ?? []) visit(child);
+  };
+  for (const child of value?.children ?? []) visit(child);
+  return found;
+}
+
+/**
+ * Positive features of an `@supports` condition (a name after `not` is the fallback branch, never a guard): the
+ * properties, the keyword values of each property, and the functions and units tested in a declaration of a
+ * standard property (`--x: ...` is valid in every engine, so it tests nothing).
+ */
 function supportsGuards(condition) {
-  const guards = { properties: new Set(), selectors: new Set() };
+  const guards = emptyGuards();
   const children = condition.children ?? [];
   for (let i = 0; i < children.length; i++) {
     const child = children[i];
@@ -58,7 +97,21 @@ function supportsGuards(condition) {
       i++;
       continue;
     }
-    if (child.type === 'SupportsDeclaration') guards.properties.add(child.declaration.property.toLowerCase());
+    if (child.type === 'Identifier' && child.name.toLowerCase() === 'or') guards.or = true;
+    if (child.type === 'SupportsDeclaration') {
+      const property = child.declaration.property.toLowerCase();
+      guards.properties.add(property);
+      if (!property.startsWith('--')) {
+        for (const node of allNodes(child.declaration.value)) {
+          if (node.type === 'Identifier') {
+            if (!guards.values.has(property)) guards.values.set(property, new Set());
+            guards.values.get(property).add(node.name.toLowerCase());
+          }
+          if (node.type === 'Function') guards.functions.add(node.name.toLowerCase());
+          if (node.type === 'Dimension') guards.units.add(node.unit.toLowerCase());
+        }
+      }
+    }
     if (child.type === 'FeatureFunction' && child.feature.toLowerCase() === 'selector') {
       for (const s of child.value.children ?? []) {
         if (s.type === 'PseudoClassSelector' || s.type === 'PseudoElementSelector') guards.selectors.add(s.name.toLowerCase());
@@ -101,6 +154,32 @@ function allIdentifiers(value) {
   return found;
 }
 
+/** Whether an encoded Baseline status (`"10:2015"`) meets the floor. Unknown features pass, as upstream. */
+function meets(encoded, available) {
+  if (!encoded) return true;
+  return Number(encoded.split(':')[0]) >= (available === 'newly' ? 5 : 10);
+}
+
+/** Does a style block declare `property` with the keyword `value`? */
+function blockHas(block, property, value) {
+  return (block?.children ?? []).some(
+    (d) => d.type === 'Declaration' && d.property.toLowerCase() === property && allIdentifiers(d.value).some((i) => i.name.toLowerCase() === value),
+  );
+}
+
+/** Declarations of standard properties anywhere in a block (custom properties excluded). */
+function hasStandardDeclaration(block) {
+  let found = false;
+  const visit = (node) => {
+    if (found || !node) return;
+    if (node.type === 'Declaration' && !node.property.startsWith('--')) found = true;
+    for (const child of node.children ?? []) visit(child);
+    if (node.block) visit(node.block);
+  };
+  visit(block);
+  return found;
+}
+
 const gapsSchema = {
   type: 'object',
   properties: {
@@ -111,6 +190,15 @@ const gapsSchema = {
         properties: { type: 'array', items: { type: 'string' } },
         selectors: { type: 'array', items: { type: 'string' } },
         values: { type: 'object', additionalProperties: { type: 'array', items: { type: 'string' } } },
+        requires: {
+          type: 'object',
+          additionalProperties: {
+            type: 'object',
+            properties: { property: { type: 'string' }, value: { type: 'string' } },
+            required: ['property', 'value'],
+            additionalProperties: false,
+          },
+        },
       },
       additionalProperties: false,
     },
@@ -137,6 +225,10 @@ const baselineGaps = {
         "Vendor-prefixed {{what}} '{{name}}' has no Baseline data: use the standard form or allowlist it with a reason (scripts/css-baseline.allowlist.mjs).",
       outOfScope:
         "Function '{{name}}' is allowlisted only in {{scope}}, not in '{{property}}' (scripts/css-baseline.allowlist.mjs).",
+      requiresDeclaration:
+        "Vendor-prefixed property '{{name}}' is allowlisted only next to '{{requirement}}' in the same rule (scripts/css-baseline.allowlist.mjs).",
+      orGuard:
+        '@supports with `or` is not a guard: either feature may be missing while the block applies. Write one @supports per feature, or join them with `and`.',
     },
   },
   create(context) {
@@ -145,6 +237,11 @@ const baselineGaps = {
     const vendorSelectors = new Set(options.vendor?.selectors ?? []);
     const vendorValues = new Map(Object.entries(options.vendor?.values ?? {}).map(([p, v]) => [p, new Set(v)]));
     const onlyIn = new Map(Object.entries(options.onlyIn ?? {}).map(([f, p]) => [f, new Set(p)]));
+    const requires = new Map(Object.entries(options.vendor?.requires ?? {}));
+    const available = options.useBaseline?.available ?? 'widely';
+    const allowFunctions = new Set(options.useBaseline?.allowFunctions ?? []);
+    const allowUnits = new Set(options.useBaseline?.allowUnits ?? []);
+    const blocks = [];
 
     // The upstream rule, run on our behalf with the same options: its reports come out under this rule id.
     let nestedPart = false;
@@ -168,7 +265,41 @@ const baselineGaps = {
 
     const guards = [];
     const guardedProperty = (name) => guards.some((g) => g.properties.has(name));
+    // A vendor value is guarded only by a test of that same value on that same property (no proxy).
+    const guardedValue = (property, value) => guards.some((g) => g.values.get(property)?.has(value));
+    const guardedFunction = (name) => guards.some((g) => g.functions.has(name));
+    const guardedUnit = (unit) => guards.some((g) => g.units.has(unit));
     const guardedSelector = (name) => guards.some((g) => g.selectors.has(name));
+
+    /** Raw text the parser did not read (a custom property value, a `var()` fallback): functions and units. */
+    function checkRaw(text, loc, property) {
+      let tree;
+      try {
+        tree = parseCss(text, { context: 'value' });
+      } catch {
+        return;
+      }
+      for (const node of allNodes(tree)) {
+        if (node.type === 'Function') {
+          const name = node.name.toLowerCase();
+          const scope = onlyIn.get(name);
+          if (scope && !scope.has(property)) {
+            context.report({ loc, messageId: 'outOfScope', data: { name: `${node.name}()`, scope: [...scope].join(', '), property } });
+          } else if (VENDOR.test(name) && !baselineData.functions.has(name)) {
+            context.report({ loc, messageId: 'vendorName', data: { what: 'function', name: `${node.name}()` } });
+          } else if (!allowFunctions.has(name) && !guardedFunction(name) && !meets(baselineData.functions.get(name), available)) {
+            context.report({ loc, messageId: 'notBaselineFunction', data: { function: node.name, availability: available } });
+          }
+        }
+        if (node.type === 'Dimension') {
+          const unit = node.unit.toLowerCase();
+          if (!allowUnits.has(unit) && !guardedUnit(unit) && !meets(baselineData.units.get(unit), available)) {
+            context.report({ loc, messageId: 'notBaselineUnit', data: { unit: node.unit, availability: available } });
+          }
+        }
+        if (node.type === 'Raw') checkRaw(node.value, loc, property);
+      }
+    }
 
     function declaration(node, direct) {
       const property = node.property.toLowerCase();
@@ -191,10 +322,21 @@ const baselineGaps = {
           context.report({ loc: fn.loc, messageId: 'vendorName', data: { what: 'function', name: `${fn.name}()` } });
         }
       }
+      if (node.value?.type === 'Raw') checkRaw(node.value.value, node.value.loc ?? node.loc, property);
+      for (const fn of allFunctions(node.value)) {
+        if (fn.name.toLowerCase() !== 'var') continue;
+        for (const raw of fn.children ?? []) if (raw.type === 'Raw') checkRaw(raw.value, raw.loc ?? fn.loc, property);
+      }
       if (property.startsWith('--')) return;
       if (VENDOR.test(property) && !baselineData.properties.has(property)) {
-        if (!vendorProperties.has(property) && !guardedProperty(property)) {
+        if (guardedProperty(property)) return;
+        if (!vendorProperties.has(property)) {
           context.report({ loc: node.loc, messageId: 'vendorProperty', data: { name: node.property } });
+        } else if (requires.has(property)) {
+          const req = requires.get(property);
+          if (!blockHas(blocks.at(-1), req.property, req.value)) {
+            context.report({ loc: node.loc, messageId: 'requiresDeclaration', data: { name: node.property, requirement: `${req.property}: ${req.value}` } });
+          }
         }
         return;
       }
@@ -202,21 +344,37 @@ const baselineGaps = {
       for (const id of allIdentifiers(node.value)) {
         const value = id.name.toLowerCase();
         if (!VENDOR.test(value) || baselineData.propertyValues.get(property)?.has(value)) continue;
-        if (vendorValues.get(property)?.has(value) || guardedProperty(property)) continue;
+        if (vendorValues.get(property)?.has(value) || guardedValue(property, value)) continue;
         context.report({ loc: id.loc, messageId: 'vendorValue', data: { name: id.name, property: node.property } });
       }
     }
 
     return {
+      Block(node) {
+        blocks.push(node);
+      },
+      'Block:exit'() {
+        blocks.pop();
+      },
       'Atrule[name=/^supports$/i]'(node) {
         upstream['Atrule[name=/^supports$/i]'](node);
-        guards.push({ properties: new Set(), selectors: new Set() });
+        guards.push({ ...emptyGuards(), node });
       },
       'Atrule[name=/^supports$/i] > AtrulePrelude > Condition'(node) {
         upstream['Atrule[name=/^supports$/i] > AtrulePrelude > Condition'](node);
         const found = supportsGuards(node);
-        for (const name of found.properties) guards.at(-1).properties.add(name);
-        for (const name of found.selectors) guards.at(-1).selectors.add(name);
+        const current = guards.at(-1);
+        for (const name of found.properties) current.properties.add(name);
+        for (const [property, values] of found.values) {
+          if (!current.values.has(property)) current.values.set(property, new Set());
+          for (const value of values) current.values.get(property).add(value);
+        }
+        for (const name of found.functions) current.functions.add(name);
+        for (const unit of found.units) current.units.add(unit);
+        for (const name of found.selectors) current.selectors.add(name);
+        if (found.or && hasStandardDeclaration(current.node.block)) {
+          context.report({ loc: current.node.loc, messageId: 'orGuard' });
+        }
       },
       'Atrule[name=/^supports$/i]:exit'(node) {
         upstream['Atrule[name=/^supports$/i]:exit'](node);
@@ -225,7 +383,7 @@ const baselineGaps = {
       'Rule > Block > Declaration'(node) {
         declaration(node, false);
       },
-      [`Rule ${NESTED_GROUP} > Block > Declaration, ${UTILITY} > Block > Declaration, ${UTILITY} ${NESTED_GROUP} > Block > Declaration`](node) {
+      [`Rule ${NESTED_GROUP} > Block > Declaration, ${UTILITY} > Block > Declaration, ${UTILITY} ${NESTED_GROUP} > Block > Declaration, ${THEME} > Block > Declaration`](node) {
         declaration(node, true);
       },
       'PseudoClassSelector, PseudoElementSelector'(node) {
@@ -272,7 +430,17 @@ export function ruleOptions(entries = CSS_BASELINE_ALLOWLIST) {
       if (entry.kind !== 'function') throw new Error(`css-baseline allowlist: "onlyIn" is supported for functions only ("${entry.name}")`);
       onlyIn[entry.name] = entry.onlyIn;
     }
+    if (entry.withDeclaration) {
+      if (entry.kind !== 'vendorProperty') {
+        throw new Error(`css-baseline allowlist: "withDeclaration" is supported for vendor properties only ("${entry.name}")`);
+      }
+      (vendor.requires ??= {})[entry.name] = entry.withDeclaration;
+    }
   }
+  // A duplicated entry is reported by scripts/css-baseline.mjs; the rule options themselves stay valid (unique items).
+  const unique = (list) => [...new Set(list)];
+  for (const key of Object.values(STANDARD_KINDS)) useBaseline[key] = unique(useBaseline[key]);
+  for (const key of Object.keys(useBaseline.allowPropertyValues)) useBaseline.allowPropertyValues[key] = unique(useBaseline.allowPropertyValues[key]);
   return { useBaseline, gaps: { useBaseline, vendor, onlyIn } };
 }
 
@@ -286,7 +454,7 @@ export function cssBaselineConfig({ files, entries = CSS_BASELINE_ALLOWLIST, tol
   const options = ruleOptions(entries);
   return {
     files,
-    plugins: { css, 'formrail-css': formrailCssPlugin },
+    plugins: { css: cssPlugin, 'formrail-css': formrailCssPlugin },
     language: 'css/css',
     // Tailwind v4 syntax (@theme, @utility, @source, @custom-variant, @apply, --value(), ...) parsed as such.
     // `tolerant` for the sources: what the Tailwind syntax still cannot read (`@keyframes` inside `@theme`,

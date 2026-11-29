@@ -18,7 +18,9 @@
 // Kinds (`kind`) and where they go:
 //   atRule, property, function, selector, propertyValue   `css/use-baseline` options (allowAtRules, ...)
 //   vendorProperty, vendorValue, vendorSelector             `formrail-css/baseline-gaps`: prefixed names the
-//                                                          data does not know, never allowed silently
+//                                                          data does not know, never allowed silently;
+//                                                          `withDeclaration` limits a vendor property to rules
+//                                                          that also hold that declaration
 //
 // `probe` is a CSS snippet that uses the feature. scripts/css-baseline.mjs lints it WITHOUT this list: if the
 // pinned data no longer reports it, the feature is now Widely available and the entry must be removed (the list
@@ -66,6 +68,14 @@ export const CSS_BASELINE_ALLOWLIST = [
   },
   {
     list: 'ignorable',
+    kind: 'vendorProperty',
+    name: '-webkit-text-size-adjust',
+    probe: 'html { -webkit-text-size-adjust: 100%; }',
+    reason:
+      'site-root/landing.css: stops iOS Safari from enlarging the text of the landing page when the phone turns to landscape. Without it the text may be inflated; the page still lays out and works.',
+  },
+  {
+    list: 'ignorable',
     kind: 'vendorSelector',
     name: '-webkit-scrollbar',
     probe: 'a::-webkit-scrollbar { display: none; }',
@@ -109,14 +119,18 @@ export const CSS_BASELINE_ALLOWLIST = [
     list: 'interoperable',
     kind: 'vendorProperty',
     name: '-webkit-box-orient',
-    probe: 'a { -webkit-box-orient: vertical; }',
-    reason: 'Part of the multi-line clamp of `line-clamp-*` (see display: -webkit-box).',
+    withDeclaration: { property: 'display', value: '-webkit-box' },
+    probe: 'a { display: -webkit-box; -webkit-box-orient: vertical; }',
+    reason:
+      'Part of the multi-line clamp of `line-clamp-*` (see display: -webkit-box); allowed only in a rule that also sets display: -webkit-box, where it has an effect.',
   },
   {
     list: 'interoperable',
     kind: 'vendorProperty',
     name: '-webkit-line-clamp',
-    probe: 'a { -webkit-line-clamp: 2; }',
-    reason: 'Part of the multi-line clamp of `line-clamp-*` (see display: -webkit-box).',
+    withDeclaration: { property: 'display', value: '-webkit-box' },
+    probe: 'a { display: -webkit-box; -webkit-line-clamp: 2; }',
+    reason:
+      'Part of the multi-line clamp of `line-clamp-*` (see display: -webkit-box); allowed only in a rule that also sets display: -webkit-box, where it has an effect.',
   },
 ];

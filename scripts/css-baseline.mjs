@@ -8,7 +8,7 @@
 //   - an entry whose probe is no longer reported without the list is now Widely available in the pinned data:
 //     it fails, asking for its removal (the list can only shrink);
 //   - an entry whose probe is still reported with the list does not cover its feature;
-//   - an entry used by no source or compiled stylesheet is stale.
+//   - an entry used by no stylesheet (package sources, compiled CSS, site-root/) is stale.
 //
 // Usage: `node scripts/css-baseline.mjs` after `npm run build` (CI `build` job, end of `npm run check`).
 // `--root <dir>`: check another tree with the same layout (`packages/*/{src,dist}`), used by the tests.
@@ -71,7 +71,11 @@ export async function checkAllowlist(entries = CSS_BASELINE_ALLOWLIST) {
     const probeMessages = await lintCss(entry.probe, { entries: [] });
     const raw = probeMessages.filter((m) => m.ruleId);
     const fatal = probeMessages.filter((m) => !m.ruleId);
-    if (fatal.length) problems.push(`allowlist: the probe of ${label} does not parse: ${fatal[0].message}`);
+    if (fatal.length) {
+      // Not "now Widely available": a probe that does not parse proves nothing either way.
+      problems.push(`allowlist: the probe of ${label} does not parse: ${fatal[0].message}`);
+      continue;
+    }
     const named = raw.filter((m) => m.message.toLowerCase().includes(String(entry.name).toLowerCase()));
     if (!named.length) {
       problems.push(
@@ -225,6 +229,8 @@ export async function run({ root = REPO, entries = CSS_BASELINE_ALLOWLIST, check
       const stylesheets = [
         ...packages.flatMap((p) => p.compiled.map((file) => ({ file, tolerant: false }))),
         ...packages.flatMap((p) => walk(join(p.dir, 'src'), (f) => f.endsWith('.css')).map((file) => ({ file, tolerant: true }))),
+        // The landing page stylesheet, linted as a source by `npm run lint` too.
+        ...walk(join(root, 'site-root'), (f) => f.endsWith('.css')).map((file) => ({ file, tolerant: true })),
       ];
       for (const entry of await unusedEntries(signatures, stylesheets)) {
         problems.push(`allowlist: ${entry.kind} "${entry.name}" is used by no source or compiled stylesheet any more: remove the entry.`);
