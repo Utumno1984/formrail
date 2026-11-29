@@ -320,8 +320,8 @@ API.
 
 ### 1.13 Cross-cutting robustness rules — **difficulty: low to apply, high to retrofit**
 
-**Maintainer decision (2026-11-03).** Five rules that apply to several components, each with a
-citable name. Tickets recall them **by name** in their acceptance criteria
+**Maintainer decision (2026-11-03; §1.13.6 added on 2026-11-29).** Six rules that apply to several
+components, each with a citable name. Tickets recall them **by name** in their acceptance criteria
 and code review verifies them. The sections of the individual components refer here instead
 of repeating them (one source, no copied text that then diverges).
 
@@ -541,6 +541,103 @@ control with a search or filter triggered by typing:
   already ignored, but `setSearchDraft` in `use-list-report.ts` starts the 300 ms delayed commit on
   every `change`, so a pause on choosing the candidate confirms the search with the provisional text,
   updates URL and rows and then repeats everything with the converted text; no ticket open).
+
+#### 1.13.6 Progressive-enhancement rule
+
+**Maintainer decision (2026-11-29), ticket #813.** Formrail may adopt modern platform features (CSS and SVG
+animation, View Transitions, scroll-driven animation) right away, under a progressive-enhancement browser policy.
+
+**Functional floor.** What a component needs to *work* uses only features that are Baseline **"Widely
+available"** (supported in all major browsers for at least 30 months). The data that decides it is the
+`web-features` snapshot embedded in `@eslint/css`, pinned with an exact version in `package.json` and
+`package-lock.json`: the pinned `@eslint/css` version is the data version, and updating the data means bumping it
+in a reviewed PR (the CI result never changes on its own when new data is published).
+
+**Guard rule.** A newer feature can be used, but only behind a guard, and without it the component works the
+same, only with less motion or less polish:
+- in CSS, inside an `@supports` block that tests that same feature (in a Tailwind class string, the
+  `supports-[...]:` variant). The negative branch of `@supports not (...)` is the fallback and uses only Widely
+  available features. In `@supports (a) and (b)` both count as guarded. A proxy test (one feature guarding
+  another, such as `@supports (transition-behavior: allow-discrete)` around `@starting-style`) is not a guard;
+- in JS, through a feature detect in the single module introduced by the JS check ticket (a separate ticket that
+  depends on this one), never an inline `'x' in document` scattered in components.
+
+**The "ignorable" class.** A feature whose absence the CSS parser drops harmlessly (the declaration or the rule
+is ignored, and nothing about focus, layout or state changes) may be used without `@supports` when it has a
+reviewed entry in `scripts/css-baseline.allowlist.mjs` (list `ignorable`), each with the reason its absence is
+harmless and covered by the fallback harness. Examples: `@starting-style`, `transition-behavior: allow-discrete`,
+`interpolate-size`, `resize`, `scrollbar-width`, `user-select`.
+
+**Features that always need a real guard**, never an allowlist entry: those whose absence **changes behaviour**.
+`animation-timeline` (without it, a scroll-driven animation runs once on the document timeline at load and leaves
+the element in its end state), anchor positioning, the View Transitions API.
+
+**Tailwind-generated constructs.** What Tailwind v4 emits by itself (today `@property` for its `--tw-*`
+variables, with the `@layer properties` fallback block) is accepted in the same allowlist (list `tailwind`). The
+build output is not post-processed.
+
+**Interoperable forms the data does not see.** When the data marks a feature as not Widely available because it
+tracks a different form of it, while the form used works in every major engine for years, the entry goes in list
+`interoperable`, scoped as narrowly as possible: `fit-content()` only in grid track lists (part of CSS Grid; the
+data tracks `width: fit-content(...)`), and the `-webkit-line-clamp` trio that Tailwind emits for `line-clamp-*`.
+
+**Self-emptying allowlist.** Every entry has a probe snippet. `scripts/css-baseline.mjs` lints it without the
+list: an entry whose probe is no longer reported is now Widely available and fails the check until it is removed;
+an entry used by no source or compiled stylesheet fails too. The list can only shrink.
+
+**The automatic check.**
+- `npm run lint` runs `css/use-baseline` of `@eslint/css` (`available: "widely"`) on `packages/*/src/**/*.css`,
+  with the Tailwind v4 syntax parsed by `tailwind-csstree`.
+- `node scripts/css-baseline.mjs` (CI `build` job, end of `npm run check`) runs the same configuration on the
+  **compiled** CSS of every package, so the Tailwind classes written in `.tsx` and `*-styles.ts` files are checked
+  too, and prints the file, the feature and the source file of the class.
+- A companion rule, `formrail-css/baseline-gaps` (`scripts/css-baseline-config.mjs`), covers what the upstream
+  rule does not check: declarations placed directly in an at-rule nested inside a rule (Tailwind emits
+  `.x { @supports (...) { ... } }` and `.container { @media (...) { ... } }`), the body of a Tailwind
+  `@utility`, functions nested inside another function (`min(10rem, anchor-size(width))`), vendor-prefixed
+  names the data does not know (reported, never allowed silently), and the scope of a scoped entry.
+- Known limits: the value of a custom property is not parsed (`--x: anchor(...)` is seen only where it is used,
+  and then only as `var(--x)`); `@supports (a) or (b)` counts both features as guarded; in the sources, what the
+  Tailwind syntax cannot read (`@keyframes` inside `@theme`, `@import ... theme(...)`, an `@apply` list with
+  `@container` or an arbitrary `[prop:value]`) is recovered as raw text, and is checked in the compiled CSS,
+  which is parsed strictly.
+
+**How the fallback branch is tested.** By the fallback harness (a separate ticket that depends on this one): the
+component is rendered with the feature disabled and must keep its behaviour, its accessibility tree and its
+footprint.
+
+**What an enhancement must never change**: the timing of focus (focus trap, `useReturnFocus`, see the Overlays and
+Motion domain rules in `CLAUDE.md`), the accessibility tree, the layout footprint, and the final state under
+`prefers-reduced-motion: reduce`.
+
+**Motion principles for every enhancement.**
+- An animation explains a change of state (where something came from, where it went); none is decorative.
+- It is short and never slows down repetitive work (a list filtered fifty times a day does not animate fifty
+  times in a way that delays the result).
+- Durations, easings and animated properties go through the `--motion-rop-*` tokens, never literal values.
+- Under `prefers-reduced-motion: reduce` the final state appears with no transition, not a faster one.
+- It causes no layout shift: only `opacity`, `transform` and its individual properties, `clip-path`, colours.
+- The visual baselines stay deterministic: animations are off in the snapshots, as `e2e/visual/visual.spec.ts`
+  does today.
+- CSS is preferred to JS: no runtime cost and no weight against the per-import bundle budget (§1.11).
+
+**Evaluated and deferred.**
+- **CSS anchor positioning.** Every anchored overlay goes through Radix Popper (floating-ui), which writes the
+  position as inline styles on its wrapper. A native path would mean bypassing Popper where supported and keeping
+  floating-ui elsewhere: two positioning engines, no bundle saving while the fallback stays, and new risk on the
+  z-index scale, the collision flip (#334) and the keyboard inset. Below 768 px the pickers become sheets (#802),
+  so the gain would be desktop-only, where floating-ui already works. Revisit when anchor positioning is Widely
+  available, or if a new primitive (#655) is built outside Radix Popper.
+- **Animated `<details>` with `::details-content` and `interpolate-size`.** The library ships no native
+  `<details>`, and the Radix Collapsible and Accordion already animate their measured height. Revisit if a
+  component adopts a native `<details>`.
+- **Scroll-driven edge shades for the List Report.** Replacing the horizontal edge-shade engine
+  (`list-report/use-overflow-edges.ts`) with scroll-driven animation would keep two code paths until
+  `animation-timeline` is Widely available, and #748 extends the JS engine. Revisit when `animation-timeline` is
+  Widely available.
+- **`linear()` easing.** Widely available since 2026-06-11 in `web-features`; the data pinned with `@eslint/css`
+  does not track it at all (the rule cannot report it either way). Allowed in the motion tokens with no guard when
+  a curve cannot be written as `cubic-bezier()`; no adoption planned.
 
 ---
 

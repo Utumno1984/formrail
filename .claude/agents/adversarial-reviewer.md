@@ -56,6 +56,8 @@ Write your report (the outcome below) to the coordinating session in Italian.
    - **Cross-cutting rules** (spec §1.13): IME composition on search/filter-as-you-type
      (§1.13.5), locale/`Intl`/ISO and SSR for localised components (§1.13.3), logical CSS
      properties in new components (§1.13.4).
+   - **Progressive enhancement** (spec §1.13.6): a diff that uses a feature not Baseline Widely
+     available names its guard and its fallback test; an allowlist entry is not a substitute for a guard.
    - **Consistency with the ticket**: is every acceptance criterion satisfied and tested? Is
      there out-of-scope code?
    - **Dependencies**: does the PR introduce an unjustified runtime dependency in the core
