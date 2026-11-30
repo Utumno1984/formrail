@@ -11,8 +11,8 @@ const warning = (
     strokeLinecap="round"
     strokeLinejoin="round"
   >
-    <path d="M12 3 2 21h20L12 3Z" />
-    <path d="M12 10v5M12 18h.01" />
+    <path d="M12 3 2 21h20z" />
+    <path d="M12 10v5m0 3h.01" />
   </svg>
 );
 
@@ -25,7 +25,7 @@ const download = (
     strokeLinecap="round"
     strokeLinejoin="round"
   >
-    <path d="M12 4v11M7 11l5 5 5-5M5 20h14" />
+    <path d="M12 4v11m-5-4 5 5 5-5M5 20h14" />
   </svg>
 );
 
