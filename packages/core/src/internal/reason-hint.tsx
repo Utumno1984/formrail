@@ -1,0 +1,263 @@
+// Internal: the hint that shows the `disabledReason` of an unavailable control (Button, TabsTrigger, the trigger of an
+// AccordionItem, an inline List Report row action). Deliberately not the public `Tooltip`: that one wraps Radix's
+// tooltip, about 20 kB min+gzip, which every entry using `Button` would pay even with no reason. This one is a few
+// hundred bytes:
+// - the native `popover` attribute (`manual`) puts the hint in the top layer, above every stacking context. Where
+//   `showPopover` is missing (it is not yet Baseline Widely available, spec §1.13.6), the same element is a plain
+//   `position: fixed` box on the `tooltip` level of the z-index scale, mounted at the end of `<body>`: the fallback
+//   works on its own, the top layer only adds to it;
+// - a minimal placement in JS: above the control, below when there is no room above, kept inside the viewport.
+//
+// The behaviour is the reason's tooltip one: shown on hover (a fine pointer resting on the control), on keyboard focus
+// and on a tap, never at mount nor on a focus moved by a script; hidden on Escape (only the hint: a dialog around it
+// stays open), on blur, when the pointer leaves the control and the hint, on a press elsewhere, and when the control
+// scrolls out of view. No motion: it appears and goes at once, like the public `Tooltip`. The control describes
+// itself with the same text (`aria-describedby` on a permanent hidden node), so the hint is never referenced.
+import {
+  forwardRef,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type HTMLAttributes,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactElement,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { Slot } from '@radix-ui/react-slot';
+import { overlayLayer } from '../overlay/layers';
+import { cn } from '../utils/cn';
+import { composeRefs } from '../utils/compose-refs';
+import { followsKeyboardNavigation, now, trackKeyboardNavigation } from './keyboard-navigation';
+
+const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
+
+// The top layer is used only where `showPopover` exists: an engine that knew the attribute but not the method would
+// keep the element hidden (its user agent style), so the attribute is written only together with the method.
+// A function, not a module constant: a top-level property read would be kept by every bundle that imports the library.
+const hasPopover = (): boolean => typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function';
+
+/** Hover delay before the hint shows, in ms: the default delay of the public `Tooltip`. */
+export const HINT_DELAY = 500;
+/** Time the pointer has to move from the control onto the hint (it is hoverable, WCAG 1.4.13), in ms. */
+const HINT_CLOSE_GRACE = 100;
+/** Distance between the control and the hint, in px (the `sideOffset` of the public `Tooltip`). */
+export const HINT_GAP = 6;
+/** Minimum distance between the hint and the edges of the viewport, in px. */
+export const HINT_MARGIN = 8;
+
+// Full literals (Tailwind scan). The look of the public `Tooltip`. `top-0 left-0 right-auto bottom-auto m-0`
+// replace the user agent's popover box (`inset: 0; margin: auto`), so the hint is measured with the whole viewport
+// as room and then placed by `top` / `left`. Content-box: 19rem plus the 1rem of padding is a 20rem box, and on a
+// narrow screen the box keeps 1rem off the edges. Forced colours: a system border keeps its edge visible.
+const HINT =
+  'fixed top-0 left-0 right-auto bottom-auto m-0 overflow-visible border-0 ' +
+  'max-w-[min(19rem,calc(100vw-2rem))] rounded-rop-md bg-rop-text px-2 py-1 font-rop-sans text-rop-label text-rop-surface ' +
+  '[overflow-wrap:anywhere] [box-shadow:0_2px_8px_rgb(0_0_0/0.25)] forced-colors:[border:1px_solid_CanvasText]';
+
+export interface HintPlacement {
+  top: number;
+  left: number;
+  side: 'top' | 'bottom';
+}
+
+/**
+ * Where the hint goes, in viewport coordinates: centred on the control, above it, below it when it does not fit
+ * above but fits below (or when there is more room below), then kept `margin` px inside the viewport on both axes.
+ */
+export function placeHint(
+  anchor: { top: number; bottom: number; left: number; width: number },
+  size: { width: number; height: number },
+  viewport: { width: number; height: number },
+  gap: number = HINT_GAP,
+  margin: number = HINT_MARGIN,
+): HintPlacement {
+  const above = anchor.top - gap - size.height;
+  const below = anchor.bottom + gap;
+  const fitsAbove = above >= margin;
+  const fitsBelow = below + size.height <= viewport.height - margin;
+  const side = fitsAbove || (!fitsBelow && anchor.top >= viewport.height - anchor.bottom) ? 'top' : 'bottom';
+  const clamp = (value: number, room: number, extent: number) => Math.max(margin, Math.min(value, room - margin - extent));
+  return {
+    top: clamp(side === 'top' ? above : below, viewport.height, size.height),
+    left: clamp(anchor.left + anchor.width / 2 - size.width / 2, viewport.width, size.width),
+    side,
+  };
+}
+
+type OpenedBy = 'hover' | 'focus' | 'tap';
+
+export interface ReasonHintProps extends HTMLAttributes<HTMLElement> {
+  /** The text shown. `undefined`: nothing shows (and an open hint closes). */
+  reason: string | undefined;
+  /** The control: exactly one element, which receives the props, the handlers and the `ref`. */
+  children: ReactElement;
+}
+
+/**
+ * Wraps one control (`asChild`-style): the props it receives (e.g. those of a Radix `asChild` trigger around it) go to
+ * the control with its own handlers composed after theirs, and the hint is rendered in a portal while it is shown.
+ */
+export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProps>(function ReasonHint(
+  { reason, children, onPointerEnter, onPointerLeave, onPointerDown, onClick, onFocus, onBlur, ...props },
+  ref,
+) {
+  const [openedBy, setOpenedBy] = useState<OpenedBy | null>(null);
+  // Derived reset: a reason that goes away closes the hint, and does not leave it to reopen with the next one.
+  if (reason === undefined && openedBy !== null) setOpenedBy(null);
+  const shown = reason !== undefined && openedBy !== null;
+
+  const trigger = useRef<HTMLElement | null>(null);
+  const hint = useRef<HTMLDivElement | null>(null);
+  const composed = useMemo(() => composeRefs(ref, trigger), [ref]);
+  // A focus reaching a control mounted after the key went down is the app's, not the user's (see keyboard-navigation).
+  const mountedAt = useRef<number | null>(null);
+  mountedAt.current ??= now();
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pressedBy = useRef<string | null>(null);
+  const hasReason = reason !== undefined;
+
+  useEffect(() => trackKeyboardNavigation(), []);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const later = (ms: number, next: (current: OpenedBy | null) => OpenedBy | null) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setOpenedBy(next), ms);
+  };
+  // Leaving the control or the hint closes a hint opened by the hover, after the grace that lets the pointer cross.
+  const leave = (event: PointerEvent<HTMLElement>) => {
+    if (event.pointerType === 'touch') return;
+    later(HINT_CLOSE_GRACE, (current) => (current === 'hover' ? null : current));
+  };
+  const stay = () => clearTimeout(timer.current);
+
+  const place = () => {
+    const el = hint.current;
+    const anchor = trigger.current;
+    if (!el || !anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const root = document.documentElement;
+    const { top, left, side } = placeHint(
+      rect,
+      { width: el.offsetWidth, height: el.offsetHeight },
+      { width: root.clientWidth, height: root.clientHeight },
+    );
+    el.style.top = `${top}px`;
+    el.style.left = `${left}px`;
+    el.dataset.side = side;
+  };
+
+  // Shown: in the top layer when the browser has it (once per hint element, which is new at every opening), then
+  // placed; placed again after every render (a reason that changes changes the size).
+  const popped = useRef<HTMLElement | null>(null);
+  useIsomorphicLayoutEffect(() => {
+    const el = hint.current;
+    if (!shown || !el) return;
+    if (popped.current !== el) {
+      popped.current = el;
+      if (hasPopover()) el.showPopover();
+    }
+    place();
+  });
+
+  // While shown: Escape, a press elsewhere, a scroll that takes the control out of view; a resize places it again.
+  useEffect(() => {
+    if (!shown) return undefined;
+    const close = () => setOpenedBy(null);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      // Only the hint: on the window, in the capture phase, before any dialog or menu around the control hears it.
+      event.stopPropagation();
+      close();
+    };
+    const onPress = (event: Event) => {
+      const target = event.target as Node | null;
+      if (target && (trigger.current?.contains(target) || hint.current?.contains(target))) return;
+      close();
+    };
+    const onMove = () => {
+      const rect = trigger.current?.getBoundingClientRect();
+      const root = document.documentElement;
+      if (!rect || rect.bottom <= 0 || rect.top >= root.clientHeight || rect.right <= 0 || rect.left >= root.clientWidth) close();
+      else place();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('pointerdown', onPress, true);
+    window.addEventListener('scroll', onMove, true);
+    window.addEventListener('resize', onMove);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('pointerdown', onPress, true);
+      window.removeEventListener('scroll', onMove, true);
+      window.removeEventListener('resize', onMove);
+    };
+    // `place` reads refs only: the listeners depend on `shown` alone.
+  }, [shown]);
+
+  return (
+    <>
+      <Slot
+        {...props}
+        ref={composed}
+        onPointerEnter={(event: PointerEvent<HTMLElement>) => {
+          onPointerEnter?.(event);
+          // A tap also enters: the tap opens the hint through the click, the hover is a fine pointer's.
+          if (!hasReason || event.pointerType === 'touch') return;
+          later(HINT_DELAY, (current) => current ?? 'hover');
+        }}
+        onPointerLeave={(event: PointerEvent<HTMLElement>) => {
+          onPointerLeave?.(event);
+          leave(event);
+        }}
+        onPointerDown={(event: PointerEvent<HTMLElement>) => {
+          onPointerDown?.(event);
+          // The pointer type is the press's: a click carries none in every engine.
+          pressedBy.current = event.pointerType;
+        }}
+        onClick={(event: MouseEvent<HTMLElement>) => {
+          onClick?.(event);
+          const tapped = pressedBy.current === 'touch';
+          pressedBy.current = null;
+          // On touch there is no hover and no keyboard focus: the tap shows the reason (the control does nothing).
+          if (tapped && hasReason) {
+            clearTimeout(timer.current);
+            setOpenedBy('tap');
+          }
+        }}
+        onFocus={(event: FocusEvent<HTMLElement>) => {
+          onFocus?.(event);
+          if (hasReason && followsKeyboardNavigation(mountedAt.current ?? 0)) {
+            clearTimeout(timer.current);
+            setOpenedBy('focus');
+          }
+        }}
+        onBlur={(event: FocusEvent<HTMLElement>) => {
+          onBlur?.(event);
+          clearTimeout(timer.current);
+          setOpenedBy(null);
+        }}
+      >
+        {children}
+      </Slot>
+      {shown
+        ? createPortal(
+            <div
+              ref={hint}
+              role="tooltip"
+              popover={hasPopover() ? 'manual' : undefined}
+              data-rop-reason-hint=""
+              className={cn(HINT, overlayLayer.tooltip)}
+              onPointerEnter={stay}
+              onPointerLeave={leave}
+            >
+              {reason}
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
+  );
+});

@@ -10,14 +10,14 @@ const BUTTON = 'primitives-button--disabled-reason';
 const MENU = 'overlays-menu--disabled-with-reason';
 const MENU_OPEN = 'overlays-menu--open-with-groups';
 const MENU_LINKS_OPEN = 'overlays-menu--navigation-items-open';
-const TABS = 'navigation-tabs--disabled-tab';
-const ACCORDION = 'navigation-accordion--disabled-item';
+const TABS = 'navigation-tabs--disabled-tab-with-reason';
+const ACCORDION = 'navigation-accordion--disabled-item-with-reason';
 const ROW_ACTIONS = 'floorplans-list-report--row-actions';
 const ROW_ACTIONS_REASON = 'floorplans-list-report--row-actions-disabled-reason';
 
 const BUTTON_REASON = 'Select at least one record';
 const ARCHIVE_REASON = 'Only completed items can be archived';
-const TAB_REASON = 'Available once the invoice is saved';
+const TAB_REASON = 'Available once the record is saved';
 const SHIPPING_REASON = 'Available once a delivery address is set';
 const ROW_REASON = 'Archived records cannot be deleted';
 const ARCHIVED = makeRecords(20).find((r) => r.status === 'archived')!;
@@ -145,44 +145,82 @@ test.describe('disabledReason (#775)', () => {
     expect((await read()).filter((name) => name === 'onArchive')).toEqual([]);
   });
 
-  test('Tabs: skipped by the arrows, never selected; the list is described; hover opens the tooltip', async ({ page }) => {
+  test('Tabs: a stop of the arrow keys, never selected; the hint on keyboard focus and on hover', async ({ page }) => {
     const read = await recordActions(page);
-    await expectPlayToPass(page, TABS);
-    // Nothing open at mount, nor a moment later (no gesture reached the tab).
+    // "History" unavailable with the reason: the play does nothing for it, and nothing opens at mount, nor a moment later.
+    await gotoStory(page, TABS, 'disabledTab:tab-3');
+    await expect(page.getByRole('tab', { name: 'Attachments' })).toHaveAccessibleDescription(TAB_REASON);
     await page.waitForTimeout(800);
     await expect(tooltip(page)).toHaveCount(0);
+    await gotoStory(page, TABS);
     const details = page.getByRole('tab', { name: 'Details' });
-    await expect(page.getByRole('tablist', { name: 'Invoice sections' })).toHaveAccessibleDescription(`Details: ${TAB_REASON}.`);
+    const overview = page.getByRole('tab', { name: 'Overview' });
+    // The play ends on "Details" with its hint open: from the start again, with the real keyboard.
+    await page.mouse.click(600, 400);
+    await expect(tooltip(page)).toHaveCount(0);
+    await overview.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(details).toBeFocused();
+    await expect(tooltip(page)).toHaveText(TAB_REASON);
     await expect(details).toHaveAccessibleDescription(TAB_REASON);
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('tab', { name: 'Overview' })).toBeFocused();
+    await expect(details).toHaveAccessibleName('Details');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Space');
+    await expect(details).toHaveAttribute('aria-selected', 'false');
+    await expect(overview).toHaveAttribute('aria-selected', 'true');
+    // Escape hides only the hint: the focus stays on the tab.
+    await page.keyboard.press('Escape');
+    await expect(tooltip(page)).toHaveCount(0);
+    await expect(details).toBeFocused();
     await page.keyboard.press('ArrowRight');
     await expect(page.getByRole('tab', { name: 'Attachments' })).toBeFocused();
+    await expect(page.getByRole('tab', { name: 'Attachments' })).toHaveAttribute('aria-selected', 'true');
     await expect(tooltip(page)).toHaveCount(0);
+    await page.keyboard.press('ArrowLeft');
+    await expect(details).toBeFocused();
+    await expect(tooltip(page)).toHaveText(TAB_REASON);
     const before = (await read()).filter((name) => name === 'onValueChange').length;
     await details.click({ force: true });
     await expect(details).toHaveAttribute('aria-selected', 'false');
     expect((await read()).filter((name) => name === 'onValueChange')).toHaveLength(before);
-    await page.mouse.move(5, 5);
+    await page.mouse.click(600, 400);
     await details.hover({ force: true });
     await expect(tooltip(page)).toHaveText(TAB_REASON);
   });
 
-  test('Accordion: Tab reaches the item, its tooltip opens on keyboard focus; the arrows skip it; Enter toggles nothing', async ({ page }) => {
+  test('Accordion: Tab and the arrow keys reach the item, its hint opens on keyboard focus; Enter toggles nothing', async ({ page }) => {
     await expectPlayToPass(page, ACCORDION);
     const shipping = page.getByRole('button', { name: 'Shipping' });
+    await page.mouse.click(600, 600);
     await page.getByRole('button', { name: 'Invoice details' }).focus();
     await page.keyboard.press('ArrowDown');
-    await expect(page.getByRole('button', { name: 'Billing' })).toBeFocused();
-    await page.keyboard.press('Shift+Tab');
     await expect(shipping).toBeFocused();
     await expect(tooltip(page)).toHaveText(SHIPPING_REASON);
     await expect(shipping).toHaveAccessibleDescription(SHIPPING_REASON);
     await page.keyboard.press('Enter');
     await page.keyboard.press('Space');
     await expect(shipping).toHaveAttribute('aria-expanded', 'false');
-    await page.keyboard.press('ArrowUp');
-    await expect(page.getByRole('button', { name: 'Invoice details' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('button', { name: 'Billing' })).toBeFocused();
+    await expect(tooltip(page)).toHaveCount(0);
+    await page.keyboard.press('Shift+Tab');
+    await expect(shipping).toBeFocused();
+    await expect(tooltip(page)).toHaveText(SHIPPING_REASON);
+  });
+
+  test('the hint: in the top layer, inside the viewport and off the control, below it when there is no room above', async ({ page }) => {
+    for (const width of [375, 1280]) {
+      await page.setViewportSize({ width, height: 720 });
+      await gotoStory(page, BUTTON);
+      const hint = tooltip(page);
+      await expect(hint).toHaveText(BUTTON_REASON);
+      expect(await hint.evaluate((el) => el.matches(':popover-open'))).toBe(true);
+      await expect(hint).toBeInViewport({ ratio: 1 });
+      const [box, control] = [(await hint.boundingBox())!, (await exportButton(page).boundingBox())!];
+      // The button sits near the top of the page: no room above, so below it, at the gap.
+      expect(box.y).toBeGreaterThanOrEqual(control.y + control.height);
+      expect(box.y - (control.y + control.height)).toBeLessThanOrEqual(8);
+    }
   });
 
   test('List Report: the same reason in the inline tooltip ("<label>: <reason>") and in the "…" menu item', async ({ page }) => {

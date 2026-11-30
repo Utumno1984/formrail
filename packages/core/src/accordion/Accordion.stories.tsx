@@ -98,7 +98,7 @@ const meta = {
     disabledReason: storyControl({
       control: 'text',
       description:
-        'The `disabledReason` of that item: its trigger stays in the Tab order (still skipped by the arrows), is described by the reason and shows it in a tooltip on hover, keyboard focus and tap. Blank: none.',
+        'The `disabledReason` of that item: its trigger stays in the Tab order and is a stop of the arrow keys, is described by the reason, which a hint shows on hover, keyboard focus and tap. Blank: plainly `disabled` (skipped by the arrows).',
     }),
     open: storyControl({
       control: 'check',
@@ -164,26 +164,38 @@ export const OneOpen: Story = { tags: ['visual'], args: { open: ['shipping'] } }
 /** Visual: `multiple` with two items open. */
 export const MultipleOpen: Story = { tags: ['visual'], args: { type: 'multiple', open: ['details', 'billing'] } };
 
-/**
- * A disabled item that says why (`disabledReason`): "Shipping" is skipped by the arrow keys but stays in the Tab
- * order, is described by its reason and shows it in a tooltip on hover, keyboard focus and tap. The play function
- * goes from the first trigger to "Billing" with ArrowDown (skipping it), comes back to "Shipping" with Shift+Tab,
- * checks the description and the tooltip, then presses Enter and Space: nothing opens, no `onValueChange`.
- */
+/** Visual: a disabled item (skipped by the arrow keys). Plain `disabled`: the keyboard e2e tests use it as such. */
 export const DisabledItem: Story = {
   tags: ['visual'],
-  args: { open: ['details'], disabledItem: 'shipping', disabledReason: 'Available once a delivery address is set' },
-  play: async ({ args, canvasElement }) => {
+  args: { open: ['details'], disabledItem: 'shipping' },
+  play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.tab();
     await userEvent.keyboard('{ArrowDown}');
     await expect(canvas.getByRole('button', { name: 'Billing' })).toHaveFocus();
+  },
+};
+
+/**
+ * A disabled item that says why (`disabledReason`): the trigger of "Shipping" stays in the Tab order and is a stop of
+ * the arrow keys, is described by its reason and shows it in a hint on hover, keyboard focus and tap. The play
+ * function moves from the first trigger to "Shipping" with ArrowDown, checks its name, description and hint, then
+ * presses Enter and Space: nothing opens, no `onValueChange`. It ends with the hint open (visual baseline).
+ */
+export const DisabledItemWithReason: Story = {
+  tags: ['visual'],
+  args: { open: ['details'], disabledItem: 'shipping', disabledReason: 'Available once a delivery address is set' },
+  play: async ({ args, canvasElement }) => {
     if (args.disabledItem !== 'shipping' || !args.disabledReason.trim() || args.disabled) return;
+    const canvas = within(canvasElement);
     const shipping = canvas.getByRole('button', { name: 'Shipping' });
-    await userEvent.tab({ shift: true });
-    await expect(shipping).toHaveFocus();
     await expect(shipping).toHaveAttribute('aria-disabled', 'true');
+    await expect(shipping).toHaveAccessibleName('Shipping');
     await expect(shipping).toHaveAccessibleDescription(args.disabledReason);
+    await userEvent.tab();
+    await expect(canvas.getByRole('button', { name: 'Invoice details' })).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}');
+    await expect(shipping).toHaveFocus();
     await expect(await within(canvasElement.ownerDocument.body).findByRole('tooltip')).toHaveTextContent(args.disabledReason);
     await userEvent.keyboard('{Enter}');
     await userEvent.keyboard(' ');

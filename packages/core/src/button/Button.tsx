@@ -16,7 +16,7 @@ import {
 import { Slot, Slottable } from '@radix-ui/react-slot';
 import { Icon, type IconSize } from '../icon/Icon';
 import { joinIds, presentReason, ReasonDescription } from '../internal/disabled-reason';
-import { TooltipInternal } from '../tooltip/Tooltip';
+import { ReasonHint } from '../internal/reason-hint';
 import { cn } from '../utils/cn';
 import { OPTICAL_LABEL_TYPOGRAPHY, OpticalLabel } from '../utils/OpticalLabel';
 
@@ -147,13 +147,13 @@ interface ButtonBaseProps
    *   `asChild` link does not navigate);
    * - the reason is its accessible description (`aria-describedby`, added to yours); the accessible name does not
    *   change;
-   * - the reason is shown in a tooltip on hover, on keyboard focus and on a tap (never at mount); the tap that
-   *   opens it runs nothing. Do not also wrap the button in a `Tooltip`.
+   * - the reason is shown in a hint (a small tooltip) on hover, on keyboard focus and on a tap (never at mount),
+   *   and Escape hides it; the tap that opens it runs nothing. Do not also wrap the button in a `Tooltip`.
    *
-   * Plain text only: a tooltip cannot hold a link or any other interactive content. `undefined`, a non-string and a
+   * Plain text only: a hint cannot hold a link or any other interactive content. `undefined`, a non-string and a
    * blank string count as no reason (the button works as without the prop, so `!selected && reason` can be passed as
    * is). It wins over `disabled` (the button stays focusable), and passing both logs a development warning. Read at
-   * every render: a reason that changes updates the description and an open tooltip, and a button that becomes
+   * every render: a reason that changes updates the description and an open hint, and a button that becomes
    * unavailable while it has the focus keeps it (the change is not announced: the reason is read on the next focus).
    * For that, keep the prop passed while the reason comes and goes (`disabledReason={busy ? 'Saving…' : undefined}`):
    * adding or removing the prop itself remounts the button.
@@ -253,7 +253,7 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
   } = props;
   const reason = useUnavailable(disabledReason, disabled);
   const unavailable = reason !== undefined;
-  // Wrapped in the reason's tooltip whenever the prop is passed, whatever its value: a reason that appears while
+  // Wrapped in the reason's hint whenever the prop is passed, whatever its value: a reason that appears while
   // the button has the focus must not remount it. Never wrapped without the prop (nothing changes for that button).
   const explained = 'disabledReason' in props;
   const describedBy = (reasonId: string | undefined) =>
@@ -352,14 +352,10 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
 });
 
 /**
- * The tooltip of a `Button` that takes a `disabledReason`, and the id of its description. A component of its own,
- * so that a button without the prop calls no extra hook (its ids and its markup stay what they were).
+ * The hint of a `Button` that takes a `disabledReason`, and the id of its description. A component of its own, so
+ * that a button without the prop calls no extra hook (its ids and its markup stay what they were).
  */
 function Explained({ reason, render }: { reason: string | undefined; render: (reasonId: string) => ReactElement }) {
   const reasonId = useId();
-  return (
-    <TooltipInternal content={reason} explainsDisabled>
-      {render(reasonId)}
-    </TooltipInternal>
-  );
+  return <ReasonHint reason={reason}>{render(reasonId)}</ReasonHint>;
 }

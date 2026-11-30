@@ -433,7 +433,7 @@ describe('TabsTrigger disabledReason', () => {
     );
   }
 
-  it('aria-disabled (not disabled), described by its reason, the name unchanged; the tab list describes it', () => {
+  it('aria-disabled (not disabled), described by its reason, the name unchanged; the list gets no description', () => {
     render(<Demo />);
     const details = screen.getByRole('tab', { name: 'Details' });
     expect(details).toHaveAttribute('aria-disabled', 'true');
@@ -441,27 +441,90 @@ describe('TabsTrigger disabledReason', () => {
     expect(details).toHaveAttribute('data-disabled');
     expect(details).toHaveAccessibleName('Details');
     expect(details).toHaveAccessibleDescription('Available once the invoice is saved');
-    expect(screen.getByRole('tablist', { name: 'Sections' })).toHaveAccessibleDescription('Details: Available once the invoice is saved.');
-    // The selected tab keeps its own data-state (the tooltip writes none).
+    // The tab is reachable and explains itself: nothing is added to the list.
+    expect(screen.getByRole('tablist', { name: 'Sections' })).not.toHaveAttribute('aria-describedby');
+    // The selected tab keeps its own data-state (the hint writes none).
     expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('data-state', 'active');
+    expect(details).toHaveAttribute('data-state', 'inactive');
   });
 
-  it('skipped by the arrow keys, never selected by a click, a tap, Enter or Space', async () => {
+  it('a stop of the arrow keys: the focus reaches it, the hint shows, nothing is selected; Enter and Space do nothing', async () => {
     const user = userEvent.setup();
     const onValueChange = vi.fn();
     render(<Demo onValueChange={onValueChange} />);
+    const overview = screen.getByRole('tab', { name: 'Overview' });
+    const details = screen.getByRole('tab', { name: 'Details' });
+    await user.tab();
+    expect(overview).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(details).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Available once the invoice is saved');
+    // Automatic activation selects a focused tab: not this one.
+    expect(details).toHaveAttribute('aria-selected', 'false');
+    expect(overview).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    expect(details).toHaveAttribute('aria-selected', 'false');
+    expect(onValueChange).not.toHaveBeenCalled();
+    // The tab stop stays on the selected tab.
+    expect(details).toHaveAttribute('tabindex', '-1');
+    expect(overview).toHaveAttribute('tabindex', '0');
+    // On to the next tab: the hint goes, and that one is selected.
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'History' })).toHaveFocus();
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(onValueChange).toHaveBeenLastCalledWith('c');
+    // And back: a stop on the way left too.
+    await user.keyboard('{ArrowLeft}');
+    expect(details).toHaveFocus();
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('never selected by a click or a tap, also in manual activation', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(
+      <Tabs defaultValue="a" activationMode="manual" onValueChange={onValueChange}>
+        <TabsList aria-label="Sections">
+          <TabsTrigger value="a">Overview</TabsTrigger>
+          <TabsTrigger value="b" disabledReason="Later">
+            Details
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>,
+    );
     const details = screen.getByRole('tab', { name: 'Details' });
     await user.click(details);
     act(() => tap(details));
+    details.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
     expect(details).toHaveAttribute('aria-selected', 'false');
     expect(onValueChange).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('tab', { name: 'Overview' }));
-    await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('tab', { name: 'History' })).toHaveFocus();
-    expect(onValueChange).toHaveBeenLastCalledWith('c');
   });
 
-  it('the tooltip opens on hover and on a tap, never at mount', async () => {
+  it('a plain disabled tab is still skipped by the arrow keys', async () => {
+    const user = userEvent.setup();
+    render(
+      <Tabs defaultValue="a">
+        <TabsList aria-label="Sections">
+          <TabsTrigger value="a">Overview</TabsTrigger>
+          <TabsTrigger value="b" disabled>
+            Details
+          </TabsTrigger>
+          <TabsTrigger value="c" disabledReason="Later">
+            History
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>,
+    );
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await user.tab();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'History' })).toHaveFocus();
+  });
+
+  it('the hint shows on hover and on a tap, never at mount, and Escape hides it', async () => {
     const user = userEvent.setup();
     render(<Demo />);
     expect(screen.queryByRole('tooltip')).toBeNull();
@@ -474,44 +537,21 @@ describe('TabsTrigger disabledReason', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Available once the invoice is saved');
   });
 
-  it('the description of the list follows the reasons (document order) and goes when none is left', () => {
-    function Host({ reasons }: { reasons: Record<string, string | undefined> }) {
-      return (
+  it('your aria-describedby on the tab is kept, after the reason', () => {
+    render(
+      <>
+        <span id="extra">Three sections</span>
         <Tabs defaultValue="a">
-          <TabsList aria-label="Sections" aria-describedby="extra">
+          <TabsList aria-label="Sections">
             <TabsTrigger value="a">Overview</TabsTrigger>
-            <TabsTrigger value="b" disabledReason={reasons.b}>
+            <TabsTrigger value="b" disabledReason="Later" aria-describedby="extra">
               Details
-            </TabsTrigger>
-            <TabsTrigger value="c" disabledReason={reasons.c}>
-              History
             </TabsTrigger>
           </TabsList>
         </Tabs>
-      );
-    }
-    const { rerender } = render(
-      <>
-        <span id="extra">Three sections</span>
-        <Host reasons={{ c: 'No history yet' }} />
       </>,
     );
-    const list = screen.getByRole('tablist');
-    expect(list).toHaveAccessibleDescription('History: No history yet. Three sections');
-    rerender(
-      <>
-        <span id="extra">Three sections</span>
-        <Host reasons={{ c: 'No history yet', b: 'Save first!' }} />
-      </>,
-    );
-    expect(list).toHaveAccessibleDescription('Details: Save first! History: No history yet. Three sections');
-    rerender(
-      <>
-        <span id="extra">Three sections</span>
-        <Host reasons={{}} />
-      </>,
-    );
-    expect(list).toHaveAccessibleDescription('Three sections');
+    expect(screen.getByRole('tab', { name: 'Details' })).toHaveAccessibleDescription('Later Three sections');
   });
 
   it('disabled with no reason: one design warning naming the tab; no leak of the prop', () => {
@@ -566,6 +606,7 @@ describe('AccordionItem disabledReason', () => {
     const shipping = screen.getByRole('button', { name: 'Shipping' });
     expect(shipping).toHaveAttribute('aria-disabled', 'true');
     expect(shipping).not.toBeDisabled();
+    expect(shipping).toHaveAccessibleName('Shipping');
     expect(shipping).toHaveAccessibleDescription('Available once a delivery address is set');
     await user.tab();
     await user.tab();
@@ -573,7 +614,7 @@ describe('AccordionItem disabledReason', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Available once a delivery address is set');
   });
 
-  it('a click, Enter and Space never toggle it; the arrow keys skip it (Home / End too)', async () => {
+  it('a click, Enter and Space never toggle it; a stop of the arrow keys, with the hint on keyboard focus', async () => {
     const user = userEvent.setup();
     const onValueChange = vi.fn();
     render(<Demo onValueChange={onValueChange} />);
@@ -584,16 +625,37 @@ describe('AccordionItem disabledReason', () => {
     await user.keyboard(' ');
     expect(shipping).toHaveAttribute('aria-expanded', 'false');
     expect(onValueChange).not.toHaveBeenCalled();
-    // From the unavailable trigger itself, then between the others.
     await user.keyboard('{ArrowDown}');
     expect(screen.getByRole('button', { name: 'Billing' })).toHaveFocus();
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    await user.keyboard('{ArrowUp}');
+    expect(shipping).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Available once a delivery address is set');
     await user.keyboard('{ArrowUp}');
     expect(screen.getByRole('button', { name: 'Invoice details' })).toHaveFocus();
-    await user.keyboard('{ArrowUp}');
-    expect(screen.getByRole('button', { name: 'Billing' })).toHaveFocus();
-    await user.keyboard('{Home}');
-    expect(screen.getByRole('button', { name: 'Invoice details' })).toHaveFocus();
-    await user.keyboard('{End}');
+    await user.keyboard('{ArrowDown}');
+    expect(shipping).toHaveFocus();
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
+  it('a plain disabled item is still skipped by the arrow keys', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(
+      <Accordion type="single">
+        <AccordionItem value="details">
+          <AccordionTrigger>Invoice details</AccordionTrigger>
+        </AccordionItem>
+        <AccordionItem value="shipping" disabled>
+          <AccordionTrigger>Shipping</AccordionTrigger>
+        </AccordionItem>
+        <AccordionItem value="billing" disabledReason="Later">
+          <AccordionTrigger>Billing</AccordionTrigger>
+        </AccordionItem>
+      </Accordion>,
+    );
+    await user.tab();
+    await user.keyboard('{ArrowDown}');
     expect(screen.getByRole('button', { name: 'Billing' })).toHaveFocus();
   });
 

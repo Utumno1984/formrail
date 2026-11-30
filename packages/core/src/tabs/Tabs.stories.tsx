@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { exampleStory } from '../internal/example-story';
-import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Input } from '../input/Input';
 import { CLASS_NAME_ARG, storyControl } from '../internal/story-docs';
 import { Tabs, TabsContent, TabsList, TabsTrigger, type TabsProps } from './Tabs';
@@ -82,7 +82,7 @@ const meta = {
     disabledReason: storyControl({
       control: 'text',
       description:
-        'The `disabledReason` of that tab: still skipped by the arrows, it shows the reason in a tooltip on hover and tap, and the tab list is described by it. Blank: none.',
+        'The `disabledReason` of that tab: a stop of the arrow keys that is never selected, described by the reason, which a hint shows on hover, keyboard focus and tap. Blank: plainly `disabled` (skipped by the arrows).',
     }),
   },
   args: {
@@ -195,34 +195,40 @@ export const Horizontal: Story = {
   args: { tabCount: 4 },
 };
 
-/**
- * A disabled tab that says why (`disabledReason`): "Details" is skipped by the arrow keys, never selected, and shows
- * its reason in a tooltip on hover and on a tap. A keyboard user hears it through the tab list, which is described
- * by "Details: <reason>". The play function checks both descriptions, then presses the pointer on "Details": nothing
- * is selected and no `onValueChange` is called. It moves no focus (a tab with a reason is never a keyboard stop),
- * so the page stays as it was: Tab still lands on the selected tab.
- */
+/** Visual: a disabled tab (skipped by the arrow keys). Plain `disabled`: the keyboard e2e tests use it as such. */
 export const DisabledTab: Story = {
   tags: ['visual'],
-  args: { tabCount: 4, disabledTab: 'tab-2', disabledReason: 'Available once the invoice is saved' },
+  args: { tabCount: 4, disabledTab: 'tab-2' },
+};
+
+/**
+ * A disabled tab that says why (`disabledReason`): "Details" is a stop of the arrow keys but is never selected, is
+ * described by its reason and shows it in a hint on hover, keyboard focus and tap. The play function tabs to
+ * "Overview", moves to "Details" with ArrowRight, checks its name, description and hint, then presses Enter and
+ * Space: nothing is selected and no `onValueChange` is called. It ends with the hint open (visual baseline).
+ */
+export const DisabledTabWithReason: Story = {
+  tags: ['visual'],
+  args: { tabCount: 4, disabledTab: 'tab-2', disabledReason: 'Available once the record is saved' },
   play: async ({ args, canvasElement }) => {
     if (args.disabledTab !== 'tab-2' || !args.disabledReason.trim()) return;
     const canvas = within(canvasElement);
+    const overview = canvas.getByRole('tab', { name: 'Overview' });
     const details = canvas.getByRole('tab', { name: 'Details' });
-    await expect(canvas.getByRole('tablist', { name: 'Invoice sections' })).toHaveAccessibleDescription(
-      `Details: ${args.disabledReason}${/[.!?]$/.test(args.disabledReason) ? '' : '.'}`,
-    );
     await expect(details).toHaveAttribute('aria-disabled', 'true');
     await expect(details).not.toHaveAttribute('disabled');
     await expect(details).toHaveAccessibleName('Details');
     await expect(details).toHaveAccessibleDescription(args.disabledReason);
-    // A press and a click (dispatched, so that no focus and no pointer position is left behind): nothing selected.
-    fireEvent.pointerDown(details, { button: 0 });
-    fireEvent.mouseDown(details, { button: 0 });
-    fireEvent.mouseUp(details, { button: 0 });
-    fireEvent.click(details);
+    await userEvent.tab();
+    await expect(overview).toHaveFocus();
+    await userEvent.keyboard('{ArrowRight}');
+    await waitFor(() => expect(details).toHaveFocus());
+    const hint = await within(canvasElement.ownerDocument.body).findByRole('tooltip');
+    await expect(hint).toHaveTextContent(args.disabledReason);
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard(' ');
     await expect(details).toHaveAttribute('aria-selected', 'false');
-    await expect(canvas.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+    await expect(overview).toHaveAttribute('aria-selected', 'true');
     await expect(args.onValueChange).not.toHaveBeenCalled();
   },
 };

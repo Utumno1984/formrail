@@ -5,7 +5,8 @@ import { presentReason, ReasonDescription } from '../internal/disabled-reason';
 import { isLaidOut } from '../internal/focus';
 import { moreIcon } from '../internal/icons';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../menu/Menu';
-import { TooltipInternal } from '../tooltip/Tooltip';
+import { ReasonHint } from '../internal/reason-hint';
+import { Tooltip } from '../tooltip/Tooltip';
 import { cn } from '../utils/cn';
 import { useResizeAndMutationEffect } from '../utils/use-resize-and-mutation-effect';
 import { useKeepFocusInTable } from './keep-focus-in-table';
@@ -168,8 +169,8 @@ function RowActionsMenu({
  * An action as an inline icon button (wide form). From the same descriptor as its menu item: `onSelect`,
  * `disabled` and `disabledReason` are read from the action of this render, never from a copy. Disabled, it
  * stays focusable (`aria-disabled`, so the tooltip still explains it) and a click, Enter or Space does nothing.
- * With a reason, the tooltip reads "<label>: <reason>", a tap opens it too, and the reason is the button's
- * description.
+ * With a reason, the label's tooltip gives way to the reason's hint, which reads "<label>: <reason>" and also
+ * shows on a tap, and the reason is the button's description.
  */
 function InlineRowAction({ action, label }: { action: ListReportRowAction; label: string }) {
   const { nodeRef, containerRef, setNode, context } = useControlReturnFocus();
@@ -200,32 +201,35 @@ function InlineRowAction({ action, label }: { action: ListReportRowAction; label
   const disabled = !!action.disabled || reason !== undefined;
   const reasonId = useId();
   return (
-    // The same tooltip with or without a reason (no remount when one appears while the button has the focus).
-    // With one, the button carries the reason as its description itself.
-    <TooltipInternal content={reason === undefined ? action.label : `${action.label}: ${reason}`} explainsDisabled={reason !== undefined}>
-      <Button
-        ref={setNode}
-        onFocus={() => setFocused(true)}
-        onBlur={(event) => {
-          if (isLaidOut(event.currentTarget)) setFocused(false);
-        }}
-        variant="ghost"
-        size="icon-sm"
-        aria-label={label}
-        aria-disabled={disabled ? true : undefined}
-        aria-describedby={reason === undefined ? undefined : reasonId}
-        className={cn(action.tone === 'danger' && rowActionsInlineDangerClass)}
-        // Enter and Space on a `<button>` are a click: one path for pointer and keyboard.
-        onClick={() => {
-          if (!disabled) onSelect(context);
-        }}
-      >
-        <span aria-hidden="true" className={rowActionsInlineIconClass}>
-          {action.icon}
-        </span>
-        {reason === undefined ? null : <ReasonDescription id={reasonId}>{reason}</ReasonDescription>}
-      </Button>
-    </TooltipInternal>
+    // The same tree with or without a reason (no remount when one appears while the button has the focus): the
+    // label's tooltip, empty while there is a reason, around the reason's hint, empty while there is none. With a
+    // reason, the button carries it as its description itself.
+    <Tooltip content={reason === undefined ? action.label : undefined}>
+      <ReasonHint reason={reason === undefined ? undefined : `${action.label}: ${reason}`}>
+        <Button
+          ref={setNode}
+          onFocus={() => setFocused(true)}
+          onBlur={(event) => {
+            if (isLaidOut(event.currentTarget)) setFocused(false);
+          }}
+          variant="ghost"
+          size="icon-sm"
+          aria-label={label}
+          aria-disabled={disabled ? true : undefined}
+          aria-describedby={reason === undefined ? undefined : reasonId}
+          className={cn(action.tone === 'danger' && rowActionsInlineDangerClass)}
+          // Enter and Space on a `<button>` are a click: one path for pointer and keyboard.
+          onClick={() => {
+            if (!disabled) onSelect(context);
+          }}
+        >
+          <span aria-hidden="true" className={rowActionsInlineIconClass}>
+            {action.icon}
+          </span>
+          {reason === undefined ? null : <ReasonDescription id={reasonId}>{reason}</ReasonDescription>}
+        </Button>
+      </ReasonHint>
+    </Tooltip>
   );
 }
 
