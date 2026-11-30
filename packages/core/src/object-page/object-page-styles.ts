@@ -74,7 +74,7 @@ export const footerStatusErrorExpandedClass = 'flex min-w-0 items-start gap-2 sm
 // The control sits under the text below 640px (a column beside it would squeeze the message to four words per line).
 // On a coarse pointer its hit area is 44px tall (a pseudo-element: the 2rem row does not grow).
 export const footerDetailsButtonClass =
-  "shrink-0 self-start sm:self-auto pointer-coarse:relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1.5 pointer-coarse:after:content-['']";
+  "shrink-0 -ms-2.5 self-start sm:ms-0 sm:self-auto pointer-coarse:relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-2 pointer-coarse:after:content-['']";
 export const footerActionsClass =
   'grid h-(--rop-object-page-footer-height) shrink-0 auto-cols-fr grid-flow-col items-center gap-2 [&>*]:min-w-0 ' +
   'sm:flex sm:h-auto sm:shrink-0 sm:justify-end';

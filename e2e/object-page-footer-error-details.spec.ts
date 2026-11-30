@@ -17,6 +17,7 @@ const MESSAGES = {
   short: 'Save failed',
   long: words(24), // about 150 characters
   veryLong: words(120),
+  huge: words(400),
 } as const;
 
 const open = (page: Page, message: string, tone = 'error') =>
@@ -191,7 +192,7 @@ for (const [name, viewport] of [
     test('the footer stops at 40%; the actions and Hide details stay in view; the text scrolls from its first to its last word', async ({ page }) => {
       await open(page, MESSAGES.none);
       const resting = await footerHeight(page);
-      await open(page, MESSAGES.veryLong);
+      await open(page, MESSAGES.huge);
       await page.getByRole('button', { name: 'Show details' }).click();
       const hide = page.getByRole('button', { name: 'Hide details' });
       await expect(hide).toBeVisible();
@@ -232,8 +233,8 @@ for (const [name, viewport] of [
       // The last word is reached by scrolling the text zone (also from the keyboard: it is a focus stop).
       await text.focus();
       await page.keyboard.press('End');
-      expect(await text.evaluate((el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 1)).toBe(true);
-      await expect(text).toHaveText(MESSAGES.veryLong);
+      await expect.poll(() => text.evaluate((el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 1)).toBe(true);
+      await expect(text).toHaveText(MESSAGES.huge);
     });
   });
 }
