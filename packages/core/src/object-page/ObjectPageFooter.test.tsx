@@ -1,7 +1,7 @@
 import { createRef, useState } from 'react';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ObjectPage } from './ObjectPage';
 import { ObjectPageFooter } from './ObjectPageFooter';
 import { ObjectPageHeader } from './ObjectPageHeader';
@@ -213,14 +213,14 @@ describe('ObjectPageFooter message', () => {
     expect(status).toBeEmptyDOMElement();
   });
 
-  it('shows the message on one line, with the tone name for assistive technology', () => {
+  it('shows an info message on one line, with the tone name for assistive technology', () => {
     render(
       <ObjectPage>
-        <ObjectPageFooter visible message="Salvataggio non riuscito" messageTone="error" />
+        <ObjectPageFooter visible message="Salvataggio non riuscito" messageTone="info" />
       </ObjectPage>,
     );
     const status = screen.getByRole('status');
-    expect(status).toHaveTextContent('Error: Salvataggio non riuscito');
+    expect(status).toHaveTextContent('Information: Salvataggio non riuscito');
     const text = screen.getByText('Salvataggio non riuscito');
     expect(text).toHaveClass('whitespace-nowrap', 'text-ellipsis');
   });
@@ -312,5 +312,164 @@ describe('ObjectPageFooter errors and duplicates', () => {
       </ObjectPage>,
     );
     expect(screen.getByRole('region', { name: 'Secondo' })).toBeInTheDocument();
+  });
+});
+
+// #789: an error message is never truncated: two lines, then an inline "Show details".
+describe('ObjectPageFooter error details', () => {
+  const observers: Array<{ cb: () => void; target?: Element; disconnected: boolean }> = [];
+  let sizes = { scroll: 40, client: 40 };
+
+  beforeEach(() => {
+    observers.length = 0;
+    sizes = { scroll: 40, client: 40 };
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        record: { cb: () => void; target?: Element; disconnected: boolean };
+        constructor(cb: () => void) {
+          this.record = { cb, disconnected: false };
+          observers.push(this.record);
+        }
+        observe(target: Element) {
+          this.record.target = target;
+        }
+        disconnect() {
+          this.record.disconnected = true;
+        }
+        unobserve() {}
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => sizes.scroll);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => sizes.client);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const LONG = 'Save failed: the server rejected the change because the invoice was updated by another user.';
+  const page = (message: React.ReactNode, tone: 'error' | 'info' | 'success' = 'error', extra = {}) => (
+    <ObjectPage>
+      <ObjectPageFooter visible message={message} messageTone={tone} {...extra}>
+        <button>Save</button>
+      </ObjectPageFooter>
+    </ObjectPage>
+  );
+
+  it('wraps the message (no nowrap, no ellipsis) and clamps it to two lines', () => {
+    render(page(LONG));
+    const text = screen.getByText(LONG);
+    expect(text).not.toHaveClass('whitespace-nowrap');
+    expect(text).not.toHaveClass('text-ellipsis');
+    expect(text).toHaveClass('line-clamp-2');
+  });
+
+  it('renders no button while the text fits in two lines', () => {
+    render(page('Short error'));
+    expect(screen.queryByRole('button', { name: 'Show details' })).toBeNull();
+  });
+
+  it('renders the button only when the text is really clamped, and measures again on resize', () => {
+    sizes = { scroll: 60, client: 40 };
+    render(page(LONG));
+    expect(screen.getByRole('button', { name: 'Show details' })).toBeInTheDocument();
+    sizes = { scroll: 40, client: 40 };
+    act(() => observers.at(-1)!.cb());
+    expect(screen.queryByRole('button', { name: 'Show details' })).toBeNull();
+  });
+
+  it('does not loop: a resize notification with the same result renders nothing more', () => {
+    sizes = { scroll: 60, client: 40 };
+    render(page(LONG));
+    const count = observers.length;
+    act(() => observers.at(-1)!.cb());
+    act(() => observers.at(-1)!.cb());
+    expect(observers.length).toBe(count);
+  });
+
+  it('toggles with aria-expanded, aria-controls on the message, and keeps the focus on the button', async () => {
+    sizes = { scroll: 80, client: 40 };
+    const user = userEvent.setup();
+    render(page(LONG));
+    const button = screen.getByRole('button', { name: 'Show details' });
+    const text = screen.getByText(LONG);
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(button).toHaveAttribute('aria-controls', text.id);
+    await user.click(button);
+    const hide = screen.getByRole('button', { name: 'Hide details' });
+    expect(hide).toBe(button);
+    expect(hide).toHaveAttribute('aria-expanded', 'true');
+    expect(hide).toHaveFocus();
+    expect(text).not.toHaveClass('line-clamp-2');
+    expect(screen.getByRole('region', { name: 'Save actions' })).toHaveClass('max-h-[40dvh]');
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Show details' })).toHaveFocus();
+    expect(text).toHaveClass('line-clamp-2');
+    await user.keyboard(' ');
+    expect(screen.getByRole('button', { name: 'Hide details' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('keeps the button out of the live region, whose text is the tone and the full message', () => {
+    sizes = { scroll: 80, client: 40 };
+    render(page(LONG));
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent(`Error: ${LONG}`);
+    expect(status).not.toHaveTextContent('Show details');
+    expect(status.contains(screen.getByRole('button', { name: 'Show details' }))).toBe(false);
+  });
+
+  it('collapses the details when the message changes, keeping the focus on the button', async () => {
+    sizes = { scroll: 80, client: 40 };
+    const user = userEvent.setup();
+    const { rerender } = render(page(LONG));
+    await user.click(screen.getByRole('button', { name: 'Show details' }));
+    expect(screen.getByRole('button', { name: 'Hide details' })).toHaveAttribute('aria-expanded', 'true');
+    rerender(page(`${LONG} And more detail than before.`));
+    const button = screen.getByRole('button', { name: 'Show details' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(button).toHaveFocus();
+  });
+
+  it('moves the focus to the message when the button goes away under it', async () => {
+    sizes = { scroll: 80, client: 40 };
+    const user = userEvent.setup();
+    const { rerender } = render(page(LONG));
+    await user.click(screen.getByRole('button', { name: 'Show details' }));
+    sizes = { scroll: 40, client: 40 };
+    rerender(page('Short now'));
+    expect(screen.queryByRole('button', { name: /details/ })).toBeNull();
+    expect(screen.getByText('Short now')).toHaveFocus();
+  });
+
+  it('takes custom labels', async () => {
+    sizes = { scroll: 80, client: 40 };
+    const user = userEvent.setup();
+    render(page(LONG, 'error', { showDetailsLabel: 'Mostra', hideDetailsLabel: 'Nascondi' }));
+    await user.click(screen.getByRole('button', { name: 'Mostra' }));
+    expect(screen.getByRole('button', { name: 'Nascondi' })).toBeInTheDocument();
+  });
+
+  it('leaves info and success on one truncated line, with no details button', () => {
+    sizes = { scroll: 80, client: 40 };
+    for (const tone of ['info', 'success'] as const) {
+      const { unmount } = render(page(LONG, tone));
+      expect(screen.getByText(LONG)).toHaveClass('whitespace-nowrap', 'text-ellipsis');
+      expect(screen.queryByRole('button', { name: /details/ })).toBeNull();
+      unmount();
+    }
+  });
+
+  it('keeps a link inside the message reachable', () => {
+    sizes = { scroll: 80, client: 40 };
+    render(page(<>Save failed. <a href="/help">Read the help</a></>));
+    expect(screen.getByRole('link', { name: 'Read the help' })).toBeInTheDocument();
+  });
+
+  it('reserves the message row at two lines whatever the message', () => {
+    const { container, rerender } = render(page(null));
+    const row = () => container.querySelector('[data-object-page-footer-message]')!.parentElement!;
+    expect(row()).toHaveClass('h-10');
+    rerender(page('One line', 'info'));
+    expect(row()).toHaveClass('h-10');
+    rerender(page(LONG));
+    expect(row()).toHaveClass('h-10');
   });
 });

@@ -5,14 +5,16 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type HTMLAttributes,
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { Button } from '../button/Button';
 import { Icon } from '../icon/Icon';
 import { CapIconSlot } from '../internal/CapIconSlot';
 import { internalIcons } from '../internal/icons';
-import { hasContent } from '../internal/react-nodes';
+import { hasContent, textOf } from '../internal/react-nodes';
 import { TruncatedText } from '../truncated-text/TruncatedText';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
@@ -20,8 +22,14 @@ import { useObjectPageContext } from './ObjectPageContext';
 import {
   footerActionsClass,
   footerClass,
+  footerDetailsButtonClass,
+  footerErrorClampClass,
+  footerErrorTextClass,
+  footerExpandedClass,
   footerHiddenClass,
   footerMessageClass,
+  footerMessageExpandedClass,
+  footerStatusClass,
   footerToneIconClass,
   footerTruncatedClass,
 } from './object-page-styles';
@@ -37,8 +45,11 @@ export type ObjectPageFooterProps = Omit<HTMLAttributes<HTMLDivElement>, 'childr
   /** The actions (Save, Cancel...), aligned to the end of the row. The footer creates no buttons of its own. */
   children?: ReactNode;
   /**
-   * A status message for the whole form, on ONE line at the start of the row: a long text is
-   * truncated, with the full text on hover and keyboard focus. Announced politely by the footer's
+   * A status message for the whole form, at the start of the row. `info` and `success`: ONE line, a long
+   * text is truncated, with the full text on hover and keyboard focus. `error`: never truncated, it wraps
+   * onto two lines and, when it needs more, an inline "Show details" button (see `showDetailsLabel`) shows
+   * the whole text (a `warning` tone, if one is added, follows the error rule). The full text is always in
+   * the live region, the button is not. Announced politely by the footer's
    * `role="status"` region (always mounted, so a message given later is read).
    *
    * Belongs here: the save error (network/server: the text of `saveError`) and the validation
@@ -57,6 +68,10 @@ export type ObjectPageFooterProps = Omit<HTMLAttributes<HTMLDivElement>, 'childr
   toneLabel?: string;
   /** Accessible name of the footer's `region`. */
   label?: string;
+  /** Text of the button that shows the whole error message when it needs more than two lines. Default `Show details`. */
+  showDetailsLabel?: string;
+  /** Text of that button while the whole message is shown. Default `Hide details`. */
+  hideDetailsLabel?: string;
 };
 
 const TONE_LABEL: Record<ObjectPageFooterTone, string> = {
@@ -101,7 +116,18 @@ const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayout
  * on the page) still counts in the summary, which is then the only announcement of that error.
  */
 export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, ObjectPageFooterProps>(function ObjectPageFooter(
-  { visible, children, message, messageTone = 'info', toneLabel, label = 'Save actions', className, ...rest },
+  {
+    visible,
+    children,
+    message,
+    messageTone = 'info',
+    toneLabel,
+    label = 'Save actions',
+    showDetailsLabel = 'Show details',
+    hideDetailsLabel = 'Hide details',
+    className,
+    ...rest
+  },
   ref,
 ) {
   const page = useObjectPageContext('ObjectPageFooter');
@@ -116,6 +142,42 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
   const claimed = !!claims?.includes(key);
   const first = claims?.[0] === key;
   const shown = first && !!slot;
+  const textId = useId();
+  const hasMessage = hasContent(message);
+  const isError = messageTone === 'error' && hasMessage;
+
+  // The details of an error (#789). `clamped`: the text really needs more than the two lines. A new message
+  // (or tone) collapses them. The measure runs only while collapsed (expanded, the text is never clamped), and
+  // `setClamped` with the same value renders nothing, so the observer cannot loop.
+  const [textEl, setTextEl] = useState<HTMLElement | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [clamped, setClamped] = useState(false);
+  const messageKey = isError ? `${messageTone}:${textOf(message)}` : '';
+  const [seenKey, setSeenKey] = useState(messageKey);
+  if (seenKey !== messageKey) {
+    setSeenKey(messageKey);
+    setExpanded(false);
+  }
+  const showButton = isError && clamped;
+  const buttonFocused = useRef(false);
+
+  useIsoLayoutEffect(() => {
+    if (!textEl || !isError || expanded) return;
+    const measure = () => setClamped(textEl.scrollHeight > textEl.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(textEl);
+    return () => observer.disconnect();
+  }, [textEl, isError, expanded, messageKey]);
+
+  // The message no longer needs the button while it has the focus (a shorter message): the focus goes to
+  // the message text, never to <body>.
+  useIsoLayoutEffect(() => {
+    if (showButton || !buttonFocused.current) return;
+    buttonFocused.current = false;
+    if (textEl && (!document.activeElement || document.activeElement === document.body)) textEl.focus();
+  }, [showButton, textEl]);
 
   useIsoLayoutEffect(() => claimFooter?.(key), [claimFooter, key]);
 
@@ -147,7 +209,7 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
 
   if (!shown || !slot) return null;
 
-  const hasMessage = hasContent(message);
+  const open = expanded && showButton;
   return createPortal(
     <div
       {...rest}
@@ -155,23 +217,53 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
       role="region"
       aria-label={label}
       data-object-page-footer=""
-      className={cn(footerClass, !visible && footerHiddenClass, className)}
+      className={cn(footerClass, open && footerExpandedClass, !visible && footerHiddenClass, className)}
     >
-      {/* Always mounted: a live region that is inserted already filled is not announced reliably. */}
-      <div role="status" aria-live="polite" data-object-page-footer-message="" className={footerMessageClass}>
-        {hasMessage ? (
-          <>
-            {/* One text line tall, centred on the cap height of the message (single line). */}
-            <CapIconSlot>
-              <Icon size="md" className={footerToneIconClass[messageTone]}>
-                {internalIcons[messageTone]}
-              </Icon>
-            </CapIconSlot>
-            <span className="sr-only">{toneLabel ?? TONE_LABEL[messageTone]}: </span>
-            <TruncatedText tabIndex={0} className={footerTruncatedClass}>
-              {message}
-            </TruncatedText>
-          </>
+      <div className={open ? footerMessageExpandedClass : footerMessageClass}>
+        {/* Always mounted: a live region that is inserted already filled is not announced reliably. */}
+        <div role="status" aria-live="polite" data-object-page-footer-message="" className={footerStatusClass}>
+          {hasMessage ? (
+            <>
+              {/* One text line tall, centred on the cap height of the first line. */}
+              <CapIconSlot>
+                <Icon size="md" className={footerToneIconClass[messageTone]}>
+                  {internalIcons[messageTone]}
+                </Icon>
+              </CapIconSlot>
+              <span className="sr-only">{toneLabel ?? TONE_LABEL[messageTone]}: </span>
+              {isError ? (
+                <span
+                  ref={setTextEl}
+                  id={textId}
+                  tabIndex={-1}
+                  data-object-page-footer-text=""
+                  className={cn(footerErrorTextClass, !open && footerErrorClampClass)}
+                >
+                  {message}
+                </span>
+              ) : (
+                <TruncatedText tabIndex={0} className={footerTruncatedClass}>
+                  {message}
+                </TruncatedText>
+              )}
+            </>
+          ) : null}
+        </div>
+        {/* Outside the live region: the control is never announced as part of the message. */}
+        {showButton ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className={footerDetailsButtonClass}
+            aria-expanded={open}
+            aria-controls={textId}
+            data-object-page-footer-details=""
+            onFocus={() => (buttonFocused.current = true)}
+            onBlur={() => (buttonFocused.current = false)}
+            onClick={() => setExpanded((v) => !v)}
+          >
+            {open ? hideDetailsLabel : showDetailsLabel}
+          </Button>
         ) : null}
       </div>
       <div data-object-page-footer-actions="" className={footerActionsClass}>

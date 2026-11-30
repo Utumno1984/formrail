@@ -218,22 +218,69 @@ export const WithActions: Story = {
   ),
 };
 
-/** A long save error: one line, truncated, the footer keeps its height. */
-export const LongError: Story = {
-  tags: ['visual'],
-  args: { visible: true },
-  render: (args) => (
+function renderLongError(args: PlaygroundArgs) {
+  return (
     <div style={FRAME}>
       <ObjectPage>
         <ObjectPageHeader title="Invoice 2026/0142" subtitle="ACME srl" />
-        <ObjectPageFooter visible={args.visible} message={args.message} messageTone="error" label={args.label}>
+        <ObjectPageFooter visible={args.visible} message={args.message} messageTone={args.messageTone} label={args.label}>
           <Button variant="primary">Save</Button>
           <Button variant="secondary">Cancel changes</Button>
         </ObjectPageFooter>
         <LongContent />
       </ObjectPage>
     </div>
-  ),
+  );
+}
+
+/**
+ * A long save error: never truncated. It wraps onto two lines and, when it needs more, an inline "Show details"
+ * shows the whole text (the footer then grows upward, up to 40% of the viewport). The footer keeps its height
+ * otherwise. Change the text or the tone in the Controls: `info` and `success` stay on one truncated line.
+ */
+export const LongError: Story = {
+  tags: ['visual'],
+  args: { visible: true },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('status')).toHaveTextContent(args.message);
+    const text = canvasElement.querySelector<HTMLElement>('[data-object-page-footer-text]');
+    if (args.messageTone !== 'error') {
+      // Info and success keep one truncated line: no details control.
+      await expect(text).toBeNull();
+      await expect(canvas.queryByRole('button', { name: /details/ })).toBeNull();
+      return;
+    }
+    await expect(text).not.toBeNull();
+    const show = canvas.queryByRole('button', { name: 'Show details' });
+    if (!show) {
+      // Wide enough for the whole text in two lines: nothing is hidden, so there is nothing to show.
+      await expect(text!.scrollHeight).toBeLessThanOrEqual(text!.clientHeight + 1);
+      return;
+    }
+    const footer = canvas.getByRole('region', { name: 'Save actions' });
+    const resting = footer.getBoundingClientRect().height;
+    await expect(show).toHaveAttribute('aria-expanded', 'false');
+    await expect(show).toHaveAttribute('aria-controls', text!.id);
+    await userEvent.click(show);
+    const hide = canvas.getByRole('button', { name: 'Hide details' });
+    await expect(hide).toHaveAttribute('aria-expanded', 'true');
+    await expect(hide).toHaveFocus();
+    await expect(text!.scrollHeight).toBeLessThanOrEqual(text!.clientHeight + 1);
+    await expect(footer.getBoundingClientRect().height).toBeGreaterThan(resting);
+    await userEvent.click(hide);
+    const again = canvas.getByRole('button', { name: 'Show details' });
+    await expect(again).toHaveAttribute('aria-expanded', 'false');
+    await expect(again).toHaveFocus();
+    await expect(footer.getBoundingClientRect().height).toBe(resting);
+  },
+  render: renderLongError,
+};
+
+/** `LongError` without a `play` function, for the e2e. */
+export const LongErrorManual: Story = {
+  args: { visible: true },
+  render: renderLongError,
 };
 
 // --- Validation summary: the supplier demo -----------------------------------------------------
