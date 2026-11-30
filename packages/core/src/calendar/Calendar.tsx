@@ -173,7 +173,7 @@ function Arrow({ direction, rtl }: { direction: 'previous' | 'next'; rtl: boolea
       aria-hidden="true"
       focusable="false"
     >
-      <path d={direction === 'next' ? 'M6 3l5 5-5 5' : 'M10 3L5 8l5 5'} />
+      <path d={direction === 'next' ? 'm6 3 5 5-5 5' : 'M10 3 5 8l5 5'} />
     </svg>
   );
 }

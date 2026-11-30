@@ -190,7 +190,9 @@ to ask the maintainer.
   appears without a transition, not simply "faster". On an overlay, the animation must never
   change WHEN the focus trap activates or when `useReturnFocus` reads `document.activeElement` —
   see "Overlays" above: the same `Internal/OverlayLayers` and `Internal/ReturnFocus` tests stay
-  green without any tolerance/timeout change.
+  green without any tolerance/timeout change. A platform feature that is not Baseline Widely
+  available follows the **Progressive-enhancement rule** (`docs/planning/design-system-spec.md`
+  §1.13.6).
 - **Data layer**: a runtime validation schema shared between the form and the API call (it fails
   loudly on a missing field, it does not silently propagate `undefined`); asynchronous search
   with explicit tracking of the latest request (it discards responses from superseded requests);

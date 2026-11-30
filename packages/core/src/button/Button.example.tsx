@@ -22,7 +22,7 @@ export function SaveToolbar() {
           strokeWidth="2"
           aria-hidden="true"
         >
-          <path d="M3 3l10 10M13 3L3 13" />
+          <path d="m3 3 10 10m0-10L3 13" />
         </svg>
       </Button>
       <span role="status">{status}</span>

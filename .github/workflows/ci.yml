@@ -60,6 +60,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # CSS Baseline check on the compiled CSS of every package (spec §1.13.6, #813): a feature that is not
+      # Baseline Widely available must sit behind @supports or in the reviewed scripts/css-baseline.allowlist.mjs.
+      # A step of this job, not a job of its own, so the required checks of the main ruleset are unchanged.
+      - run: node scripts/css-baseline.mjs
 
   unit-test:
     name: unit test

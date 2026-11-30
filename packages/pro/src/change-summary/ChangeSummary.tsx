@@ -62,7 +62,7 @@ const CS = 'rop-pro-change-summary';
 const CHECK_ICON = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
     <circle cx="12" cy="12" r="9" />
-    <path d="M8 12.5l3 3 5-6" />
+    <path d="m8 12.5 3 3 5-6" />
   </svg>
 );
 

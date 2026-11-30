@@ -12,7 +12,7 @@ export function InvoiceStatuses() {
         icon={
           <Icon size="xs">
             <svg viewBox="0 0 16 16" fill="currentColor">
-              <path d="M8 1 15 14H1z" />
+              <path d="m8 1 7 13H1z" />
             </svg>
           </Icon>
         }

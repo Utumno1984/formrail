@@ -19,41 +19,41 @@ const stroke = {
 export const internalIcons = /* @__PURE__ */ (() => ({
   close: (
     <svg {...stroke}>
-      <path d="M6 6l12 12M18 6L6 18" />
+      <path d="m6 6 12 12m0-12L6 18" />
     </svg>
   ),
   'chevron-down': (
     <svg {...stroke}>
-      <path d="M6 9l6 6 6-6" />
+      <path d="m6 9 6 6 6-6" />
     </svg>
   ),
   check: (
     <svg {...stroke}>
-      <path d="M5 12.5l4.5 4.5L19 7.5" />
+      <path d="M5 12.5 9.5 17 19 7.5" />
     </svg>
   ),
   info: (
     <svg {...stroke}>
       <circle cx="12" cy="12" r="9" />
-      <path d="M12 11v6M12 7.5v.01" />
+      <path d="M12 11v6m0-9.5v.01" />
     </svg>
   ),
   success: (
     <svg {...stroke}>
       <circle cx="12" cy="12" r="9" />
-      <path d="M8 12.5l3 3 5-6" />
+      <path d="m8 12.5 3 3 5-6" />
     </svg>
   ),
   warning: (
     <svg {...stroke}>
-      <path d="M12 3.5L2.5 20h19L12 3.5z" />
-      <path d="M12 10v5M12 17.5v.01" />
+      <path d="M12 3.5 2.5 20h19z" />
+      <path d="M12 10v5m0 2.5v.01" />
     </svg>
   ),
   error: (
     <svg {...stroke}>
       <circle cx="12" cy="12" r="9" />
-      <path d="M9 9l6 6M15 9l-6 6" />
+      <path d="m9 9 6 6m0-6-6 6" />
     </svg>
   ),
 }) satisfies Record<string, SvgElement>)();
@@ -65,7 +65,7 @@ export type InternalIconName = keyof typeof internalIcons;
 export const stepperIcons = /* @__PURE__ */ (() => ({
   plus: (
     <svg {...stroke}>
-      <path d="M12 5v14M5 12h14" />
+      <path d="M12 5v14m-7-7h14" />
     </svg>
   ),
   minus: (
