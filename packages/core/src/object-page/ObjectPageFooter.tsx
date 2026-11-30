@@ -68,9 +68,15 @@ export type ObjectPageFooterProps = Omit<HTMLAttributes<HTMLDivElement>, 'childr
   toneLabel?: string;
   /** Accessible name of the footer's `region`. */
   label?: string;
-  /** Text of the button that shows the whole error message when it needs more than two lines. Default `Show details`. */
+  /**
+   * Text of the button that shows the whole error message when it needs more than two lines.
+   * @default 'Show details'
+   */
   showDetailsLabel?: string;
-  /** Text of that button while the whole message is shown. Default `Hide details`. */
+  /**
+   * Text of that button while the whole message is shown.
+   * @default 'Hide details'
+   */
   hideDetailsLabel?: string;
 };
 
