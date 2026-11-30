@@ -236,6 +236,11 @@ legitimate option in the future for very specific patterns where responsive woul
 (e.g. a List Report with a many-column table on a narrow screen), but it is no longer the default for
 the project as a whole.
 
+**Mobile selection, input and overlays (maintainer decision, 2026-11-28).** Below a viewport width of **768 px**,
+selection, input and overlay controls follow five mandatory rules (adaptive overlay, keyboard-safe viewport,
+contextual keyboard, touch targets with scroll isolation, immediate feedback), stated in
+[principle 10 of `docs/design-principles.md`](../design-principles.md#10-mobile-selection-input-and-overlays).
+
 ### 1.11 Technical governance of the package (CI/quality) — **difficulty: medium, but high leverage**
 
 - **Per-import bundle size budget** (not only total package weight): warns when a single import
@@ -660,6 +665,18 @@ Motion domain rules in `CLAUDE.md`), the accessibility tree, the layout footprin
 - **`linear()` easing.** Widely available since 2026-06-11 in `web-features`; the data pinned with `@eslint/css`
   does not track it at all (the rule cannot report it either way). Allowed in the motion tokens with no guard when
   a curve cannot be written as `cubic-bezier()`; no adoption planned.
+
+### 1.14 Design principles
+
+**Maintainer decision (2026-11-28).** The UX/UI principles behind the component rules of this section are stated
+once, in [`docs/design-principles.md`](../design-principles.md): ten numbered principles, each with a level, objective
+checks, allowed exceptions and the components that already implement it. The levels set the hierarchy: a
+**constraint** is non-negotiable, a **default** may be departed from only with a written rationale in the ticket, a
+**pattern** is offered by the library and binds only once it is used. When two principles conflict, a constraint
+wins over a default and a default over a pattern: `6 > (1, 3, 4, 7, 8) > (2, 5, 9)`, with principle 10 ranking with
+principle 6 below 768 px. Tickets cite the applicable principles by number and name, and code review checks them.
+The component sections above and the cross-cutting rules of §1.13 stay the source of the detailed rules; the
+principles document links to them instead of repeating them.
 
 ---
 
