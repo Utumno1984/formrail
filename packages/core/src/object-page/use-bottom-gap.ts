@@ -76,14 +76,24 @@ export function useBottomGap(scrollerRef: RefObject<HTMLElement | null>): void {
     win.addEventListener('scroll', update, { passive: true });
     // Fresh before a focused Field measures (a move the listeners above do not see).
     scroller.addEventListener('focusin', update);
-    // A Field inside has just published the keyboard's height, and scrolls itself above the keyboard next.
-    scroller.addEventListener(KEYBOARD_INSET_EVENT, update);
+    // A Field inside has just published the keyboard's height, and scrolls itself above the keyboard next. When the
+    // keyboard shrinks the page, the field can end up under the save bar yet inside the visual viewport (so the Field
+    // does not scroll): bring it back above the scroller's edge, as the scroll margins above ask.
+    const onKeyboardInset = (event: Event) => {
+      update();
+      const target = event.target;
+      if (!(target instanceof win.Element) || target === scroller) return;
+      const box = target.getBoundingClientRect();
+      const edge = scroller.getBoundingClientRect();
+      if (box.bottom > edge.bottom || box.top < edge.top) target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    };
+    scroller.addEventListener(KEYBOARD_INSET_EVENT, onKeyboardInset);
     return () => {
       observer?.disconnect();
       win.removeEventListener('resize', update);
       win.removeEventListener('scroll', update);
       scroller.removeEventListener('focusin', update);
-      scroller.removeEventListener(KEYBOARD_INSET_EVENT, update);
+      scroller.removeEventListener(KEYBOARD_INSET_EVENT, onKeyboardInset);
       scroller.style.removeProperty(BOTTOM_GAP_VAR);
     };
   }, [scrollerRef]);

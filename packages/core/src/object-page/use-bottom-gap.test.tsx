@@ -218,4 +218,28 @@ describe('useBottomGap', () => {
       expect(scroller.style.getPropertyValue(BOTTOM_GAP_VAR)).toBe('89px');
     });
   });
+
+  it('a field the keyboard left under the save bar (inside the visual viewport) is brought back above the scroller edge', () => {
+    scrollingScroller();
+    window.visualViewport = { height: 400, offsetTop: 0, scale: 1, addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as VisualViewport;
+    const { container } = render(
+      <ObjectPage>
+        <div data-testid="field" />
+      </ObjectPage>,
+    );
+    const scroller = scrollerOf(container);
+    const field = screen.getByTestId('field');
+    const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(rect(0, 300));
+    const scrollIntoView = vi.fn();
+    field.scrollIntoView = scrollIntoView;
+    const fire = () => act(() => void field.dispatchEvent(new Event(KEYBOARD_INSET_EVENT, { bubbles: true })));
+
+    vi.spyOn(field, 'getBoundingClientRect').mockReturnValue(rect(250, 290));
+    fire();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    vi.spyOn(field, 'getBoundingClientRect').mockReturnValue(rect(320, 360));
+    fire();
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+  });
 });
