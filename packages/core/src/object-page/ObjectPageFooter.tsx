@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '../button/Button';
+import { Dialog, DialogBody, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../dialog/Dialog';
 import { Icon } from '../icon/Icon';
 import { CapIconSlot } from '../internal/CapIconSlot';
 import { internalIcons } from '../internal/icons';
@@ -22,11 +23,9 @@ import { useObjectPageContext } from './ObjectPageContext';
 import {
   footerActionsClass,
   footerClass,
-  footerCapVar,
   footerDetailsButtonClass,
   footerDetailsButtonOpenClass,
   footerErrorClampClass,
-  footerErrorScrollClass,
   footerErrorTextClass,
   footerExpandedClass,
   footerHiddenClass,
@@ -79,10 +78,20 @@ export type ObjectPageFooterProps = Omit<HTMLAttributes<HTMLDivElement>, 'childr
    */
   showDetailsLabel?: string;
   /**
-   * Text of that button while the whole message is shown.
+   * Text of that button while the whole message is shown in the bar.
    * @default 'Hide details'
    */
   hideDetailsLabel?: string;
+  /**
+   * Title of the dialog that shows the whole message when it does not fit in the bar (40% of the visual viewport).
+   * @default 'Error details'
+   */
+  detailsTitle?: string;
+  /**
+   * Text of the action that closes that dialog.
+   * @default 'Close'
+   */
+  closeDetailsLabel?: string;
 };
 
 const TONE_LABEL: Record<ObjectPageFooterTone, string> = {
@@ -136,6 +145,8 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
     label = 'Save actions',
     showDetailsLabel = 'Show details',
     hideDetailsLabel = 'Hide details',
+    detailsTitle = 'Error details',
+    closeDetailsLabel = 'Close',
     className,
     ...rest
   },
@@ -157,64 +168,65 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
   const hasMessage = hasContent(message);
   const isError = messageTone === 'error' && hasMessage;
 
-  // The details of an error (#789). `clamped`: the text really needs more than the two lines. A new message
-  // (or tone) collapses them. The measure runs only while collapsed (expanded, the text is never clamped), and
-  // `setClamped` with the same value renders nothing, so the observer cannot loop.
+  // The details of an error (#789). `clamped`: the text really needs more than the two lines. `fits`: the whole text
+  // fits in the bar under its cap (40% of the VISUAL viewport: the virtual keyboard shrinks it). A message that fits
+  // is shown whole in the bar; one that does not opens a dialog, never a cut text. A new message (or tone) collapses
+  // the bar. The measure runs on the text, the window and the visual viewport; the state setters bail out on the
+  // same value, so the observer cannot loop.
   const [textEl, setTextEl] = useState<HTMLElement | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [clamped, setClamped] = useState(false);
+  const [fits, setFits] = useState(true);
+  const [dialogOpen, setDialogOpen] = useState(false);
   const messageKey = isError ? `${messageTone}:${textOf(message)}` : '';
   const [seenKey, setSeenKey] = useState(messageKey);
   if (seenKey !== messageKey) {
     setSeenKey(messageKey);
     setExpanded(false);
   }
+  // The error is gone: the dialog goes with it (a changed message keeps it open, showing the new text).
+  if (!isError && dialogOpen) setDialogOpen(false);
   const showButton = isError && clamped;
-  const open = expanded && showButton;
+  const useDialog = showButton && !fits;
+  const open = expanded && showButton && !useDialog;
   const buttonFocused = useRef(false);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
 
-  // The cap of the expanded text follows the VISUAL viewport (the virtual keyboard shrinks it, the layout viewport
-  // does not): 40% of it, set on the footer while open. Without a visual viewport the CSS falls back to 40dvh.
   useIsoLayoutEffect(() => {
-    const bar = barRef.current;
-    const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
-    if (!open || !bar || !vv) return;
-    const apply = () => bar.style.setProperty(footerCapVar, `${Math.round(vv.height * 0.4)}px`);
-    apply();
-    vv.addEventListener('resize', apply);
-    return () => {
-      vv.removeEventListener('resize', apply);
-      bar.style.removeProperty(footerCapVar);
+    if (!textEl || !isError) return;
+    const win = textEl.ownerDocument.defaultView;
+    if (!win) return;
+    const measure = () => {
+      if (!expanded) setClamped(textEl.scrollHeight > textEl.clientHeight + 1);
+      const vv = win.visualViewport;
+      const cap = (vv?.height ?? win.innerHeight) * 0.4;
+      // Collapsed, the text is clamped: the bar would grow by the difference to its whole height.
+      const needed = (barRef.current?.offsetHeight ?? 0) - textEl.clientHeight + textEl.scrollHeight;
+      const ok = needed <= cap;
+      setFits(ok);
+      if (expanded && !ok) setExpanded(false);
     };
-  }, [open, shown]);
-
-  // Open: more text below the visible part (a fade on the last line, updated while it scrolls).
-  const [more, setMore] = useState(false);
-  useIsoLayoutEffect(() => {
-    if (!textEl || !open) {
-      setMore(false);
-      return;
-    }
-    const update = () => setMore(textEl.scrollTop + textEl.clientHeight < textEl.scrollHeight - 1);
-    update();
-    textEl.addEventListener('scroll', update, { passive: true });
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
-    observer?.observe(textEl);
-    return () => {
-      textEl.removeEventListener('scroll', update);
-      observer?.disconnect();
-    };
-  }, [textEl, open, messageKey]);
-
-  useIsoLayoutEffect(() => {
-    if (!textEl || !isError || expanded) return;
-    const measure = () => setClamped(textEl.scrollHeight > textEl.clientHeight + 1);
     measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(textEl);
-    return () => observer.disconnect();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(textEl);
+    win.addEventListener('resize', measure);
+    win.visualViewport?.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      win.removeEventListener('resize', measure);
+      win.visualViewport?.removeEventListener('resize', measure);
+    };
   }, [textEl, isError, expanded, messageKey]);
+
+  // Where the focus goes when the control that had it is gone (the message went away, or its tone changed): the
+  // message text, else the region itself, which activates nothing and announces its name (WCAG 2.4.3). Read from the
+  // DOM: the tone may have changed in the same render.
+  const focusTarget = () => {
+    const bar = barRef.current;
+    return textEl && textEl.isConnected
+      ? textEl
+      : (bar?.querySelector<HTMLElement>('[data-object-page-footer-message] [tabindex="0"]') ?? bar ?? null);
+  };
 
   // The message no longer needs the button while it has the focus (a shorter message): the focus goes to
   // the message text, never to <body>.
@@ -222,16 +234,13 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
     if (showButton || !buttonFocused.current) return;
     buttonFocused.current = false;
     if (document.activeElement && document.activeElement !== document.body) return;
-    // The target is read from the DOM: the tone may have changed in the same render (the error span is gone, a
-    // truncated text stands in), or the message may be gone. Last resort: the region itself, which activates nothing
-    // and announces its name (WCAG 2.4.3, the focus never falls to <body>).
-    const bar = barRef.current;
-    const target =
-      textEl && textEl.isConnected
-        ? textEl
-        : bar?.querySelector<HTMLElement>('[data-object-page-footer-message] [tabindex="0"]') ?? bar;
-    target?.focus();
+    focusTarget()?.focus();
   }, [showButton, textEl]);
+
+  // The dialog's way back when its opener is gone (the error went away while it was open).
+  useIsoLayoutEffect(() => {
+    returnFocusRef.current = focusTarget();
+  });
 
   useIsoLayoutEffect(() => claimFooter?.(key), [claimFooter, key]);
 
@@ -295,12 +304,10 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
                 <span
                   ref={setTextEl}
                   id={textId}
-                  // A scroll box the keyboard can reach (and the focus target when its button goes away).
-                  // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-                  tabIndex={open ? 0 : -1}
+                  // The focus target when the details control goes away.
+                  tabIndex={-1}
                   data-object-page-footer-text=""
-                  data-more={open && more ? '' : undefined}
-                  className={cn(footerErrorTextClass, open ? footerErrorScrollClass : footerErrorClampClass)}
+                  className={cn(footerErrorTextClass, !open && footerErrorClampClass)}
                 >
                   {message}
                 </span>
@@ -318,17 +325,34 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
             variant="ghost"
             size="sm"
             className={cn(footerDetailsButtonClass, open && footerDetailsButtonOpenClass)}
-            aria-expanded={open}
-            aria-controls={textId}
+            {...(useDialog ? { 'aria-haspopup': 'dialog' as const } : { 'aria-expanded': open, 'aria-controls': textId })}
             data-object-page-footer-details=""
             onFocus={() => (buttonFocused.current = true)}
             onBlur={() => (buttonFocused.current = false)}
-            onClick={() => setExpanded((v) => !v)}
+            onClick={() => (useDialog ? setDialogOpen(true) : setExpanded((v) => !v))}
           >
             {open ? hideDetailsLabel : showDetailsLabel}
           </Button>
         ) : null}
       </div>
+      {/* The whole message when it does not fit in the bar. Not a second announcement: the live region above keeps it. */}
+      <Dialog open={dialogOpen && isError} onOpenChange={setDialogOpen}>
+        <DialogContent size="md" returnFocusRef={returnFocusRef}>
+          <DialogHeader>
+            <DialogTitle>{detailsTitle}</DialogTitle>
+          </DialogHeader>
+          <DialogBody>
+            <p data-object-page-footer-dialog-text="" className="m-0 text-rop-body text-rop-text [overflow-wrap:anywhere]">
+              {message}
+            </p>
+          </DialogBody>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button variant="secondary">{closeDetailsLabel}</Button>
+            </DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <div data-object-page-footer-actions="" className={footerActionsClass}>
         {children}
       </div>

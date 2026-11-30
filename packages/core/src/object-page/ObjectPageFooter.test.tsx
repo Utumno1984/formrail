@@ -1,5 +1,5 @@
 import { createRef, useState } from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ObjectPage } from './ObjectPage';
@@ -316,6 +316,8 @@ describe('ObjectPageFooter errors and duplicates', () => {
 });
 
 // #789: an error message is never truncated: two lines, then an inline "Show details".
+const nextFrame = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+
 describe('ObjectPageFooter error details', () => {
   const observers: Array<{ cb: () => void; target?: Element; disconnected: boolean }> = [];
   let sizes = { scroll: 40, client: 40 };
@@ -399,9 +401,8 @@ describe('ObjectPageFooter error details', () => {
     expect(hide).toHaveAttribute('aria-expanded', 'true');
     expect(hide).toHaveFocus();
     expect(text).not.toHaveClass('line-clamp-2');
-    // Only the text scrolls (a focus stop for the keyboard); the footer itself does not.
-    expect(text).toHaveClass('overflow-y-auto');
-    expect(text).toHaveAttribute('tabindex', '0');
+    // Whole, never cut: nothing scrolls inside the bar.
+    expect(text).not.toHaveClass('overflow-y-auto');
     expect(screen.getByRole('region', { name: 'Save actions' })).not.toHaveClass('overflow-y-auto');
     await user.keyboard('{Enter}');
     expect(screen.getByRole('button', { name: 'Show details' })).toHaveFocus();
@@ -461,64 +462,74 @@ describe('ObjectPageFooter error details', () => {
     }
   }
 
-  it('the open text fades while more is below, and not at the end of the scroll (updated on scroll)', async () => {
-    sizes = { scroll: 80, client: 40 };
-    const user = userEvent.setup();
-    const { container } = render(page(LONG));
-    const text = () => container.querySelector<HTMLElement>('[data-object-page-footer-text]')!;
-    expect(text()).not.toHaveAttribute('data-more');
-    await user.click(screen.getByRole('button', { name: 'Show details' }));
-    expect(text()).toHaveAttribute('data-more');
-    act(() => {
-      text().scrollTop = 40;
-      text().dispatchEvent(new Event('scroll'));
+  describe('the whole message does not fit in the bar: a dialog (#789)', () => {
+    // The cap is 40% of the visual viewport (jsdom: the window, 768px): 307px. Collapsed the bar measures 0 here, so
+    // the whole text needs `scroll - client` px.
+    const BIG = { scroll: 2000, client: 40 };
+
+    it('a message that fits expands in place; one that does not opens the dialog, with aria-haspopup', async () => {
+      sizes = { scroll: 80, client: 40 };
+      const user = userEvent.setup();
+      const { rerender } = render(page(LONG));
+      expect(screen.getByRole('button', { name: 'Show details' })).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.getByRole('button', { name: 'Show details' })).not.toHaveAttribute('aria-haspopup');
+      sizes = BIG;
+      rerender(page(`${LONG} and more`));
+      const button = screen.getByRole('button', { name: 'Show details' });
+      expect(button).toHaveAttribute('aria-haspopup', 'dialog');
+      expect(button).not.toHaveAttribute('aria-expanded');
+      expect(button).not.toHaveAttribute('aria-controls');
+      await user.click(button);
+      const dialog = screen.getByRole('dialog', { name: 'Error details' });
+      expect(within(dialog).getByText(`${LONG} and more`)).toBeInTheDocument();
+      // The live region of the bar is the only announcement.
+      expect(screen.getAllByRole('status', { hidden: true })).toHaveLength(1);
     });
-    expect(text()).not.toHaveAttribute('data-more');
-    act(() => {
-      text().scrollTop = 0;
-      text().dispatchEvent(new Event('scroll'));
+
+    it('Close and Escape return the focus to "Show details"; the title and the close text are overridable', async () => {
+      sizes = BIG;
+      const user = userEvent.setup();
+      render(page(LONG, 'error', { detailsTitle: 'Problem', closeDetailsLabel: 'Done' }));
+      const open = () => user.click(screen.getByRole('button', { name: 'Show details' }));
+      await open();
+      expect(screen.getByRole('dialog', { name: 'Problem' })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Done' }));
+      await nextFrame();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Show details' })).toHaveFocus();
+      await open();
+      await user.keyboard('{Escape}');
+      await nextFrame();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Show details' })).toHaveFocus();
     });
-    expect(text()).toHaveAttribute('data-more');
-    await user.click(screen.getByRole('button', { name: 'Hide details' }));
-    expect(text()).not.toHaveAttribute('data-more');
-  });
 
-  it('takes custom labels', async () => {
-    sizes = { scroll: 80, client: 40 };
-    const user = userEvent.setup();
-    render(page(LONG, 'error', { showDetailsLabel: 'Mostra', hideDetailsLabel: 'Nascondi' }));
-    await user.click(screen.getByRole('button', { name: 'Mostra' }));
-    expect(screen.getByRole('button', { name: 'Nascondi' })).toBeInTheDocument();
-  });
+    it('a new message shows in the open dialog; the error going away closes it and the focus lands in the bar', async () => {
+      sizes = BIG;
+      const user = userEvent.setup();
+      const { rerender } = render(page(LONG));
+      await user.click(screen.getByRole('button', { name: 'Show details' }));
+      rerender(page('Another long failure'));
+      expect(within(screen.getByRole('dialog')).getByText('Another long failure')).toBeInTheDocument();
+      rerender(page(null));
+      await nextFrame();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(document.activeElement).not.toBe(document.body);
+      expect(screen.getByRole('region', { name: 'Save actions' })).toHaveFocus();
+    });
 
-  it('leaves info and success on one truncated line, with no details button', () => {
-    sizes = { scroll: 80, client: 40 };
-    for (const tone of ['info', 'success'] as const) {
-      const { unmount } = render(page(LONG, tone));
-      expect(screen.getByText(LONG)).toHaveClass('whitespace-nowrap', 'text-ellipsis');
-      expect(screen.queryByRole('button', { name: /details/ })).toBeNull();
-      unmount();
-    }
-  });
-
-  it('caps the expanded text at 40% of the visual viewport, following its resize', async () => {
-    sizes = { scroll: 80, client: 40 };
-    const listeners = new Set<() => void>();
-    const vv = { height: 500, addEventListener: (_: string, l: () => void) => listeners.add(l), removeEventListener: (_: string, l: () => void) => listeners.delete(l) };
-    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
-    const user = userEvent.setup();
-    const { container } = render(page(LONG));
-    const bar = footerOf(container);
-    expect(bar.style.getPropertyValue('--rop-object-page-footer-cap')).toBe('');
-    await user.click(screen.getByRole('button', { name: 'Show details' }));
-    expect(bar.style.getPropertyValue('--rop-object-page-footer-cap')).toBe('200px');
-    vv.height = 300;
-    act(() => listeners.forEach((l) => l()));
-    expect(bar.style.getPropertyValue('--rop-object-page-footer-cap')).toBe('120px');
-    await user.click(screen.getByRole('button', { name: 'Hide details' }));
-    expect(bar.style.getPropertyValue('--rop-object-page-footer-cap')).toBe('');
-    expect(listeners.size).toBe(0);
-    Reflect.deleteProperty(window, 'visualViewport');
+    it('follows the visual viewport: a taller one lets the same message expand in place', () => {
+      sizes = { scroll: 400, client: 40 }; // 360px of text: over 40% of 768px (307px)
+      const listeners = new Set<() => void>();
+      const vv = { height: 768, addEventListener: (_: string, l: () => void) => listeners.add(l), removeEventListener: (_: string, l: () => void) => listeners.delete(l) };
+      Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+      render(page(LONG));
+      expect(screen.getByRole('button', { name: 'Show details' })).toHaveAttribute('aria-haspopup', 'dialog');
+      vv.height = 1000; // 40% = 400px
+      act(() => listeners.forEach((l) => l()));
+      expect(screen.getByRole('button', { name: 'Show details' })).toHaveAttribute('aria-expanded', 'false');
+      Reflect.deleteProperty(window, 'visualViewport');
+    });
   });
 
   it('keeps a link inside the message reachable', () => {

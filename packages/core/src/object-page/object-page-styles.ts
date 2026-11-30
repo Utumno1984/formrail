@@ -58,11 +58,10 @@ export const footerClass =
   'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:[outline-offset:-2px]';
 export const footerHiddenClass = 'invisible';
 // The details of an error message opened by the user (#789): the one exception to the reserved height. The footer
-// grows upward (it sits at the bottom of the page); only the TEXT scrolls, once it reaches the cap (40% of the
-// visual viewport, see `footerCapVar`), so the actions and the "Hide details" control never leave the screen.
+// grows upward (it sits at the bottom of the page) to show the WHOLE text, never cut: only when the bar would pass
+// 40% of the visual viewport does the text go to a dialog instead (ObjectPageFooter.tsx).
 // From 640px the row aligns to its bottom edge: a centred overflow would be unreachable.
 export const footerExpandedClass = 'sm:h-auto sm:min-h-(--rop-object-page-footer-height) sm:items-end sm:py-2.5';
-export const footerCapVar = '--rop-object-page-footer-cap';
 // The message row. Below 640px it takes no height without a message: the bar grows upward when one arrives (the
 // content being read does not move; the bottom gap follows the bar), with the details control (2rem) under the text.
 // From 640px the 3.5rem footer row already holds two lines, with the control beside the text.
@@ -91,13 +90,6 @@ export const footerTruncatedClass =
 export const footerErrorTextClass =
   'block min-w-0 max-w-full sm:max-w-[80ch] [overflow-wrap:anywhere] focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:[outline-offset:-2px]';
 export const footerErrorClampClass = 'line-clamp-2';
-// Expanded: the text scrolls inside this box (a focus stop, so the keyboard can scroll it). The room is the cap minus
-// what stays around it: below 640px the actions row, the control row and the paddings; from 640px the paddings.
-export const footerErrorScrollClass =
-  // Text still below the visible part: the last line fades (a mask only reads the alpha, any opaque token does).
-  'data-[more]:[mask-image:linear-gradient(to_bottom,var(--color-rop-primary)_calc(100%-1.25rem),transparent)] ' +
-  'overflow-y-auto max-h-[max(2.5rem,calc(var(--rop-object-page-footer-cap,40dvh)_-_8rem))] ' +
-  'sm:max-h-[max(2.5rem,calc(var(--rop-object-page-footer-cap,40dvh)_-_1.25rem_-_1px))]';
 export const footerToneIconClass = {
   info: 'text-rop-info',
   success: 'text-rop-success',

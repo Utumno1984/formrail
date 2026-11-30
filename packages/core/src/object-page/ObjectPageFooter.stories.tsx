@@ -234,9 +234,10 @@ function renderLongError(args: PlaygroundArgs) {
 }
 
 /**
- * A long save error: never truncated. It wraps onto two lines and, when it needs more, an inline "Show details"
- * shows the whole text (the footer then grows upward, up to 40% of the viewport). The footer keeps its height
- * otherwise. Change the text or the tone in the Controls: `info` and `success` stay on one truncated line.
+ * A long save error: never truncated. It wraps onto two lines and, when it needs more, "Show details" shows the whole
+ * text: in the bar (which grows upward) while it fits in 40% of the viewport, in a dialog when it does not. The footer
+ * keeps its height otherwise. Change the text or the tone in the Controls: `info` and `success` stay on one
+ * truncated line.
  */
 export const LongError: Story = {
   tags: ['visual'],
@@ -260,6 +261,16 @@ export const LongError: Story = {
     }
     const footer = canvas.getByRole('region', { name: 'Save actions' });
     const resting = footer.getBoundingClientRect().height;
+    if (show.getAttribute('aria-haspopup') === 'dialog') {
+      // Too long for the bar: the whole message opens in a dialog, and the focus comes back to the control.
+      await userEvent.click(show);
+      const dialog = await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: 'Error details' });
+      await expect(within(dialog).getByText(args.message as string)).toBeVisible();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+      await expect(show).toHaveFocus();
+      show.blur();
+      return;
+    }
     await expect(show).toHaveAttribute('aria-expanded', 'false');
     await expect(show).toHaveAttribute('aria-controls', text!.id);
     await userEvent.click(show);
@@ -279,16 +290,19 @@ export const LongError: Story = {
   render: renderLongError,
 };
 
+const REALISTIC_MESSAGE =
+  'Save failed: the server rejected the change because the invoice was updated by another user in the meantime. ' +
+  'Reload the page, check the amounts and the delivery date again, and then save once more. ' +
+  'If it keeps failing, contact the accounting team with the invoice number.';
 const VERY_LONG_MESSAGE = Array.from({ length: 60 }, (_, i) => `Check field ${i + 1} and send it again.`).join(' ');
 
 /**
- * The details of a very long error, open: the footer has grown upward to 40% of the viewport and only the text
- * scrolls, so the actions and "Hide details" stay on screen. Opened by its own `play`, so the visual baseline of
- * the expanded state does not depend on `LongError`.
+ * The details of a realistic error (four to six lines), open: the whole text in the bar, which has grown upward;
+ * nothing is cut and nothing scrolls. Opened by its own `play`, so the visual baseline does not depend on `LongError`.
  */
 export const LongErrorExpanded: Story = {
   tags: ['visual'],
-  args: { visible: true, message: VERY_LONG_MESSAGE },
+  args: { visible: true, message: REALISTIC_MESSAGE },
   render: renderLongError,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -297,6 +311,25 @@ export const LongErrorExpanded: Story = {
     await expect(hide).toHaveAttribute('aria-expanded', 'true');
     // At rest for the baseline: no focus ring on the control.
     hide.blur();
+  },
+};
+
+/**
+ * A message too long for the bar (more than 40% of the viewport): "Show details" opens a dialog with the whole text,
+ * which scrolls normally, and a Close action; the focus returns to the control on close.
+ */
+export const LongErrorDialog: Story = {
+  tags: ['visual'],
+  args: { visible: true, message: VERY_LONG_MESSAGE },
+  render: renderLongError,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const show = await canvas.findByRole('button', { name: 'Show details' });
+    await expect(show).toHaveAttribute('aria-haspopup', 'dialog');
+    await userEvent.click(show);
+    const dialog = await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: 'Error details' });
+    await expect(within(dialog).getByText(VERY_LONG_MESSAGE)).toBeVisible();
+    await expect(within(dialog).getByRole('button', { name: 'Close' })).toBeVisible();
   },
 };
 
