@@ -67,6 +67,15 @@
   --text-rop-caption--line-height: 1rem;
   --text-rop-body: 0.875rem;
   --text-rop-body--line-height: 1.25rem;
+  /* Value and placeholder of the text controls. Two tokens, none redefined under a media query (a
+     redefinition inside a layer would beat the consumer's own `@theme` override): `--text-rop-control`
+     is the size on a fine pointer from 768px up, `--text-rop-control-touch` the one below 768px and on
+     a coarse pointer, where iOS Safari zooms the page on focus under 16px. The controls use the
+     `text-rop-control-responsive` utility (end of this file), which picks one of the two. The line
+     height is fixed: the control height does not change. */
+  --text-rop-control: 0.875rem;
+  --text-rop-control--line-height: 1.25rem;
+  --text-rop-control-touch: 1rem;
   --text-rop-label: 0.875rem;
   --text-rop-label--line-height: 1.25rem;
   --text-rop-title-sm: 1rem;
@@ -279,4 +288,18 @@
   --color-rop-readonly-surface: var(--color-rop-surface-subtle);
   /* The "on" part (tick, dash, thumb, dot, selected day) of a forced / locked control. */
   --color-rop-readonly-indicator: var(--color-rop-text-muted);
+}
+
+/* The size of a text control: `--text-rop-control`, or `--text-rop-control-touch` below 768px and on a
+   coarse pointer at any width (tablets zoom on focus too). A hybrid laptop (fine primary pointer, a
+   touch screen as secondary) keeps the first, like `rop-hover`. Plain `@media` (Baseline widely
+   available). A utility of its own, not a redefinition of a token: both tokens stay overridable with
+   `@theme` or with un-layered CSS, on every screen. Its name differs from `text-rop-control` on
+   purpose: that one is generated from the token and would merge with this rule. */
+@utility text-rop-control-responsive {
+  font-size: var(--text-rop-control);
+  line-height: var(--text-rop-control--line-height);
+  @media (max-width: 767.98px), (pointer: coarse) {
+    font-size: var(--text-rop-control-touch);
+  }
 }

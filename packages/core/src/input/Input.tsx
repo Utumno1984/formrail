@@ -26,6 +26,9 @@ const SIZE_CLASS: Record<InputSize, string> = {
  * (except `disabled`/`readOnly`, which the Field can only add). Native `readOnly` is what makes
  * a `forced`/`locked` input immune to typing, paste, Backspace, the wheel and the arrow keys.
  * Changing `value` from outside never calls `onChange`.
+ *
+ * `inputMode` and `enterKeyHint` are native attributes and reach the `<input>` as given (see the
+ * "Mobile keyboard" table of the docs page). The text is 16 px on small screens and coarse pointers.
  */
 export const Input = /* @__PURE__ */ forwardRef<HTMLInputElement, InputProps>(function Input(props, ref) {
   const { size = 'md', className, ...rest } = props;

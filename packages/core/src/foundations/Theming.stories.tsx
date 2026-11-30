@@ -218,7 +218,28 @@ function ScopedDerivedDemo({ onApprove, onDelete, onCheckedChange }: ScopedDemoP
 
 const meta = {
   title: 'Foundations/Theming',
-  parameters: { layout: 'padded' },
+  parameters: {
+    layout: 'padded',
+    docs: {
+      description: {
+        component: [
+          'Theming is CSS custom properties: redeclare a token and every component that uses it follows.',
+          '',
+          '### Control text size',
+          '',
+          'Two tokens set the text of every field (`Input`, `Textarea`, `NumberInput`, `Select`, `Combobox`, `MultiSelect`, `DatePicker`, the List Report search):',
+          '',
+          '| Token | Default | Applies |',
+          '| --- | --- | --- |',
+          '| `--text-rop-control` | `0.875rem` | a fine pointer from 768 px up |',
+          '| `--text-rop-control-touch` | `1rem` | below 768 px, and on a coarse pointer at any width |',
+          '| `--text-rop-control--line-height` | `1.25rem` | always: the control height does not change |',
+          '',
+          'The touch size is 16 px because Safari on iOS zooms the page when a focused field is smaller. Redefine either token with `@theme` in a Tailwind v4 build (mode b) or with un-layered CSS on `:root` over `styles.css` (mode a): the library never redeclares them under a media query, so your value wins on desktop and on touch alike. A hybrid laptop (fine primary pointer, `any-pointer: coarse`) keeps `--text-rop-control` by decision, the same limit as `rop-hover`.',
+        ].join('\n'),
+      },
+    },
+  },
   // A foundations page (CSS custom properties), no component: every control is a knob of the demo.
   argTypes: storyControls({
     preset: { control: 'radio', options: ['default', 'violet', 'forest', 'custom'], description: 'Initial theme preset.' },
