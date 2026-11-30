@@ -29,8 +29,7 @@ export function InvoiceActionsMenu() {
           <MenuSeparator />
           <MenuGroup>
             <MenuLabel>Danger zone</MenuLabel>
-            {/* Unavailable, and it says why: reachable with the arrows, it does nothing. */}
-            <MenuItem disabledReason="Only paid invoices can be archived">Archive</MenuItem>
+            <MenuItem disabled>Archive</MenuItem>
             <MenuItem tone="danger" onSelect={() => setLast('Delete')}>
               Delete…
             </MenuItem>

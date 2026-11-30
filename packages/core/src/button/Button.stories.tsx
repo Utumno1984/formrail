@@ -24,11 +24,8 @@ const meta = {
       table: { defaultValue: { summary: 'false' } },
     },
     onClick: { description: 'Click handler. Not called while the button is disabled.' },
-    disabledReason: {
-      control: 'text',
-      description:
-        'Why the action is unavailable: the button stays focusable (`aria-disabled`), is described by the reason and shows it in a tooltip on hover, keyboard focus and tap. Blank: no reason.',
-    },
+    // `disabledReason`: its description comes from the TSDoc of `ButtonProps`.
+    disabledReason: { control: 'text' },
     // Needs a single element child: not a Control (a text child would throw). See the AsLink story.
     asChild: { control: false },
     leadingIcon: { control: false },
