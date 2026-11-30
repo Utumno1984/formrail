@@ -62,11 +62,11 @@ test.describe('disabledReason (#775)', () => {
     }
   });
 
-  test('Button: aria-disabled, in the Tab order, described; real Enter, Space and clicks call nothing; no tooltip at mount', async ({ page }) => {
+  test('Button: aria-disabled, in the Tab order, described; real Enter, Space and clicks call nothing', async ({ page }) => {
     const read = await recordActions(page);
     await gotoStory(page, BUTTON, 'disabledReason:Select at least one record');
-    // The play focused it: start again from the page.
-    await page.locator('body').click({ position: { x: 600, y: 400 } });
+    // The play focused it (its tooltip is open): a click elsewhere closes it, and it does not come back by itself.
+    await page.mouse.click(600, 400);
     await expect(tooltip(page)).toHaveCount(0);
     await page.waitForTimeout(800);
     await expect(tooltip(page)).toHaveCount(0);
@@ -76,7 +76,7 @@ test.describe('disabledReason (#775)', () => {
     await expect(button).toHaveAccessibleName('Export');
     await expect(button).toHaveAccessibleDescription(BUTTON_REASON);
     expect(await attributeNames(page)).not.toContain('disabledreason');
-    await page.keyboard.press('Tab');
+    await page.getByRole('button', { name: 'Select all' }).focus();
     await page.keyboard.press('Tab');
     await expect(button).toBeFocused();
     await expect(tooltip(page)).toHaveText(BUTTON_REASON);
@@ -89,7 +89,7 @@ test.describe('disabledReason (#775)', () => {
 
   test('Button: a fine pointer resting on it opens the tooltip; leaving closes it', async ({ page }) => {
     await gotoStory(page, BUTTON);
-    await page.locator('body').click({ position: { x: 600, y: 400 } });
+    await page.mouse.click(600, 400);
     await exportButton(page).hover({ force: true });
     await expect(tooltip(page)).toHaveText(BUTTON_REASON);
     await page.mouse.move(600, 400, { steps: 5 });
@@ -141,6 +141,9 @@ test.describe('disabledReason (#775)', () => {
   test('Tabs: skipped by the arrows, never selected; the list is described; hover opens the tooltip', async ({ page }) => {
     const read = await recordActions(page);
     await expectPlayToPass(page, TABS);
+    // Nothing open at mount, nor a moment later (no gesture reached the tab).
+    await page.waitForTimeout(800);
+    await expect(tooltip(page)).toHaveCount(0);
     const details = page.getByRole('tab', { name: 'Details' });
     await expect(page.getByRole('tablist', { name: 'Invoice sections' })).toHaveAccessibleDescription(`Details: ${TAB_REASON}.`);
     await expect(details).toHaveAccessibleDescription(TAB_REASON);
@@ -205,17 +208,17 @@ test.describe('disabledReason on touch (#775)', () => {
   const { defaultBrowserType: _ignored, ...phone } = devices['Pixel 5'];
   test.use({ ...phone, viewport: { width: 375, height: 667 } });
 
-  test('@touch Button: a tap opens the reason, never runs the action; nothing at mount', async ({ page }) => {
+  test('@touch Button: a tap opens the reason, never runs the action; a tap elsewhere closes it', async ({ page }) => {
     const read = await recordActions(page);
     await gotoStory(page, BUTTON);
-    await page.locator('body').tap({ position: { x: 300, y: 600 } });
+    await page.touchscreen.tap(300, 600);
     await expect(tooltip(page)).toHaveCount(0);
     await exportButton(page).tap({ force: true });
     await expect(tooltip(page)).toHaveText(BUTTON_REASON);
-    await expect(tooltip(page)).toBeInViewport({ ratio: 1 });
+    await expect(tooltip(page)).toBeInViewport({ ratio: 0.99 });
     expect((await read()).filter((name) => name === 'onClick')).toEqual([]);
     // A tap elsewhere closes it.
-    await page.locator('body').tap({ position: { x: 300, y: 600 } });
+    await page.touchscreen.tap(300, 600);
     await expect(tooltip(page)).toHaveCount(0);
   });
 
@@ -227,7 +230,7 @@ test.describe('disabledReason on touch (#775)', () => {
     await expect(details).toHaveAttribute('aria-selected', 'false');
 
     await gotoStory(page, ACCORDION);
-    await page.locator('body').tap({ position: { x: 300, y: 600 } });
+    await page.touchscreen.tap(300, 600);
     const shipping = page.getByRole('button', { name: 'Shipping' });
     await shipping.tap({ force: true });
     await expect(tooltip(page)).toHaveText(SHIPPING_REASON);

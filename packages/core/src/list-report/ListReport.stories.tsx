@@ -1812,6 +1812,8 @@ export const RowActionsInlineNoPlay: StoryObj<RowActionsArgs> = {
   ...RowActions,
   name: 'Row actions: inline (no play)',
   tags: ['internal'],
+  // The fixture of the `disabled`-alone behaviour: no reason (the public story has one).
+  args: ROW_ACTIONS_INLINE_ARGS,
   play: undefined,
 };
 

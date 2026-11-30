@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { exampleStory } from '../internal/example-story';
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Input } from '../input/Input';
 import { CLASS_NAME_ARG, storyControl } from '../internal/story-docs';
 import { Tabs, TabsContent, TabsList, TabsTrigger, type TabsProps } from './Tabs';
@@ -198,8 +198,9 @@ export const Horizontal: Story = {
 /**
  * A disabled tab that says why (`disabledReason`): "Details" is skipped by the arrow keys, never selected, and shows
  * its reason in a tooltip on hover and on a tap. A keyboard user hears it through the tab list, which is described
- * by "Details: <reason>". The play function tabs into the list, checks both descriptions, clicks "Details" (nothing is
- * selected, no `onValueChange`), then leaves the page as it found it.
+ * by "Details: <reason>". The play function checks both descriptions, then presses the pointer on "Details": nothing
+ * is selected and no `onValueChange` is called. It moves no focus (a tab with a reason is never a keyboard stop),
+ * so the page stays as it was: Tab still lands on the selected tab.
  */
 export const DisabledTab: Story = {
   tags: ['visual'],
@@ -208,25 +209,21 @@ export const DisabledTab: Story = {
     if (args.disabledTab !== 'tab-2' || !args.disabledReason.trim()) return;
     const canvas = within(canvasElement);
     const details = canvas.getByRole('tab', { name: 'Details' });
-    await userEvent.tab();
-    await expect(canvas.getByRole('tab', { name: 'Overview' })).toHaveFocus();
     await expect(canvas.getByRole('tablist', { name: 'Invoice sections' })).toHaveAccessibleDescription(
       `Details: ${args.disabledReason}${/[.!?]$/.test(args.disabledReason) ? '' : '.'}`,
     );
     await expect(details).toHaveAttribute('aria-disabled', 'true');
+    await expect(details).not.toHaveAttribute('disabled');
     await expect(details).toHaveAccessibleName('Details');
     await expect(details).toHaveAccessibleDescription(args.disabledReason);
-    await userEvent.click(details);
+    // A press and a click (dispatched, so that no focus and no pointer position is left behind): nothing selected.
+    fireEvent.pointerDown(details, { button: 0 });
+    fireEvent.mouseDown(details, { button: 0 });
+    fireEvent.mouseUp(details, { button: 0 });
+    fireEvent.click(details);
     await expect(details).toHaveAttribute('aria-selected', 'false');
+    await expect(canvas.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
     await expect(args.onValueChange).not.toHaveBeenCalled();
-    // The arrow keys skip it.
-    canvas.getByRole('tab', { name: 'Overview' }).focus();
-    await userEvent.keyboard('{ArrowRight}');
-    await expect(canvas.getByRole('tab', { name: 'Attachments' })).toHaveFocus();
-    // Back to the start: the first tab selected, no pointer resting on a tab, nothing focused.
-    await userEvent.keyboard('{Home}');
-    await userEvent.unhover(details);
-    (canvasElement.ownerDocument.activeElement as HTMLElement | null)?.blur();
   },
 };
 
