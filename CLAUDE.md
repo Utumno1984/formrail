@@ -206,6 +206,11 @@ to ask the maintainer.
   primitive that introduces a behaviour change and the companion fix in a coupled consumer are
   released in the same release.
 
+**Design principles (maintainer decision, 2026-11-28)**: [`docs/design-principles.md`](docs/design-principles.md)
+is the UX/UI standard of the project. Every ticket lists the applicable principles (number and name) in its
+acceptance criteria; a deviation from a principle at the `default` level needs a written rationale in the
+ticket; code review checks the principles the ticket cites.
+
 ## Technical conventions
 
 - Monorepo: `packages/core` (the only package existing at the start). `packages/pro` is created
@@ -234,6 +239,10 @@ to ask the maintainer.
   the component. The planner includes this in the acceptance criteria of every component ticket
   (from ticket #6 onwards); the adversarial reviewer checks that it was not added "just because"
   (controls that control nothing, an empty or trivial `play`).
+  Demo and test controls of a story ("Simulate loading" and the like) are kept apart from the
+  component's operational controls: only in the Playground or a dedicated story, inside a bar
+  labelled "Demo", and never in the visual baselines of the states. Like the English-only rule, it
+  applies to new stories and to stories touched for other reasons.
 - Tests: `npm run check` = lint + types + build + unit tests. Before every commit: `npm run
   check`. Before a ready PR: the tests touched by the change locally, and green CI, which runs
   the complete e2e suite.
