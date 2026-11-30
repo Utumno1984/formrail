@@ -250,7 +250,7 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
           role="status"
           aria-live="polite"
           data-object-page-footer-message=""
-          className={isError ? (open ? footerStatusErrorExpandedClass : footerStatusErrorClass) : footerStatusClass}
+          className={cn(isError ? (open ? footerStatusErrorExpandedClass : footerStatusErrorClass) : footerStatusClass, hasMessage && 'pt-2 sm:pt-0')}
         >
           {hasMessage ? (
             <>

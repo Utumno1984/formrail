@@ -56,7 +56,8 @@ for (const width of [320, 375, 768, 1280]) {
       await expect(page.locator(TEXT)).toHaveText(MESSAGES.long);
     });
 
-    test('the footer and the page above it are as tall with no message, a one-line message and a long error', async ({ page }) => {
+    test('the footer and the page above it are as tall with no message, a one-line message and a long error (from 640px; below it the bar grows with a message)', async ({ page }) => {
+      test.skip(width < 640, 'below 640px the message row reserves no height: see the phone tests');
       const heights: number[] = [];
       const scrollerHeights: number[] = [];
       for (const message of [MESSAGES.none, MESSAGES.short, MESSAGES.long, MESSAGES.veryLong]) {
@@ -69,6 +70,7 @@ for (const width of [320, 375, 768, 1280]) {
     });
 
     test('info and success stay on one truncated line, with no details control', async ({ page }) => {
+      test.skip(width < 640, 'below 640px the bar grows with any message: see the phone tests');
       await open(page, MESSAGES.none);
       const resting = await footerHeight(page);
       for (const tone of ['info', 'success']) {
@@ -303,5 +305,52 @@ test.describe('measure on a wide desktop', () => {
       return { width: el.getBoundingClientRect().width, limit };
     });
     expect(r.width).toBeLessThanOrEqual(r.limit + 1);
+  });
+});
+
+// Below 640px the message row reserves nothing without a message: the bar grows upward when one arrives, the content
+// being read does not move and the last field stays visible above the bar.
+test.describe('the bar at rest and with a message on a phone', () => {
+  test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
+
+  test('at rest the bar is as tall as its actions (plus the border); an error grows it upward without moving the content', async ({ page }) => {
+    await open(page, MESSAGES.none);
+    const actions = await page.locator(`${FOOTER} > :last-child`).evaluate((el) => el.getBoundingClientRect().height);
+    const resting = await footerHeight(page);
+    expect(resting).toBeCloseTo(actions + 1, 0);
+    expect(resting).toBeLessThan(actions + 4);
+
+    const scroller = page.locator(SCROLLER);
+    const bottomOfScroller = await scroller.evaluate((el) => el.getBoundingClientRect().bottom);
+    const readingTop = await scroller.evaluate((el) => {
+      const h = el.querySelector('h1, h2, h3');
+      return h ? h.getBoundingClientRect().top : 0;
+    });
+    const top = await scroller.evaluate((el) => el.scrollTop);
+
+    await open(page, MESSAGES.long);
+    const grown = await footerHeight(page);
+    expect(grown).toBeGreaterThan(resting + 20);
+    expect(await scroller.evaluate((el) => el.scrollTop)).toBe(top);
+    expect(await scroller.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThan(bottomOfScroller);
+    const readingTopAfter = await scroller.evaluate((el) => {
+      const h = el.querySelector('h1, h2, h3');
+      return h ? h.getBoundingClientRect().top : 0;
+    });
+    expect(readingTopAfter).toBe(readingTop);
+
+    // Scrolled to the end, the last content is above the bar, not under it.
+    await scroller.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    const box = await page.evaluate(
+      ([scrollerSel, footerSel]) => {
+        const sc = document.querySelector(scrollerSel!)!;
+        const last = sc.lastElementChild!.getBoundingClientRect();
+        return { lastBottom: last.bottom, footerTop: document.querySelector(footerSel!)!.getBoundingClientRect().top };
+      },
+      [SCROLLER, FOOTER],
+    );
+    expect(box.lastBottom).toBeLessThanOrEqual(box.footerTop + 0.5);
   });
 });

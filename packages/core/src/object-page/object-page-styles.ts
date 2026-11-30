@@ -48,7 +48,7 @@ export const footerSlotClass = 'shrink-0';
 // changes. The component-owned variable `--rop-object-page-footer-height` (3.5rem, declared on the footer
 // itself, overridable with a `className`) is the declared height of the actions row; the 1px border
 // comes on top of it (the library sets no box-sizing). From 640px the row is the whole footer;
-// below it a message row of fixed height (2.5rem, two lines) sits above the actions, which share the row in equal
+// below it a message row (no height without a message, #789) sits above the actions, which share the row in equal
 // columns.
 export const footerClass =
   '[--rop-object-page-footer-height:3.5rem] flex min-w-0 flex-col border-t border-rop-border bg-rop-surface px-4 ' +
@@ -61,15 +61,15 @@ export const footerHiddenClass = 'invisible';
 // From 640px the row aligns to its bottom edge: a centred overflow would be unreachable.
 export const footerExpandedClass = 'sm:h-auto sm:min-h-(--rop-object-page-footer-height) sm:items-end';
 export const footerCapVar = '--rop-object-page-footer-cap';
-// The message row. Below 640px it reserves the message (two text lines, 2.5rem, the 1.25rem body line x 2) and the
-// details control (2rem) under it, whatever the message: none, one line, two lines or a long one, so nothing shifts.
+// The message row. Below 640px it takes no height without a message: the bar grows upward when one arrives (the
+// content being read does not move; the bottom gap follows the bar), with the details control (2rem) under the text.
 // From 640px the 3.5rem footer row already holds two lines, with the control beside the text.
-export const footerMessageClass = 'flex h-[4.5rem] min-w-0 flex-col sm:h-auto sm:flex-1 sm:flex-row sm:items-center sm:gap-2';
+export const footerMessageClass = 'flex min-w-0 flex-col sm:h-auto sm:flex-1 sm:flex-row sm:items-center sm:gap-2';
 export const footerMessageExpandedClass = 'flex h-auto min-w-0 flex-col py-2 sm:flex-1 sm:flex-row sm:items-end sm:gap-2';
 // The live region inside the row: the icon, the tone name and the text, never the "Show details" control (a
 // sibling), so the control is not announced as part of the message.
-export const footerStatusClass = 'flex h-10 min-w-0 items-center gap-2 sm:h-auto sm:flex-1';
-export const footerStatusErrorClass = 'flex h-10 min-w-0 items-start gap-2 sm:h-auto sm:flex-[0_1_auto]';
+export const footerStatusClass = 'flex min-w-0 items-center gap-2 sm:h-auto sm:flex-1';
+export const footerStatusErrorClass = 'flex min-w-0 items-start gap-2 sm:h-auto sm:flex-[0_1_auto]';
 export const footerStatusErrorExpandedClass = 'flex min-w-0 items-start gap-2 sm:flex-[0_1_auto]';
 // The control sits under the text below 640px (a column beside it would squeeze the message to four words per line).
 // On a coarse pointer its hit area is 44px tall (a pseudo-element: the 2rem row does not grow).

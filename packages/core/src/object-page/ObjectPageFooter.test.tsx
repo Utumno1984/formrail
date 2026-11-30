@@ -486,13 +486,16 @@ describe('ObjectPageFooter error details', () => {
     expect(screen.getByRole('link', { name: 'Read the help' })).toBeInTheDocument();
   });
 
-  it('reserves the message row at two lines whatever the message', () => {
+  it('below 640px the message row reserves no height: only a message gives it room (the bar grows upward)', () => {
     const { container, rerender } = render(page(null));
     const row = () => container.querySelector('[data-object-page-footer-message]')!.parentElement!;
-    expect(row()).toHaveClass('h-[4.5rem]');
+    const status = () => container.querySelector('[data-object-page-footer-message]')!;
+    for (const cls of ['h-[4.5rem]', 'h-10', 'h-[2.5rem]']) expect(row()).not.toHaveClass(cls);
+    expect(status()).not.toHaveClass('h-10');
+    expect(status()).not.toHaveClass('pt-2');
     rerender(page('One line', 'info'));
-    expect(row()).toHaveClass('h-[4.5rem]');
+    expect(status()).toHaveClass('pt-2');
     rerender(page(LONG));
-    expect(row()).toHaveClass('h-[4.5rem]');
+    expect(row()).not.toHaveClass('h-[4.5rem]');
   });
 });

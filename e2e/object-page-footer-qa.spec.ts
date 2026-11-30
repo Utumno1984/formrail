@@ -139,18 +139,18 @@ test.describe('ObjectPageFooter QA', () => {
     expect(logs).toEqual([]);
   });
 
-  test('mobile 390x844: messages above the actions, constant height, actions fill the row', async ({ page }) => {
+  test('mobile 390x844: the bar at rest is as tall as its actions; a message grows it upward (no reserved row)', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await gotoStory(page, STORY('with-actions'));
     const plain = (await page.locator(FOOTER).boundingBox())!.height;
     await gotoStory(page, STORY('long-error'));
     const box = (await page.locator(FOOTER).boundingBox())!;
-    expect(Math.abs(box.height - plain)).toBeLessThanOrEqual(1);
+    expect(box.height).toBeGreaterThan(plain + 20);
     const hidden = await (async () => {
       await gotoStory(page, STORY('hidden'));
       return (await page.locator(FOOTER).boundingBox())!.height;
     })();
-    // Hidden reserves the same room as the one with the message (message strip is always reserved on mobile).
-    expect(Math.abs(hidden - plain)).toBeLessThanOrEqual(1);
+    // Hidden keeps the geometry of the same story visible (it is only invisible, nothing moves).
+    expect(hidden).toBeGreaterThanOrEqual(plain - 1);
   });
 });
