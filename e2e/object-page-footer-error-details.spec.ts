@@ -148,6 +148,14 @@ test.describe('"Show details" on a phone', () => {
       .evaluate((el) => ({ height: el.getBoundingClientRect().height, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }));
     expect(m.height).toBeLessThanOrEqual(667 * 0.4 + 1);
     expect(m.scrollHeight).toBeGreaterThan(m.clientHeight);
+    // The rows do not squeeze into each other: the message row ends where the actions row begins.
+    const rows = await page.evaluate(() => {
+      const status = document.querySelector('[data-object-page-footer-message]')!.parentElement!.getBoundingClientRect();
+      const actions = document.querySelector('[data-object-page-footer-actions]')!.getBoundingClientRect();
+      return { statusBottom: status.bottom, actionsTop: actions.top, statusHeight: status.height };
+    });
+    expect(rows.statusBottom).toBeLessThanOrEqual(rows.actionsTop + 1);
+    expect(rows.statusHeight).toBeGreaterThan(300);
     // Collapsing gives the reserved height back.
     await page.getByRole('button', { name: 'Hide details' }).tap();
     expect(await footerHeight(page)).toBe(resting);

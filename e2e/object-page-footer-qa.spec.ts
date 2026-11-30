@@ -71,7 +71,8 @@ test.describe('ObjectPageFooter QA', () => {
   });
 
   test('the truncated message shows its full text on keyboard focus (and the footer is axe-safe via role=region)', async ({ page }) => {
-    await gotoStory(page, STORY('long-error'));
+    // The info tone keeps the truncated line with its tooltip (an error wraps instead).
+    await gotoStory(page, STORY('long-error'), 'messageTone:info');
     await page.getByRole('button', { name: 'Cancel changes' }).focus();
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Shift+Tab');

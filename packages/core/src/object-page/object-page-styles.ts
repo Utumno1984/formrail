@@ -61,12 +61,12 @@ export const footerExpandedClass = 'sm:h-auto sm:min-h-(--rop-object-page-footer
 // The message row. Below 640px it reserves TWO text lines (2.5rem: 2 x the 1.25rem body line), whatever the
 // message: none, one line or two. From 640px the 3.5rem footer row already holds two lines.
 export const footerMessageClass = 'flex h-10 min-w-0 items-center gap-2 sm:h-auto sm:flex-1';
-export const footerMessageExpandedClass = 'flex h-auto min-h-10 min-w-0 items-center gap-2 py-2 sm:flex-1';
+export const footerMessageExpandedClass = 'flex h-auto min-h-10 shrink-0 min-w-0 items-start gap-2 py-2 sm:flex-1';
 // The live region inside the row: the icon, the tone name and the text, never the "Show details" control (a
 // sibling), so the control is not announced as part of the message.
 export const footerStatusClass = 'flex min-w-0 flex-1 items-start gap-2';
 export const footerActionsClass =
-  'grid h-(--rop-object-page-footer-height) auto-cols-fr grid-flow-col items-center gap-2 [&>*]:min-w-0 ' +
+  'grid h-(--rop-object-page-footer-height) shrink-0 auto-cols-fr grid-flow-col items-center gap-2 [&>*]:min-w-0 ' +
   'sm:flex sm:h-auto sm:shrink-0 sm:justify-end';
 export const footerTruncatedClass =
   'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:[outline-offset:-2px]';

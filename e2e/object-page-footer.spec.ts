@@ -142,7 +142,8 @@ test.describe('Floorplans/Object Page/Footer', () => {
   test('a long message stays on one line, keeps the height and shows the full text on hover', async ({ page }) => {
     await gotoStory(page, STORY('with-actions'));
     const plain = await page.locator(FOOTER).boundingBox();
-    await gotoStory(page, STORY('long-error'));
+    // The info tone keeps the one truncated line (an error wraps, see object-page-footer-error-details.spec.ts).
+    await gotoStory(page, STORY('long-error'), 'messageTone:info');
     const footer = page.locator(FOOTER);
     expect((await footer.boundingBox())!.height).toBe(plain!.height);
     const message = footer.locator('[data-object-page-footer-message]');
