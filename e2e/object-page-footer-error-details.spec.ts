@@ -319,7 +319,7 @@ test.describe('the details control on a phone', () => {
     );
     expect(g.textRight).toBeGreaterThan(375 - 16 - 8);
     expect(g.btnTop).toBeGreaterThanOrEqual(g.textBottom - 1);
-    expect(g.btnLeft).toBeLessThan(g.footerLeft + 24);
+    expect(g.btnLeft).toBeLessThan(g.footerLeft + 60);
     expect(g.hit).toBeGreaterThanOrEqual(44);
   });
 });
@@ -533,6 +533,51 @@ for (const width of [768, 1280]) {
           return r.top + r.height / 2;
         });
       expect(Math.abs((await c('Hide details')) - (await c('Save')))).toBeLessThanOrEqual(1);
+    });
+  });
+}
+
+// The details control starts where the text it controls starts (the icon and its gap), closed and open.
+test.describe('the details control lines up with the text (phone)', () => {
+  test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
+
+  for (const expanded of [false, true]) {
+    test(expanded ? 'open' : 'closed', async ({ page }) => {
+      await open(page, MESSAGES.veryLong);
+      if (expanded) await page.getByRole('button', { name: 'Show details' }).click();
+      const left = await page.evaluate((textSel) => {
+        const range = document.createRange();
+        range.selectNodeContents(document.querySelector('[data-object-page-footer-details]')!);
+        return { control: range.getBoundingClientRect().left, text: document.querySelector(textSel)!.getBoundingClientRect().left };
+      }, TEXT);
+      expect(Math.abs(left.control - left.text)).toBeLessThanOrEqual(1);
+    });
+  }
+});
+
+// Open: while more text is below the visible part, the last line fades; no fade at the end of the scroll.
+for (const [name, viewport] of [
+  ['phone', { width: 375, height: 667 }],
+  ['desktop', { width: 1280, height: 800 }],
+] as const) {
+  test.describe(`the fade on the scrolling text (${name})`, () => {
+    test.use({ viewport, hasTouch: viewport.width < 800 });
+
+    test('a mask while more text is below, none at the end, following the scroll', async ({ page }) => {
+      await open(page, MESSAGES.huge);
+      const text = page.locator(TEXT);
+      const mask = () => text.evaluate((el) => getComputedStyle(el).maskImage);
+      await expect(text).not.toHaveAttribute('data-more', '');
+      expect(await mask()).toBe('none');
+      await page.getByRole('button', { name: 'Show details' }).click();
+      await expect(text).toHaveAttribute('data-more', '');
+      expect(await mask()).toContain('linear-gradient');
+      await text.focus();
+      await page.keyboard.press('End');
+      await expect(text).not.toHaveAttribute('data-more', '');
+      expect(await mask()).toBe('none');
+      await page.keyboard.press('Home');
+      await expect(text).toHaveAttribute('data-more', '');
     });
   });
 }

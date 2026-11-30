@@ -67,7 +67,7 @@ export const footerCapVar = '--rop-object-page-footer-cap';
 // content being read does not move; the bottom gap follows the bar), with the details control (2rem) under the text.
 // From 640px the 3.5rem footer row already holds two lines, with the control beside the text.
 export const footerMessageClass = 'flex min-w-0 flex-col sm:h-auto sm:flex-1 sm:flex-row sm:items-center sm:gap-2';
-export const footerMessageExpandedClass = 'flex h-auto min-w-0 flex-col py-2 sm:flex-1 sm:py-0 sm:flex-row sm:items-end sm:gap-2';
+export const footerMessageExpandedClass = 'flex h-auto min-w-0 flex-col pt-2 sm:flex-1 sm:py-0 sm:flex-row sm:items-end sm:gap-2';
 // The live region inside the row: the icon, the tone name and the text, never the "Show details" control (a
 // sibling), so the control is not announced as part of the message.
 export const footerStatusClass = 'flex min-w-0 items-center gap-2 sm:h-auto sm:flex-1';
@@ -76,7 +76,9 @@ export const footerStatusErrorExpandedClass = 'flex min-w-0 items-start gap-2 sm
 // The control sits under the text below 640px (a column beside it would squeeze the message to four words per line).
 // On a coarse pointer its hit area is 44px tall (a pseudo-element: the 2rem row does not grow).
 export const footerDetailsButtonClass =
-  "mt-2 mb-1.5 sm:mb-0 shrink-0 -ms-2.5 self-start sm:ms-0 sm:mt-0 sm:self-auto pointer-coarse:relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-top-2 pointer-coarse:after:-bottom-1.5 pointer-coarse:after:content-['']";
+  // Phone: indented to the start of the text (the icon and its gap), 4px under it; the 44px band (30 + 5 + 9, from the padding box) sits
+  // between the text and the actions row, covering neither.
+  "mt-1 mb-[9px] ms-[calc(var(--icon-rop-md)+0.5rem-0.6875rem)] sm:mb-0 sm:ms-0 sm:mt-0 shrink-0 self-start sm:self-auto pointer-coarse:relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-top-[5px] pointer-coarse:after:-bottom-[9px] pointer-coarse:after:content-['']";
 // Open, from 640px: the control shares the bottom edge of the actions, and is centred on them (their buttons are 4px taller).
 export const footerDetailsButtonOpenClass = 'sm:mb-0.5';
 export const footerActionsClass =
@@ -92,7 +94,9 @@ export const footerErrorClampClass = 'line-clamp-2';
 // Expanded: the text scrolls inside this box (a focus stop, so the keyboard can scroll it). The room is the cap minus
 // what stays around it: below 640px the actions row, the control row and the paddings; from 640px the paddings.
 export const footerErrorScrollClass =
-  'overflow-y-auto max-h-[max(2.5rem,calc(var(--rop-object-page-footer-cap,40dvh)_-_8.5rem))] ' +
+  // Text still below the visible part: the last line fades (a mask only reads the alpha, any opaque token does).
+  'data-[more]:[mask-image:linear-gradient(to_bottom,var(--color-rop-primary)_calc(100%-1.25rem),transparent)] ' +
+  'overflow-y-auto max-h-[max(2.5rem,calc(var(--rop-object-page-footer-cap,40dvh)_-_8rem))] ' +
   'sm:max-h-[max(2.5rem,calc(var(--rop-object-page-footer-cap,40dvh)_-_1.25rem_-_1px))]';
 export const footerToneIconClass = {
   info: 'text-rop-info',

@@ -461,6 +461,28 @@ describe('ObjectPageFooter error details', () => {
     }
   }
 
+  it('the open text fades while more is below, and not at the end of the scroll (updated on scroll)', async () => {
+    sizes = { scroll: 80, client: 40 };
+    const user = userEvent.setup();
+    const { container } = render(page(LONG));
+    const text = () => container.querySelector<HTMLElement>('[data-object-page-footer-text]')!;
+    expect(text()).not.toHaveAttribute('data-more');
+    await user.click(screen.getByRole('button', { name: 'Show details' }));
+    expect(text()).toHaveAttribute('data-more');
+    act(() => {
+      text().scrollTop = 40;
+      text().dispatchEvent(new Event('scroll'));
+    });
+    expect(text()).not.toHaveAttribute('data-more');
+    act(() => {
+      text().scrollTop = 0;
+      text().dispatchEvent(new Event('scroll'));
+    });
+    expect(text()).toHaveAttribute('data-more');
+    await user.click(screen.getByRole('button', { name: 'Hide details' }));
+    expect(text()).not.toHaveAttribute('data-more');
+  });
+
   it('takes custom labels', async () => {
     sizes = { scroll: 80, client: 40 };
     const user = userEvent.setup();

@@ -188,6 +188,24 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
     };
   }, [open, shown]);
 
+  // Open: more text below the visible part (a fade on the last line, updated while it scrolls).
+  const [more, setMore] = useState(false);
+  useIsoLayoutEffect(() => {
+    if (!textEl || !open) {
+      setMore(false);
+      return;
+    }
+    const update = () => setMore(textEl.scrollTop + textEl.clientHeight < textEl.scrollHeight - 1);
+    update();
+    textEl.addEventListener('scroll', update, { passive: true });
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    observer?.observe(textEl);
+    return () => {
+      textEl.removeEventListener('scroll', update);
+      observer?.disconnect();
+    };
+  }, [textEl, open, messageKey]);
+
   useIsoLayoutEffect(() => {
     if (!textEl || !isError || expanded) return;
     const measure = () => setClamped(textEl.scrollHeight > textEl.clientHeight + 1);
@@ -281,6 +299,7 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
                   // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
                   tabIndex={open ? 0 : -1}
                   data-object-page-footer-text=""
+                  data-more={open && more ? '' : undefined}
                   className={cn(footerErrorTextClass, open ? footerErrorScrollClass : footerErrorClampClass)}
                 >
                   {message}
