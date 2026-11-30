@@ -208,7 +208,7 @@ test.describe('disabledReason (#775)', () => {
     await expect(tooltip(page)).toHaveText(SHIPPING_REASON);
   });
 
-  test('the hint: in the top layer, inside the viewport and off the control, below it when there is no room above', async ({ page }) => {
+  test('the hint: in the top layer, inside the viewport, beside the control at the gap, never over it', async ({ page }) => {
     for (const width of [375, 1280]) {
       await page.setViewportSize({ width, height: 720 });
       await gotoStory(page, BUTTON);
@@ -217,9 +217,10 @@ test.describe('disabledReason (#775)', () => {
       expect(await hint.evaluate((el) => el.matches(':popover-open'))).toBe(true);
       await expect(hint).toBeInViewport({ ratio: 1 });
       const [box, control] = [(await hint.boundingBox())!, (await exportButton(page).boundingBox())!];
-      // The button sits near the top of the page: no room above, so below it, at the gap.
-      expect(box.y).toBeGreaterThanOrEqual(control.y + control.height);
-      expect(box.y - (control.y + control.height)).toBeLessThanOrEqual(8);
+      // Above the control or, without room there, below it: at the gap, never over it (the flip is unit-tested).
+      const gap = box.y >= control.y + control.height ? box.y - (control.y + control.height) : control.y - (box.y + box.height);
+      expect(gap).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThanOrEqual(8);
     }
   });
 
