@@ -273,6 +273,8 @@ export const LongError: Story = {
     await expect(again).toHaveAttribute('aria-expanded', 'false');
     await expect(again).toHaveFocus();
     await expect(footer.getBoundingClientRect().height).toBe(resting);
+    // Leave the story at rest (no focus ring on the control) for the visual baseline.
+    again.blur();
   },
   render: renderLongError,
 };
