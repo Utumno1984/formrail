@@ -58,7 +58,8 @@ Write your report (the outcome below) to the coordinating session in Italian.
      properties in new components (§1.13.4).
    - **Design principles** (`docs/design-principles.md`): verify every principle the ticket cites
      with its "How to verify" checks; a deviation from a `default` principle without a written
-     rationale in the ticket is a finding.
+     rationale in the ticket is a finding. Classify every UI finding as described in "Classifying review
+     findings" of the same document (severity, area, context).
    - **Progressive enhancement** (spec §1.13.6): a diff that uses a feature not Baseline Widely
      available names its guard and its fallback test; an allowlist entry is not a substitute for a guard.
    - **Consistency with the ticket**: is every acceptance criterion satisfied and tested? Is

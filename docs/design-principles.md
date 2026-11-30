@@ -128,7 +128,9 @@ flaky. On data-entry screens that are used for hours, small jumps add up to fati
 - Precedents: [`e2e/list-report-table-states.spec.ts`](../e2e/list-report-table-states.spec.ts) (one footprint
   across loading, empty, error and data), [`e2e/object-page-focus-not-obscured.spec.ts`](../e2e/object-page-focus-not-obscured.spec.ts),
   [`e2e/list-report-focus-scroll-padding.spec.ts`](../e2e/list-report-focus-scroll-padding.spec.ts),
-  [`e2e/field-stacked-error-spacing.spec.ts`](../e2e/field-stacked-error-spacing.spec.ts).
+  [`e2e/field-stacked-error-spacing.spec.ts`](../e2e/field-stacked-error-spacing.spec.ts) (the stacked-field
+  spacing before [#729](https://github.com/Utumno1984/formrail/issues/729): it measures today's distances, and changes to the 32/4/8 px rhythm with
+  that issue).
 
 ### Allowed exceptions
 
@@ -536,7 +538,8 @@ hidden content is cheap and when hiding the content does not also hide its state
   is stated in the documentation of the component.
 - An API never forces mounting or showing every secondary option at once.
 - Needs that come from the system open the hidden content: an invalid field inside a closed section, a deep link to
-  hidden content.
+  hidden content. Planned in [#783](https://github.com/Utumno1984/formrail/issues/783) for every closed `Collapsible` and `AccordionItem`: today the
+  consumer opens the section (see the known limit below).
 
 ### How to verify
 
@@ -545,7 +548,8 @@ hidden content is cheap and when hiding the content does not also hide its state
 - A scripted keyboard sequence: Enter or Space opens, the same key closes, and `document.activeElement` is the
   trigger after closing.
 - A system-driven opening: after a failed save with an invalid field inside a closed section, the section is open and
-  the field has the focus.
+  the field has the focus. Today this check fails, because `useFocusFirstInvalidField` does not open a closed panel
+  (see "Already implemented in"); it is planned in [#783](https://github.com/Utumno1984/formrail/issues/783).
 - Precedents: [`packages/core/src/accordion/Accordion.test.tsx`](../packages/core/src/accordion/Accordion.test.tsx),
   [`e2e/accordion.spec.ts`](../e2e/accordion.spec.ts), [`e2e/menu.spec.ts`](../e2e/menu.spec.ts).
 
@@ -570,7 +574,8 @@ Each needs a stated reason in the ticket.
   `keepMounted` as an opt-in.
 - Known limit: `useFocusFirstInvalidField` does not open a closed `Collapsible` or `Accordion` panel, because the
   field inside it is not in the DOM; the consumer opens the panel before focusing the field (documented on
-  `CollapsibleContent` and `AccordionContent`).
+  `CollapsibleContent` and `AccordionContent`). Opening the closed section on a system need is planned in
+  [#783](https://github.com/Utumno1984/formrail/issues/783).
 - See also [#787](https://github.com/Utumno1984/formrail/issues/787) (a recipe for progressive disclosure inside
   Card and MessageStrip, composing Collapsible) and [#786](https://github.com/Utumno1984/formrail/issues/786)
   ("More filters (n)" on the desktop filter bar).
@@ -603,7 +608,8 @@ the eye has no place to start.
 - At most one primary action per block, dialog or step.
 - Beyond the visible-action threshold of a block, the remaining actions go into an overflow menu. An action in the
   overflow inherits `onSelect`, `disabled` and `disabledReason` from its descriptor, so it behaves the same from the
-  menu as from a button.
+  menu as from a button. Today the row actions of the List Report inherit `onSelect` and `disabled`; their
+  `disabledReason` is planned in [#775](https://github.com/Utumno1984/formrail/issues/775).
 - Every blocked control has a clear, specific and action-oriented reason (`disabledReason`: "Select at least one row
   to export", not "Unavailable"), and stays focusable so the reason can be read. When the reason would be artificial,
   hiding the action until it applies is preferred to disabling it. A disabled button left as fixed noise (always
@@ -623,8 +629,9 @@ the eye has no place to start.
   description equal to its reason, and does nothing on Enter or Space.
 - Footer order, at 1280 px in a left-to-right layout: the left edges of the footer buttons increase in DOM order,
   the primary is the last one, and the Tab order equals the DOM order.
-- An action taken from the overflow menu calls the same handler as the inline button, and carries its disabled state
-  and its reason.
+- An action taken from the overflow menu calls the same handler as the inline button and carries its disabled state
+  (`aria-disabled="true"`, as the precedents below check today). Its reason, reachable as the accessible description,
+  is planned in [#775](https://github.com/Utumno1984/formrail/issues/775) and checked once it lands.
 - Visual weight: in a header, the computed font size of the title is the largest of the header, and no secondary text
   uses the primary colour or a weight above the title's. The weight is also judged first in the cold pass of a review
   (see [Classifying review findings](#classifying-review-findings)).
@@ -651,7 +658,8 @@ Each needs a stated reason in the ticket.
 - [`packages/core/src/app-shell/types.ts`](../packages/core/src/app-shell/types.ts): `disabledReason` on an app that
   is visible but cannot be opened.
 - [`packages/core/src/list-report/ListReportRowActions.tsx`](../packages/core/src/list-report/ListReportRowActions.tsx):
-  inline buttons and overflow menu built from the same action descriptors.
+  inline buttons and overflow menu built from the same action descriptors, sharing `onSelect` and `disabled`
+  (`aria-disabled`). The `disabledReason` of a row action is planned in [#775](https://github.com/Utumno1984/formrail/issues/775).
 - Known deviation: the dialog of `useDirtyGuard`
   ([`packages/core/src/object-page/use-dirty-guard.tsx`](../packages/core/src/object-page/use-dirty-guard.tsx)) puts
   its primary action first. Aligning it with the footer order is planned in
@@ -781,8 +789,9 @@ and constant on a phone.
   `getBoundingClientRect` (rule 4); the scroll position of the page is unchanged after scrolling inside the open
   sheet (rule 4); after closing, `document.activeElement` is the trigger (rule 1).
 - Precedents: [`e2e/sheet.spec.ts`](../e2e/sheet.spec.ts) (a simulated `visualViewport`: the active field and the
-  actions stay above the keyboard), [`e2e/mobile-input.spec.ts`](../e2e/mobile-input.spec.ts) (16 px control text and
-  the native `inputMode` and `enterKeyHint`).
+  actions stay above the keyboard), [`e2e/mobile-input.spec.ts`](../e2e/mobile-input.spec.ts) (16 px control text
+  below 768 px and on a coarse pointer, and the List Report search with `type="search"` and `enterkeyhint="search"`;
+  `inputMode` on numeric fields is not covered there yet).
 
 ### Allowed exceptions
 
@@ -863,7 +872,8 @@ Every UI finding of a design or code review is reported in one line as **Severit
   - `cosmetic`: no ticket of its own; cosmetic findings are collected in one cumulative polish ticket.
 - **Area.** One of:
   - `progressive-disclosure` ([principle 7](#7-progressive-disclosure));
-  - `contextual-actions` ([principle 8](#8-contextual-actions-and-action-hierarchy));
+  - `contextual-actions` (principles [8](#8-contextual-actions-and-action-hierarchy) and
+    [5](#5-fast-reversibility-instead-of-blocking-modals): how an action is offered, confirmed or undone);
   - `hick-law` ([principle 9](#9-multi-step-flows-few-choices-per-step));
   - `layout-density` (principles [1](#1-spatial-stability), [2](#2-adaptive-density-and-control-hierarchy) and
     [10](#10-mobile-selection-input-and-overlays));

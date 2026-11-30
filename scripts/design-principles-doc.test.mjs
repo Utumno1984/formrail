@@ -4,6 +4,7 @@
 // from the contributor guide, the agent definitions and the spec, which must point to it without copying it. The
 // wording itself is reviewed in code review.
 import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -75,16 +76,49 @@ export const FINDING_VOCABULARY = [
   '`accessibility`',
 ];
 
-/** Words of the internal process or of tools that an outward-facing document does not use. */
+/**
+ * Wording an outward-facing document does not use: internal process roles, round or rejection counters, tool and
+ * model names, and personal names. Personal names are already public in this repository (LICENSE, package.json),
+ * so they are listed as they are; URLs are ignored, so links to the repository on GitHub stay allowed.
+ */
 const INTERNAL_WORDS = [
   /\bplanner\b/i,
   /\btester\b/i,
+  /\bdeveloper\b/i,
+  /\breviewer\b/i,
   /\badversarial\b/i,
   /\bcoordinating session\b/i,
   /\borchestrat/i,
   /\bwe decided\b/i,
-  /\b(Claude|Opus|Sonnet|Daniele)\b/,
+  /\bin the session\b/i,
+  /\brejections?\b/i,
+  /\brejected (?:once|twice)\b/i,
+  /\bround \d+\b/i,
+  /\b(?:first|second|third|last) round\b/i,
+  /\bclaude\b(?!\.md)/i,
+  /\b(?:opus|sonnet|haiku|gpt(?:-\d[\w.-]*)?|gemini|llama|mistral|copilot|chatgpt)\b/i,
+  /\b(?:daniele|ingusci|utumno1984)\b/i,
 ];
+
+/**
+ * SHA-256 of names that must never appear in this public repository, not even in this test (lowercase; a
+ * hyphenated name also matches two consecutive words, so "a b" is caught as "a-b").
+ */
+export const PRIVATE_NAME_HASHES = [
+  '85a865532832d89c4946369480ea8121b51c5268071a5ce48ad417b3c548ea2e',
+  '24097085d2294b47aa69528f1c98be25f614738e452e5725165ccbd5a7d2e00b',
+];
+
+const sha256 = (text) => createHash('sha256').update(text).digest('hex');
+
+/** `markdown` without its URLs, so that the address of the repository is not read as a name. */
+const withoutUrls = (markdown) => markdown.replace(/[a-z][a-z0-9+.-]*:\/\/[^\s)>\]]+/gi, ' ');
+
+/** The single words and the pairs of consecutive words (joined by `-`) of `text`, in lowercase. */
+const wordsOf = (text) => {
+  const words = text.toLowerCase().split(/[^\p{L}\p{N}-]+/u).filter(Boolean);
+  return [...words, ...words.slice(1).map((word, i) => `${words[i]}-${word}`)];
+};
 
 // ---------------------------------------------------------------------------------------------------------------
 // Markdown helpers
@@ -278,9 +312,15 @@ export const checkReferences = (markdown, path, { fileExists = exists, readFile 
   return problems;
 };
 
-/** No internal process role, tool or personal name. */
-export const checkLanguage = (markdown) =>
-  INTERNAL_WORDS.filter((word) => word.test(markdown)).map((word) => `the document uses internal wording (${word})`);
+/** No internal process role, counter, tool, model or personal name, and no private name (compared by hash). */
+export const checkLanguage = (markdown, hashes = PRIVATE_NAME_HASHES) => {
+  const text = withoutUrls(markdown);
+  const problems = INTERNAL_WORDS.filter((word) => word.test(text)).map((word) => `the document uses internal wording (${word})`);
+  const banned = new Set(hashes);
+  const hits = new Set(wordsOf(text).map(sha256).filter((hash) => banned.has(hash)));
+  for (const hash of hits) problems.push(`the document names a private project (sha256 ${hash.slice(0, 12)}…)`);
+  return problems;
+};
 
 /** The links to the document from the rest of the repository, and the absence of copied principle text. */
 export const checkInboundLinks = ({ doc, claude, planner, reviewer, spec }) => {
@@ -440,9 +480,40 @@ describe('design principles guard: negative cases', () => {
     ]);
   });
 
-  it('names internal wording', () => {
-    expect(checkLanguage('As the planner asked, Claude wrote this.')).toHaveLength(2);
-    expect(checkLanguage('See [`CLAUDE.md`](../CLAUDE.md).')).toEqual([]);
+  it('names internal wording: roles, counters, models and personal names', () => {
+    for (const text of [
+      'As the planner asked.',
+      'The tester found it.',
+      'The developer fixed it.',
+      'The reviewer approved.',
+      'An adversarial pass.',
+      'After the second rejection.',
+      'Fixed in round 2.',
+      'In the second round.',
+      'Claude wrote this.',
+      'Written with Opus.',
+      'Sonnet, low risk.',
+      'A Haiku model.',
+      'GPT-5 said so.',
+      'Daniele confirmed.',
+      'Per Ingusci.',
+      'The owner Utumno1984 decided.',
+    ]) {
+      expect(checkLanguage(text), text).not.toEqual([]);
+    }
+  });
+
+  it('allows CLAUDE.md, a round trip and links to the repository on GitHub', () => {
+    expect(checkLanguage('See [`CLAUDE.md`](../CLAUDE.md) and [#729](https://github.com/Utumno1984/formrail/issues/729).')).toEqual([]);
+    expect(checkLanguage('Each surprise costs a round trip.')).toEqual([]);
+  });
+
+  it('names a private name by its hash, as one word or as two consecutive words', () => {
+    const hashes = [sha256('acme-secret')];
+    expect(checkLanguage('Built for Acme-Secret.', hashes)).toHaveLength(1);
+    expect(checkLanguage('Built for acme secret.', hashes)).toHaveLength(1);
+    expect(checkLanguage('Built for acme.', hashes)).toEqual([]);
+    expect(PRIVATE_NAME_HASHES.every((hash) => /^[0-9a-f]{64}$/.test(hash))).toBe(true);
   });
 
   it('names every inbound link that is removed, and a statement copied into CLAUDE.md', () => {
