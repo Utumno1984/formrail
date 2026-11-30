@@ -74,6 +74,10 @@ For every request, follow the pipeline without skipping steps:
    APPROVED, no open question for the maintainer. Merge commit (not squash); stacked PRs in
    order, with the base of the next one moved back to `main`. The agents (`.claude/agents/`) and
    the delegated headless sessions never merge. No direct pushes to `main` and no force pushes.
+   **Only PRs that went through this pipeline are merged into `main`** (maintainer decision,
+   2026-11-30: `main` is built and tested automatically downstream): no automatic merges of external
+   PRs or of dependency-update bots, and automatic dependency updates stay off. Before accepting an
+   external contributor or enabling a dependency-update bot, ask the maintainer first.
 4. **Version and npm publishing**: the version bump of a PR that touches `package.json` is
    decided by the session coordinating the pipeline (maintainer decision, 2026-11-12), never by
    one of the agents in `.claude/agents/`. Publishing is not part of the merge delegation: no
