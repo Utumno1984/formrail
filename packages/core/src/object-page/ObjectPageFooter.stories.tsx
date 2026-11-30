@@ -279,6 +279,27 @@ export const LongError: Story = {
   render: renderLongError,
 };
 
+const VERY_LONG_MESSAGE = Array.from({ length: 60 }, (_, i) => `Check field ${i + 1} and send it again.`).join(' ');
+
+/**
+ * The details of a very long error, open: the footer has grown upward to 40% of the viewport and only the text
+ * scrolls, so the actions and "Hide details" stay on screen. Opened by its own `play`, so the visual baseline of
+ * the expanded state does not depend on `LongError`.
+ */
+export const LongErrorExpanded: Story = {
+  tags: ['visual'],
+  args: { visible: true, message: VERY_LONG_MESSAGE },
+  render: renderLongError,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Show details' }));
+    const hide = canvas.getByRole('button', { name: 'Hide details' });
+    await expect(hide).toHaveAttribute('aria-expanded', 'true');
+    // At rest for the baseline: no focus ring on the control.
+    hide.blur();
+  },
+};
+
 /** `LongError` without a `play` function, for the e2e. */
 export const LongErrorManual: Story = {
   args: { visible: true },

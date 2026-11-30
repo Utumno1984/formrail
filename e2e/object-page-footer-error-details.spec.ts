@@ -138,29 +138,6 @@ test.describe('"Show details" on a phone', () => {
     expect(Math.abs(footerBox.y + footerBox.height - 667)).toBeLessThanOrEqual(1);
   });
 
-  test('a very long message stops at 40% of the viewport and scrolls inside the footer', async ({ page }) => {
-    await open(page, MESSAGES.none);
-    const resting = await footerHeight(page);
-    await open(page, MESSAGES.veryLong);
-    await page.getByRole('button', { name: 'Show details' }).tap();
-    const m = await page
-      .locator(FOOTER)
-      .evaluate((el) => ({ height: el.getBoundingClientRect().height, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }));
-    expect(m.height).toBeLessThanOrEqual(667 * 0.4 + 1);
-    expect(m.scrollHeight).toBeGreaterThan(m.clientHeight);
-    // The rows do not squeeze into each other: the message row ends where the actions row begins.
-    const rows = await page.evaluate(() => {
-      const status = document.querySelector('[data-object-page-footer-message]')!.parentElement!.getBoundingClientRect();
-      const actions = document.querySelector('[data-object-page-footer-actions]')!.getBoundingClientRect();
-      return { statusBottom: status.bottom, actionsTop: actions.top, statusHeight: status.height };
-    });
-    expect(rows.statusBottom).toBeLessThanOrEqual(rows.actionsTop + 1);
-    expect(rows.statusHeight).toBeGreaterThan(300);
-    // Collapsing gives the reserved height back.
-    await page.getByRole('button', { name: 'Hide details' }).tap();
-    expect(await footerHeight(page)).toBe(resting);
-  });
-
   test('with the text zoomed to 200% two lines are still shown and the control is reachable', async ({ page }) => {
     await open(page, MESSAGES.long);
     await page.evaluate(() => (document.documentElement.style.fontSize = '32px'));
@@ -198,5 +175,132 @@ test.describe('"Show details" on a desktop', () => {
     await page.getByRole('button', { name: 'Show details' }).click();
     expect(await footerHeight(page)).toBeGreaterThan(resting);
     expect(await footerHeight(page)).toBeLessThanOrEqual(800 * 0.4 + 1);
+  });
+});
+
+// Expanded, very long: the footer stops at 40% of the viewport, only the TEXT scrolls, and the actions and the
+// "Hide details" control never leave the screen.
+for (const [name, viewport] of [
+  ['phone', { width: 375, height: 667 }],
+  ['tablet', { width: 768, height: 700 }],
+  ['wide desktop', { width: 1440, height: 800 }],
+] as const) {
+  test.describe(`expanded details, very long message (${name})`, () => {
+    test.use({ viewport, hasTouch: viewport.width < 800 });
+
+    test('the footer stops at 40%; the actions and Hide details stay in view; the text scrolls from its first to its last word', async ({ page }) => {
+      await open(page, MESSAGES.none);
+      const resting = await footerHeight(page);
+      await open(page, MESSAGES.veryLong);
+      await page.getByRole('button', { name: 'Show details' }).click();
+      const hide = page.getByRole('button', { name: 'Hide details' });
+      await expect(hide).toBeVisible();
+
+      const inView = (box: { x: number; y: number; width: number; height: number } | null) => {
+        expect(box).not.toBeNull();
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.y).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width + 0.5);
+        expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height + 0.5);
+      };
+      inView(await hide.boundingBox());
+      inView(await page.getByRole('button', { name: 'Save' }).boundingBox());
+      inView(await page.getByRole('button', { name: 'Cancel changes' }).boundingBox());
+
+      const footer = (await page.locator(FOOTER).boundingBox())!;
+      expect(footer.height).toBeGreaterThan(resting);
+      expect(footer.height).toBeLessThanOrEqual(viewport.height * 0.4 + 1);
+      // The footer itself does not scroll: only the text does.
+      expect(await page.locator(FOOTER).evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+
+      const text = page.locator(TEXT);
+      const m = await text.evaluate((el) => ({ scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, scrollTop: el.scrollTop, tabIndex: el.tabIndex }));
+      expect(m.scrollHeight).toBeGreaterThan(m.clientHeight);
+      expect(m.scrollTop).toBe(0);
+      expect(m.tabIndex).toBe(0);
+
+      // At scrollTop 0 the icon and the first line are inside the footer, not cut off above it.
+      const top = await page.evaluate(([textSel, footerSel]) => {
+        const t = document.querySelector(textSel!)!.getBoundingClientRect();
+        const icon = document.querySelector('[data-object-page-footer-message] svg')!.getBoundingClientRect();
+        const f = document.querySelector(footerSel!)!.getBoundingClientRect();
+        return { textTop: t.top - f.top, iconTop: icon.top - f.top };
+      }, [TEXT, FOOTER]);
+      expect(top.textTop).toBeGreaterThanOrEqual(0);
+      expect(top.iconTop).toBeGreaterThanOrEqual(0);
+
+      // The last word is reached by scrolling the text zone (also from the keyboard: it is a focus stop).
+      await text.focus();
+      await page.keyboard.press('End');
+      expect(await text.evaluate((el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 1)).toBe(true);
+      await expect(text).toHaveText(MESSAGES.veryLong);
+    });
+  });
+}
+
+test.describe('expanded details and the virtual keyboard', () => {
+  test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
+
+  test('the cap follows the visual viewport: with a keyboard open the footer stops at 40% of what is left', async ({ page }) => {
+    await page.addInitScript(() => {
+      const target = new EventTarget();
+      let keyboard = 0;
+      const vv = Object.defineProperties(target, {
+        offsetTop: { value: 0 },
+        offsetLeft: { value: 0 },
+        pageTop: { value: 0 },
+        pageLeft: { value: 0 },
+        scale: { value: 1 },
+        height: { get: () => window.innerHeight - keyboard },
+        width: { get: () => window.innerWidth },
+      });
+      Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+      (window as unknown as { __setKeyboard: (px: number) => void }).__setKeyboard = (px) => {
+        keyboard = px;
+        target.dispatchEvent(new Event('resize'));
+      };
+    });
+    await open(page, MESSAGES.veryLong);
+    await page.getByRole('button', { name: 'Show details' }).tap();
+    expect(await footerHeight(page)).toBeLessThanOrEqual(667 * 0.4 + 1);
+    await page.evaluate(() => (window as unknown as { __setKeyboard: (px: number) => void }).__setKeyboard(300));
+    await expect.poll(() => footerHeight(page)).toBeLessThanOrEqual((667 - 300) * 0.4 + 1);
+    await expect(page.getByRole('button', { name: 'Hide details' })).toBeVisible();
+  });
+});
+
+test.describe('the details control on a phone', () => {
+  test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
+
+  test('the message takes the whole width and the control sits under it, aligned to the start, with a 44px hit area', async ({ page }) => {
+    await open(page, MESSAGES.long);
+    const g = await page.evaluate(([textSel, footerSel]) => {
+      const t = document.querySelector(textSel!)!.getBoundingClientRect();
+      const btn = document.querySelector('[data-object-page-footer-details]')!;
+      const b = btn.getBoundingClientRect();
+      const f = document.querySelector(footerSel!)!.getBoundingClientRect();
+      return { textRight: t.right, textBottom: t.bottom, btnTop: b.top, btnLeft: b.left, footerLeft: f.left, hit: parseFloat(getComputedStyle(btn, '::after').height) };
+    }, [TEXT, FOOTER]);
+    expect(g.textRight).toBeGreaterThan(375 - 16 - 8);
+    expect(g.btnTop).toBeGreaterThanOrEqual(g.textBottom - 1);
+    expect(g.btnLeft).toBeLessThan(g.footerLeft + 24);
+    expect(g.hit).toBeGreaterThanOrEqual(44);
+  });
+});
+
+test.describe('measure on a wide desktop', () => {
+  test.use({ viewport: { width: 1440, height: 800 } });
+
+  test('the error text is no wider than about 80 characters', async ({ page }) => {
+    await open(page, MESSAGES.veryLong);
+    const r = await page.locator(TEXT).evaluate((el) => {
+      const probe = document.createElement('span');
+      probe.style.cssText = 'position:absolute;width:80ch;visibility:hidden';
+      el.appendChild(probe);
+      const limit = probe.getBoundingClientRect().width;
+      probe.remove();
+      return { width: el.getBoundingClientRect().width, limit };
+    });
+    expect(r.width).toBeLessThanOrEqual(r.limit + 1);
   });
 });

@@ -399,7 +399,10 @@ describe('ObjectPageFooter error details', () => {
     expect(hide).toHaveAttribute('aria-expanded', 'true');
     expect(hide).toHaveFocus();
     expect(text).not.toHaveClass('line-clamp-2');
-    expect(screen.getByRole('region', { name: 'Save actions' })).toHaveClass('max-h-[40dvh]');
+    // Only the text scrolls (a focus stop for the keyboard); the footer itself does not.
+    expect(text).toHaveClass('overflow-y-auto');
+    expect(text).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('region', { name: 'Save actions' })).not.toHaveClass('overflow-y-auto');
     await user.keyboard('{Enter}');
     expect(screen.getByRole('button', { name: 'Show details' })).toHaveFocus();
     expect(text).toHaveClass('line-clamp-2');
@@ -457,6 +460,26 @@ describe('ObjectPageFooter error details', () => {
     }
   });
 
+  it('caps the expanded text at 40% of the visual viewport, following its resize', async () => {
+    sizes = { scroll: 80, client: 40 };
+    const listeners = new Set<() => void>();
+    const vv = { height: 500, addEventListener: (_: string, l: () => void) => listeners.add(l), removeEventListener: (_: string, l: () => void) => listeners.delete(l) };
+    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+    const user = userEvent.setup();
+    const { container } = render(page(LONG));
+    const bar = footerOf(container);
+    expect(bar.style.getPropertyValue('--rop-object-page-footer-cap')).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Show details' }));
+    expect(bar.style.getPropertyValue('--rop-object-page-footer-cap')).toBe('200px');
+    vv.height = 300;
+    act(() => listeners.forEach((l) => l()));
+    expect(bar.style.getPropertyValue('--rop-object-page-footer-cap')).toBe('120px');
+    await user.click(screen.getByRole('button', { name: 'Hide details' }));
+    expect(bar.style.getPropertyValue('--rop-object-page-footer-cap')).toBe('');
+    expect(listeners.size).toBe(0);
+    Reflect.deleteProperty(window, 'visualViewport');
+  });
+
   it('keeps a link inside the message reachable', () => {
     sizes = { scroll: 80, client: 40 };
     render(page(<>Save failed. <a href="/help">Read the help</a></>));
@@ -466,10 +489,10 @@ describe('ObjectPageFooter error details', () => {
   it('reserves the message row at two lines whatever the message', () => {
     const { container, rerender } = render(page(null));
     const row = () => container.querySelector('[data-object-page-footer-message]')!.parentElement!;
-    expect(row()).toHaveClass('h-10');
+    expect(row()).toHaveClass('h-[4.5rem]');
     rerender(page('One line', 'info'));
-    expect(row()).toHaveClass('h-10');
+    expect(row()).toHaveClass('h-[4.5rem]');
     rerender(page(LONG));
-    expect(row()).toHaveClass('h-10');
+    expect(row()).toHaveClass('h-[4.5rem]');
   });
 });

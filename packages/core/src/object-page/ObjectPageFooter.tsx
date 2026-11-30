@@ -22,14 +22,18 @@ import { useObjectPageContext } from './ObjectPageContext';
 import {
   footerActionsClass,
   footerClass,
+  footerCapVar,
   footerDetailsButtonClass,
   footerErrorClampClass,
+  footerErrorScrollClass,
   footerErrorTextClass,
   footerExpandedClass,
   footerHiddenClass,
   footerMessageClass,
   footerMessageExpandedClass,
   footerStatusClass,
+  footerStatusErrorClass,
+  footerStatusErrorExpandedClass,
   footerToneIconClass,
   footerTruncatedClass,
 } from './object-page-styles';
@@ -165,7 +169,23 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
     setExpanded(false);
   }
   const showButton = isError && clamped;
+  const open = expanded && showButton;
   const buttonFocused = useRef(false);
+
+  // The cap of the expanded text follows the VISUAL viewport (the virtual keyboard shrinks it, the layout viewport
+  // does not): 40% of it, set on the footer while open. Without a visual viewport the CSS falls back to 40dvh.
+  useIsoLayoutEffect(() => {
+    const bar = barRef.current;
+    const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
+    if (!open || !bar || !vv) return;
+    const apply = () => bar.style.setProperty(footerCapVar, `${Math.round(vv.height * 0.4)}px`);
+    apply();
+    vv.addEventListener('resize', apply);
+    return () => {
+      vv.removeEventListener('resize', apply);
+      bar.style.removeProperty(footerCapVar);
+    };
+  }, [open, shown]);
 
   useIsoLayoutEffect(() => {
     if (!textEl || !isError || expanded) return;
@@ -215,7 +235,6 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
 
   if (!shown || !slot) return null;
 
-  const open = expanded && showButton;
   return createPortal(
     <div
       {...rest}
@@ -227,7 +246,12 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
     >
       <div className={open ? footerMessageExpandedClass : footerMessageClass}>
         {/* Always mounted: a live region that is inserted already filled is not announced reliably. */}
-        <div role="status" aria-live="polite" data-object-page-footer-message="" className={footerStatusClass}>
+        <div
+          role="status"
+          aria-live="polite"
+          data-object-page-footer-message=""
+          className={isError ? (open ? footerStatusErrorExpandedClass : footerStatusErrorClass) : footerStatusClass}
+        >
           {hasMessage ? (
             <>
               {/* One text line tall, centred on the cap height of the first line. */}
@@ -241,9 +265,11 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
                 <span
                   ref={setTextEl}
                   id={textId}
-                  tabIndex={-1}
+                  // A scroll box the keyboard can reach (and the focus target when its button goes away).
+                  // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+                  tabIndex={open ? 0 : -1}
                   data-object-page-footer-text=""
-                  className={cn(footerErrorTextClass, !open && footerErrorClampClass)}
+                  className={cn(footerErrorTextClass, open ? footerErrorScrollClass : footerErrorClampClass)}
                 >
                   {message}
                 </span>
