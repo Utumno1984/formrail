@@ -18,6 +18,8 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import * as RadixMenu from '@radix-ui/react-dropdown-menu';
+import { controlText, designWarn, DisabledReasonReported } from '../internal/design-warn';
+import { joinIds, presentReason } from '../internal/disabled-reason';
 import { adjacentTabbable } from '../internal/focus';
 import { handleNavigationClick, hasNavigableHref } from '../internal/navigation';
 import { useTouchOutsideSwallow } from '../internal/outside-interaction';
@@ -341,7 +343,10 @@ function OpenFocus() {
     queueMicrotask(() => {
       const panel = contentRef.current;
       if (cancelled || !panel) return;
-      const items = [...panel.querySelectorAll<HTMLElement>('[role="menuitem"]:not([data-disabled])')];
+      // An item unavailable with a reason is reachable (it explains itself) but never the first choice.
+      const reachable = [...panel.querySelectorAll<HTMLElement>('[role="menuitem"]:not([data-disabled])')];
+      const enabled = reachable.filter((item) => item.getAttribute('aria-disabled') !== 'true');
+      const items = enabled.length > 0 ? enabled : reachable;
       (openedBy.current === 'last' ? items[items.length - 1] : items[0])?.focus();
     });
     return () => {
@@ -424,8 +429,8 @@ export type MenuItemTone = 'default' | 'danger';
 export interface MenuItemProps extends Omit<ComponentPropsWithoutRef<typeof RadixMenu.Item>, 'asChild' | 'onSelect'> {
   /**
    * Called once per click, Enter or Space on an enabled item, before the menu closes. Call
-   * `event.preventDefault()` to keep the menu open. Never called while `disabled` (also when it
-   * becomes `true` while the menu is open).
+   * `event.preventDefault()` to keep the menu open. Never called while `disabled` or with a
+   * `disabledReason` (also when it appears while the menu is open).
    */
   onSelect?: (event: Event) => void;
   /**
@@ -434,40 +439,120 @@ export interface MenuItemProps extends Omit<ComponentPropsWithoutRef<typeof Radi
    */
   tone?: MenuItemTone;
   /**
-   * Skipped by arrow keys and typeahead, and never calls `onSelect`.
+   * Skipped by arrow keys and typeahead, and never calls `onSelect`. Give a `disabledReason` instead whenever the
+   * user may wonder why the action is unavailable: a disabled item with no reason logs a development warning
+   * (`[formrail] design: disabled-reason`).
    * @default false
    */
   disabled?: boolean;
+  /**
+   * Why the action is unavailable right now (e.g. "Only paid invoices can be archived"). Given, the item is
+   * `aria-disabled` and never calls `onSelect` (a click, Enter or Space does nothing and the menu stays open), but it
+   * stays reachable with the arrow keys and typeahead, so a keyboard or screen reader user can hear why. The reason
+   * is shown inside the item, as secondary text under its content (a long one wraps, it is never cut), and is its
+   * accessible description (`aria-describedby`); the accessible name stays the item's content. Not a tooltip: it
+   * would fight the menu for the focus. Opening the menu focuses the first available item, an item with a reason
+   * only when no other is available.
+   *
+   * Plain text only. `undefined`, a non-string and a blank string count as no reason. It wins over `disabled`.
+   */
+  disabledReason?: string;
   /** The text typeahead matches for this item. Default: the item's text content (set it when the content is not plain text). */
   textValue?: string;
 }
 
 const ITEM =
   'relative flex min-w-0 cursor-pointer select-none items-center rounded-rop-md py-1.5 ps-3 pe-3 outline-none ' +
-  'data-[highlighted]:bg-rop-surface-subtle not-data-[disabled]:active:bg-rop-surface-pressed ' +
+  'data-[highlighted]:bg-rop-surface-subtle not-data-[disabled]:not-aria-disabled:active:bg-rop-surface-pressed ' +
   'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50';
 const ITEM_DANGER =
   'text-rop-error before:absolute before:inset-y-1 before:start-0 before:w-0.5 before:rounded-full before:bg-rop-error';
+// Unavailable with a reason. The content is dimmed like a disabled item, the reason under it is not (it is text the
+// user must read: the full muted colour, AA on the item's backgrounds). Forced colours: the content in the system's
+// "disabled" colour, since the opacity alone would not set it apart there.
+const ITEM_UNAVAILABLE = 'cursor-not-allowed flex-wrap';
+const ITEM_UNAVAILABLE_CONTENT = 'flex min-w-0 items-center opacity-50 forced-colors:opacity-100 forced-colors:text-[GrayText]';
+const ITEM_REASON = 'basis-full text-start text-rop-caption text-rop-text-muted [overflow-wrap:anywhere]';
 
-/** One action. `disabled` items are skipped by arrows and typeahead and never call `onSelect`. */
+/**
+ * The content of an item unavailable with a reason: the content, then the reason as secondary text. The reason is
+ * left out of the item's accessible name (`aria-hidden`) and is its description instead (`aria-describedby` reads a
+ * node it references even when that node is hidden this way).
+ */
+function UnavailableContent({ reasonId, reason, children }: { reasonId: string; reason: string; children?: ReactNode }) {
+  return (
+    <>
+      <span data-rop-menu-item-content="" className={ITEM_UNAVAILABLE_CONTENT}>
+        {children}
+      </span>
+      <span id={reasonId} aria-hidden="true" data-rop-menu-item-reason="" className={ITEM_REASON}>
+        {reason}
+      </span>
+    </>
+  );
+}
+
+/**
+ * Development only: the `disabled-reason` warning for an item that is `disabled` with no reason, naming it by its
+ * text (read after mount). Silent inside a part of the library that reports it itself (`DisabledReasonReported`).
+ */
+function useDisabledWithoutReasonWarning(
+  part: string,
+  missing: boolean,
+  node: { current: HTMLElement | null },
+  textValue: string | undefined,
+) {
+  const reported = useContext(DisabledReasonReported);
+  useEffect(() => {
+    if (process.env.NODE_ENV === 'production' || !missing || reported) return;
+    designWarn(
+      'disabled-reason',
+      `<${part}> "${textValue ?? controlText(node.current)}" is disabled with no disabledReason. Say why it is unavailable ` +
+        '(disabledReason), or leave the item out of the menu if it never applies there.',
+    );
+  }, [part, missing, reported, node, textValue]);
+}
+
+/**
+ * One action. `disabled` items are skipped by arrows and typeahead and never call `onSelect`; items with a
+ * `disabledReason` never call it either, but stay reachable and show why.
+ */
 export const MenuItem = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMenu.Item>, MenuItemProps>(
   function MenuItem(props, ref) {
-    const { tone = 'default', disabled, onSelect, className, ...rest } = props;
+    const { tone = 'default', disabled, disabledReason, onSelect, className, children, ...rest } = props;
+    const reason = presentReason(disabledReason);
+    const unavailable = reason !== undefined;
+    const reasonId = useId();
+    const node = useRef<HTMLDivElement | null>(null);
+    const composed = useMemo(() => composeRefs(ref, node), [ref]);
+    useDisabledWithoutReasonWarning('MenuItem', !!disabled && !unavailable, node, rest.textValue);
     return (
       <RadixMenu.Item
         {...rest}
-        ref={ref}
-        disabled={disabled}
+        ref={composed}
+        // With a reason the item is not disabled for Radix: the arrows and typeahead reach it.
+        disabled={unavailable ? false : disabled}
+        // Radix writes `aria-disabled` on a disabled item; a value given here replaces its own.
+        aria-disabled={unavailable || disabled ? true : rest['aria-disabled']}
+        aria-describedby={unavailable ? joinIds(reasonId, rest['aria-describedby']) : rest['aria-describedby']}
         data-tone={tone === 'danger' ? 'danger' : undefined}
         onSelect={(event) => {
-          if (disabled) {
+          if (disabled || unavailable) {
             event.preventDefault();
             return;
           }
           onSelect?.(event);
         }}
-        className={cn(ITEM, tone === 'danger' && ITEM_DANGER, className)}
-      />
+        className={cn(ITEM, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, className)}
+      >
+        {unavailable ? (
+          <UnavailableContent reasonId={reasonId} reason={reason}>
+            {children}
+          </UnavailableContent>
+        ) : (
+          children
+        )}
+      </RadixMenu.Item>
     );
   },
 );
@@ -489,10 +574,19 @@ export interface MenuLinkItemProps
    */
   tone?: MenuItemTone;
   /**
-   * Skipped by arrow keys and typeahead; has no `href` in the DOM and never navigates nor calls `onNavigate`.
+   * Skipped by arrow keys and typeahead; has no `href` in the DOM and never navigates nor calls `onNavigate`. Give a
+   * `disabledReason` instead whenever the user may wonder why: a disabled item with no reason logs a development
+   * warning (`[formrail] design: disabled-reason`).
    * @default false
    */
   disabled?: boolean;
+  /**
+   * Why the destination is unavailable right now (e.g. "Only workspace owners can see billing"). Given, the item has
+   * no `href` in the DOM, never navigates nor calls `onNavigate`, and is `aria-disabled`, but it stays reachable with
+   * the arrow keys and typeahead; the reason is secondary text inside the item and its accessible description, as on
+   * `MenuItem`. Plain text only; a blank one counts as none. It wins over `disabled`.
+   */
+  disabledReason?: string;
   /** The text typeahead matches for this item. Default: the item's text content (set it when the content is not plain text). */
   textValue?: string;
   /** The item's content: its text, which names the link and is what typeahead matches (unless `textValue` is set). */
@@ -519,7 +613,8 @@ export const MenuLinkItem = /* @__PURE__ */ forwardRef<HTMLAnchorElement, MenuLi
   function MenuLinkItem(props, ref) {
     const {
       tone = 'default',
-      disabled = false,
+      disabled: disabledProp = false,
+      disabledReason,
       href,
       onNavigate,
       textValue,
@@ -530,6 +625,14 @@ export const MenuLinkItem = /* @__PURE__ */ forwardRef<HTMLAnchorElement, MenuLi
       children,
       ...rest
     } = props;
+    const reason = presentReason(disabledReason);
+    const unavailable = reason !== undefined;
+    // Blocked either way: no `href`, no navigation, no `onNavigate`.
+    const disabled = disabledProp || unavailable;
+    const reasonId = useId();
+    const node = useRef<HTMLAnchorElement | null>(null);
+    const composed = useMemo(() => composeRefs(ref, node), [ref]);
+    useDisabledWithoutReasonWarning('MenuLinkItem', disabledProp && !unavailable, node, textValue);
     const { setOpen, triggerRef, contentRef } = useMenuContext('MenuLinkItem');
     // Radix turns Space (outside a typeahead search) into a click on the item, after this item's keydown handler.
     // Cancelling the keydown would also drop the Space from a typeahead search, so the click is stopped instead.
@@ -542,11 +645,14 @@ export const MenuLinkItem = /* @__PURE__ */ forwardRef<HTMLAnchorElement, MenuLi
       }
     }, [missingHref]);
     return (
-      <RadixMenu.Item asChild disabled={disabled} textValue={textValue}>
+      <RadixMenu.Item asChild disabled={unavailable ? false : disabled} textValue={textValue}>
         <a
           {...rest}
-          ref={ref}
+          ref={composed}
           href={disabled ? undefined : href}
+          // Radix writes `aria-disabled` on a disabled item; a value on the child replaces its own.
+          aria-disabled={disabled ? true : rest['aria-disabled']}
+          aria-describedby={unavailable ? joinIds(reasonId, rest['aria-describedby']) : rest['aria-describedby']}
           data-tone={tone === 'danger' ? 'danger' : undefined}
           onClick={(event) => {
             const bySpace = activatedBySpace.current;
@@ -592,9 +698,15 @@ export const MenuLinkItem = /* @__PURE__ */ forwardRef<HTMLAnchorElement, MenuLi
             if (event.defaultPrevented || disabled || event.button !== 1 || !hasNavigableHref(href)) return;
             setOpen(false);
           }}
-          className={cn(ITEM, ITEM_LINK, tone === 'danger' && ITEM_DANGER, className)}
+          className={cn(ITEM, ITEM_LINK, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, className)}
         >
-          {children}
+          {unavailable ? (
+            <UnavailableContent reasonId={reasonId} reason={reason}>
+              {children}
+            </UnavailableContent>
+          ) : (
+            children
+          )}
         </a>
       </RadixMenu.Item>
     );

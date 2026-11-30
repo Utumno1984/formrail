@@ -13,6 +13,8 @@ interface DemoArgs {
   headingLevel: AccordionHeadingLevel;
   /** Story-only: which item is disabled (`none` for no one). */
   disabledItem: 'none' | 'shipping' | 'billing';
+  /** Story-only: the `disabledReason` of that item (blank: plainly `disabled`). */
+  disabledReason: string;
   /** Story-only: items open at first. */
   open: string[];
   /** Story-only: replaces the first label with a very long one. */
@@ -29,10 +31,15 @@ const ITEMS = [
 const LONG_LABEL =
   'Invoice details with a very long label that has to wrap inside the trigger instead of pushing the chevron out of the page';
 
-function Demo({ type, collapsible, disabled, headingLevel, disabledItem, open, longLabel, onValueChange }: DemoArgs) {
+function Demo({ type, collapsible, disabled, headingLevel, disabledItem, disabledReason, open, longLabel, onValueChange }: DemoArgs) {
   const items = ITEMS.map((item, i) => ({ ...item, label: i === 0 && longLabel ? LONG_LABEL : item.label }));
   const body = items.map((item) => (
-    <AccordionItem key={item.value} value={item.value} disabled={item.value === disabledItem}>
+    <AccordionItem
+      key={item.value}
+      value={item.value}
+      disabled={item.value === disabledItem}
+      disabledReason={item.value === disabledItem ? disabledReason : undefined}
+    >
       <AccordionTrigger>{item.label}</AccordionTrigger>
       <AccordionContent>
         <Input aria-label={`${ITEMS.find((i) => i.value === item.value)!.label} note`} placeholder="Note" />
@@ -88,6 +95,11 @@ const meta = {
       options: ['none', 'shipping', 'billing'],
       description: 'Which item gets `disabled` on its `AccordionItem` (`none`: no one).',
     }),
+    disabledReason: storyControl({
+      control: 'text',
+      description:
+        'The `disabledReason` of that item: its trigger stays in the Tab order (still skipped by the arrows), is described by the reason and shows it in a tooltip on hover, keyboard focus and tap. Blank: none.',
+    }),
     open: storyControl({
       control: 'check',
       options: ['details', 'shipping', 'billing'],
@@ -101,6 +113,7 @@ const meta = {
     disabled: false,
     headingLevel: 3,
     disabledItem: 'none',
+    disabledReason: '',
     open: [],
     longLabel: false,
     onValueChange: fn(),
@@ -151,15 +164,31 @@ export const OneOpen: Story = { tags: ['visual'], args: { open: ['shipping'] } }
 /** Visual: `multiple` with two items open. */
 export const MultipleOpen: Story = { tags: ['visual'], args: { type: 'multiple', open: ['details', 'billing'] } };
 
-/** Visual: a disabled item (skipped by the arrow keys). */
+/**
+ * A disabled item that says why (`disabledReason`): "Shipping" is skipped by the arrow keys but stays in the Tab
+ * order, is described by its reason and shows it in a tooltip on hover, keyboard focus and tap. The play function
+ * goes from the first trigger to "Billing" with ArrowDown (skipping it), comes back to "Shipping" with Shift+Tab,
+ * checks the description and the tooltip, then presses Enter and Space: nothing opens, no `onValueChange`.
+ */
 export const DisabledItem: Story = {
   tags: ['visual'],
-  args: { open: ['details'], disabledItem: 'shipping' },
-  play: async ({ canvasElement }) => {
+  args: { open: ['details'], disabledItem: 'shipping', disabledReason: 'Available once a delivery address is set' },
+  play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.tab();
     await userEvent.keyboard('{ArrowDown}');
     await expect(canvas.getByRole('button', { name: 'Billing' })).toHaveFocus();
+    if (args.disabledItem !== 'shipping' || !args.disabledReason.trim() || args.disabled) return;
+    const shipping = canvas.getByRole('button', { name: 'Shipping' });
+    await userEvent.tab({ shift: true });
+    await expect(shipping).toHaveFocus();
+    await expect(shipping).toHaveAttribute('aria-disabled', 'true');
+    await expect(shipping).toHaveAccessibleDescription(args.disabledReason);
+    await expect(await within(canvasElement.ownerDocument.body).findByRole('tooltip')).toHaveTextContent(args.disabledReason);
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard(' ');
+    await expect(shipping).toHaveAttribute('aria-expanded', 'false');
+    await expect(args.onValueChange).not.toHaveBeenCalled();
   },
 };
 

@@ -179,8 +179,22 @@ export interface ListReportRowAction {
   /**
    * Shown but not selectable, by pointer or keyboard (the arrow keys skip it); `aria-disabled` on the
    * item. Inline: `aria-disabled`, still focusable (its tooltip still shows), click/Enter/Space do nothing.
+   * Give a `disabledReason` whenever the user may wonder why: a disabled action with no reason logs a
+   * development warning (`[formrail] design: disabled-reason`), once per action.
    */
   disabled?: boolean;
+  /**
+   * Why the action is unavailable for this row (e.g. "Archived records cannot be deleted"). Given, the action is
+   * disabled (with or without `disabled`: `onSelect` is never called) and both forms explain it with the same
+   * reason:
+   * - the inline button stays focusable and `aria-disabled`, is described by the reason (`aria-describedby`; its
+   *   name does not change), and its tooltip reads `<label>: <reason>`, on hover, on keyboard focus and on a tap;
+   * - the menu item stays reachable with the arrow keys (it explains itself), is `aria-disabled`, shows the reason as
+   *   secondary text and is described by it (see `MenuItem` `disabledReason`).
+   *
+   * Plain text only. `undefined`, a non-string and a blank string count as no reason.
+   */
+  disabledReason?: string;
   /** `danger`: a destructive action (the item's danger tone). Default `'default'`. */
   tone?: 'default' | 'danger';
 }

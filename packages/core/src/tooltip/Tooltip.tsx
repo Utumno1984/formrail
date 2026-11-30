@@ -1,16 +1,20 @@
 import {
   createContext,
+  forwardRef,
   useContext,
   isValidElement,
   useEffect,
   useRef,
   useState,
   type FocusEvent,
+  type HTMLAttributes,
+  type MouseEvent,
   type PointerEvent,
   type ReactElement,
   type ReactNode,
 } from 'react';
 import * as RadixTooltip from '@radix-ui/react-tooltip';
+import { Slot } from '@radix-ui/react-slot';
 import { isKeyboardNavigating, now, trackKeyboardNavigation } from '../internal/keyboard-navigation';
 import { overlayLayer } from '../overlay/layers';
 import { cn } from '../utils/cn';
@@ -131,7 +135,32 @@ export interface TooltipInternalProps extends TooltipProps {
    * again after every render and the tooltip closes through Radix as soon as it returns `false`.
    */
   canOpen?: () => boolean;
+  /**
+   * The tooltip explains why its trigger is unavailable (`disabledReason`). The caller keeps the trigger focusable
+   * (never the `disabled` attribute: the child's `disabled` prop is not read) and describes it permanently with the
+   * same text, so the tooltip writes neither its `aria-describedby` (the reason would be read twice) nor its
+   * `data-state` on the trigger (a tab or an accordion trigger has its own). A tap opens the tooltip instead of
+   * closing it: on touch there is no hover and no keyboard focus to show the reason.
+   */
+  explainsDisabled?: boolean;
 }
+
+/**
+ * Between Radix's trigger and the child: drops what Radix's trigger writes on the element for itself, when the
+ * caller handles it (`explainsDisabled`). Always in the tree, so turning `explainsDisabled` on or off never
+ * remounts the trigger (the focus stays on it).
+ */
+const TriggerSlot = /* @__PURE__ */ forwardRef<HTMLElement, { strip: boolean; children?: ReactNode }>(function TriggerSlot(
+  { strip, ...props },
+  ref,
+) {
+  const own = props as Record<string, unknown>;
+  if (strip) {
+    delete own['aria-describedby'];
+    delete own['data-state'];
+  }
+  return <Slot {...own} ref={ref} />;
+});
 
 /**
  * Tooltip (wraps `@radix-ui/react-tooltip`). Opens on **real gestures only**: the pointer resting on
@@ -159,6 +188,7 @@ export function TooltipInternal({
   open: openProp,
   onOpenChange,
   disabledTriggerFocusable = false,
+  explainsDisabled = false,
   children,
 }: TooltipInternalProps) {
   const hasProvider = useContext(ProviderPresent);
@@ -173,7 +203,7 @@ export function TooltipInternal({
   const [innerOpen, setInnerOpen] = useState(false);
   const empty = isEmptyContent(content);
   const child = isValidElement<{ disabled?: boolean }>(children) ? children : null;
-  const triggerDisabled = !!child?.props.disabled;
+  const triggerDisabled = !explainsDisabled && !!child?.props.disabled;
   const blocked = empty || (triggerDisabled && !disabledTriggerFocusable);
   // Derived reset: a state left `true` must not reopen the tooltip when it is unblocked.
   if (blocked && innerOpen) setInnerOpen(false);
@@ -220,6 +250,22 @@ export function TooltipInternal({
     if (forcedCloseRef.current) event.stopPropagation();
   };
 
+  // `explainsDisabled`: a tap shows the reason. The pointer type is the press's (a click carries none in every
+  // engine); a click from the keyboard, or one with no press before it, leaves the tooltip to Radix. Prevented, so
+  // Radix's own click handler (which closes the tooltip) is skipped: the trigger is unavailable, a click on it does
+  // nothing anyway.
+  const pressedBy = useRef<string | null>(null);
+  const handleTriggerPointerDown = (event: PointerEvent<HTMLElement>) => {
+    pressedBy.current = event.pointerType;
+  };
+  const handleTriggerClick = (event: MouseEvent<HTMLElement>) => {
+    const tapped = pressedBy.current === 'touch';
+    pressedBy.current = null;
+    if (!explainsDisabled || !tapped || blocked || (canOpen && !canOpen())) return;
+    event.preventDefault();
+    handleOpenChange(true);
+  };
+
   if (!child) return <>{children}</>;
 
   const wrapped = triggerDisabled && disabledTriggerFocusable;
@@ -235,8 +281,16 @@ export function TooltipInternal({
 
   const tree = (
     <RadixTooltip.Root open={open} onOpenChange={handleOpenChange} delayDuration={delayDuration}>
-      <RadixTooltip.Trigger asChild ref={triggerRef} onFocus={gateFocus} onPointerMove={gatePointer} onBlur={handleTriggerBlur}>
-        {trigger}
+      <RadixTooltip.Trigger
+        asChild
+        ref={triggerRef}
+        onFocus={gateFocus}
+        onPointerMove={gatePointer}
+        onPointerDown={handleTriggerPointerDown}
+        onClick={handleTriggerClick}
+        onBlur={handleTriggerBlur}
+      >
+        <TriggerSlot strip={explainsDisabled}>{trigger}</TriggerSlot>
       </RadixTooltip.Trigger>
       {/* Mounted only while open: a closed tooltip must not cost a Portal and a Presence per trigger, and
           no exit animation needs them after the close. */}
@@ -262,3 +316,24 @@ export function TooltipInternal({
     <TooltipProvider>{tree}</TooltipProvider>
   );
 }
+
+/**
+ * Not exported from the package: a trigger that explains why it is unavailable (`explainsDisabled`), as the child
+ * of another `asChild` trigger (a Radix tab). The props it receives are forwarded to its single child through the
+ * tooltip, so the parent's own handlers run before the tooltip's gates (which cancel the events they ignore: run
+ * first, they would also cancel the parent's handlers, e.g. a tab selected by its focus).
+ */
+export const ExplainedTrigger = /* @__PURE__ */ forwardRef<
+  HTMLElement,
+  { reason: string | undefined; children: ReactElement } & HTMLAttributes<HTMLElement>
+>(
+  function ExplainedTrigger({ reason, children, ...props }, ref) {
+    return (
+      <TooltipInternal content={reason} explainsDisabled>
+        <Slot {...props} ref={ref}>
+          {children}
+        </Slot>
+      </TooltipInternal>
+    );
+  },
+);

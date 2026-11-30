@@ -1495,6 +1495,8 @@ const ROW_ACTIONS_CONTAINER_WIDTH = { wide: 1100, narrow: 480 } as const;
 interface RowActionsArgs {
   /** Status of the records whose "Delete" is disabled. */
   disabledFor: DisabledFor;
+  /** The `disabledReason` of that "Delete" (blank: plainly `disabled`). */
+  disabledReason: string;
   /** Tone of the "Delete" action. */
   deleteTone: 'danger' | 'default';
   /** Whether "Delete" has an `icon` (only actions with one can be inline). */
@@ -1519,6 +1521,7 @@ interface RowActionsArgs {
 
 function RowActionsReport({
   disabledFor,
+  disabledReason,
   deleteTone,
   deleteIcon,
   duplicateLabel,
@@ -1557,6 +1560,7 @@ function RowActionsReport({
           icon: deleteIcon ? trashIcon : undefined,
           tone: deleteTone,
           disabled: row.status === disabledFor,
+          disabledReason: row.status === disabledFor && disabledReason.trim() ? disabledReason : undefined,
           // The confirmation gives the focus back to the control that was used (this row's inline button
           // or "…" button) when it closes (Cancel), or to the table once the row is deleted (Delete record).
           onSelect: async ({ returnFocusRef }) => {
@@ -1573,7 +1577,7 @@ function RowActionsReport({
         },
       ];
     },
-    [confirm, deleteIcon, deleteTone, disabledFor, duplicateLabel, onDelete, onDuplicate, withoutDeleteFor],
+    [confirm, deleteIcon, deleteTone, disabledFor, disabledReason, duplicateLabel, onDelete, onDuplicate, withoutDeleteFor],
   );
   return (
     <div style={PAGE}>
@@ -1598,6 +1602,11 @@ const ROW_ACTIONS_ARG_TYPES = {
     control: 'select',
     options: ['archived', 'pending', 'active', 'on-hold', 'none'],
     description: 'Records whose "Delete" is `disabled` (by status): shown in the menu, skipped by the arrows, never selected',
+  },
+  disabledReason: {
+    control: 'text',
+    description:
+      '`disabledReason` of that "Delete": the inline tooltip reads "Delete…: <reason>", the menu item shows it under its label and stays reachable with the arrows; both are described by it. Blank: plainly `disabled`',
   },
   deleteTone: { control: 'radio', options: ['danger', 'default'], description: '`tone` of the "Delete" action' },
   deleteIcon: {
@@ -1628,6 +1637,7 @@ const ROW_ACTIONS_ARG_TYPES = {
 // The menu-only configuration (no inline action, no icon): the fixtures of the menu alone.
 const ROW_ACTIONS_ARGS: RowActionsArgs = {
   disabledFor: 'archived',
+  disabledReason: '',
   deleteTone: 'danger',
   deleteIcon: false,
   duplicateLabel: 'Duplicate',
@@ -1640,6 +1650,9 @@ const ROW_ACTIONS_ARGS: RowActionsArgs = {
 
 // "Delete…" (with an icon) inline on a wide table, "Duplicate" (without one) in the "…" menu.
 const ROW_ACTIONS_INLINE_ARGS: RowActionsArgs = { ...ROW_ACTIONS_ARGS, deleteIcon: true, rowActionsInline: 1 };
+
+// Why "Delete…" is unavailable for an archived record, in the public stories.
+const ARCHIVED_REASON = 'Archived records cannot be deleted';
 
 // The first record that "Delete…" can delete (not archived), at the top of the table.
 const FIRST_DELETABLE = ROW_ACTION_ROWS.find((r) => r.status !== 'archived')!;
@@ -1661,7 +1674,7 @@ const FIRST_DELETABLE = ROW_ACTION_ROWS.find((r) => r.status !== 'archived')!;
 export const RowActions: StoryObj<RowActionsArgs> = {
   name: 'Row actions',
   argTypes: ROW_ACTIONS_ARG_TYPES,
-  args: ROW_ACTIONS_INLINE_ARGS,
+  args: { ...ROW_ACTIONS_INLINE_ARGS, disabledReason: ARCHIVED_REASON },
   render: (args) => <RowActionsReport {...args} />,
   play: async ({ args, canvasElement }) => {
     // Written for the default configuration, on a viewport where the wide box is at least 40rem.
@@ -1693,6 +1706,7 @@ export const RowActions: StoryObj<RowActionsArgs> = {
     // An archived record: its inline "Delete…" is aria-disabled; click and Enter open nothing, call nothing.
     const disabled = inline(FIRST_ARCHIVED.code);
     await expect(disabled).toHaveAttribute('aria-disabled', 'true');
+    if (args.disabledReason.trim()) await expect(disabled).toHaveAccessibleDescription(args.disabledReason);
     await userEvent.click(disabled);
     disabled.focus();
     await userEvent.keyboard('{Enter}');
@@ -1709,6 +1723,38 @@ export const RowActions: StoryObj<RowActionsArgs> = {
     await expect(args.onDuplicate).toHaveBeenCalledWith(FIRST_ARCHIVED.id);
     await waitFor(() => expect(page.queryByRole('menu')).toBeNull());
     await waitFor(() => expect(trigger(FIRST_ARCHIVED.code)).toHaveFocus());
+  },
+};
+
+/**
+ * A row action unavailable with a reason (`disabledReason`), in the "…" menu of a 30rem panel: "Delete…" of an
+ * archived record shows "Archived records cannot be deleted" under its label, stays reachable with the arrow keys
+ * and does nothing. The play function opens that row's menu from the keyboard (the focus lands on "Duplicate"),
+ * reaches "Delete…" with ArrowDown, checks its name and description, then presses Enter: no confirmation, no
+ * `onDelete`, the menu stays open. On a wide box the same descriptor is the inline button, whose tooltip reads
+ * "Delete…: <reason>".
+ */
+export const RowActionsDisabledReason: StoryObj<RowActionsArgs> = {
+  name: 'Row actions: disabled with a reason',
+  tags: ['visual'],
+  argTypes: ROW_ACTIONS_ARG_TYPES,
+  args: { ...ROW_ACTIONS_INLINE_ARGS, containerWidth: 'narrow', disabledReason: ARCHIVED_REASON },
+  render: (args) => <RowActionsReport {...args} />,
+  play: async ({ args, canvasElement }) => {
+    if (args.disabledFor !== 'archived' || !args.disabledReason.trim() || args.containerWidth !== 'narrow') return;
+    const page = within(canvasElement.ownerDocument.body);
+    page.getByRole('button', { name: `Actions for ${FIRST_ARCHIVED.code}` }).focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(page.getByRole('menuitem', { name: args.duplicateLabel })).toHaveFocus());
+    await userEvent.keyboard('{ArrowDown}');
+    const remove = page.getByRole('menuitem', { name: 'Delete…' });
+    await expect(remove).toHaveFocus();
+    await expect(remove).toHaveAttribute('aria-disabled', 'true');
+    await expect(remove).toHaveAccessibleDescription(args.disabledReason);
+    await userEvent.keyboard('{Enter}');
+    await expect(page.queryByRole('dialog')).toBeNull();
+    await expect(args.onDelete).not.toHaveBeenCalled();
+    await expect(page.getByRole('menu')).toBeVisible();
   },
 };
 

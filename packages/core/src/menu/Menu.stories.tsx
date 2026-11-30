@@ -25,6 +25,8 @@ interface DemoArgs {
   side: Side;
   align: Align;
   disabledItem: DisabledItem;
+  /** The `disabledReason` of the item chosen by `disabledItem` (blank: none, the item is plainly `disabled`). */
+  disabledReason: string;
   modal: boolean;
   loop: boolean;
   onOpenChange: (open: boolean) => void;
@@ -64,6 +66,11 @@ const meta: Meta<DemoArgs> = {
       options: ['none', 'rename', 'duplicate', 'archive'] satisfies DisabledItem[],
       description: 'Which `MenuItem` gets `disabled` (`none`: no one).',
     }),
+    disabledReason: storyControl({
+      control: 'text',
+      description:
+        'The `disabledReason` of that item: shown under it and its description; the item stays reachable with the arrows but does nothing. Blank: plainly `disabled` (skipped by the arrows).',
+    }),
     onRename: storyControl({ control: false, description: 'The `onSelect` of the "Rename" `MenuItem`.' }),
     onDuplicate: storyControl({ control: false, description: 'The `onSelect` of the "Duplicate" `MenuItem`.' }),
     onArchive: storyControl({ control: false, description: 'The `onSelect` of the "Archive" `MenuItem`.' }),
@@ -73,6 +80,7 @@ const meta: Meta<DemoArgs> = {
     side: 'bottom',
     align: 'start',
     disabledItem: 'archive',
+    disabledReason: '',
     modal: true,
     loop: true,
     onOpenChange: fn(),
@@ -104,22 +112,30 @@ function Page({ children, end }: { children?: React.ReactNode; end?: boolean }) 
   );
 }
 
+/** `disabled` for the item chosen by `disabledItem`, with its `disabledReason` when one is typed. */
+const itemState = (args: DemoArgs, item: DisabledItem) =>
+  args.disabledItem === item
+    ? args.disabledReason?.trim()
+      ? { disabledReason: args.disabledReason }
+      : { disabled: true }
+    : {};
+
 function Items({ args }: { args: DemoArgs }) {
   return (
     <>
       <MenuGroup>
         <MenuLabel>Edit</MenuLabel>
-        <MenuItem onSelect={args.onRename} disabled={args.disabledItem === 'rename'}>
+        <MenuItem onSelect={args.onRename} {...itemState(args, 'rename')}>
           Rename
         </MenuItem>
-        <MenuItem onSelect={args.onDuplicate} disabled={args.disabledItem === 'duplicate'}>
+        <MenuItem onSelect={args.onDuplicate} {...itemState(args, 'duplicate')}>
           Duplicate
         </MenuItem>
       </MenuGroup>
       <MenuSeparator />
       <MenuGroup>
         <MenuLabel>Danger zone</MenuLabel>
-        <MenuItem onSelect={args.onArchive} disabled={args.disabledItem === 'archive'}>
+        <MenuItem onSelect={args.onArchive} {...itemState(args, 'archive')}>
           Archive
         </MenuItem>
         <MenuItem tone="danger" onSelect={args.onDelete}>
@@ -207,9 +223,46 @@ export const LoopDisabled: Story = {
   },
 };
 
-/** The open menu with groups, labels, a separator, a disabled and a danger item (visual baseline). */
+/**
+ * `disabledReason` on a `MenuItem`: "Archive" is unavailable and says why, under its label. The play function opens
+ * the menu from the keyboard (the focus lands on "Rename", the first available item), reaches "Archive" with the
+ * arrows, checks its name and description, then presses Enter and Space: `onArchive` is never called and the menu
+ * stays open. Escape closes it and the focus returns to the trigger.
+ */
+export const DisabledWithReason: Story = {
+  args: { disabledItem: 'archive', disabledReason: 'Only paid invoices can be archived' },
+  render: (args) => (
+    <Page>
+      <BasicMenu args={args} />
+    </Page>
+  ),
+  play: async ({ args, canvasElement }) => {
+    if (args.disabledItem !== 'archive' || !args.disabledReason.trim()) return;
+    const trigger = within(canvasElement).getByRole('button', { name: 'More actions' });
+    trigger.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    const body = within(canvasElement.ownerDocument.body);
+    await waitFor(async () => expect(await body.findByRole('menuitem', { name: 'Rename' })).toHaveFocus());
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+    const archive = body.getByRole('menuitem', { name: 'Archive' });
+    await expect(archive).toHaveFocus();
+    await expect(archive).toHaveAttribute('aria-disabled', 'true');
+    await expect(archive).toHaveAccessibleName('Archive');
+    await expect(archive).toHaveAccessibleDescription(args.disabledReason);
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard(' ');
+    await expect(args.onArchive).not.toHaveBeenCalled();
+    await expect(body.getByRole('menu')).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+    await waitFor(() => expect(trigger).toHaveFocus());
+  },
+};
+
+/** The open menu with groups, labels, a separator, an item unavailable with its reason and a danger item (visual baseline). */
 export const OpenWithGroups: Story = {
   tags: ['visual'],
+  args: { disabledReason: 'Only paid invoices can be archived' },
   render: (args) => (
     <Page>
       <Menu defaultOpen modal={false}>
@@ -713,6 +766,7 @@ export const MenuInDialogFromMenu: Story = {
 
 interface NavigationArgs {
   disabled: boolean;
+  disabledReason: string;
   href: string;
   onNavigate: (event: React.MouseEvent<HTMLAnchorElement>) => void;
 }
@@ -721,6 +775,11 @@ const navigationArgTypes = {
   disabled: storyControl({
     control: 'boolean',
     description: 'Prop of `MenuLinkItem`: disables the "Billing" item (no `href` in the DOM, skipped by the arrows).',
+  }),
+  disabledReason: storyControl({
+    control: 'text',
+    description:
+      'Prop of `MenuLinkItem`: why "Billing" is unavailable (no `href`, shown under it, reachable with the arrows). Blank: none.',
   }),
   href: storyControl({ control: 'text', description: 'Prop of `MenuLinkItem`: the destination of the "Reports" item.' }),
   onNavigate: storyControl({
@@ -741,7 +800,7 @@ function NavigationMenu({ args, defaultOpen }: { args: NavigationArgs; defaultOp
           <MenuLinkItem href="/overview" aria-current="page" onNavigate={args.onNavigate}>
             Overview
           </MenuLinkItem>
-          <MenuLinkItem href="/billing" disabled={args.disabled} onNavigate={args.onNavigate}>
+          <MenuLinkItem href="/billing" disabled={args.disabled} disabledReason={args.disabledReason} onNavigate={args.onNavigate}>
             Billing
           </MenuLinkItem>
           <MenuLinkItem href={args.href} onNavigate={args.onNavigate}>
@@ -762,7 +821,7 @@ function NavigationMenu({ args, defaultOpen }: { args: NavigationArgs; defaultOp
  */
 export const NavigationItems: StoryObj<NavigationArgs> = {
   argTypes: navigationArgTypes,
-  args: { disabled: true, href: '/reports', onNavigate: fn() },
+  args: { disabled: true, disabledReason: '', href: '/reports', onNavigate: fn() },
   render: (args) => <NavigationMenu args={args} />,
   play: async ({ args, canvasElement }) => {
     const trigger = within(canvasElement).getByRole('button', { name: 'Switch workspace' });
@@ -784,11 +843,11 @@ export const NavigationItems: StoryObj<NavigationArgs> = {
   },
 };
 
-/** The open menu with link items: current page, a disabled item and a plain action (visual baseline). */
+/** The open menu with link items: current page, an item unavailable with its reason and a plain action (visual baseline). */
 export const NavigationItemsOpen: StoryObj<NavigationArgs> = {
   tags: ['visual'],
   argTypes: navigationArgTypes,
-  args: { disabled: true, href: '/reports', onNavigate: fn() },
+  args: { disabled: false, disabledReason: 'Only workspace owners can see billing', href: '/reports', onNavigate: fn() },
   render: (args) => <NavigationMenu args={args} defaultOpen />,
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);

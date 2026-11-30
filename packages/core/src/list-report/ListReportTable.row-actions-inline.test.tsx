@@ -4,6 +4,8 @@ import { useState, type Dispatch, type SetStateAction } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { resetDesignWarnings } from '../internal/design-warn';
+import { TooltipProvider } from '../tooltip/Tooltip';
 import { ListReport } from './ListReport';
 import { ListReportTable } from './ListReportTable';
 import type { ListReportColumn, ListReportRowAction, ListReportRowActionContext, ListReportRowActions } from './types';
@@ -237,7 +239,8 @@ describe('ListReportTable rowActionsInline — two forms from the same descripto
     await user.keyboard(' ');
     expect(remove).not.toHaveBeenCalled();
 
-    await user.click(narrowTrigger('REC-0002'));
+    narrowTrigger('REC-0002').focus();
+    await user.keyboard('{Enter}');
     const item = await screen.findByRole('menuitem', { name: 'Delete' });
     expect(item).toHaveAttribute('aria-disabled', 'true');
     expect(item).toHaveAttribute('data-disabled');
@@ -558,5 +561,99 @@ describe('ListReportTable rowActionsInline — SSR and floorplan', () => {
     render(<Report />);
     await user.click(inlineButton('REC-0001'));
     expect(remove).toHaveBeenCalledTimes(1);
+  });
+});
+
+// #775: `disabledReason` on a row action, through both surfaces of the same descriptor.
+describe('ListReportTable rowActions - disabledReason', () => {
+  const REASON = 'Locked records cannot be deleted';
+  const withReason = (remove: Spy = () => {}): ListReportRowActions<Row> => (row) => [
+    { id: 'duplicate', label: 'Duplicate', onSelect: () => {} },
+    { id: 'delete', label: 'Delete', icon: trash, tone: 'danger', disabled: row.locked, disabledReason: row.locked ? REASON : undefined, onSelect: remove },
+  ];
+
+  afterEach(() => resetDesignWarnings());
+
+  it('the same reason inline and in the menu: described, aria-disabled, never called; the menu item is reachable', async () => {
+    const user = userEvent.setup();
+    const remove = vi.fn();
+    render(<Host rowActions={withReason(remove)} rowActionsInline={1} />);
+    const button = inlineButton('REC-0002');
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveAccessibleName('Delete REC-0002');
+    expect(button).toHaveAccessibleDescription(REASON);
+    await user.click(button);
+    button.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    expect(remove).not.toHaveBeenCalled();
+
+    narrowTrigger('REC-0002').focus();
+    await user.keyboard('{Enter}');
+    const item = await screen.findByRole('menuitem', { name: 'Delete' });
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(item).toHaveAccessibleDescription(REASON);
+    expect(item).toHaveTextContent(REASON);
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Duplicate' })).toHaveFocus());
+    await user.keyboard('{ArrowDown}');
+    expect(item).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(remove).not.toHaveBeenCalled();
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+  });
+
+  it('the inline tooltip reads "<label>: <reason>" on keyboard focus; an enabled one still reads the label', async () => {
+    const user = userEvent.setup();
+    render(
+      <TooltipProvider delayDuration={0}>
+        <Host rowActions={withReason()} rowActionsInline={1} />
+      </TooltipProvider>,
+    );
+    // Reached with Tab (a keyboard focus), as a user would.
+    const tabTo = async (target: HTMLElement) => {
+      for (let i = 0; i < 40 && document.activeElement !== target; i += 1) await user.tab();
+      expect(target).toHaveFocus();
+    };
+    await tabTo(inlineButton('REC-0001'));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/^Delete$/);
+    await tabTo(inlineButton('REC-0002'));
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(`Delete: ${REASON}`));
+    expect(inlineButton('REC-0002')).toHaveAccessibleDescription(REASON);
+  });
+
+  it('a reason alone (no disabled) disables the action in both forms', async () => {
+    const user = userEvent.setup();
+    const remove = vi.fn();
+    const actions: ListReportRowActions<Row> = () => [{ id: 'delete', label: 'Delete', icon: trash, disabledReason: REASON, onSelect: remove }];
+    render(<Host rowActions={actions} rowActionsInline={1} />);
+    await user.click(inlineButton('REC-0001'));
+    await user.click(narrowTrigger('REC-0001'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('disabled with no reason: one design warning per action for the whole table (not per row nor per surface)', async () => {
+    const user = userEvent.setup();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const rows = ROWS.map((r) => ({ ...r, locked: true }));
+    render(<Host rows={rows} rowActions={actionsFor()} rowActionsInline={1} />);
+    await user.click(narrowTrigger('REC-0002'));
+    await screen.findByRole('menu');
+    const warnings = warn.mock.calls.map((c) => String(c[0])).filter((t) => t.startsWith('[formrail] design: disabled-reason'));
+    expect(warnings).toEqual([
+      '[formrail] design: disabled-reason: rowActions: the action "Delete" (id "delete") is disabled with no disabledReason. ' +
+        'Say why it is unavailable for the row (disabledReason), or leave it out of the row actions.',
+    ]);
+  });
+
+  it('no leak of the prop in either form', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Host rowActions={withReason()} rowActionsInline={1} />);
+    await user.click(narrowTrigger('REC-0002'));
+    const menu = await screen.findByRole('menu');
+    for (const root of [container, menu]) {
+      const names = [root, ...root.querySelectorAll('*')].flatMap((n) => n.getAttributeNames().map((a) => a.toLowerCase()));
+      expect(names).not.toContain('disabledreason');
+    }
   });
 });

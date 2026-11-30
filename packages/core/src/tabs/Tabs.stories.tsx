@@ -11,6 +11,8 @@ interface DemoArgs extends Omit<TabsProps, 'children'> {
   tabCount: number;
   /** Story-only: which tab is disabled. */
   disabledTab: string;
+  /** Story-only: the `disabledReason` of that tab (blank: plainly `disabled`). */
+  disabledReason: string;
 }
 
 const LABELS = [
@@ -30,14 +32,19 @@ const LABELS = [
 
 const tabsFor = (count: number) => LABELS.slice(0, count).map((label, i) => ({ value: `tab-${i + 1}`, label }));
 
-function Demo({ tabCount, disabledTab, ...rest }: DemoArgs) {
+function Demo({ tabCount, disabledTab, disabledReason, ...rest }: DemoArgs) {
   const tabs = tabsFor(tabCount);
   return (
     <div style={{ maxWidth: 560, color: 'var(--color-rop-text)' }}>
       <Tabs defaultValue="tab-1" {...rest}>
         <TabsList aria-label="Invoice sections" data-testid="list">
           {tabs.map((t) => (
-            <TabsTrigger key={t.value} value={t.value} disabled={t.value === disabledTab}>
+            <TabsTrigger
+              key={t.value}
+              value={t.value}
+              disabled={t.value === disabledTab}
+              disabledReason={t.value === disabledTab ? disabledReason : undefined}
+            >
               {t.label}
             </TabsTrigger>
           ))}
@@ -72,6 +79,11 @@ const meta = {
     onValueChange: { control: false },
     tabCount: storyControl({ control: { type: 'range', min: 2, max: 12, step: 1 }, description: 'How many `TabsTrigger`s the demo renders (raise it to try the overflow).' }),
     disabledTab: storyControl({ control: 'select', options: ['', 'tab-2', 'tab-3', 'tab-4'], description: 'Which `TabsTrigger` gets `disabled` (empty: none).' }),
+    disabledReason: storyControl({
+      control: 'text',
+      description:
+        'The `disabledReason` of that tab: still skipped by the arrows, it shows the reason in a tooltip on hover and tap, and the tab list is described by it. Blank: none.',
+    }),
   },
   args: {
     activationMode: 'automatic',
@@ -80,6 +92,7 @@ const meta = {
     keepMounted: true,
     tabCount: 4,
     disabledTab: '',
+    disabledReason: '',
     onValueChange: fn(),
   },
   render: (args) => <Demo {...(args as DemoArgs)} />,
@@ -182,10 +195,39 @@ export const Horizontal: Story = {
   args: { tabCount: 4 },
 };
 
-/** Visual: a disabled tab. */
+/**
+ * A disabled tab that says why (`disabledReason`): "Details" is skipped by the arrow keys, never selected, and shows
+ * its reason in a tooltip on hover and on a tap. A keyboard user hears it through the tab list, which is described
+ * by "Details: <reason>". The play function tabs into the list, checks both descriptions, clicks "Details" (nothing is
+ * selected, no `onValueChange`), then leaves the page as it found it.
+ */
 export const DisabledTab: Story = {
   tags: ['visual'],
-  args: { tabCount: 4, disabledTab: 'tab-2' },
+  args: { tabCount: 4, disabledTab: 'tab-2', disabledReason: 'Available once the invoice is saved' },
+  play: async ({ args, canvasElement }) => {
+    if (args.disabledTab !== 'tab-2' || !args.disabledReason.trim()) return;
+    const canvas = within(canvasElement);
+    const details = canvas.getByRole('tab', { name: 'Details' });
+    await userEvent.tab();
+    await expect(canvas.getByRole('tab', { name: 'Overview' })).toHaveFocus();
+    await expect(canvas.getByRole('tablist', { name: 'Invoice sections' })).toHaveAccessibleDescription(
+      `Details: ${args.disabledReason}${/[.!?]$/.test(args.disabledReason) ? '' : '.'}`,
+    );
+    await expect(details).toHaveAttribute('aria-disabled', 'true');
+    await expect(details).toHaveAccessibleName('Details');
+    await expect(details).toHaveAccessibleDescription(args.disabledReason);
+    await userEvent.click(details);
+    await expect(details).toHaveAttribute('aria-selected', 'false');
+    await expect(args.onValueChange).not.toHaveBeenCalled();
+    // The arrow keys skip it.
+    canvas.getByRole('tab', { name: 'Overview' }).focus();
+    await userEvent.keyboard('{ArrowRight}');
+    await expect(canvas.getByRole('tab', { name: 'Attachments' })).toHaveFocus();
+    // Back to the start: the first tab selected, no pointer resting on a tab, nothing focused.
+    await userEvent.keyboard('{Home}');
+    await userEvent.unhover(details);
+    (canvasElement.ownerDocument.activeElement as HTMLElement | null)?.blur();
+  },
 };
 
 /** `keepMounted`: what is typed in the first panel survives a tab change. Unmounted panels lose it. */
@@ -208,8 +250,9 @@ export const Controlled: Story = {
 };
 
 function ControlledDemo({ tabCount, ...props }: DemoArgs) {
-  const { disabledTab, ...rest } = props;
+  const { disabledTab, disabledReason, ...rest } = props;
   void disabledTab;
+  void disabledReason;
   const [value, setValue] = useState('tab-1');
   const tabs = tabsFor(tabCount);
   return (
