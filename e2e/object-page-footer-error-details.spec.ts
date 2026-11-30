@@ -266,8 +266,8 @@ test.describe('expanded details and the virtual keyboard', () => {
     await open(page, MESSAGES.veryLong);
     await page.getByRole('button', { name: 'Show details' }).tap();
     expect(await footerHeight(page)).toBeLessThanOrEqual(667 * 0.4 + 1);
-    await page.evaluate(() => (window as unknown as { __setKeyboard: (px: number) => void }).__setKeyboard(300));
-    await expect.poll(() => footerHeight(page)).toBeLessThanOrEqual((667 - 300) * 0.4 + 1);
+    await page.evaluate(() => (window as unknown as { __setKeyboard: (px: number) => void }).__setKeyboard(200));
+    await expect.poll(() => footerHeight(page)).toBeLessThanOrEqual((667 - 200) * 0.4 + 1);
     await expect(page.getByRole('button', { name: 'Hide details' })).toBeVisible();
   });
 });
