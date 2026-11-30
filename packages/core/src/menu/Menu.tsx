@@ -446,7 +446,7 @@ export interface MenuItemProps extends Omit<ComponentPropsWithoutRef<typeof Radi
    */
   disabled?: boolean;
   /**
-   * Why the action is unavailable right now (e.g. "Only paid invoices can be archived"). Given, the item is
+   * Why the action is unavailable right now (e.g. "Only completed items can be archived"). Given, the item is
    * `aria-disabled` and never calls `onSelect` (a click, Enter or Space does nothing and the menu stays open), but it
    * stays reachable with the arrow keys and typeahead, so a keyboard or screen reader user can hear why. The reason
    * is shown inside the item, as secondary text under its content (a long one wraps, it is never cut), and is its

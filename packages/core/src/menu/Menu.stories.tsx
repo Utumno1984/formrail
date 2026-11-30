@@ -230,7 +230,7 @@ export const LoopDisabled: Story = {
  * stays open. Escape closes it and the focus returns to the trigger.
  */
 export const DisabledWithReason: Story = {
-  args: { disabledItem: 'archive', disabledReason: 'Only paid invoices can be archived' },
+  args: { disabledItem: 'archive', disabledReason: 'Only completed items can be archived' },
   render: (args) => (
     <Page>
       <BasicMenu args={args} />
@@ -243,9 +243,12 @@ export const DisabledWithReason: Story = {
     await userEvent.keyboard('{ArrowDown}');
     const body = within(canvasElement.ownerDocument.body);
     await waitFor(async () => expect(await body.findByRole('menuitem', { name: 'Rename' })).toHaveFocus());
-    await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+    // One arrow at a time, each one checked: "Duplicate", then "Archive" (reachable, it explains itself).
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => expect(body.getByRole('menuitem', { name: 'Duplicate' })).toHaveFocus());
+    await userEvent.keyboard('{ArrowDown}');
     const archive = body.getByRole('menuitem', { name: 'Archive' });
-    await expect(archive).toHaveFocus();
+    await waitFor(() => expect(archive).toHaveFocus());
     await expect(archive).toHaveAttribute('aria-disabled', 'true');
     await expect(archive).toHaveAccessibleName('Archive');
     await expect(archive).toHaveAccessibleDescription(args.disabledReason);
@@ -262,7 +265,7 @@ export const DisabledWithReason: Story = {
 /** The open menu with groups, labels, a separator, an item unavailable with its reason and a danger item (visual baseline). */
 export const OpenWithGroups: Story = {
   tags: ['visual'],
-  args: { disabledReason: 'Only paid invoices can be archived' },
+  args: { disabledReason: 'Only completed items can be archived' },
   render: (args) => (
     <Page>
       <Menu defaultOpen modal={false}>

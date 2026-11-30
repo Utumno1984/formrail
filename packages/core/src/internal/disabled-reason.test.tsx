@@ -269,7 +269,7 @@ describe('MenuItem / MenuLinkItem disabledReason', () => {
       <Menu>
         <MenuTrigger>Actions</MenuTrigger>
         <MenuContent>
-          <MenuItem disabledReason="Only paid invoices can be archived" onSelect={onArchive}>
+          <MenuItem disabledReason="Only completed items can be archived" onSelect={onArchive}>
             Archive
           </MenuItem>
           <MenuItem>Rename</MenuItem>
@@ -294,9 +294,9 @@ describe('MenuItem / MenuLinkItem disabledReason', () => {
     expect(archive).toHaveAttribute('aria-disabled', 'true');
     expect(archive).not.toHaveAttribute('data-disabled');
     expect(archive).toHaveAccessibleName('Archive');
-    expect(archive).toHaveAccessibleDescription('Only paid invoices can be archived');
+    expect(archive).toHaveAccessibleDescription('Only completed items can be archived');
     // The secondary text is inside the item.
-    expect(archive).toHaveTextContent('ArchiveOnly paid invoices can be archived');
+    expect(archive).toHaveTextContent('ArchiveOnly completed items can be archived');
   });
 
   it('Enter, Space and a click never call onSelect, and the menu stays open', async () => {

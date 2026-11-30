@@ -16,7 +16,7 @@ const ROW_ACTIONS = 'floorplans-list-report--row-actions';
 const ROW_ACTIONS_REASON = 'floorplans-list-report--row-actions-disabled-reason';
 
 const BUTTON_REASON = 'Select at least one record';
-const ARCHIVE_REASON = 'Only paid invoices can be archived';
+const ARCHIVE_REASON = 'Only completed items can be archived';
 const TAB_REASON = 'Available once the invoice is saved';
 const SHIPPING_REASON = 'Available once a delivery address is set';
 const ROW_REASON = 'Archived records cannot be deleted';
@@ -120,8 +120,15 @@ test.describe('disabledReason (#775)', () => {
     const trigger = page.getByRole('button', { name: 'More actions', includeHidden: true });
     await trigger.focus();
     await page.keyboard.press('ArrowDown');
-    await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeFocused();
+    const rename = page.getByRole('menuitem', { name: 'Rename' });
+    await expect(rename).toBeFocused();
+    // The panel is mounted and at rest before the arrows: a key pressed while the opening still moves the focus
+    // could land on the panel itself, where ArrowDown goes back to the first item. Home starts from "Rename" either way.
+    await settleMotion(page);
+    await page.keyboard.press('Home');
+    await expect(rename).toBeFocused();
     await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('menuitem', { name: 'Duplicate' })).toBeFocused();
     await page.keyboard.press('ArrowDown');
     const archive = page.getByRole('menuitem', { name: 'Archive' });
     await expect(archive).toBeFocused();
