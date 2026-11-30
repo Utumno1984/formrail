@@ -354,3 +354,83 @@ test.describe('the bar at rest and with a message on a phone', () => {
     expect(box.lastBottom).toBeLessThanOrEqual(box.footerTop + 0.5);
   });
 });
+
+const setArgs = (page: Page, updatedArgs: Record<string, unknown>) =>
+  page.evaluate((args) => {
+    const w = window as unknown as {
+      __STORYBOOK_ADDONS_CHANNEL__: { emit: (e: string, p: unknown) => void };
+      __STORYBOOK_PREVIEW__: { currentRender: { id: string } };
+    };
+    w.__STORYBOOK_ADDONS_CHANNEL__.emit('updateStoryArgs', { storyId: w.__STORYBOOK_PREVIEW__.currentRender.id, updatedArgs: args });
+  }, updatedArgs);
+
+// The focus on the details control never falls to <body> when the control goes away (WCAG 2.4.3).
+test.describe('the focus when the details control goes away (phone)', () => {
+  test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
+
+  for (const expanded of [false, true]) {
+    for (const [name, args, target] of [
+      ['info', { messageTone: 'info' }, 'truncated text'],
+      ['success', { messageTone: 'success', message: 'Saved' }, 'truncated text'],
+      ['no message', { message: '' }, 'region'],
+    ] as const) {
+      test(`${expanded ? 'expanded' : 'collapsed'}: ${name}`, async ({ page }) => {
+        await open(page, MESSAGES.long);
+        if (expanded) await page.getByRole('button', { name: 'Show details' }).click();
+        await page.getByRole('button', { name: expanded ? 'Hide details' : 'Show details' }).focus();
+        await setArgs(page, args);
+        await expect(page.getByRole('button', { name: /details/ })).toHaveCount(0);
+        const active = await page.evaluate(() => {
+          const el = document.activeElement!;
+          return { body: el === document.body, region: el.getAttribute('role') === 'region', inFooter: !!el.closest('[data-object-page-footer]') };
+        });
+        expect(active.body).toBe(false);
+        expect(active.inFooter).toBe(true);
+        expect(active.region).toBe(target === 'region');
+      });
+    }
+  }
+});
+
+test.describe('the details control on a coarse pointer does not take the text', () => {
+  test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
+
+  test('the last visible text line is the text, not the control; the control box does not reach the actions', async ({ page }) => {
+    await open(page, MESSAGES.huge);
+    await page.getByRole('button', { name: 'Show details' }).click();
+    const r = await page.evaluate(([textSel]) => {
+      const text = document.querySelector(textSel!)!;
+      const box = text.getBoundingClientRect();
+      const btn = document.querySelector('[data-object-page-footer-details]')!;
+      const b = btn.getBoundingClientRect();
+      const after = getComputedStyle(btn, '::after');
+      const hit = document.elementFromPoint(box.left + 20, box.bottom - 4);
+      const actions = document.querySelector('[data-object-page-footer-actions]')!.getBoundingClientRect();
+      const reach = b.bottom + (parseFloat(after.height) - b.height) / 2;
+      return { onText: !!hit && text.contains(hit), onButton: !!hit && btn.contains(hit), reach, actionsTop: actions.top };
+    }, [TEXT]);
+    expect(r.onButton).toBe(false);
+    expect(r.onText).toBe(true);
+    expect(r.reach).toBeLessThanOrEqual(r.actionsTop + 0.5);
+  });
+});
+
+for (const width of [768, 1280, 1440]) {
+  test.describe(`expanded details from 640px keep room under the actions (${width}px)`, () => {
+    test.use({ viewport: { width, height: 800 } });
+
+    test('as much space under Save and Cancel as at rest', async ({ page }) => {
+      const under = () =>
+        page.evaluate(() => {
+          const f = document.querySelector('[data-object-page-footer]')!.getBoundingClientRect();
+          const b = document.querySelector('[data-object-page-footer-actions] button')!.getBoundingClientRect();
+          return f.bottom - b.bottom;
+        });
+      await open(page, MESSAGES.none);
+      const rest = await under();
+      await open(page, MESSAGES.veryLong);
+      await page.getByRole('button', { name: 'Show details' }).click();
+      expect(Math.abs((await under()) - rest)).toBeLessThanOrEqual(1);
+    });
+  });
+}

@@ -202,7 +202,16 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
   useIsoLayoutEffect(() => {
     if (showButton || !buttonFocused.current) return;
     buttonFocused.current = false;
-    if (textEl && (!document.activeElement || document.activeElement === document.body)) textEl.focus();
+    if (document.activeElement && document.activeElement !== document.body) return;
+    // The target is read from the DOM: the tone may have changed in the same render (the error span is gone, a
+    // truncated text stands in), or the message may be gone. Last resort: the region itself, which activates nothing
+    // and announces its name (WCAG 2.4.3, the focus never falls to <body>).
+    const bar = barRef.current;
+    const target =
+      textEl && textEl.isConnected
+        ? textEl
+        : bar?.querySelector<HTMLElement>('[data-object-page-footer-message] [tabindex="0"]') ?? bar;
+    target?.focus();
   }, [showButton, textEl]);
 
   useIsoLayoutEffect(() => claimFooter?.(key), [claimFooter, key]);
@@ -241,6 +250,8 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
       ref={mergedRef}
       role="region"
       aria-label={label}
+      // Only so that the focus has a place to go when the details control disappears with no message left.
+      tabIndex={-1}
       data-object-page-footer=""
       className={cn(footerClass, open && footerExpandedClass, !visible && footerHiddenClass, className)}
     >

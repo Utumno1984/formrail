@@ -59,7 +59,7 @@ export const footerHiddenClass = 'invisible';
 // grows upward (it sits at the bottom of the page); only the TEXT scrolls, once it reaches the cap (40% of the
 // visual viewport, see `footerCapVar`), so the actions and the "Hide details" control never leave the screen.
 // From 640px the row aligns to its bottom edge: a centred overflow would be unreachable.
-export const footerExpandedClass = 'sm:h-auto sm:min-h-(--rop-object-page-footer-height) sm:items-end';
+export const footerExpandedClass = 'sm:h-auto sm:min-h-(--rop-object-page-footer-height) sm:items-end sm:pb-2.5';
 export const footerCapVar = '--rop-object-page-footer-cap';
 // The message row. Below 640px it takes no height without a message: the bar grows upward when one arrives (the
 // content being read does not move; the bottom gap follows the bar), with the details control (2rem) under the text.
@@ -74,7 +74,7 @@ export const footerStatusErrorExpandedClass = 'flex min-w-0 items-start gap-2 sm
 // The control sits under the text below 640px (a column beside it would squeeze the message to four words per line).
 // On a coarse pointer its hit area is 44px tall (a pseudo-element: the 2rem row does not grow).
 export const footerDetailsButtonClass =
-  "shrink-0 -ms-2.5 self-start sm:ms-0 sm:self-auto pointer-coarse:relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-2 pointer-coarse:after:content-['']";
+  "mt-2 shrink-0 -ms-2.5 self-start sm:ms-0 sm:mt-0 sm:self-auto pointer-coarse:relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-2 pointer-coarse:after:content-['']";
 export const footerActionsClass =
   'grid h-(--rop-object-page-footer-height) shrink-0 auto-cols-fr grid-flow-col items-center gap-2 [&>*]:min-w-0 ' +
   'sm:flex sm:h-auto sm:shrink-0 sm:justify-end';
@@ -88,8 +88,8 @@ export const footerErrorClampClass = 'line-clamp-2';
 // Expanded: the text scrolls inside this box (a focus stop, so the keyboard can scroll it). The room is the cap minus
 // what stays around it: below 640px the actions row, the control row and the paddings; from 640px the paddings.
 export const footerErrorScrollClass =
-  'overflow-y-auto max-h-[max(2.5rem,calc(var(--rop-object-page-footer-cap,40dvh)_-_7.5rem))] ' +
-  'sm:max-h-[max(2.5rem,calc(var(--rop-object-page-footer-cap,40dvh)_-_1rem_-_1px))]';
+  'overflow-y-auto max-h-[max(2.5rem,calc(var(--rop-object-page-footer-cap,40dvh)_-_8rem))] ' +
+  'sm:max-h-[max(2.5rem,calc(var(--rop-object-page-footer-cap,40dvh)_-_1.625rem_-_1px))]';
 export const footerToneIconClass = {
   info: 'text-rop-info',
   success: 'text-rop-success',

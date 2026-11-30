@@ -442,6 +442,25 @@ describe('ObjectPageFooter error details', () => {
     expect(screen.getByText('Short now')).toHaveFocus();
   });
 
+  for (const expand of [false, true]) {
+    for (const [name, next, tone, expected] of [
+      ['info', 'Heads up', 'info', (): HTMLElement => screen.getByText('Heads up')],
+      ['success', 'Saved', 'success', (): HTMLElement => screen.getByText('Saved')],
+      ['no message', null, 'error', (): HTMLElement => screen.getByRole('region', { name: 'Save actions' })],
+    ] as const) {
+      it(`the focus never falls to <body> when the details control goes away (${expand ? 'expanded' : 'collapsed'}): ${name}`, async () => {
+        sizes = { scroll: 80, client: 40 };
+        const user = userEvent.setup();
+        const { rerender } = render(page(LONG));
+        if (expand) await user.click(screen.getByRole('button', { name: 'Show details' }));
+        screen.getByRole('button', { name: /details/ }).focus();
+        rerender(page(next, tone));
+        expect(screen.queryByRole('button', { name: /details/ })).toBeNull();
+        expect(expected()).toHaveFocus();
+      });
+    }
+  }
+
   it('takes custom labels', async () => {
     sizes = { scroll: 80, client: 40 };
     const user = userEvent.setup();
