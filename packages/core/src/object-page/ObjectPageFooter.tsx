@@ -24,6 +24,7 @@ import {
   footerClass,
   footerCapVar,
   footerDetailsButtonClass,
+  footerDetailsButtonOpenClass,
   footerErrorClampClass,
   footerErrorScrollClass,
   footerErrorTextClass,
@@ -297,7 +298,7 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
           <Button
             variant="ghost"
             size="sm"
-            className={footerDetailsButtonClass}
+            className={cn(footerDetailsButtonClass, open && footerDetailsButtonOpenClass)}
             aria-expanded={open}
             aria-controls={textId}
             data-object-page-footer-details=""

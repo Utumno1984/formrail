@@ -56,7 +56,9 @@ for (const width of [320, 375, 768, 1280]) {
       await expect(page.locator(TEXT)).toHaveText(MESSAGES.long);
     });
 
-    test('the footer and the page above it are as tall with no message, a one-line message and a long error (from 640px; below it the bar grows with a message)', async ({ page }) => {
+    test('the footer and the page above it are as tall with no message, a one-line message and a long error (from 640px; below it the bar grows with a message)', async ({
+      page,
+    }) => {
       test.skip(width < 640, 'below 640px the message row reserves no height: see the phone tests');
       const heights: number[] = [];
       const scrollerHeights: number[] = [];
@@ -125,8 +127,15 @@ test.describe('"Show details" on a phone', () => {
       page.evaluate((sel) => {
         const s = document.querySelector(sel)!;
         const top = s.getBoundingClientRect().top;
-        const first = Array.from(s.querySelectorAll('*')).find((e) => e.getBoundingClientRect().top >= top && e.children.length === 0 && !!e.textContent)!;
-        return { top: first.getBoundingClientRect().top, scrollTop: s.scrollTop, windowScroll: window.scrollY, text: first.textContent };
+        const first = Array.from(s.querySelectorAll('*')).find(
+          (e) => e.getBoundingClientRect().top >= top && e.children.length === 0 && !!e.textContent,
+        )!;
+        return {
+          top: first.getBoundingClientRect().top,
+          scrollTop: s.scrollTop,
+          windowScroll: window.scrollY,
+          text: first.textContent,
+        };
       }, SCROLLER);
     const before = await probe();
     const resting = await footerHeight(page);
@@ -150,9 +159,10 @@ test.describe('"Show details" on a phone', () => {
     const button = (await show.boundingBox())!;
     expect(button.x).toBeGreaterThanOrEqual(footer.x);
     expect(button.x + button.width).toBeLessThanOrEqual(footer.x + footer.width + 1);
-    const text = await page
-      .locator(TEXT)
-      .evaluate((el) => ({ h: el.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(el).lineHeight) }));
+    const text = await page.locator(TEXT).evaluate((el) => ({
+      h: el.getBoundingClientRect().height,
+      lh: parseFloat(getComputedStyle(el).lineHeight),
+    }));
     expect(text.h).toBeLessThanOrEqual(text.lh * 2 + 1);
   });
 
@@ -191,7 +201,9 @@ for (const [name, viewport] of [
   test.describe(`expanded details, very long message (${name})`, () => {
     test.use({ viewport, hasTouch: viewport.width < 800 });
 
-    test('the footer stops at 40%; the actions and Hide details stay in view; the text scrolls from its first to its last word', async ({ page }) => {
+    test('the footer stops at 40%; the actions and Hide details stay in view; the text scrolls from its first to its last word', async ({
+      page,
+    }) => {
       await open(page, MESSAGES.none);
       const resting = await footerHeight(page);
       await open(page, MESSAGES.huge);
@@ -217,18 +229,26 @@ for (const [name, viewport] of [
       expect(await page.locator(FOOTER).evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
 
       const text = page.locator(TEXT);
-      const m = await text.evaluate((el) => ({ scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, scrollTop: el.scrollTop, tabIndex: el.tabIndex }));
+      const m = await text.evaluate((el) => ({
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        scrollTop: el.scrollTop,
+        tabIndex: el.tabIndex,
+      }));
       expect(m.scrollHeight).toBeGreaterThan(m.clientHeight);
       expect(m.scrollTop).toBe(0);
       expect(m.tabIndex).toBe(0);
 
       // At scrollTop 0 the icon and the first line are inside the footer, not cut off above it.
-      const top = await page.evaluate(([textSel, footerSel]) => {
-        const t = document.querySelector(textSel!)!.getBoundingClientRect();
-        const icon = document.querySelector('[data-object-page-footer-message] svg')!.getBoundingClientRect();
-        const f = document.querySelector(footerSel!)!.getBoundingClientRect();
-        return { textTop: t.top - f.top, iconTop: icon.top - f.top };
-      }, [TEXT, FOOTER]);
+      const top = await page.evaluate(
+        ([textSel, footerSel]) => {
+          const t = document.querySelector(textSel!)!.getBoundingClientRect();
+          const icon = document.querySelector('[data-object-page-footer-message] svg')!.getBoundingClientRect();
+          const f = document.querySelector(footerSel!)!.getBoundingClientRect();
+          return { textTop: t.top - f.top, iconTop: icon.top - f.top };
+        },
+        [TEXT, FOOTER],
+      );
       expect(top.textTop).toBeGreaterThanOrEqual(0);
       expect(top.iconTop).toBeGreaterThanOrEqual(0);
 
@@ -257,7 +277,10 @@ test.describe('expanded details and the virtual keyboard', () => {
         height: { get: () => window.innerHeight - keyboard },
         width: { get: () => window.innerWidth },
       });
-      Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+      Object.defineProperty(window, 'visualViewport', {
+        value: vv,
+        configurable: true,
+      });
       (window as unknown as { __setKeyboard: (px: number) => void }).__setKeyboard = (px) => {
         keyboard = px;
         target.dispatchEvent(new Event('resize'));
@@ -277,13 +300,23 @@ test.describe('the details control on a phone', () => {
 
   test('the message takes the whole width and the control sits under it, aligned to the start, with a 44px hit area', async ({ page }) => {
     await open(page, MESSAGES.long);
-    const g = await page.evaluate(([textSel, footerSel]) => {
-      const t = document.querySelector(textSel!)!.getBoundingClientRect();
-      const btn = document.querySelector('[data-object-page-footer-details]')!;
-      const b = btn.getBoundingClientRect();
-      const f = document.querySelector(footerSel!)!.getBoundingClientRect();
-      return { textRight: t.right, textBottom: t.bottom, btnTop: b.top, btnLeft: b.left, footerLeft: f.left, hit: parseFloat(getComputedStyle(btn, '::after').height) };
-    }, [TEXT, FOOTER]);
+    const g = await page.evaluate(
+      ([textSel, footerSel]) => {
+        const t = document.querySelector(textSel!)!.getBoundingClientRect();
+        const btn = document.querySelector('[data-object-page-footer-details]')!;
+        const b = btn.getBoundingClientRect();
+        const f = document.querySelector(footerSel!)!.getBoundingClientRect();
+        return {
+          textRight: t.right,
+          textBottom: t.bottom,
+          btnTop: b.top,
+          btnLeft: b.left,
+          footerLeft: f.left,
+          hit: parseFloat(getComputedStyle(btn, '::after').height),
+        };
+      },
+      [TEXT, FOOTER],
+    );
     expect(g.textRight).toBeGreaterThan(375 - 16 - 8);
     expect(g.btnTop).toBeGreaterThanOrEqual(g.textBottom - 1);
     expect(g.btnLeft).toBeLessThan(g.footerLeft + 24);
@@ -313,7 +346,9 @@ test.describe('measure on a wide desktop', () => {
 test.describe('the bar at rest and with a message on a phone', () => {
   test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
 
-  test('at rest the bar is as tall as its actions (plus the border); an error grows it upward without moving the content', async ({ page }) => {
+  test('at rest the bar is as tall as its actions (plus the border); an error grows it upward without moving the content', async ({
+    page,
+  }) => {
     await open(page, MESSAGES.none);
     const actions = await page.locator(`${FOOTER} > :last-child`).evaluate((el) => el.getBoundingClientRect().height);
     const resting = await footerHeight(page);
@@ -347,7 +382,10 @@ test.describe('the bar at rest and with a message on a phone', () => {
       ([scrollerSel, footerSel]) => {
         const sc = document.querySelector(scrollerSel!)!;
         const last = sc.lastElementChild!.getBoundingClientRect();
-        return { lastBottom: last.bottom, footerTop: document.querySelector(footerSel!)!.getBoundingClientRect().top };
+        return {
+          lastBottom: last.bottom,
+          footerTop: document.querySelector(footerSel!)!.getBoundingClientRect().top,
+        };
       },
       [SCROLLER, FOOTER],
     );
@@ -361,7 +399,10 @@ const setArgs = (page: Page, updatedArgs: Record<string, unknown>) =>
       __STORYBOOK_ADDONS_CHANNEL__: { emit: (e: string, p: unknown) => void };
       __STORYBOOK_PREVIEW__: { currentRender: { id: string } };
     };
-    w.__STORYBOOK_ADDONS_CHANNEL__.emit('updateStoryArgs', { storyId: w.__STORYBOOK_PREVIEW__.currentRender.id, updatedArgs: args });
+    w.__STORYBOOK_ADDONS_CHANNEL__.emit('updateStoryArgs', {
+      storyId: w.__STORYBOOK_PREVIEW__.currentRender.id,
+      updatedArgs: args,
+    });
   }, updatedArgs);
 
 // The focus on the details control never falls to <body> when the control goes away (WCAG 2.4.3).
@@ -377,16 +418,48 @@ test.describe('the focus when the details control goes away (phone)', () => {
       test(`${expanded ? 'expanded' : 'collapsed'}: ${name}`, async ({ page }) => {
         await open(page, MESSAGES.long);
         if (expanded) await page.getByRole('button', { name: 'Show details' }).click();
-        await page.getByRole('button', { name: expanded ? 'Hide details' : 'Show details' }).focus();
+        await page
+          .getByRole('button', {
+            name: expanded ? 'Hide details' : 'Show details',
+          })
+          .focus();
         await setArgs(page, args);
         await expect(page.getByRole('button', { name: /details/ })).toHaveCount(0);
         const active = await page.evaluate(() => {
           const el = document.activeElement!;
-          return { body: el === document.body, region: el.getAttribute('role') === 'region', inFooter: !!el.closest('[data-object-page-footer]') };
+          return {
+            body: el === document.body,
+            region: el.getAttribute('role') === 'region',
+            inFooter: !!el.closest('[data-object-page-footer]'),
+          };
         });
         expect(active.body).toBe(false);
         expect(active.inFooter).toBe(true);
         expect(active.region).toBe(target === 'region');
+        if (target === 'region') {
+          // With a keyboard in use the region shows the system's ring, not the browser default.
+          await page.keyboard.press('Shift');
+          const ring = await page.evaluate(() => {
+            const el = document.activeElement as HTMLElement;
+            const probe = document.createElement('span');
+            probe.style.color = 'var(--color-rop-primary)';
+            document.body.append(probe);
+            const primary = getComputedStyle(probe).color;
+            probe.remove();
+            const cs = getComputedStyle(el);
+            return {
+              visible: el.matches(':focus-visible'),
+              color: cs.outlineColor,
+              width: cs.outlineWidth,
+              offset: cs.outlineOffset,
+              primary,
+            };
+          });
+          expect(ring.visible).toBe(true);
+          expect(ring.width).toBe('2px');
+          expect(ring.offset).toBe('-2px');
+          expect(ring.color).toBe(ring.primary);
+        }
       });
     }
   }
@@ -395,24 +468,36 @@ test.describe('the focus when the details control goes away (phone)', () => {
 test.describe('the details control on a coarse pointer does not take the text', () => {
   test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
 
-  test('the last visible text line is the text, not the control; the control box does not reach the actions', async ({ page }) => {
-    await open(page, MESSAGES.huge);
-    await page.getByRole('button', { name: 'Show details' }).click();
-    const r = await page.evaluate(([textSel]) => {
-      const text = document.querySelector(textSel!)!;
-      const box = text.getBoundingClientRect();
-      const btn = document.querySelector('[data-object-page-footer-details]')!;
-      const b = btn.getBoundingClientRect();
-      const after = getComputedStyle(btn, '::after');
-      const hit = document.elementFromPoint(box.left + 20, box.bottom - 4);
-      const actions = document.querySelector('[data-object-page-footer-actions]')!.getBoundingClientRect();
-      const reach = b.bottom + (parseFloat(after.height) - b.height) / 2;
-      return { onText: !!hit && text.contains(hit), onButton: !!hit && btn.contains(hit), reach, actionsTop: actions.top };
-    }, [TEXT]);
-    expect(r.onButton).toBe(false);
-    expect(r.onText).toBe(true);
-    expect(r.reach).toBeLessThanOrEqual(r.actionsTop + 0.5);
-  });
+  for (const expanded of [false, true]) {
+    test(`${expanded ? 'expanded' : 'collapsed'}: the last visible text line is the text, not the control; the touch area does not reach the actions`, async ({
+      page,
+    }) => {
+      await open(page, MESSAGES.huge);
+      if (expanded) await page.getByRole('button', { name: 'Show details' }).click();
+      const r = await page.evaluate(
+        ([textSel]) => {
+          const text = document.querySelector(textSel!)!;
+          const box = text.getBoundingClientRect();
+          const btn = document.querySelector('[data-object-page-footer-details]')!;
+          const b = btn.getBoundingClientRect();
+          const after = getComputedStyle(btn, '::after');
+          const hit = document.elementFromPoint(box.left + 20, box.bottom - 4);
+          const actions = document.querySelector('[data-object-page-footer-actions]')!.getBoundingClientRect();
+          const reach = b.bottom - parseFloat(after.bottom);
+          return {
+            onText: !!hit && text.contains(hit),
+            onButton: !!hit && btn.contains(hit),
+            reach,
+            actionsTop: actions.top,
+          };
+        },
+        [TEXT],
+      );
+      expect(r.onButton).toBe(false);
+      expect(r.onText).toBe(true);
+      expect(r.reach).toBeLessThanOrEqual(r.actionsTop + 0.5);
+    });
+  }
 });
 
 for (const width of [768, 1280, 1440]) {
@@ -431,6 +516,23 @@ for (const width of [768, 1280, 1440]) {
       await open(page, MESSAGES.veryLong);
       await page.getByRole('button', { name: 'Show details' }).click();
       expect(Math.abs((await under()) - rest)).toBeLessThanOrEqual(1);
+    });
+  });
+}
+
+for (const width of [768, 1280]) {
+  test.describe(`expanded: Hide details lines up with Save and Cancel (${width}px)`, () => {
+    test.use({ viewport: { width, height: 800 } });
+
+    test('the vertical centres are within 1px', async ({ page }) => {
+      await open(page, MESSAGES.veryLong);
+      await page.getByRole('button', { name: 'Show details' }).click();
+      const c = (name: string) =>
+        page.getByRole('button', { name }).evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return r.top + r.height / 2;
+        });
+      expect(Math.abs((await c('Hide details')) - (await c('Save')))).toBeLessThanOrEqual(1);
     });
   });
 }

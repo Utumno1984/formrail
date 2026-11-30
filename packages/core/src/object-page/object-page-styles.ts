@@ -53,19 +53,21 @@ export const footerSlotClass = 'shrink-0';
 export const footerClass =
   '[--rop-object-page-footer-height:3.5rem] flex min-w-0 flex-col border-t border-rop-border bg-rop-surface px-4 ' +
   'font-rop-sans text-rop-body text-rop-text ' +
-  'sm:h-(--rop-object-page-footer-height) sm:flex-row sm:items-center sm:gap-4 sm:px-6';
+  'sm:h-(--rop-object-page-footer-height) sm:flex-row sm:items-center sm:gap-4 sm:px-6 ' +
+  // The region takes the focus by program when the details control goes away with no message left.
+  'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:[outline-offset:-2px]';
 export const footerHiddenClass = 'invisible';
 // The details of an error message opened by the user (#789): the one exception to the reserved height. The footer
 // grows upward (it sits at the bottom of the page); only the TEXT scrolls, once it reaches the cap (40% of the
 // visual viewport, see `footerCapVar`), so the actions and the "Hide details" control never leave the screen.
 // From 640px the row aligns to its bottom edge: a centred overflow would be unreachable.
-export const footerExpandedClass = 'sm:h-auto sm:min-h-(--rop-object-page-footer-height) sm:items-end sm:pb-2.5';
+export const footerExpandedClass = 'sm:h-auto sm:min-h-(--rop-object-page-footer-height) sm:items-end sm:py-2.5';
 export const footerCapVar = '--rop-object-page-footer-cap';
 // The message row. Below 640px it takes no height without a message: the bar grows upward when one arrives (the
 // content being read does not move; the bottom gap follows the bar), with the details control (2rem) under the text.
 // From 640px the 3.5rem footer row already holds two lines, with the control beside the text.
 export const footerMessageClass = 'flex min-w-0 flex-col sm:h-auto sm:flex-1 sm:flex-row sm:items-center sm:gap-2';
-export const footerMessageExpandedClass = 'flex h-auto min-w-0 flex-col py-2 sm:flex-1 sm:flex-row sm:items-end sm:gap-2';
+export const footerMessageExpandedClass = 'flex h-auto min-w-0 flex-col py-2 sm:flex-1 sm:py-0 sm:flex-row sm:items-end sm:gap-2';
 // The live region inside the row: the icon, the tone name and the text, never the "Show details" control (a
 // sibling), so the control is not announced as part of the message.
 export const footerStatusClass = 'flex min-w-0 items-center gap-2 sm:h-auto sm:flex-1';
@@ -74,7 +76,9 @@ export const footerStatusErrorExpandedClass = 'flex min-w-0 items-start gap-2 sm
 // The control sits under the text below 640px (a column beside it would squeeze the message to four words per line).
 // On a coarse pointer its hit area is 44px tall (a pseudo-element: the 2rem row does not grow).
 export const footerDetailsButtonClass =
-  "mt-2 shrink-0 -ms-2.5 self-start sm:ms-0 sm:mt-0 sm:self-auto pointer-coarse:relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-2 pointer-coarse:after:content-['']";
+  "mt-2 mb-1.5 sm:mb-0 shrink-0 -ms-2.5 self-start sm:ms-0 sm:mt-0 sm:self-auto pointer-coarse:relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-top-2 pointer-coarse:after:-bottom-1.5 pointer-coarse:after:content-['']";
+// Open, from 640px: the control shares the bottom edge of the actions, and is centred on them (their buttons are 4px taller).
+export const footerDetailsButtonOpenClass = 'sm:mb-0.5';
 export const footerActionsClass =
   'grid h-(--rop-object-page-footer-height) shrink-0 auto-cols-fr grid-flow-col items-center gap-2 [&>*]:min-w-0 ' +
   'sm:flex sm:h-auto sm:shrink-0 sm:justify-end';
@@ -88,8 +92,8 @@ export const footerErrorClampClass = 'line-clamp-2';
 // Expanded: the text scrolls inside this box (a focus stop, so the keyboard can scroll it). The room is the cap minus
 // what stays around it: below 640px the actions row, the control row and the paddings; from 640px the paddings.
 export const footerErrorScrollClass =
-  'overflow-y-auto max-h-[max(2.5rem,calc(var(--rop-object-page-footer-cap,40dvh)_-_8rem))] ' +
-  'sm:max-h-[max(2.5rem,calc(var(--rop-object-page-footer-cap,40dvh)_-_1.625rem_-_1px))]';
+  'overflow-y-auto max-h-[max(2.5rem,calc(var(--rop-object-page-footer-cap,40dvh)_-_8.5rem))] ' +
+  'sm:max-h-[max(2.5rem,calc(var(--rop-object-page-footer-cap,40dvh)_-_1.25rem_-_1px))]';
 export const footerToneIconClass = {
   info: 'text-rop-info',
   success: 'text-rop-success',
