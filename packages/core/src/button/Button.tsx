@@ -34,9 +34,13 @@ const BASE =
   'rounded-rop-md border border-transparent text-center no-underline font-rop-sans font-[500] [overflow-wrap:anywhere] ' +
   'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-2 ' +
   'disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
-// Unavailable with a reason. Forced colours: an `aria-disabled` control gets no system "disabled" colour of its own
-// (only `:disabled` does), so it is given one.
-const UNAVAILABLE = 'forced-colors:border-[GrayText] forced-colors:text-[GrayText]';
+// Unavailable with a reason: the button is a focus stop, so its focus indicator must stay at full strength (WCAG 2.4.7,
+// 1.4.11). No opacity on the box (it would fade the focus indicator too): neutral colours of their own, whatever the
+// variant, with the label at 5:1 on its background (muted text on the subtle surface). Forced colours: an
+// `aria-disabled` control gets no system "disabled" colour of its own (only `:disabled` does), so it is given one.
+const UNAVAILABLE =
+  'aria-disabled:opacity-100 border-rop-border-subtle bg-rop-surface-subtle text-rop-text-muted ' +
+  'forced-colors:border-[GrayText] forced-colors:text-[GrayText]';
 
 // The ghost variant and the `icon-xs` size are also read on their own, by `ghostIconXsButtonClass`.
 const GHOST =

@@ -154,6 +154,10 @@ const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),' +
   'textarea:not([disabled]),summary,[contenteditable]:not([contenteditable="false"]),[tabindex]:not([tabindex^="-"])';
 const LABEL ='min-w-0 truncate';
+// A tab unavailable with a reason is a focus stop: no opacity on the tab (it would fade its focus indicator), only on its
+// label, which stays at about 3.3:1 (the muted text at 75%): readable, and still lighter than an available tab, which
+// also has the not-allowed cursor and no hover.
+const TRIGGER_UNAVAILABLE = 'data-[disabled]:opacity-100 [&>span]:opacity-75';
 // Horizontal list only: a positioning box around the tablist, so the edge indicators are not
 // children of `role="tablist"` (which may only own tabs).
 // `isolate`: the indicators' sticky-level layer stays local to this box.
@@ -525,7 +529,7 @@ export const TabsTrigger = /* @__PURE__ */ forwardRef<HTMLButtonElement, TabsTri
         onFocus={handleFocus}
         onMouseDown={handleMouseDown}
         onKeyDown={handleKeyDown}
-        className={cn(TRIGGER, className)}
+        className={cn(TRIGGER, unavailable && TRIGGER_UNAVAILABLE, className)}
       >
         {explained ? <ExplainedTab reason={reason} render={tab} /> : tab()}
       </RadixTabs.Trigger>

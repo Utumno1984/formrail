@@ -470,8 +470,14 @@ const ITEM_DANGER =
 // Unavailable with a reason. The content is dimmed like a disabled item, the reason under it is not (it is text the
 // user must read: the full muted colour, AA on the item's backgrounds). Forced colours: the content in the system's
 // "disabled" colour, since the opacity alone would not set it apart there.
-const ITEM_UNAVAILABLE = 'cursor-not-allowed flex-wrap';
-const ITEM_UNAVAILABLE_CONTENT = 'flex min-w-0 items-center opacity-50 forced-colors:opacity-100 forced-colors:text-[GrayText]';
+// At most 20rem for the whole menu (the width of the reason's hint elsewhere): the item's content box is 20rem minus
+// its own padding (1.5rem) and the panel's padding and border (10px), so a long reason wraps instead of widening the
+// menu. On the item, not on the reason: the intrinsic width of a wrapping flex row is still the sum of its parts.
+const ITEM_UNAVAILABLE = 'cursor-not-allowed flex-wrap max-w-[calc(20rem-1.5rem-10px)]';
+// The content at 60%: about 4:1 for the default text, 3.1:1 for the danger one (the item is a stop of the arrow keys, so
+// its label must stay readable), still apart from an available item. The danger bar follows the same state.
+const ITEM_UNAVAILABLE_CONTENT = 'flex min-w-0 items-center opacity-60 forced-colors:opacity-100 forced-colors:text-[GrayText]';
+const ITEM_UNAVAILABLE_DANGER = 'before:opacity-60';
 const ITEM_REASON = 'basis-full text-start text-rop-caption text-rop-text-muted [overflow-wrap:anywhere]';
 
 /**
@@ -543,7 +549,7 @@ export const MenuItem = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMenu.I
           }
           onSelect?.(event);
         }}
-        className={cn(ITEM, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, className)}
+        className={cn(ITEM, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, unavailable && tone === 'danger' && ITEM_UNAVAILABLE_DANGER, className)}
       >
         {unavailable ? (
           <UnavailableContent reasonId={reasonId} reason={reason}>
@@ -698,7 +704,7 @@ export const MenuLinkItem = /* @__PURE__ */ forwardRef<HTMLAnchorElement, MenuLi
             if (event.defaultPrevented || disabled || event.button !== 1 || !hasNavigableHref(href)) return;
             setOpen(false);
           }}
-          className={cn(ITEM, ITEM_LINK, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, className)}
+          className={cn(ITEM, ITEM_LINK, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, unavailable && tone === 'danger' && ITEM_UNAVAILABLE_DANGER, className)}
         >
           {unavailable ? (
             <UnavailableContent reasonId={reasonId} reason={reason}>

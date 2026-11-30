@@ -32,6 +32,14 @@ describe('placeHint', () => {
     expect(placed.top).toBe(HINT_MARGIN);
   });
 
+  it('a control wider than the hint: at the start of its content (its padding), on the right in RTL', () => {
+    const wide = anchorAt(100, 20, 40, 300);
+    expect(placeHint(wide, size, viewport, { inset: 12, rtl: false }).left).toBe(32);
+    expect(placeHint(wide, size, viewport, { inset: 12, rtl: true }).left).toBe(20 + 300 - 12 - 100);
+    // As wide as the hint, or narrower: centred.
+    expect(placeHint(anchorAt(100, 20, 40, 100), size, viewport, { inset: 12, rtl: false }).left).toBe(20);
+  });
+
   it('kept inside the viewport on the inline axis, at both edges', () => {
     expect(placeHint(anchorAt(100, 0, 30, 20), size, viewport).left).toBe(HINT_MARGIN);
     expect(placeHint(anchorAt(100, 390, 30, 10), size, viewport).left).toBe(400 - HINT_MARGIN - 100);

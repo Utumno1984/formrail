@@ -217,13 +217,15 @@ function InlineRowAction({ action, label }: { action: ListReportRowAction; label
           aria-label={label}
           aria-disabled={disabled ? true : undefined}
           aria-describedby={reason === undefined ? undefined : reasonId}
-          className={cn(action.tone === 'danger' && rowActionsInlineDangerClass)}
+          // With a reason the button is a focus stop: its focus indicator stays at full strength (no opacity on the button), the icon
+          // is dimmed instead (75%: 3:1 or more for the icon colours).
+          className={cn(action.tone === 'danger' && rowActionsInlineDangerClass, reason !== undefined && 'aria-disabled:opacity-100')}
           // Enter and Space on a `<button>` are a click: one path for pointer and keyboard.
           onClick={() => {
             if (!disabled) onSelect(context);
           }}
         >
-          <span aria-hidden="true" className={rowActionsInlineIconClass}>
+          <span aria-hidden="true" className={cn(rowActionsInlineIconClass, reason !== undefined && 'opacity-75')}>
             {action.icon}
           </span>
           {reason === undefined ? null : <ReasonDescription id={reasonId}>{reason}</ReasonDescription>}

@@ -64,14 +64,24 @@ export interface HintPlacement {
   side: 'top' | 'bottom';
 }
 
+/** Where the content of the control starts: its padding on the inline-start side, and the writing direction. */
+export interface HintStart {
+  inset: number;
+  rtl: boolean;
+}
+
 /**
- * Where the hint goes, in viewport coordinates: centred on the control, above it, below it when it does not fit
- * above but fits below (or when there is more room below), then kept `margin` px inside the viewport on both axes.
+ * Where the hint goes, in viewport coordinates: above the control, below it when it does not fit above but fits
+ * below (or when there is more room below), then kept `margin` px inside the viewport on both axes. Along the line:
+ * centred on a control narrower than the hint; on a wider one (an accordion trigger, a full-width button), at the
+ * start of its content (`start`: its inline-start padding, on the right in RTL), so the hint stays by the label
+ * instead of floating in the middle of the control.
  */
 export function placeHint(
   anchor: { top: number; bottom: number; left: number; width: number },
   size: { width: number; height: number },
   viewport: { width: number; height: number },
+  start: HintStart = { inset: 0, rtl: false },
   gap: number = HINT_GAP,
   margin: number = HINT_MARGIN,
 ): HintPlacement {
@@ -83,7 +93,15 @@ export function placeHint(
   const clamp = (value: number, room: number, extent: number) => Math.max(margin, Math.min(value, room - margin - extent));
   return {
     top: clamp(side === 'top' ? above : below, viewport.height, size.height),
-    left: clamp(anchor.left + anchor.width / 2 - size.width / 2, viewport.width, size.width),
+    left: clamp(
+      anchor.width <= size.width
+        ? anchor.left + anchor.width / 2 - size.width / 2
+        : start.rtl
+          ? anchor.left + anchor.width - start.inset - size.width
+          : anchor.left + start.inset,
+      viewport.width,
+      size.width,
+    ),
     side,
   };
 }
@@ -140,10 +158,14 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
     if (!el || !anchor) return;
     const rect = anchor.getBoundingClientRect();
     const root = document.documentElement;
+    const style = getComputedStyle(anchor);
+    const rtl = style.direction === 'rtl';
+    const inset = parseFloat(rtl ? style.paddingRight : style.paddingLeft) || 0;
     const { top, left, side } = placeHint(
       rect,
       { width: el.offsetWidth, height: el.offsetHeight },
       { width: root.clientWidth, height: root.clientHeight },
+      { inset, rtl },
     );
     el.style.top = `${top}px`;
     el.style.left = `${left}px`;

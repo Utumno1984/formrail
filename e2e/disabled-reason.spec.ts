@@ -248,6 +248,153 @@ test.describe('disabledReason (#775)', () => {
   });
 });
 
+/** WCAG contrast ratio of two `rgb` colours. */
+function contrast(a: [number, number, number], b: [number, number, number]): number {
+  const lum = (c: [number, number, number]) =>
+    c
+      .map((v) => v / 255)
+      .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+  const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m) as [number, number];
+  return (x + 0.05) / (y + 0.05);
+}
+
+/**
+ * How a node is painted on white: its text colour (or its `::before` background), with its alpha and the opacity of the
+ * node and of every ancestor (opacity multiplies down the tree and fades whatever the node paints, its outline
+ * included); plus its computed outline and its own effective opacity.
+ */
+const painted = (locator: Locator, what: 'color' | 'before' = 'color') =>
+  locator.evaluate((el, which) => {
+    let opacity = 1;
+    for (let n: Element | null = el; n; n = n.parentElement) opacity *= Number(getComputedStyle(n).opacity);
+    const style = getComputedStyle(el, which === 'before' ? '::before' : null);
+    const source = which === 'before' ? style.backgroundColor : style.color;
+    const [r = 0, g = 0, b = 0, a = 1] = (source.match(/[\d.]+/g) ?? []).map(Number);
+    const own = which === 'before' ? opacity * Number(style.opacity) : opacity;
+    const mix = (v: number) => Math.round(v * a * own + 255 * (1 - a * own));
+    const outer = getComputedStyle(el);
+    return {
+      rgb: [mix(r), mix(g), mix(b)] as [number, number, number],
+      opacity,
+      outlineColor: outer.outlineColor,
+      outlineWidth: outer.outlineWidth,
+      outlineStyle: outer.outlineStyle,
+    };
+  }, what);
+
+const rgbOf = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number) as [number, number, number];
+const WHITE: [number, number, number] = [255, 255, 255];
+
+test.describe('disabledReason: a focus stop at full strength (#775)', () => {
+  test('the focus ring of an unavailable Button, Tab and Accordion trigger is the one of an available control, at 3:1 or more', async ({
+    page,
+  }) => {
+    const cases: { story: string; unavailable: (p: Page) => Locator; available: (p: Page) => Locator; reach: (p: Page) => Promise<void> }[] = [
+      {
+        story: BUTTON,
+        unavailable: exportButton,
+        available: (p) => p.getByRole('button', { name: 'Select all' }),
+        reach: async (p) => p.keyboard.press('Tab'),
+      },
+      {
+        story: TABS,
+        unavailable: (p) => p.getByRole('tab', { name: 'Details' }),
+        available: (p) => p.getByRole('tab', { name: 'Overview' }),
+        reach: async (p) => p.keyboard.press('ArrowRight'),
+      },
+      {
+        story: ACCORDION,
+        unavailable: (p) => p.getByRole('button', { name: 'Shipping' }),
+        available: (p) => p.getByRole('button', { name: 'Invoice details' }),
+        reach: async (p) => p.keyboard.press('ArrowDown'),
+      },
+    ];
+    for (const { story, unavailable, available, reach } of cases) {
+      await gotoStory(page, story);
+      await page.mouse.click(700, 600);
+      // The available control, reached from the keyboard (Tab from the page): the reference ring.
+      await page.keyboard.press('Tab');
+      await expect(available(page)).toBeFocused();
+      const reference = await painted(available(page));
+      await reach(page);
+      await expect(unavailable(page)).toBeFocused();
+      const ring = await painted(unavailable(page));
+      expect(ring.opacity, story).toBe(1);
+      expect(ring.outlineStyle, story).toBe('solid');
+      expect(ring.outlineWidth, story).toBe(reference.outlineWidth);
+      expect(ring.outlineColor, story).toBe(reference.outlineColor);
+      expect(contrast(rgbOf(ring.outlineColor), WHITE), story).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  test('the label of an unavailable control reads at 3:1 or more, and differs from an available one', async ({ page }) => {
+    const label = async (locator: Locator) => (await painted(locator)).rgb;
+    await gotoStory(page, BUTTON);
+    const background = rgbOf(await exportButton(page).evaluate((el) => getComputedStyle(el).backgroundColor));
+    expect(contrast(await label(exportButton(page)), background)).toBeGreaterThanOrEqual(4.5);
+
+    await gotoStory(page, TABS);
+    const details = await label(page.getByRole('tab', { name: 'Details' }).locator('span').first());
+    const attachments = await label(page.getByRole('tab', { name: 'Attachments' }).locator('span').first());
+    expect(contrast(details, WHITE)).toBeGreaterThanOrEqual(3);
+    expect(details).not.toEqual(attachments);
+
+    await gotoStory(page, ACCORDION);
+    const shipping = await label(page.getByRole('button', { name: 'Shipping' }).locator('span').first());
+    const billing = await label(page.getByRole('button', { name: 'Billing' }).locator('span').first());
+    expect(contrast(shipping, WHITE)).toBeGreaterThanOrEqual(3);
+    expect(shipping).not.toEqual(billing);
+
+    await gotoStory(page, MENU_LINKS_OPEN);
+    const content = page.getByRole('menuitem', { name: 'Billing' }).locator('[data-rop-menu-item-content]');
+    expect(contrast(await label(content), WHITE)).toBeGreaterThanOrEqual(3);
+  });
+
+  test('an unavailable danger item: its bar follows the dimmed state of its label', async ({ page }) => {
+    await expectPlayToPass(page, ROW_ACTIONS_REASON);
+    const item = page.getByRole('menuitem', { name: 'Delete…' });
+    const bar = await painted(item, 'before');
+    const text = await painted(item.locator('[data-rop-menu-item-content]'));
+    // Faded like the label, not at the full red of an available danger item.
+    expect(bar.rgb).not.toEqual([210, 10, 10]);
+    expect(Math.abs(bar.rgb[1] - text.rgb[1])).toBeLessThanOrEqual(2);
+  });
+
+  test('a wide Accordion trigger: the hint starts at the label, not in the middle of the trigger', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await gotoStory(page, ACCORDION);
+    const shipping = page.getByRole('button', { name: 'Shipping' });
+    await expect(tooltip(page)).toHaveText(SHIPPING_REASON);
+    const [hint, trigger, labelBox] = [
+      (await tooltip(page).boundingBox())!,
+      (await shipping.boundingBox())!,
+      (await shipping.locator('span').first().boundingBox())!,
+    ];
+    expect(trigger.width).toBeGreaterThan(hint.width);
+    expect(Math.abs(hint.x - labelBox.x)).toBeLessThanOrEqual(1);
+  });
+
+  test('a long reason in a menu wraps: the menu stays within 20rem and inside the viewport', async ({ page }) => {
+    // Letters and spaces only: Storybook drops an arg from the URL that holds other characters.
+    const long = 'Only orders that have been fully paid and delivered and then checked by the warehouse team can be archived from this list';
+    expect(long.length).toBeGreaterThanOrEqual(110);
+    for (const width of [375, 1280]) {
+      await page.setViewportSize({ width, height: 720 });
+      await gotoStory(page, MENU, `disabledReason:${long}`);
+      await page.getByRole('button', { name: 'More actions' }).click();
+      const menu = page.getByRole('menu');
+      await expect(menu).toBeVisible();
+      const reason = page.getByRole('menuitem', { name: 'Archive' }).getByText(long);
+      const [menuBox, reasonBox] = [(await menu.boundingBox())!, (await reason.boundingBox())!];
+      expect(menuBox.width).toBeLessThanOrEqual(320 + 1);
+      await expect(menu).toBeInViewport({ ratio: 1 });
+      const lineHeight = await reason.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+      expect(reasonBox.height).toBeGreaterThan(lineHeight * 1.5);
+    }
+  });
+});
+
 test.describe('disabledReason on touch (#775)', () => {
   // A phone profile at 375 px: no hover, no keyboard focus. `defaultBrowserType` cannot be set in a describe.
   // eslint-disable-next-line @typescript-eslint/no-unused-vars

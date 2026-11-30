@@ -31,8 +31,9 @@ export const DISCLOSURE_TRIGGER =
   'px-3 py-3 text-start font-rop-sans text-rop-body font-medium text-rop-text ' +
   'not-disabled:not-data-[rop-unavailable]:rop-hover:bg-rop-surface-subtle ' +
   'disabled:cursor-not-allowed disabled:opacity-50 ' +
-  // An accordion item unavailable with a reason: `aria-disabled`, still focusable, looks disabled.
-  'data-[rop-unavailable]:cursor-not-allowed data-[rop-unavailable]:opacity-50 forced-colors:data-[rop-unavailable]:text-[GrayText] ' +
+  // An accordion item unavailable with a reason: `aria-disabled`, still focusable, looks disabled. A focus stop: the
+  // opacity is on the content (the label at about 4:1, the chevron), never on the trigger, whose focus indicator stays at full strength.
+  'data-[rop-unavailable]:cursor-not-allowed data-[rop-unavailable]:[&>*]:opacity-60 forced-colors:data-[rop-unavailable]:text-[GrayText] ' +
   // Drawn inside the box: never clipped by an ancestor with `overflow: hidden`.
   'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:-outline-offset-2';
 export const DISCLOSURE_LABEL = 'min-w-0 break-words';
