@@ -33,7 +33,6 @@ import {
   footerHiddenClass,
   footerPanelBodyClass,
   footerPanelClass,
-  footerPanelSheetClass,
   footerMessageClass,
   footerStatusClass,
   footerStatusErrorClass,
@@ -395,9 +394,9 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
           </Popover.Root>
         ) : null}
       </div>
-      {/* Below 640px: a bottom sheet (the existing one, anchored to the bottom edge by its classes). */}
+      {/* Below 640px: a bottom sheet. */}
       <Sheet open={panelOpen && !wide && isError} onOpenChange={setPanelOpen}>
-        <SheetContent side="right" size="lg" returnFocusRef={returnFocusRef} className={footerPanelSheetClass}>
+        <SheetContent side="bottom" returnFocusRef={returnFocusRef}>
           <SheetHeader>
             <SheetTitle>{detailsTitle}</SheetTitle>
           </SheetHeader>

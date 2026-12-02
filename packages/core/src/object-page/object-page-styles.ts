@@ -154,8 +154,3 @@ export const footerPanelClass =
 export const footerPanelBodyClass =
   'min-h-0 flex-1 overflow-y-auto px-4 py-2 [overflow-wrap:anywhere] focus-visible:[outline:2px_solid_var(--color-rop-primary)] ' +
   'focus-visible:[outline-offset:-2px]';
-// Below 640px the existing Sheet, anchored to the bottom edge of the visual viewport (the keyboard's height is the
-// distance from the layout viewport's bottom) and sliding up from it, as tall as its text up to 80% of the visual viewport.
-export const footerPanelSheetClass =
-  'inset-x-0 w-full max-w-full top-auto bottom-[calc(100dvh-var(--rop-vv-top)-var(--rop-vv-h))] h-auto ' +
-  'max-h-[calc(var(--rop-vv-h)*0.8)] rounded-t-rop-lg [--rop-modal-from-translate:0_100%] [box-shadow:0_-10px_30px_rgb(0_0_0/0.25)]';

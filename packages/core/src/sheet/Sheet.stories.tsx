@@ -22,7 +22,7 @@ import {
   type SheetSize,
 } from './Sheet';
 
-const SIDES: SheetSide[] = ['right', 'left'];
+const SIDES: SheetSide[] = ['right', 'left', 'bottom'];
 const SIZES: SheetSize[] = ['sm', 'md', 'lg'];
 
 interface DemoArgs {
@@ -138,10 +138,15 @@ export const Playground: Story = {
     await expect(args.onOpenChange).toHaveBeenLastCalledWith(true);
     await settleMotion(); // measure the final state, not a frame of the slide-in
     const box = sheet.getBoundingClientRect();
-    await expect(box.top).toBe(0);
-    await expect(box.height).toBe(window.innerHeight);
-    if (args.side === 'right') await expect(box.right).toBe(window.innerWidth);
-    else await expect(box.left).toBe(0);
+    if (args.side === 'bottom') {
+      await expect(box.bottom).toBe(window.innerHeight);
+      await expect(box.width).toBe(window.innerWidth);
+    } else {
+      await expect(box.top).toBe(0);
+      await expect(box.height).toBe(window.innerHeight);
+      if (args.side === 'right') await expect(box.right).toBe(window.innerWidth);
+      else await expect(box.left).toBe(0);
+    }
     for (let i = 0; i < 6; i += 1) {
       await userEvent.tab();
       await expect(sheet).toContainElement(document.activeElement as HTMLElement);
@@ -177,12 +182,15 @@ const playOpen: Story['play'] = async ({ args }) => {
   await settleMotion();
   const box = sheet.getBoundingClientRect();
   await expect(box.width).toBeLessThanOrEqual(window.innerWidth);
-  if (args.side === 'right') await expect(box.right).toBe(window.innerWidth);
+  if (args.side === 'bottom') await expect(box.bottom).toBe(window.innerHeight);
+  else if (args.side === 'right') await expect(box.right).toBe(window.innerWidth);
   else await expect(box.left).toBe(0);
 };
 
 /** Attached to the left edge, shown open (the right edge is the default: see the size stories). */
 export const Left: Story = { tags: ['visual'], args: { side: 'left' }, render: renderOpen, play: playOpen };
+/** Attached to the bottom edge across the whole width (a bottom sheet); `size` is its maximum height. */
+export const Bottom: Story = { tags: ['visual'], args: { side: 'bottom' }, render: renderOpen, play: playOpen };
 /** `sm`: 352px wide at desktop width. */
 export const SizeSm: Story = { tags: ['visual'], args: { size: 'sm' }, render: renderOpen, play: playOpen };
 /** `md` (default), on the right edge (default): 480px. */

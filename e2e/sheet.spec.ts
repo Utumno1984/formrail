@@ -26,6 +26,7 @@ test.describe('Overlays/Sheet: stories play', () => {
   for (const name of [
     'playground',
     'left',
+    'bottom',
     'size-sm',
     'size-md',
     'size-lg',
@@ -596,3 +597,26 @@ for (const viewport of PHONES) {
     });
   });
 }
+
+test.describe('Overlays/Sheet: side="bottom" at 375px', () => {
+  test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
+
+  test('opens across the whole width at the bottom, capped to the viewport; focus inside; Escape returns it; no overflow', async ({ page }) => {
+    await gotoStory(page, STORY('playground'), 'side:bottom');
+    const trigger = page.getByRole('button', { name: 'Open', exact: true });
+    await trigger.click();
+    const sheet = sheetOf(page);
+    await expect(sheet).toBeVisible();
+    await settleMotion(page);
+    const box = (await sheet.boundingBox())!;
+    expect(box.x).toBe(0);
+    expect(box.width).toBe(375);
+    expect(Math.round(box.y + box.height)).toBe(667);
+    expect(box.height).toBeLessThanOrEqual(667 * 0.7 + 1);
+    expect(await sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await expectNoHorizontalOverflow(page.locator('#storybook-root'));
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  });
+});
