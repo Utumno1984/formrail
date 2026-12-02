@@ -69,7 +69,7 @@ const decorators: Decorator[] = [(Story) => <ToastProvider>{Story()}</ToastProvi
 
 const PAGE: CSSProperties = {
   padding: 24,
-  fontFamily: 'system-ui, sans-serif',
+  fontFamily: 'var(--font-rop-sans)',
   fontSize: 14,
   minHeight: 360,
   boxSizing: 'border-box',

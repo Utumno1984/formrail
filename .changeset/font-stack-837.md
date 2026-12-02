@@ -1,0 +1,5 @@
+---
+'@formrail/core': patch
+---
+
+`--font-rop-sans` no longer starts with `system-ui`; it names the platform UI fonts explicitly (`-apple-system`, `BlinkMacSystemFont`, `Segoe UI`, `Roboto`, `Noto Sans`, `Helvetica Neue`, `Arial`, `Liberation Sans`). macOS, iOS, Windows and Android keep the font they use today. Visible change on systems where `system-ui` was a CJK font (a Chinese or Japanese display language, some Linux set-ups): Latin text is now drawn with a Latin face, so the ellipsis in labels such as "Delete…" sits on the baseline with normal spacing. No font file is shipped.
