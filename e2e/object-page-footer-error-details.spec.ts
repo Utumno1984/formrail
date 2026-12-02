@@ -93,6 +93,11 @@ test.describe('"Show details" on a phone', () => {
     await expectPlayToPass(page, 'floorplans-object-page-footer--long-error');
   });
 
+  test('the visual stories open their panel (realistic and very long message)', async ({ page }) => {
+    await expectPlayToPass(page, 'floorplans-object-page-footer--long-error-panel');
+    await expectPlayToPass(page, 'floorplans-object-page-footer--long-error-panel-very-long');
+  });
+
   test('shows only when the text is really clamped', async ({ page }) => {
     await open(page, MESSAGES.short);
     await expect(page.getByRole('button', { name: 'Show details' })).toHaveCount(0);
@@ -102,7 +107,8 @@ test.describe('"Show details" on a phone', () => {
 
   test('tap, Enter and Space open the panel with the aria state; Escape returns the focus; the bar never changes', async ({ page }) => {
     await open(page, MESSAGES.long);
-    const show = page.getByRole('button', { name: 'Show details' });
+    // By attribute: while the sheet is open the page behind it is out of the accessibility tree.
+    const show = page.locator('[data-object-page-footer-details]');
     await expect(show).toHaveAttribute('aria-haspopup', 'dialog');
     await expect(show).toHaveAttribute('aria-expanded', 'false');
     await expect(show).not.toHaveAttribute('aria-controls', /.*/);

@@ -206,6 +206,8 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const vvHeight = useVisualViewportHeight(panelOpen && wide);
+  // The popover sits above the whole bar: the distance from the control to the bar's top edge, plus a gap.
+  const [panelOffset, setPanelOffset] = useState(8);
 
   useIsoLayoutEffect(() => {
     if (!textEl || !isError) return;
@@ -341,7 +343,12 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
                 data-object-page-footer-details=""
                 onFocus={() => (buttonFocused.current = true)}
                 onBlur={() => (buttonFocused.current = false)}
-                onClick={() => setPanelOpen((v) => !v)}
+                onClick={() => {
+                  const bar = barRef.current?.getBoundingClientRect();
+                  const control = buttonRef.current?.getBoundingClientRect();
+                  if (bar && control) setPanelOffset(Math.max(0, control.top - bar.top) + 8);
+                  setPanelOpen((v) => !v);
+                }}
               >
                 {showDetailsLabel}
               </Button>
@@ -354,7 +361,7 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
                   aria-labelledby={titleId}
                   side="top"
                   align="start"
-                  sideOffset={8}
+                  sideOffset={panelOffset}
                   collisionPadding={8}
                   // The focus goes to the text (a scroll box the keyboard reaches); `useReturnFocus` gives it back.
                   onOpenAutoFocus={(event) => {

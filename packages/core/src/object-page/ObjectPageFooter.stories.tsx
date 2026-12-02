@@ -265,11 +265,12 @@ export const LongError: Story = {
     await userEvent.click(show);
     await expect(show).toHaveAttribute('aria-expanded', 'true');
     const panel = await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: 'Error details' });
-    await expect(within(panel).getByText(args.message as string)).toBeVisible();
+    await waitFor(() => expect(within(panel).getByText(args.message as string)).toBeVisible());
     // The bar did not change.
     await expect(footer.getBoundingClientRect().height).toBe(resting);
     await userEvent.click(within(panel).getByRole('button', { name: 'Close' }));
-    await expect(show).toHaveFocus();
+    // The focus comes back in the next frame (after the exit animation).
+    await waitFor(() => expect(show).toHaveFocus());
     await expect(show).toHaveAttribute('aria-expanded', 'false');
     // Leave the story at rest (no focus ring on the control) for the visual baseline.
     show.blur();
@@ -288,7 +289,7 @@ const openPanel = async (canvasElement: HTMLElement) => {
   const show = await canvas.findByRole('button', { name: 'Show details' });
   await userEvent.click(show);
   const panel = await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: 'Error details' });
-  await expect(within(panel).getByRole('button', { name: 'Close' })).toBeVisible();
+  await waitFor(() => expect(within(panel).getByRole('button', { name: 'Close' })).toBeVisible());
   return panel;
 };
 
@@ -302,7 +303,7 @@ export const LongErrorPanel: Story = {
   render: renderLongError,
   play: async ({ canvasElement }) => {
     const panel = await openPanel(canvasElement);
-    await expect(within(panel).getByText(REALISTIC_MESSAGE)).toBeVisible();
+    await waitFor(() => expect(within(panel).getByText(REALISTIC_MESSAGE)).toBeVisible());
   },
 };
 
