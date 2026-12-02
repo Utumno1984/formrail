@@ -474,9 +474,11 @@ const ITEM_DANGER =
 // its own padding (1.5rem) and the panel's padding and border (10px), so a long reason wraps instead of widening the
 // menu. On the item, not on the reason: the intrinsic width of a wrapping flex row is still the sum of its parts.
 const ITEM_UNAVAILABLE = 'cursor-not-allowed flex-wrap max-w-[calc(20rem-1.5rem-10px)]';
-// The content at 60%: about 4:1 for the default text, 3.1:1 for the danger one (the item is a stop of the arrow keys, so
-// its label must stay readable), still apart from an available item. The danger bar follows the same state.
-const ITEM_UNAVAILABLE_CONTENT = 'flex min-w-0 items-center opacity-60 forced-colors:opacity-100 forced-colors:text-[GrayText]';
+// The content in the muted text colour (5.5:1), also for a danger item: the item is a stop of the arrow keys, so its
+// label must stay readable, and it stays apart from an available item (dark or red text). The reason under it uses the
+// same token, so the action's name is never lighter than its explanation (the name leads, the smaller reason follows).
+// The danger bar is dimmed with the state.
+const ITEM_UNAVAILABLE_CONTENT = 'flex min-w-0 items-center text-rop-text-muted forced-colors:text-[GrayText]';
 const ITEM_UNAVAILABLE_DANGER = 'before:opacity-60';
 const ITEM_REASON = 'basis-full text-start text-rop-caption text-rop-text-muted [overflow-wrap:anywhere]';
 

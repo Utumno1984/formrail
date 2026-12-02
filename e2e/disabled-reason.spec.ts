@@ -249,13 +249,15 @@ test.describe('disabledReason (#775)', () => {
 });
 
 /** WCAG contrast ratio of two `rgb` colours. */
+/** WCAG relative luminance of an `rgb` colour (0: black, 1: white). */
+const luminance = (c: [number, number, number]) =>
+  c
+    .map((v) => v / 255)
+    .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+
 function contrast(a: [number, number, number], b: [number, number, number]): number {
-  const lum = (c: [number, number, number]) =>
-    c
-      .map((v) => v / 255)
-      .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
-      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
-  const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m) as [number, number];
+  const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m) as [number, number];
   return (x + 0.05) / (y + 0.05);
 }
 
@@ -346,19 +348,30 @@ test.describe('disabledReason: a focus stop at full strength (#775)', () => {
     expect(contrast(shipping, WHITE)).toBeGreaterThanOrEqual(3);
     expect(shipping).not.toEqual(billing);
 
+    // Menu items, and the row action's menu item (a danger one): the name and the reason both at 3:1 or more, and the
+    // name never lighter than the smaller reason under it (the action leads, the explanation follows).
+    const nameAndReason = async (item: Locator) => {
+      const name = await label(item.locator('[data-rop-menu-item-content]'));
+      const reason = await label(item.locator('[data-rop-menu-item-reason]'));
+      expect(contrast(name, WHITE)).toBeGreaterThanOrEqual(3);
+      expect(contrast(reason, WHITE)).toBeGreaterThanOrEqual(3);
+      expect(luminance(name)).toBeLessThanOrEqual(luminance(reason));
+    };
     await gotoStory(page, MENU_LINKS_OPEN);
-    const content = page.getByRole('menuitem', { name: 'Billing' }).locator('[data-rop-menu-item-content]');
-    expect(contrast(await label(content), WHITE)).toBeGreaterThanOrEqual(3);
+    await nameAndReason(page.getByRole('menuitem', { name: 'Billing' }));
+    await gotoStory(page, MENU_OPEN);
+    await nameAndReason(page.getByRole('menuitem', { name: 'Archive' }));
+    await expectPlayToPass(page, ROW_ACTIONS_REASON);
+    await nameAndReason(page.getByRole('menuitem', { name: 'Delete…' }));
   });
 
   test('an unavailable danger item: its bar follows the dimmed state of its label', async ({ page }) => {
     await expectPlayToPass(page, ROW_ACTIONS_REASON);
     const item = page.getByRole('menuitem', { name: 'Delete…' });
     const bar = await painted(item, 'before');
-    const text = await painted(item.locator('[data-rop-menu-item-content]'));
-    // Faded like the label, not at the full red of an available danger item.
+    // Dimmed with the state, not at the full red of an available danger item (5.5:1 on white).
     expect(bar.rgb).not.toEqual([210, 10, 10]);
-    expect(Math.abs(bar.rgb[1] - text.rgb[1])).toBeLessThanOrEqual(2);
+    expect(contrast(bar.rgb, WHITE)).toBeLessThan(contrast([210, 10, 10], WHITE) - 1);
   });
 
   test('a wide Accordion trigger: the hint starts at the label, not in the middle of the trigger', async ({ page }) => {
