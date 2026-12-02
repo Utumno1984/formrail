@@ -234,10 +234,9 @@ function renderLongError(args: PlaygroundArgs) {
 }
 
 /**
- * A long save error: never truncated. It wraps onto two lines and, when it needs more, "Show details" shows the whole
- * text: in the bar (which grows upward) while it fits in 40% of the viewport, in a dialog when it does not. The footer
- * keeps its height otherwise. Change the text or the tone in the Controls: `info` and `success` stay on one
- * truncated line.
+ * A long save error: never truncated. It wraps onto two lines and, when it needs more, "Show details" opens the whole
+ * text in a panel (a popover above the control from 640px, a bottom sheet below) and the bar never grows. Change the
+ * text or the tone in the Controls: `info` and `success` stay on one truncated line.
  */
 export const LongError: Story = {
   tags: ['visual'],
@@ -261,31 +260,19 @@ export const LongError: Story = {
     }
     const footer = canvas.getByRole('region', { name: 'Save actions' });
     const resting = footer.getBoundingClientRect().height;
-    if (show.getAttribute('aria-haspopup') === 'dialog') {
-      // Too long for the bar: the whole message opens in a dialog, and the focus comes back to the control.
-      await userEvent.click(show);
-      const dialog = await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: 'Error details' });
-      await expect(within(dialog).getByText(args.message as string)).toBeVisible();
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
-      await expect(show).toHaveFocus();
-      show.blur();
-      return;
-    }
+    await expect(show).toHaveAttribute('aria-haspopup', 'dialog');
     await expect(show).toHaveAttribute('aria-expanded', 'false');
-    await expect(show).toHaveAttribute('aria-controls', text!.id);
     await userEvent.click(show);
-    const hide = canvas.getByRole('button', { name: 'Hide details' });
-    await expect(hide).toHaveAttribute('aria-expanded', 'true');
-    await expect(hide).toHaveFocus();
-    await expect(text!.scrollHeight).toBeLessThanOrEqual(text!.clientHeight + 1);
-    await expect(footer.getBoundingClientRect().height).toBeGreaterThan(resting);
-    await userEvent.click(hide);
-    const again = canvas.getByRole('button', { name: 'Show details' });
-    await expect(again).toHaveAttribute('aria-expanded', 'false');
-    await expect(again).toHaveFocus();
+    await expect(show).toHaveAttribute('aria-expanded', 'true');
+    const panel = await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: 'Error details' });
+    await expect(within(panel).getByText(args.message as string)).toBeVisible();
+    // The bar did not change.
     await expect(footer.getBoundingClientRect().height).toBe(resting);
+    await userEvent.click(within(panel).getByRole('button', { name: 'Close' }));
+    await expect(show).toHaveFocus();
+    await expect(show).toHaveAttribute('aria-expanded', 'false');
     // Leave the story at rest (no focus ring on the control) for the visual baseline.
-    again.blur();
+    show.blur();
   },
   render: renderLongError,
 };
@@ -296,40 +283,37 @@ const REALISTIC_MESSAGE =
   'If it keeps failing, contact the accounting team with the invoice number.';
 const VERY_LONG_MESSAGE = Array.from({ length: 60 }, (_, i) => `Check field ${i + 1} and send it again.`).join(' ');
 
+const openPanel = async (canvasElement: HTMLElement) => {
+  const canvas = within(canvasElement);
+  const show = await canvas.findByRole('button', { name: 'Show details' });
+  await userEvent.click(show);
+  const panel = await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: 'Error details' });
+  await expect(within(panel).getByRole('button', { name: 'Close' })).toBeVisible();
+  return panel;
+};
+
 /**
- * The details of a realistic error (four to six lines), open: the whole text in the bar, which has grown upward;
- * nothing is cut and nothing scrolls. Opened by its own `play`, so the visual baseline does not depend on `LongError`.
+ * The details panel with a realistic long error (four to six lines): the whole text, a Close action, over the bar
+ * (popover from 640px, bottom sheet below). Opened by its own `play`, so the baseline does not depend on `LongError`.
  */
-export const LongErrorExpanded: Story = {
+export const LongErrorPanel: Story = {
   tags: ['visual'],
   args: { visible: true, message: REALISTIC_MESSAGE },
   render: renderLongError,
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole('button', { name: 'Show details' }));
-    const hide = canvas.getByRole('button', { name: 'Hide details' });
-    await expect(hide).toHaveAttribute('aria-expanded', 'true');
-    // At rest for the baseline: no focus ring on the control.
-    hide.blur();
+    const panel = await openPanel(canvasElement);
+    await expect(within(panel).getByText(REALISTIC_MESSAGE)).toBeVisible();
   },
 };
 
-/**
- * A message too long for the bar (more than 40% of the viewport): "Show details" opens a dialog with the whole text,
- * which scrolls normally, and a Close action; the focus returns to the control on close.
- */
-export const LongErrorDialog: Story = {
+/** A very long error: the panel is capped to the visual viewport and the text scrolls inside it. */
+export const LongErrorPanelVeryLong: Story = {
   tags: ['visual'],
   args: { visible: true, message: VERY_LONG_MESSAGE },
   render: renderLongError,
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const show = await canvas.findByRole('button', { name: 'Show details' });
-    await expect(show).toHaveAttribute('aria-haspopup', 'dialog');
-    await userEvent.click(show);
-    const dialog = await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: 'Error details' });
-    await expect(within(dialog).getByText(VERY_LONG_MESSAGE)).toBeVisible();
-    await expect(within(dialog).getByRole('button', { name: 'Close' })).toBeVisible();
+    const panel = await openPanel(canvasElement);
+    await expect(within(panel).getByText(VERY_LONG_MESSAGE)).toBeInTheDocument();
   },
 };
 

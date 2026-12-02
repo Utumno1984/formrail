@@ -57,29 +57,20 @@ export const footerClass =
   // The region takes the focus by program when the details control goes away with no message left.
   'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:[outline-offset:-2px]';
 export const footerHiddenClass = 'invisible';
-// The details of an error message opened by the user (#789): the one exception to the reserved height. The footer
-// grows upward (it sits at the bottom of the page) to show the WHOLE text, never cut: only when the bar would pass
-// 40% of the visual viewport does the text go to a dialog instead (ObjectPageFooter.tsx).
-// From 640px the row aligns to its bottom edge: a centred overflow would be unreachable.
-export const footerExpandedClass = 'sm:h-auto sm:min-h-(--rop-object-page-footer-height) sm:items-end sm:py-2.5';
 // The message row. Below 640px it takes no height without a message: the bar grows upward when one arrives (the
 // content being read does not move; the bottom gap follows the bar), with the details control (2rem) under the text.
 // From 640px the 3.5rem footer row already holds two lines, with the control beside the text.
 export const footerMessageClass = 'flex min-w-0 flex-col sm:h-auto sm:flex-1 sm:flex-row sm:items-center sm:gap-2';
-export const footerMessageExpandedClass = 'flex h-auto min-w-0 flex-col pt-2 sm:flex-1 sm:py-0 sm:flex-row sm:items-end sm:gap-2';
 // The live region inside the row: the icon, the tone name and the text, never the "Show details" control (a
 // sibling), so the control is not announced as part of the message.
 export const footerStatusClass = 'flex min-w-0 items-center gap-2 sm:h-auto sm:flex-1';
 export const footerStatusErrorClass = 'flex min-w-0 items-start gap-2 sm:h-auto sm:flex-[0_1_auto]';
-export const footerStatusErrorExpandedClass = 'flex min-w-0 items-start gap-2 sm:flex-[0_1_auto]';
 // The control sits under the text below 640px (a column beside it would squeeze the message to four words per line).
 // On a coarse pointer its hit area is 44px tall (a pseudo-element: the 2rem row does not grow).
 export const footerDetailsButtonClass =
   // Phone: indented to the start of the text (the icon and its gap), 4px under it; the 44px band (30 + 5 + 9, from the padding box) sits
   // between the text and the actions row, covering neither.
   "mt-1 mb-[9px] ms-[calc(var(--icon-rop-md)+0.5rem-0.6875rem)] sm:mb-0 sm:ms-0 sm:mt-0 shrink-0 self-start sm:self-auto pointer-coarse:relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-top-[5px] pointer-coarse:after:-bottom-[9px] pointer-coarse:after:content-['']";
-// Open, from 640px: the control shares the bottom edge of the actions, and is centred on them (their buttons are 4px taller).
-export const footerDetailsButtonOpenClass = 'sm:mb-0.5';
 export const footerActionsClass =
   'grid h-(--rop-object-page-footer-height) shrink-0 auto-cols-fr grid-flow-col items-center gap-2 [&>*]:min-w-0 ' +
   'sm:flex sm:h-auto sm:shrink-0 sm:justify-end';
@@ -153,3 +144,18 @@ export const anchorBarLinkClass =
   'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:[outline-offset:-2px]';
 export const anchorBarLinkIdleClass = 'border-transparent text-rop-text-muted rop-hover:text-rop-text active:text-rop-text';
 export const anchorBarLinkActiveClass = 'border-rop-primary font-[600] text-rop-primary';
+
+// The panel with the whole message (#789). Popover from 640px: capped by the room around the control and by the visual
+// viewport (style); the text scrolls inside it. Radix Popover, as the other popovers of the system.
+export const footerPanelClass =
+  'flex w-[min(32rem,var(--radix-popover-content-available-width))] max-w-(--radix-popover-content-available-width) flex-col ' +
+  'overflow-hidden rounded-rop-md border border-rop-border bg-rop-surface font-rop-sans text-rop-body text-rop-text ' +
+  '[box-shadow:0_4px_16px_rgb(0_0_0/0.2)] motion-safe:data-[state=open]:animate-rop-overlay-in';
+export const footerPanelBodyClass =
+  'min-h-0 flex-1 overflow-y-auto px-4 py-2 [overflow-wrap:anywhere] focus-visible:[outline:2px_solid_var(--color-rop-primary)] ' +
+  'focus-visible:[outline-offset:-2px]';
+// Below 640px the existing Sheet, anchored to the bottom edge of the visual viewport (the keyboard's height is the
+// distance from the layout viewport's bottom) and sliding up from it, as tall as its text up to 80% of the visual viewport.
+export const footerPanelSheetClass =
+  'inset-x-0 w-full max-w-full top-auto bottom-[calc(100dvh-var(--rop-vv-top)-var(--rop-vv-h))] h-auto ' +
+  'max-h-[calc(var(--rop-vv-h)*0.8)] rounded-t-rop-lg [--rop-modal-from-translate:0_100%] [box-shadow:0_-10px_30px_rgb(0_0_0/0.25)]';

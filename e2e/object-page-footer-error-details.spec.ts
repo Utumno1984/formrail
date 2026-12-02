@@ -100,55 +100,31 @@ test.describe('"Show details" on a phone', () => {
     await expect(page.getByRole('button', { name: 'Show details' })).toBeVisible();
   });
 
-  test('tap, Enter and Space toggle the whole text, with the aria state and the focus on the button', async ({ page }) => {
+  test('tap, Enter and Space open the panel with the aria state; Escape returns the focus; the bar never changes', async ({ page }) => {
     await open(page, MESSAGES.long);
     const show = page.getByRole('button', { name: 'Show details' });
-    const textId = await page.locator(TEXT).getAttribute('id');
-    await expect(show).toHaveAttribute('aria-controls', textId!);
+    await expect(show).toHaveAttribute('aria-haspopup', 'dialog');
     await expect(show).toHaveAttribute('aria-expanded', 'false');
+    await expect(show).not.toHaveAttribute('aria-controls', /.*/);
+    const resting = await footerHeight(page);
 
     await show.tap();
-    const hide = page.getByRole('button', { name: 'Hide details' });
-    await expect(hide).toHaveAttribute('aria-expanded', 'true');
-    await expect(hide).toBeFocused();
-    expect(await page.locator(TEXT).evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+    const panel = page.getByRole('dialog', { name: 'Error details' });
+    await expect(panel).toBeVisible();
+    await expect(show).toHaveAttribute('aria-expanded', 'true');
+    expect(await panel.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    expect(await footerHeight(page)).toBe(resting);
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await expect(show).toBeFocused();
+    await expect(show).toHaveAttribute('aria-expanded', 'false');
 
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('button', { name: 'Show details' })).toBeFocused();
+    await expect(panel).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(show).toBeFocused();
     await page.keyboard.press('Space');
-    await expect(page.getByRole('button', { name: 'Hide details' })).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.getByRole('button', { name: 'Hide details' })).toBeFocused();
-  });
-
-  test('expanding grows the footer upward without moving the page behind it', async ({ page }) => {
-    await open(page, MESSAGES.long);
-    const scroller = page.locator(SCROLLER);
-    await scroller.evaluate((el) => (el.scrollTop = 120));
-    const probe = () =>
-      page.evaluate((sel) => {
-        const s = document.querySelector(sel)!;
-        const top = s.getBoundingClientRect().top;
-        const first = Array.from(s.querySelectorAll('*')).find(
-          (e) => e.getBoundingClientRect().top >= top && e.children.length === 0 && !!e.textContent,
-        )!;
-        return {
-          top: first.getBoundingClientRect().top,
-          scrollTop: s.scrollTop,
-          windowScroll: window.scrollY,
-          text: first.textContent,
-        };
-      }, SCROLLER);
-    const before = await probe();
-    const resting = await footerHeight(page);
-    await page.getByRole('button', { name: 'Show details' }).tap();
-    const after = await probe();
-    expect(await footerHeight(page)).toBeGreaterThan(resting);
-    expect(after.text).toBe(before.text);
-    expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(1);
-    expect(after.scrollTop).toBe(before.scrollTop);
-    expect(after.windowScroll).toBe(0);
-    const footerBox = (await page.locator(FOOTER).boundingBox())!;
-    expect(Math.abs(footerBox.y + footerBox.height - 667)).toBeLessThanOrEqual(1);
+    await expect(panel).toBeVisible();
   });
 
   test('with the text zoomed to 200% two lines are still shown and the control is reachable', async ({ page }) => {
@@ -178,106 +154,97 @@ test.describe('"Show details" on a phone', () => {
 test.describe('"Show details" on a desktop', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test('the footer keeps its height for a long message; a very long one gets the control and may grow on demand', async ({ page }) => {
+  test('the footer keeps its height for a long message and a very long one: the bar never grows', async ({ page }) => {
     await open(page, MESSAGES.none);
     const resting = await footerHeight(page);
     await open(page, MESSAGES.long);
     expect(await footerHeight(page)).toBe(resting);
-    await open(page, MESSAGES.medium);
-    await expect(page.getByRole('button', { name: 'Show details' })).toBeVisible();
-    expect(await footerHeight(page)).toBe(resting);
+    await open(page, MESSAGES.veryLong);
     await page.getByRole('button', { name: 'Show details' }).click();
-    expect(await footerHeight(page)).toBeGreaterThan(resting);
-    expect(await footerHeight(page)).toBeLessThanOrEqual(800 * 0.4 + 1);
+    await expect(page.getByRole('dialog')).toBeVisible();
+    expect(await footerHeight(page)).toBe(resting);
   });
 });
 
-// A message that does not fit under the cap (40% of the visual viewport) is never cut in the bar: "Show details" opens a
-// dialog with the whole text, scrolling normally, and the focus comes back to the control.
+// The panel with the whole message: a popover above the control from 640px, a bottom sheet below. Never cut, normal
+// scrolling, a Close action, the focus in and back out, inside the viewport.
 for (const [name, viewport] of [
   ['phone', { width: 375, height: 667 }],
   ['tablet', { width: 768, height: 700 }],
   ['desktop', { width: 1280, height: 800 }],
 ] as const) {
-  test.describe(`the whole message in a dialog (${name})`, () => {
-    test.use({ viewport, hasTouch: viewport.width < 800 });
-
-    test('opens with the focus inside, shows the text to its last word with no overflow, and Close and Escape return the focus', async ({ page }) => {
-      await open(page, MESSAGES.huge);
-      const show = page.getByRole('button', { name: 'Show details' });
-      await expect(show).toHaveAttribute('aria-haspopup', 'dialog');
-      await expect(show).not.toHaveAttribute('aria-expanded', /.*/);
-      const resting = await footerHeight(page);
-      await show.click();
-      const dialog = page.getByRole('dialog', { name: 'Error details' });
-      await expect(dialog).toBeVisible();
-      expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
-      // The bar did not grow: the text is in the dialog.
-      expect(await footerHeight(page)).toBe(resting);
-      const box = (await dialog.boundingBox())!;
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 0.5);
-      expect(box.y).toBeGreaterThanOrEqual(0);
-      expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 0.5);
-      // The whole message, readable to the end.
-      const body = dialog.locator('[data-object-page-footer-dialog-text]');
-      await expect(body).toHaveText(MESSAGES.huge);
-      await body.evaluate((el) => el.scrollIntoView({ block: 'end' }));
-      const scroller = await dialog.evaluateHandle((el) => [...el.querySelectorAll<HTMLElement>('*')].find((e) => e.scrollHeight > e.clientHeight + 1 && getComputedStyle(e).overflowY !== 'visible') ?? el);
-      await scroller.evaluate((el) => ((el as HTMLElement).scrollTop = (el as HTMLElement).scrollHeight));
-      const last = await body.evaluate((el) => {
-        const r = document.createRange();
-        r.selectNodeContents(el);
-        const rects = [...r.getClientRects()];
-        return rects[rects.length - 1]!.bottom;
-      });
-      expect(last).toBeLessThanOrEqual(viewport.height + 0.5);
-      await expectNoHorizontalOverflow(page.locator('#storybook-root'));
-
-      await dialog.getByRole('button', { name: 'Close' }).last().click();
-      await expect(dialog).toHaveCount(0);
-      await expect(show).toBeFocused();
-      await show.click();
-      await expect(dialog).toBeVisible();
-      await page.keyboard.press('Escape');
-      await expect(dialog).toHaveCount(0);
-      await expect(show).toBeFocused();
-    });
-  });
-}
-
-test.describe('a realistic message expands whole, in the bar (phone, tablet, desktop)', () => {
-  for (const [name, viewport] of [
-    ['phone', { width: 375, height: 667 }],
-    ['tablet', { width: 768, height: 700 }],
-    ['desktop', { width: 1280, height: 800 }],
+  for (const [kind, message] of [
+    ['a realistic message', MESSAGES.medium],
+    ['a huge message', MESSAGES.huge],
   ] as const) {
-    test(name, async ({ page }) => {
-      await page.setViewportSize(viewport);
-      await open(page, MESSAGES.medium);
-      const show = page.getByRole('button', { name: 'Show details' });
-      await expect(show).toHaveAttribute('aria-expanded', 'false');
-      await show.click();
-      await expect(page.getByRole('button', { name: 'Hide details' })).toHaveAttribute('aria-expanded', 'true');
-      await expect(page.getByRole('dialog')).toHaveCount(0);
-      // Whole and not scrolling inside; Save, Cancel and Hide details in view; the bar under 40%.
-      const text = page.locator(TEXT);
-      expect(await text.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
-      expect(await text.evaluate((el) => getComputedStyle(el).overflowY)).toBe('visible');
-      expect(await text.evaluate((el) => getComputedStyle(el).maskImage)).toBe('none');
-      expect((await page.locator(FOOTER).boundingBox())!.height).toBeLessThanOrEqual(viewport.height * 0.4 + 1);
-      for (const n of ['Hide details', 'Save', 'Cancel changes']) {
-        const bb = (await page.getByRole('button', { name: n }).boundingBox())!;
-        expect(bb.y + bb.height).toBeLessThanOrEqual(viewport.height + 0.5);
-      }
+    test.describe(`the details panel with ${kind} (${name})`, () => {
+      test.use({ viewport, hasTouch: viewport.width < 800 });
+
+      test('opens inside the viewport, over the bar, with the focus in; the text is readable to the end; Close, Escape and a press outside return the focus', async ({
+        page,
+      }) => {
+        await open(page, message);
+        const show = page.getByRole('button', { name: 'Show details' });
+        const resting = await footerHeight(page);
+        await show.click();
+        const panel = page.getByRole('dialog', { name: 'Error details' });
+        await expect(panel).toBeVisible();
+        expect(await panel.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+        expect(await footerHeight(page)).toBe(resting);
+
+        const box = (await panel.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 0.5);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 0.5);
+        if (viewport.width >= 640) {
+          // The popover sits above the bar, not over it.
+          const bar = (await page.locator(FOOTER).boundingBox())!;
+          expect(box.y + box.height).toBeLessThanOrEqual(bar.y + 0.5);
+        }
+        await expectNoHorizontalOverflow(page.locator('#storybook-root'));
+
+        // The text, to its last word, by scrolling the panel's own scroll box.
+        const text = panel.locator('[data-object-page-footer-panel-text]');
+        await expect(text).toHaveText(message);
+        const reached = await text.evaluate((el) => {
+          let scroller: HTMLElement | null = el as HTMLElement;
+          while (scroller && !(scroller.scrollHeight > scroller.clientHeight + 1 && getComputedStyle(scroller).overflowY !== 'visible'))
+            scroller = scroller.parentElement;
+          if (scroller) scroller.scrollTop = scroller.scrollHeight;
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const rects = [...range.getClientRects()];
+          const last = rects[rects.length - 1]!;
+          const bound = (scroller ?? el).getBoundingClientRect();
+          return { scrolls: !!scroller, inside: last.bottom <= bound.bottom + 1 && last.top >= bound.top - 1 };
+        });
+        expect(reached.inside).toBe(true);
+        if (message === MESSAGES.huge) expect(reached.scrolls).toBe(true);
+
+        await panel.getByRole('button', { name: 'Close' }).last().click();
+        await expect(panel).toHaveCount(0);
+        await expect(show).toBeFocused();
+        await show.click();
+        await expect(panel).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(panel).toHaveCount(0);
+        await expect(show).toBeFocused();
+        if (viewport.width >= 640) {
+          await show.click();
+          await expect(panel).toBeVisible();
+          await page.mouse.click(5, 5);
+          await expect(panel).toHaveCount(0);
+        }
+      });
     });
   }
-});
+}
 
-test.describe('the mode follows the visual viewport (virtual keyboard)', () => {
+test.describe('the details panel and the virtual keyboard (phone)', () => {
   test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
 
-  test('the same message expands in the bar, and goes to the dialog when the keyboard leaves less than it needs', async ({ page }) => {
+  test('with a 300px keyboard the sheet stays inside the visual viewport, its text still scrollable', async ({ page }) => {
     await page.addInitScript(() => {
       const target = new EventTarget();
       let keyboard = 0;
@@ -296,13 +263,18 @@ test.describe('the mode follows the visual viewport (virtual keyboard)', () => {
         target.dispatchEvent(new Event('resize'));
       };
     });
-    await open(page, MESSAGES.medium);
-    const show = page.getByRole('button', { name: 'Show details' });
-    await expect(show).toHaveAttribute('aria-expanded', 'false');
+    await open(page, MESSAGES.huge);
+    await page.getByRole('button', { name: 'Show details' }).tap();
+    const panel = page.getByRole('dialog', { name: 'Error details' });
+    await expect(panel).toBeVisible();
     await page.evaluate(() => (window as unknown as { __setKeyboard: (px: number) => void }).__setKeyboard(300));
-    await expect(show).toHaveAttribute('aria-haspopup', 'dialog');
-    await page.evaluate(() => (window as unknown as { __setKeyboard: (px: number) => void }).__setKeyboard(0));
-    await expect(show).toHaveAttribute('aria-expanded', 'false');
+    await expect
+      .poll(async () => {
+        const b = (await panel.boundingBox())!;
+        return b.y >= 0 && b.y + b.height <= 667 - 300 + 1;
+      })
+      .toBe(true);
+    await expect(panel.getByRole('button', { name: 'Close' }).last()).toBeVisible();
   });
 });
 
@@ -426,16 +398,14 @@ test.describe('the focus when the details control goes away (phone)', () => {
       ['success', { messageTone: 'success', message: 'Saved' }, 'truncated text'],
       ['no message', { message: '' }, 'region'],
     ] as const) {
-      test(`${expanded ? 'expanded' : 'collapsed'}: ${name}`, async ({ page }) => {
+      test(`${expanded ? 'panel open' : 'closed'}: ${name}`, async ({ page }) => {
         await open(page, MESSAGES.long);
         if (expanded) await page.getByRole('button', { name: 'Show details' }).click();
-        await page
-          .getByRole('button', {
-            name: expanded ? 'Hide details' : 'Show details',
-          })
-          .focus();
+        else await page.getByRole('button', { name: 'Show details' }).focus();
         await setArgs(page, args);
         await expect(page.getByRole('button', { name: /details/ })).toHaveCount(0);
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(false);
         const active = await page.evaluate(() => {
           const el = document.activeElement!;
           return {
@@ -479,7 +449,7 @@ test.describe('the focus when the details control goes away (phone)', () => {
 test.describe('the details control on a coarse pointer does not take the text', () => {
   test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
 
-  for (const expanded of [false, true]) {
+  for (const expanded of [false]) {
     test(`${expanded ? 'expanded' : 'collapsed'}: the last visible text line is the text, not the control; the touch area does not reach the actions`, async ({
       page,
     }) => {
@@ -511,48 +481,11 @@ test.describe('the details control on a coarse pointer does not take the text', 
   }
 });
 
-for (const width of [768, 1280, 1440]) {
-  test.describe(`expanded details from 640px keep room under the actions (${width}px)`, () => {
-    test.use({ viewport: { width, height: 800 } });
-
-    test('as much space under Save and Cancel as at rest', async ({ page }) => {
-      const under = () =>
-        page.evaluate(() => {
-          const f = document.querySelector('[data-object-page-footer]')!.getBoundingClientRect();
-          const b = document.querySelector('[data-object-page-footer-actions] button')!.getBoundingClientRect();
-          return f.bottom - b.bottom;
-        });
-      await open(page, MESSAGES.none);
-      const rest = await under();
-      await open(page, MESSAGES.medium);
-      await page.getByRole('button', { name: 'Show details' }).click();
-      expect(Math.abs((await under()) - rest)).toBeLessThanOrEqual(1);
-    });
-  });
-}
-
-for (const width of [768, 1280]) {
-  test.describe(`expanded: Hide details lines up with Save and Cancel (${width}px)`, () => {
-    test.use({ viewport: { width, height: 800 } });
-
-    test('the vertical centres are within 1px', async ({ page }) => {
-      await open(page, MESSAGES.medium);
-      await page.getByRole('button', { name: 'Show details' }).click();
-      const c = (name: string) =>
-        page.getByRole('button', { name }).evaluate((el) => {
-          const r = el.getBoundingClientRect();
-          return r.top + r.height / 2;
-        });
-      expect(Math.abs((await c('Hide details')) - (await c('Save')))).toBeLessThanOrEqual(1);
-    });
-  });
-}
-
 // The details control starts where the text it controls starts (the icon and its gap), closed and open.
 test.describe('the details control lines up with the text (phone)', () => {
   test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
 
-  for (const expanded of [false, true]) {
+  for (const expanded of [false]) {
     test(expanded ? 'open' : 'closed', async ({ page }) => {
       await open(page, MESSAGES.medium);
       if (expanded) await page.getByRole('button', { name: 'Show details' }).click();
@@ -565,4 +498,3 @@ test.describe('the details control lines up with the text (phone)', () => {
     });
   }
 });
-

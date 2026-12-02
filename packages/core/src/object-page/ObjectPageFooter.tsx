@@ -5,35 +5,38 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useSyncExternalStore,
   useState,
   type HTMLAttributes,
   type ReactNode,
 } from 'react';
+import * as Popover from '@radix-ui/react-popover';
 import { createPortal } from 'react-dom';
 import { Button } from '../button/Button';
-import { Dialog, DialogBody, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../dialog/Dialog';
 import { Icon } from '../icon/Icon';
 import { CapIconSlot } from '../internal/CapIconSlot';
 import { internalIcons } from '../internal/icons';
 import { hasContent, textOf } from '../internal/react-nodes';
 import { TruncatedText } from '../truncated-text/TruncatedText';
 import { cn } from '../utils/cn';
+import { overlayLayer } from '../overlay/layers';
+import { useReturnFocus } from '../overlay/use-return-focus';
+import { Sheet, SheetBody, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle } from '../sheet/Sheet';
 import { composeRefs } from '../utils/compose-refs';
 import { useObjectPageContext } from './ObjectPageContext';
 import {
   footerActionsClass,
   footerClass,
   footerDetailsButtonClass,
-  footerDetailsButtonOpenClass,
   footerErrorClampClass,
   footerErrorTextClass,
-  footerExpandedClass,
   footerHiddenClass,
+  footerPanelBodyClass,
+  footerPanelClass,
+  footerPanelSheetClass,
   footerMessageClass,
-  footerMessageExpandedClass,
   footerStatusClass,
   footerStatusErrorClass,
-  footerStatusErrorExpandedClass,
   footerToneIconClass,
   footerTruncatedClass,
 } from './object-page-styles';
@@ -73,22 +76,17 @@ export type ObjectPageFooterProps = Omit<HTMLAttributes<HTMLDivElement>, 'childr
   /** Accessible name of the footer's `region`. */
   label?: string;
   /**
-   * Text of the button that shows the whole error message when it needs more than two lines.
+   * Text of the button that opens the whole error message in a panel when it needs more than two lines.
    * @default 'Show details'
    */
   showDetailsLabel?: string;
   /**
-   * Text of that button while the whole message is shown in the bar.
-   * @default 'Hide details'
-   */
-  hideDetailsLabel?: string;
-  /**
-   * Title of the dialog that shows the whole message when it does not fit in the bar (40% of the visual viewport).
+   * Title of the panel that shows the whole message ("Show details": a popover from 640px, a bottom sheet below).
    * @default 'Error details'
    */
   detailsTitle?: string;
   /**
-   * Text of the action that closes that dialog.
+   * Text of the action that closes that panel.
    * @default 'Close'
    */
   closeDetailsLabel?: string;
@@ -99,6 +97,30 @@ const TONE_LABEL: Record<ObjectPageFooterTone, string> = {
   success: 'Success',
   info: 'Information',
 };
+
+// From 640px the details open in a popover, below in a bottom sheet.
+const WIDE_QUERY = '(min-width: 640px)';
+const subscribeWide = (notify: () => void) => {
+  const mq = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(WIDE_QUERY) : null;
+  mq?.addEventListener('change', notify);
+  return () => mq?.removeEventListener('change', notify);
+};
+const wideNow = () => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(WIDE_QUERY).matches : true);
+
+/** Height of the visual viewport (the virtual keyboard shrinks it), followed while `active`. */
+function useVisualViewportHeight(active: boolean): number {
+  const read = () => (typeof window === 'undefined' ? 0 : (window.visualViewport?.height ?? window.innerHeight));
+  const [height, setHeight] = useState(read);
+  useEffect(() => {
+    const vv = typeof window === 'undefined' ? null : window.visualViewport;
+    if (!active || !vv) return;
+    const update = () => setHeight(read());
+    update();
+    vv.addEventListener('resize', update);
+    return () => vv.removeEventListener('resize', update);
+  }, [active]);
+  return height;
+}
 
 // `useLayoutEffect` warns on the server; the footer renders nothing there (its slot does not exist yet).
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -144,7 +166,6 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
     toneLabel,
     label = 'Save actions',
     showDetailsLabel = 'Show details',
-    hideDetailsLabel = 'Hide details',
     detailsTitle = 'Error details',
     closeDetailsLabel = 'Close',
     className,
@@ -164,59 +185,37 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
   const claimed = !!claims?.includes(key);
   const first = claims?.[0] === key;
   const shown = first && !!slot;
-  const textId = useId();
   const hasMessage = hasContent(message);
   const isError = messageTone === 'error' && hasMessage;
-
-  // The details of an error (#789). `clamped`: the text really needs more than the two lines. `fits`: the whole text
-  // fits in the bar under its cap (40% of the VISUAL viewport: the virtual keyboard shrinks it). A message that fits
-  // is shown whole in the bar; one that does not opens a dialog, never a cut text. A new message (or tone) collapses
-  // the bar. The measure runs on the text, the window and the visual viewport; the state setters bail out on the
-  // same value, so the observer cannot loop.
-  const [textEl, setTextEl] = useState<HTMLElement | null>(null);
-  const [expanded, setExpanded] = useState(false);
-  const [clamped, setClamped] = useState(false);
-  const [fits, setFits] = useState(true);
-  const [dialogOpen, setDialogOpen] = useState(false);
   const messageKey = isError ? `${messageTone}:${textOf(message)}` : '';
-  const [seenKey, setSeenKey] = useState(messageKey);
-  if (seenKey !== messageKey) {
-    setSeenKey(messageKey);
-    setExpanded(false);
-  }
-  // The error is gone: the dialog goes with it (a changed message keeps it open, showing the new text).
-  if (!isError && dialogOpen) setDialogOpen(false);
-  const showButton = isError && clamped;
-  const useDialog = showButton && !fits;
-  const open = expanded && showButton && !useDialog;
+
+  // The details of an error (#789). `clamped`: the text really needs more than the two lines; then "Show details"
+  // opens the whole message in a panel (the bar never grows): a popover above the control from 640px, a bottom sheet
+  // below. A new message while it is open shows in it; the error going away closes it. The measure runs on the text,
+  // and the state setter bails out on the same value, so the observer cannot loop.
+  const [textEl, setTextEl] = useState<HTMLElement | null>(null);
+  const [clamped, setClamped] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const wide = useSyncExternalStore(subscribeWide, wideNow, () => true);
+  const titleId = useId();
+  if (!isError && panelOpen) setPanelOpen(false);
+  // While the panel is open the control stays (the popover is anchored to it), even if the new text is short.
+  const showButton = isError && (clamped || panelOpen);
   const buttonFocused = useRef(false);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const vvHeight = useVisualViewportHeight(panelOpen && wide);
 
   useIsoLayoutEffect(() => {
     if (!textEl || !isError) return;
-    const win = textEl.ownerDocument.defaultView;
-    if (!win) return;
-    const measure = () => {
-      if (!expanded) setClamped(textEl.scrollHeight > textEl.clientHeight + 1);
-      const vv = win.visualViewport;
-      const cap = (vv?.height ?? win.innerHeight) * 0.4;
-      // Collapsed, the text is clamped: the bar would grow by the difference to its whole height.
-      const needed = (barRef.current?.offsetHeight ?? 0) - textEl.clientHeight + textEl.scrollHeight;
-      const ok = needed <= cap;
-      setFits(ok);
-      if (expanded && !ok) setExpanded(false);
-    };
+    const measure = () => setClamped(textEl.scrollHeight > textEl.clientHeight + 1);
     measure();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-    observer?.observe(textEl);
-    win.addEventListener('resize', measure);
-    win.visualViewport?.addEventListener('resize', measure);
-    return () => {
-      observer?.disconnect();
-      win.removeEventListener('resize', measure);
-      win.visualViewport?.removeEventListener('resize', measure);
-    };
-  }, [textEl, isError, expanded, messageKey]);
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(textEl);
+    return () => observer.disconnect();
+  }, [textEl, isError, messageKey]);
 
   // Where the focus goes when the control that had it is gone (the message went away, or its tone changed): the
   // message text, else the region itself, which activates nothing and announces its name (WCAG 2.4.3). Read from the
@@ -237,9 +236,19 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
     focusTarget()?.focus();
   }, [showButton, textEl]);
 
-  // The dialog's way back when its opener is gone (the error went away while it was open).
+  // The panel's way back when its opener is gone (the error went away while it was open).
   useIsoLayoutEffect(() => {
     returnFocusRef.current = focusTarget();
+  });
+  // The popover returns the focus through the system's hook (like the other popovers); the sheet through its own.
+  useReturnFocus({
+    open: panelOpen && wide && isError,
+    fallbackRef: returnFocusRef,
+    // A press outside on another focusable element: the focus stays there.
+    skipWhen: () => {
+      const active = document.activeElement;
+      return !!active && active !== document.body && !panelRef.current?.contains(active) && active !== buttonRef.current;
+    },
   });
 
   useIsoLayoutEffect(() => claimFooter?.(key), [claimFooter, key]);
@@ -281,15 +290,15 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
       // Only so that the focus has a place to go when the details control disappears with no message left.
       tabIndex={-1}
       data-object-page-footer=""
-      className={cn(footerClass, open && footerExpandedClass, !visible && footerHiddenClass, className)}
+      className={cn(footerClass, !visible && footerHiddenClass, className)}
     >
-      <div className={open ? footerMessageExpandedClass : footerMessageClass}>
+      <div className={footerMessageClass}>
         {/* Always mounted: a live region that is inserted already filled is not announced reliably. */}
         <div
           role="status"
           aria-live="polite"
           data-object-page-footer-message=""
-          className={cn(isError ? (open ? footerStatusErrorExpandedClass : footerStatusErrorClass) : footerStatusClass, hasMessage && 'pt-2 sm:pt-0')}
+          className={cn(isError ? footerStatusErrorClass : footerStatusClass, hasMessage && 'pt-2 sm:pt-0')}
         >
           {hasMessage ? (
             <>
@@ -303,11 +312,10 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
               {isError ? (
                 <span
                   ref={setTextEl}
-                  id={textId}
                   // The focus target when the details control goes away.
                   tabIndex={-1}
                   data-object-page-footer-text=""
-                  className={cn(footerErrorTextClass, !open && footerErrorClampClass)}
+                  className={cn(footerErrorTextClass, footerErrorClampClass)}
                 >
                   {message}
                 </span>
@@ -321,38 +329,83 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
         </div>
         {/* Outside the live region: the control is never announced as part of the message. */}
         {showButton ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className={cn(footerDetailsButtonClass, open && footerDetailsButtonOpenClass)}
-            {...(useDialog ? { 'aria-haspopup': 'dialog' as const } : { 'aria-expanded': open, 'aria-controls': textId })}
-            data-object-page-footer-details=""
-            onFocus={() => (buttonFocused.current = true)}
-            onBlur={() => (buttonFocused.current = false)}
-            onClick={() => (useDialog ? setDialogOpen(true) : setExpanded((v) => !v))}
-          >
-            {open ? hideDetailsLabel : showDetailsLabel}
-          </Button>
+          <Popover.Root open={panelOpen && wide && isError} onOpenChange={setPanelOpen}>
+            <Popover.Anchor asChild>
+              <Button
+                ref={buttonRef}
+                variant="ghost"
+                size="sm"
+                className={footerDetailsButtonClass}
+                aria-haspopup="dialog"
+                aria-expanded={panelOpen}
+                data-object-page-footer-details=""
+                onFocus={() => (buttonFocused.current = true)}
+                onBlur={() => (buttonFocused.current = false)}
+                onClick={() => setPanelOpen((v) => !v)}
+              >
+                {showDetailsLabel}
+              </Button>
+            </Popover.Anchor>
+            {panelOpen && wide && isError ? (
+              <Popover.Portal>
+                <Popover.Content
+                  ref={panelRef}
+                  role="dialog"
+                  aria-labelledby={titleId}
+                  side="top"
+                  align="start"
+                  sideOffset={8}
+                  collisionPadding={8}
+                  // The focus goes to the text (a scroll box the keyboard reaches); `useReturnFocus` gives it back.
+                  onOpenAutoFocus={(event) => {
+                    event.preventDefault();
+                    panelRef.current?.querySelector<HTMLElement>('[data-object-page-footer-panel-text]')?.focus();
+                  }}
+                  onCloseAutoFocus={(event) => event.preventDefault()}
+                  // A press on the control while open is its own toggle, not a press outside.
+                  onInteractOutside={(event) => {
+                    if (buttonRef.current?.contains(event.target as Node)) event.preventDefault();
+                  }}
+                  style={{ maxHeight: `min(var(--radix-popover-content-available-height), ${Math.round(vvHeight * 0.6)}px)` }}
+                  className={cn(footerPanelClass, overlayLayer.popover)}
+                >
+                  <h2 id={titleId} className="m-0 px-4 pt-3 text-rop-title font-semibold">
+                    {detailsTitle}
+                  </h2>
+                  {/* A scroll box: a focus stop, so the keyboard can scroll the text. */}
+                  {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+                  <div tabIndex={0} data-object-page-footer-panel-text="" className={footerPanelBodyClass}>
+                    {message}
+                  </div>
+                  <div className="flex justify-end px-4 pb-3">
+                    <Popover.Close asChild>
+                      <Button variant="secondary">{closeDetailsLabel}</Button>
+                    </Popover.Close>
+                  </div>
+                </Popover.Content>
+              </Popover.Portal>
+            ) : null}
+          </Popover.Root>
         ) : null}
       </div>
-      {/* The whole message when it does not fit in the bar. Not a second announcement: the live region above keeps it. */}
-      <Dialog open={dialogOpen && isError} onOpenChange={setDialogOpen}>
-        <DialogContent size="md" returnFocusRef={returnFocusRef}>
-          <DialogHeader>
-            <DialogTitle>{detailsTitle}</DialogTitle>
-          </DialogHeader>
-          <DialogBody>
-            <p data-object-page-footer-dialog-text="" className="m-0 text-rop-body text-rop-text [overflow-wrap:anywhere]">
+      {/* Below 640px: a bottom sheet (the existing one, anchored to the bottom edge by its classes). */}
+      <Sheet open={panelOpen && !wide && isError} onOpenChange={setPanelOpen}>
+        <SheetContent side="right" size="lg" returnFocusRef={returnFocusRef} className={footerPanelSheetClass}>
+          <SheetHeader>
+            <SheetTitle>{detailsTitle}</SheetTitle>
+          </SheetHeader>
+          <SheetBody>
+            <p data-object-page-footer-panel-text="" className="m-0 text-rop-body text-rop-text [overflow-wrap:anywhere]">
               {message}
             </p>
-          </DialogBody>
-          <DialogFooter>
-            <DialogClose asChild>
+          </SheetBody>
+          <SheetFooter>
+            <SheetClose asChild>
               <Button variant="secondary">{closeDetailsLabel}</Button>
-            </DialogClose>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            </SheetClose>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
       <div data-object-page-footer-actions="" className={footerActionsClass}>
         {children}
       </div>
