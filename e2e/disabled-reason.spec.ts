@@ -464,31 +464,38 @@ test.describe('disabledReason: the hint closes when a scroll moves its control, 
 
   test('Tabs: the focus scrolling the list to the tab keeps its hint; the list scrolled sideways closes it', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    // Twelve tabs in the 560 px demo: the list scrolls sideways. The last one is unavailable with the reason.
-    await gotoStory(page, TABS, 'tabCount:12;disabledTab:tab-12');
+    // Twelve tabs in the 560 px demo: the list scrolls sideways. "History" (tab-4, an option of the story's Control)
+    // is unavailable with the reason; the story's play is written for tab-2 and does nothing here.
+    await gotoStory(page, TABS, 'tabCount:12;disabledTab:tab-4');
     const list = page.getByRole('tablist');
+    const history = page.getByRole('tab', { name: 'History' });
+    await expect(history).toHaveAccessibleDescription(TAB_REASON);
+    const scrollLeft = () => list.evaluate((el) => el.scrollLeft);
     expect(await list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(100);
-    expect(await list.evaluate((el) => el.scrollLeft)).toBe(0);
-    const last = page.getByRole('tab', { name: 'Archive' });
-    await expect(last).toHaveAccessibleDescription(TAB_REASON);
-    await page.getByRole('tab', { name: 'Overview' }).focus();
-    // End: the focus goes to the last tab, which the list scrolls into view; its hint shows and stays.
-    await page.keyboard.press('End');
-    await expect(last).toBeFocused();
-    await expect.poll(() => list.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+    // The list scrolled to its end, then "Approvals" (tab-5) focused: it comes into view at the start, "History" stays
+    // (at least partly) out of it.
+    await list.evaluate((el) => el.scrollTo({ left: el.scrollWidth, behavior: 'instant' }));
+    await page.getByRole('tab', { name: 'Approvals' }).focus();
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(tooltip(page)).toHaveCount(0);
+    const before = await scrollLeft();
+    // ArrowLeft: the focus goes to "History", which the list scrolls into view; its hint shows and stays.
+    await page.keyboard.press('ArrowLeft');
+    await expect(history).toBeFocused();
+    await expect.poll(scrollLeft).toBeLessThan(before);
     await expect(tooltip(page)).toHaveText(TAB_REASON);
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await page.waitForTimeout(300);
     await expect(tooltip(page)).toHaveText(TAB_REASON);
     await expect(tooltip(page)).toBeInViewport({ ratio: 1 });
-    // The wheel scrolls the list back towards its start: the tab moves away, its hint closes, the focus stays.
+    // The wheel scrolls the list towards its end: the tab moves away, its hint closes, the focus stays.
     const box = (await list.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    const before = await list.evaluate((el) => el.scrollLeft);
-    await page.mouse.wheel(-300, 0);
-    await expect.poll(() => list.evaluate((el) => el.scrollLeft)).toBeLessThan(before);
+    const shown = await scrollLeft();
+    await page.mouse.wheel(300, 0);
+    await expect.poll(scrollLeft).toBeGreaterThan(shown);
     await expect(tooltip(page)).toHaveCount(0);
-    await expect(last).toBeFocused();
+    await expect(history).toBeFocused();
   });
 });
 
