@@ -68,6 +68,8 @@ What is NOT part of this ticket.
 - No ticket without the "## Smoke test" section.
 - Every acceptance criterion must be verifiable with an automated test.
 - Every ticket must declare whether it is Free or Pro, consistently with design-system-spec.md §3.
+- Every ticket lists the applicable design principles by number and name (`docs/design-principles.md`) in its
+  acceptance criteria, with the written rationale of any deviation from a principle at the `default` level.
 - A ticket that uses a platform feature not Baseline Widely available names its guard (`@supports` or the
   feature-detect module) and its fallback test (Progressive-enhancement rule, design-system-spec.md §1.13.6).
 - Language on GitHub (`CLAUDE.md`, "Language of everything published on GitHub"): every ticket

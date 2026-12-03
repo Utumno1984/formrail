@@ -788,8 +788,10 @@ test.describe('accessibility', () => {
           stops.push(
             await page.evaluate(() => {
               const el = document.activeElement as HTMLElement;
-              const r = el.getBoundingClientRect();
-              const group = (el.closest('.card') ?? el).getBoundingClientRect();
+              // The first line box: an inline link that wraps has a union box that starts on its first line.
+              const r = el.getClientRects()[0] ?? el.getBoundingClientRect();
+              const card = el.closest('.card');
+              const group = card ? card.getBoundingClientRect() : r;
               const cs = getComputedStyle(el);
               return {
                 text: el.textContent!.trim(),

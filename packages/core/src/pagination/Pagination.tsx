@@ -198,12 +198,12 @@ export const Pagination = /* @__PURE__ */ forwardRef<HTMLElement, PaginationProp
   const digits = String(pageCount).length;
   // Every slot is at least as wide as the widest page number, so 9 -> 10 -> 100 never moves anything.
   // Border-box: the digits (tabular, so `ch` is exact for every digit) + the px-0.5 padding + the 1px
-  // borders, and never under 2rem (touch target >= 32px).
+  // borders and 1px of slack for sub-pixel text advances (a font may lay out "1200" a hair wider than 4ch), and never under 2rem (touch target >= 32px).
   // Set inline (not as a utility) so it holds whatever box-sizing the host app uses, and the
   // library stylesheet never declares a global-looking `box-sizing` rule.
   const slotStyle = {
     boxSizing: 'border-box' as const,
-    minWidth: `max(2rem, calc(${digits}ch + 0.25rem + 2px))`,
+    minWidth: `max(2rem, calc(${digits}ch + 0.25rem + 3px))`,
   };
 
   // Previous/Next are disabled at the ends and the numbers are within range: no clamping needed.

@@ -68,7 +68,7 @@ const decorators: Decorator[] = [(Story) => <TooltipProvider>{Story()}</TooltipP
 
 const PAGE: CSSProperties = {
   padding: 48,
-  fontFamily: 'system-ui, sans-serif',
+  fontFamily: 'var(--font-rop-sans)',
   fontSize: 14,
   minHeight: 360,
   boxSizing: 'border-box',

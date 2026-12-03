@@ -99,7 +99,7 @@ function Page({ children, end }: { children?: React.ReactNode; end?: boolean }) 
     <main
       style={{
         padding: 24,
-        fontFamily: 'system-ui, sans-serif',
+        fontFamily: 'var(--font-rop-sans)',
         fontSize: 14,
         minHeight: 420,
         boxSizing: 'border-box',

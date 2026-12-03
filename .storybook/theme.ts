@@ -32,6 +32,6 @@ export const ropTheme = create({
   inputTextColor: '#1d2d3e',
   inputBorderRadius: 4, // --radius-rop-sm
 
-  fontBase: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif", // --font-rop-sans
+  fontBase: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans', 'Helvetica Neue', Arial, 'Liberation Sans', sans-serif", // --font-rop-sans
   fontCode: "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace", // --font-rop-mono
 });

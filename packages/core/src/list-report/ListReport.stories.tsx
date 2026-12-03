@@ -61,7 +61,7 @@ const PAGE: CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   gap: 12,
-  fontFamily: 'system-ui, sans-serif',
+  fontFamily: 'var(--font-rop-sans)',
 };
 
 function Showcase({

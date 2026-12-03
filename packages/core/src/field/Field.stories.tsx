@@ -292,7 +292,8 @@ export const KeyboardSafe: Story = {
 };
 
 const SHORT_ERROR = 'Enter a valid VAT number.';
-const LONG_ERROR = 'Enter a valid VAT number: eleven digits, no country prefix, no spaces, and it must match the registered company name.';
+const LONG_ERROR =
+  'Enter a valid VAT number: eleven digits, no country prefix, no spaces, and it must match the registered company name exactly as it appears on the invoice, including any legal form such as Ltd, GmbH or S.r.l., and the registered office country.';
 
 /**
  * The error line is always reserved, with or without a help text: a one-line error appearing under
