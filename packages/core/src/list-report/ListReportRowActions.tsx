@@ -174,12 +174,16 @@ function labelWithReason(label: string, reason: string): string {
   return `${label.replace(/\s*(?:…|\.{3})\s*$/u, '')}: ${reason}`;
 }
 
+/** The cell of the row actions around a control: the reason's hint goes beside it. */
+const actionsCellOf = (control: HTMLElement): Element | null => control.closest('td');
+
 /**
  * An action as an inline icon button (wide form). From the same descriptor as its menu item: `onSelect`,
  * `disabled` and `disabledReason` are read from the action of this render, never from a copy. Disabled, it
  * stays focusable (`aria-disabled`, so the tooltip still explains it) and a click, Enter or Space does nothing.
  * With a reason, the label's tooltip gives way to the reason's hint, which reads "<label>: <reason>" and also
- * shows on a tap, and the reason is the button's description.
+ * shows on a tap, and the reason is the button's description. The hint opens beside the cell, on its inline-start
+ * side, so it never covers the controls of the rows above and below.
  */
 function InlineRowAction({ action, label }: { action: ListReportRowAction; label: string }) {
   const { nodeRef, containerRef, setNode, context } = useControlReturnFocus();
@@ -214,7 +218,13 @@ function InlineRowAction({ action, label }: { action: ListReportRowAction; label
     // label's tooltip, empty while there is a reason, around the reason's hint, empty while there is none. With a
     // reason, the button carries it as its description itself.
     <Tooltip content={reason === undefined ? action.label : undefined}>
-      <ReasonHint reason={reason === undefined ? undefined : labelWithReason(action.label, reason)}>
+      <ReasonHint
+        reason={reason === undefined ? undefined : labelWithReason(action.label, reason)}
+        // Beside the actions cell, over the row's own text: above or below the button it would cover the controls of
+        // the rows around it (and, hoverable, take their pointer). Above or below only without room on that side.
+        preferredSide="inline-start"
+        sideAnchor={actionsCellOf}
+      >
         <Button
           ref={setNode}
           onFocus={() => setFocused(true)}

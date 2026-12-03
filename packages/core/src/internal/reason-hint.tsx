@@ -6,7 +6,11 @@
 //   `showPopover` is missing (it is not yet Baseline Widely available, spec §1.13.6), the same element is a plain
 //   `position: fixed` box on the `tooltip` level of the z-index scale, mounted at the end of `<body>`: the fallback
 //   works on its own, the top layer only adds to it;
-// - a minimal placement in JS: above the control, below when there is no room above, kept inside the viewport.
+// - a minimal placement in JS: above the control, below when there is no room above, kept inside the viewport; or,
+//   where the caller asks for it (`preferredSide`), beside a box on its inline-start side;
+// - one tooltip-like overlay at a time with the public `Tooltip` (`tooltip-coordination`): a hint that shows closes the
+//   tooltip or the other hint shown, and closes when one of them shows; the pointer moving from one to the other opens
+//   the next at once, as between two of Radix's tooltips.
 //
 // The behaviour is the reason's tooltip one: shown on hover (a fine pointer resting on the control), on keyboard focus
 // and on a tap, never at mount nor on a focus moved by a script; hidden on Escape (only the hint: a dialog around it
@@ -32,6 +36,7 @@ import { overlayLayer } from '../overlay/layers';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
 import { followsKeyboardNavigation, now, trackKeyboardNavigation } from './keyboard-navigation';
+import { announceHidden, announceShown, closeOtherTooltips, opensAtOnce, TOOLTIP_OPEN_EVENT } from './tooltip-coordination';
 
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -64,7 +69,7 @@ const HINT =
 export interface HintPlacement {
   top: number;
   left: number;
-  side: 'top' | 'bottom';
+  side: 'top' | 'bottom' | 'left' | 'right';
 }
 
 /** Where the content of the control starts: its padding on the inline-start side, and the writing direction. */
@@ -109,6 +114,29 @@ export function placeHint(
   };
 }
 
+/**
+ * Beside `edge` on its inline-start side (on its left, on its right in RTL), centred on the control's line (`anchor`)
+ * and kept `margin` px inside the viewport vertically. `null` when the hint does not fit there whole.
+ */
+export function placeHintBeside(
+  anchor: { top: number; height: number },
+  edge: { left: number; right: number },
+  size: { width: number; height: number },
+  viewport: { width: number; height: number },
+  rtl: boolean,
+  gap: number = HINT_GAP,
+  margin: number = HINT_MARGIN,
+): HintPlacement | null {
+  const left = rtl ? edge.right + gap : edge.left - gap - size.width;
+  if (left < margin || left + size.width > viewport.width - margin) return null;
+  const centred = anchor.top + anchor.height / 2 - size.height / 2;
+  return {
+    top: Math.max(margin, Math.min(centred, viewport.height - margin - size.height)),
+    left,
+    side: rtl ? 'right' : 'left',
+  };
+}
+
 type OpenedBy = 'hover' | 'focus' | 'tap';
 
 export interface ReasonHintProps extends HTMLAttributes<HTMLElement> {
@@ -116,6 +144,15 @@ export interface ReasonHintProps extends HTMLAttributes<HTMLElement> {
   reason: string | undefined;
   /** The control: exactly one element, which receives the props, the handlers and the `ref`. */
   children: ReactElement;
+  /**
+   * Where the hint goes first. `block` (default): above the control, or below it. `inline-start`: beside `sideAnchor`
+   * on its inline-start side (left, right in RTL), centred on the control's line; above or below as `block` when it
+   * does not fit there. The inline row actions use it, so the hint lies over the row's own text and never over the
+   * controls of the rows above and below.
+   */
+  preferredSide?: 'block' | 'inline-start';
+  /** With `inline-start`: the box the hint goes beside, from the control (default: the control itself). */
+  sideAnchor?: (control: HTMLElement) => Element | null;
 }
 
 /**
@@ -123,7 +160,19 @@ export interface ReasonHintProps extends HTMLAttributes<HTMLElement> {
  * the control with its own handlers composed after theirs, and the hint is rendered in a portal while it is shown.
  */
 export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProps>(function ReasonHint(
-  { reason, children, onPointerEnter, onPointerLeave, onPointerDown, onClick, onFocus, onBlur, ...props },
+  {
+    reason,
+    children,
+    preferredSide = 'block',
+    sideAnchor,
+    onPointerEnter,
+    onPointerLeave,
+    onPointerDown,
+    onClick,
+    onFocus,
+    onBlur,
+    ...props
+  },
   ref,
 ) {
   const [openedBy, setOpenedBy] = useState<OpenedBy | null>(null);
@@ -155,6 +204,8 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
   };
   const stay = () => clearTimeout(timer.current);
 
+  // The side options of the latest render, for the placements run by the listeners (set while shown, see below).
+  const sideOptions = useRef({ preferredSide, sideAnchor });
   const place = () => {
     const el = hint.current;
     const anchor = trigger.current;
@@ -164,12 +215,14 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
     const style = getComputedStyle(anchor);
     const rtl = style.direction === 'rtl';
     const inset = parseFloat(rtl ? style.paddingRight : style.paddingLeft) || 0;
-    const { top, left, side } = placeHint(
-      rect,
-      { width: el.offsetWidth, height: el.offsetHeight },
-      { width: root.clientWidth, height: root.clientHeight },
-      { inset, rtl },
-    );
+    const size = { width: el.offsetWidth, height: el.offsetHeight };
+    const viewport = { width: root.clientWidth, height: root.clientHeight };
+    const options = sideOptions.current;
+    const beside =
+      options.preferredSide === 'inline-start'
+        ? placeHintBeside(rect, (options.sideAnchor?.(anchor) ?? anchor).getBoundingClientRect(), size, viewport, rtl)
+        : null;
+    const { top, left, side } = beside ?? placeHint(rect, size, viewport, { inset, rtl });
     el.style.top = `${top}px`;
     el.style.left = `${left}px`;
     el.dataset.side = side;
@@ -179,6 +232,7 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
   // placed; placed again after every render (a reason that changes changes the size).
   const popped = useRef<HTMLElement | null>(null);
   useIsomorphicLayoutEffect(() => {
+    sideOptions.current = { preferredSide, sideAnchor };
     const el = hint.current;
     if (!shown || !el) return;
     if (popped.current !== el) {
@@ -192,6 +246,11 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
   useEffect(() => {
     if (!shown) return undefined;
     const close = () => setOpenedBy(null);
+    // The one tooltip-like overlay shown: the `Tooltip` or the other hint shown closes (Radix's own signal, dispatched
+    // before this hint listens to it), and this one closes when another one shows.
+    const owner = {};
+    closeOtherTooltips();
+    announceShown(owner, false);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       // Only the hint: on the window, in the capture phase, before any dialog or menu around the control hears it.
@@ -210,11 +269,14 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
       else place();
     };
     window.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener(TOOLTIP_OPEN_EVENT, close);
     document.addEventListener('pointerdown', onPress, true);
     window.addEventListener('scroll', onMove, true);
     window.addEventListener('resize', onMove);
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener(TOOLTIP_OPEN_EVENT, close);
+      announceHidden(owner);
       document.removeEventListener('pointerdown', onPress, true);
       window.removeEventListener('scroll', onMove, true);
       window.removeEventListener('resize', onMove);
@@ -231,7 +293,11 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
           onPointerEnter?.(event);
           // A tap also enters: the tap opens the hint through the click, the hover is a fine pointer's.
           if (!hasReason || event.pointerType === 'touch') return;
-          later(HINT_DELAY, (current) => current ?? 'hover');
+          // Coming from a tooltip or another hint shown (or just gone): at once, and that one closes.
+          if (opensAtOnce()) {
+            clearTimeout(timer.current);
+            setOpenedBy((current) => current ?? 'hover');
+          } else later(HINT_DELAY, (current) => current ?? 'hover');
         }}
         onPointerLeave={(event: PointerEvent<HTMLElement>) => {
           onPointerLeave?.(event);
