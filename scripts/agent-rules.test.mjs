@@ -103,6 +103,11 @@ describe('CLAUDE.md', () => {
     expect(text).toContain('exit code 75 means the step did not run and is reported, never retried in a loop');
   });
 
+  test('no longer gives a fixed load of 8 as the limit for heavy steps', () => {
+    expect(text).not.toMatch(/\b(below|above) 8\b/);
+    expect(text).not.toContain('check `uptime`');
+  });
+
   test('states the worktree setup rule', () => {
     expect(text).toContain('In a new git worktree the first step is `scripts/worktree-setup.sh` (never symlink `node_modules`)');
   });
