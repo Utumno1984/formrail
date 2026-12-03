@@ -246,10 +246,19 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
   useReturnFocus({
     open: panelOpen && wide && isError,
     fallbackRef: returnFocusRef,
-    // A press outside on another focusable element: the focus stays there.
+    // A press outside on another focusable element (Save, a field, the page's scroller): the focus stays there, as with
+    // the other popovers. The bar and its message text are focusable only as fallback targets (`tabIndex=-1`): a press
+    // on them is a press on a non-interactive point, so the focus goes back to "Show details".
     skipWhen: () => {
       const active = document.activeElement;
-      return !!active && active !== document.body && !panelRef.current?.contains(active) && active !== buttonRef.current;
+      return (
+        !!active &&
+        active !== document.body &&
+        active !== barRef.current &&
+        active !== textEl &&
+        !panelRef.current?.contains(active) &&
+        active !== buttonRef.current
+      );
     },
   });
 
@@ -344,6 +353,10 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
                 onFocus={() => (buttonFocused.current = true)}
                 onBlur={() => (buttonFocused.current = false)}
                 onClick={() => {
+                  // Safari (macOS) and every iOS browser do not focus a button on click: the popover and the sheet
+                  // remember the focused element as their opener when they open, so without this the focus would
+                  // go back to whatever had it before (a field, or nothing) instead of this control.
+                  buttonRef.current?.focus({ preventScroll: true });
                   const bar = barRef.current?.getBoundingClientRect();
                   const control = buttonRef.current?.getBoundingClientRect();
                   if (bar && control) setPanelOffset(Math.max(0, control.top - bar.top) + 8);

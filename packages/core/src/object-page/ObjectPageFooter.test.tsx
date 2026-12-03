@@ -1,5 +1,5 @@
 import { createRef, useState } from 'react';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ObjectPage } from './ObjectPage';
@@ -530,6 +530,84 @@ describe('ObjectPageFooter error details', () => {
       // The text stays a keyboard stop: Shift+Tab from Close reaches it.
       await user.tab({ shift: true });
       expect(document.activeElement).toBe(text.closest('[tabindex="0"]'));
+    });
+
+    it('an error that goes away while the panel is open does not reopen it when a new error arrives', async () => {
+      sizes = { scroll: 80, client: 40 };
+      const user = userEvent.setup();
+      const { rerender } = render(page(LONG));
+      await user.click(screen.getByRole('button', { name: 'Show details' }));
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      rerender(page(''));
+      await nextFrame();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      rerender(page(`${LONG} A second failure, just as long.`));
+      await nextFrame();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Show details' })).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    // Safari (macOS) and every iOS browser do not focus a button on click: a press with no focus move (synthetic events,
+    // as there) must still bring the focus back to "Show details", wherever it was before the press.
+    for (const wide of [true, false]) {
+      for (const start of ['body', 'field'] as const) {
+        it(`a click that does not focus "Show details" still returns the focus to it (${wide ? 'popover' : 'sheet'}, focus on ${start} before)`, async () => {
+          if (!wide) vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+          sizes = { scroll: 80, client: 40 };
+          render(
+            <ObjectPage>
+              <input aria-label="Notes" />
+              <ObjectPageFooter visible message={LONG} messageTone="error">
+                <button>Save</button>
+              </ObjectPageFooter>
+            </ObjectPage>,
+          );
+          if (start === 'field') screen.getByRole('textbox', { name: 'Notes' }).focus();
+          else (document.activeElement as HTMLElement | null)?.blur();
+          const show = screen.getByRole('button', { name: 'Show details' });
+          fireEvent.pointerDown(show);
+          fireEvent.mouseDown(show);
+          fireEvent.pointerUp(show);
+          fireEvent.mouseUp(show);
+          fireEvent.click(show);
+          const panel = screen.getByRole('dialog', { name: 'Error details' });
+          await nextFrame();
+          fireEvent.click(within(panel).getByRole('button', { name: 'Close' }));
+          await nextFrame();
+          await nextFrame();
+          expect(screen.queryByRole('dialog')).toBeNull();
+          expect(show).toHaveFocus();
+        });
+      }
+    }
+
+    it('a press outside on a non-interactive point returns the focus to "Show details"; on another control it stays there', async () => {
+      sizes = { scroll: 80, client: 40 };
+      const user = userEvent.setup();
+      const { container } = render(page(LONG));
+      const show = screen.getByRole('button', { name: 'Show details' });
+      // Nothing focusable under the press: the focus falls to <body>, then goes back to the control.
+      await user.click(show);
+      await user.click(document.body);
+      await nextFrame();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(show).toHaveFocus();
+      // The bar and its message text take the focus only as fallback targets (tabIndex=-1): the same as a blank point.
+      for (const target of [footerOf(container), container.querySelector<HTMLElement>('[data-object-page-footer-text]')!]) {
+        await user.click(show);
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
+        await user.click(target);
+        await nextFrame();
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(show).toHaveFocus();
+      }
+      // Another control (Save): the focus stays where the user put it.
+      await user.click(show);
+      const save = screen.getByRole('button', { name: 'Save' });
+      await user.click(save);
+      await nextFrame();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(save).toHaveFocus();
     });
 
     it('caps the popover at 60% of the visual viewport, following its resize', async () => {
