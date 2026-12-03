@@ -14,6 +14,7 @@ const TABS = 'navigation-tabs--disabled-tab-with-reason';
 const ACCORDION = 'navigation-accordion--disabled-item-with-reason';
 const ROW_ACTIONS = 'floorplans-list-report--row-actions';
 const ROW_ACTIONS_REASON = 'floorplans-list-report--row-actions-disabled-reason';
+const ROW_ACTIONS_PANEL = 'floorplans-list-report--row-actions-disabled-reason-panel';
 
 const BUTTON_REASON = 'Select at least one record';
 const ARCHIVE_REASON = 'Only completed items can be archived';
@@ -49,7 +50,7 @@ const attributeNames = (page: Page) =>
 
 test.describe('disabledReason (#775)', () => {
   test('the play functions pass and axe is clean on every story', async ({ page }) => {
-    for (const id of [BUTTON, MENU, TABS, ACCORDION, ROW_ACTIONS, ROW_ACTIONS_REASON]) {
+    for (const id of [BUTTON, MENU, TABS, ACCORDION, ROW_ACTIONS, ROW_ACTIONS_REASON, ROW_ACTIONS_PANEL]) {
       await expectPlayToPass(page, id);
       await settleMotion(page);
       await expectNoA11yViolations(page);
@@ -238,7 +239,14 @@ test.describe('disabledReason (#775)', () => {
     await page.keyboard.press('Enter');
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
+    // The reason story at desktop width: the inline button, its tooltip left open by the play function.
     await expectPlayToPass(page, ROW_ACTIONS_REASON);
+    const disabledInline = page.getByRole('button', { name: `Delete… ${ARCHIVED.code}`, exact: true });
+    await expect(disabledInline).toBeFocused();
+    await expect(disabledInline).toHaveAccessibleDescription(ROW_REASON);
+    await expect(tooltip(page)).toHaveText(`Delete…: ${ROW_REASON}`);
+
+    await expectPlayToPass(page, ROW_ACTIONS_PANEL);
     const item = page.getByRole('menuitem', { name: 'Delete…' });
     await expect(item).toHaveAccessibleDescription(ROW_REASON);
     await expect(item.getByText(ROW_REASON)).toBeVisible();
@@ -366,7 +374,7 @@ test.describe('disabledReason: a focus stop at full strength (#775)', () => {
   });
 
   test('an unavailable danger item: its bar follows the dimmed state of its label', async ({ page }) => {
-    await expectPlayToPass(page, ROW_ACTIONS_REASON);
+    await expectPlayToPass(page, ROW_ACTIONS_PANEL);
     const item = page.getByRole('menuitem', { name: 'Delete…' });
     const bar = await painted(item, 'before');
     // Dimmed with the state, not at the full red of an available danger item (5.5:1 on white).

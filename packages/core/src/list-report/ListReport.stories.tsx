@@ -1517,6 +1517,8 @@ interface RowActionsArgs {
   withoutDeleteFor?: DisabledFor;
   /** Fixture: `status` of the report. Not in Controls. */
   status?: 'ready' | 'loading';
+  /** Fixture: the report as the side panel of a master/detail page (framed, with a detail area beside it). Not in Controls. */
+  sidePanel?: boolean;
 }
 
 function RowActionsReport({
@@ -1533,6 +1535,7 @@ function RowActionsReport({
   preselectedIds,
   withoutDeleteFor = 'none',
   status,
+  sidePanel,
   onSelectedIdsChange,
 }: RowActionsArgs) {
   const [rows, setRows] = useState<readonly DemoRecord[]>(ROW_ACTION_ROWS);
@@ -1579,19 +1582,44 @@ function RowActionsReport({
     },
     [confirm, deleteIcon, deleteTone, disabledFor, disabledReason, duplicateLabel, onDelete, onDuplicate, withoutDeleteFor],
   );
+  const report = (
+    <ListReport
+      title="Records"
+      table={table}
+      filtersLabel="Filters"
+      searchLabel="Search"
+      rowActions={rowActions}
+      rowActionsInline={rowActionsInline}
+      status={status}
+    />
+  );
   return (
     <div style={PAGE}>
-      <div style={{ width: ROW_ACTIONS_CONTAINER_WIDTH[containerWidth], maxWidth: '100%', height: 'min(600px, calc(100dvh - 104px))' }}>
-        <ListReport
-          title="Records"
-          table={table}
-          filtersLabel="Filters"
-          searchLabel="Search"
-          rowActions={rowActions}
-          rowActionsInline={rowActionsInline}
-          status={status}
-        />
-      </div>
+      {sidePanel ? (
+        <div style={{ display: 'flex', gap: 16, alignItems: 'stretch', height: 'min(600px, calc(100dvh - 104px))' }}>
+          <aside
+            aria-label="Records panel"
+            style={{
+              width: ROW_ACTIONS_CONTAINER_WIDTH.narrow,
+              maxWidth: '100%',
+              flex: 'none',
+              border: '1px solid var(--color-rop-border, #d0d5dd)',
+              borderRadius: 8,
+              overflow: 'hidden',
+            }}
+          >
+            {report}
+          </aside>
+          <section aria-label="Record details" style={{ flex: 1, minWidth: 0, padding: 16 }}>
+            <h2 style={{ margin: 0, fontSize: 18 }}>Record details</h2>
+            <p style={{ margin: '8px 0 0' }}>Select a record in the panel to see its details here.</p>
+          </section>
+        </div>
+      ) : (
+        <div style={{ width: ROW_ACTIONS_CONTAINER_WIDTH[containerWidth], maxWidth: '100%', height: 'min(600px, calc(100dvh - 104px))' }}>
+          {report}
+        </div>
+      )}
       {confirmDialog}
     </div>
   );
@@ -1630,6 +1658,7 @@ const ROW_ACTIONS_ARG_TYPES = {
   onDelete: { control: false },
   preselectedIds: HIDDEN,
   withoutDeleteFor: HIDDEN,
+  sidePanel: HIDDEN,
   ...{ status: HIDDEN, dataset: HIDDEN, searchCommitDelay: HIDDEN, firstSortDirection: HIDDEN, onRetry: HIDDEN },
   ...{ onSortChange: HIDDEN, onFilterChange: HIDDEN, onSearchQueryChange: HIDDEN },
 } as const;
@@ -1727,34 +1756,74 @@ export const RowActions: StoryObj<RowActionsArgs> = {
 };
 
 /**
- * A row action unavailable with a reason (`disabledReason`), in the "…" menu of a 30rem panel: "Delete…" of an
- * archived record shows "Archived records cannot be deleted" under its label, stays reachable with the arrow keys
- * and does nothing. The play function opens that row's menu from the keyboard (the focus lands on "Duplicate"),
- * reaches "Delete…" with ArrowDown, checks its name and description, then presses Enter: no confirmation, no
- * `onDelete`, the menu stays open. On a wide box the same descriptor is the inline button, whose tooltip reads
- * "Delete…: <reason>".
+ * A row action unavailable with a reason (`disabledReason`): "Delete…" of an archived record. Where the table is at
+ * least 40rem wide (desktop, tablet) it is an inline icon button, `aria-disabled`, described by the reason, that does
+ * nothing; its tooltip reads "Delete…: Archived records cannot be deleted" on keyboard focus and on a real hover.
+ * Below that width (a phone) the same descriptor is an item of the "…" menu, with the reason under its label. The
+ * play function focuses the button from the keyboard and checks its description, its tooltip and that Enter calls
+ * nothing; on a narrow table it opens the menu instead and does the same on the item.
  */
 export const RowActionsDisabledReason: StoryObj<RowActionsArgs> = {
   name: 'Row actions: disabled with a reason',
   tags: ['visual'],
   argTypes: ROW_ACTIONS_ARG_TYPES,
-  args: { ...ROW_ACTIONS_INLINE_ARGS, containerWidth: 'narrow', disabledReason: ARCHIVED_REASON },
+  args: { ...ROW_ACTIONS_INLINE_ARGS, disabledReason: ARCHIVED_REASON },
   render: (args) => <RowActionsReport {...args} />,
   play: async ({ args, canvasElement }) => {
-    if (args.disabledFor !== 'archived' || !args.disabledReason.trim() || args.containerWidth !== 'narrow') return;
+    if (args.disabledFor !== 'archived' || !args.disabledReason.trim() || !args.deleteIcon || args.rowActionsInline !== 1) return;
     const page = within(canvasElement.ownerDocument.body);
-    page.getByRole('button', { name: `Actions for ${FIRST_ARCHIVED.code}` }).focus();
-    await userEvent.keyboard('{Enter}');
-    await waitFor(() => expect(page.getByRole('menuitem', { name: args.duplicateLabel })).toHaveFocus());
-    await userEvent.keyboard('{ArrowDown}');
-    const remove = page.getByRole('menuitem', { name: 'Delete…' });
-    await expect(remove).toHaveFocus();
-    await expect(remove).toHaveAttribute('aria-disabled', 'true');
-    await expect(remove).toHaveAccessibleDescription(args.disabledReason);
+    if (rowActionsScroller(canvasElement).clientWidth < 640) {
+      await openMenuAndCheckReason(args, page);
+      return;
+    }
+    const inline = page.getByRole('button', { name: `Delete… ${FIRST_ARCHIVED.code}` });
+    await expect(inline).toHaveAttribute('aria-disabled', 'true');
+    await expect(inline).toHaveAccessibleDescription(args.disabledReason);
+    // Reached from the keyboard (a key press first, so the focus is a keyboard one): its tooltip opens.
+    inline.focus();
+    await userEvent.tab({ shift: true });
+    await userEvent.tab();
+    await expect(inline).toHaveFocus();
+    await expect(await page.findByRole('tooltip')).toHaveTextContent(`Delete…: ${args.disabledReason}`);
     await userEvent.keyboard('{Enter}');
     await expect(page.queryByRole('dialog')).toBeNull();
     await expect(args.onDelete).not.toHaveBeenCalled();
-    await expect(page.getByRole('menu')).toBeVisible();
+  },
+};
+
+async function openMenuAndCheckReason(args: RowActionsArgs, page: ReturnType<typeof within>) {
+  page.getByRole('button', { name: `Actions for ${FIRST_ARCHIVED.code}` }).focus();
+  await userEvent.keyboard('{Enter}');
+  await waitFor(() => expect(page.getByRole('menuitem', { name: args.duplicateLabel })).toHaveFocus());
+  await userEvent.keyboard('{ArrowDown}');
+  const remove = page.getByRole('menuitem', { name: 'Delete…' });
+  await expect(remove).toHaveFocus();
+  await expect(remove).toHaveAttribute('aria-disabled', 'true');
+  await expect(remove).toHaveAccessibleDescription(args.disabledReason);
+  await userEvent.keyboard('{Enter}');
+  await expect(page.queryByRole('dialog')).toBeNull();
+  await expect(args.onDelete).not.toHaveBeenCalled();
+  await expect(page.getByRole('menu')).toBeVisible();
+}
+
+/**
+ * The same reason in the "…" menu, in the place where it is the real layout on a desktop: a master/detail page whose
+ * records panel (framed, 30rem) sits beside the detail area. The table is below 40rem, so "Delete…" is not inline:
+ * it is an item of the row's "…" menu, with "Archived records cannot be deleted" under its label, reachable with
+ * the arrow keys and doing nothing. The play function opens that row's menu from the keyboard (the focus lands on
+ * "Duplicate"), reaches "Delete…" with ArrowDown, checks its name and description, then presses Enter: no
+ * confirmation, no `onDelete`, the menu stays open.
+ */
+export const RowActionsDisabledReasonPanel: StoryObj<RowActionsArgs> = {
+  name: 'Row actions: disabled with a reason, in a side panel',
+  tags: ['visual'],
+  argTypes: ROW_ACTIONS_ARG_TYPES,
+  args: { ...ROW_ACTIONS_INLINE_ARGS, containerWidth: 'narrow', disabledReason: ARCHIVED_REASON },
+  render: (args) => <RowActionsReport {...args} sidePanel />,
+  play: async ({ args, canvasElement }) => {
+    if (args.disabledFor !== 'archived' || !args.disabledReason.trim()) return;
+    if (rowActionsScroller(canvasElement).clientWidth >= 640) return;
+    await openMenuAndCheckReason(args, within(canvasElement.ownerDocument.body));
   },
 };
 
