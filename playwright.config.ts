@@ -10,7 +10,12 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 1 : 0,
-  reporter: isCI ? [['list'], ['html', { open: 'never' }]] : [['list']],
+  // E2E_BLOB=1 (the CI shards): one blob per shard, merged into a single HTML report afterwards.
+  reporter: process.env.E2E_BLOB
+    ? [['list'], ['blob']]
+    : isCI
+      ? [['list'], ['html', { open: 'never' }]]
+      : [['list']],
   use: {
     baseURL: `http://localhost:${PORT}`,
     trace: 'retain-on-failure',
