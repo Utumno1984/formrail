@@ -152,13 +152,17 @@ jobs:
   # ruleset: only the aggregate job `e2e` below is a required check, so N can change without touching it.
   # Retries, timeouts and the test selection are the ones of playwright.config.ts, untouched.
   e2e-shard:
-    name: e2e (${{ matrix.shard }}/4)
+    name: e2e (${{ matrix.shard }}/${{ matrix.total }})
     needs: storybook-static
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        # `total` is the one place that sets N; `shard` must list 1..N. N=9 because the Docs tests (docs-*.spec.ts)
+        # are a few very slow tests next to each other in the list: Playwright shards by contiguous test count, so
+        # with fewer shards they all land in one shard (4 shards: 22 min for shard 1, 9-10 min for the others).
+        total: [9]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -175,7 +179,7 @@ jobs:
       # E2E_PREBUILT=1: the webServer only serves the downloaded storybook-static/ (no rebuild).
       # E2E_BLOB=1: blob reporter, merged into one HTML report by the `e2e` job.
       # --pass-with-no-tests: a shard that happens to receive no test must not fail the build.
-      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/4 --pass-with-no-tests
+      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/${{ matrix.total }} --pass-with-no-tests
         env:
           E2E_PREBUILT: '1'
           E2E_BLOB: '1'
