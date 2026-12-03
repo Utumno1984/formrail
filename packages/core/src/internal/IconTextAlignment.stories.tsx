@@ -63,7 +63,7 @@ function SortHeader() {
 
 const BADGES: Array<[StatusBadgeTone, keyof typeof internalIcons, string]> = [
   ['info', 'info', 'Submitted'],
-  ['success', 'success', 'Approved'],
+  ['success', 'success', 'Delivered'],
   ['warning', 'warning', 'Overdue'],
   ['error', 'error', 'Rejected'],
 ];

@@ -72,7 +72,7 @@ export const Spinner = /* @__PURE__ */ forwardRef<HTMLSpanElement, SpinnerProps>
       aria-hidden={decorative ? true : undefined}
       aria-live={undefined}
       aria-atomic={undefined}
-      className={cn('relative inline-block shrink-0 align-middle', SIZE_CLASS[size], className)}
+      className={cn('relative top-[-0.1em] supports-[top:1cap]:top-[calc(0.5ex-0.5cap)] inline-block shrink-0 align-middle', SIZE_CLASS[size], className)}
     >
       <svg
         viewBox="0 0 24 24"
