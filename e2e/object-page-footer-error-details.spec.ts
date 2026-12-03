@@ -196,6 +196,7 @@ for (const [name, viewport] of [
         const panel = page.getByRole('dialog', { name: 'Error details' });
         await expect(panel).toBeVisible();
         expect(await panel.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+        await expect(panel.getByRole('button', { name: 'Close' })).toBeFocused();
         expect(await footerHeight(page)).toBe(resting);
 
         const box = (await panel.boundingBox())!;

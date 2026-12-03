@@ -403,6 +403,7 @@ describe('ObjectPageFooter error details', () => {
     const panel = screen.getByRole('dialog', { name: 'Error details' });
     expect(within(panel).getByText(LONG)).toBeInTheDocument();
     expect(panel.contains(document.activeElement)).toBe(true);
+    expect(within(panel).getByRole('button', { name: 'Close' })).toHaveFocus();
     // The bar itself never grows or scrolls: same classes, text still clamped.
     expect(bar.className).toBe(classes);
     expect(container.querySelector('[data-object-page-footer-text]')).toHaveClass('line-clamp-2');

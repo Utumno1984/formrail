@@ -233,6 +233,21 @@ function renderLongError(args: PlaygroundArgs) {
   );
 }
 
+function renderLongErrorRecord(args: PlaygroundArgs) {
+  return (
+    <div style={FRAME}>
+      <ObjectPage>
+        <ObjectPageHeader title="Record REC-00042" subtitle="Draft" />
+        <ObjectPageFooter visible={args.visible} message={args.message} messageTone={args.messageTone} label={args.label}>
+          <Button variant="primary">Save</Button>
+          <Button variant="secondary">Cancel changes</Button>
+        </ObjectPageFooter>
+        <LongContent />
+      </ObjectPage>
+    </div>
+  );
+}
+
 /**
  * A long save error: never truncated. It wraps onto two lines and, when it needs more, "Show details" opens the whole
  * text in a panel (a popover above the control from 640px, a bottom sheet below) and the bar never grows. Change the
@@ -279,9 +294,9 @@ export const LongError: Story = {
 };
 
 const REALISTIC_MESSAGE =
-  'Save failed: the server rejected the change because the invoice was updated by another user in the meantime. ' +
-  'Reload the page, check the amounts and the delivery date again, and then save once more. ' +
-  'If it keeps failing, contact the accounting team with the invoice number.';
+  'Save failed: the server rejected the change because the record was updated by another user in the meantime. ' +
+  'Reload the page, check the values and the due date again, and then save once more. ' +
+  'If it keeps failing, contact your administrator with the record number.';
 const VERY_LONG_MESSAGE = Array.from({ length: 60 }, (_, i) => `Check field ${i + 1} and send it again.`).join(' ');
 
 const openPanel = async (canvasElement: HTMLElement) => {
@@ -300,7 +315,7 @@ const openPanel = async (canvasElement: HTMLElement) => {
 export const LongErrorPanel: Story = {
   tags: ['visual'],
   args: { visible: true, message: REALISTIC_MESSAGE },
-  render: renderLongError,
+  render: renderLongErrorRecord,
   play: async ({ canvasElement }) => {
     const panel = await openPanel(canvasElement);
     await waitFor(() => expect(within(panel).getByText(REALISTIC_MESSAGE)).toBeVisible());
@@ -311,7 +326,7 @@ export const LongErrorPanel: Story = {
 export const LongErrorPanelVeryLong: Story = {
   tags: ['visual'],
   args: { visible: true, message: VERY_LONG_MESSAGE },
-  render: renderLongError,
+  render: renderLongErrorRecord,
   play: async ({ canvasElement }) => {
     const panel = await openPanel(canvasElement);
     await expect(within(panel).getByText(VERY_LONG_MESSAGE)).toBeInTheDocument();

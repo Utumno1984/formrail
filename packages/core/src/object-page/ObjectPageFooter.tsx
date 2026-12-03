@@ -362,10 +362,11 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
                   align="start"
                   sideOffset={panelOffset}
                   collisionPadding={8}
-                  // The focus goes to the text (a scroll box the keyboard reaches); `useReturnFocus` gives it back.
+                  // The focus goes to Close, as in the bottom sheet: a non-modal panel that Esc/Close dismisses, with no ring
+                  // on a scroll box at open. The text stays a keyboard stop (arrows scroll it). `useReturnFocus` gives it back.
                   onOpenAutoFocus={(event) => {
                     event.preventDefault();
-                    panelRef.current?.querySelector<HTMLElement>('[data-object-page-footer-panel-text]')?.focus();
+                    panelRef.current?.querySelector<HTMLElement>('[data-object-page-footer-panel-close]')?.focus();
                   }}
                   onCloseAutoFocus={(event) => event.preventDefault()}
                   // A press on the control while open is its own toggle, not a press outside.
@@ -375,7 +376,7 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
                   style={{ maxHeight: `min(var(--radix-popover-content-available-height), ${Math.round(vvHeight * 0.6)}px)` }}
                   className={cn(footerPanelClass, overlayLayer.popover)}
                 >
-                  <h2 id={titleId} className="m-0 px-4 pt-3 text-rop-title font-semibold">
+                  <h2 id={titleId} className="m-0 shrink-0 border-b border-rop-border px-6 py-4 text-rop-title font-semibold">
                     {detailsTitle}
                   </h2>
                   {/* A scroll box: a focus stop, so the keyboard can scroll the text. */}
@@ -383,9 +384,11 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
                   <div tabIndex={0} data-object-page-footer-panel-text="" className={footerPanelBodyClass}>
                     {message}
                   </div>
-                  <div className="flex justify-end px-4 pb-3">
+                  <div className="flex shrink-0 justify-end gap-2 border-t border-rop-border px-6 py-3">
                     <Popover.Close asChild>
-                      <Button variant="secondary">{closeDetailsLabel}</Button>
+                      <Button variant="secondary" data-object-page-footer-panel-close="">
+                        {closeDetailsLabel}
+                      </Button>
                     </Popover.Close>
                   </div>
                 </Popover.Content>

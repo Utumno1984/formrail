@@ -152,5 +152,5 @@ export const footerPanelClass =
   'overflow-hidden rounded-rop-md border border-rop-border bg-rop-surface font-rop-sans text-rop-body text-rop-text ' +
   '[box-shadow:0_4px_16px_rgb(0_0_0/0.2)] motion-safe:data-[state=open]:animate-rop-overlay-in';
 export const footerPanelBodyClass =
-  'min-h-0 flex-1 overflow-y-auto px-4 py-2 [overflow-wrap:anywhere] focus-visible:[outline:2px_solid_var(--color-rop-primary)] ' +
+  'min-h-0 flex-1 overflow-y-auto px-6 py-4 [overflow-wrap:anywhere] focus-visible:[outline:2px_solid_var(--color-rop-primary)] ' +
   'focus-visible:[outline-offset:-2px]';
