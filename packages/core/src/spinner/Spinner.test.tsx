@@ -1,4 +1,4 @@
-import { createRef, StrictMode } from 'react';
+import { createRef, StrictMode, type CSSProperties } from 'react';
 import { renderToString } from 'react-dom/server';
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
@@ -213,20 +213,22 @@ describe('Spinner decorative mode', () => {
 });
 
 describe('Spinner props', () => {
+  // The size token goes through `--rop-spinner-size`, which the box reads (the computed 12-32px are
+  // measured in e2e/spinner.spec.ts).
   it.each([
-    ['xs', 'size-(--icon-rop-xs)'],
-    ['sm', 'size-(--icon-rop-sm)'],
-    ['md', 'size-(--icon-rop-md)'],
-    ['lg', 'size-(--icon-rop-lg)'],
-    ['xl', 'size-(--icon-rop-xl)'],
+    ['xs', '[--rop-spinner-size:var(--icon-rop-xs)]'],
+    ['sm', '[--rop-spinner-size:var(--icon-rop-sm)]'],
+    ['md', '[--rop-spinner-size:var(--icon-rop-md)]'],
+    ['lg', '[--rop-spinner-size:var(--icon-rop-lg)]'],
+    ['xl', '[--rop-spinner-size:var(--icon-rop-xl)]'],
   ] as const)('size %s uses its icon token', (size, cls) => {
     const { container } = render(<Spinner size={size} />);
-    expect(container.firstElementChild).toHaveClass(cls);
+    expect(container.firstElementChild).toHaveClass(cls, 'size-(--rop-spinner-size)');
   });
 
   it('defaults to md', () => {
     const { container } = render(<Spinner />);
-    expect(container.firstElementChild).toHaveClass('size-(--icon-rop-md)');
+    expect(container.firstElementChild).toHaveClass('[--rop-spinner-size:var(--icon-rop-md)]', 'size-(--rop-spinner-size)');
   });
 
   it('uses currentColor and animates only under motion-safe', () => {
@@ -245,7 +247,42 @@ describe('Spinner props', () => {
     for (const a of ['size', 'label', 'decorative']) expect(root).not.toHaveAttribute(a);
     expect(root).toHaveAttribute('data-x', '1');
     expect(root).toHaveClass('size-10', 'text-red-500');
-    expect(root).not.toHaveClass('size-(--icon-rop-lg)');
+    // The box class is now `size-(--rop-spinner-size)` (the token goes through the variable): the
+    // consumer's `size-10` replaces it, so the box is the consumer's.
+    expect(root).not.toHaveClass('size-(--rop-spinner-size)');
+    expect(root.className.split(/\s+/).filter((c) => /^size-/.test(c))).toEqual(['size-10']);
+  });
+
+  // Documented choice: `--rop-spinner-size` is the only supported way to a custom size. A `size-*`
+  // utility still resizes the box (className wins), but it does not touch the variable, so the
+  // alignment length keeps the `size` token: pinned here, and stated in the JSDoc.
+  it('a `size-*` utility resizes the box only: the variable, and so the alignment length, keep the size token', () => {
+    const { container } = render(<Spinner decorative size="md" className="size-10" />);
+    const root = container.firstElementChild!;
+    expect(root).toHaveClass('size-10', '[--rop-spinner-size:var(--icon-rop-md)]', 'align-(--rop-spinner-align)');
+    expect(root).not.toHaveClass('size-(--rop-spinner-size)');
+  });
+
+  it('a custom size through the variable: a consumer `[--rop-spinner-size:*]` class replaces the size definition, the box and the alignment keep reading it', () => {
+    const { container } = render(<Spinner decorative size="md" className="[--rop-spinner-size:40px]" />);
+    const classes = container.firstElementChild!.className.split(/\s+/);
+    expect(classes.filter((c) => c.includes('--rop-spinner-size:'))).toEqual(['[--rop-spinner-size:40px]']);
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        'size-(--rop-spinner-size)',
+        'align-(--rop-spinner-align)',
+        '[--rop-spinner-align:calc(0.35em-var(--rop-spinner-size)/2)]',
+        'supports-[top:1cap]:[--rop-spinner-align:calc(0.5cap-var(--rop-spinner-size)/2)]',
+      ]),
+    );
+  });
+
+  it('a custom size through `style` reaches the DOM and keeps every class', () => {
+    const style = { '--rop-spinner-size': '40px' } as CSSProperties;
+    const { container } = render(<Spinner decorative size="xs" style={style} />);
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.style.getPropertyValue('--rop-spinner-size')).toBe('40px');
+    expect(root).toHaveClass('size-(--rop-spinner-size)', '[--rop-spinner-size:var(--icon-rop-xs)]');
   });
 
   it('the cap-height position is a vertical-align length on the root, nothing positional on the svg; className merges cleanly', () => {
@@ -254,8 +291,8 @@ describe('Spinner props', () => {
     expect(root).toHaveClass('top-0');
     expect(root).toHaveClass(
       'align-(--rop-spinner-align)',
-      '[--rop-spinner-align:calc(0.35em-var(--icon-rop-sm)/2)]',
-      'supports-[top:1cap]:[--rop-spinner-align:calc(0.5cap-var(--icon-rop-sm)/2)]',
+      '[--rop-spinner-align:calc(0.35em-var(--rop-spinner-size)/2)]',
+      'supports-[top:1cap]:[--rop-spinner-align:calc(0.5cap-var(--rop-spinner-size)/2)]',
     );
     // No `top` offset any more: outside a line of text the spinner stays on the centre of its box.
     expect(root.className).not.toMatch(/top-\[/);
@@ -269,10 +306,17 @@ describe('Spinner props', () => {
     expect(root).not.toHaveClass('relative');
   });
 
-  it('every size has its own vertical-align length, built from its own token', () => {
+  // Previously each size carried its own length built from its token; the length now reads
+  // `--rop-spinner-size`, which each size defines from its own token (same computed value).
+  it('every size defines the variable from its own token, and the alignment length is built from the variable', () => {
     for (const size of ['xs', 'sm', 'md', 'lg', 'xl'] as const) {
       const { container, unmount } = render(<Spinner decorative size={size} />);
-      expect(container.firstElementChild).toHaveClass(`[--rop-spinner-align:calc(0.35em-var(--icon-rop-${size})/2)]`);
+      const classes = container.firstElementChild!.className.split(/\s+/);
+      expect(classes.filter((c) => c.includes('--rop-spinner-size:'))).toEqual([`[--rop-spinner-size:var(--icon-rop-${size})]`]);
+      expect(classes.filter((c) => c.includes('--rop-spinner-align:'))).toEqual([
+        '[--rop-spinner-align:calc(0.35em-var(--rop-spinner-size)/2)]',
+        'supports-[top:1cap]:[--rop-spinner-align:calc(0.5cap-var(--rop-spinner-size)/2)]',
+      ]);
       unmount();
     }
   });

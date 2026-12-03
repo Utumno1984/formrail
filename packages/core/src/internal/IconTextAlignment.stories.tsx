@@ -4,7 +4,7 @@
 // geometry of the icon node and of the text node and compares their vertical centres.
 // Not exported from the package.
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, type CSSProperties, type ReactNode } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { Button } from '../button/Button';
 import { Checkbox } from '../checkbox/Checkbox';
@@ -159,6 +159,52 @@ export const AllPairs: Story = {
       await expect(text?.textContent?.trim(), `${c.dataset.alignCase}: text`).toBeTruthy();
     }
     await expect(within(canvasElement).getByRole('checkbox', { name: 'Send a copy by email' })).toBeChecked();
+  },
+};
+
+/** What a consumer's Tailwind build emits for `[--rop-spinner-size:36px]` (in its own layer). */
+const CONSUMER_SIZE_UTILITY = String.raw`@layer consumer { .\[--rop-spinner-size\:36px\] { --rop-spinner-size: 36px; } }`;
+
+/**
+ * A Spinner given a custom size, inline in a line of body text: the cap-height length reads the
+ * size from `--rop-spinner-size`, so a size set through that variable keeps the ring on the
+ * capitals. Two ways: `style` (any project), and an arbitrary Tailwind class compiled by the
+ * consumer's own build (stories are not scanned by the library's Tailwind, so the `<style>` below
+ * stands in for the consumer's compiled utility). Kept out of AllPairs, whose case list the cap
+ * sweep pins.
+ */
+export const SpinnerCustomSize: Story = {
+  render: () => (
+    <div style={{ display: 'grid', gap: 8, justifyItems: 'start', maxWidth: 480 }}>
+      <style>{CONSUMER_SIZE_UTILITY}</style>
+      <Case name="spinner-custom-size-class" icon="svg" text="p">
+        <Text>
+          <Spinner decorative size="md" className="[--rop-spinner-size:36px]" /> Loading the invoice
+        </Text>
+      </Case>
+      <Case name="spinner-custom-size-style" icon="svg" text="p">
+        <Text>
+          <Spinner decorative size="md" style={{ '--rop-spinner-size': '40px' } as CSSProperties} /> Loading the invoice
+        </Text>
+      </Case>
+      <Case name="spinner-custom-size-style-xs" icon="svg" text="p">
+        <Text>
+          <Spinner decorative size="xs" style={{ '--rop-spinner-size': '28px' } as CSSProperties} /> Loading the invoice
+        </Text>
+      </Case>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const sizes = Array.from(canvasElement.querySelectorAll<HTMLElement>('[data-align-case]')).map((c) => {
+      const box = c.querySelector('p > span')!.getBoundingClientRect();
+      return [c.dataset.alignCase, box.width, box.height];
+    });
+    // The custom size is really applied to the box (not the token of the `size` prop).
+    await expect(sizes).toEqual([
+      ['spinner-custom-size-class', 36, 36],
+      ['spinner-custom-size-style', 40, 40],
+      ['spinner-custom-size-style-xs', 28, 28],
+    ]);
   },
 };
 

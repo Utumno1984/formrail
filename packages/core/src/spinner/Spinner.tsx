@@ -4,22 +4,30 @@ import { cn } from '../utils/cn';
 export type SpinnerSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
 // Full literals (Tailwind scan). The pixel values live in tokens.css (`--icon-rop-*`).
-// ONE `align-*` class reads a variable that each size defines (two `align-*` classes, one behind
-// `supports-`, would leave the variant behind when a consumer's `align-top` replaces the other, and
-// the variant would win in the compiled CSS). Each size carries its own length: the box (whose baseline is its bottom edge) is
-// raised by 0.5cap - size/2, so its centre lands on baseline - 0.5cap, the middle of the capitals,
-// whatever the font. `cap` is not supported before Safari 17.2: 0.35em (~0.5cap) there.
+// Each size only defines `--rop-spinner-size`; the box AND the alignment length both read it, so a
+// custom size set through the variable moves the alignment with the box.
 const SIZE_CLASS: Record<SpinnerSize, string> = {
-  xs: 'size-(--icon-rop-xs) align-(--rop-spinner-align) [--rop-spinner-align:calc(0.35em-var(--icon-rop-xs)/2)] supports-[top:1cap]:[--rop-spinner-align:calc(0.5cap-var(--icon-rop-xs)/2)]',
-  sm: 'size-(--icon-rop-sm) align-(--rop-spinner-align) [--rop-spinner-align:calc(0.35em-var(--icon-rop-sm)/2)] supports-[top:1cap]:[--rop-spinner-align:calc(0.5cap-var(--icon-rop-sm)/2)]',
-  md: 'size-(--icon-rop-md) align-(--rop-spinner-align) [--rop-spinner-align:calc(0.35em-var(--icon-rop-md)/2)] supports-[top:1cap]:[--rop-spinner-align:calc(0.5cap-var(--icon-rop-md)/2)]',
-  lg: 'size-(--icon-rop-lg) align-(--rop-spinner-align) [--rop-spinner-align:calc(0.35em-var(--icon-rop-lg)/2)] supports-[top:1cap]:[--rop-spinner-align:calc(0.5cap-var(--icon-rop-lg)/2)]',
-  xl: 'size-(--icon-rop-xl) align-(--rop-spinner-align) [--rop-spinner-align:calc(0.35em-var(--icon-rop-xl)/2)] supports-[top:1cap]:[--rop-spinner-align:calc(0.5cap-var(--icon-rop-xl)/2)]',
+  xs: '[--rop-spinner-size:var(--icon-rop-xs)]',
+  sm: '[--rop-spinner-size:var(--icon-rop-sm)]',
+  md: '[--rop-spinner-size:var(--icon-rop-md)]',
+  lg: '[--rop-spinner-size:var(--icon-rop-lg)]',
+  xl: '[--rop-spinner-size:var(--icon-rop-xl)]',
 };
+
+// ONE `align-*` class reads `--rop-spinner-align` (two `align-*` classes, one behind `supports-`,
+// would leave the variant behind when a consumer's `align-top` replaces the other, and the variant
+// would win in the compiled CSS). The box (whose baseline is its bottom edge) is raised by
+// 0.5cap - size/2, so its centre lands on baseline - 0.5cap, the middle of the capitals, whatever
+// the font. `cap` is not supported before Safari 17.2: 0.35em (~0.5cap) there.
+const BOX_CLASS =
+  'relative inline-block shrink-0 size-(--rop-spinner-size) align-(--rop-spinner-align) [--rop-spinner-align:calc(0.35em-var(--rop-spinner-size)/2)] supports-[top:1cap]:[--rop-spinner-align:calc(0.5cap-var(--rop-spinner-size)/2)]';
 
 export interface SpinnerProps
   extends Omit<HTMLAttributes<HTMLSpanElement>, 'children' | 'role' | 'aria-hidden' | 'aria-live' | 'aria-atomic'> {
-  /** Side of the square box, from the icon scale (`--icon-rop-*`). */
+  /**
+   * Side of the square box, from the icon scale (`--icon-rop-*`). For a side outside the scale set
+   * the `--rop-spinner-size` custom property on the spinner (see the component description).
+   */
   size?: SpinnerSize;
   /**
    * Text announced to assistive technology (announced mode only). An empty label
@@ -39,7 +47,16 @@ export interface SpinnerProps
  *
  * Vertical position: inline in a line of text it is centred on the capital letters of that line; anywhere
  * else (flex, grid, absolute, block) it is centred on its own box, like the icons. This comes from a
- * `vertical-align` length on the root, which only acts inside a line box.
+ * `vertical-align` length on the root, which only acts inside a line box. To align it differently,
+ * pass an `align-*` class (e.g. `align-middle`): it replaces the default alignment.
+ *
+ * Custom size: set the `--rop-spinner-size` custom property on the spinner, e.g.
+ * `style={{ '--rop-spinner-size': '40px' } as CSSProperties}` (or, in a project whose own Tailwind
+ * build compiles it, an arbitrary-property class that sets the same variable: it replaces the
+ * definition of `size` through the class merge). The box and the alignment length both read that
+ * variable, so the spinner stays on the capitals in a line of text. It is the only supported way: a
+ * `size-*` / `w-*` / `h-*` class resizes the box but not the alignment length, so in a line of text
+ * the spinner would leave the capitals (outside text it stays centred on its box).
  *
  * Announced mode (default) renders a `role="status"` region that is mounted EMPTY; its text is
  * inserted on the next animation frame, so the announcement is an update of a region that already
@@ -81,7 +98,7 @@ export const Spinner = /* @__PURE__ */ forwardRef<HTMLSpanElement, SpinnerProps>
       aria-hidden={decorative ? true : undefined}
       aria-live={undefined}
       aria-atomic={undefined}
-      className={cn('relative inline-block shrink-0', SIZE_CLASS[size], className)}
+      className={cn(BOX_CLASS, SIZE_CLASS[size], className)}
     >
       <svg
         viewBox="0 0 24 24"

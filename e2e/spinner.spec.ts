@@ -146,7 +146,7 @@ test.describe('Primitives/Spinner', () => {
   });
 
   test('absolutely centred overlay: the ring is on the centre of its host at every size, within 0.5px', async ({ page }) => {
-    await gotoStory(page, 'primitives-spinner--outside-text');
+    await gotoStory(page, 'internal-spinnerfixtures--outside-text');
     for (const size of Object.keys(SIZES)) {
       const m = await page.getByTestId(`overlay-spinner-${size}`).evaluate((el) => {
         const svg = el.querySelector('svg')!.getBoundingClientRect();
@@ -154,6 +154,39 @@ test.describe('Primitives/Spinner', () => {
         return { svg: svg.top + svg.height / 2, host: host.top + host.height / 2 };
       });
       expect(Math.abs(m.svg - m.host), `${size}: ${JSON.stringify(m)}`).toBeLessThanOrEqual(0.5);
+    }
+  });
+
+  // A custom size (`--rop-spinner-size`, here through `style`) outside a line of text: the box takes
+  // the custom side and the ring stays on its centre, as at the token sizes. The `size-10` case pins
+  // the documented behaviour of a size utility: the box follows it, and outside text it is centred too.
+  test('custom size outside text (absolute overlay, flex row): the box has the custom side and the ring is centred on it, within 0.5px', async ({
+    page,
+  }) => {
+    await gotoStory(page, 'internal-spinnerfixtures--outside-text');
+    const cases = [
+      ['overlay-spinner-custom', 40],
+      ['flex-spinner-custom', 40],
+      ['flex-spinner-size-utility', 40],
+    ] as const;
+    for (const [id, px] of cases) {
+      const m = await page.getByTestId(id).evaluate((el) => {
+        const root = el.getBoundingClientRect();
+        const svg = el.querySelector('svg')!.getBoundingClientRect();
+        const host = el.parentElement!.getBoundingClientRect();
+        return {
+          width: root.width,
+          height: root.height,
+          root: root.top + root.height / 2,
+          svg: svg.top + svg.height / 2,
+          host: host.top + host.height / 2,
+        };
+      });
+      const detail = `${id}: ${JSON.stringify(m)}`;
+      expect(Math.abs(m.width - px), detail).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(m.height - px), detail).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(m.svg - m.root), detail).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(m.root - m.host), detail).toBeLessThanOrEqual(0.5);
     }
   });
 
@@ -173,7 +206,7 @@ test.describe('Primitives/Spinner', () => {
   });
 
   test('a narrow overflow:hidden container does not clip the ring', async ({ page }) => {
-    await gotoStory(page, 'primitives-spinner--outside-text');
+    await gotoStory(page, 'internal-spinnerfixtures--outside-text');
     const m = await page.getByTestId('clip-spinner').evaluate((el) => {
       // The root box: the ring is drawn inside it (the rotated bounding box of the svg is larger than the ring).
       const box = el.getBoundingClientRect();
@@ -187,7 +220,7 @@ test.describe('Primitives/Spinner', () => {
   });
 
   test('a consumer `align-top` wins over the default cap alignment (computed vertical-align)', async ({ page }) => {
-    await gotoStory(page, 'primitives-spinner--outside-text');
+    await gotoStory(page, 'internal-spinnerfixtures--outside-text');
     const align = await page.getByTestId('consumer-align-spinner').evaluate((el) => getComputedStyle(el).verticalAlign);
     expect(align).toBe('top');
     // And the default, in the same page, is a length (the cap rule), not a keyword.

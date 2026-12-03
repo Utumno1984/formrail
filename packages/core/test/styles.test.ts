@@ -243,6 +243,8 @@ describe('styles.css (compiled)', () => {
         name !== '--rop-progress-fraction' &&
         // Spinner's own vertical-align length (cap-height centring, one `align-*` class reads it).
         name !== '--rop-spinner-align' &&
+        // Spinner's own box side (a size token, or a consumer's custom size).
+        name !== '--rop-spinner-size' &&
         !name.startsWith('--rop-list-report-') &&
         name !== '--rop-object-page-footer-height',
     );

@@ -164,6 +164,36 @@ async function measure(page: Page, dpr: number): Promise<Measure[]> {
   );
 }
 
+/**
+ * Removes the `@supports (top: 1cap)` rules from the live stylesheets, which is what a browser
+ * without the `cap` unit (Safari < 17.2) does when it drops the block. Returns how many were removed.
+ */
+async function removeCapSupportRules(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    let n = 0;
+    // Tailwind nests the rules inside `@layer`, so walk the groups recursively.
+    const strip = (owner: CSSStyleSheet | CSSGroupingRule): void => {
+      for (let i = owner.cssRules.length - 1; i >= 0; i--) {
+        const rule = owner.cssRules[i]!;
+        if (rule instanceof CSSSupportsRule && /1cap/.test(rule.conditionText)) {
+          owner.deleteRule(i);
+          n++;
+        } else if (rule instanceof CSSGroupingRule) {
+          strip(rule);
+        }
+      }
+    };
+    for (const sheet of Array.from(document.styleSheets)) {
+      try {
+        strip(sheet);
+      } catch {
+        // cross-origin sheet: not ours
+      }
+    }
+    return n;
+  });
+}
+
 for (const dpr of [1, 2, 3]) {
   test.describe(`icon/text alignment at ${dpr}x`, () => {
     test.use({ deviceScaleFactor: dpr, viewport: { width: 800, height: 900 } });
@@ -318,30 +348,7 @@ test('without `cap` support the inline spinner falls back to 0.35em and still si
   // `@supports (top: 1cap)` rules are removed from the live stylesheets, which is what a browser
   // without the unit does when it drops the block.
   await expectPlayToPass(page, STORY);
-  const removed = await page.evaluate(() => {
-    let n = 0;
-    // Tailwind nests the rules inside `@layer`, so walk the groups recursively.
-    const strip = (owner: CSSStyleSheet | CSSGroupingRule): void => {
-      for (let i = owner.cssRules.length - 1; i >= 0; i--) {
-        const rule = owner.cssRules[i]!;
-        if (rule instanceof CSSSupportsRule && /1cap/.test(rule.conditionText)) {
-          owner.deleteRule(i);
-          n++;
-        } else if (rule instanceof CSSGroupingRule) {
-          strip(rule);
-        }
-      }
-    };
-    for (const sheet of Array.from(document.styleSheets)) {
-      try {
-        strip(sheet);
-      } catch {
-        // cross-origin sheet: not ours
-      }
-    }
-    return n;
-  });
-  expect(removed, 'the @supports (top:1cap) rules were found and removed').toBeGreaterThan(0);
+  expect(await removeCapSupportRules(page), 'the @supports (top:1cap) rules were found and removed').toBeGreaterThan(0);
   const probe = await page.evaluate(() => {
     const root = document.querySelector('[data-align-case="spinner-inline-body"] p > span')!;
     const cs = getComputedStyle(root);
@@ -353,4 +360,68 @@ test('without `cap` support the inline spinner falls back to 0.35em and still si
   expect(row.capCentre).not.toBeNull();
   // The documented approximation: not the 0.75px of the cap rule, but never the 1.2-2px of the x-height middle.
   expect(Math.abs(row.iconCentre - row.capCentre!), JSON.stringify(row)).toBeLessThanOrEqual(1);
+});
+
+// A Spinner given a custom size through `--rop-spinner-size` (a class or `style`), inline in a line
+// of text: the cap-height length reads the variable, so the ring stays on the capitals whatever the
+// size. Before the variable, the length used the `size` prop's token, so a larger box sat
+// (box - token) / 2 too low (-9.5px for a 40px box with `size="md"`).
+const CUSTOM_SIZE_STORY = 'internal-icontextalignment--spinner-custom-size';
+const CUSTOM_SIZE_CASES = ['spinner-custom-size-class', 'spinner-custom-size-style', 'spinner-custom-size-style-xs'];
+
+test.describe('spinner with a custom size inline in text at 1x', () => {
+  test.use({ deviceScaleFactor: 1, viewport: { width: 800, height: 900 } });
+
+  for (const branch of ['cap', 'fallback'] as const) {
+    const title = branch === 'cap' ? 'with `cap`' : 'without `cap` (0.35em fallback)';
+    test(`${title}: centred on the capitals within ${TOLERANCE}px at every sub-pixel shift`, async ({ page }) => {
+      // The play function checks the boxes really are 36, 40 and 28px (not the `size` prop's token).
+      await expectPlayToPass(page, CUSTOM_SIZE_STORY);
+      if (branch === 'fallback') {
+        expect(await removeCapSupportRules(page), 'the @supports (top:1cap) rules were found and removed').toBeGreaterThan(0);
+      }
+      // The length really is the expected branch, computed from the custom size.
+      const probes = await page.evaluate(() =>
+        Array.from(document.querySelectorAll<HTMLElement>('[data-align-case] p > span')).map((el) => {
+          const cs = getComputedStyle(el);
+          const probe = document.createElement('span');
+          probe.style.cssText = 'position:absolute;height:1cap';
+          el.parentElement!.appendChild(probe);
+          const cap = probe.getBoundingClientRect().height;
+          probe.remove();
+          return { align: parseFloat(cs.verticalAlign), fontSize: parseFloat(cs.fontSize), height: el.getBoundingClientRect().height, cap };
+        }),
+      );
+      expect(probes.map((p) => p.height)).toEqual([36, 40, 28]);
+      for (const p of probes) {
+        const expected = branch === 'cap' ? 0.5 * p.cap - p.height / 2 : 0.35 * p.fontSize - p.height / 2;
+        expect(p.align, JSON.stringify(p)).toBeCloseTo(expected, 1);
+      }
+      const base = await page.evaluate(() => ({
+        padding: getComputedStyle(document.getElementById('storybook-root')!).paddingTop,
+        top: document.querySelector('[data-align-case]')!.getBoundingClientRect().top,
+      }));
+      for (const shift of SUBPIXEL_SHIFTS) {
+        const where = `${branch}, fixture shifted by +${shift}px`;
+        const top = await page.evaluate(
+          ({ padding, shift }) => {
+            document.getElementById('storybook-root')!.style.paddingTop = `calc(${padding} + ${shift}px)`;
+            return document.querySelector('[data-align-case]')!.getBoundingClientRect().top;
+          },
+          { padding: base.padding, shift },
+        );
+        expect(top - base.top, `fixture position ${where}`).toBeCloseTo(shift, 2);
+        const rows = await measure(page, 1);
+        expect(rows.map((r) => r.name), where).toEqual(CUSTOM_SIZE_CASES);
+        const offsets = rows.map((r) => ({
+          name: r.name,
+          offset: r.capCentre === null ? null : Math.round((r.iconCentre - r.capCentre) * 100) / 100,
+        }));
+        for (const o of offsets) {
+          expect(o.offset, `${o.name} ${where}: ${JSON.stringify(offsets)}`).not.toBeNull();
+          expect(Math.abs(o.offset!), `${o.name} ${where}: ${JSON.stringify(offsets)}`).toBeLessThanOrEqual(TOLERANCE);
+        }
+      }
+    });
+  }
 });
