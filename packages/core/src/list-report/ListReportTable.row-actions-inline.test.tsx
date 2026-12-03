@@ -239,8 +239,7 @@ describe('ListReportTable rowActionsInline — two forms from the same descripto
     await user.keyboard(' ');
     expect(remove).not.toHaveBeenCalled();
 
-    narrowTrigger('REC-0002').focus();
-    await user.keyboard('{Enter}');
+    await user.click(narrowTrigger('REC-0002'));
     const item = await screen.findByRole('menuitem', { name: 'Delete' });
     expect(item).toHaveAttribute('aria-disabled', 'true');
     expect(item).toHaveAttribute('data-disabled');
@@ -619,6 +618,29 @@ describe('ListReportTable rowActions - disabledReason', () => {
     await tabTo(inlineButton('REC-0002'));
     await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(`Delete: ${REASON}`));
     expect(inlineButton('REC-0002')).toHaveAccessibleDescription(REASON);
+  });
+
+  it('a label ending with an ellipsis: the hint drops it before the reason; name and description unchanged', async () => {
+    const user = userEvent.setup();
+    const actions: ListReportRowActions<Row> = () => [
+      { id: 'delete', label: 'Delete…', icon: trash, disabledReason: REASON, onSelect: () => {} },
+      { id: 'export', label: 'Export...', icon: pencil, disabledReason: REASON, onSelect: () => {} },
+    ];
+    render(<Host rowActions={actions} rowActionsInline={2} />);
+    const tabTo = async (target: HTMLElement) => {
+      for (let i = 0; i < 40 && document.activeElement !== target; i += 1) await user.tab();
+      expect(target).toHaveFocus();
+    };
+    const remove = inlineButton('REC-0001', 'Delete…');
+    await tabTo(remove);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(new RegExp(`^Delete: ${REASON}$`));
+    expect(remove).toHaveAccessibleName('Delete… REC-0001');
+    expect(remove).toHaveAccessibleDescription(REASON);
+    const exportButton = inlineButton('REC-0001', 'Export...');
+    await tabTo(exportButton);
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(new RegExp(`^Export: ${REASON}$`)));
+    expect(exportButton).toHaveAccessibleName('Export... REC-0001');
+    expect(exportButton).toHaveAccessibleDescription(REASON);
   });
 
   it('a reason alone (no disabled) disables the action in both forms', async () => {
