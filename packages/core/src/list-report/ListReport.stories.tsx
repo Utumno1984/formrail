@@ -1,14 +1,10 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { exampleStory } from '../internal/example-story';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Button } from '../button/Button';
-import { Card, CardBody, CardFooter, CardHeader, CardTitle } from '../card/Card';
-import { DescriptionList, DescriptionListItem } from '../description-list/DescriptionList';
-import { Sheet, SheetBody, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle } from '../sheet/Sheet';
-import { StatusBadge } from '../status-badge/StatusBadge';
 import { useConfirmDialog } from '../confirm-dialog/use-confirm-dialog';
-import { RECORD_STATUS_LABEL, RECORD_STATUS_TONE, formatMoney, makeRecords, type DemoRecord } from '../internal/demo-data';
+import { formatMoney, makeRecords, type DemoRecord } from '../internal/demo-data';
 import { ListReport } from './ListReport';
 import { FILTERS, SEARCH_WORD, recordColumns } from './ListReport.stories-data';
 import type {
@@ -1527,8 +1523,6 @@ interface RowActionsArgs {
 
 /** How a story places the report: not args, so never in Controls. */
 interface RowActionsLayout {
-  /** The columns of the table (default: the record columns). */
-  columns?: ListReportColumn<DemoRecord>[];
   /** Places the report on the page (default: a box of `containerWidth`). */
   layout?: (report: ReactNode) => ReactNode;
 }
@@ -1548,13 +1542,12 @@ function RowActionsReport({
   withoutDeleteFor = 'none',
   status,
   onSelectedIdsChange,
-  columns = URL_COLUMNS,
   layout,
 }: RowActionsArgs & RowActionsLayout) {
   const [rows, setRows] = useState<readonly DemoRecord[]>(ROW_ACTION_ROWS);
   const table = useListReport<DemoRecord>({
     rows,
-    columns,
+    columns: URL_COLUMNS,
     getRowId: (r) => r.id,
     filters: URL_FILTERS,
     selectable,
@@ -1760,9 +1753,11 @@ export const RowActions: StoryObj<RowActionsArgs> = {
 export const RowActionsDisabledReason: StoryObj<RowActionsArgs> = {
   name: 'Row actions: disabled with a reason',
   tags: ['visual'],
-  argTypes: ROW_ACTIONS_ARG_TYPES,
+  // The width is the page's frame, not a control.
+  argTypes: { ...ROW_ACTIONS_ARG_TYPES, containerWidth: HIDDEN },
   args: { ...ROW_ACTIONS_INLINE_ARGS, disabledReason: ARCHIVED_REASON },
-  render: (args) => <RowActionsReport {...args} />,
+  // The whole width of the page's frame, not the 1100px box of the other row-action stories.
+  render: (args) => <RowActionsReport {...args} layout={(report) => <div style={{ height: ROW_ACTIONS_HEIGHT }}>{report}</div>} />,
   play: async ({ args, canvasElement }) => {
     if (args.disabledFor !== 'archived' || !args.disabledReason.trim() || !args.deleteIcon || args.rowActionsInline !== 1) return;
     const page = within(canvasElement.ownerDocument.body);
@@ -1800,301 +1795,6 @@ async function openMenuAndCheckReason(args: RowActionsArgs, page: ReturnType<typ
   await expect(args.onDelete).not.toHaveBeenCalled();
   await expect(page.getByRole('menu')).toBeVisible();
 }
-
-// --- Row actions beside a record preview ---
-
-// Below 768px (principle 10) the record preview does not sit beside the table: it opens as a Sheet over it.
-const PREVIEW_SHEET_QUERY = '(max-width: 767px)';
-
-function useMediaQuery(query: string): boolean {
-  const [matches, setMatches] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches);
-  useEffect(() => {
-    const list = window.matchMedia(query);
-    const sync = () => setMatches(list.matches);
-    sync();
-    list.addEventListener('change', sync);
-    return () => list.removeEventListener('change', sync);
-  }, [query]);
-  return matches;
-}
-
-// A cross on the 24x24 grid of the library's icons (stroke, current colour).
-const closeIcon = (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-    <path d="m6 6 12 12m0-12L6 18" />
-  </svg>
-);
-
-interface RecordPreviewArgs extends RowActionsArgs {
-  /** "Open record" of the preview: where the app would go to the full record page. */
-  onOpenRecord: (id: string) => void;
-}
-
-/** What the preview says about a record, in the side panel and in the Sheet alike. */
-function RecordSummary({ record }: { record: DemoRecord }) {
-  return (
-    <DescriptionList>
-      <DescriptionListItem label="Code">{record.code}</DescriptionListItem>
-      <DescriptionListItem label="Status">
-        <StatusBadge tone={RECORD_STATUS_TONE[record.status]}>{RECORD_STATUS_LABEL[record.status]}</StatusBadge>
-      </DescriptionListItem>
-      <DescriptionListItem label="Owner">{record.ownerName}</DescriptionListItem>
-      <DescriptionListItem label="Amount">{formatMoney(record.amountMinor, record.currency)}</DescriptionListItem>
-    </DescriptionList>
-  );
-}
-
-/**
- * The List Report with a record preview: the table takes the whole width until a record is chosen (its code is a
- * button, `aria-expanded`); then the table narrows to a 30rem column and the preview takes the rest of the row.
- * Below 768px the preview is a Sheet instead. Closing it gives the focus back to the code of that record.
- */
-function RecordPreviewReport({ onOpenRecord, onDelete, ...args }: RecordPreviewArgs) {
-  const [previewId, setPreviewId] = useState<string | null>(null);
-  const asSheet = useMediaQuery(PREVIEW_SHEET_QUERY);
-  const panelId = useId();
-  // The code button of every row, by record id (React refs, set and cleared with the rows): the one of the previewed
-  // record gets the focus back when the preview closes.
-  const openers = useRef(new Map<string, HTMLElement>());
-  const openerRef = useRef<HTMLElement | null>(null);
-  const record = previewId === null ? undefined : ROW_ACTION_ROWS.find((r) => r.id === previewId);
-  // The Sheet keeps its content while it slides out: the last record shown.
-  const shown = useRef<DemoRecord | undefined>(undefined);
-  if (record) shown.current = record;
-
-  const toggle = useCallback((id: string) => {
-    openerRef.current = openers.current.get(id) ?? null;
-    setPreviewId((current) => (current === id ? null : id));
-  }, []);
-  // The side preview: the focus goes back to the code of its record (the Sheet returns it on its own).
-  const closeSide = useCallback(() => {
-    setPreviewId(null);
-    openerRef.current?.focus();
-  }, []);
-  // The previewed record deleted from its "…" menu: nothing left to preview (the table keeps the focus).
-  const remove = useCallback(
-    (id: string) => {
-      setPreviewId((current) => (current === id ? null : current));
-      onDelete(id);
-    },
-    [onDelete],
-  );
-
-  const columns = useMemo(
-    () =>
-      URL_COLUMNS.map((c) =>
-        c.id === 'code'
-          ? {
-              ...c,
-              cell: (r: DemoRecord) => (
-                <Button
-                  ref={(node: HTMLElement | null) => {
-                    if (node) openers.current.set(r.id, node);
-                    else openers.current.delete(r.id);
-                  }}
-                  size="inline"
-                  variant="ghost"
-                  aria-expanded={previewId === r.id}
-                  aria-controls={previewId === r.id && !asSheet ? panelId : undefined}
-                  onClick={() => toggle(r.id)}
-                >
-                  {r.code}
-                </Button>
-              ),
-            }
-          : c,
-      ),
-    [asSheet, panelId, previewId, toggle],
-  );
-
-  const openRecord = (id: string) => (
-    <Button variant="primary" onClick={() => onOpenRecord(id)}>
-      Open record
-    </Button>
-  );
-
-  return (
-    <>
-      <RowActionsReport
-        {...args}
-        onDelete={remove}
-        columns={columns}
-        layout={(report) => (
-          // The gap between the table and the preview is the padding of the page around them.
-          <div style={{ display: 'flex', gap: PAGE.padding, alignItems: 'flex-start', height: ROW_ACTIONS_HEIGHT, minWidth: 0 }}>
-            {/* Narrowed to 30rem while the preview is beside it: below the 40rem of the inline actions. */}
-            <div style={{ flex: record && !asSheet ? `0 1 ${ROW_ACTIONS_CONTAINER_WIDTH.narrow}px` : '1 1 0', minWidth: 0, height: '100%' }}>
-              {report}
-            </div>
-            {record && !asSheet ? (
-              <Card
-                as="section"
-                id={panelId}
-                style={{ flex: '1 1 16rem', minWidth: 0 }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') closeSide();
-                }}
-              >
-                <CardHeader style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
-                  <CardTitle level={2}>{record.name}</CardTitle>
-                  <Button size="icon-sm" variant="ghost" aria-label="Close preview" onClick={closeSide}>
-                    {closeIcon}
-                  </Button>
-                </CardHeader>
-                <CardBody>
-                  <RecordSummary record={record} />
-                </CardBody>
-                <CardFooter>{openRecord(record.id)}</CardFooter>
-              </Card>
-            ) : null}
-          </div>
-        )}
-      />
-      <Sheet
-        open={asSheet && record !== undefined}
-        onOpenChange={(open) => {
-          if (!open) setPreviewId(null);
-        }}
-      >
-        {shown.current ? (
-          <SheetContent returnFocusRef={openerRef}>
-            <SheetHeader>
-              <SheetTitle>{shown.current.name}</SheetTitle>
-              <SheetClose aria-label="Close preview" />
-            </SheetHeader>
-            <SheetBody>
-              <RecordSummary record={shown.current} />
-            </SheetBody>
-            <SheetFooter>{openRecord(shown.current.id)}</SheetFooter>
-          </SheetContent>
-        ) : null}
-      </Sheet>
-    </>
-  );
-}
-
-const RECORD_PREVIEW_ARG_TYPES = {
-  ...ROW_ACTIONS_ARG_TYPES,
-  // The width is the layout's: the whole page, then a 30rem column beside the preview.
-  containerWidth: HIDDEN,
-  onOpenRecord: { control: false },
-} as const;
-
-const RECORD_PREVIEW_ARGS: RecordPreviewArgs = { ...ROW_ACTIONS_INLINE_ARGS, disabledReason: ARCHIVED_REASON, onOpenRecord: fn() };
-
-const previewIsSheet = (canvasElement: HTMLElement) =>
-  canvasElement.ownerDocument.defaultView?.matchMedia(PREVIEW_SHEET_QUERY).matches ?? false;
-
-/** Opens the preview of the first archived record from its code, and returns that code button and the preview. */
-async function openArchivedPreview(canvasElement: HTMLElement) {
-  const page = within(canvasElement.ownerDocument.body);
-  const opener = page.getByRole('button', { name: FIRST_ARCHIVED.code });
-  await expect(opener).toHaveAttribute('aria-expanded', 'false');
-  await userEvent.click(opener);
-  await expect(opener).toHaveAttribute('aria-expanded', 'true');
-  const preview = previewIsSheet(canvasElement)
-    ? await page.findByRole('dialog', { name: FIRST_ARCHIVED.name })
-    : await page.findByRole('region', { name: FIRST_ARCHIVED.name });
-  return { page, opener, preview };
-}
-
-/**
- * The reason in the "…" menu, where the table is narrow because a record preview sits beside it. At first the table
- * takes the whole width ("Delete…" is an inline button on a desktop). Choosing a record by its code (a click, or Enter
- * on it) narrows the table to a 30rem column and opens the preview of that record beside it: its name, its code,
- * status, owner and amount, "Open record" (the full record page, `onOpenRecord`) and "Close preview". In the narrow
- * table the row actions are in the "…" menu, and "Delete…" of an archived record shows "Archived records cannot be
- * deleted" under its label. Closing the preview (its button, or Escape inside it) gives the table its width back and
- * the focus back to the code of the record. Below 768px the preview never sits beside the table: it opens as a Sheet
- * (a modal panel at the whole width of a phone), which gives the focus back to the code when it closes.
- *
- * The play function selects the archived record, checks the narrow table and the preview, chooses "Open record",
- * opens the row's "…" menu and checks the reason of "Delete…", then closes the menu and the preview and checks the
- * focus on the code and the table at its whole width. Below 768px it opens and closes the Sheet first (it is modal:
- * the menu of the table is out of reach while it is open), then checks the menu.
- */
-export const RowActionsDisabledReasonPanel: StoryObj<RecordPreviewArgs> = {
-  name: 'Row actions: disabled with a reason, in a side panel',
-  argTypes: RECORD_PREVIEW_ARG_TYPES,
-  args: RECORD_PREVIEW_ARGS,
-  render: (args) => <RecordPreviewReport {...args} />,
-  play: async ({ args, canvasElement }) => {
-    if (args.disabledFor !== 'archived' || !args.disabledReason.trim()) return;
-    const scroller = () => rowActionsScroller(canvasElement);
-    const fullWidth = scroller().clientWidth;
-    const { page, opener, preview } = await openArchivedPreview(canvasElement);
-    // A Sheet slides in (unless motion is reduced): its content is visible once it has.
-    await waitFor(() => {
-      for (const text of [FIRST_ARCHIVED.code, RECORD_STATUS_LABEL[FIRST_ARCHIVED.status], FIRST_ARCHIVED.ownerName]) {
-        expect(within(preview).getByText(text)).toBeVisible();
-      }
-    });
-    await userEvent.click(within(preview).getByRole('button', { name: 'Open record' }));
-    await expect(args.onOpenRecord).toHaveBeenCalledWith(FIRST_ARCHIVED.id);
-    // Queried when used: while the Sheet is open the table is out of the accessibility tree.
-    const trigger = () => page.getByRole('button', { name: `Actions for ${FIRST_ARCHIVED.code}` });
-
-    if (previewIsSheet(canvasElement)) {
-      await userEvent.click(within(preview).getByRole('button', { name: 'Close preview' }));
-      await waitFor(() => expect(page.queryByRole('dialog')).toBeNull());
-      await waitFor(() => expect(opener).toHaveFocus());
-      await expect(opener).toHaveAttribute('aria-expanded', 'false');
-      await userEvent.click(trigger());
-      const remove = await page.findByRole('menuitem', { name: 'Delete…' });
-      await expect(remove).toHaveAttribute('aria-disabled', 'true');
-      await expect(remove).toHaveAccessibleDescription(args.disabledReason);
-      await userEvent.keyboard('{Escape}');
-      await waitFor(() => expect(page.queryByRole('menu')).toBeNull());
-      return;
-    }
-
-    // Beside the preview the table is a 30rem column: below the 40rem of the inline actions, all in the "…" menu.
-    await waitFor(() => expect(scroller().clientWidth).toBeLessThan(640));
-    await expect(page.queryByRole('button', { name: `Delete… ${FIRST_ARCHIVED.code}` })).toBeNull();
-    await userEvent.click(trigger());
-    const remove = await page.findByRole('menuitem', { name: 'Delete…' });
-    await expect(remove).toHaveAttribute('aria-disabled', 'true');
-    await expect(remove).toHaveAccessibleDescription(args.disabledReason);
-    await expect(within(remove).getByText(args.disabledReason)).toBeVisible();
-    await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(page.queryByRole('menu')).toBeNull());
-    await expect(args.onDelete).not.toHaveBeenCalled();
-
-    await userEvent.click(within(preview).getByRole('button', { name: 'Close preview' }));
-    await expect(page.queryByRole('region', { name: FIRST_ARCHIVED.name })).toBeNull();
-    await expect(opener).toHaveFocus();
-    await expect(opener).toHaveAttribute('aria-expanded', 'false');
-    await waitFor(() => expect(scroller().clientWidth).toBe(fullWidth));
-  },
-};
-
-/**
- * Visual fixture: the state that `RowActionsDisabledReasonPanel` goes through, held open. Above 768px the preview of
- * the archived record beside the narrow table, with that row's "…" menu open from the keyboard and "Delete…" focused,
- * its reason under its label; below 768px the preview in its Sheet.
- */
-export const RowActionsDisabledReasonPanelOpen: StoryObj<RecordPreviewArgs> = {
-  name: 'Row actions: disabled with a reason, in a side panel (open)',
-  tags: ['internal', 'visual'],
-  argTypes: RECORD_PREVIEW_ARG_TYPES,
-  args: RECORD_PREVIEW_ARGS,
-  render: (args) => <RecordPreviewReport {...args} />,
-  play: async ({ canvasElement }) => {
-    const { page } = await openArchivedPreview(canvasElement);
-    // The code, focused by the click, may have scrolled the table: back to a row edge under the header.
-    if (previewIsSheet(canvasElement)) {
-      scrollRowsUnderHeader(canvasElement, FIRST_ARCHIVED.code, 4);
-      return;
-    }
-    await waitFor(() => expect(rowActionsScroller(canvasElement).clientWidth).toBeLessThan(640));
-    scrollRowsUnderHeader(canvasElement, FIRST_ARCHIVED.code, 4);
-    page.getByRole('button', { name: `Actions for ${FIRST_ARCHIVED.code}` }).focus();
-    await userEvent.keyboard('{Enter}');
-    await waitFor(() => expect(page.getByRole('menuitem', { name: 'Duplicate' })).toHaveFocus());
-    await userEvent.keyboard('{ArrowDown}');
-    await expect(page.getByRole('menuitem', { name: 'Delete…' })).toHaveFocus();
-  },
-};
 
 /**
  * Fixture of the e2e suite: the menu alone (`rowActionsInline` 0, "Delete…" without an icon), the
