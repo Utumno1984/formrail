@@ -63,7 +63,7 @@ function Demo({ filters = FILTERS, withRows = true, dir, showSearch, filtersLabe
   );
 }
 
-const PAGE: CSSProperties = { padding: 16, fontFamily: 'system-ui, sans-serif' };
+const PAGE: CSSProperties = { padding: 16, fontFamily: 'var(--font-rop-sans)' };
 const NO_CONTROLS = { controls: { disable: true } };
 
 type DelayChoice = 0 | 300 | 800 | 'Enter only';

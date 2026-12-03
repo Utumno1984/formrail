@@ -212,8 +212,8 @@ export const UseCaseEcommerceProductCatalogue: StoryObj<CatalogueArgs> = {
   argTypes: {
     nameWidth: storyControl({
       control: 'select',
-      options: ['auto', '240', '18rem'],
-      description: '`width` of the "Product" column: none (it takes the free space), 240 (px) or `18rem`',
+      options: ['auto', '240', '18rem', '180'],
+      description: '`width` of the "Product" column: none (it takes the free space), 240 or 180 (px), or `18rem`',
     }),
     truncate: storyControl({ control: 'boolean', description: '`truncate` of the "Product" column: an ellipsis and a tooltip, or wrapped text' }),
     ...SORT_CALLBACK,

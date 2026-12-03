@@ -62,7 +62,7 @@ const BAR: CSSProperties = {
   listStyle: 'none',
   overflowX: 'auto',
   whiteSpace: 'nowrap',
-  fontFamily: 'system-ui, sans-serif',
+  fontFamily: 'var(--font-rop-sans)',
   borderBottom: '1px solid var(--color-rop-border-subtle)',
 };
 

@@ -157,7 +157,7 @@ const DATASETS: Record<Exclude<Dataset, 'filter that excludes everything'>, Row[
 export default meta;
 type Story = StoryObj<PlaygroundArgs>;
 
-const PAGE: CSSProperties = { padding: 16, fontFamily: 'system-ui, sans-serif' };
+const PAGE: CSSProperties = { padding: 16, fontFamily: 'var(--font-rop-sans)' };
 const NO_CONTROLS = { controls: { disable: true } };
 const RECORDS = makeRows(40);
 

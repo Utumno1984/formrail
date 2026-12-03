@@ -104,7 +104,7 @@ test.describe('Introduction demos render like the library (no .sbdocs leak)', ()
     const fonts = await page.locator('[data-testid^="demo-frame-"]').evaluateAll((fs) =>
       fs.map((f) => getComputedStyle(f).fontFamily),
     );
-    for (const f of fonts) expect(f, 'demo frame font').toMatch(/system-ui|sans-serif/);
+    for (const f of fonts) expect(f, 'demo frame font').toMatch(/sans-serif/);
     // And full parity of everything else we probe.
     for (const key of keys) {
       expect(intro[key], `${key} computed style`).toEqual(canvas[key]);
