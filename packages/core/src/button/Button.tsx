@@ -7,6 +7,7 @@ import {
   useId,
   version,
   type ButtonHTMLAttributes,
+  type KeyboardEvent,
   type MouseEvent,
   type ReactElement,
   type ReactNode,
@@ -148,7 +149,11 @@ interface ButtonBaseProps
    * stays focusable, so a keyboard or screen reader user can reach it and hear why:
    * - `aria-disabled="true"`, never the `disabled` attribute, and it keeps its place in the Tab order;
    * - a click, Enter or Space does nothing (`onClick` is not called, a `type="submit"` submits nothing, an
-   *   `asChild` link does not navigate);
+   *   `asChild` link does not navigate). Nor do the other handlers that start an action, whoever passes them (you,
+   *   or a trigger the button is the `asChild` child of, e.g. a `MenuTrigger`): `onPointerDown` and `onMouseDown`
+   *   are not called, nor `onKeyDown` / `onKeyUp` for Enter and Space, and for ArrowDown and ArrowUp when the
+   *   button opens a popup (`aria-haspopup`, or `role="combobox"`). So it opens no menu or list. Every other key
+   *   still reaches them (Tab, and the arrow keys of a roving group);
    * - the reason is its accessible description (`aria-describedby`, added to yours); the accessible name does not
    *   change;
    * - the reason is shown in a hint (a small tooltip) on hover, on keyboard focus and on a tap (never at mount),
@@ -215,6 +220,42 @@ const isBlank = (value: unknown): boolean => typeof value !== 'string' || value.
 
 const blockClick = (event: MouseEvent) => event.preventDefault();
 
+type KeyHandler = ((event: KeyboardEvent<HTMLElement>) => void) | undefined;
+type ActionHandlers = {
+  onPointerDown?: unknown;
+  onMouseDown?: unknown;
+  onKeyDown?: KeyHandler;
+  onKeyUp?: KeyHandler;
+};
+
+/** A key that starts the control's action: Enter and Space, plus ArrowDown and ArrowUp on a control that opens a popup. */
+function startsAction(event: KeyboardEvent<HTMLElement>): boolean {
+  if (event.key === 'Enter' || event.key === ' ') return true;
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return false;
+  const popup = event.currentTarget.getAttribute('aria-haspopup');
+  return (popup !== null && popup !== 'false') || event.currentTarget.getAttribute('role') === 'combobox';
+}
+
+const skipActionKeys = (handler: KeyHandler): KeyHandler =>
+  handler &&
+  ((event) => {
+    if (!startsAction(event)) handler(event);
+  });
+
+/**
+ * Unavailable with a reason: the handlers that would start an action are held back, whoever passed them (a Radix
+ * `asChild` trigger opens its menu on a pointer down or on Enter, Space and the arrow keys, not on the click).
+ */
+function withoutActionHandlers(props: ActionHandlers): ActionHandlers {
+  return {
+    ...props,
+    onPointerDown: undefined,
+    onMouseDown: undefined,
+    onKeyDown: skipActionKeys(props.onKeyDown),
+    onKeyUp: skipActionKeys(props.onKeyUp),
+  };
+}
+
 /** Unavailable with a reason: the button stays focusable and explains itself (see `disabledReason`). */
 function useUnavailable(disabledReason: unknown, disabled: boolean | undefined) {
   const reason = presentReason(disabledReason);
@@ -253,10 +294,11 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
     type,
     onClick,
     children,
-    ...rest
+    ...own
   } = props;
   const reason = useUnavailable(disabledReason, disabled);
   const unavailable = reason !== undefined;
+  const rest = unavailable ? (withoutActionHandlers(own as ActionHandlers) as typeof own) : own;
   // Wrapped in the reason's hint whenever the prop is passed, whatever its value: a reason that appears while
   // the button has the focus must not remount it. Never wrapped without the prop (nothing changes for that button).
   const explained = 'disabledReason' in props;

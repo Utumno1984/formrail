@@ -209,6 +209,94 @@ describe('Button disabledReason', () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
+  it('the asChild child of a MenuTrigger: a click, Enter, Space, ArrowDown and ArrowUp never open the menu; a tab stop with its hint', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    render(
+      <Menu onOpenChange={onOpenChange}>
+        <MenuTrigger asChild>
+          <Button disabledReason={REASON}>Export</Button>
+        </MenuTrigger>
+        <MenuContent>
+          <MenuItem onSelect={() => {}}>As CSV</MenuItem>
+        </MenuContent>
+      </Menu>,
+    );
+    const button = screen.getByRole('button', { name: 'Export' });
+    await user.tab();
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveAccessibleDescription(REASON);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(REASON);
+    for (const key of ['{Enter}', ' ', '{ArrowDown}', '{ArrowUp}']) {
+      await user.keyboard(key);
+      expect(screen.queryByRole('menu')).toBeNull();
+    }
+    await user.click(button);
+    act(() => tap(button));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(button).toHaveFocus();
+  });
+
+  it('the handlers that start an action are not called; the other keys still reach yours (a roving group keeps moving)', async () => {
+    const user = userEvent.setup();
+    const handlers = { onPointerDown: vi.fn(), onMouseDown: vi.fn(), onKeyDown: vi.fn(), onKeyUp: vi.fn() };
+    render(
+      <>
+        <Button disabledReason={REASON} {...handlers}>
+          Export
+        </Button>
+        <Button disabledReason={REASON} aria-haspopup="menu" {...handlers}>
+          More
+        </Button>
+        <Button asChild disabledReason={REASON} {...handlers}>
+          <a href="#details">Details</a>
+        </Button>
+      </>,
+    );
+    const keyed = () => handlers.onKeyDown.mock.calls.map(([event]) => (event as { key: string }).key);
+    const released = () => handlers.onKeyUp.mock.calls.map(([event]) => (event as { key: string }).key);
+    // A plain button: Enter and Space activate it; the arrows are a roving group's (not an activation).
+    screen.getByRole('button', { name: 'Export' }).focus();
+    await user.keyboard('{Enter}{ }{ArrowRight}{ArrowDown}{Home}');
+    expect(keyed()).toEqual(['ArrowRight', 'ArrowDown', 'Home']);
+    expect(released()).toEqual(['ArrowRight', 'ArrowDown', 'Home']);
+    // A button that opens a popup (menu button, combobox): ArrowDown and ArrowUp open it, so they are held back too.
+    handlers.onKeyDown.mockClear();
+    handlers.onKeyUp.mockClear();
+    screen.getByRole('button', { name: 'More' }).focus();
+    await user.keyboard('{Enter}{ }{ArrowDown}{ArrowUp}{ArrowRight}');
+    expect(keyed()).toEqual(['ArrowRight']);
+    expect(released()).toEqual(['ArrowRight']);
+    // The asChild link, the same.
+    handlers.onKeyDown.mockClear();
+    screen.getByRole('link', { name: 'Details' }).focus();
+    await user.keyboard('{Enter}{ArrowRight}');
+    expect(keyed()).toEqual(['ArrowRight']);
+    for (const name of ['Export', 'More']) await user.click(screen.getByRole('button', { name }));
+    await user.click(screen.getByRole('link', { name: 'Details' }));
+    expect(handlers.onPointerDown).not.toHaveBeenCalled();
+    expect(handlers.onMouseDown).not.toHaveBeenCalled();
+  });
+
+  it('an available button still receives every handler', async () => {
+    const user = userEvent.setup();
+    const handlers = { onPointerDown: vi.fn(), onMouseDown: vi.fn(), onKeyDown: vi.fn(), onKeyUp: vi.fn() };
+    render(
+      <Button disabledReason={undefined} aria-haspopup="menu" {...handlers}>
+        Export
+      </Button>,
+    );
+    const button = screen.getByRole('button', { name: 'Export' });
+    await user.click(button);
+    await user.keyboard('{Enter}{ArrowDown}');
+    expect(handlers.onPointerDown).toHaveBeenCalledTimes(1);
+    expect(handlers.onMouseDown).toHaveBeenCalledTimes(1);
+    expect(handlers.onKeyDown.mock.calls.map(([event]) => (event as { key: string }).key)).toEqual(['Enter', 'ArrowDown']);
+  });
+
   it('tooltip: never at mount, opens on keyboard focus with the reason, follows a changed reason', async () => {
     const user = userEvent.setup();
     const { rerender } = render(
