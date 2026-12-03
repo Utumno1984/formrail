@@ -159,6 +159,33 @@ test.describe('Pro/RebaseNotice', () => {
     await expect(list).toHaveAttribute('data-more', '');
   };
 
+  /**
+   * Waits for two animation frames. A style change that moves the rows (a style sheet, a zoom, a narrower container)
+   * is seen by the list's ResizeObserver in the next rendering update, and the list re-measures in the frame after
+   * that (never inside the observer callback: resizing the list there would raise the browser's "ResizeObserver loop"
+   * error, see `AppliedList`). A layout read right after the change, before any rendering update, would see the rows
+   * moved and the previous cut: no browser re-runs an observer synchronously. The cut must be right by the second
+   * frame.
+   */
+  const afterRendering = (page: import('@playwright/test').Page) =>
+    page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+
+  /** Records the "ResizeObserver loop" errors of the page: an `error` event on the window, not a console message. Call before `gotoStory`. */
+  const trackResizeObserverLoops = (page: import('@playwright/test').Page) =>
+    page.addInitScript(() => {
+      const w = window as unknown as { __ropResizeObserverLoops: string[] };
+      w.__ropResizeObserverLoops = [];
+      window.addEventListener('error', (event) => {
+        if (/ResizeObserver loop/.test(event.message)) w.__ropResizeObserverLoops.push(event.message);
+      });
+    });
+
+  /** No "ResizeObserver loop" error so far (fails as well when `trackResizeObserverLoops` was not installed). */
+  const expectNoResizeObserverLoop = async (page: import('@playwright/test').Page) => {
+    await afterRendering(page);
+    expect(await page.evaluate(() => (window as unknown as { __ropResizeObserverLoops?: string[] }).__ropResizeObserverLoops ?? null)).toEqual([]);
+  };
+
   test('seven fields on 1366x652 (40dvh = 261px decides): the cut goes through the middle of a row', async ({ page }) => {
     await page.setViewportSize({ width: 1366, height: 652 });
     await gotoStory(page, 'pro-rebasenotice--seven-applied');
@@ -214,13 +241,17 @@ test.describe('Pro/RebaseNotice', () => {
   });
 
   test('a lower cap (only the custom property changes) applies at once and the cut stays inside a row', async ({ page }) => {
+    await trackResizeObserverLoops(page);
     await page.setViewportSize({ width: 1280, height: 945 });
     await gotoStory(page, 'pro-rebasenotice--ten-applied');
     await expectCutInsideARow(page, 10);
     await page.addStyleTag({ content: ':root { --rop-pro-rebase-applied-max-height: 12rem; }' });
     const list = page.getByRole('list', { name: 'Updated fields' });
     await expect.poll(() => list.evaluate((el) => el.clientHeight)).toBeLessThanOrEqual(192);
+    // The stylesheet clamps the height at once; the cut moves to the middle of a row once the list has re-measured.
+    await afterRendering(page);
     await expectCutInsideARow(page, 10);
+    await expectNoResizeObserverLoop(page);
   });
 
   test('a higher cap (only the custom property changes) is noticed: the list grows, and stops scrolling when it fits', async ({ page }) => {
@@ -240,26 +271,35 @@ test.describe('Pro/RebaseNotice', () => {
   });
 
   test('rows that change height with no text change (a style sheet, a font size) keep the cut inside a row', async ({ page }) => {
+    await trackResizeObserverLoops(page);
     await page.setViewportSize({ width: 1280, height: 945 });
     await gotoStory(page, 'pro-rebasenotice--ten-applied');
     await expectCutInsideARow(page, 10);
     await page.addStyleTag({ content: '.rop-pro-rebase-notice__item { padding-block: 1.1rem; }' });
+    await afterRendering(page);
     await expectCutInsideARow(page, 10);
     await page.addStyleTag({ content: '.rop-pro-rebase-notice__item { font-size: 1.4rem; }' });
+    await afterRendering(page);
     await expectCutInsideARow(page, 10);
+    await expectNoResizeObserverLoop(page);
   });
 
   test('a gap that changes at run time keeps the cut inside a row (the gap is part of the observed content)', async ({ page }) => {
+    await trackResizeObserverLoops(page);
     await page.setViewportSize({ width: 1280, height: 945 });
     await gotoStory(page, 'pro-rebasenotice--ten-applied');
     await expectCutInsideARow(page, 10);
     await page.addStyleTag({ content: '.rop-pro-rebase-notice__applied { row-gap: 2.4rem; }' });
+    await afterRendering(page);
     await expectCutInsideARow(page, 10);
     await page.addStyleTag({ content: '.rop-pro-rebase-notice__applied { row-gap: 1.3rem; }' });
+    await afterRendering(page);
     await expectCutInsideARow(page, 10);
+    await expectNoResizeObserverLoop(page);
   });
 
   test('a container that gets narrower (no window resize) wraps the rows, and the cut still falls inside a row', async ({ page }) => {
+    await trackResizeObserverLoops(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await gotoStory(page, 'pro-rebasenotice--wrapped-labels');
     const rowBefore = await page.locator('.rop-pro-rebase-notice__applied li:not([aria-hidden])').first().evaluate((li) => li.getBoundingClientRect().height);
@@ -269,17 +309,24 @@ test.describe('Pro/RebaseNotice', () => {
     await expect
       .poll(() => page.locator('.rop-pro-rebase-notice__applied li:not([aria-hidden])').first().evaluate((li) => li.getBoundingClientRect().height))
       .toBeGreaterThan(rowBefore + 10);
+    // The rows wrap at once (layout); the cut follows once the list has re-measured.
+    await afterRendering(page);
     await expectCutInsideARow(page, 9);
+    await expectNoResizeObserverLoop(page);
   });
 
   test('a CSS zoom on an ancestor (1.25): the cut still falls inside a row', async ({ page }) => {
+    await trackResizeObserverLoops(page);
     await page.setViewportSize({ width: 1280, height: 945 });
     await gotoStory(page, 'pro-rebasenotice--ten-applied');
     await page.evaluate(() => {
       (document.querySelector('.rop-pro-rebase-notice')!.parentElement as HTMLElement).style.setProperty('zoom', '1.25');
     });
     await expect.poll(() => page.evaluate(() => (document.querySelector('.rop-pro-rebase-notice')!.parentElement as HTMLElement).style.zoom)).toBe('1.25');
+    // The zoom applies at once (layout); the cut follows once the list has re-measured.
+    await afterRendering(page);
     await expectCutInsideARow(page, 10);
+    await expectNoResizeObserverLoop(page);
   });
 
   test('a transform scale(.6) on an ancestor: the cut still falls inside a row', async ({ page }) => {
