@@ -305,6 +305,8 @@ const openPanel = async (canvasElement: HTMLElement) => {
   await userEvent.click(show);
   const panel = await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: 'Error details' });
   await waitFor(() => expect(within(panel).getByRole('button', { name: 'Close' })).toBeVisible());
+  // The focus starts on Close in the popover and in the sheet alike, also when the text is a scroll box.
+  await waitFor(() => expect(within(panel).getByRole('button', { name: 'Close' })).toHaveFocus());
   return panel;
 };
 

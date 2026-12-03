@@ -204,6 +204,7 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const sheetCloseRef = useRef<HTMLButtonElement | null>(null);
   const vvHeight = useVisualViewportHeight(panelOpen && wide);
   // The popover sits above the whole bar: the distance from the control to the bar's top edge, plus a gap.
   const [panelOffset, setPanelOffset] = useState(8);
@@ -399,7 +400,17 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
       </div>
       {/* Below 640px: a bottom sheet. */}
       <Sheet open={panelOpen && !wide && isError} onOpenChange={setPanelOpen}>
-        <SheetContent side="bottom" returnFocusRef={returnFocusRef}>
+        <SheetContent
+          side="bottom"
+          returnFocusRef={returnFocusRef}
+          // The focus starts on Close, as in the popover: with a long text the body is a scroll box, a focus stop placed
+          // before Close, and the sheet's default (its first focus stop) would land there instead.
+          onOpenAutoFocus={(event) => {
+            if (!sheetCloseRef.current) return;
+            event.preventDefault();
+            sheetCloseRef.current.focus();
+          }}
+        >
           <SheetHeader>
             <SheetTitle>{detailsTitle}</SheetTitle>
           </SheetHeader>
@@ -410,7 +421,9 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
           </SheetBody>
           <SheetFooter>
             <SheetClose asChild>
-              <Button variant="secondary">{closeDetailsLabel}</Button>
+              <Button ref={sheetCloseRef} variant="secondary" data-object-page-footer-panel-close="">
+                {closeDetailsLabel}
+              </Button>
             </SheetClose>
           </SheetFooter>
         </SheetContent>

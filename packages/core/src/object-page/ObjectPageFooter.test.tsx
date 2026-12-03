@@ -515,6 +515,23 @@ describe('ObjectPageFooter error details', () => {
       expect(button).toHaveFocus();
     });
 
+    it('below 640px the focus starts on Close, like the popover, also when the text scrolls (a focusable scroll box)', async () => {
+      const mq = { matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+      vi.stubGlobal('matchMedia', vi.fn(() => mq));
+      // Every box overflows: the sheet's body is a scroll box, a focus stop placed before Close.
+      sizes = { scroll: 80, client: 40 };
+      const user = userEvent.setup();
+      render(page(LONG));
+      await user.click(screen.getByRole('button', { name: 'Show details' }));
+      const sheet = screen.getByRole('dialog', { name: 'Error details' });
+      const text = within(sheet).getByText(LONG);
+      expect(text.closest('[tabindex="0"]')).not.toBeNull();
+      expect(within(sheet).getByRole('button', { name: 'Close' })).toHaveFocus();
+      // The text stays a keyboard stop: Shift+Tab from Close reaches it.
+      await user.tab({ shift: true });
+      expect(document.activeElement).toBe(text.closest('[tabindex="0"]'));
+    });
+
     it('caps the popover at 60% of the visual viewport, following its resize', async () => {
       sizes = { scroll: 80, client: 40 };
       const listeners = new Set<() => void>();
