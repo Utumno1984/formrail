@@ -222,16 +222,14 @@ for (const dpr of [1, 2, 3]) {
   });
 }
 
-// The pending confirm button (Spinner + label, as in ConfirmDialog). Measured at 1x/2x/3x: the
-// spinner is centred on the capitals of the label like the inline one; the label itself sits 1px
-// above the box centre (OpticalLabel, e2e/button.spec.ts). The leading icon of a Button, in
-// contrast, stays on the box centre; the spinner does not follow that rule on purpose: it is
-// centred on the same ink as the label next to it (measured: spinner -1.1px, label ink -1.06px,
-// Button icon 0px, relative to the box centre, at 1x).
+// The pending confirm button (Spinner + label, as in ConfirmDialog). Measured at 1x/2x/3x. Rule
+// (maintainer decision): inside a Button the spinner follows the icon rule of the Button, the centre
+// of the box, while the label sits 1px above it (OpticalLabel, e2e/button.spec.ts). Only inline in a
+// line of text is the spinner centred on the capitals (case `spinner-inline-body`, swept above).
 for (const dpr of [1, 2, 3]) {
   test.describe(`pending button at ${dpr}x`, () => {
     test.use({ deviceScaleFactor: dpr, viewport: { width: 800, height: 900 } });
-    test('the spinner is on the cap centre of the label, the label 1px above the box centre', async ({ page }) => {
+    test('the spinner is on the box centre like a Button icon, the label ink 1px above it', async ({ page }) => {
       await expectPlayToPass(page, STORY);
       const row = (await measure(page, dpr)).find((r) => r.name === 'pending-button')!;
       const boxCentre = await page.evaluate(() => {
@@ -239,12 +237,8 @@ for (const dpr of [1, 2, 3]) {
         return b.top + b.height / 2;
       });
       expect(row.capCentre).not.toBeNull();
-      const detail = JSON.stringify({
-        spinner: row.iconCentre,
-        cap: row.capCentre,
-        box: boxCentre,
-      });
-      expect(Math.abs(row.iconCentre - row.capCentre!), `spinner vs label caps: ${detail}`).toBeLessThanOrEqual(TOLERANCE);
+      const detail = JSON.stringify({ spinner: row.iconCentre, cap: row.capCentre, box: boxCentre });
+      expect(Math.abs(row.iconCentre - boxCentre), `spinner vs box centre: ${detail}`).toBeLessThanOrEqual(0.5);
       expect(Math.abs(row.capCentre! - (boxCentre - 1)), `label ink vs box centre - 1px: ${detail}`).toBeLessThanOrEqual(TOLERANCE);
     });
   });
@@ -319,7 +313,7 @@ test('the alignment does not depend on the font: a font whose glyphs sit high in
   }
 });
 
-test('without `cap` support the inline spinner falls back to -0.1em and still sits within 1px of the capitals', async ({ page }) => {
+test('without `cap` support the inline spinner falls back to 0.35em and still sits within 1px of the capitals', async ({ page }) => {
   // Progressive-enhancement rule (design-system-spec §1.13.6): the branch Safari < 17.2 takes. The
   // `@supports (top: 1cap)` rules are removed from the live stylesheets, which is what a browser
   // without the unit does when it drops the block.
@@ -349,10 +343,12 @@ test('without `cap` support the inline spinner falls back to -0.1em and still si
   });
   expect(removed, 'the @supports (top:1cap) rules were found and removed').toBeGreaterThan(0);
   const probe = await page.evaluate(() => {
-    const svg = document.querySelector('[data-align-case="spinner-inline-body"] svg')!;
-    return { top: parseFloat(getComputedStyle(svg).top), fontSize: parseFloat(getComputedStyle(svg).fontSize) };
+    const root = document.querySelector('[data-align-case="spinner-inline-body"] p > span')!;
+    const cs = getComputedStyle(root);
+    return { align: parseFloat(cs.verticalAlign), fontSize: parseFloat(cs.fontSize), height: parseFloat(cs.height) };
   });
-  expect(probe.top).toBeCloseTo(-0.1 * probe.fontSize, 2);
+  // Fallback: vertical-align = 0.35em - size / 2.
+  expect(probe.align).toBeCloseTo(0.35 * probe.fontSize - probe.height / 2, 1);
   const row = (await measure(page, 1)).find((r) => r.name === 'spinner-inline-body')!;
   expect(row.capCentre).not.toBeNull();
   // The documented approximation: not the 0.75px of the cap rule, but never the 1.2-2px of the x-height middle.

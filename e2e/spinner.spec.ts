@@ -113,7 +113,7 @@ test.describe('Primitives/Spinner', () => {
     await gotoStory(page, 'primitives-spinner--inline-with-text');
     const m = await page.evaluate(() => {
       const line = document.querySelector('[data-testid="line"]')!;
-      const sp = document.querySelector('[data-testid="inline-spinner"] svg')!.getBoundingClientRect();
+      const sp = document.querySelector('[data-testid="inline-spinner"]')!.getBoundingClientRect();
       const range = document.createRange();
       range.selectNodeContents(line.firstChild!);
       const text = range.getBoundingClientRect();
@@ -127,5 +127,62 @@ test.describe('Primitives/Spinner', () => {
     expect(Math.abs(m.spinnerCentre - m.textCentre)).toBeLessThanOrEqual(1);
     // A 16px box inside a body line: the line keeps its own height.
     expect(Math.abs(m.lineHeight - m.lineHeightCss)).toBeLessThanOrEqual(1);
+  });
+
+  // Outside a line of text (flex, grid, absolute, block) the spinner is centred on its own box, like
+  // the icons: the cap-height rule is a `vertical-align` length, which only acts inside a line box.
+  test('Sizes (flex, no text): the drawn ring is centred on its box and the box on the row, within 0.5px', async ({ page }) => {
+    await gotoStory(page, 'primitives-spinner--sizes');
+    for (const size of Object.keys(SIZES)) {
+      const m = await page.getByTestId(`spinner-${size}`).evaluate((el) => {
+        const root = el.getBoundingClientRect();
+        const svg = el.querySelector('svg')!.getBoundingClientRect();
+        const row = el.parentElement!.getBoundingClientRect();
+        return { root: root.top + root.height / 2, svg: svg.top + svg.height / 2, row: row.top + row.height / 2 };
+      });
+      expect(Math.abs(m.svg - m.root), `${size} svg vs root: ${JSON.stringify(m)}`).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(m.root - m.row), `${size} root vs row: ${JSON.stringify(m)}`).toBeLessThanOrEqual(0.5);
+    }
+  });
+
+  test('absolutely centred overlay: the ring is on the centre of its host at every size, within 0.5px', async ({ page }) => {
+    await gotoStory(page, 'primitives-spinner--outside-text');
+    for (const size of Object.keys(SIZES)) {
+      const m = await page.getByTestId(`overlay-spinner-${size}`).evaluate((el) => {
+        const svg = el.querySelector('svg')!.getBoundingClientRect();
+        const host = el.parentElement!.getBoundingClientRect();
+        return { svg: svg.top + svg.height / 2, host: host.top + host.height / 2 };
+      });
+      expect(Math.abs(m.svg - m.host), `${size}: ${JSON.stringify(m)}`).toBeLessThanOrEqual(0.5);
+    }
+  });
+
+  test('on a coloured flex row with text (OnPrimary): the ring is on the centre of the row, within 0.5px', async ({ page }) => {
+    await gotoStory(page, 'primitives-spinner--on-primary');
+    const m = await page.getByTestId('on-primary').evaluate((el) => {
+      const svg = el.querySelector('svg')!.getBoundingClientRect();
+      const root = el.getBoundingClientRect();
+      const row = el.parentElement!;
+      const cs = getComputedStyle(row);
+      const r = row.getBoundingClientRect();
+      const inner = r.top + parseFloat(cs.paddingTop) + (r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / 2;
+      return { svg: svg.top + svg.height / 2, root: root.top + root.height / 2, row: inner };
+    });
+    expect(Math.abs(m.svg - m.row), JSON.stringify(m)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(m.svg - m.root), JSON.stringify(m)).toBeLessThanOrEqual(0.5);
+  });
+
+  test('a narrow overflow:hidden container does not clip the ring', async ({ page }) => {
+    await gotoStory(page, 'primitives-spinner--outside-text');
+    const m = await page.getByTestId('clip-spinner').evaluate((el) => {
+      // The root box: the ring is drawn inside it (the rotated bounding box of the svg is larger than the ring).
+      const box = el.getBoundingClientRect();
+      const clip = el.parentElement!.getBoundingClientRect();
+      return { svgTop: box.top, svgBottom: box.bottom, clipTop: clip.top, clipBottom: clip.bottom, ringOffset: (() => { const r = el.querySelector('svg')!.getBoundingClientRect(); return r.top + r.height / 2 - (box.top + box.height / 2); })() };
+    });
+    // The ring is centred on its own box (a rotation keeps the centre): nothing pushes it out of the clip.
+    expect(Math.abs(m.ringOffset), JSON.stringify(m)).toBeLessThanOrEqual(0.01);
+    expect(m.svgTop, JSON.stringify(m)).toBeGreaterThanOrEqual(m.clipTop - 0.01);
+    expect(m.svgBottom, JSON.stringify(m)).toBeLessThanOrEqual(m.clipBottom + 0.01);
   });
 });

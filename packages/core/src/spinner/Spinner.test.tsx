@@ -248,20 +248,31 @@ describe('Spinner props', () => {
     expect(root).not.toHaveClass('size-(--icon-rop-lg)');
   });
 
-  it('the cap-height offset is not on the root: a consumer `top-0` / `absolute top-1/2` merges cleanly and wins', () => {
-    const { container, rerender } = render(<Spinner decorative className="top-0" />);
+  it('the cap-height position is a vertical-align length on the root, nothing positional on the svg; className merges cleanly', () => {
+    const { container, rerender } = render(<Spinner decorative size="sm" className="top-0" />);
     let root = container.firstElementChild!;
     expect(root).toHaveClass('top-0');
+    expect(root).toHaveClass(
+      'align-[calc(0.35em-var(--icon-rop-sm)/2)]',
+      'supports-[top:1cap]:align-[calc(0.5cap-var(--icon-rop-sm)/2)]',
+    );
+    // No `top` offset any more: outside a line of text the spinner stays on the centre of its box.
     expect(root.className).not.toMatch(/top-\[/);
-    expect(root.className).not.toMatch(/supports-\[top:1cap\]/);
-    // The offset (with its `cap` fallback) stays on the svg, whatever the consumer passes.
     const svg = root.querySelector('svg')!;
-    expect(svg).toHaveClass('top-[-0.1em]', 'supports-[top:1cap]:top-[calc(0.5ex-0.5cap)]');
+    expect(svg.getAttribute('class')).not.toMatch(/\btop-|relative/);
+    expect(svg).toHaveClass('m-0!');
 
     rerender(<Spinner decorative className="absolute top-1/2 left-1/2" />);
     root = container.firstElementChild!;
     expect(root).toHaveClass('absolute', 'top-1/2', 'left-1/2');
     expect(root).not.toHaveClass('relative');
-    expect(root.className).not.toMatch(/top-\[/);
+  });
+
+  it('every size has its own vertical-align length, built from its own token', () => {
+    for (const size of ['xs', 'sm', 'md', 'lg', 'xl'] as const) {
+      const { container, unmount } = render(<Spinner decorative size={size} />);
+      expect(container.firstElementChild).toHaveClass(`align-[calc(0.35em-var(--icon-rop-${size})/2)]`);
+      unmount();
+    }
   });
 });

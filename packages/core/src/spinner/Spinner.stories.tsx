@@ -121,6 +121,32 @@ export const InlineWithText: Story = {
   ),
 };
 
+/**
+ * Positions outside a line of text, for the e2e: an absolutely centred overlay at every size, and a
+ * narrow `overflow: hidden` container. In both the ring stays on the centre of its box (the
+ * cap-height rule only acts inside a line of text), so nothing is shifted or clipped.
+ */
+export const OutsideText: Story = {
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div className="font-rop-sans text-rop-body text-rop-text" style={{ display: 'grid', gap: 16, justifyItems: 'start' }}>
+      {(['xs', 'sm', 'md', 'lg', 'xl'] as const).map((s) => (
+        <div key={s} data-testid={`overlay-${s}`} style={{ position: 'relative', width: 80, height: 60 }}>
+          <Spinner
+            size={s}
+            decorative
+            style={{ position: 'absolute', top: '50%', left: '50%', translate: '-50% -50%' }}
+            data-testid={`overlay-spinner-${s}`}
+          />
+        </div>
+      ))}
+      <div data-testid="clip" style={{ display: 'flex', alignItems: 'center', overflow: 'hidden', width: 24, height: 16 }}>
+        <Spinner size="sm" decorative data-testid="clip-spinner" />
+      </div>
+    </div>
+  ),
+};
+
 /** Visual: white spinner on a primary background (inherits `currentColor`). */
 export const OnPrimary: Story = {
   tags: ['visual'],

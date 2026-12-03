@@ -4,12 +4,15 @@ import { cn } from '../utils/cn';
 export type SpinnerSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
 // Full literals (Tailwind scan). The pixel values live in tokens.css (`--icon-rop-*`).
+// Each size carries its own `vertical-align` length: the box (whose baseline is its bottom edge) is
+// raised by 0.5cap - size/2, so its centre lands on baseline - 0.5cap, the middle of the capitals,
+// whatever the font. `cap` is not supported before Safari 17.2: 0.35em (~0.5cap) there.
 const SIZE_CLASS: Record<SpinnerSize, string> = {
-  xs: 'size-(--icon-rop-xs)',
-  sm: 'size-(--icon-rop-sm)',
-  md: 'size-(--icon-rop-md)',
-  lg: 'size-(--icon-rop-lg)',
-  xl: 'size-(--icon-rop-xl)',
+  xs: 'size-(--icon-rop-xs) align-[calc(0.35em-var(--icon-rop-xs)/2)] supports-[top:1cap]:align-[calc(0.5cap-var(--icon-rop-xs)/2)]',
+  sm: 'size-(--icon-rop-sm) align-[calc(0.35em-var(--icon-rop-sm)/2)] supports-[top:1cap]:align-[calc(0.5cap-var(--icon-rop-sm)/2)]',
+  md: 'size-(--icon-rop-md) align-[calc(0.35em-var(--icon-rop-md)/2)] supports-[top:1cap]:align-[calc(0.5cap-var(--icon-rop-md)/2)]',
+  lg: 'size-(--icon-rop-lg) align-[calc(0.35em-var(--icon-rop-lg)/2)] supports-[top:1cap]:align-[calc(0.5cap-var(--icon-rop-lg)/2)]',
+  xl: 'size-(--icon-rop-xl) align-[calc(0.35em-var(--icon-rop-xl)/2)] supports-[top:1cap]:align-[calc(0.5cap-var(--icon-rop-xl)/2)]',
 };
 
 export interface SpinnerProps
@@ -31,6 +34,10 @@ export interface SpinnerProps
 /**
  * Loading indicator of unknown duration: an inline SVG that inherits the text colour (`currentColor`)
  * and rotates under `motion-safe:` only (a static ring-with-arc under `prefers-reduced-motion`).
+ *
+ * Vertical position: inline in a line of text it is centred on the capital letters of that line; anywhere
+ * else (flex, grid, absolute, block) it is centred on its own box, like the icons. This comes from a
+ * `vertical-align` length on the root, which only acts inside a line box.
  *
  * Announced mode (default) renders a `role="status"` region that is mounted EMPTY; its text is
  * inserted on the next animation frame, so the announcement is an update of a region that already
@@ -72,11 +79,8 @@ export const Spinner = /* @__PURE__ */ forwardRef<HTMLSpanElement, SpinnerProps>
       aria-hidden={decorative ? true : undefined}
       aria-live={undefined}
       aria-atomic={undefined}
-      className={cn('relative inline-block shrink-0 align-middle', SIZE_CLASS[size], className)}
+      className={cn('relative inline-block shrink-0', SIZE_CLASS[size], className)}
     >
-      {/* The cap-height offset lives on the svg, not on the root: `className` (and a consumer's
-          `top-0` / `absolute top-1/2`) then merges with the root classes only, and the optical
-          centring survives. `cap` is not supported before Safari 17.2: -0.1em there. */}
       <svg
         viewBox="0 0 24 24"
         fill="none"
@@ -84,7 +88,7 @@ export const Spinner = /* @__PURE__ */ forwardRef<HTMLSpanElement, SpinnerProps>
         focusable="false"
         // `m-0!`: `Text` gives every descendant svg a -0.25em vertical margin (for its own icons), which
         // would pull this one out of its box.
-        className="relative top-[-0.1em] supports-[top:1cap]:top-[calc(0.5ex-0.5cap)] m-0! block size-full motion-safe:animate-rop-spinner"
+        className="m-0! block size-full motion-safe:animate-rop-spinner"
       >
         <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" opacity="0.25" />
         <path d="M12 3a9 9 0 0 1 9 9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
