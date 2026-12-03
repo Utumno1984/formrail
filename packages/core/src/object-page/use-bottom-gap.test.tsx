@@ -242,4 +242,23 @@ describe('useBottomGap', () => {
     fire();
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
   });
+
+  it('a field above the scroller top edge when the keyboard opens is brought back into it', () => {
+    scrollingScroller();
+    window.visualViewport = { height: 400, offsetTop: 0, scale: 1, addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as VisualViewport;
+    const { container } = render(
+      <ObjectPage>
+        <div data-testid="field" />
+      </ObjectPage>,
+    );
+    const scroller = scrollerOf(container);
+    const field = screen.getByTestId('field');
+    const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(rect(0, 300));
+    const scrollIntoView = vi.fn();
+    field.scrollIntoView = scrollIntoView;
+    vi.spyOn(field, 'getBoundingClientRect').mockReturnValue(rect(-40, -5));
+    act(() => void field.dispatchEvent(new Event(KEYBOARD_INSET_EVENT, { bubbles: true })));
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+  });
 });
