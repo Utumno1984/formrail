@@ -128,9 +128,35 @@ jobs:
       - run: npm run build
       - run: npm run default-column:check
 
-  e2e:
-    name: e2e
+  # The e2e suite split into Playwright shards (#855). Do NOT add these `e2e (i/N)` names to the `main`
+  # ruleset: only the aggregate job `e2e` below is a required check, so N can change without touching it.
+  # Retries, timeouts and the test selection are the ones of playwright.config.ts, untouched.
+  # Single source of truth for the number of shards: TOTAL below. The matrix list 1..TOTAL is generated from it, so
+  # the two cannot drift apart. N=9 because the Docs tests (docs-*.spec.ts) are a few very slow tests next to each
+  # other in the list: Playwright shards by contiguous test count, so with fewer shards they all land in one shard
+  # (4 shards: 22 min for shard 1, 9-10 min for the others).
+  e2e-plan:
+    name: e2e plan
     runs-on: ubuntu-24.04
+    env:
+      TOTAL: 9
+    outputs:
+      total: ${{ steps.plan.outputs.total }}
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - id: plan
+        run: |
+          echo "total=$TOTAL" >> "$GITHUB_OUTPUT"
+          echo "shards=$(seq -s, 1 "$TOTAL" | sed 's/.*/[&]/')" >> "$GITHUB_OUTPUT"
+
+  e2e-shard:
+    name: e2e (${{ matrix.shard }}/${{ needs.e2e-plan.outputs.total }})
+    needs: e2e-plan
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.e2e-plan.outputs.shards) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -140,15 +166,85 @@ jobs:
       - run: npm ci
       # Firefox and WebKit run only the tests tagged @engines (playwright.config.ts).
       - run: npx playwright install --with-deps chromium firefox webkit
-      # Builds Storybook, serves it locally and runs the Playwright suite.
-      - run: npm run test:e2e
+      # Each shard builds the static Storybook itself (the webServer of playwright.config.ts does it): the build
+      # takes ~10 s, whereas a shared build job + artifact upload/download put ~70 s on the critical path (#855).
+      # E2E_BLOB=1: blob reporter, merged into one HTML report by the `e2e` job.
+      # A shard without any test fails (as an empty suite did in the single job).
+      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/${{ needs.e2e-plan.outputs.total }}
+        env:
+          E2E_BLOB: '1'
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: blob-report-${{ matrix.shard }}
+          path: blob-report/
+          retention-days: 1
+          if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
+          name: test-results-${{ matrix.shard }}
+          path: test-results/
+          retention-days: 7
+
+  # Aggregate: the ONLY e2e check seen by the `main` ruleset (it keeps the name `e2e`). Runs even when a
+  # shard failed or was cancelled (`if: always()`) and succeeds only if every shard result is exactly
+  # `success`: `skipped` and `cancelled` count as failures.
+  e2e:
+    name: e2e
+    needs: [e2e-plan, e2e-shard]
+    if: always()
+    runs-on: ubuntu-24.04
+    env:
+      TOTAL: ${{ needs.e2e-plan.outputs.total }}
+    steps:
+      - name: Plan and every shard must have succeeded
+        run: |
+          echo "e2e-plan result: ${{ needs.e2e-plan.result }}"
+          echo "e2e-shard result: ${{ needs.e2e-shard.result }}"
+          test "${{ needs.e2e-plan.result }}" = "success"
+          test "${{ needs.e2e-shard.result }}" = "success"
+      - uses: actions/checkout@v7
+        if: ${{ !cancelled() }}
+      - uses: actions/setup-node@v7
+        if: ${{ !cancelled() }}
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+        if: ${{ !cancelled() }}
+      - uses: actions/download-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          pattern: blob-report-*
+          merge-multiple: true
+          path: all-blob-reports
+      # Exactly one blob per planned shard: a shard whose report is missing must not go unnoticed.
+      - name: One blob per shard
+        if: ${{ !cancelled() }}
+        run: |
+          blobs=$(find all-blob-reports -name '*.zip' | wc -l)
+          echo "blobs: $blobs, planned shards: $TOTAL"
+          test "$TOTAL" -gt 0
+          test "$blobs" -eq "$TOTAL"
+      - run: npx playwright merge-reports --reporter html ./all-blob-reports
+        if: ${{ !cancelled() }}
+      # The merged report must contain every test of the suite: not zero, and exactly the count of
+      # `playwright test --list` (same config and variables as the shards).
+      - name: The merged report holds every test
+        if: ${{ !cancelled() }}
+        run: |
+          npx playwright merge-reports --reporter json ./all-blob-reports > merged.json
+          listed=$(E2E_EXCLUDE_VISUAL=1 npx playwright test --list | grep -oE '^Total: [0-9]+' | grep -oE '[0-9]+')
+          ran=$(node -e "const s=require('./merged.json').stats;console.log(s.expected+s.unexpected+s.flaky+s.skipped)")
+          echo "tests in the merged report: $ran, listed: $listed"
+          test "$ran" -gt 0
+          test "$ran" -eq "$listed"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
           name: playwright-report
-          path: |
-            playwright-report/
-            test-results/
+          path: playwright-report/
           retention-days: 7
 
   # Distinct check from the functional e2e. Runs in the official Playwright image, the SAME one

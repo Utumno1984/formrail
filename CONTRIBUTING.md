@@ -39,6 +39,15 @@ Every PR that touches `packages/*` needs a changeset (`npx changeset`, see
   Check the report for tests marked flaky instead of trusting the colour alone.
 - Tests tagged `@touch` only run in the `chromium-touch` Playwright project.
 
+### How the e2e check runs in CI
+
+In CI the e2e suite is split into Playwright shards (`e2e (1/9)` ... `e2e (9/9)`, job `e2e-shard`), each building
+the static Storybook itself. A final aggregate job named exactly `e2e` depends on every shard and
+fails unless the plan and each shard finished with `success`, exactly one blob per planned shard was produced, and the merged report holds as many tests as `playwright test --list` (a skipped or cancelled shard fails it). It also merges the per-shard blob
+reports into the single `playwright-report` artifact. Only `e2e` is a required check of the `main` ruleset: the
+`e2e (i/N)` names must NOT be added to it, so the number of shards can change without touching the ruleset. Locally,
+`npm run test:e2e` is unchanged (one process, rebuilds Storybook).
+
 ## The Default column of the props tables
 
 Every public prop that has a default shows it in the **Default** column of the Docs, written as a `@default` tag in
