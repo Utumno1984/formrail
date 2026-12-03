@@ -1,7 +1,7 @@
 // Internal: the hint that shows the `disabledReason` of an unavailable control (Button, TabsTrigger, the trigger of an
 // AccordionItem, an inline List Report row action). Deliberately not the public `Tooltip`: that one wraps Radix's
-// tooltip, about 20 kB min+gzip, which every entry using `Button` would pay even with no reason. This one is a few
-// hundred bytes:
+// tooltip, about 20 kB min+gzip, which every entry using `Button` would pay even with no reason. This one, with the
+// reason's description, adds about 2.1 kB min+gzip to the `Button` entry (measured by the bundle budget):
 // - the native `popover` attribute (`manual`) puts the hint in the top layer, above every stacking context. Where
 //   `showPopover` is missing (it is not yet Baseline Widely available, spec §1.13.6), the same element is a plain
 //   `position: fixed` box on the `tooltip` level of the z-index scale, mounted at the end of `<body>`: the fallback
@@ -53,8 +53,11 @@ export const HINT_MARGIN = 8;
 // replace the user agent's popover box (`inset: 0; margin: auto`), so the hint is measured with the whole viewport
 // as room and then placed by `top` / `left`. Content-box: 19rem plus the 1rem of padding is a 20rem box, and on a
 // narrow screen the box keeps 1rem off the edges. Forced colours: a system border keeps its edge visible.
+// `pointer-events-auto`: under a modal overlay the body is `pointer-events: none`, which the hint, mounted at the end
+// of `<body>`, would inherit; it must still take the pointer (hoverable, and a press on it lands on it, not on the
+// backdrop under it), as a toast does.
 const HINT =
-  'fixed top-0 left-0 right-auto bottom-auto m-0 overflow-visible border-0 ' +
+  'pointer-events-auto fixed top-0 left-0 right-auto bottom-auto m-0 overflow-visible border-0 ' +
   'max-w-[min(19rem,calc(100vw-2rem))] rounded-rop-md bg-rop-text px-2 py-1 font-rop-sans text-rop-label text-rop-surface ' +
   '[overflow-wrap:anywhere] [box-shadow:0_2px_8px_rgb(0_0_0/0.25)] forced-colors:[border:1px_solid_CanvasText]';
 
