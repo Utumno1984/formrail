@@ -119,7 +119,7 @@ Do **not** also import `styles.css`: loading both duplicates the utilities and i
 (it does not crash, but the output is redundant and the cascade order is not guaranteed).
 
 `theme.css` only declares variables in the `rop` namespace (`--color-rop-*`, `--text-rop-*`,
-`--font-rop-*`, `--radius-rop-*`, `--z-index-rop-*`, `--container-rop-*`, `--motion-rop-*`, `--animate-rop-*`); it never redefines Tailwind defaults. You
+`--font-rop-*`, `--radius-rop-*`, `--z-index-rop-*`, `--container-rop-*`, `--motion-rop-*`, `--animate-rop-*`, `--space-rop-*`); it never redefines Tailwind defaults. You
 can use `text-rop-body`, `font-rop-mono`, `z-rop-modal`, `bg-rop-primary`... in your own markup.
 
 ### Tokens
@@ -133,6 +133,7 @@ can use `text-rop-body`, `font-rop-mono`, `z-rop-modal`, `bg-rop-primary`... in 
 | Families | `font-rop-sans`, `font-rop-mono` (system stacks, no web font; the mono stack ends with `monospace`) |
 | z-index | `sticky` < `overlay` (backdrop) < `modal` < `popover` < `tooltip` |
 | Motion | `--motion-rop-feedback-*` (a value that changed), `--motion-rop-overlay-duration` / `-easing` (`Dialog` / `Sheet` enter and exit, 160 ms). With `prefers-reduced-motion: reduce` there is no animation at all. The keyframes (`rop-*`) ship in `styles.css` / `theme.css`; without them the panel simply appears and disappears at once. The `--animate-rop-*` shorthands are resolved on `:root`: a duration or an easing redeclared on a wrapper does not reach them, override those on `:root` |
+| Form rhythm | `--space-rop-field-gap` (2.25rem): from the bottom of a `Field`'s control (or of its help / state reason) to the top of the next `Field`'s label. The `Field` carries it, so stack Fields with no gap of your own; its reserved error line sits inside it. A `Field` with `reserveMessageSpace={false}` takes neither. No utility is generated for it |
 | Container query thresholds | `--container-rop-description-list` (24rem): the `DescriptionList` width from which `layout="auto"` is inline |
 
 Tokens are plain CSS variables: override them in your own CSS for theming. **Exception: the

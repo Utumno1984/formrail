@@ -455,6 +455,32 @@ describe('FileUpload: forced / locked / disabled', () => {
     expect(zoneOf(container)).toHaveAttribute('data-readonly', 'true');
   });
 
+  it('an invalid Field marks the area data-invalid (error border); the default area is solid, forced / locked dashed (#729)', () => {
+    const { container, rerender } = render(
+      <Field label="Docs">
+        <FileUpload />
+      </Field>,
+    );
+    const zone = zoneOf(container);
+    expect(zone).not.toHaveAttribute('data-invalid');
+    expect(zone).toHaveClass('border-solid', 'data-[readonly=true]:border-dashed', 'data-[invalid=true]:not-data-[dragging=true]:border-rop-error');
+    expect(zone).not.toHaveClass('border-dashed');
+    rerender(
+      <Field label="Docs" error="Attach the signed contract.">
+        <FileUpload />
+      </Field>,
+    );
+    expect(zoneOf(container)).toHaveAttribute('data-invalid', 'true');
+    expect(screen.getByRole('button', { name: 'Docs' })).toHaveAttribute('aria-invalid', 'true');
+    rerender(
+      <Field label="Docs" state="locked" stateReason="Closed by contract" error="Attach the signed contract.">
+        <FileUpload />
+      </Field>,
+    );
+    expect(zoneOf(container)).toHaveAttribute('data-invalid', 'true');
+    expect(zoneOf(container)).toHaveAttribute('data-readonly', 'true');
+  });
+
   it('default and disabled Field states have no read-only styling', () => {
     const { container, rerender } = render(
       <Field label="Docs">

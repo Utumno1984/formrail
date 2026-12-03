@@ -96,6 +96,13 @@
   --icon-rop-lg: 24px;
   --icon-rop-xl: 32px;
 
+  /* Form rhythm: the distance from the bottom of a Field's control (or of its help / state reason) to the
+     top of the next Field's label. The Field owns it (a page stacks Fields with no gap of its own): the
+     reserved error line (0.5rem + one caption line) sits inside it, and the rest is the room under that
+     line, so an error reads as part of its own field and appearing moves nothing below. Not a Tailwind
+     spacing token: it generates no utility. Keep it at least 0.5rem + the caption line height. */
+  --space-rop-field-gap: 2.25rem;
+
   /* Radii */
   --radius-rop-sm: 0.25rem;
   --radius-rop-md: 0.5rem;

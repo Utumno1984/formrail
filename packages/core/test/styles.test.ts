@@ -58,7 +58,7 @@ describe('design tokens (src/styles/tokens.css, built into dist/theme.css and di
   it('every custom property lives in ONE namespace and none redefines a default Tailwind token', () => {
     const namespaces = new Set<string>();
     for (const name of customProperties(themeCss).keys()) {
-      const match = /^--(color|text|font|radius|z-index|icon|container|motion|animate)-([a-z]+)-/.exec(name);
+      const match = /^--(color|text|font|radius|z-index|icon|container|motion|animate|space)-([a-z]+)-/.exec(name);
       expect(match, `${name} is outside a <group>-<namespace>- prefix`).not.toBeNull();
       namespaces.add(match?.[2] as string);
     }
@@ -235,7 +235,7 @@ describe('styles.css (compiled)', () => {
       // Page footer's own declared row height (#57); `--rop-modal-from-*` are the modal panel's
       // enter / exit start values (#76). Any other non-rop property still fails.
       (name) =>
-        !/^--(color|text|font|radius|z-index|icon|container|motion|animate)-rop-/.test(name) &&
+        !/^--(color|text|font|radius|z-index|icon|container|motion|animate|space)-rop-/.test(name) &&
         !name.startsWith('--tw-') &&
         !name.startsWith('--rop-vv-') &&
         !name.startsWith('--rop-modal-from-') &&

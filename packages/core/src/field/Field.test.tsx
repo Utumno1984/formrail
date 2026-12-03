@@ -3,6 +3,7 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Input } from '../input/Input';
 import { KEYBOARD_INSET_EVENT } from '../internal/keyboard-inset';
+import tokensCss from '../styles/tokens.css?raw';
 import { Field } from './Field';
 import type { FieldControlProps } from './FieldContext';
 import { useFieldControl } from './useFieldControl';
@@ -528,6 +529,24 @@ describe('Field message area', () => {
     const slot = container.querySelector('[data-field-error-slot]') as HTMLElement;
     expect(slot).toBeEmptyDOMElement();
     expect(slot.className).toContain('min-h-');
+  });
+
+  it('completes the distance to the next field with the field-gap token, under the error line (#729)', () => {
+    const { container } = render(
+      <Field label="Name" help="Hint.">
+        <Input />
+      </Field>,
+    );
+    const slot = container.querySelector('[data-field-error-slot]') as HTMLElement;
+    // One declared distance, the same with and without help: the error line (0.5rem + caption) plus the rest.
+    expect(slot.className).toContain('mb-[calc(var(--space-rop-field-gap)-var(--text-rop-caption--line-height)-0.5rem)]');
+  });
+
+  it('declares the field-gap token larger than the error line it holds (#729)', () => {
+    const decl = /--space-rop-field-gap:\s*([\d.]+)rem;/.exec(tokensCss);
+    expect(decl).not.toBeNull();
+    // 0.5rem above the message + the 1rem caption line, and more room under it than above it.
+    expect(Number(decl?.[1]) - 1.5).toBeGreaterThan(0.5);
   });
 
   it('reserveMessageSpace={false} takes no room when there is no message', () => {
