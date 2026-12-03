@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { settleMotion } from './helpers/a11y';
 import { expectNoHorizontalOverflow } from './helpers/geometry';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
@@ -199,6 +200,9 @@ for (const [name, viewport] of [
         await expect(panel.getByRole('button', { name: 'Close' })).toBeFocused();
         expect(await footerHeight(page)).toBe(resting);
 
+        // The geometry of the panel at rest: below 640px the sheet slides up from under the bottom edge (`rop-modal-in`),
+        // so while it moves its box is still partly below the viewport by design.
+        await settleMotion(page);
         const box = (await panel.boundingBox())!;
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 0.5);
