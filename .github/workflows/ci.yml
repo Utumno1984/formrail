@@ -128,32 +128,11 @@ jobs:
       - run: npm run build
       - run: npm run default-column:check
 
-  # Static Storybook, built ONCE and shared with every e2e shard as an artifact (#855). Same build the
-  # Playwright webServer would otherwise redo in each shard; the shards install their browsers while it
-  # runs, so it costs no extra wall-clock time and every shard tests the identical build.
-  storybook-static:
-    name: storybook static
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
-      - run: npm run build-storybook
-      - uses: actions/upload-artifact@v7
-        with:
-          name: storybook-static
-          path: storybook-static/
-          retention-days: 1
-
   # The e2e suite split into Playwright shards (#855). Do NOT add these `e2e (i/N)` names to the `main`
   # ruleset: only the aggregate job `e2e` below is a required check, so N can change without touching it.
   # Retries, timeouts and the test selection are the ones of playwright.config.ts, untouched.
   e2e-shard:
     name: e2e (${{ matrix.shard }}/${{ matrix.total }})
-    needs: storybook-static
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -172,16 +151,12 @@ jobs:
       - run: npm ci
       # Firefox and WebKit run only the tests tagged @engines (playwright.config.ts).
       - run: npx playwright install --with-deps chromium firefox webkit
-      - uses: actions/download-artifact@v7
-        with:
-          name: storybook-static
-          path: storybook-static/
-      # E2E_PREBUILT=1: the webServer only serves the downloaded storybook-static/ (no rebuild).
+      # Each shard builds the static Storybook itself (the webServer of playwright.config.ts does it): the build
+      # takes ~10 s, whereas a shared build job + artifact upload/download put ~70 s on the critical path (#855).
       # E2E_BLOB=1: blob reporter, merged into one HTML report by the `e2e` job.
       # --pass-with-no-tests: a shard that happens to receive no test must not fail the build.
       - run: npm run test:e2e -- --shard=${{ matrix.shard }}/${{ matrix.total }} --pass-with-no-tests
         env:
-          E2E_PREBUILT: '1'
           E2E_BLOB: '1'
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}

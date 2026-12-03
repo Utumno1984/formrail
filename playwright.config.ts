@@ -27,10 +27,9 @@ export default defineConfig({
   // case whatever already listens on the port is used as-is (e.g. a server you started
   // yourself); stop it if you need a fresh build. In CI a busy port is an error.
   // `VISUAL_PREBUILT=1` (set by scripts/visual-docker.mjs, which builds Storybook on the host
-  // before starting the container) skips the rebuild; so does `E2E_PREBUILT=1` (the CI e2e shards, which download
-  // the Storybook built once by the `storybook static` job): only the static files are served.
+  // before starting the container) skips the rebuild: the container only serves the static files.
   webServer: {
-    command: `${process.env.VISUAL_PREBUILT || process.env.E2E_PREBUILT ? '' : 'npm run build-storybook && '}npx http-server storybook-static -p ${PORT} -s -c-1`,
+    command: `${process.env.VISUAL_PREBUILT ? '' : 'npm run build-storybook && '}npx http-server storybook-static -p ${PORT} -s -c-1`,
     url: `http://localhost:${PORT}/index.json`,
     reuseExistingServer: !isCI,
     timeout: 300_000,
