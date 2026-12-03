@@ -184,7 +184,9 @@ export const FileUpload = /* @__PURE__ */ forwardRef<HTMLButtonElement, FileUplo
   // `'false'` is a valid ARIA value: compare explicitly instead of coercing the string.
   const required = isTrue(fieldProps['aria-required']);
   const readOnly = isTrue(fieldProps['aria-readonly']) && !fieldProps.disabled;
-  const invalid = isTrue(fieldProps['aria-invalid']);
+  // Any `aria-invalid` but `false` (`true`, `grammar`, `spelling`) is an invalid value: the area takes the error border.
+  const ariaInvalid = fieldProps['aria-invalid'];
+  const invalid = ariaInvalid !== undefined && ariaInvalid !== false && ariaInvalid !== 'false';
   const describedBy = [fieldProps['aria-describedby'], required ? requiredId : undefined].filter(Boolean).join(' ') || undefined;
 
   const controlled = value !== undefined;

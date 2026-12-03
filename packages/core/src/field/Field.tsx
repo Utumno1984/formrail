@@ -91,13 +91,15 @@ const SCROLL_MARGIN = { scrollMarginTop: '0.5rem', scrollMarginBottom: 'calc(var
 // going away moves nothing below the Field. A wrapped error grows it: accepted, never clamped.
 // Reason and help are static descriptions of the field's configuration, not transient feedback:
 // they take room only while present (reserving them too would add three empty lines under every
-// Field). Under the slot, a margin completes `--space-rop-field-gap`, the distance from the control
-// (or its help / reason) to the next Field's label: the error line sits inside that distance, and
-// the room under it (larger than the 0.5rem above it) stays under even a wrapped error, so the
-// message always reads as part of its own field. A margin, not padding: the slot's box is the
-// message line only.
-const ERROR_SLOT =
-  'min-h-[calc(var(--text-rop-caption--line-height)+0.5rem)] mb-[calc(var(--space-rop-field-gap)-var(--text-rop-caption--line-height)-0.5rem)]';
+// Field).
+const ERROR_SLOT = 'min-h-[calc(var(--text-rop-caption--line-height)+0.5rem)]';
+// With the slot, the Field completes `--space-rop-field-gap` (the distance from the control, or its
+// help / reason, to the next Field's label) with a bottom margin: the error line sits inside that
+// distance, and the room under it (larger than the 0.5rem above it) stays under even a wrapped error,
+// so the message always reads as part of its own field. A margin on the root, outside its box: the
+// Field's box still ends with the slot, and a consumer `mb-*` (e.g. `mb-0` on the last Field of a
+// card) wins through `cn`.
+const FIELD_GAP = 'mb-[calc(var(--space-rop-field-gap)-var(--text-rop-caption--line-height)-0.5rem)]';
 const LABEL_HIDDEN = 'sr-only';
 const LABEL = 'mb-2 text-rop-label text-rop-text [overflow-wrap:anywhere]';
 const KEYBOARD_INSET = '--rop-keyboard-inset';
@@ -229,7 +231,7 @@ export function Field(props: FieldProps) {
         {...rest}
         ref={rootRef}
         data-state={state}
-        className={cn(ROOT, className)}
+        className={cn(ROOT, reserveMessageSpace && FIELD_GAP, className)}
         style={{ ...SCROLL_MARGIN, ...style }}
         onFocus={(event) => {
           setFocused(true);

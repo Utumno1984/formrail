@@ -538,8 +538,29 @@ describe('Field message area', () => {
       </Field>,
     );
     const slot = container.querySelector('[data-field-error-slot]') as HTMLElement;
-    // One declared distance, the same with and without help: the error line (0.5rem + caption) plus the rest.
-    expect(slot.className).toContain('mb-[calc(var(--space-rop-field-gap)-var(--text-rop-caption--line-height)-0.5rem)]');
+    const field = slot.parentElement as HTMLElement;
+    // One declared distance, the same with and without help: the error line (0.5rem + caption) plus the rest,
+    // as a margin of the Field (its box still ends with the slot).
+    const gap = 'mb-[calc(var(--space-rop-field-gap)-var(--text-rop-caption--line-height)-0.5rem)]';
+    expect(field).toHaveClass(gap);
+    expect(slot.className).not.toContain('mb-');
+  });
+
+  it('a consumer margin wins over the field gap, and reserveMessageSpace={false} takes no gap (#729)', () => {
+    const { container, rerender } = render(
+      <Field label="Name" className="mb-0">
+        <Input />
+      </Field>,
+    );
+    const field = () => (container.querySelector('[data-field-error-slot]') as HTMLElement).parentElement as HTMLElement;
+    expect(field().className).not.toContain('space-rop-field-gap');
+    expect(field()).toHaveClass('mb-0');
+    rerender(
+      <Field label="Search" reserveMessageSpace={false}>
+        <Input />
+      </Field>,
+    );
+    expect(field().className).not.toContain('mb-');
   });
 
   it('declares the field-gap token larger than the error line it holds (#729)', () => {
