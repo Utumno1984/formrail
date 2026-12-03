@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Prepares a fresh git worktree so that `npm run check` can start: installs the dependencies from the
-# lockfile and verifies that the binaries the check needs resolve.
+# Prepares a fresh git worktree so that `npm run check` can run: installs the dependencies from the
+# lockfile, builds the packages once and verifies that the binaries the check needs resolve.
 #
 #   scripts/worktree-setup.sh
 #
 # - Run it as the first step in every new worktree (never symlink node_modules from another checkout).
 # - Idempotent: running it again reinstalls the same locked tree and verifies again.
 # - Can be run from any subdirectory of the worktree: it always works on the worktree root.
-# - Does not modify tracked files (`npm ci` never writes package.json or the lockfile).
+# - Does not modify tracked files (`npm ci` never writes package.json or the lockfile; `dist` is ignored).
 # - Exit codes: 0 ready; 1 setup failed (the message on stderr says what); 64 not inside a repository.
 #
 # The install is a heavy step: on a busy machine run it as `scripts/heavy.sh --class build scripts/worktree-setup.sh`.
@@ -37,6 +37,11 @@ for bin in eslint tsc vitest; do
   [ -x "node_modules/.bin/${bin}" ] || missing="${missing} ${bin}"
 done
 [ -z "$missing" ] || fail "after the install these binaries do not resolve in node_modules/.bin:${missing}"
+
+# `npm run check` type-checks the packages against each other's built output (`dist`), and CI builds before it
+# type-checks: a fresh worktree has no `dist`, so build once here or the first check fails on missing modules.
+echo "worktree-setup: building the packages (npm run build)"
+npm run build || fail "'npm run build' failed (see the output above)"
 
 # `npm run check` must be a defined script.
 npm pkg get scripts.check 2>/dev/null | grep -q 'npm run lint' || fail "the 'check' script is not defined in package.json"
