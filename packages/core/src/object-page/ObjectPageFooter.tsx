@@ -362,8 +362,8 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
                   align="start"
                   sideOffset={panelOffset}
                   collisionPadding={8}
-                  // The focus goes to Close, as in the bottom sheet: a non-modal panel that Esc/Close dismisses, with no ring
-                  // on a scroll box at open. The text stays a keyboard stop (arrows scroll it). `useReturnFocus` gives it back.
+                  // The focus goes to Close, as in the bottom sheet: a non-modal panel that Esc/Close dismisses, with no focus mark
+                  // at open on a scroll box. The text stays a keyboard stop (arrows scroll it). `useReturnFocus` gives it back.
                   onOpenAutoFocus={(event) => {
                     event.preventDefault();
                     panelRef.current?.querySelector<HTMLElement>('[data-object-page-footer-panel-close]')?.focus();
