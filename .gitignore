@@ -14,3 +14,8 @@ pipeline*.err
 
 # Isolated worktrees of Claude Code subagents
 .claude/worktrees/
+
+# Playwright blob reports of the e2e CI shards
+blob-report/
+all-blob-reports/
+merged.json
