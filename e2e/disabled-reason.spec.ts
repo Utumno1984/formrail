@@ -23,7 +23,11 @@ const ARCHIVE_REASON = 'Only completed items can be archived';
 const TAB_REASON = 'Available once the record is saved';
 const SHIPPING_REASON = 'Available once a delivery address is set';
 const ROW_REASON = 'Archived records cannot be deleted';
-const ARCHIVED = makeRecords(20).find((r) => r.status === 'archived')!;
+const RECORDS = makeRecords(20);
+const ARCHIVED = RECORDS.find((r) => r.status === 'archived')!;
+/** The records of the rows right above and below the first archived one. */
+const ABOVE = RECORDS[RECORDS.indexOf(ARCHIVED) - 1]!;
+const BELOW = RECORDS[RECORDS.indexOf(ARCHIVED) + 1]!;
 
 const tooltip = (page: Page): Locator => page.getByRole('tooltip');
 /** How far the page scrolls sideways (0: not at all). */
@@ -348,6 +352,88 @@ test.describe('disabledReason: the row-actions stories as captured (#775)', () =
       expect(Math.abs(await firstRowOffset(page))).toBeLessThanOrEqual(1);
     });
   }
+});
+
+test.describe('disabledReason: the row-action hint beside the row, one tooltip at a time (#775)', () => {
+  type Box = { x: number; y: number; width: number; height: number };
+  const intersects = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  const row = (page: Page, code: string): Locator => page.locator('#storybook-root tbody tr').filter({ hasText: code });
+  /** The boxes of every control of a row (laid out ones only: the hidden form of the actions cell has none). */
+  const controlBoxes = (page: Page, code: string) =>
+    row(page, code).evaluate((tr) =>
+      [...tr.querySelectorAll('button, a[href], input, select, textarea, [tabindex]')]
+        .map((el) => el.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0)
+        .map((r) => ({ x: r.x, y: r.y, width: r.width, height: r.height })),
+    );
+  const inlineDelete = (page: Page, code: string): Locator => page.getByRole('button', { name: `Delete… ${code}`, exact: true });
+  /** Shift+Tab and Tab back onto the archived row's inline "Delete…": its hint opens from the keyboard. */
+  async function openArchivedHint(page: Page) {
+    const inline = inlineDelete(page, ARCHIVED.code);
+    await inline.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(inline).toBeFocused();
+    await expect(tooltip(page)).toHaveText(`Delete: ${ROW_REASON}`);
+  }
+
+  test.beforeEach(async ({ page }) => {
+    expect(ABOVE.status).not.toBe('archived');
+    expect(BELOW.status).not.toBe('archived');
+    await page.setViewportSize({ width: 1280, height: 720 });
+  });
+
+  test('at 1280 px the hint lies beside the actions cell, on its inline-start side, over no control of the rows around it', async ({ page }) => {
+    await expectPlayToPass(page, ROW_ACTIONS_REASON);
+    await openArchivedHint(page);
+    const hint = (await tooltip(page).boundingBox())!;
+    const cell = (await inlineDelete(page, ARCHIVED.code).locator('xpath=ancestor::td[1]').boundingBox())!;
+    const control = (await inlineDelete(page, ARCHIVED.code).boundingBox())!;
+    // Beside the cell, at the gap, on the left; centred on the control's line.
+    expect(cell.x - (hint.x + hint.width)).toBeGreaterThanOrEqual(0);
+    expect(cell.x - (hint.x + hint.width)).toBeLessThanOrEqual(8);
+    expect(Math.abs(hint.y + hint.height / 2 - (control.y + control.height / 2))).toBeLessThanOrEqual(1);
+    await expect(tooltip(page)).toBeInViewport({ ratio: 1 });
+    for (const code of [ABOVE.code, BELOW.code]) {
+      const boxes = await controlBoxes(page, code);
+      expect(boxes.length, `controls of ${code}`).toBeGreaterThan(0);
+      for (const box of boxes) expect(intersects(hint, box), `${code}: ${JSON.stringify(box)}`).toBe(false);
+    }
+  });
+
+  test('with the hint open, the trash of the row above is reachable: the pointer lands on it and its tooltip replaces the hint', async ({ page }) => {
+    await expectPlayToPass(page, ROW_ACTIONS_REASON);
+    await openArchivedHint(page);
+    const above = inlineDelete(page, ABOVE.code);
+    // What is under the centre of the trash of the row above: the trash itself, not the hint.
+    const hit = await above.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    });
+    expect(hit).toBe(true);
+    const box = (await above.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 });
+    // Its label's tooltip opens and the hint closes: one at a time (the skipped delay is unit-tested).
+    await expect(tooltip(page)).toHaveText('Delete…');
+    await expect(tooltip(page)).toHaveCount(1);
+    // The focus stays where the keyboard left it.
+    await expect(inlineDelete(page, ARCHIVED.code)).toBeFocused();
+  });
+
+  test('RTL: the hint lies beside the actions cell on its right (the inline start), over no control of the rows around it', async ({ page }) => {
+    await expectPlayToPass(page, ROW_ACTIONS_REASON);
+    await page.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
+    await page.mouse.click(5, 5);
+    await openArchivedHint(page);
+    const hint = (await tooltip(page).boundingBox())!;
+    const cell = (await inlineDelete(page, ARCHIVED.code).locator('xpath=ancestor::td[1]').boundingBox())!;
+    expect(hint.x - (cell.x + cell.width)).toBeGreaterThanOrEqual(0);
+    expect(hint.x - (cell.x + cell.width)).toBeLessThanOrEqual(8);
+    await expect(tooltip(page)).toBeInViewport({ ratio: 1 });
+    for (const code of [ABOVE.code, BELOW.code]) {
+      for (const box of await controlBoxes(page, code)) expect(intersects(hint, box), `${code}: ${JSON.stringify(box)}`).toBe(false);
+    }
+  });
 });
 
 /** WCAG contrast ratio of two `rgb` colours. */
