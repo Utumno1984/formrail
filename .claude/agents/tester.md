@@ -56,5 +56,16 @@ outcome.
 
 ## Machine load
 
-- Before a heavy step (Storybook build, e2e, visual, Docker) check `uptime` and wait if the load
-  is above 8; always shut down servers, processes and containers left running in the background.
+- Heavy steps (Storybook build, full unit suite, `npm run check`, e2e, visual, Docker) run through
+  the machine queue `scripts/heavy.sh` (`--class build` or `--class e2e`): it starts a step only
+  with CPU pressure below 40% and a load at most the number of cores; exit code 75 means the step
+  did not run, so report it instead of retrying. Locally run only the tests touched by the change
+  (CI is authoritative for the full e2e and visual suites). Every agent stops the servers and
+  containers it started.
+
+## Worktrees and turns
+
+- Remove ONLY the worktree you created yourself; never touch other worktrees in
+  `.claude/worktrees/` (they belong to other agents).
+- When about 5 turns are left, stop checking and deliver the report with what was verified and
+  what was not.

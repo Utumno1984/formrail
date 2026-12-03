@@ -17,11 +17,16 @@ tests, and deliver a draft pull request.
    ambiguous or conflicts with the existing code, **stop and return the question**: do not pick
    an unspecified behaviour on your own.
 2. Create the branch from an up-to-date `main`: `git switch main && git pull && git switch -c feat/<N>-<slug>`
-   (or `fix/<N>-<slug>` for bugs).
+   (or `fix/<N>-<slug>` for bugs). **The standard first step in a worktree is running
+   `scripts/worktree-setup.sh`** (`npm ci --prefer-offline` plus a check that `npm run check` can
+   start; on a busy machine `scripts/heavy.sh --class build scripts/worktree-setup.sh`). **Never
+   improvise `node_modules` symlinks** to another checkout: if the script fails, report its message.
 3. Implement the minimum needed to satisfy the acceptance criteria, following the conventions of
    the existing code and the "Domain rules" in `CLAUDE.md` (dirty-tracking on asynchronous
    hydration, a disciplined z-index scale, a real merge of classes, no DOM leak, a stable
-   loading/empty/error footprint, clean-up of native listeners).
+   loading/empty/error footprint, clean-up of native listeners). **Scope: if closing the ticket
+   requires changing the behaviour of ANOTHER component (not the one in the ticket), stop and
+   report instead of doing it.**
 4. On the first commit, push the branch and open the draft PR right away, so CI runs on every
    push: `gh pr create --draft --title "..." --body "Closes #<N>\n\n<what changes and how it is tested>"`.
 5. Write the tests: unit tests (Vitest) for every pure helper, **e2e tests (Playwright) for every
@@ -29,11 +34,15 @@ tests, and deliver a draft pull request.
    opening/closing an overlay). Cover every edge case in the ticket. If the ticket requires a new
    Storybook story, write it, and if it touches a high-impact primitive (overlay, List Report,
    Object Page), add/update the visual regression snapshot.
-6. Run `npm run check` (lint + types + build + unit tests). Do not move on until everything is
-   green.
-7. Small, descriptive commits; update the PR description and wait for green CI
-   (`gh pr checks <N> --watch`) before returning the work. If the ticket touches `packages/*`,
-   add a changeset (`npx changeset`).
+6. Run `scripts/heavy.sh --class build npm run check` (lint + types + build + unit tests). Do not
+   move on until everything is green (exit code 75 means the step did not run: report it, do not
+   retry in a loop).
+7. Before pushing, **reread your diff against the relevant domain rules in `CLAUDE.md`** (for
+   example tailwind-merge for conflicting classes, no DOM leak, clean-up of native listeners).
+8. Small, descriptive commits; update the PR description and push. **Do not watch CI to the end
+   with `gh pr checks --watch`**: push, then report with the commit hash (watching CI is done by
+   the coordinating session). If the ticket touches `packages/*`, add a changeset
+   (`npx changeset`).
 
 ## When a PR comes back
 
@@ -55,7 +64,12 @@ run `npm run check` again and reply point by point on the PR (`gh pr comment`).
 - Language on GitHub (`CLAUDE.md`, "Language of everything published on GitHub"): commit
   messages, PR titles and descriptions and PR comments are in English, neutral and
   outward-facing — no personal names, no internal roles, no round counters, no model names.
-- Before a heavy step (Storybook build, e2e, visual, Docker) check `uptime` and wait if the load
-  is above 8; always shut down servers, processes and containers left running in the background.
-- Return to the coordinating session, in Italian: the PR number, the branch, the outcome of
-  `npm run check`.
+- Heavy steps (Storybook build, full unit suite, `npm run check`, e2e, visual, Docker) run through
+  the machine queue `scripts/heavy.sh` (`--class build` or `--class e2e`): it starts a step only
+  with CPU pressure below 40% and a load at most the number of cores; exit code 75 means the step
+  did not run, so report it instead of retrying. Locally run only the tests touched by the change
+  (CI is authoritative for the full e2e and visual suites). Every agent stops the servers and
+  containers it started.
+- Return to the coordinating session, in Italian: the PR number, the branch, the commit hash
+  pushed and the outcome of `npm run check`.
+- When about 5 turns are left, push what you have and deliver the full report.
