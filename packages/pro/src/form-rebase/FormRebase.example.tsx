@@ -34,7 +34,8 @@ export function InvoiceRebase() {
   };
 
   return (
-    <div style={{ display: 'grid', gap: 16, maxWidth: 520 }}>
+    // No gap: each Field carries the distance to what follows it; the blocks after the Fields keep 16px.
+    <div style={{ display: 'grid', maxWidth: 520 }}>
       {fields.map(({ name, label }) => (
         <Field key={name} label={label} name={name}>
           <Input
@@ -46,7 +47,7 @@ export function InvoiceRebase() {
           />
         </Field>
       ))}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
         <Button variant="secondary" onClick={receiveServerVersion}>
           Receive the server version
         </Button>

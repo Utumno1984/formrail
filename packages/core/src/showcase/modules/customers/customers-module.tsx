@@ -44,10 +44,11 @@ export type { CustomerValues } from './customer-form';
 
 // `position: relative`: the visually hidden status of the Combobox (and of the Selects) is absolutely positioned and
 // must stay inside the scroller; without a positioned ancestor it would stretch the document below the page.
-const COLUMN = { position: 'relative', display: 'grid', gap: 16, maxWidth: 420 } as const;
+// No row gap: every Field carries the distance to what follows it (`--space-rop-field-gap`).
+const COLUMN = { position: 'relative', display: 'grid', maxWidth: 420 } as const;
 const ADDRESS_ROW = {
   display: 'grid',
-  gap: 16,
+  columnGap: 16,
   maxWidth: 420,
   gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))',
 } as const;
@@ -109,7 +110,7 @@ function CustomerSections({ form, record, help, savingLock }: RecordSectionsProp
         <div style={COLUMN}>
           {archived ? (
             // Static (no live region): the page loaded like this, nothing changed under the user.
-            <MessageStrip tone="info" live={false} title="Archived customer">
+            <MessageStrip tone="info" live={false} title="Archived customer" style={{ marginBottom: 16 }}>
               Its data cannot be changed. Use Restore, at the top of the page, to make it active again.
             </MessageStrip>
           ) : null}

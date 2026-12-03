@@ -25,7 +25,7 @@ const violetTheme = {
 export function ThemedSection() {
   return (
     <div style={{ display: 'grid', gap: 16, maxWidth: 360 }}>
-      <div style={{ ...violetTheme, display: 'grid', gap: 12 }}>
+      <div style={{ ...violetTheme, display: 'grid' }}>
         <Field label="Supplier" help="Themed: radius and primary colour follow the wrapper.">
           <Input defaultValue="Northwind Components" />
         </Field>

@@ -39,7 +39,8 @@ const EMPTY: Supplier = { supplier: '', country: '', city: '' };
 
 // Inline styles: the stories are not scanned by Tailwind, so a class only used here would not exist.
 const FRAME: CSSProperties = { height: '100dvh', boxSizing: 'border-box', background: 'var(--color-rop-surface, #fff)' };
-const GRID: CSSProperties = { display: 'grid', gap: 16, maxWidth: 420 };
+// No row gap: every Field carries the distance to what follows it (`--space-rop-field-gap`).
+const GRID: CSSProperties = { display: 'grid', maxWidth: 420 };
 
 const meta: Meta<ValidationArgs> = {
   title: 'Floorplans/Object Page/Validation',

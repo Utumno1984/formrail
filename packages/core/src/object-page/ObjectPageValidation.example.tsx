@@ -42,7 +42,7 @@ export function NewSupplier() {
         <ObjectPageSection id="general" title="General">
           {/* Each Field reads its own error from the provider by `name`. */}
           <ValidationProvider fieldErrors={form.fieldErrors}>
-            <div style={{ display: 'grid', gap: 16, maxWidth: 420 }}>
+            <div style={{ display: 'grid', maxWidth: 420 }}>
               <Field label="Name" name="name" required>
                 <Input
                   value={form.values.name}

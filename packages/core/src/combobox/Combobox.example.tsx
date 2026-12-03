@@ -13,7 +13,7 @@ export function CityCombobox() {
   const [city, setCity] = useState<string | undefined>('rom');
 
   return (
-    <div style={{ display: 'grid', gap: 8, maxWidth: 320 }}>
+    <div style={{ display: 'grid', maxWidth: 320 }}>
       <Field label="City" help="Type to filter the list.">
         <Combobox options={CITIES} value={city} onValueChange={setCity} placeholder="Search a city" />
       </Field>

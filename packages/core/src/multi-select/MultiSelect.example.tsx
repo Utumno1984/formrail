@@ -12,7 +12,7 @@ export function CostCentersMultiSelect() {
   const [centers, setCenters] = useState<readonly string[]>(['fin']);
 
   return (
-    <div style={{ display: 'grid', gap: 8, maxWidth: 320 }}>
+    <div style={{ display: 'grid', maxWidth: 320 }}>
       <Field label="Cost centers" help="Where the invoice is charged.">
         <MultiSelect
           options={COST_CENTERS}

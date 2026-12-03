@@ -101,6 +101,8 @@ type Story = StoryObj<DemoArgs>;
 const NO_STATE = { controls: { exclude: ['state'] } };
 
 const column = { display: 'grid', gap: 16, maxWidth: 320 } as const;
+// No row gap: every Field carries the distance to what follows it (`--space-rop-field-gap`).
+const fieldColumn = { display: 'grid', maxWidth: 320 } as const;
 const stateProps = (state: FieldState) =>
   ({
     state,
@@ -312,7 +314,7 @@ export const Forced: Story = {
 export const UnknownValue: Story = {
   parameters: NO_STATE,
   render: (args) => (
-    <div style={column}>
+    <div style={fieldColumn}>
       <Field label="City">
         <Controlled {...args} initial="zz" unknownValueLabel="(no longer available)" />
       </Field>
@@ -379,8 +381,10 @@ export const AsyncLoad: Story = {
         value?: string;
       }>({ options: [] });
       return (
-        <div style={column}>
-          <Button onClick={() => setData({ options: CITIES, value: 'to' })}>Load data</Button>
+        <div style={fieldColumn}>
+          <Button onClick={() => setData({ options: CITIES, value: 'to' })} style={{ marginBottom: 16 }}>
+            Load data
+          </Button>
           <Field label="City">
             <Combobox
               options={data.options}
@@ -410,7 +414,7 @@ export const AsyncLoad: Story = {
 export const Two: Story = {
   parameters: NO_STATE,
   render: (args) => (
-    <div style={column}>
+    <div style={fieldColumn}>
       <Field label="City of birth">
         <Controlled {...args} />
       </Field>

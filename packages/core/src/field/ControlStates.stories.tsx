@@ -44,7 +44,8 @@ type Story = StoryObj<MatrixArgs>;
 const GRID: CSSProperties = {
   display: 'grid',
   gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-  gap: 16,
+  // Column gap only: every Field carries the distance to the row below (`--space-rop-field-gap`).
+  columnGap: 16,
   padding: 16,
   boxSizing: 'border-box',
 };

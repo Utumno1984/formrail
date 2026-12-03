@@ -59,6 +59,8 @@ type Story = StoryObj<DemoArgs>;
 const NO_CONTROLS = { controls: { disable: true } };
 
 const column = { display: 'grid', gap: 16, maxWidth: 320 } as const;
+// No row gap: every Field carries the distance to what follows it (`--space-rop-field-gap`).
+const fieldColumn = { display: 'grid', maxWidth: 320 } as const;
 const stateProps = (state: FieldState) =>
   ({ state, stateReason: state === 'default' ? undefined : 'Decided by the framework agreement.' }) as FieldStateProps;
 
@@ -100,7 +102,7 @@ function PlaygroundDemo({ fieldState, invalid, required, fieldLabel, inlineLabel
   const [state, setState] = useState<FieldState>(fieldState);
   useEffect(() => setState(fieldState), [fieldState]);
   return (
-    <div style={column}>
+    <div style={fieldColumn}>
       <Field
         label={fieldLabel}
         help="Applied immediately."
@@ -192,7 +194,7 @@ function UncontrolledBlockedDemo({
     onFieldStateChange(next);
   };
   return (
-    <form style={column}>
+    <form style={fieldColumn}>
       <Field
         label={fieldLabel}
         error={invalid ? 'The setting could not be saved.' : undefined}
@@ -211,7 +213,7 @@ function UncontrolledBlockedDemo({
           {inlineLabel}
         </Switch>
       </Field>
-      <div style={{ display: 'flex', gap: 8 }}>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
         <Button type="button" variant="secondary" disabled={state === 'locked'} onClick={() => change('locked')}>
           Lock
         </Button>
@@ -222,7 +224,7 @@ function UncontrolledBlockedDemo({
           Reset
         </Button>
       </div>
-      <p style={{ margin: 0 }}>
+      <p style={{ margin: '0 0 16px' }}>
         Field state: <strong data-testid="field-state">{state}</strong>
       </p>
       <p style={{ margin: 0 }}>
@@ -340,7 +342,7 @@ export const FieldMessages: Story = {
   tags: ['visual'],
   parameters: NO_CONTROLS,
   render: ({ onCheckedChange }) => (
-    <div style={column}>
+    <div style={fieldColumn}>
       <Field label="Notifications" help="Applied immediately." required>
         <Controlled initial={true} inlineLabel="Email me" onCheckedChange={onCheckedChange} />
       </Field>
@@ -366,7 +368,7 @@ export const Rtl: Story = {
   tags: ['visual'],
   parameters: NO_CONTROLS,
   render: ({ onCheckedChange }) => (
-    <div dir="rtl" style={column}>
+    <div dir="rtl" style={fieldColumn}>
       <Field label="Notifications">
         <Controlled initial={false} inlineLabel="Email notifications" onCheckedChange={onCheckedChange} />
       </Field>

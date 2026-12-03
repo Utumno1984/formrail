@@ -34,7 +34,7 @@ export function EditInvoice() {
           </Button>
         </ObjectPageFooter>
         <ObjectPageSection id="general" title="General">
-          <div style={{ display: 'grid', gap: 16, maxWidth: 420 }}>
+          <div style={{ display: 'grid', maxWidth: 420 }}>
             <Field label="Customer" name="customer">
               <Input
                 value={form.values.customer}

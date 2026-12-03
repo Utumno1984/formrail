@@ -91,8 +91,8 @@ export function DirtyTrackingDemo() {
   const [saved, setSaved] = useState(false);
   const { values, setValue } = form;
   return (
-    <div style={STACK}>
-      <div style={ROW}>
+    <div style={FORM_STACK}>
+      <div style={{ ...ROW, marginBottom: 12 }}>
         <StatusBadge tone={form.isDirty ? 'warning' : 'success'}>{form.isDirty ? 'Unsaved changes' : 'No changes'}</StatusBadge>
         {saved && !form.isDirty ? <span>Saved.</span> : null}
       </div>
@@ -114,7 +114,7 @@ export function DirtyTrackingDemo() {
           }}
         />
       </Field>
-      <div style={ROW}>
+      <div style={{ ...ROW, marginBottom: 12 }}>
         <Button
           variant="primary"
           onClick={() => {
@@ -141,7 +141,7 @@ export function DirtyTrackingDemo() {
 /** Locked/forced/disabled fields: not operable from the keyboard either, with a real `aria-describedby` reason. */
 export function FieldStatesDemo() {
   return (
-    <div style={STACK}>
+    <div style={FORM_STACK}>
       <Field label="Approver" name="approver" state="locked" stateReason="You do not have permission to edit this field.">
         <Input defaultValue="Ada Lovelace" />
       </Field>
@@ -186,6 +186,8 @@ export function ThemeOverrideDemo() {
 }
 
 const STACK: CSSProperties = { display: 'grid', gap: 12, maxWidth: 440 };
+// A stack of Fields takes no gap: every Field carries the distance to what follows it (`--space-rop-field-gap`).
+const FORM_STACK: CSSProperties = { display: 'grid', maxWidth: 440 };
 const ROW: CSSProperties = { display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' };
 
 const DEMO_FRAME: CSSProperties = {

@@ -25,7 +25,8 @@ export function InvoiceUpdatedNotice() {
     rebase({ ...form.baseline, supplier: 'Rossi Construction Ltd', amount: '1350' });
 
   return (
-    <div style={{ display: 'grid', gap: 16, maxWidth: 520 }}>
+    // No gap: each Field carries the distance to what follows it; the notice keeps 16px above the first one.
+    <div style={{ display: 'grid', maxWidth: 520 }}>
       {/* Always mounted, also with nothing to say: its live region must exist before the first update. */}
       <RebaseNotice
         applied={applied}
@@ -35,6 +36,7 @@ export function InvoiceUpdatedNotice() {
         onKeepMine={keepMine}
         onAcceptAllTheirs={acceptAllTheirs}
         labels={{ title: 'This invoice was updated while you were editing.' }}
+        style={{ marginBottom: 16 }}
       />
       {fields.map(({ name, label }) => (
         <Field

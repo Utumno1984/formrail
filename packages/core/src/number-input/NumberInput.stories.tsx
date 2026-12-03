@@ -62,6 +62,8 @@ export default meta;
 type Story = StoryObj<DemoArgs>;
 
 const column: CSSProperties = { display: 'grid', gap: 16, maxWidth: 320 };
+// No row gap: every Field carries the distance to what follows it (`--space-rop-field-gap`).
+const fieldColumn: CSSProperties = { display: 'grid', maxWidth: 320 };
 const stateProps = (state: FieldState) =>
   ({ state, stateReason: state === 'default' ? undefined : 'Set by the framework agreement.' }) as FieldStateProps;
 
@@ -187,7 +189,7 @@ export const NativeForm: Story = {
     const [submitted, setSubmitted] = useState<string | null>(null);
     return (
       <form
-        style={column}
+        style={fieldColumn}
         onSubmit={(event) => {
           event.preventDefault();
           setSubmitted(String(new FormData(event.currentTarget).get('quantity')));
@@ -196,7 +198,7 @@ export const NativeForm: Story = {
         <Field label="Quantity" name="quantity">
           <NumberInput defaultValue={2} min={0} step={step} locale={locale} onValueChange={onValueChange} />
         </Field>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
           <Button type="submit" variant="primary">
             Submit
           </Button>
@@ -226,7 +228,8 @@ export const NativeForm: Story = {
 const GRID: CSSProperties = {
   display: 'grid',
   gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-  gap: 16,
+  // Column gap only: every Field carries the distance to the row below (`--space-rop-field-gap`).
+  columnGap: 16,
   boxSizing: 'border-box',
 };
 const CELL: CSSProperties = { minWidth: 0 };

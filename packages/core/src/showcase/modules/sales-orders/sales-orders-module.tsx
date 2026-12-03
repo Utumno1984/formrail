@@ -168,7 +168,8 @@ export const pickableCustomers = (): CustomerOption[] =>
     .slice(0, PICKABLE_CUSTOMERS)
     .map((c) => ({ value: c.id, label: `${c.name} (${c.currency})`, textValue: c.name, name: c.name, currency: c.currency })));
 
-const COLUMN = { display: 'grid', gap: 16, maxWidth: 420 } as const;
+// No row gap: every Field carries the distance to what follows it (`--space-rop-field-gap`).
+const COLUMN = { display: 'grid', maxWidth: 420 } as const;
 const READ_ONLY_REASON = 'A cancelled order cannot be edited.';
 
 /**
@@ -182,7 +183,7 @@ function CustomerLink({ related, customerId, name }: { related: RelatedRecords; 
     related.open('customers', customerId);
   };
   return (
-    <p style={{ margin: 0 }}>
+    <p style={{ margin: '0 0 16px' }}>
       <a href={related.href('customers', customerId)} onClick={click}>
         Open customer {name}
       </a>

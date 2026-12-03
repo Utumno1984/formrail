@@ -84,14 +84,15 @@ function FormRebaseDemo({ saveDelay, onSave, onServerUpdate }: DemoArgs) {
   };
 
   return (
-    // Inline styles: the pro stylesheet emits no utilities (only `.rop-pro-*` component classes).
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 560 }}>
+    // Inline styles: the pro stylesheet emits no utilities (only `.rop-pro-*` component classes). No gap: each Field
+    // carries the distance to what follows it (`--space-rop-field-gap`); the blocks after the Fields keep 16px.
+    <div style={{ display: 'flex', flexDirection: 'column', maxWidth: 560 }}>
       {FIELDS.map(({ name, label }) => (
         <Field key={name} label={label} name={name}>
           <Input value={form.values[name]} onChange={(event) => form.setValue(name, event.target.value)} />
         </Field>
       ))}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
         <Button variant="secondary" onClick={simulateServerUpdate}>
           Simulate server update
         </Button>
@@ -113,12 +114,12 @@ function FormRebaseDemo({ saveDelay, onSave, onServerUpdate }: DemoArgs) {
           Discard
         </Button>
       </div>
-      <Text role="status">
+      <Text role="status" style={{ marginBottom: 16 }}>
         {[form.isDirty ? 'Unsaved changes' : 'All saved', isPending ? 'Server update queued until the save ends' : '']
           .filter(Boolean)
           .join(' · ')}
       </Text>
-      <section aria-labelledby="rebase-conflicts">
+      <section aria-labelledby="rebase-conflicts" style={{ marginBottom: 16 }}>
         <h3 id="rebase-conflicts" style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>
           Conflicts ({conflicts.length})
         </h3>
@@ -308,8 +309,9 @@ function RowConflictsDemo({ onServerUpdate, rowLabels = 'position' }: DemoArgs) 
   const update = (id: string, patch: Partial<Row>) => setLines(lines.map((row) => (row.id === id ? { ...row, ...patch } : row)));
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 640 }}>
-      <ul aria-label="Line items" style={{ display: 'flex', flexDirection: 'column', gap: 12, listStyle: 'none', margin: 0, padding: 0 }}>
+    // No gap after the rows of Fields: each Field carries the distance to what follows it (`--space-rop-field-gap`).
+    <div style={{ display: 'flex', flexDirection: 'column', maxWidth: 640 }}>
+      <ul aria-label="Line items" style={{ display: 'flex', flexDirection: 'column', listStyle: 'none', margin: 0, padding: 0 }}>
         {lines.map((row, index) => (
           <li key={row.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 8 }}>
             <Field label={`Name of line ${index + 1}`} name={`lineItems.${index}.name`}>
@@ -329,7 +331,7 @@ function RowConflictsDemo({ onServerUpdate, rowLabels = 'position' }: DemoArgs) 
           </li>
         ))}
       </ul>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
         <Button variant="secondary" onClick={simulateServerUpdate}>
           Simulate server update
         </Button>

@@ -56,6 +56,8 @@ export default meta;
 type Story = StoryObj<DemoArgs>;
 
 const column = { display: 'grid', gap: 16, maxWidth: 360 } as const;
+// No row gap: every Field carries the distance to what follows it (`--space-rop-field-gap`).
+const fieldColumn = { display: 'grid', maxWidth: 360 } as const;
 const stateProps = (state: FieldState) =>
   ({ state, stateReason: state === 'default' ? undefined : 'Decided by the framework agreement.' }) as FieldStateProps;
 
@@ -169,7 +171,7 @@ export const Looks: Story = {
   tags: ['visual'],
   parameters: { controls: { disable: true } },
   render: () => (
-    <div style={column}>
+    <div style={fieldColumn}>
       <Field label="Empty with placeholder">
         <Textarea placeholder="Explain why the invoice is rejected" />
       </Field>
@@ -227,8 +229,8 @@ function ExternalValueDemo() {
   const [value, setValue] = useState('');
   const [calls, setCalls] = useState(0);
   return (
-    <div style={column}>
-      <button type="button" onClick={() => setValue('1\n2\n3\n4\n5')}>
+    <div style={fieldColumn}>
+      <button type="button" onClick={() => setValue('1\n2\n3\n4\n5')} style={{ marginBottom: 16 }}>
         Load text
       </button>
       <Field label="Rejection reason">
@@ -253,11 +255,11 @@ export const ExternalValue: Story = { ...FIXTURE, render: () => <ExternalValueDe
 function RowsFromOutsideDemo() {
   const [limits, setLimits] = useState({ rows: 2, maxRows: 4 });
   return (
-    <div style={column}>
-      <button type="button" onClick={() => setLimits({ rows: 2, maxRows: 8 })}>
+    <div style={fieldColumn}>
+      <button type="button" onClick={() => setLimits({ rows: 2, maxRows: 8 })} style={{ marginBottom: 16 }}>
         Eight rows maximum
       </button>
-      <button type="button" onClick={() => setLimits({ rows: 7, maxRows: 8 })}>
+      <button type="button" onClick={() => setLimits({ rows: 7, maxRows: 8 })} style={{ marginBottom: 16 }}>
         Seven rows minimum
       </button>
       <Field label="Rejection reason">

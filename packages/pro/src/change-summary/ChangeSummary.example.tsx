@@ -16,7 +16,8 @@ export function InvoiceChanges() {
   const { entries } = useChangeSummary({ values: form.values, baseline: form.baseline });
 
   return (
-    <div style={{ display: 'grid', gap: 16, maxWidth: 480 }}>
+    // No gap: each Field carries the distance to what follows it; the buttons keep 16px above the summary.
+    <div style={{ display: 'grid', maxWidth: 480 }}>
       <Field label="Supplier" name="supplier">
         <Input
           value={form.values.supplier}
@@ -38,7 +39,7 @@ export function InvoiceChanges() {
           onChange={(event) => form.setValue('notes', event.target.value || null)}
         />
       </Field>
-      <div style={{ display: 'flex', gap: 8 }}>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
         {/* Your API call goes inside `save`: what it returns becomes the new baseline, and the summary
             empties. */}
         <Button variant="primary" onClick={() => void form.save(async (values) => values)}>

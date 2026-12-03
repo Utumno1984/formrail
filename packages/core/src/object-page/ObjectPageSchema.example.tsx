@@ -55,7 +55,7 @@ export function NewOrder() {
           {/* The schema's issues land in `fieldErrors`, keyed by path: each Field reads its own by
               `name`. */}
           <ValidationProvider fieldErrors={form.fieldErrors}>
-            <div style={{ display: 'grid', gap: 16, maxWidth: 420 }}>
+            <div style={{ display: 'grid', maxWidth: 420 }}>
               <Field label="Supplier" name="supplier" required>
                 <Input
                   value={form.values.supplier}
