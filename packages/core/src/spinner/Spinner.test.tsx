@@ -247,4 +247,21 @@ describe('Spinner props', () => {
     expect(root).toHaveClass('size-10', 'text-red-500');
     expect(root).not.toHaveClass('size-(--icon-rop-lg)');
   });
+
+  it('the cap-height offset is not on the root: a consumer `top-0` / `absolute top-1/2` merges cleanly and wins', () => {
+    const { container, rerender } = render(<Spinner decorative className="top-0" />);
+    let root = container.firstElementChild!;
+    expect(root).toHaveClass('top-0');
+    expect(root.className).not.toMatch(/top-\[/);
+    expect(root.className).not.toMatch(/supports-\[top:1cap\]/);
+    // The offset (with its `cap` fallback) stays on the svg, whatever the consumer passes.
+    const svg = root.querySelector('svg')!;
+    expect(svg).toHaveClass('top-[-0.1em]', 'supports-[top:1cap]:top-[calc(0.5ex-0.5cap)]');
+
+    rerender(<Spinner decorative className="absolute top-1/2 left-1/2" />);
+    root = container.firstElementChild!;
+    expect(root).toHaveClass('absolute', 'top-1/2', 'left-1/2');
+    expect(root).not.toHaveClass('relative');
+    expect(root.className).not.toMatch(/top-\[/);
+  });
 });

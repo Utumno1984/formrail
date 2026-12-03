@@ -19,11 +19,13 @@ import { ObjectPage } from '../object-page/ObjectPage';
 import { ObjectPageFooter } from '../object-page/ObjectPageFooter';
 import { RadioGroup, RadioGroupItem } from '../radio-group/RadioGroup';
 import { Select } from '../select/Select';
+import { Spinner } from '../spinner/Spinner';
 import { StatusBadge, type StatusBadgeTone } from '../status-badge/StatusBadge';
 import { Switch } from '../switch/Switch';
 import { ToastProvider } from '../toast/ToastProvider';
 import { useToast } from '../toast/use-toast';
 import { Text } from '../typography/Text';
+import { OPTICAL_LABEL_TYPOGRAPHY, OpticalLabel } from '../utils/OpticalLabel';
 import { internalIcons } from './icons';
 
 const meta = {
@@ -63,7 +65,7 @@ function SortHeader() {
 
 const BADGES: Array<[StatusBadgeTone, keyof typeof internalIcons, string]> = [
   ['info', 'info', 'Submitted'],
-  ['success', 'success', 'Delivered'],
+  ['success', 'success', 'Approved'],
   ['warning', 'warning', 'Overdue'],
   ['error', 'error', 'Rejected'],
 ];
@@ -123,6 +125,18 @@ export const AllPairs: Story = {
           </Button>
         </Case>
       ))}
+      {/* The pending confirm button of ConfirmDialog, built the same way (Spinner + OpticalLabel as children). */}
+      <Case name="pending-button" icon="svg" text="button > span:last-child">
+        <Button className={OPTICAL_LABEL_TYPOGRAPHY}>
+          <Spinner decorative size="sm" />
+          <OpticalLabel>Delete invoice</OpticalLabel>
+        </Button>
+      </Case>
+      <Case name="spinner-inline-body" icon="svg" text="p">
+        <Text>
+          <Spinner decorative size="sm" /> Loading the invoice
+        </Text>
+      </Case>
       <Case name="text-caption-icon" icon="svg" text="p">
         <Text variant="caption">
           <Icon size="sm">{internalIcons.info}</Icon> Paid on delivery

@@ -72,14 +72,19 @@ export const Spinner = /* @__PURE__ */ forwardRef<HTMLSpanElement, SpinnerProps>
       aria-hidden={decorative ? true : undefined}
       aria-live={undefined}
       aria-atomic={undefined}
-      className={cn('relative top-[-0.1em] supports-[top:1cap]:top-[calc(0.5ex-0.5cap)] inline-block shrink-0 align-middle', SIZE_CLASS[size], className)}
+      className={cn('relative inline-block shrink-0 align-middle', SIZE_CLASS[size], className)}
     >
+      {/* The cap-height offset lives on the svg, not on the root: `className` (and a consumer's
+          `top-0` / `absolute top-1/2`) then merges with the root classes only, and the optical
+          centring survives. `cap` is not supported before Safari 17.2: -0.1em there. */}
       <svg
         viewBox="0 0 24 24"
         fill="none"
         aria-hidden="true"
         focusable="false"
-        className="block size-full motion-safe:animate-rop-spinner"
+        // `m-0!`: `Text` gives every descendant svg a -0.25em vertical margin (for its own icons), which
+        // would pull this one out of its box.
+        className="relative top-[-0.1em] supports-[top:1cap]:top-[calc(0.5ex-0.5cap)] m-0! block size-full motion-safe:animate-rop-spinner"
       >
         <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" opacity="0.25" />
         <path d="M12 3a9 9 0 0 1 9 9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />

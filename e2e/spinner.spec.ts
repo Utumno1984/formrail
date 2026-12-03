@@ -113,7 +113,7 @@ test.describe('Primitives/Spinner', () => {
     await gotoStory(page, 'primitives-spinner--inline-with-text');
     const m = await page.evaluate(() => {
       const line = document.querySelector('[data-testid="line"]')!;
-      const sp = document.querySelector('[data-testid="inline-spinner"]')!.getBoundingClientRect();
+      const sp = document.querySelector('[data-testid="inline-spinner"] svg')!.getBoundingClientRect();
       const range = document.createRange();
       range.selectNodeContents(line.firstChild!);
       const text = range.getBoundingClientRect();

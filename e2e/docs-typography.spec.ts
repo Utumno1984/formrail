@@ -30,9 +30,8 @@ function scanSerifText(scope: 'stories' | 'portals'): Offender[] {
   };
   // Accepted: the stack of the design-system sans token (read from the page) or of its mono token (code blocks).
   // Ending in a generic family is NOT enough: "Georgia, sans-serif" is a serif text.
-  // Also exact (never a suffix match): the browser's own `monospace` of a bare code/pre block, and the
-  // `system-ui, sans-serif` that many stories declare on their own page wrapper (a deliberate sans stack of the story).
-  const allowed = new Set([stackOf('var(--font-rop-sans)'), stackOf('var(--font-rop-mono)'), 'monospace', 'system-ui, sans-serif']);
+  // Also exact (never a suffix match): the browser's own `monospace` of a bare code/pre block.
+  const allowed = new Set([stackOf('var(--font-rop-sans)'), stackOf('var(--font-rop-mono)'), 'monospace']);
   const roots: Element[] =
     scope === 'stories'
       ? Array.from(document.querySelectorAll('.docs-story'))
