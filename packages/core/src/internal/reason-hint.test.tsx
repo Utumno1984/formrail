@@ -4,8 +4,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useRef } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HINT_DELAY, HINT_GAP, HINT_MARGIN, placeHint, ReasonHint } from './reason-hint';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { HINT_DELAY, HINT_GAP, HINT_MARGIN, movedBy, placeHint, ReasonHint } from './reason-hint';
 
 afterEach(() => {
   cleanup();
@@ -43,6 +43,35 @@ describe('placeHint', () => {
   it('kept inside the viewport on the inline axis, at both edges', () => {
     expect(placeHint(anchorAt(100, 0, 30, 20), size, viewport).left).toBe(HINT_MARGIN);
     expect(placeHint(anchorAt(100, 390, 30, 10), size, viewport).left).toBe(400 - HINT_MARGIN - 100);
+  });
+});
+
+describe('movedBy', () => {
+  const control = document.createElement('button');
+  const scroller = document.createElement('div');
+  scroller.append(control);
+  const other = document.createElement('div');
+  const at = { top: 100, left: 40 };
+
+  it('a scroll of an element that holds the control, which moved it: true, on either axis', () => {
+    expect(movedBy(scroller, control, at, { top: 60, left: 40 })).toBe(true);
+    expect(movedBy(scroller, control, at, { top: 100, left: 10 })).toBe(true);
+    // The page scrolling (its event targets the document).
+    expect(movedBy(document, control, at, { top: 60, left: 40 })).toBe(false);
+    document.body.append(scroller);
+    expect(movedBy(document, control, at, { top: 60, left: 40 })).toBe(true);
+    scroller.remove();
+  });
+
+  it('the control where it was (a sticky control, the scroll that brought it into view): false, sub-pixel included', () => {
+    expect(movedBy(scroller, control, at, at)).toBe(false);
+    expect(movedBy(scroller, control, at, { top: 100.4, left: 39.6 })).toBe(false);
+  });
+
+  it('another scroller, or no settled position yet: false', () => {
+    expect(movedBy(other, control, at, { top: 0, left: 0 })).toBe(false);
+    expect(movedBy(scroller, control, null, { top: 0, left: 0 })).toBe(false);
+    expect(movedBy(null, control, at, { top: 0, left: 0 })).toBe(false);
   });
 });
 
@@ -149,6 +178,81 @@ describe('ReasonHint', () => {
     expect(screen.getByRole('tooltip')).toHaveTextContent('Select at most 100 records');
     rerender(<Demo reason={null} />);
     expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  describe('a scroll', () => {
+    /** The control inside a scroller, beside another scroller; `top` is where the control's box is. */
+    function ScrollDemo() {
+      return (
+        <>
+          <div data-testid="other" style={{ overflow: 'auto', height: 40 }} />
+          <div data-testid="scroller" style={{ overflow: 'auto', height: 40 }}>
+            <Demo />
+          </div>
+        </>
+      );
+    }
+    // A 1280 x 800 viewport (jsdom's is 0 x 0): the control stays inside it at every position below.
+    beforeEach(() => {
+      vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1280);
+      vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(800);
+    });
+    afterEach(() => vi.restoreAllMocks());
+    const at = (top: number) => {
+      const button = screen.getByRole('button', { name: 'Export' });
+      button.getBoundingClientRect = () => DOMRect.fromRect({ x: 20, y: top, width: 80, height: 32 });
+    };
+    /** Opened from the keyboard, then one task later: the gesture is over. */
+    async function openSettled() {
+      const user = userEvent.setup();
+      render(<ScrollDemo />);
+      at(100);
+      await user.tab();
+      await user.tab();
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    }
+
+    it('of a scroller that holds the control, which moves it: hidden (the control is clipped or under a sticky header)', async () => {
+      await openSettled();
+      at(60);
+      fireEvent.scroll(screen.getByTestId('scroller'));
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+
+    it('of the page, which moves the control: hidden', async () => {
+      await openSettled();
+      at(60);
+      fireEvent.scroll(document);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+
+    it('that leaves the control where it was, or of another scroller: kept', async () => {
+      await openSettled();
+      fireEvent.scroll(screen.getByTestId('scroller'));
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+      at(60);
+      fireEvent.scroll(screen.getByTestId('other'));
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    });
+
+    it('that brought the focused control into view (before the gesture is over): kept', async () => {
+      render(<ScrollDemo />);
+      at(300);
+      // Tab onto it within one task (no `userEvent`: its wrapper waits a task at the end of every action).
+      const button = screen.getByRole('button', { name: 'Export' });
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Tab' });
+      act(() => button.focus());
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+      // The browser scrolled the control into view right after the focus event: its scroll event follows.
+      at(100);
+      fireEvent.scroll(screen.getByTestId('scroller'));
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+      // That event arriving after the gesture is over finds the control where it settled.
+      fireEvent.scroll(screen.getByTestId('scroller'));
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    });
   });
 
   it('cleans up: no listener left after it closes or unmounts', async () => {

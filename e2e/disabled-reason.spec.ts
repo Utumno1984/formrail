@@ -436,6 +436,59 @@ test.describe('disabledReason: the row-action hint beside the row, one tooltip a
   });
 });
 
+test.describe('disabledReason: the hint closes when a scroll moves its control, as the Tooltip does (#775)', () => {
+  const row = (page: Page, code: string): Locator => page.locator('#storybook-root tbody tr').filter({ hasText: code });
+
+  test('List Report: the wheel on the table scrolls the focused row action away: its hint closes, the focus stays', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expectPlayToPass(page, ROW_ACTIONS_REASON);
+    const inline = page.getByRole('button', { name: `Delete… ${ARCHIVED.code}`, exact: true });
+    await expect(inline).toBeFocused();
+    await expect(tooltip(page)).toHaveText(`Delete: ${ROW_REASON}`);
+    // The pointer onto the table body, on the code cell of the archived row (no tooltip of its own there): nothing closes.
+    const scroller = tableScroller(page);
+    const code = row(page, ARCHIVED.code).getByText(ARCHIVED.code, { exact: true });
+    const cell = (await code.boundingBox())!;
+    await page.mouse.move(cell.x + cell.width / 2, cell.y + cell.height / 2, { steps: 3 });
+    await page.waitForTimeout(700);
+    await expect(tooltip(page)).toHaveText(`Delete: ${ROW_REASON}`);
+    const before = await scroller.evaluate((el) => el.scrollTop);
+    await page.mouse.wheel(0, 300);
+    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(before);
+    await expect(tooltip(page)).toHaveCount(0);
+    await expect(inline).toBeFocused();
+  });
+
+  test('Tabs: the focus scrolling the list to the tab keeps its hint; the list scrolled sideways closes it', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    // Twelve tabs in the 560 px demo: the list scrolls sideways. The last one is unavailable with the reason.
+    await gotoStory(page, TABS, 'tabCount:12;disabledTab:tab-12');
+    const list = page.getByRole('tablist');
+    expect(await list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(100);
+    expect(await list.evaluate((el) => el.scrollLeft)).toBe(0);
+    const last = page.getByRole('tab', { name: 'Archive' });
+    await expect(last).toHaveAccessibleDescription(TAB_REASON);
+    await page.getByRole('tab', { name: 'Overview' }).focus();
+    // End: the focus goes to the last tab, which the list scrolls into view; its hint shows and stays.
+    await page.keyboard.press('End');
+    await expect(last).toBeFocused();
+    await expect.poll(() => list.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+    await expect(tooltip(page)).toHaveText(TAB_REASON);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.waitForTimeout(300);
+    await expect(tooltip(page)).toHaveText(TAB_REASON);
+    await expect(tooltip(page)).toBeInViewport({ ratio: 1 });
+    // The wheel scrolls the list back towards its start: the tab moves away, its hint closes, the focus stays.
+    const box = (await list.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    const before = await list.evaluate((el) => el.scrollLeft);
+    await page.mouse.wheel(-300, 0);
+    await expect.poll(() => list.evaluate((el) => el.scrollLeft)).toBeLessThan(before);
+    await expect(tooltip(page)).toHaveCount(0);
+    await expect(last).toBeFocused();
+  });
+});
+
 /** WCAG contrast ratio of two `rgb` colours. */
 /** WCAG relative luminance of an `rgb` colour (0: black, 1: white). */
 const luminance = (c: [number, number, number]) =>

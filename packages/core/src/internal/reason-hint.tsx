@@ -14,9 +14,9 @@
 //
 // The behaviour is the reason's tooltip one: shown on hover (a fine pointer resting on the control), on keyboard focus
 // and on a tap, never at mount nor on a focus moved by a script; hidden on Escape (only the hint: a dialog around it
-// stays open), on blur, when the pointer leaves the control and the hint, on a press elsewhere, and when the control
-// scrolls out of view. No motion: it appears and goes at once, like the public `Tooltip`. The control describes
-// itself with the same text (`aria-describedby` on a permanent hidden node), so the hint is never referenced.
+// stays open), on blur, when the pointer leaves the control and the hint, on a press elsewhere, and when a scroll moves
+// the control (see `movedBy`). No motion: it appears and goes at once, like the public `Tooltip`. The control
+// describes itself with the same text (`aria-describedby` on a permanent hidden node), so the hint is never referenced.
 import {
   forwardRef,
   useEffect,
@@ -137,6 +137,28 @@ export function placeHintBeside(
   };
 }
 
+/**
+ * Whether a `scroll` event moves `control` away from where it was (`at`) when the hint settled: closes the hint.
+ *
+ * The rule of the public `Tooltip` (Radix closes it on a scroll of any element that contains the trigger), with one
+ * difference: the control must also have moved. A scroller does not clip the hint, which lives in the top layer (or a
+ * fixed box at the end of `<body>`): placed again instead, it would stay on screen over the header of the table or
+ * beside the edge of the list while its control is clipped away or hidden under a sticky header. Closing on the scroll
+ * itself is what `Tooltip` does in the same table. The position check keeps the hint that the keyboard opened on a
+ * control the browser then brings into view: that scroll (focus navigation, `scrollIntoView` in a roving group) has
+ * already moved the control when the hint settles, its event arrives a frame later and finds it where it was; a
+ * scroll that leaves the control in place (a sticky control) is not a scroll away from it either.
+ */
+export function movedBy(
+  target: EventTarget | null,
+  control: Element,
+  at: { top: number; left: number } | null,
+  now: { top: number; left: number },
+): boolean {
+  if (!at || !(target instanceof Node) || !target.contains(control)) return false;
+  return Math.abs(now.top - at.top) > 0.5 || Math.abs(now.left - at.left) > 0.5;
+}
+
 type OpenedBy = 'hover' | 'focus' | 'tap';
 
 export interface ReasonHintProps extends HTMLAttributes<HTMLElement> {
@@ -242,7 +264,7 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
     place();
   });
 
-  // While shown: Escape, a press elsewhere, a scroll that takes the control out of view; a resize places it again.
+  // While shown: Escape, a press elsewhere, a scroll that moves the control (`movedBy`); a resize places it again.
   useEffect(() => {
     if (!shown) return undefined;
     const close = () => setOpenedBy(null);
@@ -262,24 +284,44 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
       if (target && (trigger.current?.contains(target) || hint.current?.contains(target))) return;
       close();
     };
-    const onMove = () => {
+    // Where the control is once the gesture that showed the hint is over. Not at the placement: a keyboard focus shows
+    // the hint during the focus event, and the browser scrolls the control into view right after it, in the same task
+    // (a roving group's `scrollIntoView` too); a task later that scroll is done. Placed again there, from the final spot.
+    let settled: { top: number; left: number } | null = null;
+    const settle = setTimeout(() => {
+      const rect = trigger.current?.getBoundingClientRect();
+      if (rect) settled = { top: rect.top, left: rect.left };
+      place();
+    }, 0);
+    const onScroll = (event: Event) => {
+      const control = trigger.current;
+      if (!control) return;
+      if (movedBy(event.target, control, settled, control.getBoundingClientRect())) close();
+      else place();
+    };
+    // A resize moves the control by layout, not by a scroll: placed again, from its new spot, unless it left the viewport.
+    const onResize = () => {
       const rect = trigger.current?.getBoundingClientRect();
       const root = document.documentElement;
       if (!rect || rect.bottom <= 0 || rect.top >= root.clientHeight || rect.right <= 0 || rect.left >= root.clientWidth) close();
-      else place();
+      else {
+        if (settled) settled = { top: rect.top, left: rect.left };
+        place();
+      }
     };
     window.addEventListener('keydown', onKeyDown, true);
     document.addEventListener(TOOLTIP_OPEN_EVENT, close);
     document.addEventListener('pointerdown', onPress, true);
-    window.addEventListener('scroll', onMove, true);
-    window.addEventListener('resize', onMove);
+    window.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    window.addEventListener('resize', onResize);
     return () => {
+      clearTimeout(settle);
       window.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener(TOOLTIP_OPEN_EVENT, close);
       announceHidden(owner);
       document.removeEventListener('pointerdown', onPress, true);
-      window.removeEventListener('scroll', onMove, true);
-      window.removeEventListener('resize', onMove);
+      window.removeEventListener('scroll', onScroll, { capture: true });
+      window.removeEventListener('resize', onResize);
     };
     // `place` reads refs only: the listeners depend on `shown` alone.
   }, [shown]);
