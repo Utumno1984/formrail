@@ -22,6 +22,9 @@ interface PlaygroundArgs {
   message: string;
   messageTone: 'error' | 'success' | 'info';
   label: string;
+  showDetailsLabel?: string;
+  detailsTitle?: string;
+  closeDetailsLabel?: string;
   onSave: () => void;
   onCancel: () => void;
 }
@@ -39,7 +42,8 @@ const meta: Meta<PlaygroundArgs> = {
     messageTone: { control: 'radio', options: ['error', 'success', 'info'] },
     label: { control: 'text' },
     // Set by the demo (the Save / Cancel buttons, the tone's default text).
-    ...withoutControls('children', 'toneLabel'),
+    // The panel's texts: a control only in `LongError`, the story that opens the panel.
+    ...withoutControls('children', 'toneLabel', 'showDetailsLabel', 'detailsTitle', 'closeDetailsLabel'),
     onSave: storyControl({ control: false, description: 'The "Save" button the demo puts in the footer (`children`).' }),
     onCancel: storyControl({ control: false, description: 'The "Cancel" button the demo puts in the footer (`children`).' }),
   },
@@ -218,22 +222,144 @@ export const WithActions: Story = {
   ),
 };
 
-/** A long save error: one line, truncated, the footer keeps its height. */
-export const LongError: Story = {
-  tags: ['visual'],
-  args: { visible: true },
-  render: (args) => (
+function renderLongError(args: PlaygroundArgs) {
+  return (
     <div style={FRAME}>
       <ObjectPage>
         <ObjectPageHeader title="Invoice 2026/0142" subtitle="ACME srl" />
-        <ObjectPageFooter visible={args.visible} message={args.message} messageTone="error" label={args.label}>
+        <ObjectPageFooter
+          visible={args.visible}
+          message={args.message}
+          messageTone={args.messageTone}
+          label={args.label}
+          showDetailsLabel={args.showDetailsLabel}
+          detailsTitle={args.detailsTitle}
+          closeDetailsLabel={args.closeDetailsLabel}
+        >
           <Button variant="primary">Save</Button>
           <Button variant="secondary">Cancel changes</Button>
         </ObjectPageFooter>
         <LongContent />
       </ObjectPage>
     </div>
-  ),
+  );
+}
+
+function renderLongErrorRecord(args: PlaygroundArgs) {
+  return (
+    <div style={FRAME}>
+      <ObjectPage>
+        <ObjectPageHeader title="Record REC-00042" subtitle="Draft" />
+        <ObjectPageFooter visible={args.visible} message={args.message} messageTone={args.messageTone} label={args.label}>
+          <Button variant="primary">Save</Button>
+          <Button variant="secondary">Cancel changes</Button>
+        </ObjectPageFooter>
+        <LongContent />
+      </ObjectPage>
+    </div>
+  );
+}
+
+/**
+ * A long save error: never truncated. It wraps onto two lines and, when it needs more, "Show details" opens the whole
+ * text in a panel (a popover above the control from 640px, a bottom sheet below) and the bar never grows. Change the
+ * text or the tone in the Controls: `info` and `success` stay on one truncated line.
+ */
+export const LongError: Story = {
+  tags: ['visual'],
+  argTypes: {
+    showDetailsLabel: { control: 'text' },
+    detailsTitle: { control: 'text' },
+    closeDetailsLabel: { control: 'text' },
+  },
+  args: { visible: true, showDetailsLabel: 'Show details', detailsTitle: 'Error details', closeDetailsLabel: 'Close' },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('status')).toHaveTextContent(args.message);
+    const text = canvasElement.querySelector<HTMLElement>('[data-object-page-footer-text]');
+    if (args.messageTone !== 'error') {
+      // Info and success keep one truncated line: no details control.
+      await expect(text).toBeNull();
+      await expect(canvas.queryByRole('button', { name: /details/ })).toBeNull();
+      return;
+    }
+    await expect(text).not.toBeNull();
+    const show = canvas.queryByRole('button', { name: args.showDetailsLabel });
+    if (!show) {
+      // Wide enough for the whole text in two lines: nothing is hidden, so there is nothing to show.
+      await expect(text!.scrollHeight).toBeLessThanOrEqual(text!.clientHeight + 1);
+      return;
+    }
+    const footer = canvas.getByRole('region', { name: 'Save actions' });
+    const resting = footer.getBoundingClientRect().height;
+    await expect(show).toHaveAttribute('aria-haspopup', 'dialog');
+    await expect(show).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(show);
+    await expect(show).toHaveAttribute('aria-expanded', 'true');
+    const panel = await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: args.detailsTitle });
+    await waitFor(() => expect(within(panel).getByText(args.message as string)).toBeVisible());
+    // The bar did not change.
+    await expect(footer.getBoundingClientRect().height).toBe(resting);
+    await userEvent.click(within(panel).getByRole('button', { name: args.closeDetailsLabel }));
+    // The focus comes back in the next frame (after the exit animation).
+    await waitFor(() => expect(show).toHaveFocus());
+    await expect(show).toHaveAttribute('aria-expanded', 'false');
+    // Leave the story at rest (no focus ring on the control) for the visual baseline.
+    show.blur();
+  },
+  render: renderLongError,
+};
+
+const REALISTIC_MESSAGE =
+  'Save failed: the server rejected the change because the record was updated by another user in the meantime. ' +
+  'Reload the page, check the values and the due date again, and then save once more. ' +
+  'If it keeps failing, contact your administrator with the record number.';
+const VERY_LONG_MESSAGE = Array.from({ length: 60 }, (_, i) => `Check field ${i + 1} and send it again.`).join(' ');
+
+const openPanel = async (canvasElement: HTMLElement) => {
+  const canvas = within(canvasElement);
+  const show = await canvas.findByRole('button', { name: 'Show details' });
+  await userEvent.click(show);
+  const panel = await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: 'Error details' });
+  await waitFor(() => expect(within(panel).getByRole('button', { name: 'Close' })).toBeVisible());
+  // The focus starts on Close in the popover and in the sheet alike, also when the text is a scroll box.
+  await waitFor(() => expect(within(panel).getByRole('button', { name: 'Close' })).toHaveFocus());
+  return panel;
+};
+
+/**
+ * The details panel with a realistic long error (four to six lines): the whole text, a Close action, over the bar
+ * (popover from 640px, bottom sheet below). Opened by its own `play`, so the baseline does not depend on `LongError`.
+ */
+export const LongErrorPanel: Story = {
+  tags: ['visual'],
+  args: { visible: true, message: REALISTIC_MESSAGE },
+  render: renderLongErrorRecord,
+  play: async ({ canvasElement }) => {
+    const panel = await openPanel(canvasElement);
+    await waitFor(() => expect(within(panel).getByText(REALISTIC_MESSAGE)).toBeVisible());
+  },
+};
+
+/** A very long error: the panel is capped to the visual viewport and the text scrolls inside it. */
+export const LongErrorPanelVeryLong: Story = {
+  tags: ['visual'],
+  args: { visible: true, message: VERY_LONG_MESSAGE },
+  render: renderLongErrorRecord,
+  play: async ({ canvasElement }) => {
+    const panel = await openPanel(canvasElement);
+    await expect(within(panel).getByText(VERY_LONG_MESSAGE)).toBeInTheDocument();
+  },
+};
+
+/** A long error on a neutral record without a `play` function, for the e2e. */
+export const LongErrorManual: Story = {
+  args: {
+    visible: true,
+    message:
+      'Save failed: the server rejected the change because the record was updated by another user in the meantime. Reload the page and try again.',
+  },
+  render: renderLongErrorRecord,
 };
 
 // --- Validation summary: the supplier demo -----------------------------------------------------

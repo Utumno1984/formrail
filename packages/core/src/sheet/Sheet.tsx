@@ -21,10 +21,10 @@ import {
 import { overlayLayer } from '../overlay/layers';
 import { cn } from '../utils/cn';
 
-export type SheetSide = 'left' | 'right';
+export type SheetSide = 'left' | 'right' | 'bottom';
 export type SheetSize = 'sm' | 'md' | 'lg';
 
-// Full literals (Tailwind scan). Declared widths; `max-w-full` caps the panel at the viewport, so
+// Full literals (Tailwind scan). Declared widths (left and right); `max-w-full` caps the panel at the viewport, so
 // on a narrower screen it takes at most 100% of it and never overflows.
 const SIZE_CLASS: Record<SheetSize, string> = {
   sm: 'w-[22rem]',
@@ -32,15 +32,27 @@ const SIZE_CLASS: Record<SheetSize, string> = {
   lg: 'w-[42rem]',
 };
 
-const SIDE_CLASS: Record<SheetSide, string> = {
-  right: 'right-0 [--rop-modal-from-translate:100%_0] [box-shadow:-10px_0_30px_rgb(0_0_0/0.25)]',
-  left: 'left-0 [--rop-modal-from-translate:-100%_0] [box-shadow:10px_0_30px_rgb(0_0_0/0.25)]',
+// The bottom edge has the whole width: the size is the maximum HEIGHT, a share of the visual viewport (the panel is as
+// tall as its content up to that).
+const BOTTOM_SIZE_CLASS: Record<SheetSize, string> = {
+  sm: 'max-h-[calc(var(--rop-vv-h)*0.4)]',
+  md: 'max-h-[calc(var(--rop-vv-h)*0.7)]',
+  lg: 'max-h-[calc(var(--rop-vv-h)*0.9)]',
 };
 
-// Anchored to one edge, as tall as the visual viewport (`top`/`height` follow it, see
-// `modalPanelClass`), so an on-screen keyboard does not hide the active field. It slides in from
-// its edge and out again (`--rop-modal-from-translate` in SIDE_CLASS); instant under reduced motion.
-const BASE = /* @__PURE__ */ modalPanelClass('fixed top-[var(--rop-vv-top)] h-[var(--rop-vv-h)] max-w-full');
+// Left and right: as tall as the visual viewport (`top`/`height` follow it, see `modalPanelClass`), so an on-screen
+// keyboard does not hide the active field. Bottom: lifted by the keyboard's height (the distance between the layout
+// viewport's bottom and the visual viewport's) and capped by the size. Every side slides in from its edge and out
+// again (`--rop-modal-from-translate`); instant under reduced motion.
+const SIDE_CLASS: Record<SheetSide, string> = {
+  right:
+    'top-[var(--rop-vv-top)] h-[var(--rop-vv-h)] right-0 [--rop-modal-from-translate:100%_0] [box-shadow:-10px_0_30px_rgb(0_0_0/0.25)]',
+  left: 'top-[var(--rop-vv-top)] h-[var(--rop-vv-h)] left-0 [--rop-modal-from-translate:-100%_0] [box-shadow:10px_0_30px_rgb(0_0_0/0.25)]',
+  bottom:
+    'inset-x-0 w-full bottom-[calc(100dvh-var(--rop-vv-top)-var(--rop-vv-h))] rounded-t-rop-lg [--rop-modal-from-translate:0_100%] [box-shadow:0_-10px_30px_rgb(0_0_0/0.25)]',
+};
+
+const BASE = /* @__PURE__ */ modalPanelClass('fixed max-w-full');
 
 const NAMES = { part: 'SheetContent', root: 'Sheet', title: 'SheetTitle' };
 
@@ -61,9 +73,13 @@ export type SheetTriggerProps = ModalTriggerProps;
 export const SheetTrigger = /* @__PURE__ */ createModalTrigger('SheetTrigger', 'Sheet');
 
 export interface SheetContentProps extends ModalContentBaseProps {
-  /** The edge the panel is attached to. Can change while the sheet is open. */
+  /** The edge the panel is attached to: `left` and `right` are full-height columns, `bottom` is a panel across the whole width. Can change while the sheet is open. */
   side?: SheetSide;
-  /** Width step. A conflicting width in `className` wins. */
+  /**
+   * Size step. On `left` and `right` it is the width (22rem, 30rem, 42rem); on `bottom` the panel always takes the
+   * whole width and the step is its maximum height, 40%, 70% or 90% of the visual viewport (the on-screen keyboard
+   * included). A conflicting width (or `max-h-*`) in `className` wins.
+   */
   size?: SheetSize;
   /**
    * Whether Escape and a click on the backdrop close the sheet. While `false`, a press
@@ -141,7 +157,7 @@ export const SheetContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixDi
         closeButton={closeButton}
         closeLabel={labels?.close}
         closeSlot={ModalOwnClose}
-        panelClassName={cn(BASE, SIDE_CLASS[side], SIZE_CLASS[size], overlayLayer.modal, className)}
+        panelClassName={cn(BASE, SIDE_CLASS[side], side === 'bottom' ? BOTTOM_SIZE_CLASS[size] : SIZE_CLASS[size], overlayLayer.modal, className)}
       />
     );
   },
