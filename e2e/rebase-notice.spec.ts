@@ -136,7 +136,9 @@ test.describe('Pro/RebaseNotice', () => {
    * change (frame 1) and the list re-measures in frame 2; it never measures inside the observer callback, because
    * resizing the list there would raise the browser's "ResizeObserver loop" error (see `AppliedList`). The read runs in
    * a task posted from the test's own frame-2 callback, which is registered in frame 1 before the list's, so the read
-   * comes after every frame-2 callback, the list's included, and before frame 3. A read right after the change, with
+   * comes after every frame-2 callback, the list's included. That task normally runs before frame 3, but this is not
+   * guaranteed under load; when it does not, the test cannot turn red by mistake: it only lets a re-measure that
+   * happens one frame later survive the check now and then. A read right after the change, with
    * no frame at all, would see the rows moved and the previous cut: no browser runs an observer synchronously.
    */
   const expectCutInsideARow = async (page: import('@playwright/test').Page, count: number, change?: RowChange) => {
@@ -325,7 +327,9 @@ test.describe('Pro/RebaseNotice', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await gotoStory(page, 'pro-rebasenotice--wrapped-labels');
     const rowBefore = await page.locator('.rop-pro-rebase-notice__applied li:not([aria-hidden])').first().evaluate((li) => li.getBoundingClientRect().height);
-    // The rows wrap at once (layout); the cut follows once the list has re-measured.
+    // The rows wrap at once (layout). This checks that the cut stays inside a row after the narrowing, but it does NOT
+    // detect a list that never re-measures: with this fixture the stale cut sits about 1 px from the row centre
+    // (0 px when re-measured), inside the tolerance (see #862).
     await expectCutInsideARow(page, 9, { selector: '.rop-pro-rebase-notice', property: 'width', value: '380px' });
     await expect
       .poll(() => page.locator('.rop-pro-rebase-notice__applied li:not([aria-hidden])').first().evaluate((li) => li.getBoundingClientRect().height))
@@ -337,7 +341,8 @@ test.describe('Pro/RebaseNotice', () => {
     await trackResizeObserverLoops(page);
     await page.setViewportSize({ width: 1280, height: 945 });
     await gotoStory(page, 'pro-rebasenotice--ten-applied');
-    // The zoom applies at once (layout); the cut follows once the list has re-measured.
+    // The zoom applies at once (layout). A re-measure is not required here: the snap is in CSS px and a zoom does not
+    // change the layout, so the cut stays inside a row even if the list never re-measures.
     await expectCutInsideARow(page, 10, { selector: '.rop-pro-rebase-notice', parent: true, property: 'zoom', value: '1.25' });
     await expect.poll(() => page.evaluate(() => (document.querySelector('.rop-pro-rebase-notice')!.parentElement as HTMLElement).style.zoom)).toBe('1.25');
     await expectNoResizeObserverLoop(page);
