@@ -5,6 +5,7 @@ import { devices, expect, test, type Locator, type Page } from '@playwright/test
 import { makeRecords } from '../packages/core/src/internal/demo-data';
 import { expectNoA11yViolations, settleMotion } from './helpers/a11y';
 import { expectPlayToPass, gotoStory } from './helpers/story';
+import { VIEWPORTS } from './helpers/viewports';
 
 const BUTTON = 'primitives-button--disabled-reason';
 const MENU = 'overlays-menu--disabled-with-reason';
@@ -15,6 +16,8 @@ const ACCORDION = 'navigation-accordion--disabled-item-with-reason';
 const ROW_ACTIONS = 'floorplans-list-report--row-actions';
 const ROW_ACTIONS_REASON = 'floorplans-list-report--row-actions-disabled-reason';
 const ROW_ACTIONS_PANEL = 'floorplans-list-report--row-actions-disabled-reason-panel';
+const FIXTURE_MENU_TRIGGER = 'internal-disabledreasonfixtures--menu-trigger-button';
+const FIXTURE_DIALOG = 'internal-disabledreasonfixtures--in-modal-dialog';
 
 const BUTTON_REASON = 'Select at least one record';
 const ARCHIVE_REASON = 'Only completed items can be archived';
@@ -235,7 +238,7 @@ test.describe('disabledReason (#775)', () => {
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
     await expect(inline).toBeFocused();
-    await expect(tooltip(page)).toHaveText(`Delete…: ${ROW_REASON}`);
+    await expect(tooltip(page)).toHaveText(`Delete: ${ROW_REASON}`);
     await page.keyboard.press('Enter');
     await expect(page.getByRole('dialog')).toHaveCount(0);
 
@@ -244,7 +247,7 @@ test.describe('disabledReason (#775)', () => {
     const disabledInline = page.getByRole('button', { name: `Delete… ${ARCHIVED.code}`, exact: true });
     await expect(disabledInline).toBeFocused();
     await expect(disabledInline).toHaveAccessibleDescription(ROW_REASON);
-    await expect(tooltip(page)).toHaveText(`Delete…: ${ROW_REASON}`);
+    await expect(tooltip(page)).toHaveText(`Delete: ${ROW_REASON}`);
 
     await expectPlayToPass(page, ROW_ACTIONS_PANEL);
     const item = page.getByRole('menuitem', { name: 'Delete…' });
@@ -254,6 +257,98 @@ test.describe('disabledReason (#775)', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect((await read()).filter((name) => name === 'onDelete')).toEqual([]);
   });
+
+  test('Button as the asChild trigger of a menu: a click, Enter, Space and the arrows open nothing; Tab reaches it, with its hint', async ({
+    page,
+  }) => {
+    const read = await recordActions(page);
+    await expectPlayToPass(page, FIXTURE_MENU_TRIGGER);
+    const trigger = exportButton(page);
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAttribute('aria-disabled', 'true');
+    await expect(trigger).toHaveAccessibleDescription(BUTTON_REASON);
+    await expect(tooltip(page)).toHaveText(BUTTON_REASON);
+    for (const key of ['Enter', 'Space', 'ArrowDown', 'ArrowUp']) await page.keyboard.press(key);
+    // `force`: Playwright counts `aria-disabled` as "not enabled"; the real mouse events still reach the button.
+    await trigger.click({ force: true });
+    // A menu opens in the same task as the press: one frame later it would be there.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(trigger).toBeFocused();
+    expect((await read()).filter((name) => name === 'onOpenChange' || name === 'onSelect')).toEqual([]);
+  });
+
+  test('Button in a modal Dialog: its hint takes the pointer (the page behind is pointer-events: none) and a press on it keeps the dialog', async ({
+    page,
+  }) => {
+    const read = await recordActions(page);
+    await expectPlayToPass(page, FIXTURE_DIALOG);
+    const dialog = page.getByRole('dialog', { name: 'Export records' });
+    const button = dialog.getByRole('button', { name: 'Export', exact: true });
+    await button.hover({ force: true });
+    const hint = tooltip(page);
+    await expect(hint).toHaveText(BUTTON_REASON);
+    expect(await page.evaluate(() => document.body.style.pointerEvents)).toBe('none');
+    const box = (await hint.boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    // The hint is what the pointer hits at its own centre, not the dialog or the backdrop under it.
+    expect(await page.evaluate(([px, py]) => !!document.elementFromPoint(px!, py!)?.closest('[data-rop-reason-hint]'), [x, y])).toBe(true);
+    // Hoverable (WCAG 1.4.13): from the button onto the hint, and it stays past the grace that would close it.
+    await page.mouse.move(x, y, { steps: 5 });
+    await page.waitForTimeout(400);
+    await expect(hint).toHaveText(BUTTON_REASON);
+    // A press on it is a press on the dialog's own content: the dialog stays open, nothing runs.
+    await page.mouse.click(x, y);
+    await expect(dialog).toBeVisible();
+    await expect(hint).toHaveText(BUTTON_REASON);
+    expect((await read()).filter((name) => name === 'onOpenChange' || name === 'onClick')).toEqual([]);
+  });
+});
+
+test.describe('disabledReason: the row-actions stories as captured (#775)', () => {
+  /** The table's first body row below the sticky header: where it starts, relative to the header's bottom edge. */
+  const firstRowOffset = (page: Page) =>
+    page.evaluate(() => {
+      const table = document.querySelector('#storybook-root table') as HTMLTableElement;
+      // A header cell: the cells are the sticky part (the `thead` box itself scrolls away with the rows).
+      const header = table.querySelector('thead th')!.getBoundingClientRect().bottom;
+      const rows = [...table.querySelectorAll('tbody tr')].map((row) => row.getBoundingClientRect());
+      const first = rows.find((row) => row.bottom > header + 1)!;
+      return first.top - header;
+    });
+
+  for (const [name, width, height] of VIEWPORTS) {
+    test(`${name}: the side panel is padded, nothing is wider than the page, and no row is cut under the header`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await expectPlayToPass(page, ROW_ACTIONS_PANEL);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      const panel = page.getByRole('complementary', { name: 'Records panel' });
+      const details = page.getByRole('region', { name: 'Record details' });
+      const [frame, title, scroller, detail] = [
+        (await panel.boundingBox())!,
+        (await page.getByRole('heading', { name: /Records/ }).first().boundingBox())!,
+        // The table's scroller: the table itself may be wider and scroll sideways inside it.
+        (await page.locator('#storybook-root table').locator('..').boundingBox())!,
+        (await details.boundingBox())!,
+      ];
+      // The content sits 16px inside the frame (1px border + the padding), on every side it touches.
+      expect(title.x - frame.x).toBeGreaterThanOrEqual(16);
+      expect(title.y - frame.y).toBeGreaterThanOrEqual(16);
+      expect(frame.x + frame.width - (scroller.x + scroller.width)).toBeGreaterThanOrEqual(16);
+      // Beside the panel while the detail area keeps 12rem, under it otherwise (a phone): never squeezed.
+      expect(detail.width).toBeGreaterThanOrEqual(192);
+      if (name === 'mobile') expect(detail.y).toBeGreaterThanOrEqual(frame.y + frame.height);
+      else expect(detail.x).toBeGreaterThanOrEqual(frame.x + frame.width);
+      expect(Math.abs(await firstRowOffset(page))).toBeLessThanOrEqual(1);
+    });
+
+    test(`${name}: the reason story captures no row cut under the header`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await expectPlayToPass(page, ROW_ACTIONS_REASON);
+      expect(Math.abs(await firstRowOffset(page))).toBeLessThanOrEqual(1);
+    });
+  }
 });
 
 /** WCAG contrast ratio of two `rgb` colours. */
@@ -464,7 +559,7 @@ test.describe('disabledReason on touch (#775)', () => {
       return;
     }
     await inline.tap({ force: true });
-    await expect(tooltip(page)).toHaveText(`Delete…: ${ROW_REASON}`);
+    await expect(tooltip(page)).toHaveText(`Delete: ${ROW_REASON}`);
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 });

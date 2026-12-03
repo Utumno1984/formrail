@@ -1596,23 +1596,33 @@ function RowActionsReport({
   return (
     <div style={PAGE}>
       {sidePanel ? (
-        <div style={{ display: 'flex', gap: 16, alignItems: 'stretch', height: 'min(600px, calc(100dvh - 104px))' }}>
+        // Side by side while the detail area keeps at least 12rem beside the panel; below that (a phone), the
+        // detail area wraps under the panel, and nothing is wider than the page.
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
           <aside
             aria-label="Records panel"
             style={{
-              width: ROW_ACTIONS_CONTAINER_WIDTH.narrow,
-              maxWidth: '100%',
-              flex: 'none',
-              border: '1px solid var(--color-rop-border, #d0d5dd)',
-              borderRadius: 8,
-              overflow: 'hidden',
+              // 30rem with its frame and padding: the table inside stays below the 40rem of the inline actions.
+              boxSizing: 'border-box',
+              flex: `0 1 ${ROW_ACTIONS_CONTAINER_WIDTH.narrow}px`,
+              minWidth: 0,
+              height: 'min(600px, calc(100dvh - 104px))',
+              // The padding of a Card body (16px), inside the frame of a Card.
+              padding: 16,
+              border: '1px solid var(--color-rop-border)',
+              borderRadius: 'var(--radius-rop-lg)',
+              background: 'var(--color-rop-surface)',
             }}
           >
             {report}
           </aside>
-          <section aria-label="Record details" style={{ flex: 1, minWidth: 0, padding: 16 }}>
-            <h2 style={{ margin: 0, fontSize: 18 }}>Record details</h2>
-            <p style={{ margin: '8px 0 0' }}>Select a record in the panel to see its details here.</p>
+          <section aria-label="Record details" style={{ flex: '1 1 12rem', minWidth: 0, paddingBlock: 16 }}>
+            <h2 style={{ margin: 0, fontSize: 'var(--text-rop-title-sm)', lineHeight: 'var(--text-rop-title-sm--line-height)' }}>
+              Record details
+            </h2>
+            <p style={{ margin: '8px 0 0', fontSize: 'var(--text-rop-body)', lineHeight: 'var(--text-rop-body--line-height)' }}>
+              Select a record in the panel to see its details here.
+            </p>
           </section>
         </div>
       ) : (
@@ -1634,7 +1644,7 @@ const ROW_ACTIONS_ARG_TYPES = {
   disabledReason: {
     control: 'text',
     description:
-      '`disabledReason` of that "Delete": the inline tooltip reads "Delete…: <reason>", the menu item shows it under its label and stays reachable with the arrows; both are described by it. Blank: plainly `disabled`',
+      '`disabledReason` of that "Delete": the inline tooltip reads "Delete: <reason>", the menu item shows it under its label and stays reachable with the arrows; both are described by it. Blank: plainly `disabled`',
   },
   deleteTone: { control: 'radio', options: ['danger', 'default'], description: '`tone` of the "Delete" action' },
   deleteIcon: {
@@ -1758,8 +1768,8 @@ export const RowActions: StoryObj<RowActionsArgs> = {
 /**
  * A row action unavailable with a reason (`disabledReason`): "Delete…" of an archived record. Where the table is at
  * least 40rem wide (desktop, tablet) it is an inline icon button, `aria-disabled`, described by the reason, that does
- * nothing; its tooltip reads "Delete…: Archived records cannot be deleted" on keyboard focus and on a real hover.
- * Below that width (a phone) the same descriptor is an item of the "…" menu, with the reason under its label. The
+ * nothing; its tooltip reads "Delete: Archived records cannot be deleted" (the label's ellipsis left out) on keyboard
+ * focus and on a real hover. Below that width (a phone) the same descriptor is an item of the "…" menu, with the reason under its label. The
  * play function focuses the button from the keyboard and checks its description, its tooltip and that Enter calls
  * nothing; on a narrow table it opens the menu instead and does the same on the item.
  */
@@ -1772,6 +1782,7 @@ export const RowActionsDisabledReason: StoryObj<RowActionsArgs> = {
   play: async ({ args, canvasElement }) => {
     if (args.disabledFor !== 'archived' || !args.disabledReason.trim() || !args.deleteIcon || args.rowActionsInline !== 1) return;
     const page = within(canvasElement.ownerDocument.body);
+    scrollRowsUnderHeader(canvasElement, FIRST_ARCHIVED.code, 4);
     if (rowActionsScroller(canvasElement).clientWidth < 640) {
       await openMenuAndCheckReason(args, page);
       return;
@@ -1784,7 +1795,7 @@ export const RowActionsDisabledReason: StoryObj<RowActionsArgs> = {
     await userEvent.tab({ shift: true });
     await userEvent.tab();
     await expect(inline).toHaveFocus();
-    await expect(await page.findByRole('tooltip')).toHaveTextContent(`Delete…: ${args.disabledReason}`);
+    await expect(await page.findByRole('tooltip')).toHaveTextContent(`Delete: ${args.disabledReason}`);
     await userEvent.keyboard('{Enter}');
     await expect(page.queryByRole('dialog')).toBeNull();
     await expect(args.onDelete).not.toHaveBeenCalled();
@@ -1823,6 +1834,7 @@ export const RowActionsDisabledReasonPanel: StoryObj<RowActionsArgs> = {
   play: async ({ args, canvasElement }) => {
     if (args.disabledFor !== 'archived' || !args.disabledReason.trim()) return;
     if (rowActionsScroller(canvasElement).clientWidth >= 640) return;
+    scrollRowsUnderHeader(canvasElement, FIRST_ARCHIVED.code, 4);
     await openMenuAndCheckReason(args, within(canvasElement.ownerDocument.body));
   },
 };
@@ -1911,6 +1923,22 @@ export const RowActionsInlineNarrow: StoryObj<RowActionsArgs> = {
 const SECOND_ROW = ROW_ACTION_ROWS[1]!;
 const rowActionsScroller = (canvasElement: HTMLElement) =>
   within(canvasElement).getByRole('table', { name: /Records/, hidden: true }).parentElement as HTMLElement;
+
+/**
+ * Visual fixture: scrolls the table so that the row `rowsAbove` rows above the one of `code` starts right under the
+ * sticky header. The captured state then never has a row cut in half under the header, and the row of `code`, with
+ * what opens from it, is well inside the table.
+ */
+function scrollRowsUnderHeader(canvasElement: HTMLElement, code: string, rowsAbove: number) {
+  const scroller = rowActionsScroller(canvasElement);
+  const rows = [...scroller.querySelectorAll('tbody tr')];
+  const index = rows.findIndex((row) => row.textContent?.includes(code));
+  const first = rows[Math.max(0, index - rowsAbove)];
+  // A header cell: the cells are the sticky part (the `thead` box itself scrolls away with the rows).
+  const header = scroller.querySelector('thead th');
+  if (!first || !header) return;
+  scroller.scrollTop += first.getBoundingClientRect().top - header.getBoundingClientRect().bottom;
+}
 
 /**
  * Visual fixture: with `selectable`, the second record selected (its sticky actions cell has the tint

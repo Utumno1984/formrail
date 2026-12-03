@@ -188,7 +188,8 @@ export interface ListReportRowAction {
    * disabled (with or without `disabled`: `onSelect` is never called) and both forms explain it with the same
    * reason:
    * - the inline button stays focusable and `aria-disabled`, is described by the reason (`aria-describedby`; its
-   *   name does not change), and its tooltip reads `<label>: <reason>`, on hover, on keyboard focus and on a tap;
+   *   name does not change), and its tooltip reads `<label>: <reason>` (a trailing ellipsis of the label left out:
+   *   "Delete: …", not "Delete…: …"), on hover, on keyboard focus and on a tap;
    * - the menu item stays reachable with the arrow keys (it explains itself), is `aria-disabled`, shows the reason as
    *   secondary text and is described by it (see `MenuItem` `disabledReason`).
    *

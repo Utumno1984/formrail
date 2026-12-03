@@ -166,6 +166,15 @@ function RowActionsMenu({
 }
 
 /**
+ * The text of the reason's hint: "<label>: <reason>". A trailing ellipsis of the label ("Delete…", "Export...": the
+ * action asks for more before it runs) is left out there, where it would run into the colon; the button's name
+ * keeps it.
+ */
+function labelWithReason(label: string, reason: string): string {
+  return `${label.replace(/\s*(?:…|\.{3})\s*$/u, '')}: ${reason}`;
+}
+
+/**
  * An action as an inline icon button (wide form). From the same descriptor as its menu item: `onSelect`,
  * `disabled` and `disabledReason` are read from the action of this render, never from a copy. Disabled, it
  * stays focusable (`aria-disabled`, so the tooltip still explains it) and a click, Enter or Space does nothing.
@@ -205,7 +214,7 @@ function InlineRowAction({ action, label }: { action: ListReportRowAction; label
     // label's tooltip, empty while there is a reason, around the reason's hint, empty while there is none. With a
     // reason, the button carries it as its description itself.
     <Tooltip content={reason === undefined ? action.label : undefined}>
-      <ReasonHint reason={reason === undefined ? undefined : `${action.label}: ${reason}`}>
+      <ReasonHint reason={reason === undefined ? undefined : labelWithReason(action.label, reason)}>
         <Button
           ref={setNode}
           onFocus={() => setFocused(true)}
