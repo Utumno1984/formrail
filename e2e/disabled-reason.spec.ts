@@ -16,6 +16,7 @@ const ACCORDION = 'navigation-accordion--disabled-item-with-reason';
 const ROW_ACTIONS = 'floorplans-list-report--row-actions';
 const ROW_ACTIONS_REASON = 'floorplans-list-report--row-actions-disabled-reason';
 const ROW_ACTIONS_PANEL = 'floorplans-list-report--row-actions-disabled-reason-panel';
+const ROW_ACTIONS_PANEL_OPEN = 'floorplans-list-report--row-actions-disabled-reason-panel-open';
 const FIXTURE_MENU_TRIGGER = 'internal-disabledreasonfixtures--menu-trigger-button';
 const FIXTURE_DIALOG = 'internal-disabledreasonfixtures--in-modal-dialog';
 
@@ -27,6 +28,12 @@ const ROW_REASON = 'Archived records cannot be deleted';
 const ARCHIVED = makeRecords(20).find((r) => r.status === 'archived')!;
 
 const tooltip = (page: Page): Locator => page.getByRole('tooltip');
+/** How far the page scrolls sideways (0: not at all). */
+const pageOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+/** The code button of the archived record: it opens and closes that record's preview. */
+const archivedCode = (page: Page): Locator => page.getByRole('button', { name: ARCHIVED.code, exact: true });
+/** The scroll container of the List Report table (the table itself may be wider and scroll inside it). */
+const tableScroller = (page: Page): Locator => page.locator('#storybook-root table').locator('..');
 const exportButton = (page: Page): Locator => page.getByRole('button', { name: 'Export', exact: true });
 
 /** Records the calls of the story's `fn()` spies, which Storybook reports on its channel. Must run before the story opens. */
@@ -53,7 +60,7 @@ const attributeNames = (page: Page) =>
 
 test.describe('disabledReason (#775)', () => {
   test('the play functions pass and axe is clean on every story', async ({ page }) => {
-    for (const id of [BUTTON, MENU, TABS, ACCORDION, ROW_ACTIONS, ROW_ACTIONS_REASON, ROW_ACTIONS_PANEL]) {
+    for (const id of [BUTTON, MENU, TABS, ACCORDION, ROW_ACTIONS, ROW_ACTIONS_REASON]) {
       await expectPlayToPass(page, id);
       await settleMotion(page);
       await expectNoA11yViolations(page);
@@ -249,7 +256,7 @@ test.describe('disabledReason (#775)', () => {
     await expect(disabledInline).toHaveAccessibleDescription(ROW_REASON);
     await expect(tooltip(page)).toHaveText(`Delete: ${ROW_REASON}`);
 
-    await expectPlayToPass(page, ROW_ACTIONS_PANEL);
+    await expectPlayToPass(page, ROW_ACTIONS_PANEL_OPEN);
     const item = page.getByRole('menuitem', { name: 'Delete…' });
     await expect(item).toHaveAccessibleDescription(ROW_REASON);
     await expect(item.getByText(ROW_REASON)).toBeVisible();
@@ -319,27 +326,20 @@ test.describe('disabledReason: the row-actions stories as captured (#775)', () =
     });
 
   for (const [name, width, height] of VIEWPORTS) {
-    test(`${name}: the side panel is padded, nothing is wider than the page, and no row is cut under the header`, async ({ page }) => {
+    test(`${name}: the open record preview is captured with nothing wider than the page and no row cut under the header`, async ({
+      page,
+    }) => {
       await page.setViewportSize({ width, height });
-      await expectPlayToPass(page, ROW_ACTIONS_PANEL);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      const panel = page.getByRole('complementary', { name: 'Records panel' });
-      const details = page.getByRole('region', { name: 'Record details' });
-      const [frame, title, scroller, detail] = [
-        (await panel.boundingBox())!,
-        (await page.getByRole('heading', { name: /Records/ }).first().boundingBox())!,
-        // The table's scroller: the table itself may be wider and scroll sideways inside it.
-        (await page.locator('#storybook-root table').locator('..').boundingBox())!,
-        (await details.boundingBox())!,
-      ];
-      // The content sits 16px inside the frame (1px border + the padding), on every side it touches.
-      expect(title.x - frame.x).toBeGreaterThanOrEqual(16);
-      expect(title.y - frame.y).toBeGreaterThanOrEqual(16);
-      expect(frame.x + frame.width - (scroller.x + scroller.width)).toBeGreaterThanOrEqual(16);
-      // Beside the panel while the detail area keeps 12rem, under it otherwise (a phone): never squeezed.
-      expect(detail.width).toBeGreaterThanOrEqual(192);
-      if (name === 'mobile') expect(detail.y).toBeGreaterThanOrEqual(frame.y + frame.height);
-      else expect(detail.x).toBeGreaterThanOrEqual(frame.x + frame.width);
+      await expectPlayToPass(page, ROW_ACTIONS_PANEL_OPEN);
+      expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+      if (name === 'mobile') {
+        // Below 768px the preview is a Sheet over the table, inside the viewport.
+        await expect(page.getByRole('dialog', { name: ARCHIVED.name })).toBeInViewport({ ratio: 1 });
+      } else {
+        await expect(page.getByRole('region', { name: ARCHIVED.name })).toBeInViewport({ ratio: 1 });
+        await expect(page.getByRole('menuitem', { name: 'Delete…' })).toBeFocused();
+        await expect(page.getByRole('menu')).toBeInViewport({ ratio: 1 });
+      }
       expect(Math.abs(await firstRowOffset(page))).toBeLessThanOrEqual(1);
     });
 
@@ -390,6 +390,100 @@ const painted = (locator: Locator, what: 'color' | 'before' = 'color') =>
 
 const rgbOf = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number) as [number, number, number];
 const WHITE: [number, number, number] = [255, 255, 255];
+
+test.describe('disabledReason: the row actions beside a record preview (#775)', () => {
+  test('the play functions of the record preview stories pass and axe is clean, preview and menu open', async ({ page }) => {
+    for (const id of [ROW_ACTIONS_PANEL, ROW_ACTIONS_PANEL_OPEN]) {
+      await expectPlayToPass(page, id);
+      await settleMotion(page);
+      await expectNoA11yViolations(page);
+    }
+  });
+
+  for (const [name, width, height] of VIEWPORTS.filter(([n]) => n !== 'mobile')) {
+    test(`${name}: full width at first; a code opens its preview beside the narrowed table, whose "…" menu has the reason; Close gives the width and the focus back`, async ({
+      page,
+    }) => {
+      const read = await recordActions(page);
+      await page.setViewportSize({ width, height });
+      await expectPlayToPass(page, ROW_ACTIONS_PANEL);
+      const preview = page.getByRole('region', { name: ARCHIVED.name });
+      const inline = page.getByRole('button', { name: `Delete… ${ARCHIVED.code}`, exact: true });
+      await expect(preview).toHaveCount(0);
+      // The table takes the width of the page, less its 16px frame on each side; the inline actions are there.
+      const full = (await tableScroller(page).boundingBox())!;
+      expect(full.width).toBeGreaterThanOrEqual(640);
+      expect(full.x + full.width).toBeGreaterThanOrEqual(width - 16 - 1);
+      await expect(inline).toBeVisible();
+
+      await archivedCode(page).click();
+      await expect(archivedCode(page)).toHaveAttribute('aria-expanded', 'true');
+      await expect(preview).toBeVisible();
+      await expect(archivedCode(page)).toHaveAttribute('aria-controls', (await preview.getAttribute('id'))!);
+      const [narrow, panel] = [(await tableScroller(page).boundingBox())!, (await preview.boundingBox())!];
+      expect(narrow.width).toBeLessThan(640);
+      // Beside the table, 16px after it, up to the frame of the page.
+      expect(Math.round(panel.x - (narrow.x + narrow.width))).toBeGreaterThanOrEqual(16);
+      expect(panel.x + panel.width).toBeLessThanOrEqual(width - 16 + 1);
+      expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+      for (const text of [ARCHIVED.code, 'Archived', ARCHIVED.ownerName]) await expect(preview.getByText(text, { exact: true })).toBeVisible();
+      await expect(preview.getByRole('button', { name: 'Open record' })).toBeVisible();
+      await expect(inline).toBeHidden();
+
+      await page.getByRole('button', { name: `Actions for ${ARCHIVED.code}`, exact: true }).click();
+      const item = page.getByRole('menuitem', { name: 'Delete…' });
+      await expect(item).toHaveAttribute('aria-disabled', 'true');
+      await expect(item).toHaveAccessibleDescription(ROW_REASON);
+      await expect(item.getByText(ROW_REASON)).toBeVisible();
+      await item.click({ force: true });
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toHaveCount(0);
+
+      await preview.getByRole('button', { name: 'Close preview' }).click();
+      await expect(preview).toHaveCount(0);
+      await expect(archivedCode(page)).toBeFocused();
+      await expect(archivedCode(page)).toHaveAttribute('aria-expanded', 'false');
+      await expect.poll(async () => (await tableScroller(page).boundingBox())!.width).toBe(full.width);
+      await expect(inline).toBeVisible();
+      expect((await read()).filter((n) => n === 'onDelete')).toEqual([]);
+    });
+  }
+
+  test('from the keyboard: Enter on a code opens and closes its preview; Escape or Close in the preview gives the focus back to the code', async ({
+    page,
+  }) => {
+    const read = await recordActions(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expectPlayToPass(page, ROW_ACTIONS_PANEL);
+    const preview = page.getByRole('region', { name: ARCHIVED.name });
+    const code = archivedCode(page);
+    // A disclosure: the focus stays on the code, which toggles the preview.
+    await code.focus();
+    await page.keyboard.press('Enter');
+    await expect(preview).toBeVisible();
+    await expect(code).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(preview).toHaveCount(0);
+    await expect(code).toBeFocused();
+
+    for (const key of ['Escape', 'Enter']) {
+      await page.keyboard.press('Enter');
+      const close = preview.getByRole('button', { name: 'Close preview' });
+      await close.focus();
+      await page.keyboard.press(key);
+      await expect(preview).toHaveCount(0);
+      await expect(code).toBeFocused();
+    }
+
+    // "Open record" reports the record, from the keyboard too.
+    await page.keyboard.press('Enter');
+    await preview.getByRole('button', { name: 'Open record' }).focus();
+    await page.keyboard.press('Enter');
+    // Once by the play function, once here.
+    expect((await read()).filter((n) => n === 'onOpenRecord')).toHaveLength(2);
+  });
+});
 
 test.describe('disabledReason: a focus stop at full strength (#775)', () => {
   test('the focus ring of an unavailable Button, Tab and Accordion trigger is the one of an available control, at 3:1 or more', async ({
@@ -464,12 +558,13 @@ test.describe('disabledReason: a focus stop at full strength (#775)', () => {
     await nameAndReason(page.getByRole('menuitem', { name: 'Billing' }));
     await gotoStory(page, MENU_OPEN);
     await nameAndReason(page.getByRole('menuitem', { name: 'Archive' }));
-    await expectPlayToPass(page, ROW_ACTIONS_REASON);
+    // The "…" menu of a narrow table (beside the record preview), held open with "Delete…" focused.
+    await expectPlayToPass(page, ROW_ACTIONS_PANEL_OPEN);
     await nameAndReason(page.getByRole('menuitem', { name: 'Delete…' }));
   });
 
   test('an unavailable danger item: its bar follows the dimmed state of its label', async ({ page }) => {
-    await expectPlayToPass(page, ROW_ACTIONS_PANEL);
+    await expectPlayToPass(page, ROW_ACTIONS_PANEL_OPEN);
     const item = page.getByRole('menuitem', { name: 'Delete…' });
     const bar = await painted(item, 'before');
     // Dimmed with the state, not at the full red of an available danger item (5.5:1 on white).
@@ -561,5 +656,32 @@ test.describe('disabledReason on touch (#775)', () => {
     await inline.tap({ force: true });
     await expect(tooltip(page)).toHaveText(`Delete: ${ROW_REASON}`);
     await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('@touch the record preview is a Sheet at 375px: nothing scrolls sideways, closing gives the focus back to the code, and the "…" menu has the reason', async ({
+    page,
+  }) => {
+    await expectPlayToPass(page, ROW_ACTIONS_PANEL);
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+    const table = (await tableScroller(page).boundingBox())!;
+    await archivedCode(page).tap();
+    const sheet = page.getByRole('dialog', { name: ARCHIVED.name });
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toBeInViewport({ ratio: 1 });
+    // Not beside the table: the table keeps its width under the Sheet.
+    await expect(page.getByRole('region', { name: ARCHIVED.name })).toHaveCount(0);
+    expect((await tableScroller(page).boundingBox())!.width).toBe(table.width);
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+    for (const text of [ARCHIVED.code, 'Archived', ARCHIVED.ownerName]) await expect(sheet.getByText(text, { exact: true })).toBeVisible();
+
+    await sheet.getByRole('button', { name: 'Close preview' }).tap();
+    await expect(sheet).toHaveCount(0);
+    await expect(archivedCode(page)).toBeFocused();
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+
+    await page.getByRole('button', { name: `Actions for ${ARCHIVED.code}`, exact: true }).tap();
+    const item = page.getByRole('menuitem', { name: 'Delete…' });
+    await expect(item.getByText(ROW_REASON)).toBeVisible();
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
   });
 });
