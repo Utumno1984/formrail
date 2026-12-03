@@ -253,8 +253,9 @@ describe('Spinner props', () => {
     let root = container.firstElementChild!;
     expect(root).toHaveClass('top-0');
     expect(root).toHaveClass(
-      'align-[calc(0.35em-var(--icon-rop-sm)/2)]',
-      'supports-[top:1cap]:align-[calc(0.5cap-var(--icon-rop-sm)/2)]',
+      'align-(--rop-spinner-align)',
+      '[--rop-spinner-align:calc(0.35em-var(--icon-rop-sm)/2)]',
+      'supports-[top:1cap]:[--rop-spinner-align:calc(0.5cap-var(--icon-rop-sm)/2)]',
     );
     // No `top` offset any more: outside a line of text the spinner stays on the centre of its box.
     expect(root.className).not.toMatch(/top-\[/);
@@ -271,8 +272,18 @@ describe('Spinner props', () => {
   it('every size has its own vertical-align length, built from its own token', () => {
     for (const size of ['xs', 'sm', 'md', 'lg', 'xl'] as const) {
       const { container, unmount } = render(<Spinner decorative size={size} />);
-      expect(container.firstElementChild).toHaveClass(`align-[calc(0.35em-var(--icon-rop-${size})/2)]`);
+      expect(container.firstElementChild).toHaveClass(`[--rop-spinner-align:calc(0.35em-var(--icon-rop-${size})/2)]`);
       unmount();
     }
   });
+
+  it.each(['align-top', 'align-middle', 'align-baseline', 'align-[2px]'])(
+    'a consumer `%s` replaces the default alignment: no other align-* class is left on the root',
+    (align) => {
+      const { container } = render(<Spinner decorative size="sm" className={align} />);
+      const classes = container.firstElementChild!.className.split(/\s+/);
+      // The default `align-(--rop-spinner-align)` is gone; the variable definitions are not align-* classes.
+      expect(classes.filter((c) => /(^|:)align-/.test(c))).toEqual([align]);
+    },
+  );
 });

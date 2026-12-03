@@ -4,15 +4,17 @@ import { cn } from '../utils/cn';
 export type SpinnerSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
 // Full literals (Tailwind scan). The pixel values live in tokens.css (`--icon-rop-*`).
-// Each size carries its own `vertical-align` length: the box (whose baseline is its bottom edge) is
+// ONE `align-*` class reads a variable that each size defines (two `align-*` classes, one behind
+// `supports-`, would leave the variant behind when a consumer's `align-top` replaces the other, and
+// the variant would win in the compiled CSS). Each size carries its own length: the box (whose baseline is its bottom edge) is
 // raised by 0.5cap - size/2, so its centre lands on baseline - 0.5cap, the middle of the capitals,
 // whatever the font. `cap` is not supported before Safari 17.2: 0.35em (~0.5cap) there.
 const SIZE_CLASS: Record<SpinnerSize, string> = {
-  xs: 'size-(--icon-rop-xs) align-[calc(0.35em-var(--icon-rop-xs)/2)] supports-[top:1cap]:align-[calc(0.5cap-var(--icon-rop-xs)/2)]',
-  sm: 'size-(--icon-rop-sm) align-[calc(0.35em-var(--icon-rop-sm)/2)] supports-[top:1cap]:align-[calc(0.5cap-var(--icon-rop-sm)/2)]',
-  md: 'size-(--icon-rop-md) align-[calc(0.35em-var(--icon-rop-md)/2)] supports-[top:1cap]:align-[calc(0.5cap-var(--icon-rop-md)/2)]',
-  lg: 'size-(--icon-rop-lg) align-[calc(0.35em-var(--icon-rop-lg)/2)] supports-[top:1cap]:align-[calc(0.5cap-var(--icon-rop-lg)/2)]',
-  xl: 'size-(--icon-rop-xl) align-[calc(0.35em-var(--icon-rop-xl)/2)] supports-[top:1cap]:align-[calc(0.5cap-var(--icon-rop-xl)/2)]',
+  xs: 'size-(--icon-rop-xs) align-(--rop-spinner-align) [--rop-spinner-align:calc(0.35em-var(--icon-rop-xs)/2)] supports-[top:1cap]:[--rop-spinner-align:calc(0.5cap-var(--icon-rop-xs)/2)]',
+  sm: 'size-(--icon-rop-sm) align-(--rop-spinner-align) [--rop-spinner-align:calc(0.35em-var(--icon-rop-sm)/2)] supports-[top:1cap]:[--rop-spinner-align:calc(0.5cap-var(--icon-rop-sm)/2)]',
+  md: 'size-(--icon-rop-md) align-(--rop-spinner-align) [--rop-spinner-align:calc(0.35em-var(--icon-rop-md)/2)] supports-[top:1cap]:[--rop-spinner-align:calc(0.5cap-var(--icon-rop-md)/2)]',
+  lg: 'size-(--icon-rop-lg) align-(--rop-spinner-align) [--rop-spinner-align:calc(0.35em-var(--icon-rop-lg)/2)] supports-[top:1cap]:[--rop-spinner-align:calc(0.5cap-var(--icon-rop-lg)/2)]',
+  xl: 'size-(--icon-rop-xl) align-(--rop-spinner-align) [--rop-spinner-align:calc(0.35em-var(--icon-rop-xl)/2)] supports-[top:1cap]:[--rop-spinner-align:calc(0.5cap-var(--icon-rop-xl)/2)]',
 };
 
 export interface SpinnerProps

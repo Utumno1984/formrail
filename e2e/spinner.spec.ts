@@ -185,4 +185,14 @@ test.describe('Primitives/Spinner', () => {
     expect(m.svgTop, JSON.stringify(m)).toBeGreaterThanOrEqual(m.clipTop - 0.01);
     expect(m.svgBottom, JSON.stringify(m)).toBeLessThanOrEqual(m.clipBottom + 0.01);
   });
+
+  test('a consumer `align-top` wins over the default cap alignment (computed vertical-align)', async ({ page }) => {
+    await gotoStory(page, 'primitives-spinner--outside-text');
+    const align = await page.getByTestId('consumer-align-spinner').evaluate((el) => getComputedStyle(el).verticalAlign);
+    expect(align).toBe('top');
+    // And the default, in the same page, is a length (the cap rule), not a keyword.
+    await gotoStory(page, 'primitives-spinner--inline-with-text');
+    const dflt = await page.getByTestId('inline-spinner').evaluate((el) => getComputedStyle(el).verticalAlign);
+    expect(dflt).toMatch(/^-?[\d.]+px$/);
+  });
 });
