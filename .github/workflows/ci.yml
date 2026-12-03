@@ -128,9 +128,37 @@ jobs:
       - run: npm run build
       - run: npm run default-column:check
 
-  e2e:
-    name: e2e
+  # Static Storybook, built ONCE and shared with every e2e shard as an artifact (#855). Same build the
+  # Playwright webServer would otherwise redo in each shard; the shards install their browsers while it
+  # runs, so it costs no extra wall-clock time and every shard tests the identical build.
+  storybook-static:
+    name: storybook static
     runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build-storybook
+      - uses: actions/upload-artifact@v7
+        with:
+          name: storybook-static
+          path: storybook-static/
+          retention-days: 1
+
+  # The e2e suite split into Playwright shards (#855). Do NOT add these `e2e (i/N)` names to the `main`
+  # ruleset: only the aggregate job `e2e` below is a required check, so N can change without touching it.
+  # Retries, timeouts and the test selection are the ones of playwright.config.ts, untouched.
+  e2e-shard:
+    name: e2e (${{ matrix.shard }}/4)
+    needs: storybook-static
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -140,15 +168,66 @@ jobs:
       - run: npm ci
       # Firefox and WebKit run only the tests tagged @engines (playwright.config.ts).
       - run: npx playwright install --with-deps chromium firefox webkit
-      # Builds Storybook, serves it locally and runs the Playwright suite.
-      - run: npm run test:e2e
+      - uses: actions/download-artifact@v7
+        with:
+          name: storybook-static
+          path: storybook-static/
+      # E2E_PREBUILT=1: the webServer only serves the downloaded storybook-static/ (no rebuild).
+      # E2E_BLOB=1: blob reporter, merged into one HTML report by the `e2e` job.
+      # --pass-with-no-tests: a shard that happens to receive no test must not fail the build.
+      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/4 --pass-with-no-tests
+        env:
+          E2E_PREBUILT: '1'
+          E2E_BLOB: '1'
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: blob-report-${{ matrix.shard }}
+          path: blob-report/
+          retention-days: 1
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
+          name: test-results-${{ matrix.shard }}
+          path: test-results/
+          retention-days: 7
+
+  # Aggregate: the ONLY e2e check seen by the `main` ruleset (it keeps the name `e2e`). Runs even when a
+  # shard failed or was cancelled (`if: always()`) and succeeds only if every shard result is exactly
+  # `success`: `skipped` and `cancelled` count as failures.
+  e2e:
+    name: e2e
+    needs: [e2e-shard]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every shard must have succeeded
+        run: |
+          echo "e2e-shard result: ${{ needs.e2e-shard.result }}"
+          test "${{ needs.e2e-shard.result }}" = "success"
+      - uses: actions/checkout@v7
+        if: ${{ !cancelled() }}
+      - uses: actions/setup-node@v7
+        if: ${{ !cancelled() }}
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+        if: ${{ !cancelled() }}
+      - uses: actions/download-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          pattern: blob-report-*
+          merge-multiple: true
+          path: all-blob-reports
+      - run: npx playwright merge-reports --reporter html ./all-blob-reports
+        if: ${{ !cancelled() }}
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
           name: playwright-report
-          path: |
-            playwright-report/
-            test-results/
+          path: playwright-report/
           retention-days: 7
 
   # Distinct check from the functional e2e. Runs in the official Playwright image, the SAME one
