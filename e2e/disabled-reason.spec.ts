@@ -59,19 +59,22 @@ const attributeNames = (page: Page) =>
   page.evaluate(() => [...document.body.querySelectorAll('*')].flatMap((n) => n.getAttributeNames().map((a) => a.toLowerCase())));
 
 test.describe('disabledReason (#775)', () => {
-  test('the play functions pass and axe is clean on every story', async ({ page }) => {
-    for (const id of [BUTTON, MENU, TABS, ACCORDION, ROW_ACTIONS, ROW_ACTIONS_REASON]) {
+  // One test per story (each one opens a story, runs its play and axe): within the default timeout of a single test.
+  for (const id of [BUTTON, MENU, TABS, ACCORDION, ROW_ACTIONS, ROW_ACTIONS_REASON]) {
+    test(`the play function passes and axe is clean: ${id}`, async ({ page }) => {
       await expectPlayToPass(page, id);
       await settleMotion(page);
       await expectNoA11yViolations(page);
-    }
-    for (const id of [MENU_OPEN, MENU_LINKS_OPEN]) {
+    });
+  }
+  for (const id of [MENU_OPEN, MENU_LINKS_OPEN]) {
+    test(`the play function passes, axe is clean and no prop leaks: ${id}`, async ({ page }) => {
       await expectPlayToPass(page, id);
       await settleMotion(page);
       await expectNoA11yViolations(page);
       expect(await attributeNames(page)).not.toContain('disabledreason');
-    }
-  });
+    });
+  }
 
   test('Button: aria-disabled, in the Tab order, described; real Enter, Space and clicks call nothing', async ({ page }) => {
     const read = await recordActions(page);
