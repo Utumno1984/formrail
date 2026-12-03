@@ -87,7 +87,7 @@ const focusedLabel = (args: DemoArgs) =>
 
 function Page({ children }: { children?: ReactNode }) {
   return (
-    <main style={{ padding: 24, fontFamily: 'system-ui, sans-serif', fontSize: 14, minHeight: 360, boxSizing: 'border-box' }}>
+    <main style={{ padding: 24, fontFamily: 'var(--font-rop-sans)', fontSize: 14, minHeight: 360, boxSizing: 'border-box' }}>
       <h1 style={{ margin: '0 0 8px', fontSize: 20 }}>Invoices</h1>
       <p style={{ margin: '0 0 16px', maxWidth: 480 }}>Invoice 2026/0142 · Rossi Supplies Ltd · €1,240.00</p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{children}</div>

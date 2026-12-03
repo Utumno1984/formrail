@@ -185,6 +185,33 @@ test.describe('synchronous confirm and cancel (pendingMs 0)', () => {
 });
 
 test.describe('pending (onConfirm returns a promise)', () => {
+  test('the pending spinner follows the icon rule of the Button: on the box centre, while the label sits 1px above it', async ({ page }) => {
+    await expectPlayToPass(page, STORY('delete-with-server-round-trip'), 'pendingMs:4000');
+    await opener(page).click();
+    const confirm = confirmDialog(page).getByRole('button', { name: 'Delete invoice' });
+    await confirm.click();
+    await expect(confirm).toHaveAttribute('aria-disabled', 'true');
+    await expect(confirm.locator('svg')).toHaveCount(1);
+    const m = await confirm.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const spinner = el.querySelector('svg')!.getBoundingClientRect();
+      const label = el.querySelector(':scope > span:last-child')!;
+      const range = document.createRange();
+      range.selectNodeContents(label.firstChild!);
+      const text = range.getBoundingClientRect();
+      return {
+        box: box.top + box.height / 2,
+        spinner: spinner.top + spinner.height / 2,
+        label: text.top + text.height / 2,
+      };
+    });
+    const detail = JSON.stringify(m);
+    // Maintainer decision: a Button icon stays on the box centre and only the label moves up 1px
+    // (OpticalLabel); the spinner follows the icon rule.
+    expect(Math.abs(m.spinner - m.box), `spinner vs box centre: ${detail}`).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(m.label - (m.box - 1)), `label vs box centre - 1px: ${detail}`).toBeLessThanOrEqual(0.5);
+  });
+
   test('double click and repeated Enter: one call; aria-disabled + spinner, same name; nothing closes it; the focus is never on body', async ({
     page,
   }) => {

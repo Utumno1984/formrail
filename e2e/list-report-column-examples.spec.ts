@@ -60,7 +60,7 @@ test.describe('the six examples: every play passes, with two values of their Con
     ['e-commerce, nameWidth 240 (default)', CATALOGUE, undefined],
     ['e-commerce, nameWidth 18rem', CATALOGUE, 'nameWidth:18rem'],
     ['e-commerce, nameWidth auto', CATALOGUE, 'nameWidth:auto'],
-    ['e-commerce, truncate off', CATALOGUE, 'truncate:!false'],
+    ['e-commerce, truncate off', CATALOGUE, 'truncate:!false;nameWidth:180'],
     ['b2b, EUR en-GB (default)', PRICES, undefined],
     ['b2b, JPY en-GB', PRICES, 'currency:JPY'],
     ['b2b, GBP de-DE', PRICES, 'currency:GBP;locale:de-DE'],
@@ -159,7 +159,7 @@ test.describe('width and truncation (e-commerce)', () => {
     await page.mouse.move(5, 5, { steps: 8 });
     await expect(page.getByRole('tooltip')).toHaveCount(0);
 
-    await gotoStory(page, CATALOGUE_NP, 'truncate:!false');
+    await gotoStory(page, CATALOGUE_NP, 'truncate:!false;nameWidth:180');
     const height = (await rows(page).nth(PRODUCTS.indexOf(longest)).boundingBox())!.height;
     const short = [...PRODUCTS].sort((a, b) => a.name.length - b.name.length)[0]!;
     expect(height).toBeGreaterThan((await rows(page).nth(PRODUCTS.indexOf(short)).boundingBox())!.height);

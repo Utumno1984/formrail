@@ -7,7 +7,7 @@ import type { CSSProperties } from 'react';
 export const LIST_PAGE: CSSProperties = {
   boxSizing: 'border-box',
   padding: 16,
-  fontFamily: 'system-ui, sans-serif',
+  fontFamily: 'var(--font-rop-sans)',
   height: 'var(--rop-demo-viewport-height, 100dvh)',
   display: 'flex',
   flexDirection: 'column',

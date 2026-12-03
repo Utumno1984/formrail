@@ -306,7 +306,7 @@ export const InsideSheet: Story = {
   parameters: NO_CONTROLS,
   render: (args) => (
     <Sheet defaultOpen>
-      <main style={{ padding: 24, fontFamily: 'system-ui, sans-serif' }}>
+      <main style={{ padding: 24, fontFamily: 'var(--font-rop-sans)' }}>
         <h1 style={{ margin: '0 0 12px', fontSize: 20 }}>Invoices</h1>
         <SheetTrigger asChild>
           <Button>Edit invoice</Button>

@@ -128,4 +128,104 @@ test.describe('Primitives/Spinner', () => {
     // A 16px box inside a body line: the line keeps its own height.
     expect(Math.abs(m.lineHeight - m.lineHeightCss)).toBeLessThanOrEqual(1);
   });
+
+  // Outside a line of text (flex, grid, absolute, block) the spinner is centred on its own box, like
+  // the icons: the cap-height rule is a `vertical-align` length, which only acts inside a line box.
+  test('Sizes (flex, no text): the drawn ring is centred on its box and the box on the row, within 0.5px', async ({ page }) => {
+    await gotoStory(page, 'primitives-spinner--sizes');
+    for (const size of Object.keys(SIZES)) {
+      const m = await page.getByTestId(`spinner-${size}`).evaluate((el) => {
+        const root = el.getBoundingClientRect();
+        const svg = el.querySelector('svg')!.getBoundingClientRect();
+        const row = el.parentElement!.getBoundingClientRect();
+        return { root: root.top + root.height / 2, svg: svg.top + svg.height / 2, row: row.top + row.height / 2 };
+      });
+      expect(Math.abs(m.svg - m.root), `${size} svg vs root: ${JSON.stringify(m)}`).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(m.root - m.row), `${size} root vs row: ${JSON.stringify(m)}`).toBeLessThanOrEqual(0.5);
+    }
+  });
+
+  test('absolutely centred overlay: the ring is on the centre of its host at every size, within 0.5px', async ({ page }) => {
+    await gotoStory(page, 'internal-spinnerfixtures--outside-text');
+    for (const size of Object.keys(SIZES)) {
+      const m = await page.getByTestId(`overlay-spinner-${size}`).evaluate((el) => {
+        const svg = el.querySelector('svg')!.getBoundingClientRect();
+        const host = el.parentElement!.getBoundingClientRect();
+        return { svg: svg.top + svg.height / 2, host: host.top + host.height / 2 };
+      });
+      expect(Math.abs(m.svg - m.host), `${size}: ${JSON.stringify(m)}`).toBeLessThanOrEqual(0.5);
+    }
+  });
+
+  // A custom size (`--rop-spinner-size`, here through `style`) outside a line of text: the box takes
+  // the custom side and the ring stays on its centre, as at the token sizes. The `size-10` case pins
+  // the documented behaviour of a size utility: the box follows it, and outside text it is centred too.
+  test('custom size outside text (absolute overlay, flex row): the box has the custom side and the ring is centred on it, within 0.5px', async ({
+    page,
+  }) => {
+    await gotoStory(page, 'internal-spinnerfixtures--outside-text');
+    const cases = [
+      ['overlay-spinner-custom', 40],
+      ['flex-spinner-custom', 40],
+      ['flex-spinner-size-utility', 40],
+    ] as const;
+    for (const [id, px] of cases) {
+      const m = await page.getByTestId(id).evaluate((el) => {
+        const root = el.getBoundingClientRect();
+        const svg = el.querySelector('svg')!.getBoundingClientRect();
+        const host = el.parentElement!.getBoundingClientRect();
+        return {
+          width: root.width,
+          height: root.height,
+          root: root.top + root.height / 2,
+          svg: svg.top + svg.height / 2,
+          host: host.top + host.height / 2,
+        };
+      });
+      const detail = `${id}: ${JSON.stringify(m)}`;
+      expect(Math.abs(m.width - px), detail).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(m.height - px), detail).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(m.svg - m.root), detail).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(m.root - m.host), detail).toBeLessThanOrEqual(0.5);
+    }
+  });
+
+  test('on a coloured flex row with text (OnPrimary): the ring is on the centre of the row, within 0.5px', async ({ page }) => {
+    await gotoStory(page, 'primitives-spinner--on-primary');
+    const m = await page.getByTestId('on-primary').evaluate((el) => {
+      const svg = el.querySelector('svg')!.getBoundingClientRect();
+      const root = el.getBoundingClientRect();
+      const row = el.parentElement!;
+      const cs = getComputedStyle(row);
+      const r = row.getBoundingClientRect();
+      const inner = r.top + parseFloat(cs.paddingTop) + (r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / 2;
+      return { svg: svg.top + svg.height / 2, root: root.top + root.height / 2, row: inner };
+    });
+    expect(Math.abs(m.svg - m.row), JSON.stringify(m)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(m.svg - m.root), JSON.stringify(m)).toBeLessThanOrEqual(0.5);
+  });
+
+  test('a narrow overflow:hidden container does not clip the ring', async ({ page }) => {
+    await gotoStory(page, 'internal-spinnerfixtures--outside-text');
+    const m = await page.getByTestId('clip-spinner').evaluate((el) => {
+      // The root box: the ring is drawn inside it (the rotated bounding box of the svg is larger than the ring).
+      const box = el.getBoundingClientRect();
+      const clip = el.parentElement!.getBoundingClientRect();
+      return { svgTop: box.top, svgBottom: box.bottom, clipTop: clip.top, clipBottom: clip.bottom, ringOffset: (() => { const r = el.querySelector('svg')!.getBoundingClientRect(); return r.top + r.height / 2 - (box.top + box.height / 2); })() };
+    });
+    // The ring is centred on its own box (a rotation keeps the centre): nothing pushes it out of the clip.
+    expect(Math.abs(m.ringOffset), JSON.stringify(m)).toBeLessThanOrEqual(0.01);
+    expect(m.svgTop, JSON.stringify(m)).toBeGreaterThanOrEqual(m.clipTop - 0.01);
+    expect(m.svgBottom, JSON.stringify(m)).toBeLessThanOrEqual(m.clipBottom + 0.01);
+  });
+
+  test('a consumer `align-top` wins over the default cap alignment (computed vertical-align)', async ({ page }) => {
+    await gotoStory(page, 'internal-spinnerfixtures--outside-text');
+    const align = await page.getByTestId('consumer-align-spinner').evaluate((el) => getComputedStyle(el).verticalAlign);
+    expect(align).toBe('top');
+    // And the default, in the same page, is a length (the cap rule), not a keyword.
+    await gotoStory(page, 'primitives-spinner--inline-with-text');
+    const dflt = await page.getByTestId('inline-spinner').evaluate((el) => getComputedStyle(el).verticalAlign);
+    expect(dflt).toMatch(/^-?[\d.]+px$/);
+  });
 });

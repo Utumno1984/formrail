@@ -27,7 +27,9 @@ const TOLERANCE = 0.75;
 // e2e/status-badge-optical.spec.ts. This test checks the shared cap-height centring underneath, so
 // that declared shift is taken out of the measure: the declared fraction times the svg height
 // measured on the page (no px constant), and the tolerance stays the same as for every other case.
-const DECLARED_OPTICAL_SHIFT: Record<string, number> = { 'status-badge-warning': -0.04 };
+const DECLARED_OPTICAL_SHIFT: Record<string, number> = {
+  'status-badge-warning': -0.04,
+};
 
 // Sub-pixel positions of the whole fixture (CSS px added to the top padding of #storybook-root).
 // Chromium snaps the text baseline to the pixel grid while an icon keeps its fractional position,
@@ -60,7 +62,13 @@ interface Measure {
 
 async function measure(page: Page, dpr: number): Promise<Measure[]> {
   await page.evaluate(() => document.fonts.ready);
-  const png = (await page.screenshot({ fullPage: true, scale: 'device', animations: 'disabled' })).toString('base64');
+  const png = (
+    await page.screenshot({
+      fullPage: true,
+      scale: 'device',
+      animations: 'disabled',
+    })
+  ).toString('base64');
   return page.evaluate(
     async ({ png, dpr }) => {
       const img = new Image();
@@ -77,8 +85,11 @@ async function measure(page: Page, dpr: number): Promise<Measure[]> {
       // Vertical centre (CSS px, viewport) of the longest run of ink rows inside `r`; background =
       // most frequent colour of the block, so a tinted badge background is not ink.
       const inkCentre = (r: { left: number; right: number; top: number; bottom: number }): number | null => {
-        const x0 = Math.floor((r.left + sx) * dpr);
-        const x1 = Math.ceil((r.right + sx) * dpr);
+        // Rounded, not floor/ceil: the window must not reach into the next glyph's pixel column
+        // ("A" at 10..18.02 would pull in the column where the "p" of "Ap" has its stem, and the
+        // longest ink run would then be the descender, shifting the centre by ~1.5px at 1x).
+        const x0 = Math.round((r.left + sx) * dpr);
+        const x1 = Math.round((r.right + sx) * dpr);
         const y0 = Math.round((r.top + sy) * dpr);
         const y1 = Math.round((r.bottom + sy) * dpr);
         const w = x1 - x0;
@@ -139,13 +150,48 @@ async function measure(page: Page, dpr: number): Promise<Measure[]> {
           name: c.dataset.alignCase!,
           iconCentre: icon.top + icon.height / 2,
           iconHeight: icon.height,
-          capCentre: inkCentre({ left: ch.left, right: ch.right, top: Math.max(ch.top, t.top), bottom: Math.min(ch.bottom, t.bottom) }),
+          capCentre: inkCentre({
+            left: ch.left,
+            right: ch.right,
+            top: Math.max(ch.top, t.top),
+            bottom: Math.min(ch.bottom, t.bottom),
+          }),
           capChar: s[idx]!,
         };
       });
     },
     { png, dpr },
   );
+}
+
+/**
+ * Removes the `@supports (top: 1cap)` rules from the live stylesheets, which is what a browser
+ * without the `cap` unit (Safari < 17.2) does when it drops the block. Returns how many were removed.
+ */
+async function removeCapSupportRules(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    let n = 0;
+    // Tailwind nests the rules inside `@layer`, so walk the groups recursively.
+    const strip = (owner: CSSStyleSheet | CSSGroupingRule): void => {
+      for (let i = owner.cssRules.length - 1; i >= 0; i--) {
+        const rule = owner.cssRules[i]!;
+        if (rule instanceof CSSSupportsRule && /1cap/.test(rule.conditionText)) {
+          owner.deleteRule(i);
+          n++;
+        } else if (rule instanceof CSSGroupingRule) {
+          strip(rule);
+        }
+      }
+    };
+    for (const sheet of Array.from(document.styleSheets)) {
+      try {
+        strip(sheet);
+      } catch {
+        // cross-origin sheet: not ours
+      }
+    }
+    return n;
+  });
 }
 
 for (const dpr of [1, 2, 3]) {
@@ -169,8 +215,11 @@ for (const dpr of [1, 2, 3]) {
         );
         // The sweep is real: the fixture moved by exactly the sub-pixel amount asked for.
         expect(top - base.top, `fixture position ${where}`).toBeCloseTo(shift, 2);
-        const rows = (await measure(page, dpr)).filter((r) => !r.name.startsWith('button-'));
-        expect(rows.map((r) => r.name), where).toEqual([
+        const rows = (await measure(page, dpr)).filter((r) => !r.name.startsWith('button-') && r.name !== 'pending-button');
+        expect(
+          rows.map((r) => r.name),
+          where,
+        ).toEqual([
           'status-badge-info',
           'status-badge-success',
           'status-badge-warning',
@@ -182,6 +231,7 @@ for (const dpr of [1, 2, 3]) {
           'message-strip',
           'list-report-sort-arrow',
           'object-page-footer',
+          'spinner-inline-body',
           'text-caption-icon',
           'text-body-icon',
         ]);
@@ -201,6 +251,72 @@ for (const dpr of [1, 2, 3]) {
     });
   });
 }
+
+// The pending confirm button (Spinner + label, as in ConfirmDialog). Measured at 1x/2x/3x. Rule
+// (maintainer decision): inside a Button the spinner follows the icon rule of the Button, the centre
+// of the box, while the label sits 1px above it (OpticalLabel, e2e/button.spec.ts). Only inline in a
+// line of text is the spinner centred on the capitals (case `spinner-inline-body`, swept above).
+for (const dpr of [1, 2, 3]) {
+  test.describe(`pending button at ${dpr}x`, () => {
+    test.use({ deviceScaleFactor: dpr, viewport: { width: 800, height: 900 } });
+    test('the spinner is on the box centre like a Button icon, the label ink 1px above it', async ({ page }) => {
+      await expectPlayToPass(page, STORY);
+      const row = (await measure(page, dpr)).find((r) => r.name === 'pending-button')!;
+      const boxCentre = await page.evaluate(() => {
+        const b = document.querySelector('[data-align-case="pending-button"] button')!.getBoundingClientRect();
+        return b.top + b.height / 2;
+      });
+      expect(row.capCentre).not.toBeNull();
+      const detail = JSON.stringify({ spinner: row.iconCentre, cap: row.capCentre, box: boxCentre });
+      expect(Math.abs(row.iconCentre - boxCentre), `spinner vs box centre: ${detail}`).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(row.capCentre! - (boxCentre - 1)), `label ink vs box centre - 1px: ${detail}`).toBeLessThanOrEqual(TOLERANCE);
+    });
+  });
+}
+
+test('the cap measure ignores ink that starts right after the letter, in the pixel column its box ends in', async ({ page }) => {
+  // Regression: at 1x the measure window used to be floor(left)..ceil(right), so when the letter's
+  // box ended just past a whole pixel (10..18.0156) the window took in the next pixel column, where
+  // the stem of a following "p" ("Ap") starts. The longest ink run was then the descender instead of
+  // the capital and the centre came out ~1.5px off. Reproduced font-independently: a tall bar (the
+  // stand-in for a descender) laid out exactly in the column that follows the "A" box.
+  await expectPlayToPass(page, STORY);
+  const build = (left: number, bar: boolean, gap: number) =>
+    page.evaluate(
+      ({ left, bar, gap }) => {
+        document.querySelectorAll('[data-align-case]').forEach((c) => c.remove());
+        const c = document.createElement('div');
+        c.dataset.alignCase = 'probe';
+        c.dataset.alignIcon = 'svg';
+        c.dataset.alignText = 'p';
+        c.style.cssText = `position:absolute;left:${left}px;top:20.25px;font:14px/20px var(--font-rop-sans);color:#000;background:#fff;display:flex;align-items:center;gap:4px`;
+        c.innerHTML =
+          '<svg width="12" height="12"><rect width="12" height="12" fill="currentColor"/></svg>' +
+          `<p style="margin:0">A<span style="display:inline-block;width:${bar ? 3 : 0}px;height:14px;vertical-align:top;margin-top:6px;margin-left:${gap}px;background:#000"></span></p>`;
+        document.body.appendChild(c);
+        const t = c.querySelector('p')!.firstChild as Text;
+        const r = document.createRange();
+        r.setStart(t, 0);
+        r.setEnd(t, 1);
+        return r.getBoundingClientRect().right;
+      },
+      { left, bar, gap },
+    );
+  const right0 = await build(0, false, 0);
+  // Move the probe so the right edge of the "A" lands on N + 0.02 (as in the failing CI case), and
+  // pull the bar back by that 0.02 so it starts exactly on pixel N.
+  const left = Math.ceil(right0) + 20.02 - right0;
+  await build(left, false, 0);
+  const plain = (await measure(page, 1))[0]!;
+  await build(left, true, -0.02);
+  const barred = (await measure(page, 1))[0]!;
+  expect(plain.capCentre).not.toBeNull();
+  expect(barred.capCentre).not.toBeNull();
+  expect(
+    Math.abs(barred.capCentre! - plain.capCentre!),
+    JSON.stringify({ plain: plain.capCentre, barred: barred.capCentre }),
+  ).toBeLessThanOrEqual(0.25);
+});
 
 test('the alignment does not depend on the font: a font whose glyphs sit high in the line box', async ({ page }) => {
   // A font with an unusually large descent (glyphs high in the line box): line-box centring puts
@@ -224,5 +340,88 @@ test('the alignment does not depend on the font: a font whose glyphs sit high in
   for (const r of rows) {
     expect(r.capCentre, r.name).not.toBeNull();
     expect(Math.abs(r.iconCentre - r.capCentre!), `${r.name}: icon ${r.iconCentre} cap ${r.capCentre}`).toBeLessThanOrEqual(TOLERANCE);
+  }
+});
+
+test('without `cap` support the inline spinner falls back to 0.35em and still sits within 1px of the capitals', async ({ page }) => {
+  // Progressive-enhancement rule (design-system-spec §1.13.6): the branch Safari < 17.2 takes. The
+  // `@supports (top: 1cap)` rules are removed from the live stylesheets, which is what a browser
+  // without the unit does when it drops the block.
+  await expectPlayToPass(page, STORY);
+  expect(await removeCapSupportRules(page), 'the @supports (top:1cap) rules were found and removed').toBeGreaterThan(0);
+  const probe = await page.evaluate(() => {
+    const root = document.querySelector('[data-align-case="spinner-inline-body"] p > span')!;
+    const cs = getComputedStyle(root);
+    return { align: parseFloat(cs.verticalAlign), fontSize: parseFloat(cs.fontSize), height: parseFloat(cs.height) };
+  });
+  // Fallback: vertical-align = 0.35em - size / 2.
+  expect(probe.align).toBeCloseTo(0.35 * probe.fontSize - probe.height / 2, 1);
+  const row = (await measure(page, 1)).find((r) => r.name === 'spinner-inline-body')!;
+  expect(row.capCentre).not.toBeNull();
+  // The documented approximation: not the 0.75px of the cap rule, but never the 1.2-2px of the x-height middle.
+  expect(Math.abs(row.iconCentre - row.capCentre!), JSON.stringify(row)).toBeLessThanOrEqual(1);
+});
+
+// A Spinner given a custom size through `--rop-spinner-size` (a class or `style`), inline in a line
+// of text: the cap-height length reads the variable, so the ring stays on the capitals whatever the
+// size. Before the variable, the length used the `size` prop's token, so a larger box sat
+// (box - token) / 2 too low (-9.5px for a 40px box with `size="md"`).
+const CUSTOM_SIZE_STORY = 'internal-icontextalignment--spinner-custom-size';
+const CUSTOM_SIZE_CASES = ['spinner-custom-size-class', 'spinner-custom-size-style', 'spinner-custom-size-style-xs'];
+
+test.describe('spinner with a custom size inline in text at 1x', () => {
+  test.use({ deviceScaleFactor: 1, viewport: { width: 800, height: 900 } });
+
+  for (const branch of ['cap', 'fallback'] as const) {
+    const title = branch === 'cap' ? 'with `cap`' : 'without `cap` (0.35em fallback)';
+    test(`${title}: centred on the capitals within ${TOLERANCE}px at every sub-pixel shift`, async ({ page }) => {
+      // The play function checks the boxes really are 36, 40 and 28px (not the `size` prop's token).
+      await expectPlayToPass(page, CUSTOM_SIZE_STORY);
+      if (branch === 'fallback') {
+        expect(await removeCapSupportRules(page), 'the @supports (top:1cap) rules were found and removed').toBeGreaterThan(0);
+      }
+      // The length really is the expected branch, computed from the custom size.
+      const probes = await page.evaluate(() =>
+        Array.from(document.querySelectorAll<HTMLElement>('[data-align-case] p > span')).map((el) => {
+          const cs = getComputedStyle(el);
+          const probe = document.createElement('span');
+          probe.style.cssText = 'position:absolute;height:1cap';
+          el.parentElement!.appendChild(probe);
+          const cap = probe.getBoundingClientRect().height;
+          probe.remove();
+          return { align: parseFloat(cs.verticalAlign), fontSize: parseFloat(cs.fontSize), height: el.getBoundingClientRect().height, cap };
+        }),
+      );
+      expect(probes.map((p) => p.height)).toEqual([36, 40, 28]);
+      for (const p of probes) {
+        const expected = branch === 'cap' ? 0.5 * p.cap - p.height / 2 : 0.35 * p.fontSize - p.height / 2;
+        expect(p.align, JSON.stringify(p)).toBeCloseTo(expected, 1);
+      }
+      const base = await page.evaluate(() => ({
+        padding: getComputedStyle(document.getElementById('storybook-root')!).paddingTop,
+        top: document.querySelector('[data-align-case]')!.getBoundingClientRect().top,
+      }));
+      for (const shift of SUBPIXEL_SHIFTS) {
+        const where = `${branch}, fixture shifted by +${shift}px`;
+        const top = await page.evaluate(
+          ({ padding, shift }) => {
+            document.getElementById('storybook-root')!.style.paddingTop = `calc(${padding} + ${shift}px)`;
+            return document.querySelector('[data-align-case]')!.getBoundingClientRect().top;
+          },
+          { padding: base.padding, shift },
+        );
+        expect(top - base.top, `fixture position ${where}`).toBeCloseTo(shift, 2);
+        const rows = await measure(page, 1);
+        expect(rows.map((r) => r.name), where).toEqual(CUSTOM_SIZE_CASES);
+        const offsets = rows.map((r) => ({
+          name: r.name,
+          offset: r.capCentre === null ? null : Math.round((r.iconCentre - r.capCentre) * 100) / 100,
+        }));
+        for (const o of offsets) {
+          expect(o.offset, `${o.name} ${where}: ${JSON.stringify(offsets)}`).not.toBeNull();
+          expect(Math.abs(o.offset!), `${o.name} ${where}: ${JSON.stringify(offsets)}`).toBeLessThanOrEqual(TOLERANCE);
+        }
+      }
+    });
   }
 });
