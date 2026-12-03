@@ -171,7 +171,98 @@ test.describe('"Show details" on a desktop', () => {
     await expect(page.getByRole('dialog')).toBeVisible();
     expect(await footerHeight(page)).toBe(resting);
   });
+
+  const twoFrames = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+  test('a click on "Show details" while the panel is open closes it (it is the toggle, not a press outside that reopens it)', async ({
+    page,
+  }) => {
+    await open(page, MESSAGES.veryLong);
+    const show = page.getByRole('button', { name: 'Show details' });
+    const panel = page.getByRole('dialog', { name: 'Error details' });
+    await show.click();
+    await expect(panel).toBeVisible();
+    await expect(show).toHaveAttribute('aria-expanded', 'true');
+    await show.click();
+    await expect(panel).toHaveCount(0);
+    await twoFrames(page);
+    await expect(panel).toHaveCount(0);
+    await expect(show).toHaveAttribute('aria-expanded', 'false');
+    await expect(show).toBeFocused();
+  });
+
+  test('a press outside: on a non-interactive point of the bar the focus returns to "Show details"; on Save or on the page it stays there', async ({
+    page,
+  }) => {
+    await open(page, MESSAGES.veryLong);
+    const show = page.getByRole('button', { name: 'Show details' });
+    const panel = page.getByRole('dialog', { name: 'Error details' });
+
+    // An empty point of the bar, between the message (and its control) and the actions.
+    await show.click();
+    await expect(panel).toBeVisible();
+    const blank = await page.locator(FOOTER).evaluate((bar) => {
+      const end = Math.max(
+        ...[...bar.querySelectorAll('[data-object-page-footer-text], [data-object-page-footer-details]')].map((el) => el.getBoundingClientRect().right),
+      );
+      const start = Math.min(...[...bar.querySelectorAll('[data-object-page-footer-actions] button')].map((el) => el.getBoundingClientRect().left));
+      const box = bar.getBoundingClientRect();
+      const point = { x: (end + start) / 2, y: box.top + box.height / 2 };
+      const hit = document.elementFromPoint(point.x, point.y);
+      return { ...point, gap: start - end, inBar: !!hit && bar.contains(hit), interactive: !!hit?.closest('button, a, input, [tabindex="0"]') };
+    });
+    expect(blank.gap).toBeGreaterThan(16);
+    expect(blank.inBar).toBe(true);
+    expect(blank.interactive).toBe(false);
+    await page.mouse.click(blank.x, blank.y);
+    await expect(panel).toHaveCount(0);
+    await expect(show).toBeFocused();
+
+    // Another control: the focus stays where the user put it.
+    await show.click();
+    await expect(panel).toBeVisible();
+    const save = page.getByRole('button', { name: 'Save', exact: true });
+    await save.click();
+    await expect(panel).toHaveCount(0);
+    await twoFrames(page);
+    await expect(save).toBeFocused();
+
+    // The page's content: the scroller is a keyboard stop (tabindex=0, it scrolls with the arrows) and takes the
+    // focus on the press, so the focus stays there, as with the other popovers (DatePicker, Menu).
+    await show.click();
+    await expect(panel).toBeVisible();
+    await page.mouse.click(5, 5);
+    await expect(panel).toHaveCount(0);
+    await twoFrames(page);
+    expect(await page.evaluate((sel) => document.activeElement?.matches(sel) ?? false, SCROLLER)).toBe(true);
+  });
 });
+
+// `setArgs` (below) updates the args the way the Controls panel does, with no remount.
+for (const [name, viewport] of [
+  ['phone', { width: 375, height: 667 }],
+  ['desktop', { width: 1280, height: 800 }],
+] as const) {
+  test.describe(`a new error after the previous one went away (${name})`, () => {
+    test.use({ viewport });
+
+    test('does not reopen the panel that was open when the error went away', async ({ page }) => {
+      await open(page, MESSAGES.veryLong);
+      const show = page.getByRole('button', { name: 'Show details' });
+      const panel = page.getByRole('dialog', { name: 'Error details' });
+      await show.click();
+      await expect(panel).toBeVisible();
+      await setArgs(page, { message: '' });
+      await expect(panel).toHaveCount(0);
+      await expect(show).toHaveCount(0);
+      await setArgs(page, { message: MESSAGES.huge });
+      await expect(show).toBeVisible();
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await expect(panel).toHaveCount(0);
+      await expect(show).toHaveAttribute('aria-expanded', 'false');
+    });
+  });
+}
 
 // The panel with the whole message: a popover above the control from 640px, a bottom sheet below. Never cut, normal
 // scrolling, a Close action, the focus in and back out, inside the viewport.
