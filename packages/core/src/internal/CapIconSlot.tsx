@@ -7,10 +7,10 @@ import { cn } from '../utils/cn';
  * whatever the font.
  *
  * Why not simply centre the icon on the line box: where the glyphs sit inside a line box depends on
- * the font's ascent/descent metrics, and `font-rop-sans` (system-ui first) resolves to a different
+ * the font's ascent/descent metrics, and `font-rop-sans` (a stack of named platform UI fonts, no system-ui) resolves to a different
  * font on every platform. Measured with the same CSS (ticket #217, body text, 20px line): the
  * cap-height centre is ~0.3px above the line-box centre with Segoe UI and Liberation Sans/Arial,
- * but ~2px above it with WenQuanYi Zen Hei (what `system-ui` becomes in the Linux image of the
+ * but ~2px above it with WenQuanYi Zen Hei (what `system-ui` used to become in the Linux image of the
  * visual tests); and an inline icon on `vertical-align: middle` (the x-height middle) sits 1.2-2px
  * below it with every font. So a box centred on the line, or any fixed px correction, is right for
  * one font only.

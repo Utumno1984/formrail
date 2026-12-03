@@ -50,7 +50,7 @@ const meta: Meta<DemoArgs> = {
 export default meta;
 type Story = StoryObj<DemoArgs>;
 
-const PAGE: CSSProperties = { padding: 24, fontFamily: 'system-ui, sans-serif', fontSize: 14, minHeight: 200 };
+const PAGE: CSSProperties = { padding: 24, fontFamily: 'var(--font-rop-sans)', fontSize: 14, minHeight: 200 };
 const NO_CONTROLS = { controls: { disable: true } };
 
 function Page({ children }: { children?: ReactNode }) {

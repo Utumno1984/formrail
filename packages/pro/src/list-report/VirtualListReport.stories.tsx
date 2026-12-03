@@ -37,7 +37,7 @@ const PAGE: CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   gap: 12,
-  fontFamily: 'system-ui, sans-serif',
+  fontFamily: 'var(--font-rop-sans)',
 };
 const BOX: CSSProperties = { width: 1100, maxWidth: '100%', height: 'min(600px, calc(var(--rop-demo-viewport-height, 100dvh) - 104px))' };
 

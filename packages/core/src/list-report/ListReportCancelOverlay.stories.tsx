@@ -48,7 +48,7 @@ interface CancelOverlayArgs {
 const PAGE: CSSProperties = {
   boxSizing: 'border-box',
   padding: 16,
-  fontFamily: 'system-ui, sans-serif',
+  fontFamily: 'var(--font-rop-sans)',
   height: '100dvh',
   display: 'flex',
   flexDirection: 'column',
