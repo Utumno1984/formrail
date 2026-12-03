@@ -133,8 +133,7 @@ rigid rules:
     baselines to generate, with `uptime` below 8, shutting the containers down at the end; the
     visual comparison itself stays in CI. This does not relax `npm run check`, which stays
     mandatory before every commit.
-  - Before a heavy step (Storybook build, e2e, visual, Docker), check `uptime`. If the load is
-    above 8, wait instead of adding more work.
+  - Heavy steps (Storybook build, full unit suite, `npm run check`, e2e, visual, Docker) run through the machine queue `scripts/heavy.sh` (`--class build` or `--class e2e`): it starts a step only with CPU pressure below 40% and a load at most the number of cores; exit code 75 means the step did not run and is reported, never retried in a loop.
   - Every agent always shuts down the servers and background processes it has left running.
 
 **Priority and pace (maintainer decision, 2026-11-04, replacing "slow pace / not a
@@ -250,6 +249,7 @@ ticket; code review checks the principles the ticket cites.
 - Tests: `npm run check` = lint + types + build + unit tests. Before every commit: `npm run
   check`. Before a ready PR: the tests touched by the change locally, and green CI, which runs
   the complete e2e suite.
+- In a new git worktree the first step is `scripts/worktree-setup.sh` (never symlink `node_modules`).
 - Secrets: none expected in the core (no external API, no database). If a need for
   licensing/keys arises for Pro, it is an architectural decision to bring to the maintainer
   (through the coordinating session) before implementing it, not to be invented on the spot.

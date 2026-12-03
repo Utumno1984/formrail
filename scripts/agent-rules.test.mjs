@@ -95,6 +95,19 @@ describe('heavy steps go through scripts/heavy.sh', () => {
   });
 });
 
+describe('CLAUDE.md', () => {
+  const text = read(join(root, 'CLAUDE.md'));
+
+  test('states the heavy-step queue rule', () => {
+    expect(text).toContain('run through the machine queue `scripts/heavy.sh` (`--class build` or `--class e2e`)');
+    expect(text).toContain('exit code 75 means the step did not run and is reported, never retried in a loop');
+  });
+
+  test('states the worktree setup rule', () => {
+    expect(text).toContain('In a new git worktree the first step is `scripts/worktree-setup.sh` (never symlink `node_modules`)');
+  });
+});
+
 describe('scripts', () => {
   test('heavy.sh is the reference v2.5 implementation, executable', () => {
     const file = join(root, 'scripts', 'heavy.sh');
