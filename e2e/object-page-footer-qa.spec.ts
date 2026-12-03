@@ -150,7 +150,8 @@ test.describe('ObjectPageFooter QA', () => {
       await gotoStory(page, STORY('hidden'));
       return (await page.locator(FOOTER).boundingBox())!.height;
     })();
-    // Hidden keeps the geometry of the same story visible (it is only invisible, nothing moves).
-    expect(hidden).toBeGreaterThanOrEqual(plain - 1);
+    // Hidden (no message) reserves the same room as the visible footer with no message (`with-actions`): hiding
+    // it only makes it invisible, nothing moves.
+    expect(Math.abs(hidden - plain)).toBeLessThanOrEqual(1);
   });
 });
