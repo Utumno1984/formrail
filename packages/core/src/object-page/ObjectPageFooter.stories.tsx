@@ -22,6 +22,9 @@ interface PlaygroundArgs {
   message: string;
   messageTone: 'error' | 'success' | 'info';
   label: string;
+  showDetailsLabel?: string;
+  detailsTitle?: string;
+  closeDetailsLabel?: string;
   onSave: () => void;
   onCancel: () => void;
 }
@@ -39,7 +42,8 @@ const meta: Meta<PlaygroundArgs> = {
     messageTone: { control: 'radio', options: ['error', 'success', 'info'] },
     label: { control: 'text' },
     // Set by the demo (the Save / Cancel buttons, the tone's default text).
-    ...withoutControls('children', 'toneLabel'),
+    // The panel's texts: a control only in `LongError`, the story that opens the panel.
+    ...withoutControls('children', 'toneLabel', 'showDetailsLabel', 'detailsTitle', 'closeDetailsLabel'),
     onSave: storyControl({ control: false, description: 'The "Save" button the demo puts in the footer (`children`).' }),
     onCancel: storyControl({ control: false, description: 'The "Cancel" button the demo puts in the footer (`children`).' }),
   },
@@ -223,7 +227,15 @@ function renderLongError(args: PlaygroundArgs) {
     <div style={FRAME}>
       <ObjectPage>
         <ObjectPageHeader title="Invoice 2026/0142" subtitle="ACME srl" />
-        <ObjectPageFooter visible={args.visible} message={args.message} messageTone={args.messageTone} label={args.label}>
+        <ObjectPageFooter
+          visible={args.visible}
+          message={args.message}
+          messageTone={args.messageTone}
+          label={args.label}
+          showDetailsLabel={args.showDetailsLabel}
+          detailsTitle={args.detailsTitle}
+          closeDetailsLabel={args.closeDetailsLabel}
+        >
           <Button variant="primary">Save</Button>
           <Button variant="secondary">Cancel changes</Button>
         </ObjectPageFooter>
@@ -255,7 +267,12 @@ function renderLongErrorRecord(args: PlaygroundArgs) {
  */
 export const LongError: Story = {
   tags: ['visual'],
-  args: { visible: true },
+  argTypes: {
+    showDetailsLabel: { control: 'text' },
+    detailsTitle: { control: 'text' },
+    closeDetailsLabel: { control: 'text' },
+  },
+  args: { visible: true, showDetailsLabel: 'Show details', detailsTitle: 'Error details', closeDetailsLabel: 'Close' },
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole('status')).toHaveTextContent(args.message);
@@ -267,7 +284,7 @@ export const LongError: Story = {
       return;
     }
     await expect(text).not.toBeNull();
-    const show = canvas.queryByRole('button', { name: 'Show details' });
+    const show = canvas.queryByRole('button', { name: args.showDetailsLabel });
     if (!show) {
       // Wide enough for the whole text in two lines: nothing is hidden, so there is nothing to show.
       await expect(text!.scrollHeight).toBeLessThanOrEqual(text!.clientHeight + 1);
@@ -279,11 +296,11 @@ export const LongError: Story = {
     await expect(show).toHaveAttribute('aria-expanded', 'false');
     await userEvent.click(show);
     await expect(show).toHaveAttribute('aria-expanded', 'true');
-    const panel = await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: 'Error details' });
+    const panel = await within(canvasElement.ownerDocument.body).findByRole('dialog', { name: args.detailsTitle });
     await waitFor(() => expect(within(panel).getByText(args.message as string)).toBeVisible());
     // The bar did not change.
     await expect(footer.getBoundingClientRect().height).toBe(resting);
-    await userEvent.click(within(panel).getByRole('button', { name: 'Close' }));
+    await userEvent.click(within(panel).getByRole('button', { name: args.closeDetailsLabel }));
     // The focus comes back in the next frame (after the exit animation).
     await waitFor(() => expect(show).toHaveFocus());
     await expect(show).toHaveAttribute('aria-expanded', 'false');
@@ -335,10 +352,14 @@ export const LongErrorPanelVeryLong: Story = {
   },
 };
 
-/** `LongError` without a `play` function, for the e2e. */
+/** A long error on a neutral record without a `play` function, for the e2e. */
 export const LongErrorManual: Story = {
-  args: { visible: true },
-  render: renderLongError,
+  args: {
+    visible: true,
+    message:
+      'Save failed: the server rejected the change because the record was updated by another user in the meantime. Reload the page and try again.',
+  },
+  render: renderLongErrorRecord,
 };
 
 // --- Validation summary: the supplier demo -----------------------------------------------------
