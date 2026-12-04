@@ -227,7 +227,7 @@ export const Matrix: Story = {
         const selected = kind === 'multi-select' ? ' France' : '';
         if (args.withMessages && state === 'forced') await expect(aria).toHaveAccessibleDescription(`${REASON.forced}${selected}`);
         if (args.withMessages && state === 'locked-invalid')
-          await expect(aria).toHaveAccessibleDescription(`${REASON.locked} ${ERROR}${selected}`);
+          await expect(aria).toHaveAccessibleDescription(`${ERROR} ${REASON.locked}${selected}`);
       }
     }
     await expect(args.onChange).not.toHaveBeenCalled();

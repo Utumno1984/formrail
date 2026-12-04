@@ -34,7 +34,10 @@ for (const [vp, size, dir] of [
         await expect.poll(async () => (await tops(page)).err).toBeCloseTo(16, 0);
         const short = await tops(page);
         expect(short.second).toBeCloseTo(base.second, 1);
-        expect(short.help).toBe(base.help);
+        // #729: the error sits between the control and the help, so the help moves down by the error line and the
+        // 2px message gap (the room the Field reserved under it); nothing below the Field moves.
+        if (base.help === null) expect(short.help).toBeNull();
+        else expect(short.help! - base.help).toBeCloseTo(short.err + 2, 1);
         expect(short.err).toBeCloseTo(16, 0);
         await page.getByRole('button', { name: 'Show long error' }).click();
         await expect.poll(async () => (await tops(page)).err).toBeGreaterThan(16);
@@ -51,7 +54,8 @@ for (const [vp, size, dir] of [
         await page.getByRole('button', { name: 'Show error', exact: true }).click();
         await expect.poll(async () => (await tops(page)).err).toBeGreaterThan(0);
         const short = await tops(page);
-        expect(short.second - base.second).toBeCloseTo(short.err + 8, 1);
+        // #729: with a help, the error takes the 8px offset before it and the help moves to the 2px message gap after it.
+        expect(short.second - base.second).toBeCloseTo(short.err + (help ? 2 : 8), 1);
         await page.getByRole('button', { name: 'Clear' }).click();
         await expect.poll(async () => (await tops(page)).err).toBe(0);
         expect((await tops(page)).second).toBeCloseTo(base.second, 1);

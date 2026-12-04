@@ -12,7 +12,8 @@ for (const [vp, size, dir] of VPS) {
   test.describe('QA3 #140 proximity ' + vp, () => {
     test.use({ viewport: size });
 
-    test('Overview: help sits closer to its control than to the next field', async ({ page }) => {
+    // #729: the error comes first, then the help: the first message is closer to its control than the last one to the next field.
+    test('Overview: the messages sit closer to their control than to the next field', async ({ page }) => {
       await gotoStory(page, 'forms-field--overview');
       if (dir === 'rtl') await page.evaluate(() => (document.documentElement.dir = 'rtl'));
       const r = await page.evaluate(() => {
@@ -21,10 +22,11 @@ for (const [vp, size, dir] of VPS) {
           const f = document.querySelector('[data-testid="' + id + '"]') as HTMLElement;
           const input = f.querySelector('input') as HTMLElement;
           const box = (input.closest('div[class*="rounded"]') ?? input).getBoundingClientRect();
-          const help = f.querySelector('[id$="-help"]') as HTMLElement;
-          const hb = help.getBoundingClientRect();
+          const msgs = Array.from(f.querySelectorAll<HTMLElement>('[id$="-error"], [id$="-reason"], [id$="-help"]')).map((m) =>
+            m.getBoundingClientRect(),
+          );
           const next = (f.nextElementSibling as HTMLElement).getBoundingClientRect();
-          out[id] = { toHelp: hb.top - box.bottom, toNext: next.top - hb.bottom };
+          out[id] = { toHelp: msgs[0]!.top - box.bottom, toNext: next.top - msgs[msgs.length - 1]!.bottom };
         }
         return out;
       });
@@ -37,7 +39,9 @@ for (const [vp, size, dir] of VPS) {
       'help:Helpline;state:forced;stateReason:Because+rule',
       'help:;state:forced;stateReason:Because+rule',
     ]) {
-      test('Playground ' + args + ': stack order and slot last', async ({ page }) => {
+      // #729: the error slot comes right after the control (empty here: it takes no room when a reason or a help is shown),
+      // then the reason and the help, 8px from the control and 2px apart; the reserved error line stays under them.
+      test('Playground ' + args + ': stack order, slot first, reserved line last', async ({ page }) => {
         await gotoStory(page, 'forms-field--playground', args);
         if (dir === 'rtl') await page.evaluate(() => (document.documentElement.dir = 'rtl'));
         const r = await page.evaluate(() => {
@@ -54,15 +58,17 @@ for (const [vp, size, dir] of VPS) {
           return { boxBottom: box.bottom, msgs, slotTop: s.top, slotBottom: s.bottom, fieldBottom: field.getBoundingClientRect().bottom };
         });
         console.log(vp, args, JSON.stringify(r));
+        expect(r.slotTop).toBeCloseTo(r.boxBottom, 0);
+        expect(r.slotBottom - r.slotTop).toBeCloseTo(0, 0);
         let prev = r.boxBottom;
-        for (const m of r.msgs) {
+        for (const [i, m] of r.msgs.entries()) {
           expect(m.top).toBeGreaterThanOrEqual(prev - 0.5);
-          expect(m.top - prev).toBeCloseTo(8, 0); // exactly the 8px message gap (mt-2)
+          // The message offset (8px) before the first message, the message gap (2px) between them.
+          expect(m.top - prev).toBeCloseTo(i === 0 ? 8 : 2, 0);
           prev = m.bottom;
         }
-        expect(r.slotTop).toBeGreaterThanOrEqual(prev - 0.5);
-        expect(r.slotBottom).toBeCloseTo(r.fieldBottom, 1);
-        expect(r.slotBottom - r.slotTop).toBeCloseTo(24, 0);
+        // The reserved error line (one message gap and one caption line) under the last message.
+        expect(r.fieldBottom - prev).toBeCloseTo(18, 0);
       });
     }
   });
@@ -87,5 +93,6 @@ test('tab order: error slot not focusable', async ({ page }) => {
 
 test('accessible description order with error, help, reason', async ({ page }) => {
   await gotoStory(page, 'forms-field--playground', 'help:Helpline;error:Bad+value;state:forced;stateReason:Because+rule');
-  await expect(page.getByRole('textbox')).toHaveAccessibleDescription('Because rule Bad value Helpline');
+  // #729: the order they are shown in, the error first.
+  await expect(page.getByRole('textbox')).toHaveAccessibleDescription('Bad value Because rule Helpline');
 });

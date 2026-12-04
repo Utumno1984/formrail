@@ -6,10 +6,10 @@ import { gotoStory } from './helpers/story';
 // help→error 8, error→next field 16. Rule pinned here: every gap INSIDE a field (mt-2 = 8px) is
 // strictly smaller than the gap BETWEEN fields (16px in the story column), so proximity grouping
 // attributes the stacked messages to their own field. No spacing change was needed.
-// #729: the Field now carries the distance to the next field (`--space-rop-field-gap`) and the story
-// sets no gap of its own: the room between the error and the next field is the 12px the Field leaves
-// under its error line (was the 16px gap of the story column). Still strictly larger than every gap
-// inside the field.
+// #729: the Field now carries the distance to the next field (`--space-rop-field-gap`, 24px) and the story
+// sets no gap of its own. The messages come in a new order: the error right under the control (8px), then
+// the help (2px), then 24px to the next field. Still: every gap inside the field is strictly smaller than
+// the gap to the next field.
 const VIEWPORTS = [
   ['desktop', { width: 1280, height: 800 }],
   ['tablet', { width: 768, height: 1024 }],
@@ -30,16 +30,16 @@ for (const [name, size] of VIEWPORTS) {
         const err = (f.querySelector('[id$="-error"]') as HTMLElement).getBoundingClientRect();
         const next = (f.nextElementSibling as HTMLElement).getBoundingClientRect();
         return {
-          controlToHelp: help.top - box.bottom,
-          helpToError: err.top - help.bottom,
-          errorToNextField: next.top - err.bottom,
+          controlToError: err.top - box.bottom,
+          errorToHelp: help.top - err.bottom,
+          helpToNextField: next.top - help.bottom,
         };
       });
-      expect(r.controlToHelp).toBeCloseTo(8, 0);
-      expect(r.helpToError).toBeCloseTo(8, 0);
-      expect(r.errorToNextField).toBeCloseTo(12, 0);
-      expect(r.helpToError).toBeLessThan(r.errorToNextField);
-      expect(r.controlToHelp).toBeLessThan(r.errorToNextField);
+      expect(r.controlToError).toBeCloseTo(8, 0);
+      expect(r.errorToHelp).toBeCloseTo(2, 0);
+      expect(r.helpToNextField).toBeCloseTo(24, 0);
+      expect(r.errorToHelp).toBeLessThan(r.helpToNextField);
+      expect(r.controlToError).toBeLessThan(r.helpToNextField);
     });
   });
 }

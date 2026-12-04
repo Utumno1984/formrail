@@ -42,6 +42,8 @@ for (const [vp, size, dir] of [
       return fieldInfo(page);
     };
 
+    // #729: with a help or a reason and no error, the slot takes no room and the reserved line stays under the
+    // message; the static message adds its line and the 2px message gap (was its line and an 8px gap).
     test('the error line is reserved on its own: an error never changes the height, help and reason add theirs', async ({ page }) => {
       const none = await measure(page, cases.none);
       expect(none.msgHeight).toBeCloseTo(24, 0);
@@ -51,9 +53,9 @@ for (const [vp, size, dir] of [
       for (const k of ['help', 'reason'] as const) {
         const m = await measure(page, cases[k]);
         expect(m.describedKinds.length, k).toBe(1);
-        expect(m.msgHeight, k).toBeCloseTo(24, 0);
+        expect(m.msgHeight, k).toBeCloseTo(0, 0);
         // Static descriptions take their own line while present.
-        expect(m.fieldHeight, k).toBeCloseTo(none.fieldHeight + 24, 1);
+        expect(m.fieldHeight, k).toBeCloseTo(none.fieldHeight + 18, 1);
       }
     });
 
@@ -64,10 +66,11 @@ for (const [vp, size, dir] of [
       expect(all.msgHeight).toBeCloseTo(24, 0);
     });
 
-    test('reason + error + help: description order and content', async ({ page }) => {
+    // #729: the order they are shown in, the error first.
+    test('error + reason + help: description order and content', async ({ page }) => {
       const all = await measure(page, cases.all);
-      expect(all.describedKinds).toEqual(['Because rule', 'Enter a valid value', 'Helpline']);
-      await expect(page.getByRole('textbox')).toHaveAccessibleDescription('Because rule Enter a valid value Helpline');
+      expect(all.describedKinds).toEqual(['Enter a valid value', 'Because rule', 'Helpline']);
+      await expect(page.getByRole('textbox')).toHaveAccessibleDescription('Enter a valid value Because rule Helpline');
     });
 
     test('a long unbroken error does not overflow horizontally', async ({ page }) => {
