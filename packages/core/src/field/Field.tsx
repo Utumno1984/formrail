@@ -40,7 +40,7 @@ export type FieldProps = Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'id'>
   FieldStateProps & {
     /** Accessible name of the control. A required marker is added visually, never to the name. */
     label: ReactNode;
-    /** Hint shown under the control and linked to it with `aria-describedby`, after the state reason and the error. */
+    /** Hint shown under the control and linked to it with `aria-describedby`, after the error and the state reason. */
     help?: ReactNode;
     /**
      * Logical name of the field (the key used in the form's errors). Exposed on the control as
@@ -62,10 +62,11 @@ export type FieldProps = Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'id'>
      */
     required?: boolean;
     /**
-     * The Field always reserves one caption line for its error, even with no
-     * error and whatever reason or help it shows, so a one-line error appearing later moves
-     * nothing below it (a wrapped error still grows it). That line sits inside the distance to the
-     * next Field (`--space-rop-field-gap`, which the Field carries: stack Fields with no gap of
+     * The Field always reserves one caption line for its error, even with no error and whatever
+     * reason or help it shows, so a one-line error appearing later moves nothing below it (a
+     * wrapped error still grows it). The error is shown right under the control, before the reason
+     * and the help; with no error the reserved line stays under the last message. The Field also
+     * carries the distance to what follows it (`--space-rop-field-gap`: stack Fields with no gap of
      * your own). Set `false` for a Field that never shows an error (e.g. a search box) or sits
      * inline: it then takes neither the error line nor the distance to the next Field.
      * @default true
@@ -86,20 +87,23 @@ export type FieldProps = Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'id'>
 // scrollIntoView stop above the virtual keyboard.
 const ROOT = 'flex min-w-0 flex-col font-rop-sans';
 const SCROLL_MARGIN = { scrollMarginTop: '0.5rem', scrollMarginBottom: 'calc(var(--rop-keyboard-inset, 0px) + 0.5rem)' };
-// The error slot always holds one caption line plus the gap of the message (`mt-2` = 0.5rem, the
-// FieldMessage offset), whatever else the Field shows (reason, help): a one-line error appearing or
-// going away moves nothing below the Field. A wrapped error grows it: accepted, never clamped.
-// Reason and help are static descriptions of the field's configuration, not transient feedback:
-// they take room only while present (reserving them too would add three empty lines under every
-// Field).
-const ERROR_SLOT = 'min-h-[calc(var(--text-rop-caption--line-height)+0.5rem)]';
-// With the slot, the Field completes `--space-rop-field-gap` (the distance from the control, or its
-// help / reason, to the next Field's label) with a bottom margin: the error line sits inside that
-// distance, and the room under it (larger than the 0.5rem above it) stays under even a wrapped error,
-// so the message always reads as part of its own field. A margin on the root, outside its box: the
-// Field's box still ends with the slot, and a consumer `mb-*` (e.g. `mb-0` on the last Field of a
-// card) wins through `cn`.
-const FIELD_GAP = 'mb-[calc(var(--space-rop-field-gap)-var(--text-rop-caption--line-height)-0.5rem)]';
+// Messages under the control, in this order: error, state reason, help (#729). The first one sits
+// `--space-rop-field-message-offset` under the control, the next ones `--space-rop-field-message-gap`
+// under the previous one. The error is first so it reads as the control's own feedback; reason and
+// help are static descriptions of the field and come after it.
+const MESSAGE_FIRST = 'mt-[var(--space-rop-field-message-offset)]';
+const MESSAGE_NEXT = 'mt-[var(--space-rop-field-message-gap)]';
+// Reserved room for a one-line error (#147), so it appearing or going away moves nothing below the
+// Field (a wrapped error still grows it: accepted, never clamped). With no other message, the error
+// slot holds the offset and one caption line. With a reason or a help and no error, the same room
+// (one message gap and one caption line) stays under the last of them: an error then pushes them
+// down by exactly that much, and the Field keeps its height.
+const ERROR_SLOT = 'min-h-[calc(var(--space-rop-field-message-offset)+var(--text-rop-caption--line-height))]';
+const RESERVED_UNDER_MESSAGES = 'pb-[calc(var(--space-rop-field-message-gap)+var(--text-rop-caption--line-height))]';
+// With the reserved room, the Field also carries the distance to what follows it
+// (`--space-rop-field-gap`, from its last message or reserved line). A margin on the root, outside its
+// box: a consumer `mb-*` (e.g. `mb-0` on the last Field of a card) wins through `cn`.
+const FIELD_GAP = 'mb-[var(--space-rop-field-gap)]';
 const LABEL_HIDDEN = 'sr-only';
 const LABEL = 'mb-2 text-rop-label text-rop-text [overflow-wrap:anywhere]';
 const KEYBOARD_INSET = '--rop-keyboard-inset';
@@ -151,8 +155,8 @@ function useKeyboardSafe(active: boolean, ref: RefObject<HTMLElement | null>, on
 /**
  * Container of a form control: label, help, error and state reason, and the ARIA wiring.
  * `Input` inside a Field connects itself; any other control takes the props from the render-prop
- * or from `useFieldControl()`. `aria-describedby` lists exactly the messages that are rendered:
- * reason, then error, then help.
+ * or from `useFieldControl()`. `aria-describedby` lists exactly the messages that are rendered, in
+ * the order they are shown: error, then state reason, then help.
  */
 export function Field(props: FieldProps) {
   const {
@@ -204,7 +208,7 @@ export function Field(props: FieldProps) {
   const reasonId = `${id}-reason`;
   const errorId = `${id}-error`;
   const helpId = `${id}-help`;
-  const describedBy = [hasReason && reasonId, hasError && errorId, hasHelp && helpId].filter(Boolean).join(' ');
+  const describedBy = [hasError && errorId, hasReason && reasonId, hasHelp && helpId].filter(Boolean).join(' ');
   const readOnly = state === 'forced' || state === 'locked';
 
   const control = useMemo(() => {
@@ -231,7 +235,12 @@ export function Field(props: FieldProps) {
         {...rest}
         ref={rootRef}
         data-state={state}
-        className={cn(ROOT, reserveMessageSpace && FIELD_GAP, className)}
+        className={cn(
+          ROOT,
+          reserveMessageSpace && FIELD_GAP,
+          reserveMessageSpace && !hasError && (hasReason || hasHelp) && RESERVED_UNDER_MESSAGES,
+          className,
+        )}
         style={{ ...SCROLL_MARGIN, ...style }}
         onFocus={(event) => {
           setFocused(true);
@@ -251,20 +260,20 @@ export function Field(props: FieldProps) {
           ) : null}
         </label>
         {typeof children === 'function' ? children(control) : children}
-        {hasReason ? (
-          <FieldMessage id={reasonId} tone="help" data-field-reason={state}>
-            {stateReason}
-          </FieldMessage>
-        ) : null}
-        <FieldMessage id={helpId} tone="help">
-          {help}
-        </FieldMessage>
-        {/* Last, so reason and help stay next to their control; the reserved line sits inside the distance to the next field. */}
-        <div data-field-error-slot="" className={reserveMessageSpace ? ERROR_SLOT : undefined}>
-          <FieldMessage id={errorId} tone="error">
+        {/* Error first, right under its control (#729); the slot exists even when empty. */}
+        <div data-field-error-slot="" className={reserveMessageSpace && !hasReason && !hasHelp ? ERROR_SLOT : undefined}>
+          <FieldMessage id={errorId} tone="error" className={MESSAGE_FIRST}>
             {shownError}
           </FieldMessage>
         </div>
+        {hasReason ? (
+          <FieldMessage id={reasonId} tone="help" data-field-reason={state} className={hasError ? MESSAGE_NEXT : MESSAGE_FIRST}>
+            {stateReason}
+          </FieldMessage>
+        ) : null}
+        <FieldMessage id={helpId} tone="help" className={hasError || hasReason ? MESSAGE_NEXT : MESSAGE_FIRST}>
+          {help}
+        </FieldMessage>
       </div>
     </FieldContext.Provider>
   );

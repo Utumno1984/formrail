@@ -433,7 +433,7 @@ describe('ValidationProvider: dynamic errors and field states', () => {
     for (const id of control.getAttribute('aria-describedby')!.split(' ')) expect(document.getElementById(id)).not.toBeNull();
   });
 
-  it.each(['forced', 'locked'] as const)('%s: the provider error is shown, after the reason, the control stays read-only', (state) => {
+  it.each(['forced', 'locked'] as const)('%s: the provider error is shown, before the reason (#729), the control stays read-only', (state) => {
     render(
       <ValidationProvider fieldErrors={{ vat: 'VAT number is invalid' }}>
         <Field label="VAT" name="vat" state={state} stateReason="Set by the tax rule">
@@ -445,9 +445,9 @@ describe('ValidationProvider: dynamic errors and field states', () => {
     expectInvalid(control, 'VAT number is invalid');
     expect(screen.getByText('VAT number is invalid')).toBeVisible();
     expect(control).toHaveAttribute('readonly');
-    expect(control).toHaveAccessibleDescription('Set by the tax rule VAT number is invalid');
+    expect(control).toHaveAccessibleDescription('VAT number is invalid Set by the tax rule');
     const ids = control.getAttribute('aria-describedby')!.split(' ');
-    expect(ids.map((id) => id.replace(/^.*-/, ''))).toEqual(['reason', 'error']);
+    expect(ids.map((id) => id.replace(/^.*-/, ''))).toEqual(['error', 'reason']);
   });
 
   it('disabled: the provider error is shown and the control stays disabled', () => {

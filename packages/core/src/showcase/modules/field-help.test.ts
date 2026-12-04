@@ -13,7 +13,7 @@ describe('helpProps', () => {
     expect(props.reserveMessageSpace).toBe(false);
     // The same bottom margin the Field gives itself with the reserved line, from the same token.
     expect(props.style).toEqual({
-      marginBottom: 'calc(var(--space-rop-field-gap) - var(--text-rop-caption--line-height) - 0.5rem)',
+      marginBottom: 'var(--space-rop-field-gap)',
     });
   });
 });
