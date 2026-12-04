@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import semver from 'semver';
 import {
   GITHUB_REGISTRY,
   PUBLISHED_NAME,
@@ -45,7 +46,12 @@ const PRO_DIR = join(ROOT, 'packages/pro');
 const workspacePkg = JSON.parse(readFileSync(join(PRO_DIR, 'package.json'), 'utf8'));
 const readme = readFileSync(join(PRO_DIR, 'README.md'), 'utf8');
 const hasDist = existsSync(join(PRO_DIR, 'dist/engine.js'));
-const FAKE_CORE_VERSIONS = ['0.1.0', '0.2.0'];
+// The fake registry list always holds the core version the workspace Pro asks for (as once that core is published), so
+// a version PR, which moves that version, does not make these tests fail (#892). The refusal of an unpublished version
+// uses a version no list holds.
+const WORKSPACE_CORE = semver.minVersion(workspacePkg.peerDependencies['@formrail/core']).version;
+const FAKE_CORE_VERSIONS = [...new Set(['0.1.0', '0.2.0', WORKSPACE_CORE])];
+const UNPUBLISHED_CORE = '99.0.0';
 const NPMJS = 'https://registry.npmjs.org';
 
 // Packing, `npm install` and `npm config` are real processes: generous timeout on a loaded machine (new tests).
@@ -194,12 +200,17 @@ describe('assertCoreVersionsPublished', () => {
     expect(() => assertCoreVersionsPublished(workspacePkg, FAKE_CORE_VERSIONS)).not.toThrow();
   });
 
+  it('the fake published list holds the workspace core version and never the unpublished one', () => {
+    expect(FAKE_CORE_VERSIONS).toContain(WORKSPACE_CORE);
+    expect(FAKE_CORE_VERSIONS).not.toContain(UNPUBLISHED_CORE);
+  });
+
   it('fails when the peer range is not published yet', () => {
-    expect(() => assertCoreVersionsPublished(pkg('0.3.0', '^0.2.0'), FAKE_CORE_VERSIONS)).toThrow(/peerDependencies.*0\.3\.0.*Publish @formrail\/core first/s);
+    expect(() => assertCoreVersionsPublished(pkg(UNPUBLISHED_CORE, '^0.2.0'), FAKE_CORE_VERSIONS)).toThrow(/peerDependencies.*99\.0\.0.*Publish @formrail\/core first/s);
   });
 
   it('fails when the dev range is not published yet', () => {
-    expect(() => assertCoreVersionsPublished(pkg('0.2.0', '^0.3.0'), FAKE_CORE_VERSIONS)).toThrow(/devDependencies.*\^0\.3\.0/s);
+    expect(() => assertCoreVersionsPublished(pkg('0.2.0', `^${UNPUBLISHED_CORE}`), FAKE_CORE_VERSIONS)).toThrow(/devDependencies.*\^99\.0\.0/s);
   });
 
   it('fails on an empty list and on an invalid range', () => {
@@ -469,7 +480,7 @@ const runNpm = (args, { cwd }) => {
   }
   throw new Error('harness: unexpected npm ' + args.join(' '));
 };
-process.exit(await runCli([], { proDir, runNpm, fetchCoreVersions: () => ['0.1.0', '0.2.0'], stdout: () => {}, stderr: (t) => process.stderr.write(t + '\\n') }));
+process.exit(await runCli([], { proDir, runNpm, fetchCoreVersions: () => ${JSON.stringify(FAKE_CORE_VERSIONS)}, stdout: () => {}, stderr: (t) => process.stderr.write(t + '\\n') }));
 `;
 
   it.each([

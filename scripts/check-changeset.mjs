@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 const PACKAGE_RE = /^packages\/[^/]+\//;
 const PACKAGE_JSON_RE = /^packages\/[^/]+\/package\.json$/;
 const PACKAGE_CHANGELOG_RE = /^packages\/[^/]+\/CHANGELOG\.md$/;
+const PACKAGE_README_RE = /^packages\/[^/]+\/README\.md$/;
 const CHANGESET_RE = /^\.changeset\/(?!README\.md$)[^/]+\.md$/;
 
 export const GUIDANCE = [
@@ -128,12 +129,44 @@ export function onlyVersionChanged(baseText, headText, bumps = {}) {
   return JSON.stringify(canonical(restBase)) === JSON.stringify(canonical(restHead));
 }
 
+// A version string inside a README line: a whole semver (prerelease and build included), never a piece of a longer
+// dotted number (`10.2.0`, `0.2.0.1`, `0.2.10`). The capture group makes `split` return text and versions alternately.
+const VERSION_SPLIT_RE =
+  /(?<![\d.])(\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)(?!\d|\.\d)/;
+
+/**
+ * True when the README texts differ only in version strings that follow a bump of this same diff: the two texts have
+ * the same number of lines, and every line that differs from its base line has the same text around its versions
+ * (range prefixes such as `^`, `npm:...@` and URLs included), each changed version being the `from` of a bump in
+ * `bumps` (name -> { from, to }) replaced by the `to` of that same bump. Added or removed lines, any other change,
+ * an unchanged text and an empty `bumps` disqualify.
+ */
+export function onlyVersionPinsChanged(baseText, headText, bumps = {}) {
+  if (typeof baseText !== 'string' || typeof headText !== 'string' || baseText === headText) return false;
+  const pairs = Object.values(bumps);
+  if (pairs.length === 0) return false;
+  const baseLines = baseText.split('\n');
+  const headLines = headText.split('\n');
+  if (baseLines.length !== headLines.length) return false;
+  return baseLines.every((line, i) => {
+    if (line === headLines[i]) return true;
+    const b = line.split(VERSION_SPLIT_RE);
+    const h = headLines[i].split(VERSION_SPLIT_RE);
+    if (b.length !== h.length) return false;
+    // Even indexes are the text around the versions, odd indexes the versions.
+    return b.every((part, j) => part === h[j] || (j % 2 === 1 && pairs.some((p) => p.from === part && p.to === h[j])));
+  });
+}
+
 export const EXEMPTION_HEADLINE = 'Changeset exemption applied (release PR): the diff is a version bump, not a change to be released.';
 
-function exemptionMessage(bumps) {
+function exemptionMessage(bumps, readmes) {
   return [
     EXEMPTION_HEADLINE,
     '  - inside packages/* only the `version` field of package.json (plus workspace-internal dependency ranges aligned to the new versions) and CHANGELOG.md files changed;',
+    ...(readmes.length > 0
+      ? [`  - README.md files changed only in version strings moved from a bumped version to its new one: ${readmes.join(', ')};`]
+      : []),
     '  - existing changesets (.changeset/*.md) were consumed (deleted);',
     '  - no changeset was added.',
     'Bumped packages:',
@@ -142,7 +175,10 @@ function exemptionMessage(bumps) {
 }
 
 /** Exemption decided from the diff content only (never from branch name, author or labels). */
-/** Returns the bumped packages (name -> { from, to }) when the diff is a release bump, null otherwise. */
+/**
+ * Returns `{ bumps, readmes }` when the diff is a release bump, null otherwise: `bumps` maps the bumped packages
+ * (name -> { from, to }), `readmes` lists the package READMEs whose version strings follow the bump.
+ */
 function releaseBumps(entries, packageFiles, readContent, readBaseContent) {
   if (!readContent || !readBaseContent || packageFiles.length === 0) return null;
   const changesetEntries = entries.filter((e) => CHANGESET_RE.test(e.path));
@@ -163,9 +199,13 @@ function releaseBumps(entries, packageFiles, readContent, readBaseContent) {
       if (PACKAGE_JSON_RE.test(e.path)) {
         return e.status === 'M' && onlyVersionChanged(readBaseContent(e.path), readContent(e.path), bumps);
       }
+      if (PACKAGE_README_RE.test(e.path)) {
+        return e.status === 'M' && onlyVersionPinsChanged(readBaseContent(e.path), readContent(e.path), bumps);
+      }
       return false;
     });
-  return valid ? bumps : null;
+  if (!valid) return null;
+  return { bumps, readmes: entries.filter((e) => PACKAGE_README_RE.test(e.path)).map((e) => e.path) };
 }
 
 /**
@@ -184,9 +224,9 @@ export function evaluateChangesetGate(changedFiles, readContent, readBaseContent
   if (packageFiles.length === 0) {
     return { ok: true, message: 'No file under packages/* touched: no changeset required.', packageFiles, changesets };
   }
-  const bumps = releaseBumps(entries, packageFiles, readContent, readBaseContent);
-  if (bumps) {
-    return { ok: true, exempt: true, message: exemptionMessage(bumps), packageFiles, changesets };
+  const release = releaseBumps(entries, packageFiles, readContent, readBaseContent);
+  if (release) {
+    return { ok: true, exempt: true, message: exemptionMessage(release.bumps, release.readmes), packageFiles, changesets };
   }
   if (changesets.length === 0) {
     return {
