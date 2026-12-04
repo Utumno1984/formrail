@@ -270,8 +270,8 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
     place();
   });
 
-  // While shown: Escape, a press elsewhere, a scroll that moves the control (`movedBy`), a resize that takes it out of
-  // the viewport. Any other move of the control is followed (`autoUpdate`).
+  // While shown: Escape, a press elsewhere, a scroll that moves the control (`movedBy`), a move by layout that takes it
+  // out of the viewport. Any other move of the control is followed (`autoUpdate`).
   useEffect(() => {
     if (!shown) return undefined;
     const close = () => setOpenedBy(null);
@@ -306,18 +306,16 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
       const control = trigger.current;
       if (control && movedBy(event.target, control, settled, control.getBoundingClientRect())) close();
     };
-    // A move by layout, not by a scroll (a resize, content inserted above the control): followed (`autoUpdate`), unless
-    // it took the control out of the viewport, where the hint would stay pinned to the edge, away from it: closed.
-    // `true` when it closed.
+    // A move by layout, not by a scroll (a resize or a rotation of the window, content inserted above the control):
+    // followed (`autoUpdate`, which hears the window's and the visual viewport's `resize` too), unless it took the
+    // control out of the viewport, where the hint would stay pinned to the edge, away from it: closed. `true` when it
+    // closed.
     const closeIfOutOfView = (): boolean => {
       const rect = trigger.current?.getBoundingClientRect();
       const root = document.documentElement;
       const out = !rect || rect.bottom <= 0 || rect.top >= root.clientHeight || rect.right <= 0 || rect.left >= root.clientWidth;
       if (out) close();
       return out;
-    };
-    const onResize = () => {
-      closeIfOutOfView();
     };
     // Every move that does not close the hint places it again and becomes the spot the next scroll is checked against.
     // Not before the gesture is over (`settled` still null): the scroll that brings the control into view is not a move
@@ -340,7 +338,6 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
     document.addEventListener(TOOLTIP_OPEN_EVENT, close);
     document.addEventListener('pointerdown', onPress, true);
     window.addEventListener('scroll', onScroll, { capture: true, passive: true });
-    window.addEventListener('resize', onResize);
     return () => {
       clearTimeout(settle);
       stopFollowing?.();
@@ -349,7 +346,6 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
       announceHidden(owner);
       document.removeEventListener('pointerdown', onPress, true);
       window.removeEventListener('scroll', onScroll, { capture: true });
-      window.removeEventListener('resize', onResize);
     };
     // `place` reads refs only: the listeners depend on `shown` alone.
   }, [shown]);
