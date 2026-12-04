@@ -331,15 +331,12 @@ const LOCATION_FIELDS = ['Site name', 'Registry code', 'Street', 'City', 'Postal
 const CONTACT_FIELDS = ['Phone', 'Email'];
 const NOTES_FIELDS = ['Internal notes', 'Notes for the owner'];
 
-/**
- * One labelled text field per name. `closes`: the last one ends its section, so it takes no distance to a next
- * Field (`mb-0`, #729).
- */
-function TextFields({ names, closes = false }: { names: readonly string[]; closes?: boolean }) {
+/** One labelled text field per name (the last Field of a section takes no distance to a next one by itself, #729). */
+function TextFields({ names }: { names: readonly string[] }) {
   return (
     <>
-      {names.map((name, i) => (
-        <Field key={name} label={name} className={closes && i === names.length - 1 ? 'mb-0' : undefined}>
+      {names.map((name) => (
+        <Field key={name} label={name}>
           <Input />
         </Field>
       ))}
@@ -381,16 +378,16 @@ export const LongForm: Story = {
             }
           />
           <ObjectPageSection id="general" title="General">
-            <TextFields names={GENERAL_FIELDS} closes />
+            <TextFields names={GENERAL_FIELDS} />
           </ObjectPageSection>
           <ObjectPageSection id="location" title="Location">
             <TextFields names={LOCATION_FIELDS} />
             <ObjectPageSection id="contact" title="Contact details">
-              <TextFields names={CONTACT_FIELDS} closes />
+              <TextFields names={CONTACT_FIELDS} />
             </ObjectPageSection>
           </ObjectPageSection>
           <ObjectPageSection id="notes" title="Notes">
-            <TextFields names={NOTES_FIELDS} closes />
+            <TextFields names={NOTES_FIELDS} />
           </ObjectPageSection>
           <ObjectPageFooter visible={editing}>
             <Button variant="secondary" onClick={() => setEditing(false)}>

@@ -12,8 +12,6 @@ describe('helpProps', () => {
     expect(props.help).toBe('Help for billingAddress.city');
     expect(props.reserveMessageSpace).toBe(false);
     // The same bottom margin the Field gives itself with the reserved line, from the same token.
-    expect(props.style).toEqual({
-      marginBottom: 'var(--space-rop-field-gap)',
-    });
+    expect(props.className).toBe('mb-[var(--space-rop-field-gap)] last:mb-0');
   });
 });

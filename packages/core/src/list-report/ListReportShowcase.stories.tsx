@@ -104,8 +104,7 @@ function useIsMobile(): boolean {
 
 function NewForm({ kind }: { kind: 'dialog' | 'sheet' }) {
   const field = (
-    // The only Field of the panel body closes it: no distance to a next Field (`mb-0`).
-    <Field label="Employee name" className="mb-0">
+    <Field label="Employee name">
       <Input />
     </Field>
   );

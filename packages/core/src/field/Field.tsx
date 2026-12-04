@@ -67,7 +67,7 @@ export type FieldProps = Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'id'>
      * wrapped error still grows it). The error is shown right under the control, before the reason
      * and the help; with no error the reserved line stays under the last message. The Field also
      * carries the distance to what follows it (`--space-rop-field-gap`: stack Fields with no gap of
-     * your own). Set `false` for a Field that never shows an error (e.g. a search box) or sits
+     * your own), except as the last child of its container. Set `false` for a Field that never shows an error (e.g. a search box) or sits
      * inline: it then takes neither the error line nor the distance to the next Field.
      * @default true
      */
@@ -101,9 +101,11 @@ const MESSAGE_NEXT = 'mt-[var(--space-rop-field-message-gap)]';
 const ERROR_SLOT = 'min-h-[calc(var(--space-rop-field-message-offset)+var(--text-rop-caption--line-height))]';
 const RESERVED_UNDER_MESSAGES = 'pb-[calc(var(--space-rop-field-message-gap)+var(--text-rop-caption--line-height))]';
 // With the reserved room, the Field also carries the distance to what follows it
-// (`--space-rop-field-gap`, from its last message or reserved line). A margin on the root, outside its
-// box: a consumer `mb-*` (e.g. `mb-0` on the last Field of a card) wins through `cn`.
-const FIELD_GAP = 'mb-[var(--space-rop-field-gap)]';
+// (`--space-rop-field-gap`, from its last message or reserved line), as a margin on the root, outside
+// its box: a consumer `mb-*` wins through `cn`. The last child of its container takes no distance
+// (`:last-child`, nothing follows it there: the container's own padding closes it), so a card, a
+// section or a dialog body ending on a Field needs no `mb-0`. The reserved error line stays.
+const FIELD_GAP = 'mb-[var(--space-rop-field-gap)] last:mb-0';
 const LABEL_HIDDEN = 'sr-only';
 const LABEL = 'mb-2 text-rop-label text-rop-text [overflow-wrap:anywhere]';
 const KEYBOARD_INSET = '--rop-keyboard-inset';

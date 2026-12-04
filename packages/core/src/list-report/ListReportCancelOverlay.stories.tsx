@@ -56,8 +56,7 @@ const PAGE: CSSProperties = {
 
 function NewForm({ kind }: { kind: OverlayKind }) {
   const field = (
-    // The only Field of the panel body closes it: no distance to a next Field (`mb-0`).
-    <Field label="Record name" className="mb-0">
+    <Field label="Record name">
       <Input />
     </Field>
   );

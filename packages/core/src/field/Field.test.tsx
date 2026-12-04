@@ -594,8 +594,9 @@ describe('Field message area', () => {
       );
       const slot = container.querySelector('[data-field-error-slot]') as HTMLElement;
       const field = slot.parentElement as HTMLElement;
-      // One declared distance, with and without messages, as a margin of the Field.
-      expect(field).toHaveClass('mb-[var(--space-rop-field-gap)]');
+      // One declared distance, with and without messages, as a margin of the Field, dropped by the last child of a
+      // container (nothing follows it there).
+      expect(field).toHaveClass('mb-[var(--space-rop-field-gap)]', 'last:mb-0');
       expect(slot.className).not.toContain('mb-');
       unmount();
     }
@@ -618,7 +619,7 @@ describe('Field message area', () => {
     expect(field().className).not.toContain('mb-');
   });
 
-  it('declares the rhythm tokens: 8px offset, 2px between messages, 24px to the next field (#729)', () => {
+  it('declares the rhythm tokens: 8px offset, 2px between messages, 20px to the next field, a 44px step (#729)', () => {
     const rem = (name: string) => {
       const decl = new RegExp(`--space-rop-${name}:\\s*([\\d.]+)rem;`).exec(tokensCss);
       expect(decl, name).not.toBeNull();
@@ -626,11 +627,12 @@ describe('Field message area', () => {
     };
     expect(rem('field-message-offset')).toBe(8);
     expect(rem('field-message-gap')).toBe(2);
-    expect(rem('field-gap')).toBe(24);
+    expect(rem('field-gap')).toBe(20);
     // Every gap inside a field is smaller than the gap to the next one.
     expect(rem('field-message-offset')).toBeLessThan(rem('field-gap'));
-    // The step between two fields with no message: offset + one caption line (16px) + field gap.
-    expect(rem('field-message-offset') + 16 + rem('field-gap')).toBe(48);
+    // The step between two fields with no message stays 44px: offset + one caption line (16px) + field gap. The
+    // inside focus ring changes offset and gap together (4 + 16 + 24): this catches one changed without the other.
+    expect(rem('field-message-offset') + 16 + rem('field-gap')).toBe(44);
   });
 
   it('reserveMessageSpace={false} takes no room when there is no message', () => {

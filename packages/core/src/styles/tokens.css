@@ -97,17 +97,17 @@
   --icon-rop-xl: 32px;
 
   /* Form rhythm (#729). Under a Field's control its messages come in this order: error, state reason, help.
-     - field-message-offset: from the control to its first message (or to the reserved error line). 0.5rem
-       while the focus ring is drawn outside the control (it must not touch the message, #147); 0.25rem
-       once the ring is drawn inside it: changing this one value moves the step between fields to 44px.
+     - field-message-offset: from the control to its first message (or to the reserved error line).
      - field-message-gap: between two messages of the same field.
      - field-gap: from the last message, or the reserved error line, to the next field. The Field carries
-       it (a page stacks Fields with no gap of its own).
-     Step between two fields with no message: offset + one caption line + field-gap.
+       it (a page stacks Fields with no gap of its own); the last Field of its container does not.
+     The step between two fields with no message is offset + one caption line + field-gap = 44px, kept
+     constant: 8 + 16 + 20 while the focus ring is drawn outside the control (it must not touch the
+     message, #147); 4 + 16 + 24 once the ring is drawn inside it (change both values together).
      Not Tailwind spacing tokens: they generate no utility. */
   --space-rop-field-message-offset: 0.5rem;
   --space-rop-field-message-gap: 0.125rem;
-  --space-rop-field-gap: 1.5rem;
+  --space-rop-field-gap: 1.25rem;
 
   /* Radii */
   --radius-rop-sm: 0.25rem;
