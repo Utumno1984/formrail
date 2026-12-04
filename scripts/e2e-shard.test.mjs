@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   DOCS_CRAWL_WEIGHT,
@@ -7,6 +8,7 @@ import {
   groupTests,
   lineOf,
   serialFilesOf,
+  sourceReader,
   partition,
   planShard,
   verifyPartition,
@@ -208,7 +210,7 @@ describe("planShard", () => {
 
   it("the nine shards together run exactly the listed tests, each once", () => {
     const plans = Array.from({ length: 9 }, (_, i) =>
-      planShard(report, i + 1, 9),
+      planShard(report, i + 1, 9, { readSource: () => "" }),
     );
     expect(plans.reduce((n, p) => n + p.tests.length, 0)).toBe(all);
     const lines = plans.flatMap((p) => p.lines);
@@ -229,7 +231,9 @@ describe("planShard", () => {
         ]),
       ],
     };
-    expect(() => planShard(small, 3, 9)).toThrow(/has no test/);
+    expect(() => planShard(small, 3, 9, { readSource: () => "" })).toThrow(
+      /has no test/,
+    );
   });
 
   it("rejects a shard number outside 1..total", () => {
@@ -303,7 +307,9 @@ describe("collectTests weights and anonymous describes", () => {
     };
     const paths = collectTests(report).map((t) => t.titlePath.join(" / "));
     expect(paths.sort()).toEqual(["Named / deep", "inside"]);
-    expect(() => planShard(report, 1, 1)).not.toThrow();
+    expect(() =>
+      planShard(report, 1, 1, { readSource: () => "" }),
+    ).not.toThrow();
   });
 });
 
@@ -386,7 +392,9 @@ describe("groupTests", () => {
         ),
       ],
     };
-    expect(() => planShard(report, 1, 2)).not.toThrow();
+    expect(() =>
+      planShard(report, 1, 2, { readSource: () => "" }),
+    ).not.toThrow();
   });
   it("keeps every test of a serial file in one shard, with the summed weight", () => {
     const serial = Array.from({ length: 6 }, (_, i) =>
@@ -432,9 +440,9 @@ describe("planShard guards", () => {
       shards[0].pop();
       return shards;
     };
-    expect(() => planShard(report, 1, 9, { partitionFn: dropping })).toThrow(
-      /0 shards/,
-    );
+    expect(() =>
+      planShard(report, 1, 9, { readSource: () => "", partitionFn: dropping }),
+    ).toThrow(/0 shards/);
   });
   it("fails when the partition repeats a test in two shards", () => {
     const repeating = (tests, total) => {
@@ -442,9 +450,9 @@ describe("planShard guards", () => {
       shards[1].push(shards[0][0]);
       return shards;
     };
-    expect(() => planShard(report, 1, 9, { partitionFn: repeating })).toThrow(
-      /2 shards/,
-    );
+    expect(() =>
+      planShard(report, 1, 9, { readSource: () => "", partitionFn: repeating }),
+    ).toThrow(/2 shards/);
   });
   it("uses the source to keep a serial file in one shard", () => {
     const rep = {
@@ -469,5 +477,76 @@ describe("planShard guards", () => {
       planShard(rep, i + 1, 9, opts),
     ).filter((p) => p.tests.some((t) => t.file === "s.spec.ts"));
     expect(holding).toHaveLength(1);
+  });
+});
+
+describe("the default source reader (used by main)", () => {
+  const rootDir = fileURLToPath(new URL("../e2e", import.meta.url));
+  const serialSpec = "storybook-internal-visibility.spec.ts";
+  const withRoot = (suites) => ({ config: { rootDir }, suites });
+
+  it("keeps the real serial spec in one shard, reading it from disk", () => {
+    const rep = withRoot([
+      fileSuite(
+        serialSpec,
+        [],
+        [
+          describeSuite(
+            "S",
+            Array.from({ length: 12 }, (_, i) => spec(serialSpec, `t${i}`)),
+          ),
+        ],
+      ),
+      ...bigReport().suites,
+    ]);
+    // The synthetic files of bigReport are not on disk: only the real spec goes through the real reader.
+    const real = sourceReader(rep);
+    const readSource = (f) => (f === serialSpec ? real(f) : "");
+    expect(serialFilesOf(rep, readSource).has(serialSpec)).toBe(true);
+    const holding = Array.from({ length: 9 }, (_, i) =>
+      planShard(rep, i + 1, 9, { readSource }),
+    ).filter((p) => p.tests.some((t) => t.file === serialSpec));
+    expect(holding).toHaveLength(1);
+  });
+
+  it("fails loudly when the report cannot say where the sources are, or a source is missing", () => {
+    const rep = { suites: [fileSuite("a.spec.ts", [spec("a.spec.ts", "t")])] };
+    expect(() => planShard(rep, 1, 1)).toThrow(/rootDir/);
+    expect(() => planShard(withRoot(rep.suites), 1, 1)).toThrow(/ENOENT/);
+  });
+
+  it("main() plans through the default reader: the script does not pass its own", () => {
+    const source = read("scripts/e2e-shard.mjs");
+    const main = source.slice(source.indexOf("function main"));
+    expect(main).toMatch(
+      /planShard\(report, Number\(shardArg\), Number\(totalArg\)\)/,
+    );
+  });
+});
+
+describe("groupTests by project", () => {
+  it("does not group the same test of two projects (prefix grouping is per project)", () => {
+    const tests = [
+      mk("a.spec.ts", ["t"], 1, "chromium"),
+      mk("a.spec.ts", ["t"], 1, "firefox"),
+    ];
+    expect(groupTests(tests)).toHaveLength(2);
+  });
+});
+
+describe("serial detection patterns", () => {
+  const detects = (source) =>
+    serialFilesOf({ suites: [fileSuite("a.spec.ts", [])] }, () => source)
+      .size === 1;
+  it("recognises the usual spellings", () => {
+    expect(detects("test.describe.serial('x', () => {})")).toBe(true);
+    expect(detects("test.describe.configure({ mode: 'serial' })")).toBe(true);
+    expect(detects("configure({ mode : 'serial' })")).toBe(true);
+    expect(detects('configure({ "mode": "serial" })')).toBe(true);
+    expect(detects("configure({ mode: `serial` })")).toBe(true);
+  });
+  it("ignores parallel and default modes", () => {
+    expect(detects("configure({ mode: 'parallel' })")).toBe(false);
+    expect(detects("describe('serial things', () => {})")).toBe(false);
   });
 });

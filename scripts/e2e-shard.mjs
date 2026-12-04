@@ -150,7 +150,20 @@ export function partition(tests, total, serialFiles = new Set()) {
   return shards.map((s) => s.tests);
 }
 
-const SERIAL = /\.serial\b|mode:\s*["']serial["']/;
+/** Reads a spec file of the report from disk (its path is relative to `report.config.rootDir`). Fails loudly. */
+export function sourceReader(report) {
+  return (file) => {
+    const root = report.config?.rootDir;
+    if (!root)
+      throw new Error(
+        "the report has no config.rootDir: cannot read the spec sources",
+      );
+    return readFileSync(join(root, file), "utf8");
+  };
+}
+
+// A `serial` group defined in a helper that the spec imports is NOT detected: only the spec file itself is read.
+const SERIAL = /\.serial\b|\bmode\W*\s*:\s*[`"']serial/;
 
 /** The spec files of the report that declare a `serial` group (the JSON of `--list` does not expose the mode). */
 export function serialFilesOf(report, readSource) {
@@ -191,7 +204,7 @@ export function planShard(
   report,
   shard,
   total,
-  { readSource = () => "", partitionFn = partition } = {},
+  { readSource = sourceReader(report), partitionFn = partition } = {},
 ) {
   if (!Number.isInteger(total) || total < 1)
     throw new Error(`invalid shard total: ${total}`);
@@ -226,10 +239,7 @@ function main() {
     },
   );
   const report = JSON.parse(raw);
-  const plan = planShard(report, Number(shardArg), Number(totalArg), {
-    readSource: (file) =>
-      readFileSync(join(report.config.rootDir, file), "utf8"),
-  });
+  const plan = planShard(report, Number(shardArg), Number(totalArg));
   writeFileSync(out, `${plan.lines.join("\n")}\n`);
   console.log(
     `shard ${shardArg}/${totalArg}: ${plan.tests.length} of ${plan.total} tests -> ${out}`,
