@@ -6,8 +6,8 @@ import { expectPlayToPass } from './helpers/story';
 //   control -> first message (error, else reason / help)  8px   (--space-rop-field-message-offset, kept for the
 //                                                                outer focus ring, #147)
 //   message -> next message of the same field             2px   (--space-rop-field-message-gap)
-//   last message -> next label                            24px  (--space-rop-field-gap)
-//   control -> next label, no message                     48px  (offset + the reserved caption line + field gap)
+//   last message -> next label                            20px  (--space-rop-field-gap; 24px with the inside ring)
+//   control -> next label, no message                     44px  (offset + the reserved caption line + field gap)
 // Messages come in this order, in the DOM and on screen: error, state reason, help. With a reason or a help and
 // no error, the reserved error line (2 + 16px) stays under the last message, so a one-line error appearing or
 // going away moves nothing below the Field, also in a two-column row.
@@ -16,9 +16,10 @@ const WIDTHS = [320, 375, 768, 1024, 1280] as const;
 const LABEL_TO_CONTROL = 8;
 const MESSAGE_OFFSET = 8;
 const MESSAGE_GAP = 2;
-const FIELD_GAP = 24;
+const FIELD_GAP = 20;
 const CAPTION_LINE = 16;
 const STEP = MESSAGE_OFFSET + CAPTION_LINE + FIELD_GAP;
+const STEP_PX = 44;
 
 interface Box {
   top: number;
@@ -94,7 +95,7 @@ for (const width of WIDTHS) {
   test.describe(`#729 field rhythm at ${width}px`, () => {
     test.use({ viewport: { width, height: 900 } });
 
-    test('one-line errors: 8px label, error first 8px under the control, 2px between messages, 24px to the next field', async ({
+    test('one-line errors: 8px label, error first 8px under the control, 2px between messages, 20px to the next field', async ({
       page,
     }) => {
       await expectPlayToPass(page, STORY);
@@ -172,18 +173,42 @@ test('the message appears with no layout animation', async ({ page }) => {
   expect(motion).toEqual({ anim: 'none', dur: '0s', slotAnim: 'none', slotDur: '0s' });
 });
 
-test('the three rhythm tokens drive the layout: an offset of 0.25rem (inside focus ring) gives a 44px step', async ({ page }) => {
+test('the step stays 44px when the inside focus ring changes the offset and the gap: 8 + 20 -> 4 + 24', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 900 });
   await expectPlayToPass(page, STORY);
-  const step = async () => {
+  expect(STEP).toBe(STEP_PX);
+  const measure = async () => {
     const fields = await boxes(page);
     const full = fields.find((f) => f.key === 'sf-fullName')!;
     const email = fields.find((f) => f.key === 'sf-email')!;
+    const phone = fields.find((f) => f.key === 'sf-phone')!;
     const err = email.messages.find((m) => m.kind === 'error')!;
-    return { step: email.labelTop - full.controlBottom, offset: err.top - email.controlBottom };
+    const save = (await page.getByRole('button', { name: 'Save' }).boundingBox())!;
+    return {
+      step: Math.round(email.labelTop - full.controlBottom),
+      offset: Math.round(err.top - email.controlBottom),
+      afterMessage: Math.round(save.y - phone.messages[phone.messages.length - 1]!.bottom),
+    };
   };
-  expect(await step()).toEqual({ step: expect.closeTo(STEP, 0), offset: expect.closeTo(MESSAGE_OFFSET, 0) });
-  // The change planned with the inside focus ring: one value.
-  await page.addStyleTag({ content: ':root { --space-rop-field-message-offset: 0.25rem; }' });
-  expect(await step()).toEqual({ step: expect.closeTo(44, 0), offset: expect.closeTo(4, 0) });
+  expect(await measure()).toEqual({ step: STEP_PX, offset: 8, afterMessage: 20 });
+  // The change planned with the inside focus ring: offset 8 -> 4 and gap 20 -> 24, the step unchanged.
+  await page.addStyleTag({ content: ':root { --space-rop-field-message-offset: 0.25rem; --space-rop-field-gap: 1.5rem; }' });
+  expect(await measure()).toEqual({ step: STEP_PX, offset: 4, afterMessage: 24 });
+});
+
+test('the last Field of its container takes no distance; the others keep it (no manual mb-0)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expectPlayToPass(page, 'showcase-record-editing--customer-record-open');
+  const margins = await page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>('[data-state]'))
+      // Fields that carry the field gap (not the `reserveMessageSpace={false}` ones).
+      .filter((f) => f.querySelector(':scope > label') && f.className.includes('--space-rop-field-gap'))
+      .map((f) => ({ last: f.parentElement!.lastElementChild === f, mb: parseFloat(getComputedStyle(f).marginBottom) })),
+  );
+  const last = margins.filter((m) => m.last);
+  const others = margins.filter((m) => !m.last);
+  expect(last.length).toBeGreaterThan(0);
+  expect(others.length).toBeGreaterThan(0);
+  for (const m of last) expect(m.mb).toBe(0);
+  for (const m of others) expect(m.mb).toBe(FIELD_GAP);
 });
