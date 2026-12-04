@@ -481,6 +481,28 @@ describe('FileUpload: forced / locked / disabled', () => {
     expect(zoneOf(container)).toHaveAttribute('data-readonly', 'true');
   });
 
+  it.each([false, 'false'] as const)('aria-invalid={%j} is not invalid: no data-invalid, alone or in a Field with no error (#729)', (value) => {
+    const { container, rerender } = render(<FileUpload aria-label="Docs" aria-invalid={value} />);
+    expect(zoneOf(container)).not.toHaveAttribute('data-invalid');
+    rerender(
+      <Field label="Docs">
+        <FileUpload aria-invalid={value} />
+      </Field>,
+    );
+    expect(zoneOf(container)).not.toHaveAttribute('data-invalid');
+  });
+
+  it.each([true, 'true', 'grammar', 'spelling'] as const)('aria-invalid={%j} is invalid: data-invalid, alone or in a Field with no error (#729)', (value) => {
+    const { container, rerender } = render(<FileUpload aria-label="Docs" aria-invalid={value} />);
+    expect(zoneOf(container)).toHaveAttribute('data-invalid', 'true');
+    rerender(
+      <Field label="Docs">
+        <FileUpload aria-invalid={value} />
+      </Field>,
+    );
+    expect(zoneOf(container)).toHaveAttribute('data-invalid', 'true');
+  });
+
   it('default and disabled Field states have no read-only styling', () => {
     const { container, rerender } = render(
       <Field label="Docs">
