@@ -1,5 +1,52 @@
 # @formrail/pro
 
+## 0.3.0
+
+### Minor Changes
+
+- dcdc16b: `RebaseNotice` now says which fields the server changed ("Price and Stock were updated.") instead of only counting them. Up to three fields are named in the sentence (new `labels.appliedFields`); beyond three the notice shows the count and a list of the fields with the value before and after, closed until opened (new `labels.appliedList`, `labels.appliedBefore`, `labels.appliedAfter`). The list is capped at `min(--rop-pro-rebase-applied-max-height, 40dvh)` (20rem by default, about 4 to 5 rows), whatever the number of fields, and, when the content is taller, the list height is moved down to the middle of a row (never above the cap, whatever the row height or the viewport; the one exception is a first row that is itself taller than the cap, which has nothing to cut in half, so the cap stays): a few pixels of a row are never the only sign of a cut. The list notices a cap that goes up or down at run time, rows that change height without a text change (a style, a font, a gap) and a narrower container. A list that fits is not affected. Only when it really overflows does it scroll on its own, with a fade at the bottom that covers only the cut row (`--rop-pro-rebase-applied-fade` overrides its measured height; 4.5rem when the cut cannot be moved to the middle of a row), while rows are hidden, so every whole row stays at full contrast; it is a tab stop only while it scrolls or while it holds the focus. `0` without a unit invalidates the fade mask (write `0px`), and `none` is not valid inside the cap's `min()` (use a large value such as `1000rem` to lift it). Replacing `labels.applied` alone keeps the old counting text. The `ChangeSummary` added / removed / changed badges now use the tokens and tones of `StatusBadge` (the tone at 10% on the surface, the dark text token, a contour and an icon in the tone; "changed" uses the info tone).
+  
+  Theming note: the "Changed" badge now follows `--color-rop-info`, no longer `--color-rop-primary`; redefine `--color-rop-info` to recolour it. A redefined tone token must keep at least 3:1 against the surface and against its own tint (icon and contour), and the text stays the dark text token.
+  
+  `RebaseNotice` grows by about 1.2 kB gzip for the field list, the measured cut, the observers and the fade; its bundle budget baseline was updated accordingly.
+
+### Patch Changes
+
+- 0b41c7e: Browser support policy: the README of `@formrail/core` gains a "Browser support" section (Baseline Widely
+  available for everything a component needs, newer features only as progressive enhancements). The inline SVG of
+  the built-in icons and of the Checkbox, Calendar, Pagination, Tabs, DatePicker and ChangeSummary is
+  written in its optimised form (same geometry, shorter path data); nothing renders differently. The compiled
+  `styles.css` of both packages is unchanged.
+- a170316: Public links moved to the custom domain: `homepage` is now `https://formrail.dev/storybook/` (Pro: `https://formrail.dev/pro/`), and the README links to the documentation point to `https://formrail.dev/`. The old project-site addresses keep redirecting.
+- ba116c5: The commercial license terms are published: `LICENSE` now holds the Formrail Pro license terms (one license per developer, 12 months of updates, the versions received stay usable) instead of "to be defined", and the same text is on https://formrail.dev/license/.
+- 792a087: The Pro package is ready for GitHub Packages: the README has the "Install (licensed teams)" steps (`.npmrc`, token from an environment variable, npm alias, `@formrail/core` pinned to the exact version the Pro asks for) and the description no longer mentions a private npm org. Nothing is published yet.
+- ce0afa6: Development diagnostics no longer ship in production bundles. Every diagnostic is now guarded by an inline `process.env.NODE_ENV !== 'production'` check that contains its text, so esbuild and Vite drop the branch and the strings: a consumer's production bundle has no `[formrail]` message (it was about 17 for the three AppShell exports alone).
+  
+  Behaviour changes in production builds (`NODE_ENV=production`); development and test builds are unchanged:
+  
+  - `<Icon>` with a child that is not an `<svg>`, and `<Select>` with duplicate option values, no longer print their warning (they had no guard at all). The documented behaviour is the same: `<Icon>` still renders nothing, `<Select>` still keeps the first of each duplicate.
+  - Invariant errors (`<MenuItem>` outside `<Menu>`, `useToast()` outside `<ToastProvider>`, `useFieldControl()` outside `<Field>`, and the other misuse errors) are still thrown, but their message loses the `[formrail] ` prefix. Do not match on that prefix in production code.
+  
+  The bundle budget now measures the production bundle, with baselines regenerated (every entry is lighter than, or within a few bytes of, the same measurement taken on the previous code).
+  
+  The package now relies on the consumer's bundler (or an environment that defines `process`) to replace `process.env.NODE_ENV`, as React does. Without a bundler or a `process` global, loading the package in a plain browser module is no longer supported.
+- Updated dependencies [0b41c7e]
+- Updated dependencies [10a9d87]
+- Updated dependencies [c08bdfc]
+- Updated dependencies [f3d013a]
+- Updated dependencies [fd49a2e]
+- Updated dependencies [a170316]
+- Updated dependencies [5b3e009]
+- Updated dependencies [e24d77f]
+- Updated dependencies [5c8b386]
+- Updated dependencies [ad5a5d8]
+- Updated dependencies [6432d21]
+- Updated dependencies [f00110a]
+- Updated dependencies [0fa07b5]
+- Updated dependencies [46e98e9]
+- Updated dependencies [ce0afa6]
+  - @formrail/core@0.3.0
+
 ## 0.2.0
 
 ### Minor Changes
