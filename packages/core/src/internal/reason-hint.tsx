@@ -1,13 +1,17 @@
 // Internal: the hint that shows the `disabledReason` of an unavailable control (Button, TabsTrigger, the trigger of an
 // AccordionItem, an inline List Report row action). Deliberately not the public `Tooltip`: that one wraps Radix's
 // tooltip, about 20 kB min+gzip, which every entry using `Button` would pay even with no reason. This one, with the
-// reason's description, adds about 2.1 kB min+gzip to the `Button` entry (measured by the bundle budget):
+// reason's description and floating-ui's `autoUpdate` (shared with every Radix popper-based overlay of the library),
+// adds about 4.8 kB min+gzip to the `Button` entry (measured by the bundle budget):
 // - the native `popover` attribute (`manual`) puts the hint in the top layer, above every stacking context. Where
 //   `showPopover` is missing (it is not yet Baseline Widely available, spec §1.13.6), the same element is a plain
 //   `position: fixed` box on the `tooltip` level of the z-index scale, mounted at the end of `<body>`: the fallback
 //   works on its own, the top layer only adds to it;
 // - a minimal placement in JS: above the control, below when there is no room above, kept inside the viewport; or,
-//   where the caller asks for it (`preferredSide`), beside a box on its inline-start side;
+//   where the caller asks for it (`preferredSide`), beside a box on its inline-start side. While shown it follows the
+//   control with floating-ui's `autoUpdate`, the one the public `Tooltip` uses (through Radix): a scroll or a resize of
+//   an ancestor, a resize of the control or of the hint, and a layout shift that moves the control with no scroll
+//   (content inserted above it) place it again;
 // - one tooltip-like overlay at a time with the public `Tooltip` (`tooltip-coordination`): a hint that shows closes the
 //   tooltip or the other hint shown, and closes when one of them shows; the pointer moving from one to the other opens
 //   the next at once, as between two of Radix's tooltips.
@@ -15,8 +19,9 @@
 // The behaviour is the reason's tooltip one: shown on hover (a fine pointer resting on the control), on keyboard focus
 // and on a tap, never at mount nor on a focus moved by a script; hidden on Escape (only the hint: a dialog around it
 // stays open), on blur, when the pointer leaves the control and the hint, on a press elsewhere, and when a scroll moves
-// the control (see `movedBy`). No motion: it appears and goes at once, like the public `Tooltip`. The control
-// describes itself with the same text (`aria-describedby` on a permanent hidden node), so the hint is never referenced.
+// the control (see `movedBy`; a move with no scroll is followed instead). No motion: it appears and goes at once, like
+// the public `Tooltip`. The control describes itself with the same text (`aria-describedby` on a permanent hidden
+// node), so the hint is never referenced.
 import {
   forwardRef,
   useEffect,
@@ -31,6 +36,7 @@ import {
   type ReactElement,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { autoUpdate } from '@floating-ui/dom';
 import { Slot } from '@radix-ui/react-slot';
 import { overlayLayer } from '../overlay/layers';
 import { cn } from '../utils/cn';
@@ -264,7 +270,8 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
     place();
   });
 
-  // While shown: Escape, a press elsewhere, a scroll that moves the control (`movedBy`); a resize places it again.
+  // While shown: Escape, a press elsewhere, a scroll that moves the control (`movedBy`), a resize that takes it out of
+  // the viewport. Any other move of the control is followed (`autoUpdate`).
   useEffect(() => {
     if (!shown) return undefined;
     const close = () => setOpenedBy(null);
@@ -293,22 +300,33 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
       if (rect) settled = { top: rect.top, left: rect.left };
       place();
     }, 0);
+    // Listened to on the window in the capture phase: it runs before `autoUpdate`'s own listener on the scroller (or
+    // on the window, in the bubble phase), so the move is checked against the spot of the latest placement.
     const onScroll = (event: Event) => {
       const control = trigger.current;
-      if (!control) return;
-      if (movedBy(event.target, control, settled, control.getBoundingClientRect())) close();
-      else place();
+      if (control && movedBy(event.target, control, settled, control.getBoundingClientRect())) close();
     };
-    // A resize moves the control by layout, not by a scroll: placed again, from its new spot, unless it left the viewport.
+    // A resize moves the control by layout, not by a scroll: followed (`autoUpdate`), unless it left the viewport.
     const onResize = () => {
       const rect = trigger.current?.getBoundingClientRect();
       const root = document.documentElement;
       if (!rect || rect.bottom <= 0 || rect.top >= root.clientHeight || rect.right <= 0 || rect.left >= root.clientWidth) close();
-      else {
-        if (settled) settled = { top: rect.top, left: rect.left };
-        place();
-      }
     };
+    // Every move that does not close the hint places it again and becomes the spot the next scroll is checked against.
+    // Not before the gesture is over (`settled` still null): the scroll that brings the control into view is not a move
+    // away from it. A scroll that moves the control closes the hint first (`onScroll`, in the capture phase).
+    const control = trigger.current;
+    const el = hint.current;
+    const stopFollowing =
+      control && el
+        ? autoUpdate(control, el, () => {
+            if (settled) {
+              const rect = control.getBoundingClientRect();
+              settled = { top: rect.top, left: rect.left };
+            }
+            place();
+          })
+        : undefined;
     window.addEventListener('keydown', onKeyDown, true);
     document.addEventListener(TOOLTIP_OPEN_EVENT, close);
     document.addEventListener('pointerdown', onPress, true);
@@ -316,6 +334,7 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
     window.addEventListener('resize', onResize);
     return () => {
       clearTimeout(settle);
+      stopFollowing?.();
       window.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener(TOOLTIP_OPEN_EVENT, close);
       announceHidden(owner);

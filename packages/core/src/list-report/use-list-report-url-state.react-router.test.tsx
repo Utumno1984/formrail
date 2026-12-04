@@ -112,6 +112,9 @@ describe('core package.json', () => {
     const runtime = [...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.peerDependencies ?? {})];
     expect(runtime.filter((name) => /router/i.test(name))).toEqual([]);
     expect(Object.keys(pkg.dependencies ?? {}).sort()).toEqual([
+      // #775: the reason hint follows its control with `autoUpdate`, as the Radix-based `Tooltip` does (already
+      // installed through Radix's popper; declared because the hint imports it directly).
+      '@floating-ui/dom',
       '@radix-ui/react-accordion',
       '@radix-ui/react-collapsible',
       '@radix-ui/react-dialog',

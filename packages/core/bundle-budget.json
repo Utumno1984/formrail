@@ -15,8 +15,8 @@
       "limit": 19470
     },
     "AccordionTrigger": {
-      "baseline": 19895,
-      "limit": 21885
+      "baseline": 22451,
+      "limit": 24697
     },
     "AppLauncher": {
       "baseline": 35854,
@@ -43,12 +43,12 @@
       "limit": 36387
     },
     "AppShellNavTrigger": {
-      "baseline": 32901,
-      "limit": 36192
+      "baseline": 35600,
+      "limit": 39160
     },
     "AppSwitcher": {
-      "baseline": 54449,
-      "limit": 59894
+      "baseline": 55106,
+      "limit": 60617
     },
     "Avatar": {
       "baseline": 11918,
@@ -71,12 +71,12 @@
       "limit": 35286
     },
     "Button": {
-      "baseline": 15603,
-      "limit": 17164
+      "baseline": 18314,
+      "limit": 20146
     },
     "Calendar": {
-      "baseline": 20405,
-      "limit": 22446
+      "baseline": 23065,
+      "limit": 25372
     },
     "Card": {
       "baseline": 11195,
@@ -123,12 +123,12 @@
       "limit": 43087
     },
     "ConfirmDialog": {
-      "baseline": 32315,
-      "limit": 35547
+      "baseline": 35055,
+      "limit": 38561
     },
     "DatePicker": {
-      "baseline": 45765,
-      "limit": 50342
+      "baseline": 46437,
+      "limit": 51081
     },
     "DescriptionList": {
       "baseline": 11111,
@@ -151,8 +151,8 @@
       "limit": 12385
     },
     "DialogClose": {
-      "baseline": 17794,
-      "limit": 19574
+      "baseline": 20490,
+      "limit": 22540
     },
     "DialogContent": {
       "baseline": 25630,
@@ -191,8 +191,8 @@
       "limit": 13185
     },
     "FileUpload": {
-      "baseline": 37865,
-      "limit": 41652
+      "baseline": 38609,
+      "limit": 42470
     },
     "Icon": {
       "baseline": 11327,
@@ -203,16 +203,16 @@
       "limit": 12416
     },
     "ListReport": {
-      "baseline": 64047,
-      "limit": 70452
+      "baseline": 64840,
+      "limit": 71324
     },
     "ListReportFilterBar": {
-      "baseline": 18972,
-      "limit": 20870
+      "baseline": 21687,
+      "limit": 23856
     },
     "ListReportTable": {
-      "baseline": 60109,
-      "limit": 66120
+      "baseline": 60856,
+      "limit": 66942
     },
     "Menu": {
       "baseline": 8476,
@@ -247,8 +247,8 @@
       "limit": 8577
     },
     "MessageStrip": {
-      "baseline": 16529,
-      "limit": 18182
+      "baseline": 19265,
+      "limit": 21192
     },
     "MultiSelect": {
       "baseline": 43541,
@@ -263,8 +263,8 @@
       "limit": 16834
     },
     "ObjectPageFooter": {
-      "baseline": 47312,
-      "limit": 52044
+      "baseline": 49453,
+      "limit": 54399
     },
     "ObjectPageHeader": {
       "baseline": 11709,
@@ -275,8 +275,8 @@
       "limit": 13040
     },
     "Pagination": {
-      "baseline": 16920,
-      "limit": 18612
+      "baseline": 19607,
+      "limit": 21568
     },
     "ProgressBar": {
       "baseline": 11574,
@@ -303,8 +303,8 @@
       "limit": 12385
     },
     "SheetClose": {
-      "baseline": 17794,
-      "limit": 19574
+      "baseline": 20490,
+      "limit": 22540
     },
     "SheetContent": {
       "baseline": 26719,
@@ -359,8 +359,8 @@
       "limit": 22278
     },
     "TabsTrigger": {
-      "baseline": 20523,
-      "limit": 22576
+      "baseline": 23109,
+      "limit": 25420
     },
     "Text": {
       "baseline": 11024,
@@ -375,8 +375,8 @@
       "limit": 12075
     },
     "ToastProvider": {
-      "baseline": 19545,
-      "limit": 21500
+      "baseline": 22191,
+      "limit": 24411
     },
     "Tooltip": {
       "baseline": 31579,
@@ -415,12 +415,12 @@
       "limit": 2051
     },
     "useConfirmDialog": {
-      "baseline": 32544,
-      "limit": 35799
+      "baseline": 35293,
+      "limit": 38823
     },
     "useDirtyGuard": {
-      "baseline": 32649,
-      "limit": 35914
+      "baseline": 35285,
+      "limit": 38814
     },
     "useFieldControl": {
       "baseline": 178,
