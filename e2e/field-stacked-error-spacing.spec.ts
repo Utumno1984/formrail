@@ -7,8 +7,8 @@ import { gotoStory } from './helpers/story';
 // strictly smaller than the gap BETWEEN fields (16px in the story column), so proximity grouping
 // attributes the stacked messages to their own field. No spacing change was needed.
 // #729: the Field now carries the distance to the next field (`--space-rop-field-gap`, 20px) and the story
-// sets no gap of its own. The messages come in a new order: the error right under the control (8px), then
-// the help (2px), then 20px to the next field. Still: every gap inside the field is strictly smaller than
+// sets no gap of its own: the help 8px under the control, the error 2px under the help, then 20px to the
+// next field. Still: every gap inside the field is strictly smaller than
 // the gap to the next field.
 const VIEWPORTS = [
   ['desktop', { width: 1280, height: 800 }],
@@ -30,16 +30,16 @@ for (const [name, size] of VIEWPORTS) {
         const err = (f.querySelector('[id$="-error"]') as HTMLElement).getBoundingClientRect();
         const next = (f.nextElementSibling as HTMLElement).getBoundingClientRect();
         return {
-          controlToError: err.top - box.bottom,
-          errorToHelp: help.top - err.bottom,
-          helpToNextField: next.top - help.bottom,
+          controlToHelp: help.top - box.bottom,
+          helpToError: err.top - help.bottom,
+          errorToNextField: next.top - err.bottom,
         };
       });
-      expect(r.controlToError).toBeCloseTo(8, 0);
-      expect(r.errorToHelp).toBeCloseTo(2, 0);
-      expect(r.helpToNextField).toBeCloseTo(20, 0);
-      expect(r.errorToHelp).toBeLessThan(r.helpToNextField);
-      expect(r.controlToError).toBeLessThan(r.helpToNextField);
+      expect(r.controlToHelp).toBeCloseTo(8, 0);
+      expect(r.helpToError).toBeCloseTo(2, 0);
+      expect(r.errorToNextField).toBeCloseTo(20, 0);
+      expect(r.helpToError).toBeLessThan(r.errorToNextField);
+      expect(r.controlToHelp).toBeLessThan(r.errorToNextField);
     });
   });
 }

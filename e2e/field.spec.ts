@@ -155,7 +155,7 @@ test.describe('Forms/Field: reserved message space', () => {
     const lineHeight = await message.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
     expect(lineHeight).toBeGreaterThan(0);
     const after = await metrics(page);
-    // #729: the Field (with a help) reserved one caption line and the message gap under its help; the error takes that
+    // #729: the Field (with a help) reserves the message gap and one caption line after its help; the error takes that
     // room and only its lines beyond the first one move the next field.
     expect(after.secondTop - before.secondTop).toBe(box.height - lineHeight);
   });

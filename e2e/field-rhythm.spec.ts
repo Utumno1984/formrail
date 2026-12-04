@@ -3,14 +3,14 @@ import { expectPlayToPass } from './helpers/story';
 
 // #729: the Field rhythm, measured on `Forms/Field` "Stacked fields with errors" with real bounding boxes:
 //   label -> control                                      8px
-//   control -> first message (error, else reason / help)  8px   (--space-rop-field-message-offset, kept for the
+//   control -> first message (reason, help or error)      8px   (--space-rop-field-message-offset, kept for the
 //                                                                outer focus ring, #147)
 //   message -> next message of the same field             2px   (--space-rop-field-message-gap)
 //   last message -> next label                            20px  (--space-rop-field-gap; 24px with the inside ring)
 //   control -> next label, no message                     44px  (offset + the reserved caption line + field gap)
-// Messages come in this order, in the DOM and on screen: error, state reason, help. With a reason or a help and
-// no error, the reserved error line (2 + 16px) stays under the last message, so a one-line error appearing or
-// going away moves nothing below the Field, also in a two-column row.
+// Messages come in this order, in the DOM and on screen: state reason, help, error. Reason and help keep their
+// place; the error slot is last and reserves its margin and one line, so a one-line error appearing or going
+// away moves nothing, also in a two-column row.
 const STORY = 'forms-field--stacked-fields-with-errors';
 const WIDTHS = [320, 375, 768, 1024, 1280] as const;
 const LABEL_TO_CONTROL = 8;
@@ -72,10 +72,10 @@ function stacked(fields: FieldBoxes[]): [FieldBoxes, FieldBoxes][] {
   return order.slice(0, -1).map((k, i) => [byKey.get(k)!, byKey.get(order[i + 1]!)!]);
 }
 
-/** The messages of a field: error first, 8px under the control, then 2px apart. */
+/** The messages of a field: reason, help, error; the first 8px under the control, then 2px apart. */
 function expectMessageOrderAndSpacing(f: FieldBoxes) {
   const kinds = f.messages.map((m) => m.kind);
-  expect(kinds, f.key).toEqual(['error', 'reason', 'help'].filter((k) => kinds.includes(k)));
+  expect(kinds, f.key).toEqual(['reason', 'help', 'error'].filter((k) => kinds.includes(k)));
   let prev = f.controlBottom;
   for (const [i, m] of f.messages.entries()) {
     expect(m.top - prev, `${f.key} ${m.kind}`).toBeCloseTo(i === 0 ? MESSAGE_OFFSET : MESSAGE_GAP, 0);
@@ -95,7 +95,7 @@ for (const width of WIDTHS) {
   test.describe(`#729 field rhythm at ${width}px`, () => {
     test.use({ viewport: { width, height: 900 } });
 
-    test('one-line errors: 8px label, error first 8px under the control, 2px between messages, 20px to the next field', async ({
+    test('one-line errors: 8px label, 8px to the first message, 2px between messages, 20px to the next field', async ({
       page,
     }) => {
       await expectPlayToPass(page, STORY);
@@ -110,7 +110,7 @@ for (const width of WIDTHS) {
         for (const m of f.messages) expect(m.lines, `${f.key} ${m.kind}`).toBe(1);
         if (!last) expect(next.labelTop - f.controlBottom, `${f.key} -> ${next.key}`).toBeCloseTo(STEP, 0);
         else if (hasError) expect(next.labelTop - last.bottom, `${f.key} -> ${next.key}`).toBeCloseTo(FIELD_GAP, 0);
-        // A reason or a help and no error: the reserved error line stays under the last message.
+        // A reason or a help and no error: the reserved error line (2 + 16px) after the last message.
         else expect(next.labelTop - last.bottom, `${f.key} -> ${next.key}`).toBeCloseTo(MESSAGE_GAP + CAPTION_LINE + FIELD_GAP, 0);
         // A message is always closer to its own control than to the next label.
         if (last) expect(f.messages[0]!.top - f.controlBottom).toBeLessThan(next.labelTop - last.bottom);
@@ -119,7 +119,7 @@ for (const width of WIDTHS) {
       // error, reason and help.
       expect(fields.filter((f) => f.messages.some((m) => m.kind === 'error')).length).toBeGreaterThan(0);
       expect(fields.filter((f) => f.messages.length === 0).length).toBeGreaterThan(0);
-      expect(fields.some((f) => f.messages.map((m) => m.kind).join() === 'error,reason,help')).toBe(true);
+      expect(fields.some((f) => f.messages.map((m) => m.kind).join() === 'reason,help,error')).toBe(true);
     });
 
     test('a one-line error appearing or going away moves nothing below it, also in the other column', async ({ page }) => {
@@ -144,7 +144,7 @@ for (const width of WIDTHS) {
       expect(await city.boundingBox()).toEqual(cityBox);
     });
 
-    test('errors that wrap: the field grows, the error stays first and closer to its control, nothing is cut', async ({ page }) => {
+    test('errors that wrap: the field grows, the messages keep their order and spacing, nothing is cut', async ({ page }) => {
       await expectPlayToPass(page, STORY, 'errorLength:two+lines');
       const fields = await boxes(page);
       for (const f of fields) expectMessageOrderAndSpacing(f);
@@ -157,7 +157,7 @@ for (const width of WIDTHS) {
       // The full text is the control's description (not only visible).
       const email = page.getByRole('textbox', { name: 'Email' });
       await expect(email).toHaveAccessibleDescription(
-        'Enter an email address that can receive messages, for example name@example.com. The confirmation is sent here.',
+        'The confirmation is sent here. Enter an email address that can receive messages, for example name@example.com.',
       );
     });
   });
@@ -182,11 +182,13 @@ test('the step stays 44px when the inside focus ring changes the offset and the 
     const full = fields.find((f) => f.key === 'sf-fullName')!;
     const email = fields.find((f) => f.key === 'sf-email')!;
     const phone = fields.find((f) => f.key === 'sf-phone')!;
-    const err = email.messages.find((m) => m.kind === 'error')!;
+    // Phone has no help: its error is its first message.
+    expect(phone.messages.map((m) => m.kind)).toEqual(['error']);
+    const err = phone.messages[0]!;
     const save = (await page.getByRole('button', { name: 'Save' }).boundingBox())!;
     return {
       step: Math.round(email.labelTop - full.controlBottom),
-      offset: Math.round(err.top - email.controlBottom),
+      offset: Math.round(err.top - phone.controlBottom),
       afterMessage: Math.round(save.y - phone.messages[phone.messages.length - 1]!.bottom),
     };
   };

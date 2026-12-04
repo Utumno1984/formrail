@@ -215,8 +215,7 @@ test.describe('blocked fields (forced / locked / disabled) are validated like th
     await save(page).click();
     await expect(supplier(page)).toHaveAttribute('aria-invalid', 'true');
     await expect(page.getByText('Supplier is required.')).toBeVisible();
-    // #729: the error first, then the reason (the order they are shown in).
-    await expect(supplier(page)).toHaveAccessibleDescription(/Supplier is required\..*Set by a business rule\./);
+    await expect(supplier(page)).toHaveAccessibleDescription(/Set by a business rule\..*Supplier is required\./);
     await expect(status(page)).toHaveText('Error: 4 invalid fields');
     await expect(supplier(page)).toBeFocused();
     await expect(supplier(page)).toHaveAttribute('readonly', '');
