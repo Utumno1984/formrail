@@ -4,7 +4,9 @@ import {
   DOCS_CRAWL_WEIGHT,
   DOCS_WEIGHT,
   collectTests,
+  groupTests,
   lineOf,
+  serialFilesOf,
   partition,
   planShard,
   verifyPartition,
@@ -259,5 +261,213 @@ describe("the CI workflow keeps its defences", () => {
     expect(ci).toMatch(
       /test "\$\{\{ needs\.e2e-shard\.result \}\}" = "success"/,
     );
+  });
+});
+
+const mk = (file, titlePath, weight = 1, project = "chromium") => ({
+  project,
+  file,
+  titlePath,
+  weight,
+});
+
+describe("collectTests weights and anonymous describes", () => {
+  it("weights a (pages i/N) spec inside a describe as a page crawl", () => {
+    const report = {
+      suites: [
+        fileSuite(
+          "docs-x.spec.ts",
+          [],
+          [describeSuite("Docs", [spec("docs-x.spec.ts", "all (pages 3/8)")])],
+        ),
+      ],
+    };
+    expect(collectTests(report)[0].weight).toBe(DOCS_CRAWL_WEIGHT);
+  });
+  it("leaves the empty title of an anonymous describe out of the title path", () => {
+    const report = {
+      suites: [
+        fileSuite(
+          "a.spec.ts",
+          [],
+          [
+            describeSuite("", [spec("a.spec.ts", "inside")]),
+            describeSuite(
+              "Named",
+              [],
+              [describeSuite("", [spec("a.spec.ts", "deep")])],
+            ),
+          ],
+        ),
+      ],
+    };
+    const paths = collectTests(report).map((t) => t.titlePath.join(" / "));
+    expect(paths.sort()).toEqual(["Named / deep", "inside"]);
+    expect(() => planShard(report, 1, 1)).not.toThrow();
+  });
+});
+
+describe("partition order", () => {
+  it("puts the heaviest tests first: nine heavy tests land one per shard", () => {
+    const tests = [
+      ...Array.from({ length: 30 }, (_, i) =>
+        mk("a.spec.ts", [`light ${i}`], 1),
+      ),
+      ...Array.from({ length: 9 }, (_, i) =>
+        mk("b.spec.ts", [`heavy ${i}`], 30),
+      ),
+    ];
+    const shards = partition(tests, 9);
+    for (const shard of shards)
+      expect(shard.filter((t) => t.weight === 30)).toHaveLength(1);
+  });
+});
+
+describe("partition order, uneven weights", () => {
+  it("deals the heaviest first: weights 5,4,3,3,3 on two shards never exceed 10", () => {
+    const tests = [3, 3, 3, 4, 5].map((w, i) => mk("a.spec.ts", [`t${i}`], w));
+    const loads = partition(tests, 2).map((s) =>
+      s.reduce((n, t) => n + t.weight, 0),
+    );
+    expect(Math.max(...loads)).toBe(10);
+    expect(Math.min(...loads)).toBe(8);
+  });
+});
+
+describe("weightOf anchoring", () => {
+  it("weights only files whose own name starts with docs-", () => {
+    expect(weightOf("foo-docs-x.spec.ts", "t")).toBe(1);
+    expect(weightOf("sub/docs-x.spec.ts", "t")).toBe(DOCS_WEIGHT);
+  });
+});
+
+describe("lineOf guards", () => {
+  const base = { project: "chromium", file: "a.spec.ts", titlePath: ["t"] };
+  it("refuses an empty title and a title with a line break", () => {
+    expect(() => lineOf({ ...base, titlePath: [""] })).toThrow(
+      /cannot express/,
+    );
+    expect(() => lineOf({ ...base, titlePath: ["a\nb"] })).toThrow(
+      /cannot express/,
+    );
+  });
+  it("refuses a project name with #, ] or the delimiter", () => {
+    for (const project of ["a#b", "a]b", "a\u203Ab"]) {
+      expect(() => lineOf({ ...base, project })).toThrow(/cannot express/);
+    }
+  });
+});
+
+describe("verifyPartition across projects", () => {
+  it("accepts the same title in two projects dealt to different shards", () => {
+    const a = mk("a.spec.ts", ["t"], 1, "chromium");
+    const b = mk("a.spec.ts", ["t"], 1, "firefox");
+    expect(() => verifyPartition([a, b], [[a], [b]])).not.toThrow();
+  });
+});
+
+describe("groupTests", () => {
+  it("keeps a test and a describe of the same name, in the same file and project, together", () => {
+    const tests = [
+      mk("a.spec.ts", ["A"]),
+      mk("a.spec.ts", ["A", "B"]),
+      mk("a.spec.ts", ["C"]),
+    ];
+    const units = groupTests(tests);
+    expect(units.map((u) => u.tests.length).sort()).toEqual([1, 2]);
+    const shards = partition(tests, 3);
+    expect(() => verifyPartition(tests, shards)).not.toThrow();
+    const report = {
+      suites: [
+        fileSuite(
+          "a.spec.ts",
+          [spec("a.spec.ts", "A")],
+          [describeSuite("A", [spec("a.spec.ts", "B")])],
+        ),
+      ],
+    };
+    expect(() => planShard(report, 1, 2)).not.toThrow();
+  });
+  it("keeps every test of a serial file in one shard, with the summed weight", () => {
+    const serial = Array.from({ length: 6 }, (_, i) =>
+      mk("s.spec.ts", ["S", `t${i}`], 1),
+    );
+    const others = Array.from({ length: 20 }, (_, i) =>
+      mk("o.spec.ts", [`o${i}`], 1),
+    );
+    const units = groupTests([...serial, ...others], new Set(["s.spec.ts"]));
+    const unit = units.find((u) => u.tests[0].file === "s.spec.ts");
+    expect(unit.tests).toHaveLength(6);
+    expect(unit.weight).toBe(6);
+    const shards = partition([...serial, ...others], 5, new Set(["s.spec.ts"]));
+    expect(
+      shards.filter((s) => s.some((t) => t.file === "s.spec.ts")),
+    ).toHaveLength(1);
+  });
+  it("detects serial files from the source", () => {
+    const report = {
+      suites: [
+        fileSuite("s.spec.ts", []),
+        fileSuite("p.spec.ts", []),
+        fileSuite("m.spec.ts", []),
+      ],
+    };
+    const sources = {
+      "s.spec.ts": "test.describe.configure({ mode: 'serial' });",
+      "p.spec.ts": "test.describe('x', () => {});",
+      "m.spec.ts": "test.describe.serial('x', () => {});",
+    };
+    expect([...serialFilesOf(report, (f) => sources[f])].sort()).toEqual([
+      "m.spec.ts",
+      "s.spec.ts",
+    ]);
+  });
+});
+
+describe("planShard guards", () => {
+  const report = bigReport();
+  it("fails when the partition drops a test", () => {
+    const dropping = (tests, total) => {
+      const shards = partition(tests, total);
+      shards[0].pop();
+      return shards;
+    };
+    expect(() => planShard(report, 1, 9, { partitionFn: dropping })).toThrow(
+      /0 shards/,
+    );
+  });
+  it("fails when the partition repeats a test in two shards", () => {
+    const repeating = (tests, total) => {
+      const shards = partition(tests, total);
+      shards[1].push(shards[0][0]);
+      return shards;
+    };
+    expect(() => planShard(report, 1, 9, { partitionFn: repeating })).toThrow(
+      /2 shards/,
+    );
+  });
+  it("uses the source to keep a serial file in one shard", () => {
+    const rep = {
+      suites: [
+        fileSuite(
+          "s.spec.ts",
+          [],
+          [
+            describeSuite(
+              "S",
+              Array.from({ length: 12 }, (_, i) => spec("s.spec.ts", `t${i}`)),
+            ),
+          ],
+        ),
+        ...bigReport().suites,
+      ],
+    };
+    const opts = {
+      readSource: (f) => (f === "s.spec.ts" ? "mode: 'serial'" : ""),
+    };
+    const holding = Array.from({ length: 9 }, (_, i) =>
+      planShard(rep, i + 1, 9, opts),
+    ).filter((p) => p.tests.some((t) => t.file === "s.spec.ts"));
+    expect(holding).toHaveLength(1);
   });
 });
