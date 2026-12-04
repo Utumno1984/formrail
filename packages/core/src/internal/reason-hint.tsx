@@ -306,21 +306,30 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
       const control = trigger.current;
       if (control && movedBy(event.target, control, settled, control.getBoundingClientRect())) close();
     };
-    // A resize moves the control by layout, not by a scroll: followed (`autoUpdate`), unless it left the viewport.
-    const onResize = () => {
+    // A move by layout, not by a scroll (a resize, content inserted above the control): followed (`autoUpdate`), unless
+    // it took the control out of the viewport, where the hint would stay pinned to the edge, away from it: closed.
+    // `true` when it closed.
+    const closeIfOutOfView = (): boolean => {
       const rect = trigger.current?.getBoundingClientRect();
       const root = document.documentElement;
-      if (!rect || rect.bottom <= 0 || rect.top >= root.clientHeight || rect.right <= 0 || rect.left >= root.clientWidth) close();
+      const out = !rect || rect.bottom <= 0 || rect.top >= root.clientHeight || rect.right <= 0 || rect.left >= root.clientWidth;
+      if (out) close();
+      return out;
+    };
+    const onResize = () => {
+      closeIfOutOfView();
     };
     // Every move that does not close the hint places it again and becomes the spot the next scroll is checked against.
     // Not before the gesture is over (`settled` still null): the scroll that brings the control into view is not a move
-    // away from it. A scroll that moves the control closes the hint first (`onScroll`, in the capture phase).
+    // away from it, and the control the keyboard reached below the fold is still out of view when the hint shows. A
+    // scroll that moves the control closes the hint first (`onScroll`, in the capture phase).
     const control = trigger.current;
     const el = hint.current;
     const stopFollowing =
       control && el
         ? autoUpdate(control, el, () => {
             if (settled) {
+              if (closeIfOutOfView()) return;
               const rect = control.getBoundingClientRect();
               settled = { top: rect.top, left: rect.left };
             }
