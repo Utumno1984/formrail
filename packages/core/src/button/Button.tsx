@@ -4,8 +4,10 @@ import {
   Fragment,
   isValidElement,
   useEffect,
+  useId,
   version,
   type ButtonHTMLAttributes,
+  type KeyboardEvent,
   type MouseEvent,
   type ReactElement,
   type ReactNode,
@@ -14,6 +16,8 @@ import {
 } from 'react';
 import { Slot, Slottable } from '@radix-ui/react-slot';
 import { Icon, type IconSize } from '../icon/Icon';
+import { joinIds, presentReason, ReasonDescription } from '../internal/disabled-reason';
+import { ReasonHint } from '../internal/reason-hint';
 import { cn } from '../utils/cn';
 import { OPTICAL_LABEL_TYPOGRAPHY, OpticalLabel } from '../utils/OpticalLabel';
 
@@ -31,6 +35,13 @@ const BASE =
   'rounded-rop-md border border-transparent text-center no-underline font-rop-sans font-[500] [overflow-wrap:anywhere] ' +
   'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-2 ' +
   'disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+// Unavailable with a reason: the button is a focus stop, so its focus indicator must stay at full strength (WCAG 2.4.7,
+// 1.4.11). No opacity on the box (it would fade the focus indicator too): neutral colours of their own, whatever the
+// variant, with the label at 5:1 on its background (muted text on the subtle surface). Forced colours: an
+// `aria-disabled` control gets no system "disabled" colour of its own (only `:disabled` does), so it is given one.
+const UNAVAILABLE =
+  'aria-disabled:opacity-100 border-rop-border-subtle bg-rop-surface-subtle text-rop-text-muted ' +
+  'forced-colors:border-[GrayText] forced-colors:text-[GrayText]';
 
 // The ghost variant and the `icon-xs` size are also read on their own, by `ghostIconXsButtonClass`.
 const GHOST =
@@ -133,6 +144,30 @@ interface ButtonBaseProps
   trailingIcon?: IconElement;
   /** The label. Plain text, or any content with `asChild`. Omit it for the icon-only sizes. */
   children?: ReactNode;
+  /**
+   * Why the action is unavailable right now (e.g. "Select at least one record"). Given, the button is disabled but
+   * stays focusable, so a keyboard or screen reader user can reach it and hear why:
+   * - `aria-disabled="true"`, never the `disabled` attribute, and it keeps its place in the Tab order;
+   * - a click, Enter or Space does nothing (`onClick` is not called, a `type="submit"` submits nothing, an
+   *   `asChild` link does not navigate). Nor do the other handlers that start an action, whoever passes them (you,
+   *   or a trigger the button is the `asChild` child of, e.g. a `MenuTrigger`): `onPointerDown` and `onMouseDown`
+   *   are not called, nor `onKeyDown` / `onKeyUp` for Enter and Space, and for ArrowDown and ArrowUp when the
+   *   button opens a popup (`aria-haspopup`, or `role="combobox"`). So it opens no menu or list. Every other key
+   *   still reaches them (Tab, and the arrow keys of a roving group);
+   * - the reason is its accessible description (`aria-describedby`, added to yours); the accessible name does not
+   *   change;
+   * - the reason is shown in a hint (a small tooltip) on hover, on keyboard focus and on a tap (never at mount),
+   *   and Escape hides it; the tap that opens it runs nothing. Do not also wrap the button in a `Tooltip`.
+   *
+   * Plain text only: a hint cannot hold a link or any other interactive content. `undefined`, a non-string and a
+   * blank string count as no reason (the button works as without the prop, so `!selected && reason` can be passed as
+   * is). It wins over `disabled` (the button stays focusable), and passing both logs a development warning. Read at
+   * every render: a reason that changes updates the description and an open hint, and a button that becomes
+   * unavailable while it has the focus keeps it (the change is not announced: the reason is read on the next focus).
+   * For that, keep the prop passed while the reason comes and goes (`disabledReason={busy ? 'Saving…' : undefined}`):
+   * adding or removing the prop itself remounts the button.
+   */
+  disabledReason?: string;
 }
 
 type AccessibleName =
@@ -185,6 +220,57 @@ const isBlank = (value: unknown): boolean => typeof value !== 'string' || value.
 
 const blockClick = (event: MouseEvent) => event.preventDefault();
 
+type KeyHandler = ((event: KeyboardEvent<HTMLElement>) => void) | undefined;
+type ActionHandlers = {
+  onPointerDown?: unknown;
+  onMouseDown?: unknown;
+  onKeyDown?: KeyHandler;
+  onKeyUp?: KeyHandler;
+};
+
+/** A key that starts the control's action: Enter and Space, plus ArrowDown and ArrowUp on a control that opens a popup. */
+function startsAction(event: KeyboardEvent<HTMLElement>): boolean {
+  if (event.key === 'Enter' || event.key === ' ') return true;
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return false;
+  const popup = event.currentTarget.getAttribute('aria-haspopup');
+  return (popup !== null && popup !== 'false') || event.currentTarget.getAttribute('role') === 'combobox';
+}
+
+const skipActionKeys = (handler: KeyHandler): KeyHandler =>
+  handler &&
+  ((event) => {
+    if (!startsAction(event)) handler(event);
+  });
+
+/**
+ * Unavailable with a reason: the handlers that would start an action are held back, whoever passed them (a Radix
+ * `asChild` trigger opens its menu on a pointer down or on Enter, Space and the arrow keys, not on the click).
+ */
+function withoutActionHandlers(props: ActionHandlers): ActionHandlers {
+  return {
+    ...props,
+    onPointerDown: undefined,
+    onMouseDown: undefined,
+    onKeyDown: skipActionKeys(props.onKeyDown),
+    onKeyUp: skipActionKeys(props.onKeyUp),
+  };
+}
+
+/** Unavailable with a reason: the button stays focusable and explains itself (see `disabledReason`). */
+function useUnavailable(disabledReason: unknown, disabled: boolean | undefined) {
+  const reason = presentReason(disabledReason);
+  const conflict = reason !== undefined && !!disabled;
+  useEffect(() => {
+    if (process.env.NODE_ENV !== 'production' && conflict) {
+      console.warn(
+        '[formrail] <Button>: both `disabled` and `disabledReason` are set. `disabledReason` wins: the button stays focusable ' +
+          '(aria-disabled) and explains why it is unavailable. Pass `disabledReason` alone.',
+      );
+    }
+  }, [conflict]);
+  return reason;
+}
+
 /**
  * Button primitive. Renders `<button type="button">` (never an implicit `submit`), or, with
  * `asChild`, the child element carrying the same classes. The consumer `className` is merged last
@@ -204,11 +290,22 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
     trailingIcon,
     className,
     disabled,
+    disabledReason,
     type,
     onClick,
     children,
-    ...rest
+    ...own
   } = props;
+  const reason = useUnavailable(disabledReason, disabled);
+  const unavailable = reason !== undefined;
+  const rest = unavailable ? (withoutActionHandlers(own as ActionHandlers) as typeof own) : own;
+  // Wrapped in the reason's hint whenever the prop is passed, whatever its value: a reason that appears while
+  // the button has the focus must not remount it. Never wrapped without the prop (nothing changes for that button).
+  const explained = 'disabledReason' in props;
+  const describedBy = (reasonId: string | undefined) =>
+    unavailable ? joinIds(reasonId, rest['aria-describedby']) : rest['aria-describedby'];
+  const description = (reasonId: string | undefined) =>
+    unavailable && reasonId ? <ReasonDescription id={reasonId}>{reason}</ReasonDescription> : null;
 
   const iconOnly = size.startsWith('icon-');
   const named = !isBlank(rest['aria-label']) || !isBlank(rest['aria-labelledby']);
@@ -223,7 +320,7 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
   const iconSize = ICON_SIZE[size];
   const wrapLabel = !asChild && TEXT_SIZES.has(size) && isPlainText(children);
   const labelClass = size === 'inline' || iconOnly ? '' : wrapLabel ? LABEL_WRAPPED : LABEL_PLAIN;
-  const classes = cn(BASE, VARIANT_CLASS[variant], SIZE_CLASS[size], labelClass, className);
+  const classes = cn(BASE, VARIANT_CLASS[variant], SIZE_CLASS[size], labelClass, unavailable && UNAVAILABLE, className);
   const leading = leadingIcon ? <Icon size={iconSize}>{leadingIcon}</Icon> : null;
   const trailing = trailingIcon ? <Icon size={iconSize}>{trailingIcon}</Icon> : null;
 
@@ -246,17 +343,30 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
     // classes go last through `cn`, and a disabled `<a>` (no native `disabled`) gets
     // `aria-disabled`, `tabIndex=-1` and a blocked click whatever the child declared. The `href`
     // is kept (link semantics), so middle-click / "open in new tab" are not prevented.
+    // Unavailable with a reason: the same blocked click, but the link stays a tab stop.
     const child = cloneElement(children as ReactElement<{ className?: string }>, {
       className: cn(classes, (children.props as { className?: string }).className),
-      ...(disabled ? { onClick: blockClick, 'aria-disabled': true, tabIndex: -1 } : {}),
+      ...(unavailable
+        ? { onClick: blockClick, 'aria-disabled': true }
+        : disabled
+          ? { onClick: blockClick, 'aria-disabled': true, tabIndex: -1 }
+          : {}),
     } as object);
-    return (
-      <Slot {...rest} {...(type ? ({ type } as object) : {})} ref={ref} onClick={disabled ? undefined : onClick}>
+    const renderLink = (reasonId?: string) => (
+      <Slot
+        {...rest}
+        {...(type ? ({ type } as object) : {})}
+        ref={ref}
+        aria-describedby={describedBy(reasonId)}
+        onClick={disabled || unavailable ? undefined : onClick}
+      >
         {leading}
         <Slottable>{child}</Slottable>
         {trailing}
+        {description(reasonId)}
       </Slot>
     );
+    return explained ? <Explained reason={reason} render={renderLink} /> : renderLink();
   }
 
   // Icon-only: a lone <svg> child is put on the icon scale like leading/trailing icons.
@@ -267,18 +377,31 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
       children
     );
 
-  return (
+  const renderButton = (reasonId?: string) => (
     <button
       {...rest}
       ref={ref as Ref<HTMLButtonElement>}
       type={type ?? 'button'}
-      disabled={disabled}
-      onClick={onClick}
+      disabled={unavailable ? undefined : disabled}
+      aria-disabled={unavailable ? true : rest['aria-disabled']}
+      aria-describedby={describedBy(reasonId)}
+      onClick={unavailable ? blockClick : onClick}
       className={classes}
     >
       {leading}
       {wrapLabel ? <OpticalLabel>{content}</OpticalLabel> : content}
       {trailing}
+      {description(reasonId)}
     </button>
   );
+  return explained ? <Explained reason={reason} render={renderButton} /> : renderButton();
 });
+
+/**
+ * The hint of a `Button` that takes a `disabledReason`, and the id of its description. A component of its own, so
+ * that a button without the prop calls no extra hook (its ids and its markup stay what they were).
+ */
+function Explained({ reason, render }: { reason: string | undefined; render: (reasonId: string) => ReactElement }) {
+  const reasonId = useId();
+  return <ReasonHint reason={reason}>{render(reasonId)}</ReasonHint>;
+}
