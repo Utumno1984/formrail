@@ -142,7 +142,8 @@ test.describe('Floorplans/Object Page/Footer', () => {
   test('a long message stays on one line, keeps the height and shows the full text on hover', async ({ page }) => {
     await gotoStory(page, STORY('with-actions'));
     const plain = await page.locator(FOOTER).boundingBox();
-    await gotoStory(page, STORY('long-error'));
+    // The info tone keeps the one truncated line (an error wraps, see object-page-footer-error-details.spec.ts).
+    await gotoStory(page, STORY('long-error'), 'messageTone:info');
     const footer = page.locator(FOOTER);
     expect((await footer.boundingBox())!.height).toBe(plain!.height);
     const message = footer.locator('[data-object-page-footer-message]');
@@ -195,7 +196,7 @@ test.describe('Floorplans/Object Page/Footer', () => {
 test.describe('Object Page footer on a narrow screen', () => {
   test.use({ viewport: { width: 320, height: 640 }, hasTouch: true });
 
-  test('no horizontal overflow at 320px; the actions share the row; the height is the same with or without message', async ({ page }) => {
+  test('no horizontal overflow at 320px; the actions share the row; the bar is as tall as its actions at rest and grows with a message', async ({ page }) => {
     await gotoStory(page, STORY('with-actions'));
     await expectNoHorizontalOverflow(page.locator('#storybook-root'));
     const region = page.getByRole('region', { name: 'Save actions' });
@@ -209,7 +210,8 @@ test.describe('Object Page footer on a narrow screen', () => {
     await gotoStory(page, STORY('long-error'));
     await expectNoHorizontalOverflow(page.locator('#storybook-root'));
     const withMessage = (await page.locator(FOOTER).boundingBox())!;
-    expect(withMessage.height).toBe(plain.height);
+    // Below 640px the message row reserves no height (#789): the bar grows upward with a message.
+    expect(withMessage.height).toBeGreaterThan(plain.height);
     // The message sits above the actions.
     const messageBox = (await page.locator('[data-object-page-footer-message]').boundingBox())!;
     const actionsBox = (await page.locator('[data-object-page-footer-actions]').boundingBox())!;

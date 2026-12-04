@@ -71,7 +71,8 @@ test.describe('ObjectPageFooter QA', () => {
   });
 
   test('the truncated message shows its full text on keyboard focus (and the footer is axe-safe via role=region)', async ({ page }) => {
-    await gotoStory(page, STORY('long-error'));
+    // The info tone keeps the truncated line with its tooltip (an error wraps instead).
+    await gotoStory(page, STORY('long-error'), 'messageTone:info');
     await page.getByRole('button', { name: 'Cancel changes' }).focus();
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Shift+Tab');
@@ -138,18 +139,19 @@ test.describe('ObjectPageFooter QA', () => {
     expect(logs).toEqual([]);
   });
 
-  test('mobile 390x844: messages above the actions, constant height, actions fill the row', async ({ page }) => {
+  test('mobile 390x844: the bar at rest is as tall as its actions; a message grows it upward (no reserved row)', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await gotoStory(page, STORY('with-actions'));
     const plain = (await page.locator(FOOTER).boundingBox())!.height;
     await gotoStory(page, STORY('long-error'));
     const box = (await page.locator(FOOTER).boundingBox())!;
-    expect(Math.abs(box.height - plain)).toBeLessThanOrEqual(1);
+    expect(box.height).toBeGreaterThan(plain + 20);
     const hidden = await (async () => {
       await gotoStory(page, STORY('hidden'));
       return (await page.locator(FOOTER).boundingBox())!.height;
     })();
-    // Hidden reserves the same room as the one with the message (message strip is always reserved on mobile).
+    // Hidden (no message) reserves the same room as the visible footer with no message (`with-actions`): hiding
+    // it only makes it invisible, nothing moves.
     expect(Math.abs(hidden - plain)).toBeLessThanOrEqual(1);
   });
 });

@@ -313,6 +313,27 @@ describe('Sheet: what differs from Dialog', () => {
     expect(panel).not.toHaveClass('w-[42rem]');
   });
 
+  it('side="bottom": the whole width, anchored to the bottom edge, the size is its maximum height', () => {
+    const { rerender } = render(
+      <Sheet defaultOpen>
+        <SheetPanel extra={{ side: 'bottom' }} />
+      </Sheet>,
+    );
+    let panel = screen.getByRole('dialog');
+    expect(panel).toHaveClass('inset-x-0', 'w-full', 'rounded-t-rop-lg', 'max-h-[calc(var(--rop-vv-h)*0.7)]');
+    expect(panel.className).toContain('bottom-[calc(100dvh-var(--rop-vv-top)-var(--rop-vv-h))]');
+    expect(panel.className).toContain('--rop-modal-from-translate:0_100%');
+    expect(panel).not.toHaveClass('w-[30rem]', 'right-0', 'left-0', 'h-[var(--rop-vv-h)]');
+    rerender(
+      <Sheet defaultOpen>
+        <SheetPanel extra={{ side: 'bottom', size: 'sm', className: 'max-h-[10rem]' }} />
+      </Sheet>,
+    );
+    panel = screen.getByRole('dialog');
+    expect(panel).toHaveClass('max-h-[10rem]');
+    expect(panel).not.toHaveClass('max-h-[calc(var(--rop-vv-h)*0.4)]');
+  });
+
   it('changing side while open moves the same node without closing it or losing the focus', async () => {
     const user = userEvent.setup();
     function Host({ side }: { side: 'left' | 'right' }) {
