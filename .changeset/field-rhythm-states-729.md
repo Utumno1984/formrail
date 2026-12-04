@@ -1,5 +1,5 @@
 ---
-'@formrail/core': patch
+'@formrail/core': minor
 ---
 
 Field rhythm and control states:
@@ -15,12 +15,23 @@ Field rhythm and control states:
   `gap` adds it on top); a consumer `mb-*` wins. The last child of its container takes no field gap
   (`:last-child`): a card, a section or a dialog body ending on a Field needs no `mb-0`. A Field wrapped alone in
   your own element is that element's last child, so the wrapper carries the distance:
-  `mb-[var(--space-rop-field-gap)]` on it, or a `gap` of that size between the wrappers. The Field still reserves
+  `mb-[var(--space-rop-field-gap)] last:mb-0` on it, or a `gap` / `row-gap` of `var(--space-rop-field-gap)` on the
+  container of the wrappers. The Field still reserves
   one caption line for its error (#147): with no message it sits under the control; with a reason or a help and
   no error it stays under the last of them, so a one-line error appearing moves nothing below the Field.
   `reserveMessageSpace={false}` takes neither the reserved line nor the distance.
 - `FileUpload`: an invalid control gets an error border on its drop area. The area is solid by default and
   dashed only in the forced / locked states (the read-only convention of every control), so the two states stay
   distinct in greyscale too.
-- `Button` (and the filter-bar pill, through the shared label wrapper): a label that wraps keeps the 20px label
-  line height between its lines; a one-line button keeps its height (32 / 36 / 44px).
+- `Button`: a label that wraps keeps the 20px label line height between its lines; a one-line button keeps its
+  height (32 / 36 / 44px). Only `Button` passes it to its label: the filter-bar pill and other components that
+  share the label wrapper are unchanged.
+
+Migration:
+
+- Remove the `gap` / `row-gap` you set between stacked Fields (it now adds to the Field's own distance), and any
+  `mb-0` you put on the last Field of a container (no longer needed).
+- A Field wrapped alone in your own element (a grid cell, a `div` per field): give the wrapper
+  `mb-[var(--space-rop-field-gap)] last:mb-0`, or give the container a `row-gap` of `var(--space-rop-field-gap)`.
+- Code or tests that read `aria-describedby` (or the accessible description) of a Field in order: the error now
+  comes first, then the state reason, then the help.

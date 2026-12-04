@@ -98,15 +98,16 @@ export const EditAndSave: StoryObj<EditAndSaveArgs> = {
               subtitle={form.baseline.name}
               status={<StatusBadge tone={RECORD_STATUS_TONE[RECORD.status]}>{RECORD_STATUS_LABEL[RECORD.status]}</StatusBadge>}
             />
+            {/* No gap in the columns: every Field carries the distance to the next one (#729). */}
             <ObjectPageSection id="general" title="General">
-              <div style={{ display: 'grid', gap: 16, maxWidth: 420 }}>
+              <div style={{ display: 'grid', maxWidth: 420 }}>
                 {text('name', 'Name')}
                 {text('ownerName', 'Owner')}
                 {text('dueOn', 'Due date')}
               </div>
             </ObjectPageSection>
             <ObjectPageSection id="details" title="Details">
-              <div style={{ display: 'grid', gap: 16, maxWidth: 420 }}>
+              <div style={{ display: 'grid', maxWidth: 420 }}>
                 {text('reference', 'Reference')}
                 {text('notes', 'Notes')}
               </div>

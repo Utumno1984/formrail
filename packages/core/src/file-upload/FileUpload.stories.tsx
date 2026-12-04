@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { exampleStory } from '../internal/example-story';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
@@ -237,14 +237,15 @@ export const FieldStates: Story = {
   render: () => (
     <div style={column}>
       {(['disabled', 'forced', 'locked'] as const).map((state) => (
-        <div key={state} style={{ display: 'grid' }}>
+        // A Fragment, not a wrapper: every Field is a sibling of the next one and carries the field gap (#729).
+        <Fragment key={state}>
           <Field label={`${state}, no file`} {...stateProps(state)}>
             <FileUpload locale="en" />
           </Field>
           <Field label={`${state}, one file`} {...stateProps(state)}>
             <FileUpload locale="en" defaultValue={[SEED[0]!]} />
           </Field>
-        </div>
+        </Fragment>
       ))}
     </div>
   ),

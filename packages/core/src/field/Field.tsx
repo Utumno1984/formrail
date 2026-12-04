@@ -159,6 +159,12 @@ function useKeyboardSafe(active: boolean, ref: RefObject<HTMLElement | null>, on
  * `Input` inside a Field connects itself; any other control takes the props from the render-prop
  * or from `useFieldControl()`. `aria-describedby` lists exactly the messages that are rendered, in
  * the order they are shown: error, then state reason, then help.
+ *
+ * Layout: stack Fields with no gap of your own. Each Field carries the distance to what follows it
+ * (`--space-rop-field-gap`), except the last child of its container. A Field wrapped alone in your own
+ * element (a grid cell, a `div` per field) is that element's last child: give the wrapper
+ * `mb-[var(--space-rop-field-gap)] last:mb-0`, or give the container of the wrappers a `row-gap` of
+ * `var(--space-rop-field-gap)`.
  */
 export function Field(props: FieldProps) {
   const {

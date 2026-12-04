@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { exampleStory } from '../internal/example-story';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
@@ -400,15 +400,16 @@ export const Locales: Story = {
   render: ({ onValueChange }) => (
     <div style={column}>
       {(['it-IT', 'de-DE', 'ja-JP', 'en-US'] as const).map((locale) => (
-        // One column: at 16px a locale placeholder (DD/MM/YYYY) does not fit half of a 340px column.
-        <div key={locale} style={{ display: 'grid' }}>
+        // One column: at 16px a locale placeholder (DD/MM/YYYY) does not fit half of a 340px column. A Fragment, not a
+        // wrapper: every Field is a sibling of the next one, so each one but the very last carries the field gap (#729).
+        <Fragment key={locale}>
           <Field label={`${locale}, empty`}>
             <DatePicker locale={locale} today={TODAY} onValueChange={onValueChange} />
           </Field>
           <Field label={`${locale}, with a value`}>
             <DatePicker locale={locale} today={TODAY} defaultValue="2026-03-17" onValueChange={onValueChange} />
           </Field>
-        </div>
+        </Fragment>
       ))}
     </div>
   ),

@@ -228,8 +228,10 @@ export const NativeForm: Story = {
 const GRID: CSSProperties = {
   display: 'grid',
   gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-  // Column gap only: every Field carries the distance to the row below (`--space-rop-field-gap`).
+  // Every Field sits alone in its cell, so it is the cell's last child and takes no field gap (#729): the grid
+  // gives the distance to the row below with the same token.
   columnGap: 16,
+  rowGap: 'var(--space-rop-field-gap)',
   boxSizing: 'border-box',
 };
 const CELL: CSSProperties = { minWidth: 0 };
@@ -250,7 +252,7 @@ export const States: Story = {
   tags: ['visual'],
   parameters: { controls: { include: ['locale'] } },
   render: ({ locale, onValueChange }) => (
-    <div style={{ display: 'grid', gap: 24 }}>
+    <div style={{ display: 'grid', rowGap: 'var(--space-rop-field-gap)' }}>
       {SIZES.map((size) => (
         <div key={size} style={GRID}>
           {LOOKS.map((look) => (
