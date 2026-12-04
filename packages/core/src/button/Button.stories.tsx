@@ -24,13 +24,15 @@ const meta = {
       table: { defaultValue: { summary: 'false' } },
     },
     onClick: { description: 'Click handler. Not called while the button is disabled.' },
+    // `disabledReason`: its description comes from the TSDoc of `ButtonProps`.
+    disabledReason: { control: 'text' },
     // Needs a single element child: not a Control (a text child would throw). See the AsLink story.
     asChild: { control: false },
     leadingIcon: { control: false },
     trailingIcon: { control: false },
     children: { control: 'text' },
   },
-  args: { variant: 'secondary', size: 'md', disabled: false, children: 'Save', onClick: fn() },
+  args: { variant: 'secondary', size: 'md', disabled: false, disabledReason: '', children: 'Save', onClick: fn() },
 } satisfies Meta<typeof Button>;
 
 export default meta;
@@ -75,6 +77,42 @@ export const Disabled: Story = {
     await expect(args.onClick).not.toHaveBeenCalled();
     await userEvent.tab();
     await expect(canvas.getByRole('button', { name: 'After' })).toHaveFocus();
+  },
+};
+
+/**
+ * `disabledReason`: an unavailable action that says why. "Export" is `aria-disabled` but stays in the Tab order, is
+ * described by the reason and shows it in a tooltip on hover, keyboard focus and tap. The play function reaches it
+ * with Tab from "Select all", checks the name, the description and the open tooltip, then presses Enter and Space
+ * and clicks it: the Actions panel stays empty. Clear the `disabledReason` control and "Export" works again.
+ */
+export const DisabledReason: Story = {
+  tags: ['visual'],
+  args: { variant: 'primary', children: 'Export', disabledReason: 'Select at least one record' },
+  render: (args) => (
+    <div style={{ display: 'flex', gap: 8, paddingTop: 48 }}>
+      <Button variant="secondary">Select all</Button>
+      <Button {...args} />
+    </div>
+  ),
+  play: async ({ args, canvasElement }) => {
+    if (!args.disabledReason?.trim() || args.disabled) return;
+    const canvas = within(canvasElement);
+    const page = within(canvasElement.ownerDocument.body);
+    const exportButton = canvas.getByRole('button', { name: 'Export' });
+    await userEvent.tab();
+    await expect(canvas.getByRole('button', { name: 'Select all' })).toHaveFocus();
+    await userEvent.tab();
+    await expect(exportButton).toHaveFocus();
+    await expect(exportButton).toHaveAttribute('aria-disabled', 'true');
+    await expect(exportButton).not.toHaveAttribute('disabled');
+    await expect(exportButton).toHaveAccessibleName('Export');
+    await expect(exportButton).toHaveAccessibleDescription(args.disabledReason);
+    await expect(await page.findByRole('tooltip')).toHaveTextContent(args.disabledReason);
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard(' ');
+    await expect(args.onClick).not.toHaveBeenCalled();
+    await expect(exportButton).toHaveFocus();
   },
 };
 

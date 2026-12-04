@@ -98,6 +98,25 @@ describe('VirtualListReportTable rowActionsInline', () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
+  it('disabledReason reaches both forms of the reused cell: the inline button and the menu item are described by it', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const reason = 'Locked items cannot be deleted';
+    const withReason: ListReportRowActions<Item> = (row) => [
+      { id: 'dup', label: 'Duplicate', onSelect },
+      { id: 'del', label: 'Delete', icon: trash, disabled: row.locked, disabledReason: row.locked ? reason : undefined, onSelect },
+    ];
+    render(<Host rowActions={withReason} />);
+    const inline = within(form('Item 1', 'wide')).getByRole('button', { name: 'Delete Item 1' });
+    expect(inline).toHaveAttribute('aria-disabled', 'true');
+    expect(inline).toHaveAccessibleDescription(reason);
+    await user.click(within(form('Item 1', 'narrow')).getByRole('button', { name: 'Actions for Item 1' }));
+    const item = await screen.findByRole('menuitem', { name: 'Delete' });
+    expect(item).toHaveAccessibleDescription(reason);
+    await user.click(item);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
   it('VirtualListReport passes rowActionsInline to its table', async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();

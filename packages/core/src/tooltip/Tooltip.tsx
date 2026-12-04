@@ -12,6 +12,7 @@ import {
 } from 'react';
 import * as RadixTooltip from '@radix-ui/react-tooltip';
 import { isKeyboardNavigating, now, trackKeyboardNavigation } from '../internal/keyboard-navigation';
+import { announceHidden, announceShown, closeOtherTooltips, opensAtOnceOutsideRadix } from '../internal/tooltip-coordination';
 import { overlayLayer } from '../overlay/layers';
 import { cn } from '../utils/cn';
 
@@ -144,6 +145,10 @@ export interface TooltipInternalProps extends TooltipProps {
  *
  * The trigger is described by the tooltip through `aria-describedby`, only while it is open. A
  * `Tooltip` outside a `TooltipProvider` works (it supplies its own provider).
+ *
+ * One at a time with the hint of a control's `disabledReason` too (`Button`, an inline row action, a
+ * tab, an accordion item): whichever opens closes the other, and the pointer moving from that hint to
+ * this trigger opens the tooltip with no delay, as between two tooltips of the same provider.
  */
 export function Tooltip(props: TooltipProps) {
   return <TooltipInternal {...props} />;
@@ -179,8 +184,24 @@ export function TooltipInternal({
   if (blocked && innerOpen) setInnerOpen(false);
   const open = blocked ? false : (openProp ?? innerOpen);
 
+  // One tooltip-like overlay at a time with the library's reason hints (see `internal/tooltip-coordination`): this
+  // tooltip says when it is shown, and opens at once when the pointer arrives from a hint, which Radix never hears of.
+  // `outsideRadix`: the opening was that one, not Radix's own; `enteredAtOnce`: this pointer entry already used it.
+  const outsideRadix = useRef(false);
+  const enteredAtOnce = useRef(false);
+  useEffect(() => {
+    if (!open) return undefined;
+    const owner = {};
+    announceShown(owner, !outsideRadix.current);
+    return () => {
+      announceHidden(owner);
+      outsideRadix.current = false;
+    };
+  }, [open]);
+
   const handleOpenChange = (next: boolean) => {
     if (blocked) return;
+    outsideRadix.current = false;
     if (openProp === undefined) setInnerOpen(next);
     onOpenChange?.(next);
   };
@@ -192,7 +213,18 @@ export function TooltipInternal({
     if (blocked || !isKeyboardNavigating(mountedAt.current ?? 0) || (canOpen && !canOpen())) event.preventDefault();
   };
   const gatePointer = (event: PointerEvent<HTMLElement>) => {
-    if (blocked || (canOpen && !canOpen())) event.preventDefault();
+    if (blocked || (canOpen && !canOpen())) {
+      event.preventDefault();
+      return;
+    }
+    // A reason hint shown or just gone: open now, as Radix does from one of its own tooltips (`skipDelayDuration`).
+    // Radix does not hear this move (it would start its delay); the hint closes on Radix's own "a tooltip opens" signal.
+    if (open || enteredAtOnce.current || event.pointerType === 'touch' || !opensAtOnceOutsideRadix()) return;
+    event.preventDefault();
+    enteredAtOnce.current = true;
+    closeOtherTooltips();
+    handleOpenChange(true);
+    outsideRadix.current = true;
   };
 
   // An open tooltip that may no longer be open (its trigger changed): close it through Radix, so the
@@ -235,7 +267,16 @@ export function TooltipInternal({
 
   const tree = (
     <RadixTooltip.Root open={open} onOpenChange={handleOpenChange} delayDuration={delayDuration}>
-      <RadixTooltip.Trigger asChild ref={triggerRef} onFocus={gateFocus} onPointerMove={gatePointer} onBlur={handleTriggerBlur}>
+      <RadixTooltip.Trigger
+        asChild
+        ref={triggerRef}
+        onFocus={gateFocus}
+        onPointerMove={gatePointer}
+        onPointerLeave={() => {
+          enteredAtOnce.current = false;
+        }}
+        onBlur={handleTriggerBlur}
+      >
         {trigger}
       </RadixTooltip.Trigger>
       {/* Mounted only while open: a closed tooltip must not cost a Portal and a Presence per trigger, and

@@ -1,0 +1,44 @@
+// Internal: the development warnings about design defects that the library can detect in code, e.g. a
+// disabled action shown with no reason. One shared entry point, so every warning has the same stable
+// prefix and rule id (`[formrail] design: <rule>`): tests, and later the story guard, key on them.
+// Development only: in production nothing is checked and nothing is logged.
+import { createContext } from 'react';
+
+/**
+ * The rule ids, a stable contract (keep them when the wording of a message changes):
+ * - `disabled-reason`: a disabled action with no reason (`disabledReason`), so the user cannot tell why it is
+ *   unavailable.
+ */
+export type DesignRule = 'disabled-reason';
+
+const emitted = new Set<string>();
+
+/**
+ * Development only: `console.warn` of `[formrail] design: <rule>: <message>`, once per distinct message for the
+ * life of the page (a menu that is opened again, or a hundred rows with the same disabled action, warn once).
+ * Silent in production.
+ */
+export function designWarn(rule: DesignRule, message: string): void {
+  if (process.env.NODE_ENV === 'production') return;
+  const text = `[formrail] design: ${rule}: ${message}`;
+  if (emitted.has(text)) return;
+  emitted.add(text);
+  console.warn(text);
+}
+
+/** Tests only: forget the warnings already emitted, so the next test sees its own. */
+export function resetDesignWarnings(): void {
+  emitted.clear();
+}
+
+/**
+ * `true` inside a part of the library that reports the `disabled-reason` rule itself, for the whole thing it
+ * renders (the row actions of a List Report warn once per action, not again for each of their menu items).
+ */
+export const DisabledReasonReported = /* @__PURE__ */ createContext(false);
+
+/** The text a warning names a control by: its trimmed text content, at most 60 characters. */
+export function controlText(node: Element | null | undefined): string {
+  const text = (node?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  return text.length > 60 ? `${text.slice(0, 57)}...` : text;
+}

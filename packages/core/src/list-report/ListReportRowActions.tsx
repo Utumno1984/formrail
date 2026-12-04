@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { Button } from '../button/Button';
+import { designWarn, DisabledReasonReported } from '../internal/design-warn';
+import { presentReason, ReasonDescription } from '../internal/disabled-reason';
 import { isLaidOut } from '../internal/focus';
 import { moreIcon } from '../internal/icons';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../menu/Menu';
+import { ReasonHint } from '../internal/reason-hint';
 import { Tooltip } from '../tooltip/Tooltip';
 import { cn } from '../utils/cn';
 import { useResizeAndMutationEffect } from '../utils/use-resize-and-mutation-effect';
@@ -142,6 +145,8 @@ function RowActionsMenu({
             <MenuItem
               key={action.id}
               disabled={action.disabled}
+              // Read here as in the inline button: the same reason in both forms.
+              disabledReason={action.disabledReason}
               tone={action.tone}
               // Direct assignment from the descriptor; `MenuItem` never calls it while `disabled`.
               onSelect={() => action.onSelect(context)}
@@ -161,9 +166,24 @@ function RowActionsMenu({
 }
 
 /**
- * An action as an inline icon button (wide form). From the same descriptor as its menu item: `onSelect`
- * and `disabled` are read from the action of this render, never from a copy. Disabled, it stays
- * focusable (`aria-disabled`, so the tooltip still explains it) and a click, Enter or Space does nothing.
+ * The text of the reason's hint: "<label>: <reason>". A trailing ellipsis of the label ("Delete…", "Export...": the
+ * action asks for more before it runs) is left out there, where it would run into the colon; the button's name
+ * keeps it.
+ */
+function labelWithReason(label: string, reason: string): string {
+  return `${label.replace(/\s*(?:…|\.{3})\s*$/u, '')}: ${reason}`;
+}
+
+/** The cell of the row actions around a control: the reason's hint goes beside it. */
+const actionsCellOf = (control: HTMLElement): Element | null => control.closest('td');
+
+/**
+ * An action as an inline icon button (wide form). From the same descriptor as its menu item: `onSelect`,
+ * `disabled` and `disabledReason` are read from the action of this render, never from a copy. Disabled, it
+ * stays focusable (`aria-disabled`, so the tooltip still explains it) and a click, Enter or Space does nothing.
+ * With a reason, the label's tooltip gives way to the reason's hint, which reads "<label>: <reason>" and also
+ * shows on a tap, and the reason is the button's description. The hint opens beside the cell, on its inline-start
+ * side, so it never covers the controls of the rows above and below.
  */
 function InlineRowAction({ action, label }: { action: ListReportRowAction; label: string }) {
   const { nodeRef, containerRef, setNode, context } = useControlReturnFocus();
@@ -189,29 +209,47 @@ function InlineRowAction({ action, label }: { action: ListReportRowAction; label
       },
     };
   }, [focused, nodeRef, containerRef]);
-  const { disabled, onSelect } = action;
+  const { onSelect } = action;
+  const reason = presentReason(action.disabledReason);
+  const disabled = !!action.disabled || reason !== undefined;
+  const reasonId = useId();
   return (
-    <Tooltip content={action.label}>
-      <Button
-        ref={setNode}
-        onFocus={() => setFocused(true)}
-        onBlur={(event) => {
-          if (isLaidOut(event.currentTarget)) setFocused(false);
-        }}
-        variant="ghost"
-        size="icon-sm"
-        aria-label={label}
-        aria-disabled={disabled ? true : undefined}
-        className={cn(action.tone === 'danger' && rowActionsInlineDangerClass)}
-        // Enter and Space on a `<button>` are a click: one path for pointer and keyboard.
-        onClick={() => {
-          if (!disabled) onSelect(context);
-        }}
+    // The same tree with or without a reason (no remount when one appears while the button has the focus): the
+    // label's tooltip, empty while there is a reason, around the reason's hint, empty while there is none. With a
+    // reason, the button carries it as its description itself.
+    <Tooltip content={reason === undefined ? action.label : undefined}>
+      <ReasonHint
+        reason={reason === undefined ? undefined : labelWithReason(action.label, reason)}
+        // Beside the actions cell, over the row's own text: above or below the button it would cover the controls of
+        // the rows around it (and, hoverable, take their pointer). Above or below only without room on that side.
+        preferredSide="inline-start"
+        sideAnchor={actionsCellOf}
       >
-        <span aria-hidden="true" className={rowActionsInlineIconClass}>
-          {action.icon}
-        </span>
-      </Button>
+        <Button
+          ref={setNode}
+          onFocus={() => setFocused(true)}
+          onBlur={(event) => {
+            if (isLaidOut(event.currentTarget)) setFocused(false);
+          }}
+          variant="ghost"
+          size="icon-sm"
+          aria-label={label}
+          aria-disabled={disabled ? true : undefined}
+          aria-describedby={reason === undefined ? undefined : reasonId}
+          // With a reason the button is a focus stop: its focus indicator stays at full strength (no opacity on the button), the icon
+          // is dimmed instead (75%: 3:1 or more for the icon colours).
+          className={cn(action.tone === 'danger' && rowActionsInlineDangerClass, reason !== undefined && 'aria-disabled:opacity-100')}
+          // Enter and Space on a `<button>` are a click: one path for pointer and keyboard.
+          onClick={() => {
+            if (!disabled) onSelect(context);
+          }}
+        >
+          <span aria-hidden="true" className={cn(rowActionsInlineIconClass, reason !== undefined && 'opacity-75')}>
+            {action.icon}
+          </span>
+          {reason === undefined ? null : <ReasonDescription id={reasonId}>{reason}</ReasonDescription>}
+        </Button>
+      </ReasonHint>
     </Tooltip>
   );
 }
@@ -249,8 +287,25 @@ export function ListReportRowActionsCell({ actions, triggerLabel, inline = 0, ro
         console.error(`[formrail] rowActions: duplicate action id "${action.id}" in the same row; ids must be unique within a row.`);
       }
       seen.add(action.id);
+      // Once per action for the whole page (the message is the same in every row), here rather than in its menu item.
+      if (action.disabled && presentReason(action.disabledReason) === undefined) {
+        designWarn(
+          'disabled-reason',
+          `rowActions: the action "${action.label}" (id "${action.id}") is disabled with no disabledReason. Say why it is ` +
+            'unavailable for the row (disabledReason), or leave it out of the row actions.',
+        );
+      }
     }
   }, [actions]);
+
+  return (
+    <DisabledReasonReported.Provider value>
+      <RowActionsCellContent actions={actions} triggerLabel={triggerLabel} inline={inline} rowActionLabel={rowActionLabel} rowLabel={rowLabel} />
+    </DisabledReasonReported.Provider>
+  );
+}
+
+function RowActionsCellContent({ actions, triggerLabel, inline = 0, rowActionLabel, rowLabel = '' }: ListReportRowActionsCellProps) {
 
   if (inline <= 0) {
     return <td className={rowActionsBodyCellClass}>{actions.length > 0 ? <RowActionsMenu actions={actions} triggerLabel={triggerLabel} /> : null}</td>;

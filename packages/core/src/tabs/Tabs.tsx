@@ -11,9 +11,16 @@ import {
   useState,
   type ComponentPropsWithoutRef,
   type FocusEvent,
+  type HTMLAttributes,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactElement,
   type RefObject,
 } from 'react';
 import * as RadixTabs from '@radix-ui/react-tabs';
+import { controlText, designWarn } from '../internal/design-warn';
+import { joinIds, presentReason, ReasonDescription } from '../internal/disabled-reason';
+import { ReasonHint } from '../internal/reason-hint';
 import { scrollFromStart, towardsEndSign } from '../internal/rtl-scroll';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
@@ -70,8 +77,25 @@ export interface TabsListProps extends ComponentPropsWithoutRef<'div'> {
 export interface TabsTriggerProps extends Omit<ComponentPropsWithoutRef<'button'>, 'value' | 'type'> {
   /** The value this tab stands for. Must be unique inside the `Tabs`; pairs with a `TabsContent`. */
   value: string;
-  /** A disabled tab is skipped by the arrow keys; if it is the selected one it stays selected. */
+  /**
+   * A disabled tab is skipped by the arrow keys; if it is the selected one it stays selected. Give a
+   * `disabledReason` whenever the user may wonder why it is unavailable: a disabled tab with no reason logs a
+   * development warning (`[formrail] design: disabled-reason`).
+   */
   disabled?: boolean;
+  /**
+   * Why the tab is unavailable right now (e.g. "Available once the record is saved"). Given, the tab is unavailable
+   * (it implies `disabled`: a click, a tap, Enter, Space or the focus never selects it, and a selected tab stays
+   * selected), but it explains itself, the same rule as a `MenuItem` with a reason:
+   * - `aria-disabled="true"` instead of the `disabled` attribute;
+   * - it is a stop of the arrow keys (the focus reaches it, nothing is selected), so a keyboard or screen reader
+   *   user can hear and read why;
+   * - the reason is its accessible description (`aria-describedby`); its accessible name does not change;
+   * - a hint shows the reason on hover, on keyboard focus and on a tap (never at mount); Escape hides it.
+   *
+   * Plain text only. `undefined`, a non-string and a blank string count as no reason. It wins over `disabled`.
+   */
+  disabledReason?: string;
 }
 
 export interface TabsContentProps extends Omit<ComponentPropsWithoutRef<'div'>, 'value'> {
@@ -119,8 +143,9 @@ const TRIGGER =
   'data-[orientation=vertical]:border-e-2 data-[orientation=vertical]:justify-start data-[orientation=vertical]:text-start ' +
   'not-forced-colors:data-[state=active]:border-rop-primary not-forced-colors:data-[state=active]:text-rop-text ' +
   'forced-colors:data-[state=active]:border-[Highlight] ' +
-  'not-disabled:not-data-[state=active]:rop-hover:bg-rop-surface-subtle not-disabled:not-data-[state=active]:rop-hover:text-rop-text ' +
-  'disabled:cursor-not-allowed disabled:opacity-50 ' +
+  // `data-disabled`: a disabled tab, with the `disabled` attribute or, with a reason, `aria-disabled`.
+  'not-data-[disabled]:not-data-[state=active]:rop-hover:bg-rop-surface-subtle not-data-[disabled]:not-data-[state=active]:rop-hover:text-rop-text ' +
+  'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 forced-colors:data-[disabled]:text-[GrayText] ' +
   // Drawn inside the box: never clipped by the scrolling list.
   'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:-outline-offset-2 ' +
   'motion-safe:[transition-property:border-color,color,background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
@@ -129,6 +154,10 @@ const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),' +
   'textarea:not([disabled]),summary,[contenteditable]:not([contenteditable="false"]),[tabindex]:not([tabindex^="-"])';
 const LABEL ='min-w-0 truncate';
+// A tab unavailable with a reason is a focus stop: no opacity on the tab (it would fade its focus indicator), only on its
+// label, which stays at about 3.3:1 (the muted text at 75%): readable, and still lighter than an available tab, which
+// also has the not-allowed cursor and no hover.
+const TRIGGER_UNAVAILABLE = 'data-[disabled]:opacity-100 [&>span]:opacity-75';
 // Horizontal list only: a positioning box around the tablist, so the edge indicators are not
 // children of `role="tablist"` (which may only own tabs).
 // `isolate`: the indicators' sticky-level layer stays local to this box.
@@ -409,10 +438,26 @@ export const TabsList = /* @__PURE__ */ forwardRef<HTMLDivElement, TabsListProps
 /** One tab. The selected one is drawn with a border of the same width as the others. */
 export const TabsTrigger = /* @__PURE__ */ forwardRef<HTMLButtonElement, TabsTriggerProps>(
   function TabsTrigger(props, ref) {
-    const { className, children, onFocus, ...rest } = props;
+    const { className, children, onFocus, onMouseDown, onKeyDown, disabled, disabledReason, ...rest } = props;
     const { orientation, current } = useContext(TabsContext);
     const el = useRef<HTMLButtonElement>(null);
     const mergedRef = useMemo(() => composeRefs(ref, el), [ref]);
+    const reason = presentReason(disabledReason);
+    const unavailable = reason !== undefined;
+    // Through the reason's hint whenever the prop is passed, whatever its value: a reason that comes and goes never
+    // remounts the tab. Without the prop, nothing changes for the tab.
+    const explained = 'disabledReason' in props;
+    const labelEl = useRef<HTMLSpanElement>(null);
+
+    const missingReason = !!disabled && !unavailable;
+    useEffect(() => {
+      if (process.env.NODE_ENV === 'production' || !missingReason) return;
+      designWarn(
+        'disabled-reason',
+        `<TabsTrigger value="${rest.value}"> "${controlText(labelEl.current)}" is disabled with no disabledReason. Say why it is ` +
+          'unavailable (disabledReason), or leave the tab out if it never applies there.',
+      );
+    }, [missingReason, rest.value]);
 
     // A removed tab that held the focus would leave it on <body>: hand it to the list's current tab.
     useLayoutEffect(() => {
@@ -428,7 +473,7 @@ export const TabsTrigger = /* @__PURE__ */ forwardRef<HTMLButtonElement, TabsTri
           // select it (automatic activation) and overwrite the consumer's choice.
           const next =
             list.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]:not([disabled])') ??
-            list.querySelector<HTMLElement>('[role="tab"]:not([disabled])');
+            list.querySelector<HTMLElement>('[role="tab"]:not([disabled]):not([data-disabled])');
           next?.focus();
         });
       };
@@ -438,11 +483,43 @@ export const TabsTrigger = /* @__PURE__ */ forwardRef<HTMLButtonElement, TabsTri
       onFocus?.(event);
       // Keep the focused tab visible inside the scrolling list without moving the page more than needed.
       event.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      // Unavailable: Radix's handler (composed after this one) would select it in automatic mode.
+      if (unavailable) event.preventDefault();
     };
+    // Unavailable: Radix's own handlers, composed after these, would select the tab; prevented, they are skipped.
+    const handleMouseDown = (event: MouseEvent<HTMLButtonElement>) => {
+      onMouseDown?.(event);
+      if (unavailable) event.preventDefault();
+    };
+    const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+      onKeyDown?.(event);
+      if (unavailable && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+    };
+
+    // The child's own props win over Radix's (`asChild`): with a reason the tab is `aria-disabled` and marked
+    // `data-disabled` (its look), never `disabled`, and described by its reason.
+    const tab = (reasonId?: string) => (
+      <button
+        type="button"
+        aria-disabled={unavailable ? true : rest['aria-disabled']}
+        // Only with a reason: a key set to `undefined` here would drop Radix's own `data-disabled` of a disabled tab.
+        {...(unavailable ? { 'data-disabled': '' } : {})}
+        aria-describedby={unavailable ? joinIds(reasonId, rest['aria-describedby']) : rest['aria-describedby']}
+      >
+        <span ref={labelEl} className={LABEL}>
+          {children}
+        </span>
+        {unavailable && reasonId ? <ReasonDescription id={reasonId}>{reason}</ReasonDescription> : null}
+      </button>
+    );
 
     return (
       <RadixTabs.Trigger
         {...rest}
+        asChild
+        // Not disabled for Radix with a reason: the tab is a stop of the arrow keys (the handlers above keep it
+        // from being selected).
+        disabled={unavailable ? false : disabled}
         // The tab stop follows the selection, not the last focused tab (Radix's own roving state):
         // otherwise Shift+Tab from a panel would land on a stale tab and, in automatic mode, select it.
         // After the spread: a consumer `tabIndex` must not break the single tab stop.
@@ -450,13 +527,33 @@ export const TabsTrigger = /* @__PURE__ */ forwardRef<HTMLButtonElement, TabsTri
         ref={mergedRef}
         data-orientation={orientation}
         onFocus={handleFocus}
-        className={cn(TRIGGER, className)}
+        onMouseDown={handleMouseDown}
+        onKeyDown={handleKeyDown}
+        className={cn(TRIGGER, unavailable && TRIGGER_UNAVAILABLE, className)}
       >
-        <span className={LABEL}>{children}</span>
+        {explained ? <ExplainedTab reason={reason} render={tab} /> : tab()}
       </RadixTabs.Trigger>
     );
   },
 );
+
+interface ExplainedTabProps extends HTMLAttributes<HTMLElement> {
+  reason: string | undefined;
+  render: (reasonId: string) => ReactElement;
+}
+
+/**
+ * A tab that takes a `disabledReason`: the reason's hint and the id of its description. Receives Radix's props and
+ * forwards them to the tab. A component of its own, so that a tab without the prop calls no extra hook.
+ */
+const ExplainedTab = /* @__PURE__ */ forwardRef<HTMLElement, ExplainedTabProps>(function ExplainedTab({ reason, render, ...props }, ref) {
+  const reasonId = useId();
+  return (
+    <ReasonHint {...props} reason={reason} ref={ref}>
+      {render(reasonId)}
+    </ReasonHint>
+  );
+});
 
 /** The panel of one tab. Inactive panels are unmounted, or `hidden` with `keepMounted`. */
 export const TabsContent = /* @__PURE__ */ forwardRef<HTMLDivElement, TabsContentProps>(

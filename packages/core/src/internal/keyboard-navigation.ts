@@ -23,15 +23,22 @@ const NAVIGATION_KEYS = new Set([
 const STALE_AFTER_MS = 1000;
 
 let navigationKeyDownAt: number | null = null;
+// The last navigation key, kept after its keyup (see `followsKeyboardNavigation`); any other key or a press clears it.
+let navigationKeyAt: number | null = null;
 let listeners = 0;
 
 // `performance.now()` (sub-millisecond), so that "mounted after the key went down" is a strict
 // comparison even when a handler renders in the same millisecond as the keydown.
 const onKeyDown = (event: KeyboardEvent) => {
   navigationKeyDownAt = NAVIGATION_KEYS.has(event.key) ? performance.now() : null;
+  navigationKeyAt = navigationKeyDownAt;
 };
 const reset = () => {
   navigationKeyDownAt = null;
+};
+const resetAll = () => {
+  navigationKeyDownAt = null;
+  navigationKeyAt = null;
 };
 
 /** Starts tracking (reference counted); returns the function that stops it. */
@@ -40,7 +47,7 @@ export function trackKeyboardNavigation(): () => void {
   if (listeners === 0) {
     document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('keyup', reset, true);
-    document.addEventListener('pointerdown', reset, true);
+    document.addEventListener('pointerdown', resetAll, true);
   }
   listeners += 1;
   let stopped = false;
@@ -51,8 +58,8 @@ export function trackKeyboardNavigation(): () => void {
     if (listeners === 0) {
       document.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('keyup', reset, true);
-      document.removeEventListener('pointerdown', reset, true);
-      navigationKeyDownAt = null;
+      document.removeEventListener('pointerdown', resetAll, true);
+      resetAll();
     }
   };
 }
@@ -72,4 +79,18 @@ export function isKeyboardNavigating(mountedAt: number): boolean {
     performance.now() - navigationKeyDownAt < STALE_AFTER_MS &&
     mountedAt < navigationKeyDownAt
   );
+}
+
+/** How long after a navigation key a focus still counts as its result, in ms (see `followsKeyboardNavigation`). */
+const DEFERRED_FOCUS_MS = 100;
+
+/**
+ * `isKeyboardNavigating`, or a focus that follows a navigation key by at most `DEFERRED_FOCUS_MS`, even after its
+ * keyup: a roving-focus group (Radix tabs) moves the focus in a timeout after the keydown, which a quick key press
+ * (a script, a test, a fast typist) has already released. Still false for a press of the pointer or another key in
+ * between, and for an element mounted after the key went down.
+ */
+export function followsKeyboardNavigation(mountedAt: number): boolean {
+  if (isKeyboardNavigating(mountedAt)) return true;
+  return navigationKeyAt !== null && performance.now() - navigationKeyAt < DEFERRED_FOCUS_MS && mountedAt < navigationKeyAt;
 }
