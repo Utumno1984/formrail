@@ -15,7 +15,7 @@ const SIZE_CLASS: Record<SpinnerSize, string> = {
 };
 
 // ONE `align-*` class reads `--rop-spinner-align` (two `align-*` classes, one behind `supports-`,
-// would leave the variant behind when a consumer's `align-top` replaces the other, and the variant
+// would leave the variant behind when a consumer's top-alignment class replaces the other, and the variant
 // would win in the compiled CSS). The box (whose baseline is its bottom edge) is raised by
 // 0.5cap - size/2, so its centre lands on baseline - 0.5cap, the middle of the capitals, whatever
 // the font. `cap` is not supported before Safari 17.2: 0.35em (~0.5cap) there.

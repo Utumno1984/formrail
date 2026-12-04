@@ -330,4 +330,11 @@ describe('Spinner props', () => {
       expect(classes.filter((c) => /(^|:)align-/.test(c))).toEqual([align]);
     },
   );
+
+  it('has no literal align-* utility class in its source comments (Tailwind scans comments and would emit a rule into styles.css)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const source = readFileSync('src/spinner/Spinner.tsx', 'utf8');
+    const comments = source.split('\n').filter((line) => line.trim().startsWith('//'));
+    expect(comments.filter((line) => /`align-[a-z[]/.test(line))).toEqual([]);
+  });
 });
