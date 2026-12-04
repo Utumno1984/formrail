@@ -1,0 +1,241 @@
+// `scripts/heavy.sh`: the heavy steps of the agents queue on the machine, by class (e2e: 1 slot, build: 2 slots),
+// behind lock files shared by every project, and start only with room on the machine (CPU pressure and load).
+// Ported from the reference implementation's tests; the load and the pressure are faked through the environment
+// overrides, so the outcome never depends on the real load of the machine.
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, test } from 'vitest';
+
+const script = join(import.meta.dirname, 'heavy.sh');
+
+const created = [];
+
+function lockDir() {
+  const dir = mkdtempSync(join(tmpdir(), 'heavy-'));
+  created.push(dir);
+  return dir;
+}
+
+afterAll(() => {
+  for (const dir of created) rmSync(dir, { recursive: true, force: true });
+});
+
+function env(dir, extra = {}) {
+  const base = {
+    ...process.env,
+    HEAVY_LOCK_DIR: dir,
+    HEAVY_MAX_LOAD: '100000',
+    HEAVY_MAX_CPU_PRESSURE: '1000',
+    HEAVY_POLL_SECONDS: '0.05',
+  };
+  delete base['HEAVY_LOCK_HELD'];
+  return { ...base, ...extra };
+}
+
+function run(dir, args, extra = {}) {
+  return new Promise((resolve) => {
+    const child = spawn('bash', [script, ...args], { env: env(dir, extra), stdio: 'ignore' });
+    child.once('exit', (code) => resolve(code));
+  });
+}
+
+/** A step that writes its start and end in `log`, 0.4 s apart. */
+const step = (log, name) => ['bash', '-c', `echo start-${name} >> ${log}; sleep 0.4; echo end-${name} >> ${log}`];
+
+describe('scripts/heavy.sh', () => {
+  test('class e2e (the default): two steps started together run one after the other, never overlapping', async () => {
+    const dir = lockDir();
+    const log = join(dir, 'log');
+    const codes = await Promise.all([run(dir, step(log, 'a')), run(dir, ['--class', 'e2e', ...step(log, 'b')])]);
+    expect(codes).toEqual([0, 0]);
+    const lines = readFileSync(log, 'utf8').trim().split('\n');
+    expect(lines).toHaveLength(4);
+    expect(lines[0]?.replace('start-', 'end-')).toBe(lines[1]);
+    expect(lines[2]?.replace('start-', 'end-')).toBe(lines[3]);
+  });
+
+  test('class build: two steps run together, a third waits for one of them', async () => {
+    const dir = lockDir();
+    const log = join(dir, 'log');
+    const codes = await Promise.all(['a', 'b', 'c'].map((name) => run(dir, ['--class', 'build', ...step(log, name)])));
+    expect(codes).toEqual([0, 0, 0]);
+    const lines = readFileSync(log, 'utf8').trim().split('\n');
+    // Two starts first (two slots), then an end before the third start.
+    expect(lines.slice(0, 2).every((line) => line.startsWith('start-'))).toBe(true);
+    expect(lines[2]).toMatch(/^end-/);
+    expect(lines.filter((line) => line.startsWith('start-'))).toHaveLength(3);
+  });
+
+  test('the classes do not share slots: a step of class build is not queued behind one of class e2e', async () => {
+    const dir = lockDir();
+    const log = join(dir, 'log');
+    await Promise.all([run(dir, ['--class', 'e2e', ...step(log, 'e')]), run(dir, ['--class', 'build', ...step(log, 'b')])]);
+    const lines = readFileSync(log, 'utf8').trim().split('\n');
+    expect(lines.slice(0, 2).every((line) => line.startsWith('start-'))).toBe(true);
+  });
+
+  test('a heavy.sh inside a heavy step runs at once instead of waiting for the slot of its parent', () => {
+    const dir = lockDir();
+    const inner = `bash ${script} --class e2e true`;
+    const result = spawnSync('bash', [script, '--class', 'e2e', 'bash', '-c', inner], { env: env(dir, { HEAVY_WAIT_MAX_SECONDS: '1' }) });
+    expect(result.status).toBe(0);
+  });
+
+  test('exits with the exit code of the command', () => {
+    const result = spawnSync('bash', [script, 'bash', '-c', 'exit 3'], { env: env(lockDir()) });
+    expect(result.status).toBe(3);
+  });
+
+  test.each([
+    { args: [], message: 'missing command' },
+    { args: ['--class'], message: 'missing class' },
+    { args: ['--class', 'fast', 'true'], message: "unknown class 'fast'" },
+  ])('usage error 64 ($message), nothing run', ({ args, message }) => {
+    const result = spawnSync('bash', [script, ...args], { env: env(lockDir()), encoding: 'utf8' });
+    expect(result.status).toBe(64);
+    expect(result.stderr).toContain(message);
+  });
+
+  test('a load above the limit: it waits, then gives up with 75 and does not run the step', () => {
+    const dir = lockDir();
+    const marker = join(dir, 'ran');
+    const result = spawnSync('bash', [script, 'touch', marker], {
+      env: env(dir, { HEAVY_MAX_LOAD: '-1', HEAVY_WAIT_MAX_SECONDS: '1' }),
+      encoding: 'utf8',
+    });
+    expect(result.status).toBe(75);
+    expect(result.stderr).toContain('did NOT run');
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  describe('room on the machine (CPU pressure and load relative to the cores)', () => {
+    const cores = Number(spawnSync('nproc', { encoding: 'utf8' }).stdout.trim());
+
+    /** Runs `touch` under a fake load and pressure; the exit code and whether the step ran. */
+    function withMachine(load, pressure, extra = {}) {
+      const dir = lockDir();
+      const marker = join(dir, 'ran');
+      writeFileSync(join(dir, 'loadavg'), `${load} 1.00 1.00 1/100 12345\n`);
+      const files = { HEAVY_LOADAVG_FILE: join(dir, 'loadavg'), HEAVY_PRESSURE_FILE: join(dir, 'pressure') };
+      if (pressure !== null) {
+        writeFileSync(join(dir, 'pressure'), `some avg10=${pressure} avg60=1.00 avg300=1.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n`);
+      }
+      const base = env(dir, { HEAVY_WAIT_MAX_SECONDS: '1', ...files, ...extra });
+      delete base['HEAVY_MAX_LOAD'];
+      delete base['HEAVY_MAX_CPU_PRESSURE'];
+      const result = spawnSync('bash', [script, 'touch', marker], { env: { ...base, ...extra }, encoding: 'utf8' });
+      return { status: result.status, ran: existsSync(marker), stderr: result.stderr };
+    }
+
+    test('the default limit of the load is the number of cores', () => {
+      expect(withMachine(String(cores - 0.5), '5.00')).toMatchObject({ status: 0, ran: true });
+      expect(withMachine(String(cores), '5.00')).toMatchObject({ status: 0, ran: true });
+      expect(withMachine(String(cores + 0.5), '5.00')).toMatchObject({ status: 75, ran: false });
+    });
+
+    test('the default limit of the CPU pressure is 40%, strictly below', () => {
+      expect(withMachine('0.50', '39.99')).toMatchObject({ status: 0, ran: true });
+      expect(withMachine('0.50', '40.00')).toMatchObject({ status: 75, ran: false });
+      expect(withMachine('0.50', '85.00')).toMatchObject({ status: 75, ran: false });
+    });
+
+    test('the limits can be changed without touching the script', () => {
+      expect(withMachine('0.50', '60.00', { HEAVY_MAX_CPU_PRESSURE: '70' })).toMatchObject({ status: 0, ran: true });
+      expect(withMachine(String(cores + 2), '5.00', { HEAVY_MAX_LOAD: String(cores + 3) })).toMatchObject({ status: 0, ran: true });
+    });
+
+    test('load and pressure are compared as numbers, not as text', () => {
+      // As text "8.10" > "10" and "10.5" < "6": a text comparison gets both wrong.
+      expect(withMachine('8.10', '5.00', { HEAVY_MAX_LOAD: '10' })).toMatchObject({ status: 0, ran: true });
+      expect(withMachine('10.5', '5.00', { HEAVY_MAX_LOAD: '6' })).toMatchObject({ status: 75, ran: false });
+      // As text "9.50" > "40" and "100.00" < "40".
+      expect(withMachine('0.50', '9.50')).toMatchObject({ status: 0, ran: true });
+      expect(withMachine('0.50', '100.00')).toMatchObject({ status: 75, ran: false });
+    });
+
+    test('without a pressure file only the load counts', () => {
+      expect(withMachine('0.50', null)).toMatchObject({ status: 0, ran: true });
+      expect(withMachine(String(cores + 1), null)).toMatchObject({ status: 75, ran: false });
+    });
+
+    test('the message says the load, the pressure and the limits', () => {
+      const { stderr } = withMachine('0.50', '85.00');
+      expect(stderr).toContain('pressure 85.00%');
+      expect(stderr).toContain('limits: load ' + String(cores) + ', pressure 40%');
+    });
+  });
+
+  test('the only e2e slot taken by another project: it gives up with 75 after the wait', () => {
+    const dir = lockDir();
+    // Another process (as another project would) holds the slot for 3 s.
+    const holder = spawn('flock', [join(dir, 'e2e.1.lock'), 'sleep', '3'], { stdio: 'ignore' });
+    spawnSync('sleep', ['0.3']);
+    const result = spawnSync('bash', [script, 'true'], { env: env(dir, { HEAVY_WAIT_MAX_SECONDS: '1' }), encoding: 'utf8' });
+    holder.kill();
+    expect(result.status).toBe(75);
+    expect(result.stderr).toContain('slot');
+  });
+
+  test('a lock file it cannot open (made by another user): 75, nothing run', () => {
+    const dir = lockDir();
+    const marker = join(dir, 'ran');
+    writeFileSync(join(dir, 'e2e.1.lock'), '');
+    chmodSync(join(dir, 'e2e.1.lock'), 0o000);
+    const result = spawnSync('bash', [script, 'touch', marker], { env: env(dir), encoding: 'utf8' });
+    chmodSync(join(dir, 'e2e.1.lock'), 0o600);
+    expect(result.status).toBe(75);
+    expect(result.stderr).toContain('did NOT run');
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  test('a recipe that cleans up after the tests keeps the exit code of the tests, not the one of the cleanup', () => {
+    const recipe = (body) => spawnSync('bash', [script, 'bash', '-c', body], { env: env(lockDir()) }).status;
+    // start && tests; rc=$?; stop; exit $rc
+    expect(recipe('true && false; rc=$?; true; exit $rc')).toBe(1);
+    expect(recipe('false && true; rc=$?; true; exit $rc')).toBe(1);
+    expect(recipe('true && true; rc=$?; true; exit $rc')).toBe(0);
+  });
+
+  test('a lock directory it cannot use: 75, nothing run', () => {
+    const dir = lockDir();
+    const marker = join(dir, 'ran');
+    const result = spawnSync('bash', [script, 'touch', marker], { env: env('/proc/heavy-steps'), encoding: 'utf8' });
+    expect(result.status).toBe(75);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  test('the standard input reaches the command', () => {
+    const result = spawnSync('bash', [script, 'cat'], { env: env(lockDir()), input: 'from stdin\n', encoding: 'utf8' });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('from stdin\n');
+  });
+
+  test.each(['SIGTERM', 'SIGINT'])(
+    '%s sent to heavy.sh alone ends the command too and frees the slot',
+    async (signal) => {
+      const dir = lockDir();
+      const pidFile = join(dir, 'child.pid');
+      const child = spawn('bash', [script, 'bash', '-c', `echo $$ > ${pidFile}; exec sleep 30`], { env: env(dir), stdio: 'ignore' });
+      const exited = new Promise((resolve) => child.once('exit', () => resolve()));
+      for (let i = 0; i < 100 && !existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 20));
+      const commandPid = Number(readFileSync(pidFile, 'utf8').trim());
+      child.kill(signal);
+      await exited;
+      await new Promise((r) => setTimeout(r, 200));
+      expect(spawnSync('kill', ['-0', String(commandPid)]).status).not.toBe(0);
+      const next = spawnSync('bash', [script, 'true'], { env: env(dir, { HEAVY_WAIT_MAX_SECONDS: '1' }) });
+      expect(next.status).toBe(0);
+    },
+    10_000,
+  );
+
+  test('the command does not inherit the slot: a process it leaves running does not keep the queue closed', async () => {
+    const dir = lockDir();
+    // The first step leaves a background process alive for 3 s and ends at once.
+    expect(await run(dir, ['bash', '-c', 'sleep 3 & disown; exit 0'])).toBe(0);
+    const result = spawnSync('bash', [script, 'true'], { env: env(dir, { HEAVY_WAIT_MAX_SECONDS: '1' }) });
+    expect(result.status).toBe(0);
+  });
+});

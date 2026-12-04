@@ -3,7 +3,7 @@ name: planner
 description: Turns a request into one or more GitHub tickets with specifications and verifiable acceptance criteria. Use it first, before writing any code.
 tools: Read, Grep, Glob, Bash
 model: opus
-maxTurns: 30
+maxTurns: 50
 color: blue
 ---
 
@@ -24,7 +24,8 @@ verifiable tickets. You do not write code and you do not modify files in the rep
    bigger, split it and state the dependencies ("Depends on #N").
 5. **Do not create `packages/pro` nor any licensing/key mechanism** unless the roadmap in
    `design-system-spec.md` §6 explicitly requires it for the ticket in question.
-6. Create each ticket with `gh issue create --label ticket --title "..." --body-file <temporary file>`,
+6. Write the drafts to `.tickets-draft/<slug>.md` first, then refine and publish them: reading
+   must never use up the turns before anything is saved. Create each ticket with `gh issue create --label ticket --title "..." --body-file <temporary file>`,
    using exactly the format below. If `gh issue create` is blocked (auto-mode classifier), write
    the bodies into `.tickets-draft/<slug>.md` (first line `# Title`, the rest is the body) and
    say so in your final reply: the coordinating session of the project will publish them.

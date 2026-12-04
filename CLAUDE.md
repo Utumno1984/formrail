@@ -123,18 +123,18 @@ rigid rules:
   ticket: model names are not published on GitHub (see "Language of everything published on
   GitHub").
 - Parallel work (several worktrees, several independent tickets) is fine by default — the real
-  constraint is the hardware (CPU/Chromium in parallel), not the quota. Before launching heavy
-  steps (e2e, visual, build) in parallel, check `uptime`: if the load is already high, queue the
-  work (above 8, always wait), and never ignore an anomalous result.
+  constraint is the hardware (CPU/Chromium in parallel), not the quota. Heavy
+  steps (e2e, visual, build) in parallel go through the queue `scripts/heavy.sh` (CPU pressure
+  below 40% and a load at most the number of cores): when there is no room the work waits, and an
+  anomalous result is never ignored.
 - **Maintainer decision (2026-11-27)**: machine load.
   - Locally, run only the tests touched by the change. Do not run the complete e2e and visual
     suites locally: CI is authoritative for them. The only exception is
     `npm run test:visual:update`, which may run locally solely when there are new or changed
-    baselines to generate, with `uptime` below 8, shutting the containers down at the end; the
+    baselines to generate, through `scripts/heavy.sh`, shutting the containers down at the end; the
     visual comparison itself stays in CI. This does not relax `npm run check`, which stays
     mandatory before every commit.
-  - Before a heavy step (Storybook build, e2e, visual, Docker), check `uptime`. If the load is
-    above 8, wait instead of adding more work.
+  - Heavy steps (Storybook build, full unit suite, `npm run check`, e2e, visual, Docker) run through the machine queue `scripts/heavy.sh` (`--class build` or `--class e2e`): it starts a step only with CPU pressure below 40% and a load at most the number of cores; exit code 75 means the step did not run and is reported, never retried in a loop.
   - Every agent always shuts down the servers and background processes it has left running.
 
 **Priority and pace (maintainer decision, 2026-11-04, replacing "slow pace / not a
@@ -250,6 +250,7 @@ ticket; code review checks the principles the ticket cites.
 - Tests: `npm run check` = lint + types + build + unit tests. Before every commit: `npm run
   check`. Before a ready PR: the tests touched by the change locally, and green CI, which runs
   the complete e2e suite.
+- In a new git worktree the first step is `scripts/worktree-setup.sh` (never symlink `node_modules`).
 - Secrets: none expected in the core (no external API, no database). If a need for
   licensing/keys arises for Pro, it is an architectural decision to bring to the maintainer
   (through the coordinating session) before implementing it, not to be invented on the spot.
