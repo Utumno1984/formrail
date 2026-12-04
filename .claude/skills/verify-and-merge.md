@@ -57,8 +57,11 @@ The complete e2e and visual suites are run by CI, which must be green (`gh pr ch
 not run them in full locally (maintainer decision, 2026-11-27). Locally, run only the tests
 touched by the PR (`npm run check` stays mandatory before every commit). The only local visual
 run allowed is `npm run test:visual:update`, solely when there are new or changed baselines to
-generate, with `uptime` below 8, shutting the containers down at the end; the comparison stays
-in CI:
+generate, run through `scripts/heavy.sh` (`--class e2e`), shutting the containers down at the end;
+the comparison stays in CI. Heavy steps (`npm run check`, Storybook build, e2e, visual) always go
+through the machine queue `scripts/heavy.sh` (`--class build` or `--class e2e`): it starts a step
+only with CPU pressure (`some avg10`) below 40% and a load at most the number of cores; exit code
+75 means the step did not run and is reported, never retried in a loop:
 
 ```bash
 npx playwright test <file> -g "<name>"   # only the e2e tests touched by the PR
@@ -67,15 +70,15 @@ npx playwright test <file> -g "<name>"   # only the e2e tests touched by the PR
 Visual snapshots need Docker; if Docker has just been started (manually or by a local
 SessionStart hook), the actual start takes 30-60s — wait first.
 
-**Before running them alongside other heavy work on the same machine**, check `uptime`: two
+**Alongside other heavy work on the same machine**, go through `scripts/heavy.sh`: two
 complete Playwright suites (726 tests each) in parallel took ~7x the normal time out of pure
-CPU/Chromium contention, not because of a code problem. Load well above the number of cores →
-wait for it to drop (above 8, always wait, no exceptions), and never discard an anomalous result (too
-slow, a number of tests much lower than usual) without checking the load.
+CPU/Chromium contention, not because of a code problem. When there is no room the queue waits
+(exit 75 = not run, reported, not retried in a loop), and never discard an anomalous result (too
+slow, a number of tests much lower than usual) without checking the machine pressure.
 
 **A single failed timing/animation test** (e.g. a CSS transition with a short-timeout
 `waitForFunction`) under high load is often a false negative: run it again in isolation
-(`npx playwright test <file> -g "<name>"`) once the load has dropped, before judging whether it
+(`npx playwright test <file> -g "<name>"`) once the machine pressure has dropped, before judging whether it
 is a real bug.
 
 **Known flake, not blocking**: any `*-inside-dialog` story in the visual suite (listbox/combobox/

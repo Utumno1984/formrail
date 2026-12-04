@@ -1,7 +1,7 @@
 // The agent definitions in .claude/agents/ encode workflow rules (worktrees, scope, CI watching, turns, the
 // heavy-step queue). This test greps each file for each rule so that a rule cannot silently disappear.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 
@@ -110,6 +110,24 @@ describe('CLAUDE.md', () => {
 
   test('states the worktree setup rule', () => {
     expect(text).toContain('In a new git worktree the first step is `scripts/worktree-setup.sh` (never symlink `node_modules`)');
+  });
+});
+
+describe('rule files', () => {
+  const dirs = [join(root, '.claude', 'skills'), agentsDir];
+  const files = dirs.flatMap((dir) =>
+    existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => join(dir, f)) : [],
+  );
+
+  test('there are rule files to check', () => {
+    expect(files.length).toBeGreaterThan(0);
+  });
+
+  test.each(files)('%s gives no fixed load threshold for heavy steps', (file) => {
+    const text = read(file);
+    expect(text).not.toMatch(/\b(below|above) 8\b/);
+    expect(text).not.toMatch(/uptime[^.]{0,40}\b8\b/);
+    expect(text).not.toContain('check `uptime`');
   });
 });
 
