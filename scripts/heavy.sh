@@ -10,7 +10,7 @@
 #
 # What it does:
 #   1. takes a free slot of the class: one lock file per slot in HEAVY_LOCK_DIR, shared by the projects;
-#   2. then waits until the machine has room (maintainer decision of 2026-12-03): the CPU pressure of the last 10 s
+#   2. then waits until the machine has room (decision of Daniele of 03/12/2026): the CPU pressure of the last 10 s
 #      (`some avg10` of /proc/pressure/cpu) below HEAVY_MAX_CPU_PRESSURE (default 40, in %) and the load of the last
 #      minute at most HEAVY_MAX_LOAD (default: the number of cores). Without /proc/pressure/cpu only the load counts;
 #   3. runs the command in the foreground, without passing the lock to it (a container or daemon left running does
