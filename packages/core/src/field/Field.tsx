@@ -102,7 +102,8 @@ const ERROR_SLOT = 'min-h-[calc(var(--space-rop-field-message-offset)+var(--text
 const RESERVED_UNDER_MESSAGES = 'pb-[calc(var(--space-rop-field-message-gap)+var(--text-rop-caption--line-height))]';
 // With the reserved room, the Field also carries the distance to what follows it
 // (`--space-rop-field-gap`, from its last message or reserved line), as a margin on the root, outside
-// its box: a consumer `mb-*` wins through `cn`. The last child of its container takes no distance
+// its box: a consumer `mb-*` wins through `cn`, except as the last child of its container, where
+// `last:mb-0` is more specific (use `last:mb-*` there). The last child of its container takes no distance
 // (`:last-child`, nothing follows it there: the container's own padding closes it), so a card, a
 // section or a dialog body ending on a Field needs no `mb-0`. The reserved error line stays.
 const FIELD_GAP = 'mb-[var(--space-rop-field-gap)] last:mb-0';
@@ -164,7 +165,8 @@ function useKeyboardSafe(active: boolean, ref: RefObject<HTMLElement | null>, on
  * (`--space-rop-field-gap`), except the last child of its container. A Field wrapped alone in your own
  * element (a grid cell, a `div` per field) is that element's last child: give the wrapper
  * `mb-[var(--space-rop-field-gap)] last:mb-0`, or give the container of the wrappers a `row-gap` of
- * `var(--space-rop-field-gap)`.
+ * `var(--space-rop-field-gap)`. A `mb-*` in `className` replaces the field gap, except on the last
+ * child of its container: use `last:mb-*` there.
  */
 export function Field(props: FieldProps) {
   const {

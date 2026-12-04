@@ -12,7 +12,7 @@ Field rhythm and control states:
   `--space-rop-field-gap` (1.25rem) from the last message, or the reserved error line, to the next field. The step
   between two fields with no message is 44px (8 + 16 + 20); override the offset and the gap together to keep it.
   A `Field` carries the field gap as a bottom margin: stack Fields with no gap of your own (a page that keeps a
-  `gap` adds it on top); a consumer `mb-*` wins. The last child of its container takes no field gap
+  `gap` adds it on top); a consumer `mb-*` wins, except as the last child of its container (use `last:mb-*` there). The last child of its container takes no field gap
   (`:last-child`): a card, a section or a dialog body ending on a Field needs no `mb-0`. A Field wrapped alone in
   your own element is that element's last child, so the wrapper carries the distance:
   `mb-[var(--space-rop-field-gap)] last:mb-0` on it, or a `gap` / `row-gap` of `var(--space-rop-field-gap)` on the
