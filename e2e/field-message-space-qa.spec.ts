@@ -38,7 +38,10 @@ for (const [vp, size, dir] of [
     const measure = async (page: Page, args: string) => {
       await gotoStory(page, PG, args);
       if (dir === 'rtl') await page.evaluate(() => (document.documentElement.dir = 'rtl'));
-      await page.locator('[data-field-error-slot]').waitFor();
+      await page.getByRole('textbox').waitFor();
+      // #729: with a help or a reason and no error the empty slot takes no room (the reserved line is under the
+      // message), so it is attached but not "visible" to Playwright: wait for it in the DOM, not for a box.
+      await page.locator('[data-field-error-slot]').waitFor({ state: 'attached' });
       return fieldInfo(page);
     };
 
