@@ -178,6 +178,10 @@ describe('ReasonHint', () => {
     expect(screen.getByRole('tooltip')).toHaveTextContent('Select at most 100 records');
     rerender(<Demo reason={null} />);
     expect(screen.queryByRole('tooltip')).toBeNull();
+    // A new reason while the control keeps the focus: nothing shows until the next gesture.
+    rerender(<Demo reason="Select a customer first" />);
+    expect(screen.getByRole('button', { name: 'Export' })).toHaveFocus();
+    expect(screen.queryByRole('tooltip')).toBeNull();
   });
 
   describe('a scroll', () => {
@@ -352,6 +356,46 @@ describe('ReasonHint', () => {
       await user.tab();
       expect(button).toHaveFocus();
       expect(screen.getByRole('tooltip').style.top).toBe(`${100 - HINT_GAP}px`);
+    });
+
+    describe('the edges of the viewport (1280 x 800; the control is 80 x 32)', () => {
+      /** The control's box at `left`, `top`, then the layout pass that reports it. */
+      const moveTo = (left: number, top: number) => {
+        const button = screen.getByRole('button', { name: 'Export' });
+        button.getBoundingClientRect = () => DOMRect.fromRect({ x: left, y: top, width: 80, height: 32 });
+        layout();
+      };
+      it.each([
+        ['its top on the bottom edge (top = 800)', false, 20, 800],
+        ['its top a pixel above the bottom edge (top = 799)', true, 20, 799],
+        ['its bottom on the top edge (bottom = 0)', false, 20, -32],
+        ['its bottom a pixel below the top edge (bottom = 1)', true, 20, -31],
+        ['its left on the right edge (left = 1280)', false, 1280, 100],
+        ['its left a pixel left of the right edge (left = 1279)', true, 1279, 100],
+        ['its right on the left edge (right = 0)', false, -80, 100],
+        ['its right a pixel right of the left edge (right = 1)', true, -79, 100],
+      ] as const)('%s: shown %s', async (_, shown, left, top) => {
+        await openSettled();
+        moveTo(left, top);
+        if (shown) expect(screen.getByRole('tooltip')).toBeInTheDocument();
+        else expect(screen.queryByRole('tooltip')).toBeNull();
+      });
+    });
+
+    it('a resize of the window: followed while the control stays in the viewport, closed when it leaves it', async () => {
+      await openSettled();
+      at(300);
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      expect(screen.getByRole('tooltip').style.top).toBe(`${300 - HINT_GAP}px`);
+      // The window made shorter than the control's top: the control is below it.
+      vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(250);
+      act(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Export' })).toHaveFocus();
     });
 
     it('stops following when it closes or unmounts: no observer nor scroll/resize listener left', async () => {

@@ -576,6 +576,26 @@ test.describe('disabledReason: the hint follows its control when the layout move
     await expectClosedOutOfView(page, control, BUTTON_REASON);
   });
 
+  test('Button: a resize of the window that keeps the control in view keeps the hint at the gap; one that leaves it out closes it', async ({ page }) => {
+    await gotoStory(page, BUTTON);
+    const control = exportButton(page);
+    await control.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    // 600 px above: the control near the bottom of the 720 px window, its hint following it.
+    await expectFollowed(page, control, BUTTON_REASON, gapBetween, 600);
+    // Narrower: the control stays in view, the hint with it.
+    await page.setViewportSize({ width: 1000, height: 720 });
+    await expect
+      .poll(async () => Math.abs(gapBetween((await tooltip(page).boundingBox())!, (await control.boundingBox())!) - 6))
+      .toBeLessThanOrEqual(1);
+    // Shorter than the control's top: it is below the window (no scroll), the hint closes, the focus stays.
+    const top = (await control.boundingBox())!.y;
+    await page.setViewportSize({ width: 1000, height: Math.floor(top) - 20 });
+    await expect(tooltip(page)).toHaveCount(0);
+    await expect(control).toBeFocused();
+  });
+
   test('List Report row action: 300 px inserted above keeps the hint beside its row; 800 px, out of the viewport, closes it', async ({ page }) => {
     await expectPlayToPass(page, ROW_ACTIONS_REASON);
     const control = page.getByRole('button', { name: `Delete… ${ARCHIVED.code}`, exact: true });
