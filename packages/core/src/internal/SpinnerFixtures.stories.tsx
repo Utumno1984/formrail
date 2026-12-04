@@ -48,7 +48,8 @@ export const OutsideText: Story = {
         Saving
       </div>
       <p className="m-0" data-testid="consumer-align">
-        text <Spinner size="sm" decorative className="align-top" data-testid="consumer-align-spinner" />
+        <style>{'.fixture-consumer-align-top { vertical-align: top; }'}</style>
+        text <Spinner size="sm" decorative className="fixture-consumer-align-top" data-testid="consumer-align-spinner" />
       </p>
       <div data-testid="clip" style={{ display: 'flex', alignItems: 'center', overflow: 'hidden', width: 24, height: 16 }}>
         <Spinner size="sm" decorative data-testid="clip-spinner" />
