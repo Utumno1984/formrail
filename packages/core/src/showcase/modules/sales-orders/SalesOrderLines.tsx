@@ -41,12 +41,14 @@ export interface SalesOrderLinesProps {
 }
 
 const LIST: CSSProperties = { display: 'grid', gap: 12, listStyle: 'none', margin: 0, padding: 0 };
-const ROW: CSSProperties = { display: 'grid', gap: 12, padding: 12, minWidth: 0, border: '1px solid #d0d5dd', borderRadius: 8 };
-const ROW_HEADER: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, justifyContent: 'space-between' };
+// No row gap and no bottom padding: the Fields carry the distance to the next row and to the card's edge
+// (`--space-rop-field-gap`); the header keeps its own 12px.
+const ROW: CSSProperties = { display: 'grid', padding: '12px 12px 0', minWidth: 0, border: '1px solid #d0d5dd', borderRadius: 8 };
+const ROW_HEADER: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, justifyContent: 'space-between', marginBottom: 12 };
 const ROW_ACTIONS: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8 };
 const ROW_FIELDS: CSSProperties = {
   display: 'grid',
-  gap: 12,
+  columnGap: 12,
   gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 140px), 1fr))',
 };
 

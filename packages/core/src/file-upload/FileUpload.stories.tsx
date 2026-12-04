@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { exampleStory } from '../internal/example-story';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Field, type FieldStateProps } from '../field/Field';
 import type { FieldState } from '../field/FieldContext';
+import { Input } from '../input/Input';
 import { storyControl, withoutControls } from '../internal/story-docs';
 import { FileUpload, type FileRejection } from './FileUpload';
 
@@ -58,7 +59,8 @@ const meta: Meta<DemoArgs> = {
 export default meta;
 type Story = StoryObj<DemoArgs>;
 
-const column = { display: 'grid', gap: 16, maxWidth: 420 } as const;
+// No row gap around the Fields: each Field carries the distance to what follows it (`--space-rop-field-gap`).
+const column = { display: 'grid', maxWidth: 420 } as const;
 const stateProps = (state: FieldState) =>
   ({ state, stateReason: state === 'default' ? undefined : 'Attachments are closed after approval.' }) as FieldStateProps;
 
@@ -191,7 +193,7 @@ export const States: Story = {
   tags: ['visual'],
   parameters: NO_CONTROLS,
   render: () => (
-    <div style={{ display: 'grid', gap: 24, maxWidth: 420 }}>
+    <div style={column}>
       <Field label="Empty">
         <FileUpload locale="en" />
       </Field>
@@ -233,17 +235,98 @@ export const FieldStates: Story = {
   tags: ['visual'],
   parameters: NO_CONTROLS,
   render: () => (
-    <div style={{ display: 'grid', gap: 24, maxWidth: 420 }}>
+    <div style={column}>
       {(['disabled', 'forced', 'locked'] as const).map((state) => (
-        <div key={state} style={{ display: 'grid', gap: 24 }}>
+        // A Fragment, not a wrapper: every Field is a sibling of the next one and carries the field gap (#729).
+        <Fragment key={state}>
           <Field label={`${state}, no file`} {...stateProps(state)}>
             <FileUpload locale="en" />
           </Field>
           <Field label={`${state}, one file`} {...stateProps(state)}>
             <FileUpload locale="en" defaultValue={[SEED[0]!]} />
           </Field>
-        </div>
+        </Fragment>
       ))}
     </div>
   ),
+};
+
+const NOT_ALLOWED = '"notes.txt" is not an allowed file type.';
+
+function InvalidDemo({ invalid, required, fieldLabel, onValueChange, onReject }: DemoArgs) {
+  const [files, setFiles] = useState<File[]>([]);
+  const [rejected, setRejected] = useState<string | undefined>(undefined);
+  return (
+    <div style={column}>
+      <Field
+        label={fieldLabel}
+        help="PDF only, up to 5 MB."
+        error={rejected ?? (invalid ? 'Attach the signed contract.' : undefined)}
+        required={required}
+        data-testid="invalid-field"
+      >
+        <FileUpload
+          value={files}
+          accept=".pdf"
+          maxSize={5_000_000}
+          locale="en"
+          onValueChange={(next) => {
+            setFiles(next);
+            setRejected(undefined);
+            onValueChange(next);
+          }}
+          onReject={(rejections) => {
+            setRejected(rejectionMessage(rejections));
+            onReject(rejections);
+          }}
+        />
+      </Field>
+      <Field label="Reference" data-testid="invalid-next">
+        <Input defaultValue="REF-2041" />
+      </Field>
+    </div>
+  );
+}
+
+/** The error colour, resolved by the browser (any theme override included). */
+const errorColour = (root: HTMLElement) => {
+  const probe = document.createElement('span');
+  probe.style.color = 'var(--color-rop-error)';
+  root.append(probe);
+  const colour = getComputedStyle(probe).color;
+  probe.remove();
+  return colour;
+};
+
+/**
+ * Invalid, like the other controls: the drop area takes the error border (solid, the dashed border is
+ * kept for forced / locked), the button gets `aria-invalid` and the message through
+ * `aria-describedby`. Controls: `invalid` (the Field's error on / off), `required`, the label;
+ * `onValueChange` / `onReject` are in Actions. The play function picks a `.txt`: it is rejected, the
+ * rejection becomes the Field's error, the area turns red and the field below does not move.
+ */
+export const Invalid: Story = {
+  tags: ['visual'],
+  args: { invalid: false, required: true, fieldLabel: 'Signed contract' },
+  parameters: { controls: { include: ['invalid', 'required', 'fieldLabel', 'onValueChange', 'onReject'] } },
+  render: (args) => <InvalidDemo {...args} />,
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const button = canvas.getByRole('button', { name: (name) => name.startsWith(args.fieldLabel) });
+    const zone = nativeInput(canvasElement).parentElement!;
+    const next = canvas.getByTestId('invalid-next');
+    const nextTop = next.getBoundingClientRect().top;
+    const user = userEvent.setup({ applyAccept: false });
+    await user.upload(nativeInput(canvasElement), new File(['notes'], 'notes.txt', { type: 'text/plain' }));
+    await expect(args.onReject).toHaveBeenCalledTimes(1);
+    await expect(args.onValueChange).not.toHaveBeenCalled();
+    await expect(button).toHaveAttribute('aria-invalid', 'true');
+    await expect(button).toHaveAccessibleDescription(expect.stringContaining(NOT_ALLOWED));
+    await expect(zone).toHaveAttribute('data-invalid', 'true');
+    const red = errorColour(canvasElement);
+    await waitFor(() => expect(getComputedStyle(zone).borderTopColor).toBe(red));
+    await expect(getComputedStyle(zone).borderTopStyle).toBe('solid');
+    // The one-line message sits in the line the Field reserves: the field below stays where it was.
+    await expect(next.getBoundingClientRect().top).toBe(nextTop);
+  },
 };

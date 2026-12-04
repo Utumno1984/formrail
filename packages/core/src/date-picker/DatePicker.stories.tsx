@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { exampleStory } from '../internal/example-story';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
@@ -85,7 +85,7 @@ const stateProps = (state: FieldState) =>
 function PlaygroundDemo(args: DemoArgs) {
   const [value, setValue] = useState<IsoDate | null>(null);
   return (
-    <div style={{ display: 'grid', gap: 12, maxWidth: 320 }}>
+    <div style={{ display: 'grid', maxWidth: 320 }}>
       <Field label="Due date" name="dueDate" help="The day the invoice must be paid." {...stateProps(args.fieldState)}>
         <DatePicker
           locale={args.locale}
@@ -211,7 +211,7 @@ export const FieldStates: Story = {
     function Demo() {
       const [state, setState] = useState<FieldState>('default');
       return (
-        <div style={{ display: 'grid', gap: 12, maxWidth: 360 }}>
+        <div style={{ display: 'grid', maxWidth: 360 }}>
           <Field label="Contract start" name="contractStart" {...stateProps(state)}>
             <DatePicker locale="en-US" today={TODAY} defaultValue="2026-03-16" onValueChange={args.onValueChange} />
           </Field>
@@ -359,7 +359,8 @@ export const KeyboardSafe: Story = {
   ),
 };
 
-const column = { display: 'grid', gap: 8, maxWidth: 340 } as const;
+// No row gap: every Field carries the distance to what follows it (`--space-rop-field-gap`).
+const column = { display: 'grid', maxWidth: 340 } as const;
 
 /** Closed, empty and with a value, both sizes, every Field state with its reason, an error. For the visual regression. */
 export const States: Story = {
@@ -399,15 +400,16 @@ export const Locales: Story = {
   render: ({ onValueChange }) => (
     <div style={column}>
       {(['it-IT', 'de-DE', 'ja-JP', 'en-US'] as const).map((locale) => (
-        // One column: at 16px a locale placeholder (DD/MM/YYYY) does not fit half of a 340px column.
-        <div key={locale} style={{ display: 'grid', gap: 8 }}>
+        // One column: at 16px a locale placeholder (DD/MM/YYYY) does not fit half of a 340px column. A Fragment, not a
+        // wrapper: every Field is a sibling of the next one, so each one but the very last carries the field gap (#729).
+        <Fragment key={locale}>
           <Field label={`${locale}, empty`}>
             <DatePicker locale={locale} today={TODAY} onValueChange={onValueChange} />
           </Field>
           <Field label={`${locale}, with a value`}>
             <DatePicker locale={locale} today={TODAY} defaultValue="2026-03-17" onValueChange={onValueChange} />
           </Field>
-        </div>
+        </Fragment>
       ))}
     </div>
   ),

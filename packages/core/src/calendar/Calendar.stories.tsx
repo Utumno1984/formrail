@@ -94,7 +94,7 @@ const toProps = (args: DemoArgs) => ({
 function PlaygroundDemo(args: DemoArgs) {
   const [value, setValue] = useState<IsoDate | null>(null);
   return (
-    <div style={{ display: 'grid', gap: 12, justifyItems: 'start' }}>
+    <div style={{ display: 'grid', justifyItems: 'start' }}>
       <Field label="Delivery date" help="Deliveries are scheduled up to April 20.">
         <Calendar
           key={args.defaultMonth}
@@ -248,7 +248,7 @@ export const InField: Story = {
       const [state, setState] = useState<FieldState>('default');
       const props = (state === 'default' ? { state } : { state, stateReason: 'Set by the framework agreement.' }) as FieldStateProps;
       return (
-        <div style={{ display: 'grid', gap: 12, justifyItems: 'start' }}>
+        <div style={{ display: 'grid', justifyItems: 'start' }}>
           <Field label="Contract start" name="contractStart" help="The first day of service." {...props}>
             <Calendar locale="en-US" today={TODAY} defaultValue="2026-03-16" onValueChange={args.onValueChange} />
           </Field>
@@ -266,7 +266,8 @@ export const InField: Story = {
   },
 };
 
-const tile = { display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', alignItems: 'start' } as const;
+// Column gap only: every Field carries the distance to the row below (`--space-rop-field-gap`).
+const tile = { display: 'grid', columnGap: 16, gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', alignItems: 'start' } as const;
 
 /**
  * Selection + today, limits, disabled dates, locked and forced (dashed frame, outlined neutral day),
@@ -381,7 +382,7 @@ export const DisabledDatesManual: Story = {
 function DisabledDatesDemo({ onValueChange, onMonthChange }: DemoArgs) {
   const [value, setValue] = useState<IsoDate | null>(null);
   return (
-    <div style={{ display: 'grid', gap: 12, justifyItems: 'start' }}>
+    <div style={{ display: 'grid', justifyItems: 'start' }}>
       <Field label="Pickup date" help="Closed on June 3 and 15, and from June 29 to July 3.">
         <Calendar
           locale="en-US"

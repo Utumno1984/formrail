@@ -38,10 +38,15 @@ for (const [vp, size, dir] of [
     const measure = async (page: Page, args: string) => {
       await gotoStory(page, PG, args);
       if (dir === 'rtl') await page.evaluate(() => (document.documentElement.dir = 'rtl'));
-      await page.locator('[data-field-error-slot]').waitFor();
+      await page.getByRole('textbox').waitFor();
+      // #729: with a help or a reason and no error the empty slot takes no room (the reserved line is under the
+      // message), so it is attached but not "visible" to Playwright: wait for it in the DOM, not for a box.
+      await page.locator('[data-field-error-slot]').waitFor({ state: 'attached' });
       return fieldInfo(page);
     };
 
+    // #729: the error slot is last; after a help or a reason it holds the 2px message gap and one line (18px), and
+    // the static message adds its line and the 2px gap (was its line and an 8px gap).
     test('the error line is reserved on its own: an error never changes the height, help and reason add theirs', async ({ page }) => {
       const none = await measure(page, cases.none);
       expect(none.msgHeight).toBeCloseTo(24, 0);
@@ -51,9 +56,9 @@ for (const [vp, size, dir] of [
       for (const k of ['help', 'reason'] as const) {
         const m = await measure(page, cases[k]);
         expect(m.describedKinds.length, k).toBe(1);
-        expect(m.msgHeight, k).toBeCloseTo(24, 0);
+        expect(m.msgHeight, k).toBeCloseTo(18, 0);
         // Static descriptions take their own line while present.
-        expect(m.fieldHeight, k).toBeCloseTo(none.fieldHeight + 24, 1);
+        expect(m.fieldHeight, k).toBeCloseTo(none.fieldHeight + 18, 1);
       }
     });
 
@@ -61,19 +66,45 @@ for (const [vp, size, dir] of [
       const without = await measure(page, 'help:Helpline;state:forced;stateReason:Because+rule');
       const all = await measure(page, cases.all);
       expect(all.fieldHeight).toBeCloseTo(without.fieldHeight, 1);
-      expect(all.msgHeight).toBeCloseTo(24, 0);
+      // #729: after the reason and the help, the slot is the 2px message gap and one line.
+      expect(all.msgHeight).toBeCloseTo(18, 0);
     });
 
-    test('reason + error + help: description order and content', async ({ page }) => {
+    // #729: the order they are shown in: reason, help, error.
+    test('reason + help + error: description order and content', async ({ page }) => {
       const all = await measure(page, cases.all);
-      expect(all.describedKinds).toEqual(['Because rule', 'Enter a valid value', 'Helpline']);
-      await expect(page.getByRole('textbox')).toHaveAccessibleDescription('Because rule Enter a valid value Helpline');
+      expect(all.describedKinds).toEqual(['Because rule', 'Helpline', 'Enter a valid value']);
+      await expect(page.getByRole('textbox')).toHaveAccessibleDescription('Because rule Helpline Enter a valid value');
     });
 
     test('a long unbroken error does not overflow horizontally', async ({ page }) => {
       const m = await measure(page, `help:;error:${LONG}`);
       expect(m.scrollOverflow).toBeLessThanOrEqual(0);
     });
+  });
+}
+
+// #729: a forced / locked Field with its reason and no help: the error goes 2px (the message gap) under the reason,
+// inside the line the Field reserves for it, so the Field keeps its height.
+for (const state of ['forced', 'locked'] as const) {
+  test(`${state} with a reason and no help: the error 2px under the reason, the Field height unchanged`, async ({ page }) => {
+    const read = () =>
+      page.locator('[data-field-error-slot]').evaluate((slot) => {
+        const field = slot.parentElement as HTMLElement;
+        const reason = field.querySelector('[id$="-reason"]')!.getBoundingClientRect();
+        const error = field.querySelector('[id$="-error"]')?.getBoundingClientRect() ?? null;
+        return { height: field.getBoundingClientRect().height, reasonBottom: reason.bottom, errorTop: error?.top ?? null };
+      });
+    await gotoStory(page, PG, `help:;state:${state};stateReason:Because+rule`);
+    await page.getByRole('textbox').waitFor();
+    const without = await read();
+    expect(without.errorTop).toBeNull();
+    await gotoStory(page, PG, `help:;state:${state};stateReason:Because+rule;error:${SHORT}`);
+    await page.getByRole('textbox').waitFor();
+    const withError = await read();
+    expect(withError.errorTop! - withError.reasonBottom).toBeCloseTo(2, 0);
+    expect(withError.height).toBeCloseTo(without.height, 1);
+    await expect(page.getByRole('textbox')).toHaveAccessibleDescription('Because rule Enter a valid value');
   });
 }
 

@@ -178,7 +178,8 @@ function NestedDemo({ onSave }: { onSave: (v: Order) => void }) {
     <form
       ref={containerRef}
       noValidate
-      style={{ fontFamily: 'sans-serif', display: 'grid', gap: 16, justifyItems: 'start' }}
+      // No gap: every Field carries the distance to what follows it (#729).
+      style={{ fontFamily: 'sans-serif', display: 'grid', justifyItems: 'start' }}
       onSubmit={(e) => {
         e.preventDefault();
         void form.save(async (v) => onSave(v));

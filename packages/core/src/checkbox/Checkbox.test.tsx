@@ -22,7 +22,8 @@ describe('Checkbox: Field wiring', () => {
     expect(box).toHaveAttribute('data-rop-name', 'terms');
     expect(box).toHaveAttribute('aria-invalid', 'true');
     expect(box).toHaveAttribute('aria-required', 'true');
-    expect(box).toHaveAccessibleDescription('Required Read them');
+    // #729: the Field's messages in the order shown: the help, then the error.
+    expect(box).toHaveAccessibleDescription('Read them Required');
     expect(box.id).not.toBe('');
   });
 

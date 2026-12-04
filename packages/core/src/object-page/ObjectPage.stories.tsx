@@ -331,7 +331,7 @@ const LOCATION_FIELDS = ['Site name', 'Registry code', 'Street', 'City', 'Postal
 const CONTACT_FIELDS = ['Phone', 'Email'];
 const NOTES_FIELDS = ['Internal notes', 'Notes for the owner'];
 
-/** One labelled text field per name. */
+/** One labelled text field per name (the last Field of a section takes no distance to a next one by itself, #729). */
 function TextFields({ names }: { names: readonly string[] }) {
   return (
     <>

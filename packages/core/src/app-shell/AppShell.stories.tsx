@@ -642,11 +642,15 @@ function FormFields() {
     <>
       <h1 style={TITLE}>Form</h1>
       <Filler height={420}>Content above the form</Filler>
-      {['First field', 'Second field', 'Last field'].map((label) => (
-        <Field key={label} label={label}>
-          <Input />
-        </Field>
-      ))}
+      {/* One block for the Fields: the page's 16px gap goes around it, not between them (each Field carries the
+          distance to the next one, the last one none, #729). */}
+      <div>
+        {['First field', 'Second field', 'Last field'].map((label) => (
+          <Field key={label} label={label}>
+            <Input />
+          </Field>
+        ))}
+      </div>
     </>
   );
 }

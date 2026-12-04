@@ -38,7 +38,8 @@ describe('RadioGroup: structure and Field wiring', () => {
     expect(group).toHaveAttribute('aria-invalid', 'true');
     expect(group).toHaveAttribute('aria-required', 'true');
     expect(group).toHaveAttribute('aria-orientation', 'vertical');
-    expect(group).toHaveAccessibleDescription('Required Pick one');
+    // #729: the Field's messages in the order shown: the help, then the error.
+    expect(group).toHaveAccessibleDescription('Pick one Required');
     const radios = screen.getAllByRole('radio');
     expect(radios).toHaveLength(3);
     for (const radio of radios) {

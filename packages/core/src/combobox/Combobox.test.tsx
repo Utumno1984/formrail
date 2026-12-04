@@ -57,7 +57,8 @@ describe('Combobox', () => {
       </Field>,
     );
     const input = screen.getByRole('combobox', { name: 'City' });
-    expect(input).toHaveAccessibleDescription('Required Registered office');
+    // #729: the Field's messages in the order shown: the help, then the error.
+    expect(input).toHaveAccessibleDescription('Registered office Required');
     expect(input).toHaveAttribute('aria-expanded', 'false');
     expect(input).toHaveAttribute('aria-autocomplete', 'list');
     expect(input).toHaveAttribute('aria-invalid', 'true');

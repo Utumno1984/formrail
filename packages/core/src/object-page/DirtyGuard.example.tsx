@@ -22,7 +22,7 @@ export function GuardedEditor() {
     );
   }
   return (
-    <div style={{ display: 'grid', gap: 16, maxWidth: 420 }}>
+    <div style={{ display: 'grid', maxWidth: 420 }}>
       <Field label="Supplier name" name="name">
         <Input value={name} onChange={(event) => setName(event.target.value)} />
       </Field>

@@ -134,7 +134,7 @@ function Surfaces({ disabled, state, onClick, onValueChange, onFilterChange }: S
       </Group>
 
       <Group id="controls" title="Select, Checkbox, Switch, Radio">
-        <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
+        <div style={{ display: 'grid', columnGap: 8, gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
           <Field label="Select" {...fs}>
             <Select
               options={[

@@ -5,7 +5,7 @@ export function RejectionReasonTextarea() {
   const [reason, setReason] = useState('Amount does not match the purchase order.');
 
   return (
-    <div style={{ display: 'grid', gap: 8, maxWidth: 320 }}>
+    <div style={{ display: 'grid', maxWidth: 320 }}>
       <Field label="Rejection reason" help="Shown to the supplier." required>
         <Textarea
           value={reason}

@@ -5,7 +5,7 @@ export function NotificationsSwitch() {
   const [enabled, setEnabled] = useState(true);
 
   return (
-    <div style={{ display: 'grid', gap: 8, maxWidth: 320 }}>
+    <div style={{ display: 'grid', maxWidth: 320 }}>
       <Field label="Notifications" help="Applied immediately.">
         <Switch checked={enabled} onCheckedChange={setEnabled}>
           Email me about new invoices

@@ -5,7 +5,7 @@ export function PlanRadioGroup() {
   const [plan, setPlan] = useState<string | null>('monthly');
 
   return (
-    <div style={{ display: 'grid', gap: 8, maxWidth: 320 }}>
+    <div style={{ display: 'grid', maxWidth: 320 }}>
       <Field label="Plan" help="You can change it later.">
         <RadioGroup value={plan} onValueChange={setPlan}>
           <RadioGroupItem value="monthly">Monthly</RadioGroupItem>

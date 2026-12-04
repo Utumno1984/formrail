@@ -85,6 +85,8 @@ export default meta;
 type Story = StoryObj<DemoArgs>;
 
 const column = { display: 'grid', gap: 16, maxWidth: 360 } as const;
+// No row gap: every Field carries the distance to what follows it (`--space-rop-field-gap`).
+const fieldColumn = { display: 'grid', maxWidth: 360 } as const;
 const stateProps = (state: FieldState) =>
   ({ state, stateReason: state === 'default' ? undefined : 'Decided by the framework agreement.' }) as FieldStateProps;
 
@@ -131,7 +133,7 @@ export const Manual: Story = {
 export const InsideField: Story = {
   parameters: { controls: { disable: true } },
   render: () => (
-    <div style={column}>
+    <div style={fieldColumn}>
       <Field label="Company name" help="As it appears on the invoice." required>
         <Input defaultValue="Acme Ltd" />
       </Field>
@@ -160,7 +162,7 @@ export const ForcedAndLocked: Story = {
   args: { onChange: fn() },
   parameters: { controls: { include: ['onChange'] } },
   render: ({ onChange }) => (
-    <div style={column}>
+    <div style={fieldColumn}>
       <Field label="Discount" {...stateProps('forced')}>
         <Input defaultValue="10%" onChange={(event) => onChange(event.currentTarget.value)} />
       </Field>
@@ -190,7 +192,7 @@ export const ForcedAndLocked: Story = {
 function ControlledDemo({ onChange }: { onChange: (value: string) => void }) {
   const [value, setValue] = useState('Acme Ltd');
   return (
-    <div style={column}>
+    <div style={fieldColumn}>
       <Field label="Controlled">
         <Input
           value={value}
@@ -200,7 +202,7 @@ function ControlledDemo({ onChange }: { onChange: (value: string) => void }) {
           }}
         />
       </Field>
-      <button type="button" onClick={() => setValue('Loaded from outside')}>
+      <button type="button" onClick={() => setValue('Loaded from outside')} style={{ marginBottom: 16 }}>
         Set from outside
       </button>
       <Field label="Uncontrolled">
@@ -236,7 +238,7 @@ export const Looks: Story = {
   tags: ['visual'],
   parameters: { controls: { disable: true } },
   render: () => (
-    <div style={column}>
+    <div style={fieldColumn}>
       <Field label="Size md (default)">
         <Input placeholder="Acme Ltd" />
       </Field>

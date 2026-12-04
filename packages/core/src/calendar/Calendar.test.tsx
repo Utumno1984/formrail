@@ -646,7 +646,8 @@ describe('Calendar: inside a Field', () => {
       </Field>,
     );
     const group = screen.getByRole('group', { name: 'Due date' });
-    expect(group).toHaveAccessibleDescription('Pick a date. Business days only.');
+    // #729: the Field's messages in the order shown: the help, then the error.
+    expect(group).toHaveAccessibleDescription('Business days only. Pick a date.');
     expect(group.id).not.toBe('');
     expect(group).toHaveAttribute('data-invalid', 'true');
     expect(group).not.toHaveAttribute('aria-invalid');

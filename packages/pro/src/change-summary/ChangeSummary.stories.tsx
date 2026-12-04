@@ -149,8 +149,9 @@ function EditorDemo({ emptyLabel, label, locale, timeZone, valueFormat, onSave, 
       : undefined;
 
   return (
-    // Inline styles: the pro stylesheet emits no utilities (only `.rop-pro-*` component classes).
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 560 }}>
+    // Inline styles: the pro stylesheet emits no utilities (only `.rop-pro-*` component classes). No gap: each Field
+    // carries the distance to what follows it (`--space-rop-field-gap`); the blocks after the Fields keep 16px.
+    <div style={{ display: 'flex', flexDirection: 'column', maxWidth: 560 }}>
       <Field label="Amount" name="amount">
         <Input value={values.amount} onChange={(event) => form.setValue('amount', event.target.value)} />
       </Field>
@@ -169,7 +170,7 @@ function EditorDemo({ emptyLabel, label, locale, timeZone, valueFormat, onSave, 
       </Field>
       <ul
         aria-label="Line items"
-        style={{ display: 'flex', flexDirection: 'column', gap: 8, listStyle: 'none', margin: 0, padding: 0 }}
+        style={{ display: 'flex', flexDirection: 'column', gap: 8, listStyle: 'none', margin: '0 0 16px', padding: 0 }}
       >
         {values.lineItems.map((line, index) => (
           <li key={line.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
@@ -189,7 +190,7 @@ function EditorDemo({ emptyLabel, label, locale, timeZone, valueFormat, onSave, 
           </li>
         ))}
       </ul>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
         <Button
           variant="secondary"
           onClick={() => {
@@ -322,14 +323,14 @@ function NoValueDemo({ emptyLabel, label, locale, timeZone }: DemoArgs) {
   const form = useObjectPageForm<NoteValues>({ baseline: NOTE_BASELINE });
   const { entries } = useChangeSummary({ values: form.values, baseline: form.baseline });
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 560 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', maxWidth: 560 }}>
       <Field label="Note" name="note">
         <Input value={form.values.note ?? ''} onChange={(event) => form.setValue('note', event.target.value)} />
       </Field>
       <Field label="Memo" name="memo">
         <Input value={form.values.memo} onChange={(event) => form.setValue('memo', event.target.value)} />
       </Field>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
         <Button variant="secondary" onClick={() => form.setValue('note', undefined)}>
           Clear note to undefined
         </Button>
@@ -337,7 +338,7 @@ function NoValueDemo({ emptyLabel, label, locale, timeZone }: DemoArgs) {
           Discard
         </Button>
       </div>
-      <Text>{form.isDirty ? 'Unsaved changes' : 'All saved'}</Text>
+      <Text style={{ marginBottom: 16 }}>{form.isDirty ? 'Unsaved changes' : 'All saved'}</Text>
       <ChangeSummary entries={entries} emptyLabel={emptyLabel} label={label} locale={locale} timeZone={timeZone} />
     </div>
   );
@@ -440,7 +441,8 @@ function RowLabelsDemo({ emptyLabel, label, locale, timeZone, onSave, onDiscard,
         style={{ display: 'flex', flexDirection: 'column', gap: 12, listStyle: 'none', margin: 0, padding: 0 }}
       >
         {lines.map((line, index) => (
-          <li key={line.id} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          // No gap under the row: its Field carries the distance to the taxes (`--space-rop-field-gap`).
+          <li key={line.id} style={{ display: 'flex', flexDirection: 'column' }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 8 }}>
               <Field label={`Price of ${line.description}`} name={`lineItems.${index}.price`}>
                 <Input

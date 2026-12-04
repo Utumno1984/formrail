@@ -12,7 +12,7 @@ export function CountrySelect() {
   const [country, setCountry] = useState<string | undefined>('it');
 
   return (
-    <div style={{ display: 'grid', gap: 8, maxWidth: 320 }}>
+    <div style={{ display: 'grid', maxWidth: 320 }}>
       <Field label="Country" help="Supplier registered office.">
         <Select options={COUNTRIES} value={country} onValueChange={setCountry} placeholder="Pick a country" />
       </Field>

@@ -69,7 +69,8 @@ type Story = StoryObj<DemoArgs>;
 // These stories render fixed content: besides the `onValueChange` spy (Actions panel), no meta arg reaches the DOM.
 const NO_CONTROLS = { controls: { disable: true } };
 
-const column = { display: 'grid', gap: 16, maxWidth: 360 } as const;
+// No row gap: every Field carries the distance to what follows it (`--space-rop-field-gap`).
+const fieldColumn = { display: 'grid', maxWidth: 360 } as const;
 const stateProps = (state: FieldState) =>
   ({ state, stateReason: state === 'default' ? undefined : 'Decided by the framework agreement.' }) as FieldStateProps;
 
@@ -109,7 +110,7 @@ function PlaygroundDemo({ fieldState, invalid, required, orientation, disabledIt
   const [state, setState] = useState<FieldState>(fieldState);
   useEffect(() => setState(fieldState), [fieldState]);
   return (
-    <div style={column}>
+    <div style={fieldColumn}>
       <Field
         label="Plan"
         name="plan"
@@ -205,7 +206,7 @@ function UncontrolledBlockedDemo({
     onFieldStateChange(next);
   };
   return (
-    <form style={column}>
+    <form style={fieldColumn}>
       <Field
         label="Plan"
         error={invalid ? 'Pick a plan to continue.' : undefined}
@@ -229,7 +230,7 @@ function UncontrolledBlockedDemo({
           ))}
         </RadioGroup>
       </Field>
-      <div style={{ display: 'flex', gap: 8 }}>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
         <Button type="button" variant="secondary" disabled={state === 'locked'} onClick={() => change('locked')}>
           Lock
         </Button>
@@ -240,7 +241,7 @@ function UncontrolledBlockedDemo({
           Reset
         </Button>
       </div>
-      <p style={{ margin: 0 }}>
+      <p style={{ margin: '0 0 16px' }}>
         Field state: <strong data-testid="field-state">{state}</strong>
       </p>
       <p style={{ margin: 0 }}>
@@ -383,7 +384,7 @@ export const InForm: Story = {
   parameters: NO_CONTROLS,
   render: ({ onValueChange }) => (
     <form
-      style={column}
+      style={fieldColumn}
       onSubmit={(event) => {
         event.preventDefault();
         event.currentTarget.dataset.submitted = JSON.stringify(Array.from(new FormData(event.currentTarget).entries()));

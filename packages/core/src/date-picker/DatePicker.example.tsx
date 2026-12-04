@@ -5,7 +5,7 @@ export function DueDatePicker() {
   const [dueDate, setDueDate] = useState<IsoDate | null>('2026-03-15');
 
   return (
-    <div style={{ display: 'grid', gap: 8, maxWidth: 320 }}>
+    <div style={{ display: 'grid', maxWidth: 320 }}>
       <Field label="Due date" help="The day the invoice must be paid.">
         <DatePicker value={dueDate} onValueChange={setDueDate} locale="en-US" />
       </Field>

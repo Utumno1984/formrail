@@ -423,8 +423,9 @@ describe('ValidationProvider: dynamic errors and field states', () => {
 
     rerender(tree({ a: 'A!' }));
     expect(control).toHaveFocus();
-    expect(control.getAttribute('aria-describedby')).toBe(`${helpOnly!.replace(/-help$/, '-error')} ${helpOnly}`);
-    expect(control).toHaveAccessibleDescription('A! Help text');
+    // #729: aria-describedby follows the order shown, the help first and the error after it.
+    expect(control.getAttribute('aria-describedby')).toBe(`${helpOnly} ${helpOnly!.replace(/-help$/, '-error')}`);
+    expect(control).toHaveAccessibleDescription('Help text A!');
 
     rerender(tree({}));
     expect(control).toHaveFocus();

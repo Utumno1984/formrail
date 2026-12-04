@@ -68,7 +68,7 @@ export function InvoiceEditor({ onBack }: { onBack: () => void }) {
         </ObjectPageFooter>
         <ObjectPageSection id="general" title="General">
           <ValidationProvider fieldErrors={form.fieldErrors}>
-            <div style={{ display: 'grid', gap: 16, maxWidth: 420 }}>
+            <div style={{ display: 'grid', maxWidth: 420 }}>
               <Field label="Customer" name="customer" required>
                 <Input
                   value={form.values.customer}

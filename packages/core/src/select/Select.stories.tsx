@@ -83,6 +83,8 @@ type Story = StoryObj<DemoArgs>;
 const NO_STATE = { controls: { exclude: ['state'] } };
 
 const column = { display: 'grid', gap: 16, maxWidth: 320 } as const;
+// No row gap: every Field carries the distance to what follows it (`--space-rop-field-gap`).
+const fieldColumn = { display: 'grid', maxWidth: 320 } as const;
 const stateProps = (state: FieldState) =>
   ({ state, stateReason: state === 'default' ? undefined : 'Set by the master agreement.' }) as FieldStateProps;
 
@@ -293,7 +295,7 @@ export const InsideSheet: Story = {
 export const UnknownValue: Story = {
   parameters: NO_STATE,
   render: (args) => (
-    <div style={column}>
+    <div style={fieldColumn}>
       <Field label="Country">
         <Controlled {...args} initial="zz" unknownValueLabel="(no longer available)" />
       </Field>
@@ -362,8 +364,10 @@ export const AsyncLoad: Story = {
     function Host() {
       const [data, setData] = useState<{ options: SelectOption[]; value?: string }>({ options: [] });
       return (
-        <div style={column}>
-          <Button onClick={() => setData({ options: COUNTRIES, value: 'es' })}>Load data</Button>
+        <div style={fieldColumn}>
+          <Button onClick={() => setData({ options: COUNTRIES, value: 'es' })} style={{ marginBottom: 16 }}>
+            Load data
+          </Button>
           <Field label="Country">
             <Select
               options={data.options}

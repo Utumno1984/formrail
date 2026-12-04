@@ -135,7 +135,8 @@ const FRAME: CSSProperties = {
   background: 'var(--color-rop-surface, #fff)',
 };
 const TOOLBAR: CSSProperties = { display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'space-between', padding: 8 };
-const STACK: CSSProperties = { display: 'grid', gap: 16, maxWidth: 420 };
+// No row gap: every Field carries the distance to what follows it (`--space-rop-field-gap`).
+const STACK: CSSProperties = { display: 'grid', maxWidth: 420 };
 const ATTACHMENTS: CSSProperties = {
   height: 480,
   boxSizing: 'border-box',

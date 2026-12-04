@@ -113,8 +113,8 @@ function ThemingDemo({ preset: initialPreset, customColor: initialColor }: Themi
         data-testid="themed-area"
         style={{
           ...(vars as CSSProperties),
+          // No row gap: the Field carries the distance to the buttons (`--space-rop-field-gap`).
           display: 'grid',
-          gap: 16,
           padding: 16,
           border: '1px solid var(--color-rop-border-subtle)',
           borderRadius: 'var(--radius-rop-md)',
@@ -197,12 +197,15 @@ function ScopedDerivedDemo({ onApprove, onDelete, onCheckedChange }: ScopedDemoP
           <Checkbox>Disputed</Checkbox>
           <Switch defaultChecked>Reminders</Switch>
         </div>
-        <Field label="Supplier" state="locked" stateReason="Locked once the invoice is approved.">
-          <Input defaultValue="Northwind Components" />
-        </Field>
-        <Field label="Payment terms" state="forced" stateReason="Decided by the framework agreement.">
-          <Checkbox defaultChecked>Net 30</Checkbox>
-        </Field>
+        {/* No gap between the Fields: each one carries the distance to the next (`--space-rop-field-gap`). */}
+        <div style={{ display: 'grid' }}>
+          <Field label="Supplier" state="locked" stateReason="Locked once the invoice is approved.">
+            <Input defaultValue="Northwind Components" />
+          </Field>
+          <Field label="Payment terms" state="forced" stateReason="Decided by the framework agreement.">
+            <Checkbox defaultChecked>Net 30</Checkbox>
+          </Field>
+        </div>
         <div data-testid="nested-theme" style={{ ...(PRESETS.forest.vars as CSSProperties), ...themedPanel }}>
           <small>A theme inside a theme: the closest scope wins.</small>
           <Button variant="primary">Approve nested</Button>

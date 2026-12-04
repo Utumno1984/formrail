@@ -8,7 +8,7 @@ export function SupplierFields() {
   const error = touched && !/^\d{11}$/.test(vat) ? 'The VAT number must have 11 digits.' : undefined;
 
   return (
-    <div style={{ display: 'grid', gap: 16, maxWidth: 320 }}>
+    <div style={{ display: 'grid', maxWidth: 320 }}>
       <Field label="VAT number" help="Eleven digits, no spaces." required error={error}>
         <Input value={vat} onChange={(event) => setVat(event.target.value)} onBlur={() => setTouched(true)} />
       </Field>

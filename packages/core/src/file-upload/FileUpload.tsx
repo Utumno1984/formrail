@@ -93,17 +93,21 @@ export interface FileUploadProps
   className?: string;
 }
 
-// Full literals (Tailwind scan). The drop area keeps its box in every state: dragging only changes
-// colours (the border is always 2px dashed).
+// Full literals (Tailwind scan). The drop area keeps its box in every state (the border is always
+// 2px): a state changes only colours and the border style. Solid by default; dashed only in forced /
+// locked, the read-only convention of every control (#223), so the two stay apart in greyscale too.
+// Invalid (`data-invalid`, the button's `aria-invalid`): an error border, as the other controls; a
+// drag in progress wins over it (it is the feedback of the gesture under way).
 const ROOT = 'flex min-w-0 max-w-full flex-col gap-2 font-rop-sans text-rop-body text-rop-text';
 const DROP =
-  'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-rop-md border-2 border-dashed border-rop-border bg-rop-surface p-3 ' +
+  'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-rop-md border-2 border-solid border-rop-border bg-rop-surface p-3 ' +
+  'data-[invalid=true]:not-data-[dragging=true]:border-rop-error ' +
   'data-[dragging=true]:border-rop-primary data-[dragging=true]:bg-rop-surface-subtle ' +
   'motion-safe:[transition-property:background-color,border-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] ' +
   'forced-colors:data-[dragging=true]:border-[Highlight] ' +
-  // forced / locked (`data-readonly`): read-only surface, as the box of Checkbox / Switch / Select.
-  'not-forced-colors:data-[readonly=true]:bg-rop-readonly-surface';
+  // forced / locked (`data-readonly`): dashed border and read-only surface, as the box of Checkbox / Switch / Select.
+  'data-[readonly=true]:border-dashed not-forced-colors:data-[readonly=true]:bg-rop-readonly-surface';
 // The "Choose files" button in forced / locked: dashed border, read-only surface, no hover / pressed
 // feedback (the same convention as the `aria-readonly` controls; a `button` cannot take
 // `aria-readonly`, axe `aria-allowed-attr`, so it is driven by `data-readonly`).
@@ -141,7 +145,8 @@ function droppedFiles(dataTransfer: DataTransfer): File[] {
  * text. `aria-required` and `aria-readonly` are never set on the button, neither from the Field nor
  * from its own props (not allowed on a `button` role, axe `aria-allowed-attr`): a required control
  * adds a visually hidden "Required" (`labels.required`) to the button's description instead, and a
- * read-only one gets `data-readonly` on the button and the area (dashed border, read-only surface).
+ * read-only one gets `data-readonly` on the button and the area (dashed border, read-only surface). An
+ * invalid one (`aria-invalid`) gets an error border on the area.
  * `forced` / `locked` (`interactionBlocked`) keep the button focusable but a click (also on the
  * Field's label), Enter, Space and a drop open nothing and change nothing, and the remove buttons
  * are not rendered; the Field's state reason is the button's description.
@@ -179,6 +184,9 @@ export const FileUpload = /* @__PURE__ */ forwardRef<HTMLButtonElement, FileUplo
   // `'false'` is a valid ARIA value: compare explicitly instead of coercing the string.
   const required = isTrue(fieldProps['aria-required']);
   const readOnly = isTrue(fieldProps['aria-readonly']) && !fieldProps.disabled;
+  // Any `aria-invalid` but `false` (`true`, `grammar`, `spelling`) is an invalid value: the area takes the error border.
+  const ariaInvalid = fieldProps['aria-invalid'];
+  const invalid = ariaInvalid !== undefined && ariaInvalid !== false && ariaInvalid !== 'false';
   const describedBy = [fieldProps['aria-describedby'], required ? requiredId : undefined].filter(Boolean).join(' ') || undefined;
 
   const controlled = value !== undefined;
@@ -296,6 +304,7 @@ export const FileUpload = /* @__PURE__ */ forwardRef<HTMLButtonElement, FileUplo
       <div
         data-dragging={dragging && !blocked ? 'true' : undefined}
         data-readonly={readOnly ? 'true' : undefined}
+        data-invalid={invalid ? 'true' : undefined}
         className={DROP}
         onDragEnter={onDragEnter}
         onDragOver={onDragOver}

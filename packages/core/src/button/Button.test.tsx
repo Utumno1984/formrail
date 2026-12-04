@@ -369,6 +369,12 @@ describe('Button', () => {
       expect(button).not.toHaveClass('text-rop-label');
     });
 
+    it('the label span takes the label line height back, so a wrapped label keeps its lines apart (#729)', () => {
+      render(<Button>A long label that wraps</Button>);
+      const label = screen.getByRole('button').querySelector(':scope > span');
+      expect(label).toHaveClass('leading-[var(--text-rop-label--line-height)]', 'min-h-5');
+    });
+
     it('applies the optical offset to the label only, never to the button or an icon', () => {
       render(
         <Button leadingIcon={svg} trailingIcon={<svg data-testid="t" />}>

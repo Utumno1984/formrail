@@ -407,7 +407,8 @@ const summaryText = (one: string, other: string) =>
 
 const errorText = (error: unknown) => (error === null ? undefined : error instanceof Error ? error.message : String(error));
 
-const STACK: CSSProperties = { display: 'grid', gap: 16, maxWidth: 480 };
+// No row gap: every Field carries the distance to what follows it (`--space-rop-field-gap`).
+const STACK: CSSProperties = { display: 'grid', maxWidth: 480 };
 
 function SupplierForm({
   requiredFields,

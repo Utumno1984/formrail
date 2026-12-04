@@ -161,14 +161,14 @@ export const UseCaseHrEmployee: StoryObj<HrArgs> = {
               }
             />
             <ObjectPageSection id="personal" title="Personal">
-              <div style={{ display: 'grid', gap: 16, maxWidth: 420 }}>
+              <div style={{ display: 'grid', maxWidth: 420 }}>
                 {text('firstName', 'First name')}
                 {text('lastName', 'Last name')}
                 {text('email', 'Work email')}
               </div>
             </ObjectPageSection>
             <ObjectPageSection id="job" title="Job">
-              <div style={{ display: 'grid', gap: 16, maxWidth: 420 }}>
+              <div style={{ display: 'grid', maxWidth: 420 }}>
                 {text('jobTitle', 'Job title')}
                 {text('department', 'Department')}
                 <Field label="Manager" name="managerId" help="Stored as an id, shown as a name.">
@@ -179,7 +179,7 @@ export const UseCaseHrEmployee: StoryObj<HrArgs> = {
             </ObjectPageSection>
             {showAddress ? (
               <ObjectPageSection id="address" title="Address">
-                <div style={{ display: 'grid', gap: 16, maxWidth: 420 }}>
+                <div style={{ display: 'grid', maxWidth: 420 }}>
                   {text('street', 'Street')}
                   {text('postalCode', 'Postal code')}
                   {text('city', 'City')}
@@ -289,7 +289,7 @@ export const UseCaseElearningCourse: StoryObj<CourseArgs> = {
               }
             />
             <ObjectPageSection id="overview" title="Overview">
-              <div style={{ display: 'grid', gap: 16, maxWidth: 520 }}>
+              <div style={{ display: 'grid', maxWidth: 520 }}>
                 <Field label="Course title" name="title">
                   <Input value={form.values.title} onChange={(event) => form.setValue('title', event.target.value)} />
                 </Field>
@@ -299,7 +299,7 @@ export const UseCaseElearningCourse: StoryObj<CourseArgs> = {
               </div>
             </ObjectPageSection>
             <ObjectPageSection id="modules" title="Modules">
-              <div style={{ display: 'grid', gap: 16, maxWidth: 520 }}>
+              <div style={{ display: 'grid', maxWidth: 520 }}>
                 {COURSE.modules.map((module, index) => (
                   <Field key={module.id} label={`Module ${index + 1} title`} name={`modules.${module.id}`} help={`${module.minutes} minutes`}>
                     <Input
@@ -311,7 +311,7 @@ export const UseCaseElearningCourse: StoryObj<CourseArgs> = {
               </div>
             </ObjectPageSection>
             <ObjectPageSection id="pricing" title="Pricing">
-              <div style={{ display: 'grid', gap: 16, maxWidth: 260 }}>
+              <div style={{ display: 'grid', maxWidth: 260 }}>
                 {currencies.map((currency) => (
                   <Field key={currency} label={`Price per seat (${currency})`} name={`prices.${currency}`}>
                     <Input
@@ -434,7 +434,7 @@ export const UseCaseErpPurchaseOrder: StoryObj<PurchaseOrderArgs> = {
               }
             />
             <ObjectPageSection id="header" title="Header">
-              <div style={{ display: 'grid', gap: 16, maxWidth: 420 }}>
+              <div style={{ display: 'grid', maxWidth: 420 }}>
                 <Field label="Order number" state="locked" stateReason="Assigned when the order is created.">
                   <Input value={ORDER.number} />
                 </Field>
@@ -474,7 +474,7 @@ export const UseCaseErpPurchaseOrder: StoryObj<PurchaseOrderArgs> = {
             </ObjectPageSection>
             {showDelivery ? (
               <ObjectPageSection id="delivery" title="Delivery">
-                <div style={{ display: 'grid', gap: 16, maxWidth: 420 }}>
+                <div style={{ display: 'grid', maxWidth: 420 }}>
                   <Field label="Expected delivery" name="expectedDelivery">
                     <Input value={form.values.expectedDelivery} onChange={(event) => form.setValue('expectedDelivery', event.target.value)} />
                   </Field>

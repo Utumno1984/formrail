@@ -91,7 +91,8 @@ describe('MultiSelect: ARIA', () => {
     expect(box).toHaveAttribute('data-rop-name', 'centers');
     expect(box).not.toHaveAttribute('name');
     document.body.insertAdjacentHTML('beforeend', '<span id="own">Own text</span>');
-    expect(box).toHaveAccessibleDescription('Pick one Where the cost goes Own text Marketing, Sales');
+    // #729: the Field's messages in the order shown: the help, then the error.
+    expect(box).toHaveAccessibleDescription('Where the cost goes Pick one Own text Marketing, Sales');
     const ids = box.getAttribute('aria-describedby')!.split(' ');
     expect(ids.at(-2)).toBe('own');
     document.getElementById('own')!.remove();

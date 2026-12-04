@@ -86,6 +86,8 @@ export default meta;
 type Story = StoryObj<DemoArgs>;
 
 const column = { display: 'grid', gap: 16, maxWidth: 360 } as const;
+// No row gap: every Field carries the distance to what follows it (`--space-rop-field-gap`).
+const fieldColumn = { display: 'grid', maxWidth: 360 } as const;
 
 function fieldProps({ fieldState, invalid, required }: Pick<DemoArgs, 'fieldState' | 'invalid' | 'required'>) {
   return {
@@ -190,7 +192,7 @@ export const Empty: Story = {
 export const Chips: Story = {
   tags: ['visual'],
   render: (args) => (
-    <div style={column}>
+    <div style={fieldColumn}>
       <Field label="One row">
         <Controlled {...args} initial={['fin', 'mkt']} />
       </Field>
@@ -238,7 +240,7 @@ export const States: Story = {
   tags: ['visual'],
   parameters: { controls: { include: [] } },
   render: (args) => (
-    <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
+    <div style={{ display: 'grid', columnGap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
       {SIZES.flatMap((size) =>
         STATES.flatMap((fieldState) =>
           [false, true].map((invalid) => (
@@ -309,8 +311,10 @@ export const AsyncLoad: Story = {
         value: ['mkt', 'sal'],
       });
       return (
-        <div style={column}>
-          <Button onClick={() => setData((d) => ({ ...d, options: COST_CENTERS }))}>Load data</Button>
+        <div style={fieldColumn}>
+          <Button onClick={() => setData((d) => ({ ...d, options: COST_CENTERS }))} style={{ marginBottom: 16 }}>
+            Load data
+          </Button>
           <Field label="Cost centers">
             <MultiSelect
               options={data.options}
@@ -344,7 +348,7 @@ export const NativeForm: Story = {
       const [posted, setPosted] = useState('');
       return (
         <form
-          style={column}
+          style={fieldColumn}
           onSubmit={(event) => {
             event.preventDefault();
             setPosted(new FormData(event.currentTarget).getAll('centers').join(', '));
@@ -353,7 +357,7 @@ export const NativeForm: Story = {
           <Field label="Cost centers" name="centers">
             <MultiSelect options={COST_CENTERS} defaultValue={['fin']} size={size} onValueChange={onValueChange} />
           </Field>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
             <Button type="submit" variant="primary">
               Submit
             </Button>

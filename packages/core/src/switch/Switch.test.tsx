@@ -27,7 +27,8 @@ describe('Switch: Field wiring', () => {
     expect(control).toHaveAttribute('data-rop-name', 'alerts');
     expect(control).toHaveAttribute('aria-invalid', 'true');
     expect(control).toHaveAttribute('aria-required', 'true');
-    expect(control).toHaveAccessibleDescription('Failed Applied at once');
+    // #729: the Field's messages in the order shown: the help, then the error.
+    expect(control).toHaveAccessibleDescription('Applied at once Failed');
     expect(control.id).not.toBe('');
   });
 

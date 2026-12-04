@@ -66,7 +66,8 @@ interface SchemaFormArgs {
 }
 
 const FRAME: CSSProperties = { height: '100dvh', boxSizing: 'border-box', background: 'var(--color-rop-surface, #fff)' };
-const STACK: CSSProperties = { display: 'grid', gap: 16, maxWidth: 480 };
+// No row gap: every Field carries the distance to what follows it (`--space-rop-field-gap`).
+const STACK: CSSProperties = { display: 'grid', maxWidth: 480 };
 
 const errorText = (error: unknown) => (error === null ? undefined : error instanceof Error ? error.message : String(error));
 
@@ -98,7 +99,7 @@ function SchemaForm({ schema, initial, onSave }: SchemaFormArgs) {
         <ObjectPageSection id="general" title="General">
           <div style={STACK}>
             {form.formErrors.length > 0 && (
-              <MessageStrip tone="error" title="The order cannot be saved:" data-testid="form-errors">
+              <MessageStrip tone="error" title="The order cannot be saved:" data-testid="form-errors" style={{ marginBottom: 16 }}>
                 {form.formErrors.join(' ')}
               </MessageStrip>
             )}

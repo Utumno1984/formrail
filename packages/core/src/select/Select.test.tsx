@@ -42,7 +42,8 @@ describe('Select', () => {
       </Field>,
     );
     const trigger = screen.getByRole('combobox', { name: 'Country' });
-    expect(trigger).toHaveAccessibleDescription('Required Registered office');
+    // #729: the Field's messages in the order shown: the help, then the error.
+    expect(trigger).toHaveAccessibleDescription('Registered office Required');
     expect(trigger).toHaveAttribute('aria-invalid', 'true');
     expect(trigger).toHaveAttribute('aria-required', 'true');
     expect(trigger).toHaveAttribute('aria-expanded', 'false');

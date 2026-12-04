@@ -62,7 +62,8 @@ describe('FileUpload: Field wiring', () => {
     // `aria-required` is not allowed on role button (axe aria-allowed-attr): it is not emitted, the
     // required state reaches assistive technology as a visually hidden description instead.
     expect(button).not.toHaveAttribute('aria-required');
-    expect(button).toHaveAccessibleDescription('Wrong type PDF only Required');
+    // #729: the Field's messages in the order shown (help, then error), then the hidden required note.
+    expect(button).toHaveAccessibleDescription('PDF only Wrong type Required');
     expect(button.id).not.toBe('');
     expect(button).not.toHaveAttribute('name');
     expect(button).not.toHaveAttribute('readonly');
@@ -453,6 +454,54 @@ describe('FileUpload: forced / locked / disabled', () => {
     expect(button).not.toHaveAttribute('aria-readonly');
     expect(button).toHaveClass('border-dashed');
     expect(zoneOf(container)).toHaveAttribute('data-readonly', 'true');
+  });
+
+  it('an invalid Field marks the area data-invalid (error border); the default area is solid, forced / locked dashed (#729)', () => {
+    const { container, rerender } = render(
+      <Field label="Docs">
+        <FileUpload />
+      </Field>,
+    );
+    const zone = zoneOf(container);
+    expect(zone).not.toHaveAttribute('data-invalid');
+    expect(zone).toHaveClass('border-solid', 'data-[readonly=true]:border-dashed', 'data-[invalid=true]:not-data-[dragging=true]:border-rop-error');
+    expect(zone).not.toHaveClass('border-dashed');
+    rerender(
+      <Field label="Docs" error="Attach the signed contract.">
+        <FileUpload />
+      </Field>,
+    );
+    expect(zoneOf(container)).toHaveAttribute('data-invalid', 'true');
+    expect(screen.getByRole('button', { name: 'Docs' })).toHaveAttribute('aria-invalid', 'true');
+    rerender(
+      <Field label="Docs" state="locked" stateReason="Closed by contract" error="Attach the signed contract.">
+        <FileUpload />
+      </Field>,
+    );
+    expect(zoneOf(container)).toHaveAttribute('data-invalid', 'true');
+    expect(zoneOf(container)).toHaveAttribute('data-readonly', 'true');
+  });
+
+  it.each([false, 'false'] as const)('aria-invalid={%j} is not invalid: no data-invalid, alone or in a Field with no error (#729)', (value) => {
+    const { container, rerender } = render(<FileUpload aria-label="Docs" aria-invalid={value} />);
+    expect(zoneOf(container)).not.toHaveAttribute('data-invalid');
+    rerender(
+      <Field label="Docs">
+        <FileUpload aria-invalid={value} />
+      </Field>,
+    );
+    expect(zoneOf(container)).not.toHaveAttribute('data-invalid');
+  });
+
+  it.each([true, 'true', 'grammar', 'spelling'] as const)('aria-invalid={%j} is invalid: data-invalid, alone or in a Field with no error (#729)', (value) => {
+    const { container, rerender } = render(<FileUpload aria-label="Docs" aria-invalid={value} />);
+    expect(zoneOf(container)).toHaveAttribute('data-invalid', 'true');
+    rerender(
+      <Field label="Docs">
+        <FileUpload aria-invalid={value} />
+      </Field>,
+    );
+    expect(zoneOf(container)).toHaveAttribute('data-invalid', 'true');
   });
 
   it('default and disabled Field states have no read-only styling', () => {

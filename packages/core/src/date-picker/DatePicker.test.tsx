@@ -63,7 +63,8 @@ describe('DatePicker: inside a Field', () => {
     expect(box).toHaveAttribute('aria-invalid', 'true');
     expect(box).toHaveAttribute('aria-required', 'true');
     expect(box.getAttribute('aria-describedby')?.split(' ').at(-1)).toBe('own');
-    expect(box).toHaveAccessibleDescription(/Required\..*When the invoice is due\./);
+    // #729: the Field's messages in the order shown: the help, then the error.
+    expect(box).toHaveAccessibleDescription(/When the invoice is due\..*Required\./);
     expect(box).toHaveAttribute('placeholder', 'MM/DD/YYYY');
     expect(box).toHaveAttribute('autocomplete', 'off');
     const trigger = button();

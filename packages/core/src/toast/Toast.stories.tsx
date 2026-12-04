@@ -101,7 +101,7 @@ function optionsOf(args: DemoArgs): ToastOptions {
 function SaveForm({ args }: { args: DemoArgs }) {
   const toast = useToast();
   return (
-    <div style={{ display: 'grid', gap: 12, maxWidth: 360 }}>
+    <div style={{ display: 'grid', maxWidth: 360 }}>
       <Field label="Note">
         <Input />
       </Field>

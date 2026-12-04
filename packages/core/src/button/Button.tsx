@@ -389,7 +389,7 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
       className={classes}
     >
       {leading}
-      {wrapLabel ? <OpticalLabel>{content}</OpticalLabel> : content}
+      {wrapLabel ? <OpticalLabel className="leading-[var(--text-rop-label--line-height)]">{content}</OpticalLabel> : content}
       {trailing}
       {description(reasonId)}
     </button>

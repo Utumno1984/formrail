@@ -152,14 +152,12 @@ test.describe('Forms/Field: reserved message space', () => {
     await expect(message).toBeVisible();
     const box = (await message.boundingBox())!;
     expect(box.height).toBeGreaterThan(32); // two lines or more
-    const { reserved, gap } = await message.evaluate((el) => ({
-      reserved: parseFloat(getComputedStyle(el.closest('[data-field-error-slot]')!).minHeight),
-      gap: parseFloat(getComputedStyle(el).marginTop),
-    }));
-    expect(reserved).toBeGreaterThan(0);
+    const lineHeight = await message.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+    expect(lineHeight).toBeGreaterThan(0);
     const after = await metrics(page);
-    // The message needs gap + its height (the gap is outside the box); the slot already holds `reserved`.
-    expect(after.secondTop - before.secondTop).toBe(box.height + gap - reserved);
+    // #729: the Field (with a help) reserves the message gap and one caption line after its help; the error takes that
+    // room and only its lines beyond the first one move the next field.
+    expect(after.secondTop - before.secondTop).toBe(box.height - lineHeight);
   });
 
   test('the help sits next to its own control: closer to it than to the next field (no error shown)', async ({ page }) => {

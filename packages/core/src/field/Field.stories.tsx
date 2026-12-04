@@ -65,7 +65,8 @@ const meta: Meta<PlaygroundArgs> = {
 export default meta;
 type Story = StoryObj<PlaygroundArgs>;
 
-const column = { display: 'grid', gap: 16, maxWidth: 360 } as const;
+// No row gap: every Field carries the distance to the next one (`--space-rop-field-gap`).
+const column = { display: 'grid', maxWidth: 360 } as const;
 
 /** `forced`/`locked` need a reason in the type; the Controls hand over plain strings. */
 const stateProps = (state: FieldState, stateReason: string) => ({ state, stateReason }) as FieldStateProps;
@@ -309,7 +310,7 @@ export const ErrorReservesSpace: Story = {
     const [error, setError] = useState('');
     return (
       <div style={{ ...column, color: 'var(--color-rop-text)' }}>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
           <Button onClick={() => setError(SHORT_ERROR)}>Show error</Button>
           <Button onClick={() => setError(LONG_ERROR)}>Show long error</Button>
           <Button onClick={() => setError('')}>Clear</Button>
@@ -383,4 +384,172 @@ export const Overview: Story = {
       </div>
     </div>
   ),
+};
+
+type ErrorLength = 'one line' | 'two lines';
+
+interface StackedArgs {
+  errors: boolean;
+  errorLength: ErrorLength;
+  required: boolean;
+  onChange: (event: ChangeEvent<HTMLInputElement>) => void;
+}
+
+type StackedKey = 'fullName' | 'email' | 'account' | 'postalCode' | 'city' | 'phone';
+
+/** Messages per field: one line at every width, or long enough to wrap onto two lines in the 360px column. */
+const STACKED_ERRORS: Record<ErrorLength, Record<StackedKey, string>> = {
+  'one line': {
+    fullName: 'Enter a full name.',
+    email: 'Enter an email address.',
+    account: 'This account is suspended.',
+    postalCode: 'Enter a postal code.',
+    city: 'Enter a city.',
+    phone: 'Enter a phone number.',
+  },
+  'two lines': {
+    fullName: 'Enter the full name as it appears on an official document, first name and surname.',
+    email: 'Enter an email address that can receive messages, for example name@example.com.',
+    account: 'This account is suspended: ask your organisation to restore it before you continue here.',
+    postalCode: 'Enter the postal code of the delivery address.',
+    city: 'Enter the city of the delivery address.',
+    phone: 'Enter a phone number with its country code, so the courier can reach you on the day.',
+  },
+};
+
+const STACKED_INITIAL: Record<StackedKey, string> = { fullName: '', email: '', account: 'ACC-2041', postalCode: '', city: 'Lyon', phone: '' };
+
+/** Every field the form checks on "Save": empty ones, and the account, suspended whatever its value. */
+const validate = (values: Record<StackedKey, string>, length: ErrorLength) => {
+  const messages = STACKED_ERRORS[length];
+  const out: Partial<Record<StackedKey, string>> = {};
+  for (const key of Object.keys(values) as StackedKey[]) {
+    if (key === 'account' || values[key].trim() === '') out[key] = messages[key];
+  }
+  return out;
+};
+
+function StackedForm({ errors: startWithErrors, errorLength, required, onChange }: StackedArgs) {
+  const [values, setValues] = useState(STACKED_INITIAL);
+  const [errors, setErrors] = useState(() => (startWithErrors ? validate(STACKED_INITIAL, errorLength) : {}));
+  const field = (key: StackedKey) => ({
+    name: key,
+    error: errors[key],
+    'data-testid': `sf-${key}`,
+  });
+  const input = (key: StackedKey) => ({
+    value: values[key],
+    onChange: (event: ChangeEvent<HTMLInputElement>) => {
+      onChange(event);
+      setValues((v) => ({ ...v, [key]: event.target.value }));
+      // A field the user corrects loses its error at once; the others keep theirs until the next "Save".
+      setErrors((current) => {
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
+    },
+  });
+  return (
+    <form
+      noValidate
+      style={{ ...column, color: 'var(--color-rop-text)' }}
+      data-testid="sf-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        setErrors(validate(values, errorLength));
+      }}
+    >
+      <Field label="Full name" required={required} {...field('fullName')}>
+        <Input {...input('fullName')} autoComplete="name" />
+      </Field>
+      <Field label="Email" required={required} help="The confirmation is sent here." {...field('email')}>
+        <Input {...input('email')} type="email" autoComplete="email" />
+      </Field>
+      <Field
+        label="Account"
+        state="locked"
+        stateReason="Assigned by your organisation."
+        help="Shown on every order."
+        {...field('account')}
+      >
+        <Input {...input('account')} />
+      </Field>
+      {/* Two fields side by side: an error under one never moves the other column. */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', columnGap: 16 }} data-testid="sf-row">
+        <Field label="Postal code" required={required} {...field('postalCode')}>
+          <Input {...input('postalCode')} autoComplete="postal-code" />
+        </Field>
+        <Field label="City" required={required} {...field('city')}>
+          <Input {...input('city')} autoComplete="address-level2" />
+        </Field>
+      </div>
+      <Field label="Phone" required={required} {...field('phone')}>
+        <Input {...input('phone')} type="tel" autoComplete="tel" />
+      </Field>
+      <div>
+        <Button type="submit" variant="primary">
+          Save
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+const stackedTops = (root: HTMLElement) =>
+  Array.from(root.querySelectorAll<HTMLElement>('[data-testid^="sf-"] > label')).map((l) => l.getBoundingClientRect().top);
+
+/**
+ * A stack of Fields with the library rhythm: the page sets no gap, each Field carries
+ * `--space-rop-field-gap` to the next label. The reason and the help sit right under the control and keep
+ * their place; the error comes last, in the line the Field reserves for it, so a one-line error moves nothing. Plain, with help, locked
+ * with a reason and help, two fields side by side, and a last one. Controls: `errors` (start with
+ * the errors shown), `errorLength` (one line, or a message that wraps onto two lines: the field grows,
+ * nothing is cut), `required`; `onChange` is in Actions. The play function presses "Save" with the
+ * empty fields: every invalid control gets `aria-invalid` and its message through `aria-describedby`;
+ * with one-line messages no label below moves. Then it corrects "Full name": its error goes, nothing moves.
+ */
+export const StackedFieldsWithErrors: StoryObj<StackedArgs> = {
+  name: 'Stacked fields with errors',
+  tags: ['visual'],
+  args: { errors: false, errorLength: 'one line', required: true },
+  argTypes: {
+    errors: storyControl({ control: 'boolean', description: 'Start with the errors shown (as after a first "Save").' }),
+    errorLength: storyControl({ control: 'radio', options: ['one line', 'two lines'], description: 'Length of the messages: one line, or two lines in the 360px column.' }),
+  },
+  parameters: { controls: { include: ['errors', 'errorLength', 'required', 'onChange'] } },
+  render: (args) => <StackedForm {...args} />,
+  play: async ({ args, canvasElement }) => {
+    const { errorLength, onChange } = args;
+    const canvas = within(canvasElement);
+    const before = stackedTops(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+    const messages = STACKED_ERRORS[errorLength];
+    for (const [name, key] of [
+      ['Full name', 'fullName'],
+      ['Email', 'email'],
+      ['Account', 'account'],
+      ['Postal code', 'postalCode'],
+      ['Phone', 'phone'],
+    ] as const) {
+      const control = canvas.getByRole('textbox', { name });
+      await expect(control).toHaveAttribute('aria-invalid', 'true');
+      await expect(control).toHaveAccessibleDescription(expect.stringContaining(messages[key]));
+    }
+    await expect(canvas.getByRole('textbox', { name: 'City' })).not.toHaveAttribute('aria-invalid');
+    // The locked field lists its messages in the order they are shown: the reason, the help, the error (#729).
+    await expect(canvas.getByRole('textbox', { name: 'Account' })).toHaveAccessibleDescription(
+      `Assigned by your organisation. Shown on every order. ${messages.account}`,
+    );
+    const after = stackedTops(canvasElement);
+    if (errorLength === 'one line') await expect(after).toEqual(before);
+    else for (const [i, top] of after.entries()) await expect(top).toBeGreaterThanOrEqual(before[i]!);
+    // Correcting a field removes its error; with one-line messages nothing below it moves.
+    const fullName = canvas.getByRole('textbox', { name: 'Full name' });
+    await userEvent.type(fullName, 'Ada');
+    await expect(onChange).toHaveBeenCalledTimes(3);
+    await expect(fullName).not.toHaveAttribute('aria-invalid');
+    await expect(canvas.queryByText(messages.fullName)).toBeNull();
+    if (errorLength === 'one line') await expect(stackedTops(canvasElement)).toEqual(before);
+  },
 };
