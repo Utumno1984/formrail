@@ -499,6 +499,87 @@ test.describe('disabledReason: the hint closes when a scroll moves its control, 
   });
 });
 
+test.describe('disabledReason: the hint follows its control when the layout moves it with no scroll (#775)', () => {
+  type Box = { x: number; y: number; width: number; height: number };
+  /** The empty space between the hint and the control, on the side the hint is on. */
+  const gapBetween = (hint: Box, control: Box) => {
+    if (hint.x + hint.width <= control.x) return control.x - (hint.x + hint.width);
+    if (hint.x >= control.x + control.width) return hint.x - (control.x + control.width);
+    if (hint.y + hint.height <= control.y) return control.y - (hint.y + hint.height);
+    return hint.y - (control.y + control.height);
+  };
+  /** An 80 px box prepended to the story root: everything in the story moves down, and nothing scrolls. */
+  const insertAbove = (page: Page) =>
+    page.evaluate(() => {
+      const banner = document.createElement('div');
+      banner.style.height = '80px';
+      banner.textContent = 'Inserted above';
+      document.querySelector('#storybook-root')!.prepend(banner);
+    });
+  const pageScroll = (page: Page) => page.evaluate(() => [window.scrollX, window.scrollY]);
+
+  async function expectFollowed(page: Page, control: Locator, text: string, gap: (hint: Box, control: Box) => number) {
+    const hint = tooltip(page);
+    await expect(hint).toHaveText(text);
+    const [hintBefore, controlBefore] = [(await hint.boundingBox())!, (await control.boundingBox())!];
+    const scroll = await pageScroll(page);
+    await insertAbove(page);
+    // The control went down by the inserted box, with no scroll.
+    await expect.poll(async () => (await control.boundingBox())!.y - controlBefore.y).toBeCloseTo(80, 0);
+    expect(await pageScroll(page)).toEqual(scroll);
+    // The hint followed it: the same spot beside the control, still open, the focus where it was.
+    await expect.poll(async () => (await hint.boundingBox())!.y - hintBefore.y).toBeCloseTo(80, 0);
+    const [hintAfter, controlAfter] = [(await hint.boundingBox())!, (await control.boundingBox())!];
+    expect(Math.abs(hintAfter.x - hintBefore.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(gap(hintAfter, controlAfter) - gap(hintBefore, controlBefore))).toBeLessThanOrEqual(1);
+    await expect(hint).toHaveText(text);
+    await expect(control).toBeFocused();
+    return { hint: hintAfter, control: controlAfter };
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+  });
+
+  test('Button: content inserted above it while its hint is open keeps the hint at the gap from it', async ({ page }) => {
+    await gotoStory(page, BUTTON);
+    const control = exportButton(page);
+    await control.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(control).toBeFocused();
+    const after = await expectFollowed(page, control, BUTTON_REASON, gapBetween);
+    // Above the control (or below it), at the gap of the hint: 6 px.
+    expect(Math.abs(gapBetween(after.hint, after.control) - 6)).toBeLessThanOrEqual(1);
+  });
+
+  test('List Report row action: content inserted above the table keeps the hint beside its own row', async ({ page }) => {
+    await expectPlayToPass(page, ROW_ACTIONS_REASON);
+    const control = page.getByRole('button', { name: `Delete… ${ARCHIVED.code}`, exact: true });
+    await control.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(control).toBeFocused();
+    const after = await expectFollowed(page, control, `Delete: ${ROW_REASON}`, gapBetween);
+    // Beside the actions cell at the gap (6 px), 11 px from the button in it, on the button's line.
+    const cell = (await control.locator('xpath=ancestor::td[1]').boundingBox())!;
+    expect(Math.abs(cell.x - (after.hint.x + after.hint.width) - 6)).toBeLessThanOrEqual(1);
+    expect(Math.abs(gapBetween(after.hint, after.control) - 11)).toBeLessThanOrEqual(1);
+    expect(Math.abs(after.hint.y + after.hint.height / 2 - (after.control.y + after.control.height / 2))).toBeLessThanOrEqual(1);
+  });
+
+  test('Accordion: content inserted above the trigger keeps its hint at the gap from it', async ({ page }) => {
+    await expectPlayToPass(page, ACCORDION);
+    const control = page.getByRole('button', { name: 'Shipping' });
+    await page.mouse.click(600, 600);
+    await page.getByRole('button', { name: 'Invoice details' }).focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(control).toBeFocused();
+    const after = await expectFollowed(page, control, SHIPPING_REASON, gapBetween);
+    expect(Math.abs(gapBetween(after.hint, after.control) - 6)).toBeLessThanOrEqual(1);
+  });
+});
+
 /** WCAG contrast ratio of two `rgb` colours. */
 /** WCAG relative luminance of an `rgb` colour (0: black, 1: white). */
 const luminance = (c: [number, number, number]) =>

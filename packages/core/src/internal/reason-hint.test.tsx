@@ -255,6 +255,113 @@ describe('ReasonHint', () => {
     });
   });
 
+  describe('a move of the control with no scroll (a layout shift, a resize)', () => {
+    // jsdom has no IntersectionObserver nor ResizeObserver: stubs that keep their callbacks, run by the test the way a
+    // browser runs them after a layout, and record whether they were disconnected.
+    const observers: { callback: (entries: Partial<IntersectionObserverEntry>[]) => void; disconnected: boolean }[] = [];
+    const resizeObservers: { disconnected: boolean }[] = [];
+    beforeEach(() => {
+      observers.length = 0;
+      resizeObservers.length = 0;
+      vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1280);
+      vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(800);
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          record: (typeof observers)[number];
+          constructor(callback: (typeof observers)[number]['callback']) {
+            this.record = { callback, disconnected: false };
+            observers.push(this.record);
+          }
+          observe() {}
+          disconnect() {
+            this.record.disconnected = true;
+          }
+        },
+      );
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          record = { disconnected: false };
+          constructor() {
+            resizeObservers.push(this.record);
+          }
+          observe() {}
+          unobserve() {}
+          disconnect() {
+            this.record.disconnected = true;
+          }
+        },
+      );
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+    const at = (top: number) => {
+      const button = screen.getByRole('button', { name: 'Export' });
+      button.getBoundingClientRect = () => DOMRect.fromRect({ x: 20, y: top, width: 80, height: 32 });
+    };
+    /** The browser's layout pass after the control moved: every live observer reports. */
+    const layout = () => act(() => observers.filter((o) => !o.disconnected).forEach((o) => o.callback([{ intersectionRatio: 1 }])));
+    async function openSettled() {
+      const user = userEvent.setup();
+      const view = render(
+        <div data-testid="scroller" style={{ overflow: 'auto', height: 40 }}>
+          <Demo />
+        </div>,
+      );
+      at(100);
+      await user.tab();
+      await user.tab();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+      return { user, view };
+    }
+
+    it('content inserted above it: the hint follows it at the same gap, and stays open', async () => {
+      await openSettled();
+      // jsdom measures the hint 0 px high: above the control by the gap alone.
+      expect(screen.getByRole('tooltip').style.top).toBe(`${100 - HINT_GAP}px`);
+      at(180);
+      layout();
+      expect(screen.getByRole('tooltip').style.top).toBe(`${180 - HINT_GAP}px`);
+      // Its new spot is the one a scroll is checked against: a scroll that leaves it there keeps the hint ...
+      fireEvent.scroll(screen.getByTestId('scroller'));
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+      // ... one that moves it away closes it.
+      at(140);
+      fireEvent.scroll(screen.getByTestId('scroller'));
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+
+    it('stops following when it closes or unmounts: no observer nor scroll/resize listener left', async () => {
+      const addWindow = vi.spyOn(window, 'addEventListener');
+      const removeWindow = vi.spyOn(window, 'removeEventListener');
+      const { user, view } = await openSettled();
+      const scroller = screen.getByTestId('scroller');
+      expect(observers.length).toBeGreaterThan(0);
+      expect(resizeObservers.length).toBeGreaterThan(0);
+      // Closed (Tab away): every observer is disconnected, and a later layout shift places nothing.
+      await user.tab();
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      expect(observers.every((o) => o.disconnected)).toBe(true);
+      expect(resizeObservers.every((o) => o.disconnected)).toBe(true);
+      const names = (spy: typeof addWindow) => spy.mock.calls.map(([name]) => name).filter((name) => name === 'scroll' || name === 'resize');
+      expect(names(removeWindow).sort()).toEqual(names(addWindow).sort());
+      // Opened again, then unmounted while shown.
+      const addScroller = vi.spyOn(scroller, 'addEventListener');
+      const removeScroller = vi.spyOn(scroller, 'removeEventListener');
+      await user.tab({ shift: true });
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+      expect(names(addScroller)).toContain('scroll');
+      view.unmount();
+      expect(observers.every((o) => o.disconnected)).toBe(true);
+      expect(resizeObservers.every((o) => o.disconnected)).toBe(true);
+      expect(names(removeWindow).sort()).toEqual(names(addWindow).sort());
+      expect(names(removeScroller).sort()).toEqual(names(addScroller).sort());
+    });
+  });
+
   it('cleans up: no listener left after it closes or unmounts', async () => {
     const user = userEvent.setup();
     const add = vi.spyOn(window, 'addEventListener');
