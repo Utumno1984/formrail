@@ -27,8 +27,8 @@ export interface CustomerContactsProps {
 }
 
 const LIST: CSSProperties = { display: 'grid', gap: 12, listStyle: 'none', margin: 0, padding: 0 };
-// No bottom padding: the last Fields carry the distance to the card's edge (`--space-rop-field-gap`).
-const CARD: CSSProperties = { display: 'grid', gap: 12, padding: '12px 12px 0', minWidth: 0, border: '1px solid #d0d5dd', borderRadius: 8 };
+// The card's padding closes it on every side: its last Fields are last children and take no field gap (#729).
+const CARD: CSSProperties = { display: 'grid', gap: 12, padding: 12, minWidth: 0, border: '1px solid #d0d5dd', borderRadius: 8 };
 const CARD_HEADER: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, justifyContent: 'space-between' };
 // Column gap only: each Field carries the distance to the row below it.
 const CARD_FIELDS: CSSProperties = {
