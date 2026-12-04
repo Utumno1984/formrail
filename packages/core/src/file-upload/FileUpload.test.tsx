@@ -62,7 +62,8 @@ describe('FileUpload: Field wiring', () => {
     // `aria-required` is not allowed on role button (axe aria-allowed-attr): it is not emitted, the
     // required state reaches assistive technology as a visually hidden description instead.
     expect(button).not.toHaveAttribute('aria-required');
-    expect(button).toHaveAccessibleDescription('Wrong type PDF only Required');
+    // #729: the Field's messages in the order shown (help, then error), then the hidden required note.
+    expect(button).toHaveAccessibleDescription('PDF only Wrong type Required');
     expect(button.id).not.toBe('');
     expect(button).not.toHaveAttribute('name');
     expect(button).not.toHaveAttribute('readonly');

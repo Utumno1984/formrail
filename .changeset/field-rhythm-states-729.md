@@ -4,9 +4,10 @@
 
 Field rhythm and control states:
 
-- `Field` messages come in a new order: the error right under the control, then the state reason, then the help,
-  both on screen and in `aria-describedby` (which lists the rendered messages in the order they are shown; it used
-  to be reason, error, help).
+- `Field` messages, on screen and in `aria-describedby` alike, come in this order: the state reason, the help, then
+  the error. `aria-describedby` now lists them in the order they are shown (it used to be reason, error, help).
+  Reason and help keep their place with or without an error; the error comes last, in the line the Field reserves
+  for it.
 - Form rhythm, from three new tokens: `--space-rop-field-message-offset` (0.5rem) from the control to its first
   message, `--space-rop-field-message-gap` (0.125rem) between two messages of the same field, and
   `--space-rop-field-gap` (1.25rem) from the last message, or the reserved error line, to the next field. The step
@@ -17,8 +18,7 @@ Field rhythm and control states:
   your own element is that element's last child, so the wrapper carries the distance:
   `mb-[var(--space-rop-field-gap)] last:mb-0` on it, or a `gap` / `row-gap` of `var(--space-rop-field-gap)` on the
   container of the wrappers. The Field still reserves
-  one caption line for its error (#147): with no message it sits under the control; with a reason or a help and
-  no error it stays under the last of them, so a one-line error appearing moves nothing below the Field.
+  one caption line for its error (#147), last, so a one-line error appearing moves nothing below the Field.
   `reserveMessageSpace={false}` takes neither the reserved line nor the distance.
 - `FileUpload`: an invalid control gets an error border on its drop area. The area is solid by default and
   dashed only in the forced / locked states (the read-only convention of every control), so the two states stay
@@ -33,5 +33,5 @@ Migration:
   `mb-0` you put on the last Field of a container (no longer needed).
 - A Field wrapped alone in your own element (a grid cell, a `div` per field): give the wrapper
   `mb-[var(--space-rop-field-gap)] last:mb-0`, or give the container a `row-gap` of `var(--space-rop-field-gap)`.
-- Code or tests that read `aria-describedby` (or the accessible description) of a Field in order: the error now
-  comes first, then the state reason, then the help.
+- Code or tests that read `aria-describedby` (or the accessible description) of a Field in order: the state
+  reason, then the help, then the error (the error used to come before the help).

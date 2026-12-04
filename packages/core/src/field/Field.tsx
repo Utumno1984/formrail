@@ -64,8 +64,8 @@ export type FieldProps = Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'id'>
     /**
      * The Field always reserves one caption line for its error, even with no error and whatever
      * reason or help it shows, so a one-line error appearing later moves nothing below it (a
-     * wrapped error still grows it). The error is shown right under the control, before the reason
-     * and the help; with no error the reserved line stays under the last message. The Field also
+     * wrapped error still grows it). The reason and the help stay right under the control, in the same
+     * place with or without an error; the error line is the last one. The Field also
      * carries the distance to what follows it (`--space-rop-field-gap`: stack Fields with no gap of
      * your own), except as the last child of its container. Set `false` for a Field that never shows an error (e.g. a search box) or sits
      * inline: it then takes neither the error line nor the distance to the next Field.
@@ -87,19 +87,17 @@ export type FieldProps = Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'id'>
 // scrollIntoView stop above the virtual keyboard.
 const ROOT = 'flex min-w-0 flex-col font-rop-sans';
 const SCROLL_MARGIN = { scrollMarginTop: '0.5rem', scrollMarginBottom: 'calc(var(--rop-keyboard-inset, 0px) + 0.5rem)' };
-// Messages under the control, in this order: error, state reason, help (#729). The first one sits
+// Messages under the control, in this order: state reason, help, error (#729). The first one sits
 // `--space-rop-field-message-offset` under the control, the next ones `--space-rop-field-message-gap`
-// under the previous one. The error is first so it reads as the control's own feedback; reason and
-// help are static descriptions of the field and come after it.
+// under the previous one. Reason and help describe the field and keep their place whether an error
+// is shown or not; the error comes last.
 const MESSAGE_FIRST = 'mt-[var(--space-rop-field-message-offset)]';
 const MESSAGE_NEXT = 'mt-[var(--space-rop-field-message-gap)]';
-// Reserved room for a one-line error (#147), so it appearing or going away moves nothing below the
-// Field (a wrapped error still grows it: accepted, never clamped). With no other message, the error
-// slot holds the offset and one caption line. With a reason or a help and no error, the same room
-// (one message gap and one caption line) stays under the last of them: an error then pushes them
-// down by exactly that much, and the Field keeps its height.
-const ERROR_SLOT = 'min-h-[calc(var(--space-rop-field-message-offset)+var(--text-rop-caption--line-height))]';
-const RESERVED_UNDER_MESSAGES = 'pb-[calc(var(--space-rop-field-message-gap)+var(--text-rop-caption--line-height))]';
+// The error slot, last, reserves room for a one-line error (#147) so it appearing or going away moves
+// nothing (a wrapped error still grows the Field: accepted, never clamped): the message's own margin
+// (the offset when it is the first message, the message gap after a reason or a help) and one line.
+const ERROR_SLOT_FIRST = 'min-h-[calc(var(--space-rop-field-message-offset)+var(--text-rop-caption--line-height))]';
+const ERROR_SLOT_NEXT = 'min-h-[calc(var(--space-rop-field-message-gap)+var(--text-rop-caption--line-height))]';
 // With the reserved room, the Field also carries the distance to what follows it
 // (`--space-rop-field-gap`, from its last message or reserved line), as a margin on the root, outside
 // its box: a consumer `mb-*` wins through `cn`, except as the last child of its container, where
@@ -159,7 +157,7 @@ function useKeyboardSafe(active: boolean, ref: RefObject<HTMLElement | null>, on
  * Container of a form control: label, help, error and state reason, and the ARIA wiring.
  * `Input` inside a Field connects itself; any other control takes the props from the render-prop
  * or from `useFieldControl()`. `aria-describedby` lists exactly the messages that are rendered, in
- * the order they are shown: error, then state reason, then help.
+ * the order they are shown: state reason, then help, then error.
  *
  * Layout: stack Fields with no gap of your own. Each Field carries the distance to what follows it
  * (`--space-rop-field-gap`), except the last child of its container. A Field wrapped alone in your own
@@ -218,7 +216,7 @@ export function Field(props: FieldProps) {
   const reasonId = `${id}-reason`;
   const errorId = `${id}-error`;
   const helpId = `${id}-help`;
-  const describedBy = [hasError && errorId, hasReason && reasonId, hasHelp && helpId].filter(Boolean).join(' ');
+  const describedBy = [hasReason && reasonId, hasHelp && helpId, hasError && errorId].filter(Boolean).join(' ');
   const readOnly = state === 'forced' || state === 'locked';
 
   const control = useMemo(() => {
@@ -248,7 +246,6 @@ export function Field(props: FieldProps) {
         className={cn(
           ROOT,
           reserveMessageSpace && FIELD_GAP,
-          reserveMessageSpace && !hasError && (hasReason || hasHelp) && RESERVED_UNDER_MESSAGES,
           className,
         )}
         style={{ ...SCROLL_MARGIN, ...style }}
@@ -270,20 +267,20 @@ export function Field(props: FieldProps) {
           ) : null}
         </label>
         {typeof children === 'function' ? children(control) : children}
-        {/* Error first, right under its control (#729); the slot exists even when empty. */}
-        <div data-field-error-slot="" className={reserveMessageSpace && !hasReason && !hasHelp ? ERROR_SLOT : undefined}>
-          <FieldMessage id={errorId} tone="error" className={MESSAGE_FIRST}>
-            {shownError}
-          </FieldMessage>
-        </div>
         {hasReason ? (
-          <FieldMessage id={reasonId} tone="help" data-field-reason={state} className={hasError ? MESSAGE_NEXT : MESSAGE_FIRST}>
+          <FieldMessage id={reasonId} tone="help" data-field-reason={state} className={MESSAGE_FIRST}>
             {stateReason}
           </FieldMessage>
         ) : null}
-        <FieldMessage id={helpId} tone="help" className={hasError || hasReason ? MESSAGE_NEXT : MESSAGE_FIRST}>
+        <FieldMessage id={helpId} tone="help" className={hasReason ? MESSAGE_NEXT : MESSAGE_FIRST}>
           {help}
         </FieldMessage>
+        {/* Last: reason and help keep their place; the slot exists even when empty. */}
+        <div data-field-error-slot="" className={reserveMessageSpace ? (hasReason || hasHelp ? ERROR_SLOT_NEXT : ERROR_SLOT_FIRST) : undefined}>
+          <FieldMessage id={errorId} tone="error" className={hasReason || hasHelp ? MESSAGE_NEXT : MESSAGE_FIRST}>
+            {shownError}
+          </FieldMessage>
+        </div>
       </div>
     </FieldContext.Provider>
   );

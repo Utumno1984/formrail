@@ -423,8 +423,9 @@ describe('ValidationProvider: dynamic errors and field states', () => {
 
     rerender(tree({ a: 'A!' }));
     expect(control).toHaveFocus();
-    expect(control.getAttribute('aria-describedby')).toBe(`${helpOnly!.replace(/-help$/, '-error')} ${helpOnly}`);
-    expect(control).toHaveAccessibleDescription('A! Help text');
+    // #729: aria-describedby follows the order shown, the help first and the error after it.
+    expect(control.getAttribute('aria-describedby')).toBe(`${helpOnly} ${helpOnly!.replace(/-help$/, '-error')}`);
+    expect(control).toHaveAccessibleDescription('Help text A!');
 
     rerender(tree({}));
     expect(control).toHaveFocus();
@@ -433,7 +434,7 @@ describe('ValidationProvider: dynamic errors and field states', () => {
     for (const id of control.getAttribute('aria-describedby')!.split(' ')) expect(document.getElementById(id)).not.toBeNull();
   });
 
-  it.each(['forced', 'locked'] as const)('%s: the provider error is shown, before the reason (#729), the control stays read-only', (state) => {
+  it.each(['forced', 'locked'] as const)('%s: the provider error is shown, after the reason, the control stays read-only', (state) => {
     render(
       <ValidationProvider fieldErrors={{ vat: 'VAT number is invalid' }}>
         <Field label="VAT" name="vat" state={state} stateReason="Set by the tax rule">
@@ -445,9 +446,9 @@ describe('ValidationProvider: dynamic errors and field states', () => {
     expectInvalid(control, 'VAT number is invalid');
     expect(screen.getByText('VAT number is invalid')).toBeVisible();
     expect(control).toHaveAttribute('readonly');
-    expect(control).toHaveAccessibleDescription('VAT number is invalid Set by the tax rule');
+    expect(control).toHaveAccessibleDescription('Set by the tax rule VAT number is invalid');
     const ids = control.getAttribute('aria-describedby')!.split(' ');
-    expect(ids.map((id) => id.replace(/^.*-/, ''))).toEqual(['error', 'reason']);
+    expect(ids.map((id) => id.replace(/^.*-/, ''))).toEqual(['reason', 'error']);
   });
 
   it('disabled: the provider error is shown and the control stays disabled', () => {

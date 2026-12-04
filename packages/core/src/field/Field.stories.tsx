@@ -501,8 +501,8 @@ const stackedTops = (root: HTMLElement) =>
 
 /**
  * A stack of Fields with the library rhythm: the page sets no gap, each Field carries
- * `--space-rop-field-gap` to the next label. The error sits right under its control, before the reason
- * and the help, and the Field reserves its line, so a one-line error moves nothing below. Plain, with help, locked
+ * `--space-rop-field-gap` to the next label. The reason and the help sit right under the control and keep
+ * their place; the error comes last, in the line the Field reserves for it, so a one-line error moves nothing. Plain, with help, locked
  * with a reason and help, two fields side by side, and a last one. Controls: `errors` (start with
  * the errors shown), `errorLength` (one line, or a message that wraps onto two lines: the field grows,
  * nothing is cut), `required`; `onChange` is in Actions. The play function presses "Save" with the
@@ -537,9 +537,9 @@ export const StackedFieldsWithErrors: StoryObj<StackedArgs> = {
       await expect(control).toHaveAccessibleDescription(expect.stringContaining(messages[key]));
     }
     await expect(canvas.getByRole('textbox', { name: 'City' })).not.toHaveAttribute('aria-invalid');
-    // The locked field lists its messages in the order they are shown: the error, the reason, the help (#729).
+    // The locked field lists its messages in the order they are shown: the reason, the help, the error (#729).
     await expect(canvas.getByRole('textbox', { name: 'Account' })).toHaveAccessibleDescription(
-      `${messages.account} Assigned by your organisation. Shown on every order.`,
+      `Assigned by your organisation. Shown on every order. ${messages.account}`,
     );
     const after = stackedTops(canvasElement);
     if (errorLength === 'one line') await expect(after).toEqual(before);

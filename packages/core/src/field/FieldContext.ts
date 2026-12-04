@@ -22,7 +22,7 @@ export interface FieldControlProps {
    * The name is the label text, the `aria-hidden` required marker excluded.
    */
   'aria-labelledby': string;
-  /** Ids of the error, state reason and help, in this order (the order they are shown); only of messages that exist. */
+  /** Ids of the state reason, help and error, in this order (the order they are shown); only of messages that exist. */
   'aria-describedby'?: string;
   /** Present while the Field is invalid: it has an `error`, or its `ValidationProvider` reports one for its `name`. */
   'aria-invalid'?: true;

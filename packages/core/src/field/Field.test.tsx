@@ -81,7 +81,7 @@ describe('Field', () => {
     expect(a?.id).not.toBe(b?.id);
   });
 
-  it('lists exactly the rendered messages in aria-describedby, in the order shown: error, reason, help (#729)', () => {
+  it('lists exactly the rendered messages in aria-describedby, in the order shown: reason, help, error (#729)', () => {
     render(
       <Field label="Nome" state="locked" stateReason="Gestito dall'amministratore" error="Obbligatorio" help="Aiuto">
         <Input />
@@ -91,11 +91,11 @@ describe('Field', () => {
     const ids = describedIds(input);
     expect(ids).toHaveLength(3);
     expect(ids.map((id) => document.getElementById(id)?.textContent)).toEqual([
-      'Obbligatorio',
       "Gestito dall'amministratore",
       'Aiuto',
+      'Obbligatorio',
     ]);
-    expect(input).toHaveAccessibleDescription("Obbligatorio Gestito dall'amministratore Aiuto");
+    expect(input).toHaveAccessibleDescription("Gestito dall'amministratore Aiuto Obbligatorio");
     // The same order as in the DOM (and on screen).
     const inDom = Array.from(document.querySelectorAll('[id$="-error"], [id$="-reason"], [id$="-help"]')).map((el) => el.id);
     expect(inDom).toEqual(ids);
@@ -524,8 +524,11 @@ describe('Field message area', () => {
     expect(screen.getByRole('textbox')).not.toHaveAttribute('aria-describedby');
   });
 
-  it('with a reason or a help and no error, reserves the error line under the last message, not above it (#729)', () => {
-    const reservedUnder = 'pb-[calc(var(--space-rop-field-message-gap)+var(--text-rop-caption--line-height))]';
+  it('the error slot is last and reserves its own margin and one line: the offset alone, the message gap after a reason or help (#729)', () => {
+    const first = 'min-h-[calc(var(--space-rop-field-message-offset)+var(--text-rop-caption--line-height))]';
+    const next = 'min-h-[calc(var(--space-rop-field-message-gap)+var(--text-rop-caption--line-height))]';
+    const offset = 'mt-[var(--space-rop-field-message-offset)]';
+    const between = 'mt-[var(--space-rop-field-message-gap)]';
     const { container, rerender } = render(
       <Field label="Nome" state="locked" stateReason="Locked." help="Hint.">
         <Input />
@@ -533,56 +536,48 @@ describe('Field message area', () => {
     );
     const slot = () => container.querySelector('[data-field-error-slot]') as HTMLElement;
     const field = () => slot().parentElement as HTMLElement;
-    // No empty line between the control and its reason: the slot takes no room, the Field keeps it at the bottom.
+    const msg = (kind: string) => document.querySelector(`[id$="-${kind}"]`) as HTMLElement;
     expect(slot()).toBeEmptyDOMElement();
-    expect(slot().className).toBe('');
-    expect(field()).toHaveClass(reservedUnder);
-    // The error takes that room: the Field no longer pads, the error sits first.
+    expect(slot()).toHaveClass(next);
+    expect(field().lastElementChild).toBe(slot());
+    expect(msg('reason')).toHaveClass(offset);
+    expect(msg('help')).toHaveClass(between);
+    // No padding of the Field under its messages: the slot is the reserved room.
+    expect(field().className).not.toContain('pb-');
+    // The error fills the slot after the help; reason and help keep their classes (their place).
     rerender(
       <Field label="Nome" state="locked" stateReason="Locked." help="Hint." error="Bad.">
         <Input />
       </Field>,
     );
-    expect(field()).not.toHaveClass(reservedUnder);
     expect(slot()).toHaveTextContent('Bad.');
-    // Without the reserved room, nothing is padded.
-    rerender(
-      <Field label="Nome" help="Hint." reserveMessageSpace={false}>
-        <Input />
-      </Field>,
-    );
-    expect(field().className).not.toContain('pb-');
-  });
-
-  it('spaces the messages with the tokens: the offset before the first one, the message gap between them (#729)', () => {
-    const offset = 'mt-[var(--space-rop-field-message-offset)]';
-    const between = 'mt-[var(--space-rop-field-message-gap)]';
-    const { rerender } = render(
-      <Field label="Nome" state="locked" stateReason="Locked." error="Bad." help="Hint.">
-        <Input />
-      </Field>,
-    );
-    const msg = (kind: string) => document.querySelector(`[id$="-${kind}"]`) as HTMLElement;
-    expect(msg('error')).toHaveClass(offset);
+    expect(slot()).toHaveClass(next);
+    expect(msg('error')).toHaveClass(between);
     expect(msg('error')).not.toHaveClass('mt-2');
-    expect(msg('reason')).toHaveClass(between);
-    expect(msg('help')).toHaveClass(between);
-    // No error: the reason is first.
-    rerender(
-      <Field label="Nome" state="locked" stateReason="Locked." help="Hint.">
-        <Input />
-      </Field>,
-    );
     expect(msg('reason')).toHaveClass(offset);
     expect(msg('help')).toHaveClass(between);
-    // Help alone: first.
+    // Help alone: first, at the offset.
     rerender(
       <Field label="Nome" help="Hint.">
         <Input />
       </Field>,
     );
     expect(msg('help')).toHaveClass(offset);
-    expect(msg('help')).not.toHaveClass(between);
+    // No reason or help: the error is the first message.
+    rerender(
+      <Field label="Nome" error="Bad.">
+        <Input />
+      </Field>,
+    );
+    expect(slot()).toHaveClass(first);
+    expect(msg('error')).toHaveClass(offset);
+    // Without the reserved room, the slot takes none.
+    rerender(
+      <Field label="Nome" help="Hint." reserveMessageSpace={false}>
+        <Input />
+      </Field>,
+    );
+    expect(slot().className).toBe('');
   });
 
   it('carries the distance to the next field with the field-gap token (#729)', () => {
@@ -644,7 +639,7 @@ describe('Field message area', () => {
     expect((container.querySelector('[data-field-error-slot]') as HTMLElement).className).toBe('');
   });
 
-  it('renders the error inside the slot, right after the control; reason and help follow it (#729)', () => {
+  it('renders the error inside the slot, last; reason and help come before it, right after the control (#729)', () => {
     const { container } = render(
       <Field label="Nome" state="locked" stateReason="Locked." error="Bad." help="Hint.">
         <Input />
@@ -653,12 +648,12 @@ describe('Field message area', () => {
     const slot = container.querySelector('[data-field-error-slot]') as HTMLElement;
     expect(slot.children).toHaveLength(1);
     expect(slot).toHaveTextContent('Bad.');
-    // DOM (and visual) order: label, control, error slot, reason, help.
+    // DOM (and visual) order: label, control, reason, help, error slot.
     const field = slot.parentElement as HTMLElement;
     const order = Array.from(field.children).map((el) => el.tagName === 'LABEL' ? 'label' : el.id || (el as HTMLElement).dataset.fieldErrorSlot);
     expect(order[0]).toBe('label');
-    expect(order.slice(-3)).toEqual(['', expect.stringMatching(/-reason$/), expect.stringMatching(/-help$/)]);
+    expect(order.slice(-3)).toEqual([expect.stringMatching(/-reason$/), expect.stringMatching(/-help$/), '']);
     expect(field.children[1]?.contains(screen.getByRole('textbox'))).toBe(true);
-    expect(screen.getByRole('textbox')).toHaveAccessibleDescription('Bad. Locked. Hint.');
+    expect(screen.getByRole('textbox')).toHaveAccessibleDescription('Locked. Hint. Bad.');
   });
 });

@@ -40,7 +40,8 @@ describe('NumberInput: Field wiring', () => {
     expect(input).toHaveAttribute('aria-invalid', 'true');
     expect(input).toHaveAttribute('aria-required', 'true');
     expect(input).toHaveAttribute('data-rop-name', 'qty');
-    expect(input).toHaveAccessibleDescription('Too many. Units. Own');
+    // #729: the Field's messages in the order shown: the help, then the error.
+    expect(input).toHaveAccessibleDescription('Units. Too many. Own');
     expect(input).not.toHaveAttribute('name');
   });
 
