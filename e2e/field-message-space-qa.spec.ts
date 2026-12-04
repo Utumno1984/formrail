@@ -84,6 +84,30 @@ for (const [vp, size, dir] of [
   });
 }
 
+// #729: a forced / locked Field with its reason and no help: the error goes 2px (the message gap) under the reason,
+// inside the line the Field reserves for it, so the Field keeps its height.
+for (const state of ['forced', 'locked'] as const) {
+  test(`${state} with a reason and no help: the error 2px under the reason, the Field height unchanged`, async ({ page }) => {
+    const read = () =>
+      page.locator('[data-field-error-slot]').evaluate((slot) => {
+        const field = slot.parentElement as HTMLElement;
+        const reason = field.querySelector('[id$="-reason"]')!.getBoundingClientRect();
+        const error = field.querySelector('[id$="-error"]')?.getBoundingClientRect() ?? null;
+        return { height: field.getBoundingClientRect().height, reasonBottom: reason.bottom, errorTop: error?.top ?? null };
+      });
+    await gotoStory(page, PG, `help:;state:${state};stateReason:Because+rule`);
+    await page.getByRole('textbox').waitFor();
+    const without = await read();
+    expect(without.errorTop).toBeNull();
+    await gotoStory(page, PG, `help:;state:${state};stateReason:Because+rule;error:${SHORT}`);
+    await page.getByRole('textbox').waitFor();
+    const withError = await read();
+    expect(withError.errorTop! - withError.reasonBottom).toBeCloseTo(2, 0);
+    expect(withError.height).toBeCloseTo(without.height, 1);
+    await expect(page.getByRole('textbox')).toHaveAccessibleDescription('Because rule Enter a valid value');
+  });
+}
+
 test('ListReportFilterBar search box: no message area, Field is as tall as its control', async ({ page }) => {
   await gotoStory(page, 'data-listreportfilterbar--search-only');
   const r = await page.getByRole('searchbox', { name: 'Search' }).evaluate((el) => {

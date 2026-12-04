@@ -524,6 +524,23 @@ describe('Field message area', () => {
     expect(screen.getByRole('textbox')).not.toHaveAttribute('aria-describedby');
   });
 
+  it.each(['locked', 'forced'] as const)('%s with a reason and an error but no help: the error takes the message gap after the reason (#729)', (state) => {
+    render(
+      <Field label="Account" state={state} stateReason="Assigned by your organisation." error="This account is suspended.">
+        <Input />
+      </Field>,
+    );
+    const slot = document.querySelector('[data-field-error-slot]') as HTMLElement;
+    const error = document.querySelector('[id$="-error"]') as HTMLElement;
+    const reason = document.querySelector('[id$="-reason"]') as HTMLElement;
+    expect(reason).toHaveClass('mt-[var(--space-rop-field-message-offset)]');
+    expect(error).toHaveClass('mt-[var(--space-rop-field-message-gap)]');
+    expect(error).not.toHaveClass('mt-[var(--space-rop-field-message-offset)]');
+    expect(slot).toHaveClass('min-h-[calc(var(--space-rop-field-message-gap)+var(--text-rop-caption--line-height))]');
+    const ids = (screen.getByRole('textbox').getAttribute('aria-describedby') ?? '').split(' ');
+    expect(ids).toEqual([reason.id, error.id]);
+  });
+
   it('the error slot is last and reserves its own margin and one line: the offset alone, the message gap after a reason or help (#729)', () => {
     const first = 'min-h-[calc(var(--space-rop-field-message-offset)+var(--text-rop-caption--line-height))]';
     const next = 'min-h-[calc(var(--space-rop-field-message-gap)+var(--text-rop-caption--line-height))]';
