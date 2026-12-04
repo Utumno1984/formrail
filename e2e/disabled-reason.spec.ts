@@ -508,27 +508,31 @@ test.describe('disabledReason: the hint follows its control when the layout move
     if (hint.y + hint.height <= control.y) return control.y - (hint.y + hint.height);
     return hint.y - (control.y + control.height);
   };
-  /** An 80 px box prepended to the story root: everything in the story moves down, and nothing scrolls. */
-  const insertAbove = (page: Page) =>
-    page.evaluate(() => {
+  /** A box `height` px high prepended to the story root: everything in the story moves down, and nothing scrolls. */
+  const insertAbove = (page: Page, height = 80) =>
+    page.evaluate((px) => {
       const banner = document.createElement('div');
-      banner.style.height = '80px';
+      banner.dataset.testInserted = '';
+      banner.style.height = `${px}px`;
       banner.textContent = 'Inserted above';
       document.querySelector('#storybook-root')!.prepend(banner);
-    });
+    }, height);
+  const removeInserted = (page: Page) => page.evaluate(() => document.querySelector('[data-test-inserted]')?.remove());
   const pageScroll = (page: Page) => page.evaluate(() => [window.scrollX, window.scrollY]);
 
-  async function expectFollowed(page: Page, control: Locator, text: string, gap: (hint: Box, control: Box) => number) {
+  async function expectFollowed(page: Page, control: Locator, text: string, gap: (hint: Box, control: Box) => number, by = 80) {
     const hint = tooltip(page);
     await expect(hint).toHaveText(text);
     const [hintBefore, controlBefore] = [(await hint.boundingBox())!, (await control.boundingBox())!];
+    // Still inside the viewport once moved.
+    expect(controlBefore.y + controlBefore.height + by).toBeLessThan(page.viewportSize()!.height);
     const scroll = await pageScroll(page);
-    await insertAbove(page);
+    await insertAbove(page, by);
     // The control went down by the inserted box, with no scroll.
-    await expect.poll(async () => (await control.boundingBox())!.y - controlBefore.y).toBeCloseTo(80, 0);
+    await expect.poll(async () => (await control.boundingBox())!.y - controlBefore.y).toBeCloseTo(by, 0);
     expect(await pageScroll(page)).toEqual(scroll);
     // The hint followed it: the same spot beside the control, still open, the focus where it was.
-    await expect.poll(async () => (await hint.boundingBox())!.y - hintBefore.y).toBeCloseTo(80, 0);
+    await expect.poll(async () => (await hint.boundingBox())!.y - hintBefore.y).toBeCloseTo(by, 0);
     const [hintAfter, controlAfter] = [(await hint.boundingBox())!, (await control.boundingBox())!];
     expect(Math.abs(hintAfter.x - hintBefore.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(gap(hintAfter, controlAfter) - gap(hintBefore, controlBefore))).toBeLessThanOrEqual(1);
@@ -537,8 +541,51 @@ test.describe('disabledReason: the hint follows its control when the layout move
     return { hint: hintAfter, control: controlAfter };
   }
 
+  /**
+   * 800 px inserted above: the control leaves the viewport (no scroll), the hint closes instead of staying pinned to the
+   * viewport's edge; the focus stays. The box removed, the next keyboard gesture shows the hint again.
+   */
+  async function expectClosedOutOfView(page: Page, control: Locator, text: string) {
+    await expect(tooltip(page)).toHaveText(text);
+    const scroll = await pageScroll(page);
+    await insertAbove(page, 800);
+    await expect.poll(async () => (await control.boundingBox())!.y).toBeGreaterThan(page.viewportSize()!.height);
+    expect(await pageScroll(page)).toEqual(scroll);
+    await expect(tooltip(page)).toHaveCount(0);
+    await expect(control).toBeFocused();
+    await removeInserted(page);
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(control).toBeFocused();
+    await expect(tooltip(page)).toHaveText(text);
+  }
+
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
+  });
+
+  test('Button: 300 px inserted above it keeps the hint at the gap; 800 px, out of the viewport, closes it', async ({ page }) => {
+    await gotoStory(page, BUTTON);
+    const control = exportButton(page);
+    await control.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    const after = await expectFollowed(page, control, BUTTON_REASON, gapBetween, 300);
+    expect(Math.abs(gapBetween(after.hint, after.control) - 6)).toBeLessThanOrEqual(1);
+    await removeInserted(page);
+    await expectClosedOutOfView(page, control, BUTTON_REASON);
+  });
+
+  test('List Report row action: 300 px inserted above keeps the hint beside its row; 800 px, out of the viewport, closes it', async ({ page }) => {
+    await expectPlayToPass(page, ROW_ACTIONS_REASON);
+    const control = page.getByRole('button', { name: `Delete… ${ARCHIVED.code}`, exact: true });
+    await control.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    const after = await expectFollowed(page, control, `Delete: ${ROW_REASON}`, gapBetween, 300);
+    expect(Math.abs(gapBetween(after.hint, after.control) - 11)).toBeLessThanOrEqual(1);
+    await removeInserted(page);
+    await expectClosedOutOfView(page, control, `Delete: ${ROW_REASON}`);
   });
 
   test('Button: content inserted above it while its hint is open keeps the hint at the gap from it', async ({ page }) => {

@@ -334,6 +334,26 @@ describe('ReasonHint', () => {
       expect(screen.queryByRole('tooltip')).toBeNull();
     });
 
+    it('content inserted above it that leaves it in the viewport: followed; that takes it out: closed, the focus stays, the next gesture shows it again', async () => {
+      const { user } = await openSettled();
+      // +300 px: still inside the 800 px viewport.
+      at(400);
+      layout();
+      expect(screen.getByRole('tooltip').style.top).toBe(`${400 - HINT_GAP}px`);
+      // +800 px: below the viewport. Kept inside it, the hint would stay pinned to its bottom edge, away from the control.
+      at(1200);
+      layout();
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      const button = screen.getByRole('button', { name: 'Export' });
+      expect(button).toHaveFocus();
+      // Brought back into view, the next keyboard gesture shows it again.
+      at(100);
+      await user.tab({ shift: true });
+      await user.tab();
+      expect(button).toHaveFocus();
+      expect(screen.getByRole('tooltip').style.top).toBe(`${100 - HINT_GAP}px`);
+    });
+
     it('stops following when it closes or unmounts: no observer nor scroll/resize listener left', async () => {
       const addWindow = vi.spyOn(window, 'addEventListener');
       const removeWindow = vi.spyOn(window, 'removeEventListener');
