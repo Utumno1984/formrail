@@ -143,8 +143,8 @@ const VERSION_SPLIT_RE =
  */
 export function onlyVersionPinsChanged(baseText, headText, bumps = {}) {
   if (typeof baseText !== 'string' || typeof headText !== 'string' || baseText === headText) return false;
+  // With no bump, no changed version can follow one: an empty `bumps` rejects every changed line.
   const pairs = Object.values(bumps);
-  if (pairs.length === 0) return false;
   const baseLines = baseText.split('\n');
   const headLines = headText.split('\n');
   if (baseLines.length !== headLines.length) return false;

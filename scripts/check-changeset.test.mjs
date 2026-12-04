@@ -504,6 +504,8 @@ describe('evaluateChangesetGate: release PR exemption with README version pins (
     expect(run([...others, { status: 'D', path: README }], { [README]: null }).ok).toBe(false);
     // A mode change is reported as M with the same text: nothing follows the bump.
     expect(withReadme(readme('0.2.0', '0.2.0')).ok).toBe(false);
+    // A type change (T, e.g. the README turned into a symlink) is not a modification, whatever the texts read.
+    expect(run([...others, { status: 'T', path: README }]).ok).toBe(false);
   });
 
   it('is not exempt when README lines are added, removed or moved, even if they only hold versions', () => {
@@ -543,6 +545,9 @@ describe('onlyVersionPinsChanged', () => {
     expect(ok('1.0.2.0', '1.0.3.0')).toBe(false);
     expect(ok('0.2.0.1', '0.3.0.1')).toBe(false);
     expect(ok('0.2.00', '0.3.00')).toBe(false);
+    // 0.2.10 is not 0.2.1 followed by a 0.
+    expect(ok('0.2.10', '0.2.20', { pro: { from: '0.2.1', to: '0.2.2' } })).toBe(false);
+    expect(ok('0.2.1', '0.2.2', { pro: { from: '0.2.1', to: '0.2.2' } })).toBe(true);
     expect(ok('0.2.0-beta', '0.3.0-beta')).toBe(false);
     expect(ok('0.2.0+build', '0.3.0+build')).toBe(false);
     expect(ok('0.2.0', '0.3.0-next.1')).toBe(false);
