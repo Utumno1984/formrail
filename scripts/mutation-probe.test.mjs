@@ -1300,6 +1300,18 @@ describe('the per-worktree lock under concurrent starts', () => {
     expect(existsSync(`${paths.lock}.break`)).toBe(false);
   });
 
+  test('an error other than a missing or existing lock is raised, not mistaken for a free or vanished lock', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mutation-probe-lock-'));
+    created.push(dir);
+    const paths = statePaths(dir);
+    // A lock that is a directory: reading it fails with EISDIR, which is not "the lock vanished".
+    mkdirSync(paths.lock);
+    expect(() => acquireLock(paths)).toThrow('EISDIR');
+    rmSync(paths.lock, { recursive: true });
+    // A link that fails for another reason than EEXIST (here a missing source) is not "the break lock is taken".
+    expect(() => breakStaleLock(paths, join(dir, 'missing.tmp'))).toThrow('ENOENT');
+  });
+
   test.each([
     ['held by a live start', (breaker) => writeFileSync(breaker, `${process.pid}\n`)],
     ['that cannot be read', (breaker, dir) => symlinkSync(join(dir, 'nowhere'), breaker)],
