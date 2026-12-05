@@ -24,7 +24,9 @@ tests, and deliver a draft pull request.
 3. Implement the minimum needed to satisfy the acceptance criteria, following the conventions of
    the existing code and the "Domain rules" in `CLAUDE.md` (dirty-tracking on asynchronous
    hydration, a disciplined z-index scale, a real merge of classes, no DOM leak, a stable
-   loading/empty/error footprint, clean-up of native listeners). **Scope: if closing the ticket
+   loading/empty/error footprint, clean-up of native listeners). **A positioned floating element
+   (hint, tooltip, popover) covers every item of the "Anchored floating elements" checklist in the
+   `storybook-and-wcag-review` skill, each with its e2e test, in the first round.** **Scope: if closing the ticket
    requires changing the behaviour of ANOTHER component (not the one in the ticket), stop and
    report instead of doing it.**
    **Impact inventory: the first test run after the change and before the first push covers the

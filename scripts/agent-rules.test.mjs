@@ -381,3 +381,60 @@ describe('impact inventory and coupled files (#885)', () => {
     expect(ci.match(/check-coupled-files\.mjs/g)).toHaveLength(1);
   });
 });
+
+describe('anchored floating elements checklist (#886)', () => {
+  const skill = read(join(root, '.claude', 'skills', 'storybook-and-wcag-review.md'));
+  const section = skill.slice(skill.indexOf('## Anchored floating elements'), skill.indexOf('## Tests and QA'));
+
+  test('the skill has the checklist section, closed and required in the first round', () => {
+    expect(skill).toContain('## Anchored floating elements');
+    expect(section).toContain('This checklist is closed');
+    expect(section).toContain('covers **every item in the first round**, each with its own e2e test');
+  });
+
+  test.each([
+    '**Scroll of the window and of an ancestor container**',
+    '**Scroll of a non-ancestor container**',
+    '**Layout shift with no scroll**',
+    'insert content above the anchor, then remove it',
+    '**Window resize and device rotation**',
+    '**Flipping at each viewport edge**',
+    '**RTL**',
+    '**Nesting in a modal Dialog or Sheet**',
+    'Escape closes only the floating element',
+    '**Open from keyboard, mouse and touch, close and reopen**',
+    '**No listener or observer left after close and unmount**',
+    '**`aria-describedby` and accessible name unchanged**',
+    '**Forced colours and reduced motion**',
+  ])('the checklist has the item: %s', (fragment) => {
+    expect(section).toContain(fragment);
+  });
+
+  test('every item names the test it needs', () => {
+    expect(section.match(/ Test: /g)).toHaveLength(11);
+  });
+
+  test('the checklist points to the Overlays and Motion rules of CLAUDE.md', () => {
+    expect(section).toContain('"Overlays" domain rules in `CLAUDE.md`');
+    expect(section).toContain('(Motion rule in `CLAUDE.md`)');
+  });
+
+  test('planner.md asks for the parity list when a library mechanism is replaced', () => {
+    const text = agent('planner');
+    expect(text).toContain('When a ticket replaces a library mechanism with an in-house one');
+    expect(text).toContain('the acceptance criteria include the parity list');
+    expect(text).toContain('"Anchored floating elements" checklist in the `storybook-and-wcag-review` skill');
+  });
+
+  test('tester.md checks every item and reports all defects in one round', () => {
+    const text = agent('tester');
+    expect(text).toContain('check **every item** of the "Anchored floating elements" checklist');
+    expect(text).toContain('report **all defects in one round**');
+  });
+
+  test('developer.md requires the checklist in the first round', () => {
+    const text = agent('developer');
+    expect(text).toContain('"Anchored floating elements" checklist in the `storybook-and-wcag-review` skill');
+    expect(text).toContain('each with its e2e test, in the first round');
+  });
+});

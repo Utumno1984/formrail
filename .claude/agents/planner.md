@@ -88,6 +88,11 @@ What is NOT part of this ticket.
   the ticket is ready: do not publish that ticket, return the question to the coordinating
   session as in step 3, with the constraints, the token values and the computation.
 - Every acceptance criterion must be verifiable with an automated test.
+- **Parity list when a library mechanism is replaced.** When a ticket replaces a library mechanism
+  with an in-house one (for example a positioning library with hand-written positioning), or the
+  change happens during development, the acceptance criteria include the parity list: every behaviour
+  the library provided, taken from the "Anchored floating elements" checklist in the
+  `storybook-and-wcag-review` skill, each with the e2e test that proves it.
 - Every ticket must declare whether it is Free or Pro, consistently with design-system-spec.md §3.
 - Every ticket lists the applicable design principles by number and name (`docs/design-principles.md`) in its
   acceptance criteria, with the written rationale of any deviation from a principle at the `default` level.
