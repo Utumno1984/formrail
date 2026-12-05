@@ -30,8 +30,12 @@ export type ButtonSize = ButtonTextSize | ButtonIconSize;
 // shadow-like utilities here). The keyboard focus indicator is an arbitrary declaration, not one of
 // those utilities, because they make Tailwind v4 emit many global `--tw-*` defaults in its
 // un-namespaced layer (see the README). `:focus-visible`: keyboard only, never on click.
+// Width cap: the container's stretch size (see TEXT_CONTROL_BOX in internal/field-control-styles.ts, #909). Same
+// as `100%` on a native `<button>`, which the UA makes border-box; it also holds an `asChild` link or span, which are
+// content-box, so their padding and border no longer pass a narrow container.
 const BASE =
-  'inline-flex max-w-full shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 ' +
+  'inline-flex max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
+  'shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 ' +
   'rounded-rop-md border border-transparent text-center no-underline font-rop-sans font-[500] [overflow-wrap:anywhere] ' +
   'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-2 ' +
   'disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
@@ -65,13 +69,11 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
 // `inline` takes font and line height from the surrounding text and is exactly one line tall
 // (`1lh`), so a button inside a paragraph never widens the line.
 const SIZE_CLASS: Record<ButtonSize, string> = {
-  // Each text size caps its width at the container minus its own padding and border (`max-w-full` limits only the
-  // content box, so the border box would pass a narrow container by up to 2 x padding + 2px, #909).
-  sm: 'max-w-[calc(100%-1.25rem-2px)] px-2.5 py-[5px]', // 32px
-  md: 'max-w-[calc(100%-1.75rem-2px)] px-3.5 py-[7px]', // 36px
-  lg: 'max-w-[calc(100%-2rem-2px)] px-4 py-[11px]', // 44px
+  sm: 'px-2.5 py-[5px]', // 32px
+  md: 'px-3.5 py-[7px]', // 36px
+  lg: 'px-4 py-[11px]', // 44px
   // `justify-start` overrides BASE's `justify-center`: centered content whose width is clamped by
-  // `max-w-full` while `whitespace-nowrap` keeps it from wrapping would otherwise overflow
+  // the width cap while `whitespace-nowrap` keeps it from wrapping would otherwise overflow
   // symmetrically on both sides, pushing roughly half the label off-screen to the left (invisible,
   // not just "overflowing" as documented below).
   // `underline`: inline sits inside running text, where `text-rop-primary` on `text-rop-text` only
@@ -79,7 +81,7 @@ const SIZE_CLASS: Record<ButtonSize, string> = {
   // `rop-hover:`, since the indicator must be visible without interacting. SVG icons ignore
   // text-decoration, so a leading/trailing icon is unaffected.
   inline:
-    'h-[1lh] max-w-[calc(100%-0.5rem-2px)] whitespace-nowrap justify-start px-1 align-baseline text-[length:inherit] leading-[inherit] underline underline-offset-2',
+    'h-[1lh] whitespace-nowrap justify-start px-1 align-baseline text-[length:inherit] leading-[inherit] underline underline-offset-2',
   'icon-xs': ICON_XS,
   'icon-sm': 'size-8 p-0',
   'icon-md': 'size-9 p-0',

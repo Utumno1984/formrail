@@ -8,34 +8,60 @@ import { NumberInput } from '../number-input/NumberInput';
 import { Select } from '../select/Select';
 import { Textarea } from '../textarea/Textarea';
 
-// `max-width: 100%` limits only the content box, and the library has no box-sizing reset: a control that carries
-// padding and a border must cap its width at the container MINUS both, or its border box passes a narrow container
-// (#909). jsdom has no layout, so the class is asserted here; the geometry is `e2e/text-control-containment.spec.ts`.
+// `max-width: 100%` limits the box `box-sizing` names, the content box on a text `<input>`, a `<textarea>` or a
+// `<div>`: in a narrow container their padding and border went past it (#909). Every text-like control and Button
+// caps its width at the container's stretch size instead (the size that makes the margin box fill the container,
+// whatever the box-sizing and the padding), under `@supports` of that same value, with `100%` as the fallback.
+// jsdom has no layout, so the classes are asserted here; the geometry is `e2e/text-control-containment.spec.ts`.
 const OPTIONS = [{ value: 'it', label: 'Italy' }];
-const TEXT = 'max-w-[calc(100%-1.5rem-2px)]';
+const CAP = [
+  'max-w-[var(--rop-fill-max-w,100%)]',
+  'supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available]',
+  'supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available]',
+  'supports-[max-width:stretch]:[--rop-fill-max-w:stretch]',
+];
 
-const capOf = (el: Element): string[] => [...el.classList].filter((c) => c.startsWith('max-w-'));
+/** The classes that set the width cap: `max-w-*` and the custom property that feeds it. */
+const capOf = (el: Element): string[] => [...el.classList].filter((c) => c.startsWith('max-w-') || c.includes('--rop-fill-max-w'));
 
-describe('text controls cap their width at the container minus padding and border', () => {
-  const cases: [string, () => Element, string][] = [
-    ['Input', () => render(<Input aria-label="x" />).getByRole('textbox'), TEXT],
-    ['Input sm', () => render(<Input aria-label="x" size="sm" />).getByRole('textbox'), TEXT],
-    ['Textarea', () => render(<Textarea aria-label="x" />).getByRole('textbox'), TEXT],
-    ['Combobox', () => render(<Combobox aria-label="x" options={OPTIONS} />).getByRole('combobox'), TEXT],
-    ['Select trigger', () => render(<Select aria-label="x" options={OPTIONS} />).getByRole('combobox'), TEXT],
-    [
-      'MultiSelect box',
-      () => render(<MultiSelect aria-label="x" options={OPTIONS} />).container.querySelector('[data-rop-multi-select]')!,
-      TEXT,
-    ],
-    ['NumberInput', () => render(<NumberInput aria-label="x" />).getByRole('spinbutton'), 'max-w-[calc(100%-4.5rem-2px)]'],
-    ['DatePicker input', () => render(<DatePicker aria-label="x" />).getByRole('textbox'), TEXT],
-    ['Button md', () => render(<Button>Save</Button>).getByRole('button'), 'max-w-[calc(100%-1.75rem-2px)]'],
-    ['Button sm', () => render(<Button size="sm">Save</Button>).getByRole('button'), 'max-w-[calc(100%-1.25rem-2px)]'],
-    ['Button lg', () => render(<Button size="lg">Save</Button>).getByRole('button'), 'max-w-[calc(100%-2rem-2px)]'],
-  ];
+const cases: [string, (className?: string) => Element][] = [
+  ['Input', (className) => render(<Input aria-label="x" className={className} />).getByRole('textbox')],
+  ['Input sm', (className) => render(<Input aria-label="x" size="sm" className={className} />).getByRole('textbox')],
+  ['Input type="search"', (className) => render(<Input aria-label="x" type="search" className={className} />).getByRole('searchbox')],
+  ['Textarea', (className) => render(<Textarea aria-label="x" className={className} />).getByRole('textbox')],
+  ['Combobox', (className) => render(<Combobox aria-label="x" options={OPTIONS} className={className} />).getByRole('combobox')],
+  ['Select trigger', (className) => render(<Select aria-label="x" options={OPTIONS} className={className} />).getByRole('combobox')],
+  [
+    'MultiSelect box',
+    (className) =>
+      render(<MultiSelect aria-label="x" options={OPTIONS} className={className} />).container.querySelector('[data-rop-multi-select]')!,
+  ],
+  ['NumberInput', (className) => render(<NumberInput aria-label="x" className={className} />).getByRole('spinbutton')],
+  ['DatePicker input', (className) => render(<DatePicker aria-label="x" className={className} />).getByRole('textbox')],
+  ['Button sm', (className) => render(<Button size="sm" className={className}>Save</Button>).getByRole('button')],
+  ['Button md', (className) => render(<Button className={className}>Save</Button>).getByRole('button')],
+  ['Button lg', (className) => render(<Button size="lg" className={className}>Save</Button>).getByRole('button')],
+  ['Button inline', (className) => render(<Button size="inline" className={className}>Save</Button>).getByRole('button')],
+  [
+    'Button asChild link',
+    (className) =>
+      render(
+        <Button asChild className={className}>
+          <a href="#x">Open</a>
+        </Button>,
+      ).getByRole('link'),
+  ],
+];
 
-  it.each(cases)('%s', (_name, build, expected) => {
-    expect(capOf(build())).toEqual([expected]);
+describe('text controls and Button cap their width at the container stretch size', () => {
+  it.each(cases)('%s', (_name, build) => {
+    expect(capOf(build())).toEqual(CAP);
+  });
+
+  // A single `max-w-*` class carries the cap: a consumer `max-w-*` replaces it in cn() instead of losing to a later
+  // `@supports` rule, and only the inert custom property stays.
+  it.each(cases)('%s: a consumer max-w-* replaces the cap', (_name, build) => {
+    const el = build('max-w-40');
+    expect(capOf(el).filter((c) => c.startsWith('max-w-'))).toEqual(['max-w-40']);
   });
 });
