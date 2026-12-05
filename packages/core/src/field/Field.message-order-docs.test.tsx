@@ -19,6 +19,11 @@ function namedOrder(text: string): string[] {
   return match[1]!.split(', ');
 }
 
+/** The JSDoc that directly precedes `help?: ReactNode;` (no comment end inside it), or null. */
+function helpJsdoc(dts: string): string | null {
+  return /\/\*\*(?:(?!\*\/)[^])*\*\/\s*help\?: ReactNode;/.exec(dts)?.[0] ?? null;
+}
+
 function renderedOrder(): string[] {
   const { container } = render(
     <Field label="Name" state="locked" stateReason="Managed by an administrator" help="Hint" error="Required">
@@ -37,9 +42,21 @@ describe('Field message order in the published comments (#903)', () => {
 
   it('names that order in the help JSDoc of dist/index.d.ts', () => {
     const dts = dist('index.d.ts');
-    const jsdoc = /\/\*\*[^]*?\*\/\s*help\?: ReactNode;/.exec(dts);
+    const jsdoc = helpJsdoc(dts);
     expect(jsdoc, 'help JSDoc not found in dist/index.d.ts').not.toBeNull();
-    expect(namedOrder(jsdoc![0])).toEqual(renderedOrder());
+    expect(namedOrder(jsdoc!)).toEqual(renderedOrder());
+  });
+
+  describe('help JSDoc lookup', () => {
+    const phrase = "A Field's messages come in this order: state reason, help, error.";
+    it('does not borrow the phrase from an earlier comment', () => {
+      const dts = `/** ${phrase} */\ndeclare function other(): void;\n/** Hint under the control. */\nhelp?: ReactNode;`;
+      expect(() => namedOrder(helpJsdoc(dts)!)).toThrow();
+    });
+    it('reads the order of the help comment, not of an earlier one', () => {
+      const dts = `/** messages come in this order: error, help, state reason. */\ndeclare function other(): void;\n/** ${phrase} */\nhelp?: ReactNode;`;
+      expect(namedOrder(helpJsdoc(dts)!)).toEqual(['state reason', 'help', 'error']);
+    });
   });
 
   it('names that order in the form rhythm comment of dist/theme.css', () => {
