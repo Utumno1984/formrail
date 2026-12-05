@@ -103,13 +103,15 @@ export function buildPlan(root) {
   const workspaces = () =>
     workspaceDirs(root, rootPkg.workspaces ?? []).map((dir) => ({ dir, pkg: readJson(join(dir, 'package.json')) }));
 
-  const pushRaw = (cmd, pkgName, script, cwd) => {
-    const topLevel = script === 'check' && pkgName === rootPkg.name;
+  // npm prints `> name@version script`, or just `> script` when the package has no name or no version.
+  const bannerPkg = (pkg) => (pkg.name && pkg.version ? pkg.name : '');
+  const pushRaw = (cmd, pkg, script, cwd) => {
+    const topLevel = script === 'check' && pkg === rootPkg;
     leaves.push({
       cmd,
       cwd,
       relCwd: relative(root, cwd),
-      banner: topLevel ? null : { pkg: pkgName, script },
+      banner: topLevel ? null : { pkg: bannerPkg(pkg), script },
       name: topLevel ? commandName(cmd) : script,
       vitest: isVitestRun(cmd),
     });
@@ -120,7 +122,7 @@ export function buildPlan(root) {
     for (const segment of splitChain(cmd)) {
       const run = parseNpmRun(segment);
       if (!run) {
-        pushRaw(segment, rootPkg.name, script, root);
+        pushRaw(segment, rootPkg, script, root);
       } else if (run.workspaces) {
         for (const ws of workspaces()) {
           const body = ws.pkg.scripts?.[run.script];
@@ -130,7 +132,7 @@ export function buildPlan(root) {
           }
           for (const part of splitChain(body)) {
             if (parseNpmRun(part)) throw new Error(`nested npm run in workspace script ${ws.pkg.name}:${run.script}`);
-            pushRaw(part, ws.pkg.name, run.script, ws.dir);
+            pushRaw(part, ws.pkg, run.script, ws.dir);
             const leaf = leaves[leaves.length - 1];
             leaf.name = `${leaf.relCwd}:${run.script}`;
           }
@@ -148,15 +150,22 @@ export function buildPlan(root) {
   return { rootName: rootPkg.name, leaves };
 }
 
-/** npm lifecycle banners (`> pkg@version script`) -> Map of `pkg|script` to the text printed under them. */
+/**
+ * npm lifecycle banners -> Map of `pkg|script` to the text printed under them. A banner is two `> ` lines in a row:
+ * `> name@version script` (or `> script` when the package has no name or version, as the monorepo root) and then
+ * `> <the command>`.
+ */
 export function parseSections(text) {
   const sections = new Map();
+  const lines = text.split('\n');
   let key = null;
-  for (const line of text.split('\n')) {
-    const banner = line.match(/^> (\S+)@([^@\s]+) (\S+)\s*$/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const banner = line.startsWith('> ') && (lines[i + 1] ?? '').startsWith('> ') ? line.match(/^> (?:(\S+)@([^@\s]+) )?(\S+)\s*$/) : null;
     if (banner) {
-      key = `${banner[1]}|${banner[3]}`;
+      key = `${banner[1] ?? ''}|${banner[3]}`;
       if (!sections.has(key)) sections.set(key, '');
+      i += 1;
       continue;
     }
     if (key !== null) sections.set(key, `${sections.get(key)}${line}\n`);

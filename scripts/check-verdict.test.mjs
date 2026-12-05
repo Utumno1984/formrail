@@ -61,7 +61,7 @@ function fixture(overrides = {}) {
     'legacy-demo:check': 'node mark.cjs legacy',
     ...overrides,
   };
-  write('package.json', JSON.stringify({ name: 'fx', version: '1.0.0', workspaces: ['packages/*', 'tests/*'], scripts }));
+  write('package.json', JSON.stringify({ name: 'fx', workspaces: ['packages/*', 'tests/*'], scripts }));
   write('mark.cjs', MARK);
   write('scripts/css-baseline.mjs', "import { appendFileSync } from 'node:fs';\nappendFileSync(process.env.MARK_FILE, 'css\\n');\nprocess.exit(process.env.MARK_FAIL === 'css' ? 1 : 0);\n");
   for (const ws of ['packages/core', 'packages/pro', 'tests/react-18', 'tests/pro-engine-no-core']) {
@@ -72,7 +72,8 @@ function fixture(overrides = {}) {
   return dir;
 }
 
-const banner = (pkg, name, cmd) => `> ${pkg}@1.0.0 ${name}\n> ${cmd}\n\n`;
+// The fixture root has no version, like the real monorepo root: npm then prints `> script` without name@version.
+const banner = (pkg, name, cmd) => (pkg === 'fx' ? `> ${name}\n> ${cmd}\n\n` : `> ${pkg}@1.0.0 ${name}\n> ${cmd}\n\n`);
 const top = banner('fx', 'check', 'npm run lint && ...');
 const ok = (n = 4) => ` Test Files  ${n} passed (${n})\n      Tests  9 passed (9)\n`;
 const fail = (files, passed = 3) =>
@@ -122,7 +123,6 @@ function exec(scenario) {
 }
 
 const firstRun = (output, code) => ({ when: 'run check', output, code });
-const greenRule = (when) => ({ when, output: ok(1), code: 0 });
 const RERUN = 'exec -- vitest run --no-file-parallelism';
 const reruns = (records) => records.filter((r) => r.args[0] === 'exec');
 
@@ -135,6 +135,15 @@ describe('GREEN', () => {
     const logPath = r.first.replace('check-verdict: full log in ', '');
     expect(logPath).toContain(r.work);
     expect(readFileSync(logPath, 'utf8')).toContain('everything passed');
+  });
+
+  test('banners of a root package that has a name and a version (`> name@version script`) are understood too', () => {
+    const versioned = fixture();
+    const pkgFile = join(versioned, 'package.json');
+    const pkg = JSON.parse(readFileSync(pkgFile, 'utf8'));
+    writeFileSync(pkgFile, JSON.stringify({ ...pkg, name: 'fx', version: '1.0.0' }));
+    const log = '> fx@1.0.0 check\n> npm run lint\n\n> fx@1.0.0 lint\n> x\n\nerror\n';
+    expect(exec({ root: versioned, rules: [firstRun(log, 1)] }).last).toBe('VERDICT: RED (lint)');
   });
 
   test('the exit code is what counts: exit 0 is GREEN even if the log mentions a failure', () => {
@@ -450,9 +459,13 @@ describe('pure helpers', () => {
   });
 
   test('parseSections groups the text under each npm banner by package and script', () => {
-    const sections = parseSections(`> @a/b@1.2.3-beta.1 test\n> vitest run\nhello\n> root@1.0.0 lint\nx\n`);
-    expect([...sections.keys()]).toEqual(['@a/b|test', 'root|lint']);
+    const sections = parseSections(`> @a/b@1.2.3-beta.1 test\n> vitest run\nhello\n> root@1.0.0 lint\n> eslint .\nx\n> check\n> tsc\ny\n`);
+    expect([...sections.keys()]).toEqual(['@a/b|test', 'root|lint', '|check']);
     expect(sections.get('@a/b|test')).toContain('hello');
+    // a command with a single word is not mistaken for a banner: it is the second line of one
+    expect(sections.get('|check')).toBe('y\n\n');
+    // a lone line starting with "> " (quoted output) is plain text of the current section
+    expect(parseSections('> check\n> x\n> quoted\nmore\n').get('|check')).toContain('> quoted');
   });
 
   test('buildPlan follows the real repository chain, including the workspaces', () => {
@@ -465,5 +478,8 @@ describe('pure helpers', () => {
     expect(names.at(-1)).toBe('css-baseline');
     expect(leaves.filter((l) => l.vitest).length).toBeGreaterThanOrEqual(3);
     expect(classify('', leaves)).toEqual({ kind: 'red', what: 'unclassified' });
+    // the banners of the real root package (no version): a lint failure seen in a real run
+    const lint = '> check\n> npm run lint && npm run typecheck\n\n> lint\n> eslint . && node scripts/svg-check.mjs\n\n1 problem\n';
+    expect(classify(lint, leaves)).toEqual({ kind: 'red', what: 'lint' });
   });
 });
