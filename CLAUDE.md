@@ -133,7 +133,12 @@ rigid rules:
     `npm run test:visual:update`, which may run locally solely when there are new or changed
     baselines to generate, through `scripts/heavy.sh`, shutting the containers down at the end; the
     visual comparison itself stays in CI. This does not relax `npm run check`, which stays
-    mandatory before every commit.
+    mandatory before every commit, run as `scripts/heavy.sh --class build scripts/check-verdict.sh`:
+    it runs `npm run check` unchanged, re-runs only the failed unit test files once in series, and
+    ends with one line, `VERDICT: GREEN`, `VERDICT: GREEN-AFTER-SERIAL (<files>)` or
+    `VERDICT: RED (<step or file>)`. Report the `VERDICT:` line verbatim, read the script's exit
+    code (0 only for the first two), never pipe the command through `tail`, `head` or `grep`; no
+    `VERDICT:` line and exit code 75 mean the step did not run, never green.
   - Heavy steps (Storybook build, full unit suite, `npm run check`, e2e, visual, Docker) run through the machine queue `scripts/heavy.sh` (`--class build` or `--class e2e`): it starts a step only with CPU pressure below 40% and a load at most the number of cores; exit code 75 means the step did not run and is reported, never retried in a loop.
   - Every agent always shuts down the servers and background processes it has left running.
 
@@ -248,7 +253,8 @@ ticket; code review checks the principles the ticket cites.
   labelled "Demo", and never in the visual baselines of the states. Like the English-only rule, it
   applies to new stories and to stories touched for other reasons.
 - Tests: `npm run check` = lint + types + build + unit tests. Before every commit: `npm run
-  check`. Before a ready PR: the tests touched by the change locally, and green CI, which runs
+  check`, through `scripts/heavy.sh --class build scripts/check-verdict.sh` (read its `VERDICT:`
+  line and exit code, never pipe it through `tail`, `head` or `grep`). Before a ready PR: the tests touched by the change locally, and green CI, which runs
   the complete e2e suite.
 - In a new git worktree the first step is `scripts/worktree-setup.sh` (never symlink `node_modules`).
 - Secrets: none expected in the core (no external API, no database). If a need for

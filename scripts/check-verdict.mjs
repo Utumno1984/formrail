@@ -1,0 +1,346 @@
+// Logic of scripts/check-verdict.sh: run `npm run check` unchanged, and when only Vitest files of the unit step
+// failed, re-run those files once in series and then the steps the first run never reached.
+//
+// Principle: a false GREEN is the worst possible defect. GREEN needs `npm run check` to exit 0; GREEN-AFTER-SERIAL
+// needs every re-run and every step the first run never reached to exit 0 in this process. Anything that cannot be
+// classified from the log with certainty is RED.
+import { spawn } from 'node:child_process';
+import { appendFileSync, closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+/** Name used in the verdict when a Vitest failure of the unit step cannot be classified. */
+export const UNIT_STEP = 'test:unit';
+
+// eslint-disable-next-line no-control-regex
+const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007]*\u0007/g;
+
+export function stripAnsi(text) {
+  return text.replace(ANSI, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+}
+
+/** Splits a shell command on `&&`, ignoring `&&` inside quotes. */
+export function splitChain(cmd) {
+  const parts = [];
+  let current = '';
+  let quote = null;
+  for (let i = 0; i < cmd.length; i += 1) {
+    const ch = cmd[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      else if (ch === '\\' && quote === '"') {
+        current += ch + (cmd[i + 1] ?? '');
+        i += 1;
+        continue;
+      }
+      current += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      current += ch;
+    } else if (ch === '&' && cmd[i + 1] === '&') {
+      parts.push(current.trim());
+      current = '';
+      i += 1;
+    } else {
+      current += ch;
+    }
+  }
+  parts.push(current.trim());
+  return parts.filter(Boolean);
+}
+
+/** `npm run <script> [--workspaces] [--if-present]` -> descriptor, or null when the segment is not an npm run. */
+export function parseNpmRun(segment) {
+  const tokens = segment.trim().split(/\s+/);
+  if (tokens[0] !== 'npm' || (tokens[1] !== 'run' && tokens[1] !== 'run-script')) return null;
+  const script = tokens[2];
+  if (!script || script.startsWith('-')) throw new Error(`unsupported npm run segment: ${segment}`);
+  let workspaces = false;
+  let ifPresent = false;
+  for (const flag of tokens.slice(3)) {
+    if (flag === '--workspaces' || flag === '-ws') workspaces = true;
+    else if (flag === '--if-present') ifPresent = true;
+    else throw new Error(`unsupported npm run flag "${flag}" in: ${segment}`);
+  }
+  return { script, workspaces, ifPresent };
+}
+
+const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
+
+function workspaceDirs(root, globs) {
+  const dirs = [];
+  for (const glob of globs) {
+    if (glob.endsWith('/*')) {
+      const base = join(root, glob.slice(0, -2));
+      if (!existsSync(base)) continue;
+      for (const entry of readdirSync(base).sort()) dirs.push(join(base, entry));
+    } else if (!glob.includes('*')) {
+      dirs.push(join(root, glob));
+    } else {
+      throw new Error(`unsupported workspaces glob: ${glob}`);
+    }
+  }
+  return dirs.filter((dir) => existsSync(join(dir, 'package.json')));
+}
+
+/** First path-like name in a command (`node scripts/css-baseline.mjs` -> `css-baseline`), else its first word. */
+export function commandName(cmd) {
+  const file = cmd.match(/(?:^|\s)(?:\S*\/)?([\w.-]+?)\.[cm]?[jt]s(?:\s|$)/);
+  return file ? file[1] : cmd.trim().split(/\s+/)[0];
+}
+
+export const isVitestRun = (cmd) => /^vitest\s+run(?:\s+[\w./=:@-]+)*$/.test(cmd.trim());
+
+/**
+ * Reads the chain of `check` from package.json (and of every `npm run` it references, recursively) and returns the
+ * leaves in execution order. A leaf is one command; `banner` is the npm lifecycle banner its output appears under
+ * (null for the commands written directly in `check`, which npm does not announce).
+ */
+export function buildPlan(root) {
+  const rootPkg = readJson(join(root, 'package.json'));
+  const leaves = [];
+  const workspaces = () =>
+    workspaceDirs(root, rootPkg.workspaces ?? []).map((dir) => ({ dir, pkg: readJson(join(dir, 'package.json')) }));
+
+  const pushRaw = (cmd, pkgName, script, cwd) => {
+    const topLevel = script === 'check' && pkgName === rootPkg.name;
+    leaves.push({
+      cmd,
+      cwd,
+      relCwd: relative(root, cwd),
+      banner: topLevel ? null : { pkg: pkgName, script },
+      name: topLevel ? commandName(cmd) : script,
+      vitest: isVitestRun(cmd),
+    });
+  };
+
+  const expand = (cmd, script, depth) => {
+    if (depth > 10) throw new Error('npm run chain too deep');
+    for (const segment of splitChain(cmd)) {
+      const run = parseNpmRun(segment);
+      if (!run) {
+        pushRaw(segment, rootPkg.name, script, root);
+      } else if (run.workspaces) {
+        for (const ws of workspaces()) {
+          const body = ws.pkg.scripts?.[run.script];
+          if (body === undefined) {
+            if (run.ifPresent) continue;
+            throw new Error(`workspace ${ws.pkg.name} has no script ${run.script}`);
+          }
+          for (const part of splitChain(body)) {
+            if (parseNpmRun(part)) throw new Error(`nested npm run in workspace script ${ws.pkg.name}:${run.script}`);
+            pushRaw(part, ws.pkg.name, run.script, ws.dir);
+            const leaf = leaves[leaves.length - 1];
+            leaf.name = `${leaf.relCwd}:${run.script}`;
+          }
+        }
+      } else {
+        const body = rootPkg.scripts?.[run.script];
+        if (body === undefined) throw new Error(`missing script ${run.script}`);
+        expand(body, run.script, depth + 1);
+      }
+    }
+  };
+
+  expand(rootPkg.scripts?.check ?? '', 'check', 0);
+  if (leaves.length === 0) throw new Error('the check chain has no commands');
+  return { rootName: rootPkg.name, leaves };
+}
+
+/** npm lifecycle banners (`> pkg@version script`) -> Map of `pkg|script` to the text printed under them. */
+export function parseSections(text) {
+  const sections = new Map();
+  let key = null;
+  for (const line of text.split('\n')) {
+    const banner = line.match(/^> (\S+)@([^@\s]+) (\S+)\s*$/);
+    if (banner) {
+      key = `${banner[1]}|${banner[3]}`;
+      if (!sections.has(key)) sections.set(key, '');
+      continue;
+    }
+    if (key !== null) sections.set(key, `${sections.get(key)}${line}\n`);
+  }
+  return sections;
+}
+
+/** What Vitest's non-interactive output says about one run. */
+export function parseVitest(text) {
+  const summary = text.match(/^\s*Test Files\s+(.*)$/m);
+  const failedCount = summary ? Number(summary[1].match(/(\d+) failed/)?.[1] ?? 0) : 0;
+  const failedFiles = [];
+  for (const match of text.matchAll(/^\s*FAIL\s+(?:\|[^|\n]*\|\s+)?(\S+)(?=\s|$)/gm)) {
+    const file = match[1];
+    if (/\.[cm]?[jt]sx?$/.test(file) && !file.startsWith('-') && !failedFiles.includes(file)) failedFiles.push(file);
+  }
+  const hasErrors = /Unhandled (?:Errors?|Rejections?)/i.test(text) || /^\s*Errors\s+\d+/m.test(text);
+  return { hasSummary: summary !== null, failedCount, failedFiles, hasErrors };
+}
+
+const red = (what) => ({ kind: 'red', what });
+
+/**
+ * Classifies a failed first run. Returns `{ kind: 'red', what }` or `{ kind: 'retry', failed, pending }`:
+ * `failed` are the Vitest leaves with the files to re-run in series, `pending` the leaves the first run never
+ * reached (to run once, as they are, after the re-run).
+ */
+export function classify(log, leaves) {
+  const sections = parseSections(stripAnsi(log));
+  if (sections.size === 0) return red('unclassified');
+  const info = leaves.map((leaf) => {
+    const section = leaf.banner ? sections.get(`${leaf.banner.pkg}|${leaf.banner.script}`) : undefined;
+    return { leaf, section, v: leaf.vitest && section !== undefined ? parseVitest(section) : null };
+  });
+  const unclassified = red(`${UNIT_STEP}, unclassified`);
+  const failing = (i) => i.v && (i.v.failedFiles.length > 0 || i.v.failedCount > 0 || i.v.hasErrors);
+
+  if (!info.some(failing)) {
+    let last = -1;
+    info.forEach((i, idx) => {
+      if (i.section !== undefined) last = idx;
+    });
+    if (last === -1) return red('unclassified');
+    if (info[last].v && !info[last].v.hasSummary) return unclassified;
+    const candidates = [];
+    if (!info[last].v) candidates.push(info[last].leaf.name);
+    for (let j = last + 1; j < info.length && info[j].leaf.banner === null; j += 1) candidates.push(info[j].leaf.name);
+    if (candidates.length === 0) return unclassified;
+    return red([...new Set(candidates)].join(' or '));
+  }
+
+  for (const i of info) {
+    if (!i.v) continue;
+    if (i.v.hasErrors || !i.v.hasSummary || i.v.failedCount !== i.v.failedFiles.length) return unclassified;
+  }
+  const first = info.findIndex((i) => i.v && i.v.failedFiles.length > 0);
+  if (first === -1) return unclassified;
+  const failed = info.filter((i) => i.v && i.v.failedFiles.length > 0).map((i) => ({ leaf: i.leaf, files: i.v.failedFiles }));
+  const pending = info
+    .filter((i, idx) => (i.leaf.vitest && i.section === undefined) || (!i.leaf.vitest && idx > first))
+    .map((i) => i.leaf);
+  return { kind: 'retry', failed, pending };
+}
+
+const shown = (leaf, file) => (leaf.relCwd ? `${leaf.relCwd}/${file}` : file);
+
+export async function main(env = process.env) {
+  const root = resolve(env.CHECK_VERDICT_ROOT ?? join(import.meta.dirname, '..'));
+  const logDir = mkdtempSync(join(env.CHECK_VERDICT_LOG_DIR ?? tmpdir(), 'check-verdict-'));
+  const logFile = join(logDir, 'check.log');
+  writeFileSync(logFile, '');
+  console.log(`check-verdict: full log in ${logFile}`);
+
+  let current = null;
+  let interrupted = false;
+  const verdict = (line, code) => {
+    appendFileSync(logFile, `\n${line}\n`);
+    console.log(line);
+    process.exit(code);
+  };
+  const killCurrent = () => {
+    if (current?.pid === undefined) return;
+    for (const signal of ['SIGTERM', 'SIGKILL']) {
+      try {
+        process.kill(-current.pid, signal);
+      } catch {
+        // the group is already gone
+      }
+    }
+  };
+  const onSignal = (signal) => {
+    interrupted = true;
+    try {
+      if (current?.pid !== undefined) process.kill(-current.pid, 'SIGTERM');
+    } catch {
+      // already gone
+    }
+    // Give the tree a moment to stop cleanly, then make sure nothing is left behind.
+    setTimeout(() => {
+      killCurrent();
+      verdict('VERDICT: RED (interrupted)', signal === 'SIGINT' ? 130 : 143);
+    }, 3000).unref();
+    if (current === null) verdict('VERDICT: RED (interrupted)', signal === 'SIGINT' ? 130 : 143);
+  };
+  process.on('SIGINT', () => onSignal('SIGINT'));
+  process.on('SIGTERM', () => onSignal('SIGTERM'));
+
+  const pathEnv = (cwd) =>
+    [join(cwd, 'node_modules', '.bin'), join(root, 'node_modules', '.bin'), env.PATH ?? ''].join(delimiter);
+
+  /** Runs a command, appending its output to the log; resolves with its exit code and output. */
+  const run = (command, args, cwd, title) =>
+    new Promise((done) => {
+      appendFileSync(logFile, `\n=== ${title}: ${[command, ...args].join(' ')} (cwd ${cwd}) ===\n`);
+      const fd = openSync(logFile, 'a');
+      const child = spawn(command, args, {
+        cwd,
+        env: { ...env, PATH: pathEnv(cwd) },
+        stdio: ['ignore', fd, fd],
+        detached: true,
+      });
+      current = child;
+      const finish = (code) => {
+        closeSync(fd);
+        current = null;
+        done(interrupted ? 143 : code);
+      };
+      child.once('error', () => finish(127));
+      child.once('close', (code, signal) => finish(code ?? (signal ? 128 : 1)));
+    });
+  const lastOutput = (fromSize) => readFileSync(logFile, 'utf8').slice(fromSize);
+  const logSize = () => readFileSync(logFile).length;
+
+  const before = logSize();
+  const code = await run('npm', ['run', 'check'], root, 'first run');
+  if (interrupted) return verdict('VERDICT: RED (interrupted)', 143);
+  if (code === 0) return verdict('VERDICT: GREEN', 0);
+
+  let outcome;
+  try {
+    const { leaves } = buildPlan(root);
+    outcome = classify(lastOutput(before), leaves);
+  } catch (error) {
+    appendFileSync(logFile, `\ncheck-verdict: cannot classify the failure: ${error.message}\n`);
+    return verdict('VERDICT: RED (unclassified)', 1);
+  }
+  if (outcome.kind === 'red') return verdict(`VERDICT: RED (${outcome.what})`, 1);
+
+  const retried = [];
+  for (const { leaf, files } of outcome.failed) {
+    for (const file of files) {
+      if (!existsSync(resolve(leaf.cwd, file))) return verdict(`VERDICT: RED (${shown(leaf, file)}, missing)`, 1);
+    }
+    console.log(`check-verdict: re-running in series: ${files.map((f) => shown(leaf, f)).join(', ')}`);
+    const size = logSize();
+    const rerun = await run('npm', ['exec', '--', ...leaf.cmd.split(/\s+/), '--no-file-parallelism', ...files], leaf.cwd, 'serial re-run');
+    if (interrupted) return verdict('VERDICT: RED (interrupted)', 143);
+    if (rerun !== 0) {
+      const again = parseVitest(stripAnsi(lastOutput(size))).failedFiles;
+      const names = (again.length > 0 ? again : files).map((f) => shown(leaf, f));
+      return verdict(`VERDICT: RED (${names.join(', ')})`, 1);
+    }
+    retried.push(...files.map((f) => shown(leaf, f)));
+  }
+
+  for (const leaf of outcome.pending) {
+    console.log(`check-verdict: running the step the first run did not reach: ${leaf.name}`);
+    const size = logSize();
+    const result = leaf.vitest
+      ? await run('npm', ['exec', '--', ...leaf.cmd.split(/\s+/)], leaf.cwd, `remaining step ${leaf.name}`)
+      : await run('sh', ['-c', leaf.cmd], leaf.cwd, `remaining step ${leaf.name}`);
+    if (interrupted) return verdict('VERDICT: RED (interrupted)', 143);
+    if (result !== 0) {
+      const files = leaf.vitest ? parseVitest(stripAnsi(lastOutput(size))).failedFiles : [];
+      return verdict(`VERDICT: RED (${files.length > 0 ? files.map((f) => shown(leaf, f)).join(', ') : leaf.name})`, 1);
+    }
+  }
+  return verdict(`VERDICT: GREEN-AFTER-SERIAL (${retried.join(', ')})`, 0);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.log(`check-verdict: internal error: ${error.stack ?? error}`);
+    console.log('VERDICT: RED (internal error)');
+    process.exit(1);
+  });
+}

@@ -95,6 +95,34 @@ describe('heavy steps go through scripts/heavy.sh', () => {
   });
 });
 
+describe('the local verdict of npm run check (scripts/check-verdict.sh)', () => {
+  const skill = read(join(root, '.claude', 'skills', 'verify-and-merge.md'));
+  const claude = read(join(root, 'CLAUDE.md'));
+  const texts = [
+    ['developer', agent('developer')],
+    ['tester', agent('tester')],
+    ['adversarial-reviewer', agent('adversarial-reviewer')],
+    ['verify-and-merge skill', skill],
+    ['CLAUDE.md', claude],
+  ];
+
+  test.each(texts)('%s uses the verdict script through the queue and reads the verdict', (_name, text) => {
+    expect(text).toContain('scripts/heavy.sh --class build scripts/check-verdict.sh');
+    expect(text).toContain('`VERDICT:` line');
+    expect(text).toContain("the script's exit code");
+    expect(text).toContain('never pipe the command through `tail`, `head` or `grep`');
+    expect(text).toContain('exit code 75 mean the step did not run, never green');
+  });
+
+  test('the developer reports the verdict line verbatim to the coordinating session', () => {
+    expect(agent('developer')).toContain('as the verbatim `VERDICT:` line of `scripts/check-verdict.sh`');
+  });
+
+  test('the script exists and is executable', () => {
+    expect(statSync(join(root, 'scripts', 'check-verdict.sh')).mode & 0o111).not.toBe(0);
+  });
+});
+
 describe('CLAUDE.md', () => {
   const text = read(join(root, 'CLAUDE.md'));
 
