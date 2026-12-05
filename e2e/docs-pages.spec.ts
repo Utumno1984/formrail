@@ -271,8 +271,24 @@ test.describe('Storybook Docs pages', () => {
       await mark(preview);
       await page.clock.fastForward(61_000);
       await pick(page, preview, 'primitives-card--docs', 'docs');
-      await preview.evaluate(() => window.scrollTo(0, 800));
+      // The guard's 100 ms check runs on the preview's fake clock: with the ceiling counted from the load, it turns
+      // the guard off here, before the scroll below (#905: after it, the guard could put the page back first).
       await page.clock.runFor(500);
+      // A scroll from a script (what an autofocus does). The guard answers it in its `scroll` listener, and the
+      // browser dispatches that event at its next rendering step, on real frames: `runFor` draws none, and its fake
+      // `requestAnimationFrame` is not a frame either (#905: read at once, the position was the script's 800 on a
+      // fast run, guard on or off). So the position is read once that event went through the page: a listener of
+      // the same event, added after the guard's, runs after it.
+      const moved = await preview.evaluate(
+        () =>
+          new Promise<number>((resolve) => {
+            let y = -1;
+            window.addEventListener('scroll', () => resolve(y), { once: true });
+            window.scrollTo(0, 800);
+            y = window.scrollY;
+          }),
+      );
+      expect(moved, 'the page cannot scroll: the check below would prove nothing').toBe(800);
       expect(await scrollY(preview), 'the ceiling counted from the load: the guard is off').toBe(0);
     });
 
