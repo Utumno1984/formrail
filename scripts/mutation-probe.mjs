@@ -140,7 +140,7 @@ export function validateMutation(raw, cwd, repoRoot) {
   if (!isFile(test)) return invalid(`test file not found: ${raw.test}`);
   const content = readFileSync(file);
   const { count, first } = occurrences(content, Buffer.from(raw.find));
-  if (count !== 1) return invalid(`"find" has ${count} occurrence${count === 1 ? '' : 's'} in ${raw.file}, expected exactly 1`);
+  if (count !== 1) return invalid(`"find" has ${count} occurrences in ${raw.file}, expected exactly 1`);
   const runner = resolveRunner(test, raw.command, repoRoot);
   if (runner.error) return invalid(runner.error);
   return { valid: true, file, find: raw.find, replace: raw.replace, test, note: raw.note, runner, line: lineOf(content, first), label };

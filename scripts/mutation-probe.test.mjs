@@ -18,6 +18,7 @@ import {
   occurrences,
   probeMutation,
   recoverJournal,
+  restoreFile,
   resolveRunner,
   sha256,
   statePaths,
@@ -877,6 +878,36 @@ describe('the journal of a run killed with SIGKILL', () => {
     const fx = repo();
     expect(recoverJournal(statePaths(fx.gitPath('mutation-probe')))).toEqual({ status: 'none' });
   });
+
+  test('a successful restore from the journal removes the journal and the original copy at once', () => {
+    const fx = repo();
+    const file = join(fx.dir, 'm.cjs');
+    const paths = statePaths(fx.gitPath('mutation-probe'));
+    const mutated = Buffer.from(MODULE.replace('a < b', 'a > b'));
+    writeJournal(paths, file, Buffer.from(MODULE), mutated);
+    writeFileSync(file, mutated);
+    expect(recoverJournal(paths)).toMatchObject({ status: 'restored' });
+    expect(fx.read('m.cjs').toString()).toBe(MODULE);
+    expect(existsSync(paths.journal)).toBe(false);
+    expect(existsSync(paths.original)).toBe(false);
+  });
+
+  test('restoreFile fails loudly when the bytes read back differ from the original', () => {
+    expect(() => restoreFile('/dev/null', Buffer.from('original'))).toThrow('still differs from its original after the restore');
+  });
+
+  test.each(['0', '-1', 'garbage'])(
+    'a lock holding "%s" instead of a pid is stale: taken over',
+    (content) => {
+      const fx = repo();
+      mkdirSync(fx.gitPath('mutation-probe'), { recursive: true });
+      writeFileSync(join(fx.gitPath('mutation-probe'), 'lock'), `${content}\n`);
+      const r = probeSpec(fx, [m('a < b', 'a > b')]);
+      expect(r.code, r.all).toBe(EXIT.ALL_KILLED);
+      expect(existsSync(join(fx.gitPath('mutation-probe'), 'lock'))).toBe(false);
+    },
+    SLOW,
+  );
 
   test(
     'the journal lives under the git directory of the worktree it runs in',
