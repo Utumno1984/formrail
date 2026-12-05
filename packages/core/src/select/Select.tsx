@@ -79,10 +79,10 @@ export interface SelectProps
 }
 
 // Full literals (Tailwind scan). Same box as Input (32px / 36px); the text is clipped by the value
-// span, whose container (the trigger) has a real `max-w-full` and `min-w-0`, so a long label never
+// span, whose container (the trigger) has a real `max-width` (the container minus padding and border) and `min-w-0`, so a long label never
 // widens the Field.
 const TRIGGER =
-  'flex max-w-full min-w-0 items-center justify-between gap-2 rounded-rop-md border border-rop-border bg-rop-surface px-3 ' +
+  'flex max-w-[calc(100%-1.5rem-2px)] min-w-0 items-center justify-between gap-2 rounded-rop-md border border-rop-border bg-rop-surface px-3 ' +
   'cursor-pointer font-rop-sans text-rop-control-responsive text-rop-text text-start focus-visible:[outline:2px_solid_var(--color-rop-primary)] ' +
   'focus-visible:outline-offset-2 data-[placeholder]:text-rop-text-muted disabled:cursor-not-allowed disabled:opacity-50 ' +
   'aria-readonly:cursor-not-allowed aria-readonly:bg-rop-readonly-surface aria-readonly:border-dashed ' +

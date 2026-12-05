@@ -65,9 +65,11 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
 // `inline` takes font and line height from the surrounding text and is exactly one line tall
 // (`1lh`), so a button inside a paragraph never widens the line.
 const SIZE_CLASS: Record<ButtonSize, string> = {
-  sm: 'px-2.5 py-[5px]', // 32px
-  md: 'px-3.5 py-[7px]', // 36px
-  lg: 'px-4 py-[11px]', // 44px
+  // Each text size caps its width at the container minus its own padding and border (`max-w-full` limits only the
+  // content box, so the border box would pass a narrow container by up to 2 x padding + 2px, #909).
+  sm: 'max-w-[calc(100%-1.25rem-2px)] px-2.5 py-[5px]', // 32px
+  md: 'max-w-[calc(100%-1.75rem-2px)] px-3.5 py-[7px]', // 36px
+  lg: 'max-w-[calc(100%-2rem-2px)] px-4 py-[11px]', // 44px
   // `justify-start` overrides BASE's `justify-center`: centered content whose width is clamped by
   // `max-w-full` while `whitespace-nowrap` keeps it from wrapping would otherwise overflow
   // symmetrically on both sides, pushing roughly half the label off-screen to the left (invisible,
@@ -77,7 +79,7 @@ const SIZE_CLASS: Record<ButtonSize, string> = {
   // `rop-hover:`, since the indicator must be visible without interacting. SVG icons ignore
   // text-decoration, so a leading/trailing icon is unaffected.
   inline:
-    'h-[1lh] whitespace-nowrap justify-start px-1 align-baseline text-[length:inherit] leading-[inherit] underline underline-offset-2',
+    'h-[1lh] max-w-[calc(100%-0.5rem-2px)] whitespace-nowrap justify-start px-1 align-baseline text-[length:inherit] leading-[inherit] underline underline-offset-2',
   'icon-xs': ICON_XS,
   'icon-sm': 'size-8 p-0',
   'icon-md': 'size-9 p-0',

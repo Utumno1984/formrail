@@ -3,10 +3,11 @@
 // Full literals: the CSS build scans the sources for utilities. The popover's own classes (surface,
 // sizes, items) are shared with the Select in `listbox-styles.ts`.
 
-// Same box as Input (32px / 36px); the text is clipped by the input itself, whose `max-w-full` /
+// Same box as Input (32px / 36px); the text is clipped by the input itself, whose `max-w` (the container
+// minus padding and border, see TEXT_CONTROL_BOX) /
 // `min-w-0` keep a long label from widening the Field.
 export const COMBOBOX_INPUT =
-  'block max-w-full min-w-0 rounded-rop-md border border-rop-border bg-rop-surface px-3 font-rop-sans text-rop-control-responsive text-rop-text ' +
+  'block max-w-[calc(100%-1.5rem-2px)] min-w-0 rounded-rop-md border border-rop-border bg-rop-surface px-3 font-rop-sans text-rop-control-responsive text-rop-text ' +
   'placeholder:text-rop-text-muted focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-2 ' +
   'read-only:bg-rop-readonly-surface read-only:not-disabled:border-dashed disabled:cursor-not-allowed disabled:opacity-50';
 
