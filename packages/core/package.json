@@ -61,7 +61,8 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build": "tsup && node scripts/relativize-sourcemaps.mjs && node scripts/build-css.mjs",

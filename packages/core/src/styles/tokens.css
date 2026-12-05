@@ -96,7 +96,7 @@
   --icon-rop-lg: 24px;
   --icon-rop-xl: 32px;
 
-  /* Form rhythm (#729). Under a Field's control its messages come in this order: error, state reason, help.
+  /* Form rhythm (#729). Under a Field's control its messages come in this order: state reason, help, error.
      - field-message-offset: from the control to its first message (or to the reserved error line).
      - field-message-gap: between two messages of the same field.
      - field-gap: from the last message, or the reserved error line, to the next field. The Field carries

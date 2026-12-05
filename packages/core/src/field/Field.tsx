@@ -40,7 +40,7 @@ export type FieldProps = Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'id'>
   FieldStateProps & {
     /** Accessible name of the control. A required marker is added visually, never to the name. */
     label: ReactNode;
-    /** Hint shown under the control and linked to it with `aria-describedby`, after the error and the state reason. */
+    /** Hint shown under the control and linked to it with `aria-describedby`. A Field's messages come in this order: state reason, help, error. */
     help?: ReactNode;
     /**
      * Logical name of the field (the key used in the form's errors). Exposed on the control as
