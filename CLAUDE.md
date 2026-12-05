@@ -58,19 +58,7 @@ For every request, follow the pipeline without skipping steps:
       with the complete list and restart from step 2 (CI). **Limit (maintainer decision,
       2026-11-12)**: after **2 rejections by the adversarial-reviewer**, or after **2 rejections
       by the tester**, on the same ticket, stop and ask the maintainer; work resumes only on
-      their instruction. **Exception (maintainer decision, 2026-12-05)**: on the second rejection
-      by the adversarial-reviewer, when ALL three conditions hold (it is the second rejection; the
-      adversarial-reviewer states that the behaviour is correct; EVERY blocking point is a missing
-      test, i.e. a surviving mutation or an uncovered case), the pipeline does not stop: the
-      developer adds the tests; the session that merges re-applies every mutation the
-      adversarial-reviewer reported (apply it, run the test, restore) and checks that each one is
-      now killed by a test; it writes the result in a PR comment (mutation → test that kills it);
-      and it merges when CI is green, without asking the maintainer and without a further
-      adversarial-reviewer round. If even one blocking point is a behaviour defect, a product or
-      design decision, or a security doubt, stop and ask the maintainer, as above. Likewise, if any
-      reported mutation still survives, stop and ask the maintainer. CI must be green on the head
-      with the new tests; the tester's limit still applies (a second tester rejection means ask).
-      The tester's limit and the counting rules below are unchanged. How to count:
+      their instruction. How to count:
       - the two counts are separate (2 for the adversarial reviewer, 2 for the tester) and are
         not added together;
       - rejections are counted, not returns to the developer: it is an objective measure;
@@ -79,12 +67,43 @@ For every request, follow the pipeline without skipping steps:
         ticket does not reset it;
       - a rejection also counts when it comes from a round restricted to the points raised in
         the previous round, and also when the problem found is new.
-   6. When CI is green, tester = QA PASSED and adversarial reviewer = APPROVED: `gh pr ready <N>`
-      and a summary (what changes, tests added, the adversarial reviewer's notes).
+
+      **Exception (maintainer decision, 2026-12-05): a second rejection made only of missing
+      tests.** The pipeline does not stop when the adversarial-reviewer, on its second rejection
+      of the ticket, gives EVERY blocking point the class `test gap` and states explicitly that
+      the behaviour is correct. The classes are the adversarial-reviewer's, one per blocking
+      point: `test gap` = the behaviour is correct but a test is missing (a surviving mutation or
+      an uncovered case); `real defect` = the behaviour is wrong; `procedure` = a workflow,
+      tooling or documentation rule was not followed. The session that merges never reclassifies
+      a point to make it fit the exception. Then:
+      1. the developer adds the tests, in a round that touches only test files (`*.test.*`,
+         `e2e/`, `tests/`, test fixtures);
+      2. the session that merges runs `git diff --stat <head of the second rejection>..<new head>`
+         to check it;
+      3. it re-applies every mutation the adversarial-reviewer reported (apply it, run the test,
+         restore) and checks that each one is now killed by a test, and for each uncovered case
+         it names the test that now covers it;
+      4. it writes a PR comment with the original list of blocking points and their class, the
+         `git diff --stat` output and the result (mutation → test that kills it);
+      5. it merges when CI is green on the new head, without asking the maintainer and without a
+         further adversarial-reviewer round.
+
+      Non-blocking behaviour points of that rejection become a follow-up ticket: they are not
+      ignored. Stop and ask the maintainer, as above, if even one blocking point is a behaviour
+      defect (`real defect`), a `procedure` point, a product or design decision or a security
+      doubt; if the class is missing or uncertain for even one blocking point, or the explicit
+      statement that the behaviour is correct is missing; if the round touches any file other
+      than tests (code, stories, CSS, docs); if a new test fails or reveals a defect; or if any
+      reported mutation still survives. The tester's limit (2 rejections, then ask) and the
+      counting rules above are unchanged.
+   6. When CI is green, tester = QA PASSED and adversarial reviewer = APPROVED (or the
+      missing-tests exception of step 5 applies): `gh pr ready <N>` and a summary (what changes,
+      tests added, the adversarial reviewer's notes).
 3. **Merge**: done by the coordinating session of this project, autonomously (maintainer
    delegation, 2026-11-12), only if: CI green, tester = QA PASSED, adversarial reviewer =
-   APPROVED, no open question for the maintainer. Merge commit (not squash); stacked PRs in
-   order, with the base of the next one moved back to `main`. The agents (`.claude/agents/`) and
+   APPROVED (or the missing-tests exception of step 2.5, with its PR comment), no open question
+   for the maintainer. Merge commit (not squash); stacked PRs in order, with the base of the next
+   one moved back to `main`. The agents (`.claude/agents/`) and
    the delegated headless sessions never merge. No direct pushes to `main` and no force pushes.
    **Only PRs that went through this pipeline are merged into `main`** (maintainer decision,
    2026-11-30: `main` is built and tested automatically downstream): no automatic merges of external
