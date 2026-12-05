@@ -927,6 +927,11 @@ describe('the journal of a run killed with SIGKILL', () => {
     let calls = 0;
     stopRunner(undefined, STOP_WAIT_MS, () => (calls += 1));
     expect(calls).toBe(1);
+    const exitedNormally = Object.assign(new EventEmitter(), { exitCode: 0, signalCode: null, pid: undefined });
+    stopRunner(exitedNormally, 10 * SLOW, () => (calls += 1));
+    expect(calls).toBe(2);
+    // The limit leaves a killed runner time to exit and be reaped, even on a loaded machine.
+    expect(STOP_WAIT_MS).toBeGreaterThanOrEqual(1000);
     const silent = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, pid: undefined });
     let late = 0;
     await new Promise((done) => stopRunner(silent, 50, () => ((late += 1), done())));
