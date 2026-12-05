@@ -590,6 +590,31 @@ const fieldSpots = (page: Page): Promise<FieldSpot[]> =>
     });
   });
 
+/**
+ * Resolves once the page's scroller has not moved for 2 animation frames (the same wait as
+ * e2e/object-page-focus-not-obscured.spec.ts). The Object Page clears a control reached with Tab one frame after
+ * the focus (`useFocusNotObscured`), and WebKit scrolls to a focused element after the key event: a key pressed or a
+ * measure taken right after the Tab, before that frame, sees a state no user sees. When the frames are slow (WebKit
+ * on a loaded CI runner, #894) that frame came after the next Enter, when the notice had already pushed the button
+ * out of view: the clearance then scrolled it back, and the fields moved by its 72px after the "before" measure.
+ */
+const settle = (page: Page): Promise<void> =>
+  page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const scroller = document.querySelector<HTMLElement>('[data-object-page-scroller]')!;
+        let last = -1;
+        let still = 0;
+        const tick = () => {
+          still = scroller.scrollTop === last ? still + 1 : 0;
+          last = scroller.scrollTop;
+          if (still >= 2) resolve();
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
+
 /** The fields visible both times did not move by more than 1px; returns how many were compared. */
 function expectFieldsStill(before: FieldSpot[], after: FieldSpot[]): number {
   const pairs = before.filter((b) => b.visible && after[b.index]?.visible);
@@ -663,6 +688,8 @@ test.describe('Pro showcase, sales orders: focus not obscured by the notice (WCA
       await page.keyboard.press('Tab');
       const simulate = page.getByRole('button', { name: 'Simulate server update' });
       await expect(simulate).toBeFocused();
+      // What the user sees after the Tab: the page's own clearance of the focused control has run (see `settle`).
+      await settle(page);
       const received = await focusSpot(page);
       expect(received.focusVisible).toBe(true);
       expectFocusInView(received);
@@ -672,6 +699,8 @@ test.describe('Pro showcase, sales orders: focus not obscured by the notice (WCA
       await page.keyboard.press('Enter');
       await expect(conflicts(page)).toHaveCount(1);
       await expect(simulate).toBeFocused();
+      // Also after the frames that follow the update: a scroll made a frame later would move the fields too.
+      await settle(page);
       expect(expectFieldsStill(before, await fieldSpots(page))).toBeGreaterThanOrEqual(1);
       // The next control the keyboard reaches is scrolled into view by the browser: not entirely hidden (SC 2.4.11,
       // Minimum). The browser's own focus scrolling ignores the sticky Anchor Bar, so the control may end partly
