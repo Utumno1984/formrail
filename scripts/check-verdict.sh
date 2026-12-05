@@ -4,8 +4,9 @@
 # Usage: scripts/heavy.sh --class build scripts/check-verdict.sh
 #
 # Runs `npm run check` unchanged, logging to a file (its path is printed first). If only Vitest test files of the
-# unit step failed, it re-runs those files once, in series, then the steps the first run never reached. The last
-# line of the output is exactly one of:
+# unit step failed, it re-runs those files once, in series, then the steps the first run never reached (and, once,
+# a workspace test script npm reports failed whose output names no file). A failure npm reports for one script of
+# a workspace never re-runs the other scripts of that workspace. The last line of the output is exactly one of:
 #   VERDICT: GREEN
 #   VERDICT: GREEN-AFTER-SERIAL (<files>)
 #   VERDICT: RED (<step or file>)

@@ -471,6 +471,14 @@ describe('workspaces without a version share the banner `> test`', () => {
     expect(exec({ root, rules: [firstRun(log, 1)] }).last).toBe('VERDICT: RED (test:unit, unclassified)');
   });
 
+  test('a Vitest workspace npm declares failed (Lifecycle block) with a clean section and nothing else failing: RED, unclassified', () => {
+    const root = fixture();
+    const block = `npm error Lifecycle script \`test\` failed with error:\nnpm error code 1\nnpm error path ${root}/tests/react-18\nnpm error workspace @fx/react-18\n`;
+    const r = exec({ root, rules: [firstRun(prefix + allWorkspaces() + block, 1), ...rerunOk, { when: 'exec -- vitest run', output: ok(2), code: 0 }] });
+    expect(r.last).toBe('VERDICT: RED (test:unit, unclassified)');
+    expect(r.records).toHaveLength(1);
+  });
+
   test('fewer sections than workspaces that share a banner: RED (the log cannot be matched to the plan)', () => {
     const log = prefix + ws('core', ok()) + ws('pro', ok()) + banner('@fx/react-18', 'test', 'vitest run') + fail(['src/a.test.ts']);
     expect(exec({ rules: [firstRun(log, 1)] }).last).toBe('VERDICT: RED (test:unit, unclassified)');
