@@ -12,7 +12,9 @@ import {
   EXIT,
   codeSpan,
   lineOf,
+  MAX_TIMEOUT_SECONDS,
   mutate,
+  nearestPackageDir,
   occurrences,
   probeMutation,
   recoverJournal,
@@ -126,7 +128,7 @@ const alive = (pid) => {
  * Inserted by a mutation: the test process starts a `sleep` grandchild, writes `hang.marker` ("<leader pid> <sleep pid>")
  * and blocks (synchronously, without using the CPU). Both files are excluded from git status in every fixture.
  */
-const HANG = `require('node:fs').writeFileSync(__dirname + '/hang.pid', process.pid + ' ' + require('node:child_process').spawn('sleep', ['60'], { stdio: 'ignore' }).pid); require('node:fs').renameSync(__dirname + '/hang.pid', __dirname + '/hang.marker'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);`;
+const HANG = `require('node:fs').writeFileSync(__dirname + '/hang.pid', process.pid + ' ' + require('node:child_process').spawn('sleep', ['60'], { stdio: 'ignore' }).pid); require('node:fs').renameSync(__dirname + '/hang.pid', __dirname + '/hang.marker'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);`;
 const hangPids = (fx) => fx.read('hang.marker').toString().split(' ').map(Number);
 
 describe('pure helpers', () => {
@@ -406,6 +408,7 @@ describe('unusable input: exit 2', () => {
     ['an unknown option', () => ['--bogus'], "Unknown option '--bogus'"],
     ['a bad timeout', () => ['--file', 'm.cjs', '--find', 'a', '--replace', 'b', '--test', 't.cjs', '--timeout', '0'], '--timeout must be a positive number of seconds'],
     ['a non-numeric timeout', () => ['--file', 'm.cjs', '--find', 'a', '--replace', 'b', '--test', 't.cjs', '--timeout', 'soon'], '--timeout must be a positive number of seconds'],
+    ['a timeout that would overflow setTimeout', () => ['--file', 'm.cjs', '--find', 'a', '--replace', 'b', '--test', 't.cjs', '--timeout', '2147484'], '--timeout must be at most 2147483 seconds'],
   ])('%s', (_name, args, message) => {
     const fx = repo();
     const r = probe(fx, args(fx));
@@ -649,6 +652,149 @@ describe('the file is always restored', () => {
       for (const pid of hangPids(fx)) expect(alive(pid)).toBe(false);
       expect(end.output()).not.toContain('| file:line |');
       expect(fx.status()).toBe(before);
+    },
+    SLOW,
+  );
+});
+
+describe('cases found by probing the probe', () => {
+  test('the largest accepted --timeout still fits setTimeout, and is accepted', () => {
+    expect(MAX_TIMEOUT_SECONDS * 1000).toBeLessThanOrEqual(2 ** 31 - 1);
+    expect((MAX_TIMEOUT_SECONDS + 1) * 1000).toBeGreaterThan(2 ** 31 - 1);
+    const fx = repo();
+    const r = probeSpec(fx, [m('a < b', 'a > b')], ['--timeout', String(MAX_TIMEOUT_SECONDS)]);
+    expect(r.code, r.all).toBe(EXIT.ALL_KILLED);
+    expect(r.stdout).toContain('| killed by t.cjs (exit 1) |');
+  }, SLOW);
+
+  test('nearestPackageDir falls back when there is no package.json up to the filesystem root', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mutation-probe-nopkg-'));
+    created.push(dir);
+    expect(existsSync(join(tmpdir(), 'package.json'))).toBe(false);
+    expect(existsSync('/package.json')).toBe(false);
+    expect(nearestPackageDir(join(dir), 'FALLBACK')).toBe('FALLBACK');
+  });
+
+  test(
+    'no vitest binary for the default runner: the mutation is invalid',
+    () => {
+      const fx = repo();
+      const r = probeSpec(fx, [{ file: 'm.cjs', find: 'a < b', replace: 'a > b', test: 't.cjs' }]);
+      expect(r.code, r.all).toBe(EXIT.UNUSABLE);
+      expect(r.stdout).toContain(`INVALID: no node_modules/.bin/vitest found from ${fx.dir}`);
+    },
+    SLOW,
+  );
+
+  test.each([
+    ['an array entry', [], 'a mutation must be an object'],
+    ['a directory as the file', { ...m('a', 'b'), file: 'sub' }, 'file not found: sub'],
+    ['a directory as the test file', { ...m('a < b', 'a > b'), test: 'sub' }, 'test file not found: sub'],
+    ['a command with a non-string entry', { ...m('a < b', 'a > b'), command: ['node', 1] }, '"command" must be a non-empty array of strings'],
+  ])('%s is invalid', (_name, entry, reason) => {
+    const fx = repo({ 'sub/keep.txt': '' });
+    const r = probeSpec(fx, [entry, m('a < b', 'a > b')]);
+    expect(r.stdout).toContain(`INVALID: ${reason} |`);
+    expect(r.code, r.all).toBe(EXIT.ALL_KILLED);
+  }, SLOW);
+
+  test('one missing option is named', () => {
+    const fx = repo();
+    const r = probe(fx, ['--file', 'm.cjs', '--find', 'a', '--replace', 'b']);
+    expect(r.code).toBe(EXIT.UNUSABLE);
+    expect(r.stderr).toContain('missing --test (or use --spec)');
+  }, SLOW);
+
+  test(
+    'a process left by a test run that exited normally is killed with its group',
+    () => {
+      const spawner = `if (require('node:fs').readFileSync(__dirname + '/m.cjs', 'utf8').includes('a > b')) {
+  const child = require('node:child_process').spawn('sleep', ['60'], { stdio: 'ignore' });
+  require('node:fs').writeFileSync(__dirname + '/hang.marker', String(child.pid));
+  child.unref();
+  process.exit(1);
+}
+process.exit(0);
+`;
+      const fx = repo({ 't.cjs': spawner });
+      const r = probeSpec(fx, [m('a < b', 'a > b')]);
+      expect(r.code, r.all).toBe(EXIT.ALL_KILLED);
+      const pid = Number(fx.read('hang.marker').toString());
+      expect(pid).toBeGreaterThan(0);
+      expect(alive(pid)).toBe(false);
+    },
+    SLOW,
+  );
+
+  test(
+    'a test process killed by a signal is reported with the signal',
+    () => {
+      const fx = repo();
+      const r = probeSpec(fx, [m('module.exports', "process.kill(process.pid, 'SIGKILL');\nmodule.exports")]);
+      expect(r.code, r.all).toBe(EXIT.ALL_KILLED);
+      expect(r.stdout).toContain('| killed by t.cjs (signal SIGKILL) |');
+    },
+    SLOW,
+  );
+
+  test(
+    'a lock held by a pid that cannot be signalled (EPERM) counts as a live probe',
+    () => {
+      const fx = repo();
+      mkdirSync(fx.gitPath('mutation-probe'), { recursive: true });
+      writeFileSync(join(fx.gitPath('mutation-probe'), 'lock'), '1\n');
+      const r = probeSpec(fx, [m('a < b', 'a > b')]);
+      expect(r.code, r.all).toBe(EXIT.UNUSABLE);
+      expect(r.stderr).toContain('another mutation probe is running in this worktree (pid 1)');
+    },
+    SLOW,
+  );
+
+  test(
+    'a status line that disappears during the run is reported, exit 3',
+    () => {
+      const fx = repo({ 't.cjs': `if (require('node:fs').readFileSync(__dirname + '/m.cjs', 'utf8').includes('a > b')) require('node:fs').rmSync(__dirname + '/gone.txt', { force: true });\n${TEST}` });
+      fx.write('gone.txt', 'untracked\n');
+      const r = probeSpec(fx, [m('a < b', 'a > b')]);
+      expect(r.code, r.all).toBe(EXIT.RESTORE_FAILURE);
+      expect(r.stderr).toContain('git status: missing line "?? gone.txt"');
+      expect(r.stdout).toContain('working tree: CHANGED');
+    },
+    SLOW,
+  );
+
+  test(
+    'SIGINT during the baseline: nothing was mutated, the runner group is killed, exit 130',
+    async () => {
+      const fx = repo({ 't.cjs': `${HANG}\n` });
+      const before = fx.status();
+      const run = startProbe(fx, [m('a < b', 'a > b')], 'hang.marker');
+      await run.ready;
+      run.child.kill('SIGINT');
+      const end = await run.exited;
+      expect(end.code, end.output()).toBe(130);
+      expect(end.output()).toContain('interrupted by SIGINT; no mutation was applied');
+      expect(end.output()).toContain('working tree: unchanged');
+      for (const pid of hangPids(fx)) expect(alive(pid)).toBe(false);
+      expect(fx.read('m.cjs').toString()).toBe(MODULE);
+      expect(fx.status()).toBe(before);
+    },
+    SLOW,
+  );
+
+  test(
+    'SIGINT after the test run changed the tree: restored, the change reported, exit 3',
+    async () => {
+      const fx = repo();
+      const run = startProbe(fx, [m('module.exports', `require('node:fs').writeFileSync(__dirname + '/stray.txt', 'x');\n${HANG}\nmodule.exports`)], 'hang.marker');
+      await run.ready;
+      run.child.kill('SIGINT');
+      const end = await run.exited;
+      expect(end.code, end.output()).toBe(EXIT.RESTORE_FAILURE);
+      expect(end.output()).toContain('interrupted by SIGINT; the mutated file was restored');
+      expect(end.output()).toContain('git status: new line "?? stray.txt"');
+      expect(end.output()).toContain('working tree: CHANGED');
+      expect(fx.read('m.cjs').toString()).toBe(MODULE);
     },
     SLOW,
   );

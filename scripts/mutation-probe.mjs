@@ -54,6 +54,7 @@ import { parseArgs } from 'node:util';
 export const EXIT = Object.freeze({ ALL_KILLED: 0, SURVIVED: 1, UNUSABLE: 2, RESTORE_FAILURE: 3 });
 export const SIGNAL_EXIT = Object.freeze({ SIGINT: 130, SIGTERM: 143, SIGHUP: 129 });
 export const DEFAULT_TIMEOUT_SECONDS = 300;
+export const MAX_TIMEOUT_SECONDS = 2_147_483; // setTimeout takes at most 2^31 - 1 ms
 const KEYS = new Set(['file', 'find', 'replace', 'test', 'note', 'command']);
 const OUTPUT_TAIL = 64 * 1024;
 
@@ -298,7 +299,7 @@ export function acquireLock(paths) {
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
       const pid = Number.parseInt(readFileSync(paths.lock, 'utf8'), 10);
-      if (Number.isInteger(pid) && pid > 0 && pid !== process.pid && alive(pid)) {
+      if (Number.isInteger(pid) && pid > 0 && alive(pid)) {
         return `another mutation probe is running in this worktree (pid ${pid}); if none is, delete ${paths.lock}`;
       }
       rmSync(paths.lock, { force: true });
@@ -427,6 +428,8 @@ export function parseCommandLine(args, cwd) {
   if (values.timeout !== undefined) {
     timeoutSeconds = Number(values.timeout);
     if (!Number.isFinite(timeoutSeconds) || timeoutSeconds <= 0) throw new UsageError(`--timeout must be a positive number of seconds, got "${values.timeout}"`);
+    // Above this, setTimeout overflows and fires at once: every mutation would be a false "killed (timeout)".
+    if (timeoutSeconds > MAX_TIMEOUT_SECONDS) throw new UsageError(`--timeout must be at most ${MAX_TIMEOUT_SECONDS} seconds, got "${values.timeout}"`);
   }
   const single = ['file', 'find', 'replace', 'test', 'note'].filter((key) => values[key] !== undefined);
   if (values.spec !== undefined) {
