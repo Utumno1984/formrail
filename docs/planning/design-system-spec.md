@@ -424,6 +424,19 @@ targeted** mutation testing, done during code review (procedure in
 or touched by the diff, one mutation at a time, and verify that at least one existing test fails. A
 surviving, non-equivalent mutation counts as a missing test: PR rejected.
 
+**Pre-hand-off round (#899).** The implementation step runs the same kind of round before
+hand-off, so missing tests are found before review instead of after it (procedure in
+`.claude/agents/developer.md`): on the engines below, on the `scripts/*.mjs` that take decisions
+(gates, planners, guards) and on the CI gate steps, at least one mutation per condition or
+comparison introduced or modified, with the shared tool `scripts/mutation-probe.mjs`. The tool
+applies hand-picked text mutations one at a time, runs only the given test file, always restores the
+file (also on a timeout, an error, SIGINT or SIGTERM, and from its journal after a SIGKILL), checks
+that the working tree ends as it started, and prints the `file:line | mutation | test that kills it
+/ SURVIVED` table. Every surviving non-equivalent mutation gets a test before hand-off, and the PR
+description names, for every acceptance criterion and every new guard, the test that would fail
+without it. That table is not evidence for review: code review still chooses its own mutations,
+independently.
+
 **Scope.** Engines today are: `object-page/equal.ts`, `object-page/field-errors.ts`,
 `object-page/keep-edits.ts` (the field-by-field rule of `save` with edits during the save, #545:
 guards on the shape of arrays, `hasOwn` on `sent`/`current`, return of `returned` with equal content,
@@ -444,7 +457,9 @@ every PR on a shared CI with the already known hardware constraint, plus much no
 mutants on defensive code. The mutations that matter are few and predictable (boundaries, comparison
 operators, guards, swapped sides) and code review reads the diff line by line anyway. To be reviewed
 if a defect that reached `main` proves catchable by a mutation that the manual round had skipped, or
-when the engines become too many for a manual round per PR.
+when the engines become too many for a manual round per PR. `scripts/mutation-probe.mjs` (#899) does
+not change this decision: the mutations are still chosen by hand, the tool only applies, runs and
+restores them one at a time, and it uses Node built-ins only (no new dependency).
 
 #### 1.13.3 Locale and i18n
 
