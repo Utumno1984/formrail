@@ -3,11 +3,11 @@
 // are not Vitest) are real commands of a fixture package that write a marker file. The most important property is
 // that a red run is never reported as green, so most cases check a RED outcome and what was (not) executed.
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { classify, buildPlan, commandName, parseSections, parseVitest, splitChain, stripAnsi } from './check-verdict.mjs';
+import { buildPlan, classify, commandName, parseSections, parseVitest, splitChain, stripAnsi } from './check-verdict.mjs';
 
 const script = join(import.meta.dirname, 'check-verdict.sh');
 const created = [];
@@ -27,9 +27,15 @@ if (!rule) {
   console.error('stub npm: no rule for: ' + line);
   process.exit(99);
 }
+if (rule.selfKill) process.kill(process.pid, 'SIGKILL');
 if (rule.hang) {
   const child = spawn('sleep', ['60'], { stdio: 'ignore' });
-  fs.writeFileSync(process.env.STUB_PIDS, process.pid + ' ' + child.pid);
+  const pids = [process.pid, child.pid];
+  if (rule.grandchildIgnoresTerm) {
+    const g = spawn('sh', ['-c', 'trap "" TERM; exec sleep 60'], { stdio: 'ignore' });
+    pids.push(g.pid);
+  }
+  fs.writeFileSync(process.env.STUB_PIDS, pids.join(' '));
   if (rule.ignoreTerm) process.on('SIGTERM', () => {});
   setInterval(() => {}, 1000);
 } else {
@@ -65,15 +71,19 @@ function fixture(overrides = {}) {
   write('mark.cjs', MARK);
   write('scripts/css-baseline.mjs', "import { appendFileSync } from 'node:fs';\nappendFileSync(process.env.MARK_FILE, 'css\\n');\nprocess.exit(process.env.MARK_FAIL === 'css' ? 1 : 0);\n");
   for (const ws of ['packages/core', 'packages/pro', 'tests/react-18', 'tests/pro-engine-no-core']) {
-    write(`${ws}/package.json`, JSON.stringify({ name: `@fx/${ws.split('/')[1]}`, version: '1.0.0', scripts: { test: 'vitest run' } }));
+    // Like the real repository: the packages have a version, the tests/* workspaces do not (npm then prints `> test`).
+    const version = ws.startsWith('packages/') ? { version: '1.0.0' } : {};
+    write(`${ws}/package.json`, JSON.stringify({ name: `@fx/${ws.split('/')[1]}`, ...version, scripts: { test: 'vitest run' } }));
     write(`${ws}/src/a.test.ts`, '');
     write(`${ws}/src/b.test.ts`, '');
   }
+  write('scripts/x.test.mjs', '');
   return dir;
 }
 
+const versionless = new Set(['fx', '@fx/react-18', '@fx/pro-engine-no-core']);
 // The fixture root has no version, like the real monorepo root: npm then prints `> script` without name@version.
-const banner = (pkg, name, cmd) => (pkg === 'fx' ? `> ${name}\n> ${cmd}\n\n` : `> ${pkg}@1.0.0 ${name}\n> ${cmd}\n\n`);
+const banner = (pkg, name, cmd) => (versionless.has(pkg) ? `> ${name}\n> ${cmd}\n\n` : `> ${pkg}@1.0.0 ${name}\n> ${cmd}\n\n`);
 const top = banner('fx', 'check', 'npm run lint && ...');
 const ok = (n = 4) => ` Test Files  ${n} passed (${n})\n      Tests  9 passed (9)\n`;
 const fail = (files, passed = 3) =>
@@ -82,7 +92,7 @@ const fail = (files, passed = 3) =>
 const ws = (name, body) => banner(`@fx/${name}`, 'test', 'vitest run') + body;
 const prefix = top + banner('fx', 'lint', 'x') + banner('fx', 'typecheck', 'x') + banner('fx', 'build', 'x') + banner('fx', 'test:unit', 'npm run test --workspaces');
 const allWorkspaces = (overrides = {}) =>
-  ['core', 'pro', 'react-18', 'pro-engine-no-core'].map((n) => ws(n, overrides[n] ?? ok())).join('');
+  ['core', 'pro', 'pro-engine-no-core', 'react-18'].map((n) => ws(n, overrides[n] ?? ok())).join('');
 const scriptsPart = banner('fx', 'test:scripts', 'vitest run --config vitest.config.mjs') + ok(2) + banner('fx', 'legacy-demo:check', 'node x');
 
 /** Runs the script against a fixture with a scenario of stub rules. Returns what it printed and what was recorded. */
@@ -115,8 +125,8 @@ const readOutcome = (work) => ({
   marks: existsSync(join(work, 'marks')) ? readFileSync(join(work, 'marks'), 'utf8').trim().split('\n') : [],
 });
 
-function exec(scenario) {
-  const ctx = run(scenario);
+function exec(scenario, existing) {
+  const ctx = existing ?? run(scenario);
   const result = spawnSync('bash', [script], { env: ctx.env, encoding: 'utf8' });
   const lines = result.stdout.trim().split('\n');
   return { ...ctx.read(), code: result.status, lines, last: lines.at(-1), first: lines[0], stdout: result.stdout, work: ctx.work };
@@ -402,6 +412,143 @@ describe('unclassified failures are RED, never retried on a guess', () => {
   });
 });
 
+describe('workspaces without a version share the banner `> test`', () => {
+  const rerunOk = [
+    { when: RERUN, output: ok(1), code: 0 },
+    { when: 'exec -- vitest run --config', output: ok(2), code: 0 },
+  ];
+
+  test('one workspace times out and the other one dies before its summary: RED, never GREEN-AFTER-SERIAL', () => {
+    const log = prefix + allWorkspaces({ core: fail(['src/a.test.ts']), 'react-18': 'Killed\n' });
+    const r = exec({ rules: [firstRun(log, 1), ...rerunOk] });
+    expect(r.last).toBe('VERDICT: RED (test:unit, unclassified)');
+    expect(r.code).not.toBe(0);
+    expect(reruns(r.records)).toHaveLength(0);
+  });
+
+  test('only tests/react-18 has a file that times out: it is re-run in its own workspace', () => {
+    const log = prefix + allWorkspaces({ 'react-18': fail(['src/a.test.ts']) });
+    const r = exec({ rules: [firstRun(log, 1), ...rerunOk] });
+    expect(r.last).toBe('VERDICT: GREEN-AFTER-SERIAL (tests/react-18/src/a.test.ts)');
+    expect(reruns(r.records)[0].cwd).toMatch(/tests\/react-18$/);
+  });
+
+  test('only tests/react-18 dies before its summary: RED', () => {
+    const r = exec({ rules: [firstRun(prefix + allWorkspaces({ 'react-18': 'Killed\n' }), 1)] });
+    expect(r.last).toBe('VERDICT: RED (test:unit, unclassified)');
+  });
+
+  test('the failure of the first versionless workspace is not read from the second one', () => {
+    const log = prefix + allWorkspaces({ 'pro-engine-no-core': fail(['src/b.test.ts']) });
+    const r = exec({ rules: [firstRun(log, 1), ...rerunOk] });
+    expect(r.last).toBe('VERDICT: GREEN-AFTER-SERIAL (tests/pro-engine-no-core/src/b.test.ts)');
+    expect(reruns(r.records)[0].cwd).toMatch(/tests\/pro-engine-no-core$/);
+  });
+
+  test('a workspace npm declares failed, with nothing to retry in its section, is run whole: green only if it passes', () => {
+    const declared = (root) => `npm error Lifecycle script \`test\` failed with error:\nnpm error code 1\nnpm error path ${root}/tests/react-18\nnpm error workspace @fx/react-18\n`;
+    const root = fixture();
+    const log = prefix + allWorkspaces({ core: fail(['src/a.test.ts']) }) + declared(root);
+    const green = exec({ root, rules: [firstRun(log, 1), { when: 'exec -- vitest run --no-file-parallelism', output: ok(1), code: 0 }, { when: 'exec -- vitest run', output: ok(2), code: 0 }, ...rerunOk] });
+    expect(green.last).toBe('VERDICT: GREEN-AFTER-SERIAL (packages/core/src/a.test.ts)');
+    expect(reruns(green.records).some((x) => x.cwd.endsWith('tests/react-18') && x.args.join(' ') === 'exec -- vitest run')).toBe(true);
+    const red = exec({
+      root,
+      rules: [firstRun(log, 1), { when: 'exec -- vitest run --no-file-parallelism', output: ok(1), code: 0 }, { when: 'exec -- vitest run', output: fail(['src/a.test.ts']), code: 1 }, ...rerunOk],
+    });
+    expect(red.last).toBe('VERDICT: RED (tests/react-18/src/a.test.ts)');
+  });
+
+  test('a failed workspace npm names that has no failed file in the log is RED when nothing else explains the failure', () => {
+    const root = fixture();
+    const log = prefix + allWorkspaces() + scriptsPart + `npm error path ${root}/tests/react-18\n`;
+    expect(exec({ root, rules: [firstRun(log, 1)] }).last).toBe('VERDICT: RED (test:unit, unclassified)');
+  });
+
+  test('fewer sections than workspaces that share a banner: RED (the log cannot be matched to the plan)', () => {
+    const log = prefix + ws('core', ok()) + ws('pro', ok()) + banner('@fx/react-18', 'test', 'vitest run') + fail(['src/a.test.ts']);
+    expect(exec({ rules: [firstRun(log, 1)] }).last).toBe('VERDICT: RED (test:unit, unclassified)');
+  });
+});
+
+describe('the failing step is the root Vitest step of test:scripts', () => {
+  const failingRoot = prefix + allWorkspaces() + banner('fx', 'test:scripts', 'vitest run --config vitest.config.mjs') + fail(['scripts/x.test.mjs'], 2);
+  const rerunRule = { when: 'exec -- vitest run --config vitest.config.mjs --no-file-parallelism scripts/x.test.mjs', output: ok(1), code: 0 };
+
+  test('after a green re-run, legacy-demo:check and css-baseline run, in order', () => {
+    const r = exec({ rules: [firstRun(failingRoot, 1), rerunRule] });
+    expect(r.last).toBe('VERDICT: GREEN-AFTER-SERIAL (scripts/x.test.mjs)');
+    expect(r.marks).toEqual(['legacy', 'css']);
+    expect(reruns(r.records)[0].cwd).not.toMatch(/packages|tests/);
+  });
+
+  test('a red legacy-demo:check right after it is RED', () => {
+    const r = exec({ rules: [firstRun(failingRoot, 1), rerunRule], env: { MARK_FAIL: 'legacy' } });
+    expect(r.last).toBe('VERDICT: RED (legacy-demo:check)');
+    expect(r.marks).toEqual(['legacy']);
+  });
+
+  test('a red css-baseline after a green legacy-demo:check is RED', () => {
+    const r = exec({ rules: [firstRun(failingRoot, 1), rerunRule], env: { MARK_FAIL: 'css' } });
+    expect(r.last).toBe('VERDICT: RED (css-baseline)');
+  });
+});
+
+describe('the process of npm dies or cannot start', () => {
+  test('npm killed by SIGKILL is RED, never GREEN', () => {
+    const r = exec({ rules: [{ when: 'run check', selfKill: true }] });
+    expect(r.last).toMatch(/^VERDICT: RED \(/);
+    expect(r.code).not.toBe(0);
+  });
+
+  test('npm missing from PATH ends with a RED verdict line, not a crash', () => {
+    const work = mkdtempSync(join(tmpdir(), 'check-verdict-nonpm-'));
+    created.push(work);
+    mkdirSync(join(work, 'bin'));
+    symlinkSync(process.execPath, join(work, 'bin', 'node'));
+    const result = spawnSync('/bin/bash', [script], {
+      env: { PATH: `${join(work, 'bin')}:/usr/bin:/bin`, CHECK_VERDICT_ROOT: fixture(), CHECK_VERDICT_LOG_DIR: work },
+      encoding: 'utf8',
+    });
+    expect(result.stdout.trim().split('\n').at(-1)).toBe('VERDICT: RED (unclassified)');
+    expect(result.status).not.toBe(0);
+  });
+});
+
+describe('the plan refuses what it cannot follow', () => {
+  test('an npm run flag that is not supported', () => {
+    expect(() => buildPlan(fixture({ 'test:unit': 'npm run test --workspaces --silent' }))).toThrow(/unsupported npm run flag/);
+  });
+
+  test('a workspace script that is missing without --if-present', () => {
+    expect(() => buildPlan(fixture({ 'test:unit': 'npm run nothere --workspaces' }))).toThrow(/has no script nothere/);
+  });
+
+  test('a script of the root that does not exist', () => {
+    expect(() => buildPlan(fixture({ 'test:unit': 'npm run nothere' }))).toThrow(/missing script nothere/);
+  });
+
+  test('a plan that cannot be built is RED (unclassified), never GREEN', () => {
+    const root = fixture({ 'test:unit': 'npm run test --workspaces --silent' });
+    const r = exec({ root, rules: [firstRun(prefix + allWorkspaces({ core: fail(['src/a.test.ts']) }), 1)] });
+    expect(r.last).toBe('VERDICT: RED (unclassified)');
+  });
+});
+
+describe('the log file', () => {
+  test('is the same file at every run of a checkout: nothing accumulates', () => {
+    const ctx = run({ rules: [firstRun('ok\n', 0)] });
+    const first = exec(null, ctx);
+    const second = exec(null, ctx);
+    expect(second.first).toBe(first.first);
+    const top1 = readdirSync(ctx.work).filter((e) => !['bin', 'scenario.json', 'record.jsonl', 'marks', 'pids'].includes(e));
+    expect(top1).toHaveLength(1);
+    expect(readdirSync(join(ctx.work, top1[0]))).toEqual(['check.log']);
+    // overwritten, not appended: one run of the stub, one "ok"
+    expect(readFileSync(second.first.replace('check-verdict: full log in ', ''), 'utf8').match(/ok\n/g)).toHaveLength(1);
+  });
+});
+
 describe('interruption', () => {
   const alive = (pid) => {
     try {
@@ -416,8 +563,10 @@ describe('interruption', () => {
     ['SIGTERM', false],
     ['SIGINT', false],
     ['SIGTERM', true],
+    ['SIGTERM', 'grandchild'],
+    ['SIGINT', 'grandchild'],
   ])('%s during the run (stub ignores SIGTERM: %s) stops the whole tree and ends RED (interrupted)', async (signal, ignoreTerm) => {
-    const ctx = run({ rules: [{ when: 'run check', hang: true, ignoreTerm }] });
+    const ctx = run({ rules: [{ when: 'run check', hang: true, ignoreTerm: ignoreTerm === true, grandchildIgnoresTerm: ignoreTerm === 'grandchild' }] });
     const child = spawn('bash', [script], { env: ctx.env, stdio: ['ignore', 'pipe', 'ignore'] });
     let out = '';
     child.stdout.on('data', (d) => (out += d));
@@ -428,7 +577,7 @@ describe('interruption', () => {
     const pids = readFileSync(pidsFile, 'utf8').trim().split(' ').map(Number);
     child.kill(signal);
     const code = await exited;
-    expect(code).not.toBe(0);
+    expect(code).toBe(signal === 'SIGINT' ? 130 : 143);
     expect(out.trim().split('\n').at(-1)).toBe('VERDICT: RED (interrupted)');
     await new Promise((r) => setTimeout(r, 200));
     for (const pid of pids) expect(alive(pid)).toBe(false);
@@ -460,12 +609,14 @@ describe('pure helpers', () => {
 
   test('parseSections groups the text under each npm banner by package and script', () => {
     const sections = parseSections(`> @a/b@1.2.3-beta.1 test\n> vitest run\nhello\n> root@1.0.0 lint\n> eslint .\nx\n> check\n> tsc\ny\n`);
-    expect([...sections.keys()]).toEqual(['@a/b|test', 'root|lint', '|check']);
-    expect(sections.get('@a/b|test')).toContain('hello');
+    expect(sections.map((x) => x.key)).toEqual(['@a/b|test', 'root|lint', '|check']);
+    expect(sections[0].text).toContain('hello');
     // a command with a single word is not mistaken for a banner: it is the second line of one
-    expect(sections.get('|check')).toBe('y\n\n');
+    expect(sections[2].text).toBe('y\n\n');
     // a lone line starting with "> " (quoted output) is plain text of the current section
-    expect(parseSections('> check\n> x\n> quoted\nmore\n').get('|check')).toContain('> quoted');
+    expect(parseSections('> check\n> x\n> quoted\nmore\n')[0].text).toContain('> quoted');
+    // two packages without a version keep two separate sections
+    expect(parseSections('> test\n> vitest run\na\n> test\n> vitest run\nb\n').map((x) => x.text)).toEqual(['a\n', 'b\n\n']);
   });
 
   test('buildPlan follows the real repository chain, including the workspaces', () => {

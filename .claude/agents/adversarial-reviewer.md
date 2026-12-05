@@ -116,7 +116,6 @@ Do not approve out of fatigue or courtesy. A false "approved" costs more than on
 
 - When you need the outcome of `npm run check`, run `scripts/heavy.sh --class build
   scripts/check-verdict.sh`: report the `VERDICT:` line verbatim and read the script's exit code (0 only for `GREEN` and `GREEN-AFTER-SERIAL`); never pipe the command through `tail`, `head` or `grep`; no `VERDICT:` line and exit code 75 mean the step did not run, never green.
-
 - Heavy steps (Storybook build, full unit suite, `npm run check`, e2e, visual, Docker) run through
   the machine queue `scripts/heavy.sh` (`--class build` or `--class e2e`): it starts a step only
   with CPU pressure below 40% and a load at most the number of cores; exit code 75 means the step

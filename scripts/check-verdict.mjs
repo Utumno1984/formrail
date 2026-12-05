@@ -5,7 +5,8 @@
 // needs every re-run and every step the first run never reached to exit 0 in this process. Anything that cannot be
 // classified from the log with certainty is RED.
 import { spawn } from 'node:child_process';
-import { appendFileSync, closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { delimiter, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -111,6 +112,7 @@ export function buildPlan(root) {
       cmd,
       cwd,
       relCwd: relative(root, cwd),
+      unit: `${relative(root, cwd)}|${script}`,
       banner: topLevel ? null : { pkg: bannerPkg(pkg), script },
       name: topLevel ? commandName(cmd) : script,
       vitest: isVitestRun(cmd),
@@ -151,26 +153,64 @@ export function buildPlan(root) {
 }
 
 /**
- * npm lifecycle banners -> Map of `pkg|script` to the text printed under them. A banner is two `> ` lines in a row:
- * `> name@version script` (or `> script` when the package has no name or version, as the monorepo root) and then
- * `> <the command>`.
+ * npm lifecycle banners -> the sections of the log in order, `{ key: 'pkg|script', text }`. A banner is two `> ` lines
+ * in a row: `> name@version script` (or `> script` when the package has no name or version, as the monorepo root and
+ * the `tests/*` workspaces) and then `> <the command>`. Packages without a version share a key, so the sections are
+ * kept apart and matched to the plan by order, never merged.
  */
 export function parseSections(text) {
-  const sections = new Map();
+  const sections = [];
   const lines = text.split('\n');
-  let key = null;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     const banner = line.startsWith('> ') && (lines[i + 1] ?? '').startsWith('> ') ? line.match(/^> (?:(\S+)@([^@\s]+) )?(\S+)\s*$/) : null;
     if (banner) {
-      key = `${banner[1] ?? ''}|${banner[3]}`;
-      if (!sections.has(key)) sections.set(key, '');
+      sections.push({ key: `${banner[1] ?? ''}|${banner[3]}`, text: '' });
       i += 1;
-      continue;
+    } else if (sections.length > 0) {
+      sections.at(-1).text += `${line}\n`;
     }
-    if (key !== null) sections.set(key, `${sections.get(key)}${line}\n`);
   }
   return sections;
+}
+
+/** Directories npm declares failed (`npm error path <dir>`, printed for a failed workspace script). */
+export function npmFailedPaths(text) {
+  return [...text.matchAll(/^npm error path (.+?)\s*$/gm)].map((m) => m[1]);
+}
+
+const samePath = (a, b) => {
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return resolve(a) === resolve(b);
+  }
+};
+
+/**
+ * Text of the section of every unit (a script of a package, in plan order), or undefined when it did not run.
+ * Returns null when the log cannot be matched to the plan with certainty.
+ */
+function matchSections(sections, leaves) {
+  const units = [];
+  for (const leaf of leaves) {
+    if (leaf.banner && !units.some((u) => u.id === leaf.unit)) {
+      units.push({ id: leaf.unit, key: `${leaf.banner.pkg}|${leaf.banner.script}` });
+    }
+  }
+  const byUnit = new Map();
+  for (const key of new Set(units.map((u) => u.key))) {
+    const mine = units.filter((u) => u.key === key);
+    const found = sections.filter((section) => section.key === key);
+    if (mine.length === 1) {
+      if (found.length > 0) byUnit.set(mine[0].id, found.map((section) => section.text).join(''));
+    } else if (found.length === mine.length) {
+      mine.forEach((unit, idx) => byUnit.set(unit.id, found[idx].text));
+    } else if (found.length > 0) {
+      return null;
+    }
+  }
+  return byUnit;
 }
 
 /** What Vitest's non-interactive output says about one run. */
@@ -194,16 +234,22 @@ const red = (what) => ({ kind: 'red', what });
  * reached (to run once, as they are, after the re-run).
  */
 export function classify(log, leaves) {
-  const sections = parseSections(stripAnsi(log));
-  if (sections.size === 0) return red('unclassified');
+  const text = stripAnsi(log);
+  const sections = parseSections(text);
+  if (sections.length === 0) return red('unclassified');
+  const unclassified = red(`${UNIT_STEP}, unclassified`);
+  const byUnit = matchSections(sections, leaves);
+  if (byUnit === null) return unclassified;
   const info = leaves.map((leaf) => {
-    const section = leaf.banner ? sections.get(`${leaf.banner.pkg}|${leaf.banner.script}`) : undefined;
+    const section = leaf.banner ? byUnit.get(leaf.unit) : undefined;
     return { leaf, section, v: leaf.vitest && section !== undefined ? parseVitest(section) : null };
   });
-  const unclassified = red(`${UNIT_STEP}, unclassified`);
+  const npmFailed = npmFailedPaths(text);
+  const declaredFailed = (i) => npmFailed.some((path) => samePath(path, i.leaf.cwd));
   const failing = (i) => i.v && (i.v.failedFiles.length > 0 || i.v.failedCount > 0 || i.v.hasErrors);
 
   if (!info.some(failing)) {
+    if (info.some(declaredFailed)) return unclassified;
     let last = -1;
     info.forEach((i, idx) => {
       if (i.section !== undefined) last = idx;
@@ -225,7 +271,13 @@ export function classify(log, leaves) {
   if (first === -1) return unclassified;
   const failed = info.filter((i) => i.v && i.v.failedFiles.length > 0).map((i) => ({ leaf: i.leaf, files: i.v.failedFiles }));
   const pending = info
-    .filter((i, idx) => (i.leaf.vitest && i.section === undefined) || (!i.leaf.vitest && idx > first))
+    .filter(
+      (i, idx) =>
+        (i.leaf.vitest && i.section === undefined) ||
+        (!i.leaf.vitest && idx > first) ||
+        // npm says this workspace failed but the log gave no file to retry: run it whole, or the verdict is RED
+        (declaredFailed(i) && !failed.some((f) => f.leaf === i.leaf)),
+    )
     .map((i) => i.leaf);
   return { kind: 'retry', failed, pending };
 }
@@ -234,41 +286,47 @@ const shown = (leaf, file) => (leaf.relCwd ? `${leaf.relCwd}/${file}` : file);
 
 export async function main(env = process.env) {
   const root = resolve(env.CHECK_VERDICT_ROOT ?? join(import.meta.dirname, '..'));
-  const logDir = mkdtempSync(join(env.CHECK_VERDICT_LOG_DIR ?? tmpdir(), 'check-verdict-'));
+  // One fixed log per checkout, overwritten at every run, so nothing accumulates in the temporary directory.
+  const logDir = join(env.CHECK_VERDICT_LOG_DIR ?? join(tmpdir(), 'check-verdict'), createHash('sha1').update(root).digest('hex').slice(0, 12));
+  mkdirSync(logDir, { recursive: true });
   const logFile = join(logDir, 'check.log');
   writeFileSync(logFile, '');
   console.log(`check-verdict: full log in ${logFile}`);
 
   let current = null;
+  let pgid = null;
   let interrupted = false;
+  let interruptCode = 143;
   const verdict = (line, code) => {
     appendFileSync(logFile, `\n${line}\n`);
     console.log(line);
     process.exit(code);
   };
-  const killCurrent = () => {
-    if (current?.pid === undefined) return;
-    for (const signal of ['SIGTERM', 'SIGKILL']) {
-      try {
-        process.kill(-current.pid, signal);
-      } catch {
-        // the group is already gone
-      }
+  const killGroup = (signal) => {
+    if (pgid === null) return;
+    try {
+      process.kill(-pgid, signal);
+    } catch {
+      // the group is already gone
     }
   };
+  /** Ends an interrupted run: whatever ignored SIGTERM is killed before the verdict, so nothing is left behind. */
+  const interruptedVerdict = async () => {
+    await new Promise((done) => setTimeout(done, 300));
+    killGroup('SIGKILL');
+    return verdict('VERDICT: RED (interrupted)', interruptCode);
+  };
   const onSignal = (signal) => {
+    if (interrupted) return;
     interrupted = true;
-    try {
-      if (current?.pid !== undefined) process.kill(-current.pid, 'SIGTERM');
-    } catch {
-      // already gone
-    }
-    // Give the tree a moment to stop cleanly, then make sure nothing is left behind.
+    interruptCode = signal === 'SIGINT' ? 130 : 143;
+    killGroup('SIGTERM');
+    // If the tree does not stop by itself, do not wait for it forever.
     setTimeout(() => {
-      killCurrent();
-      verdict('VERDICT: RED (interrupted)', signal === 'SIGINT' ? 130 : 143);
+      killGroup('SIGKILL');
+      verdict('VERDICT: RED (interrupted)', interruptCode);
     }, 3000).unref();
-    if (current === null) verdict('VERDICT: RED (interrupted)', signal === 'SIGINT' ? 130 : 143);
+    if (current === null) interruptedVerdict();
   };
   process.on('SIGINT', () => onSignal('SIGINT'));
   process.on('SIGTERM', () => onSignal('SIGTERM'));
@@ -288,10 +346,14 @@ export async function main(env = process.env) {
         detached: true,
       });
       current = child;
+      pgid = child.pid ?? null;
+      let settled = false;
       const finish = (code) => {
+        if (settled) return;
+        settled = true;
         closeSync(fd);
         current = null;
-        done(interrupted ? 143 : code);
+        done(interrupted ? interruptCode : code);
       };
       child.once('error', () => finish(127));
       child.once('close', (code, signal) => finish(code ?? (signal ? 128 : 1)));
@@ -301,7 +363,7 @@ export async function main(env = process.env) {
 
   const before = logSize();
   const code = await run('npm', ['run', 'check'], root, 'first run');
-  if (interrupted) return verdict('VERDICT: RED (interrupted)', 143);
+  if (interrupted) return interruptedVerdict();
   if (code === 0) return verdict('VERDICT: GREEN', 0);
 
   let outcome;
@@ -322,7 +384,7 @@ export async function main(env = process.env) {
     console.log(`check-verdict: re-running in series: ${files.map((f) => shown(leaf, f)).join(', ')}`);
     const size = logSize();
     const rerun = await run('npm', ['exec', '--', ...leaf.cmd.split(/\s+/), '--no-file-parallelism', ...files], leaf.cwd, 'serial re-run');
-    if (interrupted) return verdict('VERDICT: RED (interrupted)', 143);
+    if (interrupted) return interruptedVerdict();
     if (rerun !== 0) {
       const again = parseVitest(stripAnsi(lastOutput(size))).failedFiles;
       const names = (again.length > 0 ? again : files).map((f) => shown(leaf, f));
@@ -337,7 +399,7 @@ export async function main(env = process.env) {
     const result = leaf.vitest
       ? await run('npm', ['exec', '--', ...leaf.cmd.split(/\s+/)], leaf.cwd, `remaining step ${leaf.name}`)
       : await run('sh', ['-c', leaf.cmd], leaf.cwd, `remaining step ${leaf.name}`);
-    if (interrupted) return verdict('VERDICT: RED (interrupted)', 143);
+    if (interrupted) return interruptedVerdict();
     if (result !== 0) {
       const files = leaf.vitest ? parseVitest(stripAnsi(lastOutput(size))).failedFiles : [];
       return verdict(`VERDICT: RED (${files.length > 0 ? files.map((f) => shown(leaf, f)).join(', ') : leaf.name})`, 1);

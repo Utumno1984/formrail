@@ -38,8 +38,10 @@ tests, and deliver a draft pull request.
    types + build + unit tests — unchanged, retries only the failed unit test files once, in series,
    and ends with one `VERDICT:` line). Do not run `scripts/heavy.sh --class build npm run check`
    directly and read a long log by hand. Do not move on until the verdict is `VERDICT: GREEN` or
-   `VERDICT: GREEN-AFTER-SERIAL (<files>)`: report the `VERDICT:` line verbatim and read the script's exit code (0 only for `GREEN` and `GREEN-AFTER-SERIAL`); never pipe the command through `tail`, `head` or `grep`; no `VERDICT:` line and exit code 75 mean the step did not run, never green (exit code 75 means the step did not run:
-   report it, do not retry in a loop).
+   `VERDICT: GREEN-AFTER-SERIAL (<files>)`: report the `VERDICT:` line verbatim and read the script's
+   exit code (0 only for `GREEN` and `GREEN-AFTER-SERIAL`); never pipe the command through `tail`,
+   `head` or `grep`; no `VERDICT:` line and exit code 75 mean the step did not run, never green
+   (report it, do not retry in a loop).
 7. Before pushing, **reread your diff against the relevant domain rules in `CLAUDE.md`** (for
    example tailwind-merge for conflicting classes, no DOM leak, clean-up of native listeners).
 8. Small, descriptive commits; update the PR description and push. **Do not watch CI to the end
@@ -51,7 +53,7 @@ tests, and deliver a draft pull request.
 
 The tester or the adversarial reviewer give you a numbered list of problems. Fix **all** of
 them, one per commit when it makes sense, add a test that reproduces each bug before fixing it,
-run `npm run check` again and reply point by point on the PR (`gh pr comment`).
+run `scripts/heavy.sh --class build scripts/check-verdict.sh` again and reply point by point on the PR (`gh pr comment`).
 
 ## Rules
 
