@@ -30,6 +30,7 @@
   The bundle budget now measures the production bundle, with baselines regenerated (every entry is lighter than, or within a few bytes of, the same measurement taken on the previous code).
   
   The package now relies on the consumer's bundler (or an environment that defines `process`) to replace `process.env.NODE_ENV`, as React does. Without a bundler or a `process` global, loading the package in a plain browser module is no longer supported.
+- 9b368a2: The README says the Pro package will be published on GitHub Packages, instead of describing it as already published.
 - Updated dependencies [0b41c7e]
 - Updated dependencies [10a9d87]
 - Updated dependencies [c08bdfc]
@@ -45,6 +46,7 @@
 - Updated dependencies [0fa07b5]
 - Updated dependencies [46e98e9]
 - Updated dependencies [ce0afa6]
+- Updated dependencies [9b368a2]
   - @formrail/core@0.3.0
 
 ## 0.2.0

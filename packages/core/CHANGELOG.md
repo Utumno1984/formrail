@@ -10,6 +10,16 @@ Read these before upgrading; each is detailed in the entry named in brackets bel
 - **Sheet close button** (A Sheet always has a way out by touch): `SheetContent` now draws its own close button unless a `SheetClose` is mounted in the panel. If you close the sheet with your own button, wrap it in `<SheetClose asChild>` or pass `closeButton={false}`; with a custom header instead of `SheetHeader`, leave room at its end (for example `pe-16`).
 - **Production bundles** (Development diagnostics no longer ship in production bundles): invariant errors thrown in production lose the `[formrail] ` prefix, and the package relies on the consumer's bundler to replace `process.env.NODE_ENV`. Do not match on the prefix in production code.
 - **Font stack** (`--font-rop-sans`): no longer starts with `system-ui`; visible only on systems where `system-ui` was a CJK font.
+- **New development warnings** on code that was valid before; a test suite that fails on `console.warn` will notice them. None is logged in production.
+  - `[formrail] design: disabled-reason`: a `MenuItem`, `MenuLinkItem`, `TabsTrigger`, `AccordionItem` or row action that is `disabled` without a `disabledReason`. Add a reason, or ignore the warning if the item is meant to say nothing.
+  - A dismissible `Sheet` that was open with no close button at all.
+  - An `AppShell` with an `AppShellNav` but no `AppShellNavTrigger`, below 64rem.
+- **Default visual changes** that can alter a consumer's screenshot baselines:
+  - text controls show their value at 16px below 768px and on a coarse pointer;
+  - the `FileUpload` drop area has a solid border, dashed only in the forced and locked states;
+  - the `MessageStrip` tone background is 4%;
+  - the `ObjectPageFooter` bar at rest is lower below 640px.
+- **`SheetSide`** now includes `'bottom'`: an exhaustive `Record<SheetSide, ...>` must gain a `bottom` entry.
 
 ### Minor Changes
 
@@ -90,7 +100,8 @@ Read these before upgrading; each is detailed in the entry named in brackets bel
   
   The bundle budget now measures the production bundle, with baselines regenerated (every entry is lighter than, or within a few bytes of, the same measurement taken on the previous code).
   
-  The package now relies on the consumer's bundler (or an environment that defines `process`) to replace `process.env.NODE_ENV`, as React does. Without a bundler or a `process` global, loading the package in a plain browser module is no longer supported.
+  The package now relies on the consumer's bundler (or an environment that defines `process`) to replace `process.env.NODE_ENV`, as React does. Importing the package still works without either, but rendering a component with no bundler replacement and no `process` global throws a `ReferenceError`.
+- 9b368a2: The `help` prop documentation and the theme comment now state the real order of a Field's messages: state reason, help, then the error (they described it the other way round). `CHANGELOG.md`, with the migration notes, is now included in the published package.
 
 ## 0.2.0
 
