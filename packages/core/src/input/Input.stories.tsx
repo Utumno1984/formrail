@@ -317,16 +317,17 @@ export const NarrowContainers: Story = {
           <Button asChild variant="secondary">
             <a href="#narrow-containers">A link with a long label</a>
           </Button>
-          {/* A label that cannot wrap and explicit widths: only the cap keeps these inside the column, since a link is
-              content-box (with `max-width: 100%` their padding and border passed it by about 30px). */}
+          {/* A label that cannot wrap and explicit widths (256px, as a consumer `style` or width class gives them): only
+              the cap keeps these inside the column, as they are content-box (with `max-width: 100%` their padding and
+              border passed it). */}
           <Button asChild size="inline" variant="ghost">
             <a href="#narrow-containers">An inline link that does not wrap</a>
           </Button>
-          <Button asChild variant="secondary" className="w-64">
+          <Button asChild variant="secondary" style={{ width: 256 }}>
             <a href="#narrow-containers">A wide link</a>
           </Button>
-          <Combobox aria-label="Combobox w-64" options={NARROW_OPTIONS} defaultValue="fr" className="w-64" />
-          <NumberInput aria-label="NumberInput w-64" defaultValue={12} className="w-64" />
+          <Combobox aria-label="Combobox 256px" options={NARROW_OPTIONS} defaultValue="fr" style={{ width: 256 }} />
+          <NumberInput aria-label="NumberInput 256px" defaultValue={12} style={{ width: 256 }} />
           <div data-narrow-field style={{ alignSelf: 'stretch' }}>
             <Field label="Field Input">
               <Input defaultValue="A value longer than the column" />
