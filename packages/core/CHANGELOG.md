@@ -14,11 +14,13 @@ Read these before upgrading; each is detailed in the entry named in brackets bel
   - `[formrail] design: disabled-reason`: a `MenuItem`, `MenuLinkItem`, `TabsTrigger`, `AccordionItem` or row action that is `disabled` without a `disabledReason`. Add a reason, or ignore the warning if the item is meant to say nothing.
   - A dismissible `Sheet` that was open with no close button at all.
   - An `AppShell` with an `AppShellNav` but no `AppShellNavTrigger`, below 64rem.
-- **Default visual changes** that can alter a consumer's screenshot baselines:
+- **Default visual changes** that can alter a consumer's screenshot baselines, among them:
   - text controls show their value at 16px below 768px and on a coarse pointer;
   - the `FileUpload` drop area has a solid border, dashed only in the forced and locked states;
   - the `MessageStrip` tone background is 4%;
-  - the `ObjectPageFooter` bar at rest is lower below 640px.
+  - the `ObjectPageFooter` bar at rest is lower below 640px;
+  - an inline `Spinner` is centred on the cap height of the text instead of `align-middle`;
+  - a `Button` label that wraps keeps a 20px line height between its lines.
 - **`SheetSide`** now includes `'bottom'`: an exhaustive `Record<SheetSide, ...>` must gain a `bottom` entry.
 
 ### Minor Changes
@@ -100,7 +102,7 @@ Read these before upgrading; each is detailed in the entry named in brackets bel
   
   The bundle budget now measures the production bundle, with baselines regenerated (every entry is lighter than, or within a few bytes of, the same measurement taken on the previous code).
   
-  The package now relies on the consumer's bundler (or an environment that defines `process`) to replace `process.env.NODE_ENV`, as React does. Importing the package still works without either, but rendering a component with no bundler replacement and no `process` global throws a `ReferenceError`.
+  The package now relies on the consumer's bundler (or an environment that defines `process`) to replace `process.env.NODE_ENV`, as React does. Importing the package still works without either, but a component that checks for development mode while rendering or in an effect (many do) throws a `ReferenceError`.
 - 9b368a2: The `help` prop documentation and the theme comment now state the real order of a Field's messages: state reason, help, then the error (they described it the other way round). `CHANGELOG.md`, with the migration notes, is now included in the published package.
 
 ## 0.2.0

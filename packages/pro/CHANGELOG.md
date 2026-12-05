@@ -29,7 +29,7 @@
   
   The bundle budget now measures the production bundle, with baselines regenerated (every entry is lighter than, or within a few bytes of, the same measurement taken on the previous code).
   
-  The package now relies on the consumer's bundler (or an environment that defines `process`) to replace `process.env.NODE_ENV`, as React does. Importing the package still works without either, but rendering a component with no bundler replacement and no `process` global throws a `ReferenceError`.
+  The package now relies on the consumer's bundler (or an environment that defines `process`) to replace `process.env.NODE_ENV`, as React does. Importing the package still works without either, but a component that checks for development mode while rendering or in an effect (many do) throws a `ReferenceError`.
 - 9b368a2: The README says the Pro package will be published on GitHub Packages, instead of describing it as already published.
 - Updated dependencies [0b41c7e]
 - Updated dependencies [10a9d87]
