@@ -67,8 +67,10 @@ For every request, follow the pipeline without skipping steps:
       now killed by a test; it writes the result in a PR comment (mutation → test that kills it);
       and it merges when CI is green, without asking the maintainer and without a further
       adversarial-reviewer round. If even one blocking point is a behaviour defect, a product or
-      design decision, or a security doubt, stop and ask the maintainer, as above. The tester's
-      limit and the counting rules below are unchanged. How to count:
+      design decision, or a security doubt, stop and ask the maintainer, as above. Likewise, if any
+      reported mutation still survives, stop and ask the maintainer. CI must be green on the head
+      with the new tests; the tester's limit still applies (a second tester rejection means ask).
+      The tester's limit and the counting rules below are unchanged. How to count:
       - the two counts are separate (2 for the adversarial reviewer, 2 for the tester) and are
         not added together;
       - rejections are counted, not returns to the developer: it is an objective measure;

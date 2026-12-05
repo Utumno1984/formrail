@@ -211,3 +211,22 @@ describe('the second rejection by review for missing tests only (CLAUDE.md step 
     expect(agent('developer')).toContain(phrase);
   });
 });
+
+describe('the limits of the missing-tests exception (CLAUDE.md step 2.5)', () => {
+  const claude = read(join(root, 'CLAUDE.md'));
+  const skill = read(join(root, '.claude', 'skills', 'multi-agent-workflow.md'));
+
+  test.each([
+    ['CLAUDE.md', claude],
+    ['multi-agent-workflow skill', skill],
+  ])('%s stops when a reported mutation still survives', (_name, text) => {
+    expect(text).toContain('if any reported mutation still survives, stop and ask the maintainer');
+  });
+
+  test.each([
+    ['CLAUDE.md', claude],
+    ['multi-agent-workflow skill', skill],
+  ])("%s requires green CI on the head with the new tests and keeps the tester's limit", (_name, text) => {
+    expect(text).toContain("CI must be green on the head with the new tests; the tester's limit still applies");
+  });
+});

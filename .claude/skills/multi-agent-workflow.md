@@ -27,7 +27,7 @@ when the reviewer confirms the behaviour is correct and EVERY blocking point is 
 pipeline does not stop: the developer adds the tests, the merging session re-applies every reported
 mutation and confirms each is killed, comments the result on the PR and merges on green CI. If any
 blocking point is a behaviour defect, a product or design decision, or a security doubt, stop and
-ask the maintainer. The tester's limit is unchanged; see `CLAUDE.md`, step 2.5.
+ask the maintainer; if any reported mutation still survives, stop and ask the maintainer. CI must be green on the head with the new tests; the tester's limit still applies. The tester's limit is unchanged; see `CLAUDE.md`, step 2.5.
 
 ## The adversarial reviewer must REALLY be invoked
 
