@@ -287,7 +287,8 @@ const NARROW_BOXES = 'input, textarea, button, [role="combobox"], [data-rop-mult
 
 /**
  * Every text-like control in columns narrower than its intrinsic width (120, 200 and 320 px), standalone
- * and inside a `Field`. The border box of each one ends inside its column: the columns draw their edge
+ * and inside a `Field`, in a column whose items are as wide as their content (`align-items: flex-start`), so
+ * only the control's own `max-width` keeps it inside (a `Field` is given the column's width, as it has in a form). The border box of each one ends inside its column: the columns draw their edge
  * with an outline, so a control that crosses it is visible. The play function measures it.
  */
 export const NarrowContainers: Story = {
@@ -299,7 +300,7 @@ export const NarrowContainers: Story = {
         <div
           key={width}
           data-testid={`column-${width}`}
-          style={{ width, outline: '1px dashed var(--color-rop-border)', outlineOffset: 0, display: 'grid', gap: 8 }}
+          style={{ width, outline: '1px dashed var(--color-rop-border)', outlineOffset: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}
         >
           <Input aria-label="Input" defaultValue="A value longer than the column" />
           <Input aria-label="Input sm" size="sm" defaultValue="A value longer than the column" />
@@ -310,12 +311,16 @@ export const NarrowContainers: Story = {
           <NumberInput aria-label="NumberInput" defaultValue={12} />
           <DatePicker aria-label="DatePicker" defaultValue="2026-03-10" />
           <Button>A button with a long label</Button>
-          <Field label="Field Input">
-            <Input defaultValue="A value longer than the column" />
-          </Field>
-          <Field label="Field Textarea">
-            <Textarea defaultValue="A value longer than the column" />
-          </Field>
+          <div style={{ alignSelf: 'stretch' }}>
+            <Field label="Field Input">
+              <Input defaultValue="A value longer than the column" />
+            </Field>
+          </div>
+          <div style={{ alignSelf: 'stretch' }}>
+            <Field label="Field Textarea">
+              <Textarea defaultValue="A value longer than the column" />
+            </Field>
+          </div>
         </div>
       ))}
     </div>
