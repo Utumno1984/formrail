@@ -9,7 +9,7 @@ const ci = readFileSync(
 /**
  * Longest successful wall time (minutes) per job key, measured over 25 successful runs
  * (2026-12-03 to 2026-12-05). For the e2e shards: the maximum since the cost-balanced
- * shard plan. Raise a value here when a new measurement shows a longer run; the timeout
+ * shard plan, re-measured on 2026-12-05 (12.6 minutes, shard 3/9). Raise a value here when a new measurement shows a longer run; the timeout
  * in ci.yml must then be at least twice it.
  */
 const MEASURED_MAX_MINUTES = {
@@ -21,7 +21,7 @@ const MEASURED_MAX_MINUTES = {
   bundle: 1.3,
   "default-column": 1.3,
   "e2e-plan": 0.1,
-  "e2e-shard": 11,
+  "e2e-shard": 12.6,
   e2e: 1.2,
   visual: 10.5,
   "deploy-pages": 3.3,
@@ -42,16 +42,17 @@ const REQUIRED_NAMES = {
   "default-column": "default column",
 };
 
-/** Splits the `jobs:` section into { key: block text } by plain-text reading. */
-function jobBlocks() {
-  const lines = ci.split("\n");
+/** Splits the `jobs:` section into { key: block text }. Throws on a 2-space line it cannot read as a plain job key. */
+function jobBlocks(text) {
+  const lines = text.split("\n");
   const start = lines.findIndex((l) => l === "jobs:");
-  expect(start).toBeGreaterThan(-1);
+  if (start < 0) throw new Error("no jobs: section");
   const blocks = {};
   let key = null;
   for (const line of lines.slice(start + 1)) {
-    const m = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line);
-    if (m) {
+    if (/^ {2}\S/.test(line) && !line.trimStart().startsWith("#")) {
+      const m = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line);
+      if (!m) throw new Error(`unreadable job key line: ${line}`);
       key = m[1];
       blocks[key] = [];
     } else if (key) {
@@ -68,35 +69,69 @@ const timeoutOf = (block) => {
   return m ? Number(m[1]) : null;
 };
 
-describe("ci.yml job timeouts", () => {
-  const jobs = jobBlocks();
+/** Counts `timeout-minutes:` keys outside comments. */
+const timeoutKeyCount = (text) =>
+  text.split("\n").filter((l) => /^\s*timeout-minutes:/.test(l)).length;
 
-  it("has a measured maximum for every job, and no stale entries", () => {
-    expect(Object.keys(jobs).sort()).toEqual(
-      Object.keys(MEASURED_MAX_MINUTES).sort(),
-    );
+/** Every reason the timeouts in `text` are not acceptable. */
+function violations(text) {
+  const out = [];
+  let jobs;
+  try {
+    jobs = jobBlocks(text);
+  } catch (e) {
+    return [e.message];
+  }
+  for (const key of Object.keys(jobs)) {
+    const max = MEASURED_MAX_MINUTES[key];
+    if (max === undefined) out.push(`no measured maximum for ${key}`);
+    const timeout = timeoutOf(jobs[key]);
+    if (timeout === null) out.push(`${key} has no job-level timeout-minutes`);
+    else if (max !== undefined && timeout < 2 * max)
+      out.push(`${key}: ${timeout} is below twice ${max}`);
+  }
+  for (const key of Object.keys(MEASURED_MAX_MINUTES))
+    if (!(key in jobs)) out.push(`stale measurement for ${key}`);
+  if (timeoutKeyCount(text) !== Object.keys(jobs).length)
+    out.push("timeout-minutes is not set exactly once per job");
+  return out;
+}
+
+describe("ci.yml job timeouts", () => {
+  it("every job has an integer job-level timeout of at least twice its measured maximum", () => {
+    expect(violations(ci)).toEqual([]);
   });
 
-  for (const key of Object.keys(jobs)) {
-    it(`${key} has an integer job-level timeout of at least twice its measured maximum`, () => {
-      const timeout = timeoutOf(jobs[key]);
-      expect(timeout, `${key} has no job-level timeout-minutes`).not.toBeNull();
-      expect(Number.isInteger(timeout)).toBe(true);
-      const max = MEASURED_MAX_MINUTES[key];
-      expect(max, `no measured maximum for ${key}`).toBeDefined();
-      expect(timeout).toBeGreaterThanOrEqual(2 * max);
-    });
-  }
-
-  it("keeps the timeout out of steps (job level only)", () => {
-    expect(ci.match(/timeout-minutes:/g)).toHaveLength(
-      Object.keys(jobs).length,
+  it("the shard maximum is 12.6, so a 22 minute shard timeout is refused", () => {
+    expect(MEASURED_MAX_MINUTES["e2e-shard"]).toBe(12.6);
+    const mutated = ci.replace(
+      /(e2e-shard:[\s\S]*?timeout-minutes: )\d+/,
+      "$122",
     );
+    expect(violations(mutated)).toContain("e2e-shard: 22 is below twice 12.6");
+  });
+
+  it("fails on a quoted job key that has no timeout", () => {
+    const mutated = `${ci.trimEnd()}\n\n  "quoted-job":\n    runs-on: ubuntu-24.04\n    steps: []\n`;
+    expect(violations(mutated).join("\n")).toMatch(/unreadable job key/);
+  });
+
+  it("does not count a commented-out timeout-minutes", () => {
+    const mutated = ci.replace(
+      /^(\s*)timeout-minutes: 10$/m,
+      "$1# timeout-minutes: 10",
+    );
+    expect(violations(mutated)).not.toEqual([]);
+  });
+
+  it("a job added without timeout-minutes fails", () => {
+    const mutated = `${ci.trimEnd()}\n\n  extra:\n    runs-on: ubuntu-24.04\n    steps: []\n`;
+    expect(violations(mutated)).toContain("extra has no job-level timeout-minutes");
   });
 });
 
 describe("ci.yml required check names", () => {
-  const jobs = jobBlocks();
+  const jobs = jobBlocks(ci);
 
   for (const [key, name] of Object.entries(REQUIRED_NAMES)) {
     it(`job ${key} is still named "${name}"`, () => {
