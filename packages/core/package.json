@@ -1,6 +1,6 @@
 {
   "name": "@formrail/core",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Headless React implementation of public List Report and Object Page interaction patterns (Free tier, MIT).",
   "license": "MIT",
   "author": "Daniele Ingusci",
@@ -61,7 +61,8 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build": "tsup && node scripts/relativize-sourcemaps.mjs && node scripts/build-css.mjs",

@@ -1,5 +1,110 @@
 # @formrail/core
 
+## 0.3.0
+
+### Migration notes
+
+Read these before upgrading; each is detailed in the entry named in brackets below.
+
+- **Field message order and spacing** (Field rhythm and control states): `aria-describedby` now lists the state reason, then the help, then the error (the error used to come before the help). A `Field` now carries its own bottom distance (`--space-rop-field-gap`): remove the `gap` / `row-gap` you set between stacked Fields and any `mb-0` on the last Field of a container; a Field wrapped alone in your own element needs `mb-[var(--space-rop-field-gap)] last:mb-0` on the wrapper.
+- **Sheet close button** (A Sheet always has a way out by touch): `SheetContent` now draws its own close button unless a `SheetClose` is mounted in the panel. If you close the sheet with your own button, wrap it in `<SheetClose asChild>` or pass `closeButton={false}`; with a custom header instead of `SheetHeader`, leave room at its end (for example `pe-16`).
+- **Production bundles** (Development diagnostics no longer ship in production bundles): invariant errors thrown in production lose the `[formrail] ` prefix, and the package relies on the consumer's bundler to replace `process.env.NODE_ENV`. Do not match on the prefix in production code.
+- **Font stack** (`--font-rop-sans`): no longer starts with `system-ui`; visible only on systems where `system-ui` was a CJK font.
+- **New development warnings** on code that was valid before; a test suite that fails on `console.warn` will notice them. None is logged in production.
+  - `[formrail] design: disabled-reason`: a `MenuItem`, `MenuLinkItem`, `TabsTrigger`, `AccordionItem` or row action that is `disabled` without a `disabledReason`. Add a reason, or ignore the warning if the item is meant to say nothing.
+  - A dismissible `Sheet` that was open with no close button at all.
+  - An `AppShell` with an `AppShellNav` but no `AppShellNavTrigger`, below 64rem.
+- **Default visual changes** that can alter a consumer's screenshot baselines, among them:
+  - text controls show their value at 16px below 768px and on a coarse pointer;
+  - the `FileUpload` drop area has a solid border, dashed only in the forced and locked states;
+  - the `MessageStrip` tone background is 4%;
+  - the `ObjectPageFooter` bar at rest is lower below 640px;
+  - an inline `Spinner` is centred on the cap height of the text instead of `align-middle`;
+  - a `Button` label that wraps keeps a 20px line height between its lines.
+- **`SheetSide`** now includes `'bottom'`: an exhaustive `Record<SheetSide, ...>` must gain a `bottom` entry.
+
+### Minor Changes
+
+- 10a9d87: `disabledReason` on `Button`, `MenuItem`, `MenuLinkItem`, `TabsTrigger`, `AccordionItem` and `ListReportRowAction`: an unavailable action says why. The control is `aria-disabled`, does nothing when activated, is described by the reason (`aria-describedby`, the accessible name does not change) and shows it: a hint (a small tooltip) on hover, keyboard focus and tap for `Button`, the inline row action ("<label>: <reason>", a trailing ellipsis of the label left out), `TabsTrigger` and the `AccordionItem` trigger, hidden by Escape and, as the `Tooltip`, by a scroll that moves the control (the page or a scrolling container such as the List Report table or a tab list); any other move of the control while the hint is shown (content inserted above it, a resize) is followed, with floating-ui's `autoUpdate` as in the `Tooltip`; secondary text inside the item for `MenuItem`, `MenuLinkItem` and the row action's menu item. Keyboard reach: a `Button` and an `AccordionItem` trigger stay in the Tab order; a menu item, a tab and an accordion trigger with a reason are stops of the arrow keys (focusable, never activated), while a plain `disabled` one is still skipped. A `Button` with a reason that is the `asChild` child of a trigger (for example a `MenuTrigger`) opens nothing either: the pointer-down handlers it receives are not called, nor the key handlers for Enter, Space and, on a button that opens a popup, ArrowDown and ArrowUp. A blank reason counts as none.
+  
+  The hint is a lightweight internal element, not the Radix-based `Tooltip`: the native `popover` attribute puts it in the top layer where the browser supports it, and it falls back to a fixed box on the `tooltip` level of the z-index scale elsewhere. An entry that uses `Button` grows by about 5 kB (min+gzip), of which about 2.7 kB is `@floating-ui/dom`'s `autoUpdate`, now a direct dependency (already installed through Radix, and shared with the Radix-based overlays). On an inline row action the hint opens beside the actions cell, on its inline-start side (on the right in RTL), over the row's own text, so it never covers the controls of the rows above and below; it falls back to above or below the button when there is no room there.
+  
+  One tooltip at a time across the library: the reason hint and the public `Tooltip` never show together. A hint that opens closes an open `Tooltip` and any other hint, and a `Tooltip` that opens closes the hint; a hint opened by the keyboard focus gives way to a tooltip opened by the pointer elsewhere, and Escape closes the one shown. As between two tooltips of the same `TooltipProvider`, the pointer moving from a hint to a `Tooltip` trigger (or the other way round), or arriving within 300 ms of one closing, opens the next one without the hover delay. With no `disabledReason` in the page, the `Tooltip` behaves exactly as before; its API is unchanged.
+  
+  In development, a `MenuItem`, `MenuLinkItem`, `TabsTrigger`, `AccordionItem` or row action that is `disabled` with no `disabledReason` logs one `[formrail] design: disabled-reason` warning naming it (never in production), and a `Button` with both `disabled` and `disabledReason` logs a warning (the reason wins). The behaviour with `disabled` alone is unchanged.
+- c08bdfc: Field rhythm and control states:
+  
+  - `Field` messages, on screen and in `aria-describedby` alike, come in this order: the state reason, the help, then
+    the error. `aria-describedby` now lists them in the order they are shown (it used to be reason, error, help).
+    Reason and help keep their place with or without an error; the error comes last, in the line the Field reserves
+    for it.
+  - Form rhythm, from three new tokens: `--space-rop-field-message-offset` (0.5rem) from the control to its first
+    message, `--space-rop-field-message-gap` (0.125rem) between two messages of the same field, and
+    `--space-rop-field-gap` (1.25rem) from the last message, or the reserved error line, to the next field. The step
+    between two fields with no message is 44px (8 + 16 + 20); override the offset and the gap together to keep it.
+    A `Field` carries the field gap as a bottom margin: stack Fields with no gap of your own (a page that keeps a
+    `gap` adds it on top); a consumer `mb-*` wins, except as the last child of its container (use `last:mb-*` there). The last child of its container takes no field gap
+    (`:last-child`): a card, a section or a dialog body ending on a Field needs no `mb-0`. A Field wrapped alone in
+    your own element is that element's last child, so the wrapper carries the distance:
+    `mb-[var(--space-rop-field-gap)] last:mb-0` on it, or a `gap` / `row-gap` of `var(--space-rop-field-gap)` on the
+    container of the wrappers. The Field still reserves
+    one caption line for its error, last, so a one-line error appearing moves nothing below the Field.
+    `reserveMessageSpace={false}` takes neither the reserved line nor the distance.
+  - `FileUpload`: an invalid control gets an error border on its drop area. The area is solid by default and
+    dashed only in the forced / locked states (the read-only convention of every control), so the two states stay
+    distinct in greyscale too.
+  - `Button`: a label that wraps keeps the 20px label line height between its lines; a one-line button keeps its
+    height (32 / 36 / 44px). Only `Button` passes it to its label: the filter-bar pill and other components that
+    share the label wrapper are unchanged.
+  
+  Migration:
+  
+  - Remove the `gap` / `row-gap` you set between stacked Fields (it now adds to the Field's own distance), and any
+    `mb-0` you put on the last Field of a container (no longer needed).
+  - A Field wrapped alone in your own element (a grid cell, a `div` per field): give the wrapper
+    `mb-[var(--space-rop-field-gap)] last:mb-0`, or give the container a `row-gap` of `var(--space-rop-field-gap)`.
+  - Code or tests that read `aria-describedby` (or the accessible description) of a Field in order: the state
+    reason, then the help, then the error (the error used to come before the help).
+- fd49a2e: `ObjectPageFooter`: an error message is never truncated. It wraps onto two lines and, when it needs more, a "Show details" button (a real button with `aria-haspopup="dialog"` and `aria-expanded`, outside the live region) opens the whole text in a panel: a popover above the control from 640px, a bottom sheet below. The panel has a title, the text with normal scrolling, a Close action, and is capped to the visual viewport; the bar itself never grows and the focus returns to the control on close. Below 640px the message row no longer reserves any height: the bar at rest is as tall as its actions and grows with a message. New optional props `showDetailsLabel`, `detailsTitle` and `closeDetailsLabel`. `info` and `success` messages are unchanged.
+- 5b3e009: `ListReport` forwards four new optional props to its `ListReportFilterBar`: `clearSearchLabel` (name of the button that clears the search), `searchPlaceholder`, `filterBarLabel` (name of the `search` landmark, as `aria-label`) and `filterBarLabelledBy` (as `aria-labelledby`). Without them the output is unchanged.
+- 5c8b386: Text controls (`Input`, `Textarea`, `NumberInput`, the `Select` trigger, `Combobox`, `MultiSelect`, `DatePicker` and the List Report search) show their value and placeholder at 16 px below 768 px and on a coarse pointer at any width, so Safari on iOS no longer zooms the page on focus. The size comes from two new tokens, `--text-rop-control` (0.875rem) and `--text-rop-control-touch` (1rem), picked by the new `text-rop-control-responsive` utility; both can be redefined with `@theme` or with un-layered CSS and win on every screen. The line height and the control height do not change. `inputMode` and `enterKeyHint` reach the native input of every text control, and the `Input` docs gain a "Mobile keyboard" section.
+- f00110a: `SheetContent`: new `side="bottom"`, a panel across the whole width anchored to the bottom edge of the visual viewport (lifted by the on-screen keyboard), with rounded top corners and an upward shadow. On this side `size` is the maximum height (40%, 70% or 90% of the visual viewport) instead of the width. Same focus handling, layers and reduced-motion behaviour as the other sides. `ObjectPageFooter` uses it for its error details below 640px.
+- 0fa07b5: A Sheet always has a way out by touch. `SheetContent` gets two props: `closeButton` (default `true`), which draws the sheet's own close button while no `SheetClose` is mounted in the panel, and `labels.close` (new `SheetLabels` type) to name it. Under a coarse pointer the default close buttons of a Sheet are 44 x 44 px. In development, a dismissible sheet that was open with no close button at all logs one `console.warn` when it closes, and an `AppShell` with an `AppShellNav` but no `AppShellNavTrigger` logs one after a 2 s settling time, only while the viewport is below 64rem (a shell for wide screens only logs nothing). Neither warning is logged in production.
+  
+  Migration: the new default changes what existing sheets show.
+  
+  - If you close the sheet with your own button that is not wrapped in `SheetClose` (for example `onClick={() => setOpen(false)}`), the panel now shows two ways out. Wrap your button in `<SheetClose asChild>`, or pass `closeButton={false}` to `SheetContent` to keep only yours. Turning it off is right when the panel must be left only through a confirmation of yours; keep the default when the panel has no other visible exit, which is the case on small screens where no backdrop is left to tap.
+  - If you use your own header instead of `SheetHeader`, the close button sits in the top-end corner of the panel and nothing reserves room for it: leave space at the end of your header (for example `pe-16`) or mount a `SheetClose` inside it.
+
+### Patch Changes
+
+- 0b41c7e: Browser support policy: the README of `@formrail/core` gains a "Browser support" section (Baseline Widely
+  available for everything a component needs, newer features only as progressive enhancements). The inline SVG of
+  the built-in icons and of the Checkbox, Calendar, Pagination, Tabs, DatePicker and ChangeSummary is
+  written in its optimised form (same geometry, shorter path data); nothing renders differently. The compiled
+  `styles.css` of both packages is unchanged.
+- f3d013a: `--font-rop-sans` no longer starts with `system-ui`; it names the platform UI fonts explicitly (`-apple-system`, `BlinkMacSystemFont`, `Segoe UI`, `Roboto`, `Noto Sans`, `Helvetica Neue`, `Arial`, `Liberation Sans`). macOS, iOS, Windows and Android keep the font they use today. Visible change on systems where `system-ui` was a CJK font (a Chinese or Japanese display language, some Linux set-ups): Latin text is now drawn with a Latin face, so the ellipsis in labels such as "Delete…" sits on the baseline with normal spacing. No font file is shipped.
+  
+  Two components that depended on the metrics of the old stack are made font-independent: the pagination slots get 1px of slack so a four-digit page number never makes its slot a sub-pixel wider than the others, and `Spinner` is positioned by a `vertical-align` length on its root: inline in a line of text it is centred on the capital letters, anywhere else (flex, grid, absolute, block, inside a `Button`) it stays centred on its own box like an icon. No `top` offset is used, so a `className` such as `top-0` or `absolute top-1/2` keeps working and nothing is clipped. An `align-*` class replaces the default alignment. Inside `Text` the Spinner's svg no longer inherits the text icons' negative vertical margin. Where the `cap` unit is not supported, `0.35em` is used instead.
+  
+  `Spinner` custom size: each `size` sets the `--rop-spinner-size` custom property (from its `--icon-rop-*` token), and both the box and the alignment length read it. A side outside the scale is set through that property (for example `style={{ '--rop-spinner-size': '40px' } as CSSProperties}`, with `CSSProperties` imported from `react`), which keeps the spinner on the capitals in a line of text. A `size-*` / `w-*` / `h-*` class still resizes the box (outside text it stays centred), but it does not change the alignment length, so it is not the supported way to a custom size.
+- a170316: Public links moved to the custom domain: `homepage` is now `https://formrail.dev/storybook/` (Pro: `https://formrail.dev/pro/`), and the README links to the documentation point to `https://formrail.dev/`. The old project-site addresses keep redirecting.
+- e24d77f: MessageStrip: lighter tone backgrounds (4%) for more readable secondary text.
+- ad5a5d8: `Dialog` and `Sheet` (and `ConfirmDialog`, built on them): an Escape pressed right after a panel opened above another one closes the panel on top only. Radix moves "the highest layer" off the panel underneath in a re-render React schedules as a task, one or two frames after the new panel is on screen (longer on a busy page); an Escape in that gap reached the panel underneath, which closed, and the nested one with it. The panel on top gets it now, `dismissible={false}` and its `onEscapeKeyDown` included; the one underneath stays open and its `onEscapeKeyDown` is not called. The same holds when one handler closes a panel and opens another (the Escape closes the new one, it was lost before), and wherever the focus is. "On top" is the panel whose layer Radix registered last, followed through the same event Radix uses, so the two never disagree once Radix has caught up: a panel reopened during its exit animation stays under a panel opened after it, and a panel shown again by `<Activity>` or by a `<Suspense>` boundary, or remounted, goes on top, as in Radix.
+- 6432d21: At 320 px the Tooltip, the Calendar and the List Report edge shade stay inside the viewport. The Tooltip maximum width shrinks to the room available (20rem otherwise) and its text wraps; the Calendar gives up padding (never the 40 px day cells) below 22rem; the edge shade of a table shorter than its scrollport ends where the last row ends.
+- 46e98e9: The published `styles.css` no longer contains a stray `.align-top` rule that was emitted from a source comment in `Spinner`.
+- ce0afa6: Development diagnostics no longer ship in production bundles. Every diagnostic is now guarded by an inline `process.env.NODE_ENV !== 'production'` check that contains its text, so esbuild and Vite drop the branch and the strings: a consumer's production bundle has no `[formrail]` message (it was about 17 for the three AppShell exports alone).
+  
+  Behaviour changes in production builds (`NODE_ENV=production`); development and test builds are unchanged:
+  
+  - `<Icon>` with a child that is not an `<svg>`, and `<Select>` with duplicate option values, no longer print their warning (they had no guard at all). The documented behaviour is the same: `<Icon>` still renders nothing, `<Select>` still keeps the first of each duplicate.
+  - Invariant errors (`<MenuItem>` outside `<Menu>`, `useToast()` outside `<ToastProvider>`, `useFieldControl()` outside `<Field>`, and the other misuse errors) are still thrown, but their message loses the `[formrail] ` prefix. Do not match on that prefix in production code.
+  
+  The bundle budget now measures the production bundle, with baselines regenerated (every entry is lighter than, or within a few bytes of, the same measurement taken on the previous code).
+  
+  The package now relies on the consumer's bundler (or an environment that defines `process`) to replace `process.env.NODE_ENV`, as React does. Importing the package still works without either, but a component that checks for development mode while rendering or in an effect (many do) throws a `ReferenceError`.
+- 9b368a2: The `help` prop documentation and the theme comment now state the real order of a Field's messages: state reason, help, then the error (they described it the other way round). `CHANGELOG.md`, with the migration notes, is now included in the published package.
+
 ## 0.2.0
 
 ### Upgrade notes

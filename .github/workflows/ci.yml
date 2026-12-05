@@ -26,6 +26,7 @@ jobs:
   lint:
     name: lint
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -38,6 +39,7 @@ jobs:
   typecheck:
     name: typecheck
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -52,6 +54,7 @@ jobs:
   build:
     name: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -68,6 +71,7 @@ jobs:
   unit-test:
     name: unit test
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -83,6 +87,7 @@ jobs:
     # Only meaningful on a PR: it diffs the PR against its merge-base with main.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -102,6 +107,7 @@ jobs:
   bundle:
     name: bundle
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -118,6 +124,7 @@ jobs:
   default-column:
     name: default column
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -139,6 +146,7 @@ jobs:
   e2e-plan:
     name: e2e plan
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     env:
       TOTAL: 9
     outputs:
@@ -154,6 +162,7 @@ jobs:
     name: e2e (${{ matrix.shard }}/${{ needs.e2e-plan.outputs.total }})
     needs: e2e-plan
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -197,6 +206,7 @@ jobs:
     needs: [e2e-plan, e2e-shard]
     if: always()
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     env:
       TOTAL: ${{ needs.e2e-plan.outputs.total }}
     steps:
@@ -258,6 +268,7 @@ jobs:
   visual:
     name: visual
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
     steps:
@@ -292,6 +303,7 @@ jobs:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     needs: [lint, typecheck, build, unit-test, bundle, e2e, visual]
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
       pages: write
@@ -349,6 +361,7 @@ jobs:
     name: site smoke
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
