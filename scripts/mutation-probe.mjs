@@ -55,6 +55,7 @@ export const EXIT = Object.freeze({ ALL_KILLED: 0, SURVIVED: 1, UNUSABLE: 2, RES
 export const SIGNAL_EXIT = Object.freeze({ SIGINT: 130, SIGTERM: 143, SIGHUP: 129 });
 export const DEFAULT_TIMEOUT_SECONDS = 300;
 export const MAX_TIMEOUT_SECONDS = 2_147_483; // setTimeout takes at most 2^31 - 1 ms
+export const STOP_WAIT_MS = 5000; // after a signal: how long to wait for the killed runner to exit
 const KEYS = new Set(['file', 'find', 'replace', 'test', 'note', 'command']);
 const OUTPUT_TAIL = 64 * 1024;
 
@@ -191,6 +192,28 @@ export function runTest(runner, timeoutMs, track = {}) {
       done({ code, signal, timedOut, output });
     });
   });
+}
+
+/**
+ * Kills the runner's process group, then calls `then` once the runner has exited and this process has reaped it, or
+ * after `limitMs` if the exit never comes. `then` runs inside the runner's 'exit' event, before any promise
+ * continuation, so a run interrupted by a signal cannot move on to its next step while it waits.
+ */
+export function stopRunner(child, limitMs, then) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) {
+    then();
+    return;
+  }
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timer);
+    then();
+  };
+  const timer = setTimeout(finish, limitMs);
+  child.once('exit', finish);
+  killGroup(child);
 }
 
 function killGroup(child) {
@@ -482,8 +505,13 @@ export async function main(args, { cwd = process.cwd(), io = { out: console.log,
   }
 
   const ctx = { repoRoot, paths, active: null, track: {}, timeoutMs: parsed.timeoutSeconds * 1000, startHashes: new Map(), startStatus: null };
+  let stopping = false;
   const onSignal = (signal) => {
-    killGroup(ctx.track.child);
+    if (stopping) return;
+    stopping = true;
+    stopRunner(ctx.track.child, STOP_WAIT_MS, () => finishInterrupted(signal));
+  };
+  const finishInterrupted = (signal) => {
     let code = SIGNAL_EXIT[signal];
     let restored = false;
     try {

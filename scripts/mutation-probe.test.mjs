@@ -3,6 +3,7 @@
 // The property that matters most is that the mutated file is always restored, byte for byte, and that the tree is
 // left as it was: most cases check the bytes on disk and `git status --porcelain` after the run.
 import { spawn, spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -20,8 +21,11 @@ import {
   recoverJournal,
   restoreFile,
   resolveRunner,
+  runTest,
   sha256,
+  STOP_WAIT_MS,
   statePaths,
+  stopRunner,
   writeJournal,
 } from './mutation-probe.mjs';
 
@@ -116,14 +120,29 @@ function startProbe(fx, mutations, marker) {
   return { child, exited, ready };
 }
 
-const alive = (pid) => {
+/** The state letter in /proc/<pid>/stat (R, S, Z, ...), or null when the pid is gone. */
+function procState(pid) {
   try {
-    process.kill(pid, 0);
-    return true;
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[0];
   } catch {
-    return false;
+    return null;
   }
-};
+}
+
+/**
+ * For a grandchild of the probe: once its parent is killed it is reparented to init (or a subreaper), which reaps it
+ * on its own schedule, so the probe cannot wait for it. Dead means gone or a zombie (state Z), within `limitMs`.
+ */
+async function deadWithin(pid, limitMs) {
+  const started = Date.now();
+  for (;;) {
+    const state = procState(pid);
+    if (state === null || state === 'Z') return true;
+    if (Date.now() - started > limitMs) return false;
+    await new Promise((done) => setTimeout(done, 10));
+  }
+}
 
 /**
  * Inserted by a mutation: the test process starts a `sleep` grandchild, writes `hang.marker` ("<leader pid> <sleep pid>")
@@ -292,7 +311,7 @@ describe('verdicts and the table', () => {
 
   test(
     'a run longer than --timeout is stopped with its process group and reported as killed (timeout)',
-    () => {
+    async () => {
       const fx = repo();
       const r = probeSpec(fx, [m('module.exports', `${HANG}\nmodule.exports`), m('a < b', 'a > b')], ['--timeout', '1']);
       expect(r.code, r.all).toBe(EXIT.ALL_KILLED);
@@ -300,8 +319,9 @@ describe('verdicts and the table', () => {
       expect(r.stdout).toContain('killed by t.cjs (exit 1)');
       expect(r.stdout).toContain('killed 2, survived 0, invalid 0');
       const [leader, grandchild] = hangPids(fx);
-      expect(alive(leader)).toBe(false);
-      expect(alive(grandchild)).toBe(false);
+      // The leader is the probe's own child: reaped before the probe moved on, so gone from /proc, not even a zombie.
+      expect(procState(leader)).toBe(null);
+      expect(await deadWithin(grandchild, STOP_WAIT_MS)).toBe(true);
       expect(fx.read('m.cjs').toString()).toBe(MODULE);
     },
     SLOW,
@@ -650,7 +670,10 @@ describe('the file is always restored', () => {
       expect(fx.read('m.cjs').toString()).toBe(MODULE);
       expect(existsSync(fx.gitPath('mutation-probe/journal.json'))).toBe(false);
       expect(existsSync(fx.gitPath('mutation-probe/lock'))).toBe(false);
-      for (const pid of hangPids(fx)) expect(alive(pid)).toBe(false);
+      const [leader, grandchild] = hangPids(fx);
+      // The probe exits only after reaping its runner: the leader is gone from /proc, not left as a zombie.
+      expect(procState(leader)).toBe(null);
+      expect(await deadWithin(grandchild, STOP_WAIT_MS)).toBe(true);
       expect(end.output()).not.toContain('| file:line |');
       expect(fx.status()).toBe(before);
     },
@@ -708,7 +731,7 @@ describe('cases found by probing the probe', () => {
 
   test(
     'a process left by a test run that exited normally is killed with its group',
-    () => {
+    async () => {
       const spawner = `if (require('node:fs').readFileSync(__dirname + '/m.cjs', 'utf8').includes('a > b')) {
   const child = require('node:child_process').spawn('sleep', ['60'], { stdio: 'ignore' });
   require('node:fs').writeFileSync(__dirname + '/hang.marker', String(child.pid));
@@ -722,7 +745,7 @@ process.exit(0);
       expect(r.code, r.all).toBe(EXIT.ALL_KILLED);
       const pid = Number(fx.read('hang.marker').toString());
       expect(pid).toBeGreaterThan(0);
-      expect(alive(pid)).toBe(false);
+      expect(await deadWithin(pid, STOP_WAIT_MS)).toBe(true);
     },
     SLOW,
   );
@@ -776,7 +799,10 @@ process.exit(0);
       expect(end.code, end.output()).toBe(130);
       expect(end.output()).toContain('interrupted by SIGINT; no mutation was applied');
       expect(end.output()).toContain('working tree: unchanged');
-      for (const pid of hangPids(fx)) expect(alive(pid)).toBe(false);
+      const [leader, grandchild] = hangPids(fx);
+      // The probe exits only after reaping its runner: the leader is gone from /proc, not left as a zombie.
+      expect(procState(leader)).toBe(null);
+      expect(await deadWithin(grandchild, STOP_WAIT_MS)).toBe(true);
       expect(fx.read('m.cjs').toString()).toBe(MODULE);
       expect(fx.status()).toBe(before);
     },
@@ -872,6 +898,41 @@ describe('the journal of a run killed with SIGKILL', () => {
     writeFileSync(paths.journal, '{ not json');
     expect(recoverJournal(paths)).toMatchObject({ status: 'refused' });
     expect(existsSync(paths.journal)).toBe(true);
+  });
+
+  test(
+    'stopRunner calls back as soon as the killed runner has exited and was reaped, at once when it already exited',
+    async () => {
+      const fx = repo({ 't.cjs': `${HANG}\n` });
+      const track = {};
+      const result = runTest({ argv: [process.execPath, 't.cjs'], cwd: fx.dir }, SLOW, track);
+      await new Promise((done) => {
+        const poll = setInterval(() => existsSync(join(fx.dir, 'hang.marker')) && (clearInterval(poll), done()), 20);
+      });
+      const [leader, grandchild] = hangPids(fx);
+      const child = track.child;
+      // A limit longer than the test: a stopRunner that only called back on the limit would time the test out.
+      const stateAtCallback = await new Promise((done) => stopRunner(child, 10 * SLOW, () => done(procState(leader))));
+      expect(stateAtCallback).toBe(null);
+      expect(await result).toMatchObject({ code: null, signal: 'SIGKILL' });
+      expect(await deadWithin(grandchild, STOP_WAIT_MS)).toBe(true);
+      let calls = 0;
+      stopRunner(child, 10 * SLOW, () => (calls += 1));
+      expect(calls).toBe(1);
+    },
+    SLOW,
+  );
+
+  test('stopRunner calls back at once with no runner, and once after the limit when the exit never comes', async () => {
+    let calls = 0;
+    stopRunner(undefined, STOP_WAIT_MS, () => (calls += 1));
+    expect(calls).toBe(1);
+    const silent = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, pid: undefined });
+    let late = 0;
+    await new Promise((done) => stopRunner(silent, 50, () => ((late += 1), done())));
+    expect(late).toBe(1);
+    silent.emit('exit', 0, null);
+    expect(late).toBe(1);
   });
 
   test('no journal: nothing to recover', () => {
