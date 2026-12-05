@@ -290,8 +290,8 @@ const NARROW_BOXES = 'input, textarea, button, a, [role="combobox"], [data-rop-m
  * and inside a `Field`, in a column whose items are as wide as their content (`align-items: flex-start`), so
  * only the control's own `max-width` keeps it inside (a `Field` is given the column's width, as it has in a form). The border box of each one ends inside its column: the columns draw their edge
  * with an outline, so a control that crosses it is visible. Also a search input and a Button rendered as a link
- * (`asChild`), whose box-sizing differs from a text input's. The play function measures it, and that every control
- * inside a `Field` is exactly as wide as the column.
+ * (`asChild`), whose box-sizing differs from a text input's, and a link, a Combobox and a NumberInput with an explicit
+ * width. The play function measures it, and that every control inside a `Field` is exactly as wide as the column.
  */
 export const NarrowContainers: Story = {
   tags: ['visual'],
@@ -317,12 +317,9 @@ export const NarrowContainers: Story = {
           <Button asChild variant="secondary">
             <a href="#narrow-containers">A link with a long label</a>
           </Button>
-          {/* A label that cannot wrap and explicit widths (256px, as a consumer `style` or width class gives them): only
-              the cap keeps these inside the column, as they are content-box (with `max-width: 100%` their padding and
-              border passed it). */}
-          <Button asChild size="inline" variant="ghost">
-            <a href="#narrow-containers">An inline link that does not wrap</a>
-          </Button>
+          {/* Explicit widths (256px, as a consumer `style` or width class gives them): only the cap keeps these inside
+              the column, as they are content-box (with `max-width: 100%` their padding and border passed it). The
+              no-wrap case, a `size="inline"` link, is in its own story below. */}
           <Button asChild variant="secondary" style={{ width: 256 }}>
             <a href="#narrow-containers">A wide link</a>
           </Button>
@@ -383,6 +380,42 @@ export const NarrowContainers: Story = {
         const label = field.querySelector('label')?.textContent ?? '';
         await expect(Math.abs(control.getBoundingClientRect().width - edge.width), `${label} in ${width}px: width`).toBeLessThanOrEqual(0.5);
       }
+    }
+  },
+};
+
+/**
+ * A Button `asChild` link with `size="inline"` in the same 120, 200 and 320 px columns. Its label never wraps
+ * (`whitespace-nowrap`), so only the width cap keeps the link's box inside the column: with `max-width: 100%` its
+ * padding and border passed it, as a link is content-box. The box stays inside, while the label runs past it in the
+ * narrow columns: the documented trade-off of `size="inline"` (see the Button docs). That is why this case is a
+ * separate story and is not photographed (no `visual` tag): the containment it proves is the box's, measured by the
+ * play function and by `e2e/text-control-containment.spec.ts`.
+ */
+export const NarrowContainersInlineLink: Story = {
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 24, padding: 8 }}>
+      {NARROW_WIDTHS.map((width) => (
+        <div
+          key={width}
+          data-testid={`column-${width}`}
+          style={{ width, outline: '1px dashed var(--color-rop-border)', outlineOffset: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}
+        >
+          <Button asChild size="inline" variant="ghost">
+            <a href="#narrow-containers-inline-link">An inline link that does not wrap</a>
+          </Button>
+        </div>
+      ))}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const width of NARROW_WIDTHS) {
+      const edge = canvas.getByTestId(`column-${width}`).getBoundingClientRect();
+      const rect = within(canvas.getByTestId(`column-${width}`)).getByRole('link').getBoundingClientRect();
+      await expect(rect.right, `inline link in ${width}px: inline-end edge`).toBeLessThanOrEqual(edge.right + 0.5);
+      await expect(rect.left, `inline link in ${width}px: inline-start edge`).toBeGreaterThanOrEqual(edge.left - 0.5);
     }
   },
 };

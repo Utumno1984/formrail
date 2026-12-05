@@ -94,6 +94,27 @@ for (const viewport of [
   }
 }
 
+// A Button `asChild` link with `size="inline"`: its label cannot wrap, so only the cap keeps its box inside the column
+// (with `max-width: 100%` it passed the 120 and 200px columns by its padding and border, 10px). A story of its own,
+// not photographed: the label runs past the box there, the documented trade-off of `size="inline"`.
+const INLINE_LINK_STORY = 'forms-input--narrow-containers-inline-link';
+for (const viewport of [
+  { width: 375, height: 800 },
+  { width: 1280, height: 800 },
+]) {
+  for (const dir of ['ltr', 'rtl'] as const) {
+    test(`${viewport.width}px, ${dir}: a no-wrap inline link stays inside every column`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await expectPlayToPass(page, INLINE_LINK_STORY);
+      await page.evaluate((d) => document.documentElement.setAttribute('dir', d), dir);
+      for (const width of WIDTHS) {
+        expect(await page.getByTestId(`column-${width}`).getByRole('link').count()).toBe(1);
+        expect(await crossings(page, width)).toEqual([]);
+      }
+    });
+  }
+}
+
 // Inside a Field the control is a stretched flex item: the cap must never make it narrower than the column (a cap
 // that subtracts the padding from 100% did, on every border-box control: the Select trigger and a search input).
 for (const viewportWidth of [375, 768, 1280]) {
