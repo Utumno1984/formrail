@@ -251,7 +251,7 @@ describe('the second rejection by review for missing tests only (CLAUDE.md step 
   });
 
   test('CLAUDE.md lets steps 2.6 and 3 go ahead through the exception', () => {
-    expect(claude).toContain('adversarial reviewer = APPROVED (or the missing-tests exception of step 5 applies): `gh pr ready <N>`');
+    expect(claude).toContain('adversarial reviewer = APPROVED (or the missing-tests exception of step 2.5 applies): `gh pr ready <N>`');
     expect(claude).toContain(
       'adversarial reviewer = APPROVED (or the missing-tests exception of step 2.5, with its PR comment), no open question for the maintainer',
     );

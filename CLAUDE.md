@@ -97,8 +97,8 @@ For every request, follow the pipeline without skipping steps:
       reported mutation still survives. The tester's limit (2 rejections, then ask) and the
       counting rules above are unchanged.
    6. When CI is green, tester = QA PASSED and adversarial reviewer = APPROVED (or the
-      missing-tests exception of step 5 applies): `gh pr ready <N>` and a summary (what changes,
-      tests added, the adversarial reviewer's notes).
+      missing-tests exception of step 2.5 applies): `gh pr ready <N>` and a summary (what
+      changes, tests added, the adversarial reviewer's notes).
 3. **Merge**: done by the coordinating session of this project, autonomously (maintainer
    delegation, 2026-11-12), only if: CI green, tester = QA PASSED, adversarial reviewer =
    APPROVED (or the missing-tests exception of step 2.5, with its PR comment), no open question
