@@ -132,9 +132,10 @@ jobs:
   # ruleset: only the aggregate job `e2e` below is a required check, so N can change without touching it.
   # Retries, timeouts and the test selection are the ones of playwright.config.ts, untouched.
   # Single source of truth for the number of shards: TOTAL below. The matrix list 1..TOTAL is generated from it, so
-  # the two cannot drift apart. N=9 because the Docs tests (docs-*.spec.ts) are a few very slow tests next to each
-  # other in the list: Playwright shards by contiguous test count, so with fewer shards they all land in one shard
-  # (4 shards: 22 min for shard 1, 9-10 min for the others).
+  # the two cannot drift apart. The tests are not cut with `--shard` (contiguous blocks put the slow Docs tests,
+  # docs-*.spec.ts, which sit next to each other, all in one shard: 14 min against 3-9 for the others, #870):
+  # scripts/e2e-shard.mjs deals them to the shards by estimated cost and writes the shard's `--test-list`. It
+  # checks that every listed test lands in exactly one shard and fails on an empty shard or suite.
   e2e-plan:
     name: e2e plan
     runs-on: ubuntu-24.04
@@ -169,8 +170,9 @@ jobs:
       # Each shard builds the static Storybook itself (the webServer of playwright.config.ts does it): the build
       # takes ~10 s, whereas a shared build job + artifact upload/download put ~70 s on the critical path (#855).
       # E2E_BLOB=1: blob reporter, merged into one HTML report by the `e2e` job.
-      # A shard without any test fails (as an empty suite did in the single job).
-      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/${{ needs.e2e-plan.outputs.total }}
+      # A shard without any test fails (the planner refuses it: a test list alone would pass vacuously).
+      - run: node scripts/e2e-shard.mjs ${{ matrix.shard }} ${{ needs.e2e-plan.outputs.total }} "$RUNNER_TEMP/e2e-shard.txt"
+      - run: npm run test:e2e -- --test-list "$RUNNER_TEMP/e2e-shard.txt"
         env:
           E2E_BLOB: '1'
       - uses: actions/upload-artifact@v7

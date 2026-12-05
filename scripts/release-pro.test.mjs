@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import semver from 'semver';
 import {
   GITHUB_REGISTRY,
   PUBLISHED_NAME,
@@ -45,10 +46,11 @@ const PRO_DIR = join(ROOT, 'packages/pro');
 const workspacePkg = JSON.parse(readFileSync(join(PRO_DIR, 'package.json'), 'utf8'));
 const readme = readFileSync(join(PRO_DIR, 'README.md'), 'utf8');
 const hasDist = existsSync(join(PRO_DIR, 'dist/engine.js'));
-// The fake registry list always holds the core version the workspace Pro asks for (as after core was published), so a
-// version PR does not make these tests fail; the refusal of an unpublished version uses a version no list holds.
-const WORKSPACE_CORE = workspacePkg.peerDependencies['@formrail/core'];
-const FAKE_CORE_VERSIONS = ['0.1.0', '0.2.0', WORKSPACE_CORE];
+// The fake registry list always holds the core version the workspace Pro asks for (as once that core is published), so
+// a version PR, which moves that version, does not make these tests fail (#892). The refusal of an unpublished version
+// uses a version no list holds.
+const WORKSPACE_CORE = semver.minVersion(workspacePkg.peerDependencies['@formrail/core']).version;
+const FAKE_CORE_VERSIONS = [...new Set(['0.1.0', '0.2.0', WORKSPACE_CORE])];
 const UNPUBLISHED_CORE = '99.0.0';
 const NPMJS = 'https://registry.npmjs.org';
 
@@ -196,6 +198,11 @@ describe('assertCoreVersionsPublished', () => {
   it('passes when the peer and dev ranges match a published version', () => {
     expect(() => assertCoreVersionsPublished(pkg('0.2.0', '^0.2.0'), FAKE_CORE_VERSIONS)).not.toThrow();
     expect(() => assertCoreVersionsPublished(workspacePkg, FAKE_CORE_VERSIONS)).not.toThrow();
+  });
+
+  it('the fake published list holds the workspace core version and never the unpublished one', () => {
+    expect(FAKE_CORE_VERSIONS).toContain(WORKSPACE_CORE);
+    expect(FAKE_CORE_VERSIONS).not.toContain(UNPUBLISHED_CORE);
   });
 
   it('fails when the peer range is not published yet', () => {
