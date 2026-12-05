@@ -283,13 +283,15 @@ const NARROW_OPTIONS = [
   { value: 'fr', label: 'France' },
 ];
 /** The boxes whose border box must stay inside the column. */
-const NARROW_BOXES = 'input, textarea, button, [role="combobox"], [data-rop-multi-select]';
+const NARROW_BOXES = 'input, textarea, button, a, [role="combobox"], [data-rop-multi-select]';
 
 /**
  * Every text-like control in columns narrower than its intrinsic width (120, 200 and 320 px), standalone
  * and inside a `Field`, in a column whose items are as wide as their content (`align-items: flex-start`), so
  * only the control's own `max-width` keeps it inside (a `Field` is given the column's width, as it has in a form). The border box of each one ends inside its column: the columns draw their edge
- * with an outline, so a control that crosses it is visible. The play function measures it.
+ * with an outline, so a control that crosses it is visible. Also a search input and a Button rendered as a link
+ * (`asChild`), whose box-sizing differs from a text input's. The play function measures it, and that every control
+ * inside a `Field` is exactly as wide as the column.
  */
 export const NarrowContainers: Story = {
   tags: ['visual'],
@@ -310,15 +312,44 @@ export const NarrowContainers: Story = {
           <Select aria-label="Select" options={NARROW_OPTIONS} defaultValue="it" />
           <NumberInput aria-label="NumberInput" defaultValue={12} />
           <DatePicker aria-label="DatePicker" defaultValue="2026-03-10" />
+          <Input aria-label="Search" type="search" defaultValue="A value longer than the column" />
           <Button>A button with a long label</Button>
-          <div style={{ alignSelf: 'stretch' }}>
+          <Button asChild variant="secondary">
+            <a href="#narrow-containers">A link with a long label</a>
+          </Button>
+          <div data-narrow-field style={{ alignSelf: 'stretch' }}>
             <Field label="Field Input">
               <Input defaultValue="A value longer than the column" />
             </Field>
           </div>
-          <div style={{ alignSelf: 'stretch' }}>
+          <div data-narrow-field style={{ alignSelf: 'stretch' }}>
             <Field label="Field Textarea">
               <Textarea defaultValue="A value longer than the column" />
+            </Field>
+          </div>
+          <div data-narrow-field style={{ alignSelf: 'stretch' }}>
+            <Field label="Field Search">
+              <Input type="search" defaultValue="A value longer than the column" />
+            </Field>
+          </div>
+          <div data-narrow-field style={{ alignSelf: 'stretch' }}>
+            <Field label="Field Select">
+              <Select options={NARROW_OPTIONS} defaultValue="it" />
+            </Field>
+          </div>
+          <div data-narrow-field style={{ alignSelf: 'stretch' }}>
+            <Field label="Field Combobox">
+              <Combobox options={NARROW_OPTIONS} defaultValue="fr" />
+            </Field>
+          </div>
+          <div data-narrow-field style={{ alignSelf: 'stretch' }}>
+            <Field label="Field MultiSelect">
+              <MultiSelect options={NARROW_OPTIONS} defaultValue={['fr', 'it']} />
+            </Field>
+          </div>
+          <div data-narrow-field style={{ alignSelf: 'stretch' }}>
+            <Field label="Field NumberInput">
+              <NumberInput defaultValue={12} />
             </Field>
           </div>
         </div>
@@ -335,6 +366,11 @@ export const NarrowContainers: Story = {
         const name = box.getAttribute('aria-label') ?? box.tagName;
         await expect(rect.right, `${name} in ${width}px: inline-end edge`).toBeLessThanOrEqual(edge.right + 0.5);
         await expect(rect.left, `${name} in ${width}px: inline-start edge`).toBeGreaterThanOrEqual(edge.left - 0.5);
+      }
+      for (const field of column.querySelectorAll<HTMLElement>('[data-narrow-field]')) {
+        const control = field.querySelector<HTMLElement>(NARROW_BOXES)!;
+        const label = field.querySelector('label')?.textContent ?? '';
+        await expect(Math.abs(control.getBoundingClientRect().width - edge.width), `${label} in ${width}px: width`).toBeLessThanOrEqual(0.5);
       }
     }
   },

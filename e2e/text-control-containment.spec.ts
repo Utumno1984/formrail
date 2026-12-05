@@ -8,11 +8,28 @@ import { expectPlayToPass } from './helpers/story';
 // desktop width; the story's own `play` asserts the same thing in LTR.
 const STORY = 'forms-input--narrow-containers';
 const WIDTHS = [120, 200, 320] as const;
-const BOXES = 'input, textarea, button, [role="combobox"], [data-rop-multi-select]';
+const BOXES = 'input, textarea, button, a, [role="combobox"], [data-rop-multi-select]';
+/** A host app's box-sizing reset, as Tailwind's preflight and most CSS resets write it. */
+const HOST_RESET = '*, ::before, ::after { box-sizing: border-box; }';
 
 type Layout = 'grid' | 'block' | 'flex-start';
 
 /** Boxes (name + physical edges) that cross the column edge by more than half a pixel. */
+/** Width of each control inside a `Field` of the column, against the column's own width. */
+async function fieldWidths(page: Page, width: number): Promise<{ column: number; controls: Record<string, number> }> {
+  return page.evaluate(
+    ({ width, boxes }) => {
+      const column = document.querySelector(`[data-testid="column-${width}"]`)!;
+      const controls: Record<string, number> = {};
+      for (const field of column.querySelectorAll<HTMLElement>('[data-narrow-field]')) {
+        controls[field.querySelector('label')!.textContent!] = field.querySelector(boxes)!.getBoundingClientRect().width;
+      }
+      return { column: column.getBoundingClientRect().width, controls };
+    },
+    { width, boxes: BOXES },
+  );
+}
+
 async function crossings(page: Page, width: number): Promise<string[]> {
   return page.evaluate(
     ({ width, boxes }) => {
@@ -75,6 +92,48 @@ for (const viewport of [
     });
   }
 }
+
+// Inside a Field the control is a stretched flex item: the cap must never make it narrower than the column (a cap
+// that subtracts the padding from 100% did, on every border-box control: the Select trigger and a search input).
+for (const viewportWidth of [375, 768, 1280]) {
+  test.describe(`inside a Field at ${viewportWidth}px`, () => {
+    test.use({ viewport: { width: viewportWidth, height: 800 }, reducedMotion: 'reduce' });
+
+    test('every control is exactly as wide as its column', async ({ page }) => {
+      await expectPlayToPass(page, STORY);
+      for (const width of WIDTHS) {
+        const { column, controls } = await fieldWidths(page, width);
+        expect(Object.keys(controls)).toHaveLength(7);
+        for (const [label, w] of Object.entries(controls)) expect(Math.abs(w - column), `${label} in ${width}px`).toBeLessThanOrEqual(0.5);
+      }
+    });
+  });
+}
+
+test.describe('the cap holds whatever the box-sizing and the padding', () => {
+  test.use({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+
+  test('under a host box-sizing reset no control crosses its column, and a Field control keeps the column width', async ({ page }) => {
+    await expectPlayToPass(page, STORY);
+    await page.addStyleTag({ content: HOST_RESET });
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="column-120"] input')!).boxSizing)).toBe('border-box');
+    for (const width of WIDTHS) {
+      expect(await crossings(page, width)).toEqual([]);
+      const { column, controls } = await fieldWidths(page, width);
+      for (const [label, w] of Object.entries(controls)) expect(Math.abs(w - column), `${label} in ${width}px`).toBeLessThanOrEqual(0.5);
+    }
+  });
+
+  test('a wider end padding (a trailing button inside the field) stays inside the column', async ({ page }) => {
+    await expectPlayToPass(page, STORY);
+    await page.evaluate(() => {
+      for (const input of document.querySelectorAll<HTMLElement>('[data-testid="column-120"] input[aria-label="Input"]')) {
+        input.style.paddingInlineEnd = '36px';
+      }
+    });
+    expect(await crossings(page, 120)).toEqual([]);
+  });
+});
 
 test.describe('geometry that must not move', () => {
   test.use({ reducedMotion: 'reduce' });
