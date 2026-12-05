@@ -22,6 +22,20 @@ counts when it comes from a round restricted to the points of the previous round
 the problem found is new (not one of the points already approved). The details are in
 `CLAUDE.md`, step 2.5.
 
+Exception (maintainer decision, 2026-12-05): the pipeline does not stop on the second rejection
+by the adversarial-reviewer when the reviewer gives EVERY blocking point the class `test gap` (a
+missing test: a surviving mutation or an uncovered case; the other classes are `real defect` and
+`procedure`) and states explicitly that the behaviour is correct. Then the developer adds the
+tests in a round that touches only test files, and the merging session checks that round with
+`git diff --stat`, re-applies every reported mutation and confirms each is killed, comments the
+result on the PR (the original points with their class, the diff stat, mutation → test) and merges
+on green CI; non-blocking behaviour points become a follow-up ticket. Stop and ask the maintainer
+if any blocking point is a behaviour defect, a `procedure` point, a product or design decision or a
+security doubt, if a class or the statement that the behaviour is correct is missing or uncertain,
+if a point would have to be reclassified by the merging session to fit, if the round touches a file
+other than tests, if a new test fails or reveals a defect, or if any reported mutation still
+survives; the tester's limit and the counting rules are unchanged; see `CLAUDE.md`, step 2.5.
+
 ## The adversarial reviewer must REALLY be invoked
 
 The easiest way to cheat, even unintentionally: declaring "adversarial reviewer: APPROVED" after

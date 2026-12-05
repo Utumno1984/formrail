@@ -35,7 +35,7 @@ tests, and deliver a draft pull request.
    Storybook story, write it, and if it touches a high-impact primitive (overlay, List Report,
    Object Page), add/update the visual regression snapshot.
 6. Run `scripts/heavy.sh --class build scripts/check-verdict.sh` (it runs `npm run check` — lint +
-   types + build + unit tests — unchanged, retries only the failed unit test files once, in series,
+   types + build + unit tests — unchanged, retries only the failed unit test files once, in series (and, once, a workspace test script npm reports failed without naming a file),
    and ends with one `VERDICT:` line). Do not run `scripts/heavy.sh --class build npm run check`
    directly and read a long log by hand. Do not move on until the verdict is `VERDICT: GREEN` or
    `VERDICT: GREEN-AFTER-SERIAL (<files>)`: report the `VERDICT:` line verbatim and read the script's

@@ -105,6 +105,9 @@ code/PR, without redoing the development or opening a new PR.
 
 ## 6. Verification comment and merge
 
+A second adversarial-reviewer rejection made only of missing tests is merged without APPROVED only
+through the exception in `CLAUDE.md`, step 2.5, and its PR comment.
+
 A comment on the issue (not on the PR) in the standard style: what was verified, the numeric
 results (unit/e2e/visual), the low-severity review notes reported in full (not summarised) — if
 a note points to a possible real bug (not just style/wording), say so explicitly, do not bury it

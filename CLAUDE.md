@@ -67,12 +67,43 @@ For every request, follow the pipeline without skipping steps:
         ticket does not reset it;
       - a rejection also counts when it comes from a round restricted to the points raised in
         the previous round, and also when the problem found is new.
-   6. When CI is green, tester = QA PASSED and adversarial reviewer = APPROVED: `gh pr ready <N>`
-      and a summary (what changes, tests added, the adversarial reviewer's notes).
+
+      **Exception (maintainer decision, 2026-12-05): a second rejection made only of missing
+      tests.** The pipeline does not stop when the adversarial-reviewer, on its second rejection
+      of the ticket, gives EVERY blocking point the class `test gap` and states explicitly that
+      the behaviour is correct. The classes are the adversarial-reviewer's, one per blocking
+      point: `test gap` = the behaviour is correct but a test is missing (a surviving mutation or
+      an uncovered case); `real defect` = the behaviour is wrong; `procedure` = a workflow,
+      tooling or documentation rule was not followed. The session that merges never reclassifies
+      a point to make it fit the exception. Then:
+      1. the developer adds the tests, in a round that touches only test files (`*.test.*`,
+         `e2e/`, `tests/`, test fixtures);
+      2. the session that merges runs `git diff --stat <head of the second rejection>..<new head>`
+         to check it;
+      3. it re-applies every mutation the adversarial-reviewer reported (apply it, run the test,
+         restore) and checks that each one is now killed by a test, and for each uncovered case
+         it names the test that now covers it;
+      4. it writes a PR comment with the original list of blocking points and their class, the
+         `git diff --stat` output and the result (mutation → test that kills it);
+      5. it merges when CI is green on the new head, without asking the maintainer and without a
+         further adversarial-reviewer round.
+
+      Non-blocking behaviour points of that rejection become a follow-up ticket: they are not
+      ignored. Stop and ask the maintainer, as above, if even one blocking point is a behaviour
+      defect (`real defect`), a `procedure` point, a product or design decision or a security
+      doubt; if the class is missing or uncertain for even one blocking point, or the explicit
+      statement that the behaviour is correct is missing; if the round touches any file other
+      than tests (code, stories, CSS, docs); if a new test fails or reveals a defect; or if any
+      reported mutation still survives. The tester's limit (2 rejections, then ask) and the
+      counting rules above are unchanged.
+   6. When CI is green, tester = QA PASSED and adversarial reviewer = APPROVED (or the
+      missing-tests exception of step 2.5 applies): `gh pr ready <N>` and a summary (what
+      changes, tests added, the adversarial reviewer's notes).
 3. **Merge**: done by the coordinating session of this project, autonomously (maintainer
    delegation, 2026-11-12), only if: CI green, tester = QA PASSED, adversarial reviewer =
-   APPROVED, no open question for the maintainer. Merge commit (not squash); stacked PRs in
-   order, with the base of the next one moved back to `main`. The agents (`.claude/agents/`) and
+   APPROVED (or the missing-tests exception of step 2.5, with its PR comment), no open question
+   for the maintainer. Merge commit (not squash); stacked PRs in order, with the base of the next
+   one moved back to `main`. The agents (`.claude/agents/`) and
    the delegated headless sessions never merge. No direct pushes to `main` and no force pushes.
    **Only PRs that went through this pipeline are merged into `main`** (maintainer decision,
    2026-11-30: `main` is built and tested automatically downstream): no automatic merges of external
@@ -134,7 +165,8 @@ rigid rules:
     baselines to generate, through `scripts/heavy.sh`, shutting the containers down at the end; the
     visual comparison itself stays in CI. This does not relax `npm run check`, which stays
     mandatory before every commit, run as `scripts/heavy.sh --class build scripts/check-verdict.sh`:
-    it runs `npm run check` unchanged, re-runs only the failed unit test files once in series, and
+    it runs `npm run check` unchanged, re-runs only the failed unit test files once in series (and,
+    once, a workspace test script npm reports failed without naming a file), and
     ends with one line, `VERDICT: GREEN`, `VERDICT: GREEN-AFTER-SERIAL (<files>)` or
     `VERDICT: RED (<step or file>)`. Report the `VERDICT:` line verbatim, read the script's exit
     code (0 only for the first two), never pipe the command through `tail`, `head` or `grep`; no

@@ -174,3 +174,133 @@ describe('scripts', () => {
     expect(read(file)).toContain('npm ci --prefer-offline');
   });
 });
+
+describe('the second rejection by review for missing tests only (CLAUDE.md step 2.5)', () => {
+  const claude = read(join(root, 'CLAUDE.md'));
+  const skill = read(join(root, '.claude', 'skills', 'multi-agent-workflow.md'));
+
+  // Every fragment is an essential part of the rule: removing any of them must make a test fail.
+  test.each([
+    '**Exception (maintainer decision, 2026-12-05): a second rejection made only of missing tests.**',
+    'The pipeline does not stop when the adversarial-reviewer, on its second rejection of the ticket,',
+    'gives EVERY blocking point the class `test gap` and states explicitly that the behaviour is correct.',
+  ])('CLAUDE.md states the condition of the exception: %s', (fragment) => {
+    expect(claude).toContain(fragment);
+  });
+
+  test.each([
+    "The classes are the adversarial-reviewer's, one per blocking point:",
+    '`test gap` = the behaviour is correct but a test is missing (a surviving mutation or an uncovered case);',
+    '`real defect` = the behaviour is wrong;',
+    '`procedure` = a workflow, tooling or documentation rule was not followed.',
+    'The session that merges never reclassifies a point to make it fit the exception.',
+  ])('CLAUDE.md defines who classifies and the classes: %s', (fragment) => {
+    expect(claude).toContain(fragment);
+  });
+
+  test.each([
+    '1. the developer adds the tests,',
+    'in a round that touches only test files (`*.test.*`, `e2e/`, `tests/`, test fixtures);',
+    '2. the session that merges runs `git diff --stat <head of the second rejection>..<new head>` to check it;',
+    '3. it re-applies every mutation the adversarial-reviewer reported (apply it, run the test, restore)',
+    'and checks that each one is now killed by a test,',
+    'and for each uncovered case it names the test that now covers it;',
+    '4. it writes a PR comment with',
+    'the original list of blocking points and their class,',
+    'the `git diff --stat` output',
+    'and the result (mutation → test that kills it);',
+    '5. it merges when CI is green on the new head,',
+    'without asking the maintainer and without a further adversarial-reviewer round.',
+    'Non-blocking behaviour points of that rejection become a follow-up ticket: they are not ignored.',
+  ])('CLAUDE.md states the steps of the exception: %s', (fragment) => {
+    expect(claude).toContain(fragment);
+  });
+
+  test.each([
+    'Stop and ask the maintainer, as above,',
+    'if even one blocking point is a behaviour defect (`real defect`), a `procedure` point, a product or design decision or a security doubt;',
+    'if the class is missing or uncertain for even one blocking point,',
+    'or the explicit statement that the behaviour is correct is missing;',
+    'if the round touches any file other than tests (code, stories, CSS, docs);',
+    'if a new test fails or reveals a defect;',
+    'or if any reported mutation still survives.',
+  ])('CLAUDE.md still stops and asks: %s', (fragment) => {
+    expect(claude).toContain(fragment);
+  });
+
+  test("CLAUDE.md keeps the tester's limit and the counting rules", () => {
+    expect(claude).toContain("The tester's limit (2 rejections, then ask) and the counting rules above are unchanged.");
+    expect(claude).toContain(
+      'after **2 rejections by the adversarial-reviewer**, or after **2 rejections by the tester**, on the same ticket, stop and ask the maintainer',
+    );
+    expect(claude).toContain('the two counts are separate (2 for the adversarial reviewer, 2 for the tester)');
+    expect(claude).toContain('red CI is not a rejection');
+    expect(claude).toContain('the count is per ticket, not per PR');
+    expect(claude).toContain('a rejection also counts when it comes from a round restricted to the points raised in the previous round');
+  });
+
+  test('CLAUDE.md states the exception inside step 2.5, after the limit and before step 2.6', () => {
+    const limit = claude.indexOf('**Limit (maintainer decision, 2026-11-12)**');
+    const exception = claude.indexOf('**Exception (maintainer decision, 2026-12-05)');
+    const lastStop = claude.indexOf('or if any reported mutation still survives.');
+    const stepSix = claude.indexOf('6. When CI is green, tester = QA PASSED');
+    expect(limit).toBeGreaterThan(-1);
+    expect(exception).toBeGreaterThan(limit);
+    expect(lastStop).toBeGreaterThan(exception);
+    expect(stepSix).toBeGreaterThan(lastStop);
+  });
+
+  test('CLAUDE.md lets steps 2.6 and 3 go ahead through the exception', () => {
+    expect(claude).toContain('adversarial reviewer = APPROVED (or the missing-tests exception of step 2.5 applies): `gh pr ready <N>`');
+    expect(claude).toContain(
+      'adversarial reviewer = APPROVED (or the missing-tests exception of step 2.5, with its PR comment), no open question for the maintainer',
+    );
+  });
+
+  test.each([
+    'Exception (maintainer decision, 2026-12-05): the pipeline does not stop on the second rejection by the adversarial-reviewer',
+    'when the reviewer gives EVERY blocking point the class `test gap`',
+    '(a missing test: a surviving mutation or an uncovered case; the other classes are `real defect` and `procedure`)',
+    'and states explicitly that the behaviour is correct.',
+    'Then the developer adds the tests in a round that touches only test files,',
+    'the merging session checks that round with `git diff --stat`,',
+    're-applies every reported mutation and confirms each is killed,',
+    'comments the result on the PR (the original points with their class, the diff stat, mutation → test)',
+    'and merges on green CI;',
+    'non-blocking behaviour points become a follow-up ticket.',
+    'Stop and ask the maintainer if any blocking point is a behaviour defect, a `procedure` point, a product or design decision or a security doubt,',
+    'if a class or the statement that the behaviour is correct is missing or uncertain,',
+    'if a point would have to be reclassified by the merging session to fit,',
+    'if the round touches a file other than tests,',
+    'if a new test fails or reveals a defect,',
+    'or if any reported mutation still survives;',
+    "the tester's limit and the counting rules are unchanged; see `CLAUDE.md`, step 2.5.",
+  ])('the multi-agent-workflow skill states the exception: %s', (fragment) => {
+    expect(skill).toContain(fragment);
+  });
+
+  test('the multi-agent-workflow skill states the tester limit once', () => {
+    expect(skill.match(/the tester's limit/gi)).toHaveLength(1);
+  });
+
+  test.each([
+    'pipeline stops (except for the missing-tests exception below)',
+    'On your second rejection of the same ticket, give every blocking point one class',
+    "(`test gap`: the behaviour is correct but a test is missing; `real defect`: the behaviour is wrong; `procedure`: a workflow rule was not followed)",
+    'and state explicitly whether the behaviour is correct: the missing-tests exception of `CLAUDE.md`, step 2.5, depends on it.',
+  ])('adversarial-reviewer.md classifies the points of its second rejection: %s', (fragment) => {
+    expect(agent('adversarial-reviewer')).toContain(fragment);
+  });
+
+  test('the verify-and-merge skill points to the exception for the merge', () => {
+    expect(read(join(root, '.claude', 'skills', 'verify-and-merge.md'))).toContain(
+      'A second adversarial-reviewer rejection made only of missing tests is merged without APPROVED only through the exception in `CLAUDE.md`, step 2.5, and its PR comment.',
+    );
+  });
+
+  test('CLAUDE.md and developer.md say the verdict script also re-runs a workspace script npm reports failed without a file', () => {
+    const phrase = '(and, once, a workspace test script npm reports failed without naming a file)';
+    expect(claude).toContain(phrase);
+    expect(agent('developer')).toContain(phrase);
+  });
+});

@@ -97,8 +97,13 @@ If the PR comes back to you after the fixes, **do not redo the complete red team
 the problems you reported in the previous round (is each one really fixed, with a test that
 covers it?) and the diff of the fixes (`git diff <commit of the previous round>..HEAD`), looking
 for regressions introduced by those changes. After 2 of your rejections on the same ticket the
-pipeline stops and the coordinating session asks the maintainer (`CLAUDE.md`, step 2.5): a further
-round comes only on the maintainer's instruction, and in that case it is carried out like these.
+pipeline stops (except for the missing-tests exception below) and the coordinating session asks
+the maintainer (`CLAUDE.md`, step 2.5): a further round comes only on the maintainer's
+instruction, and in that case it is carried out like these.
+On your second rejection of the same ticket, give every blocking point one class (`test gap`: the
+behaviour is correct but a test is missing; `real defect`: the behaviour is wrong; `procedure`: a
+workflow rule was not followed) and state explicitly whether the behaviour is correct: the
+missing-tests exception of `CLAUDE.md`, step 2.5, depends on it.
 Re-apply the mutations that survived in the previous round: each one must now be killed by a new
 or strengthened test.
 
