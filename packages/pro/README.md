@@ -42,8 +42,8 @@ public npm registry: only the `@formrail-dev` scope points to GitHub.
    ```json
    {
      "dependencies": {
-       "@formrail/core": "0.2.0",
-       "@formrail/pro": "npm:@formrail-dev/pro@0.2.0"
+       "@formrail/core": "0.3.0",
+       "@formrail/pro": "npm:@formrail-dev/pro@0.3.0"
      }
    }
    ```
