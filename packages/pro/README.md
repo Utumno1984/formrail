@@ -23,7 +23,7 @@ Works with React Hook Form (`react-hook-form` ^7.92.0) and TanStack Form (`@tans
 
 ## Install (licensed teams)
 
-The Pro package is published on GitHub Packages, under the `formrail-dev` organization, as `@formrail-dev/pro`.
+The Pro package will be published on GitHub Packages (nothing is published yet), under the `formrail-dev` organization, as `@formrail-dev/pro`.
 You install it with an npm alias, so your imports stay `@formrail/pro`. `@formrail/core` keeps coming from the
 public npm registry: only the `@formrail-dev` scope points to GitHub.
 
