@@ -192,6 +192,25 @@ describe('evaluateCoupledFiles', () => {
     expect(r.missing).toEqual(INTRODUCTION_BASELINES);
   });
 
+  it.each([
+    ['T', 'a type change, e.g. the baseline replaced by a symlink'],
+    ['U', 'an unmerged path'],
+  ])('fails when the only baseline change has status %s (%s)', (status) => {
+    const r = evaluate([modified(CORE), { status, path: DESKTOP }], base, printedHead);
+    expect(r.ok).toBe(false);
+    expect(r.missing).toEqual(INTRODUCTION_BASELINES);
+  });
+
+  it('counts only an added or modified baseline, whatever other status git reports', () => {
+    const r = evaluate(
+      [modified(CORE), { status: 'T', path: DESKTOP }, { status: 'U', path: TABLET }, { status: 'D', path: MOBILE }],
+      base,
+      printedHead,
+    );
+    expect(r.ok).toBe(false);
+    expect(r.missing).toEqual(INTRODUCTION_BASELINES);
+  });
+
   it('passes on an added baseline (a string entry counts as added)', () => {
     expect(evaluate([modified(CORE), DESKTOP], base, printedHead).ok).toBe(true);
     expect(evaluate([modified(CORE), { status: 'A', path: MOBILE }], base, printedHead).ok).toBe(true);
@@ -378,6 +397,15 @@ describe('CLI (real git repository)', () => {
     expect(r.status).toBe(1);
     for (const path of INTRODUCTION_BASELINES) expect(r.stderr).toContain(path);
     expect(r.stderr).toContain('..HEAD (committed changes only)');
+  });
+
+  it('a budget file added by the PR is a printed change, reported without a git error on stderr', () => {
+    write('packages/pro/bundle-budget.new-entry.json', budget({ a: 10 }));
+    commit('new budget file');
+    const r = run();
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('packages/pro/bundle-budget.new-entry.json: file absent → (none)');
+    expect(r.stderr).not.toContain('fatal:');
   });
 
   it('unrelated change: passes', () => {
