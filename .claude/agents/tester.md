@@ -20,7 +20,8 @@ into an admin/back-office app).
    write the end-to-end test yourself (Playwright). You may write only in the test folders
    (`e2e/`, `tests/`): do not modify the application code in `packages/*/src`.
 3. Run, in this order:
-   - `npm run check` (lint, types, build, unit tests);
+   - `scripts/heavy.sh --class build scripts/check-verdict.sh` (it runs `npm run check` — lint,
+     types, build, unit tests — and ends with one `VERDICT:` line): report the `VERDICT:` line verbatim and read the script's exit code (0 only for `GREEN` and `GREEN-AFTER-SERIAL`); never pipe the command through `tail`, `head` or `grep`; no `VERDICT:` line and exit code 75 mean the step did not run, never green;
    - the static Storybook build (see the scripts in the `package.json` of the package touched);
    - the e2e tests touched by the PR, not the complete suite (CI runs it and must be green);
    - a **manual/scripted smoke test specific to the component**: for a List Report — empty

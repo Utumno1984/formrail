@@ -44,12 +44,14 @@ content (it happened twice on the `tests/react-18` sub-workspaces).
 
 ```bash
 cd <verify-dir>
-npm run check          # lint + types + build + unit
+scripts/heavy.sh --class build scripts/check-verdict.sh   # npm run check (lint + types + build + unit) + verdict
 npm run bundle:check
 npm run changeset:check
 ```
 
-All green before going on.
+All green before going on. For `npm run check` the outcome is the `VERDICT:` line of
+`scripts/check-verdict.sh`: report the `VERDICT:` line verbatim and read the script's exit code (0 only for `GREEN` and `GREEN-AFTER-SERIAL`); never pipe the command through `tail`, `head` or `grep`; no `VERDICT:` line and exit code 75 mean the step did not run, never green. `VERDICT: GREEN-AFTER-SERIAL (<files>)` is green: the
+failed unit test files passed when re-run once in series.
 
 ## 4. e2e and visual
 
