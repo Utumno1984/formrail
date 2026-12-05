@@ -4,7 +4,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { collectChangedFiles, evaluateChangesetGate, onlyVersionChanged, onlyVersionPinsChanged, parseNameStatus } from './check-changeset.mjs';
+import {
+  GUIDANCE,
+  RELEASE_FAILURE_HEADLINE,
+  collectChangedFiles,
+  evaluateChangesetGate,
+  onlyVersionChanged,
+  onlyVersionPinsChanged,
+  parseNameStatus,
+} from './check-changeset.mjs';
 
 const script = resolve(dirname(fileURLToPath(import.meta.url)), 'check-changeset.mjs');
 
@@ -499,6 +507,72 @@ describe('evaluateChangesetGate: release PR exemption with README version pins (
       expect(r.ok, path).toBe(false);
       expect(r.exempt, path).toBeUndefined();
     }
+  });
+
+  describe('failure message', () => {
+    const lineOf = (text, needle) => text.split('\n').findIndex((l) => l.includes(needle)) + 1;
+
+    it('on a release-shaped diff, lists the files that drop the exemption and says to fix them instead of adding a changeset', () => {
+      const text = readme('0.3.0', '0.3.0', ' Free');
+      const r = withReadme(text);
+      expect(r.ok).toBe(false);
+      expect(r.message.startsWith(RELEASE_FAILURE_HEADLINE)).toBe(true);
+      expect(r.message).toContain(`  - ${README}: line ${lineOf(text, 'Free')} changes more than version strings`);
+      expect(r.message).toContain('Fix these files');
+      expect(r.message).toContain('Do not run `npx changeset` here');
+      expect(r.message).toContain('stays pending for the next release');
+      expect(r.message).toContain('@formrail/core 0.2.0 → 0.3.0');
+      expect(r.message).not.toContain(GUIDANCE);
+    });
+
+    it('gives one reason per offending file, and none for the files that fit a release', () => {
+      const text = readme('0.4.0', '0.3.0');
+      const files = [
+        { status: 'M', path: 'packages/core/package.json' },
+        { status: 'M', path: 'packages/pro/package.json' },
+        { status: 'M', path: 'packages/pro/CHANGELOG.md' },
+        { status: 'M', path: README },
+        { status: 'D', path: '.changeset/brave-lions.md' },
+        { status: 'M', path: 'packages/pro/src/index.ts' },
+        { status: 'D', path: 'packages/core/CHANGELOG.md' },
+      ];
+      const r = run(files, {
+        [README]: text,
+        'packages/core/package.json': JSON.stringify({ name: '@formrail/core', version: '0.3.0', private: true }),
+      });
+      expect(r.ok).toBe(false);
+      const reasons = r.message.split('\n').filter((l) => /^ {2}- \S+: /.test(l));
+      expect(reasons).toEqual([
+        '  - packages/core/package.json: changes more than the `version` field and the workspace-internal ranges aligned to the bumped versions',
+        `  - ${README}: line ${lineOf(text, '0.4.0')}: 0.2.0 → 0.4.0 does not follow a version bump of this diff`,
+        '  - packages/pro/src/index.ts: a release PR may only change package.json versions, CHANGELOG.md files and README.md version strings under packages/*',
+        '  - packages/core/CHANGELOG.md: a release PR may only add or update a CHANGELOG.md',
+      ]);
+    });
+
+    it('names an added changeset that is not valid, and README lines added or removed', () => {
+      const files = [...release, { status: 'A', path: '.changeset/new.md' }];
+      const r = run(files, { '.changeset/new.md': 'no frontmatter', [README]: readme('0.3.0', '0.3.0') + 'More\n' });
+      expect(r.ok).toBe(false);
+      expect(r.message).toContain('  - .changeset/new.md: a changeset is added (a release PR only consumes changesets)');
+      expect(r.message).toContain(`  - ${README}: lines are added or removed`);
+    });
+
+    it('keeps the plain guidance when the diff does not bump a version or consumes no changeset', () => {
+      const plain = (r) => {
+        expect(r.ok).toBe(false);
+        expect(r.message.startsWith(GUIDANCE)).toBe(true);
+        expect(r.message).not.toContain(RELEASE_FAILURE_HEADLINE);
+      };
+      // A normal PR: no bump, no consumed changeset.
+      plain(run([{ status: 'M', path: 'packages/pro/src/index.ts' }]));
+      // Consumed changesets but no bump: a README pin moved alone.
+      plain(run([{ status: 'M', path: README }, { status: 'D', path: '.changeset/brave-lions.md' }]));
+      // A bump that consumes no changeset.
+      plain(run(release.filter((e) => !e.path.startsWith('.changeset/'))));
+      // No base reader: the exemption is never considered.
+      plain(evaluateChangesetGate(release, (p) => head[p] ?? null));
+    });
   });
 
   it('is not exempt when a README is added, deleted or unchanged', () => {

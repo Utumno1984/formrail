@@ -135,6 +135,36 @@ const VERSION_SPLIT_RE =
   /(?<![\d.])(\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)(?!\d|\.\d)/;
 
 /**
+ * Why the README texts are not a version-only change following the bumps of this diff, or null when they are (see
+ * `onlyVersionPinsChanged`). The reason names the first offending line (1-based).
+ */
+function versionPinsProblem(baseText, headText, bumps = {}) {
+  if (typeof baseText !== 'string' || typeof headText !== 'string') return 'cannot be read on both sides of the diff';
+  if (baseText === headText) return 'its text does not change';
+  // With no bump, no changed version can follow one: an empty `bumps` rejects every changed line.
+  const pairs = Object.values(bumps);
+  const baseLines = baseText.split('\n');
+  const headLines = headText.split('\n');
+  if (baseLines.length !== headLines.length) return 'lines are added or removed';
+  for (let i = 0; i < baseLines.length; i++) {
+    if (baseLines[i] === headLines[i]) continue;
+    const b = baseLines[i].split(VERSION_SPLIT_RE);
+    const h = headLines[i].split(VERSION_SPLIT_RE);
+    const moreThanVersions = `line ${i + 1} changes more than version strings`;
+    if (b.length !== h.length) return moreThanVersions;
+    // Even indexes are the text around the versions, odd indexes the versions.
+    for (let j = 0; j < b.length; j++) {
+      if (b[j] === h[j]) continue;
+      if (j % 2 === 0) return moreThanVersions;
+      if (!pairs.some((p) => p.from === b[j] && p.to === h[j])) {
+        return `line ${i + 1}: ${b[j]} → ${h[j]} does not follow a version bump of this diff`;
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * True when the README texts differ only in version strings that follow a bump of this same diff: the two texts have
  * the same number of lines, and every line that differs from its base line has the same text around its versions
  * (range prefixes such as `^`, `npm:...@` and URLs included), each changed version being the `from` of a bump in
@@ -142,20 +172,7 @@ const VERSION_SPLIT_RE =
  * an unchanged text and an empty `bumps` disqualify.
  */
 export function onlyVersionPinsChanged(baseText, headText, bumps = {}) {
-  if (typeof baseText !== 'string' || typeof headText !== 'string' || baseText === headText) return false;
-  // With no bump, no changed version can follow one: an empty `bumps` rejects every changed line.
-  const pairs = Object.values(bumps);
-  const baseLines = baseText.split('\n');
-  const headLines = headText.split('\n');
-  if (baseLines.length !== headLines.length) return false;
-  return baseLines.every((line, i) => {
-    if (line === headLines[i]) return true;
-    const b = line.split(VERSION_SPLIT_RE);
-    const h = headLines[i].split(VERSION_SPLIT_RE);
-    if (b.length !== h.length) return false;
-    // Even indexes are the text around the versions, odd indexes the versions.
-    return b.every((part, j) => part === h[j] || (j % 2 === 1 && pairs.some((p) => p.from === part && p.to === h[j])));
-  });
+  return versionPinsProblem(baseText, headText, bumps) === null;
 }
 
 export const EXEMPTION_HEADLINE = 'Changeset exemption applied (release PR): the diff is a version bump, not a change to be released.';
@@ -174,38 +191,78 @@ function exemptionMessage(bumps, readmes) {
   ].join('\n');
 }
 
-/** Exemption decided from the diff content only (never from branch name, author or labels). */
+export const RELEASE_FAILURE_HEADLINE =
+  'This diff looks like a release PR (it bumps package versions and consumes changesets), but the release-PR exemption from the changeset rule does not apply:';
+
+function releaseFailureMessage(release, packageFiles) {
+  return [
+    RELEASE_FAILURE_HEADLINE,
+    ...release.problems.map((p) => `  - ${p}`),
+    'Fix these files so that the diff only bumps versions: inside packages/* only the `version` field of package.json',
+    '(plus workspace-internal ranges aligned to the new versions), CHANGELOG.md files and version strings of README.md',
+    'files following a bump. Move any other change to its own PR, with its changeset.',
+    'Do not run `npx changeset` here to get past this check: a changeset added to a release PR stays pending for the next release.',
+    'Bumped packages:',
+    ...Object.entries(release.bumps).map(([name, { from, to }]) => `  - ${name} ${from} → ${to}`),
+    'Touched files under packages/*:',
+    ...packageFiles.map((p) => `  - ${p}`),
+  ].join('\n');
+}
+
+/** Why a file under packages/* keeps a release diff from being exempt, or null when the file fits a release. */
+function releaseFileProblem(e, readContent, readBaseContent, bumps) {
+  if (PACKAGE_CHANGELOG_RE.test(e.path)) {
+    return e.status === 'A' || e.status === 'M' ? null : 'a release PR may only add or update a CHANGELOG.md';
+  }
+  if (PACKAGE_JSON_RE.test(e.path)) {
+    if (e.status !== 'M') return 'a release PR may only modify a package.json, not add, delete or retype it';
+    return onlyVersionChanged(readBaseContent(e.path), readContent(e.path), bumps)
+      ? null
+      : 'changes more than the `version` field and the workspace-internal ranges aligned to the bumped versions';
+  }
+  if (PACKAGE_README_RE.test(e.path)) {
+    if (e.status !== 'M') return 'a release PR may only modify a README.md, not add, delete or retype it';
+    return versionPinsProblem(readBaseContent(e.path), readContent(e.path), bumps);
+  }
+  return 'a release PR may only change package.json versions, CHANGELOG.md files and README.md version strings under packages/*';
+}
+
 /**
- * Returns `{ bumps, readmes }` when the diff is a release bump, null otherwise: `bumps` maps the bumped packages
- * (name -> { from, to }), `readmes` lists the package READMEs whose version strings follow the bump.
+ * Exemption decided from the diff content only (never from branch name, author or labels).
+ * Returns null without both readers, otherwise `{ exempt, candidate, bumps, readmes, problems }`:
+ * - `bumps` maps the bumped packages (name -> { from, to }), `readmes` the package READMEs of the diff;
+ * - `problems` lists, as `path: reason`, every added changeset and every file under packages/* that a release does not
+ *   allow;
+ * - `exempt`: the diff consumes changesets, has a package.json and no problem (every package.json then carries a bump);
+ * - `candidate`: the diff consumes changesets and bumps a package, so a failure deserves the per-file reasons.
  */
-function releaseBumps(entries, packageFiles, readContent, readBaseContent) {
-  if (!readContent || !readBaseContent || packageFiles.length === 0) return null;
+function releaseAnalysis(entries, readContent, readBaseContent) {
+  if (!readContent || !readBaseContent) return null;
   const changesetEntries = entries.filter((e) => CHANGESET_RE.test(e.path));
-  if (changesetEntries.some((e) => e.status === 'A')) return null;
-  if (!changesetEntries.some((e) => e.status === 'D')) return null;
-  // At least one package must actually be version-bumped: a CHANGELOG alone is not a release.
-  if (!entries.some((e) => PACKAGE_JSON_RE.test(e.path))) return null;
+  const consumesChangesets = changesetEntries.some((e) => e.status === 'D');
   const bumps = {};
   for (const e of entries) {
     if (!PACKAGE_JSON_RE.test(e.path) || e.status !== 'M') continue;
     const bumped = bumpedPackage(readBaseContent(e.path), readContent(e.path));
     if (bumped) bumps[bumped.name] = { from: bumped.from, to: bumped.to };
   }
-  const valid = entries
-    .filter((e) => PACKAGE_RE.test(e.path))
-    .every((e) => {
-      if (PACKAGE_CHANGELOG_RE.test(e.path)) return e.status === 'A' || e.status === 'M';
-      if (PACKAGE_JSON_RE.test(e.path)) {
-        return e.status === 'M' && onlyVersionChanged(readBaseContent(e.path), readContent(e.path), bumps);
-      }
-      if (PACKAGE_README_RE.test(e.path)) {
-        return e.status === 'M' && onlyVersionPinsChanged(readBaseContent(e.path), readContent(e.path), bumps);
-      }
-      return false;
-    });
-  if (!valid) return null;
-  return { bumps, readmes: entries.filter((e) => PACKAGE_README_RE.test(e.path)).map((e) => e.path) };
+  const problems = changesetEntries
+    .filter((e) => e.status === 'A')
+    .map((e) => `${e.path}: a changeset is added (a release PR only consumes changesets)`);
+  for (const e of entries) {
+    if (!PACKAGE_RE.test(e.path)) continue;
+    const problem = releaseFileProblem(e, readContent, readBaseContent, bumps);
+    if (problem) problems.push(`${e.path}: ${problem}`);
+  }
+  // At least one package must actually be version-bumped: a CHANGELOG alone is not a release.
+  const hasPackageJson = entries.some((e) => PACKAGE_JSON_RE.test(e.path));
+  return {
+    exempt: consumesChangesets && hasPackageJson && problems.length === 0,
+    candidate: consumesChangesets && Object.keys(bumps).length > 0,
+    bumps,
+    readmes: entries.filter((e) => PACKAGE_README_RE.test(e.path)).map((e) => e.path),
+    problems,
+  };
 }
 
 /**
@@ -224,14 +281,16 @@ export function evaluateChangesetGate(changedFiles, readContent, readBaseContent
   if (packageFiles.length === 0) {
     return { ok: true, message: 'No file under packages/* touched: no changeset required.', packageFiles, changesets };
   }
-  const release = releaseBumps(entries, packageFiles, readContent, readBaseContent);
-  if (release) {
+  const release = releaseAnalysis(entries, readContent, readBaseContent);
+  if (release?.exempt) {
     return { ok: true, exempt: true, message: exemptionMessage(release.bumps, release.readmes), packageFiles, changesets };
   }
   if (changesets.length === 0) {
     return {
       ok: false,
-      message: `${GUIDANCE}\nTouched files under packages/*:\n${packageFiles.map((p) => `  - ${p}`).join('\n')}`,
+      message: release?.candidate
+        ? releaseFailureMessage(release, packageFiles)
+        : `${GUIDANCE}\nTouched files under packages/*:\n${packageFiles.map((p) => `  - ${p}`).join('\n')}`,
       packageFiles,
       changesets,
     };
