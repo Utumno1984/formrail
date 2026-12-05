@@ -321,7 +321,8 @@ export function collectChangedFiles(baseRef, headRef = 'HEAD') {
 
 export function readAtRef(path, ref = 'HEAD') {
   try {
-    return git(['show', `${ref}:${path}`]);
+    // stderr ignored: an absent file is an expected answer (null), not a `fatal: path ... exists on disk` line in the log.
+    return execFileSync('git', ['show', `${ref}:${path}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   } catch {
     return null;
   }

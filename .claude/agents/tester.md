@@ -33,6 +33,10 @@ into an admin/back-office app).
      or adjacent elements (label/control, border/content) — measure centring and spacing with
      real bounding boxes on Storybook, do not trust the screenshot or the visual baseline (see
      "Optical QA" in the `storybook-and-wcag-review` skill).
+     For an overlay that positions a floating element next to an anchor (hint, tooltip, popover),
+     check **every item** of the "Anchored floating elements" checklist in the
+     `storybook-and-wcag-review` skill before reporting, and report **all defects in one round**,
+     not one at a time.
 4. If you add tests, commit them on the PR branch.
 
 ## Language
