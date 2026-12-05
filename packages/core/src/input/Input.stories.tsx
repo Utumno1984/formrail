@@ -2,7 +2,14 @@ import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { exampleStory } from '../internal/example-story';
 import { expect, fn, userEvent, within } from 'storybook/test';
+import { Button } from '../button/Button';
+import { Combobox } from '../combobox/Combobox';
+import { DatePicker } from '../date-picker/DatePicker';
 import { Field, type FieldStateProps } from '../field/Field';
+import { MultiSelect } from '../multi-select/MultiSelect';
+import { NumberInput } from '../number-input/NumberInput';
+import { Select } from '../select/Select';
+import { Textarea } from '../textarea/Textarea';
 import type { FieldState } from '../field/FieldContext';
 import { Input, type InputSize } from './Input';
 
@@ -267,5 +274,63 @@ export const Looks: Story = {
     await expect(canvas.getByRole('textbox', { name: 'Invalid' })).toBeInvalid();
     await expect(canvas.getByRole('textbox', { name: 'Disabled' })).toBeDisabled();
     await expect(canvas.getByRole('textbox', { name: 'Locked' })).toHaveAttribute('readonly');
+  },
+};
+
+const NARROW_WIDTHS = [120, 200, 320] as const;
+const NARROW_OPTIONS = [
+  { value: 'it', label: 'Italy' },
+  { value: 'fr', label: 'France' },
+];
+/** The boxes whose border box must stay inside the column. */
+const NARROW_BOXES = 'input, textarea, button, [role="combobox"], [data-rop-multi-select]';
+
+/**
+ * Every text-like control in columns narrower than its intrinsic width (120, 200 and 320 px), standalone
+ * and inside a `Field`. The border box of each one ends inside its column: the columns draw their edge
+ * with an outline, so a control that crosses it is visible. The play function measures it.
+ */
+export const NarrowContainers: Story = {
+  tags: ['visual'],
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 24, padding: 8 }}>
+      {NARROW_WIDTHS.map((width) => (
+        <div
+          key={width}
+          data-testid={`column-${width}`}
+          style={{ width, outline: '1px dashed var(--color-rop-border)', outlineOffset: 0, display: 'grid', gap: 8 }}
+        >
+          <Input aria-label="Input" defaultValue="A value longer than the column" />
+          <Input aria-label="Input sm" size="sm" defaultValue="A value longer than the column" />
+          <Textarea aria-label="Textarea" defaultValue="A value longer than the column" />
+          <Combobox aria-label="Combobox" options={NARROW_OPTIONS} defaultValue="fr" />
+          <MultiSelect aria-label="MultiSelect" options={NARROW_OPTIONS} defaultValue={['fr', 'it']} />
+          <Select aria-label="Select" options={NARROW_OPTIONS} defaultValue="it" />
+          <NumberInput aria-label="NumberInput" defaultValue={12} />
+          <DatePicker aria-label="DatePicker" defaultValue="2026-03-10" />
+          <Button>A button with a long label</Button>
+          <Field label="Field Input">
+            <Input defaultValue="A value longer than the column" />
+          </Field>
+          <Field label="Field Textarea">
+            <Textarea defaultValue="A value longer than the column" />
+          </Field>
+        </div>
+      ))}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const width of NARROW_WIDTHS) {
+      const column = canvas.getByTestId(`column-${width}`);
+      const edge = column.getBoundingClientRect();
+      for (const box of column.querySelectorAll<HTMLElement>(NARROW_BOXES)) {
+        const rect = box.getBoundingClientRect();
+        const name = box.getAttribute('aria-label') ?? box.tagName;
+        await expect(rect.right, `${name} in ${width}px: inline-end edge`).toBeLessThanOrEqual(edge.right + 0.5);
+        await expect(rect.left, `${name} in ${width}px: inline-start edge`).toBeGreaterThanOrEqual(edge.left - 0.5);
+      }
+    }
   },
 };
