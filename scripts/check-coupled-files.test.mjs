@@ -101,6 +101,8 @@ describe('printedSizes', () => {
     ['no exports', '{"version":1}', 'unreadable'],
     ['exports as an array', '{"exports":[]}', 'unreadable'],
     ['exports as a string', '{"exports":"x"}', 'unreadable'],
+    ['exports as a number', '{"exports":5}', 'unreadable'],
+    ['exports null', '{"exports":null}', 'unreadable'],
     ['an entry without baseline', '{"exports":{"a":{"limit":3}}}', 'unreadable'],
     ['an entry that is null', '{"exports":{"a":null}}', 'unreadable'],
     ['a baseline as a string', '{"exports":{"a":{"baseline":"12"}}}', 'unreadable'],
@@ -193,6 +195,10 @@ describe('evaluateCoupledFiles', () => {
   it('passes on an added baseline (a string entry counts as added)', () => {
     expect(evaluate([modified(CORE), DESKTOP], base, printedHead).ok).toBe(true);
     expect(evaluate([modified(CORE), { status: 'A', path: MOBILE }], base, printedHead).ok).toBe(true);
+  });
+
+  it('counts an entry without a status as added', () => {
+    expect(evaluate([modified(CORE), { path: TABLET }], base, printedHead).ok).toBe(true);
   });
 
   it('does not count another story baseline', () => {
@@ -296,6 +302,20 @@ describe('agreement with the Introduction', () => {
     }
   });
 
+  it('breaks a tie with the English collation of sizeSummary, whatever the locale of the process', () => {
+    // Swedish sorts `ä` after `z`; English sorts it with `a`, as the page (`localeCompare(…, 'en')`) does.
+    const code = `import { printedSizes } from ${JSON.stringify(script)};
+console.log(JSON.stringify(printedSizes('x', JSON.stringify({ exports: { zeta: { baseline: 7 }, 'äpple': { baseline: 7 } } }))));`;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+      encoding: 'utf8',
+      env: { ...process.env, LC_ALL: 'sv_SE.UTF-8', LANG: 'sv_SE.UTF-8' },
+    });
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout)).toEqual({ count: '2', smallest: 'äpple 7 B', largest: 'zeta 7 B' });
+    const [entry] = sizeSummary([{ specifier: 'x', budget: { exports: { zeta: { baseline: 7, limit: 8 }, äpple: { baseline: 7, limit: 8 } } } }]);
+    expect(entry.smallest.name).toBe('äpple');
+  });
+
   it('the Introduction prints the cn size from the core budget file', () => {
     const blocks = read('.storybook/free-and-pro-blocks.tsx');
     expect(blocks).toContain(`import coreBudget from '../${CN_BUDGET_FILE}';`);
@@ -380,6 +400,20 @@ describe('CLI (real git repository)', () => {
     commit('main moves on');
     git('switch', '-q', 'feature');
     expect(run().status).toBe(0);
+  });
+
+  it('diffs against origin/main when BASE_REF is not set', () => {
+    const env = { ...process.env };
+    delete env.BASE_REF;
+    const missing = spawnSync(process.execPath, [script], { cwd: dir, encoding: 'utf8', env });
+    expect(missing.status).toBe(2);
+    expect(missing.stderr).toContain('Cannot compute the merge-base with origin/main');
+    git('update-ref', 'refs/remotes/origin/main', 'main');
+    write(CORE, budget({ ...CORE_BASE, cn: 11020 }));
+    commit('budget only');
+    const failed = spawnSync(process.execPath, [script], { cwd: dir, encoding: 'utf8', env });
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toContain(MOBILE);
   });
 
   it('exits with code 2 when BASE_REF does not exist', () => {
