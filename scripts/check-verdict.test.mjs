@@ -36,7 +36,10 @@ if (rule.hang) {
     pids.push(g.pid);
   }
   fs.writeFileSync(process.env.STUB_PIDS, pids.join(' '));
-  if (rule.ignoreTerm) process.on('SIGTERM', () => {});
+  process.on('SIGTERM', () => {
+    fs.appendFileSync(process.env.STUB_SIGNALS, 'SIGTERM\\n');
+    if (!rule.ignoreTerm) process.exit(143);
+  });
   setInterval(() => {}, 1000);
 } else {
   if (rule.output) process.stdout.write(rule.output);
@@ -50,7 +53,7 @@ process.exit(process.env.MARK_FAIL === process.argv[2] ? 1 : 0);
 `;
 
 /** A fixture repository with the same shape as the real one: root chain, two workspace groups, root vitest config. */
-function fixture(overrides = {}) {
+function fixture(overrides = {}, workspaceScripts = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'check-verdict-'));
   created.push(dir);
   const write = (file, content) => {
@@ -73,7 +76,7 @@ function fixture(overrides = {}) {
   for (const ws of ['packages/core', 'packages/pro', 'tests/react-18', 'tests/pro-engine-no-core']) {
     // Like the real repository: the packages have a version, the tests/* workspaces do not (npm then prints `> test`).
     const version = ws.startsWith('packages/') ? { version: '1.0.0' } : {};
-    write(`${ws}/package.json`, JSON.stringify({ name: `@fx/${ws.split('/')[1]}`, ...version, scripts: { test: 'vitest run' } }));
+    write(`${ws}/package.json`, JSON.stringify({ name: `@fx/${ws.split('/')[1]}`, ...version, scripts: { test: 'vitest run', ...workspaceScripts } }));
     write(`${ws}/src/a.test.ts`, '');
     write(`${ws}/src/b.test.ts`, '');
   }
@@ -112,6 +115,7 @@ function run({ rules, env = {}, root = fixture() }) {
     STUB_SCENARIO: join(work, 'scenario.json'),
     STUB_RECORD: join(work, 'record.jsonl'),
     STUB_PIDS: join(work, 'pids'),
+    STUB_SIGNALS: join(work, 'signals'),
     MARK_FILE: join(work, 'marks'),
     ...env,
   };
@@ -452,6 +456,8 @@ describe('workspaces without a version share the banner `> test`', () => {
     const green = exec({ root, rules: [firstRun(log, 1), { when: 'exec -- vitest run --no-file-parallelism', output: ok(1), code: 0 }, { when: 'exec -- vitest run', output: ok(2), code: 0 }, ...rerunOk] });
     expect(green.last).toBe('VERDICT: GREEN-AFTER-SERIAL (packages/core/src/a.test.ts)');
     expect(reruns(green.records).some((x) => x.cwd.endsWith('tests/react-18') && x.args.join(' ') === 'exec -- vitest run')).toBe(true);
+    expect(green.lines).toContain('check-verdict: running again in full the step npm reported failed without a file to re-run: tests/react-18:test');
+    expect(green.stdout).not.toContain('did not reach: tests/react-18:test');
     const red = exec({
       root,
       rules: [firstRun(log, 1), { when: 'exec -- vitest run --no-file-parallelism', output: ok(1), code: 0 }, { when: 'exec -- vitest run', output: fail(['src/a.test.ts']), code: 1 }, ...rerunOk],
@@ -468,6 +474,111 @@ describe('workspaces without a version share the banner `> test`', () => {
   test('fewer sections than workspaces that share a banner: RED (the log cannot be matched to the plan)', () => {
     const log = prefix + ws('core', ok()) + ws('pro', ok()) + banner('@fx/react-18', 'test', 'vitest run') + fail(['src/a.test.ts']);
     expect(exec({ rules: [firstRun(log, 1)] }).last).toBe('VERDICT: RED (test:unit, unclassified)');
+  });
+
+  test('fewer sections than workspaces that share a banner, next to a file that failed in core: RED, nothing re-run', () => {
+    const log = prefix + ws('core', fail(['src/a.test.ts'])) + ws('pro', ok()) + banner('@fx/react-18', 'test', 'vitest run') + ok();
+    const r = exec({ rules: [firstRun(log, 1), ...rerunOk, { when: 'exec -- vitest run', output: ok(2), code: 0 }] });
+    expect(r.last).toBe('VERDICT: RED (test:unit, unclassified)');
+    expect(r.code).not.toBe(0);
+    expect(reruns(r.records)).toEqual([]);
+    expect(r.marks).toEqual([]);
+  });
+
+  test('more sections than workspaces that share a banner (a `> test` pair printed after the last summary): RED', () => {
+    const log = prefix + allWorkspaces({ core: fail(['src/a.test.ts']) }) + '> test\n> vitest run\n' + ok();
+    const r = exec({ rules: [firstRun(log, 1), ...rerunOk, { when: 'exec -- vitest run', output: ok(2), code: 0 }] });
+    expect(r.last).toBe('VERDICT: RED (test:unit, unclassified)');
+    expect(reruns(r.records)).toEqual([]);
+  });
+
+  test('a root script with the same name as the versionless workspace script: its banner comes first and is matched first', () => {
+    const root = fixture({
+      check: 'npm run lint && npm run test && node scripts/css-baseline.mjs',
+      test: 'npm run test --workspaces --if-present && npm run legacy-demo:check',
+    });
+    const log = top + banner('fx', 'lint', 'x') + banner('fx', 'test', 'npm run test --workspaces') + allWorkspaces({ 'react-18': fail(['src/a.test.ts']) });
+    const r = exec({ root, rules: [firstRun(log, 1), { when: RERUN, output: ok(1), code: 0 }] });
+    expect(r.last).toBe('VERDICT: GREEN-AFTER-SERIAL (tests/react-18/src/a.test.ts)');
+    expect(reruns(r.records)).toHaveLength(1);
+    expect(reruns(r.records)[0].cwd).toMatch(/tests\/react-18$/);
+    expect(r.marks).toEqual(['legacy', 'css']);
+  });
+});
+
+describe('npm declares a workspace script failed: only that script, never the other scripts of the workspace', () => {
+  // Like the real repository: typecheck and build run in every workspace before the unit step.
+  const root = fixture(
+    {
+      typecheck: 'npm run typecheck --workspaces --if-present && node mark.cjs typecheck-cmd',
+      build: 'npm run build --workspaces --if-present',
+    },
+    { typecheck: 'node ../../mark.cjs ws-typecheck', build: 'node ../../mark.cjs ws-build' },
+  );
+  const names = ['core', 'pro', 'pro-engine-no-core', 'react-18'];
+  const dirs = { core: 'packages/core', pro: 'packages/pro', 'pro-engine-no-core': 'tests/pro-engine-no-core', 'react-18': 'tests/react-18' };
+  const wsBanner = (name, script) => banner(`@fx/${name}`, script, 'x');
+  const lifecycle = (script, name) =>
+    `npm error Lifecycle script \`${script}\` failed with error:\nnpm error code 1\nnpm error path ${root}/${dirs[name]}\nnpm error workspace @fx/${name}\nnpm error location ${root}/${dirs[name]}\nnpm error command failed\nnpm error command sh -c x\n`;
+  const greenUpToUnit =
+    top +
+    banner('fx', 'lint', 'x') +
+    banner('fx', 'typecheck', 'npm run typecheck --workspaces') +
+    names.map((n) => wsBanner(n, 'typecheck')).join('') +
+    banner('fx', 'build', 'npm run build --workspaces') +
+    names.map((n) => wsBanner(n, 'build')).join('') +
+    banner('fx', 'test:unit', 'npm run test --workspaces');
+  const rules = [
+    { when: RERUN, output: ok(1), code: 0 },
+    { when: 'exec -- vitest run --config', output: ok(2), code: 0 },
+    { when: 'exec -- vitest run', output: ok(2), code: 0 },
+  ];
+  const notReached = ['test:scripts', 'legacy-demo:check', 'css-baseline'].map((n) => `check-verdict: running the step the first run did not reach: ${n}`);
+
+  test.each(['core', 'react-18'])('a file failed in %s: that file re-runs in series, typecheck and build do not run again', (name) => {
+    const log = greenUpToUnit + allWorkspaces({ [name]: fail(['src/a.test.ts']) }) + lifecycle('test', name);
+    const r = exec({ root, rules: [firstRun(log, 1), ...rules] });
+    expect(r.last).toBe(`VERDICT: GREEN-AFTER-SERIAL (${dirs[name]}/src/a.test.ts)`);
+    expect(r.code).toBe(0);
+    // the failed file once, in series, in its workspace; the workspace is not run again whole
+    const vitest = reruns(r.records);
+    expect(vitest.map((x) => [x.args.slice(2).join(' '), x.cwd.slice(root.length + 1) || '.'])).toEqual([
+      ['vitest run --no-file-parallelism src/a.test.ts', dirs[name]],
+      ['vitest run --config vitest.config.mjs', '.'],
+    ]);
+    // typecheck and build of the workspace (and of the root) passed in the first run: they are not run again
+    expect(r.marks).toEqual(['legacy', 'css']);
+    // the steps the first run really did not reach still run, and only they are announced as not reached
+    expect(r.lines.filter((l) => l.startsWith('check-verdict: running'))).toEqual(notReached);
+    expect(r.stdout).not.toMatch(/typecheck|build/);
+  });
+
+  test('a workspace typecheck npm declares failed is RED with its name, nothing is retried', () => {
+    const log =
+      top +
+      banner('fx', 'lint', 'x') +
+      banner('fx', 'typecheck', 'npm run typecheck --workspaces') +
+      names.map((n) => wsBanner(n, 'typecheck') + (n === 'core' ? 'src/a.ts(1,1): error TS2322: boom\n' : '')).join('') +
+      lifecycle('typecheck', 'core');
+    const r = exec({ root, rules: [firstRun(log, 2), ...rules] });
+    expect(r.last).toBe('VERDICT: RED (packages/core:typecheck)');
+    expect(r.code).not.toBe(0);
+    expect(r.records).toHaveLength(1);
+    expect(r.marks).toEqual([]);
+  });
+
+  test('an `npm error path` line with no `Lifecycle script` line before it: RED, nothing is retried', () => {
+    const log = greenUpToUnit + allWorkspaces({ core: fail(['src/a.test.ts']) }) + `npm error path ${root}/packages/core\n`;
+    const r = exec({ root, rules: [firstRun(log, 1), ...rules] });
+    expect(r.last).toBe('VERDICT: RED (test:unit, unclassified)');
+    expect(r.records).toHaveLength(1);
+  });
+
+  test('a script npm declares failed that is not in the plan: RED, nothing is retried', () => {
+    const log = greenUpToUnit + allWorkspaces({ core: fail(['src/a.test.ts']) }) + lifecycle('test', 'core') + lifecycle('lint', 'core');
+    const r = exec({ root, rules: [firstRun(log, 1), ...rules] });
+    expect(r.last).toBe('VERDICT: RED (test:unit, unclassified)');
+    expect(r.records).toHaveLength(1);
   });
 });
 
@@ -528,6 +639,42 @@ describe('the plan refuses what it cannot follow', () => {
     expect(() => buildPlan(fixture({ 'test:unit': 'npm run nothere' }))).toThrow(/missing script nothere/);
   });
 
+  test('a workspace script that runs npm run itself', () => {
+    expect(() => buildPlan(fixture({}, { test: 'vitest run && npm run x' }))).toThrow(/nested npm run in workspace script @fx\/core:test/);
+  });
+
+  test('a Vitest command after an npm run in the same root script (its output would land in another section)', () => {
+    expect(() => buildPlan(fixture({ 'test:scripts': 'npm run legacy-demo:check && vitest run --config vitest.config.mjs' }))).toThrow(
+      /vitest after an npm run in script test:scripts/,
+    );
+  });
+
+  test('-ws is the same as --workspaces', () => {
+    const { leaves } = buildPlan(fixture({ 'test:unit': 'npm run test -ws --if-present && npm run test:scripts' }));
+    expect(leaves.filter((l) => l.vitest).map((l) => l.name)).toEqual([
+      'packages/core:test',
+      'packages/pro:test',
+      'tests/pro-engine-no-core:test',
+      'tests/react-18:test',
+      'test:scripts',
+    ]);
+  });
+
+  test('the banners are in the order npm prints them: a root script before the scripts it runs', () => {
+    const { units } = buildPlan(fixture({ typecheck: 'npm run typecheck --workspaces --if-present && tsc -p x.json' }, { typecheck: 'tsc' }));
+    expect(units.slice(0, 7).map((u) => u.id)).toEqual([
+      '|lint',
+      '|typecheck',
+      'packages/core|typecheck',
+      'packages/pro|typecheck',
+      'tests/pro-engine-no-core|typecheck',
+      'tests/react-18|typecheck',
+      '|build',
+    ]);
+    expect(units[1].key).toBe('|typecheck');
+    expect(units[2].key).toBe('@fx/core|typecheck');
+  });
+
   test('a plan that cannot be built is RED (unclassified), never GREEN', () => {
     const root = fixture({ 'test:unit': 'npm run test --workspaces --silent' });
     const r = exec({ root, rules: [firstRun(prefix + allWorkspaces({ core: fail(['src/a.test.ts']) }), 1)] });
@@ -581,6 +728,26 @@ describe('interruption', () => {
     expect(out.trim().split('\n').at(-1)).toBe('VERDICT: RED (interrupted)');
     await new Promise((r) => setTimeout(r, 200));
     for (const pid of pids) expect(alive(pid)).toBe(false);
+    // the tree was asked to stop with SIGTERM first (SIGKILL cannot be observed, so the stub records SIGTERM)
+    expect(readFileSync(join(ctx.work, 'signals'), 'utf8')).toBe('SIGTERM\n');
+  }, 20000);
+
+  test('a second, different signal does not change the exit code of the first one', async () => {
+    const ctx = run({ rules: [{ when: 'run check', hang: true, ignoreTerm: true }] });
+    const child = spawn('bash', [script], { env: ctx.env, stdio: ['ignore', 'pipe', 'ignore'] });
+    let out = '';
+    child.stdout.on('data', (d) => (out += d));
+    const exited = new Promise((resolve) => child.once('exit', (code) => resolve(code)));
+    const pidsFile = join(ctx.work, 'pids');
+    for (let i = 0; i < 100 && !existsSync(pidsFile); i += 1) await new Promise((r) => setTimeout(r, 50));
+    expect(existsSync(pidsFile)).toBe(true);
+    child.kill('SIGTERM');
+    await new Promise((r) => setTimeout(r, 300));
+    child.kill('SIGINT');
+    expect(await exited).toBe(143);
+    expect(out.trim().split('\n').at(-1)).toBe('VERDICT: RED (interrupted)');
+    // one SIGTERM to the tree, not one per signal received
+    expect(readFileSync(join(ctx.work, 'signals'), 'utf8')).toBe('SIGTERM\n');
   }, 20000);
 });
 
@@ -620,7 +787,8 @@ describe('pure helpers', () => {
   });
 
   test('buildPlan follows the real repository chain, including the workspaces', () => {
-    const { leaves } = buildPlan(join(import.meta.dirname, '..'));
+    const plan = buildPlan(join(import.meta.dirname, '..'));
+    const { leaves } = plan;
     const names = leaves.map((l) => l.name);
     expect(names.slice(0, 2)).toEqual(['lint', 'lint']);
     expect(names).toContain('legacy-demo:check');
@@ -628,9 +796,9 @@ describe('pure helpers', () => {
     expect(names).toContain('tests/pro-engine-no-core:test');
     expect(names.at(-1)).toBe('css-baseline');
     expect(leaves.filter((l) => l.vitest).length).toBeGreaterThanOrEqual(3);
-    expect(classify('', leaves)).toEqual({ kind: 'red', what: 'unclassified' });
+    expect(classify('', plan)).toEqual({ kind: 'red', what: 'unclassified' });
     // the banners of the real root package (no version): a lint failure seen in a real run
     const lint = '> check\n> npm run lint && npm run typecheck\n\n> lint\n> eslint . && node scripts/svg-check.mjs\n\n1 problem\n';
-    expect(classify(lint, leaves)).toEqual({ kind: 'red', what: 'lint' });
+    expect(classify(lint, plan)).toEqual({ kind: 'red', what: 'lint' });
   });
 });

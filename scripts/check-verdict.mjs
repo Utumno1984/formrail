@@ -95,23 +95,31 @@ export const isVitestRun = (cmd) => /^vitest\s+run(?:\s+[\w./=:@-]+)*$/.test(cmd
 
 /**
  * Reads the chain of `check` from package.json (and of every `npm run` it references, recursively) and returns the
- * leaves in execution order. A leaf is one command; `banner` is the npm lifecycle banner its output appears under
- * (null for the commands written directly in `check`, which npm does not announce).
+ * leaves in execution order. A leaf is one command; `script` is the npm script it belongs to and `banner` the npm
+ * lifecycle banner its output appears under (null for the commands written directly in `check`, whose banner comes
+ * before everything else). `units` are the banners npm prints, in the order it prints them: the banner of a root
+ * script comes before the banners of the scripts it runs, so this is not the order of the leaves.
  */
 export function buildPlan(root) {
   const rootPkg = readJson(join(root, 'package.json'));
   const leaves = [];
+  const units = [];
   const workspaces = () =>
     workspaceDirs(root, rootPkg.workspaces ?? []).map((dir) => ({ dir, pkg: readJson(join(dir, 'package.json')) }));
 
   // npm prints `> name@version script`, or just `> script` when the package has no name or no version.
   const bannerPkg = (pkg) => (pkg.name && pkg.version ? pkg.name : '');
+  const addUnit = (pkg, script, cwd) => {
+    const id = `${relative(root, cwd)}|${script}`;
+    if (!units.some((u) => u.id === id)) units.push({ id, key: `${bannerPkg(pkg)}|${script}` });
+  };
   const pushRaw = (cmd, pkg, script, cwd) => {
     const topLevel = script === 'check' && pkg === rootPkg;
     leaves.push({
       cmd,
       cwd,
       relCwd: relative(root, cwd),
+      script,
       unit: `${relative(root, cwd)}|${script}`,
       banner: topLevel ? null : { pkg: bannerPkg(pkg), script },
       name: topLevel ? commandName(cmd) : script,
@@ -121,17 +129,24 @@ export function buildPlan(root) {
 
   const expand = (cmd, script, depth) => {
     if (depth > 10) throw new Error('npm run chain too deep');
+    let ranNpm = false;
     for (const segment of splitChain(cmd)) {
       const run = parseNpmRun(segment);
       if (!run) {
+        // its output would be printed after the banners of that npm run, so it would be read as part of their section
+        if (ranNpm && isVitestRun(segment)) throw new Error(`vitest after an npm run in script ${script}: ${segment}`);
         pushRaw(segment, rootPkg, script, root);
-      } else if (run.workspaces) {
+        continue;
+      }
+      ranNpm = true;
+      if (run.workspaces) {
         for (const ws of workspaces()) {
           const body = ws.pkg.scripts?.[run.script];
           if (body === undefined) {
             if (run.ifPresent) continue;
             throw new Error(`workspace ${ws.pkg.name} has no script ${run.script}`);
           }
+          addUnit(ws.pkg, run.script, ws.dir);
           for (const part of splitChain(body)) {
             if (parseNpmRun(part)) throw new Error(`nested npm run in workspace script ${ws.pkg.name}:${run.script}`);
             pushRaw(part, ws.pkg, run.script, ws.dir);
@@ -142,6 +157,7 @@ export function buildPlan(root) {
       } else {
         const body = rootPkg.scripts?.[run.script];
         if (body === undefined) throw new Error(`missing script ${run.script}`);
+        addUnit(rootPkg, run.script, root);
         expand(body, run.script, depth + 1);
       }
     }
@@ -149,14 +165,14 @@ export function buildPlan(root) {
 
   expand(rootPkg.scripts?.check ?? '', 'check', 0);
   if (leaves.length === 0) throw new Error('the check chain has no commands');
-  return { rootName: rootPkg.name, leaves };
+  return { rootName: rootPkg.name, leaves, units };
 }
 
 /**
  * npm lifecycle banners -> the sections of the log in order, `{ key: 'pkg|script', text }`. A banner is two `> ` lines
  * in a row: `> name@version script` (or `> script` when the package has no name or version, as the monorepo root and
  * the `tests/*` workspaces) and then `> <the command>`. Packages without a version share a key, so the sections are
- * kept apart and matched to the plan by order, never merged.
+ * kept apart and matched to the plan in the order npm prints the banners, never merged.
  */
 export function parseSections(text) {
   const sections = [];
@@ -174,9 +190,25 @@ export function parseSections(text) {
   return sections;
 }
 
-/** Directories npm declares failed (`npm error path <dir>`, printed for a failed workspace script). */
-export function npmFailedPaths(text) {
-  return [...text.matchAll(/^npm error path (.+?)\s*$/gm)].map((m) => m[1]);
+/**
+ * The scripts npm declares failed, `{ script, path }`: for a failed workspace script npm prints
+ * `npm error Lifecycle script \`<script>\` failed with error:` and then `npm error path <dir>`. Returns null when the
+ * log has an `npm error path` line that does not follow a `Lifecycle script` line (a failure this script cannot name).
+ */
+export function npmFailures(text) {
+  const failures = [];
+  let script = null;
+  for (const line of text.split('\n')) {
+    const lifecycle = line.match(/^npm error Lifecycle script `([^`]+)` failed/);
+    const path = line.match(/^npm error path (.+?)\s*$/);
+    if (lifecycle) script = lifecycle[1];
+    else if (path) {
+      if (script === null) return null;
+      failures.push({ script, path: path[1] });
+      script = null;
+    }
+  }
+  return failures;
 }
 
 const samePath = (a, b) => {
@@ -188,16 +220,11 @@ const samePath = (a, b) => {
 };
 
 /**
- * Text of the section of every unit (a script of a package, in plan order), or undefined when it did not run.
- * Returns null when the log cannot be matched to the plan with certainty.
+ * Text of the section of every unit (a script of a package), or undefined when it did not run. Units that share a
+ * banner (packages without a version) are matched to the sections in the order npm prints them (`units`, from
+ * buildPlan). Returns null when the log cannot be matched to the plan with certainty.
  */
-function matchSections(sections, leaves) {
-  const units = [];
-  for (const leaf of leaves) {
-    if (leaf.banner && !units.some((u) => u.id === leaf.unit)) {
-      units.push({ id: leaf.unit, key: `${leaf.banner.pkg}|${leaf.banner.script}` });
-    }
-  }
+function matchSections(sections, units) {
   const byUnit = new Map();
   for (const key of new Set(units.map((u) => u.key))) {
     const mine = units.filter((u) => u.key === key);
@@ -229,27 +256,34 @@ export function parseVitest(text) {
 const red = (what) => ({ kind: 'red', what });
 
 /**
- * Classifies a failed first run. Returns `{ kind: 'red', what }` or `{ kind: 'retry', failed, pending }`:
- * `failed` are the Vitest leaves with the files to re-run in series, `pending` the leaves the first run never
- * reached (to run once, as they are, after the re-run).
+ * Classifies a failed first run against the plan of buildPlan. Returns `{ kind: 'red', what }` or
+ * `{ kind: 'retry', failed, pending, declared }`: `failed` are the Vitest leaves with the files to re-run in series,
+ * `pending` the leaves to run once, as they are, after the re-run: the ones the first run never reached and the
+ * `declared` ones, scripts npm reports failed whose section names no file to re-run.
  */
-export function classify(log, leaves) {
+export function classify(log, { leaves, units }) {
   const text = stripAnsi(log);
   const sections = parseSections(text);
   if (sections.length === 0) return red('unclassified');
   const unclassified = red(`${UNIT_STEP}, unclassified`);
-  const byUnit = matchSections(sections, leaves);
+  const byUnit = matchSections(sections, units);
   if (byUnit === null) return unclassified;
   const info = leaves.map((leaf) => {
     const section = leaf.banner ? byUnit.get(leaf.unit) : undefined;
     return { leaf, section, v: leaf.vitest && section !== undefined ? parseVitest(section) : null };
   });
-  const npmFailed = npmFailedPaths(text);
-  const declaredFailed = (i) => npmFailed.some((path) => samePath(path, i.leaf.cwd));
+  const npmFailed = npmFailures(text);
+  if (npmFailed === null) return unclassified;
+  // a script npm declares failed is one leaf group: that script of that package, never the other scripts of the package
+  const declares = (f, i) => f.script === i.leaf.script && samePath(f.path, i.leaf.cwd);
+  if (npmFailed.some((f) => !info.some((i) => declares(f, i)))) return unclassified;
+  const declaredFailed = (i) => npmFailed.some((f) => declares(f, i));
   const failing = (i) => i.v && (i.v.failedFiles.length > 0 || i.v.failedCount > 0 || i.v.hasErrors);
 
   if (!info.some(failing)) {
-    if (info.some(declaredFailed)) return unclassified;
+    const declared = info.filter(declaredFailed);
+    if (declared.some((i) => i.leaf.vitest)) return unclassified;
+    if (declared.length > 0) return red([...new Set(declared.map((i) => i.leaf.name))].join(', '));
     let last = -1;
     info.forEach((i, idx) => {
       if (i.section !== undefined) last = idx;
@@ -270,16 +304,12 @@ export function classify(log, leaves) {
   const first = info.findIndex((i) => i.v && i.v.failedFiles.length > 0);
   if (first === -1) return unclassified;
   const failed = info.filter((i) => i.v && i.v.failedFiles.length > 0).map((i) => ({ leaf: i.leaf, files: i.v.failedFiles }));
+  // npm says this script failed but the log gave no file to retry: run it whole, or the verdict is RED
+  const declared = info.filter((i) => declaredFailed(i) && !failed.some((f) => f.leaf === i.leaf)).map((i) => i.leaf);
   const pending = info
-    .filter(
-      (i, idx) =>
-        (i.leaf.vitest && i.section === undefined) ||
-        (!i.leaf.vitest && idx > first) ||
-        // npm says this workspace failed but the log gave no file to retry: run it whole, or the verdict is RED
-        (declaredFailed(i) && !failed.some((f) => f.leaf === i.leaf)),
-    )
+    .filter((i, idx) => (i.leaf.vitest && i.section === undefined) || (!i.leaf.vitest && idx > first) || declared.includes(i.leaf))
     .map((i) => i.leaf);
-  return { kind: 'retry', failed, pending };
+  return { kind: 'retry', failed, pending, declared };
 }
 
 const shown = (leaf, file) => (leaf.relCwd ? `${leaf.relCwd}/${file}` : file);
@@ -368,8 +398,7 @@ export async function main(env = process.env) {
 
   let outcome;
   try {
-    const { leaves } = buildPlan(root);
-    outcome = classify(lastOutput(before), leaves);
+    outcome = classify(lastOutput(before), buildPlan(root));
   } catch (error) {
     appendFileSync(logFile, `\ncheck-verdict: cannot classify the failure: ${error.message}\n`);
     return verdict('VERDICT: RED (unclassified)', 1);
@@ -394,7 +423,11 @@ export async function main(env = process.env) {
   }
 
   for (const leaf of outcome.pending) {
-    console.log(`check-verdict: running the step the first run did not reach: ${leaf.name}`);
+    console.log(
+      outcome.declared.includes(leaf)
+        ? `check-verdict: running again in full the step npm reported failed without a file to re-run: ${leaf.name}`
+        : `check-verdict: running the step the first run did not reach: ${leaf.name}`,
+    );
     const size = logSize();
     const result = leaf.vitest
       ? await run('npm', ['exec', '--', ...leaf.cmd.split(/\s+/)], leaf.cwd, `remaining step ${leaf.name}`)
