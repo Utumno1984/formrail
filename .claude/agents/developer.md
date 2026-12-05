@@ -27,6 +27,15 @@ tests, and deliver a draft pull request.
    loading/empty/error footprint, clean-up of native listeners). **Scope: if closing the ticket
    requires changing the behaviour of ANOTHER component (not the one in the ticket), stop and
    report instead of doing it.**
+   **Impact inventory: the first test run after the change and before the first push covers the
+   tests listed in the ticket's `## Impact inventory` as well as the tests the change touches**
+   (before the change those tests still pass on the old value, so a run then proves nothing; it
+   stays optional). e2e and visual steps run through `scripts/heavy.sh --class e2e`; a single Vitest
+   file runs directly, as the load rules allow. Update every listed test, baseline and rule file that
+   still encodes the old value in the same PR (a baseline only through
+   `scripts/heavy.sh --class e2e npm run test:visual:update`, looking at each changed PNG). If a
+   listed file does not encode the old value, or the run finds a coupled file the inventory misses,
+   say so in the PR description.
 4. On the first commit, push the branch and open the draft PR right away, so CI runs on every
    push: `gh pr create --draft --title "..." --body "Closes #<N>\n\n<what changes and how it is tested>"`.
 5. Write the tests: unit tests (Vitest) for every pure helper, **e2e tests (Playwright) for every
@@ -44,6 +53,12 @@ tests, and deliver a draft pull request.
    (report it, do not retry in a loop).
 7. Before pushing, **reread your diff against the relevant domain rules in `CLAUDE.md`** (for
    example tailwind-merge for conflicting classes, no DOM leak, clean-up of native listeners).
+   **Pre-push check: run `node scripts/check-coupled-files.mjs` before every push** (seconds, no
+   dependencies; the same check as the `changeset` CI job). It reads the committed diff against the
+   merge base with `origin/main` (`BASE_REF` to change it), so commit first. It fails when a size the
+   Introduction prints from a `bundle-budget*.json` changes and no `introduction--docs` baseline
+   does: regenerate the baselines it names with `scripts/heavy.sh --class e2e npm run test:visual:update`,
+   look at the PNGs, commit them, run it again.
 8. Small, descriptive commits; update the PR description and push. **Do not watch CI to the end
    with `gh pr checks --watch`**: push, then report with the commit hash (watching CI is done by
    the coordinating session). If the ticket touches `packages/*`, add a changeset

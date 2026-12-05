@@ -103,6 +103,13 @@ jobs:
         env:
           BASE_REF: origin/${{ github.base_ref }}
         run: node scripts/check-changeset.mjs
+      # A size the Introduction prints (bundle-budget*.json) changes only with the introduction--docs baselines (#885).
+      # Same merge-base diff, no dependencies; it also runs when the changeset step failed, so both reports show.
+      - name: Check coupled files
+        if: ${{ !cancelled() }}
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
+        run: node scripts/check-coupled-files.mjs
 
   bundle:
     name: bundle

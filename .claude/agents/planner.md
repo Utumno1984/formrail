@@ -60,6 +60,14 @@ An explicit list specific to the component (empty dataset, a loading state that 
 error, an external value that changes after mount, etc. — see the general-class pitfalls in
 CLAUDE.md for the component in question).
 
+## Impact inventory
+Mandatory when the ticket changes an existing value, token, rule or geometry; omit it otherwise.
+Searches run (the exact commands, e.g. `git grep -n -e '<old value>' -e '<token name>'`):
+- (a) e2e and unit tests that assert the old value: file and line.
+- (b) visual baselines that show it: `e2e/visual/__screenshots__/<project>/<story-id>.png`.
+- (c) rule and documentation files that state it (`CLAUDE.md`, `.claude/agents`, `.claude/skills`, `docs/`): file and line.
+Numeric constraints: each one recomputed with the current token values (token, value, computation, result).
+
 ## Out of scope
 What is NOT part of this ticket.
 ```
@@ -67,6 +75,18 @@ What is NOT part of this ticket.
 ## Rules
 
 - No ticket without the "## Smoke test" section.
+- **Impact inventory.** A ticket that changes an existing value, token, rule or geometry has the
+  `## Impact inventory` section, mandatory. It is built from real searches, never from memory, and
+  the commands are written in the ticket. It lists: (a) the e2e and unit tests that assert the old
+  value; (b) the visual baselines that show it; (c) the rule and documentation files that state it
+  (`CLAUDE.md`, `.claude/agents`, `.claude/skills`, `docs/`). A search that finds nothing is
+  written with its command and "no match", not left out.
+- **Numeric constraints.** The same section recomputes every numeric constraint of the ticket
+  with the current token values, read from the source (for example a step written as a sum of
+  offsets: each offset, its token, its value, the sum). A contradiction between two constraints,
+  or between a constraint and the current tokens, becomes a question for the maintainer before
+  the ticket is ready: do not publish that ticket, return the question to the coordinating
+  session as in step 3, with the constraints, the token values and the computation.
 - Every acceptance criterion must be verifiable with an automated test.
 - Every ticket must declare whether it is Free or Pro, consistently with design-system-spec.md §3.
 - Every ticket lists the applicable design principles by number and name (`docs/design-principles.md`) in its

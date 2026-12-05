@@ -304,3 +304,80 @@ describe('the second rejection by review for missing tests only (CLAUDE.md step 
     expect(agent('developer')).toContain(phrase);
   });
 });
+
+describe('impact inventory and coupled files (#885)', () => {
+  test.each([
+    '## Impact inventory',
+    'Mandatory when the ticket changes an existing value, token, rule or geometry; omit it otherwise.',
+    'Searches run (the exact commands,',
+    '(a) e2e and unit tests that assert the old value: file and line.',
+    '(b) visual baselines that show it:',
+    '(c) rule and documentation files that state it (`CLAUDE.md`, `.claude/agents`, `.claude/skills`, `docs/`): file and line.',
+    'Numeric constraints: each one recomputed with the current token values (token, value, computation, result).',
+    '**Impact inventory.** A ticket that changes an existing value, token, rule or geometry has the `## Impact inventory` section, mandatory.',
+    'It is built from real searches, never from memory, and the commands are written in the ticket.',
+    'It lists: (a) the e2e and unit tests that assert the old value; (b) the visual baselines that show it; (c) the rule and documentation files that state it (`CLAUDE.md`, `.claude/agents`, `.claude/skills`, `docs/`).',
+    'A search that finds nothing is written with its command and "no match", not left out.',
+    '**Numeric constraints.** The same section recomputes every numeric constraint of the ticket with the current token values, read from the source',
+    'A contradiction between two constraints, or between a constraint and the current tokens, becomes a question for the maintainer before the ticket is ready:',
+    'do not publish that ticket, return the question to the coordinating session as in step 3, with the constraints, the token values and the computation.',
+  ])('planner.md states the impact inventory rule: %s', (fragment) => {
+    expect(agent('planner')).toContain(fragment);
+  });
+
+  test('planner.md puts the impact inventory section inside the ticket format', () => {
+    const text = agent('planner');
+    const format = text.indexOf('## Ticket format');
+    const section = text.indexOf('## Impact inventory Mandatory when');
+    const end = text.indexOf('## Out of scope');
+    expect(format).toBeGreaterThan(-1);
+    expect(section).toBeGreaterThan(format);
+    expect(end).toBeGreaterThan(section);
+  });
+
+  test.each([
+    "**Impact inventory: the first test run after the change and before the first push covers the tests listed in the ticket's `## Impact inventory` as well as the tests the change touches**",
+    '(before the change those tests still pass on the old value, so a run then proves nothing; it stays optional).',
+    'e2e and visual steps run through `scripts/heavy.sh --class e2e`; a single Vitest file runs directly, as the load rules allow.',
+    'Update every listed test, baseline and rule file that still encodes the old value in the same PR',
+    '(a baseline only through `scripts/heavy.sh --class e2e npm run test:visual:update`, looking at each changed PNG).',
+    'If a listed file does not encode the old value, or the run finds a coupled file the inventory misses, say so in the PR description.',
+  ])('developer.md runs the impact inventory tests first: %s', (fragment) => {
+    expect(agent('developer')).toContain(fragment);
+  });
+
+  test('developer.md runs the impact inventory tests after the change and before the first push', () => {
+    const text = agent('developer');
+    const setup = text.indexOf('standard first step in a worktree is running `scripts/worktree-setup.sh`');
+    const implement = text.indexOf('3. Implement the minimum');
+    const inventory = text.indexOf('**Impact inventory: the first test run after the change and before the first push');
+    const firstPush = text.indexOf('4. On the first commit, push the branch and open the draft PR right away');
+    expect(setup).toBeGreaterThan(-1);
+    expect(implement).toBeGreaterThan(setup);
+    expect(inventory).toBeGreaterThan(implement);
+    expect(firstPush).toBeGreaterThan(inventory);
+    expect(text).not.toContain('Impact inventory: after the worktree setup');
+  });
+
+  test.each([
+    '**Pre-push check: run `node scripts/check-coupled-files.mjs` before every push**',
+    'the same check as the `changeset` CI job',
+    'It reads the committed diff against the merge base with `origin/main` (`BASE_REF` to change it), so commit first.',
+    'It fails when a size the Introduction prints from a `bundle-budget*.json` changes and no `introduction--docs` baseline does:',
+    'regenerate the baselines it names with `scripts/heavy.sh --class e2e npm run test:visual:update`, look at the PNGs, commit them, run it again.',
+  ])('developer.md documents the coupled-files pre-push check: %s', (fragment) => {
+    expect(agent('developer')).toContain(fragment);
+  });
+
+  test('the coupled-files check runs in the existing changeset CI job, after the changeset check', () => {
+    const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
+    const job = ci.slice(ci.indexOf('\n  changeset:\n'), ci.indexOf('\n  bundle:\n'));
+    expect(job).toContain('    name: changeset\n');
+    expect(job).toContain('run: node scripts/check-changeset.mjs');
+    expect(job.indexOf('run: node scripts/check-coupled-files.mjs')).toBeGreaterThan(job.indexOf('run: node scripts/check-changeset.mjs'));
+    expect(job).toContain(
+      '      - name: Check coupled files\n        if: ${{ !cancelled() }}\n        env:\n          BASE_REF: origin/${{ github.base_ref }}\n        run: node scripts/check-coupled-files.mjs\n',
+    );
+    expect(ci.match(/check-coupled-files\.mjs/g)).toHaveLength(1);
+  });
+});
