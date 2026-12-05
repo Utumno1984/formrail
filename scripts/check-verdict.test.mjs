@@ -567,8 +567,12 @@ describe('npm declares a workspace script failed: only that script, never the ot
     expect(r.marks).toEqual([]);
   });
 
-  test('an `npm error path` line with no `Lifecycle script` line before it: RED, nothing is retried', () => {
-    const log = greenUpToUnit + allWorkspaces({ core: fail(['src/a.test.ts']) }) + `npm error path ${root}/packages/core\n`;
+  test.each([
+    ['alone', ''],
+    ['after the block of another failure', 'core'],
+  ])('an `npm error path` line with no `Lifecycle script` line right before it (%s): RED, nothing is retried', (_name, before) => {
+    const failures = { core: fail(['src/a.test.ts']), 'react-18': fail(['src/a.test.ts']) };
+    const log = greenUpToUnit + allWorkspaces(failures) + (before ? lifecycle('test', before) : '') + `npm error path ${root}/tests/react-18\n`;
     const r = exec({ root, rules: [firstRun(log, 1), ...rules] });
     expect(r.last).toBe('VERDICT: RED (test:unit, unclassified)');
     expect(r.records).toHaveLength(1);

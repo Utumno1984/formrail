@@ -192,8 +192,8 @@ export function parseSections(text) {
 
 /**
  * The scripts npm declares failed, `{ script, path }`: for a failed workspace script npm prints
- * `npm error Lifecycle script \`<script>\` failed with error:` and then `npm error path <dir>`. Returns null when the
- * log has an `npm error path` line that does not follow a `Lifecycle script` line (a failure this script cannot name).
+ * `npm error Lifecycle script \`<script>\` failed with error:` and then `npm error path <dir>`. An `npm error path`
+ * line that does not follow a `Lifecycle script` line has `script: null`: it names no script of the plan.
  */
 export function npmFailures(text) {
   const failures = [];
@@ -203,7 +203,6 @@ export function npmFailures(text) {
     const path = line.match(/^npm error path (.+?)\s*$/);
     if (lifecycle) script = lifecycle[1];
     else if (path) {
-      if (script === null) return null;
       failures.push({ script, path: path[1] });
       script = null;
     }
@@ -273,9 +272,9 @@ export function classify(log, { leaves, units }) {
     return { leaf, section, v: leaf.vitest && section !== undefined ? parseVitest(section) : null };
   });
   const npmFailed = npmFailures(text);
-  if (npmFailed === null) return unclassified;
-  // a script npm declares failed is one leaf group: that script of that package, never the other scripts of the package
+  // a script npm declares failed is that script of that package, never the other scripts of the package
   const declares = (f, i) => f.script === i.leaf.script && samePath(f.path, i.leaf.cwd);
+  // a failure npm declares that is not a script of the plan (or names no script) cannot be classified
   if (npmFailed.some((f) => !info.some((i) => declares(f, i)))) return unclassified;
   const declaredFailed = (i) => npmFailed.some((f) => declares(f, i));
   const failing = (i) => i.v && (i.v.failedFiles.length > 0 || i.v.failedCount > 0 || i.v.hasErrors);
