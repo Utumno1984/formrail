@@ -174,3 +174,40 @@ describe('scripts', () => {
     expect(read(file)).toContain('npm ci --prefer-offline');
   });
 });
+
+describe('the second rejection by review for missing tests only (CLAUDE.md step 2.5)', () => {
+  const claude = read(join(root, 'CLAUDE.md'));
+  const skill = read(join(root, '.claude', 'skills', 'multi-agent-workflow.md'));
+
+  test('CLAUDE.md closes a second rejection made only of missing tests without stopping', () => {
+    expect(claude).toContain('**Exception (maintainer decision, 2026-12-05)**');
+    expect(claude).toContain('ALL three conditions hold');
+    expect(claude).toContain('EVERY blocking point is a missing test');
+    expect(claude).toContain('re-applies every mutation the adversarial-reviewer reported (apply it, run the test, restore)');
+    expect(claude).toContain('(mutation → test that kills it)');
+    expect(claude).toContain('without asking the maintainer and without a further adversarial-reviewer round');
+  });
+
+  test('CLAUDE.md still stops for a behaviour defect, a product or design decision or a security doubt', () => {
+    expect(claude).toContain(
+      'If even one blocking point is a behaviour defect, a product or design decision, or a security doubt, stop and ask the maintainer',
+    );
+    expect(claude).toContain("The tester's limit and the counting rules below are unchanged");
+  });
+
+  test('the multi-agent-workflow skill states the same exception and points to CLAUDE.md step 2.5', () => {
+    expect(skill).toContain('Exception (maintainer decision, 2026-12-05)');
+    expect(skill).toContain('EVERY blocking point is a missing test');
+    expect(skill).toContain('re-applies every reported mutation and confirms each is killed');
+    expect(skill).toContain(
+      'If any blocking point is a behaviour defect, a product or design decision, or a security doubt, stop and ask the maintainer',
+    );
+    expect(skill).toContain("The tester's limit is unchanged; see `CLAUDE.md`, step 2.5");
+  });
+
+  test('CLAUDE.md and developer.md say the verdict script also re-runs a workspace script npm reports failed without a file', () => {
+    const phrase = '(and, once, a workspace test script npm reports failed without naming a file)';
+    expect(claude).toContain(phrase);
+    expect(agent('developer')).toContain(phrase);
+  });
+});

@@ -58,7 +58,17 @@ For every request, follow the pipeline without skipping steps:
       with the complete list and restart from step 2 (CI). **Limit (maintainer decision,
       2026-11-12)**: after **2 rejections by the adversarial-reviewer**, or after **2 rejections
       by the tester**, on the same ticket, stop and ask the maintainer; work resumes only on
-      their instruction. How to count:
+      their instruction. **Exception (maintainer decision, 2026-12-05)**: on the second rejection
+      by the adversarial-reviewer, when ALL three conditions hold (it is the second rejection; the
+      adversarial-reviewer states that the behaviour is correct; EVERY blocking point is a missing
+      test, i.e. a surviving mutation or an uncovered case), the pipeline does not stop: the
+      developer adds the tests; the session that merges re-applies every mutation the
+      adversarial-reviewer reported (apply it, run the test, restore) and checks that each one is
+      now killed by a test; it writes the result in a PR comment (mutation → test that kills it);
+      and it merges when CI is green, without asking the maintainer and without a further
+      adversarial-reviewer round. If even one blocking point is a behaviour defect, a product or
+      design decision, or a security doubt, stop and ask the maintainer, as above. The tester's
+      limit and the counting rules below are unchanged. How to count:
       - the two counts are separate (2 for the adversarial reviewer, 2 for the tester) and are
         not added together;
       - rejections are counted, not returns to the developer: it is an objective measure;
@@ -134,7 +144,8 @@ rigid rules:
     baselines to generate, through `scripts/heavy.sh`, shutting the containers down at the end; the
     visual comparison itself stays in CI. This does not relax `npm run check`, which stays
     mandatory before every commit, run as `scripts/heavy.sh --class build scripts/check-verdict.sh`:
-    it runs `npm run check` unchanged, re-runs only the failed unit test files once in series, and
+    it runs `npm run check` unchanged, re-runs only the failed unit test files once in series (and,
+    once, a workspace test script npm reports failed without naming a file), and
     ends with one line, `VERDICT: GREEN`, `VERDICT: GREEN-AFTER-SERIAL (<files>)` or
     `VERDICT: RED (<step or file>)`. Report the `VERDICT:` line verbatim, read the script's exit
     code (0 only for the first two), never pipe the command through `tail`, `head` or `grep`; no

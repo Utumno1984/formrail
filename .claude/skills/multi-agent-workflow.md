@@ -22,6 +22,13 @@ counts when it comes from a round restricted to the points of the previous round
 the problem found is new (not one of the points already approved). The details are in
 `CLAUDE.md`, step 2.5.
 
+Exception (maintainer decision, 2026-12-05): on the second rejection by the adversarial-reviewer,
+when the reviewer confirms the behaviour is correct and EVERY blocking point is a missing test, the
+pipeline does not stop: the developer adds the tests, the merging session re-applies every reported
+mutation and confirms each is killed, comments the result on the PR and merges on green CI. If any
+blocking point is a behaviour defect, a product or design decision, or a security doubt, stop and
+ask the maintainer. The tester's limit is unchanged; see `CLAUDE.md`, step 2.5.
+
 ## The adversarial reviewer must REALLY be invoked
 
 The easiest way to cheat, even unintentionally: declaring "adversarial reviewer: APPROVED" after
