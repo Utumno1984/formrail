@@ -19,7 +19,8 @@ export const CONTROL_INVALID = 'aria-invalid:border-rop-error';
 // makes the MARGIN box fill the container, so it holds whatever the box-sizing (the UA's `border-box` on a
 // `<button>` or an `<input type="search">`, or a host app's reset) and whatever the padding (a consumer `pe-9`).
 // Where the control fits, it is the same as before, so nothing moves inside a `Field` or anywhere it was not too
-// wide. A `calc(100% - padding - border)` cap was not used: it is right only for a content-box control with
+// wide. Being the margin box's size, it follows the margins: a negative margin (`-mx-2`) widens it by that much, as
+// it widens a block box. A `calc(100% - padding - border)` cap was not used: it is right only for a content-box control with
 // exactly that padding, and makes every border-box one narrower than its container.
 // How: the value lives in `--rop-fill-max-w`, set only under `@supports` of that same value (progressive
 // enhancement, spec 1.13.6); without support the fallback is the old `100%`. A single `max-w-*` class, so a

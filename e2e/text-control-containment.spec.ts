@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { expectFocusRingVisible } from './helpers/geometry';
 import { expectPlayToPass } from './helpers/story';
+import { removeSupportsRules } from './helpers/supports';
 
 // The border box of every text-like control stays inside its container (#909). The library ships no
 // preflight (boxes are content-box), so `max-width: 100%` alone left a control wider than a narrow container
@@ -39,7 +40,7 @@ async function crossings(page: Page, width: number): Promise<string[]> {
       for (const box of column.querySelectorAll<HTMLElement>(boxes)) {
         const r = box.getBoundingClientRect();
         if (r.right > edge.right + 0.5 || r.left < edge.left - 0.5) {
-          const name = box.getAttribute('aria-label') ?? box.closest('label')?.textContent ?? box.tagName;
+          const name = box.getAttribute('aria-label') ?? box.closest('label')?.textContent ?? (box.textContent?.trim() || box.tagName);
           out.push(`${name}: [${r.left.toFixed(1)}, ${r.right.toFixed(1)}] outside [${edge.left}, ${edge.right}]`);
         }
       }
@@ -133,6 +134,34 @@ test.describe('the cap holds whatever the box-sizing and the padding', () => {
     });
     expect(await crossings(page, 120)).toEqual([]);
   });
+});
+
+// Progressive-enhancement rule (design-system-spec §1.13.6): an engine without `stretch` nor its prefixed names
+// drops the `@supports (max-width: ...)` blocks, and the cap is the `100%` fallback, the value before #909. Every
+// engine in CI has `stretch`, so the fallback is run here by removing those blocks from the live stylesheets.
+test.describe('without stretch support (the fallback)', () => {
+  for (const viewportWidth of [375, 1280]) {
+    test(`at ${viewportWidth}px the cap is 100%, a Field control keeps the column width and the heights stay 36 / 32`, async ({ page }) => {
+      await page.setViewportSize({ width: viewportWidth, height: 800 });
+      await expectPlayToPass(page, STORY);
+      expect(await removeSupportsRules(page, 'max-width'), 'the @supports (max-width: ...) rules were found and removed').toBe(3);
+      const caps = await page.evaluate(() =>
+        Array.from(document.querySelectorAll<HTMLElement>('[class*="--rop-fill-max-w"]')).map((el) => getComputedStyle(el).maxWidth),
+      );
+      expect(caps.length).toBeGreaterThan(0);
+      expect(new Set(caps)).toEqual(new Set(['100%']));
+      for (const width of WIDTHS) {
+        const { column, controls } = await fieldWidths(page, width);
+        expect(Object.keys(controls)).toHaveLength(7);
+        for (const [label, w] of Object.entries(controls)) expect(Math.abs(w - column), `${label} in ${width}px`).toBeLessThanOrEqual(0.5);
+      }
+      const column = page.getByTestId('column-320');
+      const height = async (label: string) => (await column.getByLabel(label, { exact: true }).boundingBox())!.height;
+      expect(await height('Input')).toBe(36);
+      expect(await height('Input sm')).toBe(32);
+      expect((await column.getByRole('textbox', { name: 'Field Input' }).boundingBox())!.height).toBe(36);
+    });
+  }
 });
 
 test.describe('geometry that must not move', () => {
