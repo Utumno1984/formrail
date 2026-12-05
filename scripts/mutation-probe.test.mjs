@@ -4,12 +4,17 @@
 // left as it was: most cases check the bytes on disk and `git status --porcelain` after the run.
 import { spawn, spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterAll, afterEach, describe, expect, test } from 'vitest';
 import {
+  acquireLock,
+  breakStaleLock,
   DEFAULT_TIMEOUT_SECONDS,
+  LOCK_ATTEMPTS,
+  main,
   EXIT,
   codeSpan,
   lineOf,
@@ -149,6 +154,7 @@ async function deadWithin(pid, limitMs) {
  * and blocks (synchronously, without using the CPU). Both files are excluded from git status in every fixture.
  */
 const HANG = `require('node:fs').writeFileSync(__dirname + '/hang.pid', process.pid + ' ' + require('node:child_process').spawn('sleep', ['60'], { stdio: 'ignore' }).pid); require('node:fs').renameSync(__dirname + '/hang.pid', __dirname + '/hang.marker'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);`;
+const readdirLeftovers = (dir) => readdirSync(dir).sort();
 const hangPids = (fx) => fx.read('hang.marker').toString().split(' ').map(Number);
 
 describe('pure helpers', () => {
@@ -455,7 +461,49 @@ describe('unusable input: exit 2', () => {
     const r = probe(fx, ['--help']);
     expect(r.code).toBe(0);
     expect(r.stdout).toContain('Exit codes: 0 every valid mutation killed, 1 at least one survived, 2 unusable input or red baseline, 3 restore failure.');
+    expect(r.stdout).toContain('130 / 143 / 129 interrupted by SIGINT / SIGTERM / SIGHUP after restoring (3 if the restore failed).');
   });
+
+  test(
+    'an unexpected error during the run (a corrupt git index) exits 2, never 1',
+    () => {
+      const fx = repo();
+      writeFileSync(join(fx.dir, '.git', 'index'), 'not an index');
+      const r = probeSpec(fx, [m('a < b', 'a > b')]);
+      expect(r.code, r.all).toBe(EXIT.UNUSABLE);
+      expect(r.stderr).toContain('mutation-probe: unexpected error: git status failed');
+      expect(fx.read('m.cjs').toString()).toBe(MODULE);
+    },
+    SLOW,
+  );
+
+  test(
+    'an unexpected error while a mutation is still applied exits 3',
+    async () => {
+      const fx = repo({ 't.cjs': `if (require('node:fs').readFileSync(__dirname + '/m.cjs', 'utf8').includes('a > b')) require('node:fs').writeFileSync(__dirname + '/m.cjs', 'saved\\n');\n${TEST}` });
+      const specFile = join(fx.dir, '..', `${fx.dir.split('/').pop()}.spec.json`);
+      writeFileSync(specFile, JSON.stringify([m('a < b', 'a > b')]));
+      const lines = [];
+      // The report of the refused restore cannot be written (a closed pipe, say): the error escapes the run.
+      const err = (line) => {
+        if (line.includes('RESTORE FAILED')) throw new Error('write EPIPE');
+        lines.push(line);
+      };
+      expect(await main(['--spec', specFile], { cwd: fx.dir, io: { out: () => {}, err } })).toBe(EXIT.RESTORE_FAILURE);
+      expect(lines.at(-1)).toBe(`mutation-probe: unexpected error: write EPIPE (a mutation may still be applied; journal in ${fx.gitPath('mutation-probe/journal.json')})`);
+      expect(fx.read('m.cjs').toString()).toBe('saved\n');
+    },
+    SLOW,
+  );
+
+  test('a lock that cannot be created (the state directory is a file) exits 2, never 1', () => {
+    const fx = repo();
+    writeFileSync(fx.gitPath('mutation-probe'), 'not a directory');
+    const r = probeSpec(fx, [m('a < b', 'a > b')]);
+    expect(r.code, r.all).toBe(EXIT.UNUSABLE);
+    expect(r.stderr).toContain(`mutation-probe: cannot take the lock ${join(fx.gitPath('mutation-probe'), 'lock')}:`);
+    expect(fx.read('m.cjs').toString()).toBe(MODULE);
+  }, SLOW);
 
   test(
     'a red baseline stops the probe before any mutation',
@@ -465,6 +513,22 @@ describe('unusable input: exit 2', () => {
       expect(r.code, r.all).toBe(EXIT.UNUSABLE);
       expect(r.stderr).toContain('the baseline run of t.cjs fails (exit 1) before any mutation');
       expect(r.stderr).toContain('Nothing was mutated.');
+      expect(r.stdout).not.toContain('| file:line |');
+      expect(fx.read('runs.log').toString()).toBe(`${MODULE}---\n`);
+      expect(fx.read('m.cjs').toString()).toBe(MODULE);
+    },
+    SLOW,
+  );
+
+  test(
+    'the baseline runs once per distinct test command: a red test on the same file as a green one stops the probe',
+    () => {
+      const record = "require('node:fs').appendFileSync(__dirname + '/runs.log', require('node:fs').readFileSync(__dirname + '/m.cjs', 'utf8') + '---\\n');\n";
+      const fx = repo({ 'red.cjs': `${record}process.exit(1);\n`, '.gitignore': 'runs.log\n' });
+      // The red test comes first: a baseline keyed by the mutated file would run only the last (green) test.
+      const r = probeSpec(fx, [m('a < b', 'a > b', { test: 'red.cjs' }), m('a < b', 'a > b')]);
+      expect(r.code, r.all).toBe(EXIT.UNUSABLE);
+      expect(r.stderr).toContain('the baseline run of red.cjs fails (exit 1) before any mutation');
       expect(r.stdout).not.toContain('| file:line |');
       expect(fx.read('runs.log').toString()).toBe(`${MODULE}---\n`);
       expect(fx.read('m.cjs').toString()).toBe(MODULE);
@@ -598,6 +662,63 @@ describe('the file is always restored', () => {
     },
     SLOW,
   );
+
+  test(
+    'a file saved by another process during the run is not overwritten: exit 3, journal and original kept',
+    () => {
+      const saved = 'saved by another process during the run\n';
+      const fx = repo({ 't.cjs': `if (require('node:fs').readFileSync(__dirname + '/m.cjs', 'utf8').includes('a > b')) require('node:fs').writeFileSync(__dirname + '/m.cjs', ${JSON.stringify(saved)});\n${TEST}` });
+      const paths = statePaths(fx.gitPath('mutation-probe'));
+      const r = probeSpec(fx, [m('a < b', 'a > b'), m('a < b;', 'a <= b;')]);
+      expect(r.code, r.all).toBe(EXIT.RESTORE_FAILURE);
+      expect(r.stderr).toContain(`RESTORE FAILED on m.cjs:2: ${join(fx.dir, 'm.cjs')} was changed during the run (it is neither the original nor the mutated content): not overwritten.`);
+      expect(r.stderr).toContain(`The original bytes are in ${paths.original}`);
+      expect(r.stdout).toContain('working tree: CHANGED');
+      expect(r.stdout).not.toContain('working tree: unchanged');
+      expect(fx.read('m.cjs').toString()).toBe(saved);
+      expect(existsSync(paths.journal)).toBe(true);
+      expect(readFileSync(paths.original, 'utf8')).toBe(MODULE);
+      expect(existsSync(paths.lock)).toBe(false);
+    },
+    SLOW,
+  );
+
+  test(
+    'SIGINT after another process saved the mutated file: not overwritten, exit 3, journal kept',
+    async () => {
+      const fx = repo();
+      const paths = statePaths(fx.gitPath('mutation-probe'));
+      const run = startProbe(fx, [m('module.exports', `${HANG}\nmodule.exports`)], 'hang.marker');
+      await run.ready;
+      fx.write('m.cjs', 'saved during the run\n');
+      run.child.kill('SIGINT');
+      const end = await run.exited;
+      expect(end.code, end.output()).toBe(EXIT.RESTORE_FAILURE);
+      expect(end.output()).toContain('interrupted by SIGINT; RESTORE FAILED:');
+      expect(end.output()).toContain('was changed during the run (it is neither the original nor the mutated content): not overwritten');
+      expect(end.output()).not.toContain('working tree: unchanged');
+      expect(fx.read('m.cjs').toString()).toBe('saved during the run\n');
+      expect(existsSync(paths.journal)).toBe(true);
+      expect(readFileSync(paths.original, 'utf8')).toBe(MODULE);
+    },
+    SLOW,
+  );
+
+  test('probeMutation: a file deleted during the run is not recreated, a file already back to the original is left as it is', async () => {
+    const fx = repo();
+    const file = join(fx.dir, 'm.cjs');
+    const paths = statePaths(fx.gitPath('mutation-probe'));
+    const ctx = { repoRoot: fx.dir, paths, active: null, track: {}, timeoutMs: 1000, startHashes: new Map([[file, sha256(Buffer.from(MODULE))]]) };
+    const result = { code: 1, signal: null, timedOut: false, output: '' };
+    const putBack = async () => (writeFileSync(file, MODULE), result);
+    expect(await probeMutation({ file, find: 'a < b', replace: 'a > b', runner: {} }, ctx, putBack)).toBe(result);
+    expect(existsSync(paths.journal)).toBe(false);
+    expect(ctx.active).toBe(null);
+    const remove = async () => (rmSync(file), result);
+    await expect(probeMutation({ file, find: 'a < b', replace: 'a > b', runner: {} }, ctx, remove)).rejects.toThrow('not overwritten');
+    expect(existsSync(file)).toBe(false);
+    expect(existsSync(paths.journal)).toBe(true);
+  });
 
   test(
     'a dirty file changed again by the run keeps the same git status line: the hash comparison reports it, exit 3',
@@ -877,7 +998,28 @@ describe('the journal of a run killed with SIGKILL', () => {
     expect(existsSync(paths.journal)).toBe(false);
     expect(existsSync(paths.original)).toBe(false);
     expect(fx.read('m.cjs').toString()).toBe(MODULE);
-  });
+    // The probe says so on stderr before anything else, then proceeds.
+    writeJournal(paths, join(fx.dir, 'm.cjs'), Buffer.from(MODULE), Buffer.from('mutated'));
+    const r = probeSpec(fx, [m('a < b', 'a > b')]);
+    expect(r.code, r.all).toBe(EXIT.ALL_KILLED);
+    expect(r.stderr.split('\n')[0]).toBe(`mutation-probe: journal of an interrupted run found: ${join(fx.dir, 'm.cjs')} was already intact, journal removed`);
+    expect(existsSync(paths.journal)).toBe(false);
+  }, SLOW);
+
+  test('a journal whose file was deleted after the crash: reported, not recreated, journal kept, exit 3', () => {
+    const fx = repo({ 'o.cjs': 'module.exports = 1;\n' });
+    const file = join(fx.dir, 'm.cjs');
+    const paths = statePaths(fx.gitPath('mutation-probe'));
+    writeJournal(paths, file, Buffer.from(MODULE), Buffer.from(MODULE.replace('a < b', 'a > b')));
+    rmSync(file);
+    const r = probeSpec(fx, [m('= 1', '= 2', { file: 'o.cjs' })]);
+    expect(r.code, r.all).toBe(EXIT.RESTORE_FAILURE);
+    expect(r.stderr).toContain(`${file} was changed since the mutation (it is neither the original nor the mutated content): not overwritten`);
+    expect(existsSync(file)).toBe(false);
+    expect(existsSync(paths.journal)).toBe(true);
+    expect(readFileSync(paths.original, 'utf8')).toBe(MODULE);
+    expect(fx.read('o.cjs').toString()).toBe('module.exports = 1;\n');
+  }, SLOW);
 
   test('a journal whose original copy does not match its hash is refused', () => {
     const fx = repo();
@@ -1002,4 +1144,173 @@ describe('the journal of a run killed with SIGKILL', () => {
     },
     SLOW,
   );
+});
+
+// A child that takes the lock of `dir` when its stdin says "go". `stale`: one attempt, then it holds the lock until its
+// stdin ends. `churn`: <iterations> take/release cycles; inside each it creates `inside` exclusively, so two holders at
+// once show up as OVERLAP.
+const LOCK_CHILD = `import { acquireLock, releaseLock, statePaths } from ${JSON.stringify(pathToFileURL(script).href)};
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const [dir, mode, iterations] = process.argv.slice(2);
+const paths = statePaths(dir);
+const busy = 'another mutation probe is running in this worktree';
+process.stdin.once('data', () => {
+  if (mode === 'stale') {
+    const error = acquireLock(paths);
+    process.stdout.write((error === null ? 'HELD' : 'NO ' + error) + '\\n');
+    return;
+  }
+  let held = 0;
+  const problems = [];
+  for (let i = 0; i < Number(iterations); i += 1) {
+    const error = acquireLock(paths);
+    if (error !== null) {
+      if (!error.startsWith(busy)) problems.push(error);
+      continue;
+    }
+    held += 1;
+    try {
+      writeFileSync(join(dir, 'inside'), String(process.pid), { flag: 'wx' });
+    } catch {
+      problems.push('OVERLAP');
+    }
+    rmSync(join(dir, 'inside'), { force: true });
+    releaseLock(paths);
+  }
+  process.stdout.write('DONE ' + held + ' ' + JSON.stringify(problems) + '\\n');
+});
+process.stdin.on('end', () => process.exit(0));
+process.stdout.write('ready\\n');
+`;
+
+/** Starts `n` lock children on `dir`, releases them together, returns their result lines and exit codes. */
+async function contend(childFile, dir, n, mode, iterations = 0) {
+  const children = Array.from({ length: n }, () => spawn(process.execPath, [childFile, dir, mode, String(iterations)], { stdio: ['pipe', 'pipe', 'pipe'] }));
+  const texts = children.map(() => '');
+  const exits = children.map(
+    (child, i) =>
+      new Promise((done) => {
+        background.push(child);
+        child.stdin.on('error', () => {});
+        child.stdout.on('data', (d) => (texts[i] += d));
+        child.stderr.on('data', (d) => (texts[i] += d));
+        child.on('exit', (code) => done(code));
+      }),
+  );
+  const linesAtLeast = (count) =>
+    new Promise((done, fail) => {
+      const started = Date.now();
+      const poll = setInterval(() => {
+        if (texts.every((t) => t.split('\n').length > count)) {
+          clearInterval(poll);
+          done();
+        } else if (Date.now() - started > SLOW / 2) {
+          clearInterval(poll);
+          fail(new Error(`lock children never wrote ${count} lines: ${JSON.stringify(texts)}`));
+        }
+      }, 5);
+    });
+  await linesAtLeast(1);
+  for (const child of children) child.stdin.write('go\n');
+  await linesAtLeast(2);
+  for (const child of children) child.stdin.end();
+  return { codes: await Promise.all(exits), results: texts.map((t) => t.split('\n')[1]), texts };
+}
+
+describe('the per-worktree lock under concurrent starts', () => {
+  const N = 6;
+  const STALE_ROUNDS = 25;
+
+  test(
+    `${N} probes started together on a stale lock: exactly one holds it, the others are told a probe is running (${STALE_ROUNDS} rounds)`,
+    async () => {
+      const base = mkdtempSync(join(tmpdir(), 'mutation-probe-lock-'));
+      created.push(base);
+      const childFile = join(base, 'child.mjs');
+      writeFileSync(childFile, LOCK_CHILD);
+      const dead = Number(spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout);
+      const holders = [];
+      for (let round = 0; round < STALE_ROUNDS; round += 1) {
+        const dir = join(base, `round-${round}`);
+        mkdirSync(dir);
+        writeFileSync(statePaths(dir).lock, `${dead}\n`);
+        const { codes, results, texts } = await contend(childFile, dir, N, 'stale');
+        expect(codes, JSON.stringify(texts)).toEqual(Array(N).fill(0));
+        holders.push(results.filter((line) => line === 'HELD').length);
+        for (const line of results.filter((l) => l !== 'HELD')) expect(line).toMatch(/^NO another mutation probe is running in this worktree \(pid \d+\)/);
+      }
+      expect(holders).toEqual(Array(STALE_ROUNDS).fill(1));
+    },
+    4 * SLOW,
+  );
+
+  test(
+    `${N} probes taking and releasing the lock in a loop: never two holders at once, never a crash`,
+    async () => {
+      const base = mkdtempSync(join(tmpdir(), 'mutation-probe-lock-'));
+      created.push(base);
+      const childFile = join(base, 'child.mjs');
+      writeFileSync(childFile, LOCK_CHILD);
+      const { codes, results, texts } = await contend(childFile, base, N, 'churn', 300);
+      expect(codes, JSON.stringify(texts)).toEqual(Array(N).fill(0));
+      for (const line of results) expect(line).toMatch(/^DONE \d+ \[\]$/);
+      expect(results.reduce((sum, line) => sum + Number(line.split(' ')[1]), 0)).toBeGreaterThan(0);
+      expect(existsSync(statePaths(base).lock)).toBe(false);
+      expect(readdirLeftovers(base)).toEqual(['child.mjs']);
+    },
+    2 * SLOW,
+  );
+
+  test('acquireLock leaves no temporary file, and reports a takeover interrupted by a dead process', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mutation-probe-lock-'));
+    created.push(dir);
+    const paths = statePaths(dir);
+    const dead = Number(spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout);
+    writeFileSync(paths.lock, `${dead}\n`);
+    writeFileSync(`${paths.lock}.break`, `${dead}\n`);
+    expect(acquireLock(paths)).toBe(`a takeover of a stale lock was interrupted (pid ${dead}); if no mutation probe is running in this worktree, delete ${paths.lock}.break and ${paths.lock}`);
+    expect(readFileSync(paths.lock, 'utf8')).toBe(`${dead}\n`);
+    rmSync(`${paths.lock}.break`);
+    expect(acquireLock(paths)).toBe(null);
+    expect(readFileSync(paths.lock, 'utf8')).toBe(`${process.pid}\n`);
+    expect(readdirLeftovers(dir)).toEqual(['lock']);
+  });
+  test('a lock that cannot be read (it vanishes at every attempt) is retried a bounded number of times, never taken', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mutation-probe-lock-'));
+    created.push(dir);
+    const paths = statePaths(dir);
+    // A dangling symlink: link() sees it (EEXIST), reading it gives ENOENT, like a lock released between the two.
+    symlinkSync(join(dir, 'nowhere'), paths.lock);
+    expect(acquireLock(paths)).toBe(`cannot take the lock ${paths.lock} after ${LOCK_ATTEMPTS} attempts`);
+    expect(lstatSync(paths.lock).isSymbolicLink()).toBe(true);
+    expect(readdirLeftovers(dir)).toEqual(['lock']);
+  });
+
+  test('under the break lock, a lock that is not there when read again is not removed', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mutation-probe-lock-'));
+    created.push(dir);
+    const paths = statePaths(dir);
+    const mine = join(dir, 'mine.tmp');
+    writeFileSync(mine, `${process.pid}\n`);
+    // Stands for a lock linked by another start right after the read: whatever is there then is not touched.
+    symlinkSync(join(dir, 'nowhere'), paths.lock);
+    expect(breakStaleLock(paths, mine)).toBe(true);
+    expect(lstatSync(paths.lock).isSymbolicLink()).toBe(true);
+    expect(existsSync(`${paths.lock}.break`)).toBe(false);
+  });
+
+  test.each([
+    ['held by a live start', (breaker) => writeFileSync(breaker, `${process.pid}\n`)],
+    ['that cannot be read', (breaker, dir) => symlinkSync(join(dir, 'nowhere'), breaker)],
+  ])('a break lock %s is waited for, never reported as an interrupted takeover', (_name, makeBreaker) => {
+    const dir = mkdtempSync(join(tmpdir(), 'mutation-probe-lock-'));
+    created.push(dir);
+    const paths = statePaths(dir);
+    const dead = Number(spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout);
+    writeFileSync(paths.lock, `${dead}\n`);
+    makeBreaker(`${paths.lock}.break`, dir);
+    expect(acquireLock(paths)).toBe(`cannot take the lock ${paths.lock} after ${LOCK_ATTEMPTS} attempts`);
+    expect(readFileSync(paths.lock, 'utf8')).toBe(`${dead}\n`);
+  });
 });

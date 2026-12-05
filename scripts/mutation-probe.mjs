@@ -25,7 +25,9 @@
 //      before any mutation (exit 2): verdicts on a red baseline are meaningless.
 //   4. For each valid mutation: it writes the journal, applies the mutation, runs only the indicated test file,
 //      restores the original bytes (checked by hash) and removes the journal, whatever the outcome: test passed,
-//      failed or timed out, an error inside the probe, SIGINT, SIGTERM or SIGHUP.
+//      failed or timed out, an error inside the probe, SIGINT, SIGTERM or SIGHUP. A file that is no longer the
+//      mutated content at that point (another process saved it during the run) is never overwritten: the probe
+//      reports it and stops (exit 3), keeping the journal and the original bytes.
 //   5. It compares every touched file with its hash at start and `git status --porcelain` with its output at start.
 //      The tree may be dirty at start (the probe runs on uncommitted work); it must be identical at the end.
 //
@@ -45,8 +47,8 @@
 //
 // Node built-ins only: no dependency.
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -56,6 +58,8 @@ export const SIGNAL_EXIT = Object.freeze({ SIGINT: 130, SIGTERM: 143, SIGHUP: 12
 export const DEFAULT_TIMEOUT_SECONDS = 300;
 export const MAX_TIMEOUT_SECONDS = 2_147_483; // setTimeout takes at most 2^31 - 1 ms
 export const STOP_WAIT_MS = 5000; // after a signal: how long to wait for the killed runner to exit
+export const LOCK_ATTEMPTS = 50; // taking the lock: attempts, LOCK_RETRY_MS apart, while another start breaks a stale lock
+export const LOCK_RETRY_MS = 20;
 const KEYS = new Set(['file', 'find', 'replace', 'test', 'note', 'command']);
 const OUTPUT_TAIL = 64 * 1024;
 
@@ -312,23 +316,78 @@ const alive = (pid) => {
   }
 };
 
-/** Takes the per-worktree lock; returns an error message when a live probe holds it. A stale lock is taken over. */
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** The pid written in a lock file: a number (NaN when the content is not one), or undefined when the file is gone. */
+function lockHolder(path) {
+  try {
+    return Number.parseInt(readFileSync(path, 'utf8'), 10);
+  } catch (error) {
+    if (error.code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
+const liveHolder = (pid) => Number.isInteger(pid) && pid > 0 && alive(pid);
+
+/** `linkSync(from, to)`: true when `to` was created, false when it already exists. Never replaces `to`. */
+function linkNew(from, to) {
+  try {
+    linkSync(from, to);
+    return true;
+  } catch (error) {
+    if (error.code === 'EEXIST') return false;
+    throw error;
+  }
+}
+
+/**
+ * Removes a stale lock, holding `<lock>.break` so only one start at a time can remove it: a start that reads the lock
+ * as stale and then removes it must not remove the lock another start has just taken. The lock is read again under
+ * `<lock>.break`, where nothing but its (dead) holder could remove it and nothing can replace it. Returns true when
+ * the lock is gone, false when another start is breaking it (retry later), or an error message.
+ */
+export function breakStaleLock(paths, mine) {
+  const breaker = `${paths.lock}.break`;
+  if (!linkNew(mine, breaker)) {
+    const pid = lockHolder(breaker);
+    if (pid !== undefined && !liveHolder(pid)) {
+      return `a takeover of a stale lock was interrupted (pid ${pid}); if no mutation probe is running in this worktree, delete ${breaker} and ${paths.lock}`;
+    }
+    return false;
+  }
+  try {
+    const pid = lockHolder(paths.lock);
+    if (pid !== undefined && !liveHolder(pid)) rmSync(paths.lock, { force: true });
+    return true;
+  } finally {
+    rmSync(breaker, { force: true });
+  }
+}
+
+/**
+ * Takes the per-worktree lock; returns an error message when a live probe holds it. A stale lock (dead pid) is taken
+ * over. The lock is created only by `linkSync` from a file that already holds this pid, so it is never seen empty and
+ * never replaced; a lock that disappears while it is read is retried, at most LOCK_ATTEMPTS times.
+ */
 export function acquireLock(paths) {
   mkdirSync(paths.dir, { recursive: true });
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      writeFileSync(paths.lock, `${process.pid}\n`, { flag: 'wx' });
-      return null;
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      const pid = Number.parseInt(readFileSync(paths.lock, 'utf8'), 10);
-      if (Number.isInteger(pid) && pid > 0 && alive(pid)) {
-        return `another mutation probe is running in this worktree (pid ${pid}); if none is, delete ${paths.lock}`;
-      }
-      rmSync(paths.lock, { force: true });
+  const mine = join(paths.dir, `lock.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
+  writeDurable(mine, `${process.pid}\n`);
+  try {
+    for (let attempt = 0; attempt < LOCK_ATTEMPTS; attempt += 1) {
+      if (linkNew(mine, paths.lock)) return null;
+      const pid = lockHolder(paths.lock);
+      if (pid === undefined) continue;
+      if (liveHolder(pid)) return `another mutation probe is running in this worktree (pid ${pid}); if none is, delete ${paths.lock}`;
+      const broken = breakStaleLock(paths, mine);
+      if (typeof broken === 'string') return broken;
+      if (!broken) pause(LOCK_RETRY_MS);
     }
+    return `cannot take the lock ${paths.lock} after ${LOCK_ATTEMPTS} attempts`;
+  } finally {
+    rmSync(mine, { force: true });
   }
-  return `cannot take the lock ${paths.lock}`;
 }
 
 export function releaseLock(paths) {
@@ -364,11 +423,25 @@ export function treeDifferences(ctx) {
   return differences;
 }
 
-/** Restores the mutation being applied, if any, then removes its journal. Throws when the restore fails. */
+/**
+ * Restores the mutation being applied, if any, then removes its journal. Throws when the restore fails, and when the
+ * file on disk is no longer the mutated content (another process saved it during the run): then it is not
+ * overwritten, and the journal and the original bytes are kept. A file already back to its original bytes is left as
+ * it is.
+ */
 export function restoreActive(ctx) {
   const active = ctx.active;
   if (!active) return false;
-  restoreFile(active.file, active.original);
+  const current = existsSync(active.file) ? sha256(readFileSync(active.file)) : null;
+  if (current !== sha256(active.original)) {
+    if (current !== active.mutatedSha256) {
+      throw new Error(
+        `${active.file} was changed during the run (it is neither the original nor the mutated content): not overwritten. ` +
+          `The original bytes are in ${ctx.paths.original}; compare, restore by hand, then delete ${ctx.paths.journal}`,
+      );
+    }
+    restoreFile(active.file, active.original);
+  }
   clearJournal(ctx.paths);
   ctx.active = null;
   return true;
@@ -385,7 +458,7 @@ export async function probeMutation(mutation, ctx, run = runTest) {
   }
   const mutated = mutate(original, mutation.find, mutation.replace);
   writeJournal(ctx.paths, mutation.file, original, mutated);
-  ctx.active = { file: mutation.file, original };
+  ctx.active = { file: mutation.file, original, mutatedSha256: sha256(mutated) };
   try {
     writeFileSync(mutation.file, mutated);
     return await run(mutation.runner, ctx.timeoutMs, ctx.track);
@@ -420,7 +493,8 @@ export function formatTable(rows) {
 const USAGE = `Usage:
   node scripts/mutation-probe.mjs --spec <file.json> [--timeout <seconds>]
   node scripts/mutation-probe.mjs --file <file> --find <text> --replace <text> --test <test file> [--note <text>] [--timeout <seconds>]
-Exit codes: 0 every valid mutation killed, 1 at least one survived, 2 unusable input or red baseline, 3 restore failure.`;
+Exit codes: 0 every valid mutation killed, 1 at least one survived, 2 unusable input or red baseline, 3 restore failure.
+  130 / 143 / 129 interrupted by SIGINT / SIGTERM / SIGHUP after restoring (3 if the restore failed).`;
 
 class UsageError extends Error {}
 
@@ -498,7 +572,13 @@ export async function main(args, { cwd = process.cwd(), io = { out: console.log,
   }
   const repoRoot = top.stdout.trim();
   const paths = statePaths(resolve(cwd, gitPath.stdout.trim()));
-  const lockError = acquireLock(paths);
+  let lockError;
+  try {
+    lockError = acquireLock(paths);
+  } catch (error) {
+    err(`mutation-probe: cannot take the lock ${paths.lock}: ${error.message}`);
+    return EXIT.UNUSABLE;
+  }
   if (lockError) {
     err(`mutation-probe: ${lockError}`);
     return EXIT.UNUSABLE;
@@ -537,6 +617,10 @@ export async function main(args, { cwd = process.cwd(), io = { out: console.log,
 
   try {
     return await run(parsed, ctx, cwd, io);
+  } catch (error) {
+    // Unexpected (EACCES, a corrupt git index, ...): never exit 1, which means "a mutation survived".
+    err(`mutation-probe: unexpected error: ${error.message}${ctx.active ? ` (a mutation may still be applied; journal in ${paths.journal})` : ''}`);
+    return ctx.active ? EXIT.RESTORE_FAILURE : EXIT.UNUSABLE;
   } finally {
     for (const signal of signals) process.off(signal, onSignal);
     releaseLock(paths);
