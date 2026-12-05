@@ -21,19 +21,21 @@ tests, and deliver a draft pull request.
    `scripts/worktree-setup.sh`** (`npm ci --prefer-offline` plus a check that `npm run check` can
    start; on a busy machine `scripts/heavy.sh --class build scripts/worktree-setup.sh`). **Never
    improvise `node_modules` symlinks** to another checkout: if the script fails, report its message.
-   **Impact inventory: after the worktree setup, the first test run covers the tests listed in the
-   ticket's `## Impact inventory` as well as the tests the change touches, through `scripts/heavy.sh`**
-   (`--class e2e` for Playwright, `--class build` for Vitest). Update every listed test, baseline and
-   rule file that still encodes the old value in the same PR (a baseline only through
-   `scripts/heavy.sh --class e2e npm run test:visual:update`, looking at each changed PNG). If a
-   listed file does not encode the old value, or the run finds a coupled file the inventory misses,
-   say so in the PR description.
 3. Implement the minimum needed to satisfy the acceptance criteria, following the conventions of
    the existing code and the "Domain rules" in `CLAUDE.md` (dirty-tracking on asynchronous
    hydration, a disciplined z-index scale, a real merge of classes, no DOM leak, a stable
    loading/empty/error footprint, clean-up of native listeners). **Scope: if closing the ticket
    requires changing the behaviour of ANOTHER component (not the one in the ticket), stop and
    report instead of doing it.**
+   **Impact inventory: the first test run after the change and before the first push covers the
+   tests listed in the ticket's `## Impact inventory` as well as the tests the change touches**
+   (before the change those tests still pass on the old value, so a run then proves nothing; it
+   stays optional). e2e and visual steps run through `scripts/heavy.sh --class e2e`; a single Vitest
+   file runs directly, as the load rules allow. Update every listed test, baseline and rule file that
+   still encodes the old value in the same PR (a baseline only through
+   `scripts/heavy.sh --class e2e npm run test:visual:update`, looking at each changed PNG). If a
+   listed file does not encode the old value, or the run finds a coupled file the inventory misses,
+   say so in the PR description.
 4. On the first commit, push the branch and open the draft PR right away, so CI runs on every
    push: `gh pr create --draft --title "..." --body "Closes #<N>\n\n<what changes and how it is tested>"`.
 5. Write the tests: unit tests (Vitest) for every pure helper, **e2e tests (Playwright) for every

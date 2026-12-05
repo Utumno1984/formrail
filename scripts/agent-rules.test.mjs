@@ -336,8 +336,9 @@ describe('impact inventory and coupled files (#885)', () => {
   });
 
   test.each([
-    "**Impact inventory: after the worktree setup, the first test run covers the tests listed in the ticket's `## Impact inventory` as well as the tests the change touches, through `scripts/heavy.sh`**",
-    '(`--class e2e` for Playwright, `--class build` for Vitest).',
+    "**Impact inventory: the first test run after the change and before the first push covers the tests listed in the ticket's `## Impact inventory` as well as the tests the change touches**",
+    '(before the change those tests still pass on the old value, so a run then proves nothing; it stays optional).',
+    'e2e and visual steps run through `scripts/heavy.sh --class e2e`; a single Vitest file runs directly, as the load rules allow.',
     'Update every listed test, baseline and rule file that still encodes the old value in the same PR',
     '(a baseline only through `scripts/heavy.sh --class e2e npm run test:visual:update`, looking at each changed PNG).',
     'If a listed file does not encode the old value, or the run finds a coupled file the inventory misses, say so in the PR description.',
@@ -345,14 +346,17 @@ describe('impact inventory and coupled files (#885)', () => {
     expect(agent('developer')).toContain(fragment);
   });
 
-  test('developer.md runs the impact inventory tests right after the worktree setup, before implementing', () => {
+  test('developer.md runs the impact inventory tests after the change and before the first push', () => {
     const text = agent('developer');
     const setup = text.indexOf('standard first step in a worktree is running `scripts/worktree-setup.sh`');
-    const inventory = text.indexOf('**Impact inventory: after the worktree setup');
     const implement = text.indexOf('3. Implement the minimum');
+    const inventory = text.indexOf('**Impact inventory: the first test run after the change and before the first push');
+    const firstPush = text.indexOf('4. On the first commit, push the branch and open the draft PR right away');
     expect(setup).toBeGreaterThan(-1);
-    expect(inventory).toBeGreaterThan(setup);
-    expect(implement).toBeGreaterThan(inventory);
+    expect(implement).toBeGreaterThan(setup);
+    expect(inventory).toBeGreaterThan(implement);
+    expect(firstPush).toBeGreaterThan(inventory);
+    expect(text).not.toContain('Impact inventory: after the worktree setup');
   });
 
   test.each([
