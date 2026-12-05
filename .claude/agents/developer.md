@@ -21,6 +21,13 @@ tests, and deliver a draft pull request.
    `scripts/worktree-setup.sh`** (`npm ci --prefer-offline` plus a check that `npm run check` can
    start; on a busy machine `scripts/heavy.sh --class build scripts/worktree-setup.sh`). **Never
    improvise `node_modules` symlinks** to another checkout: if the script fails, report its message.
+   **Impact inventory: after the worktree setup, the first test run covers the tests listed in the
+   ticket's `## Impact inventory` as well as the tests the change touches, through `scripts/heavy.sh`**
+   (`--class e2e` for Playwright, `--class build` for Vitest). Update every listed test, baseline and
+   rule file that still encodes the old value in the same PR (a baseline only through
+   `scripts/heavy.sh --class e2e npm run test:visual:update`, looking at each changed PNG). If a
+   listed file does not encode the old value, or the run finds a coupled file the inventory misses,
+   say so in the PR description.
 3. Implement the minimum needed to satisfy the acceptance criteria, following the conventions of
    the existing code and the "Domain rules" in `CLAUDE.md` (dirty-tracking on asynchronous
    hydration, a disciplined z-index scale, a real merge of classes, no DOM leak, a stable
@@ -44,6 +51,12 @@ tests, and deliver a draft pull request.
    (report it, do not retry in a loop).
 7. Before pushing, **reread your diff against the relevant domain rules in `CLAUDE.md`** (for
    example tailwind-merge for conflicting classes, no DOM leak, clean-up of native listeners).
+   **Pre-push check: run `node scripts/check-coupled-files.mjs` before every push** (seconds, no
+   dependencies; the same check as the `changeset` CI job). It reads the committed diff against the
+   merge base with `origin/main` (`BASE_REF` to change it), so commit first. It fails when a size the
+   Introduction prints from a `bundle-budget*.json` changes and no `introduction--docs` baseline
+   does: regenerate the baselines it names with `scripts/heavy.sh --class e2e npm run test:visual:update`,
+   look at the PNGs, commit them, run it again.
 8. Small, descriptive commits; update the PR description and push. **Do not watch CI to the end
    with `gh pr checks --watch`**: push, then report with the commit hash (watching CI is done by
    the coordinating session). If the ticket touches `packages/*`, add a changeset
