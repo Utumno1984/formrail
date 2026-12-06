@@ -620,6 +620,32 @@ describe('the clean-up of the process groups this file starts', () => {
     }
   }, CLEANUP_TIMEOUT_MS);
 
+  // Waits: 3000 + 1000 + 3000 + 3000 ms, at most 10 s.
+  test('a group with two members left behind, the first of them ended by other means: the clean-up kills the second', async () => {
+    const tracker = trackProcessGroups();
+    const dir = lockDir();
+    const firstFile = join(dir, 'first.pid');
+    const secondFile = join(dir, 'second.pid');
+    let first = 0;
+    let second = 0;
+    try {
+      const body = `sleep 30 >/dev/null 2>&1 & echo $! > ${firstFile}; sleep 31 >/dev/null 2>&1 & echo $! > ${secondFile}; disown -a; exit 0`;
+      await leaveMemberBehind(tracker, body, firstFile);
+      first = await pidIn(firstFile, 1000);
+      second = await pidIn(secondFile, 1000);
+      expect(second).not.toBe(first);
+      expect(procState(second), `the second member (pid ${second}) still ran after the leader exited`).not.toBeNull();
+      process.kill(first, 'SIGKILL'); // the first recorded process ended by something other than the tracker
+      await waitUntil(() => procState(first) === null, 3000, `the first member ${first} to be reaped`);
+      expect(procState(second), 'the second member still runs').not.toBeNull();
+      tracker.killAll();
+      expect(await deadWithin(second, 3000)).toBe(true);
+    } finally {
+      tracker.close();
+      for (const pid of [first, second]) if (pid > 1 && procState(pid) !== null) spawnSync('kill', ['-KILL', String(pid)], { timeout: 5000 });
+    }
+  }, CLEANUP_TIMEOUT_MS);
+
   // Waits: 3000 + 1000 + 5000 ms, at most 9 s.
   test('a member that moved to a group of its own (setsid) no longer counts for the group it left: no signal to that id', async () => {
     const tracker = trackProcessGroups();
@@ -768,6 +794,23 @@ describe('the clean-up of the process groups this file starts', () => {
         proc.set(2001, LEADER, 60); // same process, now in a group that reuses the id
         proc.tracker.killAll();
         expect(signalsSent(proc.kill)).toEqual([]);
+      } finally {
+        proc.done();
+      }
+    });
+
+    test.each([
+      ['the first', 1001],
+      ['the second', 1002],
+    ])('two recorded processes, %s gone: the other one is still in the group, so it gets SIGKILL', (_, gone) => {
+      const proc = standIn();
+      try {
+        proc.set(1001, LEADER, 50);
+        proc.set(1002, LEADER, 70);
+        proc.exitLeader();
+        proc.drop(gone);
+        proc.tracker.killAll();
+        expect(signalsSent(proc.kill)).toEqual([[-LEADER, 'SIGKILL']]);
       } finally {
         proc.done();
       }
