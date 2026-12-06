@@ -533,3 +533,424 @@ describe('targeted mutations before hand-off (#899)', () => {
     expect(readFileSync(join(root, 'vitest.config.mjs'), 'utf8')).toContain("include: ['scripts/**/*.test.mjs']");
   });
 });
+
+// #941: ticket size, risk signals, scope growth, fresh agent instead of a resume, review tier by risk, quality
+// measures, waits through the completion notification, image batches, context of the session that runs the pipeline.
+const skillsDir = join(root, '.claude', 'skills');
+const workflowSkill = () => read(join(skillsDir, 'multi-agent-workflow.md'));
+/** The text from `from` up to the next `to` after it; empty when either is missing, so every fragment test fails. */
+const between = (text, from, to) => {
+  const start = text.indexOf(from);
+  const end = start === -1 ? -1 : text.indexOf(to, start + from.length);
+  return start === -1 || end === -1 ? '' : text.slice(start, end);
+};
+const count = (text, fragment) => text.split(fragment).length - 1;
+
+/** The body of a rule file: a frontmatter block (`---` ... `---`) at the very start is left out. */
+const stripFrontmatter = (raw) => raw.replace(/^---\n[\s\S]*?\n---\n/, '');
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Every occurrence of one of `ids` as a whole word, case-insensitive. */
+const modelIdentifiersIn = (text, ids) =>
+  text.match(new RegExp(`\\b(?:${ids.map(escapeRegExp).join('|')})\\b`, 'gi')) ?? [];
+
+/** The tier map of the model-choice section of CLAUDE.md: the only place where tiers become model identifiers. */
+const tierMap = () => {
+  const match = read(join(root, 'CLAUDE.md')).match(
+    /the most capable tier is `([^`]+)`, the standard tier is `([^`]+)`, the light tier is `([^`]+)`\./,
+  );
+  return match ? { mostCapable: match[1], standard: match[2], light: match[3] } : undefined;
+};
+
+describe('ticket size and risk signals in planner.md (#941)', () => {
+  const text = agent('planner');
+  const stepFour = between(text, '4. **Ticket size', '5. **Do not create');
+  const signals = between(text, '## Risk signals', '## Ticket format');
+
+  test.each([
+    '4. **Ticket size: a ticket must be able to pass QA and review in one round.**',
+    'Every ticket has a fixed cost (implementation, QA and review start from zero), so splitting costs more unless it removes repeated rounds.',
+    '**split** when the ticket contains independent parts that are verifiable separately and can fail independently,',
+    'or an open design or product choice (settled first, as a question per step 3 or as a separate ticket);',
+    '**do not split** cohesive work that would pass in one round;',
+    '**merge** tiny related tickets (same area, same kind of verification, for example several documentation or story touch-ups),',
+    'including an open ticket of the same area that has no pull request yet, so the fixed cost is paid once.',
+    'The number of components touched and the number of acceptance criteria are warning signs that prompt the question, not thresholds.',
+    'The parity list of a replaced library mechanism and the design-principles line (see "Rules") belong to a ticket whatever its size:',
+    'never move them to another ticket to make it smaller.',
+    'state the dependencies ("Depends on #N").',
+    'Check every ticket against the "Risk signals" below.',
+  ])('step 4 sizes a ticket by one round: %s', (fragment) => {
+    expect(stepFour).toContain(fragment);
+  });
+
+  test('"half a day" no longer appears in planner.md', () => {
+    expect(readFileSync(join(agentsDir, 'planner.md'), 'utf8')).not.toMatch(/half\s+a\s+day/i);
+  });
+
+  test('the parity list and the design-principles line are still stated in the rules', () => {
+    expect(text).toContain('**Parity list when a library mechanism is replaced.**');
+    expect(text).toContain('Every ticket lists the applicable design principles by number and name');
+  });
+
+  test.each([
+    'Checked for every ticket. Each signal found has its countermeasure written into the ticket;',
+    'a ticket with several signals gets every countermeasure, none replaces another.',
+    '1. **Logic, a CI gate script or an engine** (`docs/planning/design-system-spec.md` §1.13.2) → an acceptance criterion requires the pre-hand-off mutation round defined in `.claude/agents/developer.md` (step 6, "Targeted mutations before hand-off").',
+    '2. **A known defect class** → the ticket cites the existing checklist for that class',
+    '(for example "Anchored floating elements", "Optical QA" or "WCAG check" in the `storybook-and-wcag-review` skill, or the Absent-values rule of spec §1.13.1)',
+    'and requires its coverage in the first round; when the class has no checklist yet, the ticket lists the known items in its acceptance criteria.',
+    '3. **An open design or product decision, or an ambiguous scope** → it is settled first, as a question to the maintainer (step 3) or as a separate ticket;',
+    'the implementation ticket starts only once the decision is taken.',
+    '4. **Delicate logic** (concurrency, signals and processes, file restore, focus and accessibility) → the "Technical notes" state that the review runs at the most capable tier from the first round.',
+  ])('the "Risk signals" list states: %s', (fragment) => {
+    expect(signals).toContain(fragment);
+  });
+
+  test('the risk signals sit between "How you work" and the ticket format', () => {
+    expect(text.indexOf('## Risk signals')).toBeGreaterThan(text.indexOf('## How you work'));
+    expect(text.indexOf('## Ticket format')).toBeGreaterThan(text.indexOf('## Risk signals'));
+  });
+
+  test('signal 1 references the mutation step of developer.md instead of restating it', () => {
+    expect(agent('developer')).toContain('6. **Targeted mutations before hand-off.**');
+    expect(signals).not.toContain('mutation-probe');
+  });
+
+  test.each(['Anchored floating elements', 'Optical QA', 'WCAG check'])(
+    'the checklist "%s" cited by signal 2 exists in the storybook-and-wcag-review skill',
+    (heading) => {
+      expect(read(join(skillsDir, 'storybook-and-wcag-review.md'))).toContain(`## ${heading}`);
+    },
+  );
+
+  test('the Absent-values rule cited by signal 2 exists in spec §1.13.1', () => {
+    expect(read(join(root, 'docs', 'planning', 'design-system-spec.md'))).toContain('#### 1.13.1 Absent-values rule');
+  });
+
+  test.each([
+    '**Escaped defects.** A ticket for a defect in code already merged on `main` carries the label `escaped-defect`',
+    '(`gh issue create --label ticket --label escaped-defect ...`) and the line `Origin: #<PR>` in its Context,',
+    'naming the pull request that introduced the defect (`Origin: unknown` when it cannot be traced to one pull request).',
+  ])('planner.md labels a defect in merged code: %s', (fragment) => {
+    expect(text).toContain(fragment);
+  });
+});
+
+describe('scope growth stops the developer (#941)', () => {
+  const text = agent('developer');
+  const sentence =
+    '**Scope: if closing the ticket requires changing the behaviour of ANOTHER component (not the one in the ticket), stop and report instead of doing it.**';
+
+  test('the sentence about ANOTHER component is kept word for word, once', () => {
+    expect(text).toContain(sentence);
+    expect(count(text, 'ANOTHER component')).toBe(1);
+    expect(count(text, 'stop and report instead of doing it')).toBe(1);
+  });
+
+  test('the sentence is extended, right after it, to any growth of scope', () => {
+    expect(text).toContain(
+      `${sentence} The same applies to any other growth of scope: a new acceptance criterion, a public API not in the ticket, or a design choice the ticket leaves open.`,
+    );
+  });
+
+  test('the developer does not implement the extension, pushes and reports a follow-up ticket', () => {
+    expect(text).toContain(
+      'Do not implement the extension: push what you have, and report what grew, why, and a proposed follow-up ticket (title and one line).',
+    );
+  });
+});
+
+describe('fresh agent instead of a resume (#941)', () => {
+  const section = between(workflowSkill(), '## Fresh agent instead of a resume', '## Long steps');
+
+  test.each([
+    'A resume continues an existing agent run with a new message or by resuming its transcript.',
+    'A run that stops at its turn cap is resumed right away (within a few minutes, while its cached context is still valid) when little work is left.',
+    "After two resumes of the same run, or when the stopped run's context is about 150k tokens or more, the next continuation is a new agent, never a resume:",
+    'never a third resume, and a fresh agent even at the first stop of a run above about 150k tokens.',
+    'Reason, with the measured figures: a prompt resume costs about 1-2k new tokens, a fresh agent about 75-125k to rebuild its context,',
+    'so a fresh agent pays off only on long remaining work with a large context.',
+  ])('the skill defines resume and when a fresh agent starts: %s', (fragment) => {
+    expect(section).toContain(fragment);
+  });
+
+  test.each([
+    'Before the new agent starts, check the fixed point: the last commit pushed on the branch and the pull request description updated to that state.',
+    'Work in the old worktree that is not pushed (commits not pushed, files not committed) is listed in the brief as not done,',
+    'and the old worktree is removed only after this check.',
+  ])('the skill checks the fixed point first: %s', (fragment) => {
+    expect(section).toContain(fragment);
+  });
+
+  test.each([
+    'The brief of the new agent contains exactly:',
+    '1. the fixed point (pull request, branch, commit);',
+    '2. the open points, numbered (for a QA or review continuation, the points of the previous round and the commit of that round);',
+    '3. the done criterion;',
+    '4. the model tier chosen, with its reason written in the brief;',
+    '5. the common rules.',
+    'Never the history of the previous run.',
+    'The rejection counts of `CLAUDE.md` step 2.5 are per ticket and unchanged by a fresh agent,',
+    'and a review continuation stays a round restricted to the previous points ("Rounds after the first" in `adversarial-reviewer.md`).',
+  ])('the skill fixes the brief of the new agent: %s', (fragment) => {
+    expect(section).toContain(fragment);
+  });
+
+  test('the brief has exactly five parts', () => {
+    const brief = between(section, 'The brief of the new agent contains exactly:', 'Never the history');
+    expect(brief.match(/ \d\. /g)).toHaveLength(5);
+  });
+
+  test('adversarial-reviewer.md still has the restricted round the continuation refers to', () => {
+    expect(agent('adversarial-reviewer')).toContain('## Rounds after the first');
+  });
+
+  test('CLAUDE.md step 2 points to the rule, as item 7 after item 6 and before step 3', () => {
+    const claude = read(join(root, 'CLAUDE.md'));
+    const item =
+      '7. **Fresh agent instead of a resume (maintainer decision, 2026-12-05)**: an agent run stopped at its turn cap is resumed right away when little work is left, at most twice; after two resumes, or when its context is about 150k tokens or more, the next continuation is a new agent with a compact brief, as described in the `multi-agent-workflow` skill, section "Fresh agent instead of a resume".';
+    expect(claude).toContain(item);
+    expect(claude.indexOf(item)).toBeGreaterThan(claude.indexOf('6. When CI is green, tester = QA PASSED'));
+    expect(claude.indexOf('3. **Merge**')).toBeGreaterThan(claude.indexOf(item));
+  });
+});
+
+describe('review tier by risk (#941)', () => {
+  const skill = workflowSkill();
+  const section = between(skill, '## Review tier by risk', '## Fresh agent instead of a resume');
+
+  test.each([
+    'Rule files name tiers (the most capable tier, the standard tier, the light tier), never models:',
+    'the only map from tiers to model identifiers is the model-choice section of `CLAUDE.md`.',
+    'Review at the most capable tier is mandatory for:',
+    '- code with logic or state;',
+    '- concurrency (asynchronous flows, races, ordering, cancellation);',
+    '- focus management and accessibility;',
+    '- the Pro engines;',
+    '- scripts and workflows that act as CI gates;',
+    '- every class added by the return rule below.',
+    'Classes added by the return rule:',
+    'The standard tier is allowed only for documentation, stories, visual polish and rounds whose diff touches only test files.',
+    'A diff that mixes classes takes the highest one (a story and a hook with state: the most capable tier), and in doubt the tier is the most capable.',
+    'The light tier is allowed only for operations whose outcome verifies itself (watching CI, cleaning up worktrees and processes, bookkeeping),',
+    'never for a judgement (planning, implementation, QA, review, diagnosis).',
+    'The launch prompt states the tier and the reason',
+  ])('the skill states the tier rule: %s', (fragment) => {
+    expect(section).toContain(fragment);
+  });
+
+  test.each([
+    '**Return rule.** When an escaped defect (see "Quality measures") is traced to a pull request whose review ran at the standard tier,',
+    'its class joins the mandatory list from the moment the escaped-defect issue is opened,',
+    'and is written into the list by the pull request that fixes it.',
+  ])('the skill states the return rule: %s', (fragment) => {
+    expect(section).toContain(fragment);
+  });
+
+  test('the section replaces the one on the model of the review agent', () => {
+    expect(skill).not.toContain('## Model of the adversarial reviewer');
+    expect(count(skill, '## Review tier by risk')).toBe(1);
+  });
+
+  test('"must REALLY be invoked" speaks of tiers and points to "Review tier by risk"', () => {
+    const really = between(skill, '## The adversarial reviewer must REALLY be invoked', '## Review tier by risk');
+    expect(really).toContain('round (actually launched, at the most capable tier) found a real blocker');
+    expect(really).toContain('at the tier required by "Review tier by risk" below.');
+  });
+
+  test('the "Model:" paragraph of adversarial-reviewer.md speaks of tiers and points to "Review tier by risk"', () => {
+    expect(agent('adversarial-reviewer')).toContain(
+      'Model: whoever invokes you chooses your tier by risk, as listed in "Review tier by risk" in the `multi-agent-workflow` skill (the most capable tier unless that list allows the standard tier for the diff); if you do not know which tier you are running on, act with the same rigour anyway.',
+    );
+  });
+
+  test('verify-and-merge.md §5 speaks of tiers and points to "Review tier by risk"', () => {
+    const five = between(
+      read(join(skillsDir, 'verify-and-merge.md')),
+      '## 5. Check that the adversarial reviewer was REALLY invoked',
+      '## 6.',
+    );
+    expect(five).toContain(
+      '`adversarial-reviewer` subagent was really launched through the Agent tool at the tier that "Review tier by risk" in the `multi-agent-workflow` skill requires for the diff',
+    );
+    expect(five).toContain('a manual review of the diff done by the session itself, at any tier, is not a review round');
+  });
+
+  test('the frontmatter model keys are unchanged: the planner and the reviewer at the most capable tier, the others at the standard tier', () => {
+    const map = tierMap();
+    expect(map).toBeDefined();
+    expect(frontmatter('planner', 'model')).toBe(map.mostCapable);
+    expect(frontmatter('adversarial-reviewer', 'model')).toBe(map.mostCapable);
+    expect(frontmatter('developer', 'model')).toBe(map.standard);
+    expect(frontmatter('tester', 'model')).toBe(map.standard);
+  });
+});
+
+describe('model identifiers live only in the tier map of CLAUDE.md (#941)', () => {
+  const claude = read(join(root, 'CLAUDE.md'));
+  const map = tierMap();
+  const ids = map ? [map.mostCapable, map.standard, map.light] : [];
+
+  test('CLAUDE.md states the tier map, with the approved text, inside the model-choice section', () => {
+    expect(map).toBeDefined();
+    const bullet = `- **Model tiers (maintainer decision, 2026-12-05)**: rule files outside this section name tiers, never models. This is the only map: the most capable tier is \`${map.mostCapable}\`, the standard tier is \`${map.standard}\`, the light tier is \`${map.light}\`. For reviews, the list "Review tier by risk" in the \`multi-agent-workflow\` skill prevails over the "Drop to ${map.standard}" bullet above.`;
+    expect(claude).toContain(bullet);
+    const at = claude.indexOf(bullet);
+    expect(at).toBeGreaterThan(claude.indexOf('- Document a non-obvious choice in the launch prompt'));
+    expect(at).toBeGreaterThan(claude.indexOf('### Model choice by the intellectual load of the task'));
+    expect(at).toBeLessThan(claude.indexOf('## Regression and tests'));
+  });
+
+  test('the map uses the identifiers already used by the section, and three distinct ones', () => {
+    expect(claude).toContain(`- **Raise to ${map.mostCapable}** when the task`);
+    expect(claude).toContain(`- **Drop to ${map.standard}** when the task`);
+    expect(new Set(ids).size).toBe(3);
+    for (const id of ids) expect(id).toMatch(/^[a-z][a-z0-9.-]*$/);
+  });
+
+  test('the guard finds an identifier in a body, in any case, and ignores the frontmatter and longer words', () => {
+    const [mostCapable, standard, light] = ids;
+    expect(modelIdentifiersIn(stripFrontmatter(`---\nname: x\nmodel: ${light}\n---\n\nBody text.\n`), ids)).toEqual([]);
+    expect(modelIdentifiersIn(stripFrontmatter(`---\nmodel: ${light}\n---\n\nRun it on ${standard}.\n`), ids)).toEqual([standard]);
+    expect(modelIdentifiersIn(`Run it on ${mostCapable.toUpperCase()}.`, ids)).toEqual([mostCapable.toUpperCase()]);
+    expect(modelIdentifiersIn(`x${light}y and ${standard}s`, ids)).toEqual([]);
+    // A block that only looks like a frontmatter, after the first line, is part of the body.
+    expect(modelIdentifiersIn(stripFrontmatter(`Body.\n---\nmodel: ${light}\n---\n`), ids)).toEqual([light]);
+  });
+
+  const listFiles = (dir) =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory() ? listFiles(join(dir, entry.name)) : [join(dir, entry.name)],
+    );
+  const skillFiles = existsSync(skillsDir) ? listFiles(skillsDir) : [];
+  const agentFiles = readdirSync(agentsDir)
+    .filter((f) => f.endsWith('.md'))
+    .map((f) => join(agentsDir, f));
+
+  test('there are skills and agent definitions to check', () => {
+    expect(skillFiles).toContain(join(skillsDir, 'multi-agent-workflow.md'));
+    expect(agentFiles).toEqual(
+      expect.arrayContaining(['planner', 'developer', 'tester', 'adversarial-reviewer'].map((n) => join(agentsDir, `${n}.md`))),
+    );
+  });
+
+  // Relative paths, so a failure names the file.
+  test.each(skillFiles.map((file) => file.slice(root.length + 1)))('the skill %s names no model identifier', (file) => {
+    expect(modelIdentifiersIn(readFileSync(join(root, file), 'utf8'), ids)).toEqual([]);
+  });
+
+  test.each(agentFiles.map((file) => file.slice(root.length + 1)))('the body of %s names no model identifier (frontmatter excluded)', (file) => {
+    const raw = readFileSync(join(root, file), 'utf8');
+    const body = stripFrontmatter(raw);
+    expect(body.length).toBeLessThan(raw.length);
+    expect(modelIdentifiersIn(body, ids)).toEqual([]);
+  });
+});
+
+describe('waits through the completion notification (#941)', () => {
+  test.each([
+    ['multi-agent-workflow skill', () => workflowSkill()],
+    ['developer', () => agent('developer')],
+    ['tester', () => agent('tester')],
+    ['adversarial-reviewer', () => agent('adversarial-reviewer')],
+  ])('%s states the background-wait rule, its reason and its scope', (_name, text) => {
+    const body = text();
+    expect(body).toContain(
+      'A step that may last more than three minutes (the `scripts/heavy.sh` queue, `scripts/check-verdict.sh`, an e2e run, a CI watch) is started in the background, and the agent ends its turn waiting for the completion notification:',
+    );
+    expect(body).toContain('no `sleep` loop and no repeated status check of a running step.');
+    expect(body).toContain(
+      "Reason: a foreground command is moved to the background after 180 seconds anyway, and polling turns were about 11% of the agents' cost in the last periodic review.",
+    );
+    expect(body).toContain(
+      'This applies to interactive runs only: a headless run (`claude -p`) keeps the current waiting, because its process exits when the turn ends',
+    );
+  });
+
+  test('the session that runs the pipeline answers a waiting notice without new work and checks a silent step itself', () => {
+    expect(workflowSkill()).toContain(
+      'The session that runs the pipeline answers an agent\'s "waiting on its own background work" notice without starting new work for that agent, and checks the step itself if no completion notification arrives, so no agent is left waiting without a bound.',
+    );
+  });
+});
+
+describe('image batches and the context of the session that runs the pipeline (#941)', () => {
+  const skill = workflowSkill();
+
+  test.each([
+    'A visual review that reads screenshots (a periodic UX scan, a baseline review over many stories) gives each agent at most about 45 images, grouped by component family,',
+    'and a final pass merges the findings and removes duplicates.',
+    'Same images, same resolution, same checks: only the split changes.',
+    'Reason: images stay in the context, so the cost of one agent grows with the square of its image count',
+  ])('the skill batches the images of a visual review: %s', (fragment) => {
+    expect(between(skill, '## Image batches for visual reviews', '## Context of the session')).toContain(fragment);
+  });
+
+  test.each([
+    'At a merge boundary, with no agent running and a context above about 150k tokens, the session that runs the pipeline first writes its state outside the repository',
+    '(pull requests in flight with their head commit, rejection counts per ticket, running agents, open questions, the queue)',
+    'and then asks the maintainer to compact the conversation.',
+    'It never asks for a full clear while agents are running: a clear loses them',
+  ])('the skill saves the state before a compaction: %s', (fragment) => {
+    expect(between(skill, '## Context of the session that runs the pipeline', '## Quality measures')).toContain(fragment);
+  });
+});
+
+describe('quality measures (#941)', () => {
+  const skill = workflowSkill();
+  const escaped = between(skill, '### Escaped defects', '### First-pass rate');
+  const firstPass = between(skill, '### First-pass rate', '## QA before closing');
+
+  test('the section has its two subsections, in order', () => {
+    expect(skill.indexOf('## Quality measures')).toBeGreaterThan(-1);
+    expect(skill.indexOf('### Escaped defects')).toBeGreaterThan(skill.indexOf('## Quality measures'));
+    expect(skill.indexOf('### First-pass rate')).toBeGreaterThan(skill.indexOf('### Escaped defects'));
+  });
+
+  test.each([
+    'An escaped defect is a defect found after merge in code already merged on `main` (product code, scripts, tests or workflows), whoever finds it',
+    "(another ticket's QA or review, a downstream consumer report, a release check), traced to the pull request that introduced it.",
+    'Not counted: a limitation declared in the "Out of scope" of the origin ticket, and a requested change of behaviour.',
+  ])('the skill defines an escaped defect: %s', (fragment) => {
+    expect(escaped).toContain(fragment);
+  });
+
+  test.each([
+    'each such issue carries the label `escaped-defect` and a line `Origin: #<PR>` in its Context.',
+    'A defect counts for its origin pull request if it is reported before 10 further pull requests are merged after it (equal exposure).',
+    'A window is 10 consecutive merged pull requests.',
+    'The baseline is the window of the 10 pull requests merged immediately before the pull request of #941, which introduced these measures.',
+    'The count is reviewed at every periodic flow review (every 10 merged pull requests) in the internal pipeline record.',
+    'A defect whose origin cannot be traced to one pull request is recorded with `Origin: unknown`, not counted in a window, and listed at the periodic review.',
+  ])('the skill states how escaped defects are counted: %s', (fragment) => {
+    expect(escaped).toContain(fragment);
+  });
+
+  test.each([
+    '**Rollback rule.** When the count of a window after the change exceeds the baseline',
+    '(checked provisionally at each periodic review, since the count can only grow, and final once 10 pull requests are merged after the last one of the window),',
+    'every measure in the list "Measures under watch" returns to its previous text and the maintainer is asked before it is applied again.',
+    'Measures under watch, each with its previous text:',
+    '- the standard-tier allowance for review ("Review tier by risk"); previous text: the most capable tier by default, the standard tier only on an explicitly low-risk ticket;',
+    '- the fresh agent rule ("Fresh agent instead of a resume"); previous text: resumes allowed.',
+  ])('the skill states the rollback rule: %s', (fragment) => {
+    expect(escaped).toContain(fragment);
+  });
+
+  test.each([
+    'The first-pass rate is the share of merged pull requests of a window (10 consecutive merged pull requests, as above) that had no QA rejection and no review rejection,',
+    'counted as in `CLAUDE.md` step 2.5: red CI is not a rejection;',
+    'a pull request with a QA rejection only, or a review rejection only, is not a first pass;',
+    'a pull request merged through the missing-tests exception is not a first pass.',
+    'The baseline is the rate of the pull requests merged before this rule, recorded outside the repository (no figure in the repository).',
+    'Goal: the rate rises while escaped defects do not.',
+    '**Review rule.** If the rate of the first full window after #941 is not above the baseline,',
+    'the periodic flow review proposes changes to the "Risk signals" of `planner.md` to the maintainer.',
+  ])('the skill defines the first-pass rate: %s', (fragment) => {
+    expect(firstPass).toContain(fragment);
+  });
+
+  test('the first-pass baseline is not a figure in the repository', () => {
+    expect(firstPass).not.toMatch(/\d+(\.\d+)?\s*%/);
+  });
+});

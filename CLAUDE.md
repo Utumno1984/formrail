@@ -99,6 +99,11 @@ For every request, follow the pipeline without skipping steps:
    6. When CI is green, tester = QA PASSED and adversarial reviewer = APPROVED (or the
       missing-tests exception of step 2.5 applies): `gh pr ready <N>` and a summary (what
       changes, tests added, the adversarial reviewer's notes).
+   7. **Fresh agent instead of a resume (maintainer decision, 2026-12-05)**: an agent run
+      stopped at its turn cap is resumed right away when little work is left, at most twice;
+      after two resumes, or when its context is about 150k tokens or more, the next continuation
+      is a new agent with a compact brief, as described in the `multi-agent-workflow` skill,
+      section "Fresh agent instead of a resume".
 3. **Merge**: done by the coordinating session of this project, autonomously (maintainer
    delegation, 2026-11-12), only if: CI green, tester = QA PASSED, adversarial reviewer =
    APPROVED (or the missing-tests exception of step 2.5, with its PR comment), no open question
@@ -153,6 +158,10 @@ rigid rules:
 - Document a non-obvious choice in the launch prompt (one line: model and reason). Not on the
   ticket: model names are not published on GitHub (see "Language of everything published on
   GitHub").
+- **Model tiers (maintainer decision, 2026-12-05)**: rule files outside this section name tiers,
+  never models. This is the only map: the most capable tier is `opus`, the standard tier is
+  `sonnet`, the light tier is `haiku`. For reviews, the list "Review tier by risk" in the
+  `multi-agent-workflow` skill prevails over the "Drop to sonnet" bullet above.
 - Parallel work (several worktrees, several independent tickets) is fine by default — the real
   constraint is the hardware (CPU/Chromium in parallel), not the quota. Heavy
   steps (e2e, visual, build) in parallel go through the queue `scripts/heavy.sh` (CPU pressure

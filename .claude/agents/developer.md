@@ -28,7 +28,10 @@ tests, and deliver a draft pull request.
    (hint, tooltip, popover) covers every item of the "Anchored floating elements" checklist in the
    `storybook-and-wcag-review` skill, each with its e2e test, in the first round.** **Scope: if closing the ticket
    requires changing the behaviour of ANOTHER component (not the one in the ticket), stop and
-   report instead of doing it.**
+   report instead of doing it.** The same applies to any other growth of scope: a new acceptance
+   criterion, a public API not in the ticket, or a design choice the ticket leaves open. Do not
+   implement the extension: push what you have, and report what grew, why, and a proposed
+   follow-up ticket (title and one line).
    **Impact inventory: the first test run after the change and before the first push covers the
    tests listed in the ticket's `## Impact inventory` as well as the tests the change touches**
    (before the change those tests still pass on the old value, so a run then proves nothing; it
@@ -105,6 +108,14 @@ run `scripts/heavy.sh --class build scripts/check-verdict.sh` again and reply po
   did not run, so report it instead of retrying. Locally run only the tests touched by the change
   (CI is authoritative for the full e2e and visual suites). Every agent stops the servers and
   containers it started.
+- **Long steps: wait for the completion notification (maintainer decision, 2026-12-06).** A step
+  that may last more than three minutes (the `scripts/heavy.sh` queue, `scripts/check-verdict.sh`,
+  an e2e run, a CI watch) is started in the background, and the agent ends its turn waiting for
+  the completion notification: no `sleep` loop and no repeated status check of a running step.
+  Reason: a foreground command is moved to the background after 180 seconds anyway, and polling
+  turns were about 11% of the agents' cost in the last periodic review. This applies to
+  interactive runs only: a headless run (`claude -p`) keeps the current waiting, because its
+  process exits when the turn ends.
 - Return to the coordinating session, in Italian: the PR number, the branch, the commit hash
   pushed and the outcome of `npm run check` as the verbatim `VERDICT:` line of
   `scripts/check-verdict.sh`, and the "mutation → test that kills it" table of step 6 when it applies.
