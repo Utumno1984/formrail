@@ -55,6 +55,18 @@ async function deadWithin(pid, limitMs) {
   }
 }
 
+/** Polls `condition` every 10 ms; past `limitMs` it throws an error that names `what` was awaited. */
+async function waitUntil(condition, limitMs, what) {
+  const deadline = Date.now() + limitMs;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error(`waited ${limitMs} ms for ${what}`);
+    await new Promise((done) => setTimeout(done, 10));
+  }
+}
+
+/** True while another process holds the lock on `file`: a non-blocking `flock` on it reports a conflict (exit 99). */
+const lockHeld = (file) => spawnSync('flock', ['-n', '-E', '99', file, 'true']).status === 99;
+
 function run(dir, args, extra = {}) {
   return new Promise((resolve) => {
     const child = spawn('bash', [script, ...args], { env: env(dir, extra), stdio: 'ignore' });
@@ -64,6 +76,24 @@ function run(dir, args, extra = {}) {
 
 /** A step that writes its start and end in `log`, 0.4 s apart. */
 const step = (log, name) => ['bash', '-c', `echo start-${name} >> ${log}; sleep 0.4; echo end-${name} >> ${log}`];
+
+/**
+ * A step that writes its start in `log`, then keeps its slot until `starts` steps have written theirs: the steps that
+ * must run together are awaited, not assumed to start inside a fixed window. Then 0.4 s more (the window in which a
+ * step that should have waited would show up too) and its end. If the others have not started within `limitSeconds`
+ * it writes `timeout-<name>` with what it awaited and exits 1: the queue made it run alone.
+ */
+const pairedStep = (log, name, starts, limitSeconds = 3) => [
+  'bash',
+  '-c',
+  `echo start-${name} >> ${log}
+  if ! timeout ${limitSeconds} bash -c 'until [ "$(grep -c "^start-" ${log})" -ge ${starts} ]; do sleep 0.02; done'; then
+    echo "timeout-${name}: waited ${limitSeconds}s for ${starts} steps to start while it held its slot" >> ${log}
+    exit 1
+  fi
+  sleep 0.4
+  echo end-${name} >> ${log}`,
+];
 
 describe('scripts/heavy.sh', () => {
   test('class e2e (the default): two steps started together run one after the other, never overlapping', async () => {
@@ -80,9 +110,12 @@ describe('scripts/heavy.sh', () => {
   test('class build: two steps run together, a third waits for one of them', async () => {
     const dir = lockDir();
     const log = join(dir, 'log');
-    const codes = await Promise.all(['a', 'b', 'c'].map((name) => run(dir, ['--class', 'build', ...step(log, name)])));
-    expect(codes).toEqual([0, 0, 0]);
+    // Each step keeps its slot until two steps have started, so the first two run together however slowly the second
+    // one starts on a loaded machine; the third can start only after one of them ends.
+    const codes = await Promise.all(['a', 'b', 'c'].map((name) => run(dir, ['--class', 'build', ...pairedStep(log, name, 2)])));
     const lines = readFileSync(log, 'utf8').trim().split('\n');
+    expect(lines.filter((line) => line.startsWith('timeout-')), 'no step of class build was left to run alone').toEqual([]);
+    expect(codes).toEqual([0, 0, 0]);
     // Two starts first (two slots), then an end before the third start.
     expect(lines.slice(0, 2).every((line) => line.startsWith('start-'))).toBe(true);
     expect(lines[2]).toMatch(/^end-/);
@@ -92,8 +125,12 @@ describe('scripts/heavy.sh', () => {
   test('the classes do not share slots: a step of class build is not queued behind one of class e2e', async () => {
     const dir = lockDir();
     const log = join(dir, 'log');
-    await Promise.all([run(dir, ['--class', 'e2e', ...step(log, 'e')]), run(dir, ['--class', 'build', ...step(log, 'b')])]);
+    // Each step keeps its slot until the other one has started: with a slot shared by the classes the first one waits
+    // in vain and writes `timeout-...`, without depending on how fast the second process starts.
+    const codes = await Promise.all([run(dir, ['--class', 'e2e', ...pairedStep(log, 'e', 2)]), run(dir, ['--class', 'build', ...pairedStep(log, 'b', 2)])]);
     const lines = readFileSync(log, 'utf8').trim().split('\n');
+    expect(lines.filter((line) => line.startsWith('timeout-')), 'the e2e and the build step held their slots at the same time').toEqual([]);
+    expect(codes).toEqual([0, 0]);
     expect(lines.slice(0, 2).every((line) => line.startsWith('start-'))).toBe(true);
   });
 
@@ -188,15 +225,24 @@ describe('scripts/heavy.sh', () => {
     });
   });
 
-  test('the only e2e slot taken by another project: it gives up with 75 after the wait', () => {
+  test('the only e2e slot taken by another project: it gives up with 75 after the wait', async () => {
     const dir = lockDir();
-    // Another process (as another project would) holds the slot for 3 s.
-    const holder = spawn('flock', [join(dir, 'e2e.1.lock'), 'sleep', '3'], { stdio: 'ignore' });
-    spawnSync('sleep', ['0.3']);
-    const result = spawnSync('bash', [script, 'true'], { env: env(dir, { HEAVY_WAIT_MAX_SECONDS: '1' }), encoding: 'utf8' });
-    holder.kill();
-    expect(result.status).toBe(75);
-    expect(result.stderr).toContain('slot');
+    const lock = join(dir, 'e2e.1.lock');
+    // Another process (as another project would) holds the slot until its standard input closes: `cat` inherits the
+    // locked descriptor from `flock` and keeps it until the end of the test, not for a fixed time.
+    const holder = spawn('flock', [lock, 'cat'], { stdio: ['pipe', 'ignore', 'ignore'] });
+    const released = new Promise((resolve) => holder.once('exit', resolve));
+    try {
+      // The slot is taken once a non-blocking lock on the same file conflicts: awaited, not assumed after a fixed sleep.
+      await waitUntil(() => lockHeld(lock), 2000, `the other process to hold ${lock}`);
+      const result = spawnSync('bash', [script, 'true'], { env: env(dir, { HEAVY_WAIT_MAX_SECONDS: '1' }), encoding: 'utf8' });
+      expect(lockHeld(lock), `the other process still held ${lock} while heavy.sh waited`).toBe(true);
+      expect(result.status).toBe(75);
+      expect(result.stderr).toContain('slot');
+    } finally {
+      holder.stdin.end();
+      await released;
+    }
   });
 
   test('a lock file it cannot open (made by another user): 75, nothing run', () => {
@@ -263,9 +309,18 @@ describe('scripts/heavy.sh', () => {
 
   test('the command does not inherit the slot: a process it leaves running does not keep the queue closed', async () => {
     const dir = lockDir();
-    // The first step leaves a background process alive for 3 s and ends at once.
-    expect(await run(dir, ['bash', '-c', 'sleep 3 & disown; exit 0'])).toBe(0);
-    const result = spawnSync('bash', [script, 'true'], { env: env(dir, { HEAVY_WAIT_MAX_SECONDS: '1' }) });
-    expect(result.status).toBe(0);
+    const pidFile = join(dir, 'left.pid');
+    // The first step leaves a background process alive and ends at once; the process is stopped at the end of the test.
+    expect(await run(dir, ['bash', '-c', `sleep 30 & echo $! > ${pidFile}; disown; exit 0`])).toBe(0);
+    const left = Number(readFileSync(pidFile, 'utf8').trim());
+    try {
+      const result = spawnSync('bash', [script, 'true'], { env: env(dir, { HEAVY_WAIT_MAX_SECONDS: '1' }) });
+      // Checked after the second step, not assumed from a fixed lifetime: the leftover process was alive the whole time.
+      expect(procState(left), `the process left by the first step (pid ${left}) was still running`).not.toBeNull();
+      expect(procState(left)).not.toBe('Z');
+      expect(result.status).toBe(0);
+    } finally {
+      if (left > 1) spawnSync('kill', [String(left)]);
+    }
   });
 });
