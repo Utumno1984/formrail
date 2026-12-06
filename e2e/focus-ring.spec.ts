@@ -20,16 +20,22 @@ const ringOf = (el: Locator) =>
   });
 
 test.describe('focus token: independent of the primary', () => {
-  for (const [name, args] of [
-    ['a light custom primary', 'preset:custom;customColor:!hex(ffd84d)'],
-    ['the violet preset', 'preset:violet'],
-    ['the forest preset', 'preset:forest'],
-    ['a dark custom primary', 'preset:custom;customColor:!hex(10081c)'],
+  // The theme is picked in the story itself, as a user does (the Switcher play ends back on Default, so story args
+  // would not survive it): a preset radio, or "Custom colour" plus the colour input.
+  for (const [name, preset, hex] of [
+    ['a light custom primary', 'Custom colour', '#ffd84d'],
+    ['the violet preset', 'Violet', null],
+    ['the forest preset', 'Forest', null],
+    ['a dark custom primary', 'Custom colour', '#10081c'],
   ] as const) {
     test(`Theming, ${name}: the ring of a focused Button is still blue-600`, async ({ page }) => {
-      await gotoStory(page, 'foundations-theming--switcher', args);
+      await gotoStory(page, 'foundations-theming--switcher');
+      await page.getByRole('radio', { name: preset }).click();
+      if (hex) await page.getByLabel('Primary').fill(hex);
       const approve = page.getByRole('button', { name: 'Approve' });
-      expect(await colourOf(approve, 'backgroundColor')).not.toEqual(BLUE);
+      const fill = await colourOf(approve, 'backgroundColor');
+      expect(fill).not.toEqual(BLUE);
+      if (hex) expect(fill).toEqual([1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)));
       await focusFromKeyboard(page, approve);
       expect(await colourOf(approve, 'outlineColor')).toEqual(BLUE);
       expect((await ringOf(approve)).style).toBe('solid');
@@ -85,16 +91,20 @@ test.describe('forced-colors: the ring is the system Highlight colour', () => {
     await page.emulateMedia({ forcedColors: 'active' });
   });
 
-  /** What a system colour computes to in this browser, read from a probe. */
+  /** What a system colour computes to as an outline colour in this browser: a probe read like the controls (colourOf). */
   async function systemColour(page: Page, name: 'Highlight' | 'CanvasText'): Promise<number[]> {
-    return page.evaluate((colour) => {
+    await page.evaluate((colour) => {
       const probe = document.createElement('span');
-      probe.style.color = colour;
+      probe.id = 'focus-ring-probe';
+      probe.style.outline = `2px solid ${colour}`;
       document.body.append(probe);
-      const value = getComputedStyle(probe).color;
-      probe.remove();
-      return (value.match(/\d+(?:\.\d+)?/g) ?? []).slice(0, 3).map(Number);
     }, name);
+    const probe = page.locator('#focus-ring-probe');
+    try {
+      return await colourOf(probe, 'outlineColor');
+    } finally {
+      await probe.evaluate((el) => el.remove());
+    }
   }
 
   /** `Highlight`, after checking it is told apart from the text colour the browser forces on an outline without the rule. */

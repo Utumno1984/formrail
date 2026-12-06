@@ -128,7 +128,7 @@ type Story = StoryObj<typeof meta>;
 
 const FOCUS = 'rgb(10, 110, 209)';
 const WHITE = 'rgb(255, 255, 255)';
-const ERROR = 'rgb(179, 18, 94)';
+const ERROR = 'rgb(210, 10, 10)'; // --color-rop-error (#d20a0a)
 
 /** Tabs to every sample, checks the ring and pins it so that it stays drawn after the focus moves on. */
 async function tabThroughSamples(canvasElement: HTMLElement, expected: Record<string, string>, fillContrast: string): Promise<void> {
