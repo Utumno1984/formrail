@@ -534,6 +534,14 @@ describe('the clean-up of the process groups this file starts', () => {
       expect(procState(left), 'the process left behind still runs once heavy.sh has ended').not.toBeNull();
       groups.killAll();
       expect(await deadWithin(left, 3000)).toBe(true);
+      // Killed once, then forgotten: its leader exited long ago, so only the clean-up itself can drop it from the list.
+      const kill = vi.spyOn(process, 'kill');
+      try {
+        groups.killAll();
+        expect(kill.mock.calls.filter(([pid]) => pid === -run.child.pid)).toEqual([]);
+      } finally {
+        kill.mockRestore();
+      }
     } finally {
       if (left > 1) spawnSync('kill', ['-KILL', String(left)], { timeout: 5000 });
     }
@@ -548,6 +556,23 @@ describe('the clean-up of the process groups this file starts', () => {
       expect(kill.mock.calls.filter(([pid]) => pid === -run.child.pid)).toEqual([]);
     } finally {
       kill.mockRestore();
+    }
+  });
+
+  test('a child that could not be started is not recorded: the clean-up sends no signal for it', async () => {
+    const tracker = trackProcessGroups();
+    const kill = vi.spyOn(process, 'kill');
+    try {
+      const missing = spawn(join(tmpdir(), 'no-such-command-for-heavy-tests'), [], { detached: true, stdio: 'ignore' });
+      const failed = new Promise((resolve) => missing.once('error', resolve));
+      tracker.add(missing);
+      expect(missing.pid).toBeUndefined();
+      await within(failed, 3000, 'the spawn error of a missing command');
+      tracker.killAll();
+      expect(kill).not.toHaveBeenCalled();
+    } finally {
+      kill.mockRestore();
+      tracker.close();
     }
   });
 
