@@ -587,6 +587,11 @@ describe('pro style guard: the focus ring (#863)', () => {
     ['the primary in an outline-[var()] class', TSX, "const c = 'focus-visible:outline-[var(--color-rop-primary)]';", 'outline-primary'],
     ['the primary in an outline-[color:var()] class', TSX, "const c = 'focus-visible:outline-[color:var(--color-rop-primary)]';", 'outline-primary'],
     ['the primary in an outline-(--token) class', TSX, "const c = 'focus-visible:outline-(--color-rop-primary)';", 'outline-primary'],
+    ['the primary in an outline-(color:--token) class', TSX, "const c = 'focus-visible:outline-(color:--color-rop-primary)';", 'outline-primary'],
+    ['the primary in an outline-(any:--token) class', TSX, "const c = 'outline-(any:--color-rop-primary)';", 'outline-primary'],
+    ['the primary with a type hint, ! and an opacity', TSX, "const c = 'focus-visible:!outline-(color:--color-rop-primary)/50';", 'outline-primary'],
+    ['the primary with a type hint, a fallback and a trailing !', TSX, "const c = 'outline-(color:--color-rop-primary,red)!';", 'outline-primary'],
+    ['the primary utility with an opacity', TSX, "const c = 'outline-rop-primary/50';", 'outline-primary'],
     ['outline-style: none', CSS, '.a:focus-visible { outline-style: none; }', 'outline-none'],
     ['outline-width: 0', CSS, '.a:focus-visible { outline-width: 0; }', 'outline-none'],
     ['outline-style none in CSS inside a TS string', TSX, "const s = '.a { outline-style: none }';", 'outline-none'],
@@ -594,6 +599,12 @@ describe('pro style guard: the focus ring (#863)', () => {
     ['outline: 0', CSS, '.a { outline: 0; }', 'outline-none'],
     ['outline-none utility', TSX, "const c = 'outline-none';", 'outline-none'],
     ['outline-0 utility', TSX, "const c = 'focus-visible:outline-0';", 'outline-none'],
+    ['outline-hidden utility (the Tailwind v4 name)', TSX, "const c = 'outline-hidden';", 'outline-none'],
+    ['outline-hidden utility under focus-visible', TSX, "const c = 'focus-visible:outline-hidden';", 'outline-none'],
+    ['outline-hidden utility with a leading !', TSX, "const c = 'focus-visible:!outline-hidden';", 'outline-none'],
+    ['outline-hidden utility with a trailing !', TSX, "const c = 'outline-hidden!';", 'outline-none'],
+    ['outline-none utility with a trailing !', TSX, "const c = 'focus-visible:outline-none!';", 'outline-none'],
+    ['an arbitrary outline-style: none', TSX, "const c = 'focus-visible:[outline-style:none]';", 'outline-none'],
     ['outline none in a TS style object', TSX, "const s = { outline: 'none' };", 'outline-none'],
   ])('rejects %s', (_name, file, source, rule) => {
     expect(rules(file, source)).toContain(rule);
@@ -602,7 +613,12 @@ describe('pro style guard: the focus ring (#863)', () => {
   it('a token that only starts with the primary name is not the primary', () => {
     expect(rules(CSS, '.a { outline-color: var(--color-rop-primary-contrast); }')).toEqual([]);
     expect(rules(TSX, "const c = 'outline-[var(--color-rop-primary-contrast)] outline-(--color-rop-primary-contrast)';")).toEqual([]);
+    expect(rules(TSX, "const c = 'focus-visible:outline-(color:--color-rop-primary-contrast)';")).toEqual([]);
     expect(rules(CSS, '.a { outline: 2px solid var(--color-rop-primary-contrast); }')).toEqual(['outline-ring']);
+  });
+
+  it('an arbitrary outline value ends at its bracket: a primary in a later class is not in the outline', () => {
+    expect(rules(TSX, "const c = 'focus-visible:outline-[var(--color-rop-focus)] bg-[var(--color-rop-primary)]';")).toEqual([]);
   });
 
   it('a primary ring is reported once, as outline-primary', () => {
@@ -617,7 +633,7 @@ describe('pro style guard: the focus ring (#863)', () => {
     expect(rules(CSS, '.a { outline-width: 0.5px; outline-style: none-x; }')).toEqual([]);
     expect(rules(CSS, '.a { outline-offset: 0; outline-width: 1px; outline: 1px solid currentColor; }')).toEqual([]);
     expect(rules(CSS, '/* outline: none; outline: 2px solid red; */ .a { color: var(--color-rop-text); }')).toEqual([]);
-    expect(rules(TSX, "const c = 'outline-0.5 outline-offset-2 outline-none-x';")).toEqual([]);
+    expect(rules(TSX, "const c = 'outline-0.5 outline-offset-2 outline-none-x outline-hidden-x';")).toEqual([]);
   });
 
   it('an outline: none needs an allowlist entry, and an entry no longer needed fails', () => {

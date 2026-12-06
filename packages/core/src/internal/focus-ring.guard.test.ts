@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 // change is made in one place. Three rules, each with a failing fixture below:
 //   (a) no literal `outline: 2px solid` outside focus-ring.ts;
 //   (b) `--color-rop-primary` never inside an outline declaration (the ring is the focus token);
-//   (c) no `outline-none` / `outline-0` / `outline: none` unless the file is in OUTLINE_NONE_ALLOWLIST, which names the
+//   (c) no `outline-none` / `outline-hidden` (its Tailwind v4 name) / `outline-0` / `outline: none` unless the file is in OUTLINE_NONE_ALLOWLIST, which names the
 //       element that draws the indicator instead.
 // Two baselines only shrink: the allowlist and the files that still use FOCUS_RING_OUTSET (the geometry of the family
 // tickets replaces it). An entry that is no longer needed fails the guard, and so does a new one.
@@ -38,9 +38,11 @@ interface Finding {
 }
 
 const LITERAL_RING = /outline\s*:\s*["'`]?2px[\s_]+solid/g;
-// An outline declaration (`outline: ...`, `outline-color: ...`, `[outline:...]`) or an outline colour utility that names the primary.
-const PRIMARY_IN_OUTLINE = /outline(?:-color)?\s*:[^;'"`\n]*--color-rop-primary(?![\w-])|(?<![\w-])outline-rop-primary(?![\w-])|outline-\[[^\]\n]*--color-rop-primary(?![\w-])|outline-\(--color-rop-primary(?![\w-])/g;
-const OUTLINE_NONE = /(?<![\w-])outline-(?:none|0)(?![\w.-])|outline\s*:\s*(?:none|0)(?![\w.-])|outline-style\s*:\s*none(?![\w-])|outline-width\s*:\s*0(?![\w.-])/g;
+// An outline declaration (`outline: ...`, `outline-color: ...`, `[outline:...]`) or an outline colour utility that names the primary:
+// the theme utility, the arbitrary value `outline-[...]` and the variable shorthand `outline-(--x)`, with or without a type hint
+// (`outline-(color:--x)`). Variants, `!` and an opacity modifier (`/50`) sit outside the matched text.
+const PRIMARY_IN_OUTLINE = /outline(?:-color)?\s*:[^;'"`\n]*--color-rop-primary(?![\w-])|(?<![\w-])outline-rop-primary(?![\w-])|outline-\[[^\]\n]*--color-rop-primary(?![\w-])|outline-\((?:[\w-]+:)?--color-rop-primary(?![\w-])/g;
+const OUTLINE_NONE = /(?<![\w-])outline-(?:none|hidden|0)(?![\w.-])|outline\s*:\s*(?:none|0)(?![\w.-])|outline-style\s*:\s*none(?![\w-])|outline-width\s*:\s*0(?![\w.-])/g;
 
 function scan(source: string, options: { ringModule?: boolean } = {}): Finding[] {
   const text = stripComments(source);
@@ -173,7 +175,14 @@ describe('focus ring guard: failing fixtures', () => {
   it('(a) the exemption is the ring module only: the same literal anywhere else is an offender', () => {
     const literal = "export const X = 'focus-visible:[outline:2px_solid_var(--color-rop-focus)]';";
     expect(literalRingOffenders([{ path: 'internal/focus-ring.ts', text: literal }])).toEqual([]);
-    expect(literalRingOffenders([{ path: 'button/Button.tsx', text: literal }, { path: 'internal/other.ts', text: literal }])).toHaveLength(2);
+    expect(
+      literalRingOffenders([
+        { path: 'button/Button.tsx', text: literal },
+        { path: 'internal/other.ts', text: literal },
+        { path: 'other/focus-ring.ts', text: literal },
+        { path: 'internal/focus-ring.tsx', text: literal },
+      ]),
+    ).toHaveLength(4);
   });
 
   it('(a) the ring module itself may hold the literals', () => {
@@ -189,11 +198,18 @@ describe('focus ring guard: failing fixtures', () => {
     "const c = 'focus-visible:outline-[var(--color-rop-primary)]';",
     "const c = 'focus-visible:outline-[color:var(--color-rop-primary)]';",
     "const c = 'outline-[var(--color-rop-primary)]';",
+    "const c = 'focus-visible:outline-(color:--color-rop-primary)';",
+    "const c = 'outline-(any:--color-rop-primary)';",
+    "const c = 'focus-visible:!outline-(color:--color-rop-primary)/50';",
+    "const c = 'outline-(color:--color-rop-primary,red)!';",
+    "const c = 'outline-rop-primary/50';",
+    "const c = '!outline-[color:var(--color-rop-primary)]';",
   ])('(b) flags the primary in an outline: %s', (source) => {
     expect(rules(source)).toContain('primary-in-outline');
   });
 
-  it.each(["const c = 'outline-none';", "const c = 'focus-visible:outline-0';", 'a { outline: none; }', 'a { outline:0 }', 'a { outline-style: none }', 'a { outline-width: 0 }'])(
+  it.each(["const c = 'outline-none';", "const c = 'focus-visible:outline-0';", "const c = 'outline-hidden';", "const c = 'focus-visible:outline-hidden';",
+    "const c = 'focus-visible:!outline-hidden';", "const c = 'outline-hidden!';", "const c = 'focus-visible:outline-none!';", "const c = 'focus-visible:[outline-style:none]';", 'a { outline: none; }', 'a { outline:0 }', 'a { outline-style: none }', 'a { outline-width: 0 }'])(
     '(c) flags an outline removal: %s',
     (source) => {
       expect(rules(source)).toContain('outline-none');
@@ -204,6 +220,11 @@ describe('focus ring guard: failing fixtures', () => {
     expect(rules("const c = 'focus-visible:outline-[var(--color-rop-primary-contrast)]';")).toEqual([]);
     expect(rules("const c = 'focus-visible:outline-(--color-rop-primary-contrast)';")).toEqual([]);
     expect(rules('a { outline-color: var(--color-rop-primary-contrast); }')).toEqual([]);
+    expect(rules("const c = 'focus-visible:outline-(color:--color-rop-primary-contrast)';")).toEqual([]);
+  });
+
+  it('(b) an arbitrary outline value ends at its bracket: a primary in a later class is not in the outline', () => {
+    expect(rules("const c = 'focus-visible:outline-[var(--color-rop-focus)] bg-[var(--color-rop-primary)]';")).toEqual([]);
   });
 
   it('(c) does not flag a longer value or a non-zero width', () => {
@@ -215,7 +236,7 @@ describe('focus ring guard: failing fixtures', () => {
     expect(rules('// outline-none and outline: 2px solid\nconst a = 1;')).toEqual([]);
     expect(rules("const badge = 'outline outline-1 -outline-offset-1 outline-rop-info/40';")).toEqual([]);
     expect(rules("const a = 'bg-rop-primary text-rop-primary border-rop-primary';")).toEqual([]);
-    expect(rules("const a = 'outline-offset-2 outline-0.5 outline-none-x';")).toEqual([]);
+    expect(rules("const a = 'outline-offset-2 outline-0.5 outline-none-x outline-hidden-x';")).toEqual([]);
     expect(rules('a { outline-color: var(--color-rop-focus); outline: 1px solid currentColor; }')).toEqual([]);
   });
   it('(c) shrinking allowlist: a file not listed, a count that drifted, a file that no longer needs it, a missing reason', () => {
