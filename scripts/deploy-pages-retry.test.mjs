@@ -100,8 +100,8 @@ describe('Pages deploy retry: per-attempt timeout and success notice (#950)', ()
     expect(notices.length).toBe(2);
     expect(ifOf(notices[0])).toBe("steps.deployment_retry_1.outcome == 'success'");
     expect(ifOf(notices[1])).toBe("steps.deployment_retry_2.outcome == 'success'");
-    expect(notices[0]).toMatch(/succeeded on attempt 2 of 3/);
-    expect(notices[1]).toMatch(/succeeded on attempt 3 of 3/);
+    expect(/run: (.*)$/m.exec(notices[0])[1]).toMatch(/::notice .*succeeded on attempt 2 of 3 \(retry 1\)/);
+    expect(/run: (.*)$/m.exec(notices[1])[1]).toMatch(/::notice .*succeeded on attempt 3 of 3 \(retry 2\)/);
   });
 
   it('no notice for the first attempt or when all fail, and the notices sit between the attempts and the final step', () => {
