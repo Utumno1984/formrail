@@ -44,6 +44,11 @@ test.describe('expectFocusRingInside: fixtures', () => {
     await expect(expectFocusRingInside(target(page))).rejects.toThrow(/ring 0\.0px from <button> "Neighbour" \(on its right\); it needs at least 1px/);
   });
 
+  test('fails: a -2px ring touching the words of a plain label', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-touching-text'));
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(/ring -?0\.\dpx from the text "Quantity" \(on its left\)|ring overlaps the text "Quantity"/);
+  });
+
   test('fails in RTL: the neighbour on the left is measured on the mirrored side', async ({ page }) => {
     await gotoStory(page, story('focus-inside-touching-neighbour-rtl'));
     await expect(expectFocusRingInside(target(page))).rejects.toThrow(/ring 0\.0px from <button> "Neighbour" \(on its left\)/);
@@ -117,6 +122,13 @@ test.describe('expectFocusRingInside: fixtures', () => {
     );
   });
 
+  test('fails: a ::after rule without content draws nothing', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-region-after-without-content'));
+    await expect(expectFocusRingInside(target(page), { owner: page.getByTestId('wrapper') })).rejects.toThrow(
+      /the owner <div data-testid="wrapper"> .* draws no focus indicator/,
+    );
+  });
+
   test('fails: a ::after ring that cannot be measured is named, never guessed', async ({ page }) => {
     await gotoStory(page, story('focus-inside-region-after'));
     await page.addStyleTag({ content: '.fi-region { position: static !important; }' });
@@ -170,6 +182,12 @@ test.describe('expectFocusRingInside: fixtures', () => {
   test('fails: a target that cannot take the keyboard focus', async ({ page }) => {
     await gotoStory(page, story('focus-inside-cell-owner'));
     await expect(expectFocusRingInside(page.getByTestId('cell'))).rejects.toThrow(/expectFocusRingInside: the target is not :focus-visible after a keyboard focus/);
+  });
+
+  test('focuses as a keyboard user even right after a mouse click', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-healthy'));
+    await page.getByRole('button', { name: 'Before' }).click();
+    await expectFocusRingInside(target(page));
   });
 
   test('reads the unfocused state with the focus elsewhere, even if the target had it', async ({ page }) => {
@@ -464,6 +482,7 @@ test.describe('analyseFocusPixels (pure)', () => {
     expect(radiusPx('8px', 100, 36)).toBe(8);
     expect(radiusPx('8px 4px', 100, 36)).toBe(8);
     expect(radiusPx('50%', 100, 36)).toBe(18);
+    expect(radiusPx('25%', 100, 36)).toBe(9);
     expect(radiusPx('9999px', 100, 36)).toBe(18);
     expect(radiusPx('0px', 100, 36)).toBe(0);
     expect(radiusPx('', 100, 36)).toBe(0);

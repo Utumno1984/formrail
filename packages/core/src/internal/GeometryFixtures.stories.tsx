@@ -429,7 +429,7 @@ const focusInsideCss = `
     border: 1px solid #7b8fa5; border-radius: 4px; background: #ffffff;
   }
   .fi-table { border-collapse: separate; border-spacing: 0; font: 14px/1 sans-serif; color: #1d2d3e; background: #ffffff; }
-  .fi-table td { padding: 8px 12px; height: 36px; }
+  .fi-table td { padding: 8px 12px; height: 36px; background: #ffffff; }
   .fi-table td:has(> button:focus-visible) { outline: 2px solid var(--color-rop-focus); outline-offset: -2px; }
   .fi-region { position: relative; width: 280px; margin: 16px; border: 1px solid #7b8fa5; border-radius: 8px; background: #ffffff; }
   .fi-region:has(> .fi-scroller:focus-visible)::after {
@@ -498,6 +498,20 @@ export const FocusInsideTouchingNeighbour: Story = {
         </button>
         <button type="button" className="fi-btn">
           Neighbour
+        </button>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** A -2px ring next to a plain text label with no gap (the label paints nothing but its words): 0px from the text. Fails. */
+export const FocusInsideTouchingText: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row" style={{ gap: 0, font: '14px/36px sans-serif', color: '#1d2d3e' }}>
+        <span>Quantity</span>
+        <button type="button" className="fi-btn fi-in" data-testid="target">
+          Focus me
         </button>
       </div>
     </FocusFixture>
@@ -583,7 +597,10 @@ function CellTable({ doubleRing }: { doubleRing: boolean }) {
   );
 }
 
-/** The cell draws the ring (-2px) of the control inside it, whose own ring is suppressed: passes with `owner: cell`. */
+/**
+ * The cell draws the ring (-2px) of the control inside it, whose own ring is suppressed: passes with `owner: cell`. Every
+ * cell has the same white background as the table around it: touching it is not a contact.
+ */
 export const FocusInsideCellOwner: Story = { render: () => <CellTable doubleRing={false} /> };
 
 /** The cell draws the ring, but the control inside keeps its own too (two rings): fails with `owner: cell`. */
@@ -601,6 +618,22 @@ export const FocusInsideRegionAfter: Story = {
           <p>First paragraph of a region that scrolls.</p>
           <p>Second paragraph of a region that scrolls.</p>
           <p>Third paragraph of a region that scrolls.</p>
+        </div>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** The region ring rule forgets `content`: the `::after` is never generated, so the wrapper draws nothing. Fails. */
+export const FocusInsideRegionAfterWithoutContent: Story = {
+  render: () => (
+    <FocusFixture>
+      <style>{'.fi-region.fi-no-content:has(> .fi-scroller:focus-visible)::after { content: none; }'}</style>
+      <div className="fi-region fi-no-content" data-testid="wrapper">
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+        <div className="fi-scroller" tabIndex={0} role="region" aria-label="Notes" data-testid="target">
+          <header>Sticky header</header>
+          <p>First paragraph of a region that scrolls.</p>
         </div>
       </div>
     </FocusFixture>
