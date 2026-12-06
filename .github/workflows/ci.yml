@@ -310,7 +310,12 @@ jobs:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     needs: [lint, typecheck, build, unit-test, bundle, e2e, visual]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Budget (minutes): everything before the deploy takes at most 3.3 (measured, scripts/ci-timeouts.test.mjs), three
+    # attempts are capped at 2 each by their `timeout` input (6), the two waits are 30 s + 60 s (1.5): 3.3 + 6 + 1.5 =
+    # 10.8 <= 15, so even when every attempt runs to its own timeout the last step still prints "Storybook was NOT
+    # published" before the job limit. The worst SUCCESSFUL path (third attempt succeeds quickly) is 3.3 + 1.5 = 4.8,
+    # and 2 x 4.8 = 9.6 <= 15 keeps the 2x rule.
+    timeout-minutes: 15
     permissions:
       contents: read
       pages: write
@@ -361,6 +366,9 @@ jobs:
       # step ends the job red with an explicit message. The build, the smoke test and the upload are never re-run.
       - id: deployment
         uses: actions/deploy-pages@v5
+        with:
+          # 2 minutes in ms: the action default is 600000, as long as the whole job used to be (see the budget above).
+          timeout: 120000
         continue-on-error: true
       - name: Wait before deploy retry 1 of 2
         if: steps.deployment.outcome == 'failure'
@@ -370,6 +378,9 @@ jobs:
       - id: deployment_retry_1
         if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v5
+        with:
+          # 2 minutes in ms: the action default is 600000, as long as the whole job used to be (see the budget above).
+          timeout: 120000
         continue-on-error: true
       - name: Wait before deploy retry 2 of 2
         if: steps.deployment.outcome == 'failure' && steps.deployment_retry_1.outcome == 'failure'
@@ -379,7 +390,18 @@ jobs:
       - id: deployment_retry_2
         if: steps.deployment.outcome == 'failure' && steps.deployment_retry_1.outcome == 'failure'
         uses: actions/deploy-pages@v5
+        with:
+          # 2 minutes in ms: the action default is 600000, as long as the whole job used to be (see the budget above).
+          timeout: 120000
         continue-on-error: true
+      # A run that succeeded on a retry still shows the warnings of the failed attempts (and the action's own error
+      # annotations): say which attempt succeeded. Nothing is printed when the first attempt succeeds or when all fail.
+      - name: Deploy succeeded on attempt 2 of 3
+        if: steps.deployment_retry_1.outcome == 'success'
+        run: echo "::notice title=Storybook published::Pages deploy succeeded on attempt 2 of 3 (retry 1). The warnings of the earlier attempt are expected."
+      - name: Deploy succeeded on attempt 3 of 3
+        if: steps.deployment_retry_2.outcome == 'success'
+        run: echo "::notice title=Storybook published::Pages deploy succeeded on attempt 3 of 3 (retry 2). The warnings of the earlier attempts are expected."
       - name: Fail the job when every deploy attempt failed
         if: steps.deployment.outcome == 'failure' && steps.deployment_retry_1.outcome == 'failure' && steps.deployment_retry_2.outcome == 'failure'
         run: |

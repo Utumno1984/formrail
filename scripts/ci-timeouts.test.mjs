@@ -24,7 +24,7 @@ const MEASURED_MAX_MINUTES = {
   "e2e-shard": 12.6,
   e2e: 1.2,
   visual: 10.5,
-  "deploy-pages": 3.3,
+  "deploy-pages": 4.8, // 3.3 measured + the two retry waits (30 s + 60 s): third attempt succeeds
   site: 3.6,
 };
 

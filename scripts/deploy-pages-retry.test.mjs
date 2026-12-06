@@ -73,3 +73,43 @@ describe('Pages deploy retry (#945)', () => {
     for (const id of IDS) expect(url).toContain(`steps.${id}.outputs.page_url`);
   });
 });
+
+describe('Pages deploy retry: per-attempt timeout and success notice (#950)', () => {
+  const PER_ATTEMPT_MS = 120000;
+  const PRE_DEPLOY_MINUTES = 3.3; // measured maximum of the whole job, scripts/ci-timeouts.test.mjs
+  const jobTimeout = Number(/^ {4}timeout-minutes: (\d+)\s*$/m.exec(deploy)[1]);
+  const timeoutOf = (s) => Number(/^\s+timeout: (\d+)\s*$/m.exec(s)?.[1]);
+  const notices = all.filter((s) => /::notice/.test(s));
+
+  it('every attempt has an explicit numeric `timeout` input, far below the action default of 600000', () => {
+    for (const a of attempts) {
+      expect(a).toMatch(/^\s+with:\s*$/m);
+      expect(timeoutOf(a)).toBe(PER_ATTEMPT_MS);
+    }
+  });
+
+  it('three attempts at their timeout plus the two waits plus the pre-deploy time fit in the job timeout', () => {
+    const waits = [...deploy.matchAll(/^\s+sleep (\d+)\s*$/gm)].map((m) => Number(m[1]));
+    expect(waits).toEqual([30, 60]);
+    const attemptsMinutes = attempts.reduce((n, a) => n + timeoutOf(a), 0) / 60000;
+    const waitMinutes = waits.reduce((n, w) => n + w, 0) / 60;
+    expect(PRE_DEPLOY_MINUTES + attemptsMinutes + waitMinutes).toBeLessThanOrEqual(jobTimeout);
+  });
+
+  it('there is one notice per retry, each on `outcome == success` of that retry only, naming its own attempt', () => {
+    expect(notices.length).toBe(2);
+    expect(ifOf(notices[0])).toBe("steps.deployment_retry_1.outcome == 'success'");
+    expect(ifOf(notices[1])).toBe("steps.deployment_retry_2.outcome == 'success'");
+    expect(notices[0]).toMatch(/succeeded on attempt 2 of 3/);
+    expect(notices[1]).toMatch(/succeeded on attempt 3 of 3/);
+  });
+
+  it('no notice for the first attempt or when all fail, and the notices sit between the attempts and the final step', () => {
+    for (const n of notices) {
+      expect(ifOf(n)).not.toMatch(/steps\.deployment\.outcome/);
+      expect(ifOf(n)).not.toMatch(/always\(\)|failure\(\)|\|\||failure/);
+      expect(all.indexOf(n)).toBeGreaterThan(all.indexOf(attempts[2]));
+      expect(all.indexOf(n)).toBeLessThan(all.length - 1);
+    }
+  });
+});
