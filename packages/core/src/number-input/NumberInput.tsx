@@ -88,9 +88,11 @@ export interface NumberInputProps extends Omit<
   size?: NumberInputSize;
 }
 
-// Same box as Input (32px / 36px), with the end padding reserving the two 24px stepper buttons.
+// Same box as Input (32px / 36px), with the end padding reserving the two 24px stepper buttons. Width cap: the
+// container's stretch size, so the border box (and the steppers inside it) stays inside it (see TEXT_CONTROL_BOX, #909).
 const INPUT =
-  'block max-w-full min-w-0 rounded-rop-md border border-rop-border bg-rop-surface ps-3 pe-[3.75rem] font-rop-sans text-rop-control-responsive text-rop-text ' +
+  'block max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
+  'min-w-0 rounded-rop-md border border-rop-border bg-rop-surface ps-3 pe-[3.75rem] font-rop-sans text-rop-control-responsive text-rop-text ' +
   'placeholder:text-rop-text-muted focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-2 ' +
   'read-only:bg-rop-readonly-surface read-only:not-disabled:border-dashed disabled:cursor-not-allowed disabled:opacity-50';
 const SIZE_CLASS: Record<NumberInputSize, string> = {

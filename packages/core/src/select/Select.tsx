@@ -79,10 +79,12 @@ export interface SelectProps
 }
 
 // Full literals (Tailwind scan). Same box as Input (32px / 36px); the text is clipped by the value
-// span, whose container (the trigger) has a real `max-w-full` and `min-w-0`, so a long label never
-// widens the Field.
+// span, whose container (the trigger) has a real width cap and `min-w-0`, so a long label never
+// widens the Field. The cap is the container's stretch size (see TEXT_CONTROL_BOX, #909): a `<button>` is
+// border-box in every engine's UA stylesheet, so a cap that subtracted the padding would narrow it.
 const TRIGGER =
-  'flex max-w-full min-w-0 items-center justify-between gap-2 rounded-rop-md border border-rop-border bg-rop-surface px-3 ' +
+  'flex max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
+  'min-w-0 items-center justify-between gap-2 rounded-rop-md border border-rop-border bg-rop-surface px-3 ' +
   'cursor-pointer font-rop-sans text-rop-control-responsive text-rop-text text-start focus-visible:[outline:2px_solid_var(--color-rop-primary)] ' +
   'focus-visible:outline-offset-2 data-[placeholder]:text-rop-text-muted disabled:cursor-not-allowed disabled:opacity-50 ' +
   'aria-readonly:cursor-not-allowed aria-readonly:bg-rop-readonly-surface aria-readonly:border-dashed ' +

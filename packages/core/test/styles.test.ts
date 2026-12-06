@@ -245,6 +245,9 @@ describe('styles.css (compiled)', () => {
         name !== '--rop-spinner-align' &&
         // Spinner's own box side (a size token, or a consumer's custom size).
         name !== '--rop-spinner-size' &&
+        // The text controls' and Button's width cap (#909): the container's stretch size, set only under
+        // `@supports` of that value, read by one `max-w-*` class with `100%` as its fallback.
+        name !== '--rop-fill-max-w' &&
         !name.startsWith('--rop-list-report-') &&
         name !== '--rop-object-page-footer-height',
     );

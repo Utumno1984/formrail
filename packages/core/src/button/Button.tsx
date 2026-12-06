@@ -30,8 +30,12 @@ export type ButtonSize = ButtonTextSize | ButtonIconSize;
 // shadow-like utilities here). The keyboard focus indicator is an arbitrary declaration, not one of
 // those utilities, because they make Tailwind v4 emit many global `--tw-*` defaults in its
 // un-namespaced layer (see the README). `:focus-visible`: keyboard only, never on click.
+// Width cap: the container's stretch size (see TEXT_CONTROL_BOX in internal/field-control-styles.ts, #909). Same
+// as `100%` on a native `<button>`, which the UA makes border-box; it also holds an `asChild` link or span, which are
+// content-box, so their padding and border no longer pass a narrow container.
 const BASE =
-  'inline-flex max-w-full shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 ' +
+  'inline-flex max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
+  'shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 ' +
   'rounded-rop-md border border-transparent text-center no-underline font-rop-sans font-[500] [overflow-wrap:anywhere] ' +
   'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-2 ' +
   'disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
@@ -69,7 +73,7 @@ const SIZE_CLASS: Record<ButtonSize, string> = {
   md: 'px-3.5 py-[7px]', // 36px
   lg: 'px-4 py-[11px]', // 44px
   // `justify-start` overrides BASE's `justify-center`: centered content whose width is clamped by
-  // `max-w-full` while `whitespace-nowrap` keeps it from wrapping would otherwise overflow
+  // the width cap while `whitespace-nowrap` keeps it from wrapping would otherwise overflow
   // symmetrically on both sides, pushing roughly half the label off-screen to the left (invisible,
   // not just "overflowing" as documented below).
   // `underline`: inline sits inside running text, where `text-rop-primary` on `text-rop-text` only

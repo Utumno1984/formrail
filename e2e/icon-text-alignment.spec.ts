@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { expectPlayToPass } from './helpers/story';
+import { removeSupportsRules } from './helpers/supports';
 
 // Ticket #217: an icon (or a control drawn like one) next to a line of text is centred on the
 // cap height of that line, measured in numbers at several device pixel ratios, not only by
@@ -169,29 +170,7 @@ async function measure(page: Page, dpr: number): Promise<Measure[]> {
  * without the `cap` unit (Safari < 17.2) does when it drops the block. Returns how many were removed.
  */
 async function removeCapSupportRules(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    let n = 0;
-    // Tailwind nests the rules inside `@layer`, so walk the groups recursively.
-    const strip = (owner: CSSStyleSheet | CSSGroupingRule): void => {
-      for (let i = owner.cssRules.length - 1; i >= 0; i--) {
-        const rule = owner.cssRules[i]!;
-        if (rule instanceof CSSSupportsRule && /1cap/.test(rule.conditionText)) {
-          owner.deleteRule(i);
-          n++;
-        } else if (rule instanceof CSSGroupingRule) {
-          strip(rule);
-        }
-      }
-    };
-    for (const sheet of Array.from(document.styleSheets)) {
-      try {
-        strip(sheet);
-      } catch {
-        // cross-origin sheet: not ours
-      }
-    }
-    return n;
-  });
+  return removeSupportsRules(page, '1cap');
 }
 
 for (const dpr of [1, 2, 3]) {

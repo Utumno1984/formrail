@@ -9,8 +9,10 @@
  * resolved state. Same paddings, border and line height as the Combobox's input, so an empty
  * MultiSelect is exactly as tall as a Combobox of the same size.
  */
+// Width cap: the container's stretch size, so the border box stays inside it (see TEXT_CONTROL_BOX, #909).
 export const MULTI_SELECT_BOX =
-  'flex min-w-0 max-w-full cursor-text flex-wrap items-center gap-1 rounded-rop-md border border-rop-border bg-rop-surface px-3 ' +
+  'flex min-w-0 max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
+  'cursor-text flex-wrap items-center gap-1 rounded-rop-md border border-rop-border bg-rop-surface px-3 ' +
   'font-rop-sans text-rop-control-responsive text-rop-text has-[input:focus-visible]:[outline:2px_solid_var(--color-rop-primary)] has-[input:focus-visible]:outline-offset-2 ' +
   'data-[readonly]:bg-rop-readonly-surface data-[readonly]:not-data-[disabled]:border-dashed data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 ' +
   'data-[invalid]:border-rop-error';
