@@ -3,14 +3,20 @@
 // Ported from the reference implementation's tests; the load and the pressure are faked through the environment
 // overrides, so the outcome never depends on the real load of the machine.
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, test } from 'vitest';
+import { afterAll, describe, expect, test, vi } from 'vitest';
+import { groupAlive, killGroup, trackProcessGroups } from './process-groups.mjs';
 
 const script = join(import.meta.dirname, 'heavy.sh');
 
 const created = [];
+
+// Every detached process group this file starts (heavy.sh, its command, a `flock` it waits in, a process the command
+// left behind) is recorded here and gets SIGKILL when the runner of this file gets SIGINT or SIGTERM, when it exits,
+// and in the `afterAll` below: an interrupted run leaves no group behind, holding a slot.
+const groups = trackProcessGroups();
 
 function lockDir() {
   const dir = mkdtempSync(join(tmpdir(), 'heavy-'));
@@ -19,6 +25,7 @@ function lockDir() {
 }
 
 afterAll(() => {
+  groups.close();
   for (const dir of created) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -68,21 +75,22 @@ async function waitUntil(condition, limitMs, what) {
 const lockHeld = (file) => spawnSync('flock', ['-n', '-E', '99', file, 'true']).status === 99;
 
 /**
- * How long one run of heavy.sh may last in these tests. The longest expected runs are a give-up after
- * HEAVY_WAIT_MAX_SECONDS=1 (under 2 s: bash counts whole seconds) and a step queued behind a paired step that waits
- * 3 s in vain (about 3.5 s); it stays below the 5 s timeout of a test, so the error of `startHeavy` is what a test that
- * would otherwise wait forever reports.
+ * How long one run of heavy.sh may last in these tests; past it `startHeavy` kills the group and fails the test with an
+ * error naming what the run awaited. The figures, recomputed from the constants of this file:
+ * - The longest run of a green test is a give-up after HEAVY_WAIT_MAX_SECONDS=1: bash counts whole seconds, so up to
+ *   1 s of waiting, plus the start of bash and the HEAVY_POLL_SECONDS=0.05 polls; under 2 s.
+ * - The longest run of a failing test comes from a regression that queues the steps of class build one at a time: the
+ *   third `pairedStep` waits for the first, which holds its slot for `limitSeconds` = 3 s in vain, then for the 0.4 s of
+ *   the second, then runs its own 0.4 s: 3.8 s plus the start of each bash. 4000 ms leaves 0.2 s over it, and none on
+ *   a loaded machine (4.1 s measured at a load average of 16): that run is then cut here, and the test fails with this
+ *   error instead of a `timeout-` line, a failure either way. The regression of class slots shared between e2e and build
+ *   gives 3 s in vain plus 0.4 s, 3.4 s plus the starts.
+ * - 4000 ms is below the timeout of every test that calls heavy.sh: the 5 s default of Vitest (vitest.config.mjs keeps
+ *   it) and the 10 s of the SIGTERM/SIGINT test. So the first run of a test that hangs is reported by this error; in a
+ *   test that runs heavy.sh more than once, earlier runs use part of the test timeout, and a later run that hangs may
+ *   reach the test timeout first: the test still fails, with the timeout message of Vitest.
  */
 const HEAVY_LIMIT_MS = 4000;
-
-/** Sends `signal` to the whole process group led by `pid`; a group already gone is fine. */
-function killGroup(pid, signal) {
-  try {
-    process.kill(-pid, signal);
-  } catch {
-    // the group has already ended
-  }
-}
 
 /**
  * Starts heavy.sh with `args` in its own process group. heavy.sh is not trusted to end by itself (a slot lock taken
@@ -94,6 +102,7 @@ function killGroup(pid, signal) {
  */
 function startHeavy(args, { env: environment, awaited, input, limitMs = HEAVY_LIMIT_MS }) {
   const child = spawn('bash', [script, ...args], { env: environment, detached: true, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
+  groups.add(child);
   const output = { stdout: '', stderr: '' };
   child.stdout.setEncoding('utf8').on('data', (chunk) => (output.stdout += chunk));
   child.stderr.setEncoding('utf8').on('data', (chunk) => (output.stderr += chunk));
@@ -377,7 +386,10 @@ describe('scripts/heavy.sh', () => {
     async (signal) => {
       const dir = lockDir();
       const pidFile = join(dir, 'child.pid');
-      const child = spawn('bash', [script, 'bash', '-c', `echo $$ > ${pidFile}; exec sleep 30`], { env: env(dir), stdio: 'ignore' });
+      // In its own group too, so the clean-up of the file ends the command if the run stops before the signal is sent;
+      // `child.kill` still signals heavy.sh alone.
+      const child = spawn('bash', [script, 'bash', '-c', `echo $$ > ${pidFile}; exec sleep 30`], { env: env(dir), detached: true, stdio: 'ignore' });
+      groups.add(child);
       const exited = new Promise((resolve) => child.once('exit', () => resolve()));
       // Same 2 s the loop always had (100 x 20 ms), now a deadline on the clock. The shell creates the file before it
       // writes the pid, so an existing file may still be empty: poll until it holds a pid, and name the file on expiry.
@@ -424,5 +436,214 @@ describe('scripts/heavy.sh', () => {
     } finally {
       if (left > 1) spawnSync('kill', [String(left)]);
     }
+  });
+});
+
+describe('the clean-up of the process groups this file starts', () => {
+  const harness = join(import.meta.dirname, 'fixtures/process-groups-harness.mjs');
+
+  /** Sends SIGKILL to the group led by `pid` without the helper under test, so a broken helper leaves nothing behind. */
+  function forceKillGroup(pid) {
+    try {
+      process.kill(-pid, 'SIGKILL');
+    } catch {
+      // already gone
+    }
+  }
+
+  /** True once no live process is left in the group led by `pid`: `kill -0` on the group fails, or only zombies remain. */
+  function groupGone(pid) {
+    if (!groupAlive(pid)) return true;
+    return readdirSync('/proc')
+      .filter((name) => /^\d+$/.test(name))
+      .every((name) => {
+        try {
+          const stat = readFileSync(`/proc/${name}/stat`, 'utf8');
+          const [state, , pgrp] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+          return Number(pgrp) !== pid || state === 'Z';
+        } catch {
+          return true; // ended while the list was read
+        }
+      });
+  }
+
+  /** `promise`, or an error naming `what` once `limitMs` have passed. */
+  async function within(promise, limitMs, what) {
+    let timer;
+    const expired = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`waited ${limitMs} ms for ${what}`)), limitMs);
+    });
+    try {
+      return await Promise.race([promise, expired]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Reads a pid that a shell writes to `file`; the file may exist before the pid is in it. */
+  async function pidIn(file, limitMs) {
+    let pid = 0;
+    await waitUntil(
+      () => {
+        pid = existsSync(file) ? Number(readFileSync(file, 'utf8').trim()) : 0;
+        return pid > 1;
+      },
+      limitMs,
+      `a pid in ${file}`,
+    );
+    return pid;
+  }
+
+  test('the clean-up sends SIGKILL to the group of a heavy.sh run: heavy.sh and the processes of its command end', async () => {
+    const dir = lockDir();
+    const pidFile = join(dir, 'command.pid');
+    // `; true` keeps the command shell alive next to its `sleep 30`: the group has members besides its leader, so a
+    // signal sent to the leader alone would leave them running.
+    const run = startHeavy(['bash', '-c', `echo $$ > ${pidFile}; sleep 30; true`], { env: env(dir), awaited: 'the SIGKILL of the clean-up' });
+    run.done.catch(() => {}); // awaited below; handled here too in case a wait throws first
+    try {
+      const commandPid = await pidIn(pidFile, 3000);
+      groups.killAll(); // what the SIGINT, SIGTERM and exit handlers and the afterAll of this file call
+      await waitUntil(() => groupGone(run.child.pid), 3000, `the process group ${run.child.pid} to be gone`);
+      expect(await deadWithin(commandPid, 1000)).toBe(true);
+      expect(await run.done).toMatchObject({ signal: 'SIGKILL' });
+      // A second clean-up (an afterAll after a signal handler) is harmless and does not signal that group id again.
+      const kill = vi.spyOn(process, 'kill');
+      try {
+        groups.killAll();
+        expect(kill.mock.calls.filter(([pid]) => pid === -run.child.pid)).toEqual([]);
+      } finally {
+        kill.mockRestore();
+      }
+    } finally {
+      forceKillGroup(run.child.pid);
+    }
+  });
+
+  test('a group whose leader left a process behind stays recorded until the clean-up kills that process', async () => {
+    const dir = lockDir();
+    const pidFile = join(dir, 'left.pid');
+    let left = 0;
+    try {
+      const run = startHeavy(['bash', '-c', `sleep 30 >/dev/null 2>&1 & echo $! > ${pidFile}; disown; exit 0`], {
+        env: env(dir),
+        awaited: 'a step that leaves a process running to end at once',
+      });
+      expect((await run.done).status).toBe(0); // `close` comes after `exit`: the group was checked when heavy.sh ended
+      left = await pidIn(pidFile, 1000);
+      expect(procState(left), 'the process left behind still runs once heavy.sh has ended').not.toBeNull();
+      groups.killAll();
+      expect(await deadWithin(left, 3000)).toBe(true);
+    } finally {
+      if (left > 1) spawnSync('kill', ['-KILL', String(left)], { timeout: 5000 });
+    }
+  });
+
+  test('a group that ended with its leader is forgotten: the clean-up does not signal its id again', async () => {
+    const run = startHeavy(['true'], { env: env(lockDir()), awaited: 'a step that ends at once' });
+    expect((await run.done).status).toBe(0);
+    const kill = vi.spyOn(process, 'kill');
+    try {
+      groups.killAll();
+      expect(kill.mock.calls.filter(([pid]) => pid === -run.child.pid)).toEqual([]);
+    } finally {
+      kill.mockRestore();
+    }
+  });
+
+  test('closing a tracker removes its handlers, and closing it twice is harmless', () => {
+    const events = ['SIGINT', 'SIGTERM', 'exit'];
+    const before = events.map((event) => process.listenerCount(event));
+    const tracker = trackProcessGroups();
+    expect(events.map((event) => process.listenerCount(event))).toEqual(before.map((count) => count + 1));
+    tracker.close();
+    tracker.close();
+    tracker.killAll();
+    expect(events.map((event) => process.listenerCount(event))).toEqual(before);
+  });
+
+  describe('in a process that stops (a stand-in for the runner of this file)', () => {
+    /**
+     * Starts the stand-in runner (scripts/fixtures/process-groups-harness.mjs): it tracks a detached group of a bash
+     * leader and a `sleep 30`, and prints the group id and the pid of `sleep` once both run.
+     */
+    async function startRunner(mode = 'plain') {
+      const runner = spawn(process.execPath, [harness, mode], { stdio: ['ignore', 'pipe', 'pipe'] });
+      const output = { stdout: '', stderr: '' };
+      runner.stdout.setEncoding('utf8').on('data', (chunk) => (output.stdout += chunk));
+      runner.stderr.setEncoding('utf8').on('data', (chunk) => (output.stderr += chunk));
+      const ended = new Promise((resolve) => runner.once('exit', (code, signal) => resolve({ code, signal })));
+      try {
+        await waitUntil(() => /^\d+ \d+\n/.test(output.stdout), 5000, 'the stand-in runner to print its group');
+      } catch (error) {
+        runner.kill('SIGKILL');
+        throw new Error(`${error.message}; its stderr: ${JSON.stringify(output.stderr)}`);
+      }
+      const [group, sleeper] = output.stdout.split('\n')[0].split(' ').map(Number);
+      return { runner, output, ended, group, sleeper };
+    }
+
+    /** Stops whatever a failed assertion left running, without the helpers under test. */
+    function stop({ runner, group }) {
+      runner.kill('SIGKILL');
+      if (group > 1) forceKillGroup(group);
+    }
+
+    // Each test starts a Node process (about 0.1 s measured at a load average of 9, test green). Its waits are bounded
+    // one by one and add up to at most 15 s (5 + 3 + 3 + 1 + 3): 20 s, above the 5 s default, lets a wait that expires
+    // report what it awaited instead of a bare test timeout.
+    test.each(['SIGINT', 'SIGTERM'])(
+      '%s to the runner: the group gets SIGKILL, and the runner still ends by that signal',
+      async (signal) => {
+        const started = await startRunner();
+        try {
+          expect(groupAlive(started.group)).toBe(true);
+          started.runner.kill(signal);
+          expect(await within(started.ended, 3000, `the runner to end after ${signal}`)).toEqual({ code: null, signal });
+          await waitUntil(() => groupGone(started.group), 3000, `the process group ${started.group} to be gone`);
+          expect(await deadWithin(started.sleeper, 1000)).toBe(true);
+        } finally {
+          stop(started);
+        }
+      },
+      20_000,
+    );
+
+    test(
+      'the runner exits (process.exit): the group gets SIGKILL and the exit code is kept',
+      async () => {
+        const started = await startRunner();
+        try {
+          started.runner.kill('SIGUSR2'); // the stand-in calls process.exit(0)
+          expect(await within(started.ended, 3000, 'the runner to exit')).toEqual({ code: 0, signal: null });
+          await waitUntil(() => groupGone(started.group), 3000, `the process group ${started.group} to be gone`);
+          expect(await deadWithin(started.sleeper, 1000)).toBe(true);
+        } finally {
+          stop(started);
+        }
+      },
+      20_000,
+    );
+
+    test(
+      'a runner with its own SIGTERM listener: the group gets SIGKILL, and that listener alone decides, called once',
+      async () => {
+        const started = await startRunner('other-listener');
+        try {
+          started.runner.kill('SIGTERM');
+          await waitUntil(() => started.output.stdout.includes('other listener call 1\n'), 3000, 'the SIGTERM listener of the runner');
+          await waitUntil(() => groupGone(started.group), 3000, `the process group ${started.group} to be gone`);
+          expect(await deadWithin(started.sleeper, 1000)).toBe(true);
+          // The runner is still alive: its own listener did not end it, and SIGTERM was not raised again past it.
+          expect(procState(started.runner.pid)).not.toBeNull();
+          started.runner.kill('SIGUSR2');
+          expect(await within(started.ended, 3000, 'the runner to exit')).toEqual({ code: 0, signal: null });
+          expect(started.output.stdout).not.toContain('other listener call 2');
+        } finally {
+          stop(started);
+        }
+      },
+      20_000,
+    );
   });
 });
