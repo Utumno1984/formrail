@@ -86,7 +86,9 @@ test.describe('focus token: independent of the primary', () => {
   });
 });
 
-test.describe('forced-colors: the ring is the system Highlight colour', () => {
+// @engines: Chromium's forced-colors emulation forces every outline to its Highlight on its own, so only Firefox (an
+// outline without the rule becomes CanvasText) and WebKit (no forcing: the token blue stays) prove the rule is there.
+test.describe('forced-colors: the ring is the system Highlight colour @engines', () => {
   test.beforeEach(async ({ page }) => {
     await page.emulateMedia({ forcedColors: 'active' });
   });
