@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { DEPLOY_PAGES_PRE_DEPLOY_MINUTES } from "./ci-measured.mjs";
 
 const ci = readFileSync(
   new URL("../.github/workflows/ci.yml", import.meta.url),
@@ -24,7 +25,7 @@ const MEASURED_MAX_MINUTES = {
   "e2e-shard": 12.6,
   e2e: 1.2,
   visual: 10.5,
-  "deploy-pages": 4.8, // 3.3 measured + the two retry waits (30 s + 60 s): third attempt succeeds
+  "deploy-pages": DEPLOY_PAGES_PRE_DEPLOY_MINUTES + 1.5, // measured maximum + the two retry waits (30 s + 60 s): third attempt succeeds quickly
   site: 3.6,
 };
 
@@ -100,6 +101,11 @@ function violations(text) {
 describe("ci.yml job timeouts", () => {
   it("every job has an integer job-level timeout of at least twice its measured maximum", () => {
     expect(violations(ci)).toEqual([]);
+  });
+
+  it("the deploy-pages figures are 3.9 before the waits and 5.4 on the worst successful path, as the ci.yml comment states", () => {
+    expect(DEPLOY_PAGES_PRE_DEPLOY_MINUTES).toBe(3.9);
+    expect(MEASURED_MAX_MINUTES["deploy-pages"]).toBeCloseTo(5.4, 5);
   });
 
   it("the shard maximum is 12.6, so a 22 minute shard timeout is refused", () => {

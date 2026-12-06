@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { DEPLOY_PAGES_PRE_DEPLOY_MINUTES } from './ci-measured.mjs';
 
 // Ticket #945: the Pages deploy is retried (bounded) because deploy-pages can run before the uploaded artifact is
 // listed. The retry steps use `continue-on-error`, so the ONLY thing that keeps a deploy that failed every attempt
@@ -76,7 +77,11 @@ describe('Pages deploy retry (#945)', () => {
 
 describe('Pages deploy retry: per-attempt timeout and success notice (#950)', () => {
   const PER_ATTEMPT_MS = 120000;
-  const PRE_DEPLOY_MINUTES = 3.3; // measured maximum of the whole job, scripts/ci-timeouts.test.mjs
+  // actions/deploy-pages@v5 checks its `timeout` only AFTER each poll (src/internal/deployment.js), so an attempt that
+  // runs to its timeout lasts longer: polls are 5 s x 1.5^n capped at 30 s with +-20 % jitter, i.e. one more interval of
+  // up to 36 s, then the action calls cancel. The create request before the polling and the cancel add about 15 s.
+  const POLL_OVERSHOOT_MS = 36000;
+  const CREATE_CANCEL_MS = 15000;
   const jobTimeout = Number(/^ {4}timeout-minutes: (\d+)\s*$/m.exec(deploy)[1]);
   const timeoutOf = (s) => Number(/^\s+timeout: (\d+)\s*$/m.exec(s)?.[1]);
   const notices = all.filter((s) => /::notice/.test(s));
@@ -91,9 +96,13 @@ describe('Pages deploy retry: per-attempt timeout and success notice (#950)', ()
   it('three attempts at their timeout plus the two waits plus the pre-deploy time fit in the job timeout', () => {
     const waits = [...deploy.matchAll(/^\s+sleep (\d+)\s*$/gm)].map((m) => Number(m[1]));
     expect(waits).toEqual([30, 60]);
-    const attemptsMinutes = attempts.reduce((n, a) => n + timeoutOf(a), 0) / 60000;
+    const attemptsMinutes =
+      attempts.reduce((n, a) => n + timeoutOf(a) + POLL_OVERSHOOT_MS + CREATE_CANCEL_MS, 0) / 60000;
     const waitMinutes = waits.reduce((n, w) => n + w, 0) / 60;
-    expect(PRE_DEPLOY_MINUTES + attemptsMinutes + waitMinutes).toBeLessThanOrEqual(jobTimeout);
+    const worstCase = DEPLOY_PAGES_PRE_DEPLOY_MINUTES + attemptsMinutes + waitMinutes;
+    expect(worstCase).toBeLessThanOrEqual(jobTimeout);
+    // The total the comment above `timeout-minutes` states (3.9 + 3 x 2.85 + 1.5): a changed model constant must change both.
+    expect(worstCase).toBeCloseTo(13.95, 5);
   });
 
   it('there is one notice per retry, each on `outcome == success` of that retry only, naming its own attempt', () => {
