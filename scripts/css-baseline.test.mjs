@@ -306,7 +306,9 @@ describe('the configuration: css/use-baseline at "widely" plus formrail-css/base
       expect(config.rules['no-unused-vars']).toBeUndefined();
     }
     expect(await eslint.isPathIgnored(join(ROOT, 'packages/core/dist/styles.css'))).toBe(true);
-  });
+    // A fresh ESLint instance loads the whole configuration and its plugins (1.4-2.4 s measured at a load average of
+    // 8-13, test green): 30 s covers that time under load, not a limit loosened for a failing test.
+  }, 30_000);
 });
 
 describe('the allowlist', () => {
@@ -352,7 +354,11 @@ describe('the allowlist', () => {
   });
 });
 
-describe('scripts/css-baseline.mjs on compiled CSS', () => {
+// Every test of this block that builds a fixture runs the Tailwind CLI in a child process, and two spawn
+// `node scripts/css-baseline.mjs` (a Node process that loads ESLint or SVGO): seconds on a loaded machine, not the 5 s
+// default. Measured with every test green: 0.3-2.0 s per fixture test and 1.1-4.8 s per spawned script at a load
+// average of 8-13 on 6 cores. 30 s covers that time under load; it is not a limit loosened for a failing test.
+describe('scripts/css-baseline.mjs on compiled CSS', { timeout: 30_000 }, () => {
   it('finds the compiled stylesheets of core and pro in this repository (theme.css is a copy of a source)', () => {
     const { packages, problems, notes } = compiledStylesheets(ROOT);
     expect(problems).toEqual([]);
@@ -434,8 +440,7 @@ describe('scripts/css-baseline.mjs on compiled CSS', () => {
     expect(out.status).toBe(1);
     expect(out.stdout).toContain("packages/fixture/dist/styles.css:3:3  Property 'animation-timeline' is not a widely available baseline feature.");
     expect(out.stdout).toContain('source: packages/fixture/src/Scratch.tsx:2');
-    // Spawns a Node process that loads ESLint or SVGO: seconds on a loaded machine, not the 5 s default.
-  }, 30_000);
+  });
 
   it('fails with a clear message when dist/ is missing (the build was not run)', () => {
     const root = tempDir('css-baseline-nodist-');
@@ -444,8 +449,7 @@ describe('scripts/css-baseline.mjs on compiled CSS', () => {
     const out = spawnSync('node', [SCRIPT, '--root', root], { encoding: 'utf8' });
     expect(out.status).toBe(1);
     expect(out.stdout).toContain('packages/core/dist is missing: run `npm run build` first');
-    // Spawns a Node process that loads ESLint or SVGO: seconds on a loaded machine, not the 5 s default.
-  }, 30_000);
+  });
 
   it('says so for a package built without CSS output and checks only what exists', async () => {
     const root = compiledFixture('flex');
