@@ -29,7 +29,8 @@ missing test: a surviving mutation or an uncovered case; the other classes are `
 tests in a round that touches only test files, and the merging session checks that round with
 `git diff --stat`, re-applies every reported mutation and confirms each is killed, comments the
 result on the PR (the original points with their class, the diff stat, mutation → test) and merges
-on green CI; non-blocking behaviour points become a follow-up ticket. Stop and ask the maintainer
+on green CI; non-blocking behaviour points become a follow-up ticket. That follow-up is an entry in the
+review-notes collector ticket ("Unstable tests and review notes" below). Stop and ask the maintainer
 if any blocking point is a behaviour defect, a `procedure` point, a product or design decision or a
 security doubt, if a class or the statement that the behaviour is correct is missing or uncertain,
 if a point would have to be reclassified by the merging session to fit, if the round touches a file
@@ -50,7 +51,9 @@ with a concrete scenario and a check a test can make. The list is published as a
 ticket, in neutral English (or returned for publication when `gh` is blocked).
 
 - Every point becomes an acceptance criterion of the ticket, with its named test (`planner.md`,
-  "Rules"), before the developer starts.
+  "Rules"), before the developer starts. The planner, run again on the ticket, writes the criteria
+  and updates the "Estimated size" line; when the estimate is 400 lines or more, the splitting
+  rule of `planner.md` step 4 applies.
 - A point that would change the scope or needs a product decision becomes a question for the
   maintainer (signal 3), not a criterion.
 - A pre-mortem is not a rejection and does not enter the counts of `CLAUDE.md` step 2.5.
@@ -187,11 +190,16 @@ so a test reported "flaky" after a passing retry counts.
   repeats in two different deliveries (two different tickets).
 - A test that fails in every attempt on one branch only is a defect of that branch, not an
   unstable test.
+- A test that the branch adds or changes, or a test in a file the branch touches, that fails at
+  least one attempt on that branch is a defect of that branch, whatever the count: it is fixed in
+  that pull request, not tracked as an unstable test.
 
 Low-severity review notes never become individual tickets: they are added to the one open
 collector ticket for review notes (created when none is open), each with its pull request, file
 and line, and a mark when the note points to a possible real defect. The follow-up of non-blocking
-points in `CLAUDE.md` step 2.5 is an entry in that collector ticket. `planner.md` (Rules) and
+points in `CLAUDE.md` step 2.5 is an entry in that collector ticket. An entry marked as a possible
+real defect is checked by the coordinating session when the pull request is merged; when the defect
+is confirmed, the entry leaves the collector ticket and gets its own ticket. `planner.md` (Rules) and
 `verify-and-merge.md` §6 point to this section.
 
 The threshold is an operational rule, applied from merge.
@@ -263,8 +271,9 @@ periodic flow review proposes changes to the "Risk signals" of `planner.md` to t
 ### Size bands and test gaps
 
 Two measures, both compared at the next periodic flow review:
-- the first-pass rate per size band of the diff, with the size counted in non-generated lines as
-  in `planner.md` step 4: under 150, 150-400, 400-1000, over 1000;
+- the first-pass rate per size band of the diff, with the size counted as added plus removed
+  lines, generated files left out, as in `planner.md` step 4: under 150, 150-399, 400-999,
+  1000 and over;
 - the share of first review rejections of a ticket that contain at least one `test gap` point
   (cause classes in `adversarial-reviewer.md`). Goal: below one in four.
 

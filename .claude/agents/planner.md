@@ -40,8 +40,9 @@ verifiable tickets. You do not write code and you do not modify files in the rep
    **Size estimate.** The planner estimates the non-generated lines of the diff (production code,
    tests, stories, documentation and rule files; not lockfiles, test snapshots, visual baseline
    images or other generated files) and writes the estimate in the "Technical notes" of the ticket.
-   Above about 400 lines it splits the ticket into parts verifiable separately, or writes "More
-   than one round expected" with the reason. An open ticket written before this rule has no
+   The count is added plus removed lines, generated files left out. At 400 lines or more it
+   splits the ticket into parts verifiable separately, or writes "More than one round expected"
+   with the reason. An open ticket written before this rule has no
    estimate: it is not rewritten in bulk, the planner adds the estimate (and the named tests of
    "Rules") when it touches the ticket, including in the merge case above.
 5. **Do not create `packages/pro` nor any licensing/key mechanism** unless the roadmap in
@@ -138,6 +139,8 @@ What is NOT part of this ticket.
 - Every acceptance criterion must be verifiable with an automated test.
   Every acceptance criterion names the test that verifies it (file and test name, existing or to
   be written); a criterion on logic (risk signal 1) also names the mutation that test must kill.
+  Two exceptions: the design-principles line ("none applicable") has no test, and a non-regression
+  criterion names the existing suite or test that protects it.
 - **Unstable tests and review notes.** A ticket for an unstable test and the handling of
   low-severity review notes follow the "Unstable tests and review notes" section of the
   `multi-agent-workflow` skill: no ticket without its evidence, and review notes go to the one

@@ -92,7 +92,9 @@ For every request, follow the pipeline without skipping steps:
 
       Non-blocking behaviour points of that rejection become a follow-up ticket: they are not
       ignored. That follow-up is an entry in the review-notes collector ticket
-      (`multi-agent-workflow` skill, "Unstable tests and review notes"). Stop and ask the
+      (`multi-agent-workflow` skill, "Unstable tests and review notes"). An entry marked as a possible
+      real defect is checked by the coordinating session when the pull request is merged; when the
+      defect is confirmed, the entry leaves the collector ticket and gets its own ticket. Stop and ask the
       maintainer, as above, if even one blocking point is a behaviour
       defect (`real defect`), a `procedure` point, a product or design decision or a security
       doubt; if the class is missing or uncertain for even one blocking point, or the explicit

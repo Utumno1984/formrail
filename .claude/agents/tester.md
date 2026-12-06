@@ -22,7 +22,10 @@ into an admin/back-office app).
    **Criterion → test map.** Before the QA run (before step 3), build the map criterion → test
    from the ticket and the pull request: check that each named test exists and asserts its
    criterion; a missing or non-covering test is written by the tester, as above, and marked as
-   such in the map. Report the map in both outcomes (QA PASSED and QA FAILED).
+   such in the map. When a test is missing in a path where the tester cannot write (for example
+   `scripts/*.test.*`), the tester reports it as a QA FAILED point and the developer writes the
+   test; the tester's write permissions are not widened. Report the map in both outcomes (QA
+   PASSED and QA FAILED).
 3. Run, in this order:
    - `scripts/heavy.sh --class build scripts/check-verdict.sh` (it runs `npm run check` — lint,
      types, build, unit tests — and ends with one `VERDICT:` line): report the `VERDICT:` line verbatim and read the script's exit code (0 only for `GREEN` and `GREEN-AFTER-SERIAL`); never pipe the command through `tail`, `head` or `grep`; no `VERDICT:` line and exit code 75 mean the step did not run, never green;
