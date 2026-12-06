@@ -156,6 +156,18 @@ describe('Pages deploy retry: per-attempt timeout and success notice (#950)', ()
     expect(ssum).toBeCloseTo(success, 2);
     expect(double).toBeCloseTo(2 * success, 2);
     expect(dlimit).toBe(jobTimeout);
+    // A success after two attempts that ran to their timeout: pre-deploy + two attempts + both waits (the quick third
+    // attempt is not modelled, as in the success path above).
+    const [lasts, lp, l2, lperAttempt, lw, ltotal] = num(
+      /a success after two timeouts lasts about (\d+(?:\.\d+)?) minutes \((\d+(?:\.\d+)?) \+ (\d+) x (\d+(?:\.\d+)?) \+ (\d+(?:\.\d+)?) = (\d+(?:\.\d+)?)/,
+    );
+    const afterTwoTimeouts = pre + 2 * perAttempt + waitMinutes;
+    expect(lp).toBeCloseTo(pre, 5);
+    expect(l2).toBe(2);
+    expect(lperAttempt).toBeCloseTo(perAttempt, 2);
+    expect(lw).toBeCloseTo(waitMinutes, 5);
+    expect(ltotal).toBeCloseTo(afterTwoTimeouts, 2);
+    expect(lasts).toBeCloseTo(afterTwoTimeouts, 1);
   });
 
   it('there is one notice per retry, each on `outcome == success` of that retry only, naming its own attempt', () => {

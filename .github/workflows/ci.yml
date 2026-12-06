@@ -316,7 +316,8 @@ jobs:
     # 3.9 + 8.55 + 1.5 = 13.95 <= 15, so even when every attempt runs to its timeout the last step still prints "Storybook was
     # NOT published" before the job limit. The worst SUCCESSFUL path (third attempt succeeds quickly) is 3.9 + 1.5 = 5.4, and
     # 2 x 5.4 = 10.8 <= 15 keeps the 2x rule. That path covers the observed failure, attempts that fail in a few seconds; a
-    # success after two timeouts lasts about 10 minutes and is covered by the budget above, not by the 2x rule.
+    # success after two timeouts lasts about 11.1 minutes (3.9 + 2 x 2.85 + 1.5 = 11.1, the quick third attempt adds only
+    # seconds) and is covered by the budget above, not by the 2x rule.
     timeout-minutes: 15
     permissions:
       contents: read
