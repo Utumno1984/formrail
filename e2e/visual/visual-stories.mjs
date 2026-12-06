@@ -20,6 +20,22 @@ export function visualEntries(entries) {
 }
 
 /**
+ * Suffix of the additional capture of a story tagged `visual-forced-colors`: `<id>--forced-colors.png`, taken with
+ * `emulateMedia({ forcedColors: 'active' })` after the normal one (#864).
+ */
+export const FORCED_COLORS_SUFFIX = '--forced-colors';
+
+/**
+ * Baseline names (without `.png`) an entry produces: its id, plus `<id>--forced-colors` when it is tagged
+ * `visual-forced-colors`.
+ * @param {{ id: string, type?: string, tags?: string[] }} entry
+ * @returns {string[]}
+ */
+export function baselineNames(entry) {
+  return entry.tags?.includes('visual-forced-colors') ? [entry.id, `${entry.id}${FORCED_COLORS_SUFFIX}`] : [entry.id];
+}
+
+/**
  * Baselines produced by tests that are not stories: the public pages photographed by `landing.spec.ts`
  * (`<name>.png`). Not orphans. `scripts/visual-orphans.test.mjs` checks the list against that spec.
  */

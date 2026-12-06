@@ -398,3 +398,361 @@ export const FocusRingFullyInsideHealthy: Story = {
     </>
   ),
 };
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Fixtures of `expectFocusRingInside` and `expectFocusContrastChange` (#864): e2e/focus-indicator-helpers.spec.ts and
+// e2e/visual/focus-contrast.spec.ts. Each one passes or fails as its comment says. The focus colour is the real token.
+
+const focusInsideCss = `
+  .fi-row { display: flex; align-items: center; gap: 12px; padding: 16px; background: #ffffff; }
+  .fi-btn {
+    all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
+    height: 36px; padding: 0 12px; border: 1px solid #7b8fa5; border-radius: 8px; background: #ffffff;
+    color: #1d2d3e; font: 14px/1 sans-serif; cursor: default;
+  }
+  .fi-in:focus-visible { outline: 2px solid var(--color-rop-focus); outline-offset: -2px; }
+  .fi-out:focus-visible { outline: 2px solid var(--color-rop-focus); outline-offset: 2px; }
+  .fi-none:focus-visible { outline: none; }
+  .fi-faint:focus-visible { outline: 2px solid #b8c4d0; outline-offset: -2px; }
+  .fi-open:focus-visible {
+    outline: none;
+    box-shadow: inset 0 1px 0 var(--color-rop-focus), inset 1px 0 0 var(--color-rop-focus), inset -1px 0 0 var(--color-rop-focus);
+  }
+  .fi-underline:focus-visible { outline: none; box-shadow: inset 0 -2px 0 var(--color-rop-focus); }
+  .fi-highlight:focus-visible { outline: none; background: var(--color-rop-surface-subtle); }
+  .fi-ring-highlight:focus-visible { background: var(--color-rop-surface-subtle); }
+  .fi-shift:focus-visible { padding: 0 20px; }
+  .fi-trans { outline: 2px solid transparent; outline-offset: -2px; transition: outline-color 5s linear 2s; }
+  .fi-trans:focus-visible { outline-color: var(--color-rop-focus); }
+  .fi-check {
+    all: unset; box-sizing: border-box; display: inline-block; width: 20px; height: 20px;
+    border: 1px solid #7b8fa5; border-radius: 4px; background: #ffffff;
+  }
+  .fi-table { border-collapse: separate; border-spacing: 0; font: 14px/1 sans-serif; color: #1d2d3e; background: #ffffff; }
+  .fi-table td { padding: 8px 12px; height: 36px; }
+  .fi-table td:has(> button:focus-visible) { outline: 2px solid var(--color-rop-focus); outline-offset: -2px; }
+  .fi-region { position: relative; width: 280px; margin: 16px; border: 1px solid #7b8fa5; border-radius: 8px; background: #ffffff; }
+  .fi-region:has(> .fi-scroller:focus-visible)::after {
+    content: ''; position: absolute; inset: 0; border-radius: 7px; pointer-events: none; z-index: 1;
+    outline: 2px solid var(--color-rop-focus); outline-offset: -2px;
+  }
+  .fi-scroller { height: 120px; overflow: auto; outline: none; border-radius: 7px; font: 14px/1.5 sans-serif; color: #1d2d3e; }
+  .fi-scroller header { position: sticky; top: 0; padding: 8px 12px; background: #f5f6f7; }
+  .fi-scroller p { margin: 0; padding: 8px 12px; }
+  .fi-sticky-scroller { overflow: auto; width: max-content; background: #ffffff; }
+  .fi-sticky-scroller td { padding: 4px 12px; font: 14px/1 sans-serif; }
+  .fi-sticky-scroller td.fi-sticky { position: sticky; right: 0; padding: 4px 4px 4px 0; border-left: 1px solid #7b8fa5; background: #ffffff; }
+`;
+
+function FocusFixture({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <style>{focusInsideCss}</style>
+      {children}
+    </>
+  );
+}
+
+/** A -2px ring (the focus token) with 12px around the button: passes both helpers. */
+export const FocusInsideHealthy: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row" data-testid="root">
+        <button type="button" className="fi-btn">
+          Before
+        </button>
+        <button type="button" className="fi-btn fi-in" data-testid="target">
+          Focus me
+        </button>
+        <button type="button" className="fi-btn">
+          After
+        </button>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** A +2px ring with the next button 4px away: outside the box, and touching the neighbour (0px). Fails. */
+export const FocusInsideOutsetTouching: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row" style={{ gap: 4 }}>
+        <button type="button" className="fi-btn fi-out" data-testid="target">
+          Focus me
+        </button>
+        <button type="button" className="fi-btn">
+          Neighbour
+        </button>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** A -2px ring, but the next button touches the box (no gap): 0px from the neighbour. Fails. */
+export const FocusInsideTouchingNeighbour: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row" style={{ gap: 0 }}>
+        <button type="button" className="fi-btn fi-in" data-testid="target">
+          Focus me
+        </button>
+        <button type="button" className="fi-btn">
+          Neighbour
+        </button>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** The same in RTL: the next button sits on the LEFT of the target; the contact is measured on the mirrored side. Fails. */
+export const FocusInsideTouchingNeighbourRtl: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row" dir="rtl" style={{ gap: 0 }}>
+        <button type="button" className="fi-btn fi-in" data-testid="target">
+          Focus me
+        </button>
+        <button type="button" className="fi-btn">
+          Neighbour
+        </button>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** An unlabelled choice control with a +2px ring and 12px around it: passes with `allowOutset: 2`. */
+export const FocusInsideChoiceHealthy: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row">
+        <button type="button" className="fi-btn">
+          Before
+        </button>
+        <button type="button" role="checkbox" aria-checked="false" aria-label="Select row" className="fi-check fi-out" data-testid="target" />
+        <button type="button" className="fi-btn">
+          After
+        </button>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** The same with a neighbour 5px away: the ring keeps 1px, not the 2px an outset ring needs. Fails with `allowOutset: 2`. */
+export const FocusInsideChoiceTight: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row" style={{ gap: 5 }}>
+        <button type="button" role="checkbox" aria-checked="false" aria-label="Select row" className="fi-check fi-out" data-testid="target" />
+        <button type="button" className="fi-btn">
+          Neighbour
+        </button>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+function CellTable({ doubleRing }: { doubleRing: boolean }) {
+  return (
+    <FocusFixture>
+      <div style={{ padding: 16, background: '#ffffff' }}>
+        <table className="fi-table">
+          <tbody>
+            <tr>
+              <td>Alpha</td>
+              <td>Beta</td>
+              <td>Gamma</td>
+            </tr>
+            <tr>
+              <td>Delta</td>
+              <td data-testid="cell">
+                <button type="button" className={`fi-btn ${doubleRing ? 'fi-in' : 'fi-none'}`} data-testid="target">
+                  Sort
+                </button>
+              </td>
+              <td>Epsilon</td>
+            </tr>
+            <tr>
+              <td>Zeta</td>
+              <td>Eta</td>
+              <td>Theta</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </FocusFixture>
+  );
+}
+
+/** The cell draws the ring (-2px) of the control inside it, whose own ring is suppressed: passes with `owner: cell`. */
+export const FocusInsideCellOwner: Story = { render: () => <CellTable doubleRing={false} /> };
+
+/** The cell draws the ring, but the control inside keeps its own too (two rings): fails with `owner: cell`. */
+export const FocusInsideCellDoubleRing: Story = { render: () => <CellTable doubleRing /> };
+
+/** A region ring drawn by the `::after` of a non-scrolling wrapper; the scroller itself has `outline: none`. Passes with `owner: wrapper`. */
+export const FocusInsideRegionAfter: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-region" data-testid="wrapper">
+        {/* A scrollable region is focusable, so the keyboard can scroll it. */}
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+        <div className="fi-scroller" tabIndex={0} role="region" aria-label="Notes" data-testid="target">
+          <header>Sticky header</header>
+          <p>First paragraph of a region that scrolls.</p>
+          <p>Second paragraph of a region that scrolls.</p>
+          <p>Third paragraph of a region that scrolls.</p>
+        </div>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** A -2px ring on a button flush with the start line of a sticky cell: 0px from the sticky column line. Fails. */
+export const FocusInsideStickyLine: Story = {
+  render: () => (
+    <FocusFixture>
+      <div style={{ padding: 16 }}>
+        <div className="fi-sticky-scroller">
+          <table className="fi-table">
+            <tbody>
+              <tr>
+                <td>Record 1001</td>
+                <td>Approved</td>
+                <td className="fi-sticky">
+                  <button type="button" className="fi-btn fi-in" aria-label="Delete 1001" data-testid="target">
+                    Del
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** A menu item whose keyboard position is a background only (about 1.08:1 on white): no ring. Fails both helpers. */
+export const FocusInsideBackgroundOnly: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row" role="menu" aria-label="Actions" style={{ flexDirection: 'column', alignItems: 'stretch', width: 200 }}>
+        <div role="menuitem" tabIndex={0} className="fi-btn fi-highlight" style={{ border: 'none' }} data-testid="target">
+          Duplicate
+        </div>
+        <div role="menuitem" tabIndex={-1} className="fi-btn" style={{ border: 'none' }}>
+          Archive
+        </div>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** The owner has `overflow: hidden` and a -2px ring, inside a padded parent: its own overflow does not clip its ring. Passes. */
+export const FocusInsideOwnerOverflowHidden: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row" style={{ overflow: 'hidden' }}>
+        <button type="button" className="fi-btn fi-in" style={{ overflow: 'hidden' }} data-testid="target">
+          Focus me
+        </button>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** A -2px ring on a button that fills a parent with `overflow: hidden` and no padding: 0px from the clip edge. Fails. */
+export const FocusInsideClipEdge: Story = {
+  render: () => (
+    <FocusFixture>
+      <div style={{ padding: 16, background: '#ffffff' }}>
+        <div style={{ overflow: 'hidden', display: 'inline-flex' }}>
+          <button type="button" className="fi-btn fi-in" data-testid="target">
+            Focus me
+          </button>
+        </div>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** The ring is inside, but focusing widens the button (its padding grows): the next button moves. Fails. */
+export const FocusInsideShift: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row">
+        <button type="button" className="fi-btn fi-in fi-shift" data-testid="target">
+          Focus me
+        </button>
+        <button type="button" className="fi-btn">
+          Neighbour
+        </button>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** The ring fades in through a 5s transition after a 2s delay: read at its final value, it passes. */
+export const FocusInsideTransition: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row">
+        <button type="button" className="fi-btn fi-trans" data-testid="target">
+          Focus me
+        </button>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** A -2px ring in a light grey-blue (about 1.8:1 on white): the geometry passes, the 3:1 pixel check fails. */
+export const FocusContrastFaint: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row">
+        <button type="button" className="fi-btn fi-faint" data-testid="target">
+          Focus me
+        </button>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** A 1px line in the focus colour on three sides only (no bottom): it spans the box, but is shorter than its perimeter. Fails the pixel check. */
+export const FocusContrastOpenRing: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row">
+        <button type="button" className="fi-btn fi-open" data-testid="target">
+          Focus me
+        </button>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** An inset underline in the focus colour: 3:1, but only along the bottom edge. Fails the pixel check. */
+export const FocusContrastUnderline: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row">
+        <button type="button" className="fi-btn fi-underline" data-testid="target">
+          Focus me
+        </button>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** A real ring plus a background highlight (about 1.08:1) inside it: the highlight pixels change below 3:1. Fails the pixel check. */
+export const FocusContrastRingAndHighlight: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row">
+        <button type="button" className="fi-btn fi-in fi-ring-highlight" data-testid="target">
+          Focus me
+        </button>
+      </div>
+    </FocusFixture>
+  ),
+};

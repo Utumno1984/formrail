@@ -35,3 +35,18 @@ export function colourOf(target: Locator | Page, what: string, { alpha = false }
     { what, alpha },
   );
 }
+
+/** WCAG 2 relative luminance of an 8-bit sRGB colour (`[r, g, b]`, alpha ignored): 0 is black, 1 is white. */
+export function relativeLuminance(rgb: ArrayLike<number>): number {
+  const linear = (c: number): number => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(rgb[0]!) + 0.7152 * linear(rgb[1]!) + 0.0722 * linear(rgb[2]!);
+}
+
+/** WCAG 2 contrast ratio of two 8-bit sRGB colours, from 1 (same luminance) to 21 (black on white). */
+export function contrastRatio(a: ArrayLike<number>, b: ArrayLike<number>): number {
+  const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}

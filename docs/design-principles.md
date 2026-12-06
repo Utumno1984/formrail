@@ -497,6 +497,16 @@ is also what WCAG asks for in 2.1.1 Keyboard, 2.4.7 Focus Visible and 2.4.11 Foc
 - A keyboard-only end-to-end test: a scripted Tab, Shift+Tab, Enter, Space, Escape and arrow-key sequence reaches
   and runs every function of the component, and `expectFocusRingVisible` from
   [`e2e/helpers/geometry.ts`](../e2e/helpers/geometry.ts) passes at each stop.
+- The focus ring of the standard: `expectFocusRingInside` from the same file, on the element that draws the ring
+  (the control, or an explicit `owner`: the table cell, the label of a choice control, a focus slot, a wrapper whose
+  `::after` draws a region ring), checks a visible indicator that differs from the unfocused state, the ring inside
+  the owner's box (`allowOutset: 2` only for a choice control without a label), at least 1px from everything around it
+  (2px when outside) and no shift on focus. `expectFocusContrastChange` from
+  [`e2e/helpers/focus-contrast.ts`](../e2e/helpers/focus-contrast.ts) compares the pixels of the focused and unfocused
+  owner: every changed pixel at 3:1 or more, at least the ring's perimeter x 1px; it runs in the `visual` job, in
+  `e2e/visual/`. Both are self-tested on the fixtures of
+  [`e2e/focus-indicator-helpers.spec.ts`](../e2e/focus-indicator-helpers.spec.ts); stories tagged `visual-focus` and
+  `visual-forced-colors` photograph the focused state, also in forced-colors mode.
 - A phone device profile with the precondition asserted
   ([`e2e/interaction-affordance-touch.spec.ts`](../e2e/interaction-affordance-touch.spec.ts)): every function is
   reachable with taps.
