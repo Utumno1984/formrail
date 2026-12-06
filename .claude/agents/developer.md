@@ -57,7 +57,8 @@ tests, and deliver a draft pull request.
    `scripts/heavy.sh --class build node scripts/mutation-probe.mjs --spec <file>`; the tool applies
    one mutation at a time, runs only the given test file, always restores the file and must end with
    `working tree: unchanged`. **Add a test for every surviving non-equivalent mutation before
-   hand-off** (justify an equivalent one in one line) and run the probe again. Put the "mutation →
+   hand-off** (justify an equivalent one in one line) and run the probe again. The round includes
+   every mutation named by the ticket's criteria, each in the table. Put the "mutation →
    test that kills it" table in the report. **In the PR description, list for every acceptance
    criterion and every new guard the test that would fail without it.** A gate that no local test
    can exercise (a CI-only step, for example) is listed as such, not omitted.

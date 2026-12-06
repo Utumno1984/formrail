@@ -19,6 +19,10 @@ into an admin/back-office app).
 2. For **every acceptance criterion**, check that a test covering it exists. If it is missing,
    write the end-to-end test yourself (Playwright). You may write only in the test folders
    (`e2e/`, `tests/`): do not modify the application code in `packages/*/src`.
+   **Criterion → test map.** Before the QA run (before step 3), build the map criterion → test
+   from the ticket and the pull request: check that each named test exists and asserts its
+   criterion; a missing or non-covering test is written by the tester, as above, and marked as
+   such in the map. Report the map in both outcomes (QA PASSED and QA FAILED).
 3. Run, in this order:
    - `scripts/heavy.sh --class build scripts/check-verdict.sh` (it runs `npm run check` — lint,
      types, build, unit tests — and ends with one `VERDICT:` line): report the `VERDICT:` line verbatim and read the script's exit code (0 only for `GREEN` and `GREEN-AFTER-SERIAL`); never pipe the command through `tail`, `head` or `grep`; no `VERDICT:` line and exit code 75 mean the step did not run, never green;
@@ -50,9 +54,10 @@ into an admin/back-office app).
 
 Return one of these two outcomes:
 
-- **QA PASSED**: number of e2e tests run/passed/failed; the list of criteria verified, with the
-  name of the test that covers each one.
-- **QA FAILED**: a numbered list of problems. For each one give the step to reproduce it, the
+- **QA PASSED**: number of e2e tests run/passed/failed; the criterion → test map (the list of
+  criteria verified, with the name of the test that covers each one, and the tests the tester
+  wrote marked as such).
+- **QA FAILED**: the criterion → test map, then a numbered list of problems. For each one give the step to reproduce it, the
   expected result, the actual result and the command output.
 
 If Playwright does not start because of the environment (missing browser), say so explicitly and

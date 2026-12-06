@@ -41,7 +41,9 @@ team in `.claude/agents/`; in this guide that session is called the **coordinati
 For every request, follow the pipeline without skipping steps:
 
 1. **planner** → creates the GitHub tickets (or returns questions: forward them to the
-   maintainer and wait).
+   maintainer and wait). For a ticket with the pre-mortem signals of `planner.md`, the
+   adversarial-reviewer first lists on the ticket the ways it can break, and those points become
+   acceptance criteria before the developer starts (`multi-agent-workflow` skill, "Pre-mortem").
 2. For each ticket, in dependency order:
    1. **developer** → branch `feat/<N>-<slug>` (or `fix/<N>-<slug>`) and **a draft PR right
       away** (`Closes #<N>`), so CI runs on every push. Code and tests together: unit tests
@@ -89,7 +91,9 @@ For every request, follow the pipeline without skipping steps:
          further adversarial-reviewer round.
 
       Non-blocking behaviour points of that rejection become a follow-up ticket: they are not
-      ignored. Stop and ask the maintainer, as above, if even one blocking point is a behaviour
+      ignored. That follow-up is an entry in the review-notes collector ticket
+      (`multi-agent-workflow` skill, "Unstable tests and review notes"). Stop and ask the
+      maintainer, as above, if even one blocking point is a behaviour
       defect (`real defect`), a `procedure` point, a product or design decision or a security
       doubt; if the class is missing or uncertain for even one blocking point, or the explicit
       statement that the behaviour is correct is missing; if the round touches any file other
