@@ -38,6 +38,7 @@ import {
   type Weekday,
 } from './date-math';
 import { createCalendarFormatters, getWeekStartsOn, resolveLocale } from './locale';
+import { FOCUS_RING_INSET } from '../internal/focus-ring';
 
 export type { IsoDate, IsoMonth, Weekday } from './date-math';
 
@@ -128,8 +129,8 @@ const GRID = 'm-0 border-separate [border-spacing:0] [table-layout:fixed]';
 const TH = 'h-8 w-10 p-0 text-center align-middle text-rop-caption font-[500] text-rop-text-muted';
 // Every cell is 40×40 (the touch target) and every grid has 6 rows: the height never changes.
 const CELL = 'h-10 w-10 p-0 text-center align-middle';
-const DAY_CELL =
-  'group/day rounded-rop-md focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-[-2px]';
+const DAY_CELL = /* @__PURE__ */ (() =>
+  'group/day rounded-rop-md ' + FOCUS_RING_INSET)();
 const DAY =
   'pointer-events-none inline-flex h-8 w-8 items-center justify-center rounded-rop-md border border-transparent ' +
   '[font-variant-numeric:tabular-nums]';

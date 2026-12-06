@@ -29,6 +29,7 @@ import { useReturnFocus } from '../overlay/use-return-focus';
 import { cn } from '../utils/cn';
 import { internalIcons } from './icons';
 import { useBeganBeforeOpening } from './outside-interaction';
+import { FOCUS_RING_INSET } from './focus-ring';
 
 interface ModalContextValue {
   /** Where the content publishes its `returnFocusRef`, read by `useReturnFocus` at close time. */
@@ -840,7 +841,7 @@ export const ModalBody = /* @__PURE__ */ forwardRef<HTMLDivElement, HTMLAttribut
       ref={setRef}
       tabIndex={tabIndex ?? (scrollable ? 0 : undefined)}
       className={cn(
-        'min-h-0 min-w-0 flex-1 overflow-auto px-6 py-4 text-rop-body focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:-outline-offset-2',
+        'min-h-0 min-w-0 flex-1 overflow-auto px-6 py-4 text-rop-body ' + FOCUS_RING_INSET,
         className,
       )}
     />

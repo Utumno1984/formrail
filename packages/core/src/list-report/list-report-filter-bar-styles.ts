@@ -1,3 +1,4 @@
+import { FOCUS_RING_OUTSET } from '../internal/focus-ring';
 // Class names of ListReportFilterBar, kept apart from its logic (some words in the component would be
 // taken for utilities by the CSS build). Full literals on purpose, and no bare utility name in a
 // comment. Logical properties so that the right-to-left direction mirrors the bar.
@@ -9,12 +10,12 @@ export const groupClass = 'flex min-w-0 max-w-full flex-wrap gap-2';
 
 // A pill is as wide as its label up to the width of the bar; a longer label wraps inside it.
 // The checked one is solid.
-export const pillClass =
+export const pillClass = /* @__PURE__ */ (() =>
   'inline-flex min-w-0 max-w-full cursor-pointer select-none items-center rounded-full border border-rop-border bg-rop-surface ' +
   'px-3 py-[5px] font-rop-sans text-rop-label text-rop-text not-aria-checked:rop-hover:bg-rop-surface-subtle ' +
   'not-aria-checked:active:bg-rop-surface-pressed aria-checked:active:bg-rop-primary-active ' +
   'aria-checked:border-rop-primary aria-checked:bg-rop-primary aria-checked:text-rop-primary-contrast ' +
-  'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-2';
+  FOCUS_RING_OUTSET)();
 
 // Optical centering comes from the shared `OpticalLabel` wrapper (same 1px offset as Button). Unlike
 // Button, the label keeps the pill's 20px line height (no line-height 1): a long label wraps onto

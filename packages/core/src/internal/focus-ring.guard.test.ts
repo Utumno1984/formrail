@@ -1,0 +1,261 @@
+// @vitest-environment node
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+// Static guard on the keyboard focus ring (#863). Every ring comes from internal/focus-ring.ts, so a colour or geometry
+// change is made in one place. Three rules, each with a failing fixture below:
+//   (a) no literal `outline: 2px solid` outside focus-ring.ts;
+//   (b) `--color-rop-primary` never inside an outline declaration (the ring is the focus token);
+//   (c) no `outline-none` / `outline-hidden` (its Tailwind v4 name) / `outline-0` / `outline: none` unless the file is in OUTLINE_NONE_ALLOWLIST, which names the
+//       element that draws the indicator instead.
+// Two baselines only shrink: the allowlist and the files that still use FOCUS_RING_OUTSET (the geometry of the family
+// tickets replaces it). An entry that is no longer needed fails the guard, and so does a new one.
+// Comments are ignored; the 1px contours of StatusBadge / Avatar / Skeleton / ProgressBar are not a 2px ring.
+
+const srcDir = fileURLToPath(new URL('..', import.meta.url));
+
+/** Shipped sources: not tests, stories, copy-paste examples, nor the ring module itself. */
+function shippedFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return shippedFiles(path);
+    return /\.(ts|tsx|css)$/.test(entry.name) && !/\.(test|stories|example)\.[cm]?[jt]sx?$/.test(entry.name) ? [path] : [];
+  });
+}
+
+/** Block and line comments replaced by spaces (strings are not parsed: a `//` inside a class string never occurs). */
+function stripComments(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
+    .replace(/(^|[^:'"`\w])\/\/[^\n]*/g, (m, p1: string) => p1 + ' '.repeat(m.length - p1.length));
+}
+
+interface Finding {
+  rule: 'literal-ring' | 'primary-in-outline' | 'outline-none';
+  text: string;
+}
+
+const LITERAL_RING = /outline\s*:\s*["'`]?2px[\s_]+solid/g;
+// An outline declaration (`outline: ...`, `outline-color: ...`, `[outline:...]`) or an outline colour utility that names the primary:
+// the theme utility, the arbitrary value `outline-[...]` and the variable shorthand `outline-(--x)`, with or without a type hint
+// (`outline-(color:--x)`). Variants, `!` and an opacity modifier (`/50`) sit outside the matched text.
+const PRIMARY_IN_OUTLINE = /outline(?:-color)?\s*:[^;'"`\n]*--color-rop-primary(?![\w-])|(?<![\w-])outline-rop-primary(?![\w-])|outline-\[[^\]\n]*--color-rop-primary(?![\w-])|outline-\((?:[\w-]+:)?--color-rop-primary(?![\w-])/g;
+const OUTLINE_NONE = /(?<![\w-])outline-(?:none|hidden|0)(?![\w.-])|outline\s*:\s*(?:none|0)(?![\w.-])|outline-style\s*:\s*none(?![\w-])|outline-width\s*:\s*0(?![\w.-])/g;
+
+function scan(source: string, options: { ringModule?: boolean } = {}): Finding[] {
+  const text = stripComments(source);
+  const found: Finding[] = [];
+  if (!options.ringModule) for (const m of text.matchAll(LITERAL_RING)) found.push({ rule: 'literal-ring', text: m[0] });
+  for (const m of text.matchAll(PRIMARY_IN_OUTLINE)) found.push({ rule: 'primary-in-outline', text: m[0] });
+  for (const m of text.matchAll(OUTLINE_NONE)) found.push({ rule: 'outline-none', text: m[0] });
+  return found;
+}
+
+// File (relative to src) -> number of `outline-none` it may hold, and the element that draws the indicator instead.
+const OUTLINE_NONE_ALLOWLIST: Record<string, { count: number; reason: string }> = {
+  'internal/listbox-styles.ts': { count: 1, reason: 'listbox option: the active option is marked by its own highlighted background (aria-activedescendant), focus stays on the input' },
+  'internal/multi-select-styles.ts': { count: 1, reason: 'MultiSelect inner input: the wrapper draws the ring through :has(input:focus-visible)' },
+  'menu/Menu.tsx': { count: 2, reason: 'Menu content (focus is moved to the items) and Menu items (the highlighted item is marked by its background)' },
+};
+
+// Files that still draw today's outside ring (FOCUS_RING_OUTSET or FOCUS_RING_OUTSET_WITHIN). The family tickets remove them.
+const OUTSET_BASELINE = [
+  'app-shell/AppLauncher.tsx',
+  'app-shell/AppSwitcher.tsx',
+  'app-shell/app-shell-styles.ts',
+  'breadcrumb/Breadcrumb.tsx',
+  'button/Button.tsx',
+  'checkbox/Checkbox.tsx',
+  'internal/combobox-styles.ts',
+  'internal/field-control-styles.ts',
+  'internal/multi-select-styles.ts',
+  'list-report/list-report-filter-bar-styles.ts',
+  'list-report/list-report-table-styles.ts',
+  'number-input/NumberInput.tsx',
+  'object-page/object-page-styles.ts',
+  'radio-group/RadioGroup.tsx',
+  'select/Select.tsx',
+  'switch/Switch.tsx',
+  'toast/ToastProvider.tsx',
+];
+
+const USES_OUTSET = /\bFOCUS_RING_OUTSET(?:_WITHIN)?\b(?!_)/;
+
+/** The allowlist against the `outline-none` counts found: a file not listed, an entry whose count drifted (or whose file
+ * no longer removes the outline: a shrinking baseline), an entry without a reason. */
+function allowlistDrift(counts: Map<string, number>, allowlist: Record<string, { count: number; reason: string }>) {
+  return {
+    unlisted: [...counts.keys()].filter((p) => !(p in allowlist)),
+    stale: Object.entries(allowlist).filter(([p, e]) => counts.get(p) !== e.count).map(([p]) => p),
+    unexplained: Object.entries(allowlist).filter(([, e]) => e.reason.trim().length < 20).map(([p]) => p),
+  };
+}
+
+/** The files that use the outside ring against the baseline: a new user, and a listed file that no longer uses it. */
+function baselineDrift(users: string[], baseline: string[]) {
+  return { added: users.filter((p) => !baseline.includes(p)).sort(), gone: baseline.filter((p) => !users.includes(p)) };
+}
+
+/** Rule (a) over a set of files: only internal/focus-ring.ts may hold the literal ring. */
+function literalRingOffenders(list: { path: string; text: string }[]): string[] {
+  return list.flatMap((f) =>
+    scan(f.text, { ringModule: f.path === 'internal/focus-ring.ts' })
+      .filter((x) => x.rule === 'literal-ring')
+      .map((x) => `${f.path}: ${x.text}`),
+  );
+}
+
+const rel = (file: string) => file.slice(srcDir.length).split('\\').join('/');
+
+describe('focus ring guard: the shipped sources', () => {
+  const files = shippedFiles(srcDir).map((file) => ({ path: rel(file), text: readFileSync(file, 'utf8') }));
+
+  it('scans the package (a broken glob would pass vacuously)', () => {
+    expect(files.length).toBeGreaterThan(100);
+    expect(files.some((f) => f.path === 'internal/focus-ring.ts')).toBe(true);
+  });
+
+  it('scans the stylesheets too (tokens.css is among the files)', () => {
+    expect(files.some((f) => f.path === 'styles/tokens.css')).toBe(true);
+  });
+
+  it('the exemption of rule (a) is limited to the ring module: without it every exported constant is a literal ring', () => {
+    const ring = files.find((f) => f.path === 'internal/focus-ring.ts')!;
+    const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_RING_\w+/g)].length;
+    expect(constants).toBeGreaterThan(5);
+    expect(scan(ring.text).filter((x) => x.rule === 'literal-ring')).toHaveLength(constants);
+    expect(scan(ring.text, { ringModule: true })).toEqual([]);
+  });
+
+  it('(a) no literal outline: 2px solid outside internal/focus-ring.ts', () => {
+    expect(literalRingOffenders(files)).toEqual([]);
+  });
+
+  it('(b) no --color-rop-primary inside an outline declaration', () => {
+    const offenders = files.flatMap((f) => scan(f.text).filter((x) => x.rule === 'primary-in-outline').map((x) => `${f.path}: ${x.text}`));
+    expect(offenders).toEqual([]);
+  });
+
+  it('(c) outline: none only where the allowlist names the element that draws the indicator', () => {
+    const counts = new Map<string, number>();
+    for (const f of files) {
+      const n = scan(f.text).filter((x) => x.rule === 'outline-none').length;
+      if (n) counts.set(f.path, n);
+    }
+    const { unlisted, stale, unexplained } = allowlistDrift(counts, OUTLINE_NONE_ALLOWLIST);
+    expect(unlisted, 'outline-none without an allowlist entry (name the element that draws the indicator)').toEqual([]);
+    expect(stale, 'allowlist entry whose count no longer matches the file: update or remove it').toEqual([]);
+    expect(unexplained, 'allowlist entry without a reason').toEqual([]);
+  });
+
+  it('the files using FOCUS_RING_OUTSET are exactly the shrinking baseline', () => {
+    const users = files.filter((f) => f.path !== 'internal/focus-ring.ts' && USES_OUTSET.test(stripComments(f.text))).map((f) => f.path);
+    const { added, gone } = baselineDrift(users, OUTSET_BASELINE);
+    expect(added, 'new use of FOCUS_RING_OUTSET: use the inset family (principle 6)').toEqual([]);
+    expect(gone, 'no longer uses FOCUS_RING_OUTSET: remove it from OUTSET_BASELINE').toEqual([]);
+  });
+});
+
+describe('focus ring guard: failing fixtures', () => {
+  const rules = (source: string, options?: { ringModule?: boolean }) => scan(source, options).map((f) => f.rule);
+
+  it.each([
+    ["const c = 'focus-visible:[outline:2px_solid_red]';", 'tailwind arbitrary declaration'],
+    ["const c = 'focus-visible:[outline:2px_solid_var(--color-rop-focus)]';", 'even with the focus token'],
+    ['.a:focus-visible { outline: 2px solid var(--color-rop-focus); }', 'plain CSS'],
+    ['.a { outline:2px solid #000 }', 'no space'],
+    ["const s = { outline: '2px solid red' };", 'a style object with quotes'],
+    ['const s = { outline: `2px solid red` };', 'a style object with a template'],
+  ])('(a) flags a literal ring: %s (%s)', (source) => {
+    expect(rules(source)).toContain('literal-ring');
+  });
+
+  it('(a) the exemption is the ring module only: the same literal anywhere else is an offender', () => {
+    const literal = "export const X = 'focus-visible:[outline:2px_solid_var(--color-rop-focus)]';";
+    expect(literalRingOffenders([{ path: 'internal/focus-ring.ts', text: literal }])).toEqual([]);
+    expect(
+      literalRingOffenders([
+        { path: 'button/Button.tsx', text: literal },
+        { path: 'internal/other.ts', text: literal },
+        { path: 'other/focus-ring.ts', text: literal },
+        { path: 'internal/focus-ring.tsx', text: literal },
+      ]),
+    ).toHaveLength(4);
+  });
+
+  it('(a) the ring module itself may hold the literals', () => {
+    expect(rules("export const X = 'focus-visible:[outline:2px_solid_var(--color-rop-focus)]';", { ringModule: true })).toEqual([]);
+  });
+
+  it.each([
+    "const c = 'focus-visible:[outline:1px_solid_var(--color-rop-primary)]';",
+    "const c = 'focus-visible:[outline-color:var(--color-rop-primary)]';",
+    'a { outline-color: var(--color-rop-primary); }',
+    "const c = 'focus-visible:outline-rop-primary';",
+    "const c = 'focus-visible:outline-(--color-rop-primary)';",
+    "const c = 'focus-visible:outline-[var(--color-rop-primary)]';",
+    "const c = 'focus-visible:outline-[color:var(--color-rop-primary)]';",
+    "const c = 'outline-[var(--color-rop-primary)]';",
+    "const c = 'focus-visible:outline-(color:--color-rop-primary)';",
+    "const c = 'outline-(any:--color-rop-primary)';",
+    "const c = 'focus-visible:!outline-(color:--color-rop-primary)/50';",
+    "const c = 'outline-(color:--color-rop-primary,red)!';",
+    "const c = 'outline-rop-primary/50';",
+    "const c = '!outline-[color:var(--color-rop-primary)]';",
+  ])('(b) flags the primary in an outline: %s', (source) => {
+    expect(rules(source)).toContain('primary-in-outline');
+  });
+
+  it.each(["const c = 'outline-none';", "const c = 'focus-visible:outline-0';", "const c = 'outline-hidden';", "const c = 'focus-visible:outline-hidden';",
+    "const c = 'focus-visible:!outline-hidden';", "const c = 'outline-hidden!';", "const c = 'focus-visible:outline-none!';", "const c = 'focus-visible:[outline-style:none]';", 'a { outline: none; }', 'a { outline:0 }', 'a { outline-style: none }', 'a { outline-width: 0 }'])(
+    '(c) flags an outline removal: %s',
+    (source) => {
+      expect(rules(source)).toContain('outline-none');
+    },
+  );
+
+  it('(b) does not flag a longer token name, in any outline form', () => {
+    expect(rules("const c = 'focus-visible:outline-[var(--color-rop-primary-contrast)]';")).toEqual([]);
+    expect(rules("const c = 'focus-visible:outline-(--color-rop-primary-contrast)';")).toEqual([]);
+    expect(rules('a { outline-color: var(--color-rop-primary-contrast); }')).toEqual([]);
+    expect(rules("const c = 'focus-visible:outline-(color:--color-rop-primary-contrast)';")).toEqual([]);
+  });
+
+  it('(b) an arbitrary outline value ends at its bracket: a primary in a later class is not in the outline', () => {
+    expect(rules("const c = 'focus-visible:outline-[var(--color-rop-focus)] bg-[var(--color-rop-primary)]';")).toEqual([]);
+  });
+
+  it('(c) does not flag a longer value or a non-zero width', () => {
+    expect(rules('a { outline-width: 0.5px; outline-style: none-x; outline-width: 1px }')).toEqual([]);
+  });
+
+  it('does not flag comments, the 1px contours, the other uses of the primary, or longer names', () => {
+    expect(rules('/* outline: 2px solid red; outline-none; --color-rop-primary outline: */')).toEqual([]);
+    expect(rules('// outline-none and outline: 2px solid\nconst a = 1;')).toEqual([]);
+    expect(rules("const badge = 'outline outline-1 -outline-offset-1 outline-rop-info/40';")).toEqual([]);
+    expect(rules("const a = 'bg-rop-primary text-rop-primary border-rop-primary';")).toEqual([]);
+    expect(rules("const a = 'outline-offset-2 outline-0.5 outline-none-x outline-hidden-x';")).toEqual([]);
+    expect(rules('a { outline-color: var(--color-rop-focus); outline: 1px solid currentColor; }')).toEqual([]);
+  });
+  it('(c) shrinking allowlist: a file not listed, a count that drifted, a file that no longer needs it, a missing reason', () => {
+    const reason = 'the wrapper draws the indicator through :has(:focus-visible)';
+    const list = { 'a.ts': { count: 1, reason }, 'b.ts': { count: 2, reason }, 'c.ts': { count: 1, reason }, 'd.ts': { count: 1, reason: ' ' } };
+    const drift = allowlistDrift(new Map([['a.ts', 1], ['b.ts', 1], ['d.ts', 1], ['new.ts', 1]]), list);
+    expect(drift).toEqual({ unlisted: ['new.ts'], stale: ['b.ts', 'c.ts'], unexplained: ['d.ts'] });
+    expect(allowlistDrift(new Map([['a.ts', 1]]), { 'a.ts': { count: 1, reason } })).toEqual({ unlisted: [], stale: [], unexplained: [] });
+  });
+
+  it('shrinking FOCUS_RING_OUTSET baseline: a new user and a file that no longer uses it both fail', () => {
+    expect(baselineDrift(['a.tsx', 'new.tsx'], ['a.tsx', 'gone.tsx'])).toEqual({ added: ['new.tsx'], gone: ['gone.tsx'] });
+    expect(baselineDrift(['a.tsx'], ['a.tsx'])).toEqual({ added: [], gone: [] });
+  });
+
+  it('the OUTSET usage pattern matches both outside constants and nothing longer', () => {
+    expect(USES_OUTSET.test('cn(FOCUS_RING_OUTSET, x)')).toBe(true);
+    expect(USES_OUTSET.test('cn(FOCUS_RING_OUTSET_WITHIN)')).toBe(true);
+    expect(USES_OUTSET.test('cn(FOCUS_RING_OUTSET_OTHER)')).toBe(false);
+    expect(USES_OUTSET.test('cn(FOCUS_RING_INSET)')).toBe(false);
+  });
+});

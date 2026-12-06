@@ -5,5 +5,12 @@
     "value": "ps-[calc(0.5rem+0.75em)]",
     "context": "ps-[calc(0.5rem+0.75em)]",
     "reason": "ChangeSummary kind badge: the leading padding is the shape's room (0.75em, follows the font size) plus the 0.5rem of the scale, which no scale step can express"
+  },
+  {
+    "file": "packages/pro/src/styles/index.css",
+    "rule": "outline-none",
+    "value": "outline: none",
+    "context": "outline: none;",
+    "reason": "RebaseNotice capped list: the ring is drawn by its wrapper (.rop-pro-rebase-notice__applied-ring, :has(> :focus-visible)) because the fade mask clips an outline on the list itself"
   }
 ]

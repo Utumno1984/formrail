@@ -20,6 +20,7 @@ import { useFormResetSync } from '../internal/form-reset-sync';
 import { hasContent } from '../internal/react-nodes';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
+import { FOCUS_RING_OUTSET } from '../internal/focus-ring';
 
 /** The state of a controlled Checkbox. */
 export type CheckedState = boolean | 'indeterminate';
@@ -67,7 +68,7 @@ const CELL = 'w-6 py-0.5 text-center';
 // - disabled: the default look at 0.5 opacity (on the row).
 // The colours live under `not-forced-colors:` so the forced-colors rules (system colours) are left
 // alone; the dashed border stays in forced colours too.
-const BOX =
+const BOX = /* @__PURE__ */ (() =>
   'peer m-0 block h-3.5 w-3.5 cursor-pointer appearance-none rounded-rop-sm border border-rop-text-muted bg-rop-surface ' +
   'not-forced-colors:not-aria-readonly:not-aria-invalid:checked:bg-rop-primary not-forced-colors:not-aria-readonly:not-aria-invalid:indeterminate:bg-rop-primary ' +
   'not-forced-colors:not-aria-readonly:aria-invalid:checked:bg-rop-error not-forced-colors:not-aria-readonly:aria-invalid:indeterminate:bg-rop-error ' +
@@ -79,10 +80,10 @@ const BOX =
   'not-disabled:not-aria-readonly:not-aria-invalid:checked:group-active/row:bg-rop-primary-active not-disabled:not-aria-readonly:not-aria-invalid:indeterminate:group-active/row:bg-rop-primary-active ' +
   'not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:checked:group-rop-hover/row:bg-rop-error-hover not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:indeterminate:group-rop-hover/row:bg-rop-error-hover ' +
   'not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:checked:group-active/row:bg-rop-error-active not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:indeterminate:group-active/row:bg-rop-error-active ' +
-  'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-2 ' +
+  FOCUS_RING_OUTSET + ' ' +
   'motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] ' +
-  'forced-colors:border-[ButtonText] forced-colors:checked:bg-[Highlight] forced-colors:indeterminate:bg-[Highlight]';
+  'forced-colors:border-[ButtonText] forced-colors:checked:bg-[Highlight] forced-colors:indeterminate:bg-[Highlight]')();
 const MARK =
   'pointer-events-none absolute inset-0 m-auto hidden h-3 w-3 text-rop-primary-contrast ' +
   'not-forced-colors:peer-aria-readonly:text-rop-readonly-indicator forced-colors:text-[HighlightText]';
