@@ -15,7 +15,7 @@ const workflow = raw
 const job = (name) => {
   const start = workflow.indexOf(`\n  ${name}:\n`);
   expect(start, `job ${name}`).toBeGreaterThan(-1);
-  const next = workflow.slice(start + 1).search(/\n {2}[a-z-]+:\n/);
+  const next = workflow.slice(start + 1).search(/\n {2}[a-z0-9_-]+:\n/);
   return workflow.slice(start, next === -1 ? undefined : start + 1 + next);
 };
 
@@ -26,6 +26,8 @@ const IDS = ['deployment', 'deployment_retry_1', 'deployment_retry_2'];
 const deploy = job('deploy-pages');
 const all = steps(deploy);
 const attempts = all.filter((s) => s.includes('uses: actions/deploy-pages@'));
+const ifOf = (s) => /^\s+if: (.*)$/m.exec(s)?.[1].replace(/\s+/g, ' ').trim();
+const FAILED = (id) => `steps.${id}.outcome == 'failure'`;
 const idOf = (s) => /id: (\w+)/.exec(s)?.[1];
 
 describe('Pages deploy retry (#945)', () => {
@@ -47,6 +49,13 @@ describe('Pages deploy retry (#945)', () => {
     }
     expect(attempts[2]).toMatch(/if: .*steps\.deployment_retry_1\.outcome == 'failure'/);
     for (const s of all) expect(s).not.toMatch(/steps\.deployment\w*\.conclusion/);
+  });
+
+  it('the exact `if:` of each retry and of the final step: only `outcome == failure` clauses joined by &&, no status function', () => {
+    expect(ifOf(attempts[1])).toBe(FAILED('deployment'));
+    expect(ifOf(attempts[2])).toBe(`${FAILED('deployment')} && ${FAILED('deployment_retry_1')}`);
+    const last = all[all.length - 1];
+    expect(ifOf(last)).toBe(IDS.map(FAILED).join(' && '));
   });
 
   it('the last step fails the job unless an attempt succeeded: after the last attempt, all three outcomes, exit 1', () => {
