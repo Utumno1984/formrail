@@ -60,21 +60,27 @@ Review at the most capable tier is mandatory for:
 - focus management and accessibility;
 - the Pro engines;
 - scripts and workflows that act as CI gates;
+- the files that define the pipeline (`CLAUDE.md`, `.claude/agents/`, `.claude/skills/`);
 - every class added by the return rule below.
 
 Classes added by the return rule: none yet.
 
 The standard tier is allowed only for documentation, stories, visual polish and rounds whose diff
-touches only test files. A diff that mixes classes takes the highest one (a story and a hook with
-state: the most capable tier), and in doubt the tier is the most capable. The light tier is
-allowed only for operations whose outcome verifies itself (watching CI, cleaning up worktrees and
-processes, bookkeeping), never for a judgement (planning, implementation, QA, review, diagnosis).
-The launch prompt states the tier and the reason (not the ticket: model names are not published
-on GitHub, `CLAUDE.md`, "Language of everything published on GitHub").
+touches only test files. Documentation here never includes the files that define the pipeline
+(`CLAUDE.md`, `.claude/agents/`, `.claude/skills/`) nor the scripts and workflows that act as CI
+gates: for those files the review runs at the most capable tier. A diff that mixes classes takes the
+highest one (a story and a hook with state: the most capable tier), and in doubt the tier is the
+most capable. The light tier is allowed only for operations whose outcome verifies itself (watching
+CI, cleaning up worktrees and processes, bookkeeping), never for a judgement (planning,
+implementation, QA, review, diagnosis). The launch prompt states the tier and the reason (not the
+ticket: model names are not published on GitHub, `CLAUDE.md`, "Language of everything published on
+GitHub").
 
 **Return rule.** When an escaped defect (see "Quality measures") is traced to a pull request whose
 review ran at the standard tier, its class joins the mandatory list from the moment the
 escaped-defect issue is opened, and is written into the list by the pull request that fixes it.
+So that the rule can be applied, the internal pipeline record (kept outside the repository) notes,
+for every merged pull request, the tier its review ran at.
 
 ## Fresh agent instead of a resume
 
@@ -83,6 +89,9 @@ that stops at its turn cap is resumed right away (within a few minutes, while it
 is still valid) when little work is left. After two resumes of the same run, or when the stopped
 run's context is about 150k tokens or more, the next continuation is a new agent, never a resume:
 never a third resume, and a fresh agent even at the first stop of a run above about 150k tokens.
+The context figure is read from the token usage reported in the agent's completion notification,
+or else from the context of its last response. A stopped run with fewer than two resumes and a
+context below about 150k tokens is resumed, even when much work is left.
 Reason, with the measured figures: a prompt resume costs about 1-2k new tokens, a fresh agent about
 75-125k to rebuild its context, so a fresh agent pays off only on long remaining work with a large
 context.
@@ -113,6 +122,10 @@ check of a running step. Reason: a foreground command is moved to the background
 seconds anyway, and polling turns were about 11% of the agents' cost in the last periodic review.
 This applies to interactive runs only: a headless run (`claude -p`) keeps the current waiting,
 because its process exits when the turn ends (maintainer decision, 2026-12-06).
+The launch brief states whether the run is interactive; without that statement, apply the
+headless behaviour. Headless behaviour: wait for the step inside the same turn, with the command
+in the foreground or with a bounded wait, because a turn that ends makes the parent process exit
+and the work in flight is lost.
 
 The session that runs the pipeline answers an agent's "waiting on its own background work" notice
 without starting new work for that agent, and checks the step itself if no completion notification
@@ -155,6 +168,12 @@ review (every 10 merged pull requests) in the internal pipeline record. A defect
 cannot be traced to one pull request is recorded with `Origin: unknown`, not counted in a window,
 and listed at the periodic review.
 
+Baseline labelling: when the pull request of #941 is merged, the issues already opened for defects
+in the code of the 10 pull requests of the baseline window are labelled retroactively with
+`escaped-defect` and given the `Origin:` line, under the same definition; later reports on those
+pull requests are labelled the same way. Non-blocking notes of a review, already known before the
+merge, are not escaped defects.
+
 **Rollback rule.** When the count of a window after the change exceeds the baseline (checked
 provisionally at each periodic review, since the count can only grow, and final once 10 pull
 requests are merged after the last one of the window), every measure in the list "Measures under
@@ -168,12 +187,14 @@ Measures under watch, each with its previous text:
 ### First-pass rate
 
 The first-pass rate is the share of merged pull requests of a window (10 consecutive merged pull
-requests, as above) that had no QA rejection and no review rejection, counted as in `CLAUDE.md`
-step 2.5: red CI is not a rejection; a pull request with a QA rejection only, or a review
-rejection only, is not a first pass; a pull request merged through the missing-tests exception is
-not a first pass. The baseline is the rate of the pull requests merged before this rule, recorded
-outside the repository (no figure in the repository). Goal: the rate rises while escaped defects
-do not.
+requests, as above) that had no QA rejection and no review rejection, counted as in `CLAUDE.md` step
+2.5: red CI is not a rejection; a pull request with a QA rejection only, or a review rejection only,
+is not a first pass; a pull request merged through the missing-tests exception is not a first pass.
+When a pull request is closed and another one is opened on the same ticket, rejections are counted
+per ticket, as in step 2.5: the merged pull request is a first pass only if no pull request of its
+ticket had a QA rejection or a review rejection. The baseline is the rate of the pull requests
+merged before this rule, recorded outside the repository (no figure in the repository). Goal: the
+rate rises while escaped defects do not.
 
 **Review rule.** If the rate of the first full window after #941 is not above the baseline, the
 periodic flow review proposes changes to the "Risk signals" of `planner.md` to the maintainer.

@@ -115,7 +115,10 @@ run `scripts/heavy.sh --class build scripts/check-verdict.sh` again and reply po
   Reason: a foreground command is moved to the background after 180 seconds anyway, and polling
   turns were about 11% of the agents' cost in the last periodic review. This applies to
   interactive runs only: a headless run (`claude -p`) keeps the current waiting, because its
-  process exits when the turn ends.
+  process exits when the turn ends. The launch brief states whether the run is interactive;
+  without that statement, apply the headless behaviour. Headless behaviour: wait for the step
+  inside the same turn, with the command in the foreground or with a bounded wait, because a turn
+  that ends makes the parent process exit and the work in flight is lost.
 - Return to the coordinating session, in Italian: the PR number, the branch, the commit hash
   pushed and the outcome of `npm run check` as the verbatim `VERDICT:` line of
   `scripts/check-verdict.sh`, and the "mutation → test that kills it" table of step 6 when it applies.

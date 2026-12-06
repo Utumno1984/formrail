@@ -102,7 +102,9 @@ verdict is correct.
 If a headless session ended halfway right after starting a subagent in the background without
 waiting for it (the parent process exits with `end_turn`, the subagent is killed): resume it
 with `--resume <session-id>`, instructing it to invoke the adversarial reviewer on the existing
-code/PR, without redoing the development or opening a new PR.
+code/PR, without redoing the development or opening a new PR. That resume counts toward the
+limit of the `multi-agent-workflow` skill, section "Fresh agent instead of a resume": never a third
+resume, and a fresh agent with a compact brief when the context is about 150k tokens or more.
 
 ## 6. Verification comment and merge
 

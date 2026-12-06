@@ -548,6 +548,12 @@ const count = (text, fragment) => text.split(fragment).length - 1;
 
 /** The body of a rule file: a frontmatter block (`---` ... `---`) at the very start is left out. */
 const stripFrontmatter = (raw) => raw.replace(/^---\n[\s\S]*?\n---\n/, '');
+/**
+ * The text the identifier guard scans: a skill file in full (the criterion covers every file in `.claude/skills/`,
+ * frontmatter included), any other rule file without its frontmatter.
+ */
+const textToScan = (path, raw = readFileSync(path, 'utf8')) =>
+  path.startsWith(join(skillsDir, '/')) ? raw : stripFrontmatter(raw);
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Every occurrence of one of `ids` as a whole word, case-insensitive. */
 const modelIdentifiersIn = (text, ids) =>
@@ -675,6 +681,25 @@ describe('fresh agent instead of a resume (#941)', () => {
   });
 
   test.each([
+    "The context figure is read from the token usage reported in the agent's completion notification, or else from the context of its last response.",
+    'A stopped run with fewer than two resumes and a context below about 150k tokens is resumed, even when much work is left.',
+  ])('the skill says where the context figure is read and covers a long remaining job with a small context: %s', (fragment) => {
+    expect(section).toContain(fragment);
+  });
+
+  test('verify-and-merge.md: the resume of a headless session that exited early counts toward the same limit', () => {
+    const five = between(
+      read(join(skillsDir, 'verify-and-merge.md')),
+      '## 5. Check that the adversarial reviewer was REALLY invoked',
+      '## 6.',
+    );
+    const resume = five.slice(five.indexOf('resume it with `--resume <session-id>`'));
+    expect(resume).toContain(
+      'That resume counts toward the limit of the `multi-agent-workflow` skill, section "Fresh agent instead of a resume": never a third resume, and a fresh agent with a compact brief when the context is about 150k tokens or more.',
+    );
+  });
+
+  test.each([
     'Before the new agent starts, check the fixed point: the last commit pushed on the branch and the pull request description updated to that state.',
     'Work in the old worktree that is not pushed (commits not pushed, files not committed) is listed in the brief as not done,',
     'and the old worktree is removed only after this check.',
@@ -745,6 +770,27 @@ describe('review tier by risk (#941)', () => {
     'and is written into the list by the pull request that fixes it.',
   ])('the skill states the return rule: %s', (fragment) => {
     expect(section).toContain(fragment);
+  });
+
+  test('the return rule has its data: the internal record keeps the review tier of every merged pull request', () => {
+    const returnRule = section.slice(section.indexOf('**Return rule.**'));
+    expect(returnRule).toContain(
+      'So that the rule can be applied, the internal pipeline record (kept outside the repository) notes, for every merged pull request, the tier its review ran at.',
+    );
+  });
+
+  test.each([
+    '- the files that define the pipeline (`CLAUDE.md`, `.claude/agents/`, `.claude/skills/`);',
+    'Documentation here never includes the files that define the pipeline (`CLAUDE.md`, `.claude/agents/`, `.claude/skills/`) nor the scripts and workflows that act as CI gates:',
+    'for those files the review runs at the most capable tier.',
+  ])('the pipeline rule files and the CI gates are never documentation for the standard tier: %s', (fragment) => {
+    expect(section).toContain(fragment);
+  });
+
+  test('the pipeline rule files are in the mandatory list, before the classes added by the return rule', () => {
+    const mandatory = between(section, 'Review at the most capable tier is mandatory for:', 'Classes added by the return rule:');
+    expect(mandatory).toContain('- the files that define the pipeline');
+    expect(mandatory.indexOf('- the files that define the pipeline')).toBeLessThan(mandatory.indexOf('- every class added by the return rule below.'));
   });
 
   test('the section replaces the one on the model of the review agent', () => {
@@ -818,6 +864,27 @@ describe('model identifiers live only in the tier map of CLAUDE.md (#941)', () =
     expect(modelIdentifiersIn(stripFrontmatter(`Body.\n---\nmodel: ${light}\n---\n`), ids)).toEqual([light]);
   });
 
+  test('a word that ends with an identifier is not an identifier', () => {
+    const [mostCapable, standard, light] = ids;
+    expect(modelIdentifiersIn(`an x${mostCapable}, a pre${standard} and z${light}.`, ids)).toEqual([]);
+    expect(modelIdentifiersIn(`an x${mostCapable} and ${light}.`, ids)).toEqual([light]);
+  });
+
+  test('the frontmatter ends at its first closing line: a body with horizontal rules is scanned in full', () => {
+    const [, standard, light] = ids;
+    const raw = `---\nmodel: ${light}\n---\nBody.\n\n---\n\nRun it on ${standard}.\n\n---\nEnd.\n`;
+    expect(stripFrontmatter(raw)).toBe(`Body.\n\n---\n\nRun it on ${standard}.\n\n---\nEnd.\n`);
+    expect(modelIdentifiersIn(stripFrontmatter(raw), ids)).toEqual([standard]);
+  });
+
+  test('a skill file is scanned in full, frontmatter included; an agent definition without its frontmatter', () => {
+    const [, standard, light] = ids;
+    const raw = `---\nname: x\ndescription: run it on ${light}\n---\n\nBody on ${standard}.\n`;
+    expect(modelIdentifiersIn(textToScan(join(skillsDir, 'example.md'), raw), ids)).toEqual([light, standard]);
+    expect(modelIdentifiersIn(textToScan(join(skillsDir, 'example', 'SKILL.md'), raw), ids)).toEqual([light, standard]);
+    expect(modelIdentifiersIn(textToScan(join(agentsDir, 'example.md'), raw), ids)).toEqual([standard]);
+  });
+
   const listFiles = (dir) =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
       entry.isDirectory() ? listFiles(join(dir, entry.name)) : [join(dir, entry.name)],
@@ -836,12 +903,12 @@ describe('model identifiers live only in the tier map of CLAUDE.md (#941)', () =
 
   // Relative paths, so a failure names the file.
   test.each(skillFiles.map((file) => file.slice(root.length + 1)))('the skill %s names no model identifier', (file) => {
-    expect(modelIdentifiersIn(readFileSync(join(root, file), 'utf8'), ids)).toEqual([]);
+    expect(modelIdentifiersIn(textToScan(join(root, file)), ids)).toEqual([]);
   });
 
   test.each(agentFiles.map((file) => file.slice(root.length + 1)))('the body of %s names no model identifier (frontmatter excluded)', (file) => {
     const raw = readFileSync(join(root, file), 'utf8');
-    const body = stripFrontmatter(raw);
+    const body = textToScan(join(root, file), raw);
     expect(body.length).toBeLessThan(raw.length);
     expect(modelIdentifiersIn(body, ids)).toEqual([]);
   });
@@ -865,6 +932,19 @@ describe('waits through the completion notification (#941)', () => {
     expect(body).toContain(
       'This applies to interactive runs only: a headless run (`claude -p`) keeps the current waiting, because its process exits when the turn ends',
     );
+  });
+
+  test.each([
+    ['multi-agent-workflow skill', () => workflowSkill()],
+    ['developer', () => agent('developer')],
+    ['tester', () => agent('tester')],
+    ['adversarial-reviewer', () => agent('adversarial-reviewer')],
+  ])('%s says how a run knows it is interactive and defines the headless behaviour', (_name, text) => {
+    const body = text();
+    const headless =
+      'The launch brief states whether the run is interactive; without that statement, apply the headless behaviour. Headless behaviour: wait for the step inside the same turn, with the command in the foreground or with a bounded wait, because a turn that ends makes the parent process exit and the work in flight is lost.';
+    expect(body).toContain(headless);
+    expect(body.indexOf(headless)).toBeGreaterThan(body.indexOf('This applies to interactive runs only:'));
   });
 
   test('the session that runs the pipeline answers a waiting notice without new work and checks a silent step itself', () => {
@@ -947,6 +1027,22 @@ describe('quality measures (#941)', () => {
     '**Review rule.** If the rate of the first full window after #941 is not above the baseline,',
     'the periodic flow review proposes changes to the "Risk signals" of `planner.md` to the maintainer.',
   ])('the skill defines the first-pass rate: %s', (fragment) => {
+    expect(firstPass).toContain(fragment);
+  });
+
+  test.each([
+    'Baseline labelling: when the pull request of #941 is merged, the issues already opened for defects in the code of the 10 pull requests of the baseline window',
+    'are labelled retroactively with `escaped-defect` and given the `Origin:` line, under the same definition;',
+    'later reports on those pull requests are labelled the same way.',
+    'Non-blocking notes of a review, already known before the merge, are not escaped defects.',
+  ])('the skill makes the escaped-defect baseline computable: %s', (fragment) => {
+    expect(escaped).toContain(fragment);
+  });
+
+  test.each([
+    'When a pull request is closed and another one is opened on the same ticket, rejections are counted per ticket, as in step 2.5:',
+    'the merged pull request is a first pass only if no pull request of its ticket had a QA rejection or a review rejection.',
+  ])('the first-pass rate counts rejections per ticket: %s', (fragment) => {
     expect(firstPass).toContain(fragment);
   });
 
