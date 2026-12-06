@@ -240,17 +240,20 @@ describe('scripts/heavy.sh', () => {
       const pidFile = join(dir, 'child.pid');
       const child = spawn('bash', [script, 'bash', '-c', `echo $$ > ${pidFile}; exec sleep 30`], { env: env(dir), stdio: 'ignore' });
       const exited = new Promise((resolve) => child.once('exit', () => resolve()));
-      // Same 2 s the loop always had (100 x 20 ms), now a deadline on the clock that names the file when it expires.
+      // Same 2 s the loop always had (100 x 20 ms), now a deadline on the clock. The shell creates the file before it
+      // writes the pid, so an existing file may still be empty: poll until it holds a pid, and name the file on expiry.
       const pidDeadline = Date.now() + 2000;
-      while (!existsSync(pidFile)) {
-        if (Date.now() > pidDeadline) throw new Error(`the command never wrote its pid file ${pidFile}`);
+      let commandPid = 0;
+      while (!(commandPid > 1)) {
+        if (Date.now() > pidDeadline) throw new Error(`the command never wrote a pid to ${pidFile}`);
         await new Promise((r) => setTimeout(r, 20));
+        commandPid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8').trim()) : 0;
       }
-      const commandPid = Number(readFileSync(pidFile, 'utf8').trim());
+      expect(commandPid).toBeGreaterThan(1);
       child.kill(signal);
       await exited;
-      // The command is reparented to init once heavy.sh is gone, which reaps it on its own schedule: wait for gone or
-      // a zombie. 5 s replaces the fixed 200 ms sleep, returns as soon as the process is dead and fits in the 10 s test timeout.
+      // When the forwarding works the command is already gone (reaped) before heavy.sh exits; a zombie (Z) counts as dead
+      // (`kill -0` cannot tell it). 5 s replaces the fixed 200 ms sleep: it ends as soon as the process is dead, inside the 10 s test timeout.
       expect(await deadWithin(commandPid, 5000)).toBe(true);
       const next = spawnSync('bash', [script, 'true'], { env: env(dir, { HEAVY_WAIT_MAX_SECONDS: '1' }) });
       expect(next.status).toBe(0);
