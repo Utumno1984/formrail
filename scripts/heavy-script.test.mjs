@@ -171,10 +171,9 @@ describe('scripts/heavy.sh', () => {
   describe('room on the machine (CPU pressure and load relative to the cores)', () => {
     const cores = Number(spawnSync('nproc', { encoding: 'utf8' }).stdout.trim());
 
-    /** Runs `touch` under a fake load and pressure; the exit code and whether the step ran. */
-    function withMachine(load, pressure, extra = {}) {
+    /** A lock directory with a fake load and pressure, and the environment that points heavy.sh at them. */
+    function fakeMachine(load, pressure, extra = {}) {
       const dir = lockDir();
-      const marker = join(dir, 'ran');
       writeFileSync(join(dir, 'loadavg'), `${load} 1.00 1.00 1/100 12345\n`);
       const files = { HEAVY_LOADAVG_FILE: join(dir, 'loadavg'), HEAVY_PRESSURE_FILE: join(dir, 'pressure') };
       if (pressure !== null) {
@@ -183,7 +182,14 @@ describe('scripts/heavy.sh', () => {
       const base = env(dir, { HEAVY_WAIT_MAX_SECONDS: '1', ...files, ...extra });
       delete base['HEAVY_MAX_LOAD'];
       delete base['HEAVY_MAX_CPU_PRESSURE'];
-      const result = spawnSync('bash', [script, 'touch', marker], { env: { ...base, ...extra }, encoding: 'utf8' });
+      return { dir, env: { ...base, ...extra } };
+    }
+
+    /** Runs `touch` under a fake load and pressure; the exit code and whether the step ran. */
+    function withMachine(load, pressure, extra = {}) {
+      const machine = fakeMachine(load, pressure, extra);
+      const marker = join(machine.dir, 'ran');
+      const result = spawnSync('bash', [script, 'touch', marker], { env: machine.env, encoding: 'utf8' });
       return { status: result.status, ran: existsSync(marker), stderr: result.stderr };
     }
 
@@ -218,10 +224,25 @@ describe('scripts/heavy.sh', () => {
       expect(withMachine(String(cores + 1), null)).toMatchObject({ status: 75, ran: false });
     });
 
-    test('the message says the load, the pressure and the limits', () => {
-      const { stderr } = withMachine('0.50', '85.00');
-      expect(stderr).toContain('pressure 85.00%');
-      expect(stderr).toContain('limits: load ' + String(cores) + ', pressure 40%');
+    test('the message says the load, the pressure and the limits', async () => {
+      // The waiting message comes on the first check of the machine; with a 1 s give-up a slow start under load could
+      // reach the give-up first (bash counts whole seconds), so heavy.sh waits for long here and the test awaits the
+      // message itself, then stops it. Nothing runs: the pressure stays above the limit.
+      const machine = fakeMachine('0.50', '85.00', { HEAVY_WAIT_MAX_SECONDS: '60' });
+      const marker = join(machine.dir, 'ran');
+      const waiting = spawn('bash', [script, 'touch', marker], { env: machine.env, stdio: ['ignore', 'ignore', 'pipe'] });
+      const exited = new Promise((resolve) => waiting.once('exit', resolve));
+      let stderr = '';
+      waiting.stderr.on('data', (chunk) => (stderr += chunk));
+      try {
+        await waitUntil(() => stderr.includes('no room yet'), 3000, 'the "no room yet" message of heavy.sh');
+        expect(stderr).toContain('pressure 85.00%');
+        expect(stderr).toContain('limits: load ' + String(cores) + ', pressure 40%');
+        expect(existsSync(marker)).toBe(false);
+      } finally {
+        waiting.kill('SIGTERM');
+        await exited;
+      }
     });
   });
 
