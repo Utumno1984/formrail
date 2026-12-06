@@ -81,6 +81,21 @@ const OUTSET_BASELINE = [
 
 const USES_OUTSET = /\bFOCUS_RING_OUTSET(?:_WITHIN)?\b(?!_)/;
 
+/** The allowlist against the `outline-none` counts found: a file not listed, an entry whose count drifted (or whose file
+ * no longer removes the outline: a shrinking baseline), an entry without a reason. */
+function allowlistDrift(counts: Map<string, number>, allowlist: Record<string, { count: number; reason: string }>) {
+  return {
+    unlisted: [...counts.keys()].filter((p) => !(p in allowlist)),
+    stale: Object.entries(allowlist).filter(([p, e]) => counts.get(p) !== e.count).map(([p]) => p),
+    unexplained: Object.entries(allowlist).filter(([, e]) => e.reason.trim().length < 20).map(([p]) => p),
+  };
+}
+
+/** The files that use the outside ring against the baseline: a new user, and a listed file that no longer uses it. */
+function baselineDrift(users: string[], baseline: string[]) {
+  return { added: users.filter((p) => !baseline.includes(p)).sort(), gone: baseline.filter((p) => !users.includes(p)) };
+}
+
 const rel = (file: string) => file.slice(srcDir.length).split('\\').join('/');
 
 describe('focus ring guard: the shipped sources', () => {
@@ -111,17 +126,15 @@ describe('focus ring guard: the shipped sources', () => {
       const n = scan(f.text).filter((x) => x.rule === 'outline-none').length;
       if (n) counts.set(f.path, n);
     }
-    const unlisted = [...counts.keys()].filter((p) => !(p in OUTLINE_NONE_ALLOWLIST));
+    const { unlisted, stale, unexplained } = allowlistDrift(counts, OUTLINE_NONE_ALLOWLIST);
     expect(unlisted, 'outline-none without an allowlist entry (name the element that draws the indicator)').toEqual([]);
-    const stale = Object.entries(OUTLINE_NONE_ALLOWLIST).filter(([p, e]) => counts.get(p) !== e.count).map(([p]) => p);
     expect(stale, 'allowlist entry whose count no longer matches the file: update or remove it').toEqual([]);
-    for (const [p, e] of Object.entries(OUTLINE_NONE_ALLOWLIST)) expect(e.reason.length, p).toBeGreaterThanOrEqual(20);
+    expect(unexplained, 'allowlist entry without a reason').toEqual([]);
   });
 
   it('the files using FOCUS_RING_OUTSET are exactly the shrinking baseline', () => {
-    const users = files.filter((f) => f.path !== 'internal/focus-ring.ts' && USES_OUTSET.test(stripComments(f.text))).map((f) => f.path).sort();
-    const added = users.filter((p) => !OUTSET_BASELINE.includes(p));
-    const gone = OUTSET_BASELINE.filter((p) => !users.includes(p));
+    const users = files.filter((f) => f.path !== 'internal/focus-ring.ts' && USES_OUTSET.test(stripComments(f.text))).map((f) => f.path);
+    const { added, gone } = baselineDrift(users, OUTSET_BASELINE);
     expect(added, 'new use of FOCUS_RING_OUTSET: use the inset family (principle 6)').toEqual([]);
     expect(gone, 'no longer uses FOCUS_RING_OUTSET: remove it from OUTSET_BASELINE').toEqual([]);
   });
@@ -167,5 +180,24 @@ describe('focus ring guard: failing fixtures', () => {
     expect(rules("const a = 'bg-rop-primary text-rop-primary border-rop-primary';")).toEqual([]);
     expect(rules("const a = 'outline-offset-2 outline-0.5 outline-none-x';")).toEqual([]);
     expect(rules('a { outline-color: var(--color-rop-focus); outline: 1px solid currentColor; }')).toEqual([]);
+  });
+  it('(c) shrinking allowlist: a file not listed, a count that drifted, a file that no longer needs it, a missing reason', () => {
+    const reason = 'the wrapper draws the indicator through :has(:focus-visible)';
+    const list = { 'a.ts': { count: 1, reason }, 'b.ts': { count: 2, reason }, 'c.ts': { count: 1, reason }, 'd.ts': { count: 1, reason: ' ' } };
+    const drift = allowlistDrift(new Map([['a.ts', 1], ['b.ts', 1], ['d.ts', 1], ['new.ts', 1]]), list);
+    expect(drift).toEqual({ unlisted: ['new.ts'], stale: ['b.ts', 'c.ts'], unexplained: ['d.ts'] });
+    expect(allowlistDrift(new Map([['a.ts', 1]]), { 'a.ts': { count: 1, reason } })).toEqual({ unlisted: [], stale: [], unexplained: [] });
+  });
+
+  it('shrinking FOCUS_RING_OUTSET baseline: a new user and a file that no longer uses it both fail', () => {
+    expect(baselineDrift(['a.tsx', 'new.tsx'], ['a.tsx', 'gone.tsx'])).toEqual({ added: ['new.tsx'], gone: ['gone.tsx'] });
+    expect(baselineDrift(['a.tsx'], ['a.tsx'])).toEqual({ added: [], gone: [] });
+  });
+
+  it('the OUTSET usage pattern matches both outside constants and nothing longer', () => {
+    expect(USES_OUTSET.test('cn(FOCUS_RING_OUTSET, x)')).toBe(true);
+    expect(USES_OUTSET.test('cn(FOCUS_RING_OUTSET_WITHIN)')).toBe(true);
+    expect(USES_OUTSET.test('cn(FOCUS_RING_OUTSET_OTHER)')).toBe(false);
+    expect(USES_OUTSET.test('cn(FOCUS_RING_INSET)')).toBe(false);
   });
 });

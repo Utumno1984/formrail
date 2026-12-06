@@ -489,7 +489,8 @@ is also what WCAG asks for in 2.1.1 Keyboard, 2.4.7 Focus Visible and 2.4.11 Foc
 - **Contrast.** The focus token is at least 3:1 on every background it can sit on, whatever the primary (WCAG 1.4.11):
   5.0:1 on the surface, 4.7:1 on the subtle surface, 4.3:1 on the pressed surface, 4.5:1 and 4.0:1 on the selected row
   at rest and hovered (blue primary; the tints follow a custom primary, the ring does not). The white inner ring of a
-  filled control is 5.0:1 on the primary, 7.1:1 on its hover and 9.7:1 on its pressed shade.
+  filled control is 5.0:1 on the primary, 7.1:1 on its hover and 9.7:1 on its pressed shade, and 5.5:1, 7.8:1 and
+  10.6:1 on the error fill and its hover and pressed shades.
 
 ### How to verify
 

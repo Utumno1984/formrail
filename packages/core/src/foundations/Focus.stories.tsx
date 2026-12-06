@@ -109,19 +109,12 @@ function FocusDemo({ primary, surface }: FocusDemoProps) {
 
 const meta = {
   title: 'Foundations/Focus',
-  parameters: {
-    layout: 'padded',
-    docs: {
-      description: {
-        component: [
-          'The keyboard focus ring: a 2px line drawn with `outline` under `:focus-visible`, coloured by `--color-rop-focus` (blue-600 by default).',
-          'The token does not follow `--color-rop-primary`, so a light primary keeps a ring that is at least 3:1 on the surfaces and on the tinted selection fills.',
-          'Each sample uses one constant of `internal/focus-ring.ts` (inset, inset error, filled, filled extra small, inset deep, outset).',
-          'In forced-colors mode the ring is the system `Highlight` colour. Design principle 6.',
-        ].join('\n'),
-      },
-    },
-  },
+  // A verification and visual story of the internal ring constants, not a documented component: no Docs page (the
+  // rule is documented in design principle 6, the overridable token in the core README's token table). The ring is a
+  // 2px `outline` under `:focus-visible`, coloured by `--color-rop-focus` (blue-600 by default), which does not
+  // follow `--color-rop-primary`; in forced-colors mode it is the system `Highlight` colour.
+  tags: ['!autodocs'],
+  parameters: { layout: 'padded' },
   argTypes: storyControls({
     primary: { control: 'color', description: 'Value of `--color-rop-primary` on the demo (the ring must not follow it).' },
     surface: { control: 'radio', options: ['white', 'subtle'], description: 'Background the samples sit on.' },

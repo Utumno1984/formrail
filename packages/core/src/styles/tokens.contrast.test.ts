@@ -277,26 +277,40 @@ describe('primary tints with a redeclared --color-rop-primary (#293)', () => {
 // surface and the two tints of the primary (selected row at rest and hovered), computed for each test primary
 // (the tints follow the primary, the ring does not). WCAG 1.4.11 asks for 3:1.
 describe('focus ring contrast with a redeclared --color-rop-primary (#863)', () => {
+  // The test primaries of #293 plus the forest preset of Foundations/Theming (the violet preset is the dark violet).
+  const FOCUS_PRIMARIES: Record<string, string> = { ...PRIMARIES, 'forest preset': '#1f6b3a' };
   const backgrounds = ['surface', 'surface-subtle', 'surface-pressed', 'primary-subtle', 'primary-subtle-hover'];
-  const cases = Object.entries(PRIMARIES).flatMap(([name, hex]) => backgrounds.map((bg) => [name, bg, hex] as const));
+  const cases = Object.entries(FOCUS_PRIMARIES).flatMap(([name, hex]) => backgrounds.map((bg) => [name, bg, hex] as const));
   it.each(cases)('%s: the focus ring on %s is at least 3:1 (WCAG 1.4.11)', (_name, bg, hex) => {
     withPrimary(hex, () => {
+      // The tints really follow the primary (otherwise this would only re-test the default blue).
+      if (bg.startsWith('primary-')) expect(token(bg)).toEqual(resolve(hex).map((c) => c * (bg === 'primary-subtle' ? 0.08 : 0.16) + 255 * (bg === 'primary-subtle' ? 0.92 : 0.84)));
+      expect(token('focus')).toEqual([10, 110, 209]);
       expect(contrast(token('focus'), token(bg))).toBeGreaterThanOrEqual(3);
     });
   });
 
-  // The future inner ring of the filled buttons (white on the fill). A light primary needs a dark primary-contrast of
-  // its own (the consumer sets both), so only the primaries that keep the default white are checked here.
-  it.each(Object.entries(PRIMARIES).filter(([name]) => name !== 'light yellow' && name !== 'near white'))(
-    '%s: primary-contrast on primary, primary-hover and primary-active is at least 3:1',
-    (_name, hex) => {
+  // The future inner ring of the filled buttons is primary-contrast on the fill. A light primary needs a dark
+  // primary-contrast of its own (the consumer sets both, as the Theming story does with the text colour): those two
+  // primaries are checked with that pairing, the others with the default white.
+  const LIGHT = new Set(['light yellow', 'near white']);
+  it.each(Object.entries(FOCUS_PRIMARIES))('%s: primary-contrast on primary, primary-hover and primary-active is at least 3:1', (name, hex) => {
+    const previous = declarations.get('--color-rop-primary-contrast')!;
+    if (LIGHT.has(name)) declarations.set('--color-rop-primary-contrast', declarations.get('--color-rop-text')!);
+    try {
       withPrimary(hex, () => {
         for (const fill of ['primary', 'primary-hover', 'primary-active']) {
           expect(contrast(token('primary-contrast'), token(fill)), fill).toBeGreaterThanOrEqual(3);
         }
       });
-    },
-  );
+    } finally {
+      declarations.set('--color-rop-primary-contrast', previous);
+    }
+  });
+
+  it('the default primary-contrast is white (the inner ring of the filled controls)', () => {
+    expect(token('primary-contrast')).toEqual([255, 255, 255]);
+  });
 
   it.each(['error', 'error-hover', 'error-active'])('primary-contrast on %s is at least 3:1', (fill) => {
     expect(contrast(token('primary-contrast'), token(fill))).toBeGreaterThanOrEqual(3);

@@ -53,6 +53,21 @@ test.describe('focus token: independent of the primary', () => {
     expect(await colourOf(button, 'outlineColor')).toEqual([179, 18, 94]);
   });
 
+  test('an aria-disabled Button stays in the Tab order and keeps the ring; a native disabled one is skipped', async ({ page }) => {
+    await gotoStory(page, 'primitives-button--disabled-reason');
+    const exportButton = page.getByRole('button', { name: 'Export' });
+    await expect(exportButton).toHaveAttribute('aria-disabled', 'true');
+    await focusFromKeyboard(page, exportButton);
+    expect(await colourOf(exportButton, 'outlineColor')).toEqual(BLUE);
+    expect(await ringOf(exportButton)).toMatchObject({ style: 'solid', width: '2px' });
+
+    await gotoStory(page, 'primitives-button--disabled');
+    await page.locator('body').click({ position: { x: 1, y: 1 } });
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'After' })).toBeFocused();
+    expect((await ringOf(page.getByRole('button', { name: 'Unavailable' }))).style).toBe('none');
+  });
+
   test('the Pro RebaseNotice follows the redeclared focus token, and ignores the primary', async ({ page }) => {
     await gotoStory(page, 'pro-rebasenotice--one-conflict');
     await page.addStyleTag({ content: ':root { --color-rop-primary: #ffd84d; --color-rop-focus: #b3125e; }' });
@@ -70,16 +85,24 @@ test.describe('forced-colors: the ring is the system Highlight colour', () => {
     await page.emulateMedia({ forcedColors: 'active' });
   });
 
-  /** What `Highlight` computes to in this browser, read from a probe. */
-  async function highlight(page: Page): Promise<number[]> {
-    return page.evaluate(() => {
+  /** What a system colour computes to in this browser, read from a probe. */
+  async function systemColour(page: Page, name: 'Highlight' | 'CanvasText'): Promise<number[]> {
+    return page.evaluate((colour) => {
       const probe = document.createElement('span');
-      probe.style.color = 'Highlight';
+      probe.style.color = colour;
       document.body.append(probe);
       const value = getComputedStyle(probe).color;
       probe.remove();
       return (value.match(/\d+(?:\.\d+)?/g) ?? []).slice(0, 3).map(Number);
-    });
+    }, name);
+  }
+
+  /** `Highlight`, after checking it is told apart from the text colour the browser forces on an outline without the rule. */
+  async function highlight(page: Page): Promise<number[]> {
+    const hl = await systemColour(page, 'Highlight');
+    expect(hl).not.toEqual(await systemColour(page, 'CanvasText'));
+    expect(hl).not.toEqual(BLUE);
+    return hl;
   }
 
   test('Button and Input', async ({ page }) => {
