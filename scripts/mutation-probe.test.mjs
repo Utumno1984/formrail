@@ -1325,4 +1325,32 @@ describe('the per-worktree lock under concurrent starts', () => {
     expect(acquireLock(paths)).toBe(`cannot take the lock ${paths.lock} after ${LOCK_ATTEMPTS} attempts`);
     expect(readFileSync(paths.lock, 'utf8')).toBe(`${dead}\n`);
   });
+
+  test('a stale lock being broken by another live start is waited for between attempts, then taken', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mutation-probe-lock-'));
+    created.push(dir);
+    const paths = statePaths(dir);
+    const dead = Number(spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout);
+    writeFileSync(paths.lock, `${dead}\n`);
+    // A live start that holds the break lock, then (like the takeover does) removes the stale lock and the break lock after ~200 ms.
+    const breaker = `${paths.lock}.break`;
+    const child = spawn(process.execPath, [
+      '-e',
+      `const fs = require('fs');
+       fs.writeFileSync(${JSON.stringify(breaker)}, process.pid + '\\n');
+       setTimeout(() => { fs.rmSync(${JSON.stringify(paths.lock)}); fs.rmSync(${JSON.stringify(breaker)}); }, 200);`,
+    ]);
+    try {
+      const started = Date.now();
+      while (!existsSync(breaker)) {
+        if (Date.now() - started > SLOW / 2) throw new Error('the break lock never appeared');
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2);
+      }
+      // Without a pause between attempts the attempts run out in a few milliseconds, well before the 200 ms are over.
+      expect(acquireLock(paths)).toBe(null);
+      expect(readFileSync(paths.lock, 'utf8')).toBe(`${process.pid}\n`);
+    } finally {
+      child.kill('SIGKILL');
+    }
+  });
 });
