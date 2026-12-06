@@ -55,7 +55,7 @@ const CELL = 'w-10 py-0.5';
 // (`aria-readonly`) = dashed border, read-only surface, neutral thumb still at the "on" end, never
 // primary (with an error the border is red); disabled = the default look at 0.5 opacity. Colours under
 // `not-forced-colors:`; the dashed border stays in forced colours.
-const TRACK =
+const TRACK = /* @__PURE__ */ (() =>
   'peer m-0 box-content block h-5 w-9 cursor-pointer appearance-none rounded-full border-2 border-rop-text-muted bg-rop-surface ' +
   'not-forced-colors:not-aria-readonly:not-aria-invalid:checked:border-rop-primary not-forced-colors:not-aria-readonly:not-aria-invalid:checked:bg-rop-primary ' +
   'not-forced-colors:not-aria-readonly:aria-invalid:checked:bg-rop-error ' +
@@ -69,7 +69,7 @@ const TRACK =
   FOCUS_RING_OUTSET + ' ' +
   'motion-safe:[transition-property:background-color,border-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] ' +
-  'forced-colors:border-[ButtonText] forced-colors:checked:border-[Highlight] forced-colors:checked:bg-[Highlight]';
+  'forced-colors:border-[ButtonText] forced-colors:checked:border-[Highlight] forced-colors:checked:bg-[Highlight]')();
 const THUMB =
   'pointer-events-none absolute start-1 top-1 h-4 w-4 rounded-full bg-rop-text-muted ' +
   'peer-checked:start-5 peer-checked:bg-rop-primary-contrast not-forced-colors:peer-aria-readonly:peer-checked:bg-rop-readonly-indicator ' +

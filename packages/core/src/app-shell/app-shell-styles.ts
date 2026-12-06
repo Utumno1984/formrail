@@ -60,10 +60,10 @@ export const navItemClass = 'flex min-w-0 flex-col';
 // box-sizing reset (no vertical padding: the minimum height alone sets it, the text is centred in it) (the focus indicator is drawn inside the
 // box, so the scroll container of the navigation never clips it). Hover and pressed feedback only on a link that
 // can be followed.
-export const navLinkClass =
+export const navLinkClass = /* @__PURE__ */ (() =>
   'relative m-0 flex min-h-10 min-w-0 items-center gap-2 rounded-rop-md border-0 bg-transparent px-3 py-0 ' +
   'text-start font-rop-sans text-rop-body text-rop-text no-underline ' +
-  FOCUS_RING_INSET;
+  FOCUS_RING_INSET)();
 export const navLinkEnabledClass =
   'cursor-pointer rop-hover:bg-rop-surface-pressed active:bg-rop-surface-pressed ' +
   'motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
@@ -80,17 +80,17 @@ export const navLinkIconClass = 'flex size-5 shrink-0 items-center justify-cente
 // The content: second row, second column. The only scroller of a simple page; a floorplan that takes the height
 // of its parent fills it exactly and scrolls by itself (this cell then has nothing to scroll). The focus
 // indicator (after the skip link) is drawn inside the box.
-export const mainClass =
+export const mainClass = /* @__PURE__ */ (() =>
   'col-start-2 row-start-2 min-h-0 min-w-0 overflow-y-auto ' +
-  FOCUS_RING_INSET;
+  FOCUS_RING_INSET)();
 
 // The skip link: always the first stop of the Tab order, transparent and not clickable until it has the focus,
 // then drawn over the start of the header (absolutely placed: nothing moves when it appears).
-export const skipLinkClass =
+export const skipLinkClass = /* @__PURE__ */ (() =>
   'pointer-events-none absolute start-2 top-2 z-rop-sticky rounded-rop-md border border-solid border-rop-primary ' +
   'bg-rop-surface px-3 py-2 font-rop-sans text-rop-body font-semibold text-rop-primary underline opacity-0 ' +
   'focus:pointer-events-auto focus:opacity-100 ' +
-  FOCUS_RING_OUTSET;
+  FOCUS_RING_OUTSET)();
 
 // The virtual keyboard (spec §1.10), counted once. A focused Field publishes the keyboard's height on the
 // document's root (`--rop-keyboard-inset`). The shell's root relays it (a property cannot read itself on the

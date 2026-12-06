@@ -19,11 +19,11 @@ export const rootClass = 'flex h-full min-h-0 min-w-0 max-w-full flex-col font-r
 // links are left out: they are stuck at the top, and a margin there would make the browser scroll the
 // page to "reveal" them. `use-focus-not-obscured.ts` covers the engine that ignores these margins for a
 // control already partly in view.
-export const scrollerClass =
+export const scrollerClass = /* @__PURE__ */ (() =>
   'grid min-h-0 flex-1 grid-cols-1 content-start gap-6 overflow-y-auto overflow-x-hidden px-4 pt-4 sm:px-6 ' +
   FOCUS_RING_INSET + ' ' +
   '[&_:not([data-object-page-anchor-bar]):not([data-object-page-anchor-bar]_*)]:scroll-mt-[calc(var(--rop-object-page-sticky-offset,0px)+0.5rem)] ' +
-  '[&_:not([data-object-page-anchor-bar]):not([data-object-page-anchor-bar]_*)]:scroll-mb-[calc(var(--rop-keyboard-inset,0px)+0.5rem)]';
+  '[&_:not([data-object-page-anchor-bar]):not([data-object-page-anchor-bar]_*)]:scroll-mb-[calc(var(--rop-keyboard-inset,0px)+0.5rem)]')();
 
 // The virtual keyboard counted once (#498). `--rop-keyboard-inset` (published on the document's root by a
 // focused Field) is the keyboard's height from the bottom of the window, but the scroller ends above the save
@@ -51,12 +51,12 @@ export const footerSlotClass = 'shrink-0';
 // comes on top of it (the library sets no box-sizing). From 640px the row is the whole footer;
 // below it a message row (no height without a message, #789) sits above the actions, which share the row in equal
 // columns.
-export const footerClass =
+export const footerClass = /* @__PURE__ */ (() =>
   '[--rop-object-page-footer-height:3.5rem] flex min-w-0 flex-col border-t border-rop-border bg-rop-surface px-4 ' +
   'font-rop-sans text-rop-body text-rop-text ' +
   'sm:h-(--rop-object-page-footer-height) sm:flex-row sm:items-center sm:gap-4 sm:px-6 ' +
   // The region takes the focus by program when the details control goes away with no message left.
-  FOCUS_RING_INSET;
+  FOCUS_RING_INSET)();
 export const footerHiddenClass = 'invisible';
 // The message row. Below 640px it takes no height without a message: the bar grows upward when one arrives (the
 // content being read does not move; the bottom gap follows the bar), with the details control (2rem) under the text.
@@ -79,8 +79,8 @@ export const footerTruncatedClass =
   FOCUS_RING_INSET;
 // An error message wraps (two lines, then the details control); the full text stays in the DOM, only the
 // visual clamp changes. `[overflow-wrap:anywhere]`: a long unbroken token (an id, a URL) wraps instead of widening.
-export const footerErrorTextClass =
-  'block min-w-0 max-w-full sm:max-w-[80ch] [overflow-wrap:anywhere] ' + FOCUS_RING_INSET;
+export const footerErrorTextClass = /* @__PURE__ */ (() =>
+  'block min-w-0 max-w-full sm:max-w-[80ch] [overflow-wrap:anywhere] ' + FOCUS_RING_INSET)();
 export const footerErrorClampClass = 'line-clamp-2';
 export const footerToneIconClass = {
   info: 'text-rop-info',
@@ -139,10 +139,10 @@ export const anchorBarListClass =
   'm-0 flex min-w-0 list-none flex-nowrap gap-1 overflow-x-auto overflow-y-hidden p-0 px-4 sm:px-6';
 export const anchorBarItemClass = 'min-w-0 shrink-0';
 // 46px tall (padding, line and border): a touch target. A long title is cut by the max width, never wrapped.
-export const anchorBarLinkClass =
+export const anchorBarLinkClass = /* @__PURE__ */ (() =>
   'block max-w-64 cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap border-0 border-b-2 border-solid ' +
   'px-3 py-3 text-rop-label font-[500] no-underline rop-hover:bg-rop-surface-subtle active:bg-rop-surface-pressed ' +
-  FOCUS_RING_INSET;
+  FOCUS_RING_INSET)();
 export const anchorBarLinkIdleClass = 'border-transparent text-rop-text-muted rop-hover:text-rop-text active:text-rop-text';
 export const anchorBarLinkActiveClass = 'border-rop-primary font-[600] text-rop-primary';
 
@@ -152,5 +152,5 @@ export const footerPanelClass =
   'flex w-[min(32rem,var(--radix-popover-content-available-width))] max-w-(--radix-popover-content-available-width) flex-col ' +
   'overflow-hidden rounded-rop-md border border-rop-border bg-rop-surface font-rop-sans text-rop-body text-rop-text ' +
   '[box-shadow:0_4px_16px_rgb(0_0_0/0.2)] motion-safe:data-[state=open]:animate-rop-overlay-in';
-export const footerPanelBodyClass =
-  'min-h-0 flex-1 overflow-y-auto px-6 py-4 [overflow-wrap:anywhere] ' + FOCUS_RING_INSET;
+export const footerPanelBodyClass = /* @__PURE__ */ (() =>
+  'min-h-0 flex-1 overflow-y-auto px-6 py-4 [overflow-wrap:anywhere] ' + FOCUS_RING_INSET)();

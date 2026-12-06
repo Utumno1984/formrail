@@ -104,7 +104,7 @@ const CELL = 'w-6 py-0.5 text-center';
 // read-only, error dot; forced / locked (`aria-readonly` on the group; NOT `data-rop-blocked`, which
 // a disabled Field sets too) = dashed border, read-only surface, neutral border and dot, never
 // primary; disabled = the default look at 0.5 opacity. Colours under `not-forced-colors:`.
-const RADIO =
+const RADIO = /* @__PURE__ */ (() =>
   'peer m-0 block h-3.5 w-3.5 cursor-pointer appearance-none rounded-full border border-rop-text-muted bg-rop-surface ' +
   'not-forced-colors:group-not-aria-invalid/rg:group-not-aria-readonly/rg:checked:border-rop-primary ' +
   'group-aria-readonly/rg:border-dashed not-forced-colors:group-aria-readonly/rg:bg-rop-readonly-surface ' +
@@ -114,7 +114,7 @@ const RADIO =
   FOCUS_RING_OUTSET + ' ' +
   'motion-safe:[transition-property:border-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] ' +
-  'forced-colors:border-[ButtonText] forced-colors:checked:border-[Highlight]';
+  'forced-colors:border-[ButtonText] forced-colors:checked:border-[Highlight]')();
 const DOT =
   'pointer-events-none absolute inset-0 m-auto hidden h-2 w-2 rounded-full bg-rop-primary peer-checked:block ' +
   'not-forced-colors:group-not-aria-readonly/rg:group-aria-invalid/rg:bg-rop-error not-forced-colors:group-aria-readonly/rg:bg-rop-readonly-indicator ' +

@@ -6,6 +6,10 @@
 // that owns the indicator of the control inside it. Its colour is `--color-rop-focus` (independent of the primary, so a
 // light primary does not turn the line into a faint one). In forced-colors mode the system `Highlight` colour is used.
 // Design principle 6: docs/design-principles.md.
+// A consumer that joins a constant to its own classes at module level (`'a ' + FOCUS_RING_INSET`) wraps the expression in
+// a pure-annotated arrow called on the spot, as internal/icons.tsx does: a bundler cannot prove a `+` on an imported
+// binding free of side effects, so without the annotation that string (and the ring) stays in the bundle of every export
+// of the package, which the per-import bundle budget catches.
 
 /** 2px line drawn inside the contour (offset -2px): light controls, items, regions. */
 export const FOCUS_RING_INSET =

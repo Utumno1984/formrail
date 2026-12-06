@@ -16,9 +16,9 @@ export const ROW_HEIGHT_CLASS = 'h-(--rop-list-report-row-height)';
 // + 3px of cell padding and bottom line, the same as ROW_PITCH_EXTRA_PX, which a class literal cannot
 // interpolate) plus 4px so that the focus indicator, drawn 2px away from the control and 2px thick,
 // stays in view too.
-export const containerClass =
+export const containerClass = /* @__PURE__ */ (() =>
   '[--rop-list-report-row-height:2.75rem] relative min-h-0 max-w-full scroll-pt-[calc(var(--rop-list-report-row-height)+7px)] overflow-auto font-rop-sans text-rop-body text-rop-text ' +
-  FOCUS_RING_OUTSET;
+  FOCUS_RING_OUTSET)();
 
 // Separate borders (not merged ones): cell borders and sticky cells behave with them.
 export const tableClass = 'table-fixed border-separate border-spacing-0 text-start';
@@ -41,10 +41,10 @@ export const ROW_PITCH_EXTRA_PX = 3;
 // Content that is not plain text: its layout is up to the consumer, the cell only contains it.
 export const nodeWrapperClass = 'min-w-0 overflow-hidden';
 
-export const sortButtonClass =
+export const sortButtonClass = /* @__PURE__ */ (() =>
   'flex w-full min-w-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-start [font:inherit] ' +
   'rounded-rop-sm text-inherit rop-hover:bg-rop-border-subtle/30 active:bg-rop-border-subtle/60 ' +
-  FOCUS_RING_OUTSET;
+  FOCUS_RING_OUTSET)();
 
 // The arrow always takes its space (no shift when a column becomes sorted): unsorted it is invisible.
 export const sortIconClass = 'text-rop-text-muted';

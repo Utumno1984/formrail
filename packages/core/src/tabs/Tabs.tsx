@@ -137,7 +137,7 @@ const LIST =
   'data-[orientation=horizontal]:scroll-px-12 ' +
   'data-[orientation=vertical]:flex-col data-[orientation=vertical]:overflow-y-auto ' +
   'data-[orientation=vertical]:border-e data-[orientation=vertical]:border-rop-border-subtle';
-const TRIGGER =
+const TRIGGER = /* @__PURE__ */ (() =>
   'inline-flex max-w-64 min-w-0 shrink-0 cursor-pointer items-center border-0 border-solid border-transparent bg-transparent ' +
   'px-3 py-2 font-rop-sans text-rop-body font-medium text-rop-text-muted ' +
   'data-[orientation=horizontal]:border-b-2 ' +
@@ -150,7 +150,7 @@ const TRIGGER =
   // Drawn inside the box: never clipped by the scrolling list.
   FOCUS_RING_INSET + ' ' +
   'motion-safe:[transition-property:border-color,color,background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
-  'motion-safe:ease-[var(--motion-rop-feedback-easing)]';
+  'motion-safe:ease-[var(--motion-rop-feedback-easing)]')();
 const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),' +
   'textarea:not([disabled]),summary,[contenteditable]:not([contenteditable="false"]),[tabindex]:not([tabindex^="-"])';
@@ -185,8 +185,8 @@ const EDGE_TOWARDS_LEFT = 'bg-linear-to-l';
 const EDGE_FALLBACK_PX = 48;
 /** Sub-pixel tolerance: a fractional scroll position at either end does not count as hidden content. */
 const EDGE_EPSILON = 1;
-const CONTENT =
-  'min-w-0 flex-1 data-[state=inactive]:hidden ' + FOCUS_RING_INSET;
+const CONTENT = /* @__PURE__ */ (() =>
+  'min-w-0 flex-1 data-[state=inactive]:hidden ' + FOCUS_RING_INSET)();
 
 /**
  * Tabs: tablist / tab / tabpanel pattern with roving tabindex and arrow keys (Home/End, wrap,

@@ -144,10 +144,10 @@ const ROW_MIN_HEIGHT = 'min-h-[calc(3lh+1.5rem+2px)]';
 
 // Content-box like every box of the library: the tile has no width (a block-level flex box in a flex-column `li`
 // stretches with its padding inside the cell), so the padding never pushes it out of the grid.
-const TILE =
+const TILE = /* @__PURE__ */ (() =>
   'relative flex min-w-0 flex-1 items-start gap-3 rounded-rop-md border border-solid border-rop-border bg-rop-surface p-3 ' +
   'text-start font-rop-sans text-rop-body text-rop-text no-underline ' +
-  FOCUS_RING_OUTSET;
+  FOCUS_RING_OUTSET)();
 
 // Hover and pressed feedback only on a tile that can be opened. Motion through the feedback tokens, off under
 // prefers-reduced-motion (`motion-safe:`).

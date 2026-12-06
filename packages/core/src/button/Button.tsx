@@ -34,12 +34,12 @@ export type ButtonSize = ButtonTextSize | ButtonIconSize;
 // Width cap: the container's stretch size (see TEXT_CONTROL_BOX in internal/field-control-styles.ts, #909). Same
 // as `100%` on a native `<button>`, which the UA makes border-box; it also holds an `asChild` link or span, which are
 // content-box, so their padding and border no longer pass a narrow container.
-const BASE =
+const BASE = /* @__PURE__ */ (() =>
   'inline-flex max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
   'shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 ' +
   'rounded-rop-md border border-transparent text-center no-underline font-rop-sans font-[500] [overflow-wrap:anywhere] ' +
   FOCUS_RING_OUTSET + ' ' +
-  'disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+  'disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50')();
 // Unavailable with a reason: the button is a focus stop, so its focus indicator must stay at full strength (WCAG 2.4.7,
 // 1.4.11). No opacity on the box (it would fade the focus indicator too): neutral colours of their own, whatever the
 // variant, with the label at 5:1 on its background (muted text on the subtle surface). Forced colours: an

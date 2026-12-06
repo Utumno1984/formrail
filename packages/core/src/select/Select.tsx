@@ -83,12 +83,12 @@ export interface SelectProps
 // span, whose container (the trigger) has a real width cap and `min-w-0`, so a long label never
 // widens the Field. The cap is the container's stretch size (see TEXT_CONTROL_BOX, #909): a `<button>` is
 // border-box in every engine's UA stylesheet, so a cap that subtracted the padding would narrow it.
-const TRIGGER =
+const TRIGGER = /* @__PURE__ */ (() =>
   'flex max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
   'min-w-0 items-center justify-between gap-2 rounded-rop-md border border-rop-border bg-rop-surface px-3 ' +
   'cursor-pointer font-rop-sans text-rop-control-responsive text-rop-text text-start ' + FOCUS_RING_OUTSET + ' data-[placeholder]:text-rop-text-muted disabled:cursor-not-allowed disabled:opacity-50 ' +
   'aria-readonly:cursor-not-allowed aria-readonly:bg-rop-readonly-surface aria-readonly:border-dashed ' +
-  'not-disabled:not-aria-readonly:rop-hover:bg-rop-surface-subtle not-disabled:not-aria-readonly:active:bg-rop-surface-pressed';
+  'not-disabled:not-aria-readonly:rop-hover:bg-rop-surface-subtle not-disabled:not-aria-readonly:active:bg-rop-surface-pressed')();
 const SIZE_CLASS: Record<SelectSize, string> = {
   sm: 'py-[5px]',
   md: 'py-[7px]',
