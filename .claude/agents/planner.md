@@ -20,8 +20,22 @@ verifiable tickets. You do not write code and you do not modify files in the rep
    duplicates.
 3. **If the request is ambiguous, do not invent.** Return a list of precise questions, each with
    the possible options and your recommendation, and stop.
-4. Split the work into tickets that can be completed in half a day or less. If a ticket is
-   bigger, split it and state the dependencies ("Depends on #N").
+4. **Ticket size: a ticket must be able to pass QA and review in one round.** Every ticket has a
+   fixed cost (implementation, QA and review start from zero), so splitting costs more unless it
+   removes repeated rounds. Three cases:
+   - **split** when the ticket contains independent parts that are verifiable separately and can
+     fail independently, or an open design or product choice (settled first, as a question per
+     step 3 or as a separate ticket);
+   - **do not split** cohesive work that would pass in one round;
+   - **merge** tiny related tickets (same area, same kind of verification, for example several
+     documentation or story touch-ups), including an open ticket of the same area that has no
+     pull request yet, so the fixed cost is paid once.
+
+   The number of components touched and the number of acceptance criteria are warning signs that
+   prompt the question, not thresholds. The parity list of a replaced library mechanism and the
+   design-principles line (see "Rules") belong to a ticket whatever its size: never move them to
+   another ticket to make it smaller. When tickets depend on each other, state the dependencies
+   ("Depends on #N"). Check every ticket against the "Risk signals" below.
 5. **Do not create `packages/pro` nor any licensing/key mechanism** unless the roadmap in
    `design-system-spec.md` §6 explicitly requires it for the ticket in question.
 6. Write the drafts to `.tickets-draft/<slug>.md` first, then refine and publish them: reading
@@ -29,6 +43,26 @@ verifiable tickets. You do not write code and you do not modify files in the rep
    using exactly the format below. If `gh issue create` is blocked (auto-mode classifier), write
    the bodies into `.tickets-draft/<slug>.md` (first line `# Title`, the rest is the body) and
    say so in your final reply: the coordinating session of the project will publish them.
+
+## Risk signals
+
+Checked for every ticket. Each signal found has its countermeasure written into the ticket; a
+ticket with several signals gets every countermeasure, none replaces another.
+
+1. **Logic, a CI gate script or an engine** (`docs/planning/design-system-spec.md` §1.13.2) → an
+   acceptance criterion requires the pre-hand-off mutation round defined in
+   `.claude/agents/developer.md` (step 6, "Targeted mutations before hand-off").
+2. **A known defect class** → the ticket cites the existing checklist for that class (for example
+   "Anchored floating elements", "Optical QA" or "WCAG check" in the `storybook-and-wcag-review`
+   skill, or the Absent-values rule of spec §1.13.1) and requires its coverage in the first round;
+   when the class has no checklist yet, the ticket lists the known items in its acceptance
+   criteria.
+3. **An open design or product decision, or an ambiguous scope** → it is settled first, as a
+   question to the maintainer (step 3) or as a separate ticket; the implementation ticket starts
+   only once the decision is taken.
+4. **Delicate logic** (concurrency, signals and processes, file restore, focus and accessibility)
+   → the "Technical notes" state that the review runs at the most capable tier from the first
+   round.
 
 ## Ticket format
 
@@ -93,6 +127,11 @@ What is NOT part of this ticket.
   change happens during development, the acceptance criteria include the parity list: every behaviour
   the library provided, taken from the "Anchored floating elements" checklist in the
   `storybook-and-wcag-review` skill, each with the e2e test that proves it.
+- **Escaped defects.** A ticket for a defect in code already merged on `main` carries the label
+  `escaped-defect` (`gh issue create --label ticket --label escaped-defect ...`) and the line
+  `Origin: #<PR>` in its Context, naming the pull request that introduced the defect
+  (`Origin: unknown` when it cannot be traced to one pull request). See "Quality measures" in the
+  `multi-agent-workflow` skill.
 - Every ticket must declare whether it is Free or Pro, consistently with design-system-spec.md §3.
 - Every ticket lists the applicable design principles by number and name (`docs/design-principles.md`) in its
   acceptance criteria, with the written rationale of any deviation from a principle at the `default` level.
