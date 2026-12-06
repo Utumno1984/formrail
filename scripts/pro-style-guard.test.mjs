@@ -584,6 +584,12 @@ describe('pro style guard: the focus ring (#863)', () => {
     ['the primary in an outline-color', CSS, '.a { outline-color: var(--color-rop-primary); }', 'outline-primary'],
     ['the primary in an arbitrary outline class', TSX, "const c = 'focus-visible:[outline:1px_solid_var(--color-rop-primary)]';", 'outline-primary'],
     ['an outline-rop-primary utility', TSX, "const c = 'outline-rop-primary';", 'outline-primary'],
+    ['the primary in an outline-[var()] class', TSX, "const c = 'focus-visible:outline-[var(--color-rop-primary)]';", 'outline-primary'],
+    ['the primary in an outline-[color:var()] class', TSX, "const c = 'focus-visible:outline-[color:var(--color-rop-primary)]';", 'outline-primary'],
+    ['the primary in an outline-(--token) class', TSX, "const c = 'focus-visible:outline-(--color-rop-primary)';", 'outline-primary'],
+    ['outline-style: none', CSS, '.a:focus-visible { outline-style: none; }', 'outline-none'],
+    ['outline-width: 0', CSS, '.a:focus-visible { outline-width: 0; }', 'outline-none'],
+    ['outline-style none in CSS inside a TS string', TSX, "const s = '.a { outline-style: none }';", 'outline-none'],
     ['outline: none', CSS, '.a { outline: none; }', 'outline-none'],
     ['outline: 0', CSS, '.a { outline: 0; }', 'outline-none'],
     ['outline-none utility', TSX, "const c = 'outline-none';", 'outline-none'],
@@ -591,6 +597,12 @@ describe('pro style guard: the focus ring (#863)', () => {
     ['outline none in a TS style object', TSX, "const s = { outline: 'none' };", 'outline-none'],
   ])('rejects %s', (_name, file, source, rule) => {
     expect(rules(file, source)).toContain(rule);
+  });
+
+  it('a token that only starts with the primary name is not the primary', () => {
+    expect(rules(CSS, '.a { outline-color: var(--color-rop-primary-contrast); }')).toEqual([]);
+    expect(rules(TSX, "const c = 'outline-[var(--color-rop-primary-contrast)] outline-(--color-rop-primary-contrast)';")).toEqual([]);
+    expect(rules(CSS, '.a { outline: 2px solid var(--color-rop-primary-contrast); }')).toEqual(['outline-ring']);
   });
 
   it('a primary ring is reported once, as outline-primary', () => {
@@ -602,6 +614,7 @@ describe('pro style guard: the focus ring (#863)', () => {
   });
 
   it('does not flag longer names, decimals, comments or 1px contours', () => {
+    expect(rules(CSS, '.a { outline-width: 0.5px; outline-style: none-x; }')).toEqual([]);
     expect(rules(CSS, '.a { outline-offset: 0; outline-width: 1px; outline: 1px solid currentColor; }')).toEqual([]);
     expect(rules(CSS, '/* outline: none; outline: 2px solid red; */ .a { color: var(--color-rop-text); }')).toEqual([]);
     expect(rules(TSX, "const c = 'outline-0.5 outline-offset-2 outline-none-x';")).toEqual([]);

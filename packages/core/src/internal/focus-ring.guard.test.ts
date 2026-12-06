@@ -39,8 +39,8 @@ interface Finding {
 
 const LITERAL_RING = /outline\s*:\s*["'`]?2px[\s_]+solid/g;
 // An outline declaration (`outline: ...`, `outline-color: ...`, `[outline:...]`) or an outline colour utility that names the primary.
-const PRIMARY_IN_OUTLINE = /outline(?:-color)?\s*:[^;'"`\n]*--color-rop-primary(?![\w-])|(?<![\w-])outline-rop-primary(?![\w-])|outline-\(--color-rop-primary\)/g;
-const OUTLINE_NONE = /(?<![\w-])outline-(?:none|0)(?![\w.-])|outline\s*:\s*(?:none|0)(?![\w.-])|outline-style\s*:\s*none/g;
+const PRIMARY_IN_OUTLINE = /outline(?:-color)?\s*:[^;'"`\n]*--color-rop-primary(?![\w-])|(?<![\w-])outline-rop-primary(?![\w-])|outline-\[[^\]\n]*--color-rop-primary(?![\w-])|outline-\(--color-rop-primary(?![\w-])/g;
+const OUTLINE_NONE = /(?<![\w-])outline-(?:none|0)(?![\w.-])|outline\s*:\s*(?:none|0)(?![\w.-])|outline-style\s*:\s*none(?![\w-])|outline-width\s*:\s*0(?![\w.-])/g;
 
 function scan(source: string, options: { ringModule?: boolean } = {}): Finding[] {
   const text = stripComments(source);
@@ -96,6 +96,15 @@ function baselineDrift(users: string[], baseline: string[]) {
   return { added: users.filter((p) => !baseline.includes(p)).sort(), gone: baseline.filter((p) => !users.includes(p)) };
 }
 
+/** Rule (a) over a set of files: only internal/focus-ring.ts may hold the literal ring. */
+function literalRingOffenders(list: { path: string; text: string }[]): string[] {
+  return list.flatMap((f) =>
+    scan(f.text, { ringModule: f.path === 'internal/focus-ring.ts' })
+      .filter((x) => x.rule === 'literal-ring')
+      .map((x) => `${f.path}: ${x.text}`),
+  );
+}
+
 const rel = (file: string) => file.slice(srcDir.length).split('\\').join('/');
 
 describe('focus ring guard: the shipped sources', () => {
@@ -106,13 +115,20 @@ describe('focus ring guard: the shipped sources', () => {
     expect(files.some((f) => f.path === 'internal/focus-ring.ts')).toBe(true);
   });
 
+  it('scans the stylesheets too (tokens.css is among the files)', () => {
+    expect(files.some((f) => f.path === 'styles/tokens.css')).toBe(true);
+  });
+
+  it('the exemption of rule (a) is limited to the ring module: without it every exported constant is a literal ring', () => {
+    const ring = files.find((f) => f.path === 'internal/focus-ring.ts')!;
+    const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_RING_\w+/g)].length;
+    expect(constants).toBeGreaterThan(5);
+    expect(scan(ring.text).filter((x) => x.rule === 'literal-ring')).toHaveLength(constants);
+    expect(scan(ring.text, { ringModule: true })).toEqual([]);
+  });
+
   it('(a) no literal outline: 2px solid outside internal/focus-ring.ts', () => {
-    const offenders = files.flatMap((f) =>
-      scan(f.text, { ringModule: f.path === 'internal/focus-ring.ts' })
-        .filter((x) => x.rule === 'literal-ring')
-        .map((x) => `${f.path}: ${x.text}`),
-    );
-    expect(offenders).toEqual([]);
+    expect(literalRingOffenders(files)).toEqual([]);
   });
 
   it('(b) no --color-rop-primary inside an outline declaration', () => {
@@ -148,8 +164,16 @@ describe('focus ring guard: failing fixtures', () => {
     ["const c = 'focus-visible:[outline:2px_solid_var(--color-rop-focus)]';", 'even with the focus token'],
     ['.a:focus-visible { outline: 2px solid var(--color-rop-focus); }', 'plain CSS'],
     ['.a { outline:2px solid #000 }', 'no space'],
+    ["const s = { outline: '2px solid red' };", 'a style object with quotes'],
+    ['const s = { outline: `2px solid red` };', 'a style object with a template'],
   ])('(a) flags a literal ring: %s (%s)', (source) => {
     expect(rules(source)).toContain('literal-ring');
+  });
+
+  it('(a) the exemption is the ring module only: the same literal anywhere else is an offender', () => {
+    const literal = "export const X = 'focus-visible:[outline:2px_solid_var(--color-rop-focus)]';";
+    expect(literalRingOffenders([{ path: 'internal/focus-ring.ts', text: literal }])).toEqual([]);
+    expect(literalRingOffenders([{ path: 'button/Button.tsx', text: literal }, { path: 'internal/other.ts', text: literal }])).toHaveLength(2);
   });
 
   it('(a) the ring module itself may hold the literals', () => {
@@ -162,16 +186,29 @@ describe('focus ring guard: failing fixtures', () => {
     'a { outline-color: var(--color-rop-primary); }',
     "const c = 'focus-visible:outline-rop-primary';",
     "const c = 'focus-visible:outline-(--color-rop-primary)';",
+    "const c = 'focus-visible:outline-[var(--color-rop-primary)]';",
+    "const c = 'focus-visible:outline-[color:var(--color-rop-primary)]';",
+    "const c = 'outline-[var(--color-rop-primary)]';",
   ])('(b) flags the primary in an outline: %s', (source) => {
     expect(rules(source)).toContain('primary-in-outline');
   });
 
-  it.each(["const c = 'outline-none';", "const c = 'focus-visible:outline-0';", 'a { outline: none; }', 'a { outline:0 }', 'a { outline-style: none }'])(
+  it.each(["const c = 'outline-none';", "const c = 'focus-visible:outline-0';", 'a { outline: none; }', 'a { outline:0 }', 'a { outline-style: none }', 'a { outline-width: 0 }'])(
     '(c) flags an outline removal: %s',
     (source) => {
       expect(rules(source)).toContain('outline-none');
     },
   );
+
+  it('(b) does not flag a longer token name, in any outline form', () => {
+    expect(rules("const c = 'focus-visible:outline-[var(--color-rop-primary-contrast)]';")).toEqual([]);
+    expect(rules("const c = 'focus-visible:outline-(--color-rop-primary-contrast)';")).toEqual([]);
+    expect(rules('a { outline-color: var(--color-rop-primary-contrast); }')).toEqual([]);
+  });
+
+  it('(c) does not flag a longer value or a non-zero width', () => {
+    expect(rules('a { outline-width: 0.5px; outline-style: none-x; outline-width: 1px }')).toEqual([]);
+  });
 
   it('does not flag comments, the 1px contours, the other uses of the primary, or longer names', () => {
     expect(rules('/* outline: 2px solid red; outline-none; --color-rop-primary outline: */')).toEqual([]);

@@ -275,10 +275,10 @@ export function checkSource(file, source, tokens) {
     if (kind === 'css' && /var\(\s*--color-rop-focus\s*\)/.test(colour)) continue;
     add(m.index, 'outline-ring', 'outline: 2px solid', 'a literal "outline: 2px solid": use the focus ring constants of the core (internal/focus-ring.ts) or, in Pro CSS, var(--color-rop-focus)');
   }
-  for (const m of text.matchAll(/outline(?:-color)?\s*:[^;'"`\n]*--color-rop-primary(?![\w-])|(?<![\w-])outline-rop-primary(?![\w-])|outline-\(--color-rop-primary\)/g)) {
+  for (const m of text.matchAll(/outline(?:-color)?\s*:[^;'"`\n]*--color-rop-primary(?![\w-])|(?<![\w-])outline-rop-primary(?![\w-])|outline-\[[^\]\n]*--color-rop-primary(?![\w-])|outline-\(--color-rop-primary(?![\w-])/g)) {
     add(m.index, 'outline-primary', m[0].trim(), 'the focus ring must not follow the primary: use var(--color-rop-focus)');
   }
-  for (const m of text.matchAll(/(?<![\w-])outline-(?:none|0)(?![\w.-])|outline\s*:\s*["'`]?(?:none|0)(?![\w.-])/g)) {
+  for (const m of text.matchAll(/(?<![\w-])outline-(?:none|0)(?![\w.-])|outline\s*:\s*["'`]?(?:none|0)(?![\w.-])|outline-style\s*:\s*["'`]?none(?![\w-])|outline-width\s*:\s*["'`]?0(?![\w.-])/g)) {
     add(m.index, 'outline-none', m[0].replace(/\s+/g, ' '), 'outline removed: add an allowlist entry that names the element drawing the focus indicator instead');
   }
 
