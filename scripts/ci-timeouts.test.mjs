@@ -103,9 +103,23 @@ describe("ci.yml job timeouts", () => {
     expect(violations(ci)).toEqual([]);
   });
 
-  it("the deploy-pages figures are 3.9 before the waits and 5.4 on the worst successful path, as the ci.yml comment states", () => {
-    expect(DEPLOY_PAGES_PRE_DEPLOY_MINUTES).toBe(3.9);
-    expect(MEASURED_MAX_MINUTES["deploy-pages"]).toBeCloseTo(5.4, 5);
+  it("the deploy-pages worst successful path and its double match the ones the ci.yml comment states", () => {
+    const lines = ci.split("\n");
+    const jobAt = lines.findIndex((l) => l === "  deploy-pages:");
+    const at = lines.findIndex((l, i) => i > jobAt && /^ {4}timeout-minutes:/.test(l));
+    expect(jobAt).toBeGreaterThan(-1);
+    const block = [];
+    for (let i = at - 1; /^\s+#/.test(lines[i]); i--) block.unshift(lines[i].replace(/^\s+#\s?/, ""));
+    const m = /is (\d+(?:\.\d+)?) \+ (\d+(?:\.\d+)?) = (\d+(?:\.\d+)?), and 2 x (\d+(?:\.\d+)?) = (\d+(?:\.\d+)?) <=/.exec(
+      block.join(" ").replace(/\s+/g, " "),
+    );
+    expect(m, "worst successful path line of the comment").not.toBeNull();
+    const [pre, waits, success, again, double] = m.slice(1).map(Number);
+    expect(pre).toBeCloseTo(DEPLOY_PAGES_PRE_DEPLOY_MINUTES, 5);
+    expect(success).toBeCloseTo(MEASURED_MAX_MINUTES["deploy-pages"], 5);
+    expect(pre + waits).toBeCloseTo(MEASURED_MAX_MINUTES["deploy-pages"], 5);
+    expect(again).toBe(success);
+    expect(double).toBeCloseTo(2 * MEASURED_MAX_MINUTES["deploy-pages"], 5);
   });
 
   it("the shard maximum is 12.6, so a 22 minute shard timeout is refused", () => {

@@ -23,6 +23,17 @@ const job = (name) => {
 /** The steps of a job, in order: each block starts at a `      - ` line. */
 const steps = (text) => text.split(/\n(?= {6}- )/).slice(1);
 
+/** The comment block (joined, `#` stripped) right above `timeout-minutes` of a job, read from the raw file. */
+const commentAbove = (text, name) => {
+  const lines = text.split('\n');
+  const jobAt = lines.findIndex((l) => l === `  ${name}:`);
+  expect(jobAt, `job ${name}`).toBeGreaterThan(-1);
+  const at = lines.findIndex((l, i) => i > jobAt && /^ {4}timeout-minutes:/.test(l));
+  const block = [];
+  for (let i = at - 1; /^\s+#/.test(lines[i]); i--) block.unshift(lines[i].replace(/^\s+#\s?/, ''));
+  return block.join(' ').replace(/\s+/g, ' ');
+};
+
 const IDS = ['deployment', 'deployment_retry_1', 'deployment_retry_2'];
 const deploy = job('deploy-pages');
 const all = steps(deploy);
@@ -100,9 +111,51 @@ describe('Pages deploy retry: per-attempt timeout and success notice (#950)', ()
       attempts.reduce((n, a) => n + timeoutOf(a) + POLL_OVERSHOOT_MS + CREATE_CANCEL_MS, 0) / 60000;
     const waitMinutes = waits.reduce((n, w) => n + w, 0) / 60;
     const worstCase = DEPLOY_PAGES_PRE_DEPLOY_MINUTES + attemptsMinutes + waitMinutes;
-    expect(worstCase).toBeLessThanOrEqual(jobTimeout);
-    // The total the comment above `timeout-minutes` states (3.9 + 3 x 2.85 + 1.5): a changed model constant must change both.
-    expect(worstCase).toBeCloseTo(13.95, 5);
+    // Headroom: the sleep steps, the notice steps, the final step and the job teardown are not modelled, so the worst
+    // case must leave a little room (0.5 min) under the job limit, not just fit it.
+    expect(worstCase + 0.5).toBeLessThanOrEqual(jobTimeout);
+  });
+
+  it('the figures the comment above `timeout-minutes` states match the ones computed from the constants and the parsed steps', () => {
+    const comment = commentAbove(raw, 'deploy-pages');
+    const num = (re) => {
+      const m = re.exec(comment);
+      expect(m, `comment figure ${re}`).not.toBeNull();
+      return m.slice(1).map(Number);
+    };
+    const waits = [...deploy.matchAll(/^\s+sleep (\d+)\s*$/gm)].map((m) => Number(m[1]));
+    const waitMinutes = waits.reduce((n, w) => n + w, 0) / 60;
+    const perAttempt = (timeoutOf(attempts[0]) + POLL_OVERSHOOT_MS + CREATE_CANCEL_MS) / 60000;
+    const threeAttempts = attempts.reduce((n, a) => n + timeoutOf(a) + POLL_OVERSHOOT_MS + CREATE_CANCEL_MS, 0) / 60000;
+    const pre = DEPLOY_PAGES_PRE_DEPLOY_MINUTES;
+    const worst = pre + threeAttempts + waitMinutes;
+    const success = pre + waitMinutes;
+
+    expect(num(/takes at most (\d+(?:\.\d+)?) \(measured/)[0]).toBeCloseTo(pre, 5);
+    expect(num(/its (\d+) minute `timeout`/)[0] * 60000).toBe(timeoutOf(attempts[0]));
+    expect(num(/lasts up to (\d+) s more/)[0] * 1000).toBe(POLL_OVERSHOOT_MS);
+    expect(num(/about (\d+) s for create and cancel/)[0] * 1000).toBe(CREATE_CANCEL_MS);
+    const [each, three] = num(/~(\d+(?:\.\d+)?) each, (\d+(?:\.\d+)?) for three/);
+    expect(each).toBeCloseTo(perAttempt, 2);
+    expect(three).toBeCloseTo(threeAttempts, 2);
+    const [w1, w2, wTotal] = num(/waits are (\d+) s \+ (\d+) s \((\d+(?:\.\d+)?)\)/);
+    expect([w1, w2]).toEqual(waits);
+    expect(wTotal).toBeCloseTo(waitMinutes, 5);
+    const [p, t, w, total, limit] = num(
+      /(\d+(?:\.\d+)?) \+ (\d+(?:\.\d+)?) \+ (\d+(?:\.\d+)?) = (\d+(?:\.\d+)?) <= (\d+)/,
+    );
+    expect([p, t, w]).toEqual([pre, three, waitMinutes]);
+    expect(total).toBeCloseTo(worst, 2);
+    expect(limit).toBe(jobTimeout);
+    const [sp, sw, ssum, again, double, dlimit] = num(
+      /is (\d+(?:\.\d+)?) \+ (\d+(?:\.\d+)?) = (\d+(?:\.\d+)?), and 2 x (\d+(?:\.\d+)?) = (\d+(?:\.\d+)?) <= (\d+)/,
+    );
+    expect(again).toBe(ssum);
+    expect(sp).toBeCloseTo(pre, 5);
+    expect(sw).toBeCloseTo(waitMinutes, 5);
+    expect(ssum).toBeCloseTo(success, 2);
+    expect(double).toBeCloseTo(2 * success, 2);
+    expect(dlimit).toBe(jobTimeout);
   });
 
   it('there is one notice per retry, each on `outcome == success` of that retry only, naming its own attempt', () => {
