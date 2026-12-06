@@ -353,9 +353,10 @@ jobs:
         with:
           path: site
       # Bounded retry of the deploy step only (#945). Cause seen in the failed runs: deploy-pages lists the run's
-      # artifacts 0.3-0.5 s after upload-pages-artifact finalised the upload, the list does not yet contain
-      # "github-pages" (eventual consistency of the artifacts API) and the action fails with "No artifacts named
-      # github-pages". The upload itself succeeded, so waiting and asking again is enough. At most 3 attempts in
+      # artifacts 0.4-0.8 s after upload-pages-artifact finalised the upload and the list does not contain
+      # "github-pages", so the action fails with "No artifacts named github-pages". Successful runs read the list
+      # after the same 0.5-0.8 s and find it: the delay is not a fixed threshold, the most likely cause is the
+      # eventual consistency of the artifacts listing. The upload itself succeeded, so asking again is enough. At most 3 attempts in
       # total (first + 2 retries, 30 s then 60 s apart); every attempt and wait is logged; if all fail, the last
       # step ends the job red with an explicit message. The build, the smoke test and the upload are never re-run.
       - id: deployment
