@@ -34,6 +34,27 @@ function env(dir, extra = {}) {
   return { ...base, ...extra };
 }
 
+/** The state letter in /proc/<pid>/stat (R, S, Z, ...), or null when the pid is gone (same reading as the mutation-probe tests). */
+function procState(pid) {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[0];
+  } catch {
+    return null;
+  }
+}
+
+/** Dead means gone or a zombie (state Z): `kill -0` succeeds on a zombie, so it cannot tell. Bounded by `limitMs`. */
+async function deadWithin(pid, limitMs) {
+  const started = Date.now();
+  for (;;) {
+    const state = procState(pid);
+    if (state === null || state === 'Z') return true;
+    if (Date.now() - started > limitMs) return false;
+    await new Promise((done) => setTimeout(done, 10));
+  }
+}
+
 function run(dir, args, extra = {}) {
   return new Promise((resolve) => {
     const child = spawn('bash', [script, ...args], { env: env(dir, extra), stdio: 'ignore' });
@@ -219,12 +240,21 @@ describe('scripts/heavy.sh', () => {
       const pidFile = join(dir, 'child.pid');
       const child = spawn('bash', [script, 'bash', '-c', `echo $$ > ${pidFile}; exec sleep 30`], { env: env(dir), stdio: 'ignore' });
       const exited = new Promise((resolve) => child.once('exit', () => resolve()));
-      for (let i = 0; i < 100 && !existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 20));
-      const commandPid = Number(readFileSync(pidFile, 'utf8').trim());
+      // Same 2 s the loop always had (100 x 20 ms), now a deadline on the clock. The shell creates the file before it
+      // writes the pid, so an existing file may still be empty: poll until it holds a pid, and name the file on expiry.
+      const pidDeadline = Date.now() + 2000;
+      let commandPid = 0;
+      while (!(commandPid > 1)) {
+        if (Date.now() > pidDeadline) throw new Error(`the command never wrote a pid to ${pidFile}`);
+        await new Promise((r) => setTimeout(r, 20));
+        commandPid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8').trim()) : 0;
+      }
+      expect(commandPid).toBeGreaterThan(1);
       child.kill(signal);
       await exited;
-      await new Promise((r) => setTimeout(r, 200));
-      expect(spawnSync('kill', ['-0', String(commandPid)]).status).not.toBe(0);
+      // When the forwarding works the command is already gone (reaped) before heavy.sh exits; a zombie (Z) counts as dead
+      // (`kill -0` cannot tell it). 5 s replaces the fixed 200 ms sleep: it ends as soon as the process is dead, inside the 10 s test timeout.
+      expect(await deadWithin(commandPid, 5000)).toBe(true);
       const next = spawnSync('bash', [script, 'true'], { env: env(dir, { HEAVY_WAIT_MAX_SECONDS: '1' }) });
       expect(next.status).toBe(0);
     },
