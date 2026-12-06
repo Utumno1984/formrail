@@ -45,7 +45,20 @@ tests, and deliver a draft pull request.
    opening/closing an overlay). Cover every edge case in the ticket. If the ticket requires a new
    Storybook story, write it, and if it touches a high-impact primitive (overlay, List Report,
    Object Page), add/update the visual regression snapshot.
-6. Run `scripts/heavy.sh --class build scripts/check-verdict.sh` (it runs `npm run check` — lint +
+6. **Targeted mutations before hand-off.** On files with logic (the engines listed in
+   `docs/planning/design-system-spec.md` §1.13.2, the `scripts/*.mjs` that take decisions such as
+   gates, planners and guards, and the CI gate steps), run targeted mutations with
+   `scripts/mutation-probe.mjs`: **at least one per condition or comparison introduced or modified**
+   (boundary, operator, removed guard or early `return`, swapped sides, changed constant, removed
+   callback call). A full round runs through
+   `scripts/heavy.sh --class build node scripts/mutation-probe.mjs --spec <file>`; the tool applies
+   one mutation at a time, runs only the given test file, always restores the file and must end with
+   `working tree: unchanged`. **Add a test for every surviving non-equivalent mutation before
+   hand-off** (justify an equivalent one in one line) and run the probe again. Put the "mutation →
+   test that kills it" table in the report. **In the PR description, list for every acceptance
+   criterion and every new guard the test that would fail without it.** A gate that no local test
+   can exercise (a CI-only step, for example) is listed as such, not omitted.
+7. Run `scripts/heavy.sh --class build scripts/check-verdict.sh` (it runs `npm run check` — lint +
    types + build + unit tests — unchanged, retries only the failed unit test files once, in series (and, once, a workspace test script npm reports failed without naming a file),
    and ends with one `VERDICT:` line). Do not run `scripts/heavy.sh --class build npm run check`
    directly and read a long log by hand. Do not move on until the verdict is `VERDICT: GREEN` or
@@ -53,7 +66,7 @@ tests, and deliver a draft pull request.
    exit code (0 only for `GREEN` and `GREEN-AFTER-SERIAL`); never pipe the command through `tail`,
    `head` or `grep`; no `VERDICT:` line and exit code 75 mean the step did not run, never green
    (report it, do not retry in a loop).
-7. Before pushing, **reread your diff against the relevant domain rules in `CLAUDE.md`** (for
+8. Before pushing, **reread your diff against the relevant domain rules in `CLAUDE.md`** (for
    example tailwind-merge for conflicting classes, no DOM leak, clean-up of native listeners).
    **Pre-push check: run `node scripts/check-coupled-files.mjs` before every push** (seconds, no
    dependencies; the same check as the `changeset` CI job). It reads the committed diff against the
@@ -61,7 +74,7 @@ tests, and deliver a draft pull request.
    Introduction prints from a `bundle-budget*.json` changes and no `introduction--docs` baseline
    does: regenerate the baselines it names with `scripts/heavy.sh --class e2e npm run test:visual:update`,
    look at the PNGs, commit them, run it again.
-8. Small, descriptive commits; update the PR description and push. **Do not watch CI to the end
+9. Small, descriptive commits; update the PR description and push. **Do not watch CI to the end
    with `gh pr checks --watch`**: push, then report with the commit hash (watching CI is done by
    the coordinating session). If the ticket touches `packages/*`, add a changeset
    (`npx changeset`).
@@ -94,5 +107,5 @@ run `scripts/heavy.sh --class build scripts/check-verdict.sh` again and reply po
   containers it started.
 - Return to the coordinating session, in Italian: the PR number, the branch, the commit hash
   pushed and the outcome of `npm run check` as the verbatim `VERDICT:` line of
-  `scripts/check-verdict.sh`.
+  `scripts/check-verdict.sh`, and the "mutation → test that kills it" table of step 6 when it applies.
 - When about 5 turns are left, push what you have and deliver the full report.

@@ -91,6 +91,10 @@ Write your report (the outcome below) to the coordinating session in Italian.
      observable input distinguishes it) must be justified in one line, not counted.
    - In the outcome: a table `file:line | mutation | test that kills it / SURVIVED`.
 
+The "mutation → test that kills it" table from the implementation step (PR description or report,
+produced with `scripts/mutation-probe.mjs`) is not evidence: choose your step 5 mutations
+independently, without reading it first.
+
 ## Rounds after the first
 
 If the PR comes back to you after the fixes, **do not redo the complete red team**: check only
@@ -110,7 +114,9 @@ or strengthened test.
 ## Outcome
 
 - **REJECTED**: a numbered list of problems, each with severity (CRITICAL / HIGH / MEDIUM /
-  LOW), file and line, a concrete scenario that proves it and a suggested fix.
+  LOW), one cause class (`test gap`, `real defect` or `procedure`, as defined in "Rounds after the
+  first"; on every rejection, so rejections can be tallied by cause over time), file and line, a
+  concrete scenario that proves it and a suggested fix.
 - **APPROVED**: only if you find no problem of MEDIUM severity or above and, when step 5
   applies, no non-equivalent mutation survived. List anyway what you checked (including the
   mutation table) and any LOW problems as notes.

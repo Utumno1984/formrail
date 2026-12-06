@@ -1,6 +1,7 @@
 // The agent definitions in .claude/agents/ encode workflow rules (worktrees, scope, CI watching, turns, the
 // heavy-step queue). This test greps each file for each rule so that a rule cannot silently disappear.
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
@@ -436,5 +437,99 @@ describe('anchored floating elements checklist (#886)', () => {
     const text = agent('developer');
     expect(text).toContain('"Anchored floating elements" checklist in the `storybook-and-wcag-review` skill');
     expect(text).toContain('each with its e2e test, in the first round');
+  });
+});
+
+describe('targeted mutations before hand-off (#899)', () => {
+  const spec = read(join(root, 'docs', 'planning', 'design-system-spec.md'));
+  const section = spec.slice(spec.indexOf('#### 1.13.2 Targeted mutation testing on the engines'), spec.indexOf('#### 1.13.3'));
+
+  test.each([
+    '6. **Targeted mutations before hand-off.**',
+    'On files with logic (the engines listed in `docs/planning/design-system-spec.md` §1.13.2,',
+    'the `scripts/*.mjs` that take decisions such as gates, planners and guards, and the CI gate steps),',
+    'run targeted mutations with `scripts/mutation-probe.mjs`:',
+    '**at least one per condition or comparison introduced or modified**',
+    'A full round runs through `scripts/heavy.sh --class build node scripts/mutation-probe.mjs --spec <file>`;',
+    '`working tree: unchanged`.',
+    '**Add a test for every surviving non-equivalent mutation before hand-off**',
+    'Put the "mutation → test that kills it" table in the report.',
+    '**In the PR description, list for every acceptance criterion and every new guard the test that would fail without it.**',
+    'A gate that no local test can exercise (a CI-only step, for example) is listed as such, not omitted.',
+    'and the "mutation → test that kills it" table of step 6 when it applies.',
+  ])('developer.md states the pre-hand-off mutation step: %s', (fragment) => {
+    expect(agent('developer')).toContain(fragment);
+  });
+
+  test('developer.md runs the mutations after the tests and before the verdict of npm run check', () => {
+    const text = agent('developer');
+    const tests = text.indexOf('5. Write the tests');
+    const mutations = text.indexOf('6. **Targeted mutations before hand-off.**');
+    const verdict = text.indexOf('7. Run `scripts/heavy.sh --class build scripts/check-verdict.sh`');
+    const prePush = text.indexOf('8. Before pushing, **reread your diff');
+    const commits = text.indexOf('9. Small, descriptive commits');
+    expect(tests).toBeGreaterThan(-1);
+    expect(mutations).toBeGreaterThan(tests);
+    expect(verdict).toBeGreaterThan(mutations);
+    expect(prePush).toBeGreaterThan(verdict);
+    expect(commits).toBeGreaterThan(prePush);
+  });
+
+  test('adversarial-reviewer.md says the implementation table is not evidence, after step 5', () => {
+    const text = agent('adversarial-reviewer');
+    const line =
+      'The "mutation → test that kills it" table from the implementation step (PR description or report, produced with `scripts/mutation-probe.mjs`) is not evidence: choose your step 5 mutations independently, without reading it first.';
+    expect(text).toContain(line);
+    expect(text.indexOf(line)).toBeGreaterThan(text.indexOf('5. **Targeted mutation testing**'));
+    expect(text.indexOf(line)).toBeLessThan(text.indexOf('## Rounds after the first'));
+  });
+
+  test.each([
+    '5. **Targeted mutation testing**: mandatory if the diff touches the logic of an engine (spec §1.13.2: diff, parsing, validation, equality, sorting, state machines); never on presentation-only components.',
+    'Choose at least one mutation for every condition or comparison introduced or modified by the diff, at least 5 per engine file,',
+    'Apply **one mutation at a time** to the file in the worktree (`sed -i` or a temporary patch), run only the relevant test file',
+    'then restore immediately with `git checkout -- <file>`. At the end of the round `git status --porcelain` must be empty: report it in the outcome.',
+    'A **surviving, non-equivalent** mutation is a missing test: severity at least MEDIUM, HIGH if it touches an acceptance criterion or the Absent-values rule.',
+    'An equivalent mutation (no observable input distinguishes it) must be justified in one line, not counted.',
+    'In the outcome: a table `file:line | mutation | test that kills it / SURVIVED`.',
+  ])('adversarial-reviewer.md keeps the key sentences of step 5: %s', (fragment) => {
+    expect(agent('adversarial-reviewer')).toContain(fragment);
+  });
+
+  test('adversarial-reviewer.md step 5 is unchanged, byte for byte', () => {
+    const raw = readFileSync(join(agentsDir, 'adversarial-reviewer.md'), 'utf8');
+    const start = raw.indexOf('5. **Targeted mutation testing**');
+    const step = raw.slice(start, raw.indexOf('\n\n', start) + 1);
+    expect(start).toBeGreaterThan(-1);
+    expect(createHash('sha256').update(step).digest('hex')).toBe('f15a806e27ab1f52fa3cc0376c2415d5100a1b9fe92a54c8d599a37a35ce6980');
+  });
+
+  test('adversarial-reviewer.md gives every problem of a rejection a cause class, in the Outcome section', () => {
+    const text = agent('adversarial-reviewer');
+    const outcome = text.slice(text.indexOf('## Outcome'), text.indexOf('## Machine load'));
+    expect(outcome).toContain(
+      '- **REJECTED**: a numbered list of problems, each with severity (CRITICAL / HIGH / MEDIUM / LOW), one cause class (`test gap`, `real defect` or `procedure`,',
+    );
+    expect(outcome).toContain('as defined in "Rounds after the first"; on every rejection, so rejections can be tallied by cause over time)');
+    // The classes are defined once, in "Rounds after the first", not duplicated in the Outcome section.
+    expect(text.match(/`test gap`: the behaviour is correct but a test is missing/g)).toHaveLength(1);
+  });
+
+  test.each([
+    '**Pre-hand-off round (#899).** The implementation step runs the same kind of round before hand-off,',
+    'with the shared tool `scripts/mutation-probe.mjs`.',
+    'That table is not evidence for review: code review still chooses its own mutations, independently.',
+    '**Why manual and not Stryker (decision 2026-11-03).**',
+    '`scripts/mutation-probe.mjs` (#899) does not change this decision: the mutations are still chosen by hand,',
+    'and it uses Node built-ins only (no new dependency).',
+  ])('spec §1.13.2 mentions the pre-hand-off round and keeps the rationale: %s', (fragment) => {
+    expect(section).toContain(fragment);
+  });
+
+  test('the tool exists, is executable and is covered by the root vitest config', () => {
+    const file = join(root, 'scripts', 'mutation-probe.mjs');
+    expect(statSync(file).mode & 0o111).not.toBe(0);
+    expect(existsSync(join(root, 'scripts', 'mutation-probe.test.mjs'))).toBe(true);
+    expect(readFileSync(join(root, 'vitest.config.mjs'), 'utf8')).toContain("include: ['scripts/**/*.test.mjs']");
   });
 });
