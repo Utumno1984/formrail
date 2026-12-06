@@ -1,12 +1,38 @@
 // #515: library code (packages/*/src, outside stories, tests, showcase/ and internal/demo-data/) may not import
 // the demo universe `internal/demo-data`: it would ship fictitious data in the published bundle. Lints source text
 // with the repo's real eslint.config.js, at file paths that do not need to exist.
+import { globSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
 const cwd = fileURLToPath(new URL('..', import.meta.url));
-const eslint = new ESLint({ cwd });
+// One instance for the whole file (the config is loaded once). Every assertion here reads only the messages of these
+// two rules, so the other rules of the config (typescript-eslint, React hooks, jsx-a11y...) are not run: the config,
+// and so which files and selectors these two rules get, is the real one unchanged.
+const ASSERTED_RULES = new Set(['no-restricted-syntax', 'no-restricted-imports']);
+const eslint = new ESLint({ cwd, ruleFilter: ({ ruleId }) => ASSERTED_RULES.has(ruleId) });
+
+const LIBRARY_SOURCES = ['packages/core/src', 'packages/pro/src'];
+const isBoundary = (option) => /demo-data/.test(option?.message ?? '');
+
+/**
+ * Every file under the library sources that the real eslint.config.js lints with the demo-data boundary, as ESLint
+ * itself resolves it (`calculateConfigForFile` is undefined for an ignored file or one no config matches): the files
+ * that `lintFiles(LIBRARY_SOURCES)` would check against the boundary, without parsing the stories, tests, showcase
+ * and stylesheets the boundary does not apply to.
+ */
+async function boundaryFiles() {
+  const files = [];
+  for (const entry of globSync(LIBRARY_SOURCES.map((dir) => `${dir}/**`), { cwd, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const file = join(entry.parentPath, entry.name);
+    const rule = (await eslint.calculateConfigForFile(file))?.rules?.['no-restricted-syntax'];
+    if (rule && rule[0] > 0 && rule.slice(1).some(isBoundary)) files.push(file);
+  }
+  return files;
+}
 
 async function messages(filePath, source, ruleId) {
   const [result] = await eslint.lintText(source, { filePath });
@@ -108,7 +134,16 @@ describe('lint: library code does not import internal/demo-data (#515)', { timeo
   });
 
   it('the real library sources pass', async () => {
-    const results = await eslint.lintFiles(['packages/core/src', 'packages/pro/src']);
+    const files = await boundaryFiles();
+    // The selection is the library code, not an empty or partial list: the published entry points and a component are
+    // in it, a story, a test, the showcase and the demo universe are not.
+    const relative = files.map((file) => file.slice(cwd.length));
+    expect(relative).toEqual(expect.arrayContaining(['packages/core/src/index.ts', 'packages/pro/src/index.ts', 'packages/core/src/list-report/ListReport.tsx']));
+    expect(relative.filter((file) => /\.(stories|test)\.|\/showcase\/|\/internal\/demo-data\//.test(file))).toEqual([]);
+    const results = await eslint.lintFiles(files);
+    expect(results).toHaveLength(files.length);
+    // A file that does not parse is never checked by the rule: it would pass without being read.
+    expect(results.flatMap((r) => r.messages.filter((m) => m.fatal).map((m) => `${r.filePath}: ${m.message}`))).toEqual([]);
     const found = results.flatMap((r) => r.messages.filter((m) => m.ruleId === 'no-restricted-syntax' && /demo-data/.test(m.message)).map((m) => `${r.filePath}: ${m.message}`));
     expect(found).toEqual([]);
   });
