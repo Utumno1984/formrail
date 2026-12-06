@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { DEPLOY_PAGES_PRE_DEPLOY_MINUTES } from "./ci-measured.mjs";
 
 const ci = readFileSync(
   new URL("../.github/workflows/ci.yml", import.meta.url),
@@ -24,7 +25,7 @@ const MEASURED_MAX_MINUTES = {
   "e2e-shard": 12.6,
   e2e: 1.2,
   visual: 10.5,
-  "deploy-pages": 3.3,
+  "deploy-pages": DEPLOY_PAGES_PRE_DEPLOY_MINUTES + 1.5, // measured maximum + the two retry waits (30 s + 60 s): third attempt succeeds quickly
   site: 3.6,
 };
 
@@ -100,6 +101,25 @@ function violations(text) {
 describe("ci.yml job timeouts", () => {
   it("every job has an integer job-level timeout of at least twice its measured maximum", () => {
     expect(violations(ci)).toEqual([]);
+  });
+
+  it("the deploy-pages worst successful path and its double match the ones the ci.yml comment states", () => {
+    const lines = ci.split("\n");
+    const jobAt = lines.findIndex((l) => l === "  deploy-pages:");
+    const at = lines.findIndex((l, i) => i > jobAt && /^ {4}timeout-minutes:/.test(l));
+    expect(jobAt).toBeGreaterThan(-1);
+    const block = [];
+    for (let i = at - 1; /^\s+#/.test(lines[i]); i--) block.unshift(lines[i].replace(/^\s+#\s?/, ""));
+    const m = /is (\d+(?:\.\d+)?) \+ (\d+(?:\.\d+)?) = (\d+(?:\.\d+)?), and 2 x (\d+(?:\.\d+)?) = (\d+(?:\.\d+)?) <=/.exec(
+      block.join(" ").replace(/\s+/g, " "),
+    );
+    expect(m, "worst successful path line of the comment").not.toBeNull();
+    const [pre, waits, success, again, double] = m.slice(1).map(Number);
+    expect(pre).toBeCloseTo(DEPLOY_PAGES_PRE_DEPLOY_MINUTES, 5);
+    expect(success).toBeCloseTo(MEASURED_MAX_MINUTES["deploy-pages"], 5);
+    expect(pre + waits).toBeCloseTo(MEASURED_MAX_MINUTES["deploy-pages"], 5);
+    expect(again).toBe(success);
+    expect(double).toBeCloseTo(2 * MEASURED_MAX_MINUTES["deploy-pages"], 5);
   });
 
   it("the shard maximum is 12.6, so a 22 minute shard timeout is refused", () => {
