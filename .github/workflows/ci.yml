@@ -320,7 +320,7 @@ jobs:
       cancel-in-progress: false
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry_1.outputs.page_url || steps.deployment_retry_2.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -352,8 +352,39 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
+      # Bounded retry of the deploy step only (#945). Cause seen in the failed runs: deploy-pages lists the run's
+      # artifacts 0.4-0.8 s after upload-pages-artifact finalised the upload and the list does not contain
+      # "github-pages", so the action fails with "No artifacts named github-pages". Successful runs read the list
+      # after the same 0.5-0.8 s and find it: the delay is not a fixed threshold, the most likely cause is the
+      # eventual consistency of the artifacts listing. The upload itself succeeded, so asking again is enough. At most 3 attempts in
+      # total (first + 2 retries, 30 s then 60 s apart); every attempt and wait is logged; if all fail, the last
+      # step ends the job red with an explicit message. The build, the smoke test and the upload are never re-run.
       - id: deployment
         uses: actions/deploy-pages@v5
+        continue-on-error: true
+      - name: Wait before deploy retry 1 of 2
+        if: steps.deployment.outcome == 'failure'
+        run: |
+          echo "::warning title=Pages deploy attempt 1 of 3 failed::Retrying in 30 s (the artifact may not be listed yet)."
+          sleep 30
+      - id: deployment_retry_1
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+      - name: Wait before deploy retry 2 of 2
+        if: steps.deployment.outcome == 'failure' && steps.deployment_retry_1.outcome == 'failure'
+        run: |
+          echo "::warning title=Pages deploy attempt 2 of 3 failed::Retrying in 60 s."
+          sleep 60
+      - id: deployment_retry_2
+        if: steps.deployment.outcome == 'failure' && steps.deployment_retry_1.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+      - name: Fail the job when every deploy attempt failed
+        if: steps.deployment.outcome == 'failure' && steps.deployment_retry_1.outcome == 'failure' && steps.deployment_retry_2.outcome == 'failure'
+        run: |
+          echo "::error title=Storybook was NOT published::All 3 attempts of actions/deploy-pages failed. The public site still serves the previous version. Re-run this job after checking githubstatus.com."
+          exit 1
 
   # Placed after deploy-pages on purpose: scripts/story-globs.test.mjs asserts that the jobs BEFORE deploy-pages
   # (e2e, visual) never set the public-site Storybook flags; this job must build exactly the published
