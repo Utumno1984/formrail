@@ -1,0 +1,40 @@
+// The keyboard focus indicator, one full-literal constant per variant (#863). Full literals on purpose: the CSS build scans
+// the sources (comments included) for utilities, so there is no template interpolation and no bare utility name in a
+// comment (see list-report-table-styles.ts: avoid the words of the shadow-like and contour utilities here). The declaration
+// is the CSS contour property only, never one of the box-shading utilities (those make Tailwind v4 emit global `--tw-*` defaults, see
+// button/Button.tsx), gated on `:focus-visible` (keyboard only, never on click) or on `:has(:focus-visible)` for a box
+// that owns the indicator of the control inside it. Its colour is `--color-rop-focus` (independent of the primary, so a
+// light primary does not turn the line into a faint one). In forced-colors mode the system `Highlight` colour is used.
+// Design principle 6: docs/design-principles.md.
+// A consumer that joins a constant to its own classes at module level (`'a ' + FOCUS_RING_INSET`) wraps the expression in
+// a pure-annotated arrow called on the spot, as internal/icons.tsx does: a bundler cannot prove a `+` on an imported
+// binding free of side effects, so without the annotation that string (and the ring) stays in the bundle of every export
+// of the package, which the per-import bundle budget catches.
+
+/** 2px line drawn inside the contour (offset -2px): light controls, items, regions. */
+export const FOCUS_RING_INSET =
+  'focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:-outline-offset-2 forced-colors:focus-visible:[outline-color:Highlight]';
+
+/** As INSET, in the error colour: on focus the 1px red border of an invalid field becomes a 2px red line (it thickens). */
+export const FOCUS_RING_INSET_ERROR =
+  'focus-visible:[outline:2px_solid_var(--color-rop-error)] focus-visible:-outline-offset-2 forced-colors:focus-visible:[outline-color:Highlight]';
+
+/** White (`primary-contrast`) line inside a filled control (offset -4px, clear of its 2px border). */
+export const FOCUS_RING_FILLED =
+  'focus-visible:[outline:2px_solid_var(--color-rop-primary-contrast)] focus-visible:-outline-offset-4 forced-colors:focus-visible:[outline-color:Highlight]';
+
+/** As FILLED, for the extra-small filled control (offset -3px). */
+export const FOCUS_RING_FILLED_XS =
+  'focus-visible:[outline:2px_solid_var(--color-rop-primary-contrast)] focus-visible:-outline-offset-3 forced-colors:focus-visible:[outline-color:Highlight]';
+
+/** Inside a trigger whose selection indicator is a 2px bottom border (offset -4px). */
+export const FOCUS_RING_INSET_DEEP =
+  'focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:-outline-offset-4 forced-colors:focus-visible:[outline-color:Highlight]';
+
+/** 2px line 2px outside the contour: today's geometry, only for a choice control without a label outside a table cell. */
+export const FOCUS_RING_OUTSET =
+  'focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 forced-colors:focus-visible:[outline-color:Highlight]';
+
+/** OUTSET for a box that owns the indicator of the input inside it (`:has(:focus-visible)`). */
+export const FOCUS_RING_OUTSET_WITHIN =
+  'has-[input:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[input:focus-visible]:outline-offset-2 forced-colors:has-[input:focus-visible]:[outline-color:Highlight]';

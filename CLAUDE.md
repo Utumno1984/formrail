@@ -154,9 +154,8 @@ rigid rules:
   logic, real ambiguity, or a serious red team — also for the developer or the tester if the
   ticket requires it.
 - **Drop to sonnet** when the task is mechanical, well specified and low risk (visual polish, a
-  story, an isolated fix already diagnosed) — the pattern already used for the adversarial
-  reviewer ("adversarial reviewer: sonnet, low risk", with the reason stated) thus applies to any
-  agent.
+  story, an isolated fix already diagnosed), whatever the role, with the reason stated; for
+  reviews, the tier follows the list "Review tier by risk" in the `multi-agent-workflow` skill.
 - Headless sessions (`claude -p`): `--model sonnet` by default (coordination/rebase/CI-watch is
   mechanical), but consider `opus` if the ticket itself is high risk.
 - Document a non-obvious choice in the launch prompt (one line: model and reason). Not on the

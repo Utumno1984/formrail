@@ -20,6 +20,11 @@
 //                   the formatting; any other form of value (a callback, `'red'.trim()`) still has its string literals judged
 //   spacing-literal  an arbitrary px/rem spacing utility off the Tailwind scale (`p-[13px]`); `p-4` is fine
 //   unknown-token    a `var(--color-rop-x)` (or `--radius-rop-*`, `--text-rop-*`, ...) that `tokens.css` does not declare
+//   outline-ring     a literal `outline: 2px solid` (the focus ring is drawn by the core constants in internal/focus-ring.ts). The only
+//                   sanctioned form is a Pro CSS rule whose colour is `var(--color-rop-focus)`; in a TS/TSX string it is never allowed
+//   outline-primary  `--color-rop-primary` inside an outline declaration or an `outline-rop-primary` utility: the ring is the focus token (#863)
+//   outline-none     `outline: none`, `outline: 0`, `outline-none`, `outline-0`: only with an allowlist entry that names the element
+//                   drawing the indicator instead (an entry no longer needed fails, rule `allowlist`)
 //   allowlist        an allowlist entry without a reason, or one that no longer matches anything
 //
 // An exception lives in `scripts/pro-style-guard.allowlist.json`: one entry per exception, `{ file, rule, value, context, count?, reason }`
@@ -98,11 +103,11 @@ const lineOf = (text, index) => text.slice(0, index).split('\n').length;
 
 const CUSTOM_PROP = `--[\\w-]+["']?`;
 
-/** The colour of an `outline` value is acceptable when it names a core token or a neutral keyword. */
+/** The colour of an `outline` value is acceptable when it names a core token or a neutral keyword (`Highlight`: the system focus colour of forced-colors mode). */
 function outlineColorOk(value) {
   if (/var\(\s*--color-rop-[\w-]+\s*\)/.test(value)) return true;
   const words = value.trim().split(/[\s_]+/);
-  return words.some((w) => ACCEPTED_COLOR_WORDS.test(w)) || /^(none|0)$/.test(value.trim());
+  return words.some((w) => ACCEPTED_COLOR_WORDS.test(w) || w === 'Highlight') || /^(none|0)$/.test(value.trim());
 }
 
 // TS/TSX style objects are read through the TypeScript AST, not by regex on lines (#614 round 2): a value may be
@@ -261,6 +266,20 @@ export function checkSource(file, source, tokens) {
   }
   for (const m of text.matchAll(/\brounded(?:-[a-z]{1,2})?-\[[^\]\s]*\]/g)) {
     add(m.index, 'radius-literal', m[0], `arbitrary radius "${m[0]}": use a rounded-rop-* class`);
+  }
+
+  // The focus ring (#863): the colour is the focus token, the ring is not typed by hand, nothing removes it silently.
+  for (const m of text.matchAll(/outline\s*:\s*["'`]?2px[\s_]+solid([^;}\n"'`\]]*)/g)) {
+    const colour = m[1];
+    if (/--color-rop-primary(?![\w-])/.test(colour)) continue; // reported as outline-primary below
+    if (kind === 'css' && /var\(\s*--color-rop-focus\s*\)/.test(colour)) continue;
+    add(m.index, 'outline-ring', 'outline: 2px solid', 'a literal "outline: 2px solid": use the focus ring constants of the core (internal/focus-ring.ts) or, in Pro CSS, var(--color-rop-focus)');
+  }
+  for (const m of text.matchAll(/outline(?:-color)?\s*:[^;'"`\n]*--color-rop-primary(?![\w-])|(?<![\w-])outline-rop-primary(?![\w-])|outline-\[[^\]\n]*--color-rop-primary(?![\w-])|outline-\((?:[\w-]+:)?--color-rop-primary(?![\w-])/g)) {
+    add(m.index, 'outline-primary', m[0].trim(), 'the focus ring must not follow the primary: use var(--color-rop-focus)');
+  }
+  for (const m of text.matchAll(/(?<![\w-])outline-(?:none|hidden|0)(?![\w.-])|outline\s*:\s*["'`]?(?:none|0)(?![\w.-])|outline-style\s*:\s*["'`]?none(?![\w-])|outline-width\s*:\s*["'`]?0(?![\w.-])/g)) {
+    add(m.index, 'outline-none', m[0].replace(/\s+/g, ' '), 'outline removed: add an allowlist entry that names the element drawing the focus indicator instead');
   }
 
   // TS/TSX: the style objects are judged on the AST (`styleProperties`); the regexes below keep covering what is not an

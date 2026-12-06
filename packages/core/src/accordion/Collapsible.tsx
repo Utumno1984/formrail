@@ -15,6 +15,7 @@ import { Icon } from '../icon/Icon';
 import { internalIcons } from '../internal/icons';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
+import { FOCUS_RING_INSET } from '../internal/focus-ring';
 
 /** What a trigger / content pair shares: whether the panel is open and where its trigger is. */
 export interface DisclosureState {
@@ -26,7 +27,7 @@ export const DisclosureContext = /* @__PURE__ */ createContext<DisclosureState |
 
 // Full literals (Tailwind scan). The chevron sits in a fixed-size box and only rotates, so opening
 // a panel changes the height of the panel itself and nothing else (no width or trigger-height change).
-export const DISCLOSURE_TRIGGER =
+export const DISCLOSURE_TRIGGER = /* @__PURE__ */ (() =>
   'group flex w-full min-w-0 cursor-pointer items-center justify-between gap-3 border-0 bg-transparent ' +
   'px-3 py-3 text-start font-rop-sans text-rop-body font-medium text-rop-text ' +
   'not-disabled:not-data-[rop-unavailable]:rop-hover:bg-rop-surface-subtle ' +
@@ -35,7 +36,7 @@ export const DISCLOSURE_TRIGGER =
   // opacity is on the content (the label at about 4:1, the chevron), never on the trigger, whose focus indicator stays at full strength.
   'data-[rop-unavailable]:cursor-not-allowed data-[rop-unavailable]:[&>*]:opacity-60 forced-colors:data-[rop-unavailable]:text-[GrayText] ' +
   // Drawn inside the box: never clipped by an ancestor with `overflow: hidden`.
-  'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:-outline-offset-2';
+  FOCUS_RING_INSET)();
 export const DISCLOSURE_LABEL = 'min-w-0 break-words';
 const CHEVRON =
   'shrink-0 text-rop-text-muted group-data-[state=open]:rotate-180 ' +

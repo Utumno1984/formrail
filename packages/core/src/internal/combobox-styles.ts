@@ -1,3 +1,4 @@
+import { FOCUS_RING_OUTSET } from './focus-ring';
 // Class strings of the Combobox, kept apart from `combobox/Combobox.tsx` because that file is
 // excluded from the Tailwind scan (a prop named like a utility would generate it; see styles/index.css).
 // Full literals: the CSS build scans the sources for utilities. The popover's own classes (surface,
@@ -5,11 +6,11 @@
 
 // Same box as Input (32px / 36px); the text is clipped by the input itself, whose width cap / `min-w-0` keep
 // a long label from widening the Field. The cap is the container's stretch size (see TEXT_CONTROL_BOX, #909).
-export const COMBOBOX_INPUT =
+export const COMBOBOX_INPUT = /* @__PURE__ */ (() =>
   'block max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
   'min-w-0 rounded-rop-md border border-rop-border bg-rop-surface px-3 font-rop-sans text-rop-control-responsive text-rop-text ' +
-  'placeholder:text-rop-text-muted focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-2 ' +
-  'read-only:bg-rop-readonly-surface read-only:not-disabled:border-dashed disabled:cursor-not-allowed disabled:opacity-50';
+  'placeholder:text-rop-text-muted ' + FOCUS_RING_OUTSET + ' ' +
+  'read-only:bg-rop-readonly-surface read-only:not-disabled:border-dashed disabled:cursor-not-allowed disabled:opacity-50')();
 
 export const COMBOBOX_SIZE = {
   sm: 'py-[5px]',

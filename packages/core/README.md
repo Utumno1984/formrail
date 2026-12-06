@@ -126,7 +126,7 @@ can use `text-rop-body`, `font-rop-mono`, `z-rop-modal`, `bg-rop-primary`... in 
 
 | Group | Names |
 |---|---|
-| Colors | `text`, `text-muted`, `surface`, `surface-subtle`, `border`, `primary`, `primary-contrast`, `info`, `success`, `warning`, `error` |
+| Colors | `text`, `text-muted`, `surface`, `surface-subtle`, `border`, `primary`, `primary-contrast`, `focus` (keyboard focus ring: blue-600 by default, independent of `primary`; redeclare it to retheme the ring), `info`, `success`, `warning`, `error` |
 | Derived colors (see below) | `primary-hover`, `primary-active`, `primary-subtle`, `primary-subtle-hover`, `primary-muted`, `error-hover`, `error-active`, `surface-pressed`, `readonly-surface`, `readonly-indicator` |
 | Type scale (size + line height) | `caption`, `body`, `label`, `title-sm`, `title-md`, `title-lg` |
 | Control text size | `--text-rop-control` (0.875rem, fine pointer from 768 px up), `--text-rop-control-touch` (1rem, below 768 px and on a coarse pointer at any width: iOS Safari zooms a focused field under 16 px), used by the `text-rop-control-responsive` utility on every text control. The line height is the fixed `--text-rop-control--line-height` (1.25rem), so the control height never changes. Redefine either token like any other: with `@theme` (mode b) or with un-layered CSS on `:root` (mode a); neither is redefined under a media query by the library, so your value wins on every screen. A laptop whose primary pointer is fine and whose touch screen is secondary (`any-pointer: coarse`) keeps 14 px, the same limit as `rop-hover` |

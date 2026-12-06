@@ -27,6 +27,7 @@ import {
   type ToastTone,
   type UseToastReturn,
 } from './use-toast';
+import { FOCUS_RING_OUTSET } from '../internal/focus-ring';
 
 const DEFAULT_DURATION = 5000;
 /** @internal Not public API: exported only for the test of the documented defaults (label-defaults.test.tsx, #549). */
@@ -164,7 +165,7 @@ function ToastView({ item, open, labels, nodeRef, onUserDismiss, onAction, onExi
       onKeyDown={onKeyDown}
       className={cn(
         'pointer-events-auto flex items-start gap-2 rounded-rop-md border bg-rop-surface p-3 font-rop-sans text-rop-body text-rop-text [overflow-wrap:anywhere] ' +
-          '[box-shadow:0_4px_16px_rgb(0_0_0/0.2)] focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-2 ' +
+          '[box-shadow:0_4px_16px_rgb(0_0_0/0.2)] ' + FOCUS_RING_OUTSET + ' ' +
           'motion-safe:data-[state=open]:animate-rop-toast-in motion-safe:data-[state=closed]:animate-rop-toast-out data-[state=closed]:pointer-events-none',
         classes.box,
       )}
