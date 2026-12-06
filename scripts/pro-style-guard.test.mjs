@@ -40,7 +40,7 @@ describe('pro style guard: what is rejected', () => {
   });
 
   it('every rule message names the rule broken', () => {
-    const messages = checkSource(CSS, '.a { color: #fff; border-radius: 4px; outline: 2px solid red; }', TOKENS).map((v) => v.message);
+    const messages = checkSource(CSS, '.a { color: #fff; border-radius: 4px; outline: 1px solid red; }', TOKENS).map((v) => v.message);
     expect(messages).toHaveLength(3);
   });
 });
@@ -67,9 +67,9 @@ describe('pro style guard: what is accepted', () => {
     ['rounded-rop-md in @apply', CSS, '.a { @apply rounded-rop-md bg-rop-surface p-4 gap-3; }'],
     ['a radius token', CSS, '.a { border-radius: var(--radius-rop-md); }'],
     ['inherit radius', CSS, '.a { border-radius: inherit; }'],
-    ['the focus ring', CSS, '.a { outline: 2px solid var(--color-rop-primary); outline-offset: 2px; }'],
+    ['the focus ring (focus token, Highlight in forced-colors)', CSS, '.a { outline: 2px solid var(--color-rop-focus); outline-offset: 2px; @media (forced-colors: active) { outline-color: Highlight; } }'],
     ['currentColor outline', CSS, '.a { outline: 1px solid currentColor; outline-offset: -1px; }'],
-    ['outline none / transparent', CSS, '.a { outline: none; } .b { outline: 2px solid transparent; }'],
+    ['a transparent outline', CSS, '.a { outline: 1px solid transparent; }'],
     ['the Tailwind scale', TSX, "const c = 'p-4 gap-3 pt-3 -mt-2';"],
     ['an issue number in text', TSX, "const t = 'see ticket #470';"],
     ['an arbitrary non-spacing value', CSS, '.a { @apply top-[0.2em] [overflow-wrap:anywhere]; }'],
@@ -92,16 +92,16 @@ describe('pro style guard: what is accepted', () => {
 });
 
 describe('pro style guard: allowlist', () => {
-  const v = checkSource(CSS, '.a { outline: 2px solid CanvasText; }', TOKENS);
+  const v = checkSource(CSS, '.a { outline: 1px solid CanvasText; }', TOKENS);
 
   it('an entry with a reason lets the exception through', () => {
-    const entry = { file: CSS, rule: 'outline-color', value: '2px solid CanvasText', context: 'outline: 2px solid CanvasText', reason: 'forced-colors: the system colour is the point' };
+    const entry = { file: CSS, rule: 'outline-color', value: '1px solid CanvasText', context: 'outline: 1px solid CanvasText', reason: 'forced-colors: the system colour is the point' };
     expect(applyAllowlist(v, [entry])).toEqual({ violations: [], problems: [] });
   });
 
   it('an entry without a reason fails the guard (and so does a blank one)', () => {
     for (const reason of [undefined, '', '   ', 'x']) {
-      const { problems } = applyAllowlist(v, [{ file: CSS, rule: 'outline-color', value: '2px solid CanvasText', context: 'outline: 2px solid CanvasText', reason }]);
+      const { problems } = applyAllowlist(v, [{ file: CSS, rule: 'outline-color', value: '1px solid CanvasText', context: 'outline: 1px solid CanvasText', reason }]);
       expect(problems).toHaveLength(1);
       expect(problems[0]).toMatch(/no reason/);
     }
@@ -169,8 +169,8 @@ describe('pro style guard: #486 round 2 (TS style objects, named colours)', () =
   });
 
   it.each([
-    ['outline in a TS style object with a core token', TSX, 'const s = { outline: "2px solid var(--color-rop-primary)" };'],
-    ['outline none / currentColor in a TS style object', TSX, "const s = { outline: 'none', outlineColor: 'currentColor' };"],
+    ['outline in a TS style object with a core token', TSX, 'const s = { outline: "1px solid var(--color-rop-border)" };'],
+    ['outline currentColor in a TS style object', TSX, "const s = { outline: '1px solid currentColor', outlineColor: 'currentColor' };"],
     ['whiteSpace: nowrap', TSX, "const s = { whiteSpace: 'nowrap' };"],
     ['white-space: nowrap', CSS, '.a { white-space: nowrap; }'],
     ['a Tailwind palette class', TSX, "const c = 'text-red-500 bg-white';"],
@@ -201,13 +201,12 @@ describe('pro style guard: the repository', () => {
 });
 
 describe('focus ring: the Pro RebaseNotice uses the very value of the core', () => {
-  // The core spells the ring as a Tailwind arbitrary declaration (13 sites), Pro as plain CSS: both normalised to
-  // { width, style, colour, offset } and compared. A new shared token was not justified by the audit (it would
-  // touch every core component for no visible change), so this test is the single source of truth check.
-  const coreButton = read('packages/core/src/button/Button.tsx');
+  // The core spells the ring as a Tailwind arbitrary declaration (internal/focus-ring.ts, FOCUS_RING_OUTSET keeps today's
+  // geometry), Pro as plain CSS: both normalised to { width, style, colour, offset } and compared. Both use the focus token.
+  const coreButton = read('packages/core/src/internal/focus-ring.ts');
   const core = {
-    ring: /focus-visible:\[outline:(\d+px)_(\w+)_(var\(--[\w-]+\))\]/.exec(coreButton),
-    offset: /focus-visible:outline-offset-(\d+)\b/.exec(coreButton),
+    ring: /FOCUS_RING_OUTSET =\s*'focus-visible:\[outline:(\d+px)_(\w+)_(var\(--[\w-]+\))\]/.exec(coreButton),
+    offset: /FOCUS_RING_OUTSET =\s*'[^']*? focus-visible:outline-offset-(\d+)\b/.exec(coreButton),
   };
   const proCss = stripComments(read(CSS), 'css');
   const block = /\.rop-pro-rebase-notice\s*\{[\s\S]*?&:focus-visible\s*\{([^}]*)\}/.exec(proCss);
@@ -573,5 +572,54 @@ describe('pro style guard: #614 code review round 1 (real JSX, +, comma, outline
 
   it('point 5, a callee that is a name does not fire', () => {
     expect(rules(TSX, 'const s = { color: (red)(tone), background: (white as Pick)(), borderColor: black!() };')).toEqual([]);
+  });
+});
+
+describe('pro style guard: the focus ring (#863)', () => {
+  it.each([
+    ['a literal ring with a non-focus colour in CSS', CSS, '.a { outline: 2px solid var(--color-rop-border); }', 'outline-ring'],
+    ['a literal ring in a TS string, even with the focus token', TSX, "const c = 'focus-visible:[outline:2px_solid_var(--color-rop-focus)]';", 'outline-ring'],
+    ['a literal ring in a TS style object', TSX, 'const s = { outline: "2px solid var(--color-rop-focus)" };', 'outline-ring'],
+    ['the primary in a CSS outline', CSS, '.a { outline: 2px solid var(--color-rop-primary); }', 'outline-primary'],
+    ['the primary in an outline-color', CSS, '.a { outline-color: var(--color-rop-primary); }', 'outline-primary'],
+    ['the primary in an arbitrary outline class', TSX, "const c = 'focus-visible:[outline:1px_solid_var(--color-rop-primary)]';", 'outline-primary'],
+    ['an outline-rop-primary utility', TSX, "const c = 'outline-rop-primary';", 'outline-primary'],
+    ['outline: none', CSS, '.a { outline: none; }', 'outline-none'],
+    ['outline: 0', CSS, '.a { outline: 0; }', 'outline-none'],
+    ['outline-none utility', TSX, "const c = 'outline-none';", 'outline-none'],
+    ['outline-0 utility', TSX, "const c = 'focus-visible:outline-0';", 'outline-none'],
+    ['outline none in a TS style object', TSX, "const s = { outline: 'none' };", 'outline-none'],
+  ])('rejects %s', (_name, file, source, rule) => {
+    expect(rules(file, source)).toContain(rule);
+  });
+
+  it('a primary ring is reported once, as outline-primary', () => {
+    expect(rules(CSS, '.a { outline: 2px solid var(--color-rop-primary); }')).toEqual(['outline-primary']);
+  });
+
+  it('the sanctioned ring (focus token in Pro CSS, Highlight in forced-colors) passes', () => {
+    expect(rules(CSS, '.a { outline: 2px solid var(--color-rop-focus); @media (forced-colors: active) { outline-color: Highlight; } }')).toEqual([]);
+  });
+
+  it('does not flag longer names, decimals, comments or 1px contours', () => {
+    expect(rules(CSS, '.a { outline-offset: 0; outline-width: 1px; outline: 1px solid currentColor; }')).toEqual([]);
+    expect(rules(CSS, '/* outline: none; outline: 2px solid red; */ .a { color: var(--color-rop-text); }')).toEqual([]);
+    expect(rules(TSX, "const c = 'outline-0.5 outline-offset-2 outline-none-x';")).toEqual([]);
+  });
+
+  it('an outline: none needs an allowlist entry, and an entry no longer needed fails', () => {
+    const v = checkSource(CSS, '.a { outline: none; }', TOKENS);
+    const entry = { file: CSS, rule: 'outline-none', value: 'outline: none', context: 'outline: none', reason: 'the wrapper draws the focus indicator instead' };
+    expect(applyAllowlist(v, [])).toMatchObject({ violations: [{ rule: 'outline-none' }] });
+    expect(applyAllowlist(v, [entry])).toEqual({ violations: [], problems: [] });
+    expect(applyAllowlist([], [entry]).problems[0]).toMatch(/matches nothing/);
+  });
+
+  it('Pro CSS: every focus ring uses the focus token and has Highlight in forced-colors (no primary)', () => {
+    const css = stripComments(read(CSS), 'css');
+    const rings = [...css.matchAll(/outline:\s*2px solid var\((--[\w-]+)\);\s*outline-offset:\s*-?\d+px;\s*@media \(forced-colors: active\) \{\s*outline-color: Highlight;\s*\}/g)];
+    expect(rings.length).toBe(4);
+    for (const r of rings) expect(r[1]).toBe('--color-rop-focus');
+    expect([...css.matchAll(/outline:\s*2px solid/g)].length).toBe(4);
   });
 });

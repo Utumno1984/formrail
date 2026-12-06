@@ -15,6 +15,7 @@ import { Icon } from '../icon/Icon';
 import { internalIcons } from '../internal/icons';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
+import { FOCUS_RING_INSET } from '../internal/focus-ring';
 
 /** What a trigger / content pair shares: whether the panel is open and where its trigger is. */
 export interface DisclosureState {
@@ -35,7 +36,7 @@ export const DISCLOSURE_TRIGGER =
   // opacity is on the content (the label at about 4:1, the chevron), never on the trigger, whose focus indicator stays at full strength.
   'data-[rop-unavailable]:cursor-not-allowed data-[rop-unavailable]:[&>*]:opacity-60 forced-colors:data-[rop-unavailable]:text-[GrayText] ' +
   // Drawn inside the box: never clipped by an ancestor with `overflow: hidden`.
-  'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:-outline-offset-2';
+  FOCUS_RING_INSET;
 export const DISCLOSURE_LABEL = 'min-w-0 break-words';
 const CHEVRON =
   'shrink-0 text-rop-text-muted group-data-[state=open]:rotate-180 ' +

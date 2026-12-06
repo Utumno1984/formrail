@@ -22,6 +22,7 @@ import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
 import { APP_SHELL_WIDE_QUERY } from './breakpoint';
 import type { AppDescriptor } from './types';
+import { FOCUS_RING_INSET, FOCUS_RING_OUTSET } from '../internal/focus-ring';
 
 export interface AppSwitcherLabels {
   /**
@@ -161,7 +162,7 @@ const TRIGGER =
   'inline-flex min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-rop-md border border-solid border-transparent ' +
   'bg-transparent px-2 py-1.5 font-rop-sans text-rop-body font-semibold text-rop-text ' +
   'rop-hover:bg-rop-surface-subtle active:bg-rop-surface-pressed data-[state=open]:bg-rop-surface-subtle ' +
-  'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-2 ' +
+  FOCUS_RING_OUTSET + ' ' +
   'motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)]';
 const TRIGGER_ICON = 'flex size-5 shrink-0 items-center justify-center text-rop-primary [&>svg]:size-5';
@@ -182,7 +183,7 @@ const SHEET_LIST = 'm-0 flex list-none flex-col gap-0.5 p-0';
 const SHEET_ITEM =
   'relative flex min-h-7 min-w-0 items-center gap-2 rounded-rop-md border-0 bg-transparent px-3 py-2 ' +
   'text-start font-rop-sans text-rop-body text-rop-text no-underline ' +
-  'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:[outline-offset:-2px]';
+  FOCUS_RING_INSET;
 const SHEET_ITEM_ENABLED =
   'cursor-pointer rop-hover:bg-rop-surface-subtle active:bg-rop-surface-pressed ' +
   'motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +

@@ -1,0 +1,116 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { colourOf } from './helpers/colour';
+import { expectPlayToPass, gotoStory } from './helpers/story';
+
+// The keyboard focus ring is drawn with --color-rop-focus (blue-600 by default), not with the primary (#863): a
+// consumer that sets a light primary keeps a visible ring, and forced-colors mode uses the system Highlight colour.
+const BLUE = [10, 110, 209];
+
+/** Keyboard modality first (so `:focus-visible` matches), then the focus on the element, as the Pro RebaseNotice test does. */
+async function focusFromKeyboard(page: Page, target: Locator): Promise<void> {
+  await page.keyboard.press('Tab');
+  await target.focus();
+  await expect(target).toBeFocused();
+}
+
+const ringOf = (el: Locator) =>
+  el.evaluate((node) => {
+    const s = getComputedStyle(node);
+    return { style: s.outlineStyle, width: s.outlineWidth, color: s.outlineColor };
+  });
+
+test.describe('focus token: independent of the primary', () => {
+  for (const [name, args] of [
+    ['a light custom primary', 'preset:custom;customColor:!hex(ffd84d)'],
+    ['the violet preset', 'preset:violet'],
+    ['the forest preset', 'preset:forest'],
+    ['a dark custom primary', 'preset:custom;customColor:!hex(10081c)'],
+  ] as const) {
+    test(`Theming, ${name}: the ring of a focused Button is still blue-600`, async ({ page }) => {
+      await gotoStory(page, 'foundations-theming--switcher', args);
+      const approve = page.getByRole('button', { name: 'Approve' });
+      expect(await colourOf(approve, 'backgroundColor')).not.toEqual(BLUE);
+      await focusFromKeyboard(page, approve);
+      expect(await colourOf(approve, 'outlineColor')).toEqual(BLUE);
+      expect((await ringOf(approve)).style).toBe('solid');
+    });
+  }
+
+  test('a scoped primary (violet, then a nested forest) leaves the ring blue @engines', async ({ page }) => {
+    await expectPlayToPass(page, 'foundations-theming--scoped-derived-states');
+    for (const name of ['Approve', 'Approve nested']) {
+      const button = page.getByRole('button', { name, exact: true });
+      await focusFromKeyboard(page, button);
+      expect(await colourOf(button, 'outlineColor'), name).toEqual(BLUE);
+    }
+  });
+
+  test('a consumer that redeclares --color-rop-focus wins in the whole subtree', async ({ page }) => {
+    await gotoStory(page, 'primitives-button--overview');
+    await page.addStyleTag({ content: ':root { --color-rop-focus: #b3125e; }' });
+    const button = page.locator('#storybook-root button:not(:disabled)').first();
+    await focusFromKeyboard(page, button);
+    expect(await colourOf(button, 'outlineColor')).toEqual([179, 18, 94]);
+  });
+
+  test('the Pro RebaseNotice follows the redeclared focus token, and ignores the primary', async ({ page }) => {
+    await gotoStory(page, 'pro-rebasenotice--one-conflict');
+    await page.addStyleTag({ content: ':root { --color-rop-primary: #ffd84d; --color-rop-focus: #b3125e; }' });
+    const notice = page.locator('.rop-pro-rebase-notice');
+    await expect(notice).toBeVisible();
+    await page.keyboard.press('Tab');
+    await notice.evaluate((el) => (el as HTMLElement).focus());
+    await expect(notice).toBeFocused();
+    expect(await colourOf(notice, 'outlineColor')).toEqual([179, 18, 94]);
+  });
+});
+
+test.describe('forced-colors: the ring is the system Highlight colour', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+  });
+
+  /** What `Highlight` computes to in this browser, read from a probe. */
+  async function highlight(page: Page): Promise<number[]> {
+    return page.evaluate(() => {
+      const probe = document.createElement('span');
+      probe.style.color = 'Highlight';
+      document.body.append(probe);
+      const value = getComputedStyle(probe).color;
+      probe.remove();
+      return (value.match(/\d+(?:\.\d+)?/g) ?? []).slice(0, 3).map(Number);
+    });
+  }
+
+  test('Button and Input', async ({ page }) => {
+    await gotoStory(page, 'primitives-button--overview');
+    const button = page.locator('#storybook-root button:not(:disabled)').first();
+    await focusFromKeyboard(page, button);
+    const hl = await highlight(page);
+    expect(await colourOf(button, 'outlineColor')).toEqual(hl);
+    expect((await ringOf(button)).style).toBe('solid');
+
+    await gotoStory(page, 'forms-input--playground');
+    const input = page.getByRole('textbox').first();
+    await focusFromKeyboard(page, input);
+    expect(await colourOf(input, 'outlineColor')).toEqual(hl);
+    expect((await ringOf(input)).style).toBe('solid');
+  });
+
+  test('Pro RebaseNotice', async ({ page }) => {
+    await gotoStory(page, 'pro-rebasenotice--one-conflict');
+    const notice = page.locator('.rop-pro-rebase-notice');
+    await expect(notice).toBeVisible();
+    await page.keyboard.press('Tab');
+    await notice.evaluate((el) => (el as HTMLElement).focus());
+    await expect(notice).toBeFocused();
+    expect(await colourOf(notice, 'outlineColor')).toEqual(await highlight(page));
+    expect((await ringOf(notice)).style).toBe('solid');
+  });
+
+});
+
+test('Foundations/Focus: every variant draws the expected ring (play) and the story is stable at rest', async ({ page }) => {
+  await expectPlayToPass(page, 'foundations-focus--variants');
+  await expectPlayToPass(page, 'foundations-focus--light-primary');
+});

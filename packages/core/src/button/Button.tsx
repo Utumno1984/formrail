@@ -20,6 +20,7 @@ import { joinIds, presentReason, ReasonDescription } from '../internal/disabled-
 import { ReasonHint } from '../internal/reason-hint';
 import { cn } from '../utils/cn';
 import { OPTICAL_LABEL_TYPOGRAPHY, OpticalLabel } from '../utils/OpticalLabel';
+import { FOCUS_RING_OUTSET } from '../internal/focus-ring';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 export type ButtonTextSize = 'sm' | 'md' | 'lg' | 'inline';
@@ -37,7 +38,7 @@ const BASE =
   'inline-flex max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
   'shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 ' +
   'rounded-rop-md border border-transparent text-center no-underline font-rop-sans font-[500] [overflow-wrap:anywhere] ' +
-  'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-2 ' +
+  FOCUS_RING_OUTSET + ' ' +
   'disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 // Unavailable with a reason: the button is a focus stop, so its focus indicator must stay at full strength (WCAG 2.4.7,
 // 1.4.11). No opacity on the box (it would fade the focus indicator too): neutral colours of their own, whatever the

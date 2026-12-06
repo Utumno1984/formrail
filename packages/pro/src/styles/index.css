@@ -178,8 +178,12 @@
 
     /* Focusable from script only (where the focus goes when nothing else of the notice is left). */
     &:focus-visible {
-      outline: 2px solid var(--color-rop-primary);
+      outline: 2px solid var(--color-rop-focus);
       outline-offset: 2px;
+
+      @media (forced-colors: active) {
+        outline-color: Highlight;
+      }
     }
   }
 
@@ -241,8 +245,12 @@
     }
 
     &:focus-visible {
-      outline: 2px solid var(--color-rop-primary);
+      outline: 2px solid var(--color-rop-focus);
       outline-offset: 2px;
+
+      @media (forced-colors: active) {
+        outline-color: Highlight;
+      }
     }
   }
 
@@ -255,8 +263,12 @@
     --_rop-pro-rebase-cap: min(var(--rop-pro-rebase-applied-max-height, 20rem), 40dvh);
 
     &:has(> .rop-pro-rebase-notice__applied:focus-visible) {
-      outline: 2px solid var(--color-rop-primary);
+      outline: 2px solid var(--color-rop-focus);
       outline-offset: 5px;
+
+      @media (forced-colors: active) {
+        outline-color: Highlight;
+      }
     }
   }
 
@@ -310,8 +322,12 @@
      a keyboard user is never left without an indicator). */
   @supports not selector(:has(*)) {
     .rop-pro-rebase-notice__applied:focus-visible {
-      outline: 2px solid var(--color-rop-primary);
+      outline: 2px solid var(--color-rop-focus);
       outline-offset: -2px;
+
+      @media (forced-colors: active) {
+        outline-color: Highlight;
+      }
     }
   }
 

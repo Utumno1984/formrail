@@ -21,6 +21,7 @@ import { useFormResetSync } from '../internal/form-reset-sync';
 import { hasContent } from '../internal/react-nodes';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
+import { FOCUS_RING_OUTSET } from '../internal/focus-ring';
 
 export type RadioGroupOrientation = 'vertical' | 'horizontal';
 
@@ -110,7 +111,7 @@ const RADIO =
   'disabled:cursor-not-allowed data-[rop-blocked]:cursor-not-allowed ' +
   'not-disabled:not-data-[rop-blocked]:group-rop-hover/row:bg-rop-surface-subtle not-disabled:not-data-[rop-blocked]:group-active/row:bg-rop-surface-pressed ' +
   'not-forced-colors:group-aria-invalid/rg:border-rop-error not-forced-colors:group-aria-invalid/rg:checked:border-rop-error ' +
-  'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-2 ' +
+  FOCUS_RING_OUTSET + ' ' +
   'motion-safe:[transition-property:border-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] ' +
   'forced-colors:border-[ButtonText] forced-colors:checked:border-[Highlight]';

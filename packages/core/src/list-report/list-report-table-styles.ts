@@ -1,3 +1,4 @@
+import { FOCUS_RING_OUTSET } from '../internal/focus-ring';
 // Class names of ListReportTable, kept apart from its logic. Full literals on purpose: the CSS build
 // scans the sources (comments included) for utilities, so no bare utility name appears in a comment.
 // Logical properties (`text-start`, `justify-start`) so that `dir="rtl"` mirrors the layout.
@@ -17,7 +18,7 @@ export const ROW_HEIGHT_CLASS = 'h-(--rop-list-report-row-height)';
 // stays in view too.
 export const containerClass =
   '[--rop-list-report-row-height:2.75rem] relative min-h-0 max-w-full scroll-pt-[calc(var(--rop-list-report-row-height)+7px)] overflow-auto font-rop-sans text-rop-body text-rop-text ' +
-  'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-2';
+  FOCUS_RING_OUTSET;
 
 // Separate borders (not merged ones): cell borders and sticky cells behave with them.
 export const tableClass = 'table-fixed border-separate border-spacing-0 text-start';
@@ -43,7 +44,7 @@ export const nodeWrapperClass = 'min-w-0 overflow-hidden';
 export const sortButtonClass =
   'flex w-full min-w-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-start [font:inherit] ' +
   'rounded-rop-sm text-inherit rop-hover:bg-rop-border-subtle/30 active:bg-rop-border-subtle/60 ' +
-  'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-2';
+  FOCUS_RING_OUTSET;
 
 // The arrow always takes its space (no shift when a column becomes sorted): unsorted it is invisible.
 export const sortIconClass = 'text-rop-text-muted';

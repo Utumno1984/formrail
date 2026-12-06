@@ -19,6 +19,7 @@ import { useFormResetSync } from '../internal/form-reset-sync';
 import { hasContent } from '../internal/react-nodes';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
+import { FOCUS_RING_OUTSET } from '../internal/focus-ring';
 
 export interface SwitchProps
   extends Omit<
@@ -65,7 +66,7 @@ const TRACK =
   'not-disabled:not-aria-readonly:not-aria-invalid:checked:group-active/row:border-rop-primary-active not-disabled:not-aria-readonly:not-aria-invalid:checked:group-active/row:bg-rop-primary-active ' +
   'not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:checked:group-rop-hover/row:border-rop-error-hover not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:checked:group-rop-hover/row:bg-rop-error-hover ' +
   'not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:checked:group-active/row:border-rop-error-active not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:checked:group-active/row:bg-rop-error-active ' +
-  'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-2 ' +
+  FOCUS_RING_OUTSET + ' ' +
   'motion-safe:[transition-property:background-color,border-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] ' +
   'forced-colors:border-[ButtonText] forced-colors:checked:border-[Highlight] forced-colors:checked:bg-[Highlight]';

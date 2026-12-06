@@ -26,6 +26,7 @@ import {
 import { textOf } from '../internal/react-nodes';
 import { overlayLayer } from '../overlay/layers';
 import { cn } from '../utils/cn';
+import { FOCUS_RING_OUTSET } from '../internal/focus-ring';
 
 export type SelectSize = 'sm' | 'md';
 
@@ -85,8 +86,7 @@ export interface SelectProps
 const TRIGGER =
   'flex max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
   'min-w-0 items-center justify-between gap-2 rounded-rop-md border border-rop-border bg-rop-surface px-3 ' +
-  'cursor-pointer font-rop-sans text-rop-control-responsive text-rop-text text-start focus-visible:[outline:2px_solid_var(--color-rop-primary)] ' +
-  'focus-visible:outline-offset-2 data-[placeholder]:text-rop-text-muted disabled:cursor-not-allowed disabled:opacity-50 ' +
+  'cursor-pointer font-rop-sans text-rop-control-responsive text-rop-text text-start ' + FOCUS_RING_OUTSET + ' data-[placeholder]:text-rop-text-muted disabled:cursor-not-allowed disabled:opacity-50 ' +
   'aria-readonly:cursor-not-allowed aria-readonly:bg-rop-readonly-surface aria-readonly:border-dashed ' +
   'not-disabled:not-aria-readonly:rop-hover:bg-rop-surface-subtle not-disabled:not-aria-readonly:active:bg-rop-surface-pressed';
 const SIZE_CLASS: Record<SelectSize, string> = {

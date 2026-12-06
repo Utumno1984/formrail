@@ -1,3 +1,4 @@
+import { FOCUS_RING_INSET, FOCUS_RING_OUTSET } from '../internal/focus-ring';
 // Class names of the app shell, kept apart from its logic. Full literals on purpose (the CSS build scans the
 // sources, comments included, so no bare utility name appears in a comment here).
 
@@ -62,7 +63,7 @@ export const navItemClass = 'flex min-w-0 flex-col';
 export const navLinkClass =
   'relative m-0 flex min-h-10 min-w-0 items-center gap-2 rounded-rop-md border-0 bg-transparent px-3 py-0 ' +
   'text-start font-rop-sans text-rop-body text-rop-text no-underline ' +
-  'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:[outline-offset:-2px]';
+  FOCUS_RING_INSET;
 export const navLinkEnabledClass =
   'cursor-pointer rop-hover:bg-rop-surface-pressed active:bg-rop-surface-pressed ' +
   'motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
@@ -81,7 +82,7 @@ export const navLinkIconClass = 'flex size-5 shrink-0 items-center justify-cente
 // indicator (after the skip link) is drawn inside the box.
 export const mainClass =
   'col-start-2 row-start-2 min-h-0 min-w-0 overflow-y-auto ' +
-  'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:[outline-offset:-2px]';
+  FOCUS_RING_INSET;
 
 // The skip link: always the first stop of the Tab order, transparent and not clickable until it has the focus,
 // then drawn over the start of the header (absolutely placed: nothing moves when it appears).
@@ -89,7 +90,7 @@ export const skipLinkClass =
   'pointer-events-none absolute start-2 top-2 z-rop-sticky rounded-rop-md border border-solid border-rop-primary ' +
   'bg-rop-surface px-3 py-2 font-rop-sans text-rop-body font-semibold text-rop-primary underline opacity-0 ' +
   'focus:pointer-events-auto focus:opacity-100 ' +
-  'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-2';
+  FOCUS_RING_OUTSET;
 
 // The virtual keyboard (spec §1.10), counted once. A focused Field publishes the keyboard's height on the
 // document's root (`--rop-keyboard-inset`). The shell's root relays it (a property cannot read itself on the

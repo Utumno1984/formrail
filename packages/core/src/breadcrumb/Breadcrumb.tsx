@@ -14,6 +14,7 @@ import {
 import { textOf } from '../internal/react-nodes';
 import { TruncatedText } from '../truncated-text/TruncatedText';
 import { cn } from '../utils/cn';
+import { FOCUS_RING_OUTSET } from '../internal/focus-ring';
 
 export type BreadcrumbSeparator = 'chevron' | 'slash';
 
@@ -80,7 +81,7 @@ export const BreadcrumbItem = /* @__PURE__ */ forwardRef<HTMLLIElement, LiHTMLAt
 const LINK =
   'inline-flex min-w-0 max-w-full cursor-pointer rounded-rop-sm text-rop-primary no-underline rop-hover:text-rop-primary-hover rop-hover:underline ' +
   'active:text-rop-primary-active active:underline ' +
-  'focus-visible:[outline:2px_solid_var(--color-rop-primary)] focus-visible:outline-offset-2';
+  FOCUS_RING_OUTSET;
 
 export interface BreadcrumbLinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {
   /**
