@@ -650,7 +650,7 @@ describe('run', () => {
       'npx vitest related: true',
       'npx playwright test: null', // the e2e step, through scripts/heavy.sh
     ]);
-  });
+  }, 20000); // eight steps, each a node process: the budget of the other multi-process cases of this file
 
   test('a process a step leaves in its group does not outlive the step', async () => {
     const ctx = fixture(button);
