@@ -170,3 +170,155 @@ test.describe('expectFocusRingInside: no false red', () => {
     });
   }
 });
+
+// What lies within the ring (an icon, a suffix, a stepper, a description drawn over the owner) is measured from the
+// inner edge of the line: one that touches it from inside fails, one 12px inside passes.
+const FIELD = `height: 36px; width: 220px; box-sizing: border-box; border: 1px solid #7b8fa5; border-radius: 8px; background: #ffffff; padding: 0 8px`;
+const RING_INSIDE = `<style>[data-testid='target']:focus-visible { outline: 2px solid var(--color-rop-focus); outline-offset: -2px; }</style>`;
+const withIcon = (right: number) =>
+  `${RING_INSIDE}<div style="padding: 16px"><span style="position: relative; display: inline-flex"><input data-testid="target" aria-label="Search" style="${FIELD}" /><span style="position: absolute; top: 10px; right: ${right}px; width: 16px; height: 16px; background: #556b82"></span></span></div>`;
+const withSuffix = (right: number) =>
+  `${RING_INSIDE}<div style="padding: 16px"><span style="position: relative; display: inline-flex"><input data-testid="target" aria-label="Amount" style="${FIELD}" /><span style="position: absolute; top: 9px; right: ${right}px; font: 14px/18px sans-serif; color: #556b82">EUR</span></span></div>`;
+const withDescription = (left: number) =>
+  `${RING_INSIDE}<div style="padding: 16px; font: 14px/20px sans-serif"><div style="position: relative; display: inline-flex">` +
+  `<a href="#tile" data-testid="target" style="display: block; box-sizing: border-box; width: 240px; height: 80px; padding: 12px; border: 1px solid #7b8fa5; border-radius: 8px; color: #1d2d3e; text-decoration: none">App one</a>` +
+  `<span style="pointer-events: none; position: absolute; left: ${left}px; top: 40px; color: #556b82">Short description</span></div></div>`;
+
+test.describe('expectFocusRingInside: what lies within the ring', () => {
+  test('passes: an icon 8px inside the line of an input (the reported case)', async ({ page }) => {
+    await expectFocusRingInside(await mount(page, withIcon(10)));
+  });
+
+  test('an icon touching the line from inside fails; 12px inside passes', async ({ page }) => {
+    await expect(expectFocusRingInside(await mount(page, withIcon(2)))).rejects.toThrow(
+      /ring 0\.0px from the background of the <span> \(inside it, by its right side\); it needs at least 1px/,
+    );
+    await expectFocusRingInside(await mount(page, withIcon(14)));
+  });
+
+  test('a suffix "EUR" touching the line from inside fails; 12px inside passes', async ({ page }) => {
+    await expect(expectFocusRingInside(await mount(page, withSuffix(2)))).rejects.toThrow(/ring 0\.0px from the text "EUR" \(inside it, by its right side\); it needs at least 1px/);
+    await expectFocusRingInside(await mount(page, withSuffix(14)));
+  });
+
+  test('an absolutely positioned description over a tile (as on the AppLauncher) touching the line fails; 12px inside passes', async ({ page }) => {
+    await expect(expectFocusRingInside(await mount(page, withDescription(2)))).rejects.toThrow(
+      /ring 0\.0px from the text "Short description" \(inside it, by its left side\); it needs at least 1px/,
+    );
+    await expectFocusRingInside(await mount(page, withDescription(14)));
+  });
+
+  test('passes: the real AppLauncher tiles, given the inside ring of the standard', async ({ page }) => {
+    await gotoStory(page, 'navigation-applauncher--apps');
+    await page.addStyleTag({ content: `a:focus-visible { outline: 2px solid var(--color-rop-focus) !important; outline-offset: -2px !important; }` });
+    // The description of each tile is drawn over it, 12px inside its border. The current app's tile is left out: its
+    // 2px primary frame is the colour of the focus line, so a ring at -2px adds nothing visible there (a real fail).
+    const tiles = page.getByRole('link').and(page.locator(':not([aria-current])'));
+    await expect(tiles).not.toHaveCount(0);
+    for (const tile of await tiles.all()) await expectFocusRingInside(tile);
+  });
+
+  test('fails on the real NumberInput, given the inside ring: its steppers reach 1px into the line (their real depth)', async ({ page }) => {
+    await gotoStory(page, 'forms-numberinput--quantity');
+    await page.addStyleTag({ content: `input:focus-visible { outline: 2px solid var(--color-rop-focus) !important; outline-offset: -2px !important; }` });
+    await expect(expectFocusRingInside(page.getByRole('spinbutton'))).rejects.toThrow(
+      /ring overlaps <button aria-label="(?:Decrease|Increase)"> by 1\.0px \(inside it, by its (?:top|right|bottom) side\); it needs at least 1px/,
+    );
+  });
+});
+
+test.describe('expectFocusRingInside: a scroll is not a layout shift', () => {
+  test('passes: a Field that scrolls itself into view on focus (stacked Fields at 150% zoom, the City field)', async ({ page }) => {
+    await expectPlayToPass(page, 'forms-field--stacked-fields-with-errors');
+    await page.addStyleTag({
+      content: `html { zoom: 1.5; } input:focus-visible { outline: 2px solid var(--color-rop-focus) !important; outline-offset: -2px !important; }
+        input[aria-invalid='true']:focus-visible { outline-color: var(--color-rop-error) !important; }`,
+    });
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    await expectFocusRingInside(page.getByRole('textbox', { name: 'City', exact: true }));
+    // The focus did scroll the page: the case is the one reported.
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  });
+
+  test('fails: an element that moves on focus inside a container that scrolls is still a shift, and the scroll is named', async ({ page }) => {
+    const target = await mount(
+      page,
+      `${RING_INSIDE}<style>#q-hint { margin: 8px 0 0; } #q-box:focus-within #q-hint { margin-top: 14px; }</style>
+       <div id="q-box" style="height: 120px; overflow: auto; padding: 16px">
+         <div style="height: 200px"></div>
+         <input data-testid="target" aria-label="Late" style="${FIELD}; display: block" />
+         <p id="q-hint" style="font: 14px/20px sans-serif">Hint</p>
+         <div style="height: 200px"></div>
+       </div>`,
+    );
+    await target.evaluate((el) => {
+      el.addEventListener('focus', () => document.querySelector('#q-box')!.scrollBy(0, 30));
+    });
+    await expect(expectFocusRingInside(target)).rejects.toThrow(/focusing moved <p> "Hint" by 6\.0px \(.*; the page scrolled by 0, 30px as well, which is not counted\)/);
+  });
+});
+
+test.describe('expectFocusRingInside: the messages', () => {
+  test('fails: an owner outside the viewport is named as such, not as clipped', async ({ page }) => {
+    const target = await mount(page, `${RING_INSIDE}<input data-testid="target" aria-label="Far" style="${FIELD}; position: fixed; top: 900px; left: 20px" />`);
+    await expect(expectFocusRingInside(target)).rejects.toThrow(
+      /^expectFocusRingInside: the owner lies outside the viewport \(its box 20\.0, 900\.0, 240\.0, 936\.0, the viewport \d+ x \d+\): its ring cannot be looked at; bring it into view first/,
+    );
+  });
+
+  test('passes: an owner partly outside the viewport is looked at where it is shown', async ({ page }) => {
+    const target = await mount(page, `${RING_INSIDE}<input data-testid="target" aria-label="Edge" style="${FIELD}; position: fixed; top: 700px; left: 20px" />`);
+    await expectFocusRingInside(target);
+  });
+
+  test('fails: an owner with display: contents has no box', async ({ page }) => {
+    const target = await mount(
+      page,
+      `${RING_INSIDE}<div style="padding: 16px"><span data-testid="owner" style="display: contents"><input data-testid="target" aria-label="Amount" style="${FIELD}" /></span></div>`,
+    );
+    await expect(expectFocusRingInside(target, { owner: page.getByTestId('owner') })).rejects.toThrow(
+      /the owner <span data-testid="owner"> has no box \(display: contents, or not rendered\): it cannot draw a ring/,
+    );
+  });
+
+  test('an input without a test id or an aria-label is named by its name, its label or its position', async ({ page }) => {
+    const next = (attrs: string, after = '') =>
+      `${RING_INSIDE}<div style="padding: 16px; display: flex"><input data-testid="target" aria-label="Street" style="${FIELD}" /><input ${attrs} style="${FIELD}" />${after}</div>`;
+    await expect(expectFocusRingInside(await mount(page, next('name="city"')))).rejects.toThrow(/ring 0\.0px from <input name="city"> \(on its right\)/);
+    await expect(expectFocusRingInside(await mount(page, next('id="q-city"', '<label for="q-city" style="margin-left: 40px">City</label>')))).rejects.toThrow(
+      /ring 0\.0px from <input labelled "City"> \(on its right\)/,
+    );
+    const target = await mount(page, next('data-q="plain"'));
+    const at = (await page.locator('[data-q="plain"]').boundingBox())!;
+    await expect(expectFocusRingInside(target)).rejects.toThrow(`ring 0.0px from <input at (${Math.round(at.x)}, ${Math.round(at.y)})> (on its right)`);
+  });
+
+  test('the text of an element is read with its text nodes apart', async ({ page }) => {
+    const target = await mount(
+      page,
+      `${RING_INSIDE}<div style="padding: 16px; display: flex"><input data-testid="target" aria-label="Street" style="${FIELD}" /><button type="button" class="q-btn"><span>Save</span><span>draft</span></button></div>`,
+    );
+    await expect(expectFocusRingInside(target)).rejects.toThrow(/ring 0\.0px from <button> "Save draft" \(on its right\)/);
+  });
+});
+
+test.describe('expectFocusRingInside: lines and backdrops at the boundary', () => {
+  const above = (gap: number) =>
+    `${RING_INSIDE}<div style="padding: 16px"><div style="height: 20px; width: 220px; box-shadow: 0 2px 0 0 #7b8fa5; margin-bottom: ${gap}px"></div><input data-testid="target" aria-label="Below" style="${FIELD}; display: block" /></div>`;
+
+  test('the bottom line of a hard box-shadow (0 2px 0 0) of a neighbour above reaches down: 1px above the owner fails, 3px passes', async ({ page }) => {
+    await expect(expectFocusRingInside(await mount(page, above(1)))).rejects.toThrow(/ring overlaps the box-shadow line of the <div> by 1\.0px \(overlapping it\); it needs at least 1px/);
+    await expectFocusRingInside(await mount(page, above(3)));
+  });
+
+  test('passes: a tint drawn by the ::before (inset: 0) of a wrapper without padding, exactly the size of the owner, is a backdrop', async ({ page }) => {
+    const target = await mount(
+      page,
+      `${RING_INSIDE}<style>.q-veil::before { content: ''; position: absolute; inset: 0; background: rgba(10, 110, 209, 0.08); }</style>
+       <div style="padding: 16px; background: #ffffff"><span class="q-veil" style="position: relative; display: inline-flex"><input data-testid="target" aria-label="Veiled" style="${FIELD}" /></span></div>`,
+    );
+    const [w, o] = await Promise.all([target.locator('..').boundingBox(), target.boundingBox()]);
+    expect(w).toEqual(o);
+    await expectFocusRingInside(target);
+  });
+});

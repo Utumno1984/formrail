@@ -561,6 +561,62 @@ test.describe('analyseFocusRing (pure)', () => {
     }
   });
 
+  test('what lies within the ring is measured from the inner edge of the line: touching it fails, 12px inside passes', () => {
+    // Owner 100..200 x 100..140, a -2px ring: the inner edge of the line is 102..198 x 102..138.
+    const at = (ob: FocusBox, over: Partial<FocusSnapshot> = {}) => analyseFocusRing(snapshot(), snapshot({ ...focusedWith(ring(-2)), obstacles: [{ what: 'Icon', box: ob }], ...over }));
+    expect(at(box(182, 112, 198, 128))).toBe('ring 0.0px from Icon (inside it, by its right side); it needs at least 1px');
+    expect(at(box(170, 112, 186, 128))).toBeNull();
+    // 1px from the line passes, 0.5px passes (tolerance), 0.4px fails.
+    expect(at(box(181, 112, 197, 128))).toBeNull();
+    expect(at(box(181.5, 112, 197.5, 128))).toBeNull();
+    expect(at(box(181.6, 112, 197.6, 128))).toMatch(/^ring 0\.4px from Icon \(inside it, by its right side\)/);
+    // Each side of the line, from inside.
+    expect(at(box(110, 102, 120, 120))).toMatch(/ring 0\.0px from Icon \(inside it, by its top side\)/);
+    expect(at(box(110, 120, 120, 138))).toMatch(/ring 0\.0px from Icon \(inside it, by its bottom side\)/);
+    expect(at(box(102, 112, 120, 128))).toMatch(/ring 0\.0px from Icon \(inside it, by its left side\)/);
+    for (const ob of [box(103, 103, 197, 137)]) expect(at(ob)).toBeNull();
+    // A stepper 1px inside the owner's 1px border reaches 1px into the line: its real depth, not the rectangle's.
+    expect(at(box(170, 101, 199, 139))).toBe('ring overlaps Icon by 1.0px (inside it, by its top side); it needs at least 1px');
+    // With allowOutset (a line from 0 to 2px out) the inner edge is the owner's box, and 2px are needed.
+    const outset = (ob: FocusBox) => analyseFocusRing(snapshot(), snapshot({ ...focusedWith(ring(0)), obstacles: [{ what: 'Icon', box: ob }] }), { allowOutset: 2 });
+    expect(outset(box(180, 110, 198, 130))).toBeNull();
+    expect(outset(box(180, 110, 198.6, 130))).toMatch(/^ring 1\.4px from Icon \(inside it, by its right side\); it needs at least 2px/);
+  });
+
+  test('what reaches the outer edge of the ring is measured on the whole rectangle, on each side', () => {
+    const at = (ob: FocusBox) => analyseFocusRing(snapshot(), snapshot({ ...focusedWith(ring(-2)), obstacles: [{ what: 'X', box: ob }] }));
+    expect(at(box(100, 110, 120, 130))).toBe('ring overlaps X by 20.0px (overlapping it); it needs at least 1px');
+    expect(at(box(110, 100, 130, 120))).toBe('ring overlaps X by 20.0px (overlapping it); it needs at least 1px');
+    expect(at(box(180, 110, 200, 130))).toBe('ring overlaps X by 20.0px (overlapping it); it needs at least 1px');
+    expect(at(box(110, 120, 130, 140))).toBe('ring overlaps X by 20.0px (overlapping it); it needs at least 1px');
+  });
+
+  test('the inner edge is the innermost line of a side: a box between two lines is in the line', () => {
+    // A 2px outline at -2px and a 2px inset box-shadow from -4px to -2px: the line is 4px deep.
+    const deep = part({ ringSignature: 'deep', bands: [...outlineBands(2, -2), ...insetBands(2, BLUE, -4)] });
+    const at = (ob: FocusBox) => analyseFocusRing(snapshot(), snapshot({ ...focusedWith(deep), obstacles: [{ what: 'X', box: ob }] }));
+    expect(at(box(180, 110, 195, 130))).toBeNull();
+    expect(at(box(180, 110, 197, 130))).toBe('ring overlaps X by 1.0px (inside it, by its right side); it needs at least 1px');
+    // Each side reads its own inner edge: a -4px line on the left only, -2px elsewhere.
+    const left = part({ ringSignature: 'left', bands: [...outlineBands(2, -2).filter((b) => b.side !== 'left'), ...outlineBands(2, -4).filter((b) => b.side === 'left')] });
+    const onLeft = (ob: FocusBox) => analyseFocusRing(snapshot(), snapshot({ ...focusedWith(left), obstacles: [{ what: 'X', box: ob }] }));
+    expect(onLeft(box(105, 110, 120, 130))).toBeNull();
+    expect(onLeft(box(104, 110, 120, 130))).toMatch(/^ring 0\.0px from X \(inside it, by its left side\)/);
+    expect(onLeft(box(180, 110, 197, 130))).toBeNull();
+  });
+
+  test('an owner without a box (display: contents) is named as such, before anything else', () => {
+    const contents = snapshot({ ...focusedWith(ring(-2)), ownerIsTarget: false, ownerId: 3, ownerName: '<span data-testid="owner">', layout: [entry(3, null)] });
+    expect(analyseFocusRing(snapshot(), contents)).toBe(
+      'the owner <span data-testid="owner"> has no box (display: contents, or not rendered): it cannot draw a ring; pass the element that draws it as `owner`',
+    );
+    // Rendered: the usual verdict.
+    const rendered = [entry(3, box(100, 100, 200, 140))];
+    expect(analyseFocusRing(snapshot({ layout: rendered, ownerId: 3 }), { ...contents, layout: rendered })).toBeNull();
+    // Another element without a box is not the owner.
+    expect(analyseFocusRing(snapshot(), { ...contents, layout: [entry(4, null)] })).toBeNull();
+  });
+
   test('the union of the parts is the ring: an ::after ring 3px out of a -2px outline fails', () => {
     const after = pseudo('::after', { present: true, ringSignature: 'on', bands: outlineBands(2, -2), box: box(97, 100, 200, 140) });
     expect(analyseFocusRing(snapshot(), snapshot({ owner: [ring(-2), pseudo('::before'), after] }))).toMatch(/lies 3\.0px outside/);
@@ -822,6 +878,37 @@ test.describe('analyseFocusLayout (pure): what appears, disappears or moves on f
     const cell = [entry(0, box(0, 0, 100, 100), { what: 'Row' }), entry(1, box(0, 0, 40, 20), { parent: 0, what: 'Cell' })];
     const cellGrown = [entry(0, box(0, 0, 100, 110), { what: 'Row' }), entry(1, box(0, 0, 40, 30), { parent: 0, what: 'Cell' })];
     expect(analyseFocusLayout(withLayout(cell, { targetId: 9, ownerId: 8 }), withLayout(cellGrown, { targetId: 9, ownerId: 8 }))).toMatch(/^focusing moved Cell by 10\.0px/);
+  });
+
+  test('positions are compared net of the scroll of the page and of the containers', () => {
+    const at = (b: FocusBox, scroll: { x: number; y: number }, over: Partial<FocusLayoutEntry> = {}) => entry(0, b, { what: 'N', scroll, ...over });
+    const before = withLayout([at(box(0, 100, 10, 110), { x: 0, y: 0 })]);
+    // The page scrolled by 41px: the box moved up by as much, nothing moved.
+    expect(analyseFocusLayout(before, withLayout([at(box(0, 59, 10, 69), { x: 0, y: 41 })]))).toBeNull();
+    expect(analyseFocusLayout(before, withLayout([at(box(-30, 100, -20, 110), { x: 30, y: 0 })]))).toBeNull();
+    // Without the scroll it is a move; a move on top of the scroll is reported, and the scroll is named.
+    expect(analyseFocusLayout(before, withLayout([at(box(0, 59, 10, 69), { x: 0, y: 0 })]))).toMatch(/^focusing moved N by 41\.0px/);
+    expect(analyseFocusLayout(before, withLayout([at(box(0, 63, 10, 73), { x: 0, y: 41 })]))).toBe(
+      'focusing moved N by 4.0px (0.0, 100.0, 10.0, 110.0 -> 0.0, 63.0, 10.0, 73.0; the page scrolled by 0, 41px as well, which is not counted)',
+    );
+    expect(analyseFocusLayout(before, withLayout([at(box(-26, 100, -16, 110), { x: 30, y: 0 })]))).toMatch(/^focusing moved N by 4\.0px .*scrolled by 30, 0px/);
+    // The parent check is net of the scroll too: a child that moved with its parent and the scroll is not reported.
+    const p0 = entry(0, box(0, 0, 100, 100), { what: 'P', scroll: { x: 0, y: 0 } });
+    const c0 = entry(1, box(10, 10, 20, 20), { parent: 0, what: 'C', scroll: { x: 0, y: 0 } });
+    const p1 = entry(0, box(0, -36, 100, 64), { what: 'P', scroll: { x: 0, y: 40 } });
+    const c1 = entry(1, box(10, -26, 20, -16), { parent: 0, what: 'C', scroll: { x: 0, y: 40 } });
+    expect(analyseFocusLayout(withLayout([p0, c0]), withLayout([p1, c1]))).toMatch(/^focusing moved P by 4\.0px/);
+  });
+
+  test('a sticky element that stays put while the page scrolls is not a shift; its resize, or a move without a scroll, is', () => {
+    const s0 = entry(0, box(0, 0, 100, 20), { what: 'Header', sticky: true, scroll: { x: 0, y: 0 } });
+    const other0 = entry(1, box(0, 300, 100, 320), { what: 'Other', scroll: { x: 0, y: 0 } });
+    const other1 = entry(1, box(0, 260, 100, 280), { what: 'Other', scroll: { x: 0, y: 40 } });
+    expect(analyseFocusLayout(withLayout([s0, other0]), withLayout([{ ...s0, scroll: { x: 0, y: 40 } }, other1]))).toBeNull();
+    expect(analyseFocusLayout(withLayout([s0, other0]), withLayout([{ ...s0, box: box(0, 0, 100, 30), scroll: { x: 0, y: 40 } }, other1]))).toMatch(/^focusing moved Header by 50\.0px/);
+    expect(analyseFocusLayout(withLayout([s0, other0]), withLayout([{ ...s0, box: box(0, 4, 100, 24) }, other0]))).toMatch(/^focusing moved Header by 4\.0px/);
+    // Not sticky: staying put while the page scrolls is a move.
+    expect(analyseFocusLayout(withLayout([{ ...s0, sticky: false }, other0]), withLayout([{ ...s0, sticky: false, scroll: { x: 0, y: 40 } }, other1]))).toMatch(/^focusing moved Header by 40\.0px/);
   });
 
   test('analyseFocusRing reports the layout last, after the ring', () => {
