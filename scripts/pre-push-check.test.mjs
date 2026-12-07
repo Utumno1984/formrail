@@ -499,6 +499,17 @@ describe('plan (--dry-run)', () => {
     resultLine(out.stdout);
   });
 
+  test('a deleted Vitest snapshot plans its owner test from a subdirectory of the repository too', () => {
+    const ctx = fixture({ 'packages/core/src/__snapshots__/Snap.test.tsx.snap': null });
+    const result = spawnSync(process.execPath, [script, '--base', 'main', '--dry-run'], {
+      cwd: join(ctx.repo, 'packages/core'), // the owner test is looked for in the checkout, not from the current directory
+      env: ctx.env(),
+      encoding: 'utf8',
+    });
+    expect(result.stdout).toContain('pre-push-check: plan 1/1 test packages/core/src/Snap.test.tsx: npx vitest run src/Snap.test.tsx (in packages/core)\n');
+    expect(resultLine(result.stdout)).toBe('PRE-PUSH: DRY RUN (1 steps)');
+  });
+
   test('work committed on the base after the branch point is not in the touched set', () => {
     const ctx = fixture({ 'packages/core/src/Button.tsx': 'x' });
     ctx.git('switch', '-q', 'main');
