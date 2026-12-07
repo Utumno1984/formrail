@@ -172,18 +172,16 @@ test.describe('hard shadow lines and backdrops at their boundary', () => {
 test.describe('used the way the control families will use it (#865)', () => {
   test('real Buttons: light variants at -2px and filled variants at -4px (white line) pass; today\'s ring fails with a clear message', async ({ page }) => {
     await gotoStory(page, 'primitives-button--overview');
-    await expect(expectFocusRingInside(page.getByTestId('matrix-secondary-md'))).rejects.toThrow(
-      /^expectFocusRingInside: the ring lies \d\.\dpx outside the border box of the owner <button data-testid="matrix-secondary-md"> "secondary md"/,
-    );
-    await page.addStyleTag({
-      content: `[data-testid^="matrix-secondary-"]:focus-visible, [data-testid^="matrix-ghost-"]:focus-visible { outline: 2px solid var(--color-rop-focus) !important; outline-offset: -2px !important; }
-        [data-testid^="matrix-primary-"]:focus-visible, [data-testid^="matrix-danger-"]:focus-visible { outline: 2px solid var(--color-rop-primary-contrast) !important; outline-offset: -4px !important; }`,
-    });
+    // The Buttons draw the inside line themselves since #1031; the outside ring they drew before is put back here.
     for (const variant of ['primary', 'secondary', 'ghost', 'danger']) {
       for (const size of ['sm', 'md', 'lg', 'lead', 'trail']) {
         await expectFocusRingInside(page.getByTestId(`matrix-${variant}-${size}`));
       }
     }
+    await page.addStyleTag({ content: '[data-testid="matrix-secondary-md"]:focus-visible { outline-offset: 2px !important; }' });
+    await expect(expectFocusRingInside(page.getByTestId('matrix-secondary-md'))).rejects.toThrow(
+      /^expectFocusRingInside: the ring lies \d\.\dpx outside the border box of the owner <button data-testid="matrix-secondary-md"> "secondary md"/,
+    );
   });
 });
 

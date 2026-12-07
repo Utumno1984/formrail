@@ -1,7 +1,8 @@
 import { createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Button } from './Button';
+import * as rings from '../internal/focus-ring';
+import { Button, ghostIconXsButtonClass, type ButtonSize, type ButtonVariant } from './Button';
 
 const svg = <svg data-testid="i" viewBox="0 0 10 10" />;
 
@@ -91,6 +92,75 @@ describe('Button', () => {
         expect(screen.getByRole('button')).not.toHaveClass('underline');
         unmount();
       }
+    });
+  });
+
+  describe('focus indicator (#1031)', () => {
+    type Ring = 'INSET' | 'FILLED' | 'FILLED_XS' | 'CONTENT' | 'OUTSET';
+    const RINGS: Ring[] = ['INSET', 'FILLED', 'FILLED_XS', 'CONTENT', 'OUTSET'];
+    /** The ring constants whose every class the element carries (exactly one is expected). */
+    const ringsOf = (className: string): Ring[] => {
+      const own = new Set(className.split(' '));
+      return RINGS.filter((r) => (rings as Record<string, string>)[`FOCUS_RING_${r}`]!.split(' ').every((c) => own.has(c)));
+    };
+    const filled = { sm: 'FILLED', md: 'FILLED', lg: 'FILLED', inline: 'OUTSET', 'icon-xs': 'FILLED_XS', 'icon-sm': 'FILLED', 'icon-md': 'FILLED' } as const;
+    const EXPECTED: Record<ButtonVariant, Record<ButtonSize, Ring>> = {
+      primary: filled,
+      danger: filled,
+      secondary: { sm: 'INSET', md: 'INSET', lg: 'INSET', inline: 'OUTSET', 'icon-xs': 'CONTENT', 'icon-sm': 'CONTENT', 'icon-md': 'CONTENT' },
+      ghost: { sm: 'CONTENT', md: 'CONTENT', lg: 'CONTENT', inline: 'OUTSET', 'icon-xs': 'CONTENT', 'icon-sm': 'CONTENT', 'icon-md': 'CONTENT' },
+    };
+    const cases = Object.entries(EXPECTED).flatMap(([variant, bySize]) =>
+      Object.entries(bySize).map(([size, ring]) => [variant as ButtonVariant, size as ButtonSize, ring] as const),
+    );
+    const classOf = (variant: ButtonVariant, size: ButtonSize, reason?: string) => {
+      const { unmount } = render(
+        <Button variant={variant} size={size as 'md'} aria-label="x" disabledReason={reason}>
+          x
+        </Button>,
+      );
+      const className = screen.getByRole('button').className;
+      unmount();
+      return className;
+    };
+
+    it('focus constant per variant and size', () => {
+      for (const [variant, size, ring] of cases) expect(ringsOf(classOf(variant, size)), `${variant} ${size}`).toEqual([ring]);
+    });
+
+    it('unavailable with a reason: the inset line on every variant and size, inline untouched', () => {
+      for (const [variant, size] of cases) {
+        expect(ringsOf(classOf(variant, size, 'Not now')), `${variant} ${size}`).toEqual([size === 'inline' ? 'OUTSET' : 'INSET']);
+      }
+    });
+
+    it('an asChild link takes the rule of its variant; the own close of the panels the ghost icon-xs line', () => {
+      render(
+        <Button asChild variant="primary">
+          <a href="#x">Go</a>
+        </Button>,
+      );
+      expect(ringsOf(screen.getByRole('link').className)).toEqual(['FILLED']);
+      expect(ringsOf(ghostIconXsButtonClass())).toEqual(['CONTENT']);
+    });
+
+    it('a reason that comes while the button has the focus changes the line, on the same node, and keeps the focus', () => {
+      const { rerender } = render(
+        <Button variant="primary" disabledReason={undefined}>
+          Save
+        </Button>,
+      );
+      const button = screen.getByRole('button');
+      button.focus();
+      expect(ringsOf(button.className)).toEqual(['FILLED']);
+      rerender(
+        <Button variant="primary" disabledReason="Saving">
+          Save
+        </Button>,
+      );
+      expect(screen.getByRole('button')).toBe(button);
+      expect(button).toHaveFocus();
+      expect(ringsOf(button.className)).toEqual(['INSET']);
     });
   });
 
@@ -419,5 +489,28 @@ describe('Button', () => {
   it('the primary variant darkens on :active only for an enabled control', () => {
     render(<Button variant="primary">Ok</Button>);
     expect(screen.getByRole('button')).toHaveClass('not-disabled:not-aria-disabled:active:bg-rop-primary-active');
+  });
+
+  describe('a consumer focus class wins over the focus line', () => {
+    const consumer = 'focus-visible:outline-offset-[3px] focus-visible:[outline:3px_solid_#123456]';
+    const cases: Array<[string, ButtonVariant, string | undefined, string]> = [
+      ['ghost', 'ghost', undefined, rings.FOCUS_RING_CONTENT],
+      ['primary', 'primary', undefined, rings.FOCUS_RING_FILLED],
+      ['ghost, unavailable', 'ghost', 'Saving', rings.FOCUS_RING_INSET],
+      ['primary, unavailable', 'primary', 'Saving', rings.FOCUS_RING_INSET],
+    ];
+    it.each(cases)('%s', (_name, variant, reason, ring) => {
+      render(
+        <Button variant={variant} className={consumer} {...(reason ? { disabledReason: reason } : {})}>
+          Ok
+        </Button>,
+      );
+      const cls = screen.getByRole('button').className.split(/\s+/);
+      for (const c of consumer.split(' ')) expect(cls).toContain(c);
+      expect(cls).not.toContain('focus-visible:[outline:2px_solid_currentColor]');
+      for (const c of ring.split(' ').filter((x) => /outline-offset|\[outline:/.test(x) && x.startsWith('focus-visible:'))) {
+        expect(cls).not.toContain(c);
+      }
+    });
   });
 });

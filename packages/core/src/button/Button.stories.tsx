@@ -3,7 +3,7 @@ import { exampleStory } from '../internal/example-story';
 import { expect, fn, userEvent, within } from 'storybook/test';
 import { internalIcons } from '../internal/icons';
 import { Text } from '../typography/Text';
-import { Button, type ButtonIconSize, type ButtonTextSize, type ButtonVariant } from './Button';
+import { Button, type ButtonIconSize, type ButtonProps, type ButtonSize, type ButtonTextSize, type ButtonVariant } from './Button';
 
 const VARIANTS: ButtonVariant[] = ['primary', 'secondary', 'ghost', 'danger'];
 const TEXT_SIZES: ButtonTextSize[] = ['sm', 'md', 'lg', 'inline'];
@@ -204,8 +204,8 @@ export const Overview: Story = {
         <Button data-testid="focus-target" variant="primary">
           Keyboard focus
         </Button>
-        {/* Static picture of the keyboard focus indicator (same declaration as :focus-visible). */}
-        <Button variant="ghost" style={{ outline: '2px solid var(--color-rop-primary)', outlineOffset: 2 }}>
+        {/* Static picture of the keyboard focus indicator of a ghost button (same declaration as :focus-visible). */}
+        <Button variant="ghost" style={{ outline: '2px solid currentColor', outlineOffset: -2 }}>
           Focus (baseline)
         </Button>
       </section>
@@ -322,4 +322,79 @@ export const TextDecoration: Story = {
       </div>
     </div>
   ),
+};
+
+type FocusSize = Exclude<ButtonSize, 'inline'>;
+const FOCUS_SIZES: FocusSize[] = ['sm', 'md', 'lg', ...ICON_SIZES];
+
+interface FocusStateArgs {
+  variant: ButtonVariant;
+  size: FocusSize;
+  ariaDisabled: boolean;
+  onClick: () => void;
+}
+
+/** A Button with a text label, or an icon and an `aria-label` on the icon-only sizes. */
+function FocusSample({ size, label, ...props }: Omit<ButtonProps, 'size'> & { size: FocusSize; label: string }) {
+  const icon = size.startsWith('icon-');
+  const own = { ...props, size, 'aria-label': icon ? label : undefined, children: icon ? internalIcons.check : label };
+  return <Button {...(own as ButtonProps)} />;
+}
+
+/** The offset of the focus line of each family (`internal/focus-ring.ts`). */
+const focusOffset = ({ variant, size, ariaDisabled }: FocusStateArgs) =>
+  ariaDisabled || variant === 'secondary' || variant === 'ghost' ? '-2px' : size === 'icon-xs' ? '-3px' : '-4px';
+
+/**
+ * Keyboard focus inside the box: light buttons take a line in the focus colour, filled ones a white line inside the
+ * fill, transparent and icon-only ones a line in the colour of their content, and a button unavailable with a reason
+ * (`ariaDisabled`) the light line. The first button follows the Controls and is the one the visual test focuses; the
+ * rows below show every variant and size for Tab. The play function tabs to it, checks the offset of its family and
+ * presses Enter: `onClick` runs, unless `ariaDisabled` is on.
+ */
+export const FocusState: StoryObj<FocusStateArgs> = {
+  tags: ['visual', 'visual-focus', 'visual-forced-colors'],
+  args: { variant: 'primary', size: 'md', ariaDisabled: false, onClick: fn() },
+  // Only the controls this story reads: the others of the page would control nothing here.
+  parameters: { controls: { include: ['variant', 'size', 'ariaDisabled', 'onClick'] } },
+  argTypes: {
+    variant: { control: 'radio', options: VARIANTS },
+    size: { control: 'select', options: FOCUS_SIZES },
+    ariaDisabled: { control: 'boolean', description: 'Unavailable with a reason (`disabledReason`): `aria-disabled`, still a Tab stop.' },
+    onClick: { description: 'Click handler. Not called while the button is unavailable.' },
+  },
+  render: (args) => (
+    <div style={{ display: 'grid', gap: 16, paddingTop: 48 }}>
+      <div style={row}>
+        <FocusSample
+          variant={args.variant}
+          size={args.size}
+          label="Approve"
+          disabledReason={args.ariaDisabled ? 'Select at least one record' : undefined}
+          onClick={args.onClick}
+          data-testid="focus-marked"
+          data-visual-focus=""
+        />
+      </div>
+      {VARIANTS.map((variant) => (
+        <div key={variant} style={row}>
+          {FOCUS_SIZES.map((size) => (
+            <FocusSample key={size} variant={variant} size={size} label={`${variant} ${size}`} data-testid={`focus-${variant}-${size}`} />
+          ))}
+        </div>
+      ))}
+    </div>
+  ),
+  play: async ({ args, canvasElement }) => {
+    const marked = within(canvasElement).getByTestId('focus-marked');
+    await userEvent.tab();
+    await expect(marked).toHaveFocus();
+    await expect(marked.matches(':focus-visible')).toBe(true);
+    await expect(getComputedStyle(marked).outlineStyle).toBe('solid');
+    await expect(getComputedStyle(marked).outlineOffset).toBe(focusOffset(args));
+    await userEvent.keyboard('{Enter}');
+    if (args.ariaDisabled) await expect(args.onClick).not.toHaveBeenCalled();
+    else await expect(args.onClick).toHaveBeenCalledTimes(1);
+    await expect(marked).toHaveFocus();
+  },
 };

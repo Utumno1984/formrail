@@ -20,7 +20,13 @@ import { joinIds, presentReason, ReasonDescription } from '../internal/disabled-
 import { ReasonHint } from '../internal/reason-hint';
 import { cn } from '../utils/cn';
 import { OPTICAL_LABEL_TYPOGRAPHY, OpticalLabel } from '../utils/OpticalLabel';
-import { FOCUS_RING_OUTSET } from '../internal/focus-ring';
+import {
+  FOCUS_RING_CONTENT,
+  FOCUS_RING_FILLED,
+  FOCUS_RING_FILLED_XS,
+  FOCUS_RING_INSET,
+  FOCUS_RING_OUTSET,
+} from '../internal/focus-ring';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 export type ButtonTextSize = 'sm' | 'md' | 'lg' | 'inline';
@@ -30,7 +36,8 @@ export type ButtonSize = ButtonTextSize | ButtonIconSize;
 // Full literals (Tailwind scan, which also reads comments: do not write the bare names of the
 // shadow-like utilities here). The keyboard focus indicator is an arbitrary declaration, not one of
 // those utilities, because they make Tailwind v4 emit many global `--tw-*` defaults in its
-// un-namespaced layer (see the README). `:focus-visible`: keyboard only, never on click.
+// un-namespaced layer (see the README). `:focus-visible`: keyboard only, never on click. It is
+// chosen per variant and size by `focusRing` below, not part of BASE.
 // Width cap: the container's stretch size (see TEXT_CONTROL_BOX in internal/field-control-styles.ts, #909). Same
 // as `100%` on a native `<button>`, which the UA makes border-box; it also holds an `asChild` link or span, which are
 // content-box, so their padding and border no longer pass a narrow container.
@@ -38,7 +45,6 @@ const BASE = /* @__PURE__ */ (() =>
   'inline-flex max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
   'shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 ' +
   'rounded-rop-md border border-transparent text-center no-underline font-rop-sans font-[500] [overflow-wrap:anywhere] ' +
-  FOCUS_RING_OUTSET + ' ' +
   'disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50')();
 // Unavailable with a reason: the button is a focus stop, so its focus indicator must stay at full strength (WCAG 2.4.7,
 // 1.4.11). No opacity on the box (it would fade the focus indicator too): neutral colours of their own, whatever the
@@ -53,6 +59,21 @@ const GHOST =
   'bg-transparent text-rop-primary not-disabled:not-aria-disabled:rop-hover:bg-rop-surface-subtle not-disabled:not-aria-disabled:active:bg-rop-surface-pressed not-disabled:not-aria-disabled:active:text-rop-primary-active';
 const ICON_XS = 'size-6 p-0';
 const ICON_XS_ICON: IconSize = 'sm';
+
+/**
+ * The keyboard focus indicator, inside the box with the geometry of its family (#1031, design principle 6): a white
+ * line inside the fill of `primary` and `danger` (-3px on the 24px `icon-xs`), a line in the colour of the content on
+ * transparent (`ghost`) and icon-only buttons, the focus-colour line on light ones. Unavailable with a reason, every
+ * variant has the same neutral fill, on which a white line is invisible (#864): it takes the light line. `inline`
+ * keeps the outside line until it gets the link focus (#1036).
+ */
+function focusRing(variant: ButtonVariant, size: ButtonSize, unavailable: boolean): string {
+  if (size === 'inline') return FOCUS_RING_OUTSET;
+  if (unavailable) return FOCUS_RING_INSET;
+  if (variant === 'primary' || variant === 'danger') return size === 'icon-xs' ? FOCUS_RING_FILLED_XS : FOCUS_RING_FILLED;
+  if (variant === 'ghost' || size.startsWith('icon-')) return FOCUS_RING_CONTENT;
+  return FOCUS_RING_INSET;
+}
 
 const VARIANT_CLASS: Record<ButtonVariant, string> = {
   // Hover/active only on an enabled control; primary/danger darken (keeps the white text AA).
@@ -119,7 +140,7 @@ type IconElement = ReactElement<SVGProps<SVGSVGElement>>;
  * those, so a bundle that needs just this button does not carry every variant and size.
  */
 export function ghostIconXsButtonClass(): string {
-  return `${BASE} ${GHOST} ${ICON_XS}`;
+  return `${BASE} ${GHOST} ${ICON_XS} ${FOCUS_RING_CONTENT}`;
 }
 
 /** @internal Not public API. The icon size of a `Button` of size `icon-xs` (see `ghostIconXsButtonClass`). */
@@ -325,7 +346,15 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
   const iconSize = ICON_SIZE[size];
   const wrapLabel = !asChild && TEXT_SIZES.has(size) && isPlainText(children);
   const labelClass = size === 'inline' || iconOnly ? '' : wrapLabel ? LABEL_WRAPPED : LABEL_PLAIN;
-  const classes = cn(BASE, VARIANT_CLASS[variant], SIZE_CLASS[size], labelClass, unavailable && UNAVAILABLE, className);
+  const classes = cn(
+    BASE,
+    VARIANT_CLASS[variant],
+    SIZE_CLASS[size],
+    labelClass,
+    focusRing(variant, size, unavailable),
+    unavailable && UNAVAILABLE,
+    className,
+  );
   const leading = leadingIcon ? <Icon size={iconSize}>{leadingIcon}</Icon> : null;
   const trailing = trailingIcon ? <Icon size={iconSize}>{trailingIcon}</Icon> : null;
 
