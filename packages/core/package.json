@@ -67,7 +67,8 @@
   "scripts": {
     "build": "tsup && node scripts/relativize-sourcemaps.mjs && node scripts/build-css.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "theme-manifest": "node scripts/theme-manifest.mjs"
   },
   "peerDependencies": {
     "react": "^18.0.0 || ^19.0.0",
