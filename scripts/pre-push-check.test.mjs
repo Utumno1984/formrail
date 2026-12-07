@@ -244,15 +244,15 @@ const LINT = 'lint: npx eslint --no-warn-ignored';
 describe('plan (--dry-run)', () => {
   test.each([
     ['docs/x.md (named by no test)', { 'docs/x.md': 'x' }, []],
-    ['docs/named.md', { 'docs/named.md': 'x' }, ['test scripts/docs.test.mjs: npx vitest run --config vitest.config.mjs scripts/docs.test.mjs (in .)']],
-    ['CLAUDE.md', { 'CLAUDE.md': 'x' }, ['test scripts/agent-rules.test.mjs: npx vitest run --config vitest.config.mjs scripts/agent-rules.test.mjs (in .)']],
+    ['docs/named.md', { 'docs/named.md': 'x' }, ['test scripts/docs.test.mjs: npx vitest run --update none --config vitest.config.mjs scripts/docs.test.mjs (in .)']],
+    ['CLAUDE.md', { 'CLAUDE.md': 'x' }, ['test scripts/agent-rules.test.mjs: npx vitest run --update none --config vitest.config.mjs scripts/agent-rules.test.mjs (in .)']],
     [
       'packages/core/src/Button.tsx',
       { 'packages/core/src/Button.tsx': 'x' },
       [
         `${LINT} packages/core/src/Button.tsx (in .)`,
         'typecheck packages/core: npm run typecheck -w packages/core (in .)',
-        'related packages/core: npx vitest related --run --passWithNoTests src/Button.tsx (in packages/core)',
+        'related packages/core: npx vitest related --run --update none --passWithNoTests src/Button.tsx (in packages/core)',
       ],
     ],
     [
@@ -261,14 +261,14 @@ describe('plan (--dry-run)', () => {
       [
         `${LINT} packages/core/src/Button.test.tsx (in .)`,
         'typecheck packages/core: npm run typecheck -w packages/core (in .)',
-        'test packages/core/src/Button.test.tsx: npx vitest run src/Button.test.tsx (in packages/core)',
+        'test packages/core/src/Button.test.tsx: npx vitest run --update none src/Button.test.tsx (in packages/core)',
       ],
     ],
     ['e2e/x.spec.ts', { 'e2e/x.spec.ts': 'x' }, [`${LINT} e2e/x.spec.ts (in .)`, 'typecheck e2e: npx tsc -p tsconfig.e2e.json (in .)']],
     [
       'scripts/lane.mjs',
       { 'scripts/lane.mjs': 'x' },
-      [`${LINT} scripts/lane.mjs (in .)`, 'test scripts/lane.test.mjs: npx vitest run --config vitest.config.mjs scripts/lane.test.mjs (in .)'],
+      [`${LINT} scripts/lane.mjs (in .)`, 'test scripts/lane.test.mjs: npx vitest run --update none --config vitest.config.mjs scripts/lane.test.mjs (in .)'],
     ],
     ['an .svg', { 'packages/core/src/icon.svg': '<svg/>' }, ['svg-check: node scripts/svg-check.mjs (in .)']],
     [
@@ -277,7 +277,7 @@ describe('plan (--dry-run)', () => {
       [
         `${LINT} packages/pro/src/engine.ts (in .)`,
         'typecheck packages/pro: npm run typecheck -w packages/pro (in .)',
-        'related packages/pro: npx vitest related --run --passWithNoTests src/engine.ts (in packages/pro)',
+        'related packages/pro: npx vitest related --run --update none --passWithNoTests src/engine.ts (in packages/pro)',
       ],
     ],
     [
@@ -286,21 +286,21 @@ describe('plan (--dry-run)', () => {
       [
         `${LINT} tests/react-18/smoke.test.tsx (in .)`,
         'typecheck tests/react-18: npm run typecheck -w tests/react-18 (in .)',
-        'test tests/react-18/smoke.test.tsx: npx vitest run smoke.test.tsx (in tests/react-18)',
+        'test tests/react-18/smoke.test.tsx: npx vitest run --update none smoke.test.tsx (in tests/react-18)',
       ],
     ],
     [
       'a workspace without a typecheck script (no typecheck step)',
       { 'packages/plain/src/a.ts': 'x' },
-      [`${LINT} packages/plain/src/a.ts (in .)`, 'related packages/plain: npx vitest related --run --passWithNoTests src/a.ts (in packages/plain)'],
+      [`${LINT} packages/plain/src/a.ts (in .)`, 'related packages/plain: npx vitest related --run --update none --passWithNoTests src/a.ts (in packages/plain)'],
     ],
     [
       'a stylesheet of a workspace (lint, the scripts tests that name it and related, no typecheck)',
       { 'packages/core/src/tokens.css': 'x' },
       [
         `${LINT} packages/core/src/tokens.css (in .)`,
-        'test scripts/tokens.test.mjs: npx vitest run --config vitest.config.mjs scripts/tokens.test.mjs (in .)',
-        'related packages/core: npx vitest related --run --passWithNoTests src/tokens.css (in packages/core)',
+        'test scripts/tokens.test.mjs: npx vitest run --update none --config vitest.config.mjs scripts/tokens.test.mjs (in .)',
+        'related packages/core: npx vitest related --run --update none --passWithNoTests src/tokens.css (in packages/core)',
       ],
     ],
     [
@@ -308,7 +308,7 @@ describe('plan (--dry-run)', () => {
       { 'CLAUDE.md': 'x', 'scripts/agent-rules.test.mjs': "const rules = ['CLAUDE.md', 'AGENTS.md'];\n" }, // still names CLAUDE.md
       [
         `${LINT} scripts/agent-rules.test.mjs (in .)`,
-        'test scripts/agent-rules.test.mjs: npx vitest run --config vitest.config.mjs scripts/agent-rules.test.mjs (in .)',
+        'test scripts/agent-rules.test.mjs: npx vitest run --update none --config vitest.config.mjs scripts/agent-rules.test.mjs (in .)',
       ],
     ],
     [
@@ -318,7 +318,7 @@ describe('plan (--dry-run)', () => {
         `${LINT} packages/core/src/types/x.d.ts (in .)`,
         'typecheck packages/core: npm run typecheck -w packages/core (in .)',
         'typecheck e2e: npx tsc -p tsconfig.e2e.json (in .)',
-        'related packages/core: npx vitest related --run --passWithNoTests src/types/x.d.ts (in packages/core)',
+        'related packages/core: npx vitest related --run --update none --passWithNoTests src/types/x.d.ts (in packages/core)',
       ],
     ],
     ['playwright.site.config.ts', { 'playwright.site.config.ts': 'x' }, [`${LINT} playwright.site.config.ts (in .)`, 'typecheck e2e: npx tsc -p tsconfig.e2e.json (in .)']],
@@ -328,7 +328,7 @@ describe('plan (--dry-run)', () => {
       [
         `${LINT} packages/core/src/a.spec.ts (in .)`,
         'typecheck packages/core: npm run typecheck -w packages/core (in .)',
-        'related packages/core: npx vitest related --run --passWithNoTests src/a.spec.ts (in packages/core)',
+        'related packages/core: npx vitest related --run --update none --passWithNoTests src/a.spec.ts (in packages/core)',
       ],
     ],
     ['a .md inside a workspace (no typecheck, no related)', { 'packages/core/README.md': 'x' }, []],
@@ -342,7 +342,7 @@ describe('plan (--dry-run)', () => {
       [
         `${LINT} "packages/core/src/my file.tsx" (in .)`,
         'typecheck packages/core: npm run typecheck -w packages/core (in .)',
-        'related packages/core: npx vitest related --run --passWithNoTests "src/my file.tsx" (in packages/core)',
+        'related packages/core: npx vitest related --run --update none --passWithNoTests "src/my file.tsx" (in packages/core)',
       ],
     ],
     [
@@ -350,8 +350,8 @@ describe('plan (--dry-run)', () => {
       { 'packages/pro/scripts/build-css.mjs': 'x' },
       [
         `${LINT} packages/pro/scripts/build-css.mjs (in .)`,
-        'test scripts/pro-build-css.test.mjs: npx vitest run --config vitest.config.mjs scripts/pro-build-css.test.mjs (in .)',
-        'related packages/pro: npx vitest related --run --passWithNoTests scripts/build-css.mjs (in packages/pro)',
+        'test scripts/pro-build-css.test.mjs: npx vitest run --update none --config vitest.config.mjs scripts/pro-build-css.test.mjs (in .)',
+        'related packages/pro: npx vitest related --run --update none --passWithNoTests scripts/build-css.mjs (in packages/pro)',
       ],
     ],
     [
@@ -360,7 +360,7 @@ describe('plan (--dry-run)', () => {
       [
         `${LINT} packages/core/src/named.ts (in .)`,
         'typecheck packages/core: npm run typecheck -w packages/core (in .)',
-        'related packages/core: npx vitest related --run --passWithNoTests src/named.ts (in packages/core)',
+        'related packages/core: npx vitest related --run --update none --passWithNoTests src/named.ts (in packages/core)',
       ],
     ],
     ['a deleted TypeScript module only (the typecheck of its workspace)', { 'packages/core/src/old.ts': null }, ['typecheck packages/core: npm run typecheck -w packages/core (in .)']],
@@ -370,20 +370,20 @@ describe('plan (--dry-run)', () => {
     [
       'a deleted stylesheet of a workspace with a typecheck script (the scripts test that names it, no typecheck)',
       { 'packages/core/src/old.css': null },
-      ['test scripts/old-sheet.test.mjs: npx vitest run --config vitest.config.mjs scripts/old-sheet.test.mjs (in .)'],
+      ['test scripts/old-sheet.test.mjs: npx vitest run --update none --config vitest.config.mjs scripts/old-sheet.test.mjs (in .)'],
     ],
     [
       'a deleted root script (the scripts tests that still name it)',
       { 'scripts/site-config.mjs': null },
       [
-        'test scripts/build-site.test.mjs: npx vitest run --config vitest.config.mjs scripts/build-site.test.mjs (in .)',
-        'test scripts/site.test.mjs: npx vitest run --config vitest.config.mjs scripts/site.test.mjs (in .)',
+        'test scripts/build-site.test.mjs: npx vitest run --update none --config vitest.config.mjs scripts/build-site.test.mjs (in .)',
+        'test scripts/site.test.mjs: npx vitest run --update none --config vitest.config.mjs scripts/site.test.mjs (in .)',
       ],
     ],
     [
       'a deleted root script and one of the tests that name it (the test still there)',
       { 'scripts/site-config.mjs': null, 'scripts/site.test.mjs': null },
-      ['test scripts/build-site.test.mjs: npx vitest run --config vitest.config.mjs scripts/build-site.test.mjs (in .)'],
+      ['test scripts/build-site.test.mjs: npx vitest run --update none --config vitest.config.mjs scripts/build-site.test.mjs (in .)'],
     ],
     [
       'a deleted TypeScript module named by a scripts test (its typecheck only, not scanned)',
@@ -395,20 +395,22 @@ describe('plan (--dry-run)', () => {
     [
       'a svgo.config.mjs of a workspace (not the svg-check configuration)',
       { 'packages/core/svgo.config.mjs': 'x' },
-      [`${LINT} packages/core/svgo.config.mjs (in .)`, 'related packages/core: npx vitest related --run --passWithNoTests svgo.config.mjs (in packages/core)'],
+      [`${LINT} packages/core/svgo.config.mjs (in .)`, 'related packages/core: npx vitest related --run --update none --passWithNoTests svgo.config.mjs (in packages/core)'],
     ],
     ['a svg-check.mjs outside the root scripts/ (not the svg-check)', { 'tools/scripts/svg-check.mjs': 'x' }, [`${LINT} tools/scripts/svg-check.mjs (in .)`]],
     [
       'a Vitest snapshot (the test file that owns it)',
       { 'packages/core/src/__snapshots__/Button.test.tsx.snap': 'x' },
-      ['test packages/core/src/Button.test.tsx: npx vitest run src/Button.test.tsx (in packages/core)'],
+      ['test packages/core/src/Button.test.tsx: npx vitest run --update none src/Button.test.tsx (in packages/core)'],
     ],
     ['a .snap whose name is no test file (scanned like a text file)', { 'packages/core/src/__snapshots__/notes.snap': 'x' }, []],
     ['a .snap outside __snapshots__', { 'packages/core/src/Button.test.tsx.snap': 'x' }, []],
+    ['a snapshot backup, __snapshots__/<test file>.snap.orig (not a snapshot)', { 'packages/core/src/__snapshots__/Button.test.tsx.snap.orig': 'x' }, []],
+    ['a snapshot backup, __snapshots__/<test file>.snap.bak (not a snapshot)', { 'packages/core/src/__snapshots__/Snap.test.tsx.snap.bak': 'x' }, []],
     [
       'a deleted Vitest snapshot (the test file that owns it, still there)',
       { 'packages/core/src/__snapshots__/Snap.test.tsx.snap': null },
-      ['test packages/core/src/Snap.test.tsx: npx vitest run src/Snap.test.tsx (in packages/core)'],
+      ['test packages/core/src/Snap.test.tsx: npx vitest run --update none src/Snap.test.tsx (in packages/core)'],
     ],
     [
       'a deleted Vitest snapshot and its test file (the typecheck, no test)',
@@ -425,7 +427,7 @@ describe('plan (--dry-run)', () => {
       [
         `${LINT} packages/core/src/Renamed.test.tsx (in .)`,
         'typecheck packages/core: npm run typecheck -w packages/core (in .)',
-        'test packages/core/src/Renamed.test.tsx: npx vitest run src/Renamed.test.tsx (in packages/core)',
+        'test packages/core/src/Renamed.test.tsx: npx vitest run --update none src/Renamed.test.tsx (in packages/core)',
       ],
     ],
     [
@@ -434,7 +436,7 @@ describe('plan (--dry-run)', () => {
       [
         `${LINT} packages/core/src/Renamed.test.tsx (in .)`,
         'typecheck packages/core: npm run typecheck -w packages/core (in .)',
-        'test packages/core/src/Renamed.test.tsx: npx vitest run src/Renamed.test.tsx (in packages/core)',
+        'test packages/core/src/Renamed.test.tsx: npx vitest run --update none src/Renamed.test.tsx (in packages/core)',
       ],
     ],
     ['svgo.config.mjs.bak (not the svg-check configuration)', { 'svgo.config.mjs.bak': 'x' }, []],
@@ -447,8 +449,8 @@ describe('plan (--dry-run)', () => {
         `${LINT} packages/core/src/a.ts packages/pro/src/b.ts (in .)`,
         'typecheck packages/core: npm run typecheck -w packages/core (in .)',
         'typecheck packages/pro: npm run typecheck -w packages/pro (in .)',
-        'related packages/core: npx vitest related --run --passWithNoTests src/a.ts (in packages/core)',
-        'related packages/pro: npx vitest related --run --passWithNoTests src/b.ts (in packages/pro)',
+        'related packages/core: npx vitest related --run --update none --passWithNoTests src/a.ts (in packages/core)',
+        'related packages/pro: npx vitest related --run --update none --passWithNoTests src/b.ts (in packages/pro)',
       ],
     ],
   ])('the plan for %s is %j', (_name, change, expected) => {
@@ -483,7 +485,7 @@ describe('plan (--dry-run)', () => {
   test('a file deleted on the branch is not checked, and the output says so', () => {
     const out = dryRun({ 'packages/core/src/old.ts': null, 'packages/core/src/a.ts': 'x' });
     expect(out.steps.join('\n')).not.toContain('old.ts');
-    expect(out.steps).toContain('related packages/core: npx vitest related --run --passWithNoTests src/a.ts (in packages/core)');
+    expect(out.steps).toContain('related packages/core: npx vitest related --run --update none --passWithNoTests src/a.ts (in packages/core)');
     expect(out.lines.some((l) => l.startsWith('pre-push-check: deleted on the branch, not checked: packages/core/src/old.ts'))).toBe(true);
     resultLine(out.stdout);
   });
@@ -493,10 +495,17 @@ describe('plan (--dry-run)', () => {
     expect(out.steps).toEqual([
       `${LINT} packages/core/src/after.ts (in .)`,
       'typecheck packages/core: npm run typecheck -w packages/core (in .)',
-      'related packages/core: npx vitest related --run --passWithNoTests src/after.ts (in packages/core)',
+      'related packages/core: npx vitest related --run --update none --passWithNoTests src/after.ts (in packages/core)',
     ]);
     expect(out.lines.some((l) => l.startsWith('pre-push-check: deleted on the branch, not checked: packages/core/src/before.ts'))).toBe(true);
     resultLine(out.stdout);
+  });
+
+  test('a deleted snapshot backup (__snapshots__/<test file>.snap.bak) is not a snapshot: no owner test', () => {
+    const ctx = fixture({ 'packages/core/src/__snapshots__/Snap.test.tsx.snap.bak': null }, { base: { 'packages/core/src/__snapshots__/Snap.test.tsx.snap.bak': 'x\n' } });
+    const out = runIn(ctx, ['--base', 'main', '--dry-run']);
+    expect(out.steps).toEqual([]); // its name `Snap.test.tsx`, whose test file exists, is never derived from it
+    expect(resultLine(out.stdout)).toBe('PRE-PUSH: NOTHING TO CHECK');
   });
 
   test('a deleted Vitest snapshot plans its owner test from a subdirectory of the repository too', () => {
@@ -506,7 +515,7 @@ describe('plan (--dry-run)', () => {
       env: ctx.env(),
       encoding: 'utf8',
     });
-    expect(result.stdout).toContain('pre-push-check: plan 1/1 test packages/core/src/Snap.test.tsx: npx vitest run src/Snap.test.tsx (in packages/core)\n');
+    expect(result.stdout).toContain('pre-push-check: plan 1/1 test packages/core/src/Snap.test.tsx: npx vitest run --update none src/Snap.test.tsx (in packages/core)\n');
     expect(resultLine(result.stdout)).toBe('PRE-PUSH: DRY RUN (1 steps)');
   });
 
@@ -630,27 +639,40 @@ describe('run', () => {
     expect(tools(out.records)).toEqual(['npx eslint --no-warn-ignored e2e/x.spec.ts', 'npx tsc -p tsconfig.e2e.json']); // the steps before it ran
   });
 
-  test('every Vitest step runs with CI=true added to its environment (CI mode: no snapshot written), the others unchanged', () => {
-    const ctx = fixture({
-      ...button,
-      'packages/core/src/Button.test.tsx': 'x',
-      'packages/core/src/icon.svg': '<svg/>',
-      'CLAUDE.md': 'x',
-      'e2e/x.spec.ts': 'x',
-    });
-    const out = runIn(ctx, ['--base', 'main', '--e2e']);
-    expect(resultLine(out.stdout)).toBe('PRE-PUSH: GREEN (8 steps)');
-    expect(out.records.map((r) => `${r.tool} ${r.args.slice(0, 2).join(' ')}: ${r.ci}`)).toEqual([
-      'npx eslint --no-warn-ignored: null',
-      'svg-check : null',
-      'npm run typecheck: null',
-      'npx tsc -p: null',
-      'npx vitest run: true',
-      'npx vitest run: true',
-      'npx vitest related: true',
-      'npx playwright test: null', // the e2e step, through scripts/heavy.sh
-    ]);
-  }, 20000); // eight steps, each a node process: the budget of the other multi-process cases of this file
+  test.each([
+    ['unset', undefined, null],
+    ['false', 'false', 'false'],
+  ])(
+    'every Vitest step runs with --update none (no snapshot written), and every step gets CI as the run has it (%s)',
+    (_name, outerCI, recorded) => {
+      const ctx = fixture({
+        ...button,
+        'packages/core/src/Button.test.tsx': 'x',
+        'packages/core/src/icon.svg': '<svg/>',
+        'CLAUDE.md': 'x',
+        'e2e/x.spec.ts': 'x',
+      });
+      const env = ctx.env();
+      if (outerCI !== undefined) env.CI = outerCI; // the value of the shell that runs the check
+      const result = spawnSync(process.execPath, [script, '--base', 'main', '--e2e'], { cwd: ctx.repo, env, encoding: 'utf8' });
+      expect(resultLine(result.stdout)).toBe('PRE-PUSH: GREEN (8 steps)');
+      const updateOf = (args) => {
+        const at = args.indexOf('--update');
+        return at === -1 ? null : args.slice(at, at + 2).join(' ');
+      };
+      expect(ctx.records().map((r) => `${r.tool} ${r.args.slice(0, 2).join(' ')}: CI=${r.ci} update=${updateOf(r.args)}`)).toEqual([
+        `npx eslint --no-warn-ignored: CI=${recorded} update=null`,
+        `svg-check : CI=${recorded} update=null`,
+        `npm run typecheck: CI=${recorded} update=null`,
+        `npx tsc -p: CI=${recorded} update=null`,
+        `npx vitest run: CI=${recorded} update=--update none`, // the root scripts test of CLAUDE.md
+        `npx vitest run: CI=${recorded} update=--update none`, // the workspace test file
+        `npx vitest related: CI=${recorded} update=--update none`,
+        `npx playwright test: CI=${recorded} update=null`, // the e2e step, through scripts/heavy.sh
+      ]);
+    },
+    20000, // eight steps, each a node process: the budget of the other multi-process cases of this file
+  );
 
   test('a process a step leaves in its group does not outlive the step', async () => {
     const ctx = fixture(button);

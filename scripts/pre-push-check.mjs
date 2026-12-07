@@ -16,9 +16,9 @@
 //     the code under a workspace's `scripts/`, the `scripts/*.test.mjs` whose source names it; the same for a deleted
 //     file that is not TypeScript (the tests that still name it). A listed
 //     test file that runs no test is red; `vitest related` finding no test is green. Playwright specs are left to CI,
-//     or run with `--e2e` through `scripts/heavy.sh --class e2e`. Every Vitest step runs with `CI=true` added to its
-//     environment, as in CI: a missing or mismatched snapshot fails, and no snapshot file is ever written. The other
-//     steps get the environment unchanged.
+//     or run with `--e2e` through `scripts/heavy.sh --class e2e`. Every Vitest step runs with `--update none`, as
+//     in CI: a missing or mismatched snapshot fails, and no snapshot file is ever written. Every step, Vitest or not,
+//     gets the environment of the run unchanged (`CI` included: the tests that read it see the developer's value).
 // A touched file that changes how the checks themselves run (package.json, a tsconfig, a tool configuration, a CI
 // workflow) stops everything before any step: the full check is needed instead.
 //
@@ -54,8 +54,8 @@ const PLAYWRIGHT_SPEC = /^e2e\/.*\.spec\.(?:ts|tsx|js|mjs)$/;
 /** The files `scripts/svg-check.mjs` checks, or reads to check them (its configuration, itself). */
 const SVG_CHECKED = [/\.svg$/, /^svgo\.config\.mjs$/, /^scripts\/svg-check\.mjs$/];
 const SNAPSHOT = /^((?:.*\/)?)__snapshots__\/([^/]+)\.snap$/; // `<dir>/__snapshots__/<test file>.snap` → `<dir>/<test file>`
-/** The environment a Vitest step adds: in CI mode Vitest never writes a snapshot and fails on a missing one. */
-export const VITEST_ENV = Object.freeze({ CI: 'true' });
+/** The option of every Vitest step: Vitest never writes a snapshot and fails on a missing or mismatched one. */
+export const NO_SNAPSHOT_UPDATE = Object.freeze(['--update', 'none']);
 /** The TypeScript files tsconfig.e2e.json includes. */
 const E2E_TYPED = [/^e2e\//, /^\.storybook\/[^/]+$/, /^packages\/core\/src\/types\/[^/]+\.d\.ts$/, /^playwright\.site\.config\.ts$/];
 export const EXIT = Object.freeze({ OK: 0, RED: 1, USAGE: 2, FULL: 4, SIGINT: 130, SIGTERM: 143, SIGHUP: 129 });
@@ -83,14 +83,13 @@ const inside = (ws, file) => file.slice(ws.length + 1);
  * the scripts tests whose source names a file name; `exists(file)`: whether a file is in the checkout; `deleted`: the
  * files deleted on the branch (their importers are typechecked, the owner test of a deleted snapshot runs while it
  * exists, and the scripts tests that name another deleted file that is not TypeScript run). Returns { steps, ciSpecs,
- * unnamed }: each step is { name, cwd, cmd, anyTests, env } (`anyTests`: a run of zero test files is still green;
- * `env`: the variables added to the environment of the step, none but on a Vitest step).
+ * unnamed }: each step is { name, cwd, cmd, anyTests } (`anyTests`: a run of zero test files is still green).
  */
 export function buildPlan(files, { workspaces, scan, exists, e2e = false, deleted = [] }) {
   const steps = [];
   const ws = (file) => workspaceOf(file, workspaces);
   const isTest = (file) => VITEST_FILE.test(file) || PLAYWRIGHT_SPEC.test(file);
-  const add = (name, cwd, cmd, anyTests = true, env = {}) => steps.push({ name, cwd, cmd, anyTests, env });
+  const add = (name, cwd, cmd, anyTests = true) => steps.push({ name, cwd, cmd, anyTests });
 
   const linted = files.filter((file) => LINTED.test(file));
   if (linted.length > 0) add('lint', '.', ['npx', 'eslint', '--no-warn-ignored', ...linted]);
@@ -120,7 +119,7 @@ export function buildPlan(files, { workspaces, scan, exists, e2e = false, delete
     listed.push(...named);
   }
   // A deleted file that is not TypeScript (no typecheck follows it): a snapshot, the test file that owns it while that
-  // file exists (in CI mode it now fails on the snapshots it no longer finds); any other file, the scripts tests that
+  // file exists (with `--update none` it now fails on the snapshots it no longer finds); any other file, the scripts tests that
   // still name it, which import or read it and now fail without it.
   for (const file of deleted.filter((f) => !TYPESCRIPT.test(f))) {
     const owner = snapshotOwner(file);
@@ -129,14 +128,14 @@ export function buildPlan(files, { workspaces, scan, exists, e2e = false, delete
   }
   for (const file of unique(listed)) {
     const dir = ws(file);
-    if (dir) add(`test ${file}`, dir, ['npx', 'vitest', 'run', inside(dir, file)], false, VITEST_ENV);
-    else add(`test ${file}`, '.', ['npx', 'vitest', 'run', '--config', 'vitest.config.mjs', file], false, VITEST_ENV);
+    if (dir) add(`test ${file}`, dir, ['npx', 'vitest', 'run', ...NO_SNAPSHOT_UPDATE, inside(dir, file)], false);
+    else add(`test ${file}`, '.', ['npx', 'vitest', 'run', ...NO_SNAPSHOT_UPDATE, '--config', 'vitest.config.mjs', file], false);
   }
 
   const sources = files.filter((file) => ws(file) && !isTest(file) && (CODE.test(file) || file.endsWith('.css')));
   for (const dir of unique(sources.map(ws))) {
     const mine = sources.filter((file) => ws(file) === dir).map((file) => inside(dir, file));
-    add(`related ${dir}`, dir, ['npx', 'vitest', 'related', '--run', '--passWithNoTests', ...mine], true, VITEST_ENV);
+    add(`related ${dir}`, dir, ['npx', 'vitest', 'related', '--run', ...NO_SNAPSHOT_UPDATE, '--passWithNoTests', ...mine]);
   }
 
   const specs = files.filter((file) => PLAYWRIGHT_SPEC.test(file));
@@ -235,8 +234,7 @@ async function runSteps(steps, root, logFile) {
     const fd = openSync(logFile, 'a');
     const [command, ...args] = step.cmd;
     const code = await new Promise((done) => {
-      const env = { ...process.env, ...step.env }; // a Vitest step adds CI=true; the others run unchanged
-      const child = spawn(command, args, { cwd, env, stdio: ['ignore', fd, fd], detached: true });
+      const child = spawn(command, args, { cwd, stdio: ['ignore', fd, fd], detached: true });
       current = child.pid ?? null;
       child.once('error', () => done(127));
       child.once('close', (exit, signal) => done(exit ?? (signal ? 128 : 1)));
