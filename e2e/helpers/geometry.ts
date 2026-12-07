@@ -343,6 +343,13 @@ export interface FocusLayoutEntry {
   box: FocusBox | null;
   /** Rendered and not absolutely or fixed positioned: it takes room, so it can move what is around it. */
   flow: boolean;
+  /**
+   * How far its ancestors (the page included) are scrolled, summed: a scroll moves its box by as much, so positions
+   * are compared net of it. Absent: 0, 0.
+   */
+  scroll?: { x: number; y: number };
+  /** `position: sticky`: a scroll moves it by less than the scroll, so its translation is not compared once something scrolled. */
+  sticky?: boolean;
 }
 
 /** One measurement of the owner, the target and their surroundings. */
@@ -497,6 +504,10 @@ export function analyseFocusRing(
   if (!focused.focusVisible) return 'the target is not :focus-visible after a keyboard focus';
   const name = focused.ownerName;
   const o = focused.ownerBox;
+  // An owner that is not rendered as a box (`display: contents`, `display: none`) cannot draw a ring.
+  if (focused.layout.some((e) => e.id === focused.ownerId && e.box === null)) {
+    return `the owner ${name} has no box (display: contents, or not rendered): it cannot draw a ring; pass the element that draws it as \`owner\``;
+  }
 
   // (a) The indicator, on the owner only.
   if (!focused.ownerIsTarget) {
@@ -557,13 +568,35 @@ export function analyseFocusRing(
     }
   }
   const ringBox: FocusBox = { l: o.l - outerOf('left'), t: o.t - outerOf('top'), r: o.r + outerOf('right'), b: o.b + outerOf('bottom') };
+  // The inner edge of the line: the innermost line drawn on each side.
+  const innerOf = (side: FocusSide) => Math.min(...ring.filter((p) => p.side === side).map((p) => p.inner));
+  const innerBox: FocusBox = { l: o.l - innerOf('left'), t: o.t - innerOf('top'), r: o.r + innerOf('right'), b: o.b + innerOf('bottom') };
 
-  // (c) No contact.
+  // (c) No contact. What lies within the ring's outer edge on every side (an icon, a suffix, a stepper, a description
+  // drawn over the owner) is measured from the inner edge of the line, not from the whole rectangle: positive when it
+  // keeps clear of the line, negative by how far it reaches into it.
   const clearance = allowOutset === undefined ? FOCUS_RING_CLEARANCE : FOCUS_RING_OUTSET_CLEARANCE;
   let worst: { gap: number; what: string; side: string } | null = null;
   for (const ob of focused.obstacles) {
-    const gap = boxGap(ringBox, ob.box);
-    if (gap < clearance - T && (worst === null || gap < worst.gap)) worst = { gap, what: ob.what, side: sideOf(ringBox, ob.box) };
+    const b = ob.box;
+    const within = b.l > ringBox.l && b.t > ringBox.t && b.r < ringBox.r && b.b < ringBox.b;
+    let gap: number;
+    let side: string;
+    if (within) {
+      const fromInner: [FocusSide, number][] = [
+        ['top', b.t - innerBox.t],
+        ['right', innerBox.r - b.r],
+        ['bottom', innerBox.b - b.b],
+        ['left', b.l - innerBox.l],
+      ];
+      const [nearest, d] = fromInner.reduce((a, e) => (e[1] < a[1] ? e : a));
+      gap = d;
+      side = `inside it, by its ${nearest} side`;
+    } else {
+      gap = boxGap(ringBox, b);
+      side = sideOf(ringBox, b);
+    }
+    if (gap < clearance - T && (worst === null || gap < worst.gap)) worst = { gap, what: ob.what, side };
   }
   if (worst) {
     const distance = worst.gap < 0 ? `overlaps ${worst.what} by ${(-worst.gap).toFixed(1)}px` : `${worst.gap.toFixed(1)}px from ${worst.what}`;
@@ -605,20 +638,34 @@ export function analyseFocusLayout(unfocused: FocusSnapshot, focused: FocusSnaps
       return `focusing ${a.flow ? 'took' : 'put'} ${b.what} ${a.flow ? 'out of' : 'into'} the flow (absolutely or fixed positioned ${a.flow ? 'on' : 'without'} focus)`;
     }
   }
-  const delta = (a: FocusBox, b: FocusBox) => [b.l - a.l, b.t - a.t, b.r - a.r, b.b - a.b];
+  // How far the box moved, net of the scroll of its ancestors and of the page (a scroll the focus causes, as a Field
+  // that brings itself into view does, is not a layout shift).
+  const zero = { x: 0, y: 0 };
+  const delta = (a: FocusLayoutEntry & { box: FocusBox }, b: FocusLayoutEntry & { box: FocusBox }) => {
+    const x = (b.scroll ?? zero).x - (a.scroll ?? zero).x;
+    const y = (b.scroll ?? zero).y - (a.scroll ?? zero).y;
+    return [b.box.l - a.box.l + x, b.box.t - a.box.t + y, b.box.r - a.box.r + x, b.box.b - a.box.b + y];
+  };
+  const scrolled = ids.some((id) => {
+    const a = before.get(id);
+    const b = after.get(id);
+    return shown(a) && shown(b) && ((a.scroll ?? zero).x !== (b.scroll ?? zero).x || (a.scroll ?? zero).y !== (b.scroll ?? zero).y);
+  });
   const moved: number[] = [];
   for (const id of ids) {
     const a = before.get(id);
     const b = after.get(id);
     if (!shown(a) || !shown(b) || !a.flow || !b.flow) continue;
-    const d = delta(a.box, b.box);
+    const d = delta(a, b);
     if (Math.max(...d.map(Math.abs)) <= T) continue;
     const pa = before.get(b.parent);
     const pb = after.get(b.parent);
     // Moved together with its parent: the same translation (a resize is its own, even when the parent grows as much).
     const translated = Math.abs(d[0]! - d[2]!) <= T && Math.abs(d[1]! - d[3]!) <= T;
+    // A sticky element stays put while what it sticks in scrolls: once something scrolled, its translation is not a shift.
+    if (translated && scrolled && b.sticky) continue;
     if (translated && shown(pa) && shown(pb)) {
-      const pd = delta(pa.box, pb.box);
+      const pd = delta(pa, pb);
       if (d.every((v, i) => Math.abs(v - pd[i]!) <= T)) continue;
     }
     moved.push(id);
@@ -635,11 +682,14 @@ export function analyseFocusLayout(unfocused: FocusSnapshot, focused: FocusSnaps
     moved.find((id) => id === focused.ownerId) ??
     moved.find((id) => !movedAncestors.has(id)) ??
     moved[0]!;
-  const a = before.get(pick)!.box!;
-  const b = after.get(pick)!.box!;
+  const ea = before.get(pick) as FocusLayoutEntry & { box: FocusBox };
+  const eb = after.get(pick) as FocusLayoutEntry & { box: FocusBox };
   const fmt = (x: FocusBox) => [x.l, x.t, x.r, x.b].map((v) => v.toFixed(1)).join(', ');
-  const by = Math.max(...delta(a, b).map(Math.abs));
-  return `focusing moved ${after.get(pick)!.what} by ${by.toFixed(1)}px (${fmt(a)} -> ${fmt(b)})`;
+  const by = Math.max(...delta(ea, eb).map(Math.abs));
+  const sx = (eb.scroll ?? zero).x - (ea.scroll ?? zero).x;
+  const sy = (eb.scroll ?? zero).y - (ea.scroll ?? zero).y;
+  const net = sx !== 0 || sy !== 0 ? `; the page scrolled by ${fmtPx(sx)}, ${fmtPx(sy)}px as well, which is not counted` : '';
+  return `focusing moved ${eb.what} by ${by.toFixed(1)}px (${fmt(ea.box)} -> ${fmt(eb.box)}${net})`;
 }
 
 /** A point on the ring's line where nothing may be drawn over it and no clip may cut it. */
@@ -717,13 +767,22 @@ function inspectFocusInPage(
   const startOfText = (el: Element): string => {
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let text = '';
-    for (let n = walker.nextNode(); n && text.trim().replace(/\s+/g, ' ').length <= 25; n = walker.nextNode()) text += n.textContent ?? '';
+    // Text nodes apart (the label of one element, the asterisk of the next) are separated by a space.
+    for (let n = walker.nextNode(); n && text.trim().replace(/\s+/g, ' ').length <= 25; n = walker.nextNode()) text += ` ${n.textContent ?? ''}`;
     return text.trim().replace(/\s+/g, ' ');
   };
   const nameOf = (el: Element): string => {
     const attr = (a: string): string => (el.getAttribute(a) ? ` ${a}="${el.getAttribute(a)}"` : '');
     const text = startOfText(el);
-    return `<${el.tagName.toLowerCase()}${attr('data-testid')}${attr('role')}${attr('aria-label')}>${text ? ` "${text.length > 24 ? `${text.slice(0, 24)}…` : text}"` : ''}`;
+    // A form control with neither a test id nor an aria-label: its name, else its label, else where it is.
+    let which = '';
+    if (/^(input|select|textarea)$/i.test(el.tagName) && !el.getAttribute('data-testid') && !el.getAttribute('aria-label')) {
+      const label = (el as HTMLInputElement).labels?.[0];
+      const labelText = label ? startOfText(label) : '';
+      const r = el.getBoundingClientRect();
+      which = el.getAttribute('name') ? attr('name') : labelText ? ` labelled "${labelText}"` : ` at (${Math.round(r.left)}, ${Math.round(r.top)})`;
+    }
+    return `<${el.tagName.toLowerCase()}${attr('data-testid')}${attr('role')}${attr('aria-label')}${which}>${text ? ` "${text.length > 24 ? `${text.slice(0, 24)}…` : text}"` : ''}`;
   };
   const SIDES = ['top', 'right', 'bottom', 'left'] as const;
   type Side = (typeof SIDES)[number];
@@ -929,8 +988,12 @@ function inspectFocusInPage(
     style.textContent = '*, *::before, *::after { pointer-events: auto !important; }';
     document.head.append(style);
     try {
-      for (const s of samples) {
-        if (s.x < 0 || s.y < 0 || s.x >= window.innerWidth || s.y >= window.innerHeight) continue;
+      // A point outside the viewport cannot be hit-tested; a ring with no point inside it cannot be looked at at all.
+      const shown = samples.filter((s) => s.x >= 0 && s.y >= 0 && s.x < window.innerWidth && s.y < window.innerHeight);
+      if (samples.length > 0 && shown.length === 0) {
+        return `the owner lies outside the viewport (its box ${[o.left, o.top, o.right, o.bottom].map((v) => v.toFixed(1)).join(', ')}, the viewport ${window.innerWidth} x ${window.innerHeight}): its ring cannot be looked at; bring it into view first`;
+      }
+      for (const s of shown) {
         const stack = document.elementsFromPoint(s.x, s.y);
         const stop = s.inside ? stack.indexOf(owner) : stack.findIndex((e) => e.contains(owner));
         if (s.inside && stop < 0) return `the ring is cut at ${at(s)}: the owner is not drawn there (clipped by ${clipper(s.x, s.y)})`;
@@ -984,6 +1047,17 @@ function inspectFocusInPage(
       registry.elements.push(el);
     }
   }
+  // The scroll of the ancestors of an element (the root's is the page's): what a scroll moves its box by.
+  const scrolls = new Map<Element, { x: number; y: number }>();
+  const scrollOf = (el: Element): { x: number; y: number } => {
+    const known = scrolls.get(el);
+    if (known) return known;
+    const p = el.parentElement;
+    const up = p ? scrollOf(p) : { x: 0, y: 0 };
+    const own = p ? { x: up.x + p.scrollLeft, y: up.y + p.scrollTop } : up;
+    scrolls.set(el, own);
+    return own;
+  };
   const layout: FocusLayoutEntry[] = registry.elements.map((el, id) => {
     const rendered = el.isConnected && el.getClientRects().length > 0;
     const position = rendered ? getComputedStyle(el).position : '';
@@ -994,6 +1068,8 @@ function inspectFocusInPage(
       what: rendered || !el.isConnected ? nameOf(el) : `<${el.tagName.toLowerCase()}>`,
       box: rendered ? boxOf(el.getBoundingClientRect()) : null,
       flow: rendered && position !== 'absolute' && position !== 'fixed',
+      scroll: rendered ? scrollOf(el) : { x: 0, y: 0 },
+      sticky: position === 'sticky',
     };
   });
 
@@ -1250,13 +1326,27 @@ function inspectFocusInPage(
 
 /**
  * How the focus helpers name an element in their messages: its tag, `data-testid`, `role`, `aria-label` and the start
- * of its text. Self-contained (it runs in the browser through `evaluate`); `inspectFocusInPage` names elements the
+ * of its text (its text nodes separated by spaces); a form control with neither a `data-testid` nor an `aria-label`
+ * also by its `name`, else its label, else its position in the viewport. Self-contained (it runs in the browser through `evaluate`); `inspectFocusInPage` names elements the
  * same way.
  */
 export function describeElement(el: Element): string {
   const attr = (a: string): string => (el.getAttribute(a) ? ` ${a}="${el.getAttribute(a)}"` : '');
-  const text = (el.textContent ?? '').trim().replace(/\s+/g, ' ');
-  return `<${el.tagName.toLowerCase()}${attr('data-testid')}${attr('role')}${attr('aria-label')}>${text ? ` "${text.length > 24 ? `${text.slice(0, 24)}…` : text}"` : ''}`;
+  const textOf = (root: Element): string => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let out = '';
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) out += ` ${n.textContent ?? ''}`;
+    return out.trim().replace(/\s+/g, ' ');
+  };
+  const text = textOf(el);
+  let which = '';
+  if (/^(input|select|textarea)$/i.test(el.tagName) && !el.getAttribute('data-testid') && !el.getAttribute('aria-label')) {
+    const label = (el as HTMLInputElement).labels?.[0];
+    const labelText = label ? textOf(label) : '';
+    const r = el.getBoundingClientRect();
+    which = el.getAttribute('name') ? attr('name') : labelText ? ` labelled "${labelText}"` : ` at (${Math.round(r.left)}, ${Math.round(r.top)})`;
+  }
+  return `<${el.tagName.toLowerCase()}${attr('data-testid')}${attr('role')}${attr('aria-label')}${which}>${text ? ` "${text.length > 24 ? `${text.slice(0, 24)}…` : text}"` : ''}`;
 }
 
 /**
@@ -1325,7 +1415,20 @@ export async function focusAsKeyboardUser(target: Locator, helper: string): Prom
  *     an in-flow pseudo-element is not measured;
  * Sizes are compared with `FOCUS_RING_TOLERANCE` (0.5px). Motion is frozen while measuring; positions are physical,
  * so in RTL the clearance is measured on the mirrored side. A pseudo-element ring is measured when it is absolutely
- * positioned on a positioned owner (a region ring on a non-scrolling wrapper). The target is left focused.
+ * positioned on a positioned owner (a region ring on a non-scrolling wrapper). Something that lies within the ring's
+ * outer edge (an icon, a suffix, a stepper, a description drawn over the owner) is measured from the inner edge of the
+ * line, and an overlap is reported by how far it reaches into the line. Positions are compared net of the scroll of
+ * the page and of the scroll containers (a Field that scrolls itself into view on focus moves nothing). An owner
+ * without a box (`display: contents`) and an owner wholly outside the viewport fail with their own message. The
+ * target is left focused.
+ *
+ * Known limits (false greens, tracked in #1027; a pass does not rule them out):
+ * - the outline of a neighbour or of an ancestor is not an obstacle (only borders, box-shadow lines, backgrounds,
+ *   pseudo-elements and text are);
+ * - with an explicit `owner`, a ring drawn by the target's own `::before`/`::after` is not seen (only the target
+ *   element's outline and box-shadow are compared);
+ * - text that moves on focus without any element box changing (a text node reflowing inside an unchanged box) is not
+ *   a layout shift for the helper.
  */
 export async function expectFocusRingInside(target: Locator, { owner, allowOutset }: FocusRingInsideOptions = {}): Promise<void> {
   if (allowOutset !== undefined && !(allowOutset > 0 && allowOutset <= FOCUS_RING_MAX_OUTSET)) {
