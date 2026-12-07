@@ -233,6 +233,12 @@ test.describe('expectFocusRingInside: the width of the line', () => {
     await expect(expectFocusRingInside(target(page))).rejects.toThrow(/the ring lies 2\.0px outside the border box/);
   });
 
+  test('passes: a 1px outline together with a 2px inset box-shadow ring on the same element (the widest line counts)', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-thin-ring'));
+    await page.addStyleTag({ content: '.fi-thin:focus-visible { box-shadow: inset 0 0 0 2px var(--color-rop-focus); }' });
+    await expectFocusRingInside(target(page));
+  });
+
   test('fails: a ::after region ring drawn by a 1px border', async ({ page }) => {
     await gotoStory(page, story('focus-inside-region-after'));
     await page.addStyleTag({
