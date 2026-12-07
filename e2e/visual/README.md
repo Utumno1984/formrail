@@ -140,6 +140,7 @@ self-tested in `e2e/geometry.spec.ts` and `e2e/focus-indicator-helpers.spec.ts` 
 `expectFocusContrastChange(target, { owner? })` (`e2e/helpers/focus-contrast.ts`) photographs the owner's area
 unfocused and focused and checks the changed pixels: at least one pair at 3:1 (WCAG 1.4.11), every changed pixel
 below 3:1 within 2px of one at 3:1 or more (the anti-aliased edge of the line, `ANTI_ALIAS_REACH`), the contrasting
-pixels going around the owner (at most 4px inside its edge), and at least the ring's perimeter x 1px of them (corner
-arcs excluded). It runs only in the `visual` job (pinned image, deterministic rendering): a spec that calls it lives in
+pixels going around the owner (at most 4px inside its edge), at least the ring's perimeter x 1px of them (corner
+arcs excluded), and the line along every side: each row or column of the straight part of a side has a pixel at 3:1
+within 5px of that edge. Messages name the owner and give coordinates from its top-left corner. It runs only in the `visual` job (pinned image, deterministic rendering): a spec that calls it lives in
 `e2e/visual/` (self-test: `focus-contrast.spec.ts`), never in the sharded e2e job.
