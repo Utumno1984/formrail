@@ -10,10 +10,16 @@
       "Bash(npm run build-storybook)",
       "Bash(npm run build-storybook:e2e)",
       "Bash(npx changeset *)",
-      "Bash(scripts/heavy.sh *)",
+      "Bash(scripts/heavy.sh --class build scripts/check-verdict.sh)",
+      "Bash(scripts/heavy.sh --class build scripts/worktree-setup.sh)",
+      "Bash(scripts/heavy.sh --class build node scripts/mutation-probe.mjs *)",
+      "Bash(scripts/heavy.sh --class e2e npx playwright test *)",
+      "Bash(scripts/heavy.sh --class e2e npm run test:visual:update)",
       "Bash(scripts/check-verdict.sh)",
-      "Bash(scripts/check-verdict.sh *)",
-      "Bash(node scripts/*)",
+      "Bash(scripts/worktree-setup.sh)",
+      "Bash(node scripts/check-coupled-files.mjs)",
+      "Bash(node scripts/mutation-probe.mjs *)",
+      "Bash(npx vitest run *)",
       "Bash(gh issue list *)",
       "Bash(gh issue view *)",
       "Bash(gh issue create *)",
@@ -32,11 +38,15 @@
       "Bash(gh label list *)",
       "Bash(gh run view *)",
       "Bash(gh run list *)",
-      "Bash(gh api *)",
       "Bash(git status)",
       "Bash(git diff *)",
       "Bash(git log *)",
-      "Bash(git worktree *)"
+      "Bash(git fetch *)",
+      "Bash(git worktree add *)",
+      "Bash(git worktree list)",
+      "Bash(git worktree list *)",
+      "Bash(git worktree prune)",
+      "Bash(git worktree prune *)"
     ],
     "deny": [
       "Bash(git push --force *)",
@@ -45,7 +55,12 @@
       "Bash(git push * -f *)",
       "Bash(git push origin main *)",
       "Bash(npm publish *)",
-      "Bash(gh api *merge*)"
+      "Bash(gh api *merge*)",
+      "Bash(scripts/heavy.sh * gh pr merge*)",
+      "Bash(scripts/heavy.sh * gh api*)",
+      "Bash(scripts/heavy.sh * npm publish*)",
+      "Bash(scripts/heavy.sh * git push*)",
+      "Bash(node scripts/../*)"
     ]
   }
 }
