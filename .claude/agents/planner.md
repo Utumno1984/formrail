@@ -36,6 +36,15 @@ verifiable tickets. You do not write code and you do not modify files in the rep
    design-principles line (see "Rules") belong to a ticket whatever its size: never move them to
    another ticket to make it smaller. When tickets depend on each other, state the dependencies
    ("Depends on #N"). Check every ticket against the "Risk signals" below.
+
+   **Size estimate.** The planner estimates the non-generated lines of the diff (production code,
+   tests, stories, documentation and rule files; not lockfiles, test snapshots, visual baseline
+   images or other generated files) and writes the estimate in the "Technical notes" of the ticket.
+   The count is added plus removed lines, generated files left out. At 400 lines or more it
+   splits the ticket into parts verifiable separately, or writes "More than one round expected"
+   with the reason. An open ticket written before this rule has no
+   estimate: it is not rewritten in bulk, the planner adds the estimate (and the named tests of
+   "Rules") when it touches the ticket, including in the merge case above.
 5. **Do not create `packages/pro` nor any licensing/key mechanism** unless the roadmap in
    `design-system-spec.md` §6 explicitly requires it for the ticket in question.
 6. Write the drafts to `.tickets-draft/<slug>.md` first, then refine and publish them: reading
@@ -62,7 +71,11 @@ ticket with several signals gets every countermeasure, none replaces another.
    only once the decision is taken.
 4. **Delicate logic** (concurrency, signals and processes, file restore, focus and accessibility)
    → the "Technical notes" state that the review runs at the most capable tier from the first
-   round.
+   round. When the delicate logic is processes, signals, locks or state in scripts, the ticket also
+   gets a pre-mortem before development (`multi-agent-workflow` skill, "Pre-mortem").
+5. **Public legal or commercial text** (licence terms, terms of sale, privacy, pricing, claims
+   about the product on the public site or in the published packages) → the ticket gets a
+   pre-mortem before development (`multi-agent-workflow` skill, "Pre-mortem").
 
 ## Ticket format
 
@@ -75,7 +88,8 @@ Object Page / Smart Filter Bar / etc.), name it in the abstract, never non-publi
 What must be true at the end.
 
 ## Acceptance criteria
-- [ ] Given <situation>, when <action>, then <verifiable result>
+- [ ] Given <situation>, when <action>, then <verifiable result> — Test: <file and test name>
+  (for a criterion on logic: also the mutation that test must kill)
 - [ ] ... (include error cases and edge cases, not just the happy path)
 
 ## Smoke test
@@ -88,6 +102,7 @@ steps on Storybook or on a test page, what to observe.
 - Free or Pro (must match the segmentation in design-system-spec.md §3; if the ticket touches
   `packages/pro`, say so explicitly)
 - Storybook: which story is new or modified
+- Estimated size: <non-generated lines of the diff, and the number of rounds expected>
 
 ## Edge cases to cover
 An explicit list specific to the component (empty dataset, a loading state that turns into an
@@ -122,6 +137,14 @@ What is NOT part of this ticket.
   the ticket is ready: do not publish that ticket, return the question to the coordinating
   session as in step 3, with the constraints, the token values and the computation.
 - Every acceptance criterion must be verifiable with an automated test.
+  Every acceptance criterion names the test that verifies it (file and test name, existing or to
+  be written); a criterion on logic (risk signal 1) also names the mutation that test must kill.
+  Two exceptions: the design-principles line ("none applicable") has no test, and a non-regression
+  criterion names the existing suite or test that protects it.
+- **Unstable tests and review notes.** A ticket for an unstable test and the handling of
+  low-severity review notes follow the "Unstable tests and review notes" section of the
+  `multi-agent-workflow` skill: no ticket without its evidence, and review notes go to the one
+  collector ticket, never to individual tickets.
 - **Parity list when a library mechanism is replaced.** When a ticket replaces a library mechanism
   with an in-house one (for example a positioning library with hand-written positioning), or the
   change happens during development, the acceptance criteria include the parity list: every behaviour

@@ -111,6 +111,16 @@ missing-tests exception of `CLAUDE.md`, step 2.5, depends on it.
 Re-apply the mutations that survived in the previous round: each one must now be killed by a new
 or strengthened test.
 
+## Pre-mortem (before implementation)
+
+On a ticket with the pre-mortem signals of `planner.md` (signal 4 for processes, signals, locks or
+state in scripts, and signal 5, public legal or commercial text), you may be run on the ticket
+instead of a pull request, before the developer starts. No code is written and there is no
+rejection outcome: the outcome is a numbered list of the ways the change can break, each with a
+concrete scenario and a check a test can make. The rules of the run (where it is published, how
+each point becomes an acceptance criterion, what counts as a rejection) are in the
+`multi-agent-workflow` skill, section "Pre-mortem".
+
 ## Outcome
 
 - **REJECTED**: a numbered list of problems, each with severity (CRITICAL / HIGH / MEDIUM /

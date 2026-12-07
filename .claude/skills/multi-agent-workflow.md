@@ -29,12 +29,35 @@ missing test: a surviving mutation or an uncovered case; the other classes are `
 tests in a round that touches only test files, and the merging session checks that round with
 `git diff --stat`, re-applies every reported mutation and confirms each is killed, comments the
 result on the PR (the original points with their class, the diff stat, mutation → test) and merges
-on green CI; non-blocking behaviour points become a follow-up ticket. Stop and ask the maintainer
+on green CI; non-blocking behaviour points become a follow-up ticket. That follow-up is an entry in the
+review-notes collector ticket ("Unstable tests and review notes" below). Stop and ask the maintainer
 if any blocking point is a behaviour defect, a `procedure` point, a product or design decision or a
 security doubt, if a class or the statement that the behaviour is correct is missing or uncertain,
 if a point would have to be reclassified by the merging session to fit, if the round touches a file
 other than tests, if a new test fails or reveals a defect, or if any reported mutation still
 survives; the tester's limit and the counting rules are unchanged; see `CLAUDE.md`, step 2.5.
+
+For a ticket with the pre-mortem signals of `planner.md`, a pre-mortem comes before the developer
+starts (section "Pre-mortem" below).
+
+## Pre-mortem
+
+Only for tickets with the two pre-mortem signals of `planner.md`: processes, signals, locks or
+state in scripts (signal 4), and public legal or commercial text (signal 5).
+
+Before the developer starts, the adversarial-reviewer, at the most capable tier, reads the ticket
+and the code it will touch and lists the ways the change can break: a numbered list, each point
+with a concrete scenario and a check a test can make. The list is published as a comment on the
+ticket, in neutral English (or returned for publication when `gh` is blocked).
+
+- Every point becomes an acceptance criterion of the ticket, with its named test (`planner.md`,
+  "Rules"), before the developer starts. The planner, run again on the ticket, writes the criteria
+  and updates the "Estimated size" line; when the estimate is 400 lines or more, the splitting
+  rule of `planner.md` step 4 applies.
+- A point that would change the scope or needs a product decision becomes a question for the
+  maintainer (signal 3), not a criterion.
+- A pre-mortem is not a rejection and does not enter the counts of `CLAUDE.md` step 2.5.
+- The first review of the pull request checks the pre-mortem criteria like any other.
 
 ## The adversarial reviewer must REALLY be invoked
 
@@ -139,6 +162,48 @@ findings and removes duplicates. Same images, same resolution, same checks: only
 changes. Reason: images stay in the context, so the cost of one agent grows with the square of its
 image count (maintainer decision, 2026-12-06).
 
+## UX scan
+
+A UX scan is incremental: it covers the visual baselines changed since the last scan, plus the
+showcase stories, in the image batches of the section above.
+
+- It runs when at least 40 distinct baselines have changed since the last scan, or in the pull
+  request that changes more than 40 (the scan then covers that pull request's baselines, and the
+  counter restarts from its merge commit).
+- No full scan while 15 or more tickets opened by scans are open; after that, at most one full
+  scan every 60 merged pull requests.
+- At most 10 tickets per scan; further improvements go into one collector ticket, not dropped.
+- Tickets opened by a scan carry the label `ux-scan`, so the count is
+  `gh issue list --label ux-scan --state open`.
+- The commit of the last scan is kept in the internal pipeline record.
+
+These figures are initial values, re-checked at the next periodic flow review.
+
+## Unstable tests and review notes
+
+A ticket for an unstable test is opened only on evidence from CI: at least two distinct CI runs
+fail the same test (same file, line and title), on at least two different branches or on `main`,
+and the ticket links the log of each run. A run counts when the test fails at least one attempt,
+so a test reported "flaky" after a passing retry counts.
+
+- A timeout seen only locally on files the change did not touch counts only when the same test
+  repeats in two different deliveries (two different tickets).
+- A test that fails in every attempt on one branch only is a defect of that branch, not an
+  unstable test.
+- A test that the branch adds or changes, or a test in a file the branch touches, that fails at
+  least one attempt on that branch is a defect of that branch, whatever the count: it is fixed in
+  that pull request, not tracked as an unstable test.
+
+Low-severity review notes never become individual tickets: they are added to the one open
+collector ticket for review notes (created when none is open), each with its pull request, file
+and line, and a mark when the note points to a possible real defect. The follow-up of non-blocking
+points in `CLAUDE.md` step 2.5 is an entry in that collector ticket. An entry marked as a possible
+real defect is checked by the coordinating session when the pull request is merged; when the defect
+is confirmed, the entry leaves the collector ticket and gets its own ticket. `planner.md` (Rules) and
+`verify-and-merge.md` §6 point to this section.
+
+The threshold is an operational rule, applied from merge.
+
 ## Context of the session that runs the pipeline
 
 At a merge boundary, with no agent running and a context above about 150k tokens, the session that
@@ -182,6 +247,10 @@ watch" returns to its previous text and the maintainer is asked before it is app
 Measures under watch, each with its previous text:
 - the standard-tier allowance for review ("Review tier by risk"); previous text: the most capable
   tier by default, the standard tier only on an explicitly low-risk ticket;
+- the incremental UX scan with its trigger and caps ("UX scan"); previous text: a full UX scan at
+  a fixed cadence of merged pull requests, with no cap on the tickets it opens;
+- the threshold for opening a ticket on an unstable test ("Unstable tests and review notes");
+  previous text: no threshold, a ticket for any unstable test observed;
 - the fresh agent rule ("Fresh agent instead of a resume"); previous text: resumes allowed.
 
 ### First-pass rate
@@ -198,6 +267,15 @@ rate rises while escaped defects do not.
 
 **Review rule.** If the rate of the first full window after #941 is not above the baseline, the
 periodic flow review proposes changes to the "Risk signals" of `planner.md` to the maintainer.
+
+### Size bands and test gaps
+
+Two measures, both compared at the next periodic flow review:
+- the first-pass rate per size band of the diff, with the size counted as added plus removed
+  lines, generated files left out, as in `planner.md` step 4: under 150, 150-399, 400-999,
+  1000 and over;
+- the share of first review rejections of a ticket that contain at least one `test gap` point
+  (cause classes in `adversarial-reviewer.md`). Goal: below one in four.
 
 ## QA before closing
 

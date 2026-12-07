@@ -115,7 +115,8 @@ A comment on the issue (not on the PR) in the standard style: what was verified,
 results (unit/e2e/visual), the low-severity review notes reported in full (not summarised) — if
 a note points to a possible real bug (not just style/wording), say so explicitly, do not bury it
 among the minor notes. The comment follows the "Language of everything published on GitHub" rule
-in `CLAUDE.md`.
+in `CLAUDE.md`. The low-severity notes are also added to the one collector ticket for review
+notes (`multi-agent-workflow` skill, "Unstable tests and review notes"), never to individual tickets.
 
 ```bash
 gh pr ready <N>

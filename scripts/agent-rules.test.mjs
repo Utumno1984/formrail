@@ -1050,3 +1050,249 @@ describe('quality measures (#941)', () => {
     expect(firstPass).not.toMatch(/\d+(\.\d+)?\s*%/);
   });
 });
+
+// #960: first-round rules (size estimate, a named test per criterion, pre-mortem, unstable tests and review notes,
+// incremental UX scan, size bands and test gaps). Additions only: the #941 assertions above stay as they are.
+describe('size estimate in planner.md', () => {
+  const text = agent('planner');
+  const stepFour = between(text, '4. **Ticket size', '5. **Do not create');
+  const format = between(text, '## Ticket format', '## Rules');
+
+  test.each([
+    '**Size estimate.** The planner estimates the non-generated lines of the diff',
+    '(production code, tests, stories, documentation and rule files; not lockfiles, test snapshots, visual baseline images or other generated files)',
+    'and writes the estimate in the "Technical notes" of the ticket.',
+    'The count is added plus removed lines, generated files left out.',
+    'At 400 lines or more it splits the ticket into parts verifiable separately, or writes "More than one round expected" with the reason.',
+    'it is not rewritten in bulk, the planner adds the estimate (and the named tests of "Rules") when it touches the ticket',
+  ])('step 4 states the size estimate: %s', (fragment) => {
+    expect(stepFour).toContain(fragment);
+  });
+
+  test('the ticket format has an "Estimated size" line in "Technical notes"', () => {
+    expect(between(format, '## Technical notes', '## Edge cases')).toContain('- Estimated size:');
+  });
+});
+
+describe('a named test per criterion', () => {
+  const planner = agent('planner');
+  const tester = agent('tester');
+  const developer = agent('developer');
+
+  test('planner.md keeps the verifiable-criterion rule and follows it with the named-test rule', () => {
+    const rule = 'Every acceptance criterion must be verifiable with an automated test.';
+    expect(planner).toContain(rule);
+    expect(planner).toContain(
+      'Two exceptions: the design-principles line ("none applicable") has no test, and a non-regression criterion names the existing suite or test that protects it.',
+    );
+    expect(planner).toContain(
+      `${rule} Every acceptance criterion names the test that verifies it (file and test name, existing or to be written); a criterion on logic (risk signal 1) also names the mutation that test must kill.`,
+    );
+  });
+
+  test('the criterion template of the ticket format shows the "Test:" part', () => {
+    const criteria = between(planner, '## Acceptance criteria', '## Smoke test');
+    expect(criteria).toContain('then <verifiable result> — Test: <file and test name>');
+    expect(criteria).toContain('(for a criterion on logic: also the mutation that test must kill)');
+  });
+
+  test.each([
+    '**Criterion → test map.** Before the QA run (before step 3), build the map criterion → test from the ticket and the pull request:',
+    'check that each named test exists and asserts its criterion;',
+    'a missing or non-covering test is written by the tester, as above, and marked as such in the map.',
+    'When a test is missing in a path where the tester cannot write (for example `scripts/*.test.*`), the tester reports it as a QA FAILED point and the developer writes the test; the tester\'s write permissions are not widened.',
+    'Report the map in both outcomes (QA PASSED and QA FAILED).',
+  ])('tester.md builds the criterion → test map: %s', (fragment) => {
+    expect(between(tester, '## How you work', '## Language')).toContain(fragment);
+    expect(tester.indexOf(fragment)).toBeLessThan(tester.indexOf('3. Run, in this order:'));
+  });
+
+  test('tester.md reports the map in both outcomes', () => {
+    const outcome = between(tester, '## Outcome', '## Machine load');
+    expect(outcome).toContain('- **QA PASSED**: number of e2e tests run/passed/failed; the criterion → test map');
+    expect(outcome).toContain('- **QA FAILED**: the criterion → test map, then a numbered list of problems.');
+  });
+
+  test('developer.md step 6 includes every mutation named by the ticket criteria, each in the table', () => {
+    const stepSix = between(developer, '6. **Targeted mutations before hand-off.**', '7. Run');
+    expect(stepSix).toContain("The round includes every mutation named by the ticket's criteria, each in the table.");
+    expect(stepSix).toContain('Put the "mutation → test that kills it" table in the report.');
+  });
+
+  test('adversarial-reviewer.md step 5 still chooses its mutations independently', () => {
+    expect(agent('adversarial-reviewer')).toContain(
+      'choose your step 5 mutations independently, without reading it first.',
+    );
+  });
+});
+
+describe('pre-mortem', () => {
+  const planner = agent('planner');
+  const signals = between(planner, '## Risk signals', '## Ticket format');
+  const skill = workflowSkill();
+  const section = between(skill, '## Pre-mortem', '## The adversarial reviewer must REALLY be invoked');
+
+  test('signal 4 keeps its sentence and adds the pre-mortem for scripts with processes, signals, locks or state', () => {
+    expect(signals).toContain(
+      '4. **Delicate logic** (concurrency, signals and processes, file restore, focus and accessibility) → the "Technical notes" state that the review runs at the most capable tier from the first round.',
+    );
+    expect(signals).toContain(
+      'When the delicate logic is processes, signals, locks or state in scripts, the ticket also gets a pre-mortem before development (`multi-agent-workflow` skill, "Pre-mortem").',
+    );
+  });
+
+  test('signal 5 is public legal or commercial text, with the pre-mortem as its countermeasure', () => {
+    const five = signals.slice(signals.indexOf('5. **Public legal or commercial text**'));
+    expect(five).toContain(
+      '5. **Public legal or commercial text** (licence terms, terms of sale, privacy, pricing, claims about the product on the public site or in the published packages)',
+    );
+    expect(five).toContain(
+      '→ the ticket gets a pre-mortem before development (`multi-agent-workflow` skill, "Pre-mortem").',
+    );
+  });
+
+  test.each([
+    'Only for tickets with the two pre-mortem signals of `planner.md`',
+    'Before the developer starts, the adversarial-reviewer, at the most capable tier, reads the ticket and the code it will touch and lists the ways the change can break:',
+    'a numbered list, each point with a concrete scenario and a check a test can make.',
+    'published as a comment on the ticket, in neutral English (or returned for publication when `gh` is blocked).',
+    'Every point becomes an acceptance criterion of the ticket, with its named test (`planner.md`, "Rules"), before the developer starts.',
+    'The planner, run again on the ticket, writes the criteria and updates the "Estimated size" line; when the estimate is 400 lines or more, the splitting rule of `planner.md` step 4 applies.',
+    'A point that would change the scope or needs a product decision becomes a question for the maintainer (signal 3), not a criterion.',
+    'A pre-mortem is not a rejection and does not enter the counts of `CLAUDE.md` step 2.5.',
+    'The first review of the pull request checks the pre-mortem criteria like any other.',
+  ])('the skill section "Pre-mortem" states: %s', (fragment) => {
+    expect(section).toContain(fragment);
+  });
+
+  test('the section "Order, without skipping steps" shows the pre-mortem step', () => {
+    expect(between(skill, '## Order, without skipping steps', '## Pre-mortem')).toContain(
+      'For a ticket with the pre-mortem signals of `planner.md`, a pre-mortem comes before the developer starts',
+    );
+  });
+
+  test('adversarial-reviewer.md has a section for the run on a ticket and points to the skill', () => {
+    const run = between(agent('adversarial-reviewer'), '## Pre-mortem (before implementation)', '## Outcome');
+    expect(run).toContain(
+      'instead of a pull request, before the developer starts. No code is written and there is no rejection outcome:',
+    );
+    expect(run).toContain('the outcome is a numbered list of the ways the change can break');
+    expect(run).toContain('`multi-agent-workflow` skill, section "Pre-mortem"');
+  });
+
+  test('CLAUDE.md step 1 points to the pre-mortem', () => {
+    expect(between(read(join(root, 'CLAUDE.md')), '1. **planner**', '2. For each ticket, in dependency order:')).toContain(
+      'For a ticket with the pre-mortem signals of `planner.md`, the adversarial-reviewer first lists on the ticket the ways it can break, and those points become acceptance criteria before the developer starts (`multi-agent-workflow` skill, "Pre-mortem").',
+    );
+  });
+});
+
+describe('unstable tests and review notes', () => {
+  const skill = workflowSkill();
+  const section = between(skill, '## Unstable tests and review notes', '## Context of the session');
+
+  test.each([
+    'A ticket for an unstable test is opened only on evidence from CI: at least two distinct CI runs fail the same test (same file, line and title),',
+    'on at least two different branches or on `main`, and the ticket links the log of each run.',
+    'A run counts when the test fails at least one attempt, so a test reported "flaky" after a passing retry counts.',
+    'A timeout seen only locally on files the change did not touch counts only when the same test repeats in two different deliveries (two different tickets).',
+    'A test that fails in every attempt on one branch only is a defect of that branch, not an unstable test.',
+    'A test that the branch adds or changes, or a test in a file the branch touches, that fails at least one attempt on that branch is a defect of that branch, whatever the count: it is fixed in that pull request, not tracked as an unstable test.',
+    'The threshold is an operational rule, applied from merge.',
+  ])('the skill states the unstable-test threshold: %s', (fragment) => {
+    expect(section).toContain(fragment);
+  });
+
+  test.each([
+    'Low-severity review notes never become individual tickets:',
+    'they are added to the one open collector ticket for review notes (created when none is open),',
+    'each with its pull request, file and line, and a mark when the note points to a possible real defect.',
+    'The follow-up of non-blocking points in `CLAUDE.md` step 2.5 is an entry in that collector ticket.',
+    'An entry marked as a possible real defect is checked by the coordinating session when the pull request is merged; when the defect is confirmed, the entry leaves the collector ticket and gets its own ticket.',
+    '`planner.md` (Rules) and `verify-and-merge.md` §6 point to this section.',
+  ])('the skill states the collector-ticket rule: %s', (fragment) => {
+    expect(section).toContain(fragment);
+  });
+
+  test('planner.md (Rules) and verify-and-merge.md §6 point to the section', () => {
+    expect(between(agent('planner'), '## Rules', 'Return to the coordinating session')).toContain(
+      '"Unstable tests and review notes" section of the `multi-agent-workflow` skill',
+    );
+    expect(between(read(join(skillsDir, 'verify-and-merge.md')), '## 6. Verification comment and merge', '```bash')).toContain(
+      '(`multi-agent-workflow` skill, "Unstable tests and review notes"), never to individual tickets.',
+    );
+  });
+
+  test('CLAUDE.md step 2.5 keeps its follow-up sentence and adds the collector entry', () => {
+    const claude = between(read(join(root, 'CLAUDE.md')), 'Non-blocking behaviour points of that rejection', '3. **Merge**');
+    expect(claude).toContain(
+      'Non-blocking behaviour points of that rejection become a follow-up ticket: they are not ignored.',
+    );
+    expect(claude).toContain(
+      'That follow-up is an entry in the review-notes collector ticket (`multi-agent-workflow` skill, "Unstable tests and review notes").',
+    );
+    expect(claude).toContain(
+      'An entry marked as a possible real defect is checked by the coordinating session when the pull request is merged; when the defect is confirmed, the entry leaves the collector ticket and gets its own ticket.',
+    );
+    expect(workflowSkill()).toContain(
+      'non-blocking behaviour points become a follow-up ticket. That follow-up is an entry in the review-notes collector ticket ("Unstable tests and review notes" below).',
+    );
+  });
+});
+
+describe('UX scan', () => {
+  const skill = workflowSkill();
+  const section = between(skill, '## UX scan', '## Unstable tests and review notes');
+
+  test('the section sits next to "Image batches for visual reviews"', () => {
+    expect(skill.indexOf('## UX scan')).toBeGreaterThan(skill.indexOf('## Image batches for visual reviews'));
+    expect(skill.indexOf('## UX scan')).toBeLessThan(skill.indexOf('## Context of the session that runs the pipeline'));
+  });
+
+  test.each([
+    'A UX scan is incremental: it covers the visual baselines changed since the last scan, plus the showcase stories, in the image batches of the section above.',
+    'It runs when at least 40 distinct baselines have changed since the last scan, or in the pull request that changes more than 40',
+    "(the scan then covers that pull request's baselines, and the counter restarts from its merge commit).",
+    'No full scan while 15 or more tickets opened by scans are open; after that, at most one full scan every 60 merged pull requests.',
+    'At most 10 tickets per scan; further improvements go into one collector ticket, not dropped.',
+    'Tickets opened by a scan carry the label `ux-scan`, so the count is `gh issue list --label ux-scan --state open`.',
+    'The commit of the last scan is kept in the internal pipeline record.',
+    'These figures are initial values, re-checked at the next periodic flow review.',
+  ])('the skill states: %s', (fragment) => {
+    expect(section).toContain(fragment);
+  });
+
+  test('"Measures under watch" lists the UX scan and the unstable-test threshold, each with its previous text', () => {
+    const watch = between(skill, 'Measures under watch, each with its previous text:', '### First-pass rate');
+    expect(watch).toContain(
+      '- the incremental UX scan with its trigger and caps ("UX scan"); previous text: a full UX scan at a fixed cadence of merged pull requests, with no cap on the tickets it opens;',
+    );
+    expect(watch).toContain(
+      '- the threshold for opening a ticket on an unstable test ("Unstable tests and review notes"); previous text: no threshold, a ticket for any unstable test observed;',
+    );
+  });
+});
+
+describe('size bands and test gaps', () => {
+  const skill = workflowSkill();
+  const firstPass = between(skill, '### First-pass rate', '### Size bands and test gaps');
+  const section = between(skill, '### Size bands and test gaps', '## QA before closing');
+
+  test('the subsection comes after "First-pass rate", whose text is unchanged', () => {
+    expect(firstPass).toContain('Goal: the rate rises while escaped defects do not.');
+    expect(section).not.toBe('');
+  });
+
+  test.each([
+    'the first-pass rate per size band of the diff, with the size counted as added plus removed lines, generated files left out, as in `planner.md` step 4: under 150, 150-399, 400-999, 1000 and over;',
+    'the share of first review rejections of a ticket that contain at least one `test gap` point',
+    'Goal: below one in four.',
+    'Two measures, both compared at the next periodic flow review:',
+  ])('the subsection defines: %s', (fragment) => {
+    expect(section).toContain(fragment);
+  });
+
+  test('the subsection has no percentage figure', () => {
+    expect(section).not.toMatch(/\d+(\.\d+)?\s*%/);
+  });
+});
