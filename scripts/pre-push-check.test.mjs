@@ -397,8 +397,8 @@ describe('plan (--dry-run)', () => {
   });
 
   test('a .md named by no test is said in the output', () => {
-    const out = dryRun({ 'docs/x.md': 'x', 'docs/named.md': 'x' });
-    expect(out.lines).toContain('pre-push-check: no scripts test names: docs/x.md');
+    const out = dryRun({ 'docs/x.md': 'x', 'docs/named.md': 'x', 'packages/core/src/__snapshots__/Button.test.tsx.snap': 'x' });
+    expect(out.lines).toContain('pre-push-check: no scripts test names: docs/x.md'); // a snapshot has its owner test
     resultLine(out.stdout);
   });
 
@@ -659,6 +659,27 @@ describe('run', () => {
         }
       })
       .map(Number);
+
+  let leftRunning = null; // the step group the next test expects gone
+  test('a test that ends with its step still running (its script lives until the last test)', async () => {
+    const ctx = fixture(button);
+    const child = spawn(process.execPath, [script, '--base', 'main'], {
+      cwd: ctx.repo,
+      env: ctx.env([{ when: 'eslint', hang: true, ignore: true }]),
+      stdio: 'ignore',
+      detached: true,
+    });
+    groups.add(child);
+    [leftRunning] = await stepPids(ctx);
+    expect(groupAlive(leftRunning)).toBe(true);
+  });
+
+  test('the step a test leaves running is killed after that test', async () => {
+    expect(leftRunning).not.toBeNull();
+    // its script (alive) reaps the killed stub; the stub's own watch would wait for the script to be gone
+    for (let i = 0; i < 40 && groupAlive(leftRunning); i += 1) await new Promise((r) => setTimeout(r, 50));
+    expect(groupAlive(leftRunning), 'the step group of the previous test').toBe(false);
+  });
 
   test('a stub whose script is killed (as the clean-up of this file does) ends with its whole group', async () => {
     const ctx = fixture(button);
