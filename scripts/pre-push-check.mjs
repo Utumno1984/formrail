@@ -242,13 +242,19 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     console.error(`pre-push-check: ${String(error.stderr || error.message).trim()}`);
     return EXIT.USAGE;
   }
+  // One log per checkout, emptied at the start of every run that is not a dry run: the file named on the first line
+  // is always this run's, whatever the result.
+  const logDir = join(env.PRE_PUSH_LOG_DIR ?? join(tmpdir(), 'pre-push-check'), createHash('sha1').update(root).digest('hex').slice(0, 12));
+  const logFile = join(logDir, 'pre-push.log');
+  if (!options.dryRun) {
+    mkdirSync(logDir, { recursive: true });
+    writeFileSync(logFile, '');
+  }
   const end = (line, code) => {
+    if (!options.dryRun) appendFileSync(logFile, `\n${line}\n`);
     console.log(line);
     return code;
   };
-
-  const logDir = join(env.PRE_PUSH_LOG_DIR ?? join(tmpdir(), 'pre-push-check'), createHash('sha1').update(root).digest('hex').slice(0, 12));
-  const logFile = join(logDir, 'pre-push.log');
   const where = options.dryRun ? 'dry run, nothing runs' : `full log in ${logFile}`;
   console.log(`pre-push-check: checks committed work only (${options.base}...HEAD, merge base ${base.slice(0, 12)}); ${where}`);
   if (uncommitted.length > 0) {
@@ -269,10 +275,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
   if (steps.length === 0) return end('PRE-PUSH: NOTHING TO CHECK', EXIT.OK);
   if (options.dryRun) return end(`PRE-PUSH: DRY RUN (${steps.length} steps)`, EXIT.OK);
 
-  mkdirSync(logDir, { recursive: true });
-  writeFileSync(logFile, '');
   const result = await runSteps(steps, root, logFile);
-  appendFileSync(logFile, `\n${result.line}\n`);
   return end(result.line, result.code);
 }
 

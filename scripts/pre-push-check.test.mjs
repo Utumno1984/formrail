@@ -364,6 +364,21 @@ describe('full check required', () => {
     expect(resultLine(out.stdout)).toBe(`PRE-PUSH: FULL CHECK REQUIRED (${file})`);
     expect(out.records).toEqual([]); // nothing ran
     expect(out.steps).toEqual([]);
+    // the log named on the first line holds this run's result
+    const log = out.lines[0].match(/full log in (.+)$/)[1];
+    expect(readFileSync(log, 'utf8')).toBe(`\nPRE-PUSH: FULL CHECK REQUIRED (${file})\n`);
+  });
+
+  test('the log named on the first line is emptied by every run, so a refused run never shows an older run', () => {
+    const ctx = fixture({ 'packages/core/src/Button.tsx': 'x' });
+    const first = runIn(ctx);
+    expect(resultLine(first.stdout)).toBe('PRE-PUSH: GREEN (3 steps)');
+    ctx.write('package.json', '{}');
+    ctx.git('commit', '-q', '-am', 'touch package.json');
+    const second = runIn(ctx);
+    expect(second.lines[0]).toBe(first.lines[0]); // the same log file
+    const log = second.lines[0].match(/full log in (.+)$/)[1];
+    expect(readFileSync(log, 'utf8')).toBe('\nPRE-PUSH: FULL CHECK REQUIRED (package.json)\n');
   });
 
   test('deleting a configuration file requires the full check too', () => {
