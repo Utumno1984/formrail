@@ -385,6 +385,110 @@ test.describe('F3: what covers or cuts the ring', () => {
     await expectFocusRingInside(target);
   });
 
+  // Each style that paints a child as a layer, over the owner's outline (checked in Chromium).
+  for (const style of [
+    'position: relative',
+    'opacity: 0.99',
+    'transform: translateX(0)',
+    'translate: 0px 0px',
+    'scale: 1',
+    'rotate: 0deg',
+    'perspective: 100px',
+    'filter: saturate(1)',
+    'backdrop-filter: blur(1px)',
+    'mix-blend-mode: multiply',
+    'isolation: isolate',
+    'clip-path: inset(0)',
+    'mask-image: linear-gradient(black, black)',
+    'contain: paint',
+    'will-change: transform',
+  ]) {
+    test(`fails: a child with ${style} is a layer over an outline ring`, async ({ page }) => {
+      const target = await mount(
+        page,
+        `<div class="f-row"><button type="button" class="f-btn f-in" data-testid="target" style="padding: 0; width: 120px"><span class="f-inner" style="${style}">Focus me</span></button></div>`,
+        '.f-inner { display: block; width: 100%; height: 34px; line-height: 34px; text-align: center; background: #ffffff; }',
+      );
+      await expect(expectFocusRingInside(target)).rejects.toThrow(/the ring is covered at .* by the owner's descendant <span> "Focus me"$/);
+    });
+  }
+
+  // Each way a transparent element can still paint over the ring: a border, an inset box-shadow, a backdrop filter, what
+  // its ::before draws, an svg. A positioned child of the owner (a neighbour drawing those would be a contact first).
+  for (const [name, css] of [
+    ['a border', '.f-paint { border: 3px solid #ffffff; box-sizing: border-box; }'],
+    ['an inset box-shadow', '.f-paint { box-shadow: inset 0 0 0 4px #ffffff; }'],
+    ['a backdrop filter', '.f-paint { backdrop-filter: blur(2px); }'],
+    ['a ::before strip', ".f-paint::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 20px; background: #ffffff; }"],
+  ] as const) {
+    test(`fails: a transparent positioned child that paints ${name} over the ring`, async ({ page }) => {
+      const target = await mount(
+        page,
+        `<div class="f-row"><button type="button" class="f-btn f-in" data-testid="target" style="position: relative; width: 120px">Focus me<span class="f-paint"></span></button></div>`,
+        `.f-paint { position: absolute; left: -1px; top: -1px; bottom: -1px; width: 60px; } ${css}`,
+      );
+      await expect(expectFocusRingInside(target)).rejects.toThrow(/the ring is covered at .* by the owner's descendant <span>$/);
+      // Without what it paints, the same child covers nothing.
+      await page.addStyleTag({ content: '.f-paint { border: none !important; box-shadow: none !important; backdrop-filter: none !important; } .f-paint::before { content: none !important; }' });
+      await expectFocusRingInside(target);
+    });
+  }
+
+  test('fails: a positioned svg over the ring; passes when the svg is fully transparent (opacity: 0)', async ({ page }) => {
+    const html = (style: string) =>
+      `<div class="f-row"><button type="button" class="f-btn f-in" data-testid="target" style="position: relative; width: 120px">Focus me<svg class="f-icon" style="${style}" viewBox="0 0 20 36"></svg></button></div>`;
+    const css = '.f-icon { position: absolute; left: -1px; top: -1px; width: 20px; height: 36px; }';
+    await expect(expectFocusRingInside(await mount(page, html(''), css))).rejects.toThrow(/the ring is covered at .* by the owner's descendant <svg>$/);
+    await expectFocusRingInside(await mount(page, html('opacity: 0'), css));
+  });
+
+  test('outside the box (allowOutset): a layer covers the ring when it is painted after the owner, not when it is painted before it', async ({ page }) => {
+    const html = (owner: string, before: boolean, z = '') => {
+      const cover = `<span class="f-band" style="${z}"></span>`;
+      return `<div class="f-row" style="position: relative; z-index: 0">${before ? cover : ''}<button type="button" class="f-btn f-out" data-testid="target" style="${owner}">Focus me</button>${before ? '' : cover}</div>`;
+    };
+    const css = `.f-btn.f-out:focus-visible { outline: 2px solid var(--color-rop-focus); outline-offset: 2px; }
+       .f-band { position: absolute; left: 0; right: 0; top: 0; height: 15px; background: #ffffff; }`;
+    // A later layer, and an earlier one over an owner in flow: painted over the outline.
+    await expect(expectFocusRingInside(await mount(page, html('', false), css), { allowOutset: 2 })).rejects.toThrow(/the ring is covered at .* on its top side by <span>$/);
+    await expect(expectFocusRingInside(await mount(page, html('', true), css), { allowOutset: 2 })).rejects.toThrow(/the ring is covered at .* on its top side by <span>$/);
+    // An earlier layer below a positioned owner, and a layer with a negative z-index: painted below the outline.
+    await expectFocusRingInside(await mount(page, html('position: relative', true), css), { allowOutset: 2 });
+    await expectFocusRingInside(await mount(page, html('', false, 'z-index: -1'), css), { allowOutset: 2 });
+  });
+
+  test('passes: a neighbour that reaches over the control but is cut away by a clip-path or contain: paint ancestor', async ({ page }) => {
+    for (const clip of ['clip-path: inset(0)', 'contain: paint']) {
+      const target = await mount(
+        page,
+        `<div class="f-row" style="gap: 0">${button()}<div style="${clip}; margin-left: 2px; width: 80px; display: flex"><button type="button" class="f-btn" style="margin-left: -12px; flex: none">Next</button></div></div>`,
+      );
+      await expectFocusRingInside(target);
+    }
+  });
+
+  test('passes: an inset box-shadow ring is drawn inside the border (a 4px border, a neighbour touching the box)', async ({ page }) => {
+    const target = await mount(
+      page,
+      `<div class="f-row" style="gap: 0">${button('f-thick')}<button type="button" class="f-btn">Next</button></div>`,
+      '.f-btn.f-thick { border-width: 4px; } .f-btn.f-thick:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--color-rop-focus); }',
+    );
+    await expectFocusRingInside(target);
+  });
+
+  test('passes: an inset box-shadow ring under the backdrop tint of an ancestor (its ::before over the whole owner)', async ({ page }) => {
+    await gotoStory(page, 'internal-geometryfixtures--focus-inside-quiet-surroundings');
+    await page.addStyleTag({ content: '[data-testid="target"]:focus-visible { outline: none !important; box-shadow: inset 0 0 0 2px var(--color-rop-focus) !important; }' });
+    await expectFocusRingInside(page.getByTestId('target'));
+  });
+
+  test('passes: an ancestor translated in 3D; fails: one rotated in 3D', async ({ page }) => {
+    await expectFocusRingInside(await mount(page, `<div class="f-row"><div style="transform: translate3d(10px, 4px, 1px)">${button()}</div></div>`));
+    await expect(expectFocusRingInside(await mount(page, `<div class="f-row"><div style="transform: rotateX(20deg)">${button()}</div></div>`))).rejects.toThrow(
+      /its ancestor <div> "Focus me" is scaled or rotated \(transform matrix3d/,
+    );
+  });
+
   test('fails: a 1px divider touching the ring is a contact, however thin', async ({ page }) => {
     const target = await mount(page, `<div class="f-row" style="gap: 0">${button()}<div class="f-divider"></div></div>`, '.f-divider { width: 1px; height: 36px; background: #7b8fa5; }');
     await expect(expectFocusRingInside(target)).rejects.toThrow(/ring 0\.0px from the background of the <div> \(on its right\)/);

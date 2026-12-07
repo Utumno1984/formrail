@@ -669,6 +669,11 @@ test.describe('analyseFocusRing (pure): only what the focus adds is the ring', (
     );
   });
 
+  test('a line already there apart from the new one (deeper, or further out) hides none of it', () => {
+    expect(analyseFocusRing(focusedWith(ring(-6, 2)), focusedWith(ring(-1, 1)))).toMatch(/is 1\.0px wide/);
+    expect(analyseFocusRing(focusedWith(part({ ringSignature: 'out', bands: outlineBands(2, 1) })), focusedWith(ring(-1, 1)))).toMatch(/is 1\.0px wide/);
+  });
+
   test('a line is one colour: two 1px lines of two colours side by side are not a 2px line; two of the same colour are', () => {
     const two = (c1: string, c2: string) => part({ ringSignature: `${c1} ${c2}`, bands: [...insetBands(1, c1, -1), ...insetBands(1, c2, -2)] });
     expect(analyseFocusRing(snapshot(), focusedWith(two(BLUE, 'rgb(255, 255, 255)')))).toMatch(/is 1\.0px wide/);

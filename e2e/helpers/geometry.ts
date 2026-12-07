@@ -883,42 +883,46 @@ function inspectFocusInPage(
       }
       return null;
     };
-    // Painted as a layer: positioned, or with opacity, a transform, a filter... between it and the nearest ancestor it
-    // shares with the owner. Only a layer is painted over an outline (or a pseudo-element ring).
-    const layered = (el: Element): boolean => {
-      for (let e: Element | null = el; e && !e.contains(owner); e = e.parentElement) {
-        const s = getComputedStyle(e);
-        if (
-          s.position !== 'static' ||
-          parseFloat(s.opacity) < 1 ||
-          s.transform !== 'none' ||
-          s.scale !== 'none' ||
-          s.rotate !== 'none' ||
-          s.translate !== 'none' ||
-          s.filter !== 'none' ||
-          s.mixBlendMode !== 'normal' ||
-          s.isolation === 'isolate' ||
-          s.clipPath !== 'none' ||
-          containsPaint(s) ||
-          /transform|opacity|filter/.test(s.willChange)
-        ) {
-          return true;
-        }
-      }
-      return false;
+    // The elements from `from` up to the nearest ancestor it shares with `other` (`from` included, that ancestor not).
+    const chain = (from: Element, other: Element = owner): CSSStyleDeclaration[] => {
+      const out: CSSStyleDeclaration[] = [];
+      for (let e: Element | null = from; e && !e.contains(other); e = e.parentElement) out.push(getComputedStyle(e));
+      return out;
     };
-    // What clips the owner at this point: the owner or the nearest ancestor with a clip-path, `contain: paint` or an
-    // overflow that is not visible.
+    // Painted as a layer (checked in Chromium): positioned, or with opacity, a transform, a filter, a blend, an isolation,
+    // a clip-path, a mask or paint containment, on that chain. Only a layer is painted over an outline or a
+    // pseudo-element ring; an element in flow is painted below them.
+    const isLayer = (s: CSSStyleDeclaration): boolean =>
+      s.position !== 'static' ||
+      parseFloat(s.opacity) < 1 ||
+      s.transform !== 'none' ||
+      s.scale !== 'none' ||
+      s.rotate !== 'none' ||
+      s.translate !== 'none' ||
+      s.perspective !== 'none' ||
+      s.filter !== 'none' ||
+      (s.backdropFilter !== undefined && s.backdropFilter !== 'none') ||
+      s.mixBlendMode !== 'normal' ||
+      s.isolation === 'isolate' ||
+      s.clipPath !== 'none' ||
+      (s.maskImage !== undefined && s.maskImage !== 'none') ||
+      containsPaint(s) ||
+      /transform|opacity|filter|perspective/.test(s.willChange);
+    const layered = (el: Element): boolean => chain(el).some(isLayer);
+    // Outside the owner's box the owner is not hit, so the hit order says nothing about the ring: a layer is painted over
+    // an outline there unless a z-index on its chain is negative, or the owner's side is a layer too and comes later in
+    // the document (checked in Chromium).
+    const paintedAfter = (el: Element): boolean =>
+      !chain(el).some((s) => s.zIndex.startsWith('-')) &&
+      (!chain(owner, el).some(isLayer) || (owner.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+    // What clips the owner at this point: a clip-path on it or an ancestor; else an ancestor's overflow or containment.
     const clipper = (x: number, y: number): string => {
       for (let e: Element | null = owner; e && e !== document.documentElement; e = e.parentElement) {
         const s = getComputedStyle(e);
-        const r = boxOf(e.getBoundingClientRect());
-        if (s.clipPath !== 'none' && !(clipPathRect(e, s) && inside(clipPathRect(e, s)!, x, y))) return `the clip-path ${s.clipPath} of ${e === owner ? 'the owner' : `the ancestor ${nameOf(e)}`}`;
-        if (e !== owner && (containsPaint(s) || s.overflowX !== 'visible' || s.overflowY !== 'visible') && !inside(r, x, y)) {
-          return `${containsPaint(s) ? `contain: ${s.contain}` : `overflow ${s.overflowX}/${s.overflowY}`} on the ancestor ${nameOf(e)}`;
-        }
+        const rect = clipPathRect(e, s);
+        if (s.clipPath !== 'none' && !(rect && inside(rect, x, y))) return `the clip-path ${s.clipPath} of ${e === owner ? 'the owner' : `the ancestor ${nameOf(e)}`}`;
       }
-      return 'an ancestor';
+      return 'an ancestor (overflow, contain or clip-path)';
     };
     // Hit testing skips `pointer-events: none`; a cover is a cover whatever its pointer events.
     const style = document.createElement('style');
@@ -932,7 +936,10 @@ function inspectFocusInPage(
         if (s.inside && stop < 0) return `the ring is cut at ${at(s)}: the owner is not drawn there (clipped by ${clipper(s.x, s.y)})`;
         for (const e of stack.slice(0, stop < 0 ? stack.length : stop)) {
           const paint = paintAt(e, s.x, s.y);
-          if (paint === null || (paint === 'box' && s.paint === 'layer' && !layered(e))) continue;
+          if (paint === null) continue;
+          const layer = paint === 'layer' || layered(e);
+          if (s.paint === 'layer' && !layer) continue;
+          if (!s.inside && !(layer && paintedAfter(e))) continue;
           return `the ring is covered at ${at(s)} by ${e === target || owner.contains(e) ? 'the owner\'s descendant ' : ''}${nameOf(e)}`;
         }
       }
@@ -1311,7 +1318,11 @@ export async function focusAsKeyboardUser(target: Locator, helper: string): Prom
  *     (`document.elementsFromPoint`, pointer events forced on): the owner must be there (else a clip-path, an overflow
  *     or `contain: paint` cuts it), and nothing above it may paint there (a sibling, a sticky column, an overlay, a
  *     positioned child). An outline or a pseudo-element ring is only covered by what is painted as a layer (positioned,
- *     with opacity or a transform...); a box-shadow ring by anything that paints over the owner's background.
+ *     with opacity, a transform, a filter, a blend, an isolation, a clip-path, a mask or paint containment); a box-shadow
+ *     ring by anything that paints over the owner's background. Outside the box (`allowOutset`) the owner is not hit:
+ *     a layer covers the ring there unless a z-index on its side is negative, or the owner's side is a layer that comes
+ *     later in the document. A layer of an ancestor that encloses the whole owner is a backdrop (a tint), not a cover;
+ *     an in-flow pseudo-element is not measured;
  * Sizes are compared with `FOCUS_RING_TOLERANCE` (0.5px). Motion is frozen while measuring; positions are physical,
  * so in RTL the clearance is measured on the mirrored side. A pseudo-element ring is measured when it is absolutely
  * positioned on a positioned owner (a region ring on a non-scrolling wrapper). The target is left focused.
