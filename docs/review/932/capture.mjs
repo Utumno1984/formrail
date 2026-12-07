@@ -4,6 +4,7 @@
 // Per viewport (375 px at ratio 3, 1280 px at ratio 1) and per colour option: the full page, every stroke x surface
 // composition at rest, the controls zone with a REAL pointer hover (secondary button, icon-only button, unchecked
 // pill), the calendar days, and metrics.json (computed colours, widths, weights, outer sizes, label stems).
+/* global document, window, getComputedStyle -- used inside page.evaluate callbacks (browser context) */
 import { chromium } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
