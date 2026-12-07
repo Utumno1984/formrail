@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectFocusRingInside } from './helpers/geometry';
+import { describeElement, expectFocusRingInside } from './helpers/geometry';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
 // Further negative and positive cases of `expectFocusRingInside` (#864), on top of the fixtures of
@@ -258,6 +258,23 @@ test.describe('expectFocusRingInside: a scroll is not a layout shift', () => {
   });
 });
 
+test.describe('expectFocusRingInside: a container that scrolls on focus', () => {
+  test('passes: a container that scrolls both ways on focus, with a sticky header in it, moves nothing', async ({ page }) => {
+    const target = await mount(
+      page,
+      `${RING_INSIDE}<div id="q-box" style="width: 300px; height: 160px; overflow: auto; padding: 16px; font: 14px/20px sans-serif">
+         <div style="position: sticky; top: 0; left: 0; width: 200px; background: #eef2f6">Sticky header</div>
+         <div style="width: 600px; height: 200px"></div>
+         <input data-testid="target" aria-label="Late" style="${FIELD}; display: block; margin-left: 120px" />
+         <div style="width: 600px; height: 200px"></div>
+       </div>`,
+    );
+    await target.evaluate((el) => el.addEventListener('focus', () => document.querySelector('#q-box')!.scrollBy(30, 30)));
+    await expectFocusRingInside(target);
+    expect(await page.locator('#q-box').evaluate((el) => [el.scrollLeft > 0, el.scrollTop > 0])).toEqual([true, true]);
+  });
+});
+
 test.describe('expectFocusRingInside: the messages', () => {
   test('fails: an owner outside the viewport is named as such, not as clipped', async ({ page }) => {
     const target = await mount(page, `${RING_INSIDE}<input data-testid="target" aria-label="Far" style="${FIELD}; position: fixed; top: 900px; left: 20px" />`);
@@ -291,6 +308,28 @@ test.describe('expectFocusRingInside: the messages', () => {
     const target = await mount(page, next('data-q="plain"'));
     const at = (await page.locator('[data-q="plain"]').boundingBox())!;
     await expect(expectFocusRingInside(target)).rejects.toThrow(`ring 0.0px from <input at (${Math.round(at.x)}, ${Math.round(at.y)})> (on its right)`);
+  });
+
+  test('an input with a test id or an aria-label is named by them alone', async ({ page }) => {
+    const next = (attrs: string) =>
+      `${RING_INSIDE}<div style="padding: 16px; display: flex"><input data-testid="target" aria-label="Street" style="${FIELD}" /><input name="city" ${attrs} style="${FIELD}" /></div>`;
+    await expect(expectFocusRingInside(await mount(page, next('data-testid="city"')))).rejects.toThrow('ring 0.0px from <input data-testid="city"> (on its right)');
+    await expect(expectFocusRingInside(await mount(page, next('aria-label="Town"')))).rejects.toThrow('ring 0.0px from <input aria-label="Town"> (on its right)');
+  });
+
+  test('describeElement (the owner in the pixel helper) names the same way', async ({ page }) => {
+    await mount(
+      page,
+      `<div style="padding: 16px"><button type="button" id="q-b"><span>Save</span><span>draft</span></button><input id="q-n" name="city" /><label for="q-l">City</label><input id="q-l" /><input id="q-p" /><textarea id="q-t" aria-label="Notes"></textarea><select id="q-s" data-testid="sel"></select></div>`,
+    );
+    const name = (id: string) => page.locator(`#${id}`).evaluate(describeElement);
+    expect(await name('q-b')).toBe('<button> "Save draft"');
+    expect(await name('q-n')).toBe('<input name="city">');
+    expect(await name('q-l')).toBe('<input labelled "City">');
+    const at = (await page.locator('#q-p').boundingBox())!;
+    expect(await name('q-p')).toBe(`<input at (${Math.round(at.x)}, ${Math.round(at.y)})>`);
+    expect(await name('q-t')).toBe('<textarea aria-label="Notes">');
+    expect(await name('q-s')).toBe('<select data-testid="sel">');
   });
 
   test('the text of an element is read with its text nodes apart', async ({ page }) => {

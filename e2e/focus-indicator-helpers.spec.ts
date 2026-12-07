@@ -907,6 +907,10 @@ test.describe('analyseFocusLayout (pure): what appears, disappears or moves on f
     expect(analyseFocusLayout(withLayout([s0, other0]), withLayout([{ ...s0, scroll: { x: 0, y: 40 } }, other1]))).toBeNull();
     expect(analyseFocusLayout(withLayout([s0, other0]), withLayout([{ ...s0, box: box(0, 0, 100, 30), scroll: { x: 0, y: 40 } }, other1]))).toMatch(/^focusing moved Header by 50\.0px/);
     expect(analyseFocusLayout(withLayout([s0, other0]), withLayout([{ ...s0, box: box(0, 4, 100, 24) }, other0]))).toMatch(/^focusing moved Header by 4\.0px/);
+    // A sideways scroll counts as a scroll too.
+    const side0 = entry(1, box(300, 0, 320, 20), { what: 'Other', scroll: { x: 0, y: 0 } });
+    const side1 = entry(1, box(260, 0, 280, 20), { what: 'Other', scroll: { x: 40, y: 0 } });
+    expect(analyseFocusLayout(withLayout([s0, side0]), withLayout([{ ...s0, scroll: { x: 40, y: 0 } }, side1]))).toBeNull();
     // Not sticky: staying put while the page scrolls is a move.
     expect(analyseFocusLayout(withLayout([{ ...s0, sticky: false }, other0]), withLayout([{ ...s0, sticky: false, scroll: { x: 0, y: 40 } }, other1]))).toMatch(/^focusing moved Header by 40\.0px/);
   });
