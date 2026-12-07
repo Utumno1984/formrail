@@ -56,5 +56,6 @@
 /* Same for the filter bar (a `filter` word, a `table` prop); its classes are in list-report-filter-bar-styles.ts. */
 @source not '../list-report/ListReportFilterBar.tsx';
 /* The theme token manifest (#994): token names and tier data, no class names. Words such as `shadow` and
-   `ring` would be read as utilities and add their `@property --tw-*` rules to the global layer. */
-@source not '../theme';
+   `ring` would be read as utilities and add their `@property --tw-*` rules to the global layer. Only the
+   `.ts` files are excluded: a styled `.tsx` added to that folder is still scanned. */
+@source not '../theme/*.ts';

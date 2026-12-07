@@ -154,6 +154,32 @@ describe('theme token manifest', () => {
     );
   });
 
+  it('the contrast and ordering constraints of the primary parameters are the agreed ones', () => {
+    const constraints = Object.fromEntries(
+      THEME_MANIFEST.filter((entry) => entry.tier === 'primary').map((entry) => [
+        entry.key,
+        entry.constraints.filter((constraint) => constraint.kind !== 'range'),
+      ]),
+    );
+    const on = (target: string, min: number) => ({ kind: 'contrast', on: target, min });
+    expect(constraints).toEqual({
+      'color.primary': [on('color.surface', 3)],
+      'color.primary-contrast': [on('color.primary', 4.5)],
+      'color.focus': [on('color.surface', 3), on('color.surface-subtle', 3), on('color.primary-subtle', 3)],
+      'color.surface': [],
+      'color.surface-subtle': [],
+      'color.text': [on('color.surface', 4.5), on('color.surface-subtle', 4.5)],
+      'color.text-muted': [on('color.surface', 4.5), on('color.surface-subtle', 4.5)],
+      'color.border': [on('color.surface', 3)],
+      'color.border-subtle': [{ kind: 'order', relation: 'lighter-than', than: 'color.border' }],
+      'color.info': [on('color.surface', 4.5)],
+      'color.success': [on('color.surface', 4.5)],
+      'color.warning': [on('color.surface', 4.5)],
+      'color.error': [on('color.surface', 4.5)],
+      'font.sans': [],
+    });
+  });
+
   describe('coverage: negative proofs', () => {
     const BASE_CSS = `@theme static {
       --color-rop-surface: #ffffff;
@@ -183,6 +209,16 @@ describe('theme token manifest', () => {
         name: 'an entry of theme-tiers.ts the CSS does not declare',
         tiers: { ...BASE_TIERS, 'color.gone': { tier: 'advanced', type: 'color' } },
         expected: ['color.gone is classified in theme-tiers.ts but tokens.css does not declare it'],
+      },
+      {
+        name: 'a primary colour of theme-tiers.ts the CSS does not declare (a renamed token)',
+        tiers: { ...BASE_TIERS, 'color.divider': { tier: 'primary', type: 'color', constraints: [{ kind: 'order', relation: 'lighter-than', than: 'color.surface' }] } },
+        expected: ['color.divider is classified in theme-tiers.ts but tokens.css does not declare it'],
+      },
+      {
+        name: 'a range on an entry the CSS does not declare',
+        tiers: { ...BASE_TIERS, 'text.gone': { tier: 'advanced', type: 'length', constraints: [{ kind: 'range', min: 1, max: 2, unit: 'px' }] } },
+        expected: ['text.gone is classified in theme-tiers.ts but tokens.css does not declare it'],
       },
       {
         name: 'a primary colour in no constraint',
@@ -291,6 +327,8 @@ describe('theme token manifest', () => {
     it.each([
       { name: 'a fresh file', committed: fresh, expected: [] },
       { name: 'a changed default', committed: [{ ...fresh[0]!, default: '#222222' }, fresh[1]!], expected: ['--color-rop-a'] },
+      { name: 'a changed key', committed: [{ ...fresh[0]!, key: 'color.zzz' }, fresh[1]!], expected: ['--color-rop-a'] },
+      { name: 'a changed group', committed: [{ ...fresh[0]!, group: 'zzz' }, fresh[1]!], expected: ['--color-rop-a'] },
       { name: 'a changed formula', committed: [fresh[0]!, { ...fresh[1]!, derivedFrom: 'var(--color-rop-c)' }], expected: ['--color-rop-b'] },
       { name: 'a token that became derived', committed: [fresh[0]!, { ...fresh[1]!, derivedFrom: undefined }], expected: ['--color-rop-b'] },
       { name: 'a token added to tokens.css', committed: [fresh[0]!], expected: ['--color-rop-b'] },
