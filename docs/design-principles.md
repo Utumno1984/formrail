@@ -481,7 +481,9 @@ is also what WCAG asks for in 2.1.1 Keyboard, 2.4.7 Focus Visible and 2.4.11 Foc
   `internal/focus-ring.ts`; a literal ring, the primary in an outline and a bare `outline: none` are stopped by a static
   guard.
 - **Measures per family.** Light controls, items and regions: line inside, offset -2px. Filled controls: white line
-  (`--color-rop-primary-contrast`) at offset -4px (-3px on the extra-small size), clear of the fill. A trigger whose
+  (`--color-rop-primary-contrast`) at offset -4px (-3px on the extra-small size), clear of the fill. Transparent and
+  icon-only buttons: a line in the colour of their content (`currentColor`), offset -2px, so it follows their label or
+  icon. A trigger whose
   selection indicator is a 2px bottom border: offset -4px. An invalid field keeps its red line, which thickens from
   1px to 2px on focus (AA by design: 2.4.7 and the 3:1 of 1.4.11 hold on the changed area; 2.4.13 Focus Appearance is not
   targeted). A choice control without a label outside a table cell (a bare checkbox, switch or radio) may keep the line
@@ -527,7 +529,7 @@ style after a tap, because media queries describe the primary input only (see th
 ### Already implemented in
 
 - [`packages/core/src/internal/focus-ring.ts`](../packages/core/src/internal/focus-ring.ts): `FOCUS_RING_INSET`,
-  `FOCUS_RING_INSET_ERROR`, `FOCUS_RING_FILLED`, `FOCUS_RING_FILLED_XS`, `FOCUS_RING_INSET_DEEP`, `FOCUS_RING_OUTSET` and `FOCUS_RING_OUTSET_WITHIN`, one
+  `FOCUS_RING_INSET_ERROR`, `FOCUS_RING_FILLED`, `FOCUS_RING_FILLED_XS`, `FOCUS_RING_CONTENT`, `FOCUS_RING_INSET_DEEP`, `FOCUS_RING_OUTSET` and `FOCUS_RING_OUTSET_WITHIN`, one
   full-literal constant per variant, each with `Highlight` in forced-colors; the `--color-rop-focus` token is in
   [`tokens.css`](../packages/core/src/styles/tokens.css). Guarded by
   [`focus-ring.guard.test.ts`](../packages/core/src/internal/focus-ring.guard.test.ts) and `scripts/pro-style-guard.mjs`.
