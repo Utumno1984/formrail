@@ -109,6 +109,7 @@ describe('heavy steps go through scripts/heavy.sh', () => {
     ['only the forbidding sentence', `Do not run ${FORBIDDEN} directly.`, ['missing the prescribed command']],
     ['the form prescribed instead of forbidden', `Run ${PRESCRIBED}. Run ${FORBIDDEN} now.`, ['the direct form is not forbidden']],
     ['a forbidding sentence that does not start with "Do not run"', `Run ${PRESCRIBED}. You may not run ${FORBIDDEN}.`, ['the direct form is not forbidden']],
+    ['"Do not run" in the middle of a sentence', `Run ${PRESCRIBED}. Then say Do not run ${FORBIDDEN}.`, ['the direct form is not forbidden']],
     ['no mention at all', 'Run the checks.', ['missing the prescribed command']],
   ])('queue rule check: %s', (_label, text, expected) => {
     expect(queueRuleProblems(text)).toEqual(expected);
@@ -1402,6 +1403,7 @@ describe('skill layout', () => {
     ['description missing', [{ path: 'x/SKILL.md', content: '---\nname: x\n---\n' }], 1],
     ['description over the cap', [skillEntry('x', { description: 'a'.repeat(DESCRIPTION_CAP + 1) })], 1],
     ['description exactly at the cap', [skillEntry('x', { description: 'a'.repeat(DESCRIPTION_CAP) })], 0],
+    ['a folder with a file not named SKILL.md', [{ path: 'x/readme.md', content: skillEntry('x').content }], 1],
     ['a nested folder', [{ path: 'x/y/SKILL.md', content: skillEntry('x').content }], 1],
   ])('skill layout check: %s', (_label, entries, count) => {
     expect(skillLayoutProblems(entries)).toHaveLength(count);
