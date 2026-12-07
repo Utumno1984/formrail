@@ -350,13 +350,19 @@ export interface FocusLayoutEntry {
   scroll?: { x: number; y: number };
   /**
    * How far its scrollport is scrolled: on each axis, its nearest ancestor that is a scroll container on that axis
-   * (overflow other than `visible` and `clip`), else the page (the body and the root are the page). A sticky element
-   * sticks there only. Absent: the same as `scroll`.
+   * (overflow other than `visible` and `clip`), else the page. The root is always the page; the body is the page too,
+   * unless it scrolls itself (the root's overflow is not `visible`, so the body's is not given to the viewport): then
+   * its own scroll counts. A sticky element sticks there only. Absent: the same as `scroll`.
    */
   scrollport?: { x: number; y: number };
   /**
+   * Per axis, the id in `layout` of that scrollport; null for the page and for a body that scrolls itself (neither
+   * moves when something scrolls). Absent: null on both axes.
+   */
+  scrollportId?: { x: number | null; y: number | null };
+  /**
    * `position: sticky` (on focus): a scroll of its scrollport moves it by less than that scroll, so a translation
-   * between 0 and that scroll, net of the scroll of all its ancestors, is not a shift.
+   * between 0 and that scroll, net of the scroll of all its ancestors and relative to its scrollport, is not a shift.
    */
   sticky?: boolean;
 }
@@ -668,13 +674,24 @@ export function analyseFocusLayout(unfocused: FocusSnapshot, focused: FocusSnaps
     const pb = after.get(b.parent);
     // Moved together with its parent: the same translation (a resize is its own, even when the parent grows as much).
     const translated = Math.abs(d[0]! - d[2]!) <= T && Math.abs(d[1]! - d[3]!) <= T;
-    // A sticky element stays put while its scrollport scrolls: net of the scroll of all its ancestors, it moves by
-    // between 0 (it scrolled with the scrollport) and the scroll of the scrollport (it stayed stuck), on each axis. More
-    // than that, the other way, or with no scroll of its scrollport (only an ancestor above it, or an unrelated
-    // container, scrolled) is a shift.
+    // A sticky element stays put while its scrollport scrolls: net of the scroll of all its ancestors, and relative to
+    // its scrollport (which moves too when an ancestor between the page and it, a fixed panel or a stuck scroller, does
+    // not follow the page's scroll), it moves by between 0 (it scrolled with the scrollport) and the scroll of the
+    // scrollport (it stayed stuck), on each axis. More than that, the other way, or with no scroll of its scrollport
+    // (only an ancestor above it, or an unrelated container, scrolled) is a shift.
     const portX = (b.scrollport ?? b.scroll ?? zero).x - (a.scrollport ?? a.scroll ?? zero).x;
     const portY = (b.scrollport ?? b.scroll ?? zero).y - (a.scrollport ?? a.scroll ?? zero).y;
-    if (translated && b.sticky && d.every((v, i) => withinScroll(v, i % 2 === 0 ? portX : portY))) continue;
+    // How the scrollport itself moved, net of the scroll of its own ancestors, on the edges of each axis (the page, or
+    // a scrollport not measured in both snapshots, does not move).
+    const portMove = (axis: 'x' | 'y'): number[] => {
+      const id = b.scrollportId?.[axis] ?? null;
+      const portA = id === null ? undefined : before.get(id);
+      const portB = id === null ? undefined : after.get(id);
+      return shown(portA) && shown(portB) ? delta(portA, portB) : [0, 0, 0, 0];
+    };
+    const px = portMove('x');
+    const py = portMove('y');
+    if (translated && b.sticky && d.every((v, i) => (i % 2 === 0 ? withinScroll(v - px[i]!, portX) : withinScroll(v - py[i]!, portY)))) continue;
     if (translated && shown(pa) && shown(pb)) {
       const pd = delta(pa, pb);
       if (d.every((v, i) => Math.abs(v - pd[i]!) <= T)) continue;
@@ -1069,18 +1086,27 @@ function inspectFocusInPage(
     scrolls.set(el, own);
     return own;
   };
-  // The scroll of its scrollport, per axis: the nearest ancestor that scrolls on that axis, else the page.
-  const ports = new Map<Element, { x: number; y: number }>();
-  const portOf = (el: Element): { x: number; y: number } => {
+  // Its scrollport, per axis: the nearest ancestor that scrolls on that axis (its scroll and its id), else the page (its
+  // scroll, id null). The root is the page; so is the body, whose overflow goes to the viewport, unless the root's
+  // overflow is not `visible`: then the body scrolls itself (its own scroll, id null: it is not in the layout and does
+  // not move when something scrolls).
+  type Port = { x: number; y: number; idX: number | null; idY: number | null };
+  const ports = new Map<Element, Port>();
+  const rootCs = getComputedStyle(document.documentElement);
+  const bodyScrolls = rootCs.overflowX !== 'visible' || rootCs.overflowY !== 'visible';
+  const portOf = (el: Element): Port => {
     const known = ports.get(el);
     if (known) return known;
     const p = el.parentElement;
-    let port = { x: window.scrollX, y: window.scrollY };
-    if (p && p !== document.body && p !== document.documentElement) {
+    let port: Port = { x: window.scrollX, y: window.scrollY, idX: null, idY: null };
+    if (p && p !== document.documentElement && (p !== document.body || bodyScrolls)) {
       const pcs = getComputedStyle(p);
       const scrollsOn = (overflow: string) => overflow !== 'visible' && overflow !== 'clip';
       const up = portOf(p);
-      port = { x: scrollsOn(pcs.overflowX) ? p.scrollLeft : up.x, y: scrollsOn(pcs.overflowY) ? p.scrollTop : up.y };
+      const id = p === document.body ? null : (registry.ids.get(p) ?? null);
+      const onX = scrollsOn(pcs.overflowX);
+      const onY = scrollsOn(pcs.overflowY);
+      port = { x: onX ? p.scrollLeft : up.x, y: onY ? p.scrollTop : up.y, idX: onX ? id : up.idX, idY: onY ? id : up.idY };
     }
     ports.set(el, port);
     return port;
@@ -1096,7 +1122,8 @@ function inspectFocusInPage(
       box: rendered ? boxOf(el.getBoundingClientRect()) : null,
       flow: rendered && position !== 'absolute' && position !== 'fixed',
       scroll: rendered ? scrollOf(el) : { x: 0, y: 0 },
-      scrollport: rendered ? portOf(el) : { x: 0, y: 0 },
+      scrollport: rendered ? { x: portOf(el).x, y: portOf(el).y } : { x: 0, y: 0 },
+      scrollportId: rendered ? { x: portOf(el).idX, y: portOf(el).idY } : { x: null, y: null },
       sticky: position === 'sticky',
     };
   });
@@ -1458,7 +1485,12 @@ export async function focusAsKeyboardUser(target: Locator, helper: string): Prom
  * - text that moves on focus without any element box changing (a text node reflowing inside an unchanged box) is not
  *   a layout shift for the helper;
  * - a sticky element that jumps on focus in the same direction as the scroll of its scrollport (its nearest scrolling
- *   ancestor, or the page), by less than that scroll, passes: it cannot be told from one that stuck part of the way;
+ *   ancestor, or the page), by less than that scroll, passes: it cannot be told from one that stuck part of the way.
+ *   The window is relative to the scrollport: net of the scroll of all its ancestors, the sticky element may move by
+ *   how far the scrollport itself moved plus between 0 and the scroll of the scrollport (a scroller in a fixed panel, or
+ *   in a stuck sticky scroller, does not follow the page's scroll, so that scroll exempts nothing);
+ * - the scrollport is found by climbing `parentElement`, not the chain of containing blocks: an absolutely positioned
+ *   ancestor that escapes a scroller (its containing block is outside it) is still taken to scroll with it;
  * - what is inside the owner (its text, an icon) is never an obstacle: an icon in a button without padding, covered
  *   by a line drawn 2px inside the edge, passes.
  */
