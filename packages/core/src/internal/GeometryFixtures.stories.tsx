@@ -442,6 +442,29 @@ const focusInsideCss = `
   .fi-sticky-scroller { overflow: auto; width: max-content; background: #ffffff; }
   .fi-sticky-scroller td { padding: 4px 12px; font: 14px/1 sans-serif; }
   .fi-sticky-scroller td.fi-sticky { position: sticky; right: 0; padding: 4px 4px 4px 0; border-left: 1px solid #7b8fa5; background: #ffffff; }
+  .fi-sticky-scroller td.fi-sticky-before { position: sticky; right: 0; padding: 4px 4px 4px 1px; background: #ffffff; }
+  .fi-sticky-before::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: #7b8fa5; }
+  .fi-sticky-scroller td.fi-sticky-shadow { position: sticky; right: 0; padding: 4px 4px 4px 1px; background: #ffffff; box-shadow: inset 1px 0 0 #7b8fa5; }
+  .fi-thin:focus-visible { outline: 1px solid var(--color-rop-focus); outline-offset: -2px; }
+  .fi-square { border-radius: 0; }
+  .fi-two-sides:focus-visible { outline: none; box-shadow: inset 0 2px 0 var(--color-rop-focus), inset 0 -2px 0 var(--color-rop-focus); }
+  .fi-three-sides:focus-visible {
+    outline: none;
+    box-shadow: inset 0 2px 0 var(--color-rop-focus), inset 2px 0 0 var(--color-rop-focus), inset -2px 0 0 var(--color-rop-focus);
+  }
+  .fi-cover { position: relative; display: inline-flex; }
+  .fi-cover > span { position: absolute; top: -1px; bottom: -1px; width: 5px; background: #ffffff; }
+  .fi-contour { box-sizing: border-box; width: 60px; height: 36px; box-shadow: 0 0 0 1px #7b8fa5; }
+  .fi-btn.fi-contour-btn { width: auto; border: none; box-shadow: 0 0 0 1px #7b8fa5; }
+  .fi-separator { position: relative; width: 40px; height: 36px; }
+  .fi-separator::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: #7b8fa5; }
+  .fi-quiet { position: relative; padding: 16px; background: #ffffff; }
+  .fi-quiet::before { content: ''; position: absolute; inset: 0; background: rgb(10 110 209 / 0.04); pointer-events: none; }
+  .fi-quiet::after { content: ''; display: block; height: 2px; margin-top: 16px; background: #7b8fa5; }
+  .fi-quiet .fi-row { padding: 0; background: transparent; }
+  .fi-elevated { box-sizing: border-box; width: 60px; height: 36px; border-radius: 8px; background: #ffffff; box-shadow: 0 2px 8px rgb(0 0 0 / 0.25); }
+  .fi-same-strip { position: relative; width: 40px; height: 36px; }
+  .fi-same-strip::before { content: ''; position: absolute; right: 0; top: 0; bottom: 0; width: 2px; background: #ffffff; }
 `;
 
 function FocusFixture({ children }: { children: ReactNode }) {
@@ -785,6 +808,165 @@ export const FocusContrastRingAndHighlight: Story = {
         <button type="button" className="fi-btn fi-in fi-ring-highlight" data-testid="target">
           Focus me
         </button>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+// Fixtures of the second set of checks (#864): the width of the line, every side of the ring in the pixels, and the
+// lines drawn by box-shadows and pseudo-elements around the ring.
+
+/** A 1px focus line at -2px over a 1px grey border: inside the box, but not the 2px line of principle 6. Fails the geometry. */
+export const FocusInsideThinRing: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row">
+        <button type="button" className="fi-btn fi-thin" data-testid="target">
+          Focus me
+        </button>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** A 2px line at the top and the bottom only (inset box-shadows, square corners): no line on the left and the right. Fails both helpers. */
+export const FocusContrastTwoSides: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row">
+        <button type="button" className="fi-btn fi-square fi-two-sides" data-testid="target">
+          Focus me
+        </button>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** A 2px line on three sides (inset box-shadows, square corners): no line at the bottom. Fails both helpers. */
+export const FocusContrastThreeSides: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row">
+        <button type="button" className="fi-btn fi-square fi-three-sides" data-testid="target">
+          Focus me
+        </button>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/**
+ * A -2px ring whose left and right sides are painted over by two white strips placed 4px into the box (positioned
+ * siblings, painted after the button): enough pixels for the perimeter, but two sides open. Fails the pixel check.
+ */
+export const FocusContrastSidesPaintedOver: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row">
+        <span className="fi-cover">
+          <button type="button" className="fi-btn fi-in" style={{ width: 200 }} data-testid="target">
+            Focus me
+          </button>
+          <span style={{ left: -1 }} />
+          <span style={{ right: -1 }} />
+        </span>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** A -2px ring next to a box whose contour is a 1px box-shadow (`0 0 0 1px`), with no gap: the shadow overlaps the ring. Fails. */
+export const FocusInsideShadowContourNeighbour: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row" style={{ gap: 0 }}>
+        <button type="button" className="fi-btn fi-in" data-testid="target">
+          Focus me
+        </button>
+        <div className="fi-contour" />
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** A -2px ring 1px from a button whose contour is a 1px box-shadow: the box keeps 1px, the shadow line 0px. Fails. */
+export const FocusInsideShadowContourButton: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row" style={{ gap: 1 }}>
+        <button type="button" className="fi-btn fi-in" data-testid="target">
+          Focus me
+        </button>
+        <button type="button" className="fi-btn fi-contour-btn">
+          Neighbour
+        </button>
+      </div>
+    </FocusFixture>
+  ),
+};
+
+/** A -2px ring flush with a separator drawn by the `::before` of the next element (absolutely positioned, 1px wide). Fails. */
+export const FocusInsideSeparatorBefore: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-row" style={{ gap: 0 }}>
+        <button type="button" className="fi-btn fi-in" data-testid="target">
+          Focus me
+        </button>
+        <span className="fi-separator" data-testid="separator" />
+      </div>
+    </FocusFixture>
+  ),
+};
+
+function StickyLineTable({ cell }: { cell: string }) {
+  return (
+    <FocusFixture>
+      <div style={{ padding: 16 }}>
+        <div className="fi-sticky-scroller">
+          <table className="fi-table">
+            <tbody>
+              <tr>
+                <td>Record 1001</td>
+                <td>Approved</td>
+                <td className={cell}>
+                  <button type="button" className="fi-btn fi-in" aria-label="Delete 1001" data-testid="target">
+                    Del
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </FocusFixture>
+  );
+}
+
+/** A sticky cell whose column line is drawn by its own `::before` (as the List Report draws its column shadows); the button sits 0px from it. Fails. */
+export const FocusInsideStickyLineBefore: Story = { render: () => <StickyLineTable cell="fi-sticky-before" /> };
+
+/** A sticky cell whose column line is an inset box-shadow (`inset 1px 0 0`); the button sits 0px from it. Fails. */
+export const FocusInsideStickyLineShadow: Story = { render: () => <StickyLineTable cell="fi-sticky-shadow" /> };
+
+/**
+ * No false contact: an ancestor with a translucent `::before` layer over the whole row (a backdrop, not a line) and an
+ * in-flow `::after` line well below it (it cannot be measured, and is left out), a card with a blurred elevation shadow
+ * 4px away (an elevation fades, it is not a line), and a white strip drawn by a neighbour's `::before` on the white
+ * row, touching the ring (same colour as the backdrop). Passes.
+ */
+export const FocusInsideQuietSurroundings: Story = {
+  render: () => (
+    <FocusFixture>
+      <div className="fi-quiet" data-testid="quiet">
+        <div className="fi-row" style={{ gap: 0 }}>
+          <span className="fi-same-strip" />
+          <button type="button" className="fi-btn fi-in" data-testid="target">
+            Focus me
+          </button>
+          <span style={{ width: 4 }} />
+          <div className="fi-elevated" />
+        </div>
       </div>
     </FocusFixture>
   ),

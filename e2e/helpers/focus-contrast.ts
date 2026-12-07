@@ -1,6 +1,6 @@
 import type { Locator } from '@playwright/test';
 import { contrastRatio } from './colour';
-import { focusAsKeyboardUser, freezeMotion, unfocus } from './geometry';
+import { describeElement, focusAsKeyboardUser, freezeMotion, unfocus } from './geometry';
 
 // Pixel check of a keyboard focus indicator (#864, design principle 6): WCAG 1.4.11 asks the indicator to differ from
 // the unfocused state with a contrast of at least 3:1. The check compares two screenshots of the indicator owner's
@@ -52,6 +52,8 @@ export interface FocusPixelInput {
   owner: PixelBox;
   /** Corner radii of the owner in px (top-left, top-right, bottom-right, bottom-left). */
   radii: readonly [number, number, number, number];
+  /** How the messages name the owner (`<button data-testid="save"> "Save"`); coordinates are always relative to it. */
+  ownerName?: string;
 }
 
 export interface FocusPixelResult {
@@ -73,12 +75,20 @@ export interface FocusPixelResult {
  *   the owner's box uncovered on a side: an underline, an icon that changes colour);
  * - fewer pixels than the ring's perimeter x 1px reach 3:1. The perimeter is that of the contrasting area's bounding
  *   box, as a 1px frame, minus twice each corner radius of the owner: the arcs are anti-aliased and do not count;
+ * - a side of the ring is open: along the straight part of each side of that bounding box (its corners, i.e. the
+ *   owner's radius plus `ANTI_ALIAS_REACH`, left out), every row (left, right) or column (top, bottom) needs a pixel at
+ *   3:1 within `MAX_RING_INSET + 1` px of that edge. A 2px line on two or three sides, or a ring whose sides are
+ *   painted over, has enough pixels for the perimeter but leaves a side open. (A 1px line is the geometry helper's
+ *   to catch: here a 1px border that thickens to 2px also changes a single 1px line.);
  * - a changed pixel below 3:1 is not the anti-aliased edge of the line, i.e. no pixel at 3:1 or more lies within
  *   `ANTI_ALIAS_REACH` pixels of it (in both directions): every pixel that changes is the indicator, and each pair must
  *   reach 3:1 (a background highlight under the ring fails here).
+ * Coordinates in the messages are in px from the top-left corner of the owner's border box; `ownerName` names it.
  */
 export function analyseFocusPixels(input: FocusPixelInput): FocusPixelResult {
-  const { width, height, unfocused, focused, owner, radii } = input;
+  const { width, height, unfocused, focused, owner, radii, ownerName } = input;
+  /** A pixel, in px from the owner's top-left corner. */
+  const at = (x: number, y: number) => `(${Math.round(x - owner.left)}, ${Math.round(y - owner.top)})`;
   const n = width * height;
   if (unfocused.length !== n * 4 || focused.length !== n * 4) {
     throw new Error(`analyseFocusPixels: expected ${n * 4} bytes per capture, got ${unfocused.length} and ${focused.length}`);
@@ -89,6 +99,7 @@ export function analyseFocusPixels(input: FocusPixelInput): FocusPixelResult {
   let changed = 0;
   let contrasting = 0;
   let strongest = 1;
+  let strongestAt = -1;
   let left = width;
   let top = height;
   let right = -1;
@@ -99,7 +110,10 @@ export function analyseFocusPixels(input: FocusPixelInput): FocusPixelResult {
     changed += 1;
     const r = contrastRatio([unfocused[o]!, unfocused[o + 1]!, unfocused[o + 2]!], [focused[o]!, focused[o + 1]!, focused[o + 2]!]);
     ratio[i] = r;
-    strongest = Math.max(strongest, r);
+    if (r > strongest) {
+      strongest = r;
+      strongestAt = i;
+    }
     if (r < FOCUS_CONTRAST_MIN) {
       kind[i] = 1;
       continue;
@@ -113,11 +127,20 @@ export function analyseFocusPixels(input: FocusPixelInput): FocusPixelResult {
     top = Math.min(top, y);
     bottom = Math.max(bottom, y);
   }
-  const result = (error: string | null, required = 0): FocusPixelResult => ({ changed, contrasting, required, strongest, error });
+  const named = ownerName ? ` (owner ${ownerName})` : '';
+  const result = (error: string | null, required = 0): FocusPixelResult => ({
+    changed,
+    contrasting,
+    required,
+    strongest,
+    error: error === null ? null : `${error}${named}`,
+  });
+  const pixelAt = (i: number) => at(i % width, Math.floor(i / width));
+  const span = `the pixels at ${FOCUS_CONTRAST_MIN}:1 span ${at(left, top)} to ${at(right, bottom)}`;
   if (changed === 0) return result('nothing changes in the owner area when it gets the focus');
   if (contrasting === 0) {
     return result(
-      `no pixel changes with a contrast of at least ${FOCUS_CONTRAST_MIN}:1 (${changed} pixels change, the strongest by ${strongest.toFixed(2)}:1)`,
+      `no pixel changes with a contrast of at least ${FOCUS_CONTRAST_MIN}:1 (${changed} pixels change, the strongest by ${strongest.toFixed(2)}:1)${strongestAt >= 0 ? `, at ${pixelAt(strongestAt)} from the owner's top-left corner` : ''}`,
     );
   }
 
@@ -130,7 +153,7 @@ export function analyseFocusPixels(input: FocusPixelInput): FocusPixelResult {
   if (bottom + 1 < owner.bottom - reach) gaps.push(`bottom ${(owner.bottom - bottom - 1).toFixed(1)}px`);
   if (gaps.length > 0) {
     return result(
-      `the pixels that change at ${FOCUS_CONTRAST_MIN}:1 do not go around the owner: they stop short of its edge (${gaps.join(', ')}; at most ${MAX_RING_INSET}px)`,
+      `the pixels that change at ${FOCUS_CONTRAST_MIN}:1 do not go around the owner: they stop short of its edge (${gaps.join(', ')}; at most ${MAX_RING_INSET}px); ${span}, from the owner's top-left corner`,
     );
   }
 
@@ -140,7 +163,43 @@ export function analyseFocusPixels(input: FocusPixelInput): FocusPixelResult {
   const required = Math.max(0, Math.floor(2 * (boxWidth + boxHeight) - 4 - 2 * corners));
   if (contrasting < required) {
     return result(
-      `only ${contrasting} pixels change with a contrast of at least ${FOCUS_CONTRAST_MIN}:1, fewer than the ring's perimeter x 1px (${required}, corner arcs excluded)`,
+      `only ${contrasting} pixels change with a contrast of at least ${FOCUS_CONTRAST_MIN}:1, fewer than the ring's perimeter x 1px (${required}, corner arcs excluded); ${span}, from the owner's top-left corner`,
+      required,
+    );
+  }
+
+  // Every side carries the line along its straight part: a row (left, right) or a column (top, bottom) of the
+  // contrasting area's bounding box with no 3:1 pixel within `reach` px of that edge is open. The corners (the owner's
+  // radius, clamped as above, plus ANTI_ALIAS_REACH) are left out.
+  const clampRadius = (r: number) => Math.min(Math.max(r, 0), boxWidth / 2, boxHeight / 2);
+  const [rtl, rtr, rbr, rbl] = radii.map(clampRadius) as [number, number, number, number];
+  const hit = (x0: number, x1: number, y0: number, y1: number): boolean => {
+    for (let y = Math.max(y0, 0); y <= Math.min(y1, height - 1); y++) {
+      for (let x = Math.max(x0, 0); x <= Math.min(x1, width - 1); x++) if (kind[y * width + x] === 2) return true;
+    }
+    return false;
+  };
+  const sides: [string, number, number, (k: number) => boolean, (k: number) => string][] = [
+    // [side, first, last, covered(k), where(k)] with k the row (left, right) or the column (top, bottom).
+    ['left', Math.ceil(top + rtl + ANTI_ALIAS_REACH), Math.floor(bottom + 1 - rbl - ANTI_ALIAS_REACH) - 1, (y) => hit(left, left + reach, y, y), (y) => at(left, y)],
+    ['right', Math.ceil(top + rtr + ANTI_ALIAS_REACH), Math.floor(bottom + 1 - rbr - ANTI_ALIAS_REACH) - 1, (y) => hit(right - reach, right, y, y), (y) => at(right, y)],
+    ['top', Math.ceil(left + rtl + ANTI_ALIAS_REACH), Math.floor(right + 1 - rtr - ANTI_ALIAS_REACH) - 1, (x) => hit(x, x, top, top + reach), (x) => at(x, top)],
+    ['bottom', Math.ceil(left + rbl + ANTI_ALIAS_REACH), Math.floor(right + 1 - rbr - ANTI_ALIAS_REACH) - 1, (x) => hit(x, x, bottom - reach, bottom), (x) => at(x, bottom)],
+  ];
+  const open: string[] = [];
+  for (const [side, first, last, covered, where] of sides) {
+    let missing = 0;
+    let firstGap = -1;
+    for (let k = first; k <= last; k++) {
+      if (covered(k)) continue;
+      missing += 1;
+      if (firstGap < 0) firstGap = k;
+    }
+    if (missing > 0) open.push(`${side}: ${missing} of ${last - first + 1}px with none, the first at ${where(firstGap)}`);
+  }
+  if (open.length > 0) {
+    return result(
+      `the pixels that change at ${FOCUS_CONTRAST_MIN}:1 leave a side of the ring open, with no 3:1 pixel within ${reach}px of its edge (${open.join('; ')}): the line must run along every side; ${span}, from the owner's top-left corner`,
       required,
     );
   }
@@ -166,12 +225,12 @@ export function analyseFocusPixels(input: FocusPixelInput): FocusPixelResult {
     stray += 1;
     if (ratio[i]! < weakest) {
       weakest = ratio[i]!;
-      weakestAt = `(${x}, ${y})`;
+      weakestAt = at(x, y);
     }
   }
   if (stray > 0) {
     return result(
-      `${stray} changed pixels have a contrast below ${FOCUS_CONTRAST_MIN}:1 and are not the anti-aliased edge of the line (the weakest, ${weakest.toFixed(2)}:1, at ${weakestAt}): every pixel that changes on focus is the indicator`,
+      `${stray} changed pixels have a contrast below ${FOCUS_CONTRAST_MIN}:1 and are not the anti-aliased edge of the line (the weakest, ${weakest.toFixed(2)}:1, at ${weakestAt}): every pixel that changes on focus is the indicator; coordinates from the owner's top-left corner`,
       required,
     );
   }
@@ -233,6 +292,7 @@ export async function expectFocusContrastChange(target: Locator, { owner }: Focu
     if (unfocused.width !== focused.width || unfocused.height !== focused.height) {
       throw new Error(`expectFocusContrastChange: the two captures differ in size (${unfocused.width}x${unfocused.height}, ${focused.width}x${focused.height})`);
     }
+    const ownerName = await ownerLocator.evaluate(describeElement);
     const w = box.right - box.left;
     const h = box.bottom - box.top;
     const result = analyseFocusPixels({
@@ -242,6 +302,7 @@ export async function expectFocusContrastChange(target: Locator, { owner }: Focu
       focused: focused.data,
       owner: { left: box.left - x, top: box.top - y, right: box.right - x, bottom: box.bottom - y },
       radii: box.radii.map((r) => radiusPx(r, w, h)) as [number, number, number, number],
+      ownerName,
     });
     if (result.error) throw new Error(`expectFocusContrastChange: ${result.error}`);
   } finally {

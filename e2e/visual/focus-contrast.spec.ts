@@ -64,6 +64,60 @@ test.describe('expectFocusContrastChange: fixtures', () => {
     await expect(expectFocusContrastChange(target(page))).rejects.toThrow(/changed pixels have a contrast below 3:1 and are not the anti-aliased edge of the line/);
   });
 
+  for (const radius of ['square', 'rounded'] as const) {
+    test(`fails: a 2px line at the top and the bottom only (${radius} corners) leaves the left and the right open`, async ({ page }) => {
+      await gotoStory(page, story('focus-contrast-two-sides'));
+      if (radius === 'rounded') await page.addStyleTag({ content: '.fi-square { border-radius: 8px !important; }' });
+      await expect(expectFocusContrastChange(target(page))).rejects.toThrow(
+        /^expectFocusContrastChange: the pixels that change at 3:1 leave a side of the ring open, with no 3:1 pixel within 5px of its edge \(left: (\d+) of \1px with none, the first at \(\d+, \d+\); right: (\d+) of \2px with none, the first at \(\d+, \d+\)\): the line must run along every side; .* \(owner <button data-testid="target"> "Focus me"\)$/,
+      );
+    });
+
+    test(`fails: a 2px line on three sides (${radius} corners) leaves the bottom open`, async ({ page }) => {
+      await gotoStory(page, story('focus-contrast-three-sides'));
+      if (radius === 'rounded') await page.addStyleTag({ content: '.fi-square { border-radius: 8px !important; }' });
+      await expect(expectFocusContrastChange(target(page))).rejects.toThrow(/leave a side of the ring open, .*\(bottom: (\d+) of \1px with none, the first at \(\d+, \d+\)\)/);
+    });
+  }
+
+  test('passes: the three sides plus the bottom', async ({ page }) => {
+    await gotoStory(page, story('focus-contrast-three-sides'));
+    await page.addStyleTag({
+      content: `.fi-three-sides:focus-visible { box-shadow: inset 0 2px 0 var(--color-rop-focus), inset 2px 0 0 var(--color-rop-focus),
+        inset -2px 0 0 var(--color-rop-focus), inset 0 -2px 0 var(--color-rop-focus) !important; }`,
+    });
+    await expectFocusContrastChange(target(page));
+  });
+
+  test('fails: a -2px ring whose left and right sides are painted over', async ({ page }) => {
+    await gotoStory(page, story('focus-contrast-sides-painted-over'));
+    await expect(expectFocusContrastChange(target(page))).rejects.toThrow(
+      /leave a side of the ring open, .*\(left: (\d+) of \1px with none, the first at \(\d+, \d+\); right: (\d+) of \2px with none, the first at \(\d+, \d+\)\)/,
+    );
+  });
+
+  test('passes: the same ring with the strips moved off its line (5px out of the box)', async ({ page }) => {
+    await gotoStory(page, story('focus-contrast-sides-painted-over'));
+    await page.addStyleTag({ content: '.fi-cover > span:first-of-type { left: -6px !important; } .fi-cover > span:last-of-type { right: -6px !important; }' });
+    await expectFocusContrastChange(target(page));
+  });
+
+  test('names the owner and gives coordinates from its top-left corner', async ({ page }) => {
+    await gotoStory(page, story('focus-contrast-ring-and-highlight'));
+    const error = await expectFocusContrastChange(target(page)).then(
+      () => null,
+      (e: Error) => e.message,
+    );
+    expect(error).toMatch(/\(the weakest, 1\.0\d:1, at \((\d+), (\d+)\)\): .*coordinates from the owner's top-left corner \(owner <button data-testid="target"> "Focus me"\)$/);
+    // The weakest pixel is a pixel of the highlight: inside the owner, clear of its 2px ring.
+    const [, x, y] = error!.match(/at \((\d+), (\d+)\)\)/)!;
+    const box = (await target(page).boundingBox())!;
+    expect(Number(x)).toBeGreaterThanOrEqual(2);
+    expect(Number(x)).toBeLessThan(box.width - 2);
+    expect(Number(y)).toBeGreaterThanOrEqual(2);
+    expect(Number(y)).toBeLessThan(box.height - 2);
+  });
+
   test('fails: nothing changes when the owner draws nothing (cell fixture without its owner)', async ({ page }) => {
     await gotoStory(page, story('focus-inside-cell-owner'));
     await expect(expectFocusContrastChange(target(page))).rejects.toThrow(/nothing changes in the owner area/);

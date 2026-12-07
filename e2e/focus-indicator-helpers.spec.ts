@@ -4,6 +4,7 @@ import {
   analyseFocusRing,
   boxGap,
   expectFocusRingInside,
+  FOCUS_RING_MIN_WIDTH,
   FOCUS_RING_TOLERANCE,
   type FocusBox,
   type FocusRingPart,
@@ -197,6 +198,187 @@ test.describe('expectFocusRingInside: fixtures', () => {
   });
 });
 
+test.describe('expectFocusRingInside: the width of the line', () => {
+  test('fails: a 1px line at -2px over a 1px grey border is not the 2px line', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-thin-ring'));
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(
+      /^expectFocusRingInside: the focus line of the owner <button data-testid="target"> "Focus me" is 1\.0px wide \(a solid outline of 1px\); design principle 6 asks for a 2px line on every side$/,
+    );
+  });
+
+  test('fails: a 2px line at the top and the bottom only is 0px on the sides', async ({ page }) => {
+    await gotoStory(page, story('focus-contrast-two-sides'));
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(/the focus line of the owner .* is 0\.0px wide \(an inset box-shadow, 0px on the right\)/);
+  });
+
+  test('fails: a 2px line on three sides is 0px at the bottom', async ({ page }) => {
+    await gotoStory(page, story('focus-contrast-three-sides'));
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(/is 0\.0px wide \(an inset box-shadow, 0px on the bottom\)/);
+  });
+
+  test('passes: the same three sides plus the bottom (four inset box-shadows)', async ({ page }) => {
+    await gotoStory(page, story('focus-contrast-three-sides'));
+    await page.addStyleTag({
+      content: `.fi-three-sides:focus-visible { box-shadow: inset 0 2px 0 var(--color-rop-focus), inset 2px 0 0 var(--color-rop-focus),
+        inset -2px 0 0 var(--color-rop-focus), inset 0 -2px 0 var(--color-rop-focus) !important; }`,
+    });
+    await expectFocusRingInside(target(page));
+  });
+
+  test('fails: a 1px box-shadow ring is read on its thinnest side; 2px passes the width and is then outside', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-thin-ring'));
+    await page.addStyleTag({ content: '.fi-thin:focus-visible { outline: none !important; box-shadow: 1px 0 0 2px var(--color-rop-focus); }' });
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(/is 1\.0px wide \(a box-shadow ring, 1px on the left\)/);
+    await page.addStyleTag({ content: '.fi-thin:focus-visible { box-shadow: 0 0 0 2px var(--color-rop-focus) !important; }' });
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(/the ring lies 2\.0px outside the border box/);
+  });
+
+  test('fails: a ::after region ring drawn by a 1px border', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-region-after'));
+    await page.addStyleTag({
+      content: '.fi-region:has(> .fi-scroller:focus-visible)::after { outline: none !important; border: 1px solid var(--color-rop-focus); box-sizing: border-box; }',
+    });
+    await expect(expectFocusRingInside(target(page), { owner: page.getByTestId('wrapper') })).rejects.toThrow(
+      /the focus line of the ::after of the owner <div data-testid="wrapper"> .* is 1\.0px wide \(its border, 1px on the top\)/,
+    );
+  });
+
+  test('passes: the same ::after ring drawn by a 2px border', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-region-after'));
+    await page.addStyleTag({
+      content: '.fi-region:has(> .fi-scroller:focus-visible)::after { outline: none !important; border: 2px solid var(--color-rop-focus); box-sizing: border-box; }',
+    });
+    await expectFocusRingInside(target(page), { owner: page.getByTestId('wrapper') });
+  });
+});
+
+test.describe('expectFocusRingInside: lines drawn by box-shadows and pseudo-elements', () => {
+  test('fails: a neighbour whose contour is a 1px box-shadow, with no gap', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-shadow-contour-neighbour'));
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(/ring overlaps the box-shadow line of the <div> by 1\.0px \(overlapping it\); it needs at least 1px/);
+  });
+
+  test('fails: a button 1px away whose contour is a 1px box-shadow', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-shadow-contour-button'));
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(/ring 0\.0px from the box-shadow line of the <button> "Neighbour" \(on its right\); it needs at least 1px/);
+  });
+
+  test('fails: a separator drawn by the ::before of the next element', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-separator-before'));
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(
+      /ring 0\.0px from the ::before of the <span data-testid="separator"> \(on its right\); it needs at least 1px/,
+    );
+  });
+
+  test('fails: the separator in flow is counted by the box of its element', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-separator-before'));
+    await page.addStyleTag({ content: '.fi-separator::before { position: static !important; display: block; height: 36px; }' });
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(/ring 0\.0px from the ::before of the <span data-testid="separator"> \(in flow: the box of the element\)/);
+  });
+
+  test('passes: the separator 1px away', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-separator-before'));
+    await page.addStyleTag({ content: '.fi-separator::before { left: 1px !important; }' });
+    await expectFocusRingInside(target(page));
+  });
+
+  test('passes: a separator ::before that draws nothing, or is hidden', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-separator-before'));
+    const rule = await page.addStyleTag({ content: '.fi-separator::before { background: transparent !important; }' });
+    await expectFocusRingInside(target(page));
+    // In flow and drawing nothing: the element's box is not counted on its behalf.
+    const inFlow = await page.addStyleTag({ content: '.fi-separator::before { position: static !important; display: block; }' });
+    await expectFocusRingInside(target(page));
+    await inFlow.evaluate((node) => (node as Element).remove());
+    await rule.evaluate((node) => (node as Element).remove());
+    for (const hide of ['content: none', 'display: none', 'visibility: hidden', 'opacity: 0']) {
+      const style = await page.addStyleTag({ content: `.fi-separator::before { ${hide} !important; }` });
+      await expectFocusRingInside(target(page));
+      await style.evaluate((node) => (node as Element).remove());
+    }
+    // A border or a hard box-shadow on the same pseudo-element is a line again.
+    await page.addStyleTag({ content: '.fi-separator::before { background: transparent !important; border-left: 1px solid #7b8fa5; }' });
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(/ring 0\.0px from the left border line of the ::before of the <span data-testid="separator">/);
+  });
+
+  test('fails: a separator ::before drawn by a hard box-shadow', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-separator-before'));
+    // A transparent 1px box at 1px from the ring, whose shadow is drawn 1px to its left: on the ring's edge.
+    await page.addStyleTag({ content: '.fi-separator::before { background: transparent !important; left: 1px !important; box-shadow: -1px 0 0 #7b8fa5; }' });
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(/ring 0\.0px from the box-shadow line of the ::before of the <span data-testid="separator">/);
+  });
+
+  test('fails: a ::before positioned against an ancestor of its element is measured there', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-separator-before'));
+    // The span is static: its ::before (left: auto, at its static position) has the row as containing block.
+    await page.addStyleTag({ content: '.fi-separator { position: static !important; } .fi-row { position: relative; } .fi-separator::before { left: auto !important; }' });
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(/ring 0\.0px from the ::before of the <span data-testid="separator"> \(on its right\)/);
+  });
+
+  test('passes: a separator ::before cut away by the overflow of its own element', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-separator-before'));
+    await page.addStyleTag({ content: '.fi-separator { overflow: hidden; } .fi-separator::before { left: -1px !important; }' });
+    await expectFocusRingInside(target(page));
+  });
+
+  test('fails: a neighbour filled by an inset box-shadow', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-shadow-contour-neighbour'));
+    await page.addStyleTag({ content: '.fi-contour { box-shadow: inset 0 0 0 30px #7b8fa5 !important; }' });
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(/ring 0\.0px from the box-shadow line of the <div> \(on its right\)/);
+  });
+
+  test('fails: a sticky column line drawn by the ::before of the ancestor cell', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-sticky-line-before'));
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(
+      /ring 0\.0px from the ::before of the sticky ancestor <td> "Del" \(on its left\); it needs at least 1px/,
+    );
+  });
+
+  test('fails: a sticky column line drawn by an inset box-shadow of the ancestor cell', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-sticky-line-shadow'));
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(
+      /ring 0\.0px from the box-shadow line of the sticky ancestor <td> "Del" \(on its left\); it needs at least 1px/,
+    );
+  });
+
+  test('passes: the same ancestor lines 1px further from the button', async ({ page }) => {
+    for (const name of ['focus-inside-sticky-line-before', 'focus-inside-sticky-line-shadow']) {
+      await gotoStory(page, story(name));
+      await page.addStyleTag({ content: '.fi-sticky-scroller td.fi-sticky-before, .fi-sticky-scroller td.fi-sticky-shadow { padding-left: 2px !important; }' });
+      await expectFocusRingInside(target(page));
+    }
+  });
+
+  test('passes: a backdrop layer, an in-flow ancestor line, an elevation and a same-colour strip are not contacts', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-quiet-surroundings'));
+    await expectFocusRingInside(target(page));
+    // An elevation cast toward the ring, and an ancestor tinted by an inset box-shadow over its whole area: still quiet.
+    await page.addStyleTag({
+      content: '.fi-elevated { box-shadow: -4px 0 8px rgb(0 0 0 / 0.25) !important; } .fi-quiet { box-shadow: inset 0 0 0 999px rgb(10 110 209 / 0.04); }',
+    });
+    await expectFocusRingInside(target(page));
+  });
+
+  test('fails: the same elevation as a hard shadow, and the same strip in a colour', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-quiet-surroundings'));
+    const hard = await page.addStyleTag({ content: '.fi-elevated { box-shadow: -4px 0 0 #7b8fa5 !important; }' });
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(/ring 0\.0px from the box-shadow line of the <div> \(on its right\)/);
+    await hard.evaluate((node) => (node as Element).remove());
+    const strip = await page.addStyleTag({ content: '.fi-same-strip::before { background: #7b8fa5 !important; }' });
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(/ring 0\.0px from the ::before of the <span> \(on its left\)/);
+    await strip.evaluate((node) => (node as Element).remove());
+    // A content-box strip: no width, its 2px are padding. The box counts its padding.
+    await page.addStyleTag({ content: '.fi-same-strip::before { width: 0 !important; padding-right: 2px; background: #7b8fa5 !important; }' });
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(/ring 0\.0px from the ::before of the <span> \(on its left\)/);
+  });
+
+  test('fails: an ancestor layer that covers only part of the row is a line', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-quiet-surroundings'));
+    await page.addStyleTag({ content: '.fi-quiet::before { inset: 0 auto 0 0 !important; width: 56px; background: #7b8fa5 !important; }' });
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(/ring 0\.0px from the ::before of the ancestor <div data-testid="quiet"> "Focus me" \(on its left\)/);
+  });
+});
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Pure verdicts: the boundaries, without a browser.
 
@@ -210,6 +392,8 @@ const part = (over: Partial<FocusRingPart> = {}): FocusRingPart => ({
   outerShadow: null,
   innerShadow: false,
   border: false,
+  line: 2,
+  lineWhat: 'a solid outline of 2px',
   box: box(100, 100, 200, 140),
   boxError: null,
   ...over,
@@ -227,7 +411,8 @@ const snapshot = (over: Partial<FocusSnapshot> = {}): FocusSnapshot => ({
   obstacles: [],
   ...over,
 });
-const ring = (offset: number, width = 2) => part({ ringSignature: `ring ${offset}`, outline: { width, offset } });
+const ring = (offset: number, width = 2) =>
+  part({ ringSignature: `ring ${offset}`, outline: { width, offset }, line: width, lineWhat: `a solid outline of ${width}px` });
 const focusedWith = (owner0: FocusRingPart, over: Partial<FocusSnapshot> = {}) =>
   snapshot({ owner: [owner0, pseudo('::before'), pseudo('::after')], ...over });
 
@@ -349,6 +534,33 @@ test.describe('analyseFocusRing (pure)', () => {
 
   test('the tolerance is half a pixel', () => {
     expect(FOCUS_RING_TOLERANCE).toBe(0.5);
+  });
+
+  test('the line is 2px: 1px fails, 1.5px passes (tolerance), 1.4px fails, and the message names what draws it', () => {
+    expect(FOCUS_RING_MIN_WIDTH).toBe(2);
+    expect(analyseFocusRing(snapshot(), focusedWith(ring(-2, 2)))).toBeNull();
+    expect(analyseFocusRing(snapshot(), focusedWith(ring(-2, 1.5)))).toBeNull();
+    expect(analyseFocusRing(snapshot(), focusedWith(ring(-2, 1.4)))).toMatch(
+      /^the focus line of the owner <button> is 1\.4px wide \(a solid outline of 1\.4px\); design principle 6 asks for a 2px line on every side$/,
+    );
+    expect(analyseFocusRing(snapshot(), focusedWith(ring(-2, 1)))).toMatch(/is 1\.0px wide/);
+    // The width is checked before the position: a 1px ring that is also outside the box is reported as thin.
+    expect(analyseFocusRing(snapshot(), focusedWith(ring(0, 1)))).toMatch(/is 1\.0px wide/);
+  });
+
+  test('the widest part that draws the ring counts; a pseudo-element is named', () => {
+    const after = (line: number) =>
+      pseudo('::after', { present: true, ringSignature: `after ${line}`, outline: { width: line, offset: -2 }, line, lineWhat: `a solid outline of ${line}px`, box: box(100, 100, 200, 140) });
+    // A 1px outline on the element and a 2px ring on the ::after: the 2px line is there.
+    expect(analyseFocusRing(snapshot(), snapshot({ owner: [ring(-2, 1), pseudo('::before'), after(2)] }))).toBeNull();
+    expect(analyseFocusRing(snapshot(), snapshot({ owner: [ring(-2, 2), pseudo('::before'), after(1)] }))).toBeNull();
+    expect(analyseFocusRing(snapshot(), snapshot({ owner: [part(), pseudo('::before'), after(1)] }))).toMatch(
+      /the focus line of the ::after of the owner <button> is 1\.0px wide \(a solid outline of 1px\)/,
+    );
+    // A part that does not change on focus is not the ring, whatever its line.
+    expect(analyseFocusRing(snapshot({ owner: [ring(-2, 2), pseudo('::before'), pseudo('::after')] }), snapshot({ owner: [ring(-2, 2), pseudo('::before'), after(1)] }))).toMatch(
+      /the ::after of the owner <button> is 1\.0px wide/,
+    );
   });
 });
 
@@ -476,6 +688,103 @@ test.describe('analyseFocusPixels (pure)', () => {
 
   test('refuses captures of the wrong size', () => {
     expect(() => analyseFocusPixels({ width: W, height: H, unfocused: new Uint8Array(4), focused: new Uint8Array(4), owner: OWNER, radii: NO_RADII })).toThrow(/expected 3200 bytes/);
+  });
+
+  test('a 2px line on two sides has the pixels of the perimeter but leaves the left and the right open', () => {
+    const r = analyse(image(W, H, WHITE, (_x, y) => (y < 2 || y >= H - 2 ? FOCUS : null)));
+    expect(r.contrasting).toBeGreaterThanOrEqual(r.required);
+    expect(r.error).toMatch(
+      /^the pixels that change at 3:1 leave a side of the ring open, with no 3:1 pixel within 5px of its edge \(left: 16 of 16px with none, the first at \(0, 2\); right: 16 of 16px with none, the first at \(39, 2\)\): the line must run along every side; the pixels at 3:1 span \(0, 0\) to \(39, 19\), from the owner's top-left corner$/,
+    );
+  });
+
+  test('pixels below 3:1 along a side do not close it', () => {
+    const faint = [200, 210, 230, 255];
+    const r = analyse(image(W, H, WHITE, (x, y) => (y < 2 || y >= H - 2 ? FOCUS : x < 2 || x >= W - 2 ? faint : null)));
+    expect(r.error).toMatch(/\(left: 16 of 16px with none, the first at \(0, 2\); right: 16 of 16px with none, the first at \(39, 2\)\)/);
+  });
+
+  test('a radius larger than the ring is clamped: a pill still needs its straight top and bottom', () => {
+    const pill = [999, 999, 999, 999] as const;
+    expect(analyse(image(W, H, WHITE, (x, y) => (frame(x, y, 0, 2) ? FOCUS : null)), { radii: pill }).error).toBeNull();
+    expect(analyse(image(W, H, WHITE, (x, y) => (y < 2 || x < 2 || x >= W - 2 ? FOCUS : null)), { radii: pill }).error).toMatch(
+      /\(bottom: 16 of 16px with none, the first at \(12, 19\)\)/,
+    );
+  });
+
+  test('a 2px line on three sides leaves the bottom open', () => {
+    const r = analyse(image(W, H, WHITE, (x, y) => (y < 2 || x < 2 || x >= W - 2 ? FOCUS : null)));
+    expect(r.contrasting).toBeGreaterThanOrEqual(r.required);
+    expect(r.error).toMatch(/leave a side of the ring open, .*\(bottom: 36 of 36px with none, the first at \(2, 19\)\)/);
+    // The same on the other three combinations: each side is checked.
+    expect(analyse(image(W, H, WHITE, (x, y) => (y >= H - 2 || x < 2 || x >= W - 2 ? FOCUS : null))).error).toMatch(/\(top: 36 of 36px with none, the first at \(2, 0\)\)/);
+    expect(analyse(image(W, H, WHITE, (x, y) => (y < 2 || y >= H - 2 || x >= W - 2 ? FOCUS : null))).error).toMatch(/\(left: 16 of 16px with none, the first at \(0, 2\)\)/);
+    expect(analyse(image(W, H, WHITE, (x, y) => (y < 2 || y >= H - 2 || x < 2 ? FOCUS : null))).error).toMatch(/\(right: 16 of 16px with none, the first at \(39, 2\)\)/);
+  });
+
+  test('a 2px ring whose left and right sides are painted over leaves them open', () => {
+    const r = analyse(image(W, H, WHITE, (x, y) => (frame(x, y, 0, 2) && x >= 5 && x < W - 5 ? FOCUS : null)));
+    expect(r.contrasting).toBeGreaterThanOrEqual(r.required);
+    expect(r.error).toMatch(/\(left: 16 of 16px with none, the first at \(5, 2\); right: 16 of 16px with none, the first at \(34, 2\)\)/);
+  });
+
+  test('one open column in the middle of a side fails; the 2px ring passes', () => {
+    expect(analyse(image(W, H, WHITE, (x, y) => (frame(x, y, 0, 2) ? FOCUS : null))).error).toBeNull();
+    const gap = analyse(image(W, H, WHITE, (x, y) => (frame(x, y, 0, 2) && x !== 20 ? FOCUS : null)));
+    expect(gap.error).toMatch(/\(top: 1 of 36px with none, the first at \(20, 0\); bottom: 1 of 36px with none, the first at \(20, 19\)\)/);
+  });
+
+  test('the corners are left out: the radius plus ANTI_ALIAS_REACH, from both ends of each side', () => {
+    const without = (cut: (x: number, y: number) => boolean, radii: readonly [number, number, number, number] = NO_RADII) =>
+      analyse(image(W, H, WHITE, (x, y) => (frame(x, y, 0, 2) && !cut(x, y) ? FOCUS : null)), { radii }).error;
+    // Square corners: the first two and the last two rows of the left side are the corner.
+    expect(without((x, y) => x < 2 && y < 2)).toBeNull();
+    expect(without((x, y) => x < 2 && y < 3)).toMatch(/\(left: 1 of 16px with none, the first at \(0, 2\)\)/);
+    expect(without((x, y) => x < 2 && y >= H - 2)).toBeNull();
+    expect(without((x, y) => x < 2 && y >= H - 3)).toMatch(/\(left: 1 of 16px with none, the first at \(0, 17\)\)/);
+    expect(without((x, y) => y < 2 && x >= W - 2)).toBeNull();
+    expect(without((x, y) => y < 2 && x >= W - 3)).toMatch(/\(top: 1 of 36px with none, the first at \(37, 0\)\)/);
+    // A radius of 4px at the top-left moves the start of the left side to row 6 and of the top side to column 6.
+    expect(without((x, y) => x < 2 && y < 6, [4, 0, 0, 0])).toBeNull();
+    expect(without((x, y) => x < 2 && y < 7, [4, 0, 0, 0])).toMatch(/\(left: 1 of 12px with none, the first at \(0, 6\)\)/);
+    expect(without((x, y) => y < 2 && x < 6, [4, 0, 0, 0])).toBeNull();
+    expect(without((x, y) => y < 2 && x < 7, [4, 0, 0, 0])).toMatch(/\(top: 1 of 32px with none, the first at \(6, 0\)\)/);
+    // Each corner's own radius: top-right, bottom-right, bottom-left.
+    expect(without((x, y) => x >= W - 2 && y < 6, [0, 4, 0, 0])).toBeNull();
+    expect(without((x, y) => x >= W - 2 && y >= H - 6, [0, 0, 4, 0])).toBeNull();
+    expect(without((x, y) => y >= H - 2 && x < 6, [0, 0, 0, 4])).toBeNull();
+    expect(without((x, y) => x >= W - 2 && y < 6, [4, 0, 0, 0])).toMatch(/right: /);
+    expect(without((x, y) => x >= W - 2 && y >= H - 6, [0, 0, 0, 4])).toMatch(/right: /);
+    expect(without((x, y) => y >= H - 2 && x < 6, [4, 0, 0, 0])).toMatch(/bottom: /);
+  });
+
+  test('a side counts when its line lies within 5px of the edge of the contrasting area', () => {
+    const sides = (inset: number) =>
+      analyse(image(W, H, WHITE, (x, y) => (y < 2 || y >= H - 2 || x === inset || x === inset + 1 || x === W - 1 - inset || x === W - 2 - inset ? FOCUS : null))).error;
+    // A 2px line whose outer column is 4px in: its inner column is 5px in.
+    expect(sides(4)).toBeNull();
+    expect(sides(5)).toBeNull();
+    expect(sides(6)).toMatch(/\(left: 16 of 16px with none, the first at \(0, 2\); right: 16 of 16px with none, the first at \(39, 2\)\)/);
+  });
+
+  test('coordinates are relative to the owner, and the owner is named', () => {
+    const w = 48;
+    const h = 28;
+    const owner = { left: 4, top: 4, right: 44, bottom: 24 };
+    const inOwner = (x: number, y: number) => x >= 4 && x < 44 && y >= 4 && y < 24;
+    const edge = (x: number, y: number) => inOwner(x, y) && (x === 4 || x === 43 || y === 4 || y === 23);
+    const run = (paint: (x: number, y: number) => number[] | null) =>
+      analyseFocusPixels({ width: w, height: h, unfocused: image(w, h, WHITE), focused: image(w, h, WHITE, paint), owner, radii: NO_RADII, ownerName: '<button data-testid="save"> "Save"' }).error;
+    expect(run((x, y) => (edge(x, y) ? FOCUS : x === 10 && y === 12 ? [200, 210, 230, 255] : null))).toMatch(
+      /1 changed pixels have a contrast below 3:1 .* at \(6, 8\)\): every pixel that changes on focus is the indicator; coordinates from the owner's top-left corner \(owner <button data-testid="save"> "Save"\)$/,
+    );
+    expect(run(() => SUBTLE)).toMatch(/the strongest by 1\.08:1\), at \(-4, -4\) from the owner's top-left corner \(owner <button data-testid="save"> "Save"\)$/);
+    expect(run((x, y) => (edge(x, y) && !(x === 20 && y === 4) ? FOCUS : null))).toMatch(/the pixels at 3:1 span \(0, 0\) to \(39, 19\), from the owner's top-left corner \(owner /);
+    expect(run((x, y) => (x === 10 && y === 22 ? FOCUS : null))).toMatch(/stop short of its edge .*; the pixels at 3:1 span \(6, 18\) to \(6, 18\)/);
+    expect(run((x, y) => (edge(x, y) ? FOCUS : null))).toBeNull();
+    // A strongest pixel that is not the first one changed is the one named.
+    const strong = analyse(image(W, H, WHITE, (x, y) => (x === 7 && y === 3 ? [230, 230, 230, 255] : x === 9 && y === 5 ? [200, 200, 200, 255] : null)));
+    expect(strong.error).toMatch(/the strongest by 1\.6\d:1\), at \(9, 5\) from/);
   });
 
   test('radiusPx: px, the first of two values, %, clamped', () => {
