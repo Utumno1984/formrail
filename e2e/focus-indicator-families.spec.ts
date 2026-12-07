@@ -142,6 +142,15 @@ test.describe('F1: what focusing makes appear, disappear or move', () => {
     );
     await expectFocusRingInside(target);
   });
+
+  test('passes: an absolutely positioned tip that closes on focus, with its text in flow inside it', async ({ page }) => {
+    const target = await mount(
+      page,
+      `<div class="f-row"><div style="position: relative; display: inline-flex">${button('f-trigger')}<div class="f-tip"><p>Saved</p></div></div></div>`,
+      '.f-tip { position: absolute; top: 100%; left: 0; margin-top: 8px; } .f-tip p { margin: 0; } .f-trigger:focus-visible + .f-tip { display: none; }',
+    );
+    await expectFocusRingInside(target);
+  });
 });
 
 test.describe('F2: what draws without being the ring', () => {

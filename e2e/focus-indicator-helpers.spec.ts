@@ -756,6 +756,8 @@ test.describe('analyseFocusLayout (pure): what appears, disappears or moves on f
     const child = entry(2, box(0, 50, 50, 60), { parent: 1 });
     expect(analyseFocusLayout(withLayout([parent, hint, child]), withLayout([parent]))).toMatch(/made <p> "Hint" disappear/);
     expect(analyseFocusLayout(withLayout([parent, { ...hint, flow: false }]), withLayout([parent]))).toBeNull();
+    // An absolutely positioned box that closes with its text in flow inside it (a tooltip): nothing to report.
+    expect(analyseFocusLayout(withLayout([parent, { ...hint, flow: false }, child]), withLayout([parent]))).toBeNull();
   });
 
   test('leaving or entering the flow fails', () => {
