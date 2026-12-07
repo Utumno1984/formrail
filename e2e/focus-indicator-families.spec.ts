@@ -238,6 +238,19 @@ test.describe('F2: what draws without being the ring', () => {
     await expect(expectFocusRingInside(target)).rejects.toThrow(/draws no focus indicator \(no visible outline or box-shadow/);
   });
 
+  test('fails: a ::after ring in flow (not absolutely positioned) is named, never guessed', async ({ page }) => {
+    const target = await mount(
+      page,
+      `<div class="f-row">${button('f-inflow', 'position: relative')}</div>`,
+      `.f-inflow::after { content: ''; display: inline-block; width: 10px; height: 10px; margin-left: 6px; }
+       .f-btn.f-inflow:focus-visible { outline: none; }
+       .f-inflow:focus-visible::after { outline: 2px solid var(--color-rop-focus); outline-offset: -2px; }`,
+    );
+    await expect(expectFocusRingInside(target)).rejects.toThrow(
+      /cannot measure the ring drawn by the ::after of the owner .*: it has position: static; only an absolutely positioned pseudo-element can be measured/,
+    );
+  });
+
   test('fails: a ::before frame that is always there plus a 1px outline on focus is a 1px ring', async ({ page }) => {
     const target = await mount(
       page,
@@ -506,5 +519,30 @@ test.describe('F3: what covers or cuts the ring', () => {
   test('fails: a 1px divider touching the ring is a contact, however thin', async ({ page }) => {
     const target = await mount(page, `<div class="f-row" style="gap: 0">${button()}<div class="f-divider"></div></div>`, '.f-divider { width: 1px; height: 36px; background: #7b8fa5; }');
     await expect(expectFocusRingInside(target)).rejects.toThrow(/ring 0\.0px from the background of the <div> \(on its right\)/);
+  });
+
+  test('fails: an absolute neighbour is not cut by a static overflow: hidden wrapper that is not its containing block', async ({ page }) => {
+    // The row is the neighbour's containing block; the 0 x 0 wrapper with overflow: hidden in between clips nothing of it.
+    const target = await mount(
+      page,
+      `<div class="f-row" style="position: relative">${button('', 'width: 120px')}<div style="overflow: hidden; width: 0; height: 0"><button type="button" class="f-btn f-abs">Next</button></div></div>`,
+      '.f-abs { position: absolute; left: 136px; top: 16px; }',
+    );
+    await expect(expectFocusRingInside(target)).rejects.toThrow(/ring 0\.0px from <button> "Next" \(on its right\)/);
+  });
+
+  test('the backdrop is the nearest background around the owner: a strip in that colour is no line, one in an outer colour is', async ({ page }) => {
+    const html = (strip: string) =>
+      `<div style="background: rgb(238, 241, 244); padding: 16px"><div class="f-row" style="gap: 0; background: rgb(250, 240, 200)">${button()}<div style="width: 36px; height: 36px; background: ${strip}"></div></div></div>`;
+    await expectFocusRingInside(await mount(page, html('rgb(250, 240, 200)')));
+    await expect(expectFocusRingInside(await mount(page, html('rgb(238, 241, 244)')))).rejects.toThrow(/ring 0\.0px from the background of the <div> \(on its right\)/);
+  });
+
+  test('fails: an owner that fills a group drawn by a 1px contour box-shadow touches that contour; 1px of padding passes', async ({ page }) => {
+    const html = (padding: string) =>
+      `<div class="f-row"><div class="f-group" style="padding: ${padding}">${button('', 'border-color: transparent')}</div></div>`;
+    const css = '.f-group { display: flex; box-shadow: 0 0 0 1px #7b8fa5; border-radius: 8px; }';
+    await expect(expectFocusRingInside(await mount(page, html('0'), css))).rejects.toThrow(/ring 0\.0px from the box-shadow line of the ancestor <div> "Focus me"/);
+    await expectFocusRingInside(await mount(page, html('1px'), css));
   });
 });

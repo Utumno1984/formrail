@@ -1079,14 +1079,14 @@ function inspectFocusInPage(
     };
     // The lines a box-shadow without blur draws (a contour `0 0 0 1px`, a column line `inset -1px 0 0`): outside the
     // border box, or inside the padding box when inset. A blurred shadow (an elevation) fades: it is not a line.
-    const shadowLines = (cs: CSSStyleDeclaration, b: FocusBox, outer: boolean): FocusBox[] => {
+    const shadowLines = (cs: CSSStyleDeclaration, b: FocusBox): FocusBox[] => {
       const p = { l: b.l + px(cs.borderLeftWidth), t: b.t + px(cs.borderTopWidth), r: b.r - px(cs.borderRightWidth), b: b.b - px(cs.borderBottomWidth) };
       const out: FocusBox[] = [];
       for (const s of shadowsOf(cs)) {
         if (s.blur > 0) continue;
         if (s.inset) {
           out.push(...strips(p, { l: p.l + s.x + s.spread, t: p.t + s.y + s.spread, r: p.r + s.x - s.spread, b: p.b + s.y - s.spread }));
-        } else if (outer) {
+        } else {
           out.push(...strips({ l: b.l + s.x - s.spread, t: b.t + s.y - s.spread, r: b.r + s.x + s.spread, b: b.b + s.y + s.spread }, b));
         }
       }
@@ -1117,7 +1117,7 @@ function inspectFocusInPage(
         const pieces: { what: string; box: FocusBox }[] = [];
         if (fill) pieces.push({ what, box: b });
         for (const line of lineBoxes(pcs, b)) pieces.push({ what: `the ${line.side} border line of ${what}`, box: line.box });
-        for (const line of shadowLines(pcs, b, true)) pieces.push({ what: `the box-shadow line of ${what}`, box: line });
+        for (const line of shadowLines(pcs, b)) pieces.push({ what: `the box-shadow line of ${what}`, box: line });
         for (const piece of pieces) {
           const s = shown(piece.box);
           if (s && near(s) && !(ancestor && encloses(s, ownerBox))) found.push({ what: piece.what, box: s });
@@ -1126,8 +1126,8 @@ function inspectFocusInPage(
       return found;
     };
 
-    // Ancestors: their border and inset box-shadow lines (a sticky cell's column line), the lines their pseudo-elements
-    // draw, and the clip edges of those that clip the owner (overflow, `contain: paint`, `clip-path: inset()`).
+    // Ancestors: their border lines, the lines of their hard box-shadows (a sticky cell's inset column line, a group's
+    // contour), the lines their pseudo-elements draw, and the clip edges of those that clip the owner (overflow, `contain: paint`, `clip-path: inset()`).
     const ancestors = new Set<Element>();
     let position = getComputedStyle(owner).position;
     let backdrop: string | null = null;
@@ -1150,7 +1150,7 @@ function inspectFocusInPage(
       for (const line of lineBoxes(pcs, boxOf(pr))) {
         if (near(line.box)) obstacles.push({ what: `the ${line.side} border line of the ${sticky}ancestor ${nameOf(p)}`, box: line.box });
       }
-      for (const line of shadowLines(pcs, boxOf(pr), false)) {
+      for (const line of shadowLines(pcs, boxOf(pr))) {
         if (near(line) && !encloses(line, ownerBox)) obstacles.push({ what: `the box-shadow line of the ${sticky}ancestor ${nameOf(p)}`, box: line });
       }
       const cp = clipPathRect(p, pcs);
@@ -1207,7 +1207,7 @@ function inspectFocusInPage(
           if (b) obstacles.push({ what: `the ${line.side} border line of the ${sticky}${nameOf(el)}`, box: b });
         }
       }
-      for (const line of shadowLines(cs, boxOf(r), true)) {
+      for (const line of shadowLines(cs, boxOf(r))) {
         const b = shown(line);
         if (b) obstacles.push({ what: `the box-shadow line of the ${sticky}${nameOf(el)}`, box: b });
       }
@@ -1308,8 +1308,8 @@ export async function focusAsKeyboardUser(target: Locator, helper: string): Prom
  *     background that differs from the one around the owner, text line by line, the border lines of the ancestors
  *     (a sticky column line) and the clip edges of the ancestors that clip the owner (overflow, `contain: paint`,
  *     `clip-path: inset()`); the lines drawn by box-shadows without blur (a `0 0 0 1px` contour, an `inset 1px 0 0`
- *     column line; an elevation is not a line) around the neighbours and inside the ancestors; what the
- *     `::before`/`::after` of the neighbours and the ancestors draw (a background, a border, a box-shadow line), where it
+ *     column line; an elevation is not a line) around the neighbours, and around and inside the ancestors (a group's
+ *     contour that the owner fills); what the `::before`/`::after` of the neighbours and the ancestors draw (a background, a border, a box-shadow line), where it
  *     is when absolutely positioned, by the neighbour's box when in flow (in flow inside an ancestor it cannot be measured
  *     and is left out; an ancestor's layer that covers the whole owner is a backdrop);
  * (d) nothing on the page appears, disappears, leaves or enters the flow, or moves in it on focus (a hint shown on

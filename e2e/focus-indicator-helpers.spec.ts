@@ -622,6 +622,24 @@ test.describe('analyseFocusRing (pure)', () => {
       analyseFocusRing(snapshot({ owner: [ring(-2, 2), pseudo('::before'), pseudo('::after')] }), snapshot({ owner: [ring(-2, 2), pseudo('::before'), after(1, 'red')] })),
     ).toMatch(/the ::after of the owner <button> is 1\.0px wide/);
   });
+
+  test('two separate lines on the same side: the widest one counts, in either order and in either colour', () => {
+    // A 2px outline at -2px and a 1px inset line 4px deeper: two runs, the 1px one first from the inside.
+    const twoRuns = (deepColour: string) =>
+      part({ ringSignature: `two ${deepColour}`, bands: [...outlineBands(2, -2), ...insetBands(1, deepColour, -6)] });
+    expect(analyseFocusRing(snapshot(), focusedWith(twoRuns(BLUE)))).toBeNull();
+    expect(analyseFocusRing(snapshot(), focusedWith(twoRuns('rgb(200, 0, 0)')))).toBeNull();
+    // Both lines 1px: no run reaches 2px.
+    const thin = part({ ringSignature: 'thin', bands: [...outlineBands(1, -1), ...insetBands(1, BLUE, -6)] });
+    expect(analyseFocusRing(snapshot(), focusedWith(thin))).toMatch(/is 1\.0px wide/);
+  });
+
+  test('with an explicit owner, a target that adds a single line (an underline on one side) draws its own indicator', () => {
+    const underline: FocusRingBand[] = [{ side: 'bottom', from: -2, to: 0, colour: BLUE, kind: 'inset', style: 'solid', what: 'an inset box-shadow' }];
+    const focused = snapshot({ ...focusedWith(ring(-2)), ownerIsTarget: false, target: part({ bands: underline }) });
+    const unfocused = snapshot({ ownerIsTarget: false, target: part() });
+    expect(analyseFocusRing(unfocused, focused)).toMatch(/the target draws its own focus indicator as well as the owner/);
+  });
 });
 
 test.describe('analyseFocusRing (pure): only what the focus adds is the ring', () => {
