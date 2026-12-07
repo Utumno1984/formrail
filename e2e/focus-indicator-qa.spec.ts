@@ -286,6 +286,12 @@ test.describe('expectFocusRingInside: the messages', () => {
   test('passes: an owner partly outside the viewport is looked at where it is shown', async ({ page }) => {
     const target = await mount(page, `${RING_INSIDE}<input data-testid="target" aria-label="Edge" style="${FIELD}; position: fixed; top: 700px; left: 20px" />`);
     await expectFocusRingInside(target);
+    // Only its top 3px in view, 20px wide with an 8px radius: a single point of the ring is in the viewport, and that is enough.
+    const sliver = await mount(
+      page,
+      `${RING_INSIDE}<button type="button" data-testid="target" style="position: fixed; top: calc(100vh - 3px); left: 20px; width: 20px; height: 36px; box-sizing: border-box; border: 1px solid #7b8fa5; border-radius: 8px; background: #ffffff"></button>`,
+    );
+    await expectFocusRingInside(sliver);
   });
 
   test('fails: an owner with display: contents has no box', async ({ page }) => {
