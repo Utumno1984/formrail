@@ -83,7 +83,7 @@ export function buildPlan(files, { workspaces, scan, e2e = false }) {
     add('typecheck e2e', '.', ['npx', 'tsc', '-p', 'tsconfig.e2e.json']);
   }
 
-  const listed = files.filter((file) => VITEST_FILE.test(file) && !PLAYWRIGHT_SPEC.test(file));
+  const listed = files.filter((file) => VITEST_FILE.test(file)); // never a Playwright spec: those end in `.spec.*`
   const unnamed = [];
   // Every touched file `vitest related` cannot follow (not code of a workspace): the scripts tests that name it.
   for (const file of files.filter((f) => !isTest(f) && !(ws(f) && CODE.test(f)))) {
@@ -159,16 +159,16 @@ function readWorkspaces(root) {
   return workspaces;
 }
 
-/** The repository context of a plan: its workspaces and the scanner of the scripts tests (committed sources). */
+/** The repository context of a plan: its workspaces and the scanner of the tracked scripts tests. */
 export function repoContext(root, e2e = false) {
   const scan = (name) => {
     try {
-      const out = execFileSync('git', ['grep', '-l', '-F', '-e', name, 'HEAD', '--', 'scripts/*.test.mjs'], {
+      const out = execFileSync('git', ['grep', '-l', '-F', '-e', name, '--', 'scripts/*.test.mjs'], {
         cwd: root,
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'ignore'],
       });
-      return out.split('\n').filter(Boolean).map((line) => line.replace(/^HEAD:/, ''));
+      return out.split('\n').filter(Boolean);
     } catch {
       return []; // exit 1: no file names it
     }
@@ -183,26 +183,23 @@ async function runSteps(steps, root, logFile) {
   const onSignal = (signal) => {
     if (interrupted !== null) return;
     interrupted = signal;
-    if (current === null) return;
+    if (current === null) return; // a step whose spawn failed has no group: never signal group 0, our own
     const pid = current;
     killGroup(pid, signal); // the step's group gets the signal itself
     setTimeout(() => killGroup(pid, 'SIGKILL'), 3000).unref(); // and is not waited for forever
   };
   const onInt = () => onSignal('SIGINT');
   const onTerm = () => onSignal('SIGTERM');
-  const onExit = () => current !== null && killGroup(current, 'SIGKILL');
   process.on('SIGINT', onInt);
   process.on('SIGTERM', onTerm);
-  process.on('exit', onExit);
 
   let firstFailed = null;
   for (const [index, step] of steps.entries()) {
-    if (interrupted !== null) break;
     const cwd = join(root, step.cwd);
     const from = readFileSync(logFile).length;
     appendFileSync(logFile, `\n=== ${step.name}: ${show(step.cmd)} (in ${step.cwd}) ===\n`);
     const fd = openSync(logFile, 'a');
-    const [command, ...args] = step.cmd[0] === 'node' ? [process.execPath, ...step.cmd.slice(1)] : step.cmd;
+    const [command, ...args] = step.cmd;
     const code = await new Promise((done) => {
       const child = spawn(command, args, { cwd, stdio: ['ignore', fd, fd], detached: true });
       current = child.pid ?? null;
@@ -220,7 +217,6 @@ async function runSteps(steps, root, logFile) {
   }
   process.off('SIGINT', onInt);
   process.off('SIGTERM', onTerm);
-  process.off('exit', onExit);
   if (interrupted !== null) return { line: 'PRE-PUSH: RED (interrupted)', code: EXIT[interrupted] };
   if (firstFailed !== null) return { line: `PRE-PUSH: RED (${firstFailed})`, code: EXIT.RED };
   return { line: `PRE-PUSH: GREEN (${steps.length} steps)`, code: EXIT.OK };
@@ -263,7 +259,6 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
   }
   const refused = refusedFile([...touched, ...deleted].sort());
   if (refused !== null) return end(`PRE-PUSH: FULL CHECK REQUIRED (${refused})`, EXIT.FULL);
-  if (touched.length === 0) return end('PRE-PUSH: NOTHING TO CHECK', EXIT.OK);
 
   const { steps, ciSpecs, unnamed } = buildPlan(touched, repoContext(root, options.e2e));
   if (unnamed.length > 0) console.log(`pre-push-check: no scripts test names: ${unnamed.join(', ')}`);

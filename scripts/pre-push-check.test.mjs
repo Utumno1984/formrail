@@ -41,13 +41,18 @@ if (rule.hang) {
   fs.writeFileSync(process.env.STUB_PIDS, [process.pid, grandchild.pid].join(' '));
   setInterval(() => {}, 1000);
 } else {
+  if (rule.orphan) {
+    const left = spawn('sleep', ['60'], { stdio: 'ignore' }); // same group, still running when this step exits
+    fs.writeFileSync(process.env.STUB_PIDS, String(left.pid));
+  }
   process.stdout.write(rule.output ?? ' Test Files  1 passed (1)\\n      Tests  3 passed (3)\\n');
   process.exit(rule.code ?? 0);
 }
 `;
 
 const BASE_FILES = {
-  'package.json': JSON.stringify({ name: 'fx', workspaces: ['packages/*', 'tests/*'] }),
+  'package.json': JSON.stringify({ name: 'fx', workspaces: ['packages/*', 'tests/*', 'apps/*'] }), // no apps/ dir
+  'packages/empty/.keep': '', // a directory of packages/ without a package.json is not a workspace
   'packages/core/package.json': JSON.stringify({ name: '@fx/core', scripts: { typecheck: 'tsc', test: 'vitest run' } }),
   'packages/pro/package.json': JSON.stringify({ name: '@fx/pro', scripts: { typecheck: 'tsc', test: 'vitest run' } }),
   'packages/plain/package.json': JSON.stringify({ name: '@fx/plain', scripts: { test: 'vitest run' } }),
@@ -58,6 +63,8 @@ const BASE_FILES = {
   'scripts/agent-rules.test.mjs': "const rules = ['CLAUDE.md'];\n",
   'scripts/lane.test.mjs': "import './lane.mjs';\n",
   'scripts/docs.test.mjs': "const doc = 'docs/named.md';\n",
+  'scripts/tokens.test.mjs': "const sheet = 'packages/core/src/tokens.css';\n",
+  'scripts/shard.test.mjs': "const spec = 'e2e/x.spec.ts';\n", // a test file named by a scripts test is not scanned
   'scripts/svg-check.mjs':
     "import { appendFileSync } from 'node:fs';\nappendFileSync(process.env.STUB_RECORD, JSON.stringify({ tool: 'svg-check', args: [], cwd: process.cwd() }) + '\\n');\n",
   'scripts/heavy.sh': '#!/bin/sh\nshift 2\nexec "$@"\n',
@@ -67,7 +74,7 @@ const BASE_FILES = {
  * A fixture repository: BASE_FILES committed on `main`, then on branch `work` the files of `change` written (a null
  * content deletes the file, `{ from }` renames one) and committed. Returns the run helpers.
  */
-function fixture(change = {}, { commit = true } = {}) {
+function fixture(change = {}, { commit = true, base = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'pre-push-check-'));
   created.push(dir);
   const repo = join(dir, 'repo');
@@ -88,7 +95,7 @@ function fixture(change = {}, { commit = true } = {}) {
     });
   mkdirSync(repo);
   git('init', '-q', '-b', 'main');
-  for (const [file, content] of Object.entries(BASE_FILES)) write(file, content);
+  for (const [file, content] of Object.entries({ ...BASE_FILES, ...base })) write(file, content);
   chmodSync(join(repo, 'scripts/heavy.sh'), 0o755);
   git('add', '-A');
   git('commit', '-q', '-m', 'base');
@@ -136,6 +143,15 @@ function runIn(ctx, args = ['--base', 'main'], scenario = []) {
   const steps = lines.filter((l) => l.startsWith('pre-push-check: plan ')).map((l) => l.replace(/^pre-push-check: plan \d+\/\d+ /, ''));
   return { ...result, code: result.status, lines, steps, records: ctx.records() };
 }
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 const dryRun = (change, extra = []) => runIn(fixture(change), ['--base', 'main', '--dry-run', ...extra]);
 const LINT = 'lint: npx eslint --no-warn-ignored';
@@ -194,9 +210,41 @@ describe('plan (--dry-run)', () => {
       [`${LINT} packages/plain/src/a.ts (in .)`, 'related packages/plain: npx vitest related --run --passWithNoTests src/a.ts (in packages/plain)'],
     ],
     [
-      'a stylesheet of a workspace (lint and related, no typecheck)',
+      'a stylesheet of a workspace (lint, the scripts tests that name it and related, no typecheck)',
       { 'packages/core/src/tokens.css': 'x' },
-      [`${LINT} packages/core/src/tokens.css (in .)`, 'related packages/core: npx vitest related --run --passWithNoTests src/tokens.css (in packages/core)'],
+      [
+        `${LINT} packages/core/src/tokens.css (in .)`,
+        'test scripts/tokens.test.mjs: npx vitest run --config vitest.config.mjs scripts/tokens.test.mjs (in .)',
+        'related packages/core: npx vitest related --run --passWithNoTests src/tokens.css (in packages/core)',
+      ],
+    ],
+    [
+      'CLAUDE.md with the test that names it (one run of that test)',
+      { 'CLAUDE.md': 'x', 'scripts/agent-rules.test.mjs': 'x' },
+      [
+        `${LINT} scripts/agent-rules.test.mjs (in .)`,
+        'test scripts/agent-rules.test.mjs: npx vitest run --config vitest.config.mjs scripts/agent-rules.test.mjs (in .)',
+      ],
+    ],
+    [
+      'a type declaration tsconfig.e2e.json includes',
+      { 'packages/core/src/types/x.d.ts': 'x' },
+      [
+        `${LINT} packages/core/src/types/x.d.ts (in .)`,
+        'typecheck packages/core: npm run typecheck -w packages/core (in .)',
+        'typecheck e2e: npx tsc -p tsconfig.e2e.json (in .)',
+        'related packages/core: npx vitest related --run --passWithNoTests src/types/x.d.ts (in packages/core)',
+      ],
+    ],
+    ['playwright.site.config.ts', { 'playwright.site.config.ts': 'x' }, [`${LINT} playwright.site.config.ts (in .)`, 'typecheck e2e: npx tsc -p tsconfig.e2e.json (in .)']],
+    [
+      'a .spec.ts outside e2e/ (not a Playwright spec)',
+      { 'packages/core/src/a.spec.ts': 'x' },
+      [
+        `${LINT} packages/core/src/a.spec.ts (in .)`,
+        'typecheck packages/core: npm run typecheck -w packages/core (in .)',
+        'related packages/core: npx vitest related --run --passWithNoTests src/a.spec.ts (in packages/core)',
+      ],
     ],
     ['a .md inside a workspace (no typecheck, no related)', { 'packages/core/README.md': 'x' }, []],
     ['a .storybook TypeScript file', { '.storybook/preview.tsx': 'x' }, [`${LINT} .storybook/preview.tsx (in .)`, 'typecheck e2e: npx tsc -p tsconfig.e2e.json (in .)']],
@@ -242,6 +290,8 @@ describe('plan (--dry-run)', () => {
     expect(resultLine(run.stdout)).toBe('PRE-PUSH: DRY RUN (3 steps)');
     // an e2e helper is not a spec: nothing is listed for CI
     expect(dryRun({ 'e2e/helpers/geo.ts': 'x' }).lines.some((l) => l.includes('left to CI'))).toBe(false);
+    // --e2e without a touched spec plans no e2e step
+    expect(dryRun({ 'packages/core/src/Button.tsx': 'x' }, ['--e2e']).steps.some((s) => s.startsWith('e2e:'))).toBe(false);
   });
 
   test('a .md named by no test is said in the output', () => {
@@ -265,7 +315,27 @@ describe('plan (--dry-run)', () => {
       'typecheck packages/core: npm run typecheck -w packages/core (in .)',
       'related packages/core: npx vitest related --run --passWithNoTests src/after.ts (in packages/core)',
     ]);
+    expect(out.lines.some((l) => l.startsWith('pre-push-check: deleted on the branch, not checked: packages/core/src/before.ts'))).toBe(true);
     resultLine(out.stdout);
+  });
+
+  test('work committed on the base after the branch point is not in the touched set', () => {
+    const ctx = fixture({ 'packages/core/src/Button.tsx': 'x' });
+    ctx.git('switch', '-q', 'main');
+    ctx.write('packages/pro/src/later.ts', 'x');
+    ctx.git('add', '-A');
+    ctx.git('commit', '-q', '-m', 'later on main');
+    ctx.git('switch', '-q', 'work');
+    const out = runIn(ctx, ['--base', 'main', '--dry-run']);
+    expect(out.steps.join('\n')).not.toContain('pro');
+    expect(resultLine(out.stdout)).toBe('PRE-PUSH: DRY RUN (3 steps)');
+  });
+
+  test('an unsupported workspaces glob is an error, never a silent skip', () => {
+    const ctx = fixture({ 'packages/core/src/Button.tsx': 'x' }, { base: { 'package.json': JSON.stringify({ workspaces: ['packages/*', 'tools'] }) } });
+    const out = runIn(ctx, ['--base', 'main', '--dry-run']);
+    expect(out.code).toBe(1);
+    expect(resultLine(out.stdout)).toBe('PRE-PUSH: RED (internal error)');
   });
 });
 
@@ -338,6 +408,15 @@ describe('run', () => {
     expect(out.lines).toContain('pre-push-check: step 2/3 typecheck packages/core: FAILED (exit 2)');
   });
 
+  test('a process a step leaves in its group does not outlive the step', async () => {
+    const ctx = fixture(button);
+    const out = runIn(ctx, ['--base', 'main'], [{ when: 'eslint', orphan: true }]);
+    expect(resultLine(out.stdout)).toBe('PRE-PUSH: GREEN (3 steps)');
+    const pid = Number(readFileSync(join(ctx.work, 'pids'), 'utf8'));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(alive(pid)).toBe(false);
+  });
+
   test.each([
     ['a listed test file', { 'packages/core/src/Button.test.tsx': 'x' }, 'vitest run', 'No test files found, exiting with code 0\n', 'PRE-PUSH: RED (test packages/core/src/Button.test.tsx)'],
     ['a listed scripts test', { 'CLAUDE.md': 'x' }, 'vitest run', ' Test Files  0 passed (0)\n', 'PRE-PUSH: RED (test scripts/agent-rules.test.mjs)'],
@@ -370,6 +449,7 @@ describe('run', () => {
     // uncommitted work alone is nothing to check
     const only = fixture({ 'packages/core/src/Button.tsx': 'x' }, { commit: false });
     const none = runIn(only);
+    expect(none.lines[1]).toBe('pre-push-check: 1 uncommitted file(s) not checked: packages/core/src/Button.tsx');
     expect(resultLine(none.stdout)).toBe('PRE-PUSH: NOTHING TO CHECK');
     expect(none.records).toEqual([]);
   });
@@ -396,15 +476,6 @@ describe('run', () => {
     expect(result.status).toBe(2);
     expect(result.stdout).not.toContain('PRE-PUSH:');
   });
-
-  const alive = (pid) => {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
-  };
 
   test.each([
     ['SIGINT', false, 130],
@@ -433,6 +504,29 @@ describe('run', () => {
     await new Promise((r) => setTimeout(r, 100));
     for (const pid of pids) expect(alive(pid), `pid ${pid} of the step`).toBe(false);
     expect(ctx.records().map((r) => r.tool)).toEqual(['npx']); // no later step started
+    expect(out).not.toContain('FAILED'); // the interrupted step is not reported as a failed step
+  }, 20000);
+
+  test('a second, different signal does not change the result of the first one', async () => {
+    const ctx = fixture(button);
+    const child = spawn(process.execPath, [script, '--base', 'main'], {
+      cwd: ctx.repo,
+      env: ctx.env([{ when: 'eslint', hang: true, ignore: true }]),
+      stdio: ['ignore', 'pipe', 'ignore'],
+      detached: true,
+    });
+    groups.add(child);
+    let out = '';
+    child.stdout.on('data', (d) => (out += d));
+    const exited = new Promise((resolve) => child.once('exit', (code) => resolve(code)));
+    const pidsFile = join(ctx.work, 'pids');
+    for (let i = 0; i < 200 && !existsSync(pidsFile); i += 1) await new Promise((r) => setTimeout(r, 25));
+    child.kill('SIGTERM');
+    await new Promise((r) => setTimeout(r, 300));
+    child.kill('SIGINT');
+    expect(await exited).toBe(143);
+    expect(resultLine(out)).toBe('PRE-PUSH: RED (interrupted)');
+    expect(readFileSync(join(ctx.work, 'signals'), 'utf8')).toBe('SIGTERM\n'); // forwarded once
   }, 20000);
 });
 
@@ -468,6 +562,15 @@ describe('helpers', () => {
     ['packages', null],
   ])('workspaceOf(%s) is %s', (file, expected) => {
     expect(workspaceOf(file, new Map([['packages/core', {}], ['tests/react-18', {}]]))).toBe(expected);
+  });
+
+  test.each([
+    [['--base'], /^--base needs a git ref/],
+    [['--base', '--e2e'], /^--base needs a git ref/],
+    [['--base='], /^--base needs a git ref/],
+    [['--dry-run', '-x'], /^unknown option: -x/],
+  ])('parseOptions(%j) throws %s', (argv, message) => {
+    expect(() => parseOptions(argv)).toThrow(message);
   });
 
   test.each([
