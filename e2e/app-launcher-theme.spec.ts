@@ -112,3 +112,30 @@ test('a disabled tile gets no pressed fill', async ({ page }) => {
   expect(await colourOf(disabled, 'backgroundColor')).not.toEqual(DEFAULT_PRESSED);
   await release(page);
 });
+
+// forced-colors: the pressed fill is not relied upon; the browser substitutes system colours, so the tile never
+// shows the tint (and the primary border becomes a system colour too).
+test('forced colors: the pressed tile does not rely on the tint fill', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await gotoStory(page, 'navigation-applauncher--apps');
+  await page.mouse.move(0, 0);
+  const one = tile(page, 'one');
+  await press(page, one);
+  const fill = await colourOf(one, 'backgroundColor');
+  expect(fill).not.toEqual(DEFAULT_PRESSED);
+  expect(fill).not.toEqual(OLD_BLUE_50);
+  expect(await one.evaluate((el) => getComputedStyle(el).borderTopStyle)).not.toBe('none');
+  await release(page);
+});
+
+// Smoke test 3: released outside the tile, the press ends without a click and the tile returns to rest.
+test('released outside the tile, the tile returns to rest', async ({ page }) => {
+  await gotoStory(page, 'navigation-applauncher--apps');
+  await page.mouse.move(0, 0);
+  const three = tile(page, 'three');
+  const rest = await colourOf(three, 'backgroundColor');
+  await press(page, three);
+  expect(await colourOf(three, 'backgroundColor')).toEqual(DEFAULT_PRESSED);
+  await release(page);
+  await expect.poll(() => colourOf(three, 'backgroundColor')).toEqual(rest);
+});
