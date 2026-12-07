@@ -433,7 +433,7 @@ const focusInsideCss = `
   .fi-table td:has(> button:focus-visible) { outline: 2px solid var(--color-rop-focus); outline-offset: -2px; }
   .fi-region { position: relative; width: 280px; margin: 16px; border: 1px solid #7b8fa5; border-radius: 8px; background: #ffffff; }
   .fi-region:has(> .fi-scroller:focus-visible)::after {
-    content: ''; position: absolute; inset: 0; border-radius: 7px; pointer-events: none; z-index: 1;
+    content: ''; position: absolute; inset: 0; border-radius: 7px; pointer-events: none;
     outline: 2px solid var(--color-rop-focus); outline-offset: -2px;
   }
   .fi-scroller { height: 120px; overflow: auto; outline: none; border-radius: 7px; font: 14px/1.5 sans-serif; color: #1d2d3e; }
