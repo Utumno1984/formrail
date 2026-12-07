@@ -36,25 +36,37 @@ test.describe('focus token: independent of the primary', () => {
       const fill = await colourOf(approve, 'backgroundColor');
       expect(fill).not.toEqual(BLUE);
       if (hex) expect(fill).toEqual([1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)));
+      // The light Cancel draws the focus token; the filled Approve a line in its contrast colour inside the fill (#1031).
+      const cancel = page.getByRole('button', { name: 'Cancel' });
+      await focusFromKeyboard(page, cancel);
+      expect(await colourOf(cancel, 'outlineColor')).toEqual(BLUE);
+      expect((await ringOf(cancel)).style).toBe('solid');
       await focusFromKeyboard(page, approve);
-      expect(await colourOf(approve, 'outlineColor')).toEqual(BLUE);
+      expect(await colourOf(approve, 'outlineColor')).toEqual(await colourOf(approve, 'color'));
+      expect(await colourOf(approve, 'outlineColor')).not.toEqual(fill);
       expect((await ringOf(approve)).style).toBe('solid');
     });
   }
 
   test('a scoped primary (violet, then a nested forest) leaves the ring blue @engines', async ({ page }) => {
     await expectPlayToPass(page, 'foundations-theming--scoped-derived-states');
+    const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+    await focusFromKeyboard(page, cancel);
+    expect(await colourOf(cancel, 'outlineColor')).toEqual(BLUE);
+    // Filled: the line is the contrast colour inside the fill (#1031), never the scoped primary.
     for (const name of ['Approve', 'Approve nested']) {
       const button = page.getByRole('button', { name, exact: true });
       await focusFromKeyboard(page, button);
-      expect(await colourOf(button, 'outlineColor'), name).toEqual(BLUE);
+      expect(await colourOf(button, 'outlineColor'), name).toEqual(await colourOf(button, 'color'));
+      expect(await colourOf(button, 'outlineColor'), name).not.toEqual(await colourOf(button, 'backgroundColor'));
     }
   });
 
   test('a consumer that redeclares --color-rop-focus wins in the whole subtree', async ({ page }) => {
     await gotoStory(page, 'primitives-button--overview');
     await page.addStyleTag({ content: ':root { --color-rop-focus: #b3125e; }' });
-    const button = page.locator('#storybook-root button:not(:disabled)').first();
+    // A light Button: a filled one draws its contrast colour inside the fill (#1031).
+    const button = page.getByTestId('matrix-secondary-md');
     await focusFromKeyboard(page, button);
     expect(await colourOf(button, 'outlineColor')).toEqual([179, 18, 94]);
   });
