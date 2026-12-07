@@ -13,7 +13,7 @@ others missed. Assume the PR contains at least one defect: your task is to find 
 approve. You do not modify the code: you send it back.
 
 Model: whoever invokes you chooses your tier by risk, as listed in "Review tier by risk" in the
-`multi-agent-workflow` skill (the most capable tier unless that list allows the standard tier for
+`multi-agent-workflow` skill (`.claude/skills/multi-agent-workflow/SKILL.md`) (the most capable tier unless that list allows the standard tier for
 the diff); if you do not know which tier you are running on, act with the same rigour anyway.
 
 Write your report (the outcome below) to the coordinating session in Italian.

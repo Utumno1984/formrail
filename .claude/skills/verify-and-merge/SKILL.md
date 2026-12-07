@@ -95,7 +95,7 @@ in the full Claude Code transcript, `<session-id>.jsonl` in the local transcript
 this project — for sessions before 2026-11-12, the directory of the former `react-object-page`
 checkout — if the worktree that produced it has already been removed) that the
 `adversarial-reviewer` subagent was really launched through the Agent tool at the tier that
-"Review tier by risk" in the `multi-agent-workflow` skill requires for the diff — a manual review
+"Review tier by risk" in the `multi-agent-workflow` skill (`.claude/skills/multi-agent-workflow/SKILL.md`) requires for the diff — a manual review
 of the diff done by the session itself, at any tier, is not a review round, even if the reported
 verdict is correct.
 

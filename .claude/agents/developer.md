@@ -26,7 +26,7 @@ tests, and deliver a draft pull request.
    hydration, a disciplined z-index scale, a real merge of classes, no DOM leak, a stable
    loading/empty/error footprint, clean-up of native listeners). **A positioned floating element
    (hint, tooltip, popover) covers every item of the "Anchored floating elements" checklist in the
-   `storybook-and-wcag-review` skill, each with its e2e test, in the first round.** **Scope: if closing the ticket
+   `storybook-and-wcag-review` skill (`.claude/skills/storybook-and-wcag-review/SKILL.md`), each with its e2e test, in the first round.** **Scope: if closing the ticket
    requires changing the behaviour of ANOTHER component (not the one in the ticket), stop and
    report instead of doing it.** The same applies to any other growth of scope: a new acceptance
    criterion, a public API not in the ticket, or a design choice the ticket leaves open. Do not

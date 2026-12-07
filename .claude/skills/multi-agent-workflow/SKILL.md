@@ -200,7 +200,7 @@ and line, and a mark when the note points to a possible real defect. The follow-
 points in `CLAUDE.md` step 2.5 is an entry in that collector ticket. An entry marked as a possible
 real defect is checked by the coordinating session when the pull request is merged; when the defect
 is confirmed, the entry leaves the collector ticket and gets its own ticket. `planner.md` (Rules) and
-`verify-and-merge.md` §6 point to this section.
+`verify-and-merge/SKILL.md` §6 point to this section.
 
 The threshold is an operational rule, applied from merge.
 
