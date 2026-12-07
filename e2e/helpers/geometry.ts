@@ -280,6 +280,8 @@ export const FOCUS_RING_OUTSET_CLEARANCE = 2;
  * `FOCUS_RING_TOLERANCE` (a zoomed viewport snaps a 2px line to device pixels, e.g. 1.6px at 125%).
  */
 export const FOCUS_RING_MIN_WIDTH = 2;
+/** Distance, in CSS px, between two points where the ring is checked for something drawn over it or a clip. */
+export const FOCUS_RING_SAMPLE_STEP = 4;
 
 /** A box in viewport CSS px (`l`, `t`, `r`, `b`). */
 export interface FocusBox {
@@ -287,6 +289,28 @@ export interface FocusBox {
   t: number;
   r: number;
   b: number;
+}
+
+/** A physical side of a box (RTL reads the same). */
+export type FocusSide = 'top' | 'right' | 'bottom' | 'left';
+const FOCUS_SIDES: readonly FocusSide[] = ['top', 'right', 'bottom', 'left'];
+
+/**
+ * A line a part draws on one side of its border box: an outline, a box-shadow without blur (outer or inset), or the
+ * border of a pseudo-element. `from` and `to` are distances from the part's border-box edge, in px, positive outward
+ * (`outline: 2px solid; outline-offset: -2px` is `from: -2, to: 0` on every side).
+ */
+export interface FocusRingBand {
+  side: FocusSide;
+  from: number;
+  to: number;
+  /** The computed colour: a band hides the change only where the unfocused state already has the same colour. */
+  colour: string;
+  kind: 'outline' | 'inset' | 'outer' | 'border';
+  /** `solid`, `double`, `dotted`... (a box-shadow is `solid`). */
+  style: string;
+  /** For the messages: "a solid outline of 1px", "an inset box-shadow", "a box-shadow ring", "its border". */
+  what: string;
 }
 
 /** What one part of the owner (the element, its `::before` or its `::after`) draws. */
@@ -298,23 +322,27 @@ export interface FocusRingPart {
   ringSignature: string;
   /** Background and border colours: what a highlight changes. */
   paintSignature: string;
-  outline: { width: number; offset: number } | null;
-  /** Outward extent of the visible outer box-shadows, or null. */
-  outerShadow: number | null;
-  innerShadow: boolean;
-  /** A visible border (it draws a ring only on a pseudo-element: on the element it is the contour). */
-  border: boolean;
-  /**
-   * Width of the line the part draws, in px, on its thinnest side: the outline width; the least of the four sides of
-   * a box-shadow ring (outer: spread plus the offset toward that side; inset: spread plus the offset away from it,
-   * the thickest shadow of each side counting); the thinnest visible side of a pseudo-element's border. The widest of
-   * these when the part draws more than one; 0 when it draws none.
-   */
-  line: number;
-  /** What draws that line, for the messages ("a solid outline of 1px", "an inset box-shadow, 0px on the left"). */
-  lineWhat: string;
+  /** The lines it draws (visible colours only; a blurred box-shadow is not a line). */
+  bands: FocusRingBand[];
+  /** Its visible blurred box-shadows (an elevation, a glow), as computed: not lines. */
+  glows: string[];
+  /** Its largest corner radius, in px. */
+  radius: number;
   box: FocusBox | null;
   boxError: string | null;
+}
+
+/** One element of the page, in one snapshot: its box when rendered, and whether it takes room in the flow. */
+export interface FocusLayoutEntry {
+  /** Stable across the two snapshots of one call. */
+  id: number;
+  /** The id of its parent element, -1 for none. */
+  parent: number;
+  what: string;
+  /** Null when it is not rendered (`display: none`, detached, not yet in the DOM). */
+  box: FocusBox | null;
+  /** Rendered and not absolutely or fixed positioned: it takes room, so it can move what is around it. */
+  flow: boolean;
 }
 
 /** One measurement of the owner, the target and their surroundings. */
@@ -327,10 +355,15 @@ export interface FocusSnapshot {
   owner: FocusRingPart[];
   /** The target element itself. */
   target: FocusRingPart;
-  /** Target, its siblings, owner, its siblings (null when not in flow): they must not move on focus. */
-  boxes: { what: string; box: FocusBox | null }[];
+  /** Ids of the target and the owner in `layout`. */
+  targetId: number;
+  ownerId: number;
+  /** Every element of the page: what appears, disappears or moves on focus. */
+  layout: FocusLayoutEntry[];
   /** What the ring must not touch: boxes and lines around it, and the clip edges of its ancestors. */
   obstacles: { what: string; box: FocusBox }[];
+  /** Why the ring cannot be measured in CSS px (a scaled or rotated owner or ancestor, a mask), or null. */
+  unmeasurable: string | null;
 }
 
 export interface FocusRingInsideOptions {
@@ -347,8 +380,6 @@ export interface FocusRingInsideOptions {
   allowOutset?: number;
 }
 
-const expand = (b: FocusBox, by: number): FocusBox => ({ l: b.l - by, t: b.t - by, r: b.r + by, b: b.b + by });
-
 /** Signed gap between two boxes: positive when apart, 0 when they touch, negative when they overlap. */
 export function boxGap(a: FocusBox, b: FocusBox): number {
   return Math.max(b.l - a.r, a.l - b.r, b.t - a.b, a.t - b.b);
@@ -363,27 +394,99 @@ function sideOf(a: FocusBox, b: FocusBox): string {
   return 'overlapping it';
 }
 
-/** Does this part draw a ring (an outline, a box-shadow, or the border of a pseudo-element)? */
-function drawsRing(p: FocusRingPart): boolean {
-  return p.present && (p.outline !== null || p.outerShadow !== null || p.innerShadow || (p.part !== 'element' && p.border));
+/** A band placed against the owner: `inner` and `outer` are distances from the owner's border-box edge, positive outward. */
+export interface FocusRingPiece {
+  part: FocusRingPart['part'];
+  side: FocusSide;
+  inner: number;
+  outer: number;
+  colour: string;
+  kind: FocusRingBand['kind'];
+  style: string;
+  what: string;
+  radius: number;
 }
 
-/** Outer edge of the ring a part draws, from its border box (an inner shadow or a border ends on the box). */
-function ringBoxOf(p: FocusRingPart, box: FocusBox): FocusBox {
-  let ext = -Infinity;
-  if (p.outline) ext = Math.max(ext, p.outline.width + p.outline.offset);
-  if (p.outerShadow !== null) ext = Math.max(ext, p.outerShadow);
-  if (p.innerShadow || (p.part !== 'element' && p.border)) ext = Math.max(ext, 0);
-  return expand(box, ext);
+/** Outward distance of a part's box edge from the owner's box edge on a side. */
+const edgeDelta = (owner: FocusBox, box: FocusBox, side: FocusSide): number =>
+  side === 'left' ? owner.l - box.l : side === 'top' ? owner.t - box.t : side === 'right' ? box.r - owner.r : box.b - owner.b;
+
+/** The bands of the present parts, placed against the owner box (a part without a box is placed on the owner's). */
+function piecesOf(parts: FocusRingPart[], owner: FocusBox): FocusRingPiece[] {
+  const out: FocusRingPiece[] = [];
+  for (const p of parts) {
+    if (!p.present) continue;
+    for (const band of p.bands) {
+      const d = p.box ? edgeDelta(owner, p.box, band.side) : 0;
+      out.push({ part: p.part, side: band.side, inner: band.from + d, outer: band.to + d, colour: band.colour, kind: band.kind, style: band.style, what: band.what, radius: p.radius });
+    }
+  }
+  return out;
+}
+
+/** What of `pieces` is not already drawn, in the same colour on the same side, by `cover`. */
+function subtractPieces(pieces: FocusRingPiece[], cover: FocusRingPiece[]): FocusRingPiece[] {
+  let out = pieces;
+  for (const c of cover) {
+    out = out.flatMap((p) => {
+      if (p.side !== c.side || p.colour !== c.colour || c.outer <= p.inner || c.inner >= p.outer) return [p];
+      const rest: FocusRingPiece[] = [];
+      if (c.inner > p.inner) rest.push({ ...p, outer: c.inner });
+      if (c.outer < p.outer) rest.push({ ...p, inner: c.outer });
+      return rest;
+    });
+  }
+  return out.filter((p) => p.outer - p.inner > 1e-6);
+}
+
+/** The contiguous runs of a set of pieces (touching pieces join), outermost last. */
+function runsOf(pieces: FocusRingPiece[]): { inner: number; outer: number; piece: FocusRingPiece }[] {
+  const sorted = [...pieces].sort((a, b) => a.inner - b.inner);
+  const runs: { inner: number; outer: number; piece: FocusRingPiece }[] = [];
+  for (const p of sorted) {
+    const last = runs[runs.length - 1];
+    if (last && p.inner <= last.outer) {
+      if (p.outer > last.outer) last.outer = p.outer;
+      if (p.outer - p.inner > last.piece.outer - last.piece.inner) last.piece = p;
+    } else {
+      runs.push({ inner: p.inner, outer: p.outer, piece: p });
+    }
+  }
+  return runs;
 }
 
 /**
+ * The ring: what the owner draws on focus that it does not draw, in the same colour and place, without focus. A line
+ * already there (a selection drawn by an inset box-shadow, an elevation, a permanent outline) is not the ring.
+ */
+export function focusRingPieces(unfocused: FocusSnapshot, focused: FocusSnapshot): FocusRingPiece[] {
+  return subtractPieces(piecesOf(focused.owner, focused.ownerBox), piecesOf(unfocused.owner, unfocused.ownerBox));
+}
+
+/** The width of the line on each side: the longest run of one colour; the widest colour counts. */
+function sideWidths(ring: FocusRingPiece[]): { side: FocusSide; width: number; piece: FocusRingPiece | null }[] {
+  return FOCUS_SIDES.map((side) => {
+    let best: { width: number; piece: FocusRingPiece | null } = { width: 0, piece: null };
+    const on = ring.filter((p) => p.side === side);
+    for (const colour of new Set(on.map((p) => p.colour))) {
+      for (const run of runsOf(on.filter((p) => p.colour === colour))) {
+        if (run.outer - run.inner > best.width) best = { width: run.outer - run.inner, piece: run.piece };
+      }
+    }
+    return { side, ...best };
+  });
+}
+
+const fmtPx = (v: number): string => `${+v.toFixed(2)}`;
+
+/**
  * Pure verdict of `expectFocusRingInside` on the unfocused and focused snapshots: the error message, or null.
- * (a) a visible indicator on the owner that differs from the unfocused state, the target drawing none of its own when
- * the owner is another element, its line `FOCUS_RING_MIN_WIDTH` px wide on every side; (b) the ring inside the owner's border box, or its line starting at most
- * `allowOutset` px out;
+ * (a) a visible indicator on the owner that differs from the unfocused state (only what the focus adds counts: a line
+ * already there is not the ring), the target drawing none of its own when the owner is another element, its line a
+ * continuous `FOCUS_RING_MIN_WIDTH` px on every side; (b) the ring inside the owner's border box, or its line starting
+ * at most `allowOutset` px out;
  * (c) at least 1px (2px with `allowOutset`) between the ring's outer edge and every box, line and clip edge around it;
- * (d) the target, the owner and their siblings do not move.
+ * (d) nothing appears, disappears, leaves or enters the flow, or moves (in flow) anywhere on the page.
  */
 export function analyseFocusRing(
   unfocused: FocusSnapshot,
@@ -393,101 +496,213 @@ export function analyseFocusRing(
   const T = FOCUS_RING_TOLERANCE;
   if (!focused.focusVisible) return 'the target is not :focus-visible after a keyboard focus';
   const name = focused.ownerName;
+  const o = focused.ownerBox;
 
   // (a) The indicator, on the owner only.
-  if (!focused.ownerIsTarget && drawsRing(focused.target) && focused.target.ringSignature !== unfocused.target.ringSignature) {
-    return `the target draws its own focus indicator as well as the owner ${name}: with an explicit owner the target's ring must be suppressed`;
+  if (!focused.ownerIsTarget) {
+    const own = subtractPieces(piecesOf([focused.target], focused.target.box ?? o), piecesOf([unfocused.target], unfocused.target.box ?? o));
+    if (own.length > 0) {
+      return `the target draws its own focus indicator as well as the owner ${name}: with an explicit owner the target's ring must be suppressed`;
+    }
   }
-  const parts = focused.owner.filter((p, i) => drawsRing(p) && p.ringSignature !== unfocused.owner[i]!.ringSignature);
-  if (parts.length === 0) {
+  const ring = focusRingPieces(unfocused, focused);
+  if (ring.length === 0) {
     if (focused.owner.some((p, i) => p.paintSignature !== unfocused.owner[i]!.paintSignature)) {
       return `the owner ${name} draws no focus indicator: only its background or border colour changes on focus, which is not a ring (no outline or box-shadow on the element, its ::before or ::after)`;
     }
-    if (focused.owner.some(drawsRing)) {
-      return `the owner ${name} draws no focus indicator: its outline/box-shadow is the same with and without focus`;
+    const glowsBefore = (i: number) => (unfocused.owner[i]!.present ? unfocused.owner[i]!.glows : []);
+    if (focused.owner.some((p, i) => p.present && p.glows.some((g) => !glowsBefore(i).includes(g)))) {
+      return `the owner ${name} draws no focus line: only a blurred box-shadow (a glow) appears on focus, and a blur is not a line`;
+    }
+    if (focused.owner.some((p) => p.present && (p.bands.length > 0 || p.glows.length > 0))) {
+      return focused.owner.every((p, i) => p.ringSignature === unfocused.owner[i]!.ringSignature)
+        ? `the owner ${name} draws no focus indicator: its outline/box-shadow is the same with and without focus`
+        : `the owner ${name} draws no focus indicator: the lines it draws on focus are already there without focus, in the same colour and place`;
     }
     return `the owner ${name} draws no focus indicator (no visible outline or box-shadow on the element, its ::before or ::after); pass the element that draws the ring as \`owner\``;
   }
-  // A 2px line (principle 6), on every side: the widest line among the parts that draw the ring, on its thinnest side.
-  const widest = parts.reduce((a, p) => (p.line > a.line ? p : a));
-  if (widest.line < FOCUS_RING_MIN_WIDTH - T) {
-    const where = widest.part === 'element' ? `the owner ${name}` : `the ${widest.part} of the owner ${name}`;
-    return `the focus line of ${where} is ${widest.line.toFixed(1)}px wide (${widest.lineWhat}); design principle 6 asks for a ${FOCUS_RING_MIN_WIDTH}px line on every side`;
+  const where = (p: FocusRingPiece) => (p.part === 'element' ? `the owner ${name}` : `the ${p.part} of the owner ${name}`);
+  for (const which of new Set(ring.map((p) => p.part))) {
+    const part = focused.owner.find((p) => p.part === which)!;
+    if (!part.box) return `cannot measure the ring drawn by the ${which} of the owner ${name}: ${part.boxError ?? 'no box'}`;
+  }
+  if (focused.unmeasurable) return `cannot measure the ring of the owner ${name}: ${focused.unmeasurable}`;
+  const broken = ring.find((p) => p.style !== 'solid' && p.style !== 'double');
+  if (broken) {
+    return `the focus line of ${where(broken)} is not a solid line (${broken.what}); design principle 6 asks for a solid ${FOCUS_RING_MIN_WIDTH}px line`;
+  }
+  // A 2px line (principle 6), on every side: the longest run of one colour on each side, the thinnest side counting.
+  const widths = sideWidths(ring);
+  const thinnest = widths.reduce((a, w) => (w.width < a.width ? w : a));
+  if (thinnest.width < FOCUS_RING_MIN_WIDTH - T) {
+    const piece = thinnest.piece ?? ring[0]!;
+    const uniform = piece.kind === 'outline' && Math.abs(piece.outer - piece.inner - thinnest.width) < 1e-6;
+    const what = uniform ? piece.what : `${piece.what}, ${fmtPx(thinnest.width)}px on the ${thinnest.side}`;
+    return `the focus line of ${where(piece)} is ${thinnest.width.toFixed(1)}px wide (${what}); design principle 6 asks for a ${FOCUS_RING_MIN_WIDTH}px line on every side`;
   }
 
   // (b) Inside the owner's border box (with allowOutset: the line may start up to allowOutset px outside it).
-  const o = focused.ownerBox;
-  const rings: FocusBox[] = [];
-  for (const p of parts) {
-    if (!p.box) return `cannot measure the ring drawn by the ${p.part} of the owner ${name}: ${p.boxError ?? 'no box'}`;
-    const r = ringBoxOf(p, p.box);
-    rings.push(r);
-    const outside = Math.max(o.l - r.l, o.t - r.t, r.r - o.r, r.b - o.b);
-    const line = p.outline?.width ?? 0;
-    if (allowOutset === undefined && outside > T) {
-      return `the ring lies ${outside.toFixed(1)}px outside the border box of the owner ${name} (outline-offset + outline-width must be <= 0; allowOutset is only for a choice control without a label)`;
-    }
-    if (allowOutset !== undefined && outside > allowOutset + line + T) {
-      return `the ring lies ${outside.toFixed(1)}px outside the border box of the owner ${name}, more than allowOutset ${allowOutset}px plus its ${line}px line`;
+  const outerOf = (side: FocusSide) => Math.max(...ring.filter((p) => p.side === side).map((p) => p.outer));
+  const outside = Math.max(...FOCUS_SIDES.map(outerOf));
+  if (allowOutset === undefined && outside > T) {
+    return `the ring lies ${outside.toFixed(1)}px outside the border box of the owner ${name} (outline-offset + outline-width must be <= 0; allowOutset is only for a choice control without a label)`;
+  }
+  if (allowOutset !== undefined) {
+    for (const side of FOCUS_SIDES) {
+      const runs = runsOf(ring.filter((p) => p.side === side));
+      const last = runs[runs.length - 1]!;
+      if (last.inner > allowOutset + T) {
+        return `the ring lies ${last.outer.toFixed(1)}px outside the border box of the owner ${name}, more than allowOutset ${allowOutset}px plus its ${fmtPx(last.outer - last.inner)}px line`;
+      }
     }
   }
-  const ring: FocusBox = {
-    l: Math.min(...rings.map((r) => r.l)),
-    t: Math.min(...rings.map((r) => r.t)),
-    r: Math.max(...rings.map((r) => r.r)),
-    b: Math.max(...rings.map((r) => r.b)),
-  };
+  const ringBox: FocusBox = { l: o.l - outerOf('left'), t: o.t - outerOf('top'), r: o.r + outerOf('right'), b: o.b + outerOf('bottom') };
 
   // (c) No contact.
   const clearance = allowOutset === undefined ? FOCUS_RING_CLEARANCE : FOCUS_RING_OUTSET_CLEARANCE;
   let worst: { gap: number; what: string; side: string } | null = null;
   for (const ob of focused.obstacles) {
-    const gap = boxGap(ring, ob.box);
-    if (gap < clearance - T && (worst === null || gap < worst.gap)) worst = { gap, what: ob.what, side: sideOf(ring, ob.box) };
+    const gap = boxGap(ringBox, ob.box);
+    if (gap < clearance - T && (worst === null || gap < worst.gap)) worst = { gap, what: ob.what, side: sideOf(ringBox, ob.box) };
   }
   if (worst) {
     const distance = worst.gap < 0 ? `overlaps ${worst.what} by ${(-worst.gap).toFixed(1)}px` : `${worst.gap.toFixed(1)}px from ${worst.what}`;
     return `ring ${distance} (${worst.side}); it needs at least ${clearance}px`;
   }
 
-  // (d) Nothing moves.
-  if (unfocused.boxes.length !== focused.boxes.length) {
-    return `focusing changed the number of elements around the target (${unfocused.boxes.length} -> ${focused.boxes.length})`;
-  }
-  for (let i = 0; i < focused.boxes.length; i++) {
-    const a = unfocused.boxes[i]!.box;
-    const b = focused.boxes[i]!.box;
-    if (!a || !b) continue;
-    const moved = Math.max(Math.abs(a.l - b.l), Math.abs(a.t - b.t), Math.abs(a.r - b.r), Math.abs(a.b - b.b));
-    if (moved > T) {
-      const fmt = (x: FocusBox) => [x.l, x.t, x.r, x.b].map((v) => v.toFixed(1)).join(', ');
-      return `focusing moved ${focused.boxes[i]!.what} by ${moved.toFixed(1)}px (${fmt(a)} -> ${fmt(b)})`;
+  // (d) Nothing appears, disappears, changes flow or moves.
+  return analyseFocusLayout(unfocused, focused);
+}
+
+/**
+ * Pure verdict of the layout part (d): what focusing changes in the flow of the whole page. An element that appears
+ * or disappears in the flow (its topmost changed ancestor counts, so a hint appearing is named once), one that leaves
+ * or enters the flow, and one in flow that moves or resizes by more than the tolerance (unless it was translated
+ * together with its parent, by the same amount: the parent is the one reported) fail. What is absolutely or fixed positioned takes no room: it may
+ * appear, disappear or move (a tooltip). The target and the owner are named first, then the innermost element moved.
+ */
+export function analyseFocusLayout(unfocused: FocusSnapshot, focused: FocusSnapshot): string | null {
+  const T = FOCUS_RING_TOLERANCE;
+  const before = new Map(unfocused.layout.map((e) => [e.id, e]));
+  const after = new Map(focused.layout.map((e) => [e.id, e]));
+  const shown = (e: FocusLayoutEntry | undefined): e is FocusLayoutEntry & { box: FocusBox } => !!e && e.box !== null;
+  const ids = [...new Set([...unfocused.layout.map((e) => e.id), ...focused.layout.map((e) => e.id)])].sort((a, b) => a - b);
+
+  for (const id of ids) {
+    const a = before.get(id);
+    const b = after.get(id);
+    if (shown(b) && !shown(a) && b.flow && !(shown(after.get(b.parent)) && !shown(before.get(b.parent)))) {
+      return `focusing made ${b.what} appear in the flow (it was not rendered without focus): what appears on focus must not take room (design principle 1)`;
+    }
+    if (shown(a) && !shown(b) && a.flow && !(shown(before.get(a.parent)) && !shown(after.get(a.parent)))) {
+      return `focusing made ${a.what} disappear from the flow (it was rendered without focus): what disappears on focus must not give room back (design principle 1)`;
     }
   }
-  return null;
+  for (const id of ids) {
+    const a = before.get(id);
+    const b = after.get(id);
+    if (shown(a) && shown(b) && a.flow !== b.flow) {
+      return `focusing ${a.flow ? 'took' : 'put'} ${b.what} ${a.flow ? 'out of' : 'into'} the flow (absolutely or fixed positioned ${a.flow ? 'on' : 'without'} focus)`;
+    }
+  }
+  const delta = (a: FocusBox, b: FocusBox) => [b.l - a.l, b.t - a.t, b.r - a.r, b.b - a.b];
+  const moved: number[] = [];
+  for (const id of ids) {
+    const a = before.get(id);
+    const b = after.get(id);
+    if (!shown(a) || !shown(b) || !a.flow || !b.flow) continue;
+    const d = delta(a.box, b.box);
+    if (Math.max(...d.map(Math.abs)) <= T) continue;
+    const pa = before.get(b.parent);
+    const pb = after.get(b.parent);
+    // Moved together with its parent: the same translation (a resize is its own, even when the parent grows as much).
+    const translated = Math.abs(d[0]! - d[2]!) <= T && Math.abs(d[1]! - d[3]!) <= T;
+    if (translated && shown(pa) && shown(pb)) {
+      const pd = delta(pa.box, pb.box);
+      if (d.every((v, i) => Math.abs(v - pd[i]!) <= T)) continue;
+    }
+    moved.push(id);
+  }
+  if (moved.length === 0) return null;
+  const ancestorsOf = (id: number): Set<number> => {
+    const out = new Set<number>();
+    for (let p = after.get(id)?.parent ?? -1; p >= 0 && !out.has(p); p = after.get(p)?.parent ?? -1) out.add(p);
+    return out;
+  };
+  const movedAncestors = new Set(moved.flatMap((id) => [...ancestorsOf(id)]));
+  const pick =
+    moved.find((id) => id === focused.targetId) ??
+    moved.find((id) => id === focused.ownerId) ??
+    moved.find((id) => !movedAncestors.has(id)) ??
+    moved[0]!;
+  const a = before.get(pick)!.box!;
+  const b = after.get(pick)!.box!;
+  const fmt = (x: FocusBox) => [x.l, x.t, x.r, x.b].map((v) => v.toFixed(1)).join(', ');
+  const by = Math.max(...delta(a, b).map(Math.abs));
+  return `focusing moved ${after.get(pick)!.what} by ${by.toFixed(1)}px (${fmt(a)} -> ${fmt(b)})`;
+}
+
+/** A point on the ring's line where nothing may be drawn over it and no clip may cut it. */
+export interface FocusRingSample {
+  x: number;
+  y: number;
+  side: FocusSide;
+  /**
+   * How the ring is painted there: `background` (a box-shadow of the element: anything drawn above the owner covers
+   * it, even an element in flow) or `layer` (an outline, or a pseudo-element: only what is painted as a layer above it,
+   * a positioned element, one with opacity or a transform, covers it).
+   */
+  paint: 'background' | 'layer';
+  /** Inside the owner's border box (the owner is hit there) or outside it (an allowed outset ring). */
+  inside: boolean;
 }
 
 /**
- * How the focus helpers name an element in their messages: its tag, `data-testid`, `role`, `aria-label` and the start
- * of its text. Self-contained (it runs in the browser through `evaluate`); `snapshotFocusInPage` names elements the
- * same way.
+ * Where to look for something drawn over the ring or a clip that cuts it: along the straight part of each side (the
+ * corner radius and 2px left out at both ends), every `FOCUS_RING_SAMPLE_STEP` px, at the middle of the widest piece
+ * of line on that side. Pure; empty when there is no ring.
  */
-export function describeElement(el: Element): string {
-  const attr = (a: string): string => (el.getAttribute(a) ? ` ${a}="${el.getAttribute(a)}"` : '');
-  const text = (el.textContent ?? '').trim().replace(/\s+/g, ' ');
-  return `<${el.tagName.toLowerCase()}${attr('data-testid')}${attr('role')}${attr('aria-label')}>${text ? ` "${text.length > 24 ? `${text.slice(0, 24)}…` : text}"` : ''}`;
+export function focusRingSamples(unfocused: FocusSnapshot, focused: FocusSnapshot): FocusRingSample[] {
+  const ring = focusRingPieces(unfocused, focused);
+  const o = focused.ownerBox;
+  const samples: FocusRingSample[] = [];
+  for (const side of FOCUS_SIDES) {
+    const on = ring.filter((p) => p.side === side);
+    if (on.length === 0) continue;
+    const piece = on.reduce((a, p) => (p.outer - p.inner > a.outer - a.inner ? p : a));
+    const depth = (piece.inner + piece.outer) / 2;
+    const skip = Math.max(piece.radius, focused.owner[0]!.radius) + 2;
+    const horizontal = side === 'top' || side === 'bottom';
+    const [from, to] = horizontal ? [o.l + skip, o.r - skip] : [o.t + skip, o.b - skip];
+    const along: number[] = [];
+    if (to <= from) along.push(horizontal ? (o.l + o.r) / 2 : (o.t + o.b) / 2);
+    else {
+      for (let v = from; v < to; v += FOCUS_RING_SAMPLE_STEP) along.push(v);
+      along.push(to);
+    }
+    const across = side === 'left' ? o.l - depth : side === 'right' ? o.r + depth : side === 'top' ? o.t - depth : o.b + depth;
+    const paint = piece.part === 'element' && piece.kind !== 'outline' ? 'background' : 'layer';
+    for (const v of along) samples.push({ x: horizontal ? v : across, y: horizontal ? across : v, side, paint, inside: depth < 0 });
+  }
+  return samples;
 }
 
 /**
- * Measures the owner (the element the locator resolves to), the target and their surroundings. Self-contained: it
- * runs in the browser through `evaluate`.
+ * Measures the owner (the element the locator resolves to), the target and their surroundings, or (with `samples`)
+ * looks at the points of the ring for something drawn over it or a clip. Self-contained: it runs in the browser
+ * through `evaluate`.
  */
-function snapshotFocusInPage(owner: Element, arg: { target: unknown; obstacles: boolean }): FocusSnapshot {
+function inspectFocusInPage(
+  owner: Element,
+  arg: { target: unknown; registry: unknown; obstacles: boolean; samples: FocusRingSample[] | null },
+): { snapshot: FocusSnapshot | null; coverage: string | null } {
   const target = arg.target as Element;
+  const registry = arg.registry as { elements: Element[]; ids: Map<Element, number> };
   const collect = arg.obstacles;
   // Only what lies within this distance of the owner's box is collected as a possible contact.
   const NEAR = 16;
-  const COLOR = /(?:rgba?|hsla?|color)\([^)]*\)/;
+  const COLOR = /(?:rgba?|hsla?|hwb|oklch|oklab|lch|lab|color)\([^)]*\)/;
+  // Alpha of a computed colour (`transparent`, `rgba(.., 0)`, `oklch(.. / 0)`); anything unparsable counts as opaque.
   const alphaOf = (color: string): number => {
     if (color === 'transparent') return 0;
     const m = color.match(COLOR);
@@ -498,9 +713,16 @@ function snapshotFocusInPage(owner: Element, arg: { target: unknown; obstacles: 
   };
   const px = (v: string): number => parseFloat(v) || 0;
   const boxOf = (r: DOMRect): FocusBox => ({ l: r.left, t: r.top, r: r.right, b: r.bottom });
+  // The start of an element's text, read node by node (never the whole `textContent` of a large ancestor).
+  const startOfText = (el: Element): string => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let text = '';
+    for (let n = walker.nextNode(); n && text.trim().replace(/\s+/g, ' ').length <= 25; n = walker.nextNode()) text += n.textContent ?? '';
+    return text.trim().replace(/\s+/g, ' ');
+  };
   const nameOf = (el: Element): string => {
     const attr = (a: string): string => (el.getAttribute(a) ? ` ${a}="${el.getAttribute(a)}"` : '');
-    const text = (el.textContent ?? '').trim().replace(/\s+/g, ' ');
+    const text = startOfText(el);
     return `<${el.tagName.toLowerCase()}${attr('data-testid')}${attr('role')}${attr('aria-label')}>${text ? ` "${text.length > 24 ? `${text.slice(0, 24)}…` : text}"` : ''}`;
   };
   const SIDES = ['top', 'right', 'bottom', 'left'] as const;
@@ -518,53 +740,75 @@ function snapshotFocusInPage(owner: Element, arg: { target: unknown; obstacles: 
     /transform|perspective|filter/.test(s.willChange);
   const isContainingBlock = (position: string, s: CSSStyleDeclaration): boolean =>
     position === 'fixed' ? createsBlock(s) : position === 'absolute' ? s.position !== 'static' || createsBlock(s) : true;
-  type Shadow = { x: number; y: number; blur: number; spread: number; inset: boolean };
+  /** `contain: paint` (also `strict` and `content`) clips the descendants to the padding box, like `overflow: hidden`. */
+  const containsPaint = (s: CSSStyleDeclaration): boolean => /paint|strict|content/.test(s.contain);
+  /** The rectangle of a `clip-path: inset(...)` on the border box, or null (no clip-path, or another shape). */
+  const clipPathRect = (el: Element, s: CSSStyleDeclaration): FocusBox | null => {
+    const m = /^inset\(([^)]*)\)/.exec(s.clipPath);
+    if (!m) return null;
+    const values = m[1]!.split(/\s+round\s+/)[0]!.trim().split(/\s+/);
+    const [top = '0', right = top, bottom = top, left = right] = values;
+    const r = el.getBoundingClientRect();
+    const len = (v: string, base: number) => (v.endsWith('%') ? (parseFloat(v) / 100) * base : px(v));
+    return { l: r.left + len(left, r.width), t: r.top + len(top, r.height), r: r.right - len(right, r.width), b: r.bottom - len(bottom, r.height) };
+  };
+  type Shadow = { x: number; y: number; blur: number; spread: number; inset: boolean; colour: string; text: string };
   // Computed box-shadow: "rgb(..) 1px 2px 3px 4px [inset], ..." (commas inside parens ignored); invisible ones dropped.
   const shadowsOf = (cs: CSSStyleDeclaration): Shadow[] =>
     (cs.boxShadow === 'none' ? [] : cs.boxShadow.split(/,(?![^(]*\))/))
       .filter((sh) => alphaOf(sh) > 0)
       .map((sh) => {
         const [x = 0, y = 0, blur = 0, spread = 0] = (sh.replace(new RegExp(COLOR.source, 'g'), '').match(/-?[\d.]+px/g) ?? []).map(parseFloat);
-        return { x, y, blur, spread, inset: /\binset\b/.test(sh) };
+        return { x, y, blur, spread, inset: /\binset\b/.test(sh), colour: sh.match(COLOR)?.[0] ?? sh.trim().split(/\s+/)[0] ?? '', text: sh.trim() };
       });
-  /** How far an outer shadow reaches past the box on a side (its offset toward that side plus its spread). */
-  const reachOf = (s: Shadow, side: Side): number =>
-    s.spread + (side === 'top' ? -s.y : side === 'right' ? s.x : side === 'bottom' ? s.y : -s.x);
+  /** How far a shadow's offset moves it toward a side. */
+  const toward = (s: Shadow, side: Side): number => (side === 'top' ? -s.y : side === 'right' ? s.x : side === 'bottom' ? s.y : -s.x);
+  const radiusOf = (cs: CSSStyleDeclaration, w: number, h: number): number =>
+    Math.max(
+      ...[cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius].map((v) => {
+        const first = (v ?? '0').trim().split(/\s+/)[0] ?? '0';
+        const n = parseFloat(first) || 0;
+        return Math.min(first.endsWith('%') ? (n / 100) * Math.min(w, h) : n, w / 2, h / 2);
+      }),
+    );
 
   const part = (el: Element, pseudo: '::before' | '::after' | null): FocusRingPart => {
     const cs = getComputedStyle(el, pseudo);
     const present = pseudo === null || (cs.content !== 'none' && cs.content !== 'normal' && cs.display !== 'none');
-    const outline =
-      cs.outlineStyle !== 'none' && px(cs.outlineWidth) > 0 && alphaOf(cs.outlineColor) > 0
-        ? { width: px(cs.outlineWidth), offset: px(cs.outlineOffset) }
-        : null;
-    let outerShadow: number | null = null;
-    let innerShadow = false;
-    const shadows = shadowsOf(cs);
-    for (const s of shadows) {
-      if (s.inset) {
-        if (Math.abs(s.x) + Math.abs(s.y) + s.blur + s.spread > 0) innerShadow = true;
+    const bands: FocusRingBand[] = [];
+    const glows: string[] = [];
+    if (cs.outlineStyle !== 'none' && px(cs.outlineWidth) > 0 && alphaOf(cs.outlineColor) > 0) {
+      const w = px(cs.outlineWidth);
+      const offset = px(cs.outlineOffset);
+      for (const side of SIDES) {
+        bands.push({ side, from: offset, to: offset + w, colour: cs.outlineColor, kind: 'outline', style: cs.outlineStyle, what: `a ${cs.outlineStyle} outline of ${w}px` });
+      }
+    }
+    for (const s of shadowsOf(cs)) {
+      // A blurred shadow fades: an elevation or a glow, never a line.
+      if (s.blur > 0) {
+        glows.push(s.text);
         continue;
       }
-      const ext = s.spread + s.blur + Math.max(Math.abs(s.x), Math.abs(s.y));
-      if (ext > 0) outerShadow = Math.max(outerShadow ?? -Infinity, ext);
+      for (const side of SIDES) {
+        if (s.inset) {
+          // Drawn inside the padding box, on the side its offset points away from: `inset 0 2px 0` is 2px at the top.
+          const line = s.spread - toward(s, side);
+          const border = px(sideStyle(cs, side, 'width'));
+          if (line > 0) bands.push({ side, from: -border - line, to: -border, colour: s.colour, kind: 'inset', style: 'solid', what: 'an inset box-shadow' });
+        } else {
+          const reach = s.spread + toward(s, side);
+          if (reach > 0) bands.push({ side, from: 0, to: reach, colour: s.colour, kind: 'outer', style: 'solid', what: 'a box-shadow ring' });
+        }
+      }
     }
-    // The width of the line, on its thinnest side (a blur is not counted: it fades, it is not a line).
-    const lines: { width: number; what: string }[] = [];
-    const thinnest = (widths: number[], what: string) => {
-      const width = Math.max(0, Math.min(...widths));
-      lines.push({ width, what: `${what}, ${width}px on the ${SIDES[widths.indexOf(Math.min(...widths))]}` });
-    };
-    if (outline) lines.push({ width: outline.width, what: `a ${cs.outlineStyle} outline of ${outline.width}px` });
-    const outer = shadows.filter((s) => !s.inset);
-    const inner = shadows.filter((s) => s.inset);
-    if (outer.length > 0) thinnest(SIDES.map((side) => Math.max(...outer.map((s) => reachOf(s, side)))), 'a box-shadow ring');
-    // An inset shadow is drawn on the side its offset points away from: `inset 0 2px 0` is a 2px line at the top.
-    if (inner.length > 0) thinnest(SIDES.map((side) => Math.max(...inner.map((s) => 2 * s.spread - reachOf(s, side)))), 'an inset box-shadow');
-    if (pseudo !== null && SIDES.some((s) => sideVisible(cs, s))) {
-      thinnest(SIDES.map((s) => (sideVisible(cs, s) ? px(sideStyle(cs, s, 'width')) : 0)), 'its border');
+    if (pseudo !== null) {
+      for (const side of SIDES) {
+        if (!sideVisible(cs, side)) continue;
+        const w = px(sideStyle(cs, side, 'width'));
+        bands.push({ side, from: -w, to: 0, colour: sideStyle(cs, side, 'color'), kind: 'border', style: sideStyle(cs, side, 'style'), what: 'its border' });
+      }
     }
-    const widest = lines.length > 0 ? lines.reduce((a, l) => (l.width > a.width ? l : a)) : { width: 0, what: 'no line' };
     const borders = SIDES.map((s) => `${sideStyle(cs, s, 'style')} ${sideStyle(cs, s, 'width')} ${sideStyle(cs, s, 'color')}`);
     const ringSignature = [String(present), cs.outlineStyle, cs.outlineWidth, cs.outlineColor, cs.outlineOffset, cs.boxShadow, ...(pseudo ? borders : [])].join('|');
     const paintSignature = [cs.backgroundColor, cs.backgroundImage, ...borders].join('|');
@@ -599,37 +843,168 @@ function snapshotFocusInPage(owner: Element, arg: { target: unknown; obstacles: 
         box = { l: x0, t: y0, r: x0 + w, b: y0 + h };
       }
     }
-    const border = SIDES.some((s) => sideVisible(cs, s));
-    return {
-      part: pseudo ?? 'element',
-      present,
-      ringSignature,
-      paintSignature,
-      outline,
-      outerShadow,
-      innerShadow,
-      border,
-      line: widest.width,
-      lineWhat: widest.what,
-      box,
-      boxError,
-    };
+    const radius = box ? radiusOf(cs, box.r - box.l, box.b - box.t) : 0;
+    return { part: pseudo ?? 'element', present, ringSignature, paintSignature, bands, glows, radius, box, boxError };
   };
 
-  // Elements in flow around the target and the owner: their boxes must not move on focus.
-  const watched: Element[] = [];
-  const watch = (el: Element | null | undefined) => {
-    if (el && !watched.includes(el)) watched.push(el);
+  // The ring's lines are painted over or cut: see `focusRingSamples`.
+  const coverage = (samples: FocusRingSample[]): string | null => {
+    const o = owner.getBoundingClientRect();
+    const at = (s: FocusRingSample) => `(${Math.round(s.x - o.left)}, ${Math.round(s.y - o.top)}) from the owner's top-left corner, on its ${s.side} side`;
+    const REPLACED = new Set(['img', 'svg', 'canvas', 'video', 'iframe', 'object', 'embed', 'input', 'select', 'textarea', 'progress', 'meter']);
+    const inside = (b: FocusBox, x: number, y: number) => x >= b.l && x <= b.r && y >= b.t && y <= b.b;
+    // What it paints at this point: `box` (its background, a border, an inset box-shadow, replaced content), `layer`
+    // (what an absolutely positioned ::before/::after of it draws there: painted as a layer), or null (a transparent
+    // element covers nothing). An ancestor of the owner paints its own box below it: only its pseudo-elements count, and
+    // one that encloses the whole owner is a backdrop (a tint), as for the contacts.
+    const paintAt = (el: Element, x: number, y: number): 'box' | 'layer' | null => {
+      if (typeof el.checkVisibility === 'function' && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return null;
+      const ancestor = el.contains(owner);
+      for (const which of ['::before', '::after'] as const) {
+        const pcs = getComputedStyle(el, which);
+        if (pcs.content === 'none' || pcs.content === 'normal' || pcs.display === 'none' || pcs.visibility !== 'visible' || parseFloat(pcs.opacity) === 0) continue;
+        const fill = alphaOf(pcs.backgroundColor) > 0 || pcs.backgroundImage !== 'none' || SIDES.some((s) => sideVisible(pcs, s));
+        const b = fill ? pseudoBox(el, pcs) : null;
+        const ob = boxOf(o);
+        if (b && inside(b, x, y) && !(ancestor && b.l <= ob.l && b.t <= ob.t && b.r >= ob.r && b.b >= ob.b)) return 'layer';
+      }
+      if (ancestor) return null;
+      if (el instanceof SVGElement || REPLACED.has(el.tagName.toLowerCase())) return 'box';
+      const cs = getComputedStyle(el);
+      if (alphaOf(cs.backgroundColor) > 0 || cs.backgroundImage !== 'none' || (cs.backdropFilter !== undefined && cs.backdropFilter !== 'none')) return 'box';
+      const r = boxOf(el.getBoundingClientRect());
+      const w = (s: Side) => (sideVisible(cs, s) ? px(sideStyle(cs, s, 'width')) : 0);
+      if (x < r.l + w('left') || x > r.r - w('right') || y < r.t + w('top') || y > r.b - w('bottom')) return 'box';
+      const pad = { l: r.l + px(cs.borderLeftWidth), t: r.t + px(cs.borderTopWidth), r: r.r - px(cs.borderRightWidth), b: r.b - px(cs.borderBottomWidth) };
+      for (const s of shadowsOf(cs)) {
+        if (!s.inset) continue;
+        const hole = { l: pad.l + s.x + s.spread + s.blur, t: pad.t + s.y + s.spread + s.blur, r: pad.r + s.x - s.spread - s.blur, b: pad.b + s.y - s.spread - s.blur };
+        if (!inside(hole, x, y)) return 'box';
+      }
+      return null;
+    };
+    // Painted as a layer: positioned, or with opacity, a transform, a filter... between it and the nearest ancestor it
+    // shares with the owner. Only a layer is painted over an outline (or a pseudo-element ring).
+    const layered = (el: Element): boolean => {
+      for (let e: Element | null = el; e && !e.contains(owner); e = e.parentElement) {
+        const s = getComputedStyle(e);
+        if (
+          s.position !== 'static' ||
+          parseFloat(s.opacity) < 1 ||
+          s.transform !== 'none' ||
+          s.scale !== 'none' ||
+          s.rotate !== 'none' ||
+          s.translate !== 'none' ||
+          s.filter !== 'none' ||
+          s.mixBlendMode !== 'normal' ||
+          s.isolation === 'isolate' ||
+          s.clipPath !== 'none' ||
+          containsPaint(s) ||
+          /transform|opacity|filter/.test(s.willChange)
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+    // What clips the owner at this point: the owner or the nearest ancestor with a clip-path, `contain: paint` or an
+    // overflow that is not visible.
+    const clipper = (x: number, y: number): string => {
+      for (let e: Element | null = owner; e && e !== document.documentElement; e = e.parentElement) {
+        const s = getComputedStyle(e);
+        const r = boxOf(e.getBoundingClientRect());
+        if (s.clipPath !== 'none' && !(clipPathRect(e, s) && inside(clipPathRect(e, s)!, x, y))) return `the clip-path ${s.clipPath} of ${e === owner ? 'the owner' : `the ancestor ${nameOf(e)}`}`;
+        if (e !== owner && (containsPaint(s) || s.overflowX !== 'visible' || s.overflowY !== 'visible') && !inside(r, x, y)) {
+          return `${containsPaint(s) ? `contain: ${s.contain}` : `overflow ${s.overflowX}/${s.overflowY}`} on the ancestor ${nameOf(e)}`;
+        }
+      }
+      return 'an ancestor';
+    };
+    // Hit testing skips `pointer-events: none`; a cover is a cover whatever its pointer events.
+    const style = document.createElement('style');
+    style.textContent = '*, *::before, *::after { pointer-events: auto !important; }';
+    document.head.append(style);
+    try {
+      for (const s of samples) {
+        if (s.x < 0 || s.y < 0 || s.x >= window.innerWidth || s.y >= window.innerHeight) continue;
+        const stack = document.elementsFromPoint(s.x, s.y);
+        const stop = s.inside ? stack.indexOf(owner) : stack.findIndex((e) => e.contains(owner));
+        if (s.inside && stop < 0) return `the ring is cut at ${at(s)}: the owner is not drawn there (clipped by ${clipper(s.x, s.y)})`;
+        for (const e of stack.slice(0, stop < 0 ? stack.length : stop)) {
+          const paint = paintAt(e, s.x, s.y);
+          if (paint === null || (paint === 'box' && s.paint === 'layer' && !layered(e))) continue;
+          return `the ring is covered at ${at(s)} by ${e === target || owner.contains(e) ? 'the owner\'s descendant ' : ''}${nameOf(e)}`;
+        }
+      }
+      return null;
+    } finally {
+      style.remove();
+    }
   };
-  watch(target);
-  for (const sib of Array.from(target.parentElement?.children ?? [])) watch(sib);
-  watch(owner);
-  for (const sib of Array.from(owner.parentElement?.children ?? [])) watch(sib);
-  const boxes = watched.map((el) => {
-    const position = getComputedStyle(el).position;
-    const inFlow = el.getClientRects().length > 0 && position !== 'absolute' && position !== 'fixed';
-    return { what: nameOf(el), box: inFlow ? boxOf(el.getBoundingClientRect()) : null };
+
+  // The box of an absolutely positioned pseudo-element, from its resolved insets and size and the padding box of its
+  // containing block (the element itself, or the nearest ancestor that is one); null when it is in flow.
+  function pseudoBox(el: Element, cs: CSSStyleDeclaration): FocusBox | null {
+    if (cs.position !== 'absolute' && cs.position !== 'fixed') return null;
+    const left = parseFloat(cs.left);
+    const top = parseFloat(cs.top);
+    let w = parseFloat(cs.width);
+    let h = parseFloat(cs.height);
+    if ([left, top, w, h].some(Number.isNaN)) return null;
+    if (cs.boxSizing !== 'border-box') {
+      w += px(cs.paddingLeft) + px(cs.paddingRight) + px(cs.borderLeftWidth) + px(cs.borderRightWidth);
+      h += px(cs.paddingTop) + px(cs.paddingBottom) + px(cs.borderTopWidth) + px(cs.borderBottomWidth);
+    }
+    let cb: Element | null = el;
+    while (cb && cb !== document.documentElement && !isContainingBlock(cs.position, getComputedStyle(cb))) cb = cb.parentElement;
+    let x0 = cs.position === 'fixed' ? 0 : -window.scrollX;
+    let y0 = cs.position === 'fixed' ? 0 : -window.scrollY;
+    if (cb && cb !== document.documentElement) {
+      const cr = cb.getBoundingClientRect();
+      const ccs = getComputedStyle(cb);
+      x0 = cr.left + px(ccs.borderLeftWidth) - cb.scrollLeft;
+      y0 = cr.top + px(ccs.borderTopWidth) - cb.scrollTop;
+    }
+    return { l: x0 + left, t: y0 + top, r: x0 + left + w, b: y0 + top + h };
+  }
+
+  if (arg.samples) return { snapshot: null, coverage: coverage(arg.samples) };
+
+  // Every element of the page, with an id kept across the two snapshots of one call (the registry lives in the page).
+  for (const el of Array.from(document.body.querySelectorAll('*'))) {
+    if (!registry.ids.has(el)) {
+      registry.ids.set(el, registry.elements.length);
+      registry.elements.push(el);
+    }
+  }
+  const layout: FocusLayoutEntry[] = registry.elements.map((el, id) => {
+    const rendered = el.isConnected && el.getClientRects().length > 0;
+    const position = rendered ? getComputedStyle(el).position : '';
+    const parent = el.parentElement ? (registry.ids.get(el.parentElement) ?? -1) : -1;
+    return {
+      id,
+      parent,
+      what: rendered || !el.isConnected ? nameOf(el) : `<${el.tagName.toLowerCase()}>`,
+      box: rendered ? boxOf(el.getBoundingClientRect()) : null,
+      flow: rendered && position !== 'absolute' && position !== 'fixed',
+    };
   });
+
+  // A scaled or rotated owner or ancestor draws its CSS px at another size; a mask hides what cannot be read.
+  let unmeasurable: string | null = null;
+  for (let e: Element | null = owner; e && !unmeasurable; e = e.parentElement) {
+    const s = getComputedStyle(e);
+    const who = e === owner ? 'the owner' : `its ancestor ${nameOf(e)}`;
+    const matrix = /^matrix(3d)?\(([^)]*)\)$/.exec(s.transform);
+    const m = matrix ? matrix[2]!.split(',').map(Number) : [];
+    const translation = !matrix || (matrix[1] ? m.every((v, i) => [12, 13, 14].includes(i) || v === ([0, 5, 10, 15].includes(i) ? 1 : 0)) : m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1);
+    const mask = s.maskImage ?? s.getPropertyValue('-webkit-mask-image');
+    if (!translation || s.scale !== 'none' || s.rotate !== 'none') {
+      unmeasurable = `${who} is scaled or rotated (transform ${s.transform}, scale ${s.scale}, rotate ${s.rotate}): its CSS px are not drawn at their size`;
+    } else if (mask && mask !== 'none') {
+      unmeasurable = `${who} has a mask (mask-image ${mask}): what it hides of the ring cannot be measured`;
+    }
+  }
 
   const obstacles: { what: string; box: FocusBox }[] = [];
   if (collect) {
@@ -639,21 +1014,30 @@ function snapshotFocusInPage(owner: Element, arg: { target: unknown; obstacles: 
       typeof el.checkVisibility === 'function'
         ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
         : getComputedStyle(el).visibility === 'visible';
-    // The part of a box that its clipping ancestors let through, following the chain of containing blocks (an
-    // absolute box is clipped by its containing block and the ancestors on its chain, not by static ones in between).
+    // The part of a box that its clipping ancestors let through: an overflow that is not visible or `contain: paint`,
+    // following the chain of containing blocks (an absolute box is clipped by its containing block and the ancestors
+    // on its chain, not by static ones in between), and a `clip-path: inset()` on any ancestor.
     const clip = (from: Element | null, b: FocusBox, position: string): FocusBox | null => {
       let { l, t, r, b: bottom } = b;
       let current = position;
       for (let p = from; p && p !== document.documentElement; p = p.parentElement) {
         const pcs = getComputedStyle(p);
+        const cp = clipPathRect(p, pcs);
+        if (cp) {
+          l = Math.max(l, cp.l);
+          t = Math.max(t, cp.t);
+          r = Math.min(r, cp.r);
+          bottom = Math.min(bottom, cp.b);
+        }
         if (!isContainingBlock(current, pcs)) continue;
         current = pcs.position;
         const pr = p.getBoundingClientRect();
-        if (pcs.overflowX !== 'visible') {
+        const paint = containsPaint(pcs);
+        if (paint || pcs.overflowX !== 'visible') {
           l = Math.max(l, pr.left + px(pcs.borderLeftWidth));
           r = Math.min(r, pr.right - px(pcs.borderRightWidth));
         }
-        if (pcs.overflowY !== 'visible') {
+        if (paint || pcs.overflowY !== 'visible') {
           t = Math.max(t, pr.top + px(pcs.borderTopWidth));
           bottom = Math.min(bottom, pr.bottom - px(pcs.borderBottomWidth));
         }
@@ -701,31 +1085,6 @@ function snapshotFocusInPage(owner: Element, arg: { target: unknown; obstacles: 
       }
       return out.filter((s) => s.r > s.l && s.b > s.t);
     };
-    // The box of an absolutely positioned pseudo-element, from its resolved insets and size and the padding box of its
-    // containing block (the element itself, or the nearest ancestor that is one); null when it is in flow.
-    const pseudoBox = (el: Element, cs: CSSStyleDeclaration): FocusBox | null => {
-      if (cs.position !== 'absolute' && cs.position !== 'fixed') return null;
-      const left = parseFloat(cs.left);
-      const top = parseFloat(cs.top);
-      let w = parseFloat(cs.width);
-      let h = parseFloat(cs.height);
-      if ([left, top, w, h].some(Number.isNaN)) return null;
-      if (cs.boxSizing !== 'border-box') {
-        w += px(cs.paddingLeft) + px(cs.paddingRight) + px(cs.borderLeftWidth) + px(cs.borderRightWidth);
-        h += px(cs.paddingTop) + px(cs.paddingBottom) + px(cs.borderTopWidth) + px(cs.borderBottomWidth);
-      }
-      let cb: Element | null = el;
-      while (cb && cb !== document.documentElement && !isContainingBlock(cs.position, getComputedStyle(cb))) cb = cb.parentElement;
-      let x0 = cs.position === 'fixed' ? 0 : -window.scrollX;
-      let y0 = cs.position === 'fixed' ? 0 : -window.scrollY;
-      if (cb && cb !== document.documentElement) {
-        const cr = cb.getBoundingClientRect();
-        const ccs = getComputedStyle(cb);
-        x0 = cr.left + px(ccs.borderLeftWidth) - cb.scrollLeft;
-        y0 = cr.top + px(ccs.borderTopWidth) - cb.scrollTop;
-      }
-      return { l: x0 + left, t: y0 + top, r: x0 + left + w, b: y0 + top + h };
-    };
     // What the ::before and ::after of an element draw (a background, a border, a box-shadow line): a separator, the
     // column shadow of a sticky cell, the bar of a menu item. An absolutely positioned one is measured where it is; one
     // in flow is counted by the box of a neighbour and, inside an ancestor, cannot be measured and is left out. On an
@@ -761,10 +1120,20 @@ function snapshotFocusInPage(owner: Element, arg: { target: unknown; obstacles: 
     };
 
     // Ancestors: their border and inset box-shadow lines (a sticky cell's column line), the lines their pseudo-elements
-    // draw, and the clip edges of those that clip the owner.
+    // draw, and the clip edges of those that clip the owner (overflow, `contain: paint`, `clip-path: inset()`).
     const ancestors = new Set<Element>();
     let position = getComputedStyle(owner).position;
     let backdrop: string | null = null;
+    const edges = (what: (side: Side) => string, c: FocusBox, x: boolean, y: boolean) => {
+      if (x) {
+        obstacles.push({ what: what('left'), box: { l: c.l, t: c.t, r: c.l, b: c.b } });
+        obstacles.push({ what: what('right'), box: { l: c.r, t: c.t, r: c.r, b: c.b } });
+      }
+      if (y) {
+        obstacles.push({ what: what('top'), box: { l: c.l, t: c.t, r: c.r, b: c.t } });
+        obstacles.push({ what: what('bottom'), box: { l: c.l, t: c.b, r: c.r, b: c.b } });
+      }
+    };
     for (let p = owner.parentElement; p && p !== document.documentElement; p = p.parentElement) {
       ancestors.add(p);
       const pcs = getComputedStyle(p);
@@ -777,6 +1146,8 @@ function snapshotFocusInPage(owner: Element, arg: { target: unknown; obstacles: 
       for (const line of shadowLines(pcs, boxOf(pr), false)) {
         if (near(line) && !encloses(line, ownerBox)) obstacles.push({ what: `the box-shadow line of the ${sticky}ancestor ${nameOf(p)}`, box: line });
       }
+      const cp = clipPathRect(p, pcs);
+      if (cp) edges((side) => `the ${side} clip edge of the ${sticky}ancestor ${nameOf(p)} (clip-path ${pcs.clipPath})`, cp, true, true);
       if (!isContainingBlock(position, pcs)) continue;
       position = pcs.position;
       const c = {
@@ -785,14 +1156,11 @@ function snapshotFocusInPage(owner: Element, arg: { target: unknown; obstacles: 
         r: pr.right - px(pcs.borderRightWidth),
         b: pr.bottom - px(pcs.borderBottomWidth),
       };
-      const what = (side: Side) => `the ${side} clip edge of the ${sticky}ancestor ${nameOf(p)} (overflow ${pcs.overflowX}/${pcs.overflowY})`;
-      if (pcs.overflowX !== 'visible') {
-        obstacles.push({ what: what('left'), box: { l: c.l, t: c.t, r: c.l, b: c.b } });
-        obstacles.push({ what: what('right'), box: { l: c.r, t: c.t, r: c.r, b: c.b } });
-      }
-      if (pcs.overflowY !== 'visible') {
-        obstacles.push({ what: what('top'), box: { l: c.l, t: c.t, r: c.r, b: c.t } });
-        obstacles.push({ what: what('bottom'), box: { l: c.l, t: c.b, r: c.r, b: c.b } });
+      if (containsPaint(pcs)) {
+        edges((side) => `the ${side} clip edge of the ${sticky}ancestor ${nameOf(p)} (contain ${pcs.contain})`, c, true, true);
+      } else {
+        const what = (side: Side) => `the ${side} clip edge of the ${sticky}ancestor ${nameOf(p)} (overflow ${pcs.overflowX}/${pcs.overflowY})`;
+        edges(what, c, pcs.overflowX !== 'visible', pcs.overflowY !== 'visible');
       }
     }
     // (After the loop: a pseudo-element's background is compared with the backdrop around the owner.)
@@ -856,15 +1224,32 @@ function snapshotFocusInPage(owner: Element, arg: { target: unknown; obstacles: 
   }
 
   return {
-    focusVisible: target.matches(':focus-visible'),
-    ownerIsTarget: owner === target,
-    ownerName: nameOf(owner),
-    ownerBox: boxOf(owner.getBoundingClientRect()),
-    owner: [part(owner, null), part(owner, '::before'), part(owner, '::after')],
-    target: part(target, null),
-    boxes,
-    obstacles,
+    snapshot: {
+      focusVisible: target.matches(':focus-visible'),
+      ownerIsTarget: owner === target,
+      ownerName: nameOf(owner),
+      ownerBox: boxOf(owner.getBoundingClientRect()),
+      owner: [part(owner, null), part(owner, '::before'), part(owner, '::after')],
+      target: part(target, null),
+      targetId: registry.ids.get(target) ?? -1,
+      ownerId: registry.ids.get(owner) ?? -1,
+      layout,
+      obstacles,
+      unmeasurable,
+    },
+    coverage: null,
   };
+}
+
+/**
+ * How the focus helpers name an element in their messages: its tag, `data-testid`, `role`, `aria-label` and the start
+ * of its text. Self-contained (it runs in the browser through `evaluate`); `inspectFocusInPage` names elements the
+ * same way.
+ */
+export function describeElement(el: Element): string {
+  const attr = (a: string): string => (el.getAttribute(a) ? ` ${a}="${el.getAttribute(a)}"` : '');
+  const text = (el.textContent ?? '').trim().replace(/\s+/g, ' ');
+  return `<${el.tagName.toLowerCase()}${attr('data-testid')}${attr('role')}${attr('aria-label')}>${text ? ` "${text.length > 24 ? `${text.slice(0, 24)}…` : text}"` : ''}`;
 }
 
 /**
@@ -902,22 +1287,31 @@ export async function focusAsKeyboardUser(target: Locator, helper: string): Prom
 /**
  * Focuses `target` as a keyboard user and checks the focus standard of design principle 6 on the indicator owner
  * (default: the target; or an explicit `owner`, never discovered):
- * (a) a visible indicator (an outline or a box-shadow on the owner, its `::before` or `::after`, or the border of one
- *     of its pseudo-elements) that differs from the unfocused state; a background or border-colour change alone
- *     fails, and with an explicit owner the target must not draw a ring of its own; its line is `FOCUS_RING_MIN_WIDTH`
- *     (2px) wide on every side (a 1px line, or a box-shadow drawn on two or three sides only, fails);
+ * (a) a visible indicator (an outline or a box-shadow without blur on the owner, its `::before` or `::after`, or the
+ *     border of one of its pseudo-elements) that the focus adds: only what is not already drawn without focus, in the
+ *     same colour and place, is the ring (a selection drawn by an inset box-shadow, an elevation, a permanent outline
+ *     are not). A background or border-colour change alone fails, a blurred box-shadow is a glow and not a line, and
+ *     with an explicit owner the target must not draw a ring of its own. The line is continuous (`solid` or `double`,
+ *     never `dotted`/`dashed`) and `FOCUS_RING_MIN_WIDTH` (2px) wide on every side (a 1px line, or a box-shadow drawn on
+ *     two or three sides only, fails). An owner or ancestor that is scaled, rotated or masked cannot be measured: fails;
  * (b) the ring lies inside the owner's border box (`outline-offset + outline-width <= 0`), unless `allowOutset`
  *     (only a choice control without a label: the line starts at most 2px out, then with 2px clearance);
  * (c) no contact: the ring's outer edge keeps at least 1px from every visible thing around it that is not the owner or
  *     inside it: controls, labels and replaced content by their box, other elements by their border lines and by a
  *     background that differs from the one around the owner, text line by line, the border lines of the ancestors
- *     (a sticky column line) and the clip edges of the ancestors that clip the owner; the lines drawn by box-shadows
- *     without blur (a `0 0 0 1px` contour, an `inset 1px 0 0` column line; an elevation is not a line) around the
- *     neighbours and inside the ancestors; what the `::before`/`::after` of the neighbours and the ancestors draw (a
- *     background, a border, a box-shadow line), where it is when absolutely positioned, by the neighbour's box when in
- *     flow (in flow inside an ancestor it cannot be measured and is left out; an ancestor's layer that covers the
- *     whole owner is a backdrop);
- * (d) the target, the owner and their siblings in flow keep their boxes on focus (no shift).
+ *     (a sticky column line) and the clip edges of the ancestors that clip the owner (overflow, `contain: paint`,
+ *     `clip-path: inset()`); the lines drawn by box-shadows without blur (a `0 0 0 1px` contour, an `inset 1px 0 0`
+ *     column line; an elevation is not a line) around the neighbours and inside the ancestors; what the
+ *     `::before`/`::after` of the neighbours and the ancestors draw (a background, a border, a box-shadow line), where it
+ *     is when absolutely positioned, by the neighbour's box when in flow (in flow inside an ancestor it cannot be measured
+ *     and is left out; an ancestor's layer that covers the whole owner is a backdrop);
+ * (d) nothing on the page appears, disappears, leaves or enters the flow, or moves in it on focus (a hint shown on
+ *     focus, a parent that grows); what is absolutely or fixed positioned takes no room and may change;
+ * (e) nothing is drawn over the ring and nothing cuts it: along each side, points of the line are hit-tested
+ *     (`document.elementsFromPoint`, pointer events forced on): the owner must be there (else a clip-path, an overflow
+ *     or `contain: paint` cuts it), and nothing above it may paint there (a sibling, a sticky column, an overlay, a
+ *     positioned child). An outline or a pseudo-element ring is only covered by what is painted as a layer (positioned,
+ *     with opacity or a transform...); a box-shadow ring by anything that paints over the owner's background.
  * Sizes are compared with `FOCUS_RING_TOLERANCE` (0.5px). Motion is frozen while measuring; positions are physical,
  * so in RTL the clearance is measured on the mirrored side. A pseudo-element ring is measured when it is absolutely
  * positioned on a positioned owner (a region ring on a non-scrolling wrapper). The target is left focused.
@@ -930,15 +1324,20 @@ export async function expectFocusRingInside(target: Locator, { owner, allowOutse
   const ownerLocator = owner ?? target;
   const restore = await freezeMotion(page);
   const targetHandle = await target.elementHandle();
+  const registry = await page.evaluateHandle(() => ({ elements: [] as Element[], ids: new Map<Element, number>() }));
   try {
     await target.scrollIntoViewIfNeeded();
     await unfocus(page);
-    const before = await ownerLocator.evaluate(snapshotFocusInPage, { target: targetHandle, obstacles: false });
+    const before = await ownerLocator.evaluate(inspectFocusInPage, { target: targetHandle, registry, obstacles: false, samples: null });
     await focusAsKeyboardUser(target, 'expectFocusRingInside');
-    const after = await ownerLocator.evaluate(snapshotFocusInPage, { target: targetHandle, obstacles: true });
-    const error = analyseFocusRing(before, after, { allowOutset });
+    const after = await ownerLocator.evaluate(inspectFocusInPage, { target: targetHandle, registry, obstacles: true, samples: null });
+    const error = analyseFocusRing(before.snapshot!, after.snapshot!, { allowOutset });
     if (error) throw new Error(`expectFocusRingInside: ${error}`);
+    const samples = focusRingSamples(before.snapshot!, after.snapshot!);
+    const { coverage } = await ownerLocator.evaluate(inspectFocusInPage, { target: targetHandle, registry, obstacles: false, samples });
+    if (coverage) throw new Error(`expectFocusRingInside: ${coverage}`);
   } finally {
+    await registry.dispose();
     await targetHandle.dispose();
     await restore();
   }

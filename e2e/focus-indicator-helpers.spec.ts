@@ -1,12 +1,16 @@
 import { expect, test, type Page } from '@playwright/test';
 import { analyseFocusPixels, radiusPx } from './helpers/focus-contrast';
 import {
+  analyseFocusLayout,
   analyseFocusRing,
   boxGap,
   expectFocusRingInside,
   FOCUS_RING_MIN_WIDTH,
   FOCUS_RING_TOLERANCE,
+  focusRingSamples,
   type FocusBox,
+  type FocusLayoutEntry,
+  type FocusRingBand,
   type FocusRingPart,
   type FocusSnapshot,
 } from './helpers/geometry';
@@ -389,17 +393,24 @@ test.describe('expectFocusRingInside: lines drawn by box-shadows and pseudo-elem
 // Pure verdicts: the boundaries, without a browser.
 
 const box = (l: number, t: number, r: number, b: number): FocusBox => ({ l, t, r, b });
+const SIDES = ['top', 'right', 'bottom', 'left'] as const;
+const BLUE = 'rgb(10, 110, 209)';
+const outlineBands = (width: number, offset: number, colour = BLUE, style = 'solid'): FocusRingBand[] =>
+  SIDES.map((side) => ({ side, from: offset, to: offset + width, colour, kind: 'outline', style, what: `a ${style} outline of ${width}px` }));
+const insetBands = (width: number, colour = BLUE, from = -width): FocusRingBand[] =>
+  SIDES.map((side) => ({ side, from, to: from + width, colour, kind: 'inset', style: 'solid', what: 'an inset box-shadow' }));
+const outerBands = (reach: number, colour = BLUE): FocusRingBand[] =>
+  SIDES.map((side) => ({ side, from: 0, to: reach, colour, kind: 'outer', style: 'solid', what: 'a box-shadow ring' }));
+const borderBands = (width: number, colour = BLUE): FocusRingBand[] =>
+  SIDES.map((side) => ({ side, from: -width, to: 0, colour, kind: 'border', style: 'solid', what: 'its border' }));
 const part = (over: Partial<FocusRingPart> = {}): FocusRingPart => ({
   part: 'element',
   present: true,
   ringSignature: 'none',
   paintSignature: 'white',
-  outline: null,
-  outerShadow: null,
-  innerShadow: false,
-  border: false,
-  line: 2,
-  lineWhat: 'a solid outline of 2px',
+  bands: [],
+  glows: [],
+  radius: 0,
   box: box(100, 100, 200, 140),
   boxError: null,
   ...over,
@@ -413,12 +424,14 @@ const snapshot = (over: Partial<FocusSnapshot> = {}): FocusSnapshot => ({
   ownerBox: box(100, 100, 200, 140),
   owner: [part(), pseudo('::before'), pseudo('::after')],
   target: part(),
-  boxes: [],
+  targetId: -1,
+  ownerId: -1,
+  layout: [],
   obstacles: [],
+  unmeasurable: null,
   ...over,
 });
-const ring = (offset: number, width = 2) =>
-  part({ ringSignature: `ring ${offset}`, outline: { width, offset }, line: width, lineWhat: `a solid outline of ${width}px` });
+const ring = (offset: number, width = 2, colour = BLUE) => part({ ringSignature: `ring ${offset} ${width} ${colour}`, bands: outlineBands(width, offset, colour) });
 const focusedWith = (owner0: FocusRingPart, over: Partial<FocusSnapshot> = {}) =>
   snapshot({ owner: [owner0, pseudo('::before'), pseudo('::after')], ...over });
 
@@ -446,7 +459,7 @@ test.describe('analyseFocusRing (pure)', () => {
       ['right', box(100, 100, 201, 140)],
       ['bottom', box(100, 100, 200, 141)],
     ] as const) {
-      const shadow = part({ ringSignature: 'inset', innerShadow: true, box: b });
+      const shadow = part({ ringSignature: 'inset', bands: insetBands(2), box: b });
       expect(analyseFocusRing(base, focusedWith(shadow)), name).toMatch(/lies 1\.0px outside/);
     }
   });
@@ -457,26 +470,54 @@ test.describe('analyseFocusRing (pure)', () => {
     expect(analyseFocusRing(snapshot(), focusedWith(ring(2.6)), { allowOutset: 2 })).toMatch(
       /the ring lies 4\.6px outside the border box of the owner <button>, more than allowOutset 2px plus its 2px line/,
     );
-    // A shadow has no line width to add: its outer edge counts.
-    expect(analyseFocusRing(snapshot(), focusedWith(part({ ringSignature: 's', outerShadow: 2.6 })), { allowOutset: 2 })).toMatch(/lies 2\.6px outside .*plus its 0px line/);
+    // A box-shadow is a line from the box edge outward: it starts at 0, so 2.6px of it is inside allowOutset 2.
+    expect(analyseFocusRing(snapshot(), focusedWith(part({ ringSignature: 's', bands: outerBands(2.6) })), { allowOutset: 2 })).toBeNull();
+    // The outermost run of line counts: a 1px shadow on the box and a 2px outline that starts 2.6px out fail.
+    const split = part({ ringSignature: 's', bands: [...outerBands(1), ...outlineBands(2, 2.6)] });
+    expect(analyseFocusRing(snapshot(), focusedWith(split), { allowOutset: 2 })).toMatch(/lies 4\.6px outside .*plus its 2px line/);
+    // Every side is checked: the outermost run of each side.
+    for (const side of SIDES) {
+      const bands = [...outlineBands(2, 0).filter((b) => b.side !== side), ...outlineBands(2, 2.6).filter((b) => b.side === side)];
+      expect(analyseFocusRing(snapshot(), focusedWith(part({ ringSignature: side, bands })), { allowOutset: 2 }), side).toMatch(/lies 4\.6px outside/);
+    }
   });
 
   test('an outer box-shadow counts outward, an inset one does not', () => {
-    expect(analyseFocusRing(snapshot(), focusedWith(part({ ringSignature: 's', outerShadow: 3 })))).toMatch(/lies 3\.0px outside/);
-    expect(analyseFocusRing(snapshot(), focusedWith(part({ ringSignature: 's', innerShadow: true })))).toBeNull();
+    expect(analyseFocusRing(snapshot(), focusedWith(part({ ringSignature: 's', bands: outerBands(3) })))).toMatch(/lies 3\.0px outside/);
+    expect(analyseFocusRing(snapshot(), focusedWith(part({ ringSignature: 's', bands: insetBands(2) })))).toBeNull();
   });
 
-  test('the border of a pseudo-element is a ring; the border of the element is its contour', () => {
-    const after = pseudo('::after', { present: true, ringSignature: 'after on', border: true, box: box(101, 101, 199, 139) });
+  test('the outer edge of every side counts for "outside"', () => {
+    for (const side of SIDES) {
+      const bands = [...outlineBands(2, -2).filter((b) => b.side !== side), ...outlineBands(2, -1).filter((b) => b.side === side)];
+      expect(analyseFocusRing(snapshot(), focusedWith(part({ ringSignature: side, bands }))), side).toMatch(/lies 1\.0px outside/);
+    }
+  });
+
+  test('the border of a pseudo-element is a ring; a pseudo-element that is not present draws nothing', () => {
+    const after = pseudo('::after', { present: true, ringSignature: 'after on', bands: borderBands(2), box: box(101, 101, 199, 139) });
     expect(analyseFocusRing(snapshot(), snapshot({ owner: [part(), pseudo('::before'), after] }))).toBeNull();
-    const absent = pseudo('::after', { present: false, ringSignature: 'after off', border: true, box: null });
+    const absent = pseudo('::after', { present: false, ringSignature: 'after off', bands: borderBands(2), box: null });
     expect(analyseFocusRing(snapshot(), snapshot({ owner: [part(), pseudo('::before'), absent] }))).toMatch(/draws no focus indicator/);
-    expect(analyseFocusRing(snapshot(), focusedWith(part({ ringSignature: 'b', border: true })))).toMatch(/draws no focus indicator/);
+    expect(analyseFocusRing(snapshot(), focusedWith(part({ ringSignature: 'b' })))).toMatch(/draws no focus indicator/);
   });
 
   test('a ::before ring is read as well as an ::after one', () => {
-    const before = pseudo('::before', { present: true, ringSignature: 'before on', outline: { width: 2, offset: 0 }, box: box(100, 100, 200, 140) });
+    const before = pseudo('::before', { present: true, ringSignature: 'before on', bands: outlineBands(2, 0), box: box(100, 100, 200, 140) });
     expect(analyseFocusRing(snapshot(), snapshot({ owner: [part(), before, pseudo('::after')] }))).toMatch(/lies 2\.0px outside/);
+  });
+
+  test('a ring drawn by a part whose box cannot be measured is named, never guessed', () => {
+    const after = pseudo('::after', { present: true, ringSignature: 'on', bands: outlineBands(2, -2), box: null, boxError: 'it has position: static' });
+    expect(analyseFocusRing(snapshot(), snapshot({ owner: [part(), pseudo('::before'), after] }))).toMatch(
+      /^cannot measure the ring drawn by the ::after of the owner <button>: it has position: static$/,
+    );
+    const noReason = pseudo('::after', { present: true, ringSignature: 'on', bands: outlineBands(2, -2), box: null });
+    expect(analyseFocusRing(snapshot(), snapshot({ owner: [part(), pseudo('::before'), noReason] }))).toMatch(/: no box$/);
+  });
+
+  test('a scaled, rotated or masked owner cannot be measured', () => {
+    expect(analyseFocusRing(snapshot(), focusedWith(ring(-2), { unmeasurable: 'the owner is scaled' }))).toBe('cannot measure the ring of the owner <button>: the owner is scaled');
   });
 
   test('clearance: 1px passes, 0.5px passes (tolerance), 0.4px fails; with allowOutset 2px is needed', () => {
@@ -509,29 +550,29 @@ test.describe('analyseFocusRing (pure)', () => {
     expect(analyseFocusRing(snapshot(), focused)).toBeNull();
   });
 
+  test('the ring box is measured side by side: a -4px ring with a 1px neighbour on each side passes, one side at -1px fails', () => {
+    for (const side of SIDES) {
+      const ob = side === 'left' ? box(90, 100, 100, 140) : side === 'right' ? box(200, 100, 210, 140) : side === 'top' ? box(100, 90, 200, 100) : box(100, 140, 200, 150);
+      expect(analyseFocusRing(snapshot(), snapshot({ ...focusedWith(ring(-4)), obstacles: [{ what: 'X', box: ob }] })), side).toBeNull();
+      const bands = [...outlineBands(2, -4).filter((b) => b.side !== side), ...outlineBands(2, -2.4).filter((b) => b.side === side)];
+      expect(analyseFocusRing(snapshot(), snapshot({ ...focusedWith(part({ ringSignature: side, bands })), obstacles: [{ what: 'X', box: ob }] })), side).toMatch(
+        /ring 0\.4px from X/,
+      );
+    }
+  });
+
   test('the union of the parts is the ring: an ::after ring 3px out of a -2px outline fails', () => {
-    const after = pseudo('::after', { present: true, ringSignature: 'on', outline: { width: 2, offset: -2 }, box: box(97, 100, 200, 140) });
+    const after = pseudo('::after', { present: true, ringSignature: 'on', bands: outlineBands(2, -2), box: box(97, 100, 200, 140) });
     expect(analyseFocusRing(snapshot(), snapshot({ owner: [ring(-2), pseudo('::before'), after] }))).toMatch(/lies 3\.0px outside/);
   });
 
-  test('shift: 0.5px is tolerated, 0.6px is a move; every edge counts; elements out of flow are ignored', () => {
-    const before = snapshot({ boxes: [{ what: 'N', box: box(0, 0, 10, 10) }] });
-    const after = (b: FocusBox | null) => snapshot({ ...focusedWith(ring(-2)), boxes: [{ what: 'N', box: b }] });
-    expect(analyseFocusRing(before, after(box(0.5, 0, 10.5, 10)))).toBeNull();
-    expect(analyseFocusRing(before, after(box(0.6, 0, 10, 10)))).toMatch(/focusing moved N by 0\.6px/);
-    expect(analyseFocusRing(before, after(box(0, 0.6, 10, 10)))).toMatch(/moved N/);
-    expect(analyseFocusRing(before, after(box(0, 0, 10.6, 10)))).toMatch(/moved N/);
-    expect(analyseFocusRing(before, after(box(0, 0, 10, 10.6)))).toMatch(/moved N/);
-    expect(analyseFocusRing(before, after(null))).toBeNull();
-    expect(analyseFocusRing(before, snapshot({ ...focusedWith(ring(-2)), boxes: [] }))).toMatch(/changed the number of elements around the target \(1 -> 0\)/);
-  });
-
   test('the target ring counts only with an explicit owner, and only when it changes on focus', () => {
-    const cell = (targetSig: string) =>
-      snapshot({ ...focusedWith(ring(-2)), ownerIsTarget: false, target: part({ ringSignature: targetSig, outline: { width: 2, offset: -2 } }) });
-    const unfocusedCell = snapshot({ ownerIsTarget: false, target: part({ ringSignature: 'permanent' }) });
-    expect(analyseFocusRing(unfocusedCell, cell('focus ring'))).toMatch(/the target draws its own focus indicator/);
-    expect(analyseFocusRing(unfocusedCell, cell('permanent'))).toBeNull();
+    const cell = (targetBands: FocusRingBand[]) => snapshot({ ...focusedWith(ring(-2)), ownerIsTarget: false, target: part({ bands: targetBands }) });
+    const unfocusedCell = (targetBands: FocusRingBand[]) => snapshot({ ownerIsTarget: false, target: part({ bands: targetBands }) });
+    expect(analyseFocusRing(unfocusedCell([]), cell(outlineBands(2, -2)))).toMatch(/the target draws its own focus indicator/);
+    expect(analyseFocusRing(unfocusedCell(outlineBands(2, -2)), cell(outlineBands(2, -2)))).toBeNull();
+    // The owner is the target: its ring is the ring, not a second one.
+    expect(analyseFocusRing(snapshot({ target: part() }), snapshot({ ...focusedWith(ring(-2)), target: part({ bands: outlineBands(2, -2) }) }))).toBeNull();
   });
 
   test('a target that is not :focus-visible fails first', () => {
@@ -554,9 +595,22 @@ test.describe('analyseFocusRing (pure)', () => {
     expect(analyseFocusRing(snapshot(), focusedWith(ring(0, 1)))).toMatch(/is 1\.0px wide/);
   });
 
+  test('the thinnest side counts and is named; a side with no line is 0px', () => {
+    for (const side of SIDES) {
+      const bands = [...insetBands(2).filter((b) => b.side !== side), ...insetBands(1).filter((b) => b.side === side)];
+      expect(analyseFocusRing(snapshot(), focusedWith(part({ ringSignature: side, bands }))), side).toMatch(
+        new RegExp(`is 1\\.0px wide \\(an inset box-shadow, 1px on the ${side}\\)`),
+      );
+      const open = insetBands(2).filter((b) => b.side !== side);
+      expect(analyseFocusRing(snapshot(), focusedWith(part({ ringSignature: side, bands: open }))), side).toMatch(
+        new RegExp(`is 0\\.0px wide \\(an inset box-shadow, 0px on the ${side}\\)`),
+      );
+    }
+  });
+
   test('the widest part that draws the ring counts; a pseudo-element is named', () => {
-    const after = (line: number) =>
-      pseudo('::after', { present: true, ringSignature: `after ${line}`, outline: { width: line, offset: -2 }, line, lineWhat: `a solid outline of ${line}px`, box: box(100, 100, 200, 140) });
+    const after = (line: number, colour = BLUE) =>
+      pseudo('::after', { present: true, ringSignature: `after ${line} ${colour}`, bands: outlineBands(line, -2, colour), box: box(100, 100, 200, 140) });
     // A 1px outline on the element and a 2px ring on the ::after: the 2px line is there.
     expect(analyseFocusRing(snapshot(), snapshot({ owner: [ring(-2, 1), pseudo('::before'), after(2)] }))).toBeNull();
     expect(analyseFocusRing(snapshot(), snapshot({ owner: [ring(-2, 2), pseudo('::before'), after(1)] }))).toBeNull();
@@ -564,9 +618,208 @@ test.describe('analyseFocusRing (pure)', () => {
       /the focus line of the ::after of the owner <button> is 1\.0px wide \(a solid outline of 1px\)/,
     );
     // A part that does not change on focus is not the ring, whatever its line.
-    expect(analyseFocusRing(snapshot({ owner: [ring(-2, 2), pseudo('::before'), pseudo('::after')] }), snapshot({ owner: [ring(-2, 2), pseudo('::before'), after(1)] }))).toMatch(
-      /the ::after of the owner <button> is 1\.0px wide/,
+    expect(
+      analyseFocusRing(snapshot({ owner: [ring(-2, 2), pseudo('::before'), pseudo('::after')] }), snapshot({ owner: [ring(-2, 2), pseudo('::before'), after(1, 'red')] })),
+    ).toMatch(/the ::after of the owner <button> is 1\.0px wide/);
+  });
+});
+
+test.describe('analyseFocusRing (pure): only what the focus adds is the ring', () => {
+  test('a permanent 2px inset selection plus a 1px outline on focus is a 1px ring', () => {
+    const selected = part({ ringSignature: 'selected', bands: insetBands(2) });
+    const focused = part({ ringSignature: 'selected focus', bands: [...insetBands(2), ...outlineBands(1, -4)] });
+    expect(analyseFocusRing(focusedWith(selected), focusedWith(focused))).toMatch(/^the focus line of the owner <button> is 1\.0px wide \(a solid outline of 1px\)/);
+    // The same 2px inset ring added on focus, with the 1px outline: the 2px line is there.
+    expect(analyseFocusRing(snapshot(), focusedWith(focused))).toBeNull();
+  });
+
+  test('a permanent elevation is not the ring: an owner with an outer shadow and a -2px ring on focus passes', () => {
+    const elevated = part({ ringSignature: 'e', bands: outerBands(4, 'rgba(0, 0, 0, 0.2)') });
+    const focused = part({ ringSignature: 'e f', bands: [...outerBands(4, 'rgba(0, 0, 0, 0.2)'), ...outlineBands(2, -2)] });
+    expect(analyseFocusRing(focusedWith(elevated), focusedWith(focused))).toBeNull();
+  });
+
+  test('a line that thickens in the same colour counts by what it adds; in another colour, all of it', () => {
+    const thick = (w: number, colour = BLUE) => part({ ringSignature: `${w} ${colour}`, bands: insetBands(w, colour) });
+    expect(analyseFocusRing(focusedWith(thick(2)), focusedWith(thick(3)))).toMatch(/is 1\.0px wide \(an inset box-shadow, 1px on the top\)/);
+    expect(analyseFocusRing(focusedWith(thick(2, 'rgb(128, 128, 128)')), focusedWith(thick(2)))).toBeNull();
+    // Only the same side is subtracted: a permanent line at the top does not hide the bottom.
+    const top = part({ ringSignature: 'top', bands: insetBands(2).filter((b) => b.side === 'top') });
+    expect(analyseFocusRing(focusedWith(top), focusedWith(thick(2)))).toMatch(/is 0\.0px wide \(an inset box-shadow, 0px on the top\)/);
+  });
+
+  test('a line already there in the middle of the new one splits it: 1px on each side of it is not 2px', () => {
+    const middle = part({ ringSignature: 'm', bands: insetBands(1, BLUE, -2) });
+    expect(analyseFocusRing(focusedWith(middle), focusedWith(part({ ringSignature: 'f', bands: [...insetBands(1, BLUE, -2), ...insetBands(3)] })))).toMatch(
+      /is 1\.0px wide/,
     );
+    // Covering the inner end or the outer end of a 4px line leaves 3px.
+    const four = focusedWith(part({ ringSignature: 'f', bands: insetBands(4) }));
+    expect(analyseFocusRing(focusedWith(part({ ringSignature: 'i', bands: insetBands(1, BLUE, -4) })), four)).toBeNull();
+    expect(analyseFocusRing(focusedWith(part({ ringSignature: 'o', bands: insetBands(1, BLUE, -1) })), four)).toBeNull();
+    // Covering 3px of it at either end leaves 1px.
+    expect(analyseFocusRing(focusedWith(part({ ringSignature: 'i', bands: insetBands(3, BLUE, -4) })), four)).toMatch(/is 1\.0px wide/);
+    expect(analyseFocusRing(focusedWith(part({ ringSignature: 'o', bands: insetBands(3, BLUE, -3) })), four)).toMatch(/is 1\.0px wide/);
+  });
+
+  test('the same line in the same colour elsewhere hides nothing; one exactly in place hides it all', () => {
+    expect(analyseFocusRing(focusedWith(ring(-6, 2)), focusedWith(ring(-2, 2)))).toBeNull();
+    expect(analyseFocusRing(focusedWith(ring(-2, 2)), focusedWith(part({ ringSignature: 'changed', bands: outlineBands(2, -2) })))).toMatch(
+      /draws no focus indicator: the lines it draws on focus are already there without focus, in the same colour and place/,
+    );
+  });
+
+  test('a line is one colour: two 1px lines of two colours side by side are not a 2px line; two of the same colour are', () => {
+    const two = (c1: string, c2: string) => part({ ringSignature: `${c1} ${c2}`, bands: [...insetBands(1, c1, -1), ...insetBands(1, c2, -2)] });
+    expect(analyseFocusRing(snapshot(), focusedWith(two(BLUE, 'rgb(255, 255, 255)')))).toMatch(/is 1\.0px wide/);
+    expect(analyseFocusRing(snapshot(), focusedWith(two(BLUE, BLUE)))).toBeNull();
+    // Of several shadows of one colour the one that reaches furthest counts.
+    expect(analyseFocusRing(snapshot(), focusedWith(part({ ringSignature: 's', bands: [...insetBands(2), ...insetBands(1)] })))).toBeNull();
+    expect(analyseFocusRing(snapshot(), focusedWith(part({ ringSignature: 's', bands: [...insetBands(1), ...insetBands(2)] })))).toBeNull();
+  });
+
+  test('a dotted, dashed or auto line is not a solid line; double is', () => {
+    for (const style of ['dotted', 'dashed', 'auto', 'groove']) {
+      expect(analyseFocusRing(snapshot(), focusedWith(part({ ringSignature: style, bands: outlineBands(2, -2, BLUE, style) }))), style).toBe(
+        `the focus line of the owner <button> is not a solid line (a ${style} outline of 2px); design principle 6 asks for a solid 2px line`,
+      );
+    }
+    expect(analyseFocusRing(snapshot(), focusedWith(part({ ringSignature: 'double', bands: outlineBands(2, -2, BLUE, 'double') })))).toBeNull();
+  });
+
+  test('a glow is not a line; the same outline or glow with and without focus is not an indicator', () => {
+    const glow = 'rgb(10, 110, 209) 0px 0px 4px 0px';
+    expect(analyseFocusRing(snapshot(), focusedWith(part({ ringSignature: 'g', glows: [glow] })))).toBe(
+      'the owner <button> draws no focus line: only a blurred box-shadow (a glow) appears on focus, and a blur is not a line',
+    );
+    const permanent = part({ ringSignature: 'p', glows: [glow] });
+    expect(analyseFocusRing(focusedWith(permanent), focusedWith(permanent))).toMatch(/its outline\/box-shadow is the same with and without focus/);
+    // A glow on a pseudo-element that is not present is nothing.
+    const absent = pseudo('::after', { present: false, glows: [glow] });
+    expect(analyseFocusRing(snapshot(), snapshot({ owner: [part(), pseudo('::before'), absent] }))).toMatch(/draws no focus indicator \(no visible outline/);
+    // The glow was there, on a part that was not present: it appears with it.
+    const shown = pseudo('::after', { present: true, ringSignature: 'on', glows: [glow], box: box(100, 100, 200, 140) });
+    expect(analyseFocusRing(snapshot({ owner: [part(), pseudo('::before'), absent] }), snapshot({ owner: [part(), pseudo('::before'), shown] }))).toMatch(
+      /only a blurred box-shadow \(a glow\) appears on focus/,
+    );
+  });
+});
+
+const entry = (id: number, b: FocusBox | null, over: Partial<FocusLayoutEntry> = {}): FocusLayoutEntry => ({ id, parent: -1, what: `E${id}`, box: b, flow: b !== null, ...over });
+
+test.describe('analyseFocusLayout (pure): what appears, disappears or moves on focus', () => {
+  const withLayout = (layout: FocusLayoutEntry[], over: Partial<FocusSnapshot> = {}) => snapshot({ layout, ...over });
+
+  test('shift: 0.5px is tolerated, 0.6px is a move; every edge counts', () => {
+    const before = withLayout([entry(0, box(0, 0, 10, 10), { what: 'N' })]);
+    const after = (b: FocusBox) => snapshot({ ...focusedWith(ring(-2)), layout: [entry(0, b, { what: 'N' })] });
+    expect(analyseFocusRing(before, after(box(0.5, 0, 10.5, 10)))).toBeNull();
+    expect(analyseFocusRing(before, after(box(0.6, 0, 10, 10)))).toMatch(/focusing moved N by 0\.6px \(0\.0, 0\.0, 10\.0, 10\.0 -> 0\.6, 0\.0, 10\.0, 10\.0\)/);
+    expect(analyseFocusRing(before, after(box(0, 0.6, 10, 10)))).toMatch(/moved N/);
+    expect(analyseFocusRing(before, after(box(0, 0, 10.6, 10)))).toMatch(/moved N/);
+    expect(analyseFocusRing(before, after(box(0, 0, 10, 10.6)))).toMatch(/moved N/);
+    expect(analyseFocusRing(before, after(box(-0.6, 0, 10, 10)))).toMatch(/moved N by 0\.6px/);
+  });
+
+  test('what appears in the flow fails, named once (its topmost element); out of flow it may appear', () => {
+    const parent = entry(0, box(0, 0, 100, 100));
+    expect(analyseFocusLayout(withLayout([parent]), withLayout([parent, entry(1, box(0, 50, 100, 90), { parent: 0, what: '<p> "Hint"' })]))).toBe(
+      'focusing made <p> "Hint" appear in the flow (it was not rendered without focus): what appears on focus must not take room (design principle 1)',
+    );
+    // Rendered but not shown before (display: none): the same.
+    expect(analyseFocusLayout(withLayout([parent, entry(1, null, { parent: 0 })]), withLayout([parent, entry(1, box(0, 50, 100, 90), { parent: 0 })]))).toMatch(/made E1 appear/);
+    // A hint inside a box that appears: the box is named.
+    const shownBox = entry(1, box(0, 50, 100, 90), { parent: 0 });
+    expect(analyseFocusLayout(withLayout([parent]), withLayout([parent, entry(2, box(0, 50, 50, 60), { parent: 1 }), shownBox]))).toMatch(/made E1 appear/);
+    // Absolutely or fixed positioned: no room taken.
+    expect(analyseFocusLayout(withLayout([parent]), withLayout([parent, entry(1, box(0, 50, 100, 90), { parent: 0, flow: false })]))).toBeNull();
+    // Inside an absolutely positioned box that appears (a tooltip and its text): nothing to report.
+    expect(
+      analyseFocusLayout(withLayout([parent]), withLayout([parent, entry(1, box(0, 50, 100, 90), { parent: 0, flow: false }), entry(2, box(0, 50, 50, 60), { parent: 1 })])),
+    ).toBeNull();
+  });
+
+  test('what disappears from the flow fails, named once; out of flow it may disappear', () => {
+    const parent = entry(0, box(0, 0, 100, 100));
+    const hint = entry(1, box(0, 50, 100, 90), { parent: 0, what: '<p> "Hint"' });
+    expect(analyseFocusLayout(withLayout([parent, hint]), withLayout([parent, entry(1, null, { parent: 0 })]))).toBe(
+      'focusing made <p> "Hint" disappear from the flow (it was rendered without focus): what disappears on focus must not give room back (design principle 1)',
+    );
+    // Removed from the DOM: missing from the second snapshot.
+    expect(analyseFocusLayout(withLayout([parent, hint]), withLayout([parent]))).toMatch(/made <p> "Hint" disappear/);
+    // Its child goes with it: the hint is named, not the child.
+    const child = entry(2, box(0, 50, 50, 60), { parent: 1 });
+    expect(analyseFocusLayout(withLayout([parent, hint, child]), withLayout([parent]))).toMatch(/made <p> "Hint" disappear/);
+    expect(analyseFocusLayout(withLayout([parent, { ...hint, flow: false }]), withLayout([parent]))).toBeNull();
+  });
+
+  test('leaving or entering the flow fails', () => {
+    const a = entry(0, box(0, 0, 100, 20), { what: 'X' });
+    expect(analyseFocusLayout(withLayout([a]), withLayout([{ ...a, flow: false }]))).toBe('focusing took X out of the flow (absolutely or fixed positioned on focus)');
+    expect(analyseFocusLayout(withLayout([{ ...a, flow: false }]), withLayout([a]))).toBe('focusing put X into the flow (absolutely or fixed positioned without focus)');
+  });
+
+  test('what moves with its parent is not reported apart; out of flow, moves are free', () => {
+    const p0 = entry(0, box(0, 0, 100, 100), { what: 'P' });
+    const c0 = entry(1, box(10, 10, 20, 20), { parent: 0, what: 'C' });
+    const moved = (d: number, flow = true) => [
+      entry(0, box(0, d, 100, 100 + d), { what: 'P', flow }),
+      entry(1, box(10, 10 + d, 20, 20 + d), { parent: 0, what: 'C' }),
+    ];
+    expect(analyseFocusLayout(withLayout([p0, c0]), withLayout(moved(4)))).toMatch(/^focusing moved P by 4\.0px/);
+    // The parent is absolutely positioned (a tooltip that moves): its content moves with it, nothing to report.
+    expect(analyseFocusLayout(withLayout([{ ...p0, flow: false }, c0]), withLayout(moved(4, false)))).toBeNull();
+    // A parent that grows at the bottom: the child did not move with it, but did not move either.
+    expect(analyseFocusLayout(withLayout([p0, c0]), withLayout([entry(0, box(0, 0, 100, 120), { what: 'P' }), c0]))).toMatch(/^focusing moved P by 20\.0px/);
+    // A child that moves inside a parent that does not: the child.
+    expect(analyseFocusLayout(withLayout([p0, c0]), withLayout([p0, entry(1, box(10, 14, 20, 24), { parent: 0, what: 'C' })]))).toMatch(/^focusing moved C by 4\.0px/);
+    // The child moved with its parent but by a different amount on one edge: reported.
+    expect(analyseFocusLayout(withLayout([p0, c0]), withLayout([entry(0, box(0, 4, 100, 104), { what: 'P' }), entry(1, box(10, 14, 21, 24), { parent: 0, what: 'C' })]))).toMatch(
+      /^focusing moved C by 4\.0px/,
+    );
+  });
+
+  test('the target, then the owner, then the innermost element moved is named', () => {
+    const before = [entry(0, box(0, 0, 100, 100), { what: 'Row' }), entry(1, box(0, 0, 40, 20), { parent: 0, what: 'Target' }), entry(2, box(50, 0, 90, 20), { parent: 0, what: 'Owner' })];
+    const grown = [entry(0, box(0, 0, 100, 110), { what: 'Row' }), entry(1, box(0, 0, 44, 20), { parent: 0, what: 'Target' }), entry(2, box(54, 0, 94, 20), { parent: 0, what: 'Owner' })];
+    expect(analyseFocusLayout(withLayout(before, { targetId: 1, ownerId: 2 }), withLayout(grown, { targetId: 1, ownerId: 2 }))).toMatch(/^focusing moved Target/);
+    expect(analyseFocusLayout(withLayout(before, { targetId: 9, ownerId: 2 }), withLayout(grown, { targetId: 9, ownerId: 2 }))).toMatch(/^focusing moved Owner/);
+    expect(analyseFocusLayout(withLayout(before, { targetId: 9, ownerId: 8 }), withLayout(grown, { targetId: 9, ownerId: 8 }))).toMatch(/^focusing moved Target/);
+    // Only the row and a cell in it moved: the cell (innermost), not the row.
+    const cell = [entry(0, box(0, 0, 100, 100), { what: 'Row' }), entry(1, box(0, 0, 40, 20), { parent: 0, what: 'Cell' })];
+    const cellGrown = [entry(0, box(0, 0, 100, 110), { what: 'Row' }), entry(1, box(0, 0, 40, 30), { parent: 0, what: 'Cell' })];
+    expect(analyseFocusLayout(withLayout(cell, { targetId: 9, ownerId: 8 }), withLayout(cellGrown, { targetId: 9, ownerId: 8 }))).toMatch(/^focusing moved Cell by 10\.0px/);
+  });
+
+  test('analyseFocusRing reports the layout last, after the ring', () => {
+    const before = withLayout([entry(0, box(0, 0, 10, 10), { what: 'N' })]);
+    const after = snapshot({ ...focusedWith(ring(-2, 1)), layout: [entry(0, box(5, 0, 15, 10), { what: 'N' })] });
+    expect(analyseFocusRing(before, after)).toMatch(/is 1\.0px wide/);
+  });
+});
+
+test.describe('focusRingSamples (pure): where the ring is looked at', () => {
+  test('one point every 4px along the straight part of each side, at the middle of the line', () => {
+    const samples = focusRingSamples(snapshot(), focusedWith(ring(-2)));
+    const left = samples.filter((s) => s.side === 'left');
+    expect(left.every((s) => s.x === 101 && s.inside && s.paint === 'layer')).toBe(true);
+    expect(left.map((s) => s.y)).toEqual([102, 106, 110, 114, 118, 122, 126, 130, 134, 138]);
+    expect(samples.filter((s) => s.side === 'top').every((s) => s.y === 101)).toBe(true);
+    expect(samples.filter((s) => s.side === 'right').every((s) => s.x === 199)).toBe(true);
+    expect(samples.filter((s) => s.side === 'bottom').every((s) => s.y === 139)).toBe(true);
+    // The corner radius is left out; a box-shadow ring is painted with the background; outside the box is not inside.
+    const rounded = focusRingSamples(snapshot(), focusedWith(part({ ringSignature: 's', bands: insetBands(2), radius: 8 })));
+    expect(rounded.filter((s) => s.side === 'left').map((s) => s.y)).toEqual([110, 114, 118, 122, 126, 130]);
+    expect(rounded.every((s) => s.paint === 'background')).toBe(true);
+    const outset = focusRingSamples(snapshot(), focusedWith(ring(2)));
+    expect(outset.every((s) => !s.inside)).toBe(true);
+    expect(outset.filter((s) => s.side === 'left').every((s) => s.x === 97)).toBe(true);
+    // A pseudo-element ring is a layer; a side too short for the corners gets its middle point; no ring, no point.
+    const after = pseudo('::after', { present: true, ringSignature: 'on', bands: insetBands(2), box: box(100, 100, 200, 140), radius: 30 });
+    const pill = focusRingSamples(snapshot(), snapshot({ owner: [part(), pseudo('::before'), after] }));
+    expect(pill.every((s) => s.paint === 'layer')).toBe(true);
+    expect(pill.filter((s) => s.side === 'left').map((s) => s.y)).toEqual([120]);
+    expect(focusRingSamples(snapshot(), snapshot())).toEqual([]);
   });
 });
 
@@ -771,6 +1024,28 @@ test.describe('analyseFocusPixels (pure)', () => {
     expect(sides(4)).toBeNull();
     expect(sides(5)).toBeNull();
     expect(sides(6)).toMatch(/\(left: 16 of 16px with none, the first at \(0, 2\); right: 16 of 16px with none, the first at \(39, 2\)\)/);
+  });
+
+  test('the top and the bottom side count when their line lies within 5px of the edge of the contrasting area', () => {
+    const rows = (inset: number) =>
+      analyse(image(W, H, WHITE, (x, y) => (x < 2 || x >= W - 2 || y === inset || y === inset + 1 || y === H - 1 - inset || y === H - 2 - inset ? FOCUS : null))).error;
+    expect(rows(4)).toBeNull();
+    expect(rows(5)).toBeNull();
+    expect(rows(6)).toMatch(/\(top: 36 of 36px with none, the first at \(2, 0\); bottom: 36 of 36px with none, the first at \(2, 19\)\)/);
+    // Only the top line deeper, then only the bottom one: each window on its own.
+    const one = (top: number, bottom: number) =>
+      analyse(image(W, H, WHITE, (x, y) => (x < 2 || x >= W - 2 || y === top || y === top + 1 || y === H - 1 - bottom || y === H - 2 - bottom ? FOCUS : null))).error;
+    expect(one(6, 0)).toMatch(/\(top: 36 of 36px with none, the first at \(2, 0\)\): the line/);
+    expect(one(0, 6)).toMatch(/\(bottom: 36 of 36px with none, the first at \(2, 19\)\): the line/);
+  });
+
+  test('a change in one channel only is a change: a yellow highlight inside the ring (blue channel only) is a stray change', () => {
+    const yellow = [255, 255, 0, 255];
+    expect(analyse(image(W, H, WHITE, (x, y) => (frame(x, y) ? FOCUS : yellow))).error).toMatch(/changed pixels have a contrast below 3:1 and are not the anti-aliased edge/);
+    // One pixel changed in a single channel, each channel in turn (all below 3:1 on white).
+    for (const faint of [[200, 255, 255, 255], [255, 200, 255, 255], [255, 255, 200, 255]]) {
+      expect(analyse(image(W, H, WHITE, (x, y) => (frame(x, y) ? FOCUS : x === 20 && y === 10 ? faint : null))).error, String(faint)).toMatch(/1 changed pixels have a contrast below 3:1/);
+    }
   });
 
   test('coordinates are relative to the owner, and the owner is named', () => {
