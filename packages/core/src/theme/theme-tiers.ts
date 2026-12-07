@@ -25,7 +25,8 @@ export type ThemeTokenType =
 /**
  * - `contrast`: this token, drawn on the token `on`, keeps at least `min`:1 (WCAG contrast ratio).
  * - `order`: this token stays lighter / larger / smaller than the token `than`.
- * - `range`: the value stays within `min`..`max` (inclusive), in `unit` when it is a length.
+ * - `range`: the value stays within `min`..`max` (inclusive), in `unit` when it is a length (a `rem` default is
+ *   read at 16px); a plain number otherwise.
  */
 export type ThemeConstraint =
   | { kind: 'contrast'; on: string; min: number }
@@ -48,6 +49,7 @@ const contrast = (on: string, min: number): ThemeConstraint => ({ kind: 'contras
 const order = (relation: 'lighter-than' | 'larger-than' | 'smaller-than', than: string): ThemeConstraint => ({ kind: 'order', relation, than });
 const primary = (type: ThemeTokenType, ...constraints: ThemeConstraint[]): ThemeTierEntry => ({ tier: 'primary', type, constraints });
 const advanced = (type: ThemeTokenType, ...constraints: ThemeConstraint[]): ThemeTierEntry => ({ tier: 'advanced', type, constraints });
+const range = (min: number, max: number): ThemeConstraint => ({ kind: 'range', min, max, unit: 'px' });
 const fixed = (type: ThemeTokenType, reason: string, extra: Partial<ThemeTierEntry> = {}): ThemeTierEntry => ({ tier: 'fixed', type, reason, ...extra });
 
 const BLUE_SCALE = 'The internal primary scale, resolved on :root and independent of color.primary: theme color.primary instead.';
@@ -99,8 +101,7 @@ export const THEME_TIERS: Readonly<Record<string, ThemeTierEntry>> = {
   'text.caption-line-height': advanced('length'),
   'text.body': advanced('length'),
   'text.body-line-height': advanced('length'),
-  // The minimum of text.control is not settled yet (see the pull request of #994): no range recorded.
-  'text.control': advanced('length'),
+  'text.control': advanced('length', range(12, 20)),
   'text.control-line-height': advanced('length'),
   'text.control-touch': fixed('length', 'iOS Safari zooms the page when a focused field is under 16px.', {
     constraints: [{ kind: 'range', min: 16, unit: 'px' }],
@@ -114,12 +115,12 @@ export const THEME_TIERS: Readonly<Record<string, ThemeTierEntry>> = {
   'text.title-lg': advanced('length'),
   'text.title-lg-line-height': advanced('length'),
 
-  // Icon sizes: a strictly increasing scale, each size bounded by its neighbours.
-  'icon.xs': advanced('length', order('smaller-than', 'icon.sm')),
-  'icon.sm': advanced('length', order('larger-than', 'icon.xs'), order('smaller-than', 'icon.md')),
-  'icon.md': advanced('length', order('larger-than', 'icon.sm'), order('smaller-than', 'icon.lg')),
-  'icon.lg': advanced('length', order('larger-than', 'icon.md'), order('smaller-than', 'icon.xl')),
-  'icon.xl': advanced('length', order('larger-than', 'icon.lg')),
+  // Icon sizes: a strictly increasing scale; each size between half and one and a half times its default.
+  'icon.xs': advanced('length', range(6, 18), order('smaller-than', 'icon.sm')),
+  'icon.sm': advanced('length', range(8, 24), order('larger-than', 'icon.xs'), order('smaller-than', 'icon.md')),
+  'icon.md': advanced('length', range(10, 30), order('larger-than', 'icon.sm'), order('smaller-than', 'icon.lg')),
+  'icon.lg': advanced('length', range(12, 36), order('larger-than', 'icon.md'), order('smaller-than', 'icon.xl')),
+  'icon.xl': advanced('length', range(16, 48), order('larger-than', 'icon.lg')),
 
   // Form rhythm and shape.
   'space.field-message-offset': advanced('length'),

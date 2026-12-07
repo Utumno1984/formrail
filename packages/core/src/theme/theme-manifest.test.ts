@@ -3,7 +3,7 @@ import { stripComments } from '../utils/token-scale';
 import { GENERATED_TOKENS } from './theme-manifest.generated';
 import { THEME_MANIFEST, buildThemeManifest, checkCoverage, staleTokens } from './theme-manifest';
 import { parseThemeTokens, type ParsedToken } from './theme-parse';
-import { THEME_TIERS, type ThemeTierEntry } from './theme-tiers';
+import { THEME_TIERS, type ThemeConstraint, type ThemeTierEntry } from './theme-tiers';
 
 const REGENERATE = 'tokens.css changed: run `npm -w @formrail/core run theme-manifest` and commit the generated file';
 
@@ -132,6 +132,28 @@ describe('theme token manifest', () => {
     expect(z.every((entry) => entry.tier === 'fixed')).toBe(true);
   });
 
+  it('the ranges are the agreed ones', () => {
+    const ranges = Object.fromEntries(
+      THEME_MANIFEST.flatMap((entry) => entry.constraints.filter((constraint) => constraint.kind === 'range').map((constraint) => [entry.key, constraint])),
+    );
+    expect(ranges).toEqual({
+      'text.control': { kind: 'range', min: 12, max: 20, unit: 'px' },
+      'text.control-touch': { kind: 'range', min: 16, unit: 'px' },
+      'icon.xs': { kind: 'range', min: 6, max: 18, unit: 'px' },
+      'icon.sm': { kind: 'range', min: 8, max: 24, unit: 'px' },
+      'icon.md': { kind: 'range', min: 10, max: 30, unit: 'px' },
+      'icon.lg': { kind: 'range', min: 12, max: 36, unit: 'px' },
+      'icon.xl': { kind: 'range', min: 16, max: 48, unit: 'px' },
+    });
+    // The strictly increasing order of the icon scale stays recorded next to the ranges.
+    expect(THEME_MANIFEST.find((entry) => entry.key === 'icon.sm')?.constraints).toEqual(
+      expect.arrayContaining([
+        { kind: 'order', relation: 'larger-than', than: 'icon.xs' },
+        { kind: 'order', relation: 'smaller-than', than: 'icon.md' },
+      ]),
+    );
+  });
+
   describe('coverage: negative proofs', () => {
     const BASE_CSS = `@theme static {
       --color-rop-surface: #ffffff;
@@ -145,6 +167,10 @@ describe('theme token manifest', () => {
       'color.text-hover': { tier: 'advanced', type: 'color' },
       'text.a': { tier: 'fixed', type: 'length', reason: 'a reason' },
     };
+    const ranged = (constraint: ThemeConstraint): Record<string, ThemeTierEntry> => ({
+      ...BASE_TIERS,
+      'text.a': { tier: 'advanced', type: 'length', constraints: [constraint] },
+    });
     const declare = (css: string, extra: string): string => css.replace('@theme static {', `@theme static {\n${extra}`);
     const rows: Array<{ name: string; css?: string; tiers?: Record<string, ThemeTierEntry>; expected: string[] }> = [
       { name: 'a consistent pair passes (a primary colour used only as a background counts)', expected: [] },
@@ -164,6 +190,8 @@ describe('theme token manifest', () => {
         expected: [
           'color.surface is a primary colour that appears in no contrast or ordering constraint',
           'color.text is a primary colour that appears in no contrast or ordering constraint',
+          // A range on a value that is not a number is a problem of its own.
+          'color.text default #1d2d3e is outside its range 1..',
         ],
       },
       {
@@ -208,6 +236,38 @@ describe('theme token manifest', () => {
         tiers: { ...BASE_TIERS, 'text.a': { tier: 'advanced', type: 'length', constraints: [{ kind: 'order', relation: 'larger-than', than: 'text.nope' }] } },
         expected: ['text.a has a constraint on text.nope, which theme-tiers.ts does not classify'],
       },
+      // Ranges (inclusive; a rem default is read at 16px). `text.a` is 1rem.
+      { name: 'a rem default inside a px range passes', tiers: ranged({ kind: 'range', min: 12, max: 20, unit: 'px' }), expected: [] },
+      { name: 'a default equal to both bounds passes', tiers: ranged({ kind: 'range', min: 16, max: 16, unit: 'px' }), expected: [] },
+      {
+        name: 'a default below the minimum',
+        tiers: ranged({ kind: 'range', min: 17, max: 20, unit: 'px' }),
+        expected: ['text.a default 1rem is outside its range 17..20px'],
+      },
+      {
+        name: 'a default above the maximum',
+        tiers: ranged({ kind: 'range', min: 12, max: 15, unit: 'px' }),
+        expected: ['text.a default 1rem is outside its range 12..15px'],
+      },
+      {
+        name: 'a px default outside its range',
+        css: declare(BASE_CSS, '--icon-rop-a: 12px;'),
+        tiers: { ...BASE_TIERS, 'icon.a': { tier: 'advanced', type: 'length', constraints: [{ kind: 'range', min: 13, max: 18, unit: 'px' }] } },
+        expected: ['icon.a default 12px is outside its range 13..18px'],
+      },
+      {
+        name: 'a unitless default inside a unitless range passes',
+        css: declare(BASE_CSS, '--font-weight-rop-a: 600;'),
+        tiers: { ...BASE_TIERS, 'font-weight.a': { tier: 'advanced', type: 'font-weight', constraints: [{ kind: 'range', min: 500, max: 800 }] } },
+        expected: [],
+      },
+      {
+        name: 'a unitless default against a px range',
+        css: declare(BASE_CSS, '--font-weight-rop-a: 600;'),
+        tiers: { ...BASE_TIERS, 'font-weight.a': { tier: 'advanced', type: 'font-weight', constraints: [{ kind: 'range', min: 500, max: 800, unit: 'px' }] } },
+        expected: ['font-weight.a default 600 is outside its range 500..800px'],
+      },
+      { name: 'a length default against a unitless range', tiers: ranged({ kind: 'range', min: 0, max: 100 }), expected: ['text.a default 1rem is outside its range 0..100'] },
     ];
     it.each(rows)('$name', ({ css = BASE_CSS, tiers = BASE_TIERS, expected }) => {
       expect(checkCoverage(parseThemeTokens(css), tiers)).toEqual(expected);

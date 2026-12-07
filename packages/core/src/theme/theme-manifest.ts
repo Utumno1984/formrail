@@ -54,6 +54,16 @@ const constraintTargets = (constraint: ThemeConstraint): string[] =>
   constraint.kind === 'contrast' ? [constraint.on] : constraint.kind === 'order' ? [constraint.than] : [];
 
 /**
+ * A default as a number in the unit of its range: px for a `px` range (a `rem` value read at 16px), a plain
+ * number for a range without a unit; `null` when the default is anything else (`var()`, `calc()`, a colour).
+ */
+function rangeValue(value: string, unit: 'px' | undefined): number | null {
+  const match = /^(-?\d*\.?\d+)(px|rem)?$/.exec(value);
+  if (match === null || (match[2] === undefined) !== (unit === undefined)) return null;
+  return Number(match[1]) * (match[2] === 'rem' ? 16 : 1);
+}
+
+/**
  * Every way tokens.css and `theme-tiers.ts` disagree, as messages naming the token; empty when they agree.
  */
 export function checkCoverage(parsed: ParsedTokens, tiers: Readonly<Record<string, ThemeTierEntry>>): string[] {
@@ -88,6 +98,13 @@ export function checkCoverage(parsed: ParsedTokens, tiers: Readonly<Record<strin
     if (entry.tier === 'primary' && token?.derivedFrom !== undefined) problems.push(`${key} is a derived token classified primary`);
     if (entry.tier === 'primary' && entry.type === 'color' && !constrained.has(key)) {
       problems.push(`${key} is a primary colour that appears in no contrast or ordering constraint`);
+    }
+    for (const constraint of entry.constraints ?? []) {
+      if (constraint.kind !== 'range' || token === undefined) continue;
+      const value = rangeValue(token.default, constraint.unit);
+      if (value === null || value < (constraint.min ?? -Infinity) || value > (constraint.max ?? Infinity)) {
+        problems.push(`${key} default ${token.default} is outside its range ${constraint.min ?? ''}..${constraint.max ?? ''}${constraint.unit ?? ''}`);
+      }
     }
   }
   return problems;
