@@ -130,6 +130,11 @@ const BASE_FILES = {
   'e2e/helpers/old.ts': 'export const old = 1;\n',
   'docs/old.md': 'old\n',
   'packages/core/src/old.css': '.old {}\n',
+  'scripts/old-sheet.test.mjs': "const sheet = 'packages/core/src/old.css';\n",
+  'packages/core/src/named.ts': 'export const named = 1;\n',
+  'scripts/site-config.mjs': 'export const site = 1;\n',
+  'scripts/site.test.mjs': "import './site-config.mjs';\n",
+  'scripts/build-site.test.mjs': "const config = 'scripts/site-config.mjs';\n",
   'scripts/svg-check.mjs':
     "import { appendFileSync } from 'node:fs';\nappendFileSync(process.env.STUB_RECORD, JSON.stringify({ tool: 'svg-check', args: [], cwd: process.cwd() }) + '\\n');\n",
   'scripts/heavy.sh': '#!/bin/sh\nshift 2\nexec "$@"\n',
@@ -355,8 +360,38 @@ describe('plan (--dry-run)', () => {
     ['a deleted TypeScript module only (the typecheck of its workspace)', { 'packages/core/src/old.ts': null }, ['typecheck packages/core: npm run typecheck -w packages/core (in .)']],
     ['a deleted e2e helper only (the e2e typecheck)', { 'e2e/helpers/old.ts': null }, ['typecheck e2e: npx tsc -p tsconfig.e2e.json (in .)']],
     ['a deleted module of a workspace without a typecheck script', { 'packages/plain/src/old.ts': null }, []],
-    ['a deleted .md', { 'docs/old.md': null }, []],
-    ['a deleted stylesheet of a workspace with a typecheck script', { 'packages/core/src/old.css': null }, []],
+    ['a deleted .md (named by no test)', { 'docs/old.md': null }, []],
+    [
+      'a deleted stylesheet of a workspace with a typecheck script (the scripts test that names it, no typecheck)',
+      { 'packages/core/src/old.css': null },
+      ['test scripts/old-sheet.test.mjs: npx vitest run --config vitest.config.mjs scripts/old-sheet.test.mjs (in .)'],
+    ],
+    [
+      'a deleted root script (the scripts tests that still name it)',
+      { 'scripts/site-config.mjs': null },
+      [
+        'test scripts/build-site.test.mjs: npx vitest run --config vitest.config.mjs scripts/build-site.test.mjs (in .)',
+        'test scripts/site.test.mjs: npx vitest run --config vitest.config.mjs scripts/site.test.mjs (in .)',
+      ],
+    ],
+    [
+      'a deleted root script and one of the tests that name it (the test still there)',
+      { 'scripts/site-config.mjs': null, 'scripts/site.test.mjs': null },
+      ['test scripts/build-site.test.mjs: npx vitest run --config vitest.config.mjs scripts/build-site.test.mjs (in .)'],
+    ],
+    [
+      'a deleted TypeScript module named by a scripts test (its typecheck only, not scanned)',
+      { 'packages/core/src/named.ts': null },
+      ['typecheck packages/core: npm run typecheck -w packages/core (in .)'],
+    ],
+    ['svgo.config.mjs (the svg-check configuration)', { 'svgo.config.mjs': 'x' }, [`${LINT} svgo.config.mjs (in .)`, 'svg-check: node scripts/svg-check.mjs (in .)']],
+    ['scripts/svg-check.mjs (the svg-check itself)', { 'scripts/svg-check.mjs': 'x' }, [`${LINT} scripts/svg-check.mjs (in .)`, 'svg-check: node scripts/svg-check.mjs (in .)']],
+    [
+      'a svgo.config.mjs of a workspace (not the svg-check configuration)',
+      { 'packages/core/svgo.config.mjs': 'x' },
+      [`${LINT} packages/core/svgo.config.mjs (in .)`, 'related packages/core: npx vitest related --run --passWithNoTests svgo.config.mjs (in packages/core)'],
+    ],
+    ['a svg-check.mjs outside the root scripts/ (not the svg-check)', { 'tools/scripts/svg-check.mjs': 'x' }, [`${LINT} tools/scripts/svg-check.mjs (in .)`]],
     [
       'a Vitest snapshot (the test file that owns it)',
       { 'packages/core/src/__snapshots__/Button.test.tsx.snap': 'x' },

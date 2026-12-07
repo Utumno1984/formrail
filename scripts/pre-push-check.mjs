@@ -6,12 +6,14 @@
 // The touched files are the committed work of the branch: `git diff --name-only --diff-filter=d` from the merge base
 // with `--base` (default origin/main) to HEAD, like scripts/check-coupled-files.mjs. Uncommitted files are never in
 // the set; the first line of the output says so. The steps, in series, each in its own process group:
-//   - lint: `npx eslint --no-warn-ignored <touched files eslint checks>`; `node scripts/svg-check.mjs` for an `.svg`;
+//   - lint: `npx eslint --no-warn-ignored <touched files eslint checks>`; `node scripts/svg-check.mjs` for an `.svg`,
+//     `svgo.config.mjs` or `scripts/svg-check.mjs` itself;
 //   - typecheck: `npm run typecheck -w <workspace>` per workspace with a touched or deleted TypeScript file; `npx tsc
 //     -p tsconfig.e2e.json` for a touched or deleted TypeScript file that configuration includes (e2e/, ...);
 //   - tests: every touched Vitest file, run from its package, and the owner test of a touched `__snapshots__/*.snap`;
 //     `vitest related` per workspace with touched sources; for every other touched file (`.md`, scripts, data) and for
-//     the code under a workspace's `scripts/`, the `scripts/*.test.mjs` whose source names it. A listed
+//     the code under a workspace's `scripts/`, the `scripts/*.test.mjs` whose source names it; the same for a deleted
+//     file that is not TypeScript (the tests that still name it). A listed
 //     test file that runs no test is red; `vitest related` finding no test is green. Playwright specs are left to CI,
 //     or run with `--e2e` through `scripts/heavy.sh --class e2e`.
 // A touched file that changes how the checks themselves run (package.json, a tsconfig, a tool configuration, a CI
@@ -46,6 +48,8 @@ const CODE = /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts)$/;
 const TYPESCRIPT = /\.(?:ts|tsx|mts|cts)$/;
 const VITEST_FILE = /\.test\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts)$/;
 const PLAYWRIGHT_SPEC = /^e2e\/.*\.spec\.(?:ts|tsx|js|mjs)$/;
+/** The files `scripts/svg-check.mjs` checks, or reads to check them (its configuration, itself). */
+const SVG_CHECKED = [/\.svg$/, /^svgo\.config\.mjs$/, /^scripts\/svg-check\.mjs$/];
 const SNAPSHOT = /^((?:.*\/)?)__snapshots__\/([^/]+)\.snap$/; // `<dir>/__snapshots__/<test file>.snap` → `<dir>/<test file>`
 /** The TypeScript files tsconfig.e2e.json includes. */
 const E2E_TYPED = [/^e2e\//, /^\.storybook\/[^/]+$/, /^packages\/core\/src\/types\/[^/]+\.d\.ts$/, /^playwright\.site\.config\.ts$/];
@@ -67,8 +71,8 @@ const inside = (ws, file) => file.slice(ws.length + 1);
 /**
  * The steps for a set of touched files. `workspaces`: Map of workspace dir → { typecheck: boolean }; `scan(name)`:
  * the scripts tests whose source names a file name; `deleted`: the files deleted on the branch (their importers are
- * typechecked). Returns { steps, ciSpecs, unnamed }: each step is { name, cwd, cmd, anyTests } (`anyTests`: a run of
- * zero test files is still green).
+ * typechecked, and the scripts tests that name a deleted file that is not TypeScript run). Returns { steps, ciSpecs,
+ * unnamed }: each step is { name, cwd, cmd, anyTests } (`anyTests`: a run of zero test files is still green).
  */
 export function buildPlan(files, { workspaces, scan, e2e = false, deleted = [] }) {
   const steps = [];
@@ -78,7 +82,7 @@ export function buildPlan(files, { workspaces, scan, e2e = false, deleted = [] }
 
   const linted = files.filter((file) => LINTED.test(file));
   if (linted.length > 0) add('lint', '.', ['npx', 'eslint', '--no-warn-ignored', ...linted]);
-  if (files.some((file) => file.endsWith('.svg'))) add('svg-check', '.', ['node', 'scripts/svg-check.mjs']);
+  if (files.some((file) => SVG_CHECKED.some((re) => re.test(file)))) add('svg-check', '.', ['node', 'scripts/svg-check.mjs']);
 
   const typed = [...files, ...deleted].filter((file) => TYPESCRIPT.test(file)); // a deleted module breaks its importers
   for (const dir of unique(typed.map(ws).filter(Boolean))) {
@@ -103,6 +107,9 @@ export function buildPlan(files, { workspaces, scan, e2e = false, deleted = [] }
     if (named.length === 0) unnamed.push(file);
     listed.push(...named);
   }
+  // A deleted file that is not TypeScript (no typecheck follows it): the scripts tests that still name it, which import
+  // or read it and now fail without it.
+  for (const file of deleted.filter((f) => !TYPESCRIPT.test(f))) listed.push(...scan(basename(file)));
   for (const file of unique(listed)) {
     const dir = ws(file);
     if (dir) add(`test ${file}`, dir, ['npx', 'vitest', 'run', inside(dir, file)], false);
@@ -270,7 +277,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     console.log(`pre-push-check: ${uncommitted.length} uncommitted file(s) not checked: ${uncommitted.join(', ')}`);
   }
   if (deleted.length > 0) {
-    console.log(`pre-push-check: deleted on the branch, not checked: ${deleted.join(', ')} (a deleted TypeScript file still gets the typecheck of its workspace; its importers are tested only through the other touched files)`);
+    console.log(`pre-push-check: deleted on the branch, not checked: ${deleted.join(', ')} (a deleted TypeScript file still gets the typecheck of its workspace, any other deleted file the scripts tests that name it; its other importers are tested only through the other touched files)`);
   }
   const refused = refusedFile([...touched, ...deleted].sort());
   if (refused !== null) return end(`PRE-PUSH: FULL CHECK REQUIRED (${refused})`, EXIT.FULL);
