@@ -113,9 +113,18 @@ describe('heavy steps go through scripts/heavy.sh', () => {
     const text = agent('developer');
     const without = text.replace(PRESCRIBED, '`scripts/heavy.sh --class build something-else`');
     expect(without).not.toBe(text);
-    // Step 7 without its own prescription fails even though the file still prescribes the command at step 9.
+    // Step 7 without its own prescription fails even though the file still prescribes the command in the section after step 9.
     expect(without).toContain(PRESCRIBED_FRAGMENT);
     expect(queueRuleProblems(developerStep7(without))).toContain('missing the prescribed command');
+  });
+
+  test.each([
+    ['only before step 7', `Intro ${PRESCRIBED}. 7. Run the checks. 8. Before pushing, reread. 9. Small commits. ## When a PR comes back done.`],
+    ['only in step 8', `Intro. 7. Run the checks. 8. Before pushing, run ${PRESCRIBED}. 9. Small commits. ## When a PR comes back done.`],
+    ['only in the section after step 9', `Intro. 7. Run the checks. 8. Before pushing, reread. 9. Small commits. ## When a PR comes back run ${PRESCRIBED}.`],
+  ])('the queue check is scoped to step 7: the prescription %s does not count', (_label, text) => {
+    expect(developerStep7(text)).not.toBe('');
+    expect(queueRuleProblems(developerStep7(text))).toContain('missing the prescribed command');
   });
 
   test.each([
@@ -1415,6 +1424,9 @@ describe('skill layout', () => {
     ['frontmatter not on line 1', [skillEntry('x', { lead: '\n' })], 1],
     ['name different from the folder', [skillEntry('x', { name: 'y' })], 1],
     ['description missing', [{ path: 'x/SKILL.md', content: '---\nname: x\n---\n' }], 1],
+    ['frontmatter not closed', [{ path: 'x/SKILL.md', content: '---\nname: x\ndescription: d\n' }], 1],
+    ['description empty', [{ path: 'x/SKILL.md', content: '---\nname: x\ndescription:\n---\n' }], 1],
+    ['description made only of spaces', [{ path: 'x/SKILL.md', content: '---\nname: x\ndescription:    \n---\n' }], 1],
     ['description over the cap', [skillEntry('x', { description: 'a'.repeat(DESCRIPTION_CAP + 1) })], 1],
     ['description exactly at the cap', [skillEntry('x', { description: 'a'.repeat(DESCRIPTION_CAP) })], 0],
     ['a folder with a file not named SKILL.md', [{ path: 'x/readme.md', content: skillEntry('x').content }], 1],
@@ -1444,6 +1456,12 @@ describe('skill citations', () => {
     ...readdirSync(agentsDir).filter((f) => f.endsWith('.md')).map((f) => `.claude/agents/${f}`),
     ...SKILL_NAMES.map((n) => `.claude/skills/${n}/SKILL.md`),
   ];
+
+  test('the rule files include CLAUDE.md and the six SKILL.md', () => {
+    expect(ruleFiles).toContain('CLAUDE.md');
+    expect(SKILL_NAMES).toHaveLength(6);
+    for (const n of SKILL_NAMES) expect(ruleFiles).toContain(`.claude/skills/${n}/SKILL.md`);
+  });
 
   test.each(ruleFiles)('%s cites each skill with its path at its first mention', (file) => {
     expect(citationProblems(readFileSync(join(root, file), 'utf8'))).toEqual([]);
