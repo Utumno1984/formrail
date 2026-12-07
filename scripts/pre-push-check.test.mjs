@@ -701,11 +701,20 @@ describe('run', () => {
     expect(groupAlive(stub), 'the group of the stub, 5 s after its script was killed').toBe(false);
   }, 20000);
 
-  test('an interrupted run of this test file leaves no stub process behind', async () => {
+  /** The parent pid of `pid` (from /proc), or null when it is gone. */
+  const parentOf = (pid) => {
+    try {
+      return Number(/^PPid:\s+(\d+)$/m.exec(readFileSync(`/proc/${pid}/status`, 'utf8'))[1]);
+    } catch {
+      return null;
+    }
+  };
+
+  test.each([['its whole process group'], ['its test worker only']])('an interrupted run of this test file leaves no stub process behind (SIGTERM to %s)', async (target) => {
     // A nested Vitest run of one interruption test, whose stubs end on their own only after 30 s
-    // (STUB_ORPHAN_WATCH=off), gets SIGTERM on its whole group while the stub of the step still runs (it ignores the
-    // signal its script forwarded for 3 s). Every process of the nested run has its own TMPDIR in its environment, so
-    // /proc tells which ones are left.
+    // (STUB_ORPHAN_WATCH=off), gets SIGTERM while the stub of the step still runs (it ignores the signal its script
+    // forwarded for 3 s). Every process of the nested run has its own TMPDIR in its environment, so /proc tells which
+    // ones are left. A worker that gets SIGTERM alone still ends: the clean-up raises the signal again.
     const tmp = mkdtempSync(join(tmpdir(), 'pre-push-check-nested-'));
     created.push(tmp);
     const name = 'an interrupted run stops its step and is red \\(SIGTERM, step ignores it: true\\)';
@@ -728,6 +737,14 @@ describe('run', () => {
       expect(signalled, 'the nested test signalled its script').not.toBeNull();
       const [stub] = readFileSync(join(signalled, 'pids'), 'utf8').split(' ').map(Number);
       expect(groupAlive(stub), 'the step still runs when the nested run is interrupted').toBe(true);
+      if (target === 'its test worker only') {
+        const workers = processesWith(marker).filter((pid) => parentOf(pid) === runner.pid);
+        expect(workers.length, 'the worker of the nested run').toBeGreaterThan(0);
+        for (const pid of workers) process.kill(pid, 'SIGTERM');
+        const gone = (pid) => [null, 'Z'].includes(statOf(pid)?.state ?? null);
+        for (let i = 0; i < 100 && !workers.every(gone); i += 1) await new Promise((r) => setTimeout(r, 50));
+        expect(workers.filter((pid) => !gone(pid)), 'workers still running 5 s after their SIGTERM').toEqual([]);
+      }
       killGroup(runner.pid, 'SIGTERM'); // the runner and its workers, as a terminal or `timeout` would
       await exited;
       for (let i = 0; i < 100 && groupAlive(runner.pid); i += 1) await new Promise((r) => setTimeout(r, 50));
