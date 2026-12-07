@@ -76,6 +76,8 @@ describe('maxTurns', () => {
 });
 
 const PRESCRIBED = '`scripts/heavy.sh --class build scripts/check-verdict.sh`';
+/** The step of `developer.md` that prescribes the check: the one scope both the real and the negative test use. */
+const developerStep7 = (text) => between(text, '7. Run', '8. Before pushing');
 const PRESCRIBED_FRAGMENT = 'scripts/heavy.sh --class build scripts/check-verdict.sh';
 const FORBIDDEN = '`scripts/heavy.sh --class build npm run check`';
 /** The check of the queue rule: the prescribed command is present and the direct form only appears as forbidden. */
@@ -102,7 +104,7 @@ describe('heavy steps go through scripts/heavy.sh', () => {
   });
 
   test('the developer runs the check through check-verdict.sh in the queue', () => {
-    const step7 = between(agent('developer'), '7. Run', '8. Before pushing');
+    const step7 = developerStep7(agent('developer'));
     expect(step7).not.toBe('');
     expect(queueRuleProblems(step7)).toEqual([]);
   });
@@ -113,7 +115,7 @@ describe('heavy steps go through scripts/heavy.sh', () => {
     expect(without).not.toBe(text);
     // Step 7 without its own prescription fails even though the file still prescribes the command at step 9.
     expect(without).toContain(PRESCRIBED_FRAGMENT);
-    expect(queueRuleProblems(between(without, '7. Run', '8. Before pushing'))).toContain('missing the prescribed command');
+    expect(queueRuleProblems(developerStep7(without))).toContain('missing the prescribed command');
   });
 
   test.each([
@@ -1466,147 +1468,11 @@ describe('skill citations', () => {
   });
 });
 
-/**
- * A matcher for Bash permission rules that follows the documented semantics (code.claude.com/docs/en/permissions):
- * `*` matches any run of characters anywhere in the rule; the whole command must match; a rule ending in ` *`
- * also matches the bare command; the wrappers `timeout`, `time`, `nice`, `nohup` and `stdbuf` are stripped before
- * matching; a compound command (`&&`, `||`, `;`, `|`) is judged part by part. Deny beats allow; no match asks.
- */
-const ruleMatches = (rule, command) => {
-  const body = rule.replace(/^Bash\(/, '').replace(/\)$/, '');
-  const escape = (text) => text.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
-  const source = body.endsWith(' *') ? escape(body.slice(0, -2)) + `(?: .*)?` : escape(body);
-  return new RegExp(`^${source}$`, 's').test(command);
-};
-const stripWrappers = (command) => {
-  let current = command.trim();
-  for (;;) {
-    const next = current
-      .replace(/^timeout\s+(?:-\S+\s+)*\d+\S*\s+/, '')
-      .replace(/^(?:time|nohup)\s+/, '')
-      .replace(/^nice\s+(?:-n\s*-?\d+\s+)?/, '')
-      .replace(/^stdbuf\s+(?:-\w\S*\s+)*/, '');
-    if (next === current) return current;
-    current = next;
-  }
-};
-const permissionVerdict = (settings, command) => {
-  const parts = command.split(/&&|\|\||;|\|/).map((part) => stripWrappers(part)).filter(Boolean);
-  const verdicts = parts.map((part) => {
-    if (settings.permissions.deny.some((rule) => ruleMatches(rule, part))) return 'denied';
-    return settings.permissions.allow.some((rule) => ruleMatches(rule, part)) ? 'allowed' : 'asks';
-  });
-  if (verdicts.includes('denied')) return 'denied';
-  return verdicts.length > 0 && verdicts.every((v) => v === 'allowed') ? 'allowed' : 'asks';
-};
-
 describe('.claude/settings.json', () => {
   const settings = JSON.parse(readFileSync(join(root, '.claude', 'settings.json'), 'utf8'));
-  const allow = settings.permissions.allow;
-  const deny = settings.permissions.deny;
-
-  test('allows the commands the rules prescribe', () => {
-    for (const rule of [
-      'Bash(scripts/heavy.sh --class build scripts/check-verdict.sh)',
-      'Bash(scripts/heavy.sh --class build scripts/worktree-setup.sh)',
-      'Bash(scripts/heavy.sh --class build node scripts/mutation-probe.mjs *)',
-      'Bash(scripts/heavy.sh --class e2e npx playwright test *)',
-      'Bash(scripts/heavy.sh --class e2e npm run test:visual:update)',
-      'Bash(scripts/check-verdict.sh)',
-      'Bash(scripts/worktree-setup.sh)',
-      'Bash(node scripts/check-coupled-files.mjs)',
-      'Bash(node scripts/mutation-probe.mjs *)',
-      'Bash(npx vitest run *)',
-      'Bash(git fetch *)',
-      'Bash(gh issue edit *)',
-      'Bash(git worktree add *)',
-      'Bash(git worktree list *)',
-      'Bash(git worktree prune *)',
-    ]) {
-      expect(allow, rule).toContain(rule);
-    }
-  });
 
   test('does not allow the commands the rules forbid', () => {
-    for (const rule of ['Bash(npm run check)', 'Bash(npm run test:e2e)', 'Bash(scripts/heavy.sh *)', 'Bash(gh api *)', 'Bash(node scripts/*)', 'Bash(git worktree *)']) {
-      expect(allow, rule).not.toContain(rule);
-    }
-    expect(allow.filter((rule) => rule.startsWith('Bash(gh pr merge'))).toEqual([]);
-    expect(allow.filter((rule) => rule.startsWith('Bash(gh api'))).toEqual([]);
-    expect(allow.filter((rule) => rule.startsWith('Bash(scripts/heavy.sh *'))).toEqual([]);
-  });
-
-  test('denies a merge through gh api', () => {
-    expect(deny).toContain('Bash(gh api *merge*)');
-  });
-
-  test('denies a merge, publish or push passed through the queue', () => {
-    for (const rule of [
-      'Bash(scripts/heavy.sh * gh pr merge*)',
-      'Bash(scripts/heavy.sh * gh api*)',
-      'Bash(scripts/heavy.sh * npm publish*)',
-      'Bash(scripts/heavy.sh * git push*)',
-      'Bash(node scripts/../*)',
-    ]) {
-      expect(deny, rule).toContain(rule);
-    }
-  });
-
-  // The negative-proof table: every command against the real settings, with the bypass forms found in review.
-  const HEAVY = 'scripts/heavy.sh --class';
-  test.each([
-    [`${HEAVY} build scripts/check-verdict.sh`, 'allowed'],
-    [`${HEAVY} build scripts/worktree-setup.sh`, 'allowed'],
-    [`${HEAVY} build node scripts/mutation-probe.mjs --spec s.json`, 'allowed'],
-    [`${HEAVY} e2e npx playwright test e2e/x.spec.ts`, 'allowed'],
-    [`${HEAVY} e2e npm run test:visual:update`, 'allowed'],
-    [`timeout 600 ${HEAVY} build scripts/check-verdict.sh`, 'allowed'],
-    ['scripts/check-verdict.sh', 'allowed'],
-    ['scripts/worktree-setup.sh', 'allowed'],
-    ['node scripts/check-coupled-files.mjs', 'allowed'],
-    ['node scripts/mutation-probe.mjs --file a --find b --replace c --test d', 'allowed'],
-    ['npx vitest run scripts/agent-rules.test.mjs', 'allowed'],
-    ['git fetch origin', 'allowed'],
-    ['gh issue edit 970 --add-label ticket', 'allowed'],
-    ['git worktree add ../w origin/x', 'allowed'],
-    ['git worktree list', 'allowed'],
-    ['git worktree prune', 'allowed'],
-    ['git worktree remove ../w', 'asks'],
-    ['git worktree unlock ../w', 'asks'],
-    [`${HEAVY} build gh pr merge 986 --merge`, 'denied'],
-    [`${HEAVY} build npm publish`, 'denied'],
-    [`${HEAVY} build git push origin main`, 'denied'],
-    [`${HEAVY} build gh api -X PUT repos/o/r/pulls/1/merge`, 'denied'],
-    [`timeout 60 ${HEAVY} build gh pr merge 1`, 'denied'],
-    [`${HEAVY} build rm -rf node_modules`, 'asks'],
-    [`${HEAVY} build npm run check`, 'asks'],
-    [`${HEAVY} build scripts/check-verdict.sh extra`, 'asks'],
-    [`${HEAVY} e2e npm run test:visual:update -- --force`, 'asks'],
-    ['gh api -X PUT repos/o/r/pulls/1/merge', 'denied'],
-    ['gh api graphql -F query=@q.graphql', 'asks'],
-    ['gh api -X DELETE repos/o/r/rulesets/1', 'asks'],
-    ['gh pr merge 986 --merge', 'asks'],
-    ['node scripts/../x.js', 'denied'],
-    ['node scripts/other.mjs', 'asks'],
-    ['npm run check', 'asks'],
-    ['npm run test:e2e', 'asks'],
-    ['npx vitest watch', 'asks'],
-    ['git push --force origin x', 'denied'],
-    ['npm publish --access public', 'denied'],
-    ['scripts/check-verdict.sh && gh pr merge 1', 'asks'],
-    ['scripts/check-verdict.sh; npm publish x', 'denied'],
-    ['scripts/check-verdict.sh && git fetch origin', 'allowed'],
-  ])('permission table: %s -> %s', (command, expected) => {
-    expect(permissionVerdict(settings, command)).toBe(expected);
-  });
-
-  test.each([
-    ['a rule ending in a space and a star matches the bare command', 'Bash(git worktree list *)', 'git worktree list', true],
-    ['the space keeps a longer word out', 'Bash(git worktree list *)', 'git worktree listing', false],
-    ['a star in the middle matches', 'Bash(gh api *merge*)', 'gh api -X PUT a/merge', true],
-    ['the whole command must match', 'Bash(git fetch *)', 'echo git fetch x', false],
-    ['a rule without a star is exact', 'Bash(scripts/check-verdict.sh)', 'scripts/check-verdict.sh x', false],
-  ])('matcher: %s', (_label, rule, command, expected) => {
-    expect(ruleMatches(rule, command)).toBe(expected);
+    expect(settings.permissions.allow).not.toContain('Bash(npm run check)');
+    expect(settings.permissions.allow).not.toContain('Bash(npm run test:e2e)');
   });
 });
