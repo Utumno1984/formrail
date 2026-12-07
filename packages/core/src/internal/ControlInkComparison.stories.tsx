@@ -133,7 +133,7 @@ function Fields({ variant }: { variant: 'f1' | 'f2' }) {
         <div data-fx-state="empty" style={{ flex: 1, minWidth: 0 }}>
           <Input aria-label={`Search ${variant}`} placeholder="Search invoices" />
         </div>
-        <Button variant="secondary" size="icon-md" aria-label={`Search ${variant}`} data-fx-ink data-fx-hover="icon">
+        <Button variant="secondary" size="icon-md" aria-label={`Search ${variant}`} data-fx-ink>
           {searchIcon}
         </Button>
       </div>
@@ -146,19 +146,19 @@ function Controls() {
   return (
     <div data-fx-zone style={{ display: 'grid', gap: 10 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-        <Button variant="primary" data-fx-size="md">Save</Button>
+        <Button variant="primary">Save</Button>
         <Button variant="secondary" data-fx-ink data-fx-size="md" data-fx-hover="secondary">Cancel</Button>
-        <Button variant="ghost" data-fx-size="md">Reset</Button>
+        <Button variant="ghost">Reset</Button>
         <Button variant="secondary" data-fx-ink data-fx-size="md" disabled>Export</Button>
       </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-start' }}>
         <Button variant="secondary" size="sm" data-fx-ink data-fx-size="sm" leadingIcon={internalIcons.check}>Small</Button>
         <Button variant="secondary" size="lg" data-fx-ink data-fx-size="lg" trailingIcon={internalIcons['chevron-down']}>Large</Button>
         <Button variant="secondary" size="lg" data-fx-ink data-fx-size="lg" disabled leadingIcon={internalIcons.check}>Large off</Button>
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         {sizes.map((size) => (
-          <Button key={size} variant="secondary" size={size} aria-label={`Search ${size}`} data-fx-ink>
+          <Button key={size} variant="secondary" size={size} aria-label={`Search ${size}`} data-fx-ink data-fx-hover={size === 'icon-md' ? 'icon' : undefined}>
             {searchIcon}
           </Button>
         ))}
