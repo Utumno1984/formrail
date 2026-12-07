@@ -100,6 +100,7 @@ if (rule.hang) {
   }
   writePids([process.pid, grandchild.pid]);
 } else {
+  if (rule.selfKill) process.kill(process.pid, 'SIGKILL'); // ends on a signal: no exit code
   if (rule.orphan) {
     const left = spawn('sleep', ['30'], { stdio: 'ignore' }); // same group, still running when this step exits
     writePids([left.pid]);
@@ -554,14 +555,28 @@ describe('run', () => {
   });
 
   test.each([
-    ['the second step', [{ when: 'npm run typecheck', code: 2 }]],
-    ['the second and the third step', [{ when: 'npm run typecheck', code: 2 }, { when: 'vitest related', code: 1 }]],
-  ])('a failed step makes the result red and the other steps still run (%s failing)', (_name, scenario) => {
+    ['the second step', [{ when: 'npm run typecheck', code: 2 }], 'exit 2'],
+    ['the second and the third step', [{ when: 'npm run typecheck', code: 2 }, { when: 'vitest related', code: 1 }], 'exit 2'],
+    ['the second step, killed by a signal of its own (no exit code)', [{ when: 'npm run typecheck', selfKill: true }], 'exit 128'],
+  ])('a failed step makes the result red and the other steps still run (%s failing)', (_name, scenario, failure) => {
     const out = runIn(fixture(button), ['--base', 'main'], scenario);
     expect(out.code).toBe(1);
     expect(resultLine(out.stdout)).toBe('PRE-PUSH: RED (typecheck packages/core)');
     expect(tools(out.records)).toEqual(['npx eslint --no-warn-ignored packages/core/src/Button.tsx', 'npm run typecheck -w', 'npx vitest related --run']);
-    expect(out.lines).toContain('pre-push-check: step 2/3 typecheck packages/core: FAILED (exit 2)');
+    expect(out.lines).toContain(`pre-push-check: step 2/3 typecheck packages/core: FAILED (${failure})`);
+  });
+
+  test.each([
+    ['is not executable', (file) => chmodSync(file, 0o644)],
+    ['is missing', (file) => unlinkSync(file)],
+  ])('a step whose command cannot start is red (scripts/heavy.sh of --e2e %s)', (_name, breakIt) => {
+    const ctx = fixture({ 'e2e/x.spec.ts': 'x' });
+    breakIt(join(ctx.repo, 'scripts/heavy.sh')); // uncommitted: the e2e step still runs it
+    const out = runIn(ctx, ['--base', 'main', '--e2e']);
+    expect(out.code).toBe(1);
+    expect(resultLine(out.stdout)).toBe('PRE-PUSH: RED (e2e)');
+    expect(out.lines).toContain('pre-push-check: step 3/3 e2e: FAILED (exit 127)');
+    expect(tools(out.records)).toEqual(['npx eslint --no-warn-ignored e2e/x.spec.ts', 'npx tsc -p tsconfig.e2e.json']); // the steps before it ran
   });
 
   test('a process a step leaves in its group does not outlive the step', async () => {
@@ -661,6 +676,26 @@ describe('run', () => {
     for (const pid of pids) expect(alive(pid), `pid ${pid} of the step`).toBe(false);
     expect(ctx.records().map((r) => r.tool)).toEqual(['npx']); // no later step started
     expect(out).not.toContain('FAILED'); // the interrupted step is not reported as a failed step
+  }, 20000);
+
+  test('a signal after a failed step ends the run interrupted, not red for that step', async () => {
+    const ctx = fixture(button);
+    const child = spawn(process.execPath, [script, '--base', 'main'], {
+      cwd: ctx.repo,
+      env: ctx.env([{ when: 'eslint', code: 1 }, { when: 'npm run typecheck', hang: true }]),
+      stdio: ['ignore', 'pipe', 'ignore'],
+      detached: true,
+    });
+    groups.add(child);
+    let out = '';
+    child.stdout.on('data', (d) => (out += d));
+    const exited = new Promise((resolve) => child.once('exit', (code) => resolve(code)));
+    await stepPids(ctx); // the second step runs: the first one has failed
+    child.kill('SIGINT');
+    expect(await exited).toBe(130);
+    expect(out).toContain('pre-push-check: step 1/3 lint: FAILED (exit 1)\n');
+    expect(resultLine(out)).toBe('PRE-PUSH: RED (interrupted)');
+    expect(ctx.records().map((r) => r.tool)).toEqual(['npx', 'npm']); // no later step started
   }, 20000);
 
   test('a second, different signal does not change the result of the first one', async () => {
