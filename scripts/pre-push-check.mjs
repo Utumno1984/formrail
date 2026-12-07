@@ -7,10 +7,11 @@
 // with `--base` (default origin/main) to HEAD, like scripts/check-coupled-files.mjs. Uncommitted files are never in
 // the set; the first line of the output says so. The steps, in series, each in its own process group:
 //   - lint: `npx eslint --no-warn-ignored <touched files eslint checks>`; `node scripts/svg-check.mjs` for an `.svg`;
-//   - typecheck: `npm run typecheck -w <workspace>` per workspace with a touched TypeScript file; `npx tsc -p
-//     tsconfig.e2e.json` for a touched TypeScript file that configuration includes (e2e/, .storybook/*.ts(x), ...);
-//   - tests: every touched Vitest file, run from its package; `vitest related` per workspace with touched sources;
-//     for every other touched file (`.md`, scripts, data), the `scripts/*.test.mjs` whose source names it. A listed
+//   - typecheck: `npm run typecheck -w <workspace>` per workspace with a touched or deleted TypeScript file; `npx tsc
+//     -p tsconfig.e2e.json` for a touched or deleted TypeScript file that configuration includes (e2e/, ...);
+//   - tests: every touched Vitest file, run from its package, and the owner test of a touched `__snapshots__/*.snap`;
+//     `vitest related` per workspace with touched sources; for every other touched file (`.md`, scripts, data) and for
+//     the code under a workspace's `scripts/`, the `scripts/*.test.mjs` whose source names it. A listed
 //     test file that runs no test is red; `vitest related` finding no test is green. Playwright specs are left to CI,
 //     or run with `--e2e` through `scripts/heavy.sh --class e2e`.
 // A touched file that changes how the checks themselves run (package.json, a tsconfig, a tool configuration, a CI
@@ -19,7 +20,7 @@
 // The last line of the output is exactly one of (exit code in brackets):
 //   PRE-PUSH: GREEN (<n> steps) [0]           PRE-PUSH: RED (<first failed step>) [1]
 //   PRE-PUSH: FULL CHECK REQUIRED (<file>) [4] PRE-PUSH: NOTHING TO CHECK [0]
-//   PRE-PUSH: DRY RUN (<n> steps) [0]          PRE-PUSH: RED (interrupted) [130 SIGINT, 143 SIGTERM]
+//   PRE-PUSH: DRY RUN (<n> steps) [0]          PRE-PUSH: RED (interrupted) [130 SIGINT, 143 SIGTERM, 129 SIGHUP]
 // A usage or git error exits 2 with no PRE-PUSH line. Every step's output goes to a log file, named on the first line.
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -45,9 +46,11 @@ const CODE = /\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts)$/;
 const TYPESCRIPT = /\.(?:ts|tsx|mts|cts)$/;
 const VITEST_FILE = /\.test\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts)$/;
 const PLAYWRIGHT_SPEC = /^e2e\/.*\.spec\.(?:ts|tsx|js|mjs)$/;
+const SNAPSHOT = /^((?:.*\/)?)__snapshots__\/([^/]+)\.snap$/; // `<dir>/__snapshots__/<test file>.snap` → `<dir>/<test file>`
 /** The TypeScript files tsconfig.e2e.json includes. */
 const E2E_TYPED = [/^e2e\//, /^\.storybook\/[^/]+$/, /^packages\/core\/src\/types\/[^/]+\.d\.ts$/, /^playwright\.site\.config\.ts$/];
-export const EXIT = Object.freeze({ OK: 0, RED: 1, USAGE: 2, FULL: 4, SIGINT: 130, SIGTERM: 143 });
+export const EXIT = Object.freeze({ OK: 0, RED: 1, USAGE: 2, FULL: 4, SIGINT: 130, SIGTERM: 143, SIGHUP: 129 });
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP']; // a closed terminal (SIGHUP) stops a run like Ctrl-C
 const USAGE = 'usage: node scripts/pre-push-check.mjs [--base <ref>] [--dry-run] [--e2e]';
 
 export const refusedFile = (files) => files.find((file) => REFUSAL.some((re) => re.test(file))) ?? null;
@@ -63,10 +66,11 @@ const inside = (ws, file) => file.slice(ws.length + 1);
 
 /**
  * The steps for a set of touched files. `workspaces`: Map of workspace dir → { typecheck: boolean }; `scan(name)`:
- * the scripts tests whose source names a file name. Returns { steps, ciSpecs, unnamed }: each step is
- * { name, cwd, cmd, anyTests } (`anyTests`: a run of zero test files is still green).
+ * the scripts tests whose source names a file name; `deleted`: the files deleted on the branch (their importers are
+ * typechecked). Returns { steps, ciSpecs, unnamed }: each step is { name, cwd, cmd, anyTests } (`anyTests`: a run of
+ * zero test files is still green).
  */
-export function buildPlan(files, { workspaces, scan, e2e = false }) {
+export function buildPlan(files, { workspaces, scan, e2e = false, deleted = [] }) {
   const steps = [];
   const ws = (file) => workspaceOf(file, workspaces);
   const isTest = (file) => VITEST_FILE.test(file) || PLAYWRIGHT_SPEC.test(file);
@@ -76,17 +80,25 @@ export function buildPlan(files, { workspaces, scan, e2e = false }) {
   if (linted.length > 0) add('lint', '.', ['npx', 'eslint', '--no-warn-ignored', ...linted]);
   if (files.some((file) => file.endsWith('.svg'))) add('svg-check', '.', ['node', 'scripts/svg-check.mjs']);
 
-  for (const dir of unique(files.filter((file) => TYPESCRIPT.test(file)).map(ws).filter(Boolean))) {
+  const typed = [...files, ...deleted].filter((file) => TYPESCRIPT.test(file)); // a deleted module breaks its importers
+  for (const dir of unique(typed.map(ws).filter(Boolean))) {
     if (workspaces.get(dir).typecheck) add(`typecheck ${dir}`, '.', ['npm', 'run', 'typecheck', '-w', dir]);
   }
-  if (files.some((file) => TYPESCRIPT.test(file) && E2E_TYPED.some((re) => re.test(file)))) {
+  if (typed.some((file) => E2E_TYPED.some((re) => re.test(file)))) {
     add('typecheck e2e', '.', ['npx', 'tsc', '-p', 'tsconfig.e2e.json']);
   }
 
   const listed = files.filter((file) => VITEST_FILE.test(file)); // never a Playwright spec: those end in `.spec.*`
   const unnamed = [];
-  // Every touched file `vitest related` cannot follow (not code of a workspace): the scripts tests that name it.
-  for (const file of files.filter((f) => !isTest(f) && !(ws(f) && CODE.test(f)))) {
+  // Every touched file `vitest related` cannot follow (not code of a workspace, or code under a workspace's scripts/,
+  // which the root scripts tests check): the scripts tests that name it. A snapshot: the test file that owns it.
+  const related = (f) => ws(f) && CODE.test(f) && !inside(ws(f), f).startsWith('scripts/');
+  for (const file of files.filter((f) => !isTest(f) && !related(f))) {
+    const owner = SNAPSHOT.exec(file);
+    if (owner && VITEST_FILE.test(owner[2])) {
+      listed.push(owner[1] + owner[2]);
+      continue;
+    }
     const named = scan(basename(file));
     if (named.length === 0) unnamed.push(file);
     listed.push(...named);
@@ -176,7 +188,7 @@ export function repoContext(root, e2e = false) {
   return { workspaces: readWorkspaces(root), scan, e2e };
 }
 
-/** Runs the steps in series; resolves with the last line and the exit code. Stops at SIGINT/SIGTERM. */
+/** Runs the steps in series; resolves with the last line and the exit code. Stops at SIGINT/SIGTERM/SIGHUP. */
 async function runSteps(steps, root, logFile) {
   let current = null;
   let interrupted = null;
@@ -188,10 +200,8 @@ async function runSteps(steps, root, logFile) {
     killGroup(pid, signal); // the step's group gets the signal itself
     setTimeout(() => killGroup(pid, 'SIGKILL'), 3000).unref(); // and is not waited for forever
   };
-  const onInt = () => onSignal('SIGINT');
-  const onTerm = () => onSignal('SIGTERM');
-  process.on('SIGINT', onInt);
-  process.on('SIGTERM', onTerm);
+  const handlers = SIGNALS.map((signal) => [signal, () => onSignal(signal)]);
+  for (const [signal, handler] of handlers) process.on(signal, handler);
 
   let firstFailed = null;
   for (const [index, step] of steps.entries()) {
@@ -215,8 +225,7 @@ async function runSteps(steps, root, logFile) {
     console.log(`pre-push-check: step ${index + 1}/${steps.length} ${step.name}: ${failure === null ? 'passed' : `FAILED (${failure})`}`);
     if (failure !== null && firstFailed === null) firstFailed = step.name;
   }
-  process.off('SIGINT', onInt);
-  process.off('SIGTERM', onTerm);
+  for (const [signal, handler] of handlers) process.off(signal, handler);
   if (interrupted !== null) return { line: 'PRE-PUSH: RED (interrupted)', code: EXIT[interrupted] };
   if (firstFailed !== null) return { line: `PRE-PUSH: RED (${firstFailed})`, code: EXIT.RED };
   return { line: `PRE-PUSH: GREEN (${steps.length} steps)`, code: EXIT.OK };
@@ -261,12 +270,12 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     console.log(`pre-push-check: ${uncommitted.length} uncommitted file(s) not checked: ${uncommitted.join(', ')}`);
   }
   if (deleted.length > 0) {
-    console.log(`pre-push-check: deleted on the branch, not checked: ${deleted.join(', ')} (their importers are tested only through the other touched files)`);
+    console.log(`pre-push-check: deleted on the branch, not checked: ${deleted.join(', ')} (a deleted TypeScript file still gets the typecheck of its workspace; its importers are tested only through the other touched files)`);
   }
   const refused = refusedFile([...touched, ...deleted].sort());
   if (refused !== null) return end(`PRE-PUSH: FULL CHECK REQUIRED (${refused})`, EXIT.FULL);
 
-  const { steps, ciSpecs, unnamed } = buildPlan(touched, repoContext(root, options.e2e));
+  const { steps, ciSpecs, unnamed } = buildPlan(touched, { ...repoContext(root, options.e2e), deleted });
   if (unnamed.length > 0) console.log(`pre-push-check: no scripts test names: ${unnamed.join(', ')}`);
   if (ciSpecs.length > 0) console.log(`pre-push-check: Playwright specs left to CI (--e2e runs them): ${ciSpecs.join(', ')}`);
   for (const [index, step] of steps.entries()) {

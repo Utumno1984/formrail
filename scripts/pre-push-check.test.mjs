@@ -3,19 +3,57 @@
 // at the root), commits a change on a branch and runs the script against `--base main`. `npx` and `npm` are stubs on
 // PATH that record their calls and answer from a scenario: no real lint, typecheck or test runs here.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterAll, describe, expect, test } from 'vitest';
-import { trackProcessGroups } from './process-groups.mjs';
+import { afterAll, afterEach, describe, expect, test } from 'vitest';
+import { groupAlive, killGroup, parseStat, trackProcessGroups } from './process-groups.mjs';
 import { buildPlan, parseOptions, refusedFile, repoContext, stepFailure, testFileCount, workspaceOf } from './pre-push-check.mjs';
 
 const script = join(import.meta.dirname, 'pre-push-check.mjs');
 const repoRoot = join(import.meta.dirname, '..');
 const created = [];
 const groups = trackProcessGroups();
+
+/** `parseStat` of the process `pid`, or null when it is gone. */
+const statOf = (pid) => {
+  try {
+    return parseStat(readFileSync(`/proc/${pid}/stat`, 'utf8'));
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The process groups of the steps the stubs run. The script starts each step as the leader of its own group, out of
+ * reach of `groups`: when a test reads the pids of a step, each one is recorded with its group and start time, and the
+ * group gets SIGKILL after every test, after the last one, at exit and on a SIGINT/SIGTERM of the runner, while one of
+ * those processes is still the same one in that group (a reused group id never gets a signal). The stubs also end
+ * on their own when their script is gone (see STUB), so a failed test or a killed run leaves no stub behind either.
+ */
+const stepGroups = new Map(); // group id → [{ pid, startTime }]
+function trackStep(pids) {
+  for (const stat of pids.map(statOf).filter(Boolean)) stepGroups.set(stat.pgrp, [...(stepGroups.get(stat.pgrp) ?? []), stat]);
+}
+function killSteps() {
+  for (const [id, members] of stepGroups) {
+    const ours = members.some((m) => statOf(m.pid)?.startTime === m.startTime && statOf(m.pid)?.pgrp === id);
+    if (ours) killGroup(id, 'SIGKILL');
+  }
+  stepGroups.clear();
+}
+function onRunnerSignal(signal) {
+  killSteps();
+  for (const s of ['SIGINT', 'SIGTERM']) process.off(s, onRunnerSignal);
+  if (process.listenerCount(signal) === 0) process.kill(process.pid, signal); // end the way the signal would have
+}
+process.on('SIGINT', onRunnerSignal);
+process.on('SIGTERM', onRunnerSignal);
+process.on('exit', killSteps);
+afterEach(killSteps);
 afterAll(() => {
   groups.close();
+  killSteps();
   for (const dir of created) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -28,22 +66,43 @@ const args = process.argv.slice(2);
 fs.appendFileSync(process.env.STUB_RECORD, JSON.stringify({ tool, args, cwd: process.cwd() }) + '\\n');
 const line = [tool, ...args].join(' ');
 const rule = JSON.parse(fs.readFileSync(process.env.STUB_SCENARIO, 'utf8')).find((r) => line.includes(r.when)) ?? {};
+const writePids = (pids) => {
+  fs.writeFileSync(process.env.STUB_PIDS + '.tmp', pids.join(' '));
+  fs.renameSync(process.env.STUB_PIDS + '.tmp', process.env.STUB_PIDS); // never read half written
+};
 if (rule.hang) {
+  // A hanging stub never outlives its run: 1 s after its script is gone (killed with SIGKILL, as \`groups\` does on a
+  // signal of the runner or after the last test), or after 30 s, it kills its own group (the script starts it as the
+  // group leader). STUB_ORPHAN_WATCH=off leaves only the 30 s, for the test of the test file's own clean-up.
+  const parent = process.ppid;
+  const started = Date.now();
+  let orphanSince = null;
+  const end = () => {
+    try {
+      process.kill(-process.pid, 'SIGKILL');
+    } finally {
+      process.exit(1);
+    }
+  };
+  process.on('uncaughtException', end); // its fixture removed under it, for one
+  setInterval(() => {
+    if (process.env.STUB_ORPHAN_WATCH !== 'off' && process.ppid !== parent) orphanSince ??= Date.now();
+    if ((orphanSince !== null && Date.now() - orphanSince >= 1000) || Date.now() - started >= 30000) end();
+  }, 100);
   const grandchild = rule.ignore
-    ? spawn('sh', ['-c', 'trap "" INT TERM; exec sleep 60'], { stdio: 'ignore' })
-    : spawn('sleep', ['60'], { stdio: 'ignore' });
-  for (const signal of ['SIGINT', 'SIGTERM']) {
+    ? spawn('sh', ['-c', 'trap "" INT TERM HUP; exec sleep 30'], { stdio: 'ignore' })
+    : spawn('sleep', ['30'], { stdio: 'ignore' });
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     process.on(signal, () => {
       fs.appendFileSync(process.env.STUB_SIGNALS, signal + '\\n');
       if (!rule.ignore) process.exit(1);
     });
   }
-  fs.writeFileSync(process.env.STUB_PIDS, [process.pid, grandchild.pid].join(' '));
-  setInterval(() => {}, 1000);
+  writePids([process.pid, grandchild.pid]);
 } else {
   if (rule.orphan) {
-    const left = spawn('sleep', ['60'], { stdio: 'ignore' }); // same group, still running when this step exits
-    fs.writeFileSync(process.env.STUB_PIDS, String(left.pid));
+    const left = spawn('sleep', ['30'], { stdio: 'ignore' }); // same group, still running when this step exits
+    writePids([left.pid]);
   }
   process.stdout.write(rule.output ?? ' Test Files  1 passed (1)\\n      Tests  3 passed (3)\\n');
   process.exit(rule.code ?? 0);
@@ -65,6 +124,11 @@ const BASE_FILES = {
   'scripts/docs.test.mjs': "const doc = 'docs/named.md';\n",
   'scripts/tokens.test.mjs': "const sheet = 'packages/core/src/tokens.css';\n",
   'scripts/shard.test.mjs': "const spec = 'e2e/x.spec.ts';\n", // a test file named by a scripts test is not scanned
+  'scripts/pro-build-css.test.mjs': "const build = 'packages/pro/scripts/build-css.mjs';\n",
+  'scripts/src-names.test.mjs': "const source = 'packages/core/src/named.ts';\n", // vitest related covers src/
+  'packages/plain/src/old.ts': 'export const old = 1;\n',
+  'e2e/helpers/old.ts': 'export const old = 1;\n',
+  'docs/old.md': 'old\n',
   'scripts/svg-check.mjs':
     "import { appendFileSync } from 'node:fs';\nappendFileSync(process.env.STUB_RECORD, JSON.stringify({ tool: 'svg-check', args: [], cwd: process.cwd() }) + '\\n');\n",
   'scripts/heavy.sh': '#!/bin/sh\nshift 2\nexec "$@"\n',
@@ -152,6 +216,15 @@ const alive = (pid) => {
     return false;
   }
 };
+
+/** Waits (at most 5 s) for the pids a stub writes, records their group for the clean-up and returns them. */
+async function stepPids(ctx) {
+  const pidsFile = join(ctx.work, 'pids');
+  for (let i = 0; i < 200 && !existsSync(pidsFile); i += 1) await new Promise((r) => setTimeout(r, 25));
+  const pids = readFileSync(pidsFile, 'utf8').trim().split(' ').map(Number);
+  trackStep(pids);
+  return pids;
+}
 
 const dryRun = (change, extra = []) => runIn(fixture(change), ['--base', 'main', '--dry-run', ...extra]);
 const LINT = 'lint: npx eslint --no-warn-ignored';
@@ -260,6 +333,35 @@ describe('plan (--dry-run)', () => {
         'related packages/core: npx vitest related --run --passWithNoTests "src/my file.tsx" (in packages/core)',
       ],
     ],
+    [
+      'a script of a workspace (related, and the scripts tests that name it)',
+      { 'packages/pro/scripts/build-css.mjs': 'x' },
+      [
+        `${LINT} packages/pro/scripts/build-css.mjs (in .)`,
+        'test scripts/pro-build-css.test.mjs: npx vitest run --config vitest.config.mjs scripts/pro-build-css.test.mjs (in .)',
+        'related packages/pro: npx vitest related --run --passWithNoTests scripts/build-css.mjs (in packages/pro)',
+      ],
+    ],
+    [
+      'a source of a workspace named by a scripts test (related only, not scanned)',
+      { 'packages/core/src/named.ts': 'x' },
+      [
+        `${LINT} packages/core/src/named.ts (in .)`,
+        'typecheck packages/core: npm run typecheck -w packages/core (in .)',
+        'related packages/core: npx vitest related --run --passWithNoTests src/named.ts (in packages/core)',
+      ],
+    ],
+    ['a deleted TypeScript module only (the typecheck of its workspace)', { 'packages/core/src/old.ts': null }, ['typecheck packages/core: npm run typecheck -w packages/core (in .)']],
+    ['a deleted e2e helper only (the e2e typecheck)', { 'e2e/helpers/old.ts': null }, ['typecheck e2e: npx tsc -p tsconfig.e2e.json (in .)']],
+    ['a deleted module of a workspace without a typecheck script', { 'packages/plain/src/old.ts': null }, []],
+    ['a deleted .md', { 'docs/old.md': null }, []],
+    [
+      'a Vitest snapshot (the test file that owns it)',
+      { 'packages/core/src/__snapshots__/Button.test.tsx.snap': 'x' },
+      ['test packages/core/src/Button.test.tsx: npx vitest run src/Button.test.tsx (in packages/core)'],
+    ],
+    ['a .snap whose name is no test file (scanned like a text file)', { 'packages/core/src/__snapshots__/notes.snap': 'x' }, []],
+    ['a .snap outside __snapshots__', { 'packages/core/src/Button.test.tsx.snap': 'x' }, []],
     [
       'two workspaces',
       { 'packages/core/src/a.ts': 'x', 'packages/pro/src/b.ts': 'x' },
@@ -429,7 +531,7 @@ describe('run', () => {
     const ctx = fixture(button);
     const out = runIn(ctx, ['--base', 'main'], [{ when: 'eslint', orphan: true }]);
     expect(resultLine(out.stdout)).toBe('PRE-PUSH: GREEN (3 steps)');
-    const pid = Number(readFileSync(join(ctx.work, 'pids'), 'utf8'));
+    const [pid] = await stepPids(ctx);
     await new Promise((r) => setTimeout(r, 100));
     expect(alive(pid)).toBe(false);
   });
@@ -499,6 +601,8 @@ describe('run', () => {
     ['SIGTERM', false, 143],
     ['SIGINT', true, 130],
     ['SIGTERM', true, 143],
+    ['SIGHUP', false, 129],
+    ['SIGHUP', true, 129],
   ])('an interrupted run stops its step and is red (%s, step ignores it: %s)', async (signal, ignore, exitCode) => {
     const ctx = fixture(button);
     const child = spawn(process.execPath, [script, '--base', 'main'], {
@@ -511,9 +615,7 @@ describe('run', () => {
     let out = '';
     child.stdout.on('data', (d) => (out += d));
     const exited = new Promise((resolve) => child.once('exit', (code) => resolve(code)));
-    const pidsFile = join(ctx.work, 'pids');
-    for (let i = 0; i < 200 && !existsSync(pidsFile); i += 1) await new Promise((r) => setTimeout(r, 25));
-    const pids = readFileSync(pidsFile, 'utf8').trim().split(' ').map(Number);
+    const pids = await stepPids(ctx);
     child.kill(signal); // the script only: the step runs in its own process group
     expect(await exited).toBe(exitCode);
     expect(resultLine(out)).toBe('PRE-PUSH: RED (interrupted)');
@@ -536,8 +638,7 @@ describe('run', () => {
     let out = '';
     child.stdout.on('data', (d) => (out += d));
     const exited = new Promise((resolve) => child.once('exit', (code) => resolve(code)));
-    const pidsFile = join(ctx.work, 'pids');
-    for (let i = 0; i < 200 && !existsSync(pidsFile); i += 1) await new Promise((r) => setTimeout(r, 25));
+    await stepPids(ctx);
     child.kill('SIGTERM');
     await new Promise((r) => setTimeout(r, 300));
     child.kill('SIGINT');
@@ -545,6 +646,76 @@ describe('run', () => {
     expect(resultLine(out)).toBe('PRE-PUSH: RED (interrupted)');
     expect(readFileSync(join(ctx.work, 'signals'), 'utf8')).toBe('SIGTERM\n'); // forwarded once
   }, 20000);
+
+  /** The pids of every process (from /proc) whose environment holds the entry `entry`. */
+  const processesWith = (entry) =>
+    readdirSync('/proc')
+      .filter((name) => /^\d+$/.test(name))
+      .filter((pid) => {
+        try {
+          return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(entry);
+        } catch {
+          return false; // gone meanwhile, or not ours
+        }
+      })
+      .map(Number);
+
+  test('a stub whose script is killed (as the clean-up of this file does) ends with its whole group', async () => {
+    const ctx = fixture(button);
+    const child = spawn(process.execPath, [script, '--base', 'main'], {
+      cwd: ctx.repo,
+      env: ctx.env([{ when: 'eslint', hang: true, ignore: true }]),
+      stdio: 'ignore',
+      detached: true,
+    });
+    groups.add(child);
+    const [stub] = await stepPids(ctx);
+    stepGroups.clear(); // only the stub's own watch may end it here
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    killGroup(child.pid, 'SIGKILL'); // what `groups` does on a signal of the runner and after the last test
+    await exited;
+    for (let i = 0; i < 100 && groupAlive(stub); i += 1) await new Promise((r) => setTimeout(r, 50));
+    expect(groupAlive(stub), 'the group of the stub, 5 s after its script was killed').toBe(false);
+  }, 20000);
+
+  test('an interrupted run of this test file leaves no stub process behind', async () => {
+    // A nested Vitest run of one interruption test, whose stubs end on their own only after 30 s
+    // (STUB_ORPHAN_WATCH=off), gets SIGTERM on its whole group while the stub of the step still runs (it ignores the
+    // signal its script forwarded for 3 s). Every process of the nested run has its own TMPDIR in its environment, so
+    // /proc tells which ones are left.
+    const tmp = mkdtempSync(join(tmpdir(), 'pre-push-check-nested-'));
+    created.push(tmp);
+    const name = 'an interrupted run stops its step and is red \\(SIGTERM, step ignores it: true\\)';
+    const runner = spawn(
+      process.execPath,
+      [join(repoRoot, 'node_modules/vitest/vitest.mjs'), 'run', '--config', 'vitest.config.mjs', 'scripts/pre-push-check.test.mjs', '-t', name],
+      { cwd: repoRoot, env: { ...process.env, TMPDIR: tmp, STUB_ORPHAN_WATCH: 'off' }, stdio: 'ignore', detached: true },
+    );
+    groups.add(runner);
+    const exited = new Promise((resolve) => runner.once('exit', resolve));
+    const marker = `TMPDIR=${tmp}`;
+    try {
+      // the nested test has read the pids of the step (and recorded its group) once it signalled the script
+      let signalled = null;
+      for (let i = 0; i < 1200 && signalled === null; i += 1) {
+        await new Promise((r) => setTimeout(r, 50));
+        const work = readdirSync(tmp).map((d) => join(tmp, d, 'work'));
+        signalled = work.find((w) => existsSync(join(w, 'signals'))) ?? null;
+      }
+      expect(signalled, 'the nested test signalled its script').not.toBeNull();
+      const [stub] = readFileSync(join(signalled, 'pids'), 'utf8').split(' ').map(Number);
+      expect(groupAlive(stub), 'the step still runs when the nested run is interrupted').toBe(true);
+      killGroup(runner.pid, 'SIGTERM'); // the runner and its workers, as a terminal or `timeout` would
+      await exited;
+      for (let i = 0; i < 100 && groupAlive(runner.pid); i += 1) await new Promise((r) => setTimeout(r, 50));
+      for (let i = 0; i < 20 && groupAlive(stub); i += 1) await new Promise((r) => setTimeout(r, 50)); // reaped
+      expect(groupAlive(stub), 'the group of the step').toBe(false);
+      expect(processesWith(marker), 'processes of the nested run left behind').toEqual([]);
+    } finally {
+      killGroup(runner.pid, 'SIGKILL');
+      for (const pid of processesWith(marker)) killGroup(statOf(pid)?.pgrp ?? pid, 'SIGKILL');
+    }
+  }, 90000);
 });
 
 describe('helpers', () => {
@@ -649,6 +820,7 @@ describe('real merged pull requests get the expected plan', () => {
     expect(plan).toContain('related packages/core');
     expect(plan).toContain('test packages/core/src/internal/focus-ring.test.ts');
     expect(plan).toContain('test scripts/pro-style-guard.test.mjs');
+    expect(plan).toContain('test packages/core/src/list-report/ListReport.selection.test.tsx'); // its touched .snap
     expect(plan).toContain('typecheck e2e');
     expect(plan).not.toContain('typecheck packages/pro'); // only a stylesheet of packages/pro is touched
   });
