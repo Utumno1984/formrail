@@ -1,0 +1,534 @@
+// `scripts/pre-push-check.mjs`: the plan of the checks for the touched files of a branch, and their run. Every case
+// builds a small git repository with the shape of the real one (workspaces under packages/ and tests/, scripts tests
+// at the root), commits a change on a branch and runs the script against `--base main`. `npx` and `npm` are stubs on
+// PATH that record their calls and answer from a scenario: no real lint, typecheck or test runs here.
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterAll, describe, expect, test } from 'vitest';
+import { trackProcessGroups } from './process-groups.mjs';
+import { buildPlan, parseOptions, refusedFile, repoContext, stepFailure, testFileCount, workspaceOf } from './pre-push-check.mjs';
+
+const script = join(import.meta.dirname, 'pre-push-check.mjs');
+const repoRoot = join(import.meta.dirname, '..');
+const created = [];
+const groups = trackProcessGroups();
+afterAll(() => {
+  groups.close();
+  for (const dir of created) rmSync(dir, { recursive: true, force: true });
+});
+
+const STUB = `#!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const tool = path.basename(process.argv[1]);
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.STUB_RECORD, JSON.stringify({ tool, args, cwd: process.cwd() }) + '\\n');
+const line = [tool, ...args].join(' ');
+const rule = JSON.parse(fs.readFileSync(process.env.STUB_SCENARIO, 'utf8')).find((r) => line.includes(r.when)) ?? {};
+if (rule.hang) {
+  const grandchild = rule.ignore
+    ? spawn('sh', ['-c', 'trap "" INT TERM; exec sleep 60'], { stdio: 'ignore' })
+    : spawn('sleep', ['60'], { stdio: 'ignore' });
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.on(signal, () => {
+      fs.appendFileSync(process.env.STUB_SIGNALS, signal + '\\n');
+      if (!rule.ignore) process.exit(1);
+    });
+  }
+  fs.writeFileSync(process.env.STUB_PIDS, [process.pid, grandchild.pid].join(' '));
+  setInterval(() => {}, 1000);
+} else {
+  process.stdout.write(rule.output ?? ' Test Files  1 passed (1)\\n      Tests  3 passed (3)\\n');
+  process.exit(rule.code ?? 0);
+}
+`;
+
+const BASE_FILES = {
+  'package.json': JSON.stringify({ name: 'fx', workspaces: ['packages/*', 'tests/*'] }),
+  'packages/core/package.json': JSON.stringify({ name: '@fx/core', scripts: { typecheck: 'tsc', test: 'vitest run' } }),
+  'packages/pro/package.json': JSON.stringify({ name: '@fx/pro', scripts: { typecheck: 'tsc', test: 'vitest run' } }),
+  'packages/plain/package.json': JSON.stringify({ name: '@fx/plain', scripts: { test: 'vitest run' } }),
+  'tests/react-18/package.json': JSON.stringify({ name: '@fx/react-18', scripts: { typecheck: 'tsc', test: 'vitest run' } }),
+  'packages/core/src/old.ts': 'export const old = 1;\n',
+  'packages/core/src/before.ts': 'export const before = 1;\n',
+  'vitest.config.mjs': 'export default {};\n',
+  'scripts/agent-rules.test.mjs': "const rules = ['CLAUDE.md'];\n",
+  'scripts/lane.test.mjs': "import './lane.mjs';\n",
+  'scripts/docs.test.mjs': "const doc = 'docs/named.md';\n",
+  'scripts/svg-check.mjs':
+    "import { appendFileSync } from 'node:fs';\nappendFileSync(process.env.STUB_RECORD, JSON.stringify({ tool: 'svg-check', args: [], cwd: process.cwd() }) + '\\n');\n",
+  'scripts/heavy.sh': '#!/bin/sh\nshift 2\nexec "$@"\n',
+};
+
+/**
+ * A fixture repository: BASE_FILES committed on `main`, then on branch `work` the files of `change` written (a null
+ * content deletes the file, `{ from }` renames one) and committed. Returns the run helpers.
+ */
+function fixture(change = {}, { commit = true } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'pre-push-check-'));
+  created.push(dir);
+  const repo = join(dir, 'repo');
+  const work = join(dir, 'work');
+  mkdirSync(join(work, 'bin'), { recursive: true });
+  for (const tool of ['npx', 'npm']) {
+    writeFileSync(join(work, 'bin', tool), STUB);
+    chmodSync(join(work, 'bin', tool), 0o755);
+  }
+  const write = (file, content) => {
+    mkdirSync(dirname(join(repo, file)), { recursive: true });
+    writeFileSync(join(repo, file), content);
+  };
+  const git = (...args) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], {
+      cwd: repo,
+      encoding: 'utf8',
+    });
+  mkdirSync(repo);
+  git('init', '-q', '-b', 'main');
+  for (const [file, content] of Object.entries(BASE_FILES)) write(file, content);
+  chmodSync(join(repo, 'scripts/heavy.sh'), 0o755);
+  git('add', '-A');
+  git('commit', '-q', '-m', 'base');
+  git('switch', '-q', '-c', 'work');
+  for (const [file, content] of Object.entries(change)) {
+    if (content === null) unlinkSync(join(repo, file));
+    else if (typeof content === 'object') git('mv', content.from, file);
+    else write(file, content);
+  }
+  if (commit && Object.keys(change).length > 0) {
+    git('add', '-A');
+    git('commit', '-q', '-m', 'change');
+  }
+  const env = (scenario = []) => {
+    writeFileSync(join(work, 'scenario.json'), JSON.stringify(scenario));
+    return {
+      ...process.env,
+      PATH: `${join(work, 'bin')}:${process.env.PATH}`,
+      PRE_PUSH_LOG_DIR: join(work, 'logs'),
+      STUB_SCENARIO: join(work, 'scenario.json'),
+      STUB_RECORD: join(work, 'record.jsonl'),
+      STUB_PIDS: join(work, 'pids'),
+      STUB_SIGNALS: join(work, 'signals'),
+    };
+  };
+  const records = () =>
+    existsSync(join(work, 'record.jsonl'))
+      ? readFileSync(join(work, 'record.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+      : [];
+  return { repo, work, write, git, env, records };
+}
+
+/** The result line of an output: asserts there is exactly one `PRE-PUSH:` line and that it is the last line. */
+function resultLine(stdout) {
+  const lines = stdout.trimEnd().split('\n');
+  const results = lines.filter((line) => line.startsWith('PRE-PUSH:'));
+  expect(results, 'exactly one PRE-PUSH line, last').toHaveLength(1);
+  expect(lines.at(-1), 'exactly one PRE-PUSH line, last').toBe(results[0]);
+  return results[0];
+}
+
+function runIn(ctx, args = ['--base', 'main'], scenario = []) {
+  const result = spawnSync(process.execPath, [script, ...args], { cwd: ctx.repo, env: ctx.env(scenario), encoding: 'utf8' });
+  const lines = result.stdout.trimEnd().split('\n');
+  const steps = lines.filter((l) => l.startsWith('pre-push-check: plan ')).map((l) => l.replace(/^pre-push-check: plan \d+\/\d+ /, ''));
+  return { ...result, code: result.status, lines, steps, records: ctx.records() };
+}
+
+const dryRun = (change, extra = []) => runIn(fixture(change), ['--base', 'main', '--dry-run', ...extra]);
+const LINT = 'lint: npx eslint --no-warn-ignored';
+
+describe('plan (--dry-run)', () => {
+  test.each([
+    ['docs/x.md (named by no test)', { 'docs/x.md': 'x' }, []],
+    ['docs/named.md', { 'docs/named.md': 'x' }, ['test scripts/docs.test.mjs: npx vitest run --config vitest.config.mjs scripts/docs.test.mjs (in .)']],
+    ['CLAUDE.md', { 'CLAUDE.md': 'x' }, ['test scripts/agent-rules.test.mjs: npx vitest run --config vitest.config.mjs scripts/agent-rules.test.mjs (in .)']],
+    [
+      'packages/core/src/Button.tsx',
+      { 'packages/core/src/Button.tsx': 'x' },
+      [
+        `${LINT} packages/core/src/Button.tsx (in .)`,
+        'typecheck packages/core: npm run typecheck -w packages/core (in .)',
+        'related packages/core: npx vitest related --run --passWithNoTests src/Button.tsx (in packages/core)',
+      ],
+    ],
+    [
+      'packages/core/src/Button.test.tsx',
+      { 'packages/core/src/Button.test.tsx': 'x' },
+      [
+        `${LINT} packages/core/src/Button.test.tsx (in .)`,
+        'typecheck packages/core: npm run typecheck -w packages/core (in .)',
+        'test packages/core/src/Button.test.tsx: npx vitest run src/Button.test.tsx (in packages/core)',
+      ],
+    ],
+    ['e2e/x.spec.ts', { 'e2e/x.spec.ts': 'x' }, [`${LINT} e2e/x.spec.ts (in .)`, 'typecheck e2e: npx tsc -p tsconfig.e2e.json (in .)']],
+    [
+      'scripts/lane.mjs',
+      { 'scripts/lane.mjs': 'x' },
+      [`${LINT} scripts/lane.mjs (in .)`, 'test scripts/lane.test.mjs: npx vitest run --config vitest.config.mjs scripts/lane.test.mjs (in .)'],
+    ],
+    ['an .svg', { 'packages/core/src/icon.svg': '<svg/>' }, ['svg-check: node scripts/svg-check.mjs (in .)']],
+    [
+      'a file of packages/pro (its own workspace)',
+      { 'packages/pro/src/engine.ts': 'x' },
+      [
+        `${LINT} packages/pro/src/engine.ts (in .)`,
+        'typecheck packages/pro: npm run typecheck -w packages/pro (in .)',
+        'related packages/pro: npx vitest related --run --passWithNoTests src/engine.ts (in packages/pro)',
+      ],
+    ],
+    [
+      'a test of tests/react-18 (its own workspace and configuration)',
+      { 'tests/react-18/smoke.test.tsx': 'x' },
+      [
+        `${LINT} tests/react-18/smoke.test.tsx (in .)`,
+        'typecheck tests/react-18: npm run typecheck -w tests/react-18 (in .)',
+        'test tests/react-18/smoke.test.tsx: npx vitest run smoke.test.tsx (in tests/react-18)',
+      ],
+    ],
+    [
+      'a workspace without a typecheck script (no typecheck step)',
+      { 'packages/plain/src/a.ts': 'x' },
+      [`${LINT} packages/plain/src/a.ts (in .)`, 'related packages/plain: npx vitest related --run --passWithNoTests src/a.ts (in packages/plain)'],
+    ],
+    [
+      'a stylesheet of a workspace (lint and related, no typecheck)',
+      { 'packages/core/src/tokens.css': 'x' },
+      [`${LINT} packages/core/src/tokens.css (in .)`, 'related packages/core: npx vitest related --run --passWithNoTests src/tokens.css (in packages/core)'],
+    ],
+    ['a .md inside a workspace (no typecheck, no related)', { 'packages/core/README.md': 'x' }, []],
+    ['a .storybook TypeScript file', { '.storybook/preview.tsx': 'x' }, [`${LINT} .storybook/preview.tsx (in .)`, 'typecheck e2e: npx tsc -p tsconfig.e2e.json (in .)']],
+    ['an e2e helper (not a spec)', { 'e2e/helpers/geo.ts': 'x' }, [`${LINT} e2e/helpers/geo.ts (in .)`, 'typecheck e2e: npx tsc -p tsconfig.e2e.json (in .)']],
+    ['an e2e screenshot (no typecheck)', { 'e2e/visual/x.png': 'x' }, []],
+    ['a root text file', { 'notes.txt': 'x' }, []],
+    [
+      'a path with spaces',
+      { 'packages/core/src/my file.tsx': 'x' },
+      [
+        `${LINT} "packages/core/src/my file.tsx" (in .)`,
+        'typecheck packages/core: npm run typecheck -w packages/core (in .)',
+        'related packages/core: npx vitest related --run --passWithNoTests "src/my file.tsx" (in packages/core)',
+      ],
+    ],
+    [
+      'two workspaces',
+      { 'packages/core/src/a.ts': 'x', 'packages/pro/src/b.ts': 'x' },
+      [
+        `${LINT} packages/core/src/a.ts packages/pro/src/b.ts (in .)`,
+        'typecheck packages/core: npm run typecheck -w packages/core (in .)',
+        'typecheck packages/pro: npm run typecheck -w packages/pro (in .)',
+        'related packages/core: npx vitest related --run --passWithNoTests src/a.ts (in packages/core)',
+        'related packages/pro: npx vitest related --run --passWithNoTests src/b.ts (in packages/pro)',
+      ],
+    ],
+  ])('the plan for %s is %j', (_name, change, expected) => {
+    const out = dryRun(change);
+    expect(out.code).toBe(0);
+    expect(out.steps).toEqual(expected);
+    expect(out.records).toEqual([]); // a dry run runs nothing
+    expect(resultLine(out.stdout)).toBe(expected.length === 0 ? 'PRE-PUSH: NOTHING TO CHECK' : `PRE-PUSH: DRY RUN (${expected.length} steps)`);
+  });
+
+  test('a touched Playwright spec is listed for CI, or planned through the e2e queue with --e2e', () => {
+    const listed = dryRun({ 'e2e/x.spec.ts': 'x' });
+    expect(listed.lines).toContain('pre-push-check: Playwright specs left to CI (--e2e runs them): e2e/x.spec.ts');
+    expect(listed.steps.some((s) => s.includes('playwright'))).toBe(false);
+    resultLine(listed.stdout);
+    const run = dryRun({ 'e2e/x.spec.ts': 'x' }, ['--e2e']);
+    expect(run.steps.at(-1)).toBe('e2e: scripts/heavy.sh --class e2e npx playwright test e2e/x.spec.ts (in .)');
+    expect(run.lines.some((l) => l.includes('left to CI'))).toBe(false);
+    expect(resultLine(run.stdout)).toBe('PRE-PUSH: DRY RUN (3 steps)');
+    // an e2e helper is not a spec: nothing is listed for CI
+    expect(dryRun({ 'e2e/helpers/geo.ts': 'x' }).lines.some((l) => l.includes('left to CI'))).toBe(false);
+  });
+
+  test('a .md named by no test is said in the output', () => {
+    const out = dryRun({ 'docs/x.md': 'x', 'docs/named.md': 'x' });
+    expect(out.lines).toContain('pre-push-check: no scripts test names: docs/x.md');
+    resultLine(out.stdout);
+  });
+
+  test('a file deleted on the branch is not checked, and the output says so', () => {
+    const out = dryRun({ 'packages/core/src/old.ts': null, 'packages/core/src/a.ts': 'x' });
+    expect(out.steps.join('\n')).not.toContain('old.ts');
+    expect(out.steps).toContain('related packages/core: npx vitest related --run --passWithNoTests src/a.ts (in packages/core)');
+    expect(out.lines.some((l) => l.startsWith('pre-push-check: deleted on the branch, not checked: packages/core/src/old.ts'))).toBe(true);
+    resultLine(out.stdout);
+  });
+
+  test('a renamed file is checked under its new name', () => {
+    const out = dryRun({ 'packages/core/src/after.ts': { from: 'packages/core/src/before.ts' } });
+    expect(out.steps).toEqual([
+      `${LINT} packages/core/src/after.ts (in .)`,
+      'typecheck packages/core: npm run typecheck -w packages/core (in .)',
+      'related packages/core: npx vitest related --run --passWithNoTests src/after.ts (in packages/core)',
+    ]);
+    resultLine(out.stdout);
+  });
+});
+
+describe('full check required', () => {
+  const CONFIGS = [
+    'package.json',
+    'packages/core/package.json',
+    'package-lock.json',
+    'tsconfig.base.json',
+    'packages/core/tsconfig.test.json',
+    'eslint.config.js',
+    'vitest.config.mjs',
+    'packages/core/vitest.config.ts',
+    'playwright.config.ts',
+    'packages/core/tsup.config.ts',
+    '.github/workflows/ci.yml',
+  ];
+  test.each(CONFIGS.flatMap((file) => [[file, 'alone'], [file, 'with other files']]))('touching %s requires the full check (%s)', (file, how) => {
+    const change = { [file]: '{}' };
+    if (how !== 'alone') Object.assign(change, { 'packages/core/src/Button.tsx': 'x', 'CLAUDE.md': 'x' });
+    const ctx = fixture(change);
+    const out = runIn(ctx);
+    expect(out.code).toBe(4);
+    expect(resultLine(out.stdout)).toBe(`PRE-PUSH: FULL CHECK REQUIRED (${file})`);
+    expect(out.records).toEqual([]); // nothing ran
+    expect(out.steps).toEqual([]);
+  });
+
+  test('deleting a configuration file requires the full check too', () => {
+    const out = runIn(fixture({ 'vitest.config.mjs': null }));
+    expect(out.code).toBe(4);
+    expect(resultLine(out.stdout)).toBe('PRE-PUSH: FULL CHECK REQUIRED (vitest.config.mjs)');
+  });
+
+  test.each(['docs/my-package.json', 'scripts/vitest-config.mjs', 'docs/tsconfig-notes.md', '.github/workflow-notes.md', 'docs/eslint.config.md/x.txt'])(
+    'a file that only looks like a configuration, %s, does not require the full check',
+    (file) => {
+      expect(refusedFile([file])).toBeNull();
+      const out = dryRun({ [file]: 'x' });
+      expect(out.code).toBe(0);
+      expect(resultLine(out.stdout)).not.toContain('FULL CHECK');
+    },
+  );
+});
+
+describe('run', () => {
+  const button = { 'packages/core/src/Button.tsx': 'x' };
+  const tools = (records) => records.map((r) => `${r.tool} ${r.args.slice(0, 3).join(' ')}`);
+
+  test('every step passing is green, each run from its directory', () => {
+    const ctx = fixture({ ...button, 'packages/core/src/icon.svg': '<svg/>' });
+    const out = runIn(ctx);
+    expect(out.code).toBe(0);
+    expect(resultLine(out.stdout)).toBe('PRE-PUSH: GREEN (4 steps)');
+    expect(tools(out.records)).toEqual(['npx eslint --no-warn-ignored packages/core/src/Button.tsx', 'svg-check ', 'npm run typecheck -w', 'npx vitest related --run']);
+    expect(out.records.at(-1).cwd).toBe(join(ctx.repo, 'packages/core'));
+    // the output of every step is in the log named on the first line
+    const log = out.lines[0].match(/full log in (.+)$/)[1];
+    expect(readFileSync(log, 'utf8')).toContain('=== typecheck packages/core: npm run typecheck -w packages/core (in .) ===');
+  });
+
+  test.each([
+    ['the second step', [{ when: 'npm run typecheck', code: 2 }]],
+    ['the second and the third step', [{ when: 'npm run typecheck', code: 2 }, { when: 'vitest related', code: 1 }]],
+  ])('a failed step makes the result red and the other steps still run (%s failing)', (_name, scenario) => {
+    const out = runIn(fixture(button), ['--base', 'main'], scenario);
+    expect(out.code).toBe(1);
+    expect(resultLine(out.stdout)).toBe('PRE-PUSH: RED (typecheck packages/core)');
+    expect(tools(out.records)).toEqual(['npx eslint --no-warn-ignored packages/core/src/Button.tsx', 'npm run typecheck -w', 'npx vitest related --run']);
+    expect(out.lines).toContain('pre-push-check: step 2/3 typecheck packages/core: FAILED (exit 2)');
+  });
+
+  test.each([
+    ['a listed test file', { 'packages/core/src/Button.test.tsx': 'x' }, 'vitest run', 'No test files found, exiting with code 0\n', 'PRE-PUSH: RED (test packages/core/src/Button.test.tsx)'],
+    ['a listed scripts test', { 'CLAUDE.md': 'x' }, 'vitest run', ' Test Files  0 passed (0)\n', 'PRE-PUSH: RED (test scripts/agent-rules.test.mjs)'],
+    ['vitest related', button, 'vitest related', 'No affected test files found, exiting with code 0\n', 'PRE-PUSH: GREEN (3 steps)'],
+    ['a listed test file that runs one', { 'packages/core/src/Button.test.tsx': 'x' }, 'vitest run', ' Test Files  1 passed (1)\n', 'PRE-PUSH: GREEN (3 steps)'],
+  ])('a listed test file that runs no test is red; %s reporting %j ends %s', (_name, change, when, output, expected) => {
+    const out = runIn(fixture(change), ['--base', 'main'], [{ when, output, code: 0 }]);
+    expect(resultLine(out.stdout)).toBe(expected);
+    expect(out.code).toBe(expected.includes('GREEN') ? 0 : 1);
+  });
+
+  test('an empty diff checks nothing', () => {
+    for (const args of [['--base', 'main'], ['--base', 'main', '--dry-run']]) {
+      const out = runIn(fixture(), args);
+      expect(out.code).toBe(0);
+      expect(resultLine(out.stdout)).toBe('PRE-PUSH: NOTHING TO CHECK');
+      expect(out.records).toEqual([]);
+    }
+  });
+
+  test('uncommitted files are not checked and the output says so', () => {
+    const ctx = fixture(button);
+    ctx.write('packages/pro/src/engine.ts', 'uncommitted, untracked');
+    ctx.write('packages/core/src/old.ts', 'uncommitted change');
+    const out = runIn(ctx, ['--base', 'main', '--dry-run']);
+    expect(out.lines[0]).toMatch(/^pre-push-check: checks committed work only \(main\.\.\.HEAD/);
+    expect(out.lines[1]).toBe('pre-push-check: 2 uncommitted file(s) not checked: packages/core/src/old.ts, packages/pro/src/engine.ts');
+    expect(out.steps.join('\n')).not.toMatch(/pro|old\.ts/);
+    expect(resultLine(out.stdout)).toBe('PRE-PUSH: DRY RUN (3 steps)');
+    // uncommitted work alone is nothing to check
+    const only = fixture({ 'packages/core/src/Button.tsx': 'x' }, { commit: false });
+    const none = runIn(only);
+    expect(resultLine(none.stdout)).toBe('PRE-PUSH: NOTHING TO CHECK');
+    expect(none.records).toEqual([]);
+  });
+
+  test.each([
+    ['an unknown option', ['--bogus']],
+    ['--base without a value', ['--base']],
+    ['--base followed by an option', ['--base', '--dry-run']],
+    ['an empty --base=', ['--base=']],
+    ['a --base git cannot resolve', ['--base', 'no-such-ref']],
+    ['a --base= git cannot resolve', ['--base=no-such-ref', '--dry-run']],
+  ])('usage error: %s exits 2', (_name, args) => {
+    const out = runIn(fixture(button), args);
+    expect(out.code).toBe(2);
+    expect(out.stdout).not.toContain('PRE-PUSH:');
+    expect(out.stderr).toMatch(/^pre-push-check: /);
+    expect(out.records).toEqual([]);
+  });
+
+  test('usage error: outside a git repository exits 2', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pre-push-check-nogit-'));
+    created.push(dir);
+    const result = spawnSync(process.execPath, [script, '--dry-run'], { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_CEILING_DIRECTORIES: dir } });
+    expect(result.status).toBe(2);
+    expect(result.stdout).not.toContain('PRE-PUSH:');
+  });
+
+  const alive = (pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  test.each([
+    ['SIGINT', false, 130],
+    ['SIGTERM', false, 143],
+    ['SIGINT', true, 130],
+    ['SIGTERM', true, 143],
+  ])('an interrupted run stops its step and is red (%s, step ignores it: %s)', async (signal, ignore, exitCode) => {
+    const ctx = fixture(button);
+    const child = spawn(process.execPath, [script, '--base', 'main'], {
+      cwd: ctx.repo,
+      env: ctx.env([{ when: 'eslint', hang: true, ignore }]),
+      stdio: ['ignore', 'pipe', 'ignore'],
+      detached: true,
+    });
+    groups.add(child);
+    let out = '';
+    child.stdout.on('data', (d) => (out += d));
+    const exited = new Promise((resolve) => child.once('exit', (code) => resolve(code)));
+    const pidsFile = join(ctx.work, 'pids');
+    for (let i = 0; i < 200 && !existsSync(pidsFile); i += 1) await new Promise((r) => setTimeout(r, 25));
+    const pids = readFileSync(pidsFile, 'utf8').trim().split(' ').map(Number);
+    child.kill(signal); // the script only: the step runs in its own process group
+    expect(await exited).toBe(exitCode);
+    expect(resultLine(out)).toBe('PRE-PUSH: RED (interrupted)');
+    expect(readFileSync(join(ctx.work, 'signals'), 'utf8')).toBe(`${signal}\n`); // the step's group got the signal
+    await new Promise((r) => setTimeout(r, 100));
+    for (const pid of pids) expect(alive(pid), `pid ${pid} of the step`).toBe(false);
+    expect(ctx.records().map((r) => r.tool)).toEqual(['npx']); // no later step started
+  }, 20000);
+});
+
+describe('helpers', () => {
+  test.each([
+    [' Test Files  2 passed (2)\n      Tests  9 passed (9)\n', 2],
+    ['\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[32m1 passed\u001b[39m\u001b[22m\u001b[90m (1)\u001b[39m\n', 1],
+    [' Test Files  1 failed | 3 passed (4)\n', 4],
+    ['No test files found, exiting with code 0\n', 0],
+    ['No affected test files found, exiting with code 0\n', 0],
+    [' Test Files  0 passed (0)\n', 0],
+    ['', 0],
+  ])('testFileCount(%j) is %i', (output, count) => {
+    expect(testFileCount(output)).toBe(count);
+  });
+
+  test.each([
+    [{ anyTests: true }, 1, ' Test Files  1 passed (1)', 'exit 1'],
+    [{ anyTests: false }, 0, 'No test files found', 'no test file ran'],
+    [{ anyTests: false }, 0, ' Test Files  1 passed (1)', null],
+    [{ anyTests: true }, 0, 'No affected test files found', null],
+    [{ anyTests: true }, 0, '', null],
+  ])('stepFailure(%j, %i, %j) is %j', (step, code, output, expected) => {
+    expect(stepFailure(step, code, output)).toBe(expected);
+  });
+
+  test.each([
+    ['packages/core/src/Button.tsx', 'packages/core'],
+    ['tests/react-18/a.test.tsx', 'tests/react-18'],
+    ['packages/core', 'packages/core'],
+    ['packages/unknown/src/a.ts', null],
+    ['scripts/lane.mjs', null],
+    ['packages', null],
+  ])('workspaceOf(%s) is %s', (file, expected) => {
+    expect(workspaceOf(file, new Map([['packages/core', {}], ['tests/react-18', {}]]))).toBe(expected);
+  });
+
+  test.each([
+    [[], { base: 'origin/main', dryRun: false, e2e: false }],
+    [['--base', 'x', '--dry-run', '--e2e'], { base: 'x', dryRun: true, e2e: true }],
+    [['--base=y'], { base: 'y', dryRun: false, e2e: false }],
+  ])('parseOptions(%j)', (argv, expected) => {
+    expect(parseOptions(argv)).toEqual(expected);
+  });
+});
+
+describe('real merged pull requests get the expected plan', () => {
+  // The non-deleted files of the merge commits of #962 and #959 against their first parent.
+  const PR_962 = [
+    '.claude/agents/adversarial-reviewer.md',
+    '.claude/agents/developer.md',
+    '.claude/agents/planner.md',
+    '.claude/agents/tester.md',
+    '.claude/skills/multi-agent-workflow.md',
+    '.claude/skills/verify-and-merge.md',
+    'CLAUDE.md',
+    'scripts/agent-rules.test.mjs',
+  ];
+  const PR_959 = [
+    '.changeset/focus-token-foundation.md',
+    'docs/design-principles.md',
+    'e2e/docs-examples-overlays.spec.ts',
+    'e2e/focus-ring.spec.ts',
+    'e2e/primitives-examples.spec.ts',
+    'e2e/visual/__screenshots__/visual-desktop/foundations-focus--light-primary.png',
+    'packages/core/README.md',
+    'packages/core/src/button/Button.tsx',
+    'packages/core/src/internal/focus-ring.guard.test.ts',
+    'packages/core/src/internal/focus-ring.test.ts',
+    'packages/core/src/internal/focus-ring.ts',
+    'packages/core/src/list-report/__snapshots__/ListReport.selection.test.tsx.snap',
+    'packages/core/src/styles/tokens.css',
+    'packages/pro/src/styles/index.css',
+    'scripts/pro-style-guard.allowlist.json',
+    'scripts/pro-style-guard.mjs',
+    'scripts/pro-style-guard.test.mjs',
+  ];
+  const ctx = repoContext(repoRoot);
+  const names = (files) => buildPlan(files, ctx).steps.map((s) => s.name);
+
+  test('#962: the agent rules test, and no workspace typecheck', () => {
+    expect(refusedFile(PR_962)).toBeNull();
+    expect(names(PR_962)).toContain('test scripts/agent-rules.test.mjs');
+    expect(names(PR_962).filter((n) => n.startsWith('typecheck'))).toEqual([]);
+    // the rule files alone reach the same test through the scripts tests that name them
+    expect(names(['CLAUDE.md'])).toContain('test scripts/agent-rules.test.mjs');
+  });
+
+  test('#959: the packages/core typecheck and its related tests', () => {
+    expect(refusedFile(PR_959)).toBeNull();
+    const plan = names(PR_959);
+    expect(plan).toContain('typecheck packages/core');
+    expect(plan).toContain('related packages/core');
+    expect(plan).toContain('test packages/core/src/internal/focus-ring.test.ts');
+    expect(plan).toContain('test scripts/pro-style-guard.test.mjs');
+    expect(plan).toContain('typecheck e2e');
+    expect(plan).not.toContain('typecheck packages/pro'); // only a stylesheet of packages/pro is touched
+  });
+});
