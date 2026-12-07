@@ -349,8 +349,14 @@ export interface FocusLayoutEntry {
    */
   scroll?: { x: number; y: number };
   /**
-   * `position: sticky` (on focus): a scroll of its own ancestors moves it by less than that scroll, so a translation
-   * between 0 and that scroll, net of it, is not a shift.
+   * How far its scrollport is scrolled: on each axis, its nearest ancestor that is a scroll container on that axis
+   * (overflow other than `visible` and `clip`), else the page (the body and the root are the page). A sticky element
+   * sticks there only. Absent: the same as `scroll`.
+   */
+  scrollport?: { x: number; y: number };
+  /**
+   * `position: sticky` (on focus): a scroll of its scrollport moves it by less than that scroll, so a translation
+   * between 0 and that scroll, net of the scroll of all its ancestors, is not a shift.
    */
   sticky?: boolean;
 }
@@ -649,7 +655,7 @@ export function analyseFocusLayout(unfocused: FocusSnapshot, focused: FocusSnaps
     const y = (b.scroll ?? zero).y - (a.scroll ?? zero).y;
     return [b.box.l - a.box.l + x, b.box.t - a.box.t + y, b.box.r - a.box.r + x, b.box.b - a.box.b + y];
   };
-  // Between 0 and how far its own ancestors scrolled on that axis (either way), with the tolerance.
+  // Between 0 and how far its scrollport scrolled on that axis (either way), with the tolerance.
   const withinScroll = (v: number, by: number) => v >= Math.min(0, by) - T && v <= Math.max(0, by) + T;
   const moved: number[] = [];
   for (const id of ids) {
@@ -662,12 +668,13 @@ export function analyseFocusLayout(unfocused: FocusSnapshot, focused: FocusSnaps
     const pb = after.get(b.parent);
     // Moved together with its parent: the same translation (a resize is its own, even when the parent grows as much).
     const translated = Math.abs(d[0]! - d[2]!) <= T && Math.abs(d[1]! - d[3]!) <= T;
-    // A sticky element stays put while what it sticks in scrolls: net of the scroll of its own ancestors, it moves by
-    // between 0 (it scrolled with them) and that scroll (it stayed stuck), on each axis. More than that, the other way,
-    // or with no scroll of its own ancestors (only an unrelated container scrolled) is a shift.
-    const ownX = (b.scroll ?? zero).x - (a.scroll ?? zero).x;
-    const ownY = (b.scroll ?? zero).y - (a.scroll ?? zero).y;
-    if (translated && b.sticky && d.every((v, i) => withinScroll(v, i % 2 === 0 ? ownX : ownY))) continue;
+    // A sticky element stays put while its scrollport scrolls: net of the scroll of all its ancestors, it moves by
+    // between 0 (it scrolled with the scrollport) and the scroll of the scrollport (it stayed stuck), on each axis. More
+    // than that, the other way, or with no scroll of its scrollport (only an ancestor above it, or an unrelated
+    // container, scrolled) is a shift.
+    const portX = (b.scrollport ?? b.scroll ?? zero).x - (a.scrollport ?? a.scroll ?? zero).x;
+    const portY = (b.scrollport ?? b.scroll ?? zero).y - (a.scrollport ?? a.scroll ?? zero).y;
+    if (translated && b.sticky && d.every((v, i) => withinScroll(v, i % 2 === 0 ? portX : portY))) continue;
     if (translated && shown(pa) && shown(pb)) {
       const pd = delta(pa, pb);
       if (d.every((v, i) => Math.abs(v - pd[i]!) <= T)) continue;
@@ -692,7 +699,7 @@ export function analyseFocusLayout(unfocused: FocusSnapshot, focused: FocusSnaps
   const by = Math.max(...delta(ea, eb).map(Math.abs));
   const sx = (eb.scroll ?? zero).x - (ea.scroll ?? zero).x;
   const sy = (eb.scroll ?? zero).y - (ea.scroll ?? zero).y;
-  const net = sx !== 0 || sy !== 0 ? `; the page scrolled by ${fmtPx(sx)}, ${fmtPx(sy)}px as well, which is not counted` : '';
+  const net = sx !== 0 || sy !== 0 ? `; its ancestors scrolled by ${fmtPx(sx)}, ${fmtPx(sy)}px as well, which is not counted` : '';
   return `focusing moved ${eb.what} by ${by.toFixed(1)}px (${fmt(ea.box)} -> ${fmt(eb.box)}${net})`;
 }
 
@@ -1062,6 +1069,22 @@ function inspectFocusInPage(
     scrolls.set(el, own);
     return own;
   };
+  // The scroll of its scrollport, per axis: the nearest ancestor that scrolls on that axis, else the page.
+  const ports = new Map<Element, { x: number; y: number }>();
+  const portOf = (el: Element): { x: number; y: number } => {
+    const known = ports.get(el);
+    if (known) return known;
+    const p = el.parentElement;
+    let port = { x: window.scrollX, y: window.scrollY };
+    if (p && p !== document.body && p !== document.documentElement) {
+      const pcs = getComputedStyle(p);
+      const scrollsOn = (overflow: string) => overflow !== 'visible' && overflow !== 'clip';
+      const up = portOf(p);
+      port = { x: scrollsOn(pcs.overflowX) ? p.scrollLeft : up.x, y: scrollsOn(pcs.overflowY) ? p.scrollTop : up.y };
+    }
+    ports.set(el, port);
+    return port;
+  };
   const layout: FocusLayoutEntry[] = registry.elements.map((el, id) => {
     const rendered = el.isConnected && el.getClientRects().length > 0;
     const position = rendered ? getComputedStyle(el).position : '';
@@ -1073,6 +1096,7 @@ function inspectFocusInPage(
       box: rendered ? boxOf(el.getBoundingClientRect()) : null,
       flow: rendered && position !== 'absolute' && position !== 'fixed',
       scroll: rendered ? scrollOf(el) : { x: 0, y: 0 },
+      scrollport: rendered ? portOf(el) : { x: 0, y: 0 },
       sticky: position === 'sticky',
     };
   });
@@ -1433,8 +1457,8 @@ export async function focusAsKeyboardUser(target: Locator, helper: string): Prom
  *   element's outline and box-shadow are compared);
  * - text that moves on focus without any element box changing (a text node reflowing inside an unchanged box) is not
  *   a layout shift for the helper;
- * - a sticky element that jumps on focus in the same direction as the scroll of its own ancestors (summed, the page
- *   included), by less than that scroll, passes: it cannot be told from one that stuck part of the way;
+ * - a sticky element that jumps on focus in the same direction as the scroll of its scrollport (its nearest scrolling
+ *   ancestor, or the page), by less than that scroll, passes: it cannot be told from one that stuck part of the way;
  * - what is inside the owner (its text, an icon) is never an obstacle: an icon in a button without padding, covered
  *   by a line drawn 2px inside the edge, passes.
  */

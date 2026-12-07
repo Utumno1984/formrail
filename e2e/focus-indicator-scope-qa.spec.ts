@@ -90,7 +90,7 @@ test.describe('a scroll caused by the focus is not a shift', () => {
   test('fails: the same page scroll plus a hint that really moves 3px; the scroll is named', async ({ page }) => {
     const target = await mount(page, page2('#storybook-root:focus-within #q-hint { margin-top: 11px !important; }'));
     await target.evaluate((el) => el.addEventListener('focus', () => window.scrollBy(0, 60)));
-    await expect(expectFocusRingInside(target)).rejects.toThrow(/focusing moved <p> "Hint under the field" by 3\.0px \(.*; the page scrolled by 0, 60px as well, which is not counted\)/);
+    await expect(expectFocusRingInside(target)).rejects.toThrow(/focusing moved <p> "Hint under the field" by 3\.0px \(.*; its ancestors scrolled by 0, 60px as well, which is not counted\)/);
   });
 });
 

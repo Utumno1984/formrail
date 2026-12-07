@@ -414,7 +414,7 @@ test.describe('expectFocusRingInside: a sticky page header and a scroll on focus
   test('fails: the header jumps 8px while the page scrolls by 40px; the scroll does not hide the jump', async ({ page }) => {
     await mountSticky(page, { scroll: true, jump: true });
     await expect(expectFocusRingInside(target(page))).rejects.toThrow(
-      /focusing moved <div> "Sticky page header" by 48\.0px \(.*; the page scrolled by 0, 40px as well, which is not counted\)/,
+      /focusing moved <div> "Sticky page header" by 48\.0px \(.*; its ancestors scrolled by 0, 40px as well, which is not counted\)/,
     );
   });
 
@@ -427,6 +427,123 @@ test.describe('expectFocusRingInside: a sticky page header and a scroll on focus
     await mountSticky(page, { scroll: true, jump: false });
     await expectFocusRingInside(target(page));
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  });
+});
+
+test.describe('expectFocusRingInside: a sticky header inside an inner scroller', () => {
+  // A 120px scroller with a sticky header (`top: 0`) in it, below a tall spacer: the page starts scrolled by 1000px and
+  // the scroller by 80px, so the header is stuck. On focus the page scrolls by `pageY`, the scroller by `innerY` and the
+  // header's `top` becomes `top`.
+  const mountInner = async (page: Page, onFocus: { pageY: number; innerY: number; top?: string }) => {
+    await gotoStory(page, story('focus-inside-healthy'));
+    await page.evaluate(({ pageY, innerY, top }) => {
+      const row = document.querySelector('[data-testid="root"]')!;
+      row.insertAdjacentHTML(
+        'beforebegin',
+        '<div style="height: 1200px"></div><div id="q-inner" style="height: 120px; overflow: auto"><div id="q-sticky" style="position: sticky; top: 0; height: 32px; background: #eef2f6; font: 14px/32px sans-serif">Sticky table header</div><div style="height: 600px"></div></div>',
+      );
+      row.insertAdjacentHTML('afterend', '<div style="height: 1200px"></div>');
+      const inner = document.querySelector('#q-inner') as HTMLElement;
+      inner.scrollTop = 80;
+      window.scrollTo(0, 1000);
+      document.querySelector('[data-testid="target"]')!.addEventListener('focus', () => {
+        window.scrollBy(0, pageY);
+        inner.scrollTop += innerY;
+        if (top) (document.querySelector('#q-sticky') as HTMLElement).style.top = top;
+      });
+    }, onFocus);
+  };
+  const scrolls = (page: Page) => page.evaluate(() => [window.scrollY, document.querySelector('#q-inner')!.scrollTop]);
+
+  for (const [innerY, expected] of [
+    [-40, [1040, 40]],
+    [-20, [1040, 60]],
+    [40, [1040, 120]],
+  ] as const) {
+    test(`passes: the page scrolls down by 40px and the scroller by ${innerY}px; the header stays stuck in the scroller`, async ({ page }) => {
+      await mountInner(page, { pageY: 40, innerY });
+      await expectFocusRingInside(target(page));
+      expect(await scrolls(page)).toEqual(expected);
+    });
+  }
+
+  test('fails: the header jumps 8px inside the scroller while the page scrolls up and the scroller down', async ({ page }) => {
+    await mountInner(page, { pageY: -40, innerY: 40, top: '8px' });
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(/^expectFocusRingInside: focusing moved <div> "Sticky table header" by 48\.0px \([^;]*\)$/);
+    expect(await scrolls(page)).toEqual([960, 120]);
+  });
+
+  test('fails: the header jumps by less than the page scroll while its scroller does not scroll', async ({ page }) => {
+    await mountInner(page, { pageY: 40, innerY: 0, top: '32px' });
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(
+      /focusing moved <div> "Sticky table header" by 32\.0px \(.*; its ancestors scrolled by 0, 40px as well, which is not counted\)/,
+    );
+  });
+});
+
+test.describe('expectFocusRingInside: the scrollport of a sticky element', () => {
+  // A sticky page header (`top: 0`) in a tall wrapper styled by `wrapper`, with `body` styled by `body`; on focus the
+  // page scrolls by 40px. The header sticks to the page: the wrapper and the body are not its scrollport.
+  const mountPage = async (page: Page, { wrapper, body }: { wrapper: string; body: string }) => {
+    await gotoStory(page, story('focus-inside-healthy'));
+    await page.evaluate(
+      ({ wrapper, body }) => {
+        document.body.style.cssText += body;
+        const row = document.querySelector('[data-testid="root"]')!;
+        const box = document.createElement('div');
+        box.style.cssText = wrapper;
+        box.innerHTML = '<div style="position: sticky; top: 0; height: 32px; background: #eef2f6; font: 14px/32px sans-serif">Sticky page header</div><div style="height: 1200px"></div>';
+        row.before(box);
+        row.insertAdjacentHTML('afterend', '<div style="height: 1200px"></div>');
+        window.scrollTo(0, 1000);
+        document.querySelector('[data-testid="target"]')!.addEventListener('focus', () => window.scrollBy(0, 40));
+      },
+      { wrapper, body },
+    );
+  };
+
+  test('passes: a wrapper with overflow: clip is not a scroll container', async ({ page }) => {
+    await mountPage(page, { wrapper: 'overflow: clip', body: '' });
+    await expectFocusRingInside(target(page));
+    expect(await page.evaluate(() => window.scrollY)).toBe(1040);
+  });
+
+  test('passes: a body with overflow-x: hidden (given to the page) is the page', async ({ page }) => {
+    await mountPage(page, { wrapper: '', body: 'overflow-x: hidden' });
+    await expectFocusRingInside(target(page));
+    expect(await page.evaluate(() => [window.scrollY, getComputedStyle(document.body).overflowY])).toEqual([1040, 'auto']);
+  });
+
+  test('passes: a sticky page column stays stuck while the page scrolls sideways', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-healthy'));
+    await page.evaluate(() => {
+      const row = document.querySelector('[data-testid="root"]')!;
+      row.insertAdjacentHTML(
+        'beforebegin',
+        '<div style="display: flex; width: 3000px"><div style="position: sticky; left: 0; flex: none; width: 60px; height: 32px; background: #eef2f6; font: 14px/32px sans-serif">Sticky column</div></div>',
+      );
+      // Far enough from the left edge to stay in view after the scroll.
+      (row as HTMLElement).style.marginLeft = '200px';
+      document.querySelector('[data-testid="target"]')!.addEventListener('focus', () => window.scrollBy(40, 0));
+    });
+    await expectFocusRingInside(target(page));
+    expect(await page.evaluate(() => window.scrollX)).toBe(40);
+  });
+
+  test('passes: a sticky first column stays stuck while its table scrolls sideways', async ({ page }) => {
+    await gotoStory(page, story('focus-inside-healthy'));
+    await page.evaluate(() => {
+      const row = document.querySelector('[data-testid="root"]')!;
+      row.insertAdjacentHTML(
+        'beforebegin',
+        '<div id="q-table" style="width: 200px; overflow: auto; display: flex"><div style="position: sticky; left: 0; flex: none; width: 60px; height: 32px; background: #eef2f6; font: 14px/32px sans-serif">Sticky column</div><div style="flex: none; width: 600px; height: 32px"></div></div>',
+      );
+      document.querySelector('[data-testid="target"]')!.addEventListener('focus', () => {
+        document.querySelector('#q-table')!.scrollLeft += 40;
+      });
+    });
+    await expectFocusRingInside(target(page));
+    expect(await page.evaluate(() => document.querySelector('#q-table')!.scrollLeft)).toBe(40);
   });
 });
 
@@ -930,7 +1047,7 @@ test.describe('analyseFocusLayout (pure): what appears, disappears or moves on f
     // Without the scroll it is a move; a move on top of the scroll is reported, and the scroll is named.
     expect(analyseFocusLayout(before, withLayout([at(box(0, 59, 10, 69), { x: 0, y: 0 })]))).toMatch(/^focusing moved N by 41\.0px/);
     expect(analyseFocusLayout(before, withLayout([at(box(0, 63, 10, 73), { x: 0, y: 41 })]))).toBe(
-      'focusing moved N by 4.0px (0.0, 100.0, 10.0, 110.0 -> 0.0, 63.0, 10.0, 73.0; the page scrolled by 0, 41px as well, which is not counted)',
+      'focusing moved N by 4.0px (0.0, 100.0, 10.0, 110.0 -> 0.0, 63.0, 10.0, 73.0; its ancestors scrolled by 0, 41px as well, which is not counted)',
     );
     expect(analyseFocusLayout(before, withLayout([at(box(-26, 100, -16, 110), { x: 30, y: 0 })]))).toMatch(/^focusing moved N by 4\.0px .*scrolled by 30, 0px/);
     // The parent check is net of the scroll too: a child that moved with its parent and the scroll is not reported.
@@ -960,7 +1077,7 @@ test.describe('analyseFocusLayout (pure): what appears, disappears or moves on f
     const s0 = entry(0, box(0, 0, 100, 20), { what: 'Header', sticky: true, scroll: { x: 0, y: 0 } });
     const page40 = (t: number, b = t + 20) => withLayout([{ ...s0, box: box(0, t, 100, b), scroll: { x: 0, y: 40 } }]);
     // The page scrolls by 40 and the header jumps 8px down as well: 48 net of the scroll, more than 40.
-    expect(analyseFocusLayout(withLayout([s0]), page40(8))).toMatch(/^focusing moved Header by 48\.0px .*the page scrolled by 0, 40px as well/);
+    expect(analyseFocusLayout(withLayout([s0]), page40(8))).toMatch(/^focusing moved Header by 48\.0px .*its ancestors scrolled by 0, 40px as well/);
     // Legitimate: stuck (net 40), stuck half-way (net 20), not stuck yet, scrolled with the page (net 0).
     expect(analyseFocusLayout(withLayout([s0]), page40(0))).toBeNull();
     expect(analyseFocusLayout(withLayout([s0]), page40(-20))).toBeNull();
@@ -1009,6 +1126,66 @@ test.describe('analyseFocusLayout (pure): what appears, disappears or moves on f
     );
     // Without the jump, nothing to report.
     expect(analyseFocusLayout(withLayout([s0, other0]), withLayout([s0, other1]))).toBeNull();
+  });
+
+  test('a sticky element inside an inner scroller is exempt within the scroll of that scroller, whatever the page does', () => {
+    // An inner scroller (its ancestors: the page) with a header stuck at its top (`top: 0`). `scroll` sums the page and
+    // the scroller, `scrollport` is the scroller alone; boxes are in the viewport. `jump`: how far the header leaves its
+    // stuck place.
+    const nested = (pageY: number, innerY: number, jump = 0) => {
+      const top = 500 - pageY;
+      return withLayout([
+        entry(0, box(0, top, 100, top + 120), { what: 'Scroller', scroll: { x: 0, y: pageY }, scrollport: { x: 0, y: pageY } }),
+        entry(1, box(0, top + jump, 100, top + jump + 20), { parent: 0, what: 'Header', sticky: true, scroll: { x: 0, y: pageY + innerY }, scrollport: { x: 0, y: innerY } }),
+      ]);
+    };
+    const start = nested(100, 80);
+    // The page scrolls down by 40 and the scroller up by 40 or 20: the header stays stuck in its scroller.
+    expect(analyseFocusLayout(start, nested(140, 40))).toBeNull();
+    expect(analyseFocusLayout(start, nested(140, 60))).toBeNull();
+    // Control: both down by 40.
+    expect(analyseFocusLayout(start, nested(140, 120))).toBeNull();
+    // At the ends of the range of the scroller's scroll (-40): the tolerance, and past it.
+    expect(analyseFocusLayout(start, nested(140, 40, -0.5))).toBeNull();
+    expect(analyseFocusLayout(start, nested(140, 40, -0.6))).toMatch(/^focusing moved Header by 40\.6px/);
+    // A real jump inside the scroller while the page scrolls the other way: up by 40, the scroller down by 40, the
+    // header 8px down from its stuck place (48 net of the scroll, more than the scroller's 40); and 8px up.
+    expect(analyseFocusLayout(start, nested(60, 120, 8))).toBe('focusing moved Header by 48.0px (0.0, 400.0, 100.0, 420.0 -> 0.0, 448.0, 100.0, 468.0)');
+    expect(analyseFocusLayout(start, nested(140, 40, -8))).toMatch(/^focusing moved Header by 48\.0px/);
+    // Only the page scrolls (40), not the scroller: the scroll above the scrollport exempts nothing, so a header that
+    // jumps by less than the page's scroll is a shift (32 net, within the page's 40).
+    expect(analyseFocusLayout(start, nested(140, 80))).toBeNull();
+    expect(analyseFocusLayout(start, nested(140, 80, 32))).toBe(
+      'focusing moved Header by 32.0px (0.0, 400.0, 100.0, 420.0 -> 0.0, 392.0, 100.0, 412.0; its ancestors scrolled by 0, 40px as well, which is not counted)',
+    );
+  });
+
+  test('a sticky column is exempt within the sideways scroll of its scroller, whatever the page does', () => {
+    // A table scroller and its first column (`left: 0`), stuck; on focus the page scrolls by `pageX`, `pageY` and the
+    // scroller sideways by `innerX`.
+    const col = (pageX: number, pageY: number, innerX: number, jump = 0) => {
+      const page = { x: pageX, y: pageY };
+      return withLayout([
+        entry(0, box(200 - pageX, 500 - pageY, 500 - pageX, 620 - pageY), { what: 'Scroller', scroll: page, scrollport: page }),
+        entry(1, box(200 - pageX + jump, 500 - pageY, 260 - pageX + jump, 620 - pageY), {
+          parent: 0,
+          what: 'Column',
+          sticky: true,
+          scroll: { x: pageX + innerX, y: pageY },
+          scrollport: { x: innerX, y: 0 },
+        }),
+      ]);
+    };
+    const start = col(100, 100, 80);
+    // The page scrolls down by 40 and the scroller sideways by 40; or the page sideways by 40 and the scroller back by 40.
+    expect(analyseFocusLayout(start, col(100, 140, 120))).toBeNull();
+    expect(analyseFocusLayout(start, col(140, 100, 40))).toBeNull();
+    // Stuck half-way (20 of 40) passes.
+    expect(analyseFocusLayout(start, col(100, 140, 120, -20))).toBeNull();
+    // A jump sideways on top of it, or the other way.
+    expect(analyseFocusLayout(start, col(100, 140, 120, 8))).toMatch(/^focusing moved Column by 48\.0px/);
+    expect(analyseFocusLayout(start, col(100, 140, 120, -40.6))).toMatch(/^focusing moved Column by 0\.6px/);
+    expect(analyseFocusLayout(start, col(140, 100, 40, -8))).toMatch(/^focusing moved Column by 48\.0px/);
   });
 
   test('sticky is read on focus: an element that becomes sticky while its ancestors scroll is exempt, one that stops being sticky is not', () => {

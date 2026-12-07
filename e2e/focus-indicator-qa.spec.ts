@@ -254,7 +254,7 @@ test.describe('expectFocusRingInside: a scroll is not a layout shift', () => {
     await target.evaluate((el) => {
       el.addEventListener('focus', () => document.querySelector('#q-box')!.scrollBy(0, 30));
     });
-    await expect(expectFocusRingInside(target)).rejects.toThrow(/focusing moved <p> "Hint" by 6\.0px \(.*; the page scrolled by 0, 30px as well, which is not counted\)/);
+    await expect(expectFocusRingInside(target)).rejects.toThrow(/focusing moved <p> "Hint" by 6\.0px \(.*; its ancestors scrolled by 0, 30px as well, which is not counted\)/);
   });
 });
 
