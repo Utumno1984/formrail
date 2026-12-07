@@ -63,7 +63,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const tool = path.basename(process.argv[1]);
 const args = process.argv.slice(2);
-fs.appendFileSync(process.env.STUB_RECORD, JSON.stringify({ tool, args, cwd: process.cwd() }) + '\\n');
+fs.appendFileSync(process.env.STUB_RECORD, JSON.stringify({ tool, args, cwd: process.cwd(), ci: process.env.CI ?? null }) + '\\n');
 const line = [tool, ...args].join(' ');
 const rule = JSON.parse(fs.readFileSync(process.env.STUB_SCENARIO, 'utf8')).find((r) => line.includes(r.when)) ?? {};
 const writePids = (pids) => {
@@ -137,8 +137,11 @@ const BASE_FILES = {
   'scripts/site.test.mjs': "import './site-config.mjs';\n",
   'scripts/build-site.test.mjs': "const config = 'scripts/site-config.mjs';\n",
   'scripts/svg-check.mjs':
-    "import { appendFileSync } from 'node:fs';\nappendFileSync(process.env.STUB_RECORD, JSON.stringify({ tool: 'svg-check', args: [], cwd: process.cwd() }) + '\\n');\n",
+    "import { appendFileSync } from 'node:fs';\nappendFileSync(process.env.STUB_RECORD, JSON.stringify({ tool: 'svg-check', args: [], cwd: process.cwd(), ci: process.env.CI ?? null }) + '\\n');\n",
   'scripts/heavy.sh': '#!/bin/sh\nshift 2\nexec "$@"\n',
+  'packages/core/src/Snap.test.tsx': 'x\n', // a test file with snapshots
+  'packages/core/src/__snapshots__/Snap.test.tsx.snap': 'x\n',
+  'packages/core/src/__snapshots__/Gone.test.tsx.snap': 'x\n', // a snapshot whose test file is gone already
 };
 
 /**
@@ -182,8 +185,10 @@ function fixture(change = {}, { commit = true, base = {} } = {}) {
   }
   const env = (scenario = []) => {
     writeFileSync(join(work, 'scenario.json'), JSON.stringify(scenario));
+    const outer = { ...process.env };
+    delete outer.CI; // CI unset, as on a developer's machine, whatever runs this file
     return {
-      ...process.env,
+      ...outer,
       PATH: `${join(work, 'bin')}:${process.env.PATH}`,
       PRE_PUSH_LOG_DIR: join(work, 'logs'),
       STUB_SCENARIO: join(work, 'scenario.json'),
@@ -401,6 +406,41 @@ describe('plan (--dry-run)', () => {
     ['a .snap whose name is no test file (scanned like a text file)', { 'packages/core/src/__snapshots__/notes.snap': 'x' }, []],
     ['a .snap outside __snapshots__', { 'packages/core/src/Button.test.tsx.snap': 'x' }, []],
     [
+      'a deleted Vitest snapshot (the test file that owns it, still there)',
+      { 'packages/core/src/__snapshots__/Snap.test.tsx.snap': null },
+      ['test packages/core/src/Snap.test.tsx: npx vitest run src/Snap.test.tsx (in packages/core)'],
+    ],
+    [
+      'a deleted Vitest snapshot and its test file (the typecheck, no test)',
+      { 'packages/core/src/__snapshots__/Snap.test.tsx.snap': null, 'packages/core/src/Snap.test.tsx': null },
+      ['typecheck packages/core: npm run typecheck -w packages/core (in .)'],
+    ],
+    ['a deleted Vitest snapshot whose test file is gone already (no test)', { 'packages/core/src/__snapshots__/Gone.test.tsx.snap': null }, []],
+    [
+      'a test file with snapshots renamed with its snapshot (the test under its new name)',
+      {
+        'packages/core/src/Renamed.test.tsx': { from: 'packages/core/src/Snap.test.tsx' },
+        'packages/core/src/__snapshots__/Renamed.test.tsx.snap': { from: 'packages/core/src/__snapshots__/Snap.test.tsx.snap' },
+      },
+      [
+        `${LINT} packages/core/src/Renamed.test.tsx (in .)`,
+        'typecheck packages/core: npm run typecheck -w packages/core (in .)',
+        'test packages/core/src/Renamed.test.tsx: npx vitest run src/Renamed.test.tsx (in packages/core)',
+      ],
+    ],
+    [
+      'a test file with snapshots renamed without its snapshot (the test under its new name, which CI mode fails)',
+      { 'packages/core/src/Renamed.test.tsx': { from: 'packages/core/src/Snap.test.tsx' } },
+      [
+        `${LINT} packages/core/src/Renamed.test.tsx (in .)`,
+        'typecheck packages/core: npm run typecheck -w packages/core (in .)',
+        'test packages/core/src/Renamed.test.tsx: npx vitest run src/Renamed.test.tsx (in packages/core)',
+      ],
+    ],
+    ['svgo.config.mjs.bak (not the svg-check configuration)', { 'svgo.config.mjs.bak': 'x' }, []],
+    ['scripts/svg-check.mjs.orig (not the svg-check)', { 'scripts/svg-check.mjs.orig': 'x' }, []],
+    ['docs/icon.svg.md (not an .svg)', { 'docs/icon.svg.md': 'x' }, []],
+    [
       'two workspaces',
       { 'packages/core/src/a.ts': 'x', 'packages/pro/src/b.ts': 'x' },
       [
@@ -577,6 +617,28 @@ describe('run', () => {
     expect(resultLine(out.stdout)).toBe('PRE-PUSH: RED (e2e)');
     expect(out.lines).toContain('pre-push-check: step 3/3 e2e: FAILED (exit 127)');
     expect(tools(out.records)).toEqual(['npx eslint --no-warn-ignored e2e/x.spec.ts', 'npx tsc -p tsconfig.e2e.json']); // the steps before it ran
+  });
+
+  test('every Vitest step runs with CI=true added to its environment (CI mode: no snapshot written), the others unchanged', () => {
+    const ctx = fixture({
+      ...button,
+      'packages/core/src/Button.test.tsx': 'x',
+      'packages/core/src/icon.svg': '<svg/>',
+      'CLAUDE.md': 'x',
+      'e2e/x.spec.ts': 'x',
+    });
+    const out = runIn(ctx, ['--base', 'main', '--e2e']);
+    expect(resultLine(out.stdout)).toBe('PRE-PUSH: GREEN (8 steps)');
+    expect(out.records.map((r) => `${r.tool} ${r.args.slice(0, 2).join(' ')}: ${r.ci}`)).toEqual([
+      'npx eslint --no-warn-ignored: null',
+      'svg-check : null',
+      'npm run typecheck: null',
+      'npx tsc -p: null',
+      'npx vitest run: true',
+      'npx vitest run: true',
+      'npx vitest related: true',
+      'npx playwright test: null', // the e2e step, through scripts/heavy.sh
+    ]);
   });
 
   test('a process a step leaves in its group does not outlive the step', async () => {

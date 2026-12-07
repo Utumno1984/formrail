@@ -10,12 +10,15 @@
 //     `svgo.config.mjs` or `scripts/svg-check.mjs` itself;
 //   - typecheck: `npm run typecheck -w <workspace>` per workspace with a touched or deleted TypeScript file; `npx tsc
 //     -p tsconfig.e2e.json` for a touched or deleted TypeScript file that configuration includes (e2e/, ...);
-//   - tests: every touched Vitest file, run from its package, and the owner test of a touched `__snapshots__/*.snap`;
-//     `vitest related` per workspace with touched sources; for every other touched file (`.md`, scripts, data) and for
+//   - tests: every touched Vitest file, run from its package, and the owner test of a touched or deleted
+//     `__snapshots__/*.snap` (of a deleted one, while that test file still exists); `vitest related` per workspace with
+//     touched sources; for every other touched file (`.md`, scripts, data) and for
 //     the code under a workspace's `scripts/`, the `scripts/*.test.mjs` whose source names it; the same for a deleted
 //     file that is not TypeScript (the tests that still name it). A listed
 //     test file that runs no test is red; `vitest related` finding no test is green. Playwright specs are left to CI,
-//     or run with `--e2e` through `scripts/heavy.sh --class e2e`.
+//     or run with `--e2e` through `scripts/heavy.sh --class e2e`. Every Vitest step runs with `CI=true` added to its
+//     environment, as in CI: a missing or mismatched snapshot fails, and no snapshot file is ever written. The other
+//     steps get the environment unchanged.
 // A touched file that changes how the checks themselves run (package.json, a tsconfig, a tool configuration, a CI
 // workflow) stops everything before any step: the full check is needed instead.
 //
@@ -51,6 +54,8 @@ const PLAYWRIGHT_SPEC = /^e2e\/.*\.spec\.(?:ts|tsx|js|mjs)$/;
 /** The files `scripts/svg-check.mjs` checks, or reads to check them (its configuration, itself). */
 const SVG_CHECKED = [/\.svg$/, /^svgo\.config\.mjs$/, /^scripts\/svg-check\.mjs$/];
 const SNAPSHOT = /^((?:.*\/)?)__snapshots__\/([^/]+)\.snap$/; // `<dir>/__snapshots__/<test file>.snap` → `<dir>/<test file>`
+/** The environment a Vitest step adds: in CI mode Vitest never writes a snapshot and fails on a missing one. */
+export const VITEST_ENV = Object.freeze({ CI: 'true' });
 /** The TypeScript files tsconfig.e2e.json includes. */
 const E2E_TYPED = [/^e2e\//, /^\.storybook\/[^/]+$/, /^packages\/core\/src\/types\/[^/]+\.d\.ts$/, /^playwright\.site\.config\.ts$/];
 export const EXIT = Object.freeze({ OK: 0, RED: 1, USAGE: 2, FULL: 4, SIGINT: 130, SIGTERM: 143, SIGHUP: 129 });
@@ -66,19 +71,26 @@ export function workspaceOf(file, workspaces) {
 }
 
 const unique = (items) => [...new Set(items)].sort();
+/** The test file that owns a Vitest snapshot (`<dir>/__snapshots__/<test file>.snap`), or null. */
+function snapshotOwner(file) {
+  const match = SNAPSHOT.exec(file);
+  return match && VITEST_FILE.test(match[2]) ? match[1] + match[2] : null;
+}
 const inside = (ws, file) => file.slice(ws.length + 1);
 
 /**
  * The steps for a set of touched files. `workspaces`: Map of workspace dir → { typecheck: boolean }; `scan(name)`:
- * the scripts tests whose source names a file name; `deleted`: the files deleted on the branch (their importers are
- * typechecked, and the scripts tests that name a deleted file that is not TypeScript run). Returns { steps, ciSpecs,
- * unnamed }: each step is { name, cwd, cmd, anyTests } (`anyTests`: a run of zero test files is still green).
+ * the scripts tests whose source names a file name; `exists(file)`: whether a file is in the checkout; `deleted`: the
+ * files deleted on the branch (their importers are typechecked, the owner test of a deleted snapshot runs while it
+ * exists, and the scripts tests that name another deleted file that is not TypeScript run). Returns { steps, ciSpecs,
+ * unnamed }: each step is { name, cwd, cmd, anyTests, env } (`anyTests`: a run of zero test files is still green;
+ * `env`: the variables added to the environment of the step, none but on a Vitest step).
  */
-export function buildPlan(files, { workspaces, scan, e2e = false, deleted = [] }) {
+export function buildPlan(files, { workspaces, scan, exists, e2e = false, deleted = [] }) {
   const steps = [];
   const ws = (file) => workspaceOf(file, workspaces);
   const isTest = (file) => VITEST_FILE.test(file) || PLAYWRIGHT_SPEC.test(file);
-  const add = (name, cwd, cmd, anyTests = true) => steps.push({ name, cwd, cmd, anyTests });
+  const add = (name, cwd, cmd, anyTests = true, env = {}) => steps.push({ name, cwd, cmd, anyTests, env });
 
   const linted = files.filter((file) => LINTED.test(file));
   if (linted.length > 0) add('lint', '.', ['npx', 'eslint', '--no-warn-ignored', ...linted]);
@@ -98,28 +110,33 @@ export function buildPlan(files, { workspaces, scan, e2e = false, deleted = [] }
   // which the root scripts tests check): the scripts tests that name it. A snapshot: the test file that owns it.
   const related = (f) => ws(f) && CODE.test(f) && !inside(ws(f), f).startsWith('scripts/');
   for (const file of files.filter((f) => !isTest(f) && !related(f))) {
-    const owner = SNAPSHOT.exec(file);
-    if (owner && VITEST_FILE.test(owner[2])) {
-      listed.push(owner[1] + owner[2]);
+    const owner = snapshotOwner(file);
+    if (owner !== null) {
+      listed.push(owner);
       continue;
     }
     const named = scan(basename(file));
     if (named.length === 0) unnamed.push(file);
     listed.push(...named);
   }
-  // A deleted file that is not TypeScript (no typecheck follows it): the scripts tests that still name it, which import
-  // or read it and now fail without it.
-  for (const file of deleted.filter((f) => !TYPESCRIPT.test(f))) listed.push(...scan(basename(file)));
+  // A deleted file that is not TypeScript (no typecheck follows it): a snapshot, the test file that owns it while that
+  // file exists (in CI mode it now fails on the snapshots it no longer finds); any other file, the scripts tests that
+  // still name it, which import or read it and now fail without it.
+  for (const file of deleted.filter((f) => !TYPESCRIPT.test(f))) {
+    const owner = snapshotOwner(file);
+    if (owner === null) listed.push(...scan(basename(file)));
+    else if (exists(owner)) listed.push(owner);
+  }
   for (const file of unique(listed)) {
     const dir = ws(file);
-    if (dir) add(`test ${file}`, dir, ['npx', 'vitest', 'run', inside(dir, file)], false);
-    else add(`test ${file}`, '.', ['npx', 'vitest', 'run', '--config', 'vitest.config.mjs', file], false);
+    if (dir) add(`test ${file}`, dir, ['npx', 'vitest', 'run', inside(dir, file)], false, VITEST_ENV);
+    else add(`test ${file}`, '.', ['npx', 'vitest', 'run', '--config', 'vitest.config.mjs', file], false, VITEST_ENV);
   }
 
   const sources = files.filter((file) => ws(file) && !isTest(file) && (CODE.test(file) || file.endsWith('.css')));
   for (const dir of unique(sources.map(ws))) {
     const mine = sources.filter((file) => ws(file) === dir).map((file) => inside(dir, file));
-    add(`related ${dir}`, dir, ['npx', 'vitest', 'related', '--run', '--passWithNoTests', ...mine]);
+    add(`related ${dir}`, dir, ['npx', 'vitest', 'related', '--run', '--passWithNoTests', ...mine], true, VITEST_ENV);
   }
 
   const specs = files.filter((file) => PLAYWRIGHT_SPEC.test(file));
@@ -178,7 +195,7 @@ function readWorkspaces(root) {
   return workspaces;
 }
 
-/** The repository context of a plan: its workspaces and the scanner of the tracked scripts tests. */
+/** The repository context of a plan: its workspaces, the scanner of the tracked scripts tests and a file check. */
 export function repoContext(root, e2e = false) {
   const scan = (name) => {
     try {
@@ -192,7 +209,7 @@ export function repoContext(root, e2e = false) {
       return []; // exit 1: no file names it
     }
   };
-  return { workspaces: readWorkspaces(root), scan, e2e };
+  return { workspaces: readWorkspaces(root), scan, exists: (file) => existsSync(join(root, file)), e2e };
 }
 
 /** Runs the steps in series; resolves with the last line and the exit code. Stops at SIGINT/SIGTERM/SIGHUP. */
@@ -218,7 +235,8 @@ async function runSteps(steps, root, logFile) {
     const fd = openSync(logFile, 'a');
     const [command, ...args] = step.cmd;
     const code = await new Promise((done) => {
-      const child = spawn(command, args, { cwd, stdio: ['ignore', fd, fd], detached: true });
+      const env = { ...process.env, ...step.env }; // a Vitest step adds CI=true; the others run unchanged
+      const child = spawn(command, args, { cwd, env, stdio: ['ignore', fd, fd], detached: true });
       current = child.pid ?? null;
       child.once('error', () => done(127));
       child.once('close', (exit, signal) => done(exit ?? (signal ? 128 : 1)));
@@ -277,7 +295,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     console.log(`pre-push-check: ${uncommitted.length} uncommitted file(s) not checked: ${uncommitted.join(', ')}`);
   }
   if (deleted.length > 0) {
-    console.log(`pre-push-check: deleted on the branch, not checked: ${deleted.join(', ')} (a deleted TypeScript file still gets the typecheck of its workspace, any other deleted file the scripts tests that name it; its other importers are tested only through the other touched files)`);
+    console.log(`pre-push-check: deleted on the branch, not checked: ${deleted.join(', ')} (a deleted TypeScript file still gets the typecheck of its workspace, a deleted snapshot the test file that owns it, any other deleted file the scripts tests that name it; its other importers are tested only through the other touched files)`);
   }
   const refused = refusedFile([...touched, ...deleted].sort());
   if (refused !== null) return end(`PRE-PUSH: FULL CHECK REQUIRED (${refused})`, EXIT.FULL);
