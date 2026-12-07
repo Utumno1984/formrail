@@ -347,6 +347,9 @@ test.describe('F3: what covers or cuts the ring', () => {
   test('fails: an ancestor clip-path cuts the control (inset: the clip edge; another shape: the hit test)', async ({ page }) => {
     const target = await mount(page, `<div class="f-row"><div style="display: inline-flex; clip-path: inset(0 30px 0 0)">${button('', 'width: 120px')}</div></div>`);
     await expect(expectFocusRingInside(target)).rejects.toThrow(/ring overlaps the right clip edge of the ancestor <div> "Focus me" \(clip-path inset\(0px 30px 0px 0px\)\) by 30\.0px/);
+    // A percentage is of the ancestor's width: 25% of 120px.
+    const percent = await mount(page, `<div class="f-row"><div style="display: inline-flex; clip-path: inset(0 25% 0 0)">${button('', 'width: 120px')}</div></div>`);
+    await expect(expectFocusRingInside(percent)).rejects.toThrow(/ring overlaps the right clip edge of the ancestor <div> "Focus me" \(clip-path inset\(0px 25% 0px 0px\)\) by 30\.0px/);
     const circle = await mount(page, `<div class="f-row"><div style="display: inline-flex; clip-path: circle(40px)">${button('', 'width: 120px')}</div></div>`);
     await expect(expectFocusRingInside(circle)).rejects.toThrow(/the ring is cut at .*: the owner is not drawn there \(clipped by the clip-path circle\(40px\) of the ancestor <div> "Focus me"\)/);
   });
@@ -452,6 +455,8 @@ test.describe('F3: what covers or cuts the ring', () => {
     // A later layer, and an earlier one over an owner in flow: painted over the outline.
     await expect(expectFocusRingInside(await mount(page, html('', false), css), { allowOutset: 2 })).rejects.toThrow(/the ring is covered at .* on its top side by <span>$/);
     await expect(expectFocusRingInside(await mount(page, html('', true), css), { allowOutset: 2 })).rejects.toThrow(/the ring is covered at .* on its top side by <span>$/);
+    // A later layer over a positioned owner: painted over the outline too.
+    await expect(expectFocusRingInside(await mount(page, html('position: relative', false), css), { allowOutset: 2 })).rejects.toThrow(/the ring is covered at .* on its top side by <span>$/);
     // An earlier layer below a positioned owner, and a layer with a negative z-index: painted below the outline.
     await expectFocusRingInside(await mount(page, html('position: relative', true), css), { allowOutset: 2 });
     await expectFocusRingInside(await mount(page, html('', false, 'z-index: -1'), css), { allowOutset: 2 });

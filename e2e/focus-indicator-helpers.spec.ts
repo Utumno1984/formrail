@@ -778,6 +778,14 @@ test.describe('analyseFocusLayout (pure): what appears, disappears or moves on f
     expect(analyseFocusLayout(withLayout([p0, c0]), withLayout([entry(0, box(0, 0, 100, 120), { what: 'P' }), c0]))).toMatch(/^focusing moved P by 20\.0px/);
     // A child that moves inside a parent that does not: the child.
     expect(analyseFocusLayout(withLayout([p0, c0]), withLayout([p0, entry(1, box(10, 14, 20, 24), { parent: 0, what: 'C' })]))).toMatch(/^focusing moved C by 4\.0px/);
+    // A child that grows at the right as much as its parent is a resize, not a move with it: the child is named.
+    expect(analyseFocusLayout(withLayout([p0, c0]), withLayout([entry(0, box(0, 0, 104, 100), { what: 'P' }), entry(1, box(10, 10, 24, 20), { parent: 0, what: 'C' })]))).toMatch(
+      /^focusing moved C by 4\.0px/,
+    );
+    // The same at the bottom.
+    expect(analyseFocusLayout(withLayout([p0, c0]), withLayout([entry(0, box(0, 0, 100, 104), { what: 'P' }), entry(1, box(10, 10, 20, 24), { parent: 0, what: 'C' })]))).toMatch(
+      /^focusing moved C by 4\.0px/,
+    );
     // The child moved with its parent but by a different amount on one edge: reported.
     expect(analyseFocusLayout(withLayout([p0, c0]), withLayout([entry(0, box(0, 4, 100, 104), { what: 'P' }), entry(1, box(10, 14, 21, 24), { parent: 0, what: 'C' })]))).toMatch(
       /^focusing moved C by 4\.0px/,
