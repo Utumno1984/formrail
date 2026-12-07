@@ -10,6 +10,7 @@ const expected: Record<string, string> = {
   FOCUS_RING_INSET_ERROR: `focus-visible:[outline:2px_solid_var(--color-rop-error)] focus-visible:-outline-offset-2 ${HIGHLIGHT}`,
   FOCUS_RING_FILLED: `focus-visible:[outline:2px_solid_var(--color-rop-primary-contrast)] focus-visible:-outline-offset-4 ${HIGHLIGHT}`,
   FOCUS_RING_FILLED_XS: `focus-visible:[outline:2px_solid_var(--color-rop-primary-contrast)] focus-visible:-outline-offset-3 ${HIGHLIGHT}`,
+  FOCUS_RING_CONTENT: `focus-visible:[outline:2px_solid_currentColor] focus-visible:-outline-offset-2 ${HIGHLIGHT}`,
   FOCUS_RING_INSET_DEEP: `focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:-outline-offset-4 ${HIGHLIGHT}`,
   FOCUS_RING_OUTSET: `focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 ${HIGHLIGHT}`,
   FOCUS_RING_OUTSET_WITHIN:
@@ -26,7 +27,7 @@ describe('focus ring constants', () => {
   });
 
   it.each(Object.entries(ring))('%s is outline only, gated on the focus state, with Highlight in forced-colors', (_name, value) => {
-    expect(value).toMatch(/^(?:has-\[input:focus-visible\]|focus-visible):\[outline:2px_solid_var\(--color-rop-[a-z-]+\)\]/);
+    expect(value).toMatch(/^(?:has-\[input:focus-visible\]|focus-visible):\[outline:2px_solid_(?:var\(--color-rop-[a-z-]+\)|currentColor)\]/);
     expect(value).not.toMatch(/(?:^|\s)(?:shadow|ring)(?:-|\s|$)|box-shadow/);
     expect(value).toContain('[outline-color:Highlight]');
     expect(value).toMatch(/forced-colors:(?:has-\[input:focus-visible\]|focus-visible):\[outline-color:Highlight\]/);
@@ -35,17 +36,28 @@ describe('focus ring constants', () => {
   });
 
   it('the colour of a variant is a token declared by tokens.css', () => {
-    for (const value of Object.values(ring)) {
+    for (const [key, value] of Object.entries(ring)) {
+      // The content variant has no token: its line is the colour of the content (pinned below).
+      if (key === 'FOCUS_RING_CONTENT') continue;
       const name = /var\((--color-rop-[a-z-]+)\)/.exec(value)![1]!;
       expect(tokensCss, name).toContain(`${name}:`);
     }
   });
 
   it('only the filled and error variants leave the focus token, and never use the primary', () => {
+    // And the content variant (currentColor, pinned below).
     for (const [name, value] of Object.entries(ring)) {
       expect(value, name).not.toContain('--color-rop-primary)');
-      if (!/FILLED|ERROR/.test(name)) expect(value, name).toContain('var(--color-rop-focus)');
+      if (!/FILLED|ERROR|CONTENT/.test(name)) expect(value, name).toContain('var(--color-rop-focus)');
     }
+  });
+
+  it('FOCUS_RING_CONTENT draws a 2px currentColor line inside the contour', () => {
+    const declarations = ring.FOCUS_RING_CONTENT.split(' ');
+    expect(declarations).toContain('focus-visible:[outline:2px_solid_currentColor]');
+    expect(declarations).toContain('focus-visible:-outline-offset-2');
+    expect(ring.FOCUS_RING_CONTENT).not.toContain('var(');
+    expect(ring.FOCUS_RING_CONTENT).not.toMatch(/(?:^|\s)focus-visible:outline-offset/);
   });
 });
 

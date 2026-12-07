@@ -66,7 +66,7 @@ const OUTSET_BASELINE = [
   'app-shell/AppSwitcher.tsx',
   'app-shell/app-shell-styles.ts',
   'breadcrumb/Breadcrumb.tsx',
-  'button/Button.tsx',
+  'button/Button.tsx', // size="inline" only, until it takes the link focus (#1036)
   'checkbox/Checkbox.tsx',
   'internal/combobox-styles.ts',
   'internal/field-control-styles.ts',

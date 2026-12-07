@@ -27,6 +27,13 @@ export const FOCUS_RING_FILLED =
 export const FOCUS_RING_FILLED_XS =
   'focus-visible:[outline:2px_solid_var(--color-rop-primary-contrast)] focus-visible:-outline-offset-3 forced-colors:focus-visible:[outline-color:Highlight]';
 
+/**
+ * As INSET, in the colour of the control's content (`currentColor`): transparent and icon-only buttons, whose line
+ * follows their label or icon, a consumer text colour included (#1031, #866).
+ */
+export const FOCUS_RING_CONTENT =
+  'focus-visible:[outline:2px_solid_currentColor] focus-visible:-outline-offset-2 forced-colors:focus-visible:[outline-color:Highlight]';
+
 /** Inside a trigger whose selection indicator is a 2px bottom border (offset -4px). */
 export const FOCUS_RING_INSET_DEEP =
   'focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:-outline-offset-4 forced-colors:focus-visible:[outline-color:Highlight]';
