@@ -129,6 +129,7 @@ const BASE_FILES = {
   'packages/plain/src/old.ts': 'export const old = 1;\n',
   'e2e/helpers/old.ts': 'export const old = 1;\n',
   'docs/old.md': 'old\n',
+  'packages/core/src/old.css': '.old {}\n',
   'scripts/svg-check.mjs':
     "import { appendFileSync } from 'node:fs';\nappendFileSync(process.env.STUB_RECORD, JSON.stringify({ tool: 'svg-check', args: [], cwd: process.cwd() }) + '\\n');\n",
   'scripts/heavy.sh': '#!/bin/sh\nshift 2\nexec "$@"\n',
@@ -355,6 +356,7 @@ describe('plan (--dry-run)', () => {
     ['a deleted e2e helper only (the e2e typecheck)', { 'e2e/helpers/old.ts': null }, ['typecheck e2e: npx tsc -p tsconfig.e2e.json (in .)']],
     ['a deleted module of a workspace without a typecheck script', { 'packages/plain/src/old.ts': null }, []],
     ['a deleted .md', { 'docs/old.md': null }, []],
+    ['a deleted stylesheet of a workspace with a typecheck script', { 'packages/core/src/old.css': null }, []],
     [
       'a Vitest snapshot (the test file that owns it)',
       { 'packages/core/src/__snapshots__/Button.test.tsx.snap': 'x' },
