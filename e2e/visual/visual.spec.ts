@@ -1,14 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { expectPlayToPass } from '../helpers/story';
-import { visualEntries } from './visual-stories.mjs';
+import { FORCED_COLORS_SUFFIX, visualEntries } from './visual-stories.mjs';
 
 // One test per story tagged `visual` in Storybook's index.json, generated at load time:
 // nothing is listed by hand and an untagged story is never photographed.
 //
 // Per-story options (as additional tags):
 //   visual-viewport-only  capture only the viewport instead of the full scrollable page.
+//   visual-focus          before the screenshot, press Shift and focus the one element marked `data-visual-focus`
+//                         in the story, so `:focus-visible` matches and the keyboard focus indicator is photographed.
+//   visual-forced-colors  an additional capture with `emulateMedia({ forcedColors: 'active' })`, saved as
+//                         `<id>--forced-colors.png` (portals included, as in the normal capture).
 // By default the screenshot is of the FULL PAGE (so tall components, e.g. an Object Page, are
 // photographed below the fold too), not just #storybook-root, so portals (Dialog, Popover,
 // Select...) rendered on document.body are part of the picture.
@@ -79,12 +83,37 @@ for (const story of visualStories) {
     await page.addStyleTag({
       content: `*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }`,
     });
+    if (story.tags?.includes('visual-focus')) await focusMarkedElement(page, story.id);
     await page.evaluate(() => document.fonts.ready);
-    await expect(page).toHaveScreenshot(`${story.id}.png`, {
+    const options = {
       fullPage: !story.tags?.includes('visual-viewport-only'),
       animations: 'disabled',
       caret: 'hide',
       scale: 'css',
-    });
+    } as const;
+    await expect(page).toHaveScreenshot(`${story.id}.png`, options);
+    if (story.tags?.includes('visual-forced-colors')) {
+      await page.emulateMedia({ forcedColors: 'active' });
+      await expect(page).toHaveScreenshot(`${story.id}${FORCED_COLORS_SUFFIX}.png`, options);
+      await page.emulateMedia({ forcedColors: 'none' });
+    }
   });
+}
+
+/**
+ * `visual-focus`: a key press first (so the browser treats the focus as keyboard driven), then focus the single
+ * element marked `data-visual-focus`, and check that `:focus-visible` matches. No marked element, several, or a focus
+ * that is not visible fail the test: the picture would not show what the tag promises.
+ */
+async function focusMarkedElement(page: Page, id: string): Promise<void> {
+  const marked = page.locator('[data-visual-focus]');
+  const count = await marked.count();
+  if (count !== 1) {
+    throw new Error(`visual: "${id}" is tagged visual-focus, so it needs exactly one element marked data-visual-focus (found ${count})`);
+  }
+  await page.keyboard.press('Shift');
+  await marked.focus();
+  if (!(await marked.evaluate((el) => el.matches(':focus-visible')))) {
+    throw new Error(`visual: "${id}": the element marked data-visual-focus is not :focus-visible after a keyboard focus`);
+  }
 }

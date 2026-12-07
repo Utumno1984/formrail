@@ -5,14 +5,15 @@
 //
 //   node scripts/visual-orphans.mjs [--index <index.json>]... [--dir <screenshots dir>]
 //
-// Baselines of the site pages (landing.spec.ts) are not stories and are known explicitly (PAGE_BASELINE_IDS).
+// Baselines of the site pages (landing.spec.ts) are not stories and are known explicitly (PAGE_BASELINE_IDS). A story
+// tagged `visual-forced-colors` owns a second PNG, `<id>--forced-colors.png` (`baselineNames`, shared with visual.spec.ts).
 // The default index is storybook-static/index.json, the COMPLETE build (Free + Pro stories): it is the one
 // `visual.spec.ts` photographs. A story left out of that build must be passed with another `--index` (the
 // ids of all the given indexes are merged). A missing or unreadable index is an error, never "no orphans".
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PAGE_BASELINE_IDS, visualEntries } from '../e2e/visual/visual-stories.mjs';
+import { PAGE_BASELINE_IDS, baselineNames, visualEntries } from '../e2e/visual/visual-stories.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_INDEX = resolve(ROOT, 'storybook-static/index.json');
@@ -39,7 +40,7 @@ export function compareBaselines(ids, files) {
   return { orphans, missing };
 }
 
-/** Ids photographed by one index.json file. Throws if it cannot be read. */
+/** Baseline names (ids, plus `<id>--forced-colors` for the entries tagged so) of one index.json file. Throws if it cannot be read. */
 export function readVisualIds(indexPath) {
   let parsed;
   try {
@@ -49,9 +50,9 @@ export function readVisualIds(indexPath) {
       `visual-orphans: cannot read ${indexPath} (${String(e)}). Build Storybook first (npm run build-storybook).`,
     );
   }
-  const ids = visualEntries(parsed.entries ?? {}).map((e) => e.id);
-  if (ids.length === 0) throw new Error(`visual-orphans: no entry tagged "visual" in ${indexPath}`);
-  return ids;
+  const entries = visualEntries(parsed.entries ?? {});
+  if (entries.length === 0) throw new Error(`visual-orphans: no entry tagged "visual" in ${indexPath}`);
+  return entries.flatMap(baselineNames);
 }
 
 /** File names per `visual-*` folder of the screenshots directory. */
@@ -90,7 +91,7 @@ export function run(argv) {
   const ids = [...new Set([...(indexes.length ? indexes : [DEFAULT_INDEX]).flatMap(readVisualIds), ...PAGE_BASELINE_IDS])];
   const { orphans } = compareBaselines(ids, readBaselines(dir));
   if (orphans.length) return { ok: false, message: formatReport(orphans, dir) };
-  return { ok: true, message: `visual-orphans: no orphan baselines (${ids.length} photographed entries)` };
+  return { ok: true, message: `visual-orphans: no orphan baselines (${ids.length} expected baselines per viewport)` };
 }
 
 if (process.argv[1] && basename(process.argv[1]) === 'visual-orphans.mjs') {

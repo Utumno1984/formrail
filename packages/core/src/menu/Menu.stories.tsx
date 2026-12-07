@@ -262,9 +262,12 @@ export const DisabledWithReason: Story = {
   },
 };
 
-/** The open menu with groups, labels, a separator, an item unavailable with its reason and a danger item (visual baseline). */
+/**
+ * The open menu with groups, labels, a separator, an item unavailable with its reason and a danger item (visual baseline,
+ * also in forced-colors mode: the menu is a portal on the body and is part of that picture too).
+ */
 export const OpenWithGroups: Story = {
-  tags: ['visual'],
+  tags: ['visual', 'visual-forced-colors'],
   args: { disabledReason: 'Only completed items can be archived' },
   render: (args) => (
     <Page>

@@ -23,6 +23,11 @@ interface FocusDemoProps {
   surface: Surface;
 }
 
+interface FocusDemoInternals {
+  /** Marks the Inset sample with `data-visual-focus`: the visual test focuses it from the keyboard (`visual-focus`). */
+  visualFocus?: boolean;
+}
+
 const SURFACE: Record<Surface, string> = { white: 'var(--color-rop-surface)', subtle: 'var(--color-rop-surface-subtle)' };
 
 /** Black or white, whichever reads better on the given #rrggbb colour (WCAG relative luminance). */
@@ -45,7 +50,7 @@ const sample: CSSProperties = {
   color: 'var(--color-rop-text)',
 };
 
-function FocusDemo({ primary, surface }: FocusDemoProps) {
+function FocusDemo({ primary, surface, visualFocus = false }: FocusDemoProps & FocusDemoInternals) {
   const vars = { '--color-rop-primary': primary, '--color-rop-primary-contrast': contrastOn(primary) } as CSSProperties;
   const filled: CSSProperties = { ...sample, background: 'var(--color-rop-primary)', color: 'var(--color-rop-primary-contrast)', border: '2px solid transparent', borderRadius: 8 };
   return (
@@ -60,6 +65,7 @@ function FocusDemo({ primary, surface }: FocusDemoProps) {
           role="textbox"
           aria-label="Inset"
           data-ring="inset"
+          data-visual-focus={visualFocus || undefined}
           className={FOCUS_RING_INSET}
           style={{ ...sample, width: 120, height: 36, border: '1px solid var(--color-rop-border)', borderRadius: 8, background: 'var(--color-rop-surface)' }}
         >
@@ -163,5 +169,25 @@ export const LightPrimary: Story = {
     // The filled samples read dark text on the yellow, and so does their inner ring (primary-contrast).
     await tabThroughSamples(canvasElement, { 'inset-error': ERROR }, 'rgb(29, 45, 62)');
     await expect(getComputedStyle(within(canvasElement).getByTestId('focus-demo')).getPropertyValue('--color-rop-primary')).toBe('#ffd84d');
+  },
+};
+
+/**
+ * The real keyboard focus, not a pinned ring: the visual test presses Shift and focuses the Inset sample
+ * (`visual-focus`), then photographs it again in forced-colors mode (`visual-forced-colors`), where the ring takes the
+ * system `Highlight` colour.
+ */
+export const KeyboardFocus: Story = {
+  tags: ['visual', 'visual-focus', 'visual-forced-colors'],
+  render: (args) => <FocusDemo {...args} visualFocus />,
+  play: async ({ canvasElement }) => {
+    const inset = within(canvasElement).getByLabelText('Inset');
+    await userEvent.tab();
+    await expect(inset).toHaveFocus();
+    await expect(inset.matches(':focus-visible')).toBe(true);
+    const style = getComputedStyle(inset);
+    await expect(style.outlineColor).toBe(FOCUS);
+    await expect(style.outlineOffset).toBe('-2px');
+    await expect(inset).toHaveAttribute('data-visual-focus');
   },
 };

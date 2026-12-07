@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PAGE_BASELINE_IDS, isVisualEntry, visualEntries } from '../e2e/visual/visual-stories.mjs';
+import { FORCED_COLORS_SUFFIX, PAGE_BASELINE_IDS, baselineNames, isVisualEntry, visualEntries } from '../e2e/visual/visual-stories.mjs';
 import { compareBaselines, readBaselines, readVisualIds } from './visual-orphans.mjs';
 
 const SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), 'visual-orphans.mjs');
@@ -26,6 +26,24 @@ describe('isVisualEntry (the filter shared with visual.spec.ts)', () => {
       y: { id: 'y', type: 'story', tags: [] },
     }).map((e) => e.id);
     expect(ids).toEqual(['x']);
+  });
+});
+
+describe('baselineNames (forced-colors captures, #864)', () => {
+  it('is the id alone for a plain visual story', () => {
+    expect(baselineNames({ id: 'a--b', type: 'story', tags: ['visual'] })).toEqual(['a--b']);
+    expect(baselineNames({ id: 'a--b', type: 'story' })).toEqual(['a--b']);
+  });
+  it('adds <id>--forced-colors for a story tagged visual-forced-colors', () => {
+    expect(FORCED_COLORS_SUFFIX).toBe('--forced-colors');
+    expect(baselineNames({ id: 'a--b', type: 'story', tags: ['visual', 'visual-forced-colors'] })).toEqual(['a--b', 'a--b--forced-colors']);
+  });
+  it('visual.spec.ts names the second capture with the same suffix and takes it under forced-colors emulation', () => {
+    const src = readFileSync(resolve(dirname(SCRIPT), '../e2e/visual/visual.spec.ts'), 'utf8');
+    expect(src).toContain('FORCED_COLORS_SUFFIX');
+    expect(src).toMatch(/emulateMedia\(\{ forcedColors: 'active' \}\)/);
+    expect(src).toMatch(/includes\('visual-forced-colors'\)/);
+    expect(src).toMatch(/includes\('visual-focus'\)/);
   });
 });
 
@@ -164,6 +182,23 @@ describe('CLI on a fake tree', () => {
     const r = run(root, '--indx', join(root, 'free.json'));
     expect(r.status).toBe(2);
     expect(r.stderr).toContain('unknown argument --indx');
+  });
+  it('a story tagged visual-forced-colors owns its --forced-colors.png; without the tag that PNG is an orphan', () => {
+    const tagged = { id: 'a--b', type: 'story', tags: ['visual', 'visual-forced-colors'] };
+    const pngs = { 'visual-desktop': ['a--b.png', 'a--b--forced-colors.png'] };
+    const root = tree({ free: { a: tagged }, pro: { a: story('a--b') }, pngs });
+    expect(run(root, '--index', join(root, 'free.json')).status).toBe(0);
+    const r = run(root, '--index', join(root, 'pro.json'));
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('visual-desktop/a--b--forced-colors.png');
+    expect(readVisualIds(join(root, 'free.json'))).toEqual(['a--b', 'a--b--forced-colors']);
+  });
+  it('a missing --forced-colors.png is reported as missing, not as an orphan', () => {
+    const ids = visualEntries({ a: { id: 'a--b', type: 'story', tags: ['visual', 'visual-forced-colors'] } }).flatMap(baselineNames);
+    expect(compareBaselines(ids, { 'visual-desktop': ['a--b.png'] })).toEqual({
+      orphans: [],
+      missing: { 'visual-desktop': ['a--b--forced-colors'] },
+    });
   });
   it('readVisualIds refuses an index with no visual entry', () => {
     const root = tree({ free: { a: { id: 'a', type: 'story', tags: [] } }, pngs: {} });
