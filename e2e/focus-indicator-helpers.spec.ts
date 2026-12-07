@@ -389,6 +389,47 @@ test.describe('expectFocusRingInside: lines drawn by box-shadows and pseudo-elem
   });
 });
 
+test.describe('expectFocusRingInside: a sticky page header and a scroll on focus', () => {
+  // The healthy fixture between tall spacers, under a sticky page header (`top: 0`), so the page scrolls; on focus the
+  // page scrolls by 40px (`scroll`) and/or the header jumps 8px down (`jump`).
+  const mountSticky = async (page: Page, { scroll, jump }: { scroll: boolean; jump: boolean }) => {
+    await gotoStory(page, story('focus-inside-healthy'));
+    await page.evaluate(
+      ({ scroll, jump }) => {
+        const row = document.querySelector('[data-testid="root"]')!;
+        row.insertAdjacentHTML(
+          'beforebegin',
+          '<div id="q-sticky" style="position: sticky; top: 0; height: 32px; background: #eef2f6; font: 14px/32px sans-serif">Sticky page header</div><div style="height: 1200px"></div>',
+        );
+        row.insertAdjacentHTML('afterend', '<div style="height: 1200px"></div>');
+        document.querySelector('[data-testid="target"]')!.addEventListener('focus', () => {
+          if (scroll) window.scrollBy(0, 40);
+          if (jump) (document.querySelector('#q-sticky') as HTMLElement).style.top = '8px';
+        });
+      },
+      { scroll, jump },
+    );
+  };
+
+  test('fails: the header jumps 8px while the page scrolls by 40px; the scroll does not hide the jump', async ({ page }) => {
+    await mountSticky(page, { scroll: true, jump: true });
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(
+      /focusing moved <div> "Sticky page header" by 48\.0px \(.*; the page scrolled by 0, 40px as well, which is not counted\)/,
+    );
+  });
+
+  test('fails: the same jump without a scroll', async ({ page }) => {
+    await mountSticky(page, { scroll: false, jump: true });
+    await expect(expectFocusRingInside(target(page))).rejects.toThrow(/focusing moved <div> "Sticky page header" by 8\.0px/);
+  });
+
+  test('passes: the page scrolls by 40px and the header stays stuck', async ({ page }) => {
+    await mountSticky(page, { scroll: true, jump: false });
+    await expectFocusRingInside(target(page));
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  });
+});
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Pure verdicts: the boundaries, without a browser.
 
@@ -913,6 +954,68 @@ test.describe('analyseFocusLayout (pure): what appears, disappears or moves on f
     expect(analyseFocusLayout(withLayout([s0, side0]), withLayout([{ ...s0, scroll: { x: 40, y: 0 } }, side1]))).toBeNull();
     // Not sticky: staying put while the page scrolls is a move.
     expect(analyseFocusLayout(withLayout([{ ...s0, sticky: false }, other0]), withLayout([{ ...s0, sticky: false, scroll: { x: 0, y: 40 } }, other1]))).toMatch(/^focusing moved Header by 40\.0px/);
+  });
+
+  test('a sticky element is exempt only within the scroll of its own ancestors: a jump on top of a scroll is a shift', () => {
+    const s0 = entry(0, box(0, 0, 100, 20), { what: 'Header', sticky: true, scroll: { x: 0, y: 0 } });
+    const page40 = (t: number, b = t + 20) => withLayout([{ ...s0, box: box(0, t, 100, b), scroll: { x: 0, y: 40 } }]);
+    // The page scrolls by 40 and the header jumps 8px down as well: 48 net of the scroll, more than 40.
+    expect(analyseFocusLayout(withLayout([s0]), page40(8))).toMatch(/^focusing moved Header by 48\.0px .*the page scrolled by 0, 40px as well/);
+    // Legitimate: stuck (net 40), stuck half-way (net 20), not stuck yet, scrolled with the page (net 0).
+    expect(analyseFocusLayout(withLayout([s0]), page40(0))).toBeNull();
+    expect(analyseFocusLayout(withLayout([s0]), page40(-20))).toBeNull();
+    expect(analyseFocusLayout(withLayout([s0]), page40(-40))).toBeNull();
+    // The tolerance on both ends of the range.
+    expect(analyseFocusLayout(withLayout([s0]), page40(0.5))).toBeNull();
+    expect(analyseFocusLayout(withLayout([s0]), page40(0.6))).toMatch(/^focusing moved Header by 40\.6px/);
+    expect(analyseFocusLayout(withLayout([s0]), page40(-40.5))).toBeNull();
+    expect(analyseFocusLayout(withLayout([s0]), page40(-40.6))).toMatch(/^focusing moved Header by 0\.6px/);
+    // A resize within the range is still a resize.
+    expect(analyseFocusLayout(withLayout([s0]), page40(-20, -10))).toMatch(/^focusing moved Header by 20\.0px/);
+    // Scrolling back up by 40: stuck (net -40) and scrolled with the page (net 0) pass; a jump up on top of it, or down, does not.
+    const s40 = { ...s0, scroll: { x: 0, y: 40 } };
+    const up = (t: number) => withLayout([{ ...s0, box: box(0, t, 100, t + 20), scroll: { x: 0, y: 0 } }]);
+    expect(analyseFocusLayout(withLayout([s40]), up(0))).toBeNull();
+    expect(analyseFocusLayout(withLayout([s40]), up(40))).toBeNull();
+    expect(analyseFocusLayout(withLayout([s40]), up(-8))).toMatch(/^focusing moved Header by 48\.0px/);
+    expect(analyseFocusLayout(withLayout([s40]), up(40.5))).toBeNull();
+    expect(analyseFocusLayout(withLayout([s40]), up(40.6))).toMatch(/^focusing moved Header by 0\.6px/);
+    // Both axes scroll: stuck sideways (net 40), the other axis at the ends of its range (a move of at most the
+    // tolerance on its own would not be compared at all).
+    const both = (from: { x: number; y: number }, to: { x: number; y: number }, t: number) =>
+      analyseFocusLayout(withLayout([{ ...s0, scroll: from }]), withLayout([{ ...s0, box: box(0, t, 100, t + 20), scroll: to }]));
+    expect(both({ x: 0, y: 0 }, { x: 40, y: 40 }, -40.5)).toBeNull();
+    expect(both({ x: 0, y: 0 }, { x: 40, y: 40 }, -40.6)).toMatch(/^focusing moved Header by 40\.0px/);
+    expect(both({ x: 0, y: 40 }, { x: 40, y: 0 }, 40)).toBeNull();
+    expect(both({ x: 0, y: 40 }, { x: 40, y: 0 }, 40.5)).toBeNull();
+    expect(both({ x: 0, y: 40 }, { x: 40, y: 0 }, 40.6)).toMatch(/^focusing moved Header by 40\.0px/);
+    // Each axis against its own scroll: a sideways scroll does not cover a move down.
+    expect(analyseFocusLayout(withLayout([s0]), withLayout([{ ...s0, box: box(0, 0.6, 100, 20.6), scroll: { x: 40, y: 0 } }]))).toMatch(/^focusing moved Header by 40\.0px/);
+  });
+
+  test('a sticky element whose own ancestors do not scroll is not exempt by an unrelated scroll', () => {
+    const s0 = entry(0, box(0, 0, 100, 20), { what: 'Header', sticky: true, scroll: { x: 0, y: 0 } });
+    const other0 = entry(1, box(200, 100, 300, 120), { what: 'Other', scroll: { x: 0, y: 0 } });
+    const other1 = entry(1, box(200, 60, 300, 80), { what: 'Other', scroll: { x: 0, y: 40 } });
+    expect(analyseFocusLayout(withLayout([s0, other0]), withLayout([{ ...s0, box: box(0, 8, 100, 28) }, other1]))).toBe(
+      'focusing moved Header by 8.0px (0.0, 0.0, 100.0, 20.0 -> 0.0, 8.0, 100.0, 28.0)',
+    );
+    // The page was scrolled before the focus already and stays so; an out-of-flow tooltip disappears (unrendered, its
+    // scroll reads 0): no scroll of the header's own ancestors, so its jump is a shift.
+    const s100 = { ...s0, scroll: { x: 0, y: 100 } };
+    const tip = entry(2, box(0, 40, 50, 60), { what: 'Tip', flow: false, scroll: { x: 0, y: 100 } });
+    expect(analyseFocusLayout(withLayout([s100, tip]), withLayout([{ ...s100, box: box(0, 8, 100, 28) }, { ...tip, box: null, scroll: { x: 0, y: 0 } }]))).toMatch(
+      /^focusing moved Header by 8\.0px/,
+    );
+    // Without the jump, nothing to report.
+    expect(analyseFocusLayout(withLayout([s0, other0]), withLayout([s0, other1]))).toBeNull();
+  });
+
+  test('sticky is read on focus: an element that becomes sticky while its ancestors scroll is exempt, one that stops being sticky is not', () => {
+    const h0 = entry(0, box(0, 0, 100, 20), { what: 'Header', scroll: { x: 0, y: 0 } });
+    const h1 = { ...h0, scroll: { x: 0, y: 40 } };
+    expect(analyseFocusLayout(withLayout([{ ...h0, sticky: false }]), withLayout([{ ...h1, sticky: true }]))).toBeNull();
+    expect(analyseFocusLayout(withLayout([{ ...h0, sticky: true }]), withLayout([{ ...h1, sticky: false }]))).toMatch(/^focusing moved Header by 40\.0px/);
   });
 
   test('analyseFocusRing reports the layout last, after the ring', () => {

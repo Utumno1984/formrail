@@ -348,7 +348,10 @@ export interface FocusLayoutEntry {
    * are compared net of it. Absent: 0, 0.
    */
   scroll?: { x: number; y: number };
-  /** `position: sticky`: a scroll moves it by less than the scroll, so its translation is not compared once something scrolled. */
+  /**
+   * `position: sticky` (on focus): a scroll of its own ancestors moves it by less than that scroll, so a translation
+   * between 0 and that scroll, net of it, is not a shift.
+   */
   sticky?: boolean;
 }
 
@@ -646,11 +649,8 @@ export function analyseFocusLayout(unfocused: FocusSnapshot, focused: FocusSnaps
     const y = (b.scroll ?? zero).y - (a.scroll ?? zero).y;
     return [b.box.l - a.box.l + x, b.box.t - a.box.t + y, b.box.r - a.box.r + x, b.box.b - a.box.b + y];
   };
-  const scrolled = ids.some((id) => {
-    const a = before.get(id);
-    const b = after.get(id);
-    return shown(a) && shown(b) && ((a.scroll ?? zero).x !== (b.scroll ?? zero).x || (a.scroll ?? zero).y !== (b.scroll ?? zero).y);
-  });
+  // Between 0 and how far its own ancestors scrolled on that axis (either way), with the tolerance.
+  const withinScroll = (v: number, by: number) => v >= Math.min(0, by) - T && v <= Math.max(0, by) + T;
   const moved: number[] = [];
   for (const id of ids) {
     const a = before.get(id);
@@ -662,8 +662,12 @@ export function analyseFocusLayout(unfocused: FocusSnapshot, focused: FocusSnaps
     const pb = after.get(b.parent);
     // Moved together with its parent: the same translation (a resize is its own, even when the parent grows as much).
     const translated = Math.abs(d[0]! - d[2]!) <= T && Math.abs(d[1]! - d[3]!) <= T;
-    // A sticky element stays put while what it sticks in scrolls: once something scrolled, its translation is not a shift.
-    if (translated && scrolled && b.sticky) continue;
+    // A sticky element stays put while what it sticks in scrolls: net of the scroll of its own ancestors, it moves by
+    // between 0 (it scrolled with them) and that scroll (it stayed stuck), on each axis. More than that, the other way,
+    // or with no scroll of its own ancestors (only an unrelated container scrolled) is a shift.
+    const ownX = (b.scroll ?? zero).x - (a.scroll ?? zero).x;
+    const ownY = (b.scroll ?? zero).y - (a.scroll ?? zero).y;
+    if (translated && b.sticky && d.every((v, i) => withinScroll(v, i % 2 === 0 ? ownX : ownY))) continue;
     if (translated && shown(pa) && shown(pb)) {
       const pd = delta(pa, pb);
       if (d.every((v, i) => Math.abs(v - pd[i]!) <= T)) continue;
@@ -1428,7 +1432,11 @@ export async function focusAsKeyboardUser(target: Locator, helper: string): Prom
  * - with an explicit `owner`, a ring drawn by the target's own `::before`/`::after` is not seen (only the target
  *   element's outline and box-shadow are compared);
  * - text that moves on focus without any element box changing (a text node reflowing inside an unchanged box) is not
- *   a layout shift for the helper.
+ *   a layout shift for the helper;
+ * - a sticky element that jumps on focus in the same direction as the scroll of its own ancestors (summed, the page
+ *   included), by less than that scroll, passes: it cannot be told from one that stuck part of the way;
+ * - what is inside the owner (its text, an icon) is never an obstacle: an icon in a button without padding, covered
+ *   by a line drawn 2px inside the edge, passes.
  */
 export async function expectFocusRingInside(target: Locator, { owner, allowOutset }: FocusRingInsideOptions = {}): Promise<void> {
   if (allowOutset !== undefined && !(allowOutset > 0 && allowOutset <= FOCUS_RING_MAX_OUTSET)) {
