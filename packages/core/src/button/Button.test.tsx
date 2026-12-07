@@ -490,4 +490,27 @@ describe('Button', () => {
     render(<Button variant="primary">Ok</Button>);
     expect(screen.getByRole('button')).toHaveClass('not-disabled:not-aria-disabled:active:bg-rop-primary-active');
   });
+
+  describe('a consumer focus class wins over the focus line', () => {
+    const consumer = 'focus-visible:outline-offset-[3px] focus-visible:[outline:3px_solid_#123456]';
+    const cases: Array<[string, ButtonVariant, string | undefined, string]> = [
+      ['ghost', 'ghost', undefined, rings.FOCUS_RING_CONTENT],
+      ['primary', 'primary', undefined, rings.FOCUS_RING_FILLED],
+      ['ghost, unavailable', 'ghost', 'Saving', rings.FOCUS_RING_INSET],
+      ['primary, unavailable', 'primary', 'Saving', rings.FOCUS_RING_INSET],
+    ];
+    it.each(cases)('%s', (_name, variant, reason, ring) => {
+      render(
+        <Button variant={variant} className={consumer} {...(reason ? { disabledReason: reason } : {})}>
+          Ok
+        </Button>,
+      );
+      const cls = screen.getByRole('button').className.split(/\s+/);
+      for (const c of consumer.split(' ')) expect(cls).toContain(c);
+      expect(cls).not.toContain('focus-visible:[outline:2px_solid_currentColor]');
+      for (const c of ring.split(' ').filter((x) => /outline-offset|\[outline:/.test(x) && x.startsWith('focus-visible:'))) {
+        expect(cls).not.toContain(c);
+      }
+    });
+  });
 });
