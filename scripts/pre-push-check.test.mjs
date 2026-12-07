@@ -220,7 +220,7 @@ describe('plan (--dry-run)', () => {
     ],
     [
       'CLAUDE.md with the test that names it (one run of that test)',
-      { 'CLAUDE.md': 'x', 'scripts/agent-rules.test.mjs': 'x' },
+      { 'CLAUDE.md': 'x', 'scripts/agent-rules.test.mjs': "const rules = ['CLAUDE.md', 'AGENTS.md'];\n" }, // still names CLAUDE.md
       [
         `${LINT} scripts/agent-rules.test.mjs (in .)`,
         'test scripts/agent-rules.test.mjs: npx vitest run --config vitest.config.mjs scripts/agent-rules.test.mjs (in .)',
@@ -322,12 +322,14 @@ describe('plan (--dry-run)', () => {
   test('work committed on the base after the branch point is not in the touched set', () => {
     const ctx = fixture({ 'packages/core/src/Button.tsx': 'x' });
     ctx.git('switch', '-q', 'main');
-    ctx.write('packages/pro/src/later.ts', 'x');
+    ctx.write('packages/pro/src/later.ts', 'x'); // added on main only
+    ctx.write('packages/core/src/old.ts', 'changed on main only');
     ctx.git('add', '-A');
     ctx.git('commit', '-q', '-m', 'later on main');
     ctx.git('switch', '-q', 'work');
     const out = runIn(ctx, ['--base', 'main', '--dry-run']);
-    expect(out.steps.join('\n')).not.toContain('pro');
+    expect(out.steps.join('\n')).not.toMatch(/later\.ts|old\.ts/);
+    expect(out.lines.some((l) => l.includes('deleted on the branch'))).toBe(false);
     expect(resultLine(out.stdout)).toBe('PRE-PUSH: DRY RUN (3 steps)');
   });
 
@@ -538,6 +540,7 @@ describe('helpers', () => {
     ['No test files found, exiting with code 0\n', 0],
     ['No affected test files found, exiting with code 0\n', 0],
     [' Test Files  0 passed (0)\n', 0],
+    [' Test Files  3 passed (3)\n Test Files  1 passed (1)\n', 1], // the last summary is the run's own
     ['', 0],
   ])('testFileCount(%j) is %i', (output, count) => {
     expect(testFileCount(output)).toBe(count);
