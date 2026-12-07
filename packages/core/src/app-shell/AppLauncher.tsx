@@ -152,7 +152,7 @@ const TILE = /* @__PURE__ */ (() =>
 // Hover and pressed feedback only on a tile that can be opened. Motion through the feedback tokens, off under
 // prefers-reduced-motion (`motion-safe:`).
 const TILE_ENABLED =
-  'cursor-pointer rop-hover:border-rop-primary rop-hover:bg-rop-surface-subtle active:border-rop-primary active:bg-rop-blue-50 ' +
+  'cursor-pointer rop-hover:border-rop-primary rop-hover:bg-rop-surface-subtle active:border-rop-primary active:bg-rop-primary-subtle-hover ' +
   'motion-safe:[transition-property:background-color,border-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)]';
 
