@@ -30,6 +30,41 @@ function probeFocused(page: Page): Promise<Probe | null> {
   });
 }
 
+/**
+ * Resolves once the scroller's `scrollTop` and the focused element's top are the same after two
+ * consecutive animation frames. WebKit scrolls an element focused from the keyboard into view in a task
+ * of its own after the focus change, not inside the key press, and animation frames can run before that
+ * task (up to three were logged): a read taken as soon as `keyboard.press` resolves, or inside an
+ * animation frame callback, can land before the scroll (#961). So each sample is taken in a task posted
+ * from the frame callback, which runs after the tasks queued before it. A focus left under the header
+ * for good is still under it here, and the one-shot probe that follows still fails.
+ */
+function focusSettled(scroller: Locator): Promise<void> {
+  return scroller.evaluate(
+    (el) =>
+      new Promise<void>((resolve) => {
+        let previous: string | null = null;
+        const sample = () => {
+          const now = `${el.scrollTop} ${document.activeElement?.getBoundingClientRect().top}`;
+          if (now === previous) resolve();
+          else {
+            previous = now;
+            requestAnimationFrame(afterFrame);
+          }
+        };
+        const afterFrame = () => {
+          const channel = new MessageChannel();
+          channel.port1.onmessage = () => {
+            channel.port1.close();
+            sample();
+          };
+          channel.port2.postMessage(null);
+        };
+        requestAnimationFrame(afterFrame);
+      }),
+  );
+}
+
 /** Label of the first row checkbox whose top is within one row of the header's bottom edge, or null. */
 function firstRowBoxLabel(scroller: Locator): Promise<string | null> {
   return scroller.evaluate((el) => {
@@ -70,6 +105,7 @@ for (const [name, story] of [
       await table.getByRole('checkbox', { name: start! }).focus();
       for (let i = 0; i < STEPS; i++) {
         await page.keyboard.press('Shift+Tab');
+        await focusSettled(scroller);
         const probe = await probeFocused(page);
         const where = `offset ${offset}px, step ${i + 1}`;
         expect(probe, `${where}: a row checkbox has the focus`).not.toBeNull();
