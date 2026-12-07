@@ -63,7 +63,7 @@ ticket with several signals gets every countermeasure, none replaces another.
    `.claude/agents/developer.md` (step 6, "Targeted mutations before hand-off").
 2. **A known defect class** → the ticket cites the existing checklist for that class (for example
    "Anchored floating elements", "Optical QA" or "WCAG check" in the `storybook-and-wcag-review`
-   skill, or the Absent-values rule of spec §1.13.1) and requires its coverage in the first round;
+   skill (`.claude/skills/storybook-and-wcag-review/SKILL.md`), or the Absent-values rule of spec §1.13.1) and requires its coverage in the first round;
    when the class has no checklist yet, the ticket lists the known items in its acceptance
    criteria.
 3. **An open design or product decision, or an ambiguous scope** → it is settled first, as a
@@ -72,7 +72,7 @@ ticket with several signals gets every countermeasure, none replaces another.
 4. **Delicate logic** (concurrency, signals and processes, file restore, focus and accessibility)
    → the "Technical notes" state that the review runs at the most capable tier from the first
    round. When the delicate logic is processes, signals, locks or state in scripts, the ticket also
-   gets a pre-mortem before development (`multi-agent-workflow` skill, "Pre-mortem").
+   gets a pre-mortem before development (`multi-agent-workflow` skill (`.claude/skills/multi-agent-workflow/SKILL.md`), "Pre-mortem").
 5. **Public legal or commercial text** (licence terms, terms of sale, privacy, pricing, claims
    about the product on the public site or in the published packages) → the ticket gets a
    pre-mortem before development (`multi-agent-workflow` skill, "Pre-mortem").

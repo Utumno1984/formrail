@@ -43,7 +43,7 @@ For every request, follow the pipeline without skipping steps:
 1. **planner** → creates the GitHub tickets (or returns questions: forward them to the
    maintainer and wait). For a ticket with the pre-mortem signals of `planner.md`, the
    adversarial-reviewer first lists on the ticket the ways it can break, and those points become
-   acceptance criteria before the developer starts (`multi-agent-workflow` skill, "Pre-mortem").
+   acceptance criteria before the developer starts (`multi-agent-workflow` skill (`.claude/skills/multi-agent-workflow/SKILL.md`), "Pre-mortem").
 2. For each ticket, in dependency order:
    1. **developer** → branch `feat/<N>-<slug>` (or `fix/<N>-<slug>`) and **a draft PR right
       away** (`Closes #<N>`), so CI runs on every push. Code and tests together: unit tests
@@ -137,8 +137,9 @@ not published, stay in Italian.
 ### `gh` commands
 
 `gh` is on the `PATH`: call it as `gh ...`, at the start of the command and on its own (no
-`PATH=...` prefix, no `cd ... && gh`). Otherwise the command does not match the `Bash(gh *)`
-permission in `.claude/settings.json` and stays blocked waiting for an approval.
+`PATH=...` prefix, no `cd ... && gh`). The permissions in `.claude/settings.json` are per
+subcommand (`Bash(gh <subcommand> *)`, for example `Bash(gh pr create *)`): a `PATH=...` prefix or
+`cd ... &&` makes the command miss them, and it stays blocked waiting for an approval.
 
 If `gh issue create`/`gh pr create` are blocked in a headless session (the auto-mode
 "self-approval" classifier, not a syntax or permission problem): write the content into a local

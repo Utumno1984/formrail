@@ -75,6 +75,24 @@ describe('maxTurns', () => {
   });
 });
 
+const PRESCRIBED = '`scripts/heavy.sh --class build scripts/check-verdict.sh`';
+/** The step of `developer.md` that prescribes the check: the one scope both the real and the negative test use. */
+const developerStep7 = (text) => between(text, '7. Run', '8. Before pushing');
+const PRESCRIBED_FRAGMENT = 'scripts/heavy.sh --class build scripts/check-verdict.sh';
+const FORBIDDEN = '`scripts/heavy.sh --class build npm run check`';
+/** The check of the queue rule: the prescribed command is present and the direct form only appears as forbidden. */
+const queueRuleProblems = (text) => {
+  const problems = [];
+  if (!text.includes(PRESCRIBED)) problems.push('missing the prescribed command');
+  for (let i = text.indexOf(FORBIDDEN); i !== -1; i = text.indexOf(FORBIDDEN, i + 1)) {
+    if (!/(?:^|[.!?]\s)Do not run\s$/.test(text.slice(0, i))) {
+      problems.push('the direct form is not forbidden');
+      break;
+    }
+  }
+  return problems;
+};
+
 describe('heavy steps go through scripts/heavy.sh', () => {
   test.each(['developer', 'tester', 'adversarial-reviewer'])('%s states the queue rule', (name) => {
     const text = agent(name);
@@ -85,8 +103,39 @@ describe('heavy steps go through scripts/heavy.sh', () => {
     expect(text).toContain('Every agent stops the servers and containers it started');
   });
 
-  test('the developer runs npm run check through the queue', () => {
-    expect(agent('developer')).toContain('`scripts/heavy.sh --class build npm run check`');
+  test('the developer runs the check through check-verdict.sh in the queue', () => {
+    const step7 = developerStep7(agent('developer'));
+    expect(step7).not.toBe('');
+    expect(queueRuleProblems(step7)).toEqual([]);
+  });
+
+  test('the queue check is scoped to step 7: a prescription in another section does not count', () => {
+    const text = agent('developer');
+    const without = text.replace(PRESCRIBED, '`scripts/heavy.sh --class build something-else`');
+    expect(without).not.toBe(text);
+    // Step 7 without its own prescription fails even though the file still prescribes the command in the section after step 9.
+    expect(without).toContain(PRESCRIBED_FRAGMENT);
+    expect(queueRuleProblems(developerStep7(without))).toContain('missing the prescribed command');
+  });
+
+  test.each([
+    ['only before step 7', `Intro ${PRESCRIBED}. 7. Run the checks. 8. Before pushing, reread. 9. Small commits. ## When a PR comes back done.`],
+    ['only in step 8', `Intro. 7. Run the checks. 8. Before pushing, run ${PRESCRIBED}. 9. Small commits. ## When a PR comes back done.`],
+    ['only in the section after step 9', `Intro. 7. Run the checks. 8. Before pushing, reread. 9. Small commits. ## When a PR comes back run ${PRESCRIBED}.`],
+  ])('the queue check is scoped to step 7: the prescription %s does not count', (_label, text) => {
+    expect(developerStep7(text)).not.toBe('');
+    expect(queueRuleProblems(developerStep7(text))).toContain('missing the prescribed command');
+  });
+
+  test.each([
+    ['the prescribing and the forbidding sentence', `Run ${PRESCRIBED} (it runs the check). Do not run ${FORBIDDEN} directly.`, []],
+    ['only the forbidding sentence', `Do not run ${FORBIDDEN} directly.`, ['missing the prescribed command']],
+    ['the form prescribed instead of forbidden', `Run ${PRESCRIBED}. Run ${FORBIDDEN} now.`, ['the direct form is not forbidden']],
+    ['a forbidding sentence that does not start with "Do not run"', `Run ${PRESCRIBED}. You may not run ${FORBIDDEN}.`, ['the direct form is not forbidden']],
+    ['"Do not run" in the middle of a sentence', `Run ${PRESCRIBED}. Then say Do not run ${FORBIDDEN}.`, ['the direct form is not forbidden']],
+    ['no mention at all', 'Run the checks.', ['missing the prescribed command']],
+  ])('queue rule check: %s', (_label, text, expected) => {
+    expect(queueRuleProblems(text)).toEqual(expected);
   });
 
   test('no agent definition points at a path outside the repository for the queue', () => {
@@ -97,7 +146,7 @@ describe('heavy steps go through scripts/heavy.sh', () => {
 });
 
 describe('the local verdict of npm run check (scripts/check-verdict.sh)', () => {
-  const skill = read(join(root, '.claude', 'skills', 'verify-and-merge.md'));
+  const skill = read(join(root, '.claude', 'skills', 'verify-and-merge', 'SKILL.md'));
   const claude = read(join(root, 'CLAUDE.md'));
   const texts = [
     ['developer', agent('developer')],
@@ -132,6 +181,13 @@ describe('CLAUDE.md', () => {
     expect(text).toContain('exit code 75 means the step did not run and is reported, never retried in a loop');
   });
 
+  test('the gh section cites the per-subcommand permissions, not Bash(gh *)', () => {
+    const section = text.slice(text.indexOf('### `gh` commands'), text.indexOf('If `gh issue create`'));
+    expect(section).not.toContain('`Bash(gh *)`');
+    expect(section).toContain('per subcommand (`Bash(gh <subcommand> *)`');
+    expect(section).toContain('a `PATH=...` prefix or `cd ... &&` makes the command miss them');
+  });
+
   test('no longer gives a fixed load of 8 as the limit for heavy steps', () => {
     expect(text).not.toMatch(/\b(below|above) 8\b/);
     expect(text).not.toContain('check `uptime`');
@@ -143,10 +199,11 @@ describe('CLAUDE.md', () => {
 });
 
 describe('rule files', () => {
-  const dirs = [join(root, '.claude', 'skills'), agentsDir];
-  const files = dirs.flatMap((dir) =>
-    existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => join(dir, f)) : [],
-  );
+  const skillFolders = existsSync(join(root, '.claude', 'skills')) ? readdirSync(join(root, '.claude', 'skills')) : [];
+  const files = [
+    ...skillFolders.map((name) => join(root, '.claude', 'skills', name, 'SKILL.md')).filter((f) => existsSync(f)),
+    ...(existsSync(agentsDir) ? readdirSync(agentsDir).filter((f) => f.endsWith('.md')).map((f) => join(agentsDir, f)) : []),
+  ];
 
   test('there are rule files to check', () => {
     expect(files.length).toBeGreaterThan(0);
@@ -178,7 +235,7 @@ describe('scripts', () => {
 
 describe('the second rejection by review for missing tests only (CLAUDE.md step 2.5)', () => {
   const claude = read(join(root, 'CLAUDE.md'));
-  const skill = read(join(root, '.claude', 'skills', 'multi-agent-workflow.md'));
+  const skill = read(join(root, '.claude', 'skills', 'multi-agent-workflow', 'SKILL.md'));
 
   // Every fragment is an essential part of the rule: removing any of them must make a test fail.
   test.each([
@@ -294,7 +351,7 @@ describe('the second rejection by review for missing tests only (CLAUDE.md step 
   });
 
   test('the verify-and-merge skill points to the exception for the merge', () => {
-    expect(read(join(root, '.claude', 'skills', 'verify-and-merge.md'))).toContain(
+    expect(read(join(root, '.claude', 'skills', 'verify-and-merge', 'SKILL.md'))).toContain(
       'A second adversarial-reviewer rejection made only of missing tests is merged without APPROVED only through the exception in `CLAUDE.md`, step 2.5, and its PR comment.',
     );
   });
@@ -384,7 +441,7 @@ describe('impact inventory and coupled files (#885)', () => {
 });
 
 describe('anchored floating elements checklist (#886)', () => {
-  const skill = read(join(root, '.claude', 'skills', 'storybook-and-wcag-review.md'));
+  const skill = read(join(root, '.claude', 'skills', 'storybook-and-wcag-review', 'SKILL.md'));
   const section = skill.slice(skill.indexOf('## Anchored floating elements'), skill.indexOf('## Tests and QA'));
 
   test('the skill has the checklist section, closed and required in the first round', () => {
@@ -537,7 +594,7 @@ describe('targeted mutations before hand-off (#899)', () => {
 // #941: ticket size, risk signals, scope growth, fresh agent instead of a resume, review tier by risk, quality
 // measures, waits through the completion notification, image batches, context of the session that runs the pipeline.
 const skillsDir = join(root, '.claude', 'skills');
-const workflowSkill = () => read(join(skillsDir, 'multi-agent-workflow.md'));
+const workflowSkill = () => read(join(skillsDir, 'multi-agent-workflow', 'SKILL.md'));
 /** The text from `from` up to the next `to` after it; empty when either is missing, so every fragment test fails. */
 const between = (text, from, to) => {
   const start = text.indexOf(from);
@@ -603,7 +660,7 @@ describe('ticket size and risk signals in planner.md (#941)', () => {
     'a ticket with several signals gets every countermeasure, none replaces another.',
     '1. **Logic, a CI gate script or an engine** (`docs/planning/design-system-spec.md` §1.13.2) → an acceptance criterion requires the pre-hand-off mutation round defined in `.claude/agents/developer.md` (step 6, "Targeted mutations before hand-off").',
     '2. **A known defect class** → the ticket cites the existing checklist for that class',
-    '(for example "Anchored floating elements", "Optical QA" or "WCAG check" in the `storybook-and-wcag-review` skill, or the Absent-values rule of spec §1.13.1)',
+    '(for example "Anchored floating elements", "Optical QA" or "WCAG check" in the `storybook-and-wcag-review` skill (`.claude/skills/storybook-and-wcag-review/SKILL.md`), or the Absent-values rule of spec §1.13.1)',
     'and requires its coverage in the first round; when the class has no checklist yet, the ticket lists the known items in its acceptance criteria.',
     '3. **An open design or product decision, or an ambiguous scope** → it is settled first, as a question to the maintainer (step 3) or as a separate ticket;',
     'the implementation ticket starts only once the decision is taken.',
@@ -625,7 +682,7 @@ describe('ticket size and risk signals in planner.md (#941)', () => {
   test.each(['Anchored floating elements', 'Optical QA', 'WCAG check'])(
     'the checklist "%s" cited by signal 2 exists in the storybook-and-wcag-review skill',
     (heading) => {
-      expect(read(join(skillsDir, 'storybook-and-wcag-review.md'))).toContain(`## ${heading}`);
+      expect(read(join(skillsDir, 'storybook-and-wcag-review', 'SKILL.md'))).toContain(`## ${heading}`);
     },
   );
 
@@ -689,7 +746,7 @@ describe('fresh agent instead of a resume (#941)', () => {
 
   test('verify-and-merge.md: the resume of a headless session that exited early counts toward the same limit', () => {
     const five = between(
-      read(join(skillsDir, 'verify-and-merge.md')),
+      read(join(skillsDir, 'verify-and-merge', 'SKILL.md')),
       '## 5. Check that the adversarial reviewer was REALLY invoked',
       '## 6.',
     );
@@ -806,18 +863,18 @@ describe('review tier by risk (#941)', () => {
 
   test('the "Model:" paragraph of adversarial-reviewer.md speaks of tiers and points to "Review tier by risk"', () => {
     expect(agent('adversarial-reviewer')).toContain(
-      'Model: whoever invokes you chooses your tier by risk, as listed in "Review tier by risk" in the `multi-agent-workflow` skill (the most capable tier unless that list allows the standard tier for the diff); if you do not know which tier you are running on, act with the same rigour anyway.',
+      'Model: whoever invokes you chooses your tier by risk, as listed in "Review tier by risk" in the `multi-agent-workflow` skill (`.claude/skills/multi-agent-workflow/SKILL.md`) (the most capable tier unless that list allows the standard tier for the diff); if you do not know which tier you are running on, act with the same rigour anyway.',
     );
   });
 
   test('verify-and-merge.md §5 speaks of tiers and points to "Review tier by risk"', () => {
     const five = between(
-      read(join(skillsDir, 'verify-and-merge.md')),
+      read(join(skillsDir, 'verify-and-merge', 'SKILL.md')),
       '## 5. Check that the adversarial reviewer was REALLY invoked',
       '## 6.',
     );
     expect(five).toContain(
-      '`adversarial-reviewer` subagent was really launched through the Agent tool at the tier that "Review tier by risk" in the `multi-agent-workflow` skill requires for the diff',
+      '`adversarial-reviewer` subagent was really launched through the Agent tool at the tier that "Review tier by risk" in the `multi-agent-workflow` skill (`.claude/skills/multi-agent-workflow/SKILL.md`) requires for the diff',
     );
     expect(five).toContain('a manual review of the diff done by the session itself, at any tier, is not a review round');
   });
@@ -895,7 +952,7 @@ describe('model identifiers live only in the tier map of CLAUDE.md (#941)', () =
     .map((f) => join(agentsDir, f));
 
   test('there are skills and agent definitions to check', () => {
-    expect(skillFiles).toContain(join(skillsDir, 'multi-agent-workflow.md'));
+    expect(skillFiles).toContain(join(skillsDir, 'multi-agent-workflow', 'SKILL.md'));
     expect(agentFiles).toEqual(
       expect.arrayContaining(['planner', 'developer', 'tester', 'adversarial-reviewer'].map((n) => join(agentsDir, `${n}.md`))),
     );
@@ -1137,7 +1194,7 @@ describe('pre-mortem', () => {
       '4. **Delicate logic** (concurrency, signals and processes, file restore, focus and accessibility) → the "Technical notes" state that the review runs at the most capable tier from the first round.',
     );
     expect(signals).toContain(
-      'When the delicate logic is processes, signals, locks or state in scripts, the ticket also gets a pre-mortem before development (`multi-agent-workflow` skill, "Pre-mortem").',
+      'When the delicate logic is processes, signals, locks or state in scripts, the ticket also gets a pre-mortem before development (`multi-agent-workflow` skill (`.claude/skills/multi-agent-workflow/SKILL.md`), "Pre-mortem").',
     );
   });
 
@@ -1182,7 +1239,7 @@ describe('pre-mortem', () => {
 
   test('CLAUDE.md step 1 points to the pre-mortem', () => {
     expect(between(read(join(root, 'CLAUDE.md')), '1. **planner**', '2. For each ticket, in dependency order:')).toContain(
-      'For a ticket with the pre-mortem signals of `planner.md`, the adversarial-reviewer first lists on the ticket the ways it can break, and those points become acceptance criteria before the developer starts (`multi-agent-workflow` skill, "Pre-mortem").',
+      'For a ticket with the pre-mortem signals of `planner.md`, the adversarial-reviewer first lists on the ticket the ways it can break, and those points become acceptance criteria before the developer starts (`multi-agent-workflow` skill (`.claude/skills/multi-agent-workflow/SKILL.md`), "Pre-mortem").',
     );
   });
 });
@@ -1209,7 +1266,7 @@ describe('unstable tests and review notes', () => {
     'each with its pull request, file and line, and a mark when the note points to a possible real defect.',
     'The follow-up of non-blocking points in `CLAUDE.md` step 2.5 is an entry in that collector ticket.',
     'An entry marked as a possible real defect is checked by the coordinating session when the pull request is merged; when the defect is confirmed, the entry leaves the collector ticket and gets its own ticket.',
-    '`planner.md` (Rules) and `verify-and-merge.md` §6 point to this section.',
+    '`planner.md` (Rules) and `.claude/skills/verify-and-merge/SKILL.md` §6 point to this section.',
   ])('the skill states the collector-ticket rule: %s', (fragment) => {
     expect(section).toContain(fragment);
   });
@@ -1218,7 +1275,7 @@ describe('unstable tests and review notes', () => {
     expect(between(agent('planner'), '## Rules', 'Return to the coordinating session')).toContain(
       '"Unstable tests and review notes" section of the `multi-agent-workflow` skill',
     );
-    expect(between(read(join(skillsDir, 'verify-and-merge.md')), '## 6. Verification comment and merge', '```bash')).toContain(
+    expect(between(read(join(skillsDir, 'verify-and-merge', 'SKILL.md')), '## 6. Verification comment and merge', '```bash')).toContain(
       '(`multi-agent-workflow` skill, "Unstable tests and review notes"), never to individual tickets.',
     );
   });
@@ -1294,5 +1351,146 @@ describe('size bands and test gaps', () => {
 
   test('the subsection has no percentage figure', () => {
     expect(section).not.toMatch(/\d+(\.\d+)?\s*%/);
+  });
+});
+
+// ---- skill layout, first citations and permissions (pipeline tooling) ----
+
+const SKILL_NAMES = [
+  'dnd-virtual-table',
+  'hook-and-floorplan-architecture',
+  'multi-agent-workflow',
+  'storybook-and-wcag-review',
+  'test-harness-spec',
+  'verify-and-merge',
+];
+const DESCRIPTION_CAP = 1536;
+
+/**
+ * The layout check: entries are `{ path, content }` with the path relative to `.claude/skills/`. Returns the problems.
+ * Every entry must be `<folder>/SKILL.md`, opening on line 1 with `---`, with `name` equal to the folder and a
+ * `description` of at most DESCRIPTION_CAP characters.
+ */
+const skillLayoutProblems = (entries) => {
+  const problems = [];
+  for (const { path, content } of entries) {
+    const parts = path.split('/');
+    if (parts.length !== 2 || parts[1] !== 'SKILL.md') {
+      problems.push(`${path}: not <name>/SKILL.md`);
+      continue;
+    }
+    const lines = content.split('\n');
+    if (lines[0] !== '---') {
+      problems.push(`${path}: frontmatter not on line 1`);
+      continue;
+    }
+    const end = lines.indexOf('---', 1);
+    if (end === -1) {
+      problems.push(`${path}: frontmatter not closed`);
+      continue;
+    }
+    const field = (key) => lines.slice(1, end).find((l) => l.startsWith(`${key}:`))?.slice(key.length + 1).trim();
+    if (field('name') !== parts[0]) problems.push(`${path}: name differs from the folder`);
+    const description = field('description');
+    if (!description) problems.push(`${path}: description missing`);
+    else if (description.length > DESCRIPTION_CAP) problems.push(`${path}: description too long`);
+  }
+  return problems;
+};
+
+const skillEntry = (folder, { name = folder, description = 'A skill.', lead = '' } = {}) => ({
+  path: `${folder}/SKILL.md`,
+  content: `${lead}---\nname: ${name}\ndescription: ${description}\n---\n\n# Body\n`,
+});
+
+describe('skill layout', () => {
+  const listSkillFiles = (dir, prefix = '') =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory()
+        ? listSkillFiles(join(dir, entry.name), `${prefix}${entry.name}/`)
+        : [{ path: `${prefix}${entry.name}`, content: readFileSync(join(dir, entry.name), 'utf8') }],
+    );
+
+  test('every skill is a folder with a SKILL.md whose frontmatter names it', () => {
+    const entries = listSkillFiles(join(root, '.claude', 'skills'));
+    expect(entries.map((e) => e.path).sort()).toEqual(SKILL_NAMES.map((n) => `${n}/SKILL.md`));
+    expect(skillLayoutProblems(entries)).toEqual([]);
+  });
+
+  test.each([
+    ['a valid folder', [skillEntry('x')], 0],
+    ['a flat .claude/skills/x.md', [{ path: 'x.md', content: skillEntry('x').content }], 1],
+    ['a SKILL.md without frontmatter', [{ path: 'x/SKILL.md', content: '# Body\n' }], 1],
+    ['frontmatter not on line 1', [skillEntry('x', { lead: '\n' })], 1],
+    ['name different from the folder', [skillEntry('x', { name: 'y' })], 1],
+    ['description missing', [{ path: 'x/SKILL.md', content: '---\nname: x\n---\n' }], 1],
+    ['frontmatter not closed', [{ path: 'x/SKILL.md', content: '---\nname: x\ndescription: d\n' }], 1],
+    ['description empty', [{ path: 'x/SKILL.md', content: '---\nname: x\ndescription:\n---\n' }], 1],
+    ['description made only of spaces', [{ path: 'x/SKILL.md', content: '---\nname: x\ndescription:    \n---\n' }], 1],
+    ['description over the cap', [skillEntry('x', { description: 'a'.repeat(DESCRIPTION_CAP + 1) })], 1],
+    ['description exactly at the cap', [skillEntry('x', { description: 'a'.repeat(DESCRIPTION_CAP) })], 0],
+    ['a folder with a file not named SKILL.md', [{ path: 'x/readme.md', content: skillEntry('x').content }], 1],
+    ['a nested folder', [{ path: 'x/y/SKILL.md', content: skillEntry('x').content }], 1],
+  ])('skill layout check: %s', (_label, entries, count) => {
+    expect(skillLayoutProblems(entries)).toHaveLength(count);
+  });
+});
+
+/** The first citation of each skill (``the `<name>` skill``) in the text must carry its path in parentheses. */
+const citationProblems = (text, names = SKILL_NAMES) => {
+  const problems = [];
+  for (const name of names) {
+    const match = new RegExp(`\`${name}\`\\s+skill\\b`).exec(text);
+    if (!match) continue;
+    const after = text.slice(match.index + match[0].length);
+    const path = `.claude/skills/${name}/SKILL.md`;
+    if (!after.startsWith(` (\`${path}\`)`)) problems.push(`${name}: first citation without its path`);
+    if (!existsSync(join(root, path))) problems.push(`${name}: cited path does not exist`);
+  }
+  return problems;
+};
+
+describe('skill citations', () => {
+  const ruleFiles = [
+    'CLAUDE.md',
+    ...readdirSync(agentsDir).filter((f) => f.endsWith('.md')).map((f) => `.claude/agents/${f}`),
+    ...SKILL_NAMES.map((n) => `.claude/skills/${n}/SKILL.md`),
+  ];
+
+  test('the rule files include CLAUDE.md and the six SKILL.md', () => {
+    expect(ruleFiles).toContain('CLAUDE.md');
+    expect(SKILL_NAMES).toHaveLength(6);
+    for (const n of SKILL_NAMES) expect(ruleFiles).toContain(`.claude/skills/${n}/SKILL.md`);
+  });
+
+  test.each(ruleFiles)('%s cites each skill with its path at its first mention', (file) => {
+    expect(citationProblems(readFileSync(join(root, file), 'utf8'))).toEqual([]);
+  });
+
+  const withPath = '`multi-agent-workflow` skill (`.claude/skills/multi-agent-workflow/SKILL.md`)';
+  test.each([
+    ['the first citation carries the path', `See the ${withPath}.`, 0],
+    ['the first citation has no path', 'See the `multi-agent-workflow` skill.', 1],
+    ['the first citation wraps across lines', 'See the `multi-agent-workflow`\nskill (`.claude/skills/multi-agent-workflow/SKILL.md`).', 0],
+    ['a later citation keeps the short form', `See the ${withPath}, and the \`multi-agent-workflow\` skill again.`, 0],
+    ['only a later citation has the path', `See the \`multi-agent-workflow\` skill, then the ${withPath}.`, 1],
+    ['no citation at all', 'Nothing here.', 0],
+  ])('citation check: %s', (_label, text, count) => {
+    expect(citationProblems(text)).toHaveLength(count);
+  });
+
+  test('a cited skill whose file is missing is reported', () => {
+    expect(citationProblems('See the `ghost` skill (`.claude/skills/ghost/SKILL.md`).', ['ghost'])).toEqual([
+      'ghost: cited path does not exist',
+    ]);
+  });
+});
+
+describe('.claude/settings.json', () => {
+  const settings = JSON.parse(readFileSync(join(root, '.claude', 'settings.json'), 'utf8'));
+
+  test('does not allow the commands the rules forbid', () => {
+    expect(settings.permissions.allow).not.toContain('Bash(npm run check)');
+    expect(settings.permissions.allow).not.toContain('Bash(npm run test:e2e)');
   });
 });
