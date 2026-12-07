@@ -66,6 +66,13 @@ describe('theme token manifest', () => {
         '--color-rop-a is declared more than once in tokens.css',
       ]);
     }
+    // Declared first in the reference block, then in @theme static: the static value is the default.
+    const parsed = parseThemeTokens('@theme reference { --color-rop-a: var(--color-rop-c); } @theme static { --color-rop-c: #333; --color-rop-a: #111; }');
+    expect(parsed.tokens.find((token) => token.cssVar === '--color-rop-a')?.default).toBe('#111');
+    expect(parsed.duplicates).toEqual(['--color-rop-a']);
+    // Neither declaration in @theme: the first one is kept, a later override never replaces it.
+    const outside = parseThemeTokens(':root { --color-rop-a: #222; } .dark { --color-rop-a: #333; } @theme reference { --color-rop-b: #444; }');
+    expect(outside.tokens.find((token) => token.cssVar === '--color-rop-a')?.default).toBe('#222');
   });
 
   it('a malformed @theme reference block fails loudly', () => {
@@ -160,8 +167,14 @@ describe('theme token manifest', () => {
         ],
       },
       {
-        name: 'a primary colour constrained only by an ordering passes',
-        tiers: { ...BASE_TIERS, 'color.surface': { tier: 'primary', type: 'color', constraints: [{ kind: 'order', relation: 'lighter-than', than: 'color.text' }] } },
+        name: 'primary colours constrained only by an ordering pass (subject and target)',
+        tiers: { ...BASE_TIERS, 'color.text': { tier: 'primary', type: 'color', constraints: [{ kind: 'order', relation: 'lighter-than', than: 'color.surface' }] } },
+        expected: [],
+      },
+      {
+        name: 'a var() that is not a theme token is not a missing reference',
+        css: declare(BASE_CSS, '--text-rop-b: calc(var(--rop-modal-from-scale, 1) * var(--radix-x, 1rem));'),
+        tiers: { ...BASE_TIERS, 'text.b': { tier: 'advanced', type: 'length' } },
         expected: [],
       },
       {
