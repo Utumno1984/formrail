@@ -149,8 +149,10 @@ waited inside the run: the `scripts/heavy.sh` queue, `scripts/check-verdict.sh`,
 agent tool moves a foreground command to the background when the timeout of its call expires (120
 seconds by default), and in any case after 180 seconds, so a wait is cut into slices that end with
 a margin under both:
-- start it as `( <cmd>; echo "exit=$?" ) > <log> 2>&1 & echo $! > <pidfile>` and read the exit code
-  from the `exit=` line of the log, because the wait below returns 0 whatever the step's exit code;
+- start it as `( <cmd>; echo "exit=$?" ) > <log> 2>&1 & echo $! > <pidfile>`, with `<log>` and
+  `<pidfile>` outside the worktree (for example in the session scratchpad), so they stay out of
+  `git status` and of a `git add`, and read the exit code from the `exit=` line of the log, because
+  the wait below returns 0 whatever the step's exit code;
 - wait for it in slices of `timeout 150 tail --pid=<pid> -f /dev/null`, each slice in its own tool
   call with the call timeout set to 170000 ms (the default 120 seconds is shorter than the slice):
   exit 124 means it is still running (wait again), exit 0 means it ended (read the `exit=` line of
@@ -160,13 +162,27 @@ If the tool answers "moved to the background", the run does not end its turn: it
 slices on the PID. A step that ended between two slices makes the next slice return 0 at once.
 
 A step started in the foreground that the tool moves to the background is not started again, and
-it has no recorded PID. Find its PID with `ps -eo pid,args` and a pattern anchored at the start of
-the step's own arguments, with one character in brackets, for example
-`ps -eo pid,args | grep -E '^ *[0-9]+ [b]ash -c sleep 130'`: the brackets keep the search from
-matching itself, and the anchor keeps it from matching the shell that started the step, whose
-arguments contain the same text further along. The pattern must match exactly one line. Then wait
-on that PID with the same slices, and read the output from the file the tool named. Never
-`pkill -f` or `pgrep -f` with a pattern that also matches the calling shell.
+it has no recorded PID. Find its PID with `ps -eo pid,args`, in three steps:
+1. Look at how `ps` shows the step: `ps -eo pid,args | grep -F '<script name>' | cut -c1-150`. `ps`
+   shows a script started through its shebang by its interpreter, `bash scripts/heavy.sh --class
+   build ...`, not as it was typed (`scripts/heavy.sh --class build ...`). The lines that start
+   with `grep` (or `ugrep`) or with `/bin/bash -c` are the search itself and the shells that started
+   a command: never wait on them.
+2. Write a pattern anchored at the start of the step's arguments as `ps` shows them, with one
+   character in brackets, and keep only the lines whose `readlink /proc/<pid>/cwd` is the real path
+   of the run's own worktree: other agents run the same step from their own worktrees. For
+   example, for `scripts/heavy.sh --class build scripts/check-verdict.sh`:
+   ```sh
+   w=$(cd <worktree> && pwd -P); ps -eo pid,args | grep -E '^ *[0-9]+ [b]ash scripts/heavy\.sh ' | while read -r pid args; do [ "$(readlink /proc/$pid/cwd)" = "$w" ] && echo "$pid $args"; done
+   ```
+   The brackets keep the search from matching itself, and the anchor keeps it from matching the
+   shell that started the step, whose arguments contain the same text further along.
+3. Act on the lines printed. One line: wait on that PID with the same slices, then read the output
+   from the file the tool named. Zero lines: the step has ended; read the output from the file the
+   tool named. More than one line: the step was started more than once in the run's own worktree;
+   wait on each PID in turn, then read every file the tool named.
+
+Never `pkill -f` or `pgrep -f` with a pattern that also matches the calling shell.
 
 When an agent report says a step is still running, or the report is missing, the report is
 incomplete: the session checks the step itself, then continues the work with the rules of "Fresh

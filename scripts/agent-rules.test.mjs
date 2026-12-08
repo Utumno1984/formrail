@@ -1,8 +1,9 @@
 // The agent definitions in .claude/agents/ encode workflow rules (worktrees, scope, CI watching, turns, the
 // heavy-step queue). This test greps each file for each rule so that a rule cannot silently disappear.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 
@@ -1062,31 +1063,117 @@ describe('one report, bounded waits and a push at every stage (#971)', () => {
   test('a step moved to the background with no recorded PID: find the PID with ps, then wait in slices', () => {
     const section = waitSection();
     expect(section).toContain('A step started in the foreground that the tool moves to the background is not started again, and it has no recorded PID.');
-    expect(section).toContain(
-      'Find its PID with `ps -eo pid,args` and a pattern anchored at the start of the step\'s own arguments, with one character in brackets,',
-    );
-    expect(section).toContain('the brackets keep the search from matching itself, and the anchor keeps it from matching the shell that started the step,');
-    expect(section).toContain('The pattern must match exactly one line. Then wait on that PID with the same slices,');
+    expect(section).toContain('Find its PID with `ps -eo pid,args`, in three steps:');
     expect(section).toContain('Never `pkill -f` or `pgrep -f` with a pattern that also matches the calling shell.');
-    expect(section).not.toContain('on the background task the tool reports');
+    for (const gone of ['on the background task the tool reports', 'The pattern must match exactly one line.', "the step's own arguments, with one"]) {
+      expect(section).not.toContain(gone);
+    }
   });
 
-  test('the example ps pattern picks the step, not the search or the shell that started it', () => {
-    const example = waitSection().match(/`ps -eo pid,args \| grep -E '([^']+)'`/)?.[1];
-    expect(example).toBe('^ *[0-9]+ [b]ash -c sleep 130');
+  test('the fallback says ps shows a script by its interpreter, and to look before writing the pattern', () => {
+    const section = waitSection();
+    expect(section).toContain("1. Look at how `ps` shows the step: `ps -eo pid,args | grep -F '<script name>' | cut -c1-150`.");
+    expect(section).toContain(
+      '`ps` shows a script started through its shebang by its interpreter, `bash scripts/heavy.sh --class build ...`, not as it was typed (`scripts/heavy.sh --class build ...`).',
+    );
+    expect(section).toContain(
+      'The lines that start with `grep` (or `ugrep`) or with `/bin/bash -c` are the search itself and the shells that started a command: never wait on them.',
+    );
+  });
+
+  test('the fallback keeps only the line whose cwd is the run own worktree', () => {
+    const section = waitSection();
+    expect(section).toContain(
+      "2. Write a pattern anchored at the start of the step's arguments as `ps` shows them, with one character in brackets,",
+    );
+    expect(section).toContain(
+      "and keep only the lines whose `readlink /proc/<pid>/cwd` is the real path of the run's own worktree: other agents run the same step from their own worktrees.",
+    );
+    expect(section).toContain('The brackets keep the search from matching itself, and the anchor keeps it from matching the shell that started the step,');
+  });
+
+  test('the fallback says what to do with one, zero and several lines, and where the output is', () => {
+    const section = waitSection();
+    expect(section).toContain('3. Act on the lines printed.');
+    expect(section).toContain('One line: wait on that PID with the same slices, then read the output from the file the tool named.');
+    expect(section).toContain('Zero lines: the step has ended; read the output from the file the tool named.');
+    expect(section).toContain(
+      "More than one line: the step was started more than once in the run's own worktree; wait on each PID in turn, then read every file the tool named.",
+    );
+  });
+
+  test('the background form keeps its log and pidfile outside the worktree', () => {
+    expect(waitSection()).toContain(
+      '`( <cmd>; echo "exit=$?" ) > <log> 2>&1 & echo $! > <pidfile>`, with `<log>` and `<pidfile>` outside the worktree (for example in the session scratchpad), so they stay out of `git status` and of a `git add`,',
+    );
+  });
+
+  const psExample = () => waitSection().match(/```sh (w=\$\(cd <worktree> && pwd -P\); .*?; done) ```/)?.[1];
+
+  test('the example ps pattern picks the step as ps shows it, not the search or the shell that started it', () => {
+    const example = psExample();
+    expect(example).toBeDefined();
+    const pattern = example.match(/grep -E '([^']+)'/)?.[1];
+    expect(pattern).toBe('^ *[0-9]+ [b]ash scripts/heavy\\.sh ');
     const cases = [
-      ['4173493 bash -c sleep 130; exit 3', true],
-      ['  73493 bash -c sleep 130; exit 3', true],
-      [`4173490 /bin/bash -c source snapshot.sh && eval 'bash -c sleep 130; exit 3'`, false],
-      [`4173500 grep -E ^ *[0-9]+ [b]ash -c sleep 130`, false],
-      [`4173501 /bin/bash -c ps -eo pid,args | grep -E '^ *[0-9]+ [b]ash -c sleep 130'`, false],
-      ['4173502 bash -c sleep 13', false],
+      ['4173493 bash scripts/heavy.sh --class build scripts/check-verdict.sh', true],
+      ['  73493 bash scripts/heavy.sh --class build scripts/check-verdict.sh', true],
+      [`4173490 /bin/bash -c source snapshot.sh && eval 'cd /w && scripts/heavy.sh --class build scripts/check-verdict.sh'`, false],
+      [`4173500 grep -E ^ *[0-9]+ [b]ash scripts/heavy\\.sh `, false],
+      [`4173501 /bin/bash -c w=$(cd /w && pwd -P); ps -eo pid,args | grep -E '^ *[0-9]+ [b]ash scripts/heavy\\.sh '`, false],
+      ['4173502 scripts/heavy.sh --class build scripts/check-verdict.sh', false],
+      ['4173503 bash scripts/heavy.shx --class build', false],
     ];
     for (const [line, expected] of cases) {
-      const run = spawnSync('grep', ['-Eq', example], { input: `${line}\n` });
+      const run = spawnSync('grep', ['-Eq', pattern], { input: `${line}\n` });
       expect([line, run.status === 0]).toEqual([line, expected]);
     }
   });
+
+  test.runIf(process.platform === 'linux')(
+    'the example command, run live with the same step in two worktrees, prints only the own one, then nothing once it ended',
+    async () => {
+      const example = psExample();
+      expect(example).toBeDefined();
+      const typed = ['--class', 'build', 'scripts/check-verdict.sh'];
+      const dirs = [mkdtempSync(join(tmpdir(), 'wait-own-')), mkdtempSync(join(tmpdir(), 'wait-other-'))];
+      const children = [];
+      try {
+        for (const dir of dirs) {
+          mkdirSync(join(dir, 'scripts'));
+          writeFileSync(join(dir, 'scripts', 'heavy.sh'), '#!/usr/bin/env bash\nsleep 60\n:\n', { mode: 0o755 });
+          children.push(spawn('scripts/heavy.sh', typed, { cwd: dir, detached: true, stdio: 'ignore' }));
+        }
+        const cmdline = (pid) => {
+          try {
+            return readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean).join(' ');
+          } catch {
+            return '';
+          }
+        };
+        const shown = `bash scripts/heavy.sh ${typed.join(' ')}`;
+        for (let i = 0; i < 100 && !children.every((child) => cmdline(child.pid) === shown); i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        // ps shows the script by its interpreter, not as typed.
+        expect(children.map((child) => cmdline(child.pid))).toEqual([shown, shown]);
+        const run = () => spawnSync('bash', ['-c', example.replace('<worktree>', dirs[0])], { encoding: 'utf8' }).stdout;
+        expect(run()).toBe(`${children[0].pid} ${shown}\n`);
+        for (const child of children) process.kill(-child.pid, 'SIGKILL');
+        await Promise.all(children.map((child) => (child.exitCode !== null || child.signalCode !== null ? null : new Promise((resolve) => child.once('exit', resolve)))));
+        expect(run()).toBe('');
+      } finally {
+        for (const child of children) {
+          try {
+            process.kill(-child.pid, 'SIGKILL');
+          } catch {
+            // already gone
+          }
+        }
+        for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   test('the run delivers one report and the interactive/headless distinction does not apply', () => {
     const section = waitSection();
