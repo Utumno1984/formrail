@@ -25,6 +25,9 @@ function tree(files) {
   }
   return root;
 }
+// A spawned Node loads TypeScript and, for the repository runs, scans the whole of packages/pro/src: on a loaded machine
+// that exceeds Vitest's 5-second default (seen at a load of 13), so these tests carry their own budget.
+const SPAWN_TIMEOUT = 60_000;
 const node = (args, cwd) => spawnSync(process.execPath, args, { cwd, encoding: 'utf8' });
 const base = { name: 'test-guard', roots: ['src'], rules: ['color-literal'], allowlistPath: 'tools/test.allowlist.json' };
 
@@ -49,15 +52,17 @@ describe('the Pro configuration', () => {
     const code = `import { PRO_STYLE_GUARD } from ${JSON.stringify(pathToFileURL(PRO_GUARD).href)}; PRO_STYLE_GUARD.main(process.argv[1]);`;
     const run = node(['--input-type=module', '-e', code, join(FIXTURES, 'pro')], tmpdir());
     expect({ code: run.status, stdout: run.stdout, stderr: run.stderr.split('\n') }).toEqual(expected);
-  });
+  }, SPAWN_TIMEOUT);
 
   it('the CLI resolves the repository from its own path, not from the working directory', () => {
     const run = node([PRO_GUARD], tmpdir());
     expect({ code: run.status, stdout: run.stdout, stderr: run.stderr }).toEqual({ code: 0, stdout: 'pro-style-guard: ok\n', stderr: '' });
-    // The same for the exported runGuard() with no argument.
+  }, SPAWN_TIMEOUT);
+
+  it('runGuard() with no argument resolves the repository from its own path, not from the working directory', () => {
     const code = `import { runGuard } from ${JSON.stringify(pathToFileURL(PRO_GUARD).href)}; console.log(JSON.stringify(runGuard()));`;
     expect(node(['--input-type=module', '-e', code], tmpdir()).stdout).toBe('[]\n');
-  });
+  }, SPAWN_TIMEOUT);
 
   it('keeps its own rule list, scope and paths', () => {
     expect([...PRO_STYLE_GUARD.config.rules]).toEqual(RULE_IDS);
