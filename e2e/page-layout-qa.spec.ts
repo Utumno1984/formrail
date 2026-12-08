@@ -27,6 +27,7 @@ for (const width of [375, 1280]) {
       expect(geometry.count).toBe(2);
       expect(Math.abs(geometry.bodyTop - (geometry.titleBottom + 12))).toBeLessThanOrEqual(1);
       expect(geometry.gap).toBeCloseTo(12, 0);
+      expect(geometry.rootFontSize).toBe(14);
       expect(geometry.padding).toBe('0px');
       expect(geometry.border).toBe('0px');
       await expectNoHorizontalOverflow(page.locator('body'));
@@ -55,7 +56,8 @@ for (const width of [375, 1280]) {
       await page.goto('/iframe.html?viewMode=docs&id=floorplans-page-layout--docs');
       await expect(page.getByRole('heading', { name: 'Page Layout', level: 1 })).toBeVisible();
       await expect(page.locator('#storybook-docs table').first()).toBeVisible();
-      await expectNoA11yViolations(page);
+      // The Controls table is Storybook's own widget: its boolean toggles (the `with*` demo args) are not part of the page.
+      await expectNoA11yViolations(page, { exclude: 'label[aria-label^="with"]' });
     });
   });
 }
