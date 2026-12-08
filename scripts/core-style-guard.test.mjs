@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { CORE_STYLE_GUARD, cli } from './core-style-guard.mjs';
 import { declaredTokens } from './style-guard/engine.mjs';
@@ -51,7 +51,7 @@ describe('core style guard: rules', () => {
     ['unknown-token', "const c = 'bg-[var(--color-rop-nope)]';"],
     [ALPHA, "const c = 'bg-rop-info/10';"],
     ['palette-scale', "const c = 'bg-rop-blue-50';"],
-    ['system-color', '.a { color: GrayText; }'],
+    ['system-color', "const c = 'hover:bg-[Highlight]';"],
     [null, "const c = 'p-[13px] outline-none';"],
     [null, '.a { outline: 2px solid; }'],
   ])('negative proofs, one row per rule: %s', (rule, line) => {
@@ -90,7 +90,7 @@ describe('core style guard: scope', () => {
   it('the scope is the shipped core sources only', () => {
     const v = "export const c = 'bg-rop-info/10';\n";
     const skipped = ['a/A.stories.tsx', 'a/A.test.tsx', 'a/A.ssr.test.tsx', 'a/A.test.ts', 'a/A.example.tsx', 'a/A.test-kit.ts', 'a/A.stories-data.ts', 'a/types.d.ts', 'showcase/S.tsx', 'internal/demo-data/D.ts', 'test/T.tsx', 'node_modules/x/N.ts'];
-    const shipped = [F, `${SRC}/a/A.css`, `${SRC}/a/A.ts`, `${SRC}/a/A.stories-helper.ts`];
+    const shipped = [F, `${SRC}/a/A.css`, `${SRC}/a/A.ts`, `${SRC}/a/A.stories-helper.ts`, `${SRC}/a/A.test.ts-helper.ts`];
     const root = tree({ ...Object.fromEntries(shipped.map((p) => [p, p.endsWith('.css') ? '.a { @apply bg-rop-info/10; }\n' : v])), ...Object.fromEntries(skipped.map((p) => [`${SRC}/${p}`, v])), [`${SRC}/a/B.tsx`]: `// ${v}/* color: GrayText */\n` });
     expect(CORE_STYLE_GUARD.scan(root).violations.map((x) => x.file).sort()).toEqual([...shipped].sort());
   });
@@ -124,6 +124,8 @@ describe('core style guard: the command line', () => {
     expect(cli([], tree({ [F]: TWO }, { [F]: { [ALPHA]: 2 } }))).toEqual({ code: 0, out: ['core-style-guard: ok'], err: [] });
     const failing = cli([], tree({ [F]: TWO }, { [F]: { [ALPHA]: 3 }, [`${SRC}/gone/Gone.tsx`]: { [ALPHA]: 1 } }));
     expect(failing).toMatchObject({ code: 1, out: [], err: ['core-style-guard: 2 problem(s)', expect.stringContaining('lower the baseline to 2'), expect.stringContaining('in the baseline but not scanned')] });
+    const one = cli([], tree({ [F]: TWO }, { [F]: { [ALPHA]: 3 } }));
+    expect(one).toEqual({ code: 1, out: [], err: ['core-style-guard: 1 problem(s)', `${F} [${ALPHA}]: 2 occurrence(s), the baseline says 3: lower the baseline to 2 (--lower)`] });
   });
 
   it('--lower never raises a count: it lowers, drops zero and stale entries, and the guard is green after it', () => {
@@ -183,6 +185,11 @@ describe('core style guard: the repository', () => {
   it('the CLI prints "core-style-guard: ok" from any folder', () => {
     const run = spawnSync(process.execPath, [CLI], { cwd: tmpdir(), encoding: 'utf8' });
     expect({ code: run.status, stdout: run.stdout, stderr: run.stderr }).toEqual({ code: 0, stdout: 'core-style-guard: ok\n', stderr: '' });
+  }, 60_000);
+
+  it('importing the module runs nothing, even with no script path in process.argv', () => {
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', `const m = await import(${JSON.stringify(pathToFileURL(CLI).href)}); console.log(typeof m.cli);`], { cwd: tmpdir(), encoding: 'utf8' });
+    expect({ code: run.status, stdout: run.stdout, stderr: run.stderr }).toEqual({ code: 0, stdout: 'function\n', stderr: '' });
   }, 60_000);
 
   it('the CLI prints a usage error on stderr and exits with its code', () => {
