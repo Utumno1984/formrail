@@ -185,7 +185,12 @@ describe('CLAUDE.md', () => {
     const section = text.slice(text.indexOf('### `gh` commands'), text.indexOf('If `gh issue create`'));
     expect(section).not.toContain('`Bash(gh *)`');
     expect(section).toContain('per subcommand (`Bash(gh <subcommand> *)`');
-    expect(section).toContain('a `PATH=...` prefix or `cd ... &&` makes the command miss them');
+  });
+
+  test('the gh section points to the hook', () => {
+    const section = text.slice(text.indexOf('### `gh` commands'), text.indexOf('If `gh issue create`'));
+    expect(section).toContain('`scripts/hooks/gh-command-form.mjs` refuses a `PATH=...` prefix or a `cd ... && gh`');
+    expect(section).toContain('`"disableAllHooks": true` in `.claude/settings.local.json`');
   });
 
   test('no longer gives a fixed load of 8 as the limit for heavy steps', () => {
@@ -1492,5 +1497,20 @@ describe('.claude/settings.json', () => {
   test('does not allow the commands the rules forbid', () => {
     expect(settings.permissions.allow).not.toContain('Bash(npm run check)');
     expect(settings.permissions.allow).not.toContain('Bash(npm run test:e2e)');
+  });
+
+  test('registers the gh command-form hook', () => {
+    const entries = settings.hooks.PreToolUse;
+    expect(entries).toHaveLength(1);
+    expect(entries[0].matcher).toBe('Bash');
+    const [hook] = entries[0].hooks;
+    expect(entries[0].hooks).toHaveLength(1);
+    expect(hook.type).toBe('command');
+    expect(hook.if).toBe('Bash(gh *)');
+    expect(hook.command).toBe('node');
+    expect(hook.args).toEqual(['${CLAUDE_PROJECT_DIR}/scripts/hooks/gh-command-form.mjs']);
+    expect(hook.timeout).toBeGreaterThan(0);
+    expect(hook.timeout).toBeLessThanOrEqual(10);
+    expect(existsSync(join(root, 'scripts', 'hooks', 'gh-command-form.mjs'))).toBe(true);
   });
 });
