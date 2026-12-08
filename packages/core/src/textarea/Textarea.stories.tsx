@@ -198,20 +198,20 @@ export const Looks: Story = {
  */
 export const FocusState: StoryObj<Omit<FieldFocusArgs, 'size'> & { onChange: (value: string) => void }> = {
   tags: ['visual', 'visual-focus'],
-  args: { invalid: FIELD_FOCUS_ARGS.invalid, label: 'Reason', onChange: fn() },
+  args: { invalid: FIELD_FOCUS_ARGS.invalid, label: 'Notes', onChange: fn() },
   parameters: { controls: { include: ['invalid', 'label', 'onChange'] } },
   argTypes: { invalid: FIELD_FOCUS_ARG_TYPES.invalid, label: FIELD_FOCUS_ARG_TYPES.label, onChange: { description: 'Native `onChange` (the demo reports the value).' } },
   render: ({ invalid, label, onChange }) => (
     <div style={fieldColumn}>
-      <Field label={label} help="Shown to the supplier." error={invalid ? 'Explain why the invoice is rejected.' : undefined}>
-        <Textarea defaultValue="Wrong VAT number." data-visual-focus="" onChange={(event) => onChange(event.currentTarget.value)} />
+      <Field label={label} help="Visible to every owner." error={invalid ? 'Enter a note.' : undefined}>
+        <Textarea defaultValue="Check the status next week." data-visual-focus="" onChange={(event) => onChange(event.currentTarget.value)} />
       </Field>
     </div>
   ),
   play: async ({ args, canvasElement }) => {
     await tabToFocusLine(within(canvasElement).getByRole('textbox'), args.invalid);
     await userEvent.keyboard('{End}s{Backspace}');
-    await expect(args.onChange).toHaveBeenLastCalledWith('Wrong VAT number.');
+    await expect(args.onChange).toHaveBeenLastCalledWith('Check the status next week.');
   },
 };
 

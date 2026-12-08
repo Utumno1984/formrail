@@ -87,7 +87,7 @@ function PlaygroundDemo(args: DemoArgs) {
   const [value, setValue] = useState<IsoDate | null>(null);
   return (
     <div style={{ display: 'grid', maxWidth: 320 }}>
-      <Field label="Due date" name="dueDate" help="The day the invoice must be paid." {...stateProps(args.fieldState)}>
+      <Field label="Due date" name="dueDate" help="The day the record is due." {...stateProps(args.fieldState)}>
         <DatePicker
           locale={args.locale}
           size={args.size}
@@ -401,12 +401,12 @@ export const States: Story = {
  */
 export const FocusState: StoryObj<FieldFocusArgs & { onValueChange: (value: IsoDate | null) => void }> = {
   tags: ['visual', 'visual-focus'],
-  args: { ...FIELD_FOCUS_ARGS, label: 'Due date', onValueChange: fn() },
+  args: { ...FIELD_FOCUS_ARGS, label: 'Date', onValueChange: fn() },
   parameters: { controls: { include: ['invalid', 'size', 'label', 'onValueChange'] } },
   argTypes: FIELD_FOCUS_ARG_TYPES,
   render: ({ invalid, size, label, onValueChange }) => (
     <div style={column}>
-      <Field label={label} help="The day the invoice must be paid." error={invalid ? 'Enter a date as MM/DD/YYYY.' : undefined}>
+      <Field label={label} help="The day the record is due." error={invalid ? 'Enter a date as MM/DD/YYYY.' : undefined}>
         <DatePicker locale="en-US" today={TODAY} size={size} defaultValue="2026-03-17" data-visual-focus="" onValueChange={onValueChange} />
       </Field>
     </div>

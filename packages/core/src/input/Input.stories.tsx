@@ -290,8 +290,8 @@ export const FocusState: StoryObj<FieldFocusArgs & { onChange: (value: string) =
   argTypes: { ...FIELD_FOCUS_ARG_TYPES, onChange: { description: 'Native `onChange` (the demo reports the value).' } },
   render: ({ invalid, size, label, onChange }) => (
     <div style={fieldColumn}>
-      <Field label={label} help="As it appears on the invoice." error={invalid ? 'Enter the name of a company.' : undefined}>
-        <Input size={size} defaultValue="Acme Ltd" data-visual-focus="" onChange={(event) => onChange(event.currentTarget.value)} />
+      <Field label={label} help="Shown in the list." error={invalid ? 'Enter a name.' : undefined}>
+        <Input size={size} defaultValue="Sample record" data-visual-focus="" onChange={(event) => onChange(event.currentTarget.value)} />
       </Field>
     </div>
   ),
@@ -300,7 +300,7 @@ export const FocusState: StoryObj<FieldFocusArgs & { onChange: (value: string) =
     await tabToFocusLine(input, args.invalid);
     await userEvent.keyboard('{End}s{Backspace}');
     await expect(args.onChange).toHaveBeenCalledTimes(2);
-    await expect(args.onChange).toHaveBeenLastCalledWith('Acme Ltd');
+    await expect(args.onChange).toHaveBeenLastCalledWith('Sample record');
     await expect(input.matches(':focus-visible')).toBe(true);
   },
 };

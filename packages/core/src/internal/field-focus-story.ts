@@ -10,7 +10,7 @@ export interface FieldFocusArgs {
   label: string;
 }
 
-export const FIELD_FOCUS_ARGS: FieldFocusArgs = { invalid: false, size: 'md', label: 'Company name' };
+export const FIELD_FOCUS_ARGS: FieldFocusArgs = { invalid: false, size: 'md', label: 'Name' };
 
 export const FIELD_FOCUS_ARG_TYPES = {
   invalid: storyControl({
