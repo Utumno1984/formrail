@@ -54,6 +54,9 @@ describe('the Pro configuration', () => {
   it('the CLI resolves the repository from its own path, not from the working directory', () => {
     const run = node([PRO_GUARD], tmpdir());
     expect({ code: run.status, stdout: run.stdout, stderr: run.stderr }).toEqual({ code: 0, stdout: 'pro-style-guard: ok\n', stderr: '' });
+    // The same for the exported runGuard() with no argument.
+    const code = `import { runGuard } from ${JSON.stringify(pathToFileURL(PRO_GUARD).href)}; console.log(JSON.stringify(runGuard()));`;
+    expect(node(['--input-type=module', '-e', code], tmpdir()).stdout).toBe('[]\n');
   });
 
   it('keeps its own rule list, scope and paths', () => {
@@ -136,6 +139,9 @@ describe('a configuration', () => {
   it('writes Windows-style relative paths with forward slashes', () => {
     expect(toRepoPath('packages\\pro\\src\\styles\\index.css')).toBe('packages/pro/src/styles/index.css');
     expect(toRepoPath('packages/pro/src/a.css')).toBe('packages/pro/src/a.css');
+    // runGuard goes through it: on POSIX a backslash is a file-name character, standing in for a Windows separator here.
+    const root = tree({ 'src/win\\dir/x.css': '.x { color: #ff0000; }' });
+    expect(createGuard(base).runGuard(root)).toEqual(['src/win/dir/x.css:1 [color-literal] colour literal "#ff0000": use a --color-rop-* token']);
   });
 });
 
