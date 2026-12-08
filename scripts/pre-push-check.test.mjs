@@ -1106,6 +1106,8 @@ describe('svg-check planning for a component .tsx', () => {
     ['packages/core/Avatar.tsx', false], // not under src
     ['e2e/helpers/x.tsx', false], // outside packages
     ['docs/x.tsx', false], // outside packages
+    ['e2e/src/x.tsx', false], // a src directory outside packages (the ^packages/ anchor)
+    ['tests/react-18/src/x.tsx', false], // a workspace that is not under packages/
     ['packages/core/src/Avatar/Avatar.tsx.md', false], // end anchor
   ])('%s: svg-check planned is %s', (file, expected) => {
     expect(plans([file])).toBe(expected);
