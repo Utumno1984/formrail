@@ -1,7 +1,10 @@
 import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, test } from 'vitest';
-import { decide, segments } from './gh-command-form.mjs';
+import { pathToFileURL } from 'node:url';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { decide, isEntryPoint, segments } from './gh-command-form.mjs';
 
 const script = join(import.meta.dirname, 'gh-command-form.mjs');
 const START = 'run `gh` at the start of the command';
@@ -123,5 +126,56 @@ describe('the script', () => {
     const result = run(stdin);
     expect(result.status).toBe(0);
     expect(result.stdout).toBe('');
+  });
+});
+
+describe('the entry point guard', () => {
+  const deny = JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'PATH=x gh pr list' } });
+  const allowed = JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'gh pr list' } });
+  const run = (path, stdin) => spawnSync('node', [path], { input: stdin, encoding: 'utf8' });
+  let dir;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'gh-form-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  test('runs main() when invoked through a symlink', () => {
+    const link = join(dir, 'link.mjs');
+    symlinkSync(script, link);
+    const viaLink = run(link, deny);
+    expect(viaLink.status).toBe(0);
+    expect(viaLink.stdout).toBe(run(script, deny).stdout);
+    expect(JSON.parse(viaLink.stdout).hookSpecificOutput.permissionDecision).toBe('deny');
+    expect(run(link, allowed).stdout).toBe('');
+  });
+
+  test('runs main() when invoked through a symlink to a directory containing the script', () => {
+    const real = join(dir, 'real');
+    mkdirSync(real);
+    symlinkSync(script, join(real, 'hook.mjs'));
+    const dirLink = join(dir, 'dirlink');
+    symlinkSync(real, dirLink);
+    const result = run(join(dirLink, 'hook.mjs'), deny);
+    expect(JSON.parse(result.stdout).hookSpecificOutput.permissionDecision).toBe('deny');
+  });
+
+  test('does not start when imported', () => {
+    const url = pathToFileURL(script).href;
+    const result = spawnSync('node', ['--input-type=module', '-e', `await import(${JSON.stringify(url)})`], {
+      input: deny,
+      encoding: 'utf8',
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toBe('');
+  });
+
+  test.each([
+    ['the real path', () => script, true],
+    ['a missing argv[1]', () => undefined, false],
+    ['a path that does not exist', () => join(dir, 'nope.mjs'), false],
+    ['another existing file', () => join(import.meta.dirname, 'gh-command-form.test.mjs'), false],
+  ])('isEntryPoint for %s', (_label, argv1, expected) => {
+    expect(isEntryPoint(argv1(), pathToFileURL(script).href)).toBe(expected);
   });
 });
