@@ -178,4 +178,10 @@ describe('the entry point guard', () => {
   ])('isEntryPoint for %s', (_label, argv1, expected) => {
     expect(isEntryPoint(argv1(), pathToFileURL(script).href)).toBe(expected);
   });
+
+  test('isEntryPoint resolves a module path that is itself a symlink', () => {
+    const link = join(dir, 'module-link.mjs');
+    symlinkSync(script, link);
+    expect(isEntryPoint(script, pathToFileURL(link).href)).toBe(true);
+  });
 });
