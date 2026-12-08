@@ -7,14 +7,15 @@
 // with `--base` (default origin/main) to HEAD, like scripts/check-coupled-files.mjs. Uncommitted files are never in
 // the set; the first line of the output says so. The steps, in series, each in its own process group:
 //   - lint: `npx eslint --no-warn-ignored <touched files eslint checks>`; `node scripts/svg-check.mjs` for an `.svg`,
-//     `svgo.config.mjs` or `scripts/svg-check.mjs` itself;
+//     `svgo.config.mjs`, `scripts/svg-check.mjs` itself
+//     or a component `.tsx` under a `src` directory of `packages/` (stories and tests excluded: the inline SVG it lints);
 //   - typecheck: `npm run typecheck -w <workspace>` per workspace with a touched or deleted TypeScript file; `npx tsc
 //     -p tsconfig.e2e.json` for a touched or deleted TypeScript file that configuration includes (e2e/, ...);
 //   - tests: every touched Vitest file, run from its package, and the owner test of a touched or deleted
 //     `__snapshots__/*.snap` (of a deleted one, while that test file still exists); `vitest related` per workspace with
 //     touched sources; for every other touched file (`.md`, scripts, data) and for
 //     the code under a workspace's `scripts/`, the `scripts/*.test.mjs` whose source names it; the same for a deleted
-//     file that is not TypeScript (the tests that still name it). A listed
+//     file, TypeScript or not (the tests that still name it). A listed
 //     test file that runs no test is red; `vitest related` finding no test is green. Playwright specs are left to CI,
 //     or run with `--e2e` through `scripts/heavy.sh --class e2e`. Every Vitest step runs with `--update none`, as
 //     in CI: a missing or mismatched snapshot fails, and no snapshot file is ever written. Every step, Vitest or not,
@@ -52,7 +53,7 @@ const TYPESCRIPT = /\.(?:ts|tsx|mts|cts)$/;
 const VITEST_FILE = /\.test\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts)$/;
 const PLAYWRIGHT_SPEC = /^e2e\/.*\.spec\.(?:ts|tsx|js|mjs)$/;
 /** The files `scripts/svg-check.mjs` checks, or reads to check them (its configuration, itself). */
-const SVG_CHECKED = [/\.svg$/, /^svgo\.config\.mjs$/, /^scripts\/svg-check\.mjs$/];
+const SVG_CHECKED = [/\.svg$/, /^svgo\.config\.mjs$/, /^scripts\/svg-check\.mjs$/, /^packages\/(?:.*\/)?src\/.*(?<!\.stories|\.test)\.tsx$/];
 const SNAPSHOT = /^((?:.*\/)?)__snapshots__\/([^/]+)\.snap$/; // `<dir>/__snapshots__/<test file>.snap` → `<dir>/<test file>`
 /** The option of every Vitest step: Vitest never writes a snapshot and fails on a missing or mismatched one. */
 export const NO_SNAPSHOT_UPDATE = Object.freeze(['--update', 'none']);
@@ -82,7 +83,7 @@ const inside = (ws, file) => file.slice(ws.length + 1);
  * The steps for a set of touched files. `workspaces`: Map of workspace dir → { typecheck: boolean }; `scan(name)`:
  * the scripts tests whose source names a file name; `exists(file)`: whether a file is in the checkout; `deleted`: the
  * files deleted on the branch (their importers are typechecked, the owner test of a deleted snapshot runs while it
- * exists, and the scripts tests that name another deleted file that is not TypeScript run). Returns { steps, ciSpecs,
+ * exists, and the scripts tests that name another deleted file run). Returns { steps, ciSpecs,
  * unnamed }: each step is { name, cwd, cmd, anyTests } (`anyTests`: a run of zero test files is still green).
  */
 export function buildPlan(files, { workspaces, scan, exists, e2e = false, deleted = [] }) {
@@ -118,10 +119,10 @@ export function buildPlan(files, { workspaces, scan, exists, e2e = false, delete
     if (named.length === 0) unnamed.push(file);
     listed.push(...named);
   }
-  // A deleted file that is not TypeScript (no typecheck follows it): a snapshot, the test file that owns it while that
-  // file exists (with `--update none` it now fails on the snapshots it no longer finds); any other file, the scripts tests that
-  // still name it, which import or read it and now fail without it.
-  for (const file of deleted.filter((f) => !TYPESCRIPT.test(f))) {
+  // A deleted file: a snapshot, the test file that owns it while that file exists (with `--update none` it now fails
+  // on the snapshots it no longer finds); any other file, TypeScript included (its typecheck runs too), the scripts
+  // tests that still name it, which import or read it and now fail without it.
+  for (const file of deleted) {
     const owner = snapshotOwner(file);
     if (owner === null) listed.push(...scan(basename(file)));
     else if (exists(owner)) listed.push(owner);
@@ -293,7 +294,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     console.log(`pre-push-check: ${uncommitted.length} uncommitted file(s) not checked: ${uncommitted.join(', ')}`);
   }
   if (deleted.length > 0) {
-    console.log(`pre-push-check: deleted on the branch, not checked: ${deleted.join(', ')} (a deleted TypeScript file still gets the typecheck of its workspace, a deleted snapshot the test file that owns it, any other deleted file the scripts tests that name it; its other importers are tested only through the other touched files)`);
+    console.log(`pre-push-check: deleted on the branch, not checked: ${deleted.join(', ')} (a deleted TypeScript file still gets the typecheck of its workspace, a deleted snapshot the test file that owns it, any deleted file the scripts tests that name it, a TypeScript one included; its other importers are tested only through the other touched files)`);
   }
   const refused = refusedFile([...touched, ...deleted].sort());
   if (refused !== null) return end(`PRE-PUSH: FULL CHECK REQUIRED (${refused})`, EXIT.FULL);
