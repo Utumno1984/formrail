@@ -42,6 +42,9 @@ const EVERY_RULE = [
   '.g { background: red; }',
   '.h { @apply p-[13px]; }',
   '.i { color: var(--color-rop-nope); }',
+  '.j { @apply bg-rop-border/10; }',
+  '.k { @apply bg-rop-blue-50; }',
+  '.l { color: GrayText; }',
 ].join('\n');
 const TOKENS = new Set(['--color-rop-border', '--color-rop-primary']);
 
@@ -71,7 +74,8 @@ describe('the Pro configuration', () => {
   }, SPAWN_TIMEOUT);
 
   it('keeps its own rule list, scope and paths', () => {
-    expect([...PRO_STYLE_GUARD.config.rules]).toEqual(RULE_IDS);
+    // The #990 rules (color-alpha-modifier, palette-scale, system-color) are not enabled for Pro.
+    expect([...PRO_STYLE_GUARD.config.rules]).toEqual(['color-literal', 'radius-literal', 'outline-ring', 'outline-primary', 'outline-none', 'outline-color', 'named-color', 'spacing-literal', 'unknown-token']);
     expect(PRO_STYLE_GUARD.config).toMatchObject({ roots: ['packages/pro/src'], allowlistPath: 'scripts/pro-style-guard.allowlist.json', tokensPath: 'packages/core/src/styles/tokens.css' });
     expect([...PRO_STYLE_GUARD.config.skipDirs]).toEqual(['showcase', 'test', 'node_modules']);
   });
@@ -84,6 +88,30 @@ describe('a configuration', () => {
     expect(rulesOf(['color-literal', 'outline-none', 'unknown-token'])).toEqual(['color-literal', 'outline-none', 'unknown-token']);
     expect(rulesOf(['named-color'])).toEqual(['named-color']);
     expect(rulesOf([])).toEqual([]);
+  });
+
+  it('the configuration is a deep, frozen copy: neither the object given nor the one exposed can change it (#963)', () => {
+    const input = { ...base, roots: ['src'], skipDirs: ['demo'], skipFile: /\.test\.ts$/g, rules: ['color-literal'] };
+    const { config, runGuard } = createGuard(input);
+    input.roots.push('other');
+    input.skipDirs.push('src');
+    input.rules.push('named-color');
+    input.skipFile.compile('x');
+    expect(config).toMatchObject({ roots: ['src'], skipDirs: ['demo'], rules: ['color-literal'] });
+    for (const list of [config.roots, config.skipDirs, config.rules]) expect(() => list.push('x')).toThrow(TypeError);
+    expect(() => { config.roots = []; }).toThrow(TypeError);
+    expect(Object.isFrozen(config.skipFile)).toBe(true);
+    // The g flag is dropped: a stateful lastIndex would skip every other match (and throw on a frozen RegExp).
+    expect([config.skipFile.test('a.test.ts'), config.skipFile.test('b.test.ts'), config.skipFile.test('x')]).toEqual([true, true, false]);
+    const root = tree({ 'src/x.css': '.x { color: red; }', 'other/x.css': '.x { color: #ff0000; }', 'src/x.test.ts': "export const x = '#ff0000';" });
+    expect(runGuard(root)).toEqual([]);
+  });
+
+  it('a sticky skipFile loses its y flag too: it never depends on lastIndex', () => {
+    const { config, runGuard } = createGuard({ ...base, roots: ['src'], skipFile: /\.test\.ts$/y, rules: ['color-literal'] });
+    expect(config.skipFile.flags).toBe('');
+    const root = tree({ 'src/a.test.ts': "export const a = '#ff0000';", 'src/b.test.ts': "export const b = '#ff0000';" });
+    expect(runGuard(root)).toEqual([]);
   });
 
   it('an unknown rule id fails loudly', () => {
