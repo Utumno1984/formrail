@@ -1124,7 +1124,9 @@ describe('svg-check planning for a component .tsx', () => {
     ['packages/core/Avatar.tsx', false], // not under src
     ['e2e/helpers/x.tsx', false], // outside packages
     ['docs/x.tsx', false], // outside packages
-    ['e2e/src/x.tsx', false], // a src directory outside packages (the ^packages/ anchor)
+    ['e2e/src/x.tsx', false], // a src directory outside packages
+    ['tests/x/packages/core/src/Y.tsx', false], // `packages/src` deeper in the path (the ^ of the ^packages/ anchor)
+    ['e2e/packages/src/Y.tsx', false], // the same, one segment from the root
     ['tests/react-18/src/x.tsx', false], // a workspace that is not under packages/
     ['packages/core/src/Avatar/Avatar.tsx.md', false], // end anchor
     ['packages/core/test/fixtures/x/src/Y.tsx', true], // a src directory deeper than packages/<name>/src
@@ -1132,6 +1134,8 @@ describe('svg-check planning for a component .tsx', () => {
     ['packages/core/test/fixtures/x/Y.tsx', false], // deep, but not under a src directory
     ['packages/core/test/fixtures/x/src/Y.stories.tsx', false], // deep stories stay excluded
     ['packages/core/mysrc/Y.tsx', false], // `src` is a whole directory name
+    ['packages/core/src.tsx', false], // a file named src, not a directory
+    ['packages/core/srcY.tsx', false], // `src` needs its `/`
   ])('%s: svg-check planned is %s', (file, expected) => {
     expect(plans([file])).toBe(expected);
   });
@@ -1156,6 +1160,8 @@ describe('svg-check planning for a component .tsx', () => {
       'packages/src/x.tsx',
       'packages/x.tsx',
       'packages/core/mysrc/Y.tsx',
+      'packages/core/src.tsx',
+      'packages/core/srcY.tsx',
       'packages/core/src/Y.ts',
       'packages/core/src/Y.tsx.md',
     ];
