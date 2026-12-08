@@ -53,7 +53,7 @@ const TYPESCRIPT = /\.(?:ts|tsx|mts|cts)$/;
 const VITEST_FILE = /\.test\.(?:js|jsx|mjs|cjs|ts|tsx|mts|cts)$/;
 const PLAYWRIGHT_SPEC = /^e2e\/.*\.spec\.(?:ts|tsx|js|mjs)$/;
 /** The files `scripts/svg-check.mjs` checks, or reads to check them (its configuration, itself). */
-const SVG_CHECKED = [/\.svg$/, /^svgo\.config\.mjs$/, /^scripts\/svg-check\.mjs$/, /^packages\/[^/]+\/src\/.*(?<!\.stories|\.test)\.tsx$/];
+const SVG_CHECKED = [/\.svg$/, /^svgo\.config\.mjs$/, /^scripts\/svg-check\.mjs$/, /^packages\/(?:.*\/)?src\/.*(?<!\.stories|\.test)\.tsx$/];
 const SNAPSHOT = /^((?:.*\/)?)__snapshots__\/([^/]+)\.snap$/; // `<dir>/__snapshots__/<test file>.snap` → `<dir>/<test file>`
 /** The option of every Vitest step: Vitest never writes a snapshot and fails on a missing or mismatched one. */
 export const NO_SNAPSHOT_UPDATE = Object.freeze(['--update', 'none']);
