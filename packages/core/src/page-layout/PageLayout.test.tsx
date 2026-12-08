@@ -80,6 +80,43 @@ describe('PageLayout', () => {
     });
   });
 
+  describe.each(EMPTY)('an empty or whitespace-only slot (%s) next to a filled one', (_name, value) => {
+    it('actions: the title row holds only the title wrapper', () => {
+      const { container } = render(
+        <PageLayout title="T" actions={value}>
+          body
+        </PageLayout>,
+      );
+      const area = (container.firstElementChild as HTMLElement).firstElementChild as HTMLElement;
+      const row = area.firstElementChild as HTMLElement;
+      expect(row.children).toHaveLength(1);
+      expect(row.firstElementChild).toHaveTextContent('T');
+    });
+
+    it('title: next to actions, the title row holds only the actions wrapper', () => {
+      const { container } = render(
+        <PageLayout title={value} actions={<button>Go</button>}>
+          body
+        </PageLayout>,
+      );
+      const area = (container.firstElementChild as HTMLElement).firstElementChild as HTMLElement;
+      const row = area.firstElementChild as HTMLElement;
+      expect(row.children).toHaveLength(1);
+      expect(row.firstElementChild).toContainElement(screen.getByRole('button', { name: 'Go' }));
+    });
+
+    it('title: no title row at all, the area holds only the breadcrumbs', () => {
+      const { container } = render(
+        <PageLayout breadcrumbs="b" title={value}>
+          body
+        </PageLayout>,
+      );
+      const area = (container.firstElementChild as HTMLElement).firstElementChild as HTMLElement;
+      expect(area.children).toHaveLength(1);
+      expect(area.firstElementChild).toHaveTextContent('b');
+    });
+  });
+
   it('breadcrumbs alone make a title area without an empty title row', () => {
     const { container } = render(<PageLayout breadcrumbs={<p>crumbs</p>}>body</PageLayout>);
     const area = (container.firstElementChild as HTMLElement).firstElementChild as HTMLElement;
