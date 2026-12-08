@@ -1,4 +1,4 @@
-import { FOCUS_RING_OUTSET } from './focus-ring';
+import { FOCUS_RING_INSET, FOCUS_RING_INVALID } from './focus-ring';
 // Class shared by every form control that a `Field` can mark invalid (Input, Select, Combobox).
 // A full literal: the CSS build scans the sources for utilities, and this file is scanned (unlike
 // `combobox/Combobox.tsx`). Pass it to `cn(...)` at render time, never concatenate it into a
@@ -11,7 +11,8 @@ export const CONTROL_INVALID = 'aria-invalid:border-rop-error';
 // Box of the text controls (Input, Textarea). The library ships no preflight (boxes are content-box)
 // and a guard forbids a box-sizing reset: so no `w-full` / `h-*` here, which padding would push past
 // the Field. The width is the one the Field's column gives it (a stretched flex item). The keyboard
-// focus indicator is the same arbitrary declaration as in Button. Vertical padding is the caller's.
+// focus indicator is a 2px line on the border, inside the box (#1032): in the error colour when the control
+// is invalid, here and not in CONTROL_INVALID, which the Select and the Combobox share. Vertical padding is the caller's.
 //
 // Width cap (#909). `max-width: 100%` limits the box that `box-sizing` names: on a content-box control (a text
 // `<input>`, a `<textarea>`, a `<div>`) that is the content box, so in a column narrower than the control the padding
@@ -31,5 +32,5 @@ export const CONTROL_INVALID = 'aria-invalid:border-rop-error';
 export const TEXT_CONTROL_BOX = /* @__PURE__ */ (() =>
   'block max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
   'min-w-0 rounded-rop-md border border-rop-border bg-rop-surface px-3 font-rop-sans text-rop-control-responsive text-rop-text ' +
-  'placeholder:text-rop-text-muted ' + FOCUS_RING_OUTSET + ' ' +
+  'placeholder:text-rop-text-muted ' + FOCUS_RING_INSET + ' ' + FOCUS_RING_INVALID + ' ' +
   'read-only:bg-rop-readonly-surface read-only:not-disabled:border-dashed disabled:cursor-not-allowed disabled:opacity-50')();

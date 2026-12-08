@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { Field } from '../field/Field';
+import { FOCUS_RING_INSET, FOCUS_RING_INVALID, FOCUS_RING_OUTSET } from '../internal/focus-ring';
+import { Textarea } from '../textarea/Textarea';
 import { Input } from './Input';
 
 function describedIds(el: HTMLElement): string[] {
@@ -51,5 +53,28 @@ describe('Input', () => {
     expect(input).toHaveAttribute('readonly');
     fireEvent.wheel(input, { deltaY: -100 });
     expect(input).toHaveValue(5);
+  });
+
+  it('inset and invalid focus constants: Input and Textarea draw the line on their border (#1032)', () => {
+    render(
+      <Field label="Name" error="Required.">
+        <Input />
+      </Field>,
+    );
+    render(<Textarea aria-label="Notes" />);
+    render(<Input aria-label="Code" className="focus-visible:-outline-offset-4" />);
+    const controls = [screen.getByRole('textbox', { name: 'Name' }), screen.getByRole('textbox', { name: 'Notes' })];
+    for (const control of controls) {
+      for (const part of [...FOCUS_RING_INSET.split(' '), ...FOCUS_RING_INVALID.split(' ')]) expect(control, part).toHaveClass(part);
+      expect(control).not.toHaveClass('focus-visible:outline-offset-2');
+    }
+    expect(controls[0]).toHaveAttribute('aria-invalid', 'true');
+    // The outside ring is gone, and a consumer class still comes last (tailwind-merge drops the replaced offset).
+    const custom = screen.getByRole('textbox', { name: 'Code' });
+    for (const part of [...FOCUS_RING_INSET.split(' '), ...FOCUS_RING_INVALID.split(' ')].filter((p) => !p.includes('offset'))) {
+      expect(custom, part).toHaveClass(part);
+    }
+    expect(custom.className.split(' ').filter((c) => c.includes('outline-offset'))).toEqual(['focus-visible:-outline-offset-4']);
+    for (const control of [...controls, custom]) expect(control.className).not.toContain(FOCUS_RING_OUTSET);
   });
 });
