@@ -1,0 +1,6 @@
+/* Fixture: the tokens the Pro configuration reads (packages/core/src/styles/tokens.css). */
+:root {
+  --color-rop-focus: currentColor;
+  --color-rop-border: currentColor;
+  --radius-rop-md: 0.25rem;
+}
