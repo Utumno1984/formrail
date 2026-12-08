@@ -136,6 +136,8 @@ const BASE_FILES = {
   'scripts/old-sheet.test.mjs': "const sheet = 'packages/core/src/old.css';\n",
   'packages/core/src/named.ts': 'export const named = 1;\n',
   'packages/core/src/Avatar/Gone.tsx': 'export const Gone = 1;\n',
+  '.storybook/preview.tsx': 'export const preview = 1;\n',
+  'scripts/storybook-preview.test.mjs': "const preview = '.storybook/preview.tsx';\n", // a scripts test that names a .tsx
   'scripts/site-config.mjs': 'export const site = 1;\n',
   'scripts/site.test.mjs': "import './site-config.mjs';\n",
   'scripts/build-site.test.mjs': "const config = 'scripts/site-config.mjs';\n",
@@ -336,7 +338,23 @@ describe('plan (--dry-run)', () => {
       ],
     ],
     ['a .md inside a workspace (no typecheck, no related)', { 'packages/core/README.md': 'x' }, []],
-    ['a .storybook TypeScript file', { '.storybook/preview.tsx': 'x' }, [`${LINT} .storybook/preview.tsx (in .)`, 'typecheck e2e: npx tsc -p tsconfig.e2e.json (in .)']],
+    [
+      'a .storybook TypeScript file (the scripts test that names it)',
+      { '.storybook/preview.tsx': 'x' },
+      [
+        `${LINT} .storybook/preview.tsx (in .)`,
+        'typecheck e2e: npx tsc -p tsconfig.e2e.json (in .)',
+        'test scripts/storybook-preview.test.mjs: npx vitest run --update none --config vitest.config.mjs scripts/storybook-preview.test.mjs (in .)',
+      ],
+    ],
+    [
+      'a deleted .storybook TypeScript file (its typecheck and the scripts test that names it)',
+      { '.storybook/preview.tsx': null },
+      [
+        'typecheck e2e: npx tsc -p tsconfig.e2e.json (in .)',
+        'test scripts/storybook-preview.test.mjs: npx vitest run --update none --config vitest.config.mjs scripts/storybook-preview.test.mjs (in .)',
+      ],
+    ],
     ['an e2e helper (not a spec)', { 'e2e/helpers/geo.ts': 'x' }, [`${LINT} e2e/helpers/geo.ts (in .)`, 'typecheck e2e: npx tsc -p tsconfig.e2e.json (in .)']],
     ['an e2e screenshot (no typecheck)', { 'e2e/visual/x.png': 'x' }, []],
     ['a root text file', { 'notes.txt': 'x' }, []],
@@ -1109,6 +1127,11 @@ describe('svg-check planning for a component .tsx', () => {
     ['e2e/src/x.tsx', false], // a src directory outside packages (the ^packages/ anchor)
     ['tests/react-18/src/x.tsx', false], // a workspace that is not under packages/
     ['packages/core/src/Avatar/Avatar.tsx.md', false], // end anchor
+    ['packages/core/test/fixtures/x/src/Y.tsx', true], // a src directory deeper than packages/<name>/src
+    ['packages/src/x.tsx', true], // a src directory right under packages/
+    ['packages/core/test/fixtures/x/Y.tsx', false], // deep, but not under a src directory
+    ['packages/core/test/fixtures/x/src/Y.stories.tsx', false], // deep stories stay excluded
+    ['packages/core/mysrc/Y.tsx', false], // `src` is a whole directory name
   ])('%s: svg-check planned is %s', (file, expected) => {
     expect(plans([file])).toBe(expected);
   });
@@ -1119,5 +1142,23 @@ describe('svg-check planning for a component .tsx', () => {
     expect(tracked.some((f) => f.endsWith('.stories.tsx'))).toBe(true);
     expect(tracked.some((f) => f.endsWith('.test.tsx'))).toBe(true);
     expect(tracked.filter((f) => plans([f]) !== isInlineSvgSource(f))).toEqual([]);
+  });
+
+  test('the plan agrees with the filter of scripts/svg-check.mjs on a synthetic list of paths under packages/', () => {
+    const paths = [
+      'packages/core/src/A.tsx',
+      'packages/core/src/A.stories.tsx',
+      'packages/core/src/A.test.tsx',
+      'packages/core/src/a/b/c/D.tsx',
+      'packages/core/test/fixtures/x/src/Y.tsx',
+      'packages/core/test/fixtures/x/Y.tsx',
+      'packages/pro/test/fixtures/consumer/src/invoice-form.tsx',
+      'packages/src/x.tsx',
+      'packages/x.tsx',
+      'packages/core/mysrc/Y.tsx',
+      'packages/core/src/Y.ts',
+      'packages/core/src/Y.tsx.md',
+    ];
+    expect(paths.filter((f) => plans([f]) !== isInlineSvgSource(f))).toEqual([]);
   });
 });

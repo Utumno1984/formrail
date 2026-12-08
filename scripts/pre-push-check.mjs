@@ -8,7 +8,7 @@
 // the set; the first line of the output says so. The steps, in series, each in its own process group:
 //   - lint: `npx eslint --no-warn-ignored <touched files eslint checks>`; `node scripts/svg-check.mjs` for an `.svg`,
 //     `svgo.config.mjs`, `scripts/svg-check.mjs` itself
-//     or a component `.tsx` under `packages/*/src` (stories and tests excluded: the inline SVG it lints);
+//     or a component `.tsx` under a `src` directory of `packages/` (stories and tests excluded: the inline SVG it lints);
 //   - typecheck: `npm run typecheck -w <workspace>` per workspace with a touched or deleted TypeScript file; `npx tsc
 //     -p tsconfig.e2e.json` for a touched or deleted TypeScript file that configuration includes (e2e/, ...);
 //   - tests: every touched Vitest file, run from its package, and the owner test of a touched or deleted
