@@ -46,9 +46,10 @@ For every request, follow the pipeline without skipping steps:
    acceptance criteria before the developer starts (`multi-agent-workflow` skill (`.claude/skills/multi-agent-workflow/SKILL.md`), "Pre-mortem").
 2. For each ticket, in dependency order:
    1. **developer** → branch `feat/<N>-<slug>` (or `fix/<N>-<slug>`) and **a draft PR right
-      away** (`Closes #<N>`), so CI runs on every push. Code and tests together: unit tests
-      (Vitest), **e2e for every externally visible behaviour** (Playwright, against Storybook or
-      a minimal test page). `npm run check` green.
+      away** (`Closes #<N>`), so CI runs on every push except work-in-progress commits marked
+      `[skip ci]`. Code and tests together: unit tests (Vitest), **e2e for every externally
+      visible behaviour** (Playwright, against Storybook or a minimal test page). `npm run check`
+      green.
    2. **Green CI** on the PR (`gh pr checks <N> --watch`): lint, types, build, unit tests, e2e.
       If it is red, the PR goes back to the developer: the tester and the adversarial reviewer
       do not start on red CI.

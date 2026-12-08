@@ -1,8 +1,9 @@
 // The agent definitions in .claude/agents/ encode workflow rules (worktrees, scope, CI watching, turns, the
 // heavy-step queue). This test greps each file for each rule so that a rule cannot silently disappear.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 
@@ -40,10 +41,6 @@ describe('developer.md', () => {
     expect(text).toContain('Before pushing, **reread your diff against the relevant domain rules in `CLAUDE.md`**');
     expect(text).toContain('tailwind-merge for conflicting classes');
   });
-
-  test('about 5 turns left: push and deliver the report', () => {
-    expect(text).toContain('When about 5 turns are left, push what you have and deliver the full report');
-  });
 });
 
 describe('tester.md and adversarial-reviewer.md', () => {
@@ -51,12 +48,6 @@ describe('tester.md and adversarial-reviewer.md', () => {
     const text = agent(name);
     expect(text).toContain('Remove ONLY the worktree you created yourself');
     expect(text).toContain('never touch other worktrees in `.claude/worktrees/`');
-  });
-
-  test.each(['tester', 'adversarial-reviewer'])('%s delivers the report when about 5 turns are left', (name) => {
-    expect(agent(name)).toContain(
-      'When about 5 turns are left, stop checking and deliver the report with what was verified and what was not',
-    );
   });
 });
 
@@ -414,7 +405,7 @@ describe('impact inventory and coupled files (#885)', () => {
     const setup = text.indexOf('standard first step in a worktree is running `scripts/worktree-setup.sh`');
     const implement = text.indexOf('3. Implement the minimum');
     const inventory = text.indexOf('**Impact inventory: the first test run after the change and before the first push');
-    const firstPush = text.indexOf('4. On the first commit, push the branch and open the draft PR right away');
+    const firstPush = text.indexOf('4. On the first commit (the first working slice of the implementation, which compiles), push the branch and open the draft PR right away');
     expect(setup).toBeGreaterThan(-1);
     expect(implement).toBeGreaterThan(setup);
     expect(inventory).toBeGreaterThan(implement);
@@ -729,7 +720,7 @@ describe('scope growth stops the developer (#941)', () => {
 });
 
 describe('fresh agent instead of a resume (#941)', () => {
-  const section = between(workflowSkill(), '## Fresh agent instead of a resume', '## Long steps');
+  const section = between(workflowSkill(), '## Fresh agent instead of a resume', '## One report and bounded waits');
 
   test.each([
     'A resume continues an existing agent run with a new message or by resuming its transcript.',
@@ -976,43 +967,337 @@ describe('model identifiers live only in the tier map of CLAUDE.md (#941)', () =
   });
 });
 
-describe('waits through the completion notification (#941)', () => {
-  test.each([
-    ['multi-agent-workflow skill', () => workflowSkill()],
-    ['developer', () => agent('developer')],
-    ['tester', () => agent('tester')],
-    ['adversarial-reviewer', () => agent('adversarial-reviewer')],
-  ])('%s states the background-wait rule, its reason and its scope', (_name, text) => {
-    const body = text();
-    expect(body).toContain(
-      'A step that may last more than three minutes (the `scripts/heavy.sh` queue, `scripts/check-verdict.sh`, an e2e run, a CI watch) is started in the background, and the agent ends its turn waiting for the completion notification:',
-    );
-    expect(body).toContain('no `sleep` loop and no repeated status check of a running step.');
-    expect(body).toContain(
-      "Reason: a foreground command is moved to the background after 180 seconds anyway, and polling turns were about 11% of the agents' cost in the last periodic review.",
-    );
-    expect(body).toContain(
-      'This applies to interactive runs only: a headless run (`claude -p`) keeps the current waiting, because its process exits when the turn ends',
-    );
+describe('one report, bounded waits and a push at every stage (#971)', () => {
+  const agentNames = ['developer', 'tester', 'adversarial-reviewer', 'planner'];
+  const skill = () => workflowSkill();
+  const waitSection = () => between(skill(), '## One report and bounded waits', '## Image batches for visual reviews');
+
+  test.each(agentNames)('%s delivers one report, last, with no step in flight', (name) => {
+    const text = agent(name);
+    expect(text).toContain('The report is delivered once, as the last action of the run,');
+    expect(text).toContain('never while a step you started is still running,');
+    expect(text).toContain('and never as an interim status: an interim message replaces the final report.');
   });
 
   test.each([
-    ['multi-agent-workflow skill', () => workflowSkill()],
     ['developer', () => agent('developer')],
     ['tester', () => agent('tester')],
     ['adversarial-reviewer', () => agent('adversarial-reviewer')],
-  ])('%s says how a run knows it is interactive and defines the headless behaviour', (_name, text) => {
+    ['multi-agent-workflow skill', () => skill()],
+  ])('%s has no turn-count or end-the-turn wait rule', (_name, text) => {
     const body = text();
-    const headless =
-      'The launch brief states whether the run is interactive; without that statement, apply the headless behaviour. Headless behaviour: wait for the step inside the same turn, with the command in the foreground or with a bounded wait, because a turn that ends makes the parent process exit and the work in flight is lost.';
-    expect(body).toContain(headless);
-    expect(body.indexOf(headless)).toBeGreaterThan(body.indexOf('This applies to interactive runs only:'));
+    for (const fragment of ['about 5 turns', 'ends its turn waiting for', 'interactive runs only', 'Headless behaviour']) {
+      expect(body).not.toContain(fragment);
+    }
   });
 
-  test('the session that runs the pipeline answers a waiting notice without new work and checks a silent step itself', () => {
-    expect(workflowSkill()).toContain(
-      'The session that runs the pipeline answers an agent\'s "waiting on its own background work" notice without starting new work for that agent, and checks the step itself if no completion notification arrives, so no agent is left waiting without a bound.',
+  test('the bounded wait is defined once in the skill', () => {
+    const form = 'timeout 150 tail --pid=';
+    expect(skill().split(form)).toHaveLength(2);
+    for (const name of ['developer', 'tester', 'adversarial-reviewer', 'planner']) {
+      expect(agent(name)).not.toContain(form);
+    }
+    const section = waitSection();
+    expect(section).toContain(
+      'A step that may last longer than one wait slice (150 seconds) starts in the background and is waited inside the run: the `scripts/heavy.sh` queue, `scripts/check-verdict.sh`, an e2e run.',
     );
+    expect(section).toContain('wait for it in slices of `timeout 150 tail --pid=<pid> -f /dev/null`,');
+    expect(section).toContain('exit 124 means it is still running (wait again), exit 0 means it ended (read the `exit=` line of the log).');
+    expect(section).toContain('No `sleep` loop and no status polling between slices.');
+  });
+
+  test('the wait slices end under both the call timeout and the 180 seconds of the tool, with no foreground branch', () => {
+    const section = waitSection();
+    expect(section).toContain(
+      'The agent tool moves a foreground command to the background when the timeout of its call expires (120 seconds by default), and in any case after 180 seconds,',
+    );
+    expect(section).toContain('so a wait is cut into slices that end with a margin under both:');
+    expect(section).toContain(
+      'each slice in its own tool call with the call timeout set to 170000 ms (the default 120 seconds is shorter than the slice):',
+    );
+    for (const gone of ['540', '10 minutes', '600-second', 'in the foreground, with the tool timeout', 'whatever the tool timeout', 'timeout 170 tail']) {
+      expect(section).not.toContain(gone);
+    }
+  });
+
+  test('the slice fits the call timeout, which fits the 180-second cap', () => {
+    const section = waitSection();
+    const slice = Number(section.match(/`timeout (\d+) tail --pid=<pid> -f \/dev\/null`/)?.[1]);
+    const call = Number(section.match(/call timeout set to (\d+) ms/)?.[1]) / 1000;
+    const threshold = Number(section.match(/longer than one wait slice \((\d+) seconds\)/)?.[1]);
+    expect(slice).toBeGreaterThan(0);
+    expect(threshold).toBe(slice);
+    expect(call - slice).toBeGreaterThanOrEqual(10);
+    expect(call).toBeLessThan(180);
+    expect(call).toBeGreaterThan(120);
+  });
+
+  test('one threshold for a long step, the wait slice, in every agent file and in the skill', () => {
+    const threshold = 'A step that may last longer than one wait slice (150 seconds) starts in the background and is waited inside the run';
+    for (const name of ['developer', 'tester', 'adversarial-reviewer']) {
+      expect(agent(name)).toContain(`${threshold}, as the bounded wait of the multi-agent-workflow skill`);
+    }
+    expect(waitSection()).toContain(threshold);
+    for (const text of [agent('developer'), agent('tester'), agent('adversarial-reviewer'), skill()]) {
+      expect(text).not.toMatch(/more than (three|3) minutes/);
+      expect(text).not.toContain('about 170 seconds');
+    }
+  });
+
+  test('the background form keeps the exit code of the step', () => {
+    const section = waitSection();
+    expect(section).toContain('start it as `( <cmd>; echo "exit=$?" ) > <log> 2>&1 & echo $! > <pidfile>`');
+    expect(section).toContain('and read the exit code from the `exit=` line of the log, because the wait below returns 0 whatever the step\'s exit code;');
+  });
+
+  test('a "moved to the background" answer does not end the turn', () => {
+    const section = waitSection();
+    expect(section).toContain('If the tool answers "moved to the background", the run does not end its turn: it keeps waiting in slices on the PID.');
+  });
+
+  test('edge cases of the wait are stated', () => {
+    const section = waitSection();
+    expect(section).toContain('A step that ended between two slices makes the next slice return 0 at once.');
+  });
+
+  test('a step moved to the background with no recorded PID: find the PID with ps, then wait in slices', () => {
+    const section = waitSection();
+    expect(section).toContain('A step started in the foreground that the tool moves to the background is not started again, and it has no recorded PID.');
+    expect(section).toContain('Find its PID with `ps -eo pid,args`, in three steps:');
+    expect(section).toContain('Never `pkill -f` or `pgrep -f` with a pattern that also matches the calling shell.');
+    for (const gone of ['on the background task the tool reports', 'The pattern must match exactly one line.', "the step's own arguments, with one"]) {
+      expect(section).not.toContain(gone);
+    }
+  });
+
+  test('the fallback says ps shows a script by its interpreter, and to look before writing the pattern', () => {
+    const section = waitSection();
+    expect(section).toContain("1. Look at how `ps` shows the step: `ps -eo pid,args | grep -F '<script name>' | cut -c1-150`.");
+    expect(section).toContain(
+      '`ps` shows a script started through its shebang by its interpreter, `bash scripts/heavy.sh --class build ...`, not as it was typed (`scripts/heavy.sh --class build ...`).',
+    );
+    expect(section).toContain(
+      'The lines that start with `grep` (or `ugrep`) or with `/bin/bash -c` are the search itself and the shells that started a command: never wait on them.',
+    );
+  });
+
+  test('the fallback keeps only the line whose cwd is the run own worktree', () => {
+    const section = waitSection();
+    expect(section).toContain(
+      "2. Write a pattern anchored at the start of the step's arguments as `ps` shows them, with one character in brackets,",
+    );
+    expect(section).toContain(
+      "and keep only the lines whose `readlink /proc/<pid>/cwd` is the real path of the run's own worktree: other agents run the same step from their own worktrees.",
+    );
+    expect(section).toContain('The brackets keep the search from matching itself, and the anchor keeps it from matching the shell that started the step,');
+  });
+
+  test('the fallback says what to do with one, zero and several lines, and where the output is', () => {
+    const section = waitSection();
+    expect(section).toContain('3. Act on the lines printed.');
+    expect(section).toContain('One line: wait on that PID with the same slices, then read the output from the file the tool named.');
+    expect(section).toContain('Zero lines: the step has ended; read the output from the file the tool named.');
+    expect(section).toContain(
+      "More than one line: the step was started more than once in the run's own worktree; wait on each PID in turn, then read every file the tool named.",
+    );
+  });
+
+  test('the background form keeps its log and pidfile outside the worktree', () => {
+    expect(waitSection()).toContain(
+      '`( <cmd>; echo "exit=$?" ) > <log> 2>&1 & echo $! > <pidfile>`, with `<log>` and `<pidfile>` outside the worktree (for example in the session scratchpad), so they stay out of `git status` and of a `git add`,',
+    );
+  });
+
+  const psExample = () => waitSection().match(/```sh (w=\$\(cd <worktree> && pwd -P\); .*?; done) ```/)?.[1];
+
+  test('the example ps pattern picks the step as ps shows it, not the search or the shell that started it', () => {
+    const example = psExample();
+    expect(example).toBeDefined();
+    const pattern = example.match(/grep -E '([^']+)'/)?.[1];
+    expect(pattern).toBe('^ *[0-9]+ [b]ash scripts/heavy\\.sh ');
+    const cases = [
+      ['4173493 bash scripts/heavy.sh --class build scripts/check-verdict.sh', true],
+      ['  73493 bash scripts/heavy.sh --class build scripts/check-verdict.sh', true],
+      [`4173490 /bin/bash -c source snapshot.sh && eval 'cd /w && scripts/heavy.sh --class build scripts/check-verdict.sh'`, false],
+      [`4173500 grep -E ^ *[0-9]+ [b]ash scripts/heavy\\.sh `, false],
+      [`4173501 /bin/bash -c w=$(cd /w && pwd -P); ps -eo pid,args | grep -E '^ *[0-9]+ [b]ash scripts/heavy\\.sh '`, false],
+      ['4173502 scripts/heavy.sh --class build scripts/check-verdict.sh', false],
+      ['4173503 bash scripts/heavy.shx --class build', false],
+    ];
+    for (const [line, expected] of cases) {
+      const run = spawnSync('grep', ['-Eq', pattern], { input: `${line}\n` });
+      expect([line, run.status === 0]).toEqual([line, expected]);
+    }
+  });
+
+  test.runIf(process.platform === 'linux')(
+    'the example command, run live with the same step in two worktrees, prints only the own one, then nothing once it ended',
+    async () => {
+      const example = psExample();
+      expect(example).toBeDefined();
+      const typed = ['--class', 'build', 'scripts/check-verdict.sh'];
+      const dirs = [mkdtempSync(join(tmpdir(), 'wait-own-')), mkdtempSync(join(tmpdir(), 'wait-other-'))];
+      const children = [];
+      try {
+        for (const dir of dirs) {
+          mkdirSync(join(dir, 'scripts'));
+          writeFileSync(join(dir, 'scripts', 'heavy.sh'), '#!/usr/bin/env bash\nsleep 60\n:\n', { mode: 0o755 });
+          children.push(spawn('scripts/heavy.sh', typed, { cwd: dir, detached: true, stdio: 'ignore' }));
+        }
+        const cmdline = (pid) => {
+          try {
+            return readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean).join(' ');
+          } catch {
+            return '';
+          }
+        };
+        const shown = `bash scripts/heavy.sh ${typed.join(' ')}`;
+        for (let i = 0; i < 100 && !children.every((child) => cmdline(child.pid) === shown); i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        // ps shows the script by its interpreter, not as typed.
+        expect(children.map((child) => cmdline(child.pid))).toEqual([shown, shown]);
+        const run = () => spawnSync('bash', ['-c', example.replace('<worktree>', dirs[0])], { encoding: 'utf8' }).stdout;
+        expect(run()).toBe(`${children[0].pid} ${shown}\n`);
+        for (const child of children) process.kill(-child.pid, 'SIGKILL');
+        await Promise.all(children.map((child) => (child.exitCode !== null || child.signalCode !== null ? null : new Promise((resolve) => child.once('exit', resolve)))));
+        expect(run()).toBe('');
+      } finally {
+        for (const child of children) {
+          try {
+            process.kill(-child.pid, 'SIGKILL');
+          } catch {
+            // already gone
+          }
+        }
+        for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test('the run delivers one report and the interactive/headless distinction does not apply', () => {
+    const section = waitSection();
+    expect(section).toContain('An agent run (developer, tester, adversarial reviewer, planner) delivers exactly one report, as the last action of the run,');
+    expect(section).toContain('written after every step it started has ended.');
+    expect(section).toContain('The interactive/headless distinction does not apply to agent waits.');
+    expect(section).toContain(
+      "The session's own waits (the interactive session that runs the pipeline waiting for an agent's completion notification) are unchanged.",
+    );
+  });
+
+  test.each(['developer', 'tester', 'adversarial-reviewer'])('%s points to the bounded wait section', (name) => {
+    expect(agent(name)).toContain(
+      'as the bounded wait of the multi-agent-workflow skill, section "One report and bounded waits", says.',
+    );
+  });
+
+  test('an incomplete report is continued, not answered', () => {
+    const section = waitSection();
+    expect(section).toContain('When an agent report says a step is still running, or the report is missing, the report is incomplete:');
+    expect(section).toContain(
+      'the session checks the step itself, then continues the work with the rules of "Fresh agent instead of a resume".',
+    );
+    expect(skill()).not.toContain('waiting on its own background work');
+  });
+
+  test('the developer pushes after every stage', () => {
+    const text = agent('developer');
+    const stages = [
+      '1. the first commit (the first working slice of the implementation), with the draft PR opened at once;',
+      '2. the implementation;',
+      '3. the tests;',
+      '4. the mutation round;',
+      '5. each point fixed when a PR comes back.',
+    ].map((stage) => text.indexOf(stage));
+    expect(stages[0]).toBeGreaterThan(-1);
+    expect([...stages].sort((x, y) => x - y)).toEqual(stages);
+    expect(new Set(stages).size).toBe(5);
+    expect(text).toContain('Commit and push after each of these stages, in this order:');
+    expect(text).toContain('At each push, update the PR description with what is done and what is not.');
+  });
+
+  test('work-in-progress commits skip CI, the hand-off commit does not', () => {
+    const text = agent('developer');
+    expect(text).toContain('A work-in-progress commit may carry `[skip ci]` in its subject.');
+    expect(text).toContain('The commit you hand off never carries `[skip ci]`, so CI runs on the head that is reviewed;');
+    expect(text).toContain('no `[skip ci]` commit goes on top of a head that is already reviewed.');
+    expect(text).toContain('a fix of a work-in-progress commit is a normal commit,');
+  });
+
+  test('a skip-ci head at hand-off gets an empty commit, and the whole head message is checked', () => {
+    const text = agent('developer');
+    expect(text).toContain('If the last stage left a `[skip ci]` commit as the head');
+    expect(text).toContain('add an empty hand-off commit (`git commit --allow-empty`) with no CI skip marker.');
+    expect(text).toContain('Before the report, check the whole message of the head commit, not only its subject:');
+    expect(text).toContain(
+      'GitHub skips CI when the message contains, anywhere, `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]` or `[actions skip]`, or a `skip-checks: true` trailer.',
+    );
+    expect(text).toContain(
+      'The text of these markers is never written in a commit message, not even quoted, other than as the marker of a work-in-progress commit:',
+    );
+    expect(text).not.toContain('--format=%s');
+  });
+
+  test('the hand-off check finds every CI skip marker anywhere in the message', () => {
+    const command = agent('developer').match(/`git log -1 --format=%B \| grep -Ei '([^']+)'` prints nothing\./)?.[1];
+    expect(command).toBeDefined();
+    const cases = [
+      ['fix: a change [skip ci]', true],
+      ['fix: a change\n\nBody text [ci skip] here', true],
+      ['fix: a change\n\n[no ci]', true],
+      ['fix: a change [skip actions]', true],
+      ['fix: a change [actions skip]', true],
+      ['fix: a change [SKIP CI]', true],
+      ['fix: a change\n\nskip-checks: true', true],
+      ['fix: a change\n\nskip-checks:true', true],
+      ['fix: a change\n\nCo-Authored-By: someone\nskip-checks: true', true],
+      ['fix: a change', false],
+      ['fix: name the CI skip markers in words', false],
+      ['fix: skip ci in the docs job', false],
+      ['fix: a change\n\nskip-checks: false', false],
+      ['fix: a change\n\nNote: skip-checks: true is not set here', false],
+      ['fix: a change [skip-ci]', false],
+    ];
+    for (const [message, expected] of cases) {
+      const run = spawnSync('grep', ['-Ei', command], { input: `${message}\n` });
+      expect([message, run.status === 0]).toEqual([message, expected]);
+    }
+  });
+
+  test('the tester never marks its commits skip-ci, and no blank line precedes the long-steps bullet', () => {
+    expect(agent('tester')).toContain('Never mark these commits `[skip ci]`: the PR head must run CI.');
+    for (const name of ['tester', 'adversarial-reviewer', 'developer']) {
+      // `agent()` collapses whitespace, so the blank line is checked on the raw file.
+      expect(readFileSync(join(agentsDir, `${name}.md`), 'utf8')).not.toMatch(/\n\n- \*\*Long steps and the report\.\*\*/);
+    }
+  });
+
+  test('a stopped run is continued from the remote branch', () => {
+    expect(agent('developer')).toContain('A run stopped without a report is continued by the coordinating session from what is on the remote branch.');
+  });
+
+  test('the hand-off states a clean, pushed worktree', () => {
+    const text = agent('developer');
+    expect(text).toContain('`git status --porcelain` is empty (ignored files left out)');
+    expect(text).toContain('`git log origin/<branch>..HEAD` is empty.');
+    expect(text).toContain('The report states both, with the head commit.');
+  });
+
+  test.each([
+    ['tester', 'Commit and push the tests you write after each stage (each written test, then the QA run), so a stop at the turn cap loses no test.'],
+    [
+      'adversarial-reviewer',
+      'You write no commits: a run stopped without a report is continued by the coordinating session.',
+    ],
+  ])('%s saves its work at every stage', (name, fragment) => {
+    expect(agent(name)).toContain(fragment);
+  });
+
+  test('the draft PR and CI wording admits work-in-progress commits without CI', () => {
+    const text = agent('developer');
+    expect(text).toContain('4. On the first commit (the first working slice of the implementation, which compiles), push the branch and open the draft PR right away,');
+    expect(text).toContain('so CI runs on every push except work-in-progress commits marked `[skip ci]`:');
+    expect(read(join(root, 'CLAUDE.md'))).toContain('so CI runs on every push except work-in-progress commits marked `[skip ci]`.');
   });
 });
 

@@ -41,8 +41,9 @@ tests, and deliver a draft pull request.
    `scripts/heavy.sh --class e2e npm run test:visual:update`, looking at each changed PNG). If a
    listed file does not encode the old value, or the run finds a coupled file the inventory misses,
    say so in the PR description.
-4. On the first commit, push the branch and open the draft PR right away, so CI runs on every
-   push: `gh pr create --draft --title "..." --body "Closes #<N>\n\n<what changes and how it is tested>"`.
+4. On the first commit (the first working slice of the implementation, which compiles), push the
+   branch and open the draft PR right away, so CI runs on every push except work-in-progress
+   commits marked `[skip ci]`: `gh pr create --draft --title "..." --body "Closes #<N>\n\n<what changes and how it is tested>"`.
 5. Write the tests: unit tests (Vitest) for every pure helper, **e2e tests (Playwright) for every
    externally visible behaviour** (user interaction: filtering, sorting, editing a field,
    opening/closing an overlay). Cover every edge case in the ticket. If the ticket requires a new
@@ -78,10 +79,40 @@ tests, and deliver a draft pull request.
    Introduction prints from a `bundle-budget*.json` changes and no `introduction--docs` baseline
    does: regenerate the baselines it names with `scripts/heavy.sh --class e2e npm run test:visual:update`,
    look at the PNGs, commit them, run it again.
-9. Small, descriptive commits; update the PR description and push. **Do not watch CI to the end
+9. Small, descriptive commits; update the PR description and push (stages below). **Do not watch CI to the end
    with `gh pr checks --watch`**: push, then report with the commit hash (watching CI is done by
    the coordinating session). If the ticket touches `packages/*`, add a changeset
    (`npx changeset`).
+
+## Stages: commit and push
+
+The work is on the remote branch after every stage, so a run that stops loses nothing. Commit and
+push after each of these stages, in this order:
+
+1. the first commit (the first working slice of the implementation), with the draft PR opened at once;
+2. the implementation;
+3. the tests;
+4. the mutation round;
+5. each point fixed when a PR comes back.
+
+At each push, update the PR description with what is done and what is not.
+
+A work-in-progress commit may carry `[skip ci]` in its subject. The commit you hand off never
+carries `[skip ci]`, so CI runs on the head that is reviewed; a fix of a work-in-progress commit
+is a normal commit, and no `[skip ci]` commit goes on top of a head that is already reviewed.
+
+If the last stage left a `[skip ci]` commit as the head (for example the mutation round changed
+nothing and stage 3 was a work-in-progress commit), add an empty hand-off commit
+(`git commit --allow-empty`) with no CI skip marker. Before the report, check the whole message of
+the head commit, not only its subject:
+`git log -1 --format=%B | grep -Ei '\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|^skip-checks: *true'`
+prints nothing. GitHub skips CI when the message contains, anywhere, `[skip ci]`, `[ci skip]`,
+`[no ci]`, `[skip actions]` or `[actions skip]`, or a `skip-checks: true` trailer. The text of these
+markers is never written in a commit message, not even quoted, other than as the marker of a
+work-in-progress commit: name them in words ("the CI skip markers").
+
+At the hand-off, before the report, `git status --porcelain` is empty (ignored files left out) and
+`git log origin/<branch>..HEAD` is empty. The report states both, with the head commit.
 
 ## When a PR comes back
 
@@ -109,18 +140,13 @@ run `scripts/heavy.sh --class build scripts/check-verdict.sh` again and reply po
   did not run, so report it instead of retrying. Locally run only the tests touched by the change
   (CI is authoritative for the full e2e and visual suites). Every agent stops the servers and
   containers it started.
-- **Long steps: wait for the completion notification (maintainer decision, 2026-12-06).** A step
-  that may last more than three minutes (the `scripts/heavy.sh` queue, `scripts/check-verdict.sh`,
-  an e2e run, a CI watch) is started in the background, and the agent ends its turn waiting for
-  the completion notification: no `sleep` loop and no repeated status check of a running step.
-  Reason: a foreground command is moved to the background after 180 seconds anyway, and polling
-  turns were about 11% of the agents' cost in the last periodic review. This applies to
-  interactive runs only: a headless run (`claude -p`) keeps the current waiting, because its
-  process exits when the turn ends. The launch brief states whether the run is interactive;
-  without that statement, apply the headless behaviour. Headless behaviour: wait for the step
-  inside the same turn, with the command in the foreground or with a bounded wait, because a turn
-  that ends makes the parent process exit and the work in flight is lost.
+- **Long steps and the report.** A step that may last longer than one wait slice (150 seconds)
+  starts in the background and is waited inside the run, as the bounded wait of the
+  multi-agent-workflow skill, section "One report and bounded waits", says.
 - Return to the coordinating session, in Italian: the PR number, the branch, the commit hash
   pushed and the outcome of `npm run check` as the verbatim `VERDICT:` line of
   `scripts/check-verdict.sh`, and the "mutation → test that kills it" table of step 6 when it applies.
-- When about 5 turns are left, push what you have and deliver the full report.
+- **One report, last.** The report is delivered once, as the last action of the run, never while a
+  step you started is still running, and never as an interim status: an interim message replaces
+  the final report. A run stopped without a report is continued by the coordinating session from
+  what is on the remote branch.
