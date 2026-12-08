@@ -1,7 +1,7 @@
 // #989: the style-guard engine shared between packages (scripts/style-guard/engine.mjs). The Pro rules themselves are
 // tested by scripts/pro-style-guard.test.mjs; this file tests what a configuration changes.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -49,8 +49,14 @@ describe('the Pro configuration', () => {
   it('the Pro configuration reproduces the pre-extraction output on a fixture tree', () => {
     // The expected output is what `node scripts/pro-style-guard.mjs` printed on this tree before the extraction.
     const expected = JSON.parse(readFileSync(join(FIXTURES, 'pro-expected-output.json'), 'utf8'));
+    // Files named like tests are not kept in the repository (the pre-push check would run them as Vitest files): they
+    // are added to a copy of the tree, where the guard must skip them. Both hold a violation that would be reported.
+    const copy = tree({});
+    cpSync(join(FIXTURES, 'pro'), copy, { recursive: true });
+    writeFileSync(join(copy, 'packages/pro/src/widget.test.ts'), "export const skipped = '#00ff00';\n");
+    writeFileSync(join(copy, 'packages/pro/src/widget.test.tsx'), "export const Skipped = () => <div style={{ color: '#654321' }} />;\n");
     const code = `import { PRO_STYLE_GUARD } from ${JSON.stringify(pathToFileURL(PRO_GUARD).href)}; PRO_STYLE_GUARD.main(process.argv[1]);`;
-    const run = node(['--input-type=module', '-e', code, join(FIXTURES, 'pro')], tmpdir());
+    const run = node(['--input-type=module', '-e', code, copy], tmpdir());
     expect({ code: run.status, stdout: run.stdout, stderr: run.stderr.split('\n') }).toEqual(expected);
   }, SPAWN_TIMEOUT);
 
@@ -124,6 +130,28 @@ describe('a configuration', () => {
     // Several roots in one configuration: all of them are scanned.
     const both = createGuard({ name: 'both', roots: ['a', 'b'], skipDirs: ['demo', 'showcase'], rules: ['color-literal'], allowlistPath: 'cfg/none.json' });
     expect(both.runGuard(root)).toEqual([literal('a/x.css', '#aa0000'), literal('b/x.css', '#bb0000'), literal('b/x.test.ts', '#bb1111')]);
+  });
+
+  it('the CLI with exactly one problem prints the count and the problem on stderr and exits 1', () => {
+    const root = tree({ 'src/x.css': '.x { color: #ff0000; }' });
+    const code = `import { createGuard } from ${JSON.stringify(pathToFileURL(join(HERE, 'style-guard/engine.mjs')).href)}; createGuard(${JSON.stringify(base)}).main(process.argv[1]);`;
+    const run = node(['--input-type=module', '-e', code, root], tmpdir());
+    expect({ code: run.status, stdout: run.stdout, stderr: run.stderr }).toEqual({
+      code: 1,
+      stdout: '',
+      stderr: 'test-guard: 1 problem(s)\nsrc/x.css:1 [color-literal] colour literal "#ff0000": use a --color-rop-* token\n',
+    });
+  }, SPAWN_TIMEOUT);
+
+  it('a configuration without skipDirs skips no folder: showcase/, test/ and node_modules/ are reported', () => {
+    const root = tree({ 'src/showcase/x.css': '.x { color: #a10000; }', 'src/test/x.css': '.x { color: #a20000; }', 'src/node_modules/x.css': '.x { color: #a30000; }', 'src/x.css': '.x { color: #a40000; }' });
+    const literal = (file, hex) => `${file}:1 [color-literal] colour literal "${hex}": use a --color-rop-* token`;
+    expect(createGuard(base).runGuard(root)).toEqual([
+      literal('src/node_modules/x.css', '#a30000'),
+      literal('src/showcase/x.css', '#a10000'),
+      literal('src/test/x.css', '#a20000'),
+      literal('src/x.css', '#a40000'),
+    ]);
   });
 
   it('a missing allowlist file is an empty list; one that is not valid JSON fails with its path', () => {
