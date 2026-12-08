@@ -144,22 +144,29 @@ turn while a step is in flight delivers its report at that point, and the later,
 lost; an interim message replaces the final report (maintainer decision, 2026-12-07). The
 interactive/headless distinction does not apply to agent waits.
 
-A step that may last more than three minutes (the `scripts/heavy.sh` queue,
-`scripts/check-verdict.sh`, an e2e run) is waited inside the run. The agent tool moves any
-foreground command to the background after 180 seconds, whatever the tool timeout, so a step that
-may exceed about 170 seconds always starts in the background, with its PID recorded and its exit
-code kept in the log:
+A step that may last longer than one wait slice (150 seconds) starts in the background and is
+waited inside the run: the `scripts/heavy.sh` queue, `scripts/check-verdict.sh`, an e2e run. The
+agent tool moves a foreground command to the background when the timeout of its call expires (120
+seconds by default), and in any case after 180 seconds, so a wait is cut into slices that end with
+a margin under both:
 - start it as `( <cmd>; echo "exit=$?" ) > <log> 2>&1 & echo $! > <pidfile>` and read the exit code
   from the `exit=` line of the log, because the wait below returns 0 whatever the step's exit code;
-- wait for it in slices of `timeout 170 tail --pid=<pid> -f /dev/null`: exit 124 means it is still
-  running (wait again), exit 0 means it ended (read the `exit=` line of the log). No `sleep` loop
-  and no status polling between slices.
+- wait for it in slices of `timeout 150 tail --pid=<pid> -f /dev/null`, each slice in its own tool
+  call with the call timeout set to 170000 ms (the default 120 seconds is shorter than the slice):
+  exit 124 means it is still running (wait again), exit 0 means it ended (read the `exit=` line of
+  the log). No `sleep` loop and no status polling between slices.
 
 If the tool answers "moved to the background", the run does not end its turn: it keeps waiting in
-slices on the PID. A step that ended between two slices makes the next slice return 0 at once. A
-step expected to be short that turns out to run past 180 seconds is not started again: the agent
-waits in slices on its PID, or, when the command was started in the foreground and has no recorded
-PID, on the background task the tool reports.
+slices on the PID. A step that ended between two slices makes the next slice return 0 at once.
+
+A step started in the foreground that the tool moves to the background is not started again, and
+it has no recorded PID. Find its PID with `ps -eo pid,args` and a pattern anchored at the start of
+the step's own arguments, with one character in brackets, for example
+`ps -eo pid,args | grep -E '^ *[0-9]+ [b]ash -c sleep 130'`: the brackets keep the search from
+matching itself, and the anchor keeps it from matching the shell that started the step, whose
+arguments contain the same text further along. The pattern must match exactly one line. Then wait
+on that PID with the same slices, and read the output from the file the tool named. Never
+`pkill -f` or `pgrep -f` with a pattern that also matches the calling shell.
 
 When an agent report says a step is still running, or the report is missing, the report is
 incomplete: the session checks the step itself, then continues the work with the rules of "Fresh

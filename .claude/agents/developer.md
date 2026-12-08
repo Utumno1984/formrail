@@ -103,8 +103,13 @@ is a normal commit, and no `[skip ci]` commit goes on top of a head that is alre
 
 If the last stage left a `[skip ci]` commit as the head (for example the mutation round changed
 nothing and stage 3 was a work-in-progress commit), add an empty hand-off commit
-(`git commit --allow-empty`) without `[skip ci]`. Check it with `git log -1 --format=%s` before the
-report.
+(`git commit --allow-empty`) with no CI skip marker. Before the report, check the whole message of
+the head commit, not only its subject:
+`git log -1 --format=%B | grep -Ei '\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|^skip-checks: *true'`
+prints nothing. GitHub skips CI when the message contains, anywhere, `[skip ci]`, `[ci skip]`,
+`[no ci]`, `[skip actions]` or `[actions skip]`, or a `skip-checks: true` trailer. The text of these
+markers is never written in a commit message, not even quoted, other than as the marker of a
+work-in-progress commit: name them in words ("the CI skip markers").
 
 At the hand-off, before the report, `git status --porcelain` is empty (ignored files left out) and
 `git log origin/<branch>..HEAD` is empty. The report states both, with the head commit.
@@ -135,9 +140,9 @@ run `scripts/heavy.sh --class build scripts/check-verdict.sh` again and reply po
   did not run, so report it instead of retrying. Locally run only the tests touched by the change
   (CI is authoritative for the full e2e and visual suites). Every agent stops the servers and
   containers it started.
-- **Long steps and the report.** A step that may last more than three minutes is waited inside
-  the run, as the bounded wait of the multi-agent-workflow skill, section "One report and bounded
-  waits", says.
+- **Long steps and the report.** A step that may last longer than one wait slice (150 seconds)
+  starts in the background and is waited inside the run, as the bounded wait of the
+  multi-agent-workflow skill, section "One report and bounded waits", says.
 - Return to the coordinating session, in Italian: the PR number, the branch, the commit hash
   pushed and the outcome of `npm run check` as the verbatim `VERDICT:` line of
   `scripts/check-verdict.sh`, and the "mutation → test that kills it" table of step 6 when it applies.

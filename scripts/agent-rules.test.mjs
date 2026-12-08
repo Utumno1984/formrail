@@ -991,24 +991,55 @@ describe('one report, bounded waits and a push at every stage (#971)', () => {
   });
 
   test('the bounded wait is defined once in the skill', () => {
-    const form = 'timeout 170 tail --pid=';
+    const form = 'timeout 150 tail --pid=';
     expect(skill().split(form)).toHaveLength(2);
     for (const name of ['developer', 'tester', 'adversarial-reviewer', 'planner']) {
       expect(agent(name)).not.toContain(form);
     }
     const section = waitSection();
-    expect(section).toContain('A step that may last more than three minutes (the `scripts/heavy.sh` queue, `scripts/check-verdict.sh`, an e2e run) is waited inside the run.');
-    expect(section).toContain('wait for it in slices of `timeout 170 tail --pid=<pid> -f /dev/null`:');
+    expect(section).toContain(
+      'A step that may last longer than one wait slice (150 seconds) starts in the background and is waited inside the run: the `scripts/heavy.sh` queue, `scripts/check-verdict.sh`, an e2e run.',
+    );
+    expect(section).toContain('wait for it in slices of `timeout 150 tail --pid=<pid> -f /dev/null`,');
     expect(section).toContain('exit 124 means it is still running (wait again), exit 0 means it ended (read the `exit=` line of the log).');
     expect(section).toContain('No `sleep` loop and no status polling between slices.');
   });
 
-  test('the wait slices stay under the 180 seconds of the tool, with no foreground branch', () => {
+  test('the wait slices end under both the call timeout and the 180 seconds of the tool, with no foreground branch', () => {
     const section = waitSection();
-    expect(section).toContain('The agent tool moves any foreground command to the background after 180 seconds, whatever the tool timeout,');
-    expect(section).toContain('so a step that may exceed about 170 seconds always starts in the background, with its PID recorded and its exit code kept in the log:');
-    for (const gone of ['540', '10 minutes', '600-second', 'in the foreground, with the tool timeout']) {
+    expect(section).toContain(
+      'The agent tool moves a foreground command to the background when the timeout of its call expires (120 seconds by default), and in any case after 180 seconds,',
+    );
+    expect(section).toContain('so a wait is cut into slices that end with a margin under both:');
+    expect(section).toContain(
+      'each slice in its own tool call with the call timeout set to 170000 ms (the default 120 seconds is shorter than the slice):',
+    );
+    for (const gone of ['540', '10 minutes', '600-second', 'in the foreground, with the tool timeout', 'whatever the tool timeout', 'timeout 170 tail']) {
       expect(section).not.toContain(gone);
+    }
+  });
+
+  test('the slice fits the call timeout, which fits the 180-second cap', () => {
+    const section = waitSection();
+    const slice = Number(section.match(/`timeout (\d+) tail --pid=<pid> -f \/dev\/null`/)?.[1]);
+    const call = Number(section.match(/call timeout set to (\d+) ms/)?.[1]) / 1000;
+    const threshold = Number(section.match(/longer than one wait slice \((\d+) seconds\)/)?.[1]);
+    expect(slice).toBeGreaterThan(0);
+    expect(threshold).toBe(slice);
+    expect(call - slice).toBeGreaterThanOrEqual(10);
+    expect(call).toBeLessThan(180);
+    expect(call).toBeGreaterThan(120);
+  });
+
+  test('one threshold for a long step, the wait slice, in every agent file and in the skill', () => {
+    const threshold = 'A step that may last longer than one wait slice (150 seconds) starts in the background and is waited inside the run';
+    for (const name of ['developer', 'tester', 'adversarial-reviewer']) {
+      expect(agent(name)).toContain(`${threshold}, as the bounded wait of the multi-agent-workflow skill`);
+    }
+    expect(waitSection()).toContain(threshold);
+    for (const text of [agent('developer'), agent('tester'), agent('adversarial-reviewer'), skill()]) {
+      expect(text).not.toMatch(/more than (three|3) minutes/);
+      expect(text).not.toContain('about 170 seconds');
     }
   });
 
@@ -1026,8 +1057,35 @@ describe('one report, bounded waits and a push at every stage (#971)', () => {
   test('edge cases of the wait are stated', () => {
     const section = waitSection();
     expect(section).toContain('A step that ended between two slices makes the next slice return 0 at once.');
-    expect(section).toContain('step expected to be short that turns out to run past 180 seconds is not started again: the agent waits in slices on its PID,');
-    expect(section).toContain('on the background task the tool reports.');
+  });
+
+  test('a step moved to the background with no recorded PID: find the PID with ps, then wait in slices', () => {
+    const section = waitSection();
+    expect(section).toContain('A step started in the foreground that the tool moves to the background is not started again, and it has no recorded PID.');
+    expect(section).toContain(
+      'Find its PID with `ps -eo pid,args` and a pattern anchored at the start of the step\'s own arguments, with one character in brackets,',
+    );
+    expect(section).toContain('the brackets keep the search from matching itself, and the anchor keeps it from matching the shell that started the step,');
+    expect(section).toContain('The pattern must match exactly one line. Then wait on that PID with the same slices,');
+    expect(section).toContain('Never `pkill -f` or `pgrep -f` with a pattern that also matches the calling shell.');
+    expect(section).not.toContain('on the background task the tool reports');
+  });
+
+  test('the example ps pattern picks the step, not the search or the shell that started it', () => {
+    const example = waitSection().match(/`ps -eo pid,args \| grep -E '([^']+)'`/)?.[1];
+    expect(example).toBe('^ *[0-9]+ [b]ash -c sleep 130');
+    const cases = [
+      ['4173493 bash -c sleep 130; exit 3', true],
+      ['  73493 bash -c sleep 130; exit 3', true],
+      [`4173490 /bin/bash -c source snapshot.sh && eval 'bash -c sleep 130; exit 3'`, false],
+      [`4173500 grep -E ^ *[0-9]+ [b]ash -c sleep 130`, false],
+      [`4173501 /bin/bash -c ps -eo pid,args | grep -E '^ *[0-9]+ [b]ash -c sleep 130'`, false],
+      ['4173502 bash -c sleep 13', false],
+    ];
+    for (const [line, expected] of cases) {
+      const run = spawnSync('grep', ['-Eq', example], { input: `${line}\n` });
+      expect([line, run.status === 0]).toEqual([line, expected]);
+    }
   });
 
   test('the run delivers one report and the interactive/headless distinction does not apply', () => {
@@ -1035,6 +1093,9 @@ describe('one report, bounded waits and a push at every stage (#971)', () => {
     expect(section).toContain('An agent run (developer, tester, adversarial reviewer, planner) delivers exactly one report, as the last action of the run,');
     expect(section).toContain('written after every step it started has ended.');
     expect(section).toContain('The interactive/headless distinction does not apply to agent waits.');
+    expect(section).toContain(
+      "The session's own waits (the interactive session that runs the pipeline waiting for an agent's completion notification) are unchanged.",
+    );
   });
 
   test.each(['developer', 'tester', 'adversarial-reviewer'])('%s points to the bounded wait section', (name) => {
@@ -1076,17 +1137,49 @@ describe('one report, bounded waits and a push at every stage (#971)', () => {
     expect(text).toContain('a fix of a work-in-progress commit is a normal commit,');
   });
 
-  test('a skip-ci head at hand-off gets an empty commit, checked with git log', () => {
+  test('a skip-ci head at hand-off gets an empty commit, and the whole head message is checked', () => {
     const text = agent('developer');
     expect(text).toContain('If the last stage left a `[skip ci]` commit as the head');
-    expect(text).toContain('add an empty hand-off commit (`git commit --allow-empty`) without `[skip ci]`.');
-    expect(text).toContain('Check it with `git log -1 --format=%s` before the report.');
+    expect(text).toContain('add an empty hand-off commit (`git commit --allow-empty`) with no CI skip marker.');
+    expect(text).toContain('Before the report, check the whole message of the head commit, not only its subject:');
+    expect(text).toContain(
+      'GitHub skips CI when the message contains, anywhere, `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]` or `[actions skip]`, or a `skip-checks: true` trailer.',
+    );
+    expect(text).toContain(
+      'The text of these markers is never written in a commit message, not even quoted, other than as the marker of a work-in-progress commit:',
+    );
+    expect(text).not.toContain('--format=%s');
+  });
+
+  test('the hand-off check finds every CI skip marker anywhere in the message', () => {
+    const command = agent('developer').match(/`git log -1 --format=%B \| grep -Ei '([^']+)'` prints nothing\./)?.[1];
+    expect(command).toBeDefined();
+    const cases = [
+      ['fix: a change [skip ci]', true],
+      ['fix: a change\n\nBody text [ci skip] here', true],
+      ['fix: a change\n\n[no ci]', true],
+      ['fix: a change [skip actions]', true],
+      ['fix: a change [actions skip]', true],
+      ['fix: a change [SKIP CI]', true],
+      ['fix: a change\n\nskip-checks: true', true],
+      ['fix: a change\n\nskip-checks:true', true],
+      ['fix: a change\n\nCo-Authored-By: someone\nskip-checks: true', true],
+      ['fix: a change', false],
+      ['fix: name the CI skip markers in words', false],
+      ['fix: skip ci in the docs job', false],
+      ['fix: a change\n\nskip-checks: false', false],
+      ['fix: a change\n\nNote: skip-checks: true is not set here', false],
+      ['fix: a change [skip-ci]', false],
+    ];
+    for (const [message, expected] of cases) {
+      const run = spawnSync('grep', ['-Ei', command], { input: `${message}\n` });
+      expect([message, run.status === 0]).toEqual([message, expected]);
+    }
   });
 
   test('the tester never marks its commits skip-ci, and no blank line precedes the long-steps bullet', () => {
     expect(agent('tester')).toContain('Never mark these commits `[skip ci]`: the PR head must run CI.');
     for (const name of ['tester', 'adversarial-reviewer', 'developer']) {
-      expect(agent(name)).not.toMatch(/\n\n- \*\*Long steps and the report\.\*\*/);
       // `agent()` collapses whitespace, so the blank line is checked on the raw file.
       expect(readFileSync(join(agentsDir, `${name}.md`), 'utf8')).not.toMatch(/\n\n- \*\*Long steps and the report\.\*\*/);
     }
@@ -1117,7 +1210,7 @@ describe('one report, bounded waits and a push at every stage (#971)', () => {
     const text = agent('developer');
     expect(text).toContain('4. On the first commit (the first working slice of the implementation, which compiles), push the branch and open the draft PR right away,');
     expect(text).toContain('so CI runs on every push except work-in-progress commits marked `[skip ci]`:');
-    expect(readFileSync(join(root, 'CLAUDE.md'), 'utf8')).toContain('so CI runs on every push except work-in-progress commits marked `[skip ci]`.');
+    expect(read(join(root, 'CLAUDE.md'))).toContain('so CI runs on every push except work-in-progress commits marked `[skip ci]`.');
   });
 });
 
