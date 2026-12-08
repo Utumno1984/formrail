@@ -533,7 +533,7 @@ export function countViolations(violations) {
 /**
  * The shrinking baseline (#990), reusable by any configuration; returns the messages. A (file, rule) with more occurrences
  * than its count, or with no entry, fails and lists the `file:line` of every occurrence; fewer fails with "lower the
- * baseline to N"; an entry of 0, or for a file outside `scanned` (the Set of files read; omit it to skip that check), fails.
+ * baseline to N"; an entry of 0, or for a file outside `scanned` (the Set of files read), fails.
  */
 export function applyBaseline(violations, baseline, scanned) {
   const messages = [];
@@ -548,7 +548,7 @@ export function applyBaseline(violations, baseline, scanned) {
     }
   }
   for (const [file, rules] of Object.entries(baseline)) {
-    if (scanned && !scanned.has(file)) {
+    if (!scanned.has(file)) {
       messages.push(`${file}: in the baseline but not scanned (removed, renamed or out of scope): remove its entry; for a rename, move the entry to the new path by hand (--lower cannot move it)`);
       continue;
     }
@@ -595,7 +595,7 @@ const frozenList = (list) => Object.freeze([...list]);
 
 /**
  * A guard bound to one configuration: `{ config, checkSource(file, source, tokens?), applyAllowlist(violations, allowlist),
- * applyBaseline(violations, baseline, scanned?), scan(root), readBaseline(root), runGuard(root), main(root) }`. The
+ * applyBaseline(violations, baseline, scanned), scan(root), readBaseline(root), runGuard(root), main(root) }`. The
  * configuration is checked here, before anything is scanned: an unknown rule id throws. It is a deep, frozen copy (`roots`,
  * `skipDirs` and `rules` are frozen arrays, `skipFile` a frozen RegExp without the stateful g/y flags): changing the
  * object given, or the one exposed, changes nothing (#963).
