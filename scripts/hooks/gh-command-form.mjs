@@ -2,7 +2,7 @@
 // PreToolUse hook (Bash): refuses a `gh` command written behind a `PATH=...` prefix or behind a `cd ... &&`.
 // Such a command misses the per-subcommand permissions of .claude/settings.json and stops an unattended run on a
 // permission prompt nobody answers. Anything the hook cannot read or does not recognise is left alone (fail open).
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /** Splits a command at `&&`, `||`, `;`, `|` and newlines that sit outside quotes. */
@@ -91,4 +91,13 @@ function main() {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+/** True when this module is the script being run, also through a symbolic link; false when argv[1] is missing or unreadable. */
+export function isEntryPoint(argv1, moduleUrl) {
+  try {
+    return realpathSync(argv1) === realpathSync(fileURLToPath(moduleUrl));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint(process.argv[1], import.meta.url)) main();
