@@ -80,8 +80,10 @@ for (const story of visualStories) {
     } else {
       await expectPlayToPass(page, story.id);
     }
+    // Forced colors overrides caret-color, so a focused text field shows its caret there: `caret-animation: manual`
+    // stops its blink, or the stable capture would hold either phase (#1032).
     await page.addStyleTag({
-      content: `*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }`,
+      content: `*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; caret-animation: manual !important; }`,
     });
     if (story.tags?.includes('visual-focus')) await focusMarkedElement(page, story.id);
     await page.evaluate(() => document.fonts.ready);
