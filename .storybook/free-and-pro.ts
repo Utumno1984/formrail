@@ -158,6 +158,11 @@ export const FREE_AND_PRO: readonly CatalogRow[] = [
     ],
   },
   {
+    area: 'Page Layout',
+    free: [item('Page Layout', 'Floorplans/Page Layout', 'PageLayout')],
+    pro: [],
+  },
+  {
     area: 'App Shell',
     free: [item('App Shell', 'Floorplans/App Shell', 'AppShell', 'AppShellHeader', 'AppShellMain', 'AppShellNav', 'AppShellNavLink', 'AppShellNavTrigger')],
     pro: [],

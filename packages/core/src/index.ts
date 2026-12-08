@@ -104,6 +104,8 @@ export { ListReportFilterBar } from './list-report/ListReportFilterBar';
 export type { ListReportFilterBarProps } from './list-report/ListReportFilterBar';
 export { ListReport } from './list-report/ListReport';
 export type { ListReportProps, ListReportLabels } from './list-report/ListReport';
+export { PageLayout } from './page-layout/PageLayout';
+export type { PageLayoutProps } from './page-layout/PageLayout';
 export { useListReport } from './list-report/use-list-report';
 export { useListReportScrollRestoration } from './list-report/use-list-report-scroll-restoration';
 export type {
