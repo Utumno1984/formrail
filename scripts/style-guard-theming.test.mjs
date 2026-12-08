@@ -54,6 +54,7 @@ describe('the theming rules', () => {
     ['system-color', 'TS style object', "const s = { color: 'CanvasText' };"],
     ['system-color', 'TS outline', "const s = { outlineColor: 'Highlight' };"],
     ['system-color', 'TS outline shorthand', "const s = { outline: '1px solid Highlight' };"],
+    ['system-color', 'inside color-mix(), seen by two scans', "const c = 'bg-[color-mix(in_srgb,Canvas,transparent)]';"],
   ])('negative proofs, one row per rule and form: %s, %s', (rule, _form, line) => {
     const file = `src/X.${ext(line)}`;
     expect(found(file, `\n${line}\n`)).toEqual([`${file}:2 [${rule}]`]);
@@ -65,13 +66,14 @@ describe('the theming rules', () => {
     ['forced-colors: stacked first', "const c = 'forced-colors:hover:bg-[Highlight]';"],
     ['forced-colors: stacked after', "const c = 'hover:forced-colors:bg-[ButtonText]';"],
     ['forced-colors: arbitrary property', "const c = 'forced-colors:focus-visible:[outline-color:Highlight]';"],
-    ['@media (forced-colors: active)', '@media (forced-colors: active) { .a { color: GrayText; } }'],
+    ['@media (forced-colors: active)', '@media (forced-colors: active) { .a { color: GrayText; } .b { color: Canvas; } }'],
     ['nested @media (forced-colors: active)', '.a { @media (forced-colors: active) { border-color: ButtonBorder; } }'],
     ['a font size with its line height', "const c = 'text-rop-body/6';"],
     ['a blue scale declaration', ':root { --color-rop-blue-50: currentColor; }'],
     ['a keyword inside a word', "const c = 'bg-[MarkTextarea] [color:Fieldset] bg-[MyCanvas]';"],
     ['a keyword that is not a value', "const f = <Field label=\"Highlight\" highlight />; const s = { highlight: 'Mark' };"],
     ['a keyword in another case', '.a { color: highlight; }'],
+    ['a keyword in a condition of an outline value', "const s = { outlineColor: 'Highlight' === mode ? 'currentColor' : 'transparent' };"],
     ['comments', "// bg-rop-info/10 bg-rop-blue-50\n/* color: GrayText */\nconst c = 'p-4';"],
   ])('accepted forms: %s', (_name, source) => {
     expect(found(`src/X.${ext(source)}`, source)).toEqual([]);
@@ -79,6 +81,10 @@ describe('the theming rules', () => {
 
   it('two rules on the same line are both counted, one per rule', () => {
     expect(found('src/A.tsx', "const c = 'bg-rop-blue-50/40';").sort()).toEqual(['src/A.tsx:1 [color-alpha-modifier]', 'src/A.tsx:1 [palette-scale]']);
+  });
+
+  it('system colours are reported in source order, whatever the scan that found them', () => {
+    expect(found('src/A.css', '.a { color: GrayText; }\n.b { outline-color: Highlight; }')).toEqual(['src/A.css:1 [system-color]', 'src/A.css:2 [system-color]']);
   });
 
   it('without the tokens, every opacity modifier on a rop utility is judged', () => {
