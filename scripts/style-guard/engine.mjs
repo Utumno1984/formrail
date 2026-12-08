@@ -33,7 +33,8 @@
 //                   (`text-rop-body/6` is a font size with its line height)
 //   palette-scale    a `*-rop-blue-<step>` utility or a `--color-rop-blue-<step>` reference (the scale is internal to tokens.css)
 //   system-color     a CSS system colour keyword (whole word, case-sensitive) in a colour value, outside a `forced-colors:`
-//                   variant and an `@media (forced-colors: active)` block (#990)
+//                   variant and an `@media (forced-colors: active)` block (#990); in TS the block must sit inside one
+//                   string or template (see checkSource)
 //   allowlist        an allowlist entry without a reason, or one that no longer matches anything (always on)
 //
 // A configuration with a `baselinePath` also has a shrinking baseline, `{ "<file>": { "<rule>": <count> } }`: see applyBaseline.
@@ -329,12 +330,18 @@ function checkSource(config, file, source, tokens) {
   const seen = new Set();
   // System colours are the correct rendering in forced colours: accepted under a `forced-colors:` variant of the same class
   // (stacked with others in any order) or inside an `@media (forced-colors: active)` block.
-  const forcedBlocks = [...text.matchAll(/@media([^{;]*)\{/g)].filter((m) => isForcedColorsPrelude(m[1])).map((m) => {
+  // A block is exempt only when its prelude is a plausible media query: media query characters only (no quote, `]`, `=`,
+  // `;`, `@`), and in TS on one line. In TS the block, from `@media` to its closing brace, must also hold no quote: it
+  // then sits inside one string or template and never leaves it for the code around. Anything else is reported (a false
+  // positive is acceptable, a false negative is not), including the Tailwind arbitrary variant `[@media(...)]:`, which
+  // the guard does not read as an exemption (its `]` is not a prelude character).
+  const preludeRe = kind === 'css' ? /@media([\w\s(),:.-]*)\{/g : /@media([\w \t(),:.-]*)\{/g;
+  const forcedBlocks = [...text.matchAll(preludeRe)].filter((m) => isForcedColorsPrelude(m[1])).map((m) => {
     let depth = 1;
     let i = m.index + m[0].length;
     for (; i < text.length && depth > 0; i++) depth += text[i] === '{' ? 1 : text[i] === '}' ? -1 : 0;
     return [m.index, i];
-  });
+  }).filter(([from, to]) => kind === 'css' || !/["'`]/.test(text.slice(from, to)));
   const inForcedColors = (at) => {
     let start = at; // the class around the value: back to a space or a quote
     while (start > 0 && !/[\s"'`]/.test(text[start - 1])) start--;

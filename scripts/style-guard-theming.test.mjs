@@ -101,8 +101,51 @@ describe('the theming rules', () => {
     ['@media ((forced-colors: active) or (min-width: 0px))', false],
     ['@media (not (forced-colors: active))', false],
     ['@media (min-width: 0px)', false],
+    // the case of the keywords and of the feature, the spaces inside the group, any whitespace between the words
+    ['@media NOT (forced-colors: active)', false],
+    ['@media OR (forced-colors: active)', false],
+    ['@media (FORCED-COLORS: ACTIVE)', true],
+    ['@media ( forced-colors : active )', true],
+    ['@media not\tscreen and (forced-colors: active)', false],
+    ['@media screen and\nnot (forced-colors: active)', false],
+    ['@media screen\nand (forced-colors: active)', true],
+    ['@media (forced-colors: active) and (min-resolution: 1.5dppx)', true],
+    // only media query characters: anything else is not a prelude the guard trusts (a false positive at worst)
+    ['@media (forced-colors: active); .b', false],
+    ['@media (forced-colors: active) and (width = 0px)', false],
+    ['@media (forced-colors: active) and [x]', false],
+    ['@media (forced-colors: active) and x]', false],
+    ["@media (forced-colors: active) and 'x'", false],
+    ['@media (forced-colors: active) @x', false],
   ])('the exemption of %s is %s', (prelude, exempt) => {
-    expect(found('src/A.css', `${prelude} { .a { color: GrayText; } }`)).toEqual(exempt ? [] : ['src/A.css:1 [system-color]']);
+    const line = prelude.split('\n').length; // the line of `color: GrayText`
+    expect(found('src/A.css', `${prelude} { .a { color: GrayText; } }`)).toEqual(exempt ? [] : [`src/A.css:${line} [system-color]`]);
+  });
+
+  // input -> verdict: in TS an `@media` prelude never leaves its string, and its block never leaves it either; the lines
+  // expected to report `system-color` (an empty list: the colour is exempt).
+  it.each([
+    ['a class beside an arbitrary @media variant', '<div className="[@media(forced-colors:active)]:p-0 text-[GrayText]" onClick={f} />', [1]],
+    ['a child under an arbitrary @media variant', '<div className="[@media(forced-colors:active)]:p-0">\n  <span style={{ color: "GrayText" }} />\n</div>', [2]],
+    ['a negated arbitrary @media variant (`_` is a space)', '<div className="[@media_not_(forced-colors:active)]:bg-[Highlight]" onClick={f} />', [1]],
+    ['an arbitrary @media variant on the colour itself', 'const c = "[@media(forced-colors:active)]:bg-[Highlight]";', [1]],
+    ['an arbitrary @media variant before a brace in the same string', "const c = '[@media(forced-colors:active)]:p-0 {color: GrayText}';", [1]],
+    ['a function after a query string, no semicolon', "const q = '@media (forced-colors: active)'\nexport function A() {\n  return <div className=\"text-[GrayText]\" />\n}", [3]],
+    ['a function after a query string', "const q = '@media (forced-colors: active)';\nfunction f() { return 'text-[GrayText]'; }", [2]],
+    ["a block opened in a '...' string and closed in another", "const a = '@media (forced-colors: active) {';\nconst s = { color: 'GrayText' };\nconst e = '}';", [2]],
+    ['a block opened in a "..." string and closed in another', 'const a = "@media (forced-colors: active) {";\nconst s = "text-[GrayText]";\nconst e = "}";', [2]],
+    ['a block opened in a template and closed in another', 'const a = `@media (forced-colors: active) {`;\nconst s = `text-[GrayText]`;\nconst e = `}`;', [2]],
+    ['a prelude across lines in a template', 'const c = `@media (forced-colors: active)\n{ .a { color: GrayText; } }`;', [2]],
+    ['a block in a string, then code', "const c = '@media (forced-colors: active) { .a { color: GrayText; } }';\nconst d = 'text-[GrayText]';", [2]],
+    ['a block in a string', "const c = '@media (forced-colors: active) { .a { color: GrayText; } }';", []],
+    ['a block in a string, a tab in the prelude', "const c = '@media\t(forced-colors: active) { .a { color: GrayText; } }';", []],
+    ['a block in a template across lines', 'const c = `\n@media (forced-colors: active) {\n  .a { color: GrayText; }\n}`;', []],
+  ])('an @media in TS code: %s', (_name, source, lines) => {
+    expect(found('src/A.tsx', source)).toEqual(lines.map((l) => `src/A.tsx:${l} [system-color]`));
+  });
+
+  it('an @media (forced-colors: active) block across lines in a CSS file stays exempt', () => {
+    expect(found('src/A.css', '@media (forced-colors: active) {\n  .a { color: GrayText; }\n  .b { border-color: ButtonBorder; }\n}\n.c { color: GrayText; }')).toEqual(['src/A.css:5 [system-color]']);
   });
 
   it('two rules on the same line are both counted, one per rule', () => {
