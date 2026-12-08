@@ -1087,6 +1087,8 @@ describe('one report, bounded waits and a push at every stage (#971)', () => {
     expect(agent('tester')).toContain('Never mark these commits `[skip ci]`: the PR head must run CI.');
     for (const name of ['tester', 'adversarial-reviewer', 'developer']) {
       expect(agent(name)).not.toMatch(/\n\n- \*\*Long steps and the report\.\*\*/);
+      // `agent()` collapses whitespace, so the blank line is checked on the raw file.
+      expect(readFileSync(join(agentsDir, `${name}.md`), 'utf8')).not.toMatch(/\n\n- \*\*Long steps and the report\.\*\*/);
     }
   });
 
