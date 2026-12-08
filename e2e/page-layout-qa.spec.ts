@@ -35,6 +35,22 @@ for (const width of [375, 1280]) {
       await expectNoA11yViolations(page);
     });
 
+    test('a title wrapper whose content renders nothing is not laid out in the built CSS', async ({ page }) => {
+      await expectPlayToPass(page, 'floorplans-page-layout--title-and-body-only');
+      const result = await page.getByTestId('layout').evaluate((root) => {
+        const titleRow = root.children[0]!.firstElementChild as HTMLElement;
+        const wrapper = titleRow.firstElementChild as HTMLElement;
+        const before = getComputedStyle(wrapper).display;
+        wrapper.replaceChildren();
+        const emptied = wrapper.matches(':empty');
+        return { before, emptied, after: getComputedStyle(wrapper).display, height: wrapper.getBoundingClientRect().height };
+      });
+      expect(result.before).not.toBe('none');
+      expect(result.emptied).toBe(true);
+      expect(result.after).toBe('none');
+      expect(result.height).toBe(0);
+    });
+
     test('the Docs page renders its props table with no axe violation', async ({ page }) => {
       await page.goto('/iframe.html?viewMode=docs&id=floorplans-page-layout--docs');
       await expect(page.getByRole('heading', { name: 'Page Layout', level: 1 })).toBeVisible();
