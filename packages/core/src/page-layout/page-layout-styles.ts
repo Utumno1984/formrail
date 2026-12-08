@@ -14,7 +14,7 @@ export const titleAreaClass = 'flex shrink-0 flex-col gap-2';
 export const titleRowClass = 'flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4';
 
 // The title keeps a minimum basis from 640px and a long word wraps; the actions can shrink to zero.
-export const titleClass = 'min-w-0 [overflow-wrap:anywhere] sm:shrink-0 sm:grow sm:basis-48';
+export const titleClass = 'min-w-0 [overflow-wrap:anywhere] empty:hidden sm:shrink-0 sm:grow sm:basis-48';
 export const actionsClass = 'flex min-w-0 flex-wrap items-center gap-2 empty:hidden sm:ms-auto sm:shrink';
 
 // A slot whose component renders nothing is empty, so its wrapper is not laid out and leaves no gap.

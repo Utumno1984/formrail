@@ -29,7 +29,8 @@ export interface PageLayoutProps extends Omit<HTMLAttributes<HTMLDivElement>, 't
  *
  * Limit: the title row is not laid out only when `title` and `actions` are both empty values. If both are given
  * and both components render nothing, the row stays with no height and its gap remains (the same holds for the
- * title area when only `breadcrumbs` is given and renders nothing). The body row is always rendered.
+ * title area when only `breadcrumbs` is given and renders nothing). The `:empty` rule does not hide a wrapper
+ * whose component renders only whitespace text (it is not empty for CSS). The body row is always rendered.
  */
 export const PageLayout = /* @__PURE__ */ forwardRef<HTMLDivElement, PageLayoutProps>(function PageLayout(
   { breadcrumbs, title, actions, info, filters, footer, children, className, ...rest },

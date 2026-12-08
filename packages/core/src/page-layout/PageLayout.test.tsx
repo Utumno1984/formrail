@@ -105,6 +105,17 @@ describe('PageLayout', () => {
       expect(wrapper.className).toContain('empty:hidden');
     });
 
+    it.each(['breadcrumbs', 'title', 'actions'] as const)('%s: its wrapper is empty and hidden by :empty', (slot) => {
+      const extra = slot === 'breadcrumbs' ? {} : { breadcrumbs: 'b' };
+      const { container } = render(<PageLayout {...extra} {...{ [slot]: <Null /> }}>body</PageLayout>);
+      const area = (container.firstElementChild as HTMLElement).firstElementChild as HTMLElement;
+      const wrapper = (
+        slot === 'breadcrumbs' ? area.firstElementChild : area.lastElementChild!.firstElementChild
+      ) as HTMLElement;
+      expect(wrapper).toBeEmptyDOMElement();
+      expect(wrapper.className).toContain('empty:hidden');
+    });
+
     it('after mount (data loaded): the wrapper stays, empty and hidden, with no content left', () => {
       function Pill({ show }: { show: boolean }) {
         return show ? <span>3 items</span> : null;
