@@ -1,0 +1,45 @@
+// Story-only (not exported by the package): the Controls and the play check shared by the FocusState stories of the
+// text fields (Input, Textarea, NumberInput, DatePicker, #1032).
+import type { InputType } from 'storybook/internal/csf';
+import { expect, userEvent } from 'storybook/test';
+import { storyControl } from './story-docs';
+
+export interface FieldFocusArgs {
+  invalid: boolean;
+  size: 'sm' | 'md';
+  label: string;
+}
+
+export const FIELD_FOCUS_ARGS: FieldFocusArgs = { invalid: false, size: 'md', label: 'Company name' };
+
+export const FIELD_FOCUS_ARG_TYPES = {
+  invalid: storyControl({
+    control: 'boolean',
+    description: 'The surrounding `Field` gets an `error`: the control is `aria-invalid` and its focus line takes the error colour.',
+  }),
+  size: { control: 'select', options: ['sm', 'md'] },
+  label: storyControl({ control: 'text', description: '`label` of the surrounding `Field`.' }),
+} satisfies Record<string, InputType>;
+
+/** A colour token as the browser computes a colour (`rgb(...)`), to compare it with a computed outline colour. */
+function tokenColour(name: string): string {
+  const probe = document.createElement('span');
+  probe.style.color = `var(${name})`;
+  document.body.append(probe);
+  const value = getComputedStyle(probe).color;
+  probe.remove();
+  return value;
+}
+
+/**
+ * Tabs to the next control and checks that it is `control`, matches `:focus-visible` and draws the line of a text
+ * field: 2px solid on its border (offset -2px), in the focus colour, or in the error colour when `invalid`.
+ */
+export async function tabToFocusLine(control: HTMLElement, invalid: boolean): Promise<void> {
+  await userEvent.tab();
+  await expect(control).toHaveFocus();
+  await expect(control.matches(':focus-visible')).toBe(true);
+  const style = getComputedStyle(control);
+  await expect([style.outlineStyle, style.outlineWidth, style.outlineOffset]).toEqual(['solid', '2px', '-2px']);
+  await expect(style.outlineColor).toBe(tokenColour(invalid ? '--color-rop-error' : '--color-rop-focus'));
+}

@@ -69,11 +69,9 @@ const OUTSET_BASELINE = [
   'button/Button.tsx', // size="inline" only, until it takes the link focus (#1036)
   'checkbox/Checkbox.tsx',
   'internal/combobox-styles.ts',
-  'internal/field-control-styles.ts',
   'internal/multi-select-styles.ts',
   'list-report/list-report-filter-bar-styles.ts',
   'list-report/list-report-table-styles.ts',
-  'number-input/NumberInput.tsx',
   'object-page/object-page-styles.ts',
   'radio-group/RadioGroup.tsx',
   'select/Select.tsx',
@@ -123,7 +121,8 @@ describe('focus ring guard: the shipped sources', () => {
 
   it('the exemption of rule (a) is limited to the ring module: without it every exported constant is a literal ring', () => {
     const ring = files.find((f) => f.path === 'internal/focus-ring.ts')!;
-    const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_RING_\w+/g)].length;
+    // Every constant but FOCUS_RING_INVALID, a colour joined to FOCUS_RING_INSET (no `outline: 2px solid` of its own).
+    const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_RING_(?!INVALID\b)\w+/g)].length;
     expect(constants).toBeGreaterThan(5);
     expect(scan(ring.text).filter((x) => x.rule === 'literal-ring')).toHaveLength(constants);
     expect(scan(ring.text, { ringModule: true })).toEqual([]);

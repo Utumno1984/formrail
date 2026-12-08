@@ -107,8 +107,9 @@ export interface DatePickerProps
 }
 
 // Full literals (Tailwind scan). Logical properties only (spec §1.13.4).
-// The row stretches in a Field column like an Input; the input takes the free width. The gap keeps
-// the two focus rings (2px + 2px offset) apart.
+// The row stretches in a Field column like an Input; the input takes the free width. The input and the
+// calendar button each draw their focus line inside their own box (#1032, #1031), so the row has none and
+// the gap only separates the two boxes.
 const ROW = 'flex min-w-0 max-w-full items-center gap-2';
 const INPUT = 'min-w-0 flex-1';
 // The popover holds the Calendar (which draws its own surface and frame): a drop effect and the room

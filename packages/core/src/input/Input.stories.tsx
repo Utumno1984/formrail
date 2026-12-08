@@ -11,6 +11,7 @@ import { NumberInput } from '../number-input/NumberInput';
 import { Select } from '../select/Select';
 import { Textarea } from '../textarea/Textarea';
 import type { FieldState } from '../field/FieldContext';
+import { FIELD_FOCUS_ARG_TYPES, FIELD_FOCUS_ARGS, tabToFocusLine, type FieldFocusArgs } from '../internal/field-focus-story';
 import { Input, type InputSize } from './Input';
 
 const SIZES: InputSize[] = ['sm', 'md'];
@@ -274,6 +275,33 @@ export const Looks: Story = {
     await expect(canvas.getByRole('textbox', { name: 'Invalid' })).toBeInvalid();
     await expect(canvas.getByRole('textbox', { name: 'Disabled' })).toBeDisabled();
     await expect(canvas.getByRole('textbox', { name: 'Locked' })).toHaveAttribute('readonly');
+  },
+};
+
+/**
+ * Keyboard focus: the border becomes a 2px line in the focus colour, inside the box, and in the error colour when the
+ * field is `invalid` (its 1px red border thickens); the label, the help and the error do not move. The play function
+ * tabs to the input, checks the line, then types a letter at the end and deletes it: `onChange` reports both, the line stays.
+ */
+export const FocusState: StoryObj<FieldFocusArgs & { onChange: (value: string) => void }> = {
+  tags: ['visual', 'visual-focus', 'visual-forced-colors'],
+  args: { ...FIELD_FOCUS_ARGS, onChange: fn() },
+  parameters: { controls: { include: ['invalid', 'size', 'label', 'onChange'] } },
+  argTypes: { ...FIELD_FOCUS_ARG_TYPES, onChange: { description: 'Native `onChange` (the demo reports the value).' } },
+  render: ({ invalid, size, label, onChange }) => (
+    <div style={fieldColumn}>
+      <Field label={label} help="As it appears on the invoice." error={invalid ? 'Enter the name of a company.' : undefined}>
+        <Input size={size} defaultValue="Acme Ltd" data-visual-focus="" onChange={(event) => onChange(event.currentTarget.value)} />
+      </Field>
+    </div>
+  ),
+  play: async ({ args, canvasElement }) => {
+    const input = within(canvasElement).getByRole('textbox');
+    await tabToFocusLine(input, args.invalid);
+    await userEvent.keyboard('{End}s{Backspace}');
+    await expect(args.onChange).toHaveBeenCalledTimes(2);
+    await expect(args.onChange).toHaveBeenLastCalledWith('Acme Ltd');
+    await expect(input.matches(':focus-visible')).toBe(true);
   },
 };
 

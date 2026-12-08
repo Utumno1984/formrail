@@ -220,7 +220,9 @@ test.describe('expectFocusRingInside: what lies within the ring', () => {
 
   test('fails on the real NumberInput, given the inside ring: its steppers reach 1px into the line (their real depth)', async ({ page }) => {
     await gotoStory(page, 'forms-numberinput--quantity');
-    await page.addStyleTag({ content: `input:focus-visible { outline: 2px solid var(--color-rop-focus) !important; outline-offset: -2px !important; }` });
+    // The steppers moved 3px in with the inside line (#1032): their earlier place, 1px in, is set back here.
+    await page.addStyleTag({ content: `input:focus-visible { outline: 2px solid var(--color-rop-focus) !important; outline-offset: -2px !important; }
+      input[role="spinbutton"] + div { top: 1px !important; bottom: 1px !important; inset-inline-end: 1px !important; }` });
     await expect(expectFocusRingInside(page.getByRole('spinbutton'))).rejects.toThrow(
       /ring overlaps <button aria-label="(?:Decrease|Increase)"> by 1\.0px \(inside it, by its (?:top|right|bottom) side\); it needs at least 1px/,
     );

@@ -28,7 +28,7 @@ import {
   normalizeValue,
   stepFrom,
 } from './number-parse';
-import { FOCUS_RING_OUTSET } from '../internal/focus-ring';
+import { FOCUS_RING_INSET, FOCUS_RING_INVALID } from '../internal/focus-ring';
 
 export type NumberInputSize = 'sm' | 'md';
 
@@ -94,15 +94,16 @@ export interface NumberInputProps extends Omit<
 const INPUT = /* @__PURE__ */ (() =>
   'block max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
   'min-w-0 rounded-rop-md border border-rop-border bg-rop-surface ps-3 pe-[3.75rem] font-rop-sans text-rop-control-responsive text-rop-text ' +
-  'placeholder:text-rop-text-muted ' + FOCUS_RING_OUTSET + ' ' +
+  'placeholder:text-rop-text-muted ' + FOCUS_RING_INSET + ' ' + FOCUS_RING_INVALID + ' ' +
   'read-only:bg-rop-readonly-surface read-only:not-disabled:border-dashed disabled:cursor-not-allowed disabled:opacity-50')();
 const SIZE_CLASS: Record<NumberInputSize, string> = {
   sm: 'py-[5px]',
   md: 'py-[7px]',
 };
-// A stretched flex item like the Input; the steppers sit inside the input's border, at the end.
+// A stretched flex item like the Input; the steppers sit inside the input's border, at the end, 3px in: clear of the
+// focus line (the border's 1px and 1px inside it, #1032) by 1px, so the line is never under a stepper.
 const ROOT = 'relative flex min-w-0 max-w-full flex-col';
-const STEPPERS = 'absolute inset-y-px end-px flex';
+const STEPPERS = 'absolute inset-y-[3px] end-[3px] flex';
 const STEPPER =
   'm-0 inline-flex w-6 cursor-pointer items-center justify-center rounded-rop-sm border-0 bg-transparent p-0 text-rop-text-muted ' +
   'not-disabled:rop-hover:text-rop-text disabled:pointer-events-none disabled:opacity-50';

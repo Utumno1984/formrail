@@ -17,6 +17,7 @@ import {
 import { Field, type FieldStateProps } from '../field/Field';
 import type { FieldState } from '../field/FieldContext';
 import { repositionAfterMotion } from '../internal/settle-motion';
+import { FIELD_FOCUS_ARG_TYPES, FIELD_FOCUS_ARGS, tabToFocusLine, type FieldFocusArgs } from '../internal/field-focus-story';
 import { storyControl, withoutControls } from '../internal/story-docs';
 import { Sheet, SheetBody, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '../sheet/Sheet';
 import { DatePicker, type DatePickerInvalidReason, type DatePickerSize } from './DatePicker';
@@ -391,6 +392,35 @@ export const States: Story = {
       </Field>
     </div>
   ),
+};
+
+/**
+ * Keyboard focus: the input draws the line of a text field on its border (in the error colour when `invalid`) and the
+ * calendar button the line of a Button, each inside its own box; the row draws none. The play function tabs to the
+ * input and checks its line, then tabs to the button and checks its line, in the colour of its icon.
+ */
+export const FocusState: StoryObj<FieldFocusArgs & { onValueChange: (value: IsoDate | null) => void }> = {
+  tags: ['visual', 'visual-focus'],
+  args: { ...FIELD_FOCUS_ARGS, label: 'Due date', onValueChange: fn() },
+  parameters: { controls: { include: ['invalid', 'size', 'label', 'onValueChange'] } },
+  argTypes: FIELD_FOCUS_ARG_TYPES,
+  render: ({ invalid, size, label, onValueChange }) => (
+    <div style={column}>
+      <Field label={label} help="The day the invoice must be paid." error={invalid ? 'Enter a date as MM/DD/YYYY.' : undefined}>
+        <DatePicker locale="en-US" today={TODAY} size={size} defaultValue="2026-03-17" data-visual-focus="" onValueChange={onValueChange} />
+      </Field>
+    </div>
+  ),
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await tabToFocusLine(canvas.getByRole('textbox'), args.invalid);
+    const button = canvas.getByRole('button');
+    await userEvent.tab();
+    await expect(button).toHaveFocus();
+    const style = getComputedStyle(button);
+    await expect([button.matches(':focus-visible'), style.outlineStyle, style.outlineOffset]).toEqual([true, 'solid', '-2px']);
+    await expect(style.outlineColor).toBe(style.color);
+  },
 };
 
 /** Placeholder and text in the locale's order and separator. For the visual regression. */

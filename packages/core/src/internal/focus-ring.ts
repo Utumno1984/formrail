@@ -19,6 +19,15 @@ export const FOCUS_RING_INSET =
 export const FOCUS_RING_INSET_ERROR =
   'focus-visible:[outline:2px_solid_var(--color-rop-error)] focus-visible:-outline-offset-2 forced-colors:focus-visible:[outline-color:Highlight]';
 
+/**
+ * Colour only, joined to INSET on a text field (#1032): on a control carrying `aria-invalid` the focus line is in the
+ * error colour, so its 1px red border becomes a 2px red line, and it turns to the focus colour the moment the field
+ * becomes valid, without moving anything. Its forced-colors rule has the same selector, so it comes after the error
+ * colour and keeps `Highlight`.
+ */
+export const FOCUS_RING_INVALID =
+  'aria-invalid:focus-visible:[outline-color:var(--color-rop-error)] forced-colors:aria-invalid:focus-visible:[outline-color:Highlight]';
+
 /** White (`primary-contrast`) line inside a filled control (offset -4px, clear of its 2px border). */
 export const FOCUS_RING_FILLED =
   'focus-visible:[outline:2px_solid_var(--color-rop-primary-contrast)] focus-visible:-outline-offset-4 forced-colors:focus-visible:[outline-color:Highlight]';

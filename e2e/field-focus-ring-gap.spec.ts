@@ -42,17 +42,20 @@ for (const [vp, size] of VIEWPORTS) {
   test.describe(`Field focus ring vs FieldMessage (#147) ${vp}`, () => {
     test.use({ viewport: size });
 
-    for (const [testId, suffix] of [
-      ['f-help', 'help'],
-      ['f-error', 'error'],
-      ['f-forced', 'reason'],
-      ['f-locked', 'reason'],
+    // The Input's line is inside its box (#1032): the gap to the first message is the whole message offset, 8px (it was
+    // 4px with the ring 4px outside). The error of f-error follows the help, so only the threshold applies to it.
+    for (const [testId, suffix, expected] of [
+      ['f-help', 'help', 8],
+      ['f-error', 'error', null],
+      ['f-forced', 'reason', 8],
+      ['f-locked', 'reason', 8],
     ] as const) {
       test(`Input ${testId}: the ring keeps >=4px from the ${suffix} text`, async ({ page }) => {
         await gotoStory(page, 'forms-field--overview');
         const field = page.getByTestId(testId);
         const gap = await bottomGap(page, field.getByRole('textbox'), field.locator(`[id$="-${suffix}"]`));
         expect(gap).toBeGreaterThanOrEqual(4);
+        if (expected !== null) expect(gap).toBeCloseTo(expected, 0);
       });
     }
 
@@ -74,7 +77,10 @@ test.describe('Field focus ring vs label (#138)', () => {
   test('Input: the ring keeps >=4px from the label', async ({ page }) => {
     await gotoStory(page, 'forms-field--overview');
     const field = page.getByTestId('f-plain');
-    expect(await ringGap(page, field.getByRole('textbox'), field.locator('label'))).toBeGreaterThanOrEqual(4);
+    const gap = await ringGap(page, field.getByRole('textbox'), field.locator('label'));
+    expect(gap).toBeGreaterThanOrEqual(4);
+    // The whole label margin, 8px (#1032; it was 4px with the ring outside).
+    expect(gap).toBeCloseTo(8, 0);
   });
 
   test('Select: the ring keeps >=4px from the label', async ({ page }) => {

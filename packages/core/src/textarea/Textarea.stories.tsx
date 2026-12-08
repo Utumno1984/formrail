@@ -4,6 +4,7 @@ import { exampleStory } from '../internal/example-story';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Field, type FieldStateProps } from '../field/Field';
 import type { FieldState } from '../field/FieldContext';
+import { FIELD_FOCUS_ARG_TYPES, FIELD_FOCUS_ARGS, tabToFocusLine, type FieldFocusArgs } from '../internal/field-focus-story';
 import { storyControl } from '../internal/story-docs';
 import { Textarea } from './Textarea';
 
@@ -187,6 +188,30 @@ export const Looks: Story = {
     const limit = within(canvasElement).getByRole('textbox', { name: 'Auto-resize at the limit' });
     await waitFor(() => expect(limit.scrollHeight).toBeGreaterThan(limit.clientHeight));
     await expect(within(canvasElement).getByRole('textbox', { name: 'Empty with placeholder' })).toHaveValue('');
+  },
+};
+
+/**
+ * Keyboard focus: the border becomes a 2px line inside the box, in the error colour when `invalid`; nothing around it
+ * moves, and the line follows the box when the user resizes it. No `size` control: a Textarea has rows, not sizes.
+ * The play function tabs to it, checks the line, then types a letter at the end and deletes it (`onChange` reports both).
+ */
+export const FocusState: StoryObj<Omit<FieldFocusArgs, 'size'> & { onChange: (value: string) => void }> = {
+  tags: ['visual', 'visual-focus'],
+  args: { invalid: FIELD_FOCUS_ARGS.invalid, label: 'Reason', onChange: fn() },
+  parameters: { controls: { include: ['invalid', 'label', 'onChange'] } },
+  argTypes: { invalid: FIELD_FOCUS_ARG_TYPES.invalid, label: FIELD_FOCUS_ARG_TYPES.label, onChange: { description: 'Native `onChange` (the demo reports the value).' } },
+  render: ({ invalid, label, onChange }) => (
+    <div style={fieldColumn}>
+      <Field label={label} help="Shown to the supplier." error={invalid ? 'Explain why the invoice is rejected.' : undefined}>
+        <Textarea defaultValue="Wrong VAT number." data-visual-focus="" onChange={(event) => onChange(event.currentTarget.value)} />
+      </Field>
+    </div>
+  ),
+  play: async ({ args, canvasElement }) => {
+    await tabToFocusLine(within(canvasElement).getByRole('textbox'), args.invalid);
+    await userEvent.keyboard('{End}s{Backspace}');
+    await expect(args.onChange).toHaveBeenLastCalledWith('Wrong VAT number.');
   },
 };
 
