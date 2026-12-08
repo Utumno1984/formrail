@@ -1,0 +1,91 @@
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import { describe, expect, test } from 'vitest';
+import { decide, segments } from './gh-command-form.mjs';
+
+const script = join(import.meta.dirname, 'gh-command-form.mjs');
+const START = 'run `gh` at the start of the command';
+
+describe('gh command form', () => {
+  test.each([
+    ['PATH="$HOME/.local/bin:$PATH" gh pr list', 'gh pr list', START],
+    ['  PATH=/x gh api user', 'gh api user', START],
+    ['GH_PAGER=cat PATH=/x gh pr view 1', 'gh pr view 1', START],
+    ['npm test && PATH=/x gh pr checks 1', 'gh pr checks 1', START],
+    ['cd ~/projects/repo && gh pr list', 'gh pr list', '-R <owner>/<repo>'],
+    ['cd x; gh pr list', 'gh pr list', '-R <owner>/<repo>'],
+    ['cd x\ngh pr list', 'gh pr list', '-R <owner>/<repo>'],
+    ['cd x && npm test && gh pr list', 'gh pr list', '-R <owner>/<repo>'],
+    ['cd x || gh pr list', 'gh pr list', '-R <owner>/<repo>'],
+  ])('refuses: %s', (command, corrected, phrase) => {
+    const verdict = decide(command);
+    expect(verdict.deny).toBe(true);
+    expect(verdict.reason).toContain(`\`${corrected}\``);
+    expect(verdict.reason.toLowerCase()).toContain(phrase.toLowerCase());
+  });
+
+  test.each([
+    ['gh pr view 1', false],
+    ['gh issue create --body-file x.md', false],
+    ['git commit -m "cd a && gh pr view"', false],
+    ['git commit -m "x; cd a && gh pr view"', false],
+    ['echo "PATH=x gh"', false],
+    ['echo "a && PATH=x gh pr"', false],
+    ["echo 'cd a; gh pr view'", false],
+    ['GH_PAGER=cat gh pr view 1', false],
+    ['npm test && gh pr checks 1', false],
+    ['git log -1; gh pr list', false],
+    ['git log | gh pr comment 1 -F -', false],
+    ['cd /tmp', false],
+    ['cd /tmp && ls', false],
+    ['gh pr view 1 PATH=x', false],
+    ['ghost PATH=x gh', false],
+    ['PATH=/x ls', false],
+    ['', false],
+    ['PATH="$HOME/.local/bin:$PATH" gh pr list', true],
+    ['cd ~/projects/repo && gh pr list', true],
+    ['cd x; gh pr list', true],
+    ['  PATH=/x gh api user', true],
+  ])('verdict for %s', (command, deny) => {
+    const verdict = decide(command);
+    expect(verdict.deny).toBe(deny);
+    if (!deny) expect(verdict.reason).toBeUndefined();
+  });
+
+  test('segments splits outside quotes only', () => {
+    expect(segments('a && b; c | d || e\nf')).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+    expect(segments('a "b && c" \'d; e\' f\\; g & h')).toEqual(['a "b && c" \'d; e\' f\\; g & h']);
+  });
+});
+
+describe('the script', () => {
+  const run = (stdin) => spawnSync('node', [script], { input: stdin, encoding: 'utf8' });
+  const payload = (tool_name, tool_input) => JSON.stringify({ tool_name, tool_input });
+
+  test('the script prints a deny decision for a PATH-prefixed gh call', () => {
+    const result = run(payload('Bash', { command: 'PATH=/x gh pr list --limit 1' }));
+    expect(result.status).toBe(0);
+    const out = JSON.parse(result.stdout).hookSpecificOutput;
+    expect(out.hookEventName).toBe('PreToolUse');
+    expect(out.permissionDecision).toBe('deny');
+    expect(out.permissionDecisionReason).toContain('`gh pr list --limit 1`');
+  });
+
+  test('a legitimate command prints nothing', () => {
+    const result = run(payload('Bash', { command: 'gh pr list' }));
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('');
+  });
+
+  test.each([
+    ['stdin that is not JSON', 'not json {'],
+    ['empty stdin', ''],
+    ['a JSON without tool_input.command', payload('Bash', {})],
+    ['a command that is not a string', payload('Bash', { command: 5 })],
+    ['a tool other than Bash', payload('Write', { command: 'PATH=/x gh pr list' })],
+  ])('fails open on %s', (_label, stdin) => {
+    const result = run(stdin);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('');
+  });
+});
