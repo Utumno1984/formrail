@@ -165,3 +165,6 @@ What is NOT part of this ticket.
   internal roles, no round counters, no model names.
 - Return to the coordinating session, in Italian, the list of tickets created (number, title,
   dependencies, Free/Pro) or the list of open questions.
+- **One report, last.** The report is delivered once, as the last action of the run, never while a
+  step you started is still running, and never as an interim status: an interim message replaces
+  the final report.

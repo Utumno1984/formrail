@@ -40,10 +40,6 @@ describe('developer.md', () => {
     expect(text).toContain('Before pushing, **reread your diff against the relevant domain rules in `CLAUDE.md`**');
     expect(text).toContain('tailwind-merge for conflicting classes');
   });
-
-  test('about 5 turns left: push and deliver the report', () => {
-    expect(text).toContain('When about 5 turns are left, push what you have and deliver the full report');
-  });
 });
 
 describe('tester.md and adversarial-reviewer.md', () => {
@@ -51,12 +47,6 @@ describe('tester.md and adversarial-reviewer.md', () => {
     const text = agent(name);
     expect(text).toContain('Remove ONLY the worktree you created yourself');
     expect(text).toContain('never touch other worktrees in `.claude/worktrees/`');
-  });
-
-  test.each(['tester', 'adversarial-reviewer'])('%s delivers the report when about 5 turns are left', (name) => {
-    expect(agent(name)).toContain(
-      'When about 5 turns are left, stop checking and deliver the report with what was verified and what was not',
-    );
   });
 });
 
@@ -729,7 +719,7 @@ describe('scope growth stops the developer (#941)', () => {
 });
 
 describe('fresh agent instead of a resume (#941)', () => {
-  const section = between(workflowSkill(), '## Fresh agent instead of a resume', '## Long steps');
+  const section = between(workflowSkill(), '## Fresh agent instead of a resume', '## One report and bounded waits');
 
   test.each([
     'A resume continues an existing agent run with a new message or by resuming its transcript.',
@@ -976,43 +966,105 @@ describe('model identifiers live only in the tier map of CLAUDE.md (#941)', () =
   });
 });
 
-describe('waits through the completion notification (#941)', () => {
-  test.each([
-    ['multi-agent-workflow skill', () => workflowSkill()],
-    ['developer', () => agent('developer')],
-    ['tester', () => agent('tester')],
-    ['adversarial-reviewer', () => agent('adversarial-reviewer')],
-  ])('%s states the background-wait rule, its reason and its scope', (_name, text) => {
-    const body = text();
-    expect(body).toContain(
-      'A step that may last more than three minutes (the `scripts/heavy.sh` queue, `scripts/check-verdict.sh`, an e2e run, a CI watch) is started in the background, and the agent ends its turn waiting for the completion notification:',
-    );
-    expect(body).toContain('no `sleep` loop and no repeated status check of a running step.');
-    expect(body).toContain(
-      "Reason: a foreground command is moved to the background after 180 seconds anyway, and polling turns were about 11% of the agents' cost in the last periodic review.",
-    );
-    expect(body).toContain(
-      'This applies to interactive runs only: a headless run (`claude -p`) keeps the current waiting, because its process exits when the turn ends',
-    );
+describe('one report, bounded waits and a push at every stage (#971)', () => {
+  const agentNames = ['developer', 'tester', 'adversarial-reviewer', 'planner'];
+  const skill = () => workflowSkill();
+  const waitSection = () => between(skill(), '## One report and bounded waits', '## Image batches for visual reviews');
+
+  test.each(agentNames)('%s delivers one report, last, with no step in flight', (name) => {
+    const text = agent(name);
+    expect(text).toContain('The report is delivered once, as the last action of the run,');
+    expect(text).toContain('never while a step you started is still running,');
+    expect(text).toContain('and never as an interim status: an interim message replaces the final report.');
   });
 
   test.each([
-    ['multi-agent-workflow skill', () => workflowSkill()],
     ['developer', () => agent('developer')],
     ['tester', () => agent('tester')],
     ['adversarial-reviewer', () => agent('adversarial-reviewer')],
-  ])('%s says how a run knows it is interactive and defines the headless behaviour', (_name, text) => {
+    ['multi-agent-workflow skill', () => skill()],
+  ])('%s has no turn-count or end-the-turn wait rule', (_name, text) => {
     const body = text();
-    const headless =
-      'The launch brief states whether the run is interactive; without that statement, apply the headless behaviour. Headless behaviour: wait for the step inside the same turn, with the command in the foreground or with a bounded wait, because a turn that ends makes the parent process exit and the work in flight is lost.';
-    expect(body).toContain(headless);
-    expect(body.indexOf(headless)).toBeGreaterThan(body.indexOf('This applies to interactive runs only:'));
+    for (const fragment of ['about 5 turns', 'ends its turn waiting for', 'interactive runs only', 'Headless behaviour']) {
+      expect(body).not.toContain(fragment);
+    }
   });
 
-  test('the session that runs the pipeline answers a waiting notice without new work and checks a silent step itself', () => {
-    expect(workflowSkill()).toContain(
-      'The session that runs the pipeline answers an agent\'s "waiting on its own background work" notice without starting new work for that agent, and checks the step itself if no completion notification arrives, so no agent is left waiting without a bound.',
+  test('the bounded wait is defined once in the skill', () => {
+    const form = 'timeout 540 tail --pid=';
+    expect(skill().split(form)).toHaveLength(2);
+    for (const name of ['developer', 'tester', 'adversarial-reviewer', 'planner']) {
+      expect(agent(name)).not.toContain(form);
+    }
+    const section = waitSection();
+    expect(section).toContain('in the foreground, with the tool timeout, when it is expected to end within 10 minutes;');
+    expect(section).toContain(
+      'otherwise in the background, with its output in a log file and its PID recorded, waited in slices of `timeout 540 tail --pid=<pid> -f /dev/null`:',
     );
+    expect(section).toContain('exit 124 means it is still running (wait again), exit 0 means it ended (read the log).');
+    expect(section).toContain('No `sleep` loop and no status polling between slices.');
+    expect(section).toContain('A step that may last more than three minutes (the `scripts/heavy.sh` queue, `scripts/check-verdict.sh`, an e2e run)');
+    expect(section).toContain('is not started again: the agent waits for its recorded PID in slices.');
+    expect(section).toContain('The slice of 540 seconds stays under the 600-second maximum of a foreground tool call.');
+  });
+
+  test.each(['developer', 'tester', 'adversarial-reviewer'])('%s points to the bounded wait section', (name) => {
+    expect(agent(name)).toContain(
+      'as the bounded wait of the multi-agent-workflow skill, section "One report and bounded waits", says.',
+    );
+  });
+
+  test('an incomplete report is continued, not answered', () => {
+    const section = waitSection();
+    expect(section).toContain('When an agent report says a step is still running, or the report is missing, the report is incomplete:');
+    expect(section).toContain(
+      'the session checks the step itself, then continues the work with the rules of "Fresh agent instead of a resume".',
+    );
+    expect(skill()).not.toContain('waiting on its own background work');
+  });
+
+  test('the developer pushes after every stage', () => {
+    const text = agent('developer');
+    const stages = [
+      '1. the first commit, with the draft PR opened at once;',
+      '2. the implementation;',
+      '3. the tests;',
+      '4. the mutation round;',
+      '5. each point fixed when a PR comes back.',
+    ].map((stage) => text.indexOf(stage));
+    expect(stages[0]).toBeGreaterThan(-1);
+    expect([...stages].sort((x, y) => x - y)).toEqual(stages);
+    expect(new Set(stages).size).toBe(5);
+    expect(text).toContain('Commit and push after each of these stages, in this order:');
+    expect(text).toContain('At each push, update the PR description with what is done and what is not.');
+  });
+
+  test('work-in-progress commits skip CI, the hand-off commit does not', () => {
+    const text = agent('developer');
+    expect(text).toContain('A work-in-progress commit may carry `[skip ci]` in its subject.');
+    expect(text).toContain('The commit you hand off never carries `[skip ci]`, so CI runs on the head that is reviewed;');
+    expect(text).toContain('no `[skip ci]` commit goes on top of a head that is already reviewed.');
+  });
+
+  test('the hand-off states a clean, pushed worktree', () => {
+    const text = agent('developer');
+    expect(text).toContain('`git status --porcelain` is empty (ignored files left out)');
+    expect(text).toContain('`git log origin/<branch>..HEAD` is empty.');
+    expect(text).toContain('The report states both, with the head commit.');
+  });
+
+  test.each([
+    ['tester', 'Commit and push the tests you write after each stage (each written test, then the QA run), so a stop at the turn cap loses no test.'],
+    [
+      'adversarial-reviewer',
+      'You write no commits: a run stopped without a report is continued by the coordinating session.',
+    ],
+  ])('%s saves its work at every stage', (name, fragment) => {
+    expect(agent(name)).toContain(fragment);
+  });
+
+  test('the developer still opens the draft PR on the first commit, so CI runs on every push', () => {
+    expect(agent('developer')).toContain('4. On the first commit, push the branch and open the draft PR right away, so CI runs on every push');
   });
 });
 

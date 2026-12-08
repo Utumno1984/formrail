@@ -143,21 +143,17 @@ Do not approve out of fatigue or courtesy. A false "approved" costs more than on
   did not run, so report it instead of retrying. Locally run only the tests touched by the change
   (CI is authoritative for the full e2e and visual suites). Every agent stops the servers and
   containers it started.
-- **Long steps: wait for the completion notification (maintainer decision, 2026-12-06).** A step
-  that may last more than three minutes (the `scripts/heavy.sh` queue, `scripts/check-verdict.sh`,
-  an e2e run, a CI watch) is started in the background, and the agent ends its turn waiting for
-  the completion notification: no `sleep` loop and no repeated status check of a running step.
-  Reason: a foreground command is moved to the background after 180 seconds anyway, and polling
-  turns were about 11% of the agents' cost in the last periodic review. This applies to
-  interactive runs only: a headless run (`claude -p`) keeps the current waiting, because its
-  process exits when the turn ends. The launch brief states whether the run is interactive;
-  without that statement, apply the headless behaviour. Headless behaviour: wait for the step
-  inside the same turn, with the command in the foreground or with a bounded wait, because a turn
-  that ends makes the parent process exit and the work in flight is lost.
+
+- **Long steps and the report.** A step that may last more than three minutes is waited inside
+  the run, as the bounded wait of the multi-agent-workflow skill, section "One report and bounded
+  waits", says.
+- **One report, last.** The report is delivered once, as the last action of the run, never while a
+  step you started is still running, and never as an interim status: an interim message replaces
+  the final report.
+- **Saving the work.** You write no commits: a run stopped without a report is continued by the
+  coordinating session.
 
 ## Worktrees and turns
 
 - Remove ONLY the worktree you created yourself; never touch other worktrees in
   `.claude/worktrees/` (they belong to other agents).
-- When about 5 turns are left, stop checking and deliver the report with what was verified and
-  what was not.

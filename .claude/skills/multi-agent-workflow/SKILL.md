@@ -136,23 +136,31 @@ Never the history of the previous run. The rejection counts of `CLAUDE.md` step 
 ticket and unchanged by a fresh agent, and a review continuation stays a round restricted to the
 previous points ("Rounds after the first" in `adversarial-reviewer.md`).
 
-## Long steps: wait for the completion notification
+## One report and bounded waits
+
+An agent run (developer, tester, adversarial reviewer, planner) delivers exactly one report, as
+the last action of the run, written after every step it started has ended. A run that ends its
+turn while a step is in flight delivers its report at that point, and the later, real report is
+lost; an interim message replaces the final report (maintainer decision, 2026-12-07). The
+interactive/headless distinction does not apply to agent waits.
 
 A step that may last more than three minutes (the `scripts/heavy.sh` queue,
-`scripts/check-verdict.sh`, an e2e run, a CI watch) is started in the background, and the agent
-ends its turn waiting for the completion notification: no `sleep` loop and no repeated status
-check of a running step. Reason: a foreground command is moved to the background after 180
-seconds anyway, and polling turns were about 11% of the agents' cost in the last periodic review.
-This applies to interactive runs only: a headless run (`claude -p`) keeps the current waiting,
-because its process exits when the turn ends (maintainer decision, 2026-12-06).
-The launch brief states whether the run is interactive; without that statement, apply the
-headless behaviour. Headless behaviour: wait for the step inside the same turn, with the command
-in the foreground or with a bounded wait, because a turn that ends makes the parent process exit
-and the work in flight is lost.
+`scripts/check-verdict.sh`, an e2e run) is waited inside the run:
+- in the foreground, with the tool timeout, when it is expected to end within 10 minutes;
+- otherwise in the background, with its output in a log file and its PID recorded, waited in
+  slices of `timeout 540 tail --pid=<pid> -f /dev/null`: exit 124 means it is still running (wait
+  again), exit 0 means it ended (read the log). No `sleep` loop and no status polling between
+  slices.
 
-The session that runs the pipeline answers an agent's "waiting on its own background work" notice
-without starting new work for that agent, and checks the step itself if no completion notification
-arrives, so no agent is left waiting without a bound.
+A step expected to be short that runs past 10 minutes in the foreground is not started again: the
+agent waits for its recorded PID in slices. A step that ended between two slices makes the next
+slice return 0 at once. The slice of 540 seconds stays under the 600-second maximum of a
+foreground tool call.
+
+When an agent report says a step is still running, or the report is missing, the report is
+incomplete: the session checks the step itself, then continues the work with the rules of "Fresh
+agent instead of a resume". The session's own waits (the interactive session that runs the
+pipeline waiting for an agent's completion notification) are unchanged.
 
 ## Image batches for visual reviews
 
