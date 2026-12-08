@@ -51,6 +51,8 @@ describe('the theming rules', () => {
     ['system-color', 'CSS outline', '.a { outline-color: Highlight; }'],
     ['system-color', 'another media block', '@media (prefers-contrast: more) { .a { color: CanvasText; } }'],
     ['system-color', 'after a forced-colors block', '@media (forced-colors: active) { .a { color: GrayText; } } .b { color: GrayText; }'],
+    ['system-color', 'a class after a forced-colors class', "const c = 'forced-colors:p-0 text-[GrayText]';"],
+    ['system-color', 'forced-colors: none', '@media (forced-colors: none) { .a { color: GrayText; } }'],
     ['system-color', 'TS style object', "const s = { color: 'CanvasText' };"],
     ['system-color', 'TS outline', "const s = { outlineColor: 'Highlight' };"],
     ['system-color', 'TS outline shorthand', "const s = { outline: '1px solid Highlight' };"],
@@ -68,6 +70,9 @@ describe('the theming rules', () => {
     ['forced-colors: arbitrary property', "const c = 'forced-colors:focus-visible:[outline-color:Highlight]';"],
     ['@media (forced-colors: active)', '@media (forced-colors: active) { .a { color: GrayText; } .b { color: Canvas; } }'],
     ['nested @media (forced-colors: active)', '.a { @media (forced-colors: active) { border-color: ButtonBorder; } }'],
+    ['a class that only ends like an alpha utility', "const c = 'xbg-rop-info/10';"],
+    ['a class that only ends like a palette utility', "const c = 'xbg-rop-blue-50';"],
+    ['a spaced declaration of a palette token', ':root { --color-rop-blue-50 : currentColor; }'],
     ['a font size with its line height', "const c = 'text-rop-body/6';"],
     ['a blue scale declaration', ':root { --color-rop-blue-50: currentColor; }'],
     ['a keyword inside a word', "const c = 'bg-[MarkTextarea] [color:Fieldset] bg-[MyCanvas]';"],
@@ -77,6 +82,27 @@ describe('the theming rules', () => {
     ['comments', "// bg-rop-info/10 bg-rop-blue-50\n/* color: GrayText */\nconst c = 'p-4';"],
   ])('accepted forms: %s', (_name, source) => {
     expect(found(`src/X.${ext(source)}`, source)).toEqual([]);
+  });
+
+  // input -> verdict: the prelude of the block around `color: GrayText`; only a top-level `and` conjunction that includes
+  // `(forced-colors: active)` is exempt.
+  it.each([
+    ['@media (forced-colors: active)', true],
+    ['@media screen and (forced-colors: active)', true],
+    ['@media (forced-colors: active) and (min-width: 0px)', true],
+    ['@media (forced-colors:active)and(min-width: 0px)', true],
+    ['@media not (forced-colors: active)', false],
+    ['@media not(forced-colors: active)', false],
+    ['@media (forced-colors: active), (min-width: 0px)', false],
+    ['@media (min-width: 0px), (forced-colors: active)', false],
+    ['@media (forced-colors: active) or (min-width: 0px)', false],
+    ['@media (forced-colors: none)', false],
+    ['@media not print and (forced-colors: active)', false],
+    ['@media ((forced-colors: active) or (min-width: 0px))', false],
+    ['@media (not (forced-colors: active))', false],
+    ['@media (min-width: 0px)', false],
+  ])('the exemption of %s is %s', (prelude, exempt) => {
+    expect(found('src/A.css', `${prelude} { .a { color: GrayText; } }`)).toEqual(exempt ? [] : ['src/A.css:1 [system-color]']);
   });
 
   it('two rules on the same line are both counted, one per rule', () => {
@@ -129,6 +155,27 @@ describe('the shrinking baseline', () => {
   it('a rule the file has no entry for fails, listing only that rule\'s occurrences', () => {
     const root = tree({ [F]: `${TWO}const s = { color: 'red' };\n` }, { [F]: { [ALPHA]: 2 } });
     expect(guard.runGuard(root)).toEqual([`${F} [named-color]: 1 occurrence(s), not in the baseline: use a token (the baseline only shrinks)\n  ${F}:3 [named-color] named colour "red": use a --color-rop-* token`]);
+  });
+
+  it('each message lists only the occurrences of its own file', () => {
+    const B = 'src/B.tsx';
+    const root = tree({ [F]: "const a = 'bg-rop-info/10';\n", [B]: "\n\nconst b = 'bg-rop-info/20';\n" }, {});
+    const messages = guard.runGuard(root);
+    expect(messages).toEqual([
+      `${B} [${ALPHA}]: 1 occurrence(s), not in the baseline: use a token (the baseline only shrinks)\n${occurrence(3, 'bg-rop-info/20').replace(F, B)}`,
+      `${F} [${ALPHA}]: 1 occurrence(s), not in the baseline: use a token (the baseline only shrinks)\n${occurrence(1, 'bg-rop-info/10')}`,
+    ].sort());
+  });
+
+  it('allowlist problems are reported alongside a baseline', () => {
+    const root = tree({ [F]: TWO, 'cfg/allowlist.json': JSON.stringify([
+      { file: F, rule: 'named-color', value: 'red', context: 'x', reason: '' },
+      { file: F, rule: 'named-color', value: 'blue', context: 'nowhere', reason: 'a long enough reason' },
+    ]) }, { [F]: { [ALPHA]: 2 } });
+    const messages = guard.runGuard(root);
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toContain('has no reason');
+    expect(messages[1]).toContain('matches nothing any more');
   });
 
   it.each([

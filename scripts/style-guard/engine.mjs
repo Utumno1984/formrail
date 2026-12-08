@@ -329,7 +329,7 @@ function checkSource(config, file, source, tokens) {
   const seen = new Set();
   // System colours are the correct rendering in forced colours: accepted under a `forced-colors:` variant of the same class
   // (stacked with others in any order) or inside an `@media (forced-colors: active)` block.
-  const forcedBlocks = [...text.matchAll(/@media[^{;]*forced-colors\s*:\s*active[^{;]*\{/g)].map((m) => {
+  const forcedBlocks = [...text.matchAll(/@media([^{;]*)\{/g)].filter((m) => isForcedColorsPrelude(m[1])).map((m) => {
     let depth = 1;
     let i = m.index + m[0].length;
     for (; i < text.length && depth > 0; i++) depth += text[i] === '{' ? 1 : text[i] === '}' ? -1 : 0;
@@ -418,6 +418,33 @@ function checkSource(config, file, source, tokens) {
     add(at, 'system-color', word, `system colour "${word}" outside forced colours: use a --color-rop-* token, or put it under forced-colors: or @media (forced-colors: active)`);
   }
   return found;
+}
+
+/**
+ * Whether an `@media` prelude only applies in forced-colors mode (#990): a top-level `and` conjunction that includes the
+ * group `(forced-colors: active)`. Anything else applies outside forced colours too and is not exempt: a top-level `,`
+ * (a list), `not` or `or`, `(forced-colors: none)`, and the group nested in another group (`((forced-colors: active) or
+ * (x))`, `(not (forced-colors: active))`). The cautious reading: a false positive is acceptable, a false negative is not.
+ */
+function isForcedColorsPrelude(prelude) {
+  let depth = 0;
+  let group = '';
+  let hasForced = false;
+  const top = []; // the words and the groups at the top level
+  let word = '';
+  for (const ch of prelude) {
+    if (depth === 0) {
+      if (ch === ',') return false;
+      if (ch === '(') { if (word) top.push(word); word = ''; depth = 1; group = '('; continue; }
+      if (/\s/.test(ch)) { if (word) top.push(word); word = ''; } else word += ch;
+    } else {
+      group += ch;
+      if (ch === '(') depth++;
+      else if (ch === ')' && --depth === 0 && /^\(\s*forced-colors\s*:\s*active\s*\)$/i.test(group)) hasForced = true;
+    }
+  }
+  if (word) top.push(word);
+  return hasForced && !top.some((w) => /^(?:not|or)$/i.test(w));
 }
 
 /**

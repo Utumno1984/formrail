@@ -107,6 +107,13 @@ describe('a configuration', () => {
     expect(runGuard(root)).toEqual([]);
   });
 
+  it('a sticky skipFile loses its y flag too: it never depends on lastIndex', () => {
+    const { config, runGuard } = createGuard({ ...base, roots: ['src'], skipFile: /\.test\.ts$/y, rules: ['color-literal'] });
+    expect(config.skipFile.flags).toBe('');
+    const root = tree({ 'src/a.test.ts': "export const a = '#ff0000';", 'src/b.test.ts': "export const b = '#ff0000';" });
+    expect(runGuard(root)).toEqual([]);
+  });
+
   it('an unknown rule id fails loudly', () => {
     // `roots` does not exist: a scan would throw ENOENT, not name the rule id.
     for (const rules of [['colour-literal'], ['color-literal', 'colour-literal']]) {
