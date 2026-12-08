@@ -50,6 +50,7 @@ const INHERITED_ATTRIBUTE_ROWS: AuditOptions['inheritedAttributeRows'] = {
   Breadcrumb: { className: CLASS_NAME },
   Card: { className: CLASS_NAME },
   Divider: { className: CLASS_NAME },
+  PageLayout: { className: CLASS_NAME },
   Pagination: { className: CLASS_NAME },
   ProgressBar: { className: CLASS_NAME },
   Skeleton: { className: CLASS_NAME },
