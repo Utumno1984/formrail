@@ -40,6 +40,9 @@ describe('gh command form', () => {
     ['cd /tmp && ls', false],
     ['gh pr view 1 PATH=x', false],
     ['ghost PATH=x gh', false],
+    ['PATH=/x ghost run', false],
+    ['cd x && ghost run', false],
+    ['cdrecord x && gh pr list', false],
     ['PATH=/x ls', false],
     ['', false],
     ['PATH="$HOME/.local/bin:$PATH" gh pr list', true],
@@ -82,6 +85,7 @@ describe('the script', () => {
     ['empty stdin', ''],
     ['a JSON without tool_input.command', payload('Bash', {})],
     ['a command that is not a string', payload('Bash', { command: 5 })],
+    ['a command that is an array', payload('Bash', { command: ['PATH=/x gh pr list'] })],
     ['a tool other than Bash', payload('Write', { command: 'PATH=/x gh pr list' })],
   ])('fails open on %s', (_label, stdin) => {
     const result = run(stdin);
