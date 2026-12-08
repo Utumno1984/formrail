@@ -1,0 +1,5 @@
+[
+  { "file": "packages/pro/src/styles/index.css", "rule": "outline-color", "value": "1px solid CanvasText", "context": ".allowed { outline: 1px solid CanvasText; }", "reason": "fixture: a used entry with a reason" },
+  { "file": "packages/pro/src/styles/index.css", "rule": "color-literal", "value": "#abcdef", "context": "#abcdef", "reason": "fixture: a stale entry, nothing matches it" },
+  { "file": "packages/pro/src/widget.ts", "rule": "named-color", "value": "white", "context": "color: 'white'", "reason": "short" }
+]

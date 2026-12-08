@@ -1,0 +1,11 @@
+/* Fixture: one violation of each CSS rule, an allowlisted one and accepted forms. */
+.literal { color: #ff0000; }
+.radius { border-radius: 3px; }
+.ring { outline: 2px solid var(--color-rop-border); }
+.primary { outline-color: var(--color-rop-primary); }
+.removed { outline: none; }
+.named { background: red; }
+.unknown { color: var(--color-rop-nope); }
+.allowed { outline: 1px solid CanvasText; }
+.system { outline: 1px dashed GrayText; }
+.fine { outline: 2px solid var(--color-rop-focus); border-radius: var(--radius-rop-md); border-color: var(--color-rop-border); }

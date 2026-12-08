@@ -1,0 +1,23 @@
+{
+  "code": 1,
+  "stdout": "",
+  "stderr": [
+    "pro-style-guard: 15 problem(s)",
+    "packages/pro/src/styles/index.css:2 [color-literal] colour literal \"#ff0000\": use a --color-rop-* token",
+    "packages/pro/src/styles/index.css:3 [radius-literal] border-radius \"3px\": use a rounded-rop-* class or var(--radius-rop-*)",
+    "packages/pro/src/styles/index.css:4 [outline-ring] a literal \"outline: 2px solid\": use the focus ring constants of the core (internal/focus-ring.ts) or, in Pro CSS, var(--color-rop-focus)",
+    "packages/pro/src/styles/index.css:5 [outline-primary] the focus ring must not follow the primary: use var(--color-rop-focus)",
+    "packages/pro/src/styles/index.css:6 [outline-none] outline removed: add an allowlist entry that names the element drawing the focus indicator instead",
+    "packages/pro/src/styles/index.css:10 [outline-color] outline \"1px dashed GrayText\": the colour must be var(--color-rop-*) or currentColor",
+    "packages/pro/src/styles/index.css:7 [named-color] named colour \"red\": use a --color-rop-* token",
+    "packages/pro/src/styles/index.css:5 [unknown-token] --color-rop-primary is not declared by packages/core/src/styles/tokens.css: token renamed or not a core token",
+    "packages/pro/src/styles/index.css:8 [unknown-token] --color-rop-nope is not declared by packages/core/src/styles/tokens.css: token renamed or not a core token",
+    "packages/pro/src/widget.ts:3 [radius-literal] arbitrary radius \"rounded-[3px]\": use a rounded-rop-* class",
+    "packages/pro/src/widget.ts:3 [outline-primary] the focus ring must not follow the primary: use var(--color-rop-focus)",
+    "packages/pro/src/widget.ts:3 [spacing-literal] arbitrary spacing \"p-[13px]\": use the Tailwind scale (p-4, gap-3, ...)",
+    "packages/pro/src/widget.tsx:2 [color-literal] colour literal \"#123456\": use a --color-rop-* token",
+    "scripts/pro-style-guard.allowlist.json: entry 1 (packages/pro/src/styles/index.css color-literal \"#abcdef\") matches nothing any more: remove it",
+    "scripts/pro-style-guard.allowlist.json: entry 2 (packages/pro/src/widget.ts named-color \"white\") has no reason (at least 10 characters)",
+    ""
+  ]
+}

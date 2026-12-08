@@ -1,0 +1,2 @@
+/* In packages/pro but outside src/: never reported. */
+.outside { color: #123456; }
