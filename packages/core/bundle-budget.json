@@ -274,6 +274,10 @@
       "baseline": 11854,
       "limit": 13040
     },
+    "PageLayout": {
+      "baseline": 11378,
+      "limit": 12516
+    },
     "Pagination": {
       "baseline": 19607,
       "limit": 21568
