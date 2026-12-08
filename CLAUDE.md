@@ -136,10 +136,10 @@ not published, stay in Italian.
 
 ### `gh` commands
 
-`gh` is on the `PATH`: call it as `gh ...`, at the start of the command and on its own (no
-`PATH=...` prefix, no `cd ... && gh`). The permissions in `.claude/settings.json` are per
-subcommand (`Bash(gh <subcommand> *)`, for example `Bash(gh pr create *)`): a `PATH=...` prefix or
-`cd ... &&` makes the command miss them, and it stays blocked waiting for an approval.
+`gh` is on the `PATH`: call it as `gh ...`, at the start of the command and on its own. The
+permissions in `.claude/settings.json` are per subcommand (`Bash(gh <subcommand> *)`, for example
+`Bash(gh pr create *)`), and the hook `scripts/hooks/gh-command-form.mjs` refuses a `PATH=...` prefix
+or a `cd ... && gh`. `"disableAllHooks": true` in `.claude/settings.local.json` turns it off per machine.
 
 If `gh issue create`/`gh pr create` are blocked in a headless session (the auto-mode
 "self-approval" classifier, not a syntax or permission problem): write the content into a local
