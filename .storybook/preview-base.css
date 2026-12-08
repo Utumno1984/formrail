@@ -21,3 +21,37 @@ body,
 :where(button, input, select, textarea):where(:not(.sbdocs *), .docs-story *) {
   font-family: inherit;
 }
+
+/*
+ * The props table of a Docs page scrolls inside its own container (#1056), never the page. The container is a tab
+ * stop (see `ScrollableControls`); its focus ring is the 2px line inside the edge, so the page's overflow clip
+ * does not cut it. The table keeps its own width: it scrolls instead of shrinking.
+ */
+[data-docs-props-scroll] {
+  overflow-x: auto;
+  /*
+   * Storybook gives the table a 1px margin on each side (room for its box shadow), which made it 2px wider than
+   * the block it sits in. The container takes that room as its own padding and widens by the same 2px on the
+   * right, so on a wide screen the table keeps its box (same left edge, same width) and nothing scrolls.
+   */
+  padding-inline: 1px;
+  margin-inline-end: -2px;
+}
+[data-docs-props-scroll] > .docblock-argstable {
+  margin-inline: 0;
+}
+[data-docs-props-scroll]:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+/*
+ * Inline code in the prose of a Docs page wraps (#1056): Storybook sets `white-space: nowrap` on it, so a long
+ * snippet (`useListReport({ searchCommitDelay })`) was wider than a phone and widened the page. Code inside a
+ * table is left alone: the props table scrolls in its own container instead.
+ */
+.sbdocs-content :where(p, li):not(:where(table *)) code {
+  /* !important: Storybook's own rule for inline code (an emotion class with :not() selectors) is more specific. */
+  white-space: normal !important;
+  overflow-wrap: anywhere !important;
+}
