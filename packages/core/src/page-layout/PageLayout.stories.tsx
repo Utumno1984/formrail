@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, within } from 'storybook/test';
 import { exampleStory } from '../internal/example-story';
-import { CLASS_NAME_ARG, withoutControls } from '../internal/story-docs';
+import { withoutControls } from '../internal/story-docs';
 import { Title } from '../typography/Title';
 import { PageLayout } from './PageLayout';
 
@@ -11,8 +11,7 @@ const meta = {
   parameters: { layout: 'fullscreen' },
   argTypes: {
     // The slots take any node: the demo fills them.
-    ...withoutControls('breadcrumbs', 'title', 'actions', 'info', 'filters', 'footer', 'children', 'ref'),
-    className: CLASS_NAME_ARG,
+    ...withoutControls('breadcrumbs', 'title', 'actions', 'info', 'filters', 'footer', 'children'),
   },
 } satisfies Meta<typeof PageLayout>;
 
