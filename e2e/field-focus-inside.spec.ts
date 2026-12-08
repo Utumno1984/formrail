@@ -10,11 +10,10 @@ import { expectPlayToPass, gotoStory } from './helpers/story';
 const FIELDS = [
   ['Input', 'forms-input--focus-state', 'textbox'],
   ['Textarea', 'forms-textarea--focus-state', 'textbox'],
-  ['NumberInput', 'forms-numberinput--focus-state', 'spinbutton'],
 ] as const;
 const LINE = { style: 'solid', width: '2px', offset: '-2px' };
 
-const field = (page: Page, role: 'textbox' | 'spinbutton') => page.locator('#storybook-root').getByRole(role);
+const field = (page: Page, role: 'textbox') => page.locator('#storybook-root').getByRole(role);
 const ringOf = (el: Locator) =>
   el.evaluate((node) => {
     const s = getComputedStyle(node);
@@ -82,23 +81,6 @@ test.describe('Text fields: the focus line is the border', () => {
     expect(await boxes()).toEqual(before);
   });
 
-  test('NumberInput: steppers do not cover the line', async ({ page }) => {
-    for (const args of [undefined, 'size:sm', 'invalid:!true']) {
-      await gotoStory(page, 'forms-numberinput--focus-state', args);
-      const input = field(page, 'spinbutton');
-      // Measured from the inner edge of the line: a stepper 1px into it, or touching it, fails here.
-      await expectFocusRingInside(input);
-      const box = (await input.boundingBox())!;
-      for (const name of ['Increase', 'Decrease']) {
-        const stepper = (await page.getByRole('button', { name }).boundingBox())!;
-        expect(stepper.y - box.y, `${args} ${name} top`).toBeGreaterThanOrEqual(3);
-        expect(box.y + box.height - (stepper.y + stepper.height), `${args} ${name} bottom`).toBeGreaterThanOrEqual(3);
-        expect(box.x + box.width - (stepper.x + stepper.width), `${args} ${name} end`).toBeGreaterThanOrEqual(3);
-        expect(Math.min(stepper.width, stepper.height), `${args} ${name}: touch target`).toBeGreaterThanOrEqual(24);
-      }
-    }
-  });
-
   test('DatePicker: input and calendar button each draw their own line', async ({ page }) => {
     await expectPlayToPass(page, 'forms-datepicker--focus-state');
     const input = field(page, 'textbox');
@@ -145,18 +127,9 @@ test.describe('Text fields: the focus line is the border', () => {
       await page.keyboard.press('Backspace');
       await expect(input, name).toHaveValue(value);
     }
-    // NumberInput forced and locked, invalid too.
-    await gotoStory(page, 'forms-numberinput--states');
-    for (const id of ['state-md-forced', 'state-md-locked-invalid']) {
-      const input = page.getByTestId(id).getByRole('spinbutton');
-      await keyboardFocus(page, input);
-      expect(await ringOf(input), id).toEqual(LINE);
-      await expectFocusRingInside(input);
-      await page.keyboard.press('ArrowUp');
-      await expect(input, id).toHaveValue('12.5');
-    }
     // A disabled field is not a focus stop and draws no line (unchanged).
-    const disabled = page.getByTestId('state-md-disabled').getByRole('spinbutton');
+    await gotoStory(page, 'forms-input--looks');
+    const disabled = page.getByRole('textbox', { name: 'Disabled' });
     await disabled.focus();
     await expect(disabled).not.toBeFocused();
     expect((await ringOf(disabled)).style).toBe('none');

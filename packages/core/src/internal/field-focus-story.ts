@@ -1,5 +1,5 @@
 // Story-only (not exported by the package): the Controls and the play check shared by the FocusState stories of the
-// text fields (Input, Textarea, NumberInput, DatePicker, #1032).
+// text fields (Input, Textarea, DatePicker, #1032).
 import type { InputType } from 'storybook/internal/csf';
 import { expect, userEvent } from 'storybook/test';
 import { storyControl } from './story-docs';

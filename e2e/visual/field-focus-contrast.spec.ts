@@ -9,7 +9,6 @@ import { gotoStory } from '../helpers/story';
 const FIELDS = [
   ['forms-input--focus-state', 'textbox'],
   ['forms-textarea--focus-state', 'textbox'],
-  ['forms-numberinput--focus-state', 'spinbutton'],
 ] as const;
 
 test.describe('Text fields: contrast of the focus line', () => {

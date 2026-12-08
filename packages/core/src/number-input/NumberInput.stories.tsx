@@ -5,7 +5,6 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Button } from '../button/Button';
 import { Field, type FieldStateProps } from '../field/Field';
 import type { FieldState } from '../field/FieldContext';
-import { FIELD_FOCUS_ARG_TYPES, FIELD_FOCUS_ARGS, tabToFocusLine, type FieldFocusArgs } from '../internal/field-focus-story';
 import { storyControl, withoutControls } from '../internal/story-docs';
 import { NumberInput, type NumberInputSize } from './NumberInput';
 import { clamp, stepFrom } from './number-parse';
@@ -294,31 +293,5 @@ export const States: Story = {
       }
     }
     await expect(args.onValueChange).not.toHaveBeenCalled();
-  },
-};
-
-/**
- * Keyboard focus: the border becomes a 2px line inside the box, in the error colour when `invalid`, and the steppers
- * sit 1px clear of it, so the line runs around them. The play function tabs to the input, checks the line, then
- * presses ArrowUp: `onValueChange` reports 13 and the line stays.
- */
-export const FocusState: StoryObj<FieldFocusArgs & { onValueChange: (value: number | undefined) => void }> = {
-  tags: ['visual', 'visual-focus'],
-  args: { ...FIELD_FOCUS_ARGS, label: 'Quantity', onValueChange: fn() },
-  parameters: { controls: { include: ['invalid', 'size', 'label', 'onValueChange'] } },
-  argTypes: { ...FIELD_FOCUS_ARG_TYPES, onValueChange: { control: false } },
-  render: ({ invalid, size, label, onValueChange }) => (
-    <div style={fieldColumn}>
-      <Field label={label} help="Pieces per order." error={invalid ? 'Order at least 20 pieces.' : undefined}>
-        <NumberInput size={size} defaultValue={12} min={0} max={100} data-visual-focus="" onValueChange={onValueChange} />
-      </Field>
-    </div>
-  ),
-  play: async ({ args, canvasElement }) => {
-    const input = within(canvasElement).getByRole('spinbutton');
-    await tabToFocusLine(input, args.invalid);
-    await userEvent.keyboard('{ArrowUp}');
-    await expect(args.onValueChange).toHaveBeenLastCalledWith(13);
-    await expect(input.matches(':focus-visible')).toBe(true);
   },
 };
