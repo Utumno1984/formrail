@@ -24,6 +24,8 @@ const FILE_ROOTS = ['packages', 'site-root', '.storybook'];
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'storybook-static', 'storybook-static-pro', 'test-results', 'playwright-report']);
 const INLINE_FILE = /\.tsx$/;
 const NOT_COMPONENT = /\.(stories|test)\.tsx$/;
+/** Whether the check lints the inline SVG of a file (a path relative to the repository): a component `.tsx` under a `src` directory of `packages`. */
+export const isInlineSvgSource = (rel) => INLINE_FILE.test(rel) && !NOT_COMPONENT.test(rel) && /[\\/]src[\\/]/.test(rel);
 const JSX_ATTR = 'data-jsx-attr-';
 const JSX_SPREAD = 'data-jsx-spread-';
 
@@ -312,7 +314,7 @@ export function run({ root = REPO, config = svgoConfig } = {}) {
       findings.push({ file: rel, line: 1, message: `not optimised. Fix: npx svgo --config svgo.config.mjs ${rel}`, suggestion: optimised.trim() });
     }
   }
-  const tsxFiles = walk(join(root, 'packages'), (p) => INLINE_FILE.test(p) && !NOT_COMPONENT.test(p) && /[\\/]src[\\/]/.test(relative(root, p)));
+  const tsxFiles = walk(join(root, 'packages'), (p) => isInlineSvgSource(relative(root, p)));
   let inlineCount = 0;
   for (const file of tsxFiles) {
     const text = readFileSync(file, 'utf8');

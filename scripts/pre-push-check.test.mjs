@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, afterEach, describe, expect, test } from 'vitest';
 import { groupAlive, killGroup, parseStat, trackProcessGroups } from './process-groups.mjs';
+import { isInlineSvgSource } from './svg-check.mjs';
 import { buildPlan, parseOptions, refusedFile, repoContext, stepFailure, testFileCount, workspaceOf } from './pre-push-check.mjs';
 
 const script = join(import.meta.dirname, 'pre-push-check.mjs');
@@ -126,6 +127,7 @@ const BASE_FILES = {
   'scripts/tokens.test.mjs': "const sheet = 'packages/core/src/tokens.css';\n",
   'scripts/shard.test.mjs': "const spec = 'e2e/x.spec.ts';\n", // a test file named by a scripts test is not scanned
   'scripts/pro-build-css.test.mjs': "const build = 'packages/pro/scripts/build-css.mjs';\n",
+  'scripts/pair.test.mjs': "const gone = 'packages/core/src/named.ts';\nconst doc = 'docs/pair.md';\n", // names a deleted file and a touched one
   'scripts/src-names.test.mjs': "const source = 'packages/core/src/named.ts';\n", // vitest related covers src/
   'packages/plain/src/old.ts': 'export const old = 1;\n',
   'e2e/helpers/old.ts': 'export const old = 1;\n',
@@ -133,6 +135,7 @@ const BASE_FILES = {
   'packages/core/src/old.css': '.old {}\n',
   'scripts/old-sheet.test.mjs': "const sheet = 'packages/core/src/old.css';\n",
   'packages/core/src/named.ts': 'export const named = 1;\n',
+  'packages/core/src/Avatar/Gone.tsx': 'export const Gone = 1;\n',
   'scripts/site-config.mjs': 'export const site = 1;\n',
   'scripts/site.test.mjs': "import './site-config.mjs';\n",
   'scripts/build-site.test.mjs': "const config = 'scripts/site-config.mjs';\n",
@@ -251,6 +254,7 @@ describe('plan (--dry-run)', () => {
       { 'packages/core/src/Button.tsx': 'x' },
       [
         `${LINT} packages/core/src/Button.tsx (in .)`,
+        'svg-check: node scripts/svg-check.mjs (in .)',
         'typecheck packages/core: npm run typecheck -w packages/core (in .)',
         'related packages/core: npx vitest related --run --update none --passWithNoTests src/Button.tsx (in packages/core)',
       ],
@@ -341,6 +345,7 @@ describe('plan (--dry-run)', () => {
       { 'packages/core/src/my file.tsx': 'x' },
       [
         `${LINT} "packages/core/src/my file.tsx" (in .)`,
+        'svg-check: node scripts/svg-check.mjs (in .)',
         'typecheck packages/core: npm run typecheck -w packages/core (in .)',
         'related packages/core: npx vitest related --run --update none --passWithNoTests "src/my file.tsx" (in packages/core)',
       ],
@@ -386,8 +391,56 @@ describe('plan (--dry-run)', () => {
       ['test scripts/build-site.test.mjs: npx vitest run --update none --config vitest.config.mjs scripts/build-site.test.mjs (in .)'],
     ],
     [
-      'a deleted TypeScript module named by a scripts test (its typecheck only, not scanned)',
+      'a deleted TypeScript module named by a scripts test (its typecheck and the scripts tests that name it)',
       { 'packages/core/src/named.ts': null },
+      [
+        'typecheck packages/core: npm run typecheck -w packages/core (in .)',
+        'test scripts/pair.test.mjs: npx vitest run --update none --config vitest.config.mjs scripts/pair.test.mjs (in .)',
+        'test scripts/src-names.test.mjs: npx vitest run --update none --config vitest.config.mjs scripts/src-names.test.mjs (in .)',
+      ],
+    ],
+    [
+      'a deleted .ts and a touched file named by the same scripts test (listed once)',
+      { 'packages/core/src/named.ts': null, 'docs/pair.md': 'x' },
+      [
+        'typecheck packages/core: npm run typecheck -w packages/core (in .)',
+        'test scripts/pair.test.mjs: npx vitest run --update none --config vitest.config.mjs scripts/pair.test.mjs (in .)',
+        'test scripts/src-names.test.mjs: npx vitest run --update none --config vitest.config.mjs scripts/src-names.test.mjs (in .)',
+      ],
+    ],
+    [
+      'a component .tsx (svg-check)',
+      { 'packages/core/src/Avatar/Avatar.tsx': 'x' },
+      [
+        `${LINT} packages/core/src/Avatar/Avatar.tsx (in .)`,
+        'svg-check: node scripts/svg-check.mjs (in .)',
+        'typecheck packages/core: npm run typecheck -w packages/core (in .)',
+        'related packages/core: npx vitest related --run --update none --passWithNoTests src/Avatar/Avatar.tsx (in packages/core)',
+      ],
+    ],
+    [
+      'internal/icons.tsx (svg-check)',
+      { 'packages/core/src/internal/icons.tsx': 'x' },
+      [
+        `${LINT} packages/core/src/internal/icons.tsx (in .)`,
+        'svg-check: node scripts/svg-check.mjs (in .)',
+        'typecheck packages/core: npm run typecheck -w packages/core (in .)',
+        'related packages/core: npx vitest related --run --update none --passWithNoTests src/internal/icons.tsx (in packages/core)',
+      ],
+    ],
+    [
+      'a .tsx of packages/pro (same rule as core)',
+      { 'packages/pro/src/Chart.tsx': 'x' },
+      [
+        `${LINT} packages/pro/src/Chart.tsx (in .)`,
+        'svg-check: node scripts/svg-check.mjs (in .)',
+        'typecheck packages/pro: npm run typecheck -w packages/pro (in .)',
+        'related packages/pro: npx vitest related --run --update none --passWithNoTests src/Chart.tsx (in packages/pro)',
+      ],
+    ],
+    [
+      'a deleted component .tsx (its typecheck, no svg-check: the file is gone)',
+      { 'packages/core/src/Avatar/Gone.tsx': null },
       ['typecheck packages/core: npm run typecheck -w packages/core (in .)'],
     ],
     ['svgo.config.mjs (the svg-check configuration)', { 'svgo.config.mjs': 'x' }, [`${LINT} svgo.config.mjs (in .)`, 'svg-check: node scripts/svg-check.mjs (in .)']],
@@ -490,6 +543,14 @@ describe('plan (--dry-run)', () => {
     resultLine(out.stdout);
   });
 
+  test('the line printed for a deleted TypeScript file names its typecheck and the scripts tests that name it', () => {
+    const out = dryRun({ 'packages/core/src/named.ts': null });
+    const line = out.lines.find((l) => l.startsWith('pre-push-check: deleted on the branch, not checked: packages/core/src/named.ts'));
+    expect(line).toContain('a deleted TypeScript file still gets the typecheck of its workspace');
+    expect(line).toContain('any deleted file the scripts tests that name it, a TypeScript one included');
+    resultLine(out.stdout);
+  });
+
   test('a renamed file is checked under its new name', () => {
     const out = dryRun({ 'packages/core/src/after.ts': { from: 'packages/core/src/before.ts' } });
     expect(out.steps).toEqual([
@@ -520,7 +581,7 @@ describe('plan (--dry-run)', () => {
   });
 
   test('work committed on the base after the branch point is not in the touched set', () => {
-    const ctx = fixture({ 'packages/core/src/Button.tsx': 'x' });
+    const ctx = fixture({ 'packages/core/src/Button.ts': 'x' });
     ctx.git('switch', '-q', 'main');
     ctx.write('packages/pro/src/later.ts', 'x'); // added on main only
     ctx.write('packages/core/src/old.ts', 'changed on main only');
@@ -534,7 +595,7 @@ describe('plan (--dry-run)', () => {
   });
 
   test('an unsupported workspaces glob is an error, never a silent skip', () => {
-    const ctx = fixture({ 'packages/core/src/Button.tsx': 'x' }, { base: { 'package.json': JSON.stringify({ workspaces: ['packages/*', 'tools'] }) } });
+    const ctx = fixture({ 'packages/core/src/Button.ts': 'x' }, { base: { 'package.json': JSON.stringify({ workspaces: ['packages/*', 'tools'] }) } });
     const out = runIn(ctx, ['--base', 'main', '--dry-run']);
     expect(out.code).toBe(1);
     expect(resultLine(out.stdout)).toBe('PRE-PUSH: RED (internal error)');
@@ -557,7 +618,7 @@ describe('full check required', () => {
   ];
   test.each(CONFIGS.flatMap((file) => [[file, 'alone'], [file, 'with other files']]))('touching %s requires the full check (%s)', (file, how) => {
     const change = { [file]: '{}' };
-    if (how !== 'alone') Object.assign(change, { 'packages/core/src/Button.tsx': 'x', 'CLAUDE.md': 'x' });
+    if (how !== 'alone') Object.assign(change, { 'packages/core/src/Button.ts': 'x', 'CLAUDE.md': 'x' });
     const ctx = fixture(change);
     const out = runIn(ctx);
     expect(out.code).toBe(4);
@@ -570,7 +631,7 @@ describe('full check required', () => {
   });
 
   test('the log named on the first line is emptied by every run, so a refused run never shows an older run', () => {
-    const ctx = fixture({ 'packages/core/src/Button.tsx': 'x' });
+    const ctx = fixture({ 'packages/core/src/Button.ts': 'x' });
     const first = runIn(ctx);
     expect(resultLine(first.stdout)).toBe('PRE-PUSH: GREEN (3 steps)');
     ctx.write('package.json', '{}');
@@ -599,7 +660,7 @@ describe('full check required', () => {
 });
 
 describe('run', () => {
-  const button = { 'packages/core/src/Button.tsx': 'x' };
+  const button = { 'packages/core/src/Button.ts': 'x' };
   const tools = (records) => records.map((r) => `${r.tool} ${r.args.slice(0, 3).join(' ')}`);
 
   test('every step passing is green, each run from its directory', () => {
@@ -607,7 +668,7 @@ describe('run', () => {
     const out = runIn(ctx);
     expect(out.code).toBe(0);
     expect(resultLine(out.stdout)).toBe('PRE-PUSH: GREEN (4 steps)');
-    expect(tools(out.records)).toEqual(['npx eslint --no-warn-ignored packages/core/src/Button.tsx', 'svg-check ', 'npm run typecheck -w', 'npx vitest related --run']);
+    expect(tools(out.records)).toEqual(['npx eslint --no-warn-ignored packages/core/src/Button.ts', 'svg-check ', 'npm run typecheck -w', 'npx vitest related --run']);
     expect(out.records.at(-1).cwd).toBe(join(ctx.repo, 'packages/core'));
     // the output of every step is in the log named on the first line
     const log = out.lines[0].match(/full log in (.+)$/)[1];
@@ -622,7 +683,7 @@ describe('run', () => {
     const out = runIn(fixture(button), ['--base', 'main'], scenario);
     expect(out.code).toBe(1);
     expect(resultLine(out.stdout)).toBe('PRE-PUSH: RED (typecheck packages/core)');
-    expect(tools(out.records)).toEqual(['npx eslint --no-warn-ignored packages/core/src/Button.tsx', 'npm run typecheck -w', 'npx vitest related --run']);
+    expect(tools(out.records)).toEqual(['npx eslint --no-warn-ignored packages/core/src/Button.ts', 'npm run typecheck -w', 'npx vitest related --run']);
     expect(out.lines).toContain(`pre-push-check: step 2/3 typecheck packages/core: FAILED (${failure})`);
   });
 
@@ -713,9 +774,9 @@ describe('run', () => {
     expect(out.steps.join('\n')).not.toMatch(/pro|old\.ts/);
     expect(resultLine(out.stdout)).toBe('PRE-PUSH: DRY RUN (3 steps)');
     // uncommitted work alone is nothing to check
-    const only = fixture({ 'packages/core/src/Button.tsx': 'x' }, { commit: false });
+    const only = fixture({ 'packages/core/src/Button.ts': 'x' }, { commit: false });
     const none = runIn(only);
-    expect(none.lines[1]).toBe('pre-push-check: 1 uncommitted file(s) not checked: packages/core/src/Button.tsx');
+    expect(none.lines[1]).toBe('pre-push-check: 1 uncommitted file(s) not checked: packages/core/src/Button.ts');
     expect(resultLine(none.stdout)).toBe('PRE-PUSH: NOTHING TO CHECK');
     expect(none.records).toEqual([]);
   });
@@ -1028,5 +1089,33 @@ describe('real merged pull requests get the expected plan', () => {
     expect(plan).toContain('test packages/core/src/list-report/ListReport.selection.test.tsx'); // its touched .snap
     expect(plan).toContain('typecheck e2e');
     expect(plan).not.toContain('typecheck packages/pro'); // only a stylesheet of packages/pro is touched
+  });
+});
+
+describe('svg-check planning for a component .tsx', () => {
+  const workspaces = new Map([['packages/core', { typecheck: true }]]);
+  const plans = (files) => buildPlan(files, { workspaces, scan: () => [], exists: () => true }).steps.some((s) => s.name === 'svg-check');
+
+  test.each([
+    ['packages/core/src/Avatar/Avatar.tsx', true],
+    ['packages/pro/src/Chart.tsx', true],
+    ['packages/core/src/internal/icons.tsx', true],
+    ['packages/core/src/Avatar/Avatar.stories.tsx', false], // stories excluded
+    ['packages/core/src/Avatar/Avatar.test.tsx', false], // tests excluded
+    ['packages/core/src/Avatar/Avatar.ts', false], // not .tsx
+    ['packages/core/Avatar.tsx', false], // not under src
+    ['e2e/helpers/x.tsx', false], // outside packages
+    ['docs/x.tsx', false], // outside packages
+    ['packages/core/src/Avatar/Avatar.tsx.md', false], // end anchor
+  ])('%s: svg-check planned is %s', (file, expected) => {
+    expect(plans([file])).toBe(expected);
+  });
+
+  test('the plan agrees with the filter of scripts/svg-check.mjs on every tracked .tsx under packages/', () => {
+    const tracked = execFileSync('git', ['ls-files', '-z', '--', 'packages/*.tsx'], { cwd: repoRoot, encoding: 'utf8' }).split('\0').filter(Boolean);
+    expect(tracked.length).toBeGreaterThan(100);
+    expect(tracked.some((f) => f.endsWith('.stories.tsx'))).toBe(true);
+    expect(tracked.some((f) => f.endsWith('.test.tsx'))).toBe(true);
+    expect(tracked.filter((f) => plans([f]) !== isInlineSvgSource(f))).toEqual([]);
   });
 });
