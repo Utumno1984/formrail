@@ -26,6 +26,10 @@ export interface PageLayoutProps extends Omit<HTMLAttributes<HTMLDivElement>, 't
  * and leaves no gap. With a parent that has a height only the body shrinks and scrolls; without one the
  * layout takes its content height and the page scrolls. No padding, no border and no landmark: every row is
  * a `div`. The rows clip nothing, so a focus ring or a menu of a slot is never cut. No state.
+ *
+ * Limit: the title row is not laid out only when `title` and `actions` are both empty values. If both are given
+ * and both components render nothing, the row stays with no height and its gap remains (the same holds for the
+ * title area when only `breadcrumbs` is given and renders nothing). The body row is always rendered.
  */
 export const PageLayout = /* @__PURE__ */ forwardRef<HTMLDivElement, PageLayoutProps>(function PageLayout(
   { breadcrumbs, title, actions, info, filters, footer, children, className, ...rest },
