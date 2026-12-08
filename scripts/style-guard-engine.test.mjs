@@ -90,6 +90,23 @@ describe('a configuration', () => {
     expect(rulesOf([])).toEqual([]);
   });
 
+  it('the configuration is a deep, frozen copy: neither the object given nor the one exposed can change it (#963)', () => {
+    const input = { ...base, roots: ['src'], skipDirs: ['demo'], skipFile: /\.test\.ts$/g, rules: ['color-literal'] };
+    const { config, runGuard } = createGuard(input);
+    input.roots.push('other');
+    input.skipDirs.push('src');
+    input.rules.push('named-color');
+    input.skipFile.compile('x');
+    expect(config).toMatchObject({ roots: ['src'], skipDirs: ['demo'], rules: ['color-literal'] });
+    for (const list of [config.roots, config.skipDirs, config.rules]) expect(() => list.push('x')).toThrow(TypeError);
+    expect(() => { config.roots = []; }).toThrow(TypeError);
+    expect(Object.isFrozen(config.skipFile)).toBe(true);
+    // The g flag is dropped: a stateful lastIndex would skip every other match (and throw on a frozen RegExp).
+    expect([config.skipFile.test('a.test.ts'), config.skipFile.test('b.test.ts'), config.skipFile.test('x')]).toEqual([true, true, false]);
+    const root = tree({ 'src/x.css': '.x { color: red; }', 'other/x.css': '.x { color: #ff0000; }', 'src/x.test.ts': "export const x = '#ff0000';" });
+    expect(runGuard(root)).toEqual([]);
+  });
+
   it('an unknown rule id fails loudly', () => {
     // `roots` does not exist: a scan would throw ENOENT, not name the rule id.
     for (const rules of [['colour-literal'], ['color-literal', 'colour-literal']]) {

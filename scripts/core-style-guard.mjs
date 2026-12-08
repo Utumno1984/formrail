@@ -13,7 +13,7 @@
 // Scope: `packages/core/src/**/*.{css,ts,tsx}`, EXCEPT tests, stories (and their data), examples, test kits and the
 // `showcase/`, `demo-data/` and `test/` folders. Comments are ignored. Permanent exceptions go in the allowlist
 // (`scripts/core-style-guard.allowlist.json`, the engine's format); the baseline is a temporary debt.
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { countViolations, createGuard, lowerBaseline } from './style-guard/engine.mjs';
@@ -34,7 +34,11 @@ export const CORE_STYLE_GUARD = createGuard({
 
 const NAME = CORE_STYLE_GUARD.config.name;
 const USAGE = `usage: node scripts/core-style-guard.mjs [--lower | --init]`;
-const write = (root, baseline) => writeFileSync(join(root, CORE_STYLE_GUARD.config.baselinePath), `${JSON.stringify(baseline, null, 2)}\n`);
+function write(root, baseline) {
+  const abs = join(root, CORE_STYLE_GUARD.config.baselinePath);
+  mkdirSync(dirname(abs), { recursive: true });
+  writeFileSync(abs, `${JSON.stringify(baseline, null, 2)}\n`);
+}
 
 /** The command line, without side effects other than the baseline file: `{ code, out, err }` (the lines to print). */
 export function cli(argv, root = ROOT) {
