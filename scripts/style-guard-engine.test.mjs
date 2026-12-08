@@ -42,6 +42,9 @@ const EVERY_RULE = [
   '.g { background: red; }',
   '.h { @apply p-[13px]; }',
   '.i { color: var(--color-rop-nope); }',
+  '.j { @apply bg-rop-border/10; }',
+  '.k { @apply bg-rop-blue-50; }',
+  '.l { color: GrayText; }',
 ].join('\n');
 const TOKENS = new Set(['--color-rop-border', '--color-rop-primary']);
 
@@ -71,7 +74,8 @@ describe('the Pro configuration', () => {
   }, SPAWN_TIMEOUT);
 
   it('keeps its own rule list, scope and paths', () => {
-    expect([...PRO_STYLE_GUARD.config.rules]).toEqual(RULE_IDS);
+    // The #990 rules (color-alpha-modifier, palette-scale, system-color) are not enabled for Pro.
+    expect([...PRO_STYLE_GUARD.config.rules]).toEqual(['color-literal', 'radius-literal', 'outline-ring', 'outline-primary', 'outline-none', 'outline-color', 'named-color', 'spacing-literal', 'unknown-token']);
     expect(PRO_STYLE_GUARD.config).toMatchObject({ roots: ['packages/pro/src'], allowlistPath: 'scripts/pro-style-guard.allowlist.json', tokensPath: 'packages/core/src/styles/tokens.css' });
     expect([...PRO_STYLE_GUARD.config.skipDirs]).toEqual(['showcase', 'test', 'node_modules']);
   });

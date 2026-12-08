@@ -28,7 +28,15 @@
 //   outline-primary  `--color-rop-primary` inside an outline declaration or an `outline-rop-primary` utility: the ring is the focus token (#863)
 //   outline-none     `outline: none`, `outline: 0`, `outline-none`, `outline-0`: only with an allowlist entry that names the element
 //                   drawing the indicator instead (an entry no longer needed fails, rule `allowlist`)
+//   color-alpha-modifier  an opacity modifier on a colour token utility (`bg-rop-info/10`, `bg-[var(--color-rop-info)]/10`);
+//                   with the tokens known, `<utility>-rop-<name>/<n>` is judged only when `--color-rop-<name>` is declared
+//                   (`text-rop-body/6` is a font size with its line height)
+//   palette-scale    a `*-rop-blue-<step>` utility or a `--color-rop-blue-<step>` reference (the scale is internal to tokens.css)
+//   system-color     a CSS system colour keyword (whole word, case-sensitive) in a colour value, outside a `forced-colors:`
+//                   variant and an `@media (forced-colors: active)` block (#990)
 //   allowlist        an allowlist entry without a reason, or one that no longer matches anything (always on)
+//
+// A configuration with a `baselinePath` also has a shrinking baseline, `{ "<file>": { "<rule>": <count> } }`: see applyBaseline.
 //
 // An exception lives in the allowlist of the configuration: one entry per exception, `{ file, rule, value, context, count?, reason }`
 // (`context`: exact fragment of the source line, whitespace-normalised; `count` defaults to 1).
@@ -37,7 +45,7 @@ import { join, relative } from 'node:path';
 import ts from 'typescript';
 
 /** The rule ids a configuration may enable (`allowlist` is not one: allowlist problems are always reported). */
-export const RULE_IDS = Object.freeze(['color-literal', 'radius-literal', 'outline-ring', 'outline-primary', 'outline-none', 'outline-color', 'named-color', 'spacing-literal', 'unknown-token']);
+export const RULE_IDS = Object.freeze(['color-literal', 'radius-literal', 'outline-ring', 'outline-primary', 'outline-none', 'outline-color', 'named-color', 'spacing-literal', 'unknown-token', 'color-alpha-modifier', 'palette-scale', 'system-color']);
 
 const ACCEPTED_COLOR_WORDS = /^(currentcolor|transparent|inherit|initial|unset)$/i;
 // Closed list of the CSS named colours (the keywords currentColor/transparent/inherit/initial/unset/none are not in it).
@@ -59,6 +67,9 @@ const COLOR_PROPS = [
 ].join('|');
 const TW_COLOR_UTILITY = '(?:bg|text|border(?:-[trblxyse])?|ring|ring-offset|outline|shadow|fill|stroke|from|via|to|decoration|accent|caret|divide|placeholder)';
 const THEME_NAMESPACE = '(?:color|radius|text|font|z-index|motion|icon|container|animate)';
+const SYSTEM_COLOR_RE = /(?<![\w-])(?:AccentColorText|AccentColor|ActiveText|ButtonBorder|ButtonFace|ButtonText|CanvasText|Canvas|FieldText|Field|GrayText|HighlightText|Highlight|LinkText|MarkText|Mark|SelectedItemText|SelectedItem|VisitedText)(?![\w-])/g;
+const ALPHA_RE = new RegExp(`(?<![\\w-])${TW_COLOR_UTILITY}-(?:rop-([\\w-]+)|\\[[^\\]\\s]*--color-rop-[^\\]\\s]*\\]|\\(--color-rop-[\\w-]+\\))\\/(?:\\d+(?:\\.\\d+)?|\\[[^\\]\\s]+\\]|\\([^)\\s]+\\))`, 'g');
+const PALETTE_RE = new RegExp(`(?<![\\w-])(?:${TW_COLOR_UTILITY}-rop-blue-\\d+|--color-rop-blue-\\d+(?!\\s*:))(?![\\w-])`, 'g');
 
 /** Replace comments with spaces (newlines kept, so line numbers hold). `ts`: also `//`; strings are respected. */
 export function stripComments(source, kind) {
@@ -246,7 +257,7 @@ function checkSource(config, file, source, tokens) {
   const text = stripComments(source, kind);
   const found = [];
   const add = (index, rule, value, message) => {
-    if (!config.rules.has(rule)) return;
+    if (!config.rules.includes(rule)) return;
     const line = lineOf(text, index);
     found.push({ file, line, rule, value, message, source: normalizeLine(text.split('\n')[line - 1]) });
   };
@@ -314,8 +325,33 @@ function checkSource(config, file, source, tokens) {
 
   // Named colours (`red`, `black`) only where a colour lives: colour properties, fill/stroke, Tailwind arbitrary colour
   // utilities and color-mix(). Anywhere else ("white-space", `text-red-500`, prose) is not a colour.
+  const propValue = kind === 'css' ? '([^;}\\]]*)' : `(?:"([^"\\n]*)"|'([^'\\n]*)'|\`([^\`]*)\`|([^;},"'\`\\]\\n]*))`;
   const seen = new Set();
+  // System colours are the correct rendering in forced colours: accepted under a `forced-colors:` variant of the same class
+  // (stacked with others in any order) or inside an `@media (forced-colors: active)` block.
+  const forcedBlocks = [...text.matchAll(/@media[^{;]*forced-colors\s*:\s*active[^{;]*\{/g)].map((m) => {
+    let depth = 1;
+    let i = m.index + m[0].length;
+    for (; i < text.length && depth > 0; i++) depth += text[i] === '{' ? 1 : text[i] === '}' ? -1 : 0;
+    return [m.index, i];
+  });
+  const inForcedColors = (at) => {
+    let start = at; // the class around the value: back to a space or a quote
+    while (start > 0 && !/[\s"'`]/.test(text[start - 1])) start--;
+    return forcedBlocks.some(([from, to]) => at >= from && at < to) || /(?:^|:)forced-colors:/.test(text.slice(start, at));
+  };
+  const seenSystem = new Set();
+  const systemFound = [];
+  const addSystem = (base, chunk) => {
+    for (const n of chunk.matchAll(SYSTEM_COLOR_RE)) {
+      const at = base + n.index;
+      if (seenSystem.has(at) || inForcedColors(at)) continue;
+      seenSystem.add(at);
+      systemFound.push([at, n[0]]);
+    }
+  };
   const addNamed = (base, chunk) => {
+    addSystem(base, chunk);
     for (const n of chunk.matchAll(NAMED_COLOR_RE)) {
       const at = base + n.index;
       if (seen.has(at)) continue;
@@ -323,13 +359,19 @@ function checkSource(config, file, source, tokens) {
       add(at, 'named-color', n[0].toLowerCase(), `named colour "${n[0]}": use a --color-rop-* token`);
     }
   };
+  // An outline colour is judged by outline-color, never by named-color; a system colour in it is judged here.
+  for (const { kind: k, leaves } of props) if (k === 'outline') for (const l of leaves.literals) addSystem(l.at, l.text);
+  for (const m of text.matchAll(new RegExp(`(?<![\\w-])outline(?:-color|Color)?\\s*:\\s*${propValue}`, 'g'))) {
+    if (inJudgedKey(m.index)) continue;
+    const value = m.slice(1).find((g) => g !== undefined);
+    if (value) addSystem(m.index + m[0].lastIndexOf(value), value);
+  }
   for (const { kind: k, leaves } of props) {
     if (k !== 'color') continue;
     for (const l of leaves.literals) addNamed(l.at, l.text);
     // `color: red` unquoted: an identifier that spells a colour is one; any other identifier is not judged.
     for (const i of leaves.identifiers) if (NAMED_COLOR_WORD.test(i.text)) addNamed(i.at, i.text);
   }
-  const propValue = kind === 'css' ? '([^;}\\]]*)' : `(?:"([^"\\n]*)"|'([^'\\n]*)'|\`([^\`]*)\`|([^;},"'\`\\]\\n]*))`;
   // Custom properties are colour carriers too: `--_cs-tone: orange;`.
   for (const prefix of [COLOR_PROPS, CUSTOM_PROP]) {
     for (const m of text.matchAll(new RegExp(`(?<![\\w-])(?:${prefix})\\s*:\\s*${propValue}`, 'g'))) {
@@ -361,6 +403,19 @@ function checkSource(config, file, source, tokens) {
     for (const m of text.matchAll(new RegExp(`var\\(\\s*(--${THEME_NAMESPACE}-rop-[\\w-]+)`, 'g'))) {
       if (!tokens.has(m[1])) add(m.index, 'unknown-token', m[1], `${m[1]} is not declared by ${config.tokensPath}: token renamed or not a core token`);
     }
+  }
+
+  // #990: what does not follow the theme. An alpha on a token is a tint the theme cannot set; the blue scale does not
+  // follow --color-rop-primary; a system colour outside forced colours ignores the theme.
+  for (const m of text.matchAll(ALPHA_RE)) {
+    if (m[1] && tokens && !tokens.has(`--color-rop-${m[1]}`)) continue;
+    add(m.index, 'color-alpha-modifier', m[0], `opacity modifier "${m[0]}" on a colour token: use an opaque --color-rop-* token (a *-subtle tint)`);
+  }
+  for (const m of text.matchAll(PALETTE_RE)) {
+    add(m.index, 'palette-scale', m[0], `"${m[0]}": the blue scale is internal to tokens.css and does not follow the primary: use a semantic --color-rop-* token (primary, primary-subtle, ...)`);
+  }
+  for (const [at, word] of systemFound.sort((a, b) => a[0] - b[0])) {
+    add(at, 'system-color', word, `system colour "${word}" outside forced colours: use a --color-rop-* token, or put it under forced-colors: or @media (forced-colors: active)`);
   }
   return found;
 }
@@ -401,7 +456,7 @@ function* walk(config, dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (!config.skipDirs.has(entry.name)) yield* walk(config, full);
+      if (!config.skipDirs.includes(entry.name)) yield* walk(config, full);
     } else if (/\.(css|ts|tsx)$/.test(entry.name) && !config.skipFile?.test(entry.name) && !entry.name.endsWith('.d.ts')) yield full;
   }
 }
@@ -420,39 +475,152 @@ function readAllowlist(root, path) {
   }
 }
 
-/** The whole check of a configuration on the repository at `root`; returns the messages (empty: all good). */
-function runGuard(config, root) {
+/** The scan of a configuration on the repository at `root`: `{ violations, problems, scanned }` (allowlist applied; `scanned`: the Set of files read). */
+function scan(config, root) {
   let tokens;
-  if (config.rules.has('unknown-token')) {
+  if (config.rules.includes('unknown-token')) {
     const tokensFile = join(root, config.tokensPath);
     if (!existsSync(tokensFile)) throw new Error(`${config.name}: the tokens file ${config.tokensPath} does not exist (rule unknown-token)`);
     tokens = declaredTokens(readFileSync(tokensFile, 'utf8'));
   }
   const allowlist = readAllowlist(root, config.allowlistPath);
   let all = [];
-  for (const scanned of config.roots) {
-    for (const abs of walk(config, join(root, scanned))) {
+  const scanned = new Set();
+  for (const dir of config.roots) {
+    for (const abs of walk(config, join(root, dir))) {
       const file = toRepoPath(relative(root, abs));
+      scanned.add(file);
       all = all.concat(checkSource(config, file, readFileSync(abs, 'utf8'), tokens));
     }
   }
-  const { violations, problems } = applyAllowlist(config, all, allowlist);
-  return [...violations.map((v) => `${v.file}:${v.line} [${v.rule}] ${v.message}`), ...problems];
+  return { ...applyAllowlist(config, all, allowlist), scanned };
+}
+
+const format = (v) => `${v.file}:${v.line} [${v.rule}] ${v.message}`;
+const isRecord = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+/** The count of (file, rule), own keys only; undefined when there is no entry. */
+const countOf = (counts, file, rule) => (Object.hasOwn(counts, file) && Object.hasOwn(counts[file], rule) ? counts[file][rule] : undefined);
+
+/** A baseline file's text, checked: `{ "<file>": { "<rule>": <count> } }`, counts non-negative integers. Throws naming `path`. */
+export function parseBaseline(text, path) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`${path} is not valid JSON: ${error.message}`);
+  }
+  if (!isRecord(data)) throw new Error(`${path} must be an object { "<file>": { "<rule>": <count> } }`);
+  for (const [file, rules] of Object.entries(data)) {
+    if (!isRecord(rules)) throw new Error(`${path}: the entry of ${file} must be an object { "<rule>": <count> }`);
+    for (const [rule, n] of Object.entries(rules)) {
+      if (!Number.isInteger(n) || n < 0) throw new Error(`${path}: ${file} [${rule}] has the count ${JSON.stringify(n)}: a count is a non-negative integer`);
+    }
+  }
+  return data;
+}
+
+/** The violations counted per file and rule, in the shape of a baseline, keys sorted. */
+export function countViolations(violations) {
+  const counts = {};
+  const order = (a, b) => (a.file === b.file ? a.rule.localeCompare(b.rule) : a.file < b.file ? -1 : 1);
+  for (const v of [...violations].sort(order)) {
+    counts[v.file] ??= {};
+    counts[v.file][v.rule] = (counts[v.file][v.rule] ?? 0) + 1;
+  }
+  return counts;
 }
 
 /**
- * A guard bound to one configuration: `{ config, checkSource(file, source, tokens?), applyAllowlist(violations, allowlist),
- * runGuard(root), main(root) }`. The configuration is checked here, before anything is scanned: an unknown rule id throws.
+ * The shrinking baseline (#990), reusable by any configuration; returns the messages. A (file, rule) with more occurrences
+ * than its count, or with no entry, fails and lists the `file:line` of every occurrence; fewer fails with "lower the
+ * baseline to N"; an entry of 0, or for a file outside `scanned` (the Set of files read; omit it to skip that check), fails.
  */
-export function createGuard({ name, roots, skipFile, skipDirs = [], rules, allowlistPath, tokensPath }) {
+export function applyBaseline(violations, baseline, scanned) {
+  const messages = [];
+  const counts = countViolations(violations);
+  for (const [file, rules] of Object.entries(counts)) {
+    for (const [rule, n] of Object.entries(rules)) {
+      const allowed = countOf(baseline, file, rule) ?? 0;
+      if (n <= allowed) continue;
+      const why = allowed === 0 ? 'not in the baseline' : `the baseline allows ${allowed}`;
+      const lines = violations.filter((v) => v.file === file && v.rule === rule).map((v) => `  ${format(v)}`);
+      messages.push([`${file} [${rule}]: ${n} occurrence(s), ${why}: use a token (the baseline only shrinks)`, ...lines].join('\n'));
+    }
+  }
+  for (const [file, rules] of Object.entries(baseline)) {
+    if (scanned && !scanned.has(file)) {
+      messages.push(`${file}: in the baseline but not scanned (removed, renamed or out of scope): remove its entry; for a rename, move the entry to the new path by hand (--lower cannot move it)`);
+      continue;
+    }
+    for (const [rule, allowed] of Object.entries(rules)) {
+      const n = countOf(counts, file, rule) ?? 0;
+      if (allowed === 0) messages.push(`${file} [${rule}]: a count of 0 in the baseline: remove the entry (--lower does)`);
+      else if (n < allowed) messages.push(`${file} [${rule}]: ${n} occurrence(s), the baseline says ${allowed}: lower the baseline to ${n} (--lower)`);
+    }
+  }
+  return messages;
+}
+
+/**
+ * `--lower`: every count lowered to the current one, zero and unscanned entries dropped: `{ refused, baseline }`. When a
+ * count would rise or a new entry would appear, `refused` names them and `baseline` is undefined (nothing to write).
+ */
+export function lowerBaseline(baseline, counts) {
+  const refused = [];
+  for (const [file, rules] of Object.entries(counts)) {
+    for (const [rule, n] of Object.entries(rules)) {
+      const allowed = countOf(baseline, file, rule);
+      if (allowed === undefined) refused.push(`${file} [${rule}]: ${n} occurrence(s), not in the baseline`);
+      else if (n > allowed) refused.push(`${file} [${rule}]: ${n} occurrence(s), the baseline allows ${allowed}`);
+    }
+  }
+  // `counts` holds no zero and only scanned files: with nothing refused, it is the lowered baseline.
+  return refused.length ? { refused, baseline: undefined } : { refused, baseline: counts };
+}
+
+function readBaseline(config, root) {
+  const abs = join(root, config.baselinePath);
+  if (!existsSync(abs)) throw new Error(`${config.baselinePath} does not exist: create it once with --init`);
+  return parseBaseline(readFileSync(abs, 'utf8'), config.baselinePath);
+}
+
+/** The whole check of a configuration on the repository at `root`; returns the messages (empty: all good). */
+function runGuard(config, root) {
+  const { violations, problems, scanned } = scan(config, root);
+  if (!config.baselinePath) return [...violations.map(format), ...problems];
+  return [...applyBaseline(violations, readBaseline(config, root), scanned), ...problems];
+}
+
+const frozenList = (list) => Object.freeze([...list]);
+
+/**
+ * A guard bound to one configuration: `{ config, checkSource(file, source, tokens?), applyAllowlist(violations, allowlist),
+ * applyBaseline(violations, baseline, scanned?), scan(root), readBaseline(root), runGuard(root), main(root) }`. The
+ * configuration is checked here, before anything is scanned: an unknown rule id throws. It is a deep, frozen copy (`roots`,
+ * `skipDirs` and `rules` are frozen arrays, `skipFile` a frozen RegExp without the stateful g/y flags): changing the
+ * object given, or the one exposed, changes nothing (#963).
+ */
+export function createGuard({ name, roots, skipFile, skipDirs = [], rules, allowlistPath, tokensPath, baselinePath }) {
   const unknown = rules.filter((id) => !RULE_IDS.includes(id));
   if (unknown.length) throw new Error(`${name}: unknown rule id(s) ${unknown.join(', ')} (known: ${RULE_IDS.join(', ')})`);
   if (rules.includes('unknown-token') && typeof tokensPath !== 'string') throw new Error(`${name}: the rule unknown-token needs a tokensPath`);
-  const config = Object.freeze({ name, roots, skipFile, skipDirs: new Set(skipDirs), rules: new Set(rules), allowlistPath, tokensPath });
+  const config = Object.freeze({
+    name,
+    roots: frozenList(roots),
+    skipFile: skipFile && Object.freeze(new RegExp(skipFile.source, skipFile.flags.replace(/[gy]/g, ''))),
+    skipDirs: frozenList(skipDirs),
+    rules: frozenList(rules),
+    allowlistPath,
+    tokensPath,
+    baselinePath,
+  });
   return {
     config,
     checkSource: (file, source, tokens) => checkSource(config, file, source, tokens),
     applyAllowlist: (violations, allowlist) => applyAllowlist(config, violations, allowlist),
+    applyBaseline,
+    scan: (root) => scan(config, root),
+    readBaseline: (root) => readBaseline(config, root),
     runGuard: (root) => runGuard(config, root),
     /** The command-line entry point: prints `<name>: ok`, or the problems on stderr with exit code 1. */
     main(root) {
