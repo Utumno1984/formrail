@@ -140,8 +140,14 @@ describe('the theming rules', () => {
     ['a block in a string', "const c = '@media (forced-colors: active) { .a { color: GrayText; } }';", []],
     ['a block in a string, a tab in the prelude', "const c = '@media\t(forced-colors: active) { .a { color: GrayText; } }';", []],
     ['a block in a template across lines', 'const c = `\n@media (forced-colors: active) {\n  .a { color: GrayText; }\n}`;', []],
+    ['a block with a decimal in the prelude, in a string', "const c = '@media (forced-colors: active) and (min-resolution: 1.5dppx) { .a { color: GrayText; } }';", []],
+    ['an unclosed block at the end of the file, no final newline', "export default '@media (forced-colors: active) { .a { color: GrayText; }'", [1]],
   ])('an @media in TS code: %s', (_name, source, lines) => {
     expect(found('src/A.tsx', source)).toEqual(lines.map((l) => `src/A.tsx:${l} [system-color]`));
+  });
+
+  it('a quote inside an @media (forced-colors: active) block in a CSS file stays exempt', () => {
+    expect(found('src/A.css', '@media (forced-colors: active) { .a::before { content: "x"; color: GrayText; } }')).toEqual([]);
   });
 
   it('an @media (forced-colors: active) block across lines in a CSS file stays exempt', () => {
