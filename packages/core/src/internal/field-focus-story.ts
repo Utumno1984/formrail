@@ -21,7 +21,7 @@ export const FIELD_FOCUS_ARG_TYPES = {
   label: storyControl({ control: 'text', description: '`label` of the surrounding `Field`.' }),
 } satisfies Record<string, InputType>;
 
-/** A colour token as the browser computes a colour (`rgb(...)`), to compare it with a computed outline colour. */
+/** A colour token as the browser computes a colour (`rgb(...)`), to compare it with the computed colour of the focus line. */
 function tokenColour(name: string): string {
   const probe = document.createElement('span');
   probe.style.color = `var(${name})`;
