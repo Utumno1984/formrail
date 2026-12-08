@@ -24,8 +24,8 @@ export interface PageLayoutProps extends Omit<HTMLAttributes<HTMLDivElement>, 't
  * A page skeleton: a flex column with a fixed row order (breadcrumbs, title and actions, info, filters,
  * body, footer) and empty slots. A slot that is not given, or whose content renders nothing, takes no space
  * and leaves no gap. With a parent that has a height only the body shrinks and scrolls; without one the
- * layout takes its content height and the page scrolls. No padding, no border and no landmark: every row is
- * a `div`. The rows clip nothing, so a focus ring or a menu of a slot is never cut. No state.
+ * layout takes its content height and the page scrolls. No padding, no frame and no landmark: every row is
+ * a `div`. The rows clip nothing, so a focus indicator or a menu of a slot is never cut. No state.
  *
  * Limit: the title row is not laid out only when `title` and `actions` are both empty values. If both are given
  * and both components render nothing, the row stays with no height and its gap remains (the same holds for the
