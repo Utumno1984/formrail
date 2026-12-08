@@ -10,6 +10,7 @@ export function segments(command) {
   const parts = [];
   let current = '';
   let quote = null;
+  let heredoc = null;
   for (let i = 0; i < command.length; i += 1) {
     const ch = command[i];
     if (ch === '\\' && quote !== "'") {
@@ -21,6 +22,24 @@ export function segments(command) {
     } else if (ch === '"' || ch === "'") {
       quote = ch;
       current += ch;
+    } else if (ch === '<' && command[i + 1] === '<') {
+      if (command[i + 2] === '<') {
+        current += '<<<';
+        i += 2;
+      } else {
+        const match = command.slice(i).match(/^<<(-?)\s*(?:"([^"]*)"|'([^']*)'|\\?([^\s;&|<>]+))/);
+        if (match) heredoc = { delimiter: match[2] ?? match[3] ?? match[4], dash: match[1] === '-' };
+        current += '<<';
+        i += 1;
+      }
+    } else if (ch === '\n' && heredoc) {
+      // The body of a heredoc is data: keep it, up to the delimiter line, in the current segment.
+      const lines = command.slice(i + 1).split('\n');
+      const end = lines.findIndex((line) => (heredoc.dash ? line.replace(/^\t+/, '') : line) === heredoc.delimiter);
+      const body = end === -1 ? lines : lines.slice(0, end + 1);
+      current += `\n${body.join('\n')}`;
+      i += body.join('\n').length;
+      heredoc = null;
     } else if (ch === ';' || ch === '\n' || ch === '|' || (ch === '&' && command[i + 1] === '&')) {
       if ((ch === '|' || ch === '&') && command[i + 1] === ch) i += 1;
       parts.push(current);
