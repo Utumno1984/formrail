@@ -404,7 +404,7 @@ describe('impact inventory and coupled files (#885)', () => {
     const setup = text.indexOf('standard first step in a worktree is running `scripts/worktree-setup.sh`');
     const implement = text.indexOf('3. Implement the minimum');
     const inventory = text.indexOf('**Impact inventory: the first test run after the change and before the first push');
-    const firstPush = text.indexOf('4. On the first commit, push the branch and open the draft PR right away');
+    const firstPush = text.indexOf('4. On the first commit (the first working slice of the implementation, which compiles), push the branch and open the draft PR right away');
     expect(setup).toBeGreaterThan(-1);
     expect(implement).toBeGreaterThan(setup);
     expect(inventory).toBeGreaterThan(implement);
@@ -991,21 +991,50 @@ describe('one report, bounded waits and a push at every stage (#971)', () => {
   });
 
   test('the bounded wait is defined once in the skill', () => {
-    const form = 'timeout 540 tail --pid=';
+    const form = 'timeout 170 tail --pid=';
     expect(skill().split(form)).toHaveLength(2);
     for (const name of ['developer', 'tester', 'adversarial-reviewer', 'planner']) {
       expect(agent(name)).not.toContain(form);
     }
     const section = waitSection();
-    expect(section).toContain('in the foreground, with the tool timeout, when it is expected to end within 10 minutes;');
-    expect(section).toContain(
-      'otherwise in the background, with its output in a log file and its PID recorded, waited in slices of `timeout 540 tail --pid=<pid> -f /dev/null`:',
-    );
-    expect(section).toContain('exit 124 means it is still running (wait again), exit 0 means it ended (read the log).');
+    expect(section).toContain('A step that may last more than three minutes (the `scripts/heavy.sh` queue, `scripts/check-verdict.sh`, an e2e run) is waited inside the run.');
+    expect(section).toContain('wait for it in slices of `timeout 170 tail --pid=<pid> -f /dev/null`:');
+    expect(section).toContain('exit 124 means it is still running (wait again), exit 0 means it ended (read the `exit=` line of the log).');
     expect(section).toContain('No `sleep` loop and no status polling between slices.');
-    expect(section).toContain('A step that may last more than three minutes (the `scripts/heavy.sh` queue, `scripts/check-verdict.sh`, an e2e run)');
-    expect(section).toContain('is not started again: the agent waits for its recorded PID in slices.');
-    expect(section).toContain('The slice of 540 seconds stays under the 600-second maximum of a foreground tool call.');
+  });
+
+  test('the wait slices stay under the 180 seconds of the tool, with no foreground branch', () => {
+    const section = waitSection();
+    expect(section).toContain('The agent tool moves any foreground command to the background after 180 seconds, whatever the tool timeout,');
+    expect(section).toContain('so a step that may exceed about 170 seconds always starts in the background, with its PID recorded and its exit code kept in the log:');
+    for (const gone of ['540', '10 minutes', '600-second', 'in the foreground, with the tool timeout']) {
+      expect(section).not.toContain(gone);
+    }
+  });
+
+  test('the background form keeps the exit code of the step', () => {
+    const section = waitSection();
+    expect(section).toContain('start it as `( <cmd>; echo "exit=$?" ) > <log> 2>&1 & echo $! > <pidfile>`');
+    expect(section).toContain('and read the exit code from the `exit=` line of the log, because the wait below returns 0 whatever the step\'s exit code;');
+  });
+
+  test('a "moved to the background" answer does not end the turn', () => {
+    const section = waitSection();
+    expect(section).toContain('If the tool answers "moved to the background", the run does not end its turn: it keeps waiting in slices on the PID.');
+  });
+
+  test('edge cases of the wait are stated', () => {
+    const section = waitSection();
+    expect(section).toContain('A step that ended between two slices makes the next slice return 0 at once.');
+    expect(section).toContain('step expected to be short that turns out to run past 180 seconds is not started again: the agent waits in slices on its PID,');
+    expect(section).toContain('on the background task the tool reports.');
+  });
+
+  test('the run delivers one report and the interactive/headless distinction does not apply', () => {
+    const section = waitSection();
+    expect(section).toContain('An agent run (developer, tester, adversarial reviewer, planner) delivers exactly one report, as the last action of the run,');
+    expect(section).toContain('written after every step it started has ended.');
+    expect(section).toContain('The interactive/headless distinction does not apply to agent waits.');
   });
 
   test.each(['developer', 'tester', 'adversarial-reviewer'])('%s points to the bounded wait section', (name) => {
@@ -1026,7 +1055,7 @@ describe('one report, bounded waits and a push at every stage (#971)', () => {
   test('the developer pushes after every stage', () => {
     const text = agent('developer');
     const stages = [
-      '1. the first commit, with the draft PR opened at once;',
+      '1. the first commit (the first working slice of the implementation), with the draft PR opened at once;',
       '2. the implementation;',
       '3. the tests;',
       '4. the mutation round;',
@@ -1044,6 +1073,25 @@ describe('one report, bounded waits and a push at every stage (#971)', () => {
     expect(text).toContain('A work-in-progress commit may carry `[skip ci]` in its subject.');
     expect(text).toContain('The commit you hand off never carries `[skip ci]`, so CI runs on the head that is reviewed;');
     expect(text).toContain('no `[skip ci]` commit goes on top of a head that is already reviewed.');
+    expect(text).toContain('a fix of a work-in-progress commit is a normal commit,');
+  });
+
+  test('a skip-ci head at hand-off gets an empty commit, checked with git log', () => {
+    const text = agent('developer');
+    expect(text).toContain('If the last stage left a `[skip ci]` commit as the head');
+    expect(text).toContain('add an empty hand-off commit (`git commit --allow-empty`) without `[skip ci]`.');
+    expect(text).toContain('Check it with `git log -1 --format=%s` before the report.');
+  });
+
+  test('the tester never marks its commits skip-ci, and no blank line precedes the long-steps bullet', () => {
+    expect(agent('tester')).toContain('Never mark these commits `[skip ci]`: the PR head must run CI.');
+    for (const name of ['tester', 'adversarial-reviewer', 'developer']) {
+      expect(agent(name)).not.toMatch(/\n\n- \*\*Long steps and the report\.\*\*/);
+    }
+  });
+
+  test('a stopped run is continued from the remote branch', () => {
+    expect(agent('developer')).toContain('A run stopped without a report is continued by the coordinating session from what is on the remote branch.');
   });
 
   test('the hand-off states a clean, pushed worktree', () => {
@@ -1063,8 +1111,11 @@ describe('one report, bounded waits and a push at every stage (#971)', () => {
     expect(agent(name)).toContain(fragment);
   });
 
-  test('the developer still opens the draft PR on the first commit, so CI runs on every push', () => {
-    expect(agent('developer')).toContain('4. On the first commit, push the branch and open the draft PR right away, so CI runs on every push');
+  test('the draft PR and CI wording admits work-in-progress commits without CI', () => {
+    const text = agent('developer');
+    expect(text).toContain('4. On the first commit (the first working slice of the implementation, which compiles), push the branch and open the draft PR right away,');
+    expect(text).toContain('so CI runs on every push except work-in-progress commits marked `[skip ci]`:');
+    expect(readFileSync(join(root, 'CLAUDE.md'), 'utf8')).toContain('so CI runs on every push except work-in-progress commits marked `[skip ci]`.');
   });
 });
 

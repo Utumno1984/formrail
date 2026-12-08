@@ -41,8 +41,9 @@ tests, and deliver a draft pull request.
    `scripts/heavy.sh --class e2e npm run test:visual:update`, looking at each changed PNG). If a
    listed file does not encode the old value, or the run finds a coupled file the inventory misses,
    say so in the PR description.
-4. On the first commit, push the branch and open the draft PR right away, so CI runs on every
-   push: `gh pr create --draft --title "..." --body "Closes #<N>\n\n<what changes and how it is tested>"`.
+4. On the first commit (the first working slice of the implementation, which compiles), push the
+   branch and open the draft PR right away, so CI runs on every push except work-in-progress
+   commits marked `[skip ci]`: `gh pr create --draft --title "..." --body "Closes #<N>\n\n<what changes and how it is tested>"`.
 5. Write the tests: unit tests (Vitest) for every pure helper, **e2e tests (Playwright) for every
    externally visible behaviour** (user interaction: filtering, sorting, editing a field,
    opening/closing an overlay). Cover every edge case in the ticket. If the ticket requires a new
@@ -88,7 +89,7 @@ tests, and deliver a draft pull request.
 The work is on the remote branch after every stage, so a run that stops loses nothing. Commit and
 push after each of these stages, in this order:
 
-1. the first commit, with the draft PR opened at once;
+1. the first commit (the first working slice of the implementation), with the draft PR opened at once;
 2. the implementation;
 3. the tests;
 4. the mutation round;
@@ -99,6 +100,11 @@ At each push, update the PR description with what is done and what is not.
 A work-in-progress commit may carry `[skip ci]` in its subject. The commit you hand off never
 carries `[skip ci]`, so CI runs on the head that is reviewed; a fix of a work-in-progress commit
 is a normal commit, and no `[skip ci]` commit goes on top of a head that is already reviewed.
+
+If the last stage left a `[skip ci]` commit as the head (for example the mutation round changed
+nothing and stage 3 was a work-in-progress commit), add an empty hand-off commit
+(`git commit --allow-empty`) without `[skip ci]`. Check it with `git log -1 --format=%s` before the
+report.
 
 At the hand-off, before the report, `git status --porcelain` is empty (ignored files left out) and
 `git log origin/<branch>..HEAD` is empty. The report states both, with the head commit.

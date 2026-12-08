@@ -145,17 +145,21 @@ lost; an interim message replaces the final report (maintainer decision, 2026-12
 interactive/headless distinction does not apply to agent waits.
 
 A step that may last more than three minutes (the `scripts/heavy.sh` queue,
-`scripts/check-verdict.sh`, an e2e run) is waited inside the run:
-- in the foreground, with the tool timeout, when it is expected to end within 10 minutes;
-- otherwise in the background, with its output in a log file and its PID recorded, waited in
-  slices of `timeout 540 tail --pid=<pid> -f /dev/null`: exit 124 means it is still running (wait
-  again), exit 0 means it ended (read the log). No `sleep` loop and no status polling between
-  slices.
+`scripts/check-verdict.sh`, an e2e run) is waited inside the run. The agent tool moves any
+foreground command to the background after 180 seconds, whatever the tool timeout, so a step that
+may exceed about 170 seconds always starts in the background, with its PID recorded and its exit
+code kept in the log:
+- start it as `( <cmd>; echo "exit=$?" ) > <log> 2>&1 & echo $! > <pidfile>` and read the exit code
+  from the `exit=` line of the log, because the wait below returns 0 whatever the step's exit code;
+- wait for it in slices of `timeout 170 tail --pid=<pid> -f /dev/null`: exit 124 means it is still
+  running (wait again), exit 0 means it ended (read the `exit=` line of the log). No `sleep` loop
+  and no status polling between slices.
 
-A step expected to be short that runs past 10 minutes in the foreground is not started again: the
-agent waits for its recorded PID in slices. A step that ended between two slices makes the next
-slice return 0 at once. The slice of 540 seconds stays under the 600-second maximum of a
-foreground tool call.
+If the tool answers "moved to the background", the run does not end its turn: it keeps waiting in
+slices on the PID. A step that ended between two slices makes the next slice return 0 at once. A
+step expected to be short that turns out to run past 180 seconds is not started again: the agent
+waits in slices on its PID, or, when the command was started in the foreground and has no recorded
+PID, on the background task the tool reports.
 
 When an agent report says a step is still running, or the report is missing, the report is
 incomplete: the session checks the step itself, then continues the work with the rules of "Fresh

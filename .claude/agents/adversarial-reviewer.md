@@ -143,7 +143,6 @@ Do not approve out of fatigue or courtesy. A false "approved" costs more than on
   did not run, so report it instead of retrying. Locally run only the tests touched by the change
   (CI is authoritative for the full e2e and visual suites). Every agent stops the servers and
   containers it started.
-
 - **Long steps and the report.** A step that may last more than three minutes is waited inside
   the run, as the bounded wait of the multi-agent-workflow skill, section "One report and bounded
   waits", says.

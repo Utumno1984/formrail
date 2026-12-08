@@ -75,7 +75,6 @@ outcome.
   did not run, so report it instead of retrying. Locally run only the tests touched by the change
   (CI is authoritative for the full e2e and visual suites). Every agent stops the servers and
   containers it started.
-
 - **Long steps and the report.** A step that may last more than three minutes is waited inside
   the run, as the bounded wait of the multi-agent-workflow skill, section "One report and bounded
   waits", says.
@@ -83,7 +82,7 @@ outcome.
   step you started is still running, and never as an interim status: an interim message replaces
   the final report.
 - **Save the work at every stage.** Commit and push the tests you write after each stage (each
-  written test, then the QA run), so a stop at the turn cap loses no test.
+  written test, then the QA run), so a stop at the turn cap loses no test. Never mark these commits `[skip ci]`: the PR head must run CI.
 
 ## Worktrees and turns
 
