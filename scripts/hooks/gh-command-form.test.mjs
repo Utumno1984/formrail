@@ -48,6 +48,15 @@ describe('gh command form', () => {
     ['gh pr create --body-file - <<-EOF\n\tcd x && gh pr list\n\tEOF', false],
     ['gh pr create -F - <<"EOF" && echo done\ncd x; gh pr list\nEOF', false],
     ['gh pr create --body-file - <<-EOF\n\tx\n\tEOF\ncd y && gh pr list', true],
+    ['gh pr create --body-file - << EOF\ncd x && gh pr list\nEOF', false],
+    ['cat <<"EOF"\nx\nEOF\ncd x && gh pr list', true],
+    ['cat <<\\EOF\nx\nEOF\ncd x && gh pr list', true],
+    ['cat <<EOF;\nx\nEOF\ncd x && gh pr list', true],
+    ['cat <<-EOF\n  EOF\ncd x && gh pr list', false],
+    ['gh pr create -F - <<EOF\nx\ncd x && gh pr list', false],
+    ['cat <<cd\nx\ncd\ngh pr list', false],
+    ['cat <<\'X"\'\nb\nX"\ncd x && gh pr list', true],
+    ['cat <<', false],
     ['cat <<<"a"\ncd x && gh pr list', true],
     ["gh pr create --body-file - <<'EOF'\nx\nEOF\ncd x && gh pr list", true],
     ['echo "x"; cd a && gh pr list', true],
@@ -65,6 +74,17 @@ describe('gh command form', () => {
     const verdict = decide(command);
     expect(verdict.deny).toBe(deny);
     if (!deny) expect(verdict.reason).toBeUndefined();
+  });
+
+  test('a heredoc body is kept whole in the corrected command of the reason', () => {
+    const verdict = decide('PATH=/x gh pr create -F - <<EOF\nb\nEOF');
+    expect(verdict.deny).toBe(true);
+    expect(verdict.reason).toContain('`gh pr create -F - <<EOF\nb\nEOF`');
+  });
+
+  test('a bare heredoc operator does not throw', () => {
+    expect(() => decide('cat <<')).not.toThrow();
+    expect(decide('cat <<').deny).toBe(false);
   });
 
   test('segments splits outside quotes only', () => {
