@@ -42,10 +42,14 @@ export function playwrightImage(version) {
 // only merges reports: neither starts a browser, so neither needs the image.
 const BROWSER_STEP = /npm run test:(?:e2e|visual|site)\b|playwright test(?![^\n]*--list)/;
 
-// A step that installs browsers or their system libraries, in any spelling of the CLI call:
-// `npx playwright install`, `npx -y playwright@1.64.1 install`, `npm exec -- playwright  install`,
-// `playwright install-deps`.
-export const PLAYWRIGHT_INSTALL = /\bplaywright(?:@\S+)?\s+install\b/;
+// A step that installs browsers or their system libraries, in any spelling of the CLI call. The CLI is
+// `playwright`, `playwright-core` or `@playwright/test` (each one ships the same `playwright` bin), with an
+// optional `@<version>`, or the package's `cli.js` run by path; `install` may follow on the next line, after a
+// `\` continuation or inside a folded scalar. So it is matched on the text of the workflow with comment lines
+// blanked, not line by line: `npx playwright install`, `npx -y playwright@1.64.1 install`,
+// `npm exec -- playwright  install`, `playwright install-deps`, `npx @playwright/test install`,
+// `node node_modules/playwright/cli.js install`, `npx playwright \<newline> install`.
+export const PLAYWRIGHT_INSTALL = /(?:@playwright\/test|\bplaywright(?:-core)?)(?:@\S+)?(?:\/cli\.js)?(?:\s|\\\r?\n)+install\b/;
 
 /**
  * Splits the `jobs:` section of a workflow into { key: block text without comment lines }. Throws on a
@@ -83,12 +87,16 @@ export function browserJobs(text) {
  */
 export function ciImageProblems(text, image) {
   const problems = [];
-  text.split('\n').forEach((line, i) => {
-    if (/^\s*#/.test(line)) return;
+  // Comment lines blanked, not removed, so that a match index still maps to its line number.
+  const code = text.split('\n').map((line) => (/^\s*#/.test(line) ? '' : line));
+  code.forEach((line, i) => {
     const ref = /^\s*(?:image|container):\s*(\S.*?)\s*$/.exec(line);
     if (ref && ref[1] !== image) problems.push(`line ${i + 1}: ${ref[1]} is not the pinned image`);
-    if (PLAYWRIGHT_INSTALL.test(line)) problems.push(`line ${i + 1}: runs playwright install`);
   });
+  const joined = code.join('\n');
+  for (const m of joined.matchAll(new RegExp(PLAYWRIGHT_INSTALL.source, 'g'))) {
+    problems.push(`line ${joined.slice(0, m.index).split('\n').length}: runs playwright install`);
+  }
   const jobs = workflowJobs(text);
   for (const key of browserJobs(text)) {
     const oneLine = jobs[key].split('\n').some((l) => /^ {4}container:\s*(\S.*?)\s*$/.exec(l)?.[1] === image);

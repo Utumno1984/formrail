@@ -49,6 +49,8 @@ describe('ci.yml: every Playwright job runs in the pinned image', () => {
   // A job with its own container, appended at the end of the file.
   const extraJob = (container, step = 'npm run test:e2e') =>
     `${ci.trimEnd()}\n  extra:\n    runs-on: ubuntu-24.04\n${container}    steps:\n      - run: ${step}\n`;
+  // Steps inserted after the first `npm ci` step of the workflow.
+  const afterNpmCi = (steps) => ci.replace('      - run: npm ci\n', `      - run: npm ci\n${steps}`);
 
   it('e2e-shard job uses the pinned image and does not run playwright install', () => {
     expect(jobs['e2e-shard']).toContain(`    container:\n      image: ${image}\n`);
@@ -91,6 +93,17 @@ describe('ci.yml: every Playwright job runs in the pinned image', () => {
     ['an install-deps step', () => ci.replace('      - run: npm ci\n', '      - run: npm ci\n      - run: npx playwright install-deps\n'), /runs playwright install/],
     ['a playwright install step back in a job', () => ci.replace('      - run: npm ci\n', '      - run: npm ci\n      - run: npx playwright install chromium\n'), /runs playwright install/],
     ['the version tag changed in one job only', () => ci.replace(`image: ${image}`, `image: ${image.replace(/:v[\d.]+-/, ':v0.0.1-')}`), /is not the pinned image/],
+    // Install spellings split over two lines or through another name of the same CLI.
+    ['an install step split with a backslash in a literal scalar', () => afterNpmCi('      - run: |\n          npx playwright \\\n            install chromium\n'), /runs playwright install/],
+    ['an install step in a folded scalar', () => afterNpmCi('      - run: >-\n          npx playwright\n          install chromium\n'), /runs playwright install/],
+    ['an install step through @playwright/test', () => afterNpmCi('      - run: npx @playwright/test install --with-deps chromium\n'), /runs playwright install/],
+    ['an install step through @playwright/test pinned to a version', () => afterNpmCi('      - run: npx @playwright/test@1.64.1 install chromium\n'), /runs playwright install/],
+    ['an install step through playwright-core', () => afterNpmCi('      - run: npx playwright-core install chromium\n'), /runs playwright install/],
+    ['an install step through the cli.js path', () => afterNpmCi('      - run: node node_modules/playwright/cli.js install chromium\n'), /runs playwright install/],
+    // The one-line container counts only as a job-level key, never inside a step or a comment.
+    ['a browser job whose step passes the pinned image as a with: container input', () => extraJob('', `npm run test:e2e\n      - uses: example/action@v1\n        with:\n          container: ${image}`), /job extra starts a browser outside the pinned image/],
+    ['a browser job whose step names the pinned image in a trailing container: comment', () => extraJob('', `npm run test:e2e -- --reporter=line # container: ${image}`), /job extra starts a browser outside the pinned image/],
+    ['a browser job under a job key with trailing spaces', () => `${ci.trimEnd()}\n  smoke:  \n    runs-on: ubuntu-24.04\n    steps:\n      - run: npm run test:e2e\n`, /job smoke starts a browser outside the pinned image/],
   ])('fails when %s', (_name, mutate, problem) => {
     expect(ciImageProblems(mutate(), image).join('\n')).toMatch(problem);
   });
@@ -104,6 +117,9 @@ describe('ci.yml: every Playwright job runs in the pinned image', () => {
     ['an extra job that only lists the tests', () => extraJob('', 'npx playwright test --list')],
     ['an extra job that only merges reports', () => extraJob('', 'npx playwright merge-reports ./blobs')],
     ['a comment that mentions playwright install and another image', () => ci.replace('jobs:\n', `jobs:\n  # npx playwright install; image: ${other}\n`)],
+    ['an extra job in a one-line container of the pinned image with trailing spaces', () => extraJob(`    container: ${image}   \n`)],
+    ['a step that only echoes text across two lines', () => afterNpmCi('      - run: |\n          echo "playwright browsers come from the image"\n          echo "no install step"\n')],
+    ['a commented install line inside a step split with a backslash', () => afterNpmCi('      - run: |\n          npx playwright \\\n          # install chromium\n')],
   ])('passes with %s', (_name, mutate) => {
     const mutated = mutate();
     expect(mutated).not.toBe(ci);
@@ -138,6 +154,45 @@ describe('ci.yml: every Playwright job runs in the pinned image', () => {
     for (const step of ['npx playwright test', 'npx playwright merge-reports ./blobs', 'npm install', 'npx playwright test --grep install']) {
       expect(step).not.toMatch(PLAYWRIGHT_INSTALL);
     }
+  });
+
+  it('reads a job key with trailing spaces as that job', () => {
+    const mutated = `${ci.trimEnd()}\n  smoke:  \n    runs-on: ubuntu-24.04\n    steps:\n      - run: npm run test:e2e\n`;
+    expect(workflowJobs(mutated).smoke).toBe('    runs-on: ubuntu-24.04\n    steps:\n      - run: npm run test:e2e\n');
+  });
+
+  it('reports an install split over two lines at the line of the CLI name, once per install', () => {
+    const mutated = afterNpmCi('      - run: |\n          npx playwright \\\n            install chromium\n      - run: npx playwright install-deps\n');
+    const lines = mutated.split('\n');
+    const first = lines.indexOf('          npx playwright \\') + 1;
+    const second = lines.indexOf('      - run: npx playwright install-deps') + 1;
+    expect(ciImageProblems(mutated, image)).toEqual([`line ${first}: runs playwright install`, `line ${second}: runs playwright install`]);
+  });
+
+  // Input -> verdict for the install expression alone, on step text (a `\` or a newline inside the step).
+  it.each([
+    ['npx playwright \\\n    install chromium', true],
+    ['npx playwright \\\r\n    install chromium', true],
+    ['npx playwright\n    install chromium', true],
+    ['npx playwright\tinstall', true],
+    ['npx @playwright/test install --with-deps chromium', true],
+    ['npx @playwright/test@1.64.1 install chromium', true],
+    ['npx playwright-core install', true],
+    ['npx playwright-core@1.64.1 install', true],
+    ['node node_modules/playwright/cli.js install chromium', true],
+    ['node node_modules/@playwright/test/cli.js install', true],
+    ['node node_modules/playwright-core/cli.js install-deps', true],
+    ['./node_modules/.bin/playwright install', true],
+    ['echo "playwright browsers come from the image"\n    echo "no install step"', false],
+    ['npx playwright test --grep install', false],
+    ['npm install -D @playwright/test', false],
+    ['npx playwright installer', false],
+    ['npx myplaywright install', false],
+    ['npx playwright-coreinstall', false],
+    ['node node_modules/playwright/cli.jsinstall', false],
+    ['mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea', false],
+  ])('PLAYWRIGHT_INSTALL on %j -> %s', (step, installs) => {
+    expect(PLAYWRIGHT_INSTALL.test(step)).toBe(installs);
   });
 });
 
