@@ -291,20 +291,14 @@ describe('PageInfo: the cards scroller', () => {
     const { container, rerender } = render(<PageInfo items={ITEMS} variant="cards" />);
     const root = () => container.firstElementChild as HTMLElement;
     const classes = () => root().className.split(' ');
-    // The ring of the focus module for a marked child (a 2px line 2px inside the box of its pseudo-element, in the
-    // focus colour while the scroller has the keyboard focus, in the system colour under forced colours), on a
-    // pseudo-element that is always there, over the box of the scroller: the scroller reaches 4px past the root's
-    // inline start, top and bottom (its negative margin), so the pseudo-element does too.
-    for (const cls of [
-      ...FOCUS_RING_INSET_OVER_CHILD.split(' '),
-      'after:absolute',
-      'after:-inset-y-1',
-      'after:-start-1',
-      'after:end-0',
-      'supports-[forced-color-adjust:none]:after:forced-color-adjust-none',
-    ])
+    // The ring of the focus module for a marked child (a 2px line 2px inside the box of the root, which is the box of
+    // the scroller, in the focus colour while the scroller has the keyboard focus, in the system colour under forced
+    // colours), on a pseudo-element that is always a box over the root.
+    for (const cls of [...FOCUS_RING_INSET_OVER_CHILD.split(' '), 'after:absolute', 'after:inset-0', 'supports-[forced-color-adjust:none]:after:forced-color-adjust-none'])
       expect(classes()).toContain(cls);
-    for (const cls of ['-my-1', '-ms-1', 'p-1']) expect(scroller().className.split(' ')).toContain(cls);
+    // The 4px clearance between that line and the cards: while the cards scroll, and while a region keeps the focus
+    // past 40rem; none from 40rem otherwise (the cards line up with the page).
+    for (const cls of ['p-1', '@min-[40rem]:p-0', '@min-[40rem]:focus:p-1']) expect(scroller().className.split(' ')).toContain(cls);
     // The selector of the root reaches the scroller, and the scroller draws no line of its own.
     expect(root().querySelector(':scope > [data-rop-focus-child]')).toBe(scroller());
     expect(scroller().className.split(' ')).toContain('[outline:none]');

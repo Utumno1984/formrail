@@ -317,7 +317,7 @@ const labelOf = (item: Locator): Locator => item.locator(':scope > span:not([ari
 
 test.describe('PageInfo: a long amount and a long label (principle 3)', () => {
   // `values:long`: a number long once formatted ("1.234.567.890.123"), an amount formatted by the app in the currency
-  // format of `locale` ("1.234.567.890,50 €", with a no-break space) and two long labels.
+  // format of `locale` ("1.234.567.890.123,50 €", with a no-break space, wider than a card) and two long labels.
   const cases = [
     { width: 375, mode: 'scrolling' },
     { width: 320, mode: 'scrolling' },
@@ -327,7 +327,7 @@ test.describe('PageInfo: a long amount and a long label (principle 3)', () => {
     test(`cards at ${width}px (${mode}): a value never breaks, a card grows to it, a label wraps between words, nothing cut`, async ({ page }) => {
       await page.setViewportSize({ width, height: 700 });
       await gotoStory(page, CARDS, 'values:long;locale:de-DE');
-      await expect(root(page).locator('[data-rop-page-info-value]').nth(2)).toHaveText('1.234.567.890,50 €');
+      await expect(root(page).locator('[data-rop-page-info-value]').nth(2)).toHaveText('1.234.567.890.123,50\u00a0€');
       if (mode === 'scrolling') await expect(region(page)).toBeVisible();
       else await expect(page.getByRole('region')).toHaveCount(0);
       const cards = root(page).locator('li');
@@ -413,27 +413,55 @@ test.describe('PageInfo: the flat separator (only between two items on the same 
 });
 
 test.describe('PageInfo: in a page layout, the row lines up with the title and the filters', () => {
-  for (const width of [1280, 375]) {
-    for (const variant of ['cards', 'flat']) {
-      test(`${variant} at ${width}px: the first item starts on the inline start of the title and the filters`, async ({ page }) => {
-        await page.setViewportSize({ width, height: 700 });
-        await gotoStory(page, IN_PAGE_LAYOUT, `variant:${variant}`);
-        const left = (target: Locator) => target.evaluate((el) => el.getBoundingClientRect().left);
-        const title = await left(page.getByRole('heading', { level: 1 }));
-        const filters = await left(page.getByRole('textbox', { name: 'Search records' }));
-        const list = page.getByRole('list', { name: 'Summary' });
-        const first = await left(list.getByRole('listitem').first());
-        expect(Math.abs(filters - title)).toBeLessThanOrEqual(0.5);
-        expect(Math.abs(first - title), `first ${variant} item vs title`).toBeLessThanOrEqual(0.5);
-        // No inset above the first item either: it starts on the top of the row (the list, its scroller, the root).
-        const tops = await list.evaluate((ul) => ({
-          row: ul.parentElement!.parentElement!.getBoundingClientRect().top,
-          first: ul.querySelector('li')!.getBoundingClientRect().top,
-        }));
-        expect(Math.abs(tops.first - tops.row)).toBeLessThanOrEqual(0.5);
+  const cases = [
+    { width: 1280, variant: 'cards', inset: 0 },
+    { width: 768, variant: 'cards', inset: 0 },
+    { width: 1280, variant: 'flat', inset: 0 },
+    { width: 375, variant: 'flat', inset: 0 },
+    // Below 40rem the cards scroll: the box of the region lines up, the cards sit inside its 4px focus clearance.
+    { width: 375, variant: 'cards', inset: 4 },
+  ] as const;
+  for (const { width, variant, inset } of cases) {
+    test(`${variant} at ${width}px: the row starts on the inline start of the title and the filters, the first item ${inset}px inside it`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 });
+      await gotoStory(page, IN_PAGE_LAYOUT, `variant:${variant}`);
+      const left = (target: Locator) => target.evaluate((el) => el.getBoundingClientRect().left);
+      const title = await left(page.getByRole('heading', { level: 1 }));
+      const filters = await left(page.getByRole('textbox', { name: 'Search records' }));
+      const list = page.getByRole('list', { name: 'Summary' });
+      const box = await list.evaluate((ul) => {
+        const row = ul.parentElement!.parentElement!.getBoundingClientRect();
+        const first = ul.querySelector('li')!.getBoundingClientRect();
+        return { rowLeft: row.left, rowTop: row.top, firstLeft: first.left, firstTop: first.top };
       });
-    }
+      if (variant === 'cards') await expect(page.getByRole('region')).toHaveCount(inset > 0 ? 1 : 0);
+      expect(Math.abs(filters - title)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(box.rowLeft - title), 'row vs title').toBeLessThanOrEqual(0.5);
+      expect(Math.abs(box.firstLeft - title - inset), `first ${variant} item vs title`).toBeLessThanOrEqual(0.5);
+      // The same on the top: the first item starts on the top of the row.
+      expect(Math.abs(box.firstTop - box.rowTop - inset), 'first item vs top of the row').toBeLessThanOrEqual(0.5);
+    });
   }
+});
+
+test('PageInfo: from 640px, eight cards wrap onto more rows inside the row, and the page does not scroll sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 800 });
+  await gotoStory(page, CARDS, 'itemCount:8');
+  await expect(page.getByRole('region')).toHaveCount(0);
+  const cards = await root(page).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return [...el.querySelectorAll('li')].map((li) => {
+      const b = li.getBoundingClientRect();
+      return { top: Math.round(b.top), left: b.left - r.left, right: r.right - b.right };
+    });
+  });
+  expect(cards).toHaveLength(8);
+  expect(new Set(cards.map((card) => card.top)).size).toBeGreaterThan(1);
+  for (const card of cards) {
+    expect(card.left).toBeGreaterThanOrEqual(-0.5);
+    expect(card.right).toBeGreaterThanOrEqual(-0.5);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
 
 test.describe('PageInfo: a focused region that stops scrolling keeps the focus', () => {

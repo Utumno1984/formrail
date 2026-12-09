@@ -5,20 +5,19 @@
 // its own width the cards wrap onto more rows, below it they stay on one line and scroll sideways.
 // In the cards mode the root also draws the focus line of the scroller (principle 6): FOCUS_RING_INSET_OVER_CHILD of
 // internal/focus-ring.ts, joined in PageInfo.tsx, on the root's `::after`. That pseudo-element is always there, a box
-// over the box of the scroller (which reaches 4px past the root's inline start, top and bottom, see below), the last of
-// the row, so its line is painted above the cards, their icons and the shades wherever the cards are scrolled; the
-// focus only adds the line, never a box nor a layer. Forced colours leave its colour as written (the system `Highlight`).
+// over the root (the box of the scroller), the last of the row, so its line is painted above the cards, their icons and
+// the shades wherever the cards are scrolled; the focus only adds the line, never a box nor a layer. Forced colours
+// leave its colour as written (the system `Highlight`).
 export const rootClass = 'relative min-w-0 max-w-full font-rop-sans text-rop-body text-rop-text';
-export const rootCardsClass =
-  '@container after:pointer-events-none after:absolute after:-inset-y-1 after:-start-1 after:end-0 ' +
-  'supports-[forced-color-adjust:none]:after:forced-color-adjust-none';
+export const rootCardsClass = '@container after:pointer-events-none after:absolute after:inset-0 supports-[forced-color-adjust:none]:after:forced-color-adjust-none';
 
 // The scroller. In the cards mode it scrolls sideways (with a thin native scrollbar, so a mouse with no sideways
 // wheel can still scroll), and it is a focus stop only while it scrolls (`tabIndex` set by the component). It draws no
-// line of its own: the root draws it, above everything in the row. The 4px padding keeps the cards clear of that line,
-// and a matching negative margin on the inline start, top and bottom puts the cards themselves on the root's box: their
-// edges line up with the title and the filters of a page, at every width. Never a negative margin on the inline end:
-// a row flush with the end of the window would make the page scroll sideways (past the start nothing scrolls).
+// line of its own: the root draws it, above everything in the row. While the cards scroll (below 40rem) a 4px padding
+// keeps them clear of that line: the box of the region lines up with the title and the filters of a page, the cards sit
+// 4px inside it. From 40rem there is no region and no padding: the card edges line up with the title and the filters.
+// A region that keeps the focus past 40rem (it had the focus when its container grew) keeps the padding until it loses
+// the focus, so its line never falls on the cards.
 // It is positioned, so the visually hidden text of an absent value (absolutely placed) is held and clipped by it, and
 // never widens the page from a card scrolled out of view. While it scrolls it is on a compositor layer of its own from
 // the start (a will-change hint): Chrome otherwise moves it to one when it takes the focus, and the cards in view are
@@ -26,8 +25,8 @@ export const rootCardsClass =
 // (measured by e2e/visual/page-info-focus.spec.ts).
 export const scrollerFlatClass = 'min-w-0';
 export const scrollerCardsClass =
-  'peer relative -my-1 -ms-1 min-w-0 overflow-x-auto overflow-y-hidden p-1 [outline:none] [will-change:scroll-position] [scrollbar-width:thin] ' +
-  '@min-[40rem]:overflow-visible @min-[40rem]:[will-change:auto]';
+  'peer relative min-w-0 overflow-x-auto overflow-y-hidden p-1 [outline:none] [will-change:scroll-position] [scrollbar-width:thin] ' +
+  '@min-[40rem]:overflow-visible @min-[40rem]:p-0 @min-[40rem]:[will-change:auto] @min-[40rem]:focus:p-1';
 
 // The list. Flat: one wrapping line of running text; it clips sideways (only sideways), so the separator of an item
 // that starts a line, drawn in the gap before it, is cut off. Cards: one line as wide as its cards (so the scroller's
@@ -66,8 +65,7 @@ export const valueFlatClass = 'font-semibold tabular-nums';
 export const valueCardsClass = 'basis-full whitespace-nowrap font-semibold tabular-nums text-rop-title-sm text-rop-text';
 
 // The edge shades of the cards scroller: a 12px fade on each clipped side, shown only while the scroller has the
-// attribute of that edge (written by `useOverflowEdges`). Each hangs 4px inside the scroller, clear of its focus line:
-// on the root's inline start, top and bottom (the scroller reaches 4px past them), 4px inside the root's inline end.
+// attribute of that edge (written by `useOverflowEdges`). Each hangs 4px inside the scroller, clear of its focus line.
 // The gradient is symmetric and half of it is clipped, so the same literal is right in both directions. Its colour is
 // the text colour at 24%, written in the gradient itself (no custom property of the component): without `color-mix()`
 // that gradient is dropped and the `@supports not` one, the text colour under a 24% opacity, draws the same shade.
@@ -76,7 +74,7 @@ export const valueCardsClass = 'basis-full whitespace-nowrap font-semibold tabul
 // library ships no CSS reset). The change fades with the feedback motion tokens,
 // at once under reduced motion.
 export const shadeStartClass =
-  'pointer-events-none absolute inset-y-0 start-0 w-3 overflow-hidden invisible opacity-0 ' +
+  'pointer-events-none absolute inset-y-1 start-1 w-3 overflow-hidden invisible opacity-0 ' +
   'before:absolute before:inset-y-0 before:-start-3 before:w-6 ' +
   'before:bg-[linear-gradient(to_right,transparent,color-mix(in_srgb,var(--color-rop-text)_24%,transparent),transparent)] ' +
   'not-supports-[color:color-mix(in_srgb,currentcolor,transparent)]:before:bg-[linear-gradient(to_right,transparent,var(--color-rop-text),transparent)] ' +
@@ -85,7 +83,7 @@ export const shadeStartClass =
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] forced-colors:border-s-2 forced-colors:border-[CanvasText] ' +
   'peer-data-[rop-overflow-start]:visible peer-data-[rop-overflow-start]:opacity-100';
 export const shadeEndClass =
-  'pointer-events-none absolute inset-y-0 end-1 w-3 overflow-hidden invisible opacity-0 ' +
+  'pointer-events-none absolute inset-y-1 end-1 w-3 overflow-hidden invisible opacity-0 ' +
   'before:absolute before:inset-y-0 before:-end-3 before:w-6 ' +
   'before:bg-[linear-gradient(to_right,transparent,color-mix(in_srgb,var(--color-rop-text)_24%,transparent),transparent)] ' +
   'not-supports-[color:color-mix(in_srgb,currentcolor,transparent)]:before:bg-[linear-gradient(to_right,transparent,var(--color-rop-text),transparent)] ' +

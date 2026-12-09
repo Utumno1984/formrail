@@ -41,7 +41,7 @@ const long = (locale: DemoArgs['locale']): Record<string, Partial<PageInfoItem>>
   open: { value: 1234567890123 },
   total: {
     label: 'Total amount, taxes included',
-    value: new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' }).format(1234567890.5),
+    value: new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' }).format(1234567890123.5),
   },
   updated: { label: 'Last update of the figures on this page' },
 });
