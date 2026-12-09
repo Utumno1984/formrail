@@ -141,11 +141,12 @@ const PageInfoRow = /* @__PURE__ */ forwardRef<HTMLDivElement, PageInfoProps>(fu
           if (event.target === event.currentTarget) setFocused(true);
         }}
         onBlur={(event) => {
-          // The window losing the focus (another app, the browser's own UI, a parent frame) blurs the scroller but
-          // leaves it the active element of its document, and the browser gives it the focus back with the window:
+          // The window losing the focus (another app, the browser's own UI, a parent frame) takes the focus off the
+          // scroller but leaves it the active element of its document, and the browser gives it the focus back with
+          // the window:
           // the hold stays, or a region that stopped scrolling meanwhile would have dropped its `tabIndex` and the
-          // focus would come back to the body. Any other blur (Tab, a click, `blur()`, even with the window in the
-          // background) moves the active element away, and ends the hold.
+          // focus would come back to the body. Any other loss of focus (Tab, a click, a script call, even with the
+          // window in the background) moves the active element away, and ends the hold.
           if (event.target !== event.currentTarget) return;
           const doc = event.currentTarget.ownerDocument;
           if (!doc.hasFocus() && doc.activeElement === event.currentTarget) return;
