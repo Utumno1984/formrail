@@ -286,3 +286,180 @@ test.describe('PageInfo: stories', () => {
     await expectPlayToPass(page, IN_PAGE_LAYOUT);
   });
 });
+
+/** The characters on each side of every line break in the text of `el` (measured on the rendered glyphs). */
+async function lineBreaks(target: Locator): Promise<[string, string][]> {
+  return target.evaluate((el) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const breaks: [string, string][] = [];
+    let lastTop: number | null = null;
+    let prev = '';
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+      for (let i = 0; i < node.data.length; i++) {
+        const range = document.createRange();
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const rect = range.getClientRects()[0];
+        // A collapsed space at the end of a line has no box: it still counts as the character before the break.
+        if (rect && rect.width > 0) {
+          if (lastTop !== null && rect.top > lastTop + 2) breaks.push([prev, node.data[i]!]);
+          lastTop = rect.top;
+        }
+        prev = node.data[i]!;
+      }
+    }
+    return breaks;
+  });
+}
+
+/** The label of an item: its own text, neither the decorative parts nor the value. */
+const labelOf = (item: Locator): Locator => item.locator(':scope > span:not([aria-hidden]):not([data-rop-page-info-value])');
+
+test.describe('PageInfo: a long amount and a long label (principle 3)', () => {
+  // `values:long`: a number long once formatted ("1.234.567.890.123"), an amount formatted by the app in the currency
+  // format of `locale` ("1.234.567.890,50 €", with a no-break space) and two long labels.
+  const cases = [
+    { width: 375, mode: 'scrolling' },
+    { width: 320, mode: 'scrolling' },
+    { width: 1280, mode: 'wrapping' },
+  ] as const;
+  for (const { width, mode } of cases) {
+    test(`cards at ${width}px (${mode}): a value never breaks, a card grows to it, a label wraps between words, nothing cut`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 });
+      await gotoStory(page, CARDS, 'values:long;locale:de-DE');
+      await expect(root(page).locator('[data-rop-page-info-value]').nth(2)).toHaveText('1.234.567.890,50 €');
+      if (mode === 'scrolling') await expect(region(page)).toBeVisible();
+      else await expect(page.getByRole('region')).toHaveCount(0);
+      const cards = root(page).locator('li');
+      await expect(cards).toHaveCount(4);
+      for (let i = 0; i < 4; i++) {
+        const card = cards.nth(i);
+        const value = card.locator('[data-rop-page-info-value]');
+        const label = labelOf(card);
+        // The value is on one line, whole, inside its card.
+        expect(await lineBreaks(value), `value ${i}`).toEqual([]);
+        const fit = await card.evaluate((li) => {
+          const v = li.querySelector<HTMLElement>('[data-rop-page-info-value]')!;
+          const s = getComputedStyle(li);
+          const box = li.getBoundingClientRect();
+          const content = box.right - parseFloat(s.borderRightWidth) - parseFloat(s.paddingRight);
+          return { overflow: v.scrollWidth - v.clientWidth, right: v.getBoundingClientRect().right - content, ellipsis: getComputedStyle(v).textOverflow };
+        });
+        expect(fit.overflow, `value ${i}`).toBeLessThanOrEqual(0);
+        expect(fit.right, `value ${i}`).toBeLessThanOrEqual(0.5);
+        expect(fit.ellipsis).not.toBe('ellipsis');
+        // A label wraps only after a space, and is never cut.
+        for (const [before] of await lineBreaks(label)) expect(before, `label ${i}`).toBe(' ');
+        expect(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      }
+      // The long labels do wrap: the case is not vacuous.
+      expect((await lineBreaks(labelOf(cards.nth(3)))).length).toBeGreaterThan(0);
+      // The card of the long amount is wider than a card of a short value: it grew to the value.
+      const widths = await cards.evaluateAll((lis) => lis.map((li) => li.getBoundingClientRect().width));
+      expect(widths[2]!).toBeGreaterThan(widths[1]!);
+      // The page itself never scrolls sideways.
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    });
+  }
+
+  test('flat at 320px: a value breaks only at a space, never inside a number, and the page does not scroll sideways', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await gotoStory(page, FLAT, 'values:long;locale:de-DE');
+    const values = root(page).locator('[data-rop-page-info-value]');
+    await expect(values).toHaveCount(4);
+    for (let i = 0; i < 4; i++) {
+      for (const [before] of await lineBreaks(values.nth(i))) expect(before, `value ${i}`).toBe(' ');
+    }
+    expect(await lineBreaks(values.nth(0))).toEqual([]);
+    expect(await lineBreaks(values.nth(2))).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  });
+});
+
+test.describe('PageInfo: the flat separator (only between two items on the same line)', () => {
+  const cases = [
+    { width: 375, count: 4 },
+    { width: 320, count: 4 },
+    { width: 768, count: 8 },
+  ] as const;
+  for (const { width, count } of cases) {
+    test(`${count} items at ${width}px: no line starts with the separator, every other item has it`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 });
+      await gotoStory(page, FLAT, `itemCount:${count}`);
+      const result = await root(page).evaluate((el) => {
+        const list = el.querySelector('ul')!.getBoundingClientRect();
+        return [...el.querySelectorAll('li')].map((li, index) => {
+          const box = li.getBoundingClientRect();
+          const sep = index > 0 ? (li.querySelector(':scope > [aria-hidden="true"]') as HTMLElement) : null;
+          let shown = false;
+          if (sep) {
+            const r = sep.getBoundingClientRect();
+            // Seen where it is drawn: the dot is the element under the middle of its own box (a clipped part is not).
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            shown = hit === sep && r.left >= list.left - 0.5 && r.right <= list.right + 0.5;
+          }
+          return { top: Math.round(box.top), startsLine: Math.abs(box.left - list.left) < 1, hasSep: sep !== null, shown };
+        });
+      });
+      expect(result).toHaveLength(count);
+      // The row does wrap: the case is not vacuous.
+      expect(new Set(result.map((item) => item.top)).size).toBeGreaterThan(1);
+      result.forEach((item, i) => {
+        if (i === 0) expect(item.hasSep).toBe(false);
+        else expect(item.shown, `item ${i} (${item.startsLine ? 'starts a line' : 'within a line'})`).toBe(!item.startsLine);
+      });
+    });
+  }
+});
+
+test.describe('PageInfo: in a page layout, the row lines up with the title and the filters', () => {
+  for (const width of [1280, 375]) {
+    for (const variant of ['cards', 'flat']) {
+      test(`${variant} at ${width}px: the first item starts on the inline start of the title and the filters`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 700 });
+        await gotoStory(page, IN_PAGE_LAYOUT, `variant:${variant}`);
+        const left = (target: Locator) => target.evaluate((el) => el.getBoundingClientRect().left);
+        const title = await left(page.getByRole('heading', { level: 1 }));
+        const filters = await left(page.getByRole('textbox', { name: 'Search records' }));
+        const list = page.getByRole('list', { name: 'Summary' });
+        const first = await left(list.getByRole('listitem').first());
+        expect(Math.abs(filters - title)).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(first - title), `first ${variant} item vs title`).toBeLessThanOrEqual(0.5);
+        // No inset above the first item either: it starts on the top of the row (the list, its scroller, the root).
+        const tops = await list.evaluate((ul) => ({
+          row: ul.parentElement!.parentElement!.getBoundingClientRect().top,
+          first: ul.querySelector('li')!.getBoundingClientRect().top,
+        }));
+        expect(Math.abs(tops.first - tops.row)).toBeLessThanOrEqual(0.5);
+      });
+    }
+  }
+});
+
+test.describe('PageInfo: a focused region that stops scrolling keeps the focus', () => {
+  test('the parent grows from 343 to 1000px while the region has the focus: the focus stays in the row, then leaves it', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await gotoStory(page, CARDS);
+    const frame = (w: number) => root(page).evaluate((el, px) => ((el.parentElement as HTMLElement).style.width = `${px}px`), w);
+    await frame(343);
+    await expect(region(page)).toHaveAttribute('tabindex', '0');
+    await page.keyboard.press('Tab');
+    await expect(region(page)).toBeFocused();
+
+    await frame(1000);
+    await expectShades(page, false, false);
+    // The cards fit, but the focus is still on the scroller, which is still a named focusable region.
+    const active = await page.evaluate(() => ({
+      body: document.activeElement === document.body,
+      inRow: !!document.activeElement?.closest('[data-testid="page-info"]'),
+    }));
+    expect(active).toEqual({ body: false, inRow: true });
+    await expect(region(page)).toBeFocused();
+    await expect(region(page)).toHaveAttribute('tabindex', '0');
+
+    // The focus leaves: the scroller is a plain container again.
+    await region(page).evaluate((el) => (el as HTMLElement).blur());
+    await expect(page.getByRole('region')).toHaveCount(0);
+    await expect(root(page).locator('[tabindex]')).toHaveCount(0);
+  });
+});
