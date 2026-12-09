@@ -35,15 +35,17 @@ const FIGURES: Omit<PageInfoItem, 'icon'>[] = [
 ];
 // The same figures, grown (a live count that went from 12 to 1,234): the row must not move.
 const GROWN: Record<string, PageInfoItem['value']> = { open: 1234, overdue: 345, total: '€ 14,200', closed: 12345, average: 16.4, approved: 1098 };
-// Long figures: a number that is long once formatted, an amount formatted by the app in `locale`, long labels. A value
-// never breaks inside a number (a card grows to it); a label wraps between words.
+// Long figures: a number that is long once formatted, an amount formatted by the app in `locale`, a date and time with
+// spaces, long labels (one of them a single localized word wider than a card). A value stays on one line and a card
+// grows to it; a label wraps between words, and inside a word only when the word is wider than the card.
 const long = (locale: DemoArgs['locale']): Record<string, Partial<PageInfoItem>> => ({
   open: { value: 1234567890123 },
+  overdue: { label: 'Rechnungseingangsbearbeitung' },
   total: {
     label: 'Total amount, taxes included',
     value: new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' }).format(1234567890123.5),
   },
-  updated: { label: 'Last update of the figures on this page' },
+  updated: { label: 'Last update of the figures on this page', value: '9 December 2026, 09:30' },
 });
 const ICONS = [internalIcons.info, internalIcons.warning, internalIcons.success, internalIcons.check];
 

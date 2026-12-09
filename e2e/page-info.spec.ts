@@ -317,7 +317,8 @@ const labelOf = (item: Locator): Locator => item.locator(':scope > span:not([ari
 
 test.describe('PageInfo: a long amount and a long label (principle 3)', () => {
   // `values:long`: a number long once formatted ("1.234.567.890.123"), an amount formatted by the app in the currency
-  // format of `locale` ("1.234.567.890.123,50 €", with a no-break space, wider than a card) and two long labels.
+  // format of `locale` ("1.234.567.890.123,50 €", with a no-break space, wider than a card), a date and time with spaces
+  // ("9 December 2026, 09:30"), two long labels and a label that is one word wider than a card (card 1).
   const cases = [
     { width: 375, mode: 'scrolling' },
     { width: 320, mode: 'scrolling' },
@@ -348,15 +349,18 @@ test.describe('PageInfo: a long amount and a long label (principle 3)', () => {
         expect(fit.overflow, `value ${i}`).toBeLessThanOrEqual(0);
         expect(fit.right, `value ${i}`).toBeLessThanOrEqual(0.5);
         expect(fit.ellipsis).not.toBe('ellipsis');
-        // A label wraps only after a space, and is never cut.
-        for (const [before] of await lineBreaks(label)) expect(before, `label ${i}`).toBe(' ');
+        // A label of several words wraps only after a space; no label is ever cut.
+        if (i !== 1) for (const [before] of await lineBreaks(label)) expect(before, `label ${i}`).toBe(' ');
         expect(await label.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
       }
       // The long labels do wrap: the case is not vacuous.
       expect((await lineBreaks(labelOf(cards.nth(3)))).length).toBeGreaterThan(0);
-      // The card of the long amount is wider than a card of a short value: it grew to the value.
+      expect((await lineBreaks(labelOf(cards.nth(1)))).length).toBeGreaterThan(0);
+      // A card of a short value keeps its width (9rem while the cards scroll, 10rem from 40rem), even with a label word
+      // wider than it: the word wraps. The cards of the long values are wider: they grew to the value.
       const widths = await cards.evaluateAll((lis) => lis.map((li) => li.getBoundingClientRect().width));
-      expect(widths[2]!).toBeGreaterThan(widths[1]!);
+      expect(Math.abs(widths[1]! - (mode === 'scrolling' ? 144 : 160))).toBeLessThanOrEqual(0.5);
+      for (const i of [2, 3]) expect(widths[i]!, `card ${i}`).toBeGreaterThan(widths[1]! + 1);
       // The page itself never scrolls sideways.
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     });
@@ -457,6 +461,8 @@ test('PageInfo: from 640px, eight cards wrap onto more rows inside the row, and 
   });
   expect(cards).toHaveLength(8);
   expect(new Set(cards.map((card) => card.top)).size).toBeGreaterThan(1);
+  // Four 10rem cards fit a row of 736px, whatever the box sizing of the page.
+  expect(cards.filter((card) => card.top === cards[0]!.top)).toHaveLength(4);
   for (const card of cards) {
     expect(card.left).toBeGreaterThanOrEqual(-0.5);
     expect(card.right).toBeGreaterThanOrEqual(-0.5);
@@ -474,8 +480,13 @@ test.describe('PageInfo: a focused region that stops scrolling keeps the focus',
     await page.keyboard.press('Tab');
     await expect(region(page)).toBeFocused();
 
+    // While the region has the focus, the cards sit inside the root's 4px padding, clear of its focus line.
+    const inset = () => root(page).evaluate((el) => el.querySelector('li')!.getBoundingClientRect().left - el.getBoundingClientRect().left);
+    expect(await inset()).toBeCloseTo(4, 0);
+
     await frame(1000);
     await expectShades(page, false, false);
+    expect(await inset()).toBeCloseTo(4, 0);
     // The cards fit, but the focus is still on the scroller, which is still a named focusable region.
     const active = await page.evaluate(() => ({
       body: document.activeElement === document.body,
@@ -489,5 +500,7 @@ test.describe('PageInfo: a focused region that stops scrolling keeps the focus',
     await region(page).evaluate((el) => (el as HTMLElement).blur());
     await expect(page.getByRole('region')).toHaveCount(0);
     await expect(root(page).locator('[tabindex]')).toHaveCount(0);
+    // With no region the cards fill the padding: they line up with the root.
+    await expect.poll(inset).toBeCloseTo(0, 0);
   });
 });
