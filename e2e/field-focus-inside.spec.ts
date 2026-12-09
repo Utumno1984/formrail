@@ -257,12 +257,12 @@ test.describe('NumberInput: the focus line is the border, the steppers stay clea
         const insets = await stepperInsets(page);
         // The steppers do not move on focus (design principle 1).
         expect(insets, at).toEqual(before);
-        for (const s of insets) {
-          const end = dir === 'ltr' ? s.right : s.left;
-          for (const [side, gap] of [['top', s.top], ['bottom', s.bottom], ['end', end]] as const) {
-            expect(gap, `${s.name} ${side} ${at}`).toBeCloseTo(STEPPER_INSET, 1);
-            expect(gap - depth, `${s.name} ${side} ${at}: room from the line`).toBeGreaterThanOrEqual(FOCUS_RING_CLEARANCE);
-          }
+        // Top and bottom of each stepper; at the inline end, the one nearest to it (Increase, the second).
+        const end = Math.min(...insets.map((s) => (dir === 'ltr' ? s.right : s.left)));
+        const gaps = [...insets.flatMap((s) => [[`${s.name} top`, s.top], [`${s.name} bottom`, s.bottom]] as const), ['end', end] as const];
+        for (const [side, gap] of gaps) {
+          expect(gap, `${side} ${at}`).toBeCloseTo(STEPPER_INSET, 1);
+          expect(gap - depth, `${side} ${at}: room from the line`).toBeGreaterThanOrEqual(FOCUS_RING_CLEARANCE);
         }
         await expectFocusRingInside(input);
       }
@@ -282,26 +282,31 @@ test.describe('NumberInput: the focus line is the border, the steppers stay clea
           const name = await button.getAttribute('aria-label');
           const box = (await button.boundingBox())!;
           expect({ width: box.width, height: box.height }, `${name} ${size}`).toEqual(STEPPER_SIZE[size]);
-          // The whole box is the button's: a press at each of its corners reaches it.
-          const corners = [
-            [box.x + 0.5, box.y + 0.5],
-            [box.x + box.width - 0.5, box.y + 0.5],
-            [box.x + 0.5, box.y + box.height - 0.5],
-            [box.x + box.width - 0.5, box.y + box.height - 0.5],
+          // The icon stays centred in the shorter box (optical QA).
+          const icon = (await button.locator('svg').boundingBox())!;
+          expect(Math.abs(icon.y + icon.height / 2 - (box.y + box.height / 2)), `${name} ${size} icon centre`).toBeLessThanOrEqual(0.5);
+          expect(Math.abs(icon.x + icon.width / 2 - (box.x + box.width / 2)), `${name} ${size} icon centre`).toBeLessThanOrEqual(0.5);
+          // The box is the button's up to its edges: a press at the middle of each edge, 1px in, reaches it (the
+          // corners are rounded; hit testing works on whole pixels).
+          const edges = [
+            [box.x + box.width / 2, box.y + 1],
+            [box.x + box.width / 2, box.y + box.height - 1],
+            [box.x + 1, box.y + box.height / 2],
+            [box.x + box.width - 1, box.y + box.height / 2],
           ];
-          for (const [x, y] of corners) {
+          for (const [x, y] of edges) {
             const hit = await page.evaluate(([px, py]) => document.elementFromPoint(px!, py!)?.closest('button')?.getAttribute('aria-label') ?? null, [x, y]);
             expect(hit, `${name} ${size} at (${x}, ${y})`).toBe(name);
           }
         }
-        // A press near a corner steps once; the focus stays on the field.
+        // A press 1px inside the top edge of Increase and the bottom edge of Decrease steps once; the focus stays.
         await input.focus();
         const [decrease, increase] = steppers(page);
         const inc = (await increase!.boundingBox())!;
-        await page.mouse.click(inc.x + 1, inc.y + 1);
+        await page.mouse.click(inc.x + inc.width / 2, inc.y + 1);
         await expect(input).toHaveAttribute('aria-valuenow', '13');
         const dec = (await decrease!.boundingBox())!;
-        await page.mouse.click(dec.x + dec.width - 1, dec.y + dec.height - 1);
+        await page.mouse.click(dec.x + dec.width / 2, dec.y + dec.height - 1);
         await expect(input).toHaveAttribute('aria-valuenow', '12');
         await expect(input).toBeFocused();
       }
