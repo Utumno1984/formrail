@@ -42,7 +42,16 @@ export function playwrightImage(version) {
 // only merges reports: neither starts a browser, so neither needs the image.
 const BROWSER_STEP = /npm run test:(?:e2e|visual|site)\b|playwright test(?![^\n]*--list)/;
 
-/** Splits the `jobs:` section of a workflow into { key: block text without comment lines }. */
+// A step that installs browsers or their system libraries, in any spelling of the CLI call:
+// `npx playwright install`, `npx -y playwright@1.64.1 install`, `npm exec -- playwright  install`,
+// `playwright install-deps`.
+export const PLAYWRIGHT_INSTALL = /\bplaywright(?:@\S+)?\s+install\b/;
+
+/**
+ * Splits the `jobs:` section of a workflow into { key: block text without comment lines }. Throws on a
+ * 2-space line it cannot read as a plain job key (a trailing comment, an anchor, quotes), so that such a
+ * job is never silently merged into the previous one.
+ */
 export function workflowJobs(text) {
   const lines = text.split('\n');
   const start = lines.indexOf('jobs:');
@@ -53,6 +62,7 @@ export function workflowJobs(text) {
     if (/^\s*#/.test(line)) continue;
     const m = /^ {2}([A-Za-z0-9_-]+):\s*$/.exec(line);
     if (m) jobs[(key = m[1])] = [];
+    else if (/^ {2}\S/.test(line)) throw new Error(`unreadable job key line: ${line}`);
     else if (key) jobs[key].push(line);
   }
   return Object.fromEntries(Object.entries(jobs).map(([k, v]) => [k, v.join('\n')]));
@@ -68,7 +78,8 @@ export function browserJobs(text) {
 /**
  * Every reason the workflow `text` is not aligned with the pinned `image` (empty when it is): an
  * `image:` (or one-line `container:`) differing from it, a `playwright install` step, or a job
- * that starts a browser without running in a container of exactly that image.
+ * that starts a browser without running in a container of exactly that image, written either as
+ * `container:` with an `image:` key or as a one-line `container: <image>`.
  */
 export function ciImageProblems(text, image) {
   const problems = [];
@@ -76,12 +87,14 @@ export function ciImageProblems(text, image) {
     if (/^\s*#/.test(line)) return;
     const ref = /^\s*(?:image|container):\s*(\S.*?)\s*$/.exec(line);
     if (ref && ref[1] !== image) problems.push(`line ${i + 1}: ${ref[1]} is not the pinned image`);
-    if (/playwright install/.test(line)) problems.push(`line ${i + 1}: runs playwright install`);
+    if (PLAYWRIGHT_INSTALL.test(line)) problems.push(`line ${i + 1}: runs playwright install`);
   });
   const jobs = workflowJobs(text);
   for (const key of browserJobs(text)) {
+    const oneLine = jobs[key].split('\n').some((l) => /^ {4}container:\s*(\S.*?)\s*$/.exec(l)?.[1] === image);
     const container = /^ {4}container:\n((?: {6}.*(?:\n|$))+)/m.exec(jobs[key]);
-    if (!container || !container[1].split('\n').some((l) => l.trim() === `image: ${image}`)) {
+    const inBlock = container?.[1].split('\n').some((l) => l.trim() === `image: ${image}`);
+    if (!oneLine && !inBlock) {
       problems.push(`job ${key} starts a browser outside the pinned image`);
     }
   }

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DOCKER_MISSING_MESSAGE,
   PLAYWRIGHT_IMAGE_DIGEST,
+  PLAYWRIGHT_INSTALL,
   browserJobs,
   buildDockerArgs,
   ciImageProblems,
@@ -51,7 +52,8 @@ describe('ci.yml: every Playwright job runs in the pinned image', () => {
 
   it('e2e-shard job uses the pinned image and does not run playwright install', () => {
     expect(jobs['e2e-shard']).toContain(`    container:\n      image: ${image}\n`);
-    expect(jobs['e2e-shard']).not.toMatch(/playwright install|apt-get/);
+    expect(jobs['e2e-shard']).not.toMatch(PLAYWRIGHT_INSTALL);
+    expect(jobs['e2e-shard']).not.toMatch(/apt-get/);
     // The job runs as root and the runner's HOME belongs to another user: Firefox refuses to start in it.
     expect(jobs['e2e-shard']).toMatch(/- run: npm run test:e2e .*\n {8}env:\n(?: {10}.*\n)* {10}HOME: \/root\n/);
   });
@@ -61,7 +63,8 @@ describe('ci.yml: every Playwright job runs in the pinned image', () => {
     expect(browserJobs(ci)).toEqual(['e2e-shard', 'visual', 'deploy-pages', 'site']);
     for (const key of browserJobs(ci)) {
       expect(jobs[key], key).toContain(`    container:\n      image: ${image}\n`);
-      expect(jobs[key], key).not.toMatch(/playwright install|apt-get/);
+      expect(jobs[key], key).not.toMatch(PLAYWRIGHT_INSTALL);
+      expect(jobs[key], key).not.toMatch(/apt-get/);
     }
     expect(ciImageProblems(ci, image)).toEqual([]);
   });
@@ -78,9 +81,14 @@ describe('ci.yml: every Playwright job runs in the pinned image', () => {
     ['an extra job with a different image', () => extraJob(`    container:\n      image: ${other}\n`), /is not the pinned image/],
     ['an extra job with a one-line container of another image', () => extraJob(`    container: ${other}\n`), /is not the pinned image/],
     ['a browser job in a container of another image', () => extraJob(`    container:\n      image: ${other}\n`), /job extra starts a browser outside the pinned image/],
+    ['a browser job in a one-line container of another image', () => extraJob(`    container: ${other}\n`), /job extra starts a browser outside the pinned image/],
     ['an extra browser job without a container', () => extraJob(''), /job extra starts a browser outside the pinned image/],
     ['an extra job running playwright test outside the image', () => extraJob('', 'npx playwright test'), /job extra starts a browser/],
     ['an extra job with a container but no image line', () => extraJob('    container:\n      options: --ipc=host\n'), /job extra starts a browser/],
+    ['a browser job whose container has no image and the pinned image under services', () => extraJob(`    container:\n      options: --ipc=host\n    services:\n      pw:\n        image: ${image}\n`), /job extra starts a browser outside the pinned image/],
+    ['an install step pinned to a version with npx -y', () => ci.replace('      - run: npm ci\n', '      - run: npm ci\n      - run: npx -y playwright@1.64.1 install chromium\n'), /runs playwright install/],
+    ['an install step through npm exec with two spaces', () => ci.replace('      - run: npm ci\n', '      - run: npm ci\n      - run: npm exec -- playwright  install chromium\n'), /runs playwright install/],
+    ['an install-deps step', () => ci.replace('      - run: npm ci\n', '      - run: npm ci\n      - run: npx playwright install-deps\n'), /runs playwright install/],
     ['a playwright install step back in a job', () => ci.replace('      - run: npm ci\n', '      - run: npm ci\n      - run: npx playwright install chromium\n'), /runs playwright install/],
     ['the version tag changed in one job only', () => ci.replace(`image: ${image}`, `image: ${image.replace(/:v[\d.]+-/, ':v0.0.1-')}`), /is not the pinned image/],
   ])('fails when %s', (_name, mutate, problem) => {
@@ -89,6 +97,10 @@ describe('ci.yml: every Playwright job runs in the pinned image', () => {
 
   it.each([
     ['an extra job in the pinned image', () => extraJob(`    container:\n      image: ${image}\n`)],
+    ['an extra job in a one-line container of the pinned image', () => extraJob(`    container: ${image}\n`)],
+    ['an extra job in the pinned image running playwright test', () => extraJob(`    container:\n      image: ${image}\n`, 'npx playwright test')],
+    ['an image line of the pinned image with trailing spaces', () => ci.replace(`image: ${image}\n`, `image: ${image}   \n`)],
+    ['a step comment that names an install spelling', () => ci.replace('      - run: npm ci\n', '      - run: npm ci\n      # npx -y playwright@1.64.1 install chromium\n')],
     ['an extra job that only lists the tests', () => extraJob('', 'npx playwright test --list')],
     ['an extra job that only merges reports', () => extraJob('', 'npx playwright merge-reports ./blobs')],
     ['a comment that mentions playwright install and another image', () => ci.replace('jobs:\n', `jobs:\n  # npx playwright install; image: ${other}\n`)],
@@ -106,6 +118,26 @@ describe('ci.yml: every Playwright job runs in the pinned image', () => {
 
   it('refuses a file without a jobs: section', () => {
     expect(() => workflowJobs('name: CI\n')).toThrow(/no jobs/);
+  });
+
+  // A job key it cannot read would otherwise be merged into the previous job (the last one, `site`, has the image).
+  it.each([
+    ['a trailing comment', '  smoke: # pull requests only'],
+    ['an anchor', '  smoke: &smoke'],
+    ['quotes', '  "smoke":'],
+  ])('refuses a job key with %s', (_name, keyLine) => {
+    const mutated = `${ci.trimEnd()}\n${keyLine}\n    runs-on: ubuntu-24.04\n    steps:\n      - run: npm run test:e2e\n`;
+    expect(() => workflowJobs(mutated)).toThrow(/unreadable job key line/);
+    expect(() => ciImageProblems(mutated, image)).toThrow(/unreadable job key line/);
+  });
+
+  it('PLAYWRIGHT_INSTALL tells install steps from other playwright commands', () => {
+    for (const step of ['npx playwright install', 'npx -y playwright@1.64.1 install chromium', 'npm exec -- playwright  install chromium', 'npx playwright install-deps']) {
+      expect(step).toMatch(PLAYWRIGHT_INSTALL);
+    }
+    for (const step of ['npx playwright test', 'npx playwright merge-reports ./blobs', 'npm install', 'npx playwright test --grep install']) {
+      expect(step).not.toMatch(PLAYWRIGHT_INSTALL);
+    }
   });
 });
 
