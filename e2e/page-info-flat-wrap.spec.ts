@@ -145,12 +145,12 @@ test.describe('PageInfo: flat, a label that wraps: the value follows the end of 
           const first = item.value[0]!;
           expect(item.label.length, name).toBeGreaterThan(0);
           expect(item.value.length, name).toBeGreaterThan(0);
-          // The gap between label and value is the word space of the row's text, about 0.25rem at the body size.
-          expect(item.space, name).toBeGreaterThan(2);
-          expect(item.space, name).toBeLessThanOrEqual(4.5);
           if (Math.abs(first.top - last.top) <= 2) {
             // Beside the label: right after the end of its last line, the word space between them, and whole on that
-            // line (a value never starts on the label's line and goes on to the next one).
+            // line (a value never starts on the label's line and goes on to the next one). The word space of the row's
+            // text is about 0.25rem at the body size (it has no width where the line breaks, so only measured here).
+            expect(item.space, name).toBeGreaterThan(2);
+            expect(item.space, name).toBeLessThanOrEqual(4.5);
             const gap = rtl ? last.left - first.right : first.left - last.right;
             expect(Math.abs(gap - item.space), `${name}: gap ${gap}px, word space ${item.space}px`).toBeLessThanOrEqual(0.5);
             expect(item.value.length, `${name}: a value beside its label is on one line`).toBe(1);
