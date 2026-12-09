@@ -131,9 +131,15 @@ describe('PageInfo: values', () => {
     expect(valueOf(items()[0]!).textContent).toBe(new Intl.NumberFormat(undefined).format(1234567));
   });
 
-  it.each([
+  // Presentation only (Absent-values rule, spec §1.13.1): a value that would render nothing is shown as absent.
+  it.each<[string, ReactNode]>([
     ['null', null],
     ['undefined', undefined],
+    ['an empty string', ''],
+    ['a blank string', '   '],
+    ['false', false],
+    ['true', true],
+    ['an empty fragment', <></>],
   ])('shows an absent value (%s) as a dash read as `labels.empty`, never as text of the value', (_, value) => {
     const { rerender } = render(<PageInfo items={[{ id: 'a', label: 'Due', value }]} />);
     const el = valueOf(items()[0]!);
@@ -141,8 +147,7 @@ describe('PageInfo: values', () => {
     expect(DEFAULT_LABELS.empty).toBe('Not available');
     expect(within(el).getByText('—')).toHaveAttribute('aria-hidden', 'true');
     expect(within(el).getByText('Not available')).toHaveClass('sr-only');
-    expect(items()[0]!.textContent).not.toContain('undefined');
-    expect(items()[0]!.textContent).not.toContain('null');
+    expect(items()[0]!.textContent).toBe(`Due —${DEFAULT_LABELS.empty}`);
     rerender(<PageInfo items={[{ id: 'a', label: 'Due', value }]} labels={{ empty: 'Nessun valore' }} />);
     expect(within(valueOf(items()[0]!)).getByText('Nessun valore')).toBeInTheDocument();
   });
@@ -286,11 +291,20 @@ describe('PageInfo: the cards scroller', () => {
     const { container, rerender } = render(<PageInfo items={ITEMS} variant="cards" />);
     const root = () => container.firstElementChild as HTMLElement;
     const classes = () => root().className.split(' ');
-    // The ring of the focus module for a marked child (a 2px line 2px inside the box of the root, which is the box of
-    // the scroller, in the focus colour while the scroller has the keyboard focus, in the system colour under forced
-    // colours), on a pseudo-element that is always a box over the root.
-    for (const cls of [...FOCUS_RING_INSET_OVER_CHILD.split(' '), 'after:absolute', 'after:inset-0', 'supports-[forced-color-adjust:none]:after:forced-color-adjust-none'])
+    // The ring of the focus module for a marked child (a 2px line 2px inside the box of its pseudo-element, in the
+    // focus colour while the scroller has the keyboard focus, in the system colour under forced colours), on a
+    // pseudo-element that is always there, over the box of the scroller: the scroller reaches 4px past the root's
+    // inline start, top and bottom (its negative margin), so the pseudo-element does too.
+    for (const cls of [
+      ...FOCUS_RING_INSET_OVER_CHILD.split(' '),
+      'after:absolute',
+      'after:-inset-y-1',
+      'after:-start-1',
+      'after:end-0',
+      'supports-[forced-color-adjust:none]:after:forced-color-adjust-none',
+    ])
       expect(classes()).toContain(cls);
+    for (const cls of ['-my-1', '-ms-1', 'p-1']) expect(scroller().className.split(' ')).toContain(cls);
     // The selector of the root reaches the scroller, and the scroller draws no line of its own.
     expect(root().querySelector(':scope > [data-rop-focus-child]')).toBe(scroller());
     expect(scroller().className.split(' ')).toContain('[outline:none]');
@@ -334,6 +348,42 @@ describe('PageInfo: the cards scroller', () => {
     el.scrollLeft = 100;
     fireEvent.scroll(el);
     expect(screen.getByRole('region', { name: 'Summary' })).toBe(el);
+  });
+
+  it('keeps the focus: a focused region that comes to fit stays a focusable region until it loses the focus', () => {
+    render(
+      <>
+        <PageInfo items={ITEMS} variant="cards" />
+        <button type="button">After</button>
+      </>,
+    );
+    const el = scroller();
+    act(() => el.focus());
+    expect(el).toHaveFocus();
+    // The container grows past 40rem: the cards come to fit.
+    el.scrollLeft = 150;
+    fireEvent.scroll(el);
+    mock.layout.scrollWidth = 300;
+    el.scrollLeft = 0;
+    fireEvent.scroll(el);
+    expect(el).toHaveFocus();
+    expect(screen.getByRole('region', { name: 'Summary' })).toBe(el);
+    expect(el).toHaveAttribute('tabindex', '0');
+    // It no longer scrolls, so it no longer takes the arrow keys.
+    expect(fireEvent.keyDown(el, { key: 'ArrowRight' })).toBe(true);
+    // Once the focus leaves it, it is a plain container again.
+    act(() => screen.getByRole('button', { name: 'After' }).focus());
+    expect(screen.queryByRole('region')).toBeNull();
+    expect(el).not.toHaveAttribute('tabindex');
+    expect(el).not.toHaveAttribute('aria-label');
+  });
+
+  it('a focus that enters a child of the scroller does not hold the region', () => {
+    mock.layout.scrollWidth = 300;
+    render(<PageInfo items={[{ id: 'a', label: 'Link', value: <a href="#x">Open</a> }]} variant="cards" />);
+    act(() => screen.getByRole('link').focus());
+    expect(screen.queryByRole('region')).toBeNull();
+    expect(scroller()).not.toHaveAttribute('tabindex');
   });
 
   it('is never a region in the flat mode, even when the content is measured wider', () => {

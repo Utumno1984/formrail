@@ -15,8 +15,10 @@ export interface PageInfoItem {
   /** The label, read before the value. */
   label: ReactNode;
   /**
-   * The value. A number is formatted with `Intl.NumberFormat` in `locale`; a string or a node is shown as is. `null`
-   * and `undefined` (and other empty nodes) show a dash, read as `labels.empty`.
+   * The value. A number is formatted with `Intl.NumberFormat` in `locale`; a string or a node is shown as is. An
+   * absent value shows a dash, read as `labels.empty`: `null` and `undefined`, and any value that would render nothing
+   * (an empty or blank string, a boolean, an empty fragment). Presentation only: the value itself is never changed. A
+   * value never breaks inside a number: in a card it stays on one line and the card grows to it.
    */
   value?: ReactNode;
   /** A decorative icon before the label (hidden from assistive technology), sized by the small icon step. */
@@ -88,11 +90,16 @@ const PageInfoRow = /* @__PURE__ */ forwardRef<HTMLDivElement, PageInfoProps>(fu
   // CSS) and gives a geometry only while the content overflows, which is all this row needs to know.
   const sinkRef = useRef<OverflowEdgesSink>({ setGeometry: (geometry) => setScrolls(geometry !== null) });
   useOverflowEdges(scrollerRef, sinkRef);
-  const region = cards && scrolls;
+  // Whether the scroller has the focus. A region that stops scrolling while it has the focus (its container grew past
+  // 40rem) stays a focusable region until it loses the focus: dropping its `tabIndex` then would send the focus to the
+  // body of the document.
+  const [focused, setFocused] = useState(false);
+  const scrolling = cards && scrolls;
+  const region = scrolling || (cards && focused);
   // The arrow keys scroll the region in script, the same in every engine and for a scripted key press (which the
   // browser never scrolls for). Left and right are physical, as the native ones, in both directions.
   const onScrollerKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!region || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!scrolling || event.altKey || event.ctrlKey || event.metaKey) return;
     const delta = event.key === 'ArrowRight' ? ARROW_STEP : event.key === 'ArrowLeft' ? -ARROW_STEP : 0;
     if (delta === 0) return;
     event.preventDefault();
@@ -130,6 +137,12 @@ const PageInfoRow = /* @__PURE__ */ forwardRef<HTMLDivElement, PageInfoProps>(fu
         // A region that scrolls must be reachable from the keyboard: the arrow keys scroll it.
         tabIndex={region ? 0 : undefined}
         onKeyDown={onScrollerKeyDown}
+        onFocus={(event) => {
+          if (event.target === event.currentTarget) setFocused(true);
+        }}
+        onBlur={(event) => {
+          if (event.target === event.currentTarget) setFocused(false);
+        }}
         // Its focus line is drawn by the root (FOCUS_RING_INSET_OVER_CHILD), 2px inside this box, in its 4px padding:
         // clear of the cards and of the shades, and painted above them.
         data-rop-focus-child=""
