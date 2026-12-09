@@ -42,14 +42,17 @@ export function playwrightImage(version) {
 // only merges reports: neither starts a browser, so neither needs the image.
 const BROWSER_STEP = /npm run test:(?:e2e|visual|site)\b|playwright test(?![^\n]*--list)/;
 
-// A step that installs browsers or their system libraries, in any spelling of the CLI call. The CLI is
-// `playwright`, `playwright-core` or `@playwright/test` (each one ships the same `playwright` bin), with an
-// optional `@<version>`, or the package's `cli.js` run by path; `install` may follow on the next line, after a
-// `\` continuation or inside a folded scalar. So it is matched on the text of the workflow with comment lines
-// blanked, not line by line: `npx playwright install`, `npx -y playwright@1.64.1 install`,
-// `npm exec -- playwright  install`, `playwright install-deps`, `npx @playwright/test install`,
-// `node node_modules/playwright/cli.js install`, `npx playwright \<newline> install`.
-export const PLAYWRIGHT_INSTALL = /(?:@playwright\/test|\bplaywright(?:-core)?)(?:@\S+)?(?:\/cli\.js)?(?:\s|\\\r?\n)+install\b/;
+// A step that installs browsers or their system libraries, in any spelling of the CLI call. The CLI name is any
+// package that ships the `playwright` bin: `playwright`, `playwright-core`, `playwright-chromium`,
+// `playwright-firefox`, `playwright-webkit` or any `@playwright/<name>` (`@playwright/test`,
+// `@playwright/experimental-ct-react`, ...), with an optional `@<version>`, or the package's `cli.js` run by path
+// (quoted or not). `install` may follow on the next line, after a `\` continuation or inside a folded scalar. So
+// it is matched on the text of the workflow with comment lines blanked, not line by line:
+// `npx playwright install`, `npx -y playwright@1.64.1 install`, `npm exec -- playwright  install`,
+// `playwright install-deps`, `npx @playwright/test install`, `npx playwright-chromium install`,
+// `node 'node_modules/playwright/cli.js' install`, `npx playwright \<newline> install`.
+export const PLAYWRIGHT_INSTALL =
+  /(?:@playwright\/[\w.-]+|\bplaywright(?:-(?:core|chromium|firefox|webkit))?)(?:@\S+)?(?:\/cli\.js['"]?)?(?:\s|\\\r?\n)+install\b/;
 
 /**
  * Splits the `jobs:` section of a workflow into { key: block text without comment lines }. Throws on a
