@@ -99,8 +99,9 @@ async function openSettledInPlace(page: Page): Promise<void> {
 
 /**
  * Every story the Docs page renders in its own iframe (`inline: false`) has finished rendering and playing. Those
- * iframes load and play seconds after the page itself has settled, and until then the page's Controls block can
- * render again and drop the subcomponent tab a test has just selected.
+ * iframes load and play seconds after the page itself has settled, and until they have rendered the layout above the
+ * Controls block is still moving: a click issued then is lost (the subcomponent tab is not selected). A tab, once
+ * selected, stays selected. The same happens on a Storybook build without the props container.
  */
 async function waitForStoryFrames(page: Page): Promise<void> {
   for (const frame of page.frames()) {
@@ -165,6 +166,63 @@ function readContainers(): Array<{
       spacing: [style.paddingLeft, style.paddingRight, style.marginLeft, style.marginRight].join(' '),
     };
   });
+}
+
+/** The colour of `--color-rop-focus`, resolved on a probe of its own (never read from the container under test). */
+async function focusColour(page: Page): Promise<[number, number, number]> {
+  const rgb = await page.evaluate(() => {
+    const probe = document.createElement('div');
+    probe.style.color = 'var(--color-rop-focus)';
+    document.body.append(probe);
+    const read = getComputedStyle(probe).color;
+    probe.remove();
+    return read;
+  });
+  const channels = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(rgb);
+  expect(channels, `--color-rop-focus resolves to an opaque colour (${rgb})`).not.toBeNull();
+  return [Number(channels![1]), Number(channels![2]), Number(channels![3])];
+}
+
+/** Presses Tab until the element has focus, the way a keyboard user reaches it. */
+async function tabTo(page: Page, target: ReturnType<Page['locator']>): Promise<void> {
+  for (let i = 0; i < 200; i += 1) {
+    await page.keyboard.press('Tab');
+    if (await target.evaluate((el) => el === document.activeElement)) return;
+  }
+  throw new Error('Tab never reached the element');
+}
+
+/**
+ * The 2px band inside each edge of a screenshot of the element: for every pixel of the band, whether it has the ring's
+ * colour. Returns, per edge, how many pixels do not, and the size of the image (to check it is the element's box).
+ */
+async function ringBands(page: Page, png: Buffer, ring: [number, number, number]) {
+  return page.evaluate(
+    async ({ data, rgb }) => {
+      const blob = await (await fetch(`data:image/png;base64,${data}`)).blob();
+      const bitmap = await createImageBitmap(blob);
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext('2d')!;
+      context.drawImage(bitmap, 0, 0);
+      const { width: w, height: h } = bitmap;
+      const pixels = context.getImageData(0, 0, w, h).data;
+      const isRing = (x: number, y: number) => {
+        const i = (y * w + x) * 4;
+        return [0, 1, 2].every((c) => Math.abs(pixels[i + c]! - rgb[c]!) <= 8);
+      };
+      const off = { top: 0, bottom: 0, left: 0, right: 0 };
+      for (let x = 0; x < w; x += 1) {
+        for (const y of [0, 1]) if (!isRing(x, y)) off.top += 1;
+        for (const y of [h - 1, h - 2]) if (!isRing(x, y)) off.bottom += 1;
+      }
+      for (let y = 0; y < h; y += 1) {
+        for (const x of [0, 1]) if (!isRing(x, y)) off.left += 1;
+        for (const x of [w - 1, w - 2]) if (!isRing(x, y)) off.right += 1;
+      }
+      return { width: w, height: h, off };
+    },
+    { data: png.toString('base64'), rgb: ring },
+  );
 }
 
 test.describe('Docs props table scroll container (#1056) at a phone width', () => {
@@ -265,11 +323,20 @@ test.describe('Docs props table scroll container (#1056) at a phone width', () =
     await expect(region).toHaveAttribute('tabindex', '0');
     await region.focus();
     await expect(region).toBeFocused();
+    // The ring is the container's 2px border in the focus colour (an outline would be painted under the table: see
+    // the pixel test below), and no outline is drawn on top of it.
+    const [r, g, b] = await focusColour(page);
     const ring = await region.evaluate((el) => {
       const style = getComputedStyle(el);
-      return { width: style.outlineWidth, style: style.outlineStyle, offset: style.outlineOffset };
+      return {
+        outline: style.outlineStyle,
+        sides: (['Top', 'Right', 'Bottom', 'Left'] as const).map((side) => {
+          const read = (key: string) => style.getPropertyValue(`border-${side.toLowerCase()}-${key}`);
+          return `${read('width')} ${read('style')} ${read('color')}`;
+        }),
+      };
     });
-    expect(ring).toEqual({ width: '2px', style: 'solid', offset: '-2px' });
+    expect(ring).toEqual({ outline: 'none', sides: Array(4).fill(`2px solid rgb(${r}, ${g}, ${b})`) });
     await page.keyboard.press('ArrowRight');
     await expect.poll(() => region.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
     // Only the rule this container answers to: Storybook's own Controls widgets (toggle labels) have contrast
@@ -277,6 +344,63 @@ test.describe('Docs props table scroll container (#1056) at a phone width', () =
     const results = await new AxeBuilder({ page }).include(CONTAINER).withRules(['scrollable-region-focusable']).analyze();
     expect(results.violations).toEqual([]);
   });
+
+  for (const id of ['primitives-divider--docs', 'floorplans-page-layout--docs', 'floorplans-list-report--docs']) {
+    test(`${id}: reached with Tab, the focus ring shows along all four edges, with the table at the start and at the end of its scroll`, async ({
+      page,
+    }) => {
+      await openSettled(page, id);
+      const region = page.getByRole('region', { name: 'Props table' }).first();
+      await expect(region).toHaveAttribute('data-docs-props-scroll', 'own');
+      await tabTo(page, region);
+      expect(await region.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+      const ring = await focusColour(page);
+      for (const end of [false, true]) {
+        const scrolled = await region.evaluate((el, toEnd) => {
+          el.scrollLeft = toEnd ? el.scrollWidth : 0;
+          return el.scrollLeft;
+        }, end);
+        // Not vacuous: at the end the table has moved under the left and right edges.
+        if (end) expect(scrolled).toBeGreaterThan(0);
+        const box = (await region.boundingBox())!;
+        const bands = await ringBands(page, await region.screenshot(), ring);
+        // The screenshot is the region's whole box, its edges included.
+        expect([bands.width, bands.height]).toEqual([Math.round(box.width), Math.round(box.height)]);
+        expect(bands.off, `pixels of the 2px band that are not the ring's colour (${end ? 'end' : 'start'} of the scroll)`).toEqual({
+          top: 0,
+          bottom: 0,
+          left: 0,
+          right: 0,
+        });
+      }
+    });
+  }
+
+  for (const id of ['primitives-divider--docs', 'floorplans-page-layout--docs', 'floorplans-list-report--docs']) {
+    test(`${id}: the container has its mode when its table is first inserted, before any frame is painted`, async ({ page }) => {
+      // Set before the page's scripts: the mode of a props table's container at the moment the table enters the
+      // document (a mutation callback runs before the browser paints). A mode set later, from a resize notification,
+      // leaves frames where the table widens the page.
+      await page.addInitScript(() => {
+        const seen: Array<string | null> = [];
+        (window as unknown as { insertedTableModes: typeof seen }).insertedTableModes = seen;
+        new MutationObserver((records) => {
+          for (const record of records) {
+            for (const node of record.addedNodes) {
+              if (!(node instanceof Element)) continue;
+              const tables = node.matches('.docblock-argstable') ? [node] : [...node.querySelectorAll('.docblock-argstable')];
+              for (const table of tables) seen.push(table.closest('[data-docs-props-scroll]')?.getAttribute('data-docs-props-scroll') ?? null);
+            }
+          }
+        }).observe(document, { childList: true, subtree: true });
+      });
+      await openSettled(page, id);
+      const modes = await page.evaluate(() => (window as unknown as { insertedTableModes: Array<string | null> }).insertedTableModes);
+      // Not vacuous: the observer saw the table arrive.
+      expect(modes.length).toBeGreaterThan(0);
+      expect(modes).toEqual(Array(modes.length).fill('own'));
+    });
+  }
 
   test('the container is a tab stop only while the table overflows: it follows the viewport', async ({ page }) => {
     await openSettled(page, PLAIN_PAGE);
@@ -446,6 +570,32 @@ test.describe('Docs props table container (#1056) at a desktop width', () => {
     await expect(container).toHaveAttribute('data-docs-props-scroll', 'own');
   });
 
+  test('the scroller border is not part of the measure: a table that ends on the edge once the border is gone fits again', async ({ page }) => {
+    await openSettled(page, PLAIN_PAGE);
+    const container = page.locator(CONTAINER).first();
+    // Sizes the table so that, the container scrolled to its start, its right edge is `past` pixels from the viewport's
+    // right edge plus the container's left border (the shift the scroller's border gives it).
+    const endAt = (past: number) =>
+      container.evaluate((el, by) => {
+        el.scrollLeft = 0;
+        const table = el.querySelector('table')!;
+        const width = el.ownerDocument.documentElement.clientWidth + el.clientLeft - table.getBoundingClientRect().left + by;
+        for (const key of ['width', 'minWidth', 'maxWidth'] as const) table.style[key] = `${width}px`;
+      }, past);
+    await endAt(1);
+    await expect(container).toHaveAttribute('data-docs-props-scroll', 'own');
+    // In the scroller the table lies 2px to the right of where it lies in the page: not a reason to stay a scroller.
+    expect(await container.evaluate((el) => el.clientLeft)).toBe(2);
+    await endAt(0);
+    await expect(container).toHaveAttribute('data-docs-props-scroll', 'fit');
+    // Measured fact: with no container style the table ends exactly on the edge.
+    expect(await container.evaluate((el) => el.querySelector('table')!.getBoundingClientRect().right)).toBe(
+      await page.evaluate(() => document.documentElement.clientWidth),
+    );
+    await openSettledInPlace(page);
+    await expect(container).toHaveAttribute('data-docs-props-scroll', 'fit');
+  });
+
   test('the window resize listener of a props container is removed when its page unmounts', async ({ page }) => {
     // The live `resize` listeners of the window, counted from before the page's own scripts run.
     await page.addInitScript(() => {
@@ -489,5 +639,70 @@ test.describe('Docs props table container (#1056) at a desktop width', () => {
     }
     // Back on the first page after four page changes: one listener per mounted container, none left behind.
     expect(await count()).toBe(first);
+  });
+});
+
+/**
+ * The page's vertical scrollbar appears with no window `resize` event: the viewport loses its width, and the table,
+ * which ended 5px before the edge, now reaches past it. Returns what the page reads before and after.
+ */
+async function showRootScrollbar(page: Page) {
+  await page.evaluate(() => {
+    const counter = { resizes: 0 };
+    (window as unknown as { resizeCount: typeof counter }).resizeCount = counter;
+    window.addEventListener('resize', () => {
+      counter.resizes += 1;
+    });
+    document.documentElement.style.overflowY = 'hidden';
+  });
+  await openSettledInPlace(page);
+  const container = page.locator(CONTAINER).first();
+  const before = await container.evaluate((el) => {
+    const root = el.ownerDocument.documentElement;
+    const table = el.querySelector('table')!;
+    const width = root.clientWidth - 5 - table.getBoundingClientRect().left;
+    for (const key of ['width', 'minWidth', 'maxWidth'] as const) table.style[key] = `${width}px`;
+    return { edge: root.clientWidth, right: table.getBoundingClientRect().right };
+  });
+  // The table ends 5px before the edge (a measured fact), and fits.
+  expect(before.right).toBe(before.edge - 5);
+  await openSettledInPlace(page);
+  await expect(container).toHaveAttribute('data-docs-props-scroll', 'fit');
+  // The widths of the container's box and of its table, border included.
+  const sizes = () => container.evaluate((el) => [el.getBoundingClientRect().width, el.querySelector('table')!.getBoundingClientRect().width]);
+  const sizesBefore = await sizes();
+  await page.evaluate(() => document.documentElement.style.removeProperty('overflow-y'));
+  await expect(container).toHaveAttribute('data-docs-props-scroll', 'own');
+  await openSettledInPlace(page);
+  const after = await page.evaluate(() => ({
+    clientWidth: document.documentElement.clientWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+    resizes: (window as unknown as { resizeCount: { resizes: number } }).resizeCount.resizes,
+  }));
+  return { before, after, sizesBefore, sizesAfter: await sizes() };
+}
+
+test.describe('Docs props table container (#1056) when the page scrollbar appears', () => {
+  test('the column follows the viewport: the container becomes a scroller, and the page does not scroll horizontally', async ({ page }) => {
+    await page.setViewportSize({ width: 700, height: PHONE.height });
+    await openSettled(page, PLAIN_PAGE);
+    const { before, after } = await showRootScrollbar(page);
+    // Not vacuous: the scrollbar took the viewport's width, and no window resize event told the page.
+    expect(after.clientWidth).toBeLessThan(before.edge);
+    expect(after.resizes).toBe(0);
+    expect(after.scrollWidth).toBeLessThanOrEqual(after.clientWidth);
+    await expect(page.getByRole('region', { name: 'Props table' })).toHaveAttribute('tabindex', '0');
+  });
+
+  test('the column is centred: only its place moves, and the container becomes a scroller all the same', async ({ page }) => {
+    await page.setViewportSize(DESKTOP);
+    await openSettled(page, PLAIN_PAGE);
+    const { before, after, sizesBefore, sizesAfter } = await showRootScrollbar(page);
+    expect(after.clientWidth).toBeLessThan(before.edge);
+    expect(after.resizes).toBe(0);
+    // Only the viewport's edge moved: the 1000px column, and the table in it, kept their sizes.
+    expect(sizesAfter).toEqual(sizesBefore);
+    expect(after.scrollWidth).toBeLessThanOrEqual(after.clientWidth);
+    await expect(page.getByRole('region', { name: 'Props table' })).toHaveAttribute('tabindex', '0');
   });
 });
