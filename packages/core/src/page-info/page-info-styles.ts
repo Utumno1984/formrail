@@ -45,22 +45,26 @@ export const valueCardsClass = 'min-w-0 basis-full font-semibold tabular-nums te
 
 // The edge shades of the cards scroller: a 12px fade on each clipped side, shown only while the scroller has the
 // attribute of that edge (written by `useOverflowEdges`). Each hangs 4px inside the scroller, clear of its focus line.
-// The gradient is symmetric and half of it is clipped, so the same literal is right in both directions. Forced colours
-// drop the gradient: a line in the text colour carries the signal. The change fades with the feedback motion tokens,
+// The gradient is symmetric and half of it is clipped, so the same literal is right in both directions. Its colour is
+// the text colour at 24%, written in the gradient itself (no custom property of the component): without `color-mix()`
+// that gradient is dropped and the `@supports not` one, the text colour under a 24% opacity, draws the same shade.
+// Forced colours drop the gradient: a line in the text colour carries the signal. The change fades with the feedback motion tokens,
 // at once under reduced motion.
 export const shadeStartClass =
   'pointer-events-none absolute inset-y-1 start-1 w-3 overflow-hidden invisible opacity-0 ' +
-  '[--rop-page-info-edge-color:color-mix(in_srgb,var(--color-rop-text)_24%,transparent)] ' +
   'before:absolute before:inset-y-0 before:-start-3 before:w-6 ' +
-  'before:bg-[linear-gradient(to_right,transparent,var(--rop-page-info-edge-color),transparent)] ' +
+  'before:bg-[linear-gradient(to_right,transparent,color-mix(in_srgb,var(--color-rop-text)_24%,transparent),transparent)] ' +
+  'not-supports-[color:color-mix(in_srgb,red,blue)]:before:bg-[linear-gradient(to_right,transparent,var(--color-rop-text),transparent)] ' +
+  'not-supports-[color:color-mix(in_srgb,red,blue)]:before:opacity-24 ' +
   'motion-safe:[transition-property:opacity,visibility] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] forced-colors:border-s-2 forced-colors:border-solid forced-colors:border-[CanvasText] ' +
   'peer-data-[rop-overflow-start]:visible peer-data-[rop-overflow-start]:opacity-100';
 export const shadeEndClass =
   'pointer-events-none absolute inset-y-1 end-1 w-3 overflow-hidden invisible opacity-0 ' +
-  '[--rop-page-info-edge-color:color-mix(in_srgb,var(--color-rop-text)_24%,transparent)] ' +
   'before:absolute before:inset-y-0 before:-end-3 before:w-6 ' +
-  'before:bg-[linear-gradient(to_right,transparent,var(--rop-page-info-edge-color),transparent)] ' +
+  'before:bg-[linear-gradient(to_right,transparent,color-mix(in_srgb,var(--color-rop-text)_24%,transparent),transparent)] ' +
+  'not-supports-[color:color-mix(in_srgb,red,blue)]:before:bg-[linear-gradient(to_right,transparent,var(--color-rop-text),transparent)] ' +
+  'not-supports-[color:color-mix(in_srgb,red,blue)]:before:opacity-24 ' +
   'motion-safe:[transition-property:opacity,visibility] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] forced-colors:border-e-2 forced-colors:border-solid forced-colors:border-[CanvasText] ' +
   'peer-data-[rop-overflow-end]:visible peer-data-[rop-overflow-end]:opacity-100';
