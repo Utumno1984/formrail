@@ -881,6 +881,141 @@ test.describe('PageInfo: a focus moved by a script while the window is in the ba
   }
 });
 
+test.describe('PageInfo: the focus hold across window blurs: repeated, with the row changed meanwhile, and unmounted', () => {
+  // The cases next to the script moves above: a window that leaves and comes back more than once, and a row that
+  // changes (narrower than 40rem, `flat`, removed) while the window is in the background. Real window blurs: focus
+  // emulation off and the window minimised through the DevTools protocol, then restored.
+  interface Held {
+    windowFocused: boolean;
+    active: string | undefined;
+    role: string | null;
+    tabindex: string | null;
+  }
+  const state = (page: Page): Promise<Held | null> =>
+    page.evaluate(() => {
+      const scroller = document.querySelector('[data-testid="page-info"]')?.firstElementChild;
+      if (!scroller) return null;
+      const active = document.activeElement;
+      return {
+        windowFocused: document.hasFocus(),
+        active: active === scroller ? 'region' : active?.id || active?.tagName,
+        role: scroller.getAttribute('role'),
+        tabindex: scroller.getAttribute('tabindex'),
+      };
+    });
+  const setArgs = (page: Page, updatedArgs: Record<string, unknown>) =>
+    page.evaluate(
+      ([id, args]) =>
+        (window as unknown as { __STORYBOOK_ADDONS_CHANNEL__: { emit: (e: string, p: unknown) => void } }).__STORYBOOK_ADDONS_CHANNEL__.emit('updateStoryArgs', { storyId: id, updatedArgs: args }),
+      [CARDS, updatedArgs] as const,
+    );
+  const parent = (page: Page, px: number) => root(page).evaluate((el, w) => ((el.parentElement as HTMLElement).style.width = `${w}px`), px);
+  const moveToOther = (page: Page) => page.evaluate(() => (document.getElementById('other') as HTMLElement).focus());
+  const HELD = { windowFocused: true, active: 'region', role: 'region', tabindex: '0' };
+
+  /** The region has the focus, then its parent grows past 40rem: a held region whose cards fit. */
+  async function holdRegion(page: Page): Promise<string[]> {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await gotoStory(page, CARDS);
+    await page.evaluate(() => {
+      const other = document.createElement('button');
+      other.id = 'other';
+      other.textContent = 'Other';
+      document.body.append(other);
+    });
+    await parent(page, 343);
+    await expect(region(page)).toHaveAttribute('tabindex', '0');
+    await page.keyboard.press('Tab');
+    await expect(region(page)).toBeFocused();
+    await parent(page, 1000);
+    await expectShades(page, false, false);
+    expect(await state(page)).toEqual(HELD);
+    return errors;
+  }
+
+  /** The window goes to the background, `whileAway` runs, the window comes back. */
+  async function windowAway(page: Page, whileAway: () => Promise<unknown>): Promise<void> {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+    const { windowId } = await cdp.send('Browser.getWindowForTarget');
+    await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } });
+    await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(false);
+    await whileAway();
+    await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
+    await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
+    await cdp.detach();
+  }
+
+  test('the window leaves and comes back three times: the hold stays each time, and a script move during a fourth absence ends it', async ({ page }) => {
+    const errors = await holdRegion(page);
+    for (let i = 0; i < 3; i++) {
+      await windowAway(page, async () => {
+        expect(await state(page)).toEqual({ ...HELD, windowFocused: false });
+      });
+      await expect.poll(() => state(page)).toEqual(HELD);
+    }
+    await windowAway(page, () => moveToOther(page));
+    await expect.poll(() => state(page)).toEqual({ windowFocused: true, active: 'other', role: null, tabindex: null });
+    await expect(page.getByRole('region')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('the parent narrows below 40rem and a script moves the focus while the window is away: the row scrolls, and is a plain container once it fits again', async ({ page }) => {
+    const errors = await holdRegion(page);
+    await windowAway(page, async () => {
+      await parent(page, 343);
+      await moveToOther(page);
+    });
+    // A row that scrolls is a region and a focus stop, held or not.
+    await expect.poll(() => state(page)).toEqual({ windowFocused: true, active: 'other', role: 'region', tabindex: '0' });
+    // The hold ended with the window's return: once the cards fit, nothing keeps the region.
+    await parent(page, 1000);
+    await expectShades(page, false, false);
+    await expect.poll(() => state(page)).toEqual({ windowFocused: true, active: 'other', role: null, tabindex: null });
+    expect(errors).toEqual([]);
+  });
+
+  test('the variant changes to flat while the window is away: the region has the focus back, and Tab ends the hold', async ({ page }) => {
+    const errors = await holdRegion(page);
+    await windowAway(page, () => setArgs(page, { variant: 'flat' }));
+    await expect.poll(() => state(page)).toEqual(HELD);
+    await page.keyboard.press('Tab');
+    await expect.poll(() => state(page)).toEqual({ windowFocused: true, active: 'other', role: null, tabindex: null });
+    await expect(page.getByRole('region')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('the variant changes to flat and a script moves the focus while the window is away: no region when the window comes back', async ({ page }) => {
+    const errors = await holdRegion(page);
+    await windowAway(page, async () => {
+      await setArgs(page, { variant: 'flat' });
+      await moveToOther(page);
+    });
+    await expect.poll(() => state(page)).toEqual({ windowFocused: true, active: 'other', role: null, tabindex: null });
+    await expect(page.getByRole('region')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('the row is removed while the window is away: no error when the window comes back', async ({ page }) => {
+    const errors = await holdRegion(page);
+    await windowAway(page, async () => {
+      await setArgs(page, { itemCount: 0 });
+      await expect.poll(() => state(page)).toBeNull();
+    });
+    await expect(page.getByTestId('frame')).toBeEmpty();
+    await expect(page.getByRole('region')).toHaveCount(0);
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#other')).toBeFocused();
+    expect(errors).toEqual([]);
+  });
+});
+
 test.describe('PageInfo: flat, long values: the separator never starts a line, in LTR and in RTL (principle 3)', () => {
   // `values:long;itemCount:8`: values that move under their label and break as the last resort make items as wide as
   // the row, so most items start a line; the separator of each of them must be clipped, the others drawn.
