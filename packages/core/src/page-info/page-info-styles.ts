@@ -9,7 +9,7 @@
 // the shades wherever the cards are scrolled; the focus only adds the line, never a box nor a layer. Forced colours
 // leave its colour as written (the system `Highlight`).
 export const rootClass = 'relative min-w-0 max-w-full font-rop-sans text-rop-body text-rop-text';
-export const rootCardsClass = '@container after:pointer-events-none after:absolute after:inset-0 after:forced-color-adjust-none';
+export const rootCardsClass = '@container after:pointer-events-none after:absolute after:inset-0 supports-[forced-color-adjust:none]:after:forced-color-adjust-none';
 
 // The scroller. In the cards mode it scrolls sideways (with a thin native scrollbar, so a mouse with no sideways
 // wheel can still scroll), and it is a focus stop only while it scrolls (`tabIndex` set by the component). It draws no
@@ -66,8 +66,8 @@ export const shadeStartClass =
   'pointer-events-none absolute inset-y-1 start-1 w-3 overflow-hidden invisible opacity-0 ' +
   'before:absolute before:inset-y-0 before:-start-3 before:w-6 ' +
   'before:bg-[linear-gradient(to_right,transparent,color-mix(in_srgb,var(--color-rop-text)_24%,transparent),transparent)] ' +
-  'not-supports-[color:color-mix(in_srgb,red,blue)]:before:bg-[linear-gradient(to_right,transparent,var(--color-rop-text),transparent)] ' +
-  'not-supports-[color:color-mix(in_srgb,red,blue)]:before:opacity-24 ' +
+  'not-supports-[color:color-mix(in_srgb,currentcolor,transparent)]:before:bg-[linear-gradient(to_right,transparent,var(--color-rop-text),transparent)] ' +
+  'not-supports-[color:color-mix(in_srgb,currentcolor,transparent)]:before:opacity-24 ' +
   'motion-safe:[transition-property:opacity,visibility] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] forced-colors:border-s-2 forced-colors:border-[CanvasText] ' +
   'peer-data-[rop-overflow-start]:visible peer-data-[rop-overflow-start]:opacity-100';
@@ -75,8 +75,8 @@ export const shadeEndClass =
   'pointer-events-none absolute inset-y-1 end-1 w-3 overflow-hidden invisible opacity-0 ' +
   'before:absolute before:inset-y-0 before:-end-3 before:w-6 ' +
   'before:bg-[linear-gradient(to_right,transparent,color-mix(in_srgb,var(--color-rop-text)_24%,transparent),transparent)] ' +
-  'not-supports-[color:color-mix(in_srgb,red,blue)]:before:bg-[linear-gradient(to_right,transparent,var(--color-rop-text),transparent)] ' +
-  'not-supports-[color:color-mix(in_srgb,red,blue)]:before:opacity-24 ' +
+  'not-supports-[color:color-mix(in_srgb,currentcolor,transparent)]:before:bg-[linear-gradient(to_right,transparent,var(--color-rop-text),transparent)] ' +
+  'not-supports-[color:color-mix(in_srgb,currentcolor,transparent)]:before:opacity-24 ' +
   'motion-safe:[transition-property:opacity,visibility] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] forced-colors:border-e-2 forced-colors:border-[CanvasText] ' +
   'peer-data-[rop-overflow-end]:visible peer-data-[rop-overflow-end]:opacity-100';

@@ -289,7 +289,7 @@ describe('PageInfo: the cards scroller', () => {
     // The ring of the focus module for a marked child (a 2px line 2px inside the box of the root, which is the box of
     // the scroller, in the focus colour while the scroller has the keyboard focus, in the system colour under forced
     // colours), on a pseudo-element that is always a box over the root.
-    for (const cls of [...FOCUS_RING_INSET_OVER_CHILD.split(' '), 'after:absolute', 'after:inset-0', 'after:forced-color-adjust-none'])
+    for (const cls of [...FOCUS_RING_INSET_OVER_CHILD.split(' '), 'after:absolute', 'after:inset-0', 'supports-[forced-color-adjust:none]:after:forced-color-adjust-none'])
       expect(classes()).toContain(cls);
     // The selector of the root reaches the scroller, and the scroller draws no line of its own.
     expect(root().querySelector(':scope > [data-rop-focus-child]')).toBe(scroller());
