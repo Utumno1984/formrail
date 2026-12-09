@@ -57,6 +57,7 @@ function scan(source: string, options: { ringModule?: boolean } = {}): Finding[]
 const OUTLINE_NONE_ALLOWLIST: Record<string, { count: number; reason: string }> = {
   'internal/listbox-styles.ts': { count: 1, reason: 'listbox option: the active option is marked by its own highlighted background (aria-activedescendant), focus stays on the input' },
   'internal/multi-select-styles.ts': { count: 1, reason: 'MultiSelect inner input: the wrapper draws the ring through :has(input:focus-visible)' },
+  'page-info/page-info-styles.ts': { count: 1, reason: 'PageInfo cards scroller: the root draws its line on its ::after (FOCUS_RING_INSET_OVER_CHILD), above the edge shades' },
   'menu/Menu.tsx': { count: 2, reason: 'Menu content (focus is moved to the items) and Menu items (the highlighted item is marked by its background)' },
 };
 

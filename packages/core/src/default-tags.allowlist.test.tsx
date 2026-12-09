@@ -19,6 +19,7 @@ import { MultiSelect } from './multi-select/MultiSelect';
 import { NumberInput } from './number-input/NumberInput';
 import { ObjectPage } from './object-page/ObjectPage';
 import { ObjectPageFooter } from './object-page/ObjectPageFooter';
+import { PageInfo } from './page-info/PageInfo';
 import { Pagination } from './pagination/Pagination';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './tabs/Tabs';
 
@@ -375,6 +376,21 @@ const PROBES: Record<string, Probe> = {
       expect(tag.split(' / ').map((t) => literal(t))).toEqual(observed);
     },
   },
+  'PageInfo.label': {
+    file: 'page-info/PageInfo.tsx',
+    prop: 'label',
+    owner: 'PageInfoProps',
+    check: (tag) => {
+      // The tag names the label it falls back to: the list is named by `labels.list`, its English default without one.
+      expect(tag).toBe('`labels.list`');
+      const items = [{ id: 'open', label: 'Open', value: 12 }];
+      const { unmount } = render(<PageInfo items={items} labels={{ list: 'Figures' }} />);
+      expect(screen.getByRole('list', { name: 'Figures' })).toBeInTheDocument();
+      unmount();
+      render(<PageInfo items={items} />);
+      expect(screen.getByRole('list', { name: 'Summary' })).toBeInTheDocument();
+    },
+  },
   'Pagination.boundaryCount': { file: 'pagination/Pagination.tsx', prop: 'boundaryCount', nth: 0, owner: 'PaginationProps', check: (tag) => paginationDefault('boundaryCount', tag) },
   'Pagination.siblingCount': { file: 'pagination/Pagination.tsx', prop: 'siblingCount', nth: 0, owner: 'PaginationProps', check: (tag) => paginationDefault('siblingCount', tag) },
   'Tabs.activationMode': {
@@ -437,7 +453,7 @@ describe('@default of the props the guard cannot compare with the source: the ta
   const keys = allowlistKeys(ALLOWLIST_SOURCE);
 
   it('has a probe for every entry of the UNCOMPARABLE_ALLOWLIST, and nothing else', () => {
-    expect(keys).toHaveLength(29);
+    expect(keys).toHaveLength(30);
     expect([...keys].sort()).toEqual([...Object.keys(PROBES), ...NO_TAG, ...Object.keys(VIRTUAL)].sort());
   });
 

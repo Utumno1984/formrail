@@ -292,12 +292,12 @@ describe('PageInfo: the cards scroller', () => {
       'after:inset-0',
       'after:[outline:2px_solid_transparent]',
       'after:-outline-offset-2',
-      'has-[>[data-rop-page-info-scroller]:focus-visible]:after:[outline-color:var(--color-rop-focus)]',
-      'forced-colors:has-[>[data-rop-page-info-scroller]:focus-visible]:after:[outline-color:Highlight]',
+      'has-[>[data-rop-focus-child]:focus-visible]:after:[outline-color:var(--color-rop-focus)]',
+      'forced-colors:has-[>[data-rop-focus-child]:focus-visible]:after:[outline-color:Highlight]',
     ])
       expect(classes()).toContain(cls);
     // The selector of the root reaches the scroller, and the scroller draws no line of its own.
-    expect(root().querySelector(':scope > [data-rop-page-info-scroller]')).toBe(scroller());
+    expect(root().querySelector(':scope > [data-rop-focus-child]')).toBe(scroller());
     expect(scroller().className.split(' ')).toContain('[outline:none]');
     expect(scroller().className).not.toMatch(/focus-visible/);
     rerender(<PageInfo items={ITEMS} />);
