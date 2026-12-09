@@ -9,15 +9,16 @@
 //      would change nothing;
 //   4. the other stories.
 // A showcase page (first story tagged `showcase-source`) also lists its main source files, each with its
-// GitHub link. Every other page renders exactly Storybook's own template (`DocsPage`), untouched.
+// GitHub link. Every other page renders Storybook's own template (`DocsPage`'s blocks, see `NeutralDocsPage`),
+// with the Controls in a scroll container (#1056).
 //
 // Ticket #624: whatever the page, its `use-case` stories (domain examples, see story-example.ts) are NOT in
 // the lists above: they come last, after every other story, under "Examples" (Free) or "Use cases" (Pro, title
 // `Pro/...`), with a fixed introductory sentence. A page without `use-case` stories renders as before. A page
 // without a copy-paste example that has use cases renders Storybook's own template on the page WITHOUT them
 // (`NeutralDocsPage`), then the section: adding a use case never changes the neutral part of a page.
-import { useContext, useMemo, type ComponentType, type PropsWithChildren } from 'react';
-import { Controls, Description, DocsContext, DocsPage, DocsStory, Heading, Primary, Source, Stories, Subheading, Subtitle, Title, useOf } from '@storybook/addon-docs/blocks';
+import { useContext, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type PropsWithChildren } from 'react';
+import { Controls, Description, DocsContext, DocsStory, Heading, Primary, Source, Stories, Subheading, Subtitle, Title, useOf } from '@storybook/addon-docs/blocks';
 import type { PreparedStory } from 'storybook/internal/types';
 import {
   EXAMPLE_TAG,
@@ -55,6 +56,82 @@ function StylesReminder({ sheets }: { sheets: string[] }) {
         </span>
       ))}
     </p>
+  );
+}
+
+/**
+ * `own`: the table reaches past the right edge of the viewport, so it scrolls in the container; `fit`: it does not,
+ * and Storybook's layout stands untouched; `none`: no props table (a page with no props).
+ */
+type ControlsScroll = 'none' | 'fit' | 'own';
+
+function measureControls(container: HTMLElement): ControlsScroll {
+  const table = container.querySelector('table');
+  if (!table) return 'none';
+  // `scrollLeft` puts a table scrolled inside the container back where it started, and `clientLeft` takes off the
+  // border a scroller reserves for its focus ring (preview-base.css): the table is measured where it lies with no
+  // container, so a scroller is not kept for a table that fits once the border is gone. The limit is the viewport, not
+  // the container: on a wide screen Storybook lets a table end a few pixels past its block (1px of margin, a 9px wider
+  // subcomponents panel, ObjectPage Footer's 14px) and the page does not scroll, so the desktop layout stays as it is.
+  // A table past the viewport widens the page, or is clipped where nobody can scroll it (the subcomponents panel).
+  const right = table.getBoundingClientRect().right + container.scrollLeft - container.clientLeft;
+  return right > container.ownerDocument.documentElement.clientWidth ? 'own' : 'fit';
+}
+
+/**
+ * The Controls block with its props table scrolling in its own container (ticket #1056): the table's minimum
+ * width (monospace prop names, the Default and Control headings) is wider than a phone, and it widened the whole
+ * page. The container exists as such only while the table renders and reaches past the viewport: then it is a named
+ * region and a tab stop, so a keyboard user can scroll it (axe `scrollable-region-focusable`), and its ring and clip
+ * are in .storybook/preview-base.css. With no table (a page with no props), or a table that fits, it is a plain block
+ * with no style, no role and no tab stop.
+ */
+function ScrollableControls(props: ComponentProps<typeof Controls>) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [mode, setMode] = useState<ControlsScroll>('none');
+  useLayoutEffect(() => {
+    const container = ref.current;
+    if (!container) return undefined;
+    const update = () => setMode(measureControls(container));
+    update();
+    const resize = new ResizeObserver(update);
+    const root = container.ownerDocument.documentElement;
+    const watch = () => {
+      resize.disconnect();
+      // The root's box is the viewport's width: it changes when the page's vertical scrollbar appears or goes, with no
+      // window `resize` event, and a centred column then moves its table without a change of size.
+      resize.observe(root);
+      resize.observe(container);
+      const table = container.querySelector('table');
+      if (table) resize.observe(table);
+    };
+    watch();
+    // The table arrives after the first render (docgen rows, the subcomponents' tabs): measure again then.
+    const mutations = new MutationObserver(() => {
+      watch();
+      update();
+    });
+    mutations.observe(container, { childList: true, subtree: true });
+    // The viewport is the limit: it can move while the container keeps its size (a 1000px column centred in a window
+    // a little narrower or wider).
+    const view = container.ownerDocument.defaultView;
+    view?.addEventListener('resize', update);
+    return () => {
+      resize.disconnect();
+      mutations.disconnect();
+      view?.removeEventListener('resize', update);
+    };
+  }, []);
+  const own = mode === 'own';
+  return (
+    <div
+      ref={ref}
+      data-docs-props-scroll={mode === 'none' ? undefined : mode}
+      // A scrollable region must be reachable by the keyboard (axe `scrollable-region-focusable`), and named.
+      {...(own ? { role: 'region', 'aria-label': 'Props table', tabIndex: 0 } : {})}
+    >
+      <Controls {...props} />
+    </div>
   );
 }
 
@@ -120,7 +197,7 @@ function EdgeCases({ stories }: { stories: PreparedStory[] }) {
  * (`Primary`, `Controls`, `Stories` with the primary included and its own heading), and the single-story rule
  * counts the CSF file without them. So a page that gains a use case keeps exactly its neutral part.
  */
-function NeutralDocsPage() {
+function NeutralDocsPage({ keepUseCases = false }: { keepUseCases?: boolean }) {
   const context = useContext(DocsContext);
   // Object.create: the context is a class instance (methods on its prototype, state in its fields); only
   // `componentStories` changes, everything else is read through the prototype. This works because DocsContext
@@ -129,11 +206,11 @@ function NeutralDocsPage() {
   // (e2e/docs-use-cases.spec.ts) fails if that stops being true; the use-case guard also keeps the id of the
   // section's heading unique on the page (use-case-guard.ts).
   const neutral = useMemo(() => {
-    const stories = context.componentStories().filter((story) => !story.tags?.includes(USE_CASE_TAG));
+    const stories = context.componentStories().filter((story) => keepUseCases || !story.tags?.includes(USE_CASE_TAG));
     return Object.create(context, { componentStories: { value: () => stories } }) as typeof context;
-  }, [context]);
+  }, [context, keepUseCases]);
   const { csfFile } = useOf('meta', ['meta']);
-  const isSingleStory = isSingleNeutralStory(Object.values(csfFile.stories));
+  const isSingleStory = keepUseCases ? Object.keys(csfFile.stories).length === 1 : isSingleNeutralStory(Object.values(csfFile.stories));
   return (
     <DocsContext.Provider value={neutral}>
       <Title />
@@ -141,7 +218,7 @@ function NeutralDocsPage() {
       <Description of="meta" />
       {isSingleStory ? <Description of="story" /> : null}
       <Primary />
-      <Controls />
+      <ScrollableControls />
       {isSingleStory ? null : <Stories />}
     </DocsContext.Provider>
   );
@@ -158,13 +235,13 @@ export function FormrailDocsPage() {
   });
   const isExample = !!primary?.tags?.includes(EXAMPLE_TAG);
   const isShowcase = !!primary?.tags?.includes(SHOWCASE_SOURCE_TAG);
-  if (!primary) return <DocsPage />;
+  if (!primary) return <NeutralDocsPage keepUseCases />;
   // Use cases leave the page's own lists and go to their section; a page of fixtures (`internal`) keeps them all.
   // A page with no section (no use case, or only hidden `internal` variants of one) is not touched.
   const { neutral, section } = planUseCasesSection(primary.title, selected, !primary.tags?.includes('internal'));
   const useCases = section?.stories ?? [];
   if (!isExample && !isShowcase) {
-    if (!section) return <DocsPage />;
+    if (!section) return <NeutralDocsPage keepUseCases />;
     return (
       <>
         <NeutralDocsPage />
@@ -190,10 +267,10 @@ export function FormrailDocsPage() {
       {playground ? (
         <>
           <DocsStory of={playground.moduleExport} expanded __forceInitialArgs />
-          <Controls of={playground.moduleExport} />
+          <ScrollableControls of={playground.moduleExport} />
         </>
       ) : (
-        <Controls />
+        <ScrollableControls />
       )}
       {others.length > 0 && (
         <>

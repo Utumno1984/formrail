@@ -21,3 +21,48 @@ body,
 :where(button, input, select, textarea):where(:not(.sbdocs *), .docs-story *) {
   font-family: inherit;
 }
+
+/*
+ * The props table of a Docs page scrolls inside its own container (#1056), never the page. `ScrollableControls` sets
+ * `data-docs-props-scroll="own"` only when the table reaches past the right edge of the viewport; every other case
+ * ("fit") gets no rule here, so on a wide screen the table keeps the box it always had. The container is then a tab
+ * stop. Its focus ring is a 2px border in the focus colour (--color-rop-focus, the region standard of design principle
+ * 6): an outline inside the edge is painted under the scrolled table, which covers its sides, while a scroller clips its
+ * content to the padding box, inside the border. The border is there, transparent, at rest, so focus moves nothing.
+ */
+[data-docs-props-scroll='own'] {
+  overflow-x: auto;
+  border: 2px solid transparent;
+}
+/*
+ * One scroller per table: the wrappers of the subcomponents panel (its tab panel, `overflow-x: auto`, and its scroll
+ * area, `overflow: hidden scroll` set inline, so only !important overrides it) clip the table and would scroll it a
+ * second time inside the container: they let it through. The controls inside the table keep their own overflow.
+ */
+[data-docs-props-scroll='own'] div:not(table div) {
+  overflow: visible !important;
+}
+[data-docs-props-scroll='own']:focus-visible {
+  outline: none;
+  border-color: var(--color-rop-focus);
+}
+/* Forced colours turn a transparent border into a visible one: at rest it takes the page's colour, on focus Highlight. */
+@media (forced-colors: active) {
+  [data-docs-props-scroll='own'] {
+    border-color: Canvas;
+  }
+  [data-docs-props-scroll='own']:focus-visible {
+    border-color: Highlight;
+  }
+}
+
+/*
+ * Inline code in the prose of a Docs page wraps (#1056): Storybook sets `white-space: nowrap` on it, so a long
+ * snippet (`useListReport({ searchCommitDelay })`) was wider than a phone and widened the page. Code inside a
+ * table is left alone (the props table scrolls in its own container), and so is code rendered by a story.
+ */
+.sbdocs-content :where(p, li):not(:where(table *, .docs-story *)) code {
+  /* !important: Storybook's own rule for inline code (an emotion class with :not() selectors) is more specific. */
+  white-space: normal !important;
+  overflow-wrap: anywhere !important;
+}
