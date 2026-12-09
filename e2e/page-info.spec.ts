@@ -814,6 +814,73 @@ test('PageInfo: a blur of the window keeps the focus hold; the region has the fo
   await expect.poll(state).toEqual({ windowFocused: true, active: false, role: null, tabindex: null });
 });
 
+test.describe('PageInfo: a focus moved by a script while the window is in the background ends the hold when the window has the focus again', () => {
+  // A held region (it had the focus, then its parent grew past 40rem), a window that loses the focus, then a script
+  // that moves the focus while the window is in the background: the browser sends the region no event then.
+  const scenarios = [
+    {
+      name: 'another control gets the focus',
+      move: () => (document.getElementById('other') as HTMLElement).focus(),
+      active: 'other',
+    },
+    {
+      name: 'the region drops the focus',
+      move: () => (document.querySelector('[data-testid="page-info"]')?.firstElementChild as HTMLElement).blur(),
+      active: 'BODY',
+    },
+  ] as const;
+  for (const scenario of scenarios) {
+    test(`${scenario.name}: the region is a plain container when the window comes back`, async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await gotoStory(page, CARDS);
+      await page.evaluate(() => {
+        const other = document.createElement('button');
+        other.id = 'other';
+        other.textContent = 'Other';
+        document.body.append(other);
+      });
+      const parent = (px: number) => root(page).evaluate((el, w) => ((el.parentElement as HTMLElement).style.width = `${w}px`), px);
+      const state = () =>
+        root(page).evaluate((el) => {
+          const scroller = el.firstElementChild as HTMLElement;
+          const active = document.activeElement;
+          return {
+            windowFocused: document.hasFocus(),
+            active: active === scroller ? 'region' : active?.id || active?.tagName,
+            role: scroller.getAttribute('role'),
+            tabindex: scroller.getAttribute('tabindex'),
+          };
+        });
+      await parent(343);
+      await expect(region(page)).toHaveAttribute('tabindex', '0');
+      await page.keyboard.press('Tab');
+      await expect(region(page)).toBeFocused();
+      await parent(1000);
+      await expectShades(page, false, false);
+      expect(await state()).toEqual({ windowFocused: true, active: 'region', role: 'region', tabindex: '0' });
+
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+      const { windowId } = await cdp.send('Browser.getWindowForTarget');
+      await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } });
+      await expect.poll(state).toEqual({ windowFocused: false, active: 'region', role: 'region', tabindex: '0' });
+
+      // The app moves the focus (a dialog opened by a timer, a notification) while the user is in another window.
+      await page.evaluate(scenario.move);
+      expect(await state()).toEqual({ windowFocused: false, active: scenario.active, role: 'region', tabindex: '0' });
+
+      await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
+      await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+      await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
+      await cdp.detach();
+      // No landmark and no focus stop left behind in a row that wraps.
+      await expect.poll(state).toEqual({ windowFocused: true, active: scenario.active, role: null, tabindex: null });
+      await expect(page.getByRole('region')).toHaveCount(0);
+      await expect(root(page).locator('[aria-label]')).toHaveCount(1);
+    });
+  }
+});
+
 test.describe('PageInfo: flat, long values: the separator never starts a line, in LTR and in RTL (principle 3)', () => {
   // `values:long;itemCount:8`: values that move under their label and break as the last resort make items as wide as
   // the row, so most items start a line; the separator of each of them must be clipped, the others drawn.
