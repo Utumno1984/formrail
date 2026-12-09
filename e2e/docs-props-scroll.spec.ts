@@ -11,6 +11,10 @@ const NAMED_PAGES = ['floorplans-page-layout--docs', 'primitives-divider--docs',
 /** A page whose props table has no subcomponents panel, and one that has it (clipping wrappers, a 9px wider one). */
 const PLAIN_PAGE = 'primitives-divider--docs';
 const PANEL_PAGE = 'primitives-card--docs';
+/** A page with no props table at all. */
+const NO_PROPS_PAGE = 'foundations-tokens--docs';
+/** A table wider than the 1000px column (it ends inside the viewport at 1280px, so the page keeps its layout). */
+const WIDE_TABLE_PAGE = 'overlays-tooltip--docs';
 const CONTAINER = '[data-docs-props-scroll]';
 
 // Classic scrollbars, like a desktop browser: headless Chromium hides them by default, which hid a 15px horizontal
@@ -19,7 +23,8 @@ test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
 // Docs pages that still scroll horizontally at 375 px for a cause other than the props table (a wide table of
 // their own prose, a story's demo, ...). A ratchet: a page outside the list must not scroll, and a page in the
-// list that no longer scrolls must be taken out of it. Follow-up ticket: fix these pages and empty the list.
+// list that no longer scrolls must be taken out of it. Their props container is checked all the same. Follow-up
+// ticket: fix these pages and empty the list.
 const OTHER_CAUSES = [
   'foundations-theming--docs',
   'forms-input--docs',
@@ -34,14 +39,15 @@ async function docsIds(request: APIRequestContext): Promise<string[]> {
   const ids = Object.values(index.entries)
     .filter((e) => e.type === 'docs')
     .map((e) => e.id);
-  for (const named of NAMED_PAGES) expect(ids, `the index has ${named}`).toContain(named);
+  for (const named of [...NAMED_PAGES, NO_PROPS_PAGE, WIDE_TABLE_PAGE, ...OTHER_CAUSES]) expect(ids, `the index has ${named}`).toContain(named);
   return ids;
 }
 
 /**
- * Opens a Docs page and waits until it stops changing: its props table is there when the page has one, and the
- * document's `scrollWidth` reads the same on eight consecutive frames (stories, docgen rows and lazy blocks
- * widen a page after `.sbdocs-content` first appears).
+ * Opens a Docs page and waits until it stops changing: its props table is there when the page has one (a page
+ * with no props waits the whole timeout), the fonts are loaded, and what the checks read (the document's
+ * `scrollWidth`, the number of tables, the mode of every props container) reads the same on eight consecutive
+ * frames: stories, docgen rows and lazy blocks widen a page after `.sbdocs-content` first appears.
  */
 async function openSettled(page: Page, id: string): Promise<void> {
   await page.goto(`/iframe.html?id=${id}&viewMode=docs`);
@@ -49,49 +55,116 @@ async function openSettled(page: Page, id: string): Promise<void> {
   await page
     .locator('.docblock-argstable')
     .first()
-    .waitFor({ timeout: 2_000 })
+    .waitFor({ timeout: 5_000 })
     .catch(() => undefined);
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        let last = -1;
-        let same = 0;
-        const frame = () => {
-          const width = document.documentElement.scrollWidth;
-          same = width === last ? same + 1 : 0;
-          last = width;
-          if (same >= 8) resolve();
-          else requestAnimationFrame(frame);
-        };
-        requestAnimationFrame(frame);
-      }),
-  );
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise<void>((resolve) => {
+      let last = '';
+      let same = 0;
+      const frame = () => {
+        const reading = [
+          document.documentElement.scrollWidth,
+          document.querySelectorAll('.docblock-argstable').length,
+          ...[...document.querySelectorAll('[data-docs-props-scroll]')].map((el) => el.getAttribute('data-docs-props-scroll')),
+        ].join(' ');
+        same = reading === last ? same + 1 : 0;
+        last = reading;
+        if (same >= 8) resolve();
+        else requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    });
+  });
+}
+
+/** What the checks of a props container read, in the page. */
+function readContainers(): Array<{
+  hasTable: boolean;
+  height: number;
+  mode: string | null;
+  role: string | null;
+  name: string | null;
+  tabindex: string | null;
+  overflowX: string;
+  overflowBy: number;
+  scrollbar: number;
+  right: number;
+  tableRight: number;
+  tableWidth: number;
+  innerScrollers: string[];
+  spacing: string;
+}> {
+  return [...document.querySelectorAll<HTMLElement>('[data-docs-props-scroll], [role="region"][aria-label="Props table"]')].map((el) => {
+    const style = getComputedStyle(el);
+    const table = el.querySelector('table');
+    const box = el.getBoundingClientRect();
+    const tableBox = table?.getBoundingClientRect();
+    // A wrapper between the container and its table that scrolls it a second time (a nested horizontal scroll), or
+    // clips it where nobody can scroll it.
+    const innerScrollers: string[] = [];
+    for (let a = table?.parentElement; a && a !== el; a = a.parentElement) {
+      const { overflowX } = getComputedStyle(a);
+      if (overflowX !== 'visible' && a.scrollWidth > a.clientWidth) innerScrollers.push(`${a.className || a.tagName} ${overflowX}`);
+    }
+    return {
+      hasTable: !!table,
+      height: box.height,
+      mode: el.getAttribute('data-docs-props-scroll'),
+      role: el.getAttribute('role'),
+      name: el.getAttribute('aria-label'),
+      tabindex: el.getAttribute('tabindex'),
+      overflowX: style.overflowX,
+      overflowBy: el.scrollWidth - el.clientWidth,
+      // The height a horizontal scrollbar takes (the file shows the classic scrollbars: see its top-level test.use).
+      scrollbar: el.offsetHeight - el.clientHeight,
+      right: box.right,
+      // Where the table ends when the container is not scrolled.
+      tableRight: (tableBox?.right ?? 0) + el.scrollLeft,
+      tableWidth: tableBox?.width ?? 0,
+      innerScrollers,
+      spacing: [style.paddingLeft, style.paddingRight, style.marginLeft, style.marginRight].join(' '),
+    };
+  });
 }
 
 test.describe('Docs props table scroll container (#1056) at a phone width', () => {
   test.use({ viewport: PHONE });
 
-  test('no Docs page scrolls horizontally, and the props table never widens one that is listed as scrolling', async ({ page, request }) => {
-    test.setTimeout(600_000);
+  test('no Docs page scrolls horizontally, and every props container is a single scroller inside the viewport', async ({ page, request }) => {
+    test.setTimeout(900_000);
     const wide: string[] = [];
     const narrow: string[] = [];
-    const tableWidens: string[] = [];
+    const findings: string[] = [];
+    let scrollers = 0;
     for (const id of await docsIds(request)) {
       await openSettled(page, id);
-      const m = await page.evaluate(() => ({
-        s: document.documentElement.scrollWidth,
-        c: document.documentElement.clientWidth,
-        // The right edge of each props container: a regression of the table is visible here on a listed page too.
-        containers: [...document.querySelectorAll('[data-docs-props-scroll]')].map((el) => el.getBoundingClientRect().right),
-      }));
+      const m = await page.evaluate(() => ({ s: document.documentElement.scrollWidth, c: document.documentElement.clientWidth }));
       const listed = OTHER_CAUSES.includes(id);
       if (m.s > m.c && !listed) wide.push(`${id}: ${m.s} > ${m.c}`);
       if (m.s <= m.c && listed) narrow.push(id);
-      if (m.containers.some((right) => right > m.c)) tableWidens.push(id);
+      // Checked on a listed page too: a regression of the props table must not hide behind another cause.
+      for (const c of await page.evaluate(readContainers)) {
+        if (!c.hasTable || c.height === 0) findings.push(`${id}: an empty container or region`);
+        if (c.right > m.c) findings.push(`${id}: the props container ends past the viewport (${c.right} > ${m.c})`);
+        if (c.mode === 'own') {
+          scrollers += 1;
+          if (c.role !== 'region' || c.name !== 'Props table' || c.tabindex !== '0') findings.push(`${id}: a scroller that is not a named region and a tab stop`);
+          if (c.overflowX !== 'auto' || c.overflowBy <= 0) findings.push(`${id}: a scroller that does not scroll (${c.overflowX}, ${c.overflowBy}px)`);
+          // The whole table is inside what the container scrolls: its last column can be reached.
+          if (c.overflowBy + c.right < c.tableRight - 1) findings.push(`${id}: the table ends past what the container scrolls`);
+          if (c.innerScrollers.length > 0) findings.push(`${id}: a second scroller or clip around the table: ${c.innerScrollers.join(', ')}`);
+        } else if (c.mode === 'fit') {
+          if (c.role !== null || c.tabindex !== null || c.overflowX !== 'visible') findings.push(`${id}: a fitting table is a region, a tab stop or a scroller`);
+          if (c.tableRight > m.c) findings.push(`${id}: a table past the viewport is not in a scroller`);
+        } else findings.push(`${id}: a region with no mode (${c.mode})`);
+      }
     }
     expect(wide).toEqual([]);
     expect(narrow, 'no longer scrolls: remove it from OTHER_CAUSES').toEqual([]);
-    expect(tableWidens, 'the props container reaches past the viewport').toEqual([]);
+    expect(findings).toEqual([]);
+    // Not vacuous: the sweep met the scrollers it checks.
+    expect(scrollers).toBeGreaterThan(20);
   });
 
   for (const id of NAMED_PAGES) {
@@ -131,6 +204,22 @@ test.describe('Docs props table scroll container (#1056) at a phone width', () =
     expect(clipping).toEqual([]);
   });
 
+  test('the controls inside the table keep their own overflow: only the wrappers around the table are let through', async ({ page }) => {
+    await openSettled(page, PANEL_PAGE);
+    const container = page.locator(CONTAINER).first();
+    await expect(container).toHaveAttribute('data-docs-props-scroll', 'own');
+    const overflow = await container.evaluate((el) => {
+      // A control that clips its own content (a long value cut at its cell), as a Storybook control may render.
+      const probe = document.createElement('div');
+      probe.style.overflow = 'hidden';
+      el.querySelector('table td')!.append(probe);
+      const read = getComputedStyle(probe).overflowX;
+      probe.remove();
+      return read;
+    });
+    expect(overflow).toBe('hidden');
+  });
+
   test('keyboard: the container takes focus, shows the focus ring and scrolls with the arrow keys', async ({ page }) => {
     await openSettled(page, PLAIN_PAGE);
     const region = page.getByRole('region', { name: 'Props table' }).first();
@@ -160,64 +249,98 @@ test.describe('Docs props table scroll container (#1056) at a phone width', () =
     await page.setViewportSize(PHONE);
     await expect(page.getByRole('region', { name: 'Props table' })).toHaveCount(1);
   });
+
+  test('the container follows the viewport: it stays a scroller when it is scrolled to the end and measured again', async ({ page }) => {
+    await openSettled(page, PLAIN_PAGE);
+    const region = page.getByRole('region', { name: 'Props table' });
+    await region.evaluate((el) => {
+      el.scrollLeft = el.scrollWidth;
+    });
+    // A one-pixel resize measures it again, with the table scrolled out of its starting place.
+    await page.setViewportSize({ width: PHONE.width + 1, height: PHONE.height });
+    await expect(page.locator(CONTAINER).first()).toHaveAttribute('data-docs-props-scroll', 'own');
+    await expect(region).toHaveCount(1);
+  });
+
+  test('a page with no props table has no container, no region and no tab stop for it', async ({ page }) => {
+    await openSettled(page, NO_PROPS_PAGE);
+    await expect(page.locator('.docblock-argstable')).toHaveCount(0);
+    await expect(page.locator(CONTAINER)).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Props table' })).toHaveCount(0);
+  });
+
+  test('inline code wraps in the prose only: code in the props table and in a story keeps its own white-space', async ({ page }) => {
+    await openSettled(page, 'floorplans-list-report--docs');
+    const read = (selector: string) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate((el) => {
+          const style = getComputedStyle(el);
+          return `${style.whiteSpace} ${style.overflowWrap}`;
+        });
+    expect(await read('.sbdocs-content p:not(table *) code')).toBe('normal anywhere');
+    expect(await read('.docblock-argstable code')).toBe('nowrap normal');
+    // A story rendered in the Docs (the Tokens page prints class names as `<code>` in its paragraphs).
+    await openSettled(page, NO_PROPS_PAGE);
+    expect(await read('.docs-story :where(p, li) code')).toBe('normal normal');
+  });
 });
 
 test.describe('Docs props table container (#1056) at a desktop width', () => {
   test.use({ viewport: DESKTOP });
 
-  test('on every Docs page the container is never empty, and a scroller only for a table that really overflows', async ({ page, request }) => {
-    test.setTimeout(600_000);
+  test('on every Docs page the layout is the one without the container: no scroller, no region, no tab stop, the same table box', async ({ page, request }) => {
+    test.setTimeout(900_000);
     const findings: string[] = [];
+    let tables = 0;
     for (const id of await docsIds(request)) {
       await openSettled(page, id);
-      const containers = await page.evaluate(() =>
-        [...document.querySelectorAll('[data-docs-props-scroll]')].map((el) => {
-          const style = getComputedStyle(el);
-          return {
-            hasTable: !!el.querySelector('table'),
-            height: el.getBoundingClientRect().height,
-            mode: el.getAttribute('data-docs-props-scroll'),
-            overflows: el.scrollWidth > el.clientWidth,
-            tabindex: el.getAttribute('tabindex'),
-            overflowX: style.overflowX,
-            // The height a horizontal scrollbar would take (the file shows the classic scrollbars: see its top-level test.use).
-            scrollbar: (el as HTMLElement).offsetHeight - el.clientHeight,
-            spacing: [style.paddingLeft, style.paddingRight, style.marginLeft, style.marginRight].join(' '),
-          };
-        }),
-      );
-      for (const c of containers) {
-        if (!c.hasTable || c.height === 0) findings.push(`${id}: empty container`);
-        // A scrollbar is right only on a table that really is wider than the content area (ObjectPage Footer, 14px).
-        if (c.scrollbar > 0 && !(c.mode === 'own' && c.overflows)) findings.push(`${id}: a ${c.scrollbar}px scrollbar`);
-        if (c.mode === 'own' && c.tabindex !== '0') findings.push(`${id}: a scroller that is not a tab stop`);
-        if (c.mode === 'fit' && (c.overflowX !== 'visible' || c.tabindex !== null)) findings.push(`${id}: a fitting table is a scroller or a tab stop`);
+      for (const c of await page.evaluate(readContainers)) {
+        if (!c.hasTable || c.height === 0) findings.push(`${id}: an empty container or region`);
+        if (c.mode !== 'fit') findings.push(`${id}: the container is "${c.mode}" on a desktop screen`);
+        if (c.role !== null || c.tabindex !== null) findings.push(`${id}: a region or a tab stop on a desktop screen`);
+        if (c.overflowX !== 'visible') findings.push(`${id}: the container clips (${c.overflowX})`);
+        if (c.scrollbar > 0) findings.push(`${id}: a ${c.scrollbar}px scrollbar`);
         if (c.spacing !== '0px 0px 0px 0px') findings.push(`${id}: the container adds spacing (${c.spacing})`);
       }
+      // Take each table out of its container, the way it was before the container existed: no box may move.
+      const moved = await page.evaluate(() => {
+        const read = () =>
+          [...document.querySelectorAll('.docblock-argstable')].map((table) => {
+            const r = table.getBoundingClientRect();
+            return `${r.left} ${r.top} ${r.width} ${r.height}`;
+          });
+        const before = { tables: read(), page: document.documentElement.scrollWidth };
+        for (const container of document.querySelectorAll('[data-docs-props-scroll]')) {
+          const parent = container.parentElement!;
+          while (container.firstChild) parent.insertBefore(container.firstChild, container);
+          container.remove();
+        }
+        const after = { tables: read(), page: document.documentElement.scrollWidth };
+        return { count: before.tables.length, same: JSON.stringify(before) === JSON.stringify(after), before, after };
+      });
+      tables += moved.count;
+      if (!moved.same) findings.push(`${id}: the container moves the table: ${JSON.stringify(moved.before)} -> ${JSON.stringify(moved.after)}`);
     }
     expect(findings).toEqual([]);
+    // Not vacuous: the sweep compared the tables it is about.
+    expect(tables).toBeGreaterThan(50);
   });
 
-  for (const id of [PLAIN_PAGE, PANEL_PAGE]) {
-    test(`${id}: the table has the box it has without the container`, async ({ page }) => {
-      await openSettled(page, id);
-      const boxes = await page.evaluate(() => {
-        const container = document.querySelector('[data-docs-props-scroll]')!;
-        const table = container.querySelector('table')!;
-        const read = () => {
-          const r = table.getBoundingClientRect();
-          return { left: r.left, width: r.width };
-        };
-        const inside = read();
-        // Take the table out of the container, the way it was before the container existed: its box must not move.
-        const parent = container.parentElement!;
-        const placeholder = document.createComment('container');
-        parent.insertBefore(placeholder, container);
-        parent.insertBefore(table.closest('[data-docs-props-scroll] > *')!, placeholder);
-        container.remove();
-        return { inside, outside: read() };
-      });
-      expect(boxes.inside).toEqual(boxes.outside);
-    });
-  }
+  test('a table wider than its column but inside the viewport keeps its layout, and becomes a scroller when the window alone narrows', async ({ page }) => {
+    await openSettled(page, WIDE_TABLE_PAGE);
+    const container = page.locator(CONTAINER).first();
+    await expect(container).toHaveAttribute('data-docs-props-scroll', 'fit');
+    const width = () => container.evaluate((el) => el.getBoundingClientRect().width);
+    const columnWidth = await width();
+    // The column stays 1000px wide: only the viewport edge moves past the table's end.
+    await page.setViewportSize({ width: 1120, height: DESKTOP.height });
+    await expect(container).toHaveAttribute('data-docs-props-scroll', 'own');
+    expect(await width()).toBe(columnWidth);
+    await expect(page.getByRole('region', { name: 'Props table' })).toHaveAttribute('tabindex', '0');
+    await page.setViewportSize(DESKTOP);
+    await expect(container).toHaveAttribute('data-docs-props-scroll', 'fit');
+    await expect(page.locator(`${CONTAINER}[tabindex]`)).toHaveCount(0);
+  });
 });

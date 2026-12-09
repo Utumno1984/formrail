@@ -59,32 +59,30 @@ function StylesReminder({ sheets }: { sheets: string[] }) {
   );
 }
 
-/** `own`: the table is wider than its block and nothing of Storybook's scrolls it; `fit`: Storybook's layout stands. */
+/**
+ * `own`: the table reaches past the right edge of the viewport, so it scrolls in the container; `fit`: it does not,
+ * and Storybook's layout stands untouched; `none`: no props table (a page with no props).
+ */
 type ControlsScroll = 'none' | 'fit' | 'own';
 
 function measureControls(container: HTMLElement): ControlsScroll {
   const table = container.querySelector('table');
   if (!table) return 'none';
-  // `scrollLeft` puts a table scrolled inside the container back where it started. 1.5px of slack: Storybook gives
-  // the table a 1px margin, so its box ends 1px past the block it sits in on a wide screen.
-  const wider = table.getBoundingClientRect().right + container.scrollLeft > container.getBoundingClientRect().right + 1.5;
-  if (!wider) return 'fit';
-  // A scroller of Storybook's own between the table and the container (one the reader can really scroll: `auto` or
-  // `scroll`, with something to scroll) already carries the table: one scroller per table. A `hidden` wrapper only
-  // clips it, and the CSS of the `own` mode lets it show.
-  for (let ancestor = table.parentElement; ancestor && ancestor !== container; ancestor = ancestor.parentElement) {
-    const { overflowX } = getComputedStyle(ancestor);
-    if ((overflowX === 'auto' || overflowX === 'scroll') && ancestor.scrollWidth > ancestor.clientWidth) return 'fit';
-  }
-  return 'own';
+  // `scrollLeft` puts a table scrolled inside the container back where it started. The limit is the viewport, not the
+  // container: on a wide screen Storybook lets a table end a few pixels past its block (1px of margin, a 9px wider
+  // subcomponents panel, ObjectPage Footer's 14px) and the page does not scroll, so the desktop layout stays as it is.
+  // A table past the viewport widens the page, or is clipped where nobody can scroll it (the subcomponents panel).
+  const right = table.getBoundingClientRect().right + container.scrollLeft;
+  return right > container.ownerDocument.documentElement.clientWidth ? 'own' : 'fit';
 }
 
 /**
  * The Controls block with its props table scrolling in its own container (ticket #1056): the table's minimum
  * width (monospace prop names, the Default and Control headings) is wider than a phone, and it widened the whole
- * page. The container exists as such only while the table renders and overflows: then it is a named region and a
- * tab stop, so a keyboard user can scroll it (axe `scrollable-region-focusable`), and its ring and clip are in
- * .storybook/preview-base.css. With no table (a page with no props), or a table that fits, it is a plain block.
+ * page. The container exists as such only while the table renders and reaches past the viewport: then it is a named
+ * region and a tab stop, so a keyboard user can scroll it (axe `scrollable-region-focusable`), and its ring and clip
+ * are in .storybook/preview-base.css. With no table (a page with no props), or a table that fits, it is a plain block
+ * with no style, no role and no tab stop.
  */
 function ScrollableControls(props: ComponentProps<typeof Controls>) {
   const ref = useRef<HTMLDivElement>(null);
@@ -108,9 +106,14 @@ function ScrollableControls(props: ComponentProps<typeof Controls>) {
       update();
     });
     mutations.observe(container, { childList: true, subtree: true });
+    // The viewport is the limit: it can move while the container keeps its size (a 1000px column centred in a window
+    // a little narrower or wider).
+    const view = container.ownerDocument.defaultView;
+    view?.addEventListener('resize', update);
     return () => {
       resize.disconnect();
       mutations.disconnect();
+      view?.removeEventListener('resize', update);
     };
   }, []);
   const own = mode === 'own';

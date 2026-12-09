@@ -24,19 +24,19 @@ body,
 
 /*
  * The props table of a Docs page scrolls inside its own container (#1056), never the page. `ScrollableControls` sets
- * `data-docs-props-scroll="own"` only when the table is wider than its block and no scroller of Storybook's
- * own, one that really scrolls, sits between them; every other case keeps Storybook's layout untouched, so on a
- * wide screen the table has the box it always had. The container is then a tab stop; its focus ring is the 2px line
- * inside the edge, so the overflow clip does not cut it.
+ * `data-docs-props-scroll="own"` only when the table reaches past the right edge of the viewport; every other case
+ * ("fit") gets no rule here, so on a wide screen the table keeps the box it always had. The container is then a tab
+ * stop; its focus ring is the 2px line inside the edge, so the overflow clip does not cut it.
  */
 [data-docs-props-scroll='own'] {
   overflow-x: auto;
 }
 /*
- * The subcomponents panel's wrappers clip a table wider than the page (`overflow: hidden scroll`, set inline by
- * Storybook's scroll area, so only !important overrides it): they let it through to the container.
+ * One scroller per table: the wrappers of the subcomponents panel (its tab panel, `overflow-x: auto`, and its scroll
+ * area, `overflow: hidden scroll` set inline, so only !important overrides it) clip the table and would scroll it a
+ * second time inside the container: they let it through. The controls inside the table keep their own overflow.
  */
-[data-docs-props-scroll='own'] div {
+[data-docs-props-scroll='own'] div:not(table div) {
   overflow: visible !important;
 }
 [data-docs-props-scroll='own']:focus-visible {
