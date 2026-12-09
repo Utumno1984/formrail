@@ -743,6 +743,21 @@ test.describe('PageInfo: flat, a value with no break point (principle 3)', () =>
   }
 });
 
+test('PageInfo: flat at 1280px, every label and value of eight items is whole on one line, the value beside its label', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await gotoStory(page, FLAT, 'itemCount:8');
+  const items = root(page).locator('li');
+  await expect(items).toHaveCount(8);
+  for (let i = 0; i < 8; i++) {
+    const label = await textBoxes(labelOf(items.nth(i)));
+    const value = await textBoxes(items.nth(i).locator('[data-rop-page-info-value]'));
+    expect(label.breaks, `label ${i}`).toEqual([]);
+    expect(value.breaks, `value ${i}`).toEqual([]);
+    expect(Math.abs(value.rects[0]!.top - label.rects[0]!.top), `item ${i}`).toBeLessThanOrEqual(3);
+    expect(value.rects[0]!.left, `item ${i}`).toBeGreaterThan(label.rects.at(-1)!.right);
+  }
+});
+
 test('PageInfo: a 640px row holds three 10rem cards per line, a 664px row four (the 0.5rem gap counted)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await gotoStory(page, CARDS, 'itemCount:8');
