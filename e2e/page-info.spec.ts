@@ -125,6 +125,25 @@ test.describe('PageInfo: the cards scroller (principles 3 and 6)', () => {
     await expectShades(page, false, true);
   });
 
+  test('forced colours: each shade is a single 2px line on its own edge, no box around it', async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await page.setViewportSize({ width: 375, height: 667 });
+    await gotoStory(page, CARDS);
+    await region(page).evaluate((el) => el.scrollTo({ left: Math.round((el.scrollWidth - el.clientWidth) / 2) }));
+    await expectShades(page, true, true);
+    const borders = await root(page).evaluate((el) =>
+      ['start', 'end'].map((side) => {
+        const s = getComputedStyle(el.querySelector(`[data-rop-page-info-edge="${side}"]`)!);
+        return [s.borderLeftWidth, s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth];
+      }),
+    );
+    // Left to right: the start line on the left side, the end line on the right side, nothing else.
+    expect(borders).toEqual([
+      ['2px', '0px', '0px', '0px'],
+      ['0px', '0px', '2px', '0px'],
+    ]);
+  });
+
   test('the shades sit on the logical edges: in RTL the end shade is on the left', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 });
     await gotoStory(page, CARDS);

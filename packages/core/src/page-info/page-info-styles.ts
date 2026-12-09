@@ -62,7 +62,9 @@ export const valueCardsClass = 'min-w-0 basis-full font-semibold tabular-nums te
 // The gradient is symmetric and half of it is clipped, so the same literal is right in both directions. Its colour is
 // the text colour at 24%, written in the gradient itself (no custom property of the component): without `color-mix()`
 // that gradient is dropped and the `@supports not` one, the text colour under a 24% opacity, draws the same shade.
-// Forced colours drop the gradient: a line in the text colour carries the signal. The change fades with the feedback motion tokens,
+// Forced colours drop the gradient: a 2px line in the text colour on the clipped edge carries the signal (only that side: the
+// side width sets its own style, and a style on every side would draw the others at the default medium width, as the
+// library ships no CSS reset). The change fades with the feedback motion tokens,
 // at once under reduced motion.
 export const shadeStartClass =
   'pointer-events-none absolute inset-y-1 start-1 w-3 overflow-hidden invisible opacity-0 ' +
@@ -71,7 +73,7 @@ export const shadeStartClass =
   'not-supports-[color:color-mix(in_srgb,red,blue)]:before:bg-[linear-gradient(to_right,transparent,var(--color-rop-text),transparent)] ' +
   'not-supports-[color:color-mix(in_srgb,red,blue)]:before:opacity-24 ' +
   'motion-safe:[transition-property:opacity,visibility] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
-  'motion-safe:ease-[var(--motion-rop-feedback-easing)] forced-colors:border-s-2 forced-colors:border-solid forced-colors:border-[CanvasText] ' +
+  'motion-safe:ease-[var(--motion-rop-feedback-easing)] forced-colors:border-s-2 forced-colors:border-[CanvasText] ' +
   'peer-data-[rop-overflow-start]:visible peer-data-[rop-overflow-start]:opacity-100';
 export const shadeEndClass =
   'pointer-events-none absolute inset-y-1 end-1 w-3 overflow-hidden invisible opacity-0 ' +
@@ -80,5 +82,5 @@ export const shadeEndClass =
   'not-supports-[color:color-mix(in_srgb,red,blue)]:before:bg-[linear-gradient(to_right,transparent,var(--color-rop-text),transparent)] ' +
   'not-supports-[color:color-mix(in_srgb,red,blue)]:before:opacity-24 ' +
   'motion-safe:[transition-property:opacity,visibility] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
-  'motion-safe:ease-[var(--motion-rop-feedback-easing)] forced-colors:border-e-2 forced-colors:border-solid forced-colors:border-[CanvasText] ' +
+  'motion-safe:ease-[var(--motion-rop-feedback-easing)] forced-colors:border-e-2 forced-colors:border-[CanvasText] ' +
   'peer-data-[rop-overflow-end]:visible peer-data-[rop-overflow-end]:opacity-100';

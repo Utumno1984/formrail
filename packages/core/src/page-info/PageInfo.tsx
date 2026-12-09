@@ -60,9 +60,9 @@ export const DEFAULT_LABELS = { list: 'Summary', empty: 'Not available' } as con
  * (`flat`) or as read-only stat cards (`cards`). Nothing is interactive. The values never take the size of a title nor
  * the primary colour. A changed value keeps its node; a changed `variant` keeps every node.
  *
- * When to use which: `flat` for a few short figures that support the title (a count, a total, a last update), read
- * as one line of text; `cards` when the figures are what the user came to read, so each one gets its own small card
- * and a larger value. Neither replaces filters or tabs: nothing in the row is interactive.
+ * When to use `flat` or `cards`: `flat` for a few short figures that support the title (a count, a total, a last
+ * update), read as one line of text; `cards` when the figures are what the user came to read, so each one gets its own
+ * small card and a larger value. Neither replaces filters or tabs: nothing in the row is interactive.
  *
  * The cards scroller is a named, focusable region only while it scrolls sideways: arrow keys and touch scroll it. In
  * the cards mode the root is a size container (`container-type: inline-size`): give a shrink-to-fit parent a width.
