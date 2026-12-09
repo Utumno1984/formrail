@@ -19,8 +19,11 @@ concurrency:
 # Runner: pinned to ubuntu-24.04 instead of ubuntu-latest on purpose. `ubuntu-latest` migrates to
 # a new image on a date GitHub picks, silently changing the toolchain under every job (and the
 # host of the e2e job, which installs browsers and system deps). A pinned image turns the
-# migration into a reviewed PR. Revisit when ubuntu-24.04 nears end of support. The visual job
-# runs in a pinned container, so the host image does not affect its screenshots.
+# migration into a reviewed PR. Revisit when ubuntu-24.04 nears end of support. Every job that starts a
+# browser (e2e-shard, visual, deploy-pages, site) runs in the same pinned Playwright container (#1055): the
+# browsers and their system libraries come with the image, so no job runs `playwright install` or apt, and
+# the host image affects neither the screenshots nor the browser builds. A registry outage fails these jobs
+# at container start, with no fallback to apt on purpose.
 # Actions: all on majors running the node24 runtime (checkout v7, setup-node v7, upload-artifact v7).
 jobs:
   lint:
@@ -170,6 +173,9 @@ jobs:
     needs: e2e-plan
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # Same image as the visual job (see the comment there); it carries Chromium, Firefox and WebKit.
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
     strategy:
       fail-fast: false
       matrix:
@@ -181,16 +187,17 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      # Firefox and WebKit run only the tests tagged @engines (playwright.config.ts).
-      - run: npx playwright install --with-deps chromium firefox webkit
       # Each shard builds the static Storybook itself (the webServer of playwright.config.ts does it): the build
       # takes ~10 s, whereas a shared build job + artifact upload/download put ~70 s on the critical path (#855).
       # E2E_BLOB=1: blob reporter, merged into one HTML report by the `e2e` job.
       # A shard without any test fails (the planner refuses it: a test list alone would pass vacuously).
       - run: node scripts/e2e-shard.mjs ${{ matrix.shard }} ${{ needs.e2e-plan.outputs.total }} "$RUNNER_TEMP/e2e-shard.txt"
+      # Firefox and WebKit run only the tests tagged @engines (playwright.config.ts). HOME=/root: the job runs as root
+      # and the runner's HOME (/github/home) belongs to another user, which Firefox refuses to start in.
       - run: npm run test:e2e -- --test-list "$RUNNER_TEMP/e2e-shard.txt"
         env:
           E2E_BLOB: '1'
+          HOME: /root
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
@@ -269,9 +276,10 @@ jobs:
   # Distinct check from the functional e2e. Runs in the official Playwright image, the SAME one
   # `npm run test:visual` uses locally (tag = exact @playwright/test version, pinned by digest
   # because tags on MCR are mutable; a unit test in scripts/visual-docker.test.mjs fails if they
-  # drift apart). To update it see the comment on PLAYWRIGHT_IMAGE_DIGEST in
+  # drift apart, or if any `image:` line of this file differs from it). The e2e shards, deploy-pages
+  # and site use this same image (#1055). To update it see the comment on PLAYWRIGHT_IMAGE_DIGEST in
   # scripts/visual-docker.mjs: new digest + new @playwright/test version + regenerated baselines
-  # go together. Baselines are never created here.
+  # go together, in every `image:` line at once. Baselines are never created here.
   visual:
     name: visual
     runs-on: ubuntu-24.04
@@ -319,6 +327,8 @@ jobs:
     # success after two timeouts lasts about 11.1 minutes (3.9 + 2 x 2.85 + 1.5 = 11.1, the quick third attempt adds only
     # seconds) and is covered by the budget above, not by the 2x rule.
     timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
     permissions:
       contents: read
       pages: write
@@ -355,7 +365,6 @@ jobs:
       - run: node scripts/assemble-site.mjs --strict
       # Pre-deploy smoke on the assembled folder, served locally at the same base path as the live
       # site (not against the live site). If it fails, nothing below runs: no deploy.
-      - run: npx playwright install --with-deps chromium
       - run: npm run test:site
       - uses: actions/upload-pages-artifact@v5
         with:
@@ -425,6 +434,8 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -439,7 +450,6 @@ jobs:
           STORYBOOK_HIDE_INTERNAL: '1'
       - run: npm run build-storybook:pro
       - run: node scripts/assemble-site.mjs
-      - run: npx playwright install --with-deps chromium
       - run: npm run test:site
       - uses: actions/upload-artifact@v7
         if: failure()
