@@ -180,7 +180,7 @@ test.describe('PageInfo: the cards scroller (principles 3 and 6)', () => {
     expect(sides.fromLeft).toBeLessThan(sides.fromRight);
   });
 
-  test('from 640px of width the cards wrap on a grid: no region, no focus stop, no shade', async ({ page }) => {
+  test('from 640px of width the cards wrap onto more rows: no region, no focus stop, no shade', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await gotoStory(page, CARDS);
     await expect(page.getByRole('list', { name: 'Summary' })).toBeVisible();
@@ -544,4 +544,215 @@ test.describe('PageInfo: a focused region that stops scrolling keeps the focus',
     // With no region the cards fill the padding: they line up with the root.
     await expect.poll(inset).toBeCloseTo(0, 0);
   });
+});
+
+/**
+ * The text of `target` measured on the rendered glyphs: the box of every line of it (Range client rects), the width of
+ * its widest word (a run between spaces, measured whole even where it is broken) and the characters around every line
+ * break.
+ */
+async function textBoxes(target: Locator): Promise<{
+  rects: { left: number; right: number; top: number; bottom: number }[];
+  widestWord: number;
+  breaks: [string, string][];
+}> {
+  return target.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const rects = [...range.getClientRects()]
+      .filter((r) => r.width > 0)
+      .map((r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom }));
+    let widestWord = 0;
+    const breaks: [string, string][] = [];
+    let lastTop: number | null = null;
+    let prev = '';
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+      for (const match of node.data.matchAll(/\S+/g)) {
+        const word = document.createRange();
+        word.setStart(node, match.index);
+        word.setEnd(node, match.index + match[0].length);
+        widestWord = Math.max(widestWord, [...word.getClientRects()].reduce((sum, r) => sum + r.width, 0));
+      }
+      for (let i = 0; i < node.data.length; i++) {
+        const glyph = document.createRange();
+        glyph.setStart(node, i);
+        glyph.setEnd(node, i + 1);
+        const rect = glyph.getClientRects()[0];
+        if (rect && rect.width > 0) {
+          if (lastTop !== null && rect.top > lastTop + 2) breaks.push([prev, node.data[i]!]);
+          lastTop = rect.top;
+        }
+        prev = node.data[i]!;
+      }
+    }
+    return { rects, widestWord, breaks };
+  });
+}
+
+const boxOf = (target: Locator) =>
+  target.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width };
+  });
+
+// `values:long;itemCount:8`: item 5 "Account" with a 33-character account number, item 6 "Status" with a sentence
+// longer than a 700px row, item 7 "IBAN" with a 27-character account number (no break point in either number).
+test.describe('PageInfo: cards from 40rem, a text value longer than the row (principle 3)', () => {
+  const cases = [
+    { viewport: 1280, parent: 640 },
+    { viewport: 1280, parent: 700 },
+    // The row as wide as the page: a card past the root would scroll the page sideways.
+    { viewport: 700, parent: 1280 },
+  ] as const;
+  for (const { viewport, parent } of cases) {
+    test(`a ${parent}px parent at ${viewport}px: the text wraps at its spaces inside a card capped at the row; no region, no shade, no sideways scroll`, async ({ page }) => {
+      await page.setViewportSize({ width: viewport, height: 800 });
+      await gotoStory(page, CARDS, `values:long;itemCount:8;locale:de-DE;containerWidth:${parent}`);
+      const cards = root(page).locator('li');
+      await expect(cards).toHaveCount(8);
+      const rootBox = await boxOf(root(page));
+      // The cards wrap (a row of 40rem or more): the case is the wrapping one.
+      expect(rootBox.width).toBeGreaterThanOrEqual(640);
+      // The row does not scroll: no region, no focus stop, no edge attribute, no shade.
+      await expect(page.getByRole('region')).toHaveCount(0);
+      await expect(root(page).locator('[tabindex]')).toHaveCount(0);
+      await expect(root(page).locator('[data-rop-overflow-start], [data-rop-overflow-end]')).toHaveCount(0);
+      await expectShades(page, false, false);
+      for (let i = 0; i < 8; i++) {
+        const card = await boxOf(cards.nth(i));
+        expect(card.left, `card ${i} left`).toBeGreaterThanOrEqual(rootBox.left - 0.5);
+        expect(card.right, `card ${i} right`).toBeLessThanOrEqual(rootBox.right + 0.5);
+        const value = await textBoxes(cards.nth(i).locator('[data-rop-page-info-value]'));
+        for (const rect of value.rects) {
+          expect(rect.left, `value ${i}`).toBeGreaterThanOrEqual(card.left);
+          expect(rect.right, `value ${i}`).toBeLessThanOrEqual(card.right);
+        }
+        // A break only at a space (never inside a number nor an account number, all narrower than the row).
+        for (const [before] of value.breaks) expect(before, `value ${i}`).toBe(' ');
+      }
+      // The status sentence does wrap (the case is not vacuous); the numbers and the account numbers stay on one line.
+      const status = await textBoxes(cards.nth(6).locator('[data-rop-page-info-value]'));
+      expect(status.breaks.length).toBeGreaterThan(0);
+      for (const i of [0, 2, 5, 7]) expect((await textBoxes(cards.nth(i).locator('[data-rop-page-info-value]'))).breaks, `value ${i}`).toEqual([]);
+      // A short value keeps its 10rem card.
+      expect(Math.abs((await boxOf(cards.nth(1))).width - 160)).toBeLessThanOrEqual(0.5);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    });
+  }
+
+  test('a region that keeps the focus past 40rem (inside its 4px focus clearance): the long text card still fits, nothing overflows', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await gotoStory(page, CARDS, 'values:long;itemCount:8');
+    const parent = (px: number) => root(page).evaluate((el, w) => ((el.parentElement as HTMLElement).style.width = `${w}px`), px);
+    await parent(343);
+    await page.keyboard.press('Tab');
+    await expect(region(page)).toBeFocused();
+    await parent(700);
+    await expectShades(page, false, false);
+    await expect(region(page)).toBeFocused();
+    await expect(root(page).locator('[data-rop-overflow-start], [data-rop-overflow-end]')).toHaveCount(0);
+    const scroller = await boxOf(region(page));
+    const cards = root(page).locator('li');
+    for (let i = 0; i < 8; i++) {
+      const card = await boxOf(cards.nth(i));
+      expect(card.left, `card ${i}`).toBeGreaterThanOrEqual(scroller.left - 0.5);
+      expect(card.right, `card ${i}`).toBeLessThanOrEqual(scroller.right + 0.5);
+    }
+    expect((await textBoxes(cards.nth(6).locator('[data-rop-page-info-value]'))).breaks.length).toBeGreaterThan(0);
+  });
+
+  test('a single word wider than the row breaks inside its card, as the last resort: nothing passes the root', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await gotoStory(page, CARDS, 'values:long;itemCount:8;containerWidth:700');
+    const value = root(page).locator('li').nth(6).locator('[data-rop-page-info-value]');
+    // A text with no break point at all, wider than the row (written into the rendered text node: layout only).
+    await value.evaluate((el) => ((el.firstChild as Text).data = 'Zahlungsfreigabeverfahren'.repeat(5)));
+    const text = await textBoxes(value);
+    const rootBox = await boxOf(root(page));
+    expect(text.widestWord).toBeGreaterThan(rootBox.width);
+    expect(text.breaks.length).toBeGreaterThan(0);
+    for (const rect of text.rects) expect(rect.right).toBeLessThanOrEqual(rootBox.right + 0.5);
+    const card = await boxOf(root(page).locator('li').nth(6));
+    expect(card.right).toBeLessThanOrEqual(rootBox.right + 0.5);
+    await expect(page.getByRole('region')).toHaveCount(0);
+    await expectShades(page, false, false);
+  });
+});
+
+test.describe('PageInfo: flat, a value with no break point (principle 3)', () => {
+  const cases = [
+    { name: 'at 320px', parent: 1280 },
+    { name: 'in a 200px parent', parent: 200 },
+    { name: 'in a 150px parent', parent: 150 },
+  ] as const;
+  for (const { name, parent } of cases) {
+    test(`${name}: a value that does not fit beside its label moves under it, a label never breaks inside a word that fits the row, every value stays inside the list`, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 800 });
+      await gotoStory(page, FLAT, `values:long;itemCount:8;locale:de-DE;containerWidth:${parent}`);
+      const items = root(page).locator('li');
+      await expect(items).toHaveCount(8);
+      const list = await boxOf(page.getByRole('list', { name: 'Summary' }));
+      const read = async (i: number) => ({
+        label: await textBoxes(labelOf(items.nth(i))),
+        value: await textBoxes(items.nth(i).locator('[data-rop-page-info-value]')),
+      });
+      for (let i = 0; i < 8; i++) {
+        const { label, value } = await read(i);
+        // Nothing is cut: every line of the label and of the value is inside the list, which clips sideways.
+        for (const rect of [...label.rects, ...value.rects]) {
+          expect(rect.left, `item ${i}`).toBeGreaterThanOrEqual(list.left - 0.5);
+          expect(rect.right, `item ${i}`).toBeLessThanOrEqual(list.right + 0.5);
+        }
+        // A break inside a word only for a word wider than the whole row.
+        if (label.widestWord <= list.width) for (const [before] of label.breaks) expect(before, `label ${i}`).toBe(' ');
+        if (value.widestWord <= list.width) for (const [before] of value.breaks) expect(before, `value ${i}`).toBe(' ');
+        // The icon stays on the first line of its label whenever the label's widest word fits beside it.
+        const icon = await boxOf(items.nth(i).locator('svg'));
+        if (icon.width + 4 + label.widestWord <= list.width) {
+          const middle = (icon.top + icon.bottom) / 2;
+          expect(middle, `icon ${i}`).toBeGreaterThanOrEqual(label.rects[0]!.top);
+          expect(middle, `icon ${i}`).toBeLessThanOrEqual(label.rects[0]!.bottom);
+        }
+      }
+      const account = await read(5);
+      const iban = await read(7);
+      if (parent === 1280) {
+        // The 33-character account number fits the row but not beside "Account": it moves under the label, whole.
+        expect(account.value.rects[0]!.top).toBeGreaterThanOrEqual(account.label.rects[0]!.bottom - 1);
+        expect(account.value.breaks).toEqual([]);
+        expect(account.label.breaks).toEqual([]);
+      } else {
+        // The 27-character IBAN is wider than the row: under its label, it breaks as the last resort, inside the list;
+        // the labels "IBAN" and "Account" are whole.
+        expect(iban.value.widestWord).toBeGreaterThan(list.width);
+        expect(iban.value.rects[0]!.top).toBeGreaterThanOrEqual(iban.label.rects[0]!.bottom - 1);
+        expect(iban.value.breaks.length).toBeGreaterThan(0);
+        expect(iban.label.breaks).toEqual([]);
+        expect(account.label.breaks).toEqual([]);
+      }
+      if (parent === 150) {
+        // "Rechnungseingangsbearbeitung" is wider than the row: the label breaks inside it, as the last resort, and
+        // stays inside the list (checked above for every item).
+        const long = await textBoxes(labelOf(items.nth(1)));
+        expect(long.widestWord).toBeGreaterThan(list.width);
+        expect(long.breaks.length).toBeGreaterThan(0);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    });
+  }
+});
+
+test('PageInfo: a 640px row holds three 10rem cards per line, a 664px row four (the 0.5rem gap counted)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await gotoStory(page, CARDS, 'itemCount:8');
+  const perLine = async (row: number) => {
+    await root(page).evaluate((el, px) => ((el.parentElement as HTMLElement).style.width = `${px}px`), row);
+    await expect(page.getByRole('region')).toHaveCount(0);
+    const tops = await root(page).locator('li').evaluateAll((lis) => lis.map((li) => Math.round(li.getBoundingClientRect().top)));
+    return [...new Set(tops)].map((top) => tops.filter((t) => t === top).length);
+  };
+  expect(await perLine(640)).toEqual([3, 3, 2]);
+  expect(await perLine(663)).toEqual([3, 3, 2]);
+  expect(await perLine(664)).toEqual([4, 4]);
 });

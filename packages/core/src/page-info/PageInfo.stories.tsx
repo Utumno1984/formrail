@@ -18,7 +18,7 @@ interface DemoArgs extends Omit<PageInfoProps, 'items'> {
 
 /**
  * Demo states of the values: as loaded, still loading (every value absent), grown (larger numbers), or long (a long
- * number, a long amount in the currency format of `locale` and long labels).
+ * number, a long amount in the currency format of `locale`, long labels, account numbers and a long status text).
  */
 type DemoValues = 'loaded' | 'loading' | 'grown' | 'long';
 
@@ -36,8 +36,10 @@ const FIGURES: Omit<PageInfoItem, 'icon'>[] = [
 // The same figures, grown (a live count that went from 12 to 1,234): the row must not move.
 const GROWN: Record<string, PageInfoItem['value']> = { open: 1234, overdue: 345, total: '€ 14,200', closed: 12345, average: 16.4, approved: 1098 };
 // Long figures: a number that is long once formatted, an amount formatted by the app in `locale`, a date and time with
-// spaces, long labels (one of them a single localized word wider than a card). A value stays on one line and a card
-// grows to it; a label wraps between words, and inside a word only when the word is wider than the card.
+// spaces, long labels (one of them a single localized word wider than a card); from the sixth item, two account
+// numbers with no break point and a status sentence longer than a wide row. A number never breaks; a label wraps
+// between words, and inside a word only when the word is wider than the card or the row. While the cards scroll a value
+// stays on one line and its card grows to it; a text longer than the row wraps at its spaces.
 const long = (locale: DemoArgs['locale']): Record<string, Partial<PageInfoItem>> => ({
   open: { value: 1234567890123 },
   overdue: { label: 'Rechnungseingangsbearbeitung' },
@@ -46,6 +48,12 @@ const long = (locale: DemoArgs['locale']): Record<string, Partial<PageInfoItem>>
     value: new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' }).format(1234567890123.5),
   },
   updated: { label: 'Last update of the figures on this page', value: '9 December 2026, 09:30' },
+  average: { label: 'Account', value: 'IT60X0542811101000000123456ABCDEF' },
+  owner: {
+    label: 'Status',
+    value: 'Awaiting approval from the finance department of the regional office in Milan, Italy, before the end of the quarter',
+  },
+  approved: { label: 'IBAN', value: 'IT60X0542811101000000123456' },
 });
 const ICONS = [internalIcons.info, internalIcons.warning, internalIcons.success, internalIcons.check];
 
@@ -78,7 +86,7 @@ const meta: Meta<DemoArgs> = {
       control: 'radio',
       options: ['loaded', 'loading', 'grown', 'long'],
       description:
-        'Demo: the values as loaded, still loading (absent, shown as a dash) or grown (the row keeps its height), or long (a long number and amount, long labels).',
+        'Demo: the values as loaded, still loading (absent, shown as a dash) or grown (the row keeps its height), or long (a long number and amount, long labels; from the sixth item, account numbers and a long status text).',
     }),
   },
   args: { variant: 'flat', label: 'Summary', locale: 'en-US', itemCount: 4, withIcons: false, containerWidth: 1280, values: 'loaded' },
