@@ -177,11 +177,13 @@ test.describe('PageInfo: the cards scroller (principles 3 and 6)', () => {
   test('keyboard: the focus line of the region is whole, inside its box and clear of the cards and shades', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 });
     await gotoStory(page, CARDS);
-    await expectFocusRingInside(region(page));
+    // The line is drawn by the root (its `::after`, painted above the row), around the box of the region.
+    const owner = { owner: root(page) };
+    await expectFocusRingInside(region(page), owner);
     // Scrolled half-way, with both shades shown, the line is still whole.
     await region(page).evaluate((el) => el.scrollTo({ left: Math.round((el.scrollWidth - el.clientWidth) / 2) }));
     await expectShades(page, true, true);
-    await expectFocusRingInside(region(page));
+    await expectFocusRingInside(region(page), owner);
   });
 
   test('touch: a swipe scrolls the cards and moves the shade to the start @touch', async ({ page }) => {

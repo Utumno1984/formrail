@@ -3,7 +3,6 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FOCUS_RING_INSET } from '../internal/focus-ring';
 import { PageLayout } from '../page-layout/PageLayout';
 import { DEFAULT_LABELS, PageInfo, type PageInfoItem } from './PageInfo';
 
@@ -282,12 +281,27 @@ describe('PageInfo: the cards scroller', () => {
     expect(el).not.toHaveAttribute('data-rop-overflow-end');
   });
 
-  it('draws the inside focus line of the system on the cards scroller only (principle 6)', () => {
-    const { rerender } = render(<PageInfo items={ITEMS} variant="cards" />);
-    const classes = () => scroller().className.split(' ');
-    for (const cls of FOCUS_RING_INSET.split(' ')) expect(classes()).toContain(cls);
+  it('draws the focus line of the cards scroller on the root, above the row, and none in the flat mode (principle 6)', () => {
+    const { container, rerender } = render(<PageInfo items={ITEMS} variant="cards" />);
+    const root = () => container.firstElementChild as HTMLElement;
+    const classes = () => root().className.split(' ');
+    // A 2px line 2px inside the box of the root (which is the box of the scroller), in the focus colour once the
+    // scroller has the keyboard focus, in the system colour under forced colours, transparent until then.
+    for (const cls of [
+      'after:absolute',
+      'after:inset-0',
+      'after:[outline:2px_solid_transparent]',
+      'after:-outline-offset-2',
+      'has-[>[data-rop-page-info-scroller]:focus-visible]:after:[outline-color:var(--color-rop-focus)]',
+      'forced-colors:has-[>[data-rop-page-info-scroller]:focus-visible]:after:[outline-color:Highlight]',
+    ])
+      expect(classes()).toContain(cls);
+    // The selector of the root reaches the scroller, and the scroller draws no line of its own.
+    expect(root().querySelector(':scope > [data-rop-page-info-scroller]')).toBe(scroller());
+    expect(scroller().className.split(' ')).toContain('[outline:none]');
+    expect(scroller().className).not.toMatch(/focus-visible/);
     rerender(<PageInfo items={ITEMS} />);
-    expect(scroller().className).not.toMatch(/outline/);
+    expect(root().className).not.toMatch(/outline/);
   });
 
   it('does not take the arrow keys while it does not scroll', () => {

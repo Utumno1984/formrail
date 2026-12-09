@@ -1,6 +1,5 @@
 import { forwardRef, useEffect, useMemo, useRef, useState, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
 import { CapIconSlot } from '../internal/CapIconSlot';
-import { FOCUS_RING_INSET } from '../internal/focus-ring';
 import { hasContent } from '../internal/react-nodes';
 import { getNumberFormat } from '../list-report/number-format';
 import { useOverflowEdges, type OverflowEdgesSink } from '../list-report/use-overflow-edges';
@@ -126,8 +125,10 @@ const PageInfoRow = /* @__PURE__ */ forwardRef<HTMLDivElement, PageInfoProps>(fu
         // A region that scrolls must be reachable from the keyboard: the arrow keys scroll it.
         tabIndex={region ? 0 : undefined}
         onKeyDown={onScrollerKeyDown}
-        // The focus line is drawn 2px inside the scroller, in its 4px padding: clear of the cards and of the shades.
-        className={cards ? cn(styles.scrollerCardsClass, FOCUS_RING_INSET) : styles.scrollerFlatClass}
+        // Its focus line is drawn by the root (`rootCardsClass`), 2px inside this box, in its 4px padding: clear of the
+        // cards and of the shades, and painted above them.
+        data-rop-page-info-scroller=""
+        className={cards ? styles.scrollerCardsClass : styles.scrollerFlatClass}
       >
         <ul aria-label={name} className={cards ? styles.listCardsClass : styles.listFlatClass}>
           {items.map((item, index) => {

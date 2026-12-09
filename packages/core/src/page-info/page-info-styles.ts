@@ -3,16 +3,30 @@
 
 // The root positions the edge shades. In the cards mode it is also the size container the cards query: from 40rem of
 // its own width the cards wrap on a grid, below it they stay on one line and scroll sideways.
+// In the cards mode the root also draws the focus line of the scroller (principle 6): the 2px line 2px inside its box,
+// on its `::after`, the last box of the row, so it is painted above the cards, their icons and the shades wherever the
+// cards are scrolled. The pseudo-element is always there, its line transparent until the scroller has the keyboard
+// focus: the focus only changes a colour, never the boxes nor the layers the browser paints them on. Forced colours keep
+// that transparency (the adjustment is off on the pseudo-element) and draw the focused line in the system colour.
 export const rootClass = 'relative min-w-0 max-w-full font-rop-sans text-rop-body text-rop-text';
-export const rootCardsClass = '@container';
+export const rootCardsClass =
+  '@container after:pointer-events-none after:absolute after:inset-0 after:forced-color-adjust-none ' +
+  'after:[outline:2px_solid_transparent] after:-outline-offset-2 ' +
+  'has-[>[data-rop-page-info-scroller]:focus-visible]:after:[outline-color:var(--color-rop-focus)] ' +
+  'forced-colors:has-[>[data-rop-page-info-scroller]:focus-visible]:after:[outline-color:Highlight]';
 
 // The scroller. In the cards mode it scrolls sideways (with a thin native scrollbar, so a mouse with no sideways
-// wheel can still scroll), and it is a focus stop only while it scrolls (`tabIndex` set by the component). The 4px
-// padding keeps the cards clear of its inside focus line. It is positioned, so the visually hidden text of an absent
-// value (absolutely placed) is held and clipped by it, and never widens the page from a card scrolled out of view.
+// wheel can still scroll), and it is a focus stop only while it scrolls (`tabIndex` set by the component). It draws no
+// line of its own: the root draws it, above everything in the row. The 4px padding keeps the cards clear of that line.
+// It is positioned, so the visually hidden text of an absent value (absolutely placed) is held and clipped by it, and
+// never widens the page from a card scrolled out of view. While it scrolls it is on a compositor layer of its own from
+// the start (a will-change hint): Chrome otherwise moves it to one when it takes the focus, and the cards in view are
+// drawn again with their rounded corners one anti-aliasing step off, a change on focus that is not the focus line
+// (measured by e2e/visual/page-info-focus.spec.ts).
 export const scrollerFlatClass = 'min-w-0';
 export const scrollerCardsClass =
-  'peer relative min-w-0 overflow-x-auto overflow-y-hidden p-1 [scrollbar-width:thin] @min-[40rem]:overflow-visible';
+  'peer relative min-w-0 overflow-x-auto overflow-y-hidden p-1 [outline:none] [will-change:scroll-position] [scrollbar-width:thin] ' +
+  '@min-[40rem]:overflow-visible @min-[40rem]:[will-change:auto]';
 
 // The list. Flat: one wrapping line of running text. Cards: one line as wide as its cards (so the scroller's observer
 // sees it grow), then a grid of equal columns from 40rem.
