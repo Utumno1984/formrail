@@ -2,8 +2,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { gotoStory } from './helpers/story';
 
 // #879: PageInfo, cases a library user meets that e2e/page-info.spec.ts does not cover: the arrow keys in a
-// right-to-left page, a `variant` changed at runtime in a narrow parent, the card borders in forced colours and the
-// shades under reduced motion.
+// right-to-left page, a `variant` changed at runtime in a narrow parent, the card borders in forced colours, the
+// shades under reduced motion and the focus of a region whose variant changes to `flat` while it has the focus.
 
 const CARDS = 'data-pageinfo--cards';
 const FLAT = 'data-pageinfo--flat';
@@ -121,5 +121,29 @@ test.describe('PageInfo: cases of a library user', () => {
     await expect.poll(durations).toEqual(['0s', '0s']);
     await region(page).evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
     await expectShades(page, true, false);
+  });
+
+  test('a region with the focus whose variant changes to flat keeps the focus until it leaves, then is a plain list', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await gotoStory(page, CARDS, 'itemCount:8');
+    await page.keyboard.press('Tab');
+    await expect(region(page)).toBeFocused();
+
+    await setArgs(page, CARDS, { variant: 'flat' });
+    await expect(root(page).locator('[data-rop-page-info-edge]')).toHaveCount(0);
+    // The flat row is on screen, and the focus did not fall to the body: it is still on the named region.
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+    await expect(region(page)).toBeFocused();
+    await expect(region(page)).toHaveAttribute('tabindex', '0');
+    // The arrow keys no longer scroll anything.
+    await page.keyboard.press('ArrowRight');
+    expect(await region(page).evaluate((el) => el.scrollLeft)).toBe(0);
+
+    // The focus leaves: no region and no focus stop are left behind.
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.getByRole('region')).toHaveCount(0);
+    await expect(root(page).locator('[tabindex]')).toHaveCount(0);
+    await page.keyboard.press('Tab');
+    expect(await root(page).evaluate((el) => el.contains(document.activeElement))).toBe(false);
   });
 });
