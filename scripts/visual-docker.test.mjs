@@ -52,6 +52,8 @@ describe('ci.yml: every Playwright job runs in the pinned image', () => {
   it('e2e-shard job uses the pinned image and does not run playwright install', () => {
     expect(jobs['e2e-shard']).toContain(`    container:\n      image: ${image}\n`);
     expect(jobs['e2e-shard']).not.toMatch(/playwright install|apt-get/);
+    // The job runs as root and the runner's HOME belongs to another user: Firefox refuses to start in it.
+    expect(jobs['e2e-shard']).toMatch(/- run: npm run test:e2e .*\n {8}env:\n(?: {10}.*\n)* {10}HOME: \/root\n/);
   });
 
   it('every job that runs Playwright uses the pinned image', () => {
@@ -75,6 +77,7 @@ describe('ci.yml: every Playwright job runs in the pinned image', () => {
     ['the digest changed in one job only', () => ci.replace(`image: ${image}`, `image: ${other}`), /line \d+: .* is not the pinned image/],
     ['an extra job with a different image', () => extraJob(`    container:\n      image: ${other}\n`), /is not the pinned image/],
     ['an extra job with a one-line container of another image', () => extraJob(`    container: ${other}\n`), /is not the pinned image/],
+    ['a browser job in a container of another image', () => extraJob(`    container:\n      image: ${other}\n`), /job extra starts a browser outside the pinned image/],
     ['an extra browser job without a container', () => extraJob(''), /job extra starts a browser outside the pinned image/],
     ['an extra job running playwright test outside the image', () => extraJob('', 'npx playwright test'), /job extra starts a browser/],
     ['an extra job with a container but no image line', () => extraJob('    container:\n      options: --ipc=host\n'), /job extra starts a browser/],
