@@ -13,7 +13,11 @@ interface DemoArgs extends Omit<PageInfoProps, 'items'> {
   itemCount: number;
   withIcons: boolean;
   containerWidth: number;
+  values: DemoValues;
 }
+
+/** Demo states of the values: as loaded, still loading (every value absent), or grown (larger numbers). */
+type DemoValues = 'loaded' | 'loading' | 'grown';
 
 // Neutral figures of a list page; the numbers are formatted in `locale`.
 const FIGURES: Omit<PageInfoItem, 'icon'>[] = [
@@ -26,17 +30,23 @@ const FIGURES: Omit<PageInfoItem, 'icon'>[] = [
   { id: 'owner', label: 'Owner', value: null },
   { id: 'approved', label: 'Approved', value: 98 },
 ];
+// The same figures, grown (a live count that went from 12 to 1,234): the row must not move.
+const GROWN: Record<string, number> = { open: 1234, overdue: 345, total: 14200.5, closed: 12345, average: 16.4, approved: 1098 };
 const ICONS = [internalIcons.info, internalIcons.warning, internalIcons.success, internalIcons.check];
 
-function demoItems(count: number, withIcons: boolean): PageInfoItem[] {
-  return FIGURES.slice(0, count).map((item, i) => (withIcons ? { ...item, icon: ICONS[i % ICONS.length] } : item));
+function demoItems(count: number, withIcons: boolean, values: DemoValues = 'loaded'): PageInfoItem[] {
+  return FIGURES.slice(0, count).map((figure, i) => {
+    const value = values === 'loading' ? null : values === 'grown' ? (GROWN[figure.id] ?? figure.value) : figure.value;
+    const item = { ...figure, value };
+    return withIcons ? { ...item, icon: ICONS[i % ICONS.length] } : item;
+  });
 }
 
 const meta: Meta<DemoArgs> = {
   title: 'Data/PageInfo',
   component: PageInfo as never,
   argTypes: {
-    // `items` is built by the demo from `itemCount` and `withIcons`.
+    // `items` is built by the demo from `itemCount`, `withIcons` and `values`.
     ...withoutControls('items', 'labels'),
     className: CLASS_NAME_ARG,
     variant: { control: 'radio', options: ['flat', 'cards'] },
@@ -48,11 +58,16 @@ const meta: Meta<DemoArgs> = {
       control: { type: 'range', min: 280, max: 1280, step: 1 },
       description: 'Width of the parent, in px (never wider than the window): the cards scroll sideways below 640px.',
     }),
+    values: storyControl({
+      control: 'radio',
+      options: ['loaded', 'loading', 'grown'],
+      description: 'Demo: the values as loaded, still loading (absent, shown as a dash) or grown; the row keeps its height.',
+    }),
   },
-  args: { variant: 'flat', label: 'Summary', locale: 'en-US', itemCount: 4, withIcons: false, containerWidth: 1280 },
-  render: ({ itemCount, withIcons, containerWidth, ...rest }) => (
+  args: { variant: 'flat', label: 'Summary', locale: 'en-US', itemCount: 4, withIcons: false, containerWidth: 1280, values: 'loaded' },
+  render: ({ itemCount, withIcons, containerWidth, values, ...rest }) => (
     <div data-testid="frame" style={{ width: containerWidth, maxWidth: '100%' }}>
-      <PageInfo {...rest} data-testid="page-info" items={demoItems(itemCount, withIcons)} />
+      <PageInfo {...rest} data-testid="page-info" items={demoItems(itemCount, withIcons, values)} />
     </div>
   ),
 };
@@ -106,7 +121,7 @@ export const Playground: Story = {
 export const Flat: Story = { tags: ['visual'], args: { withIcons: true } };
 
 /** Stat cards: below 640px of width they stay on one line and scroll sideways, with a shade on the clipped side. */
-export const Cards: Story = { tags: ['visual'], args: { variant: 'cards', withIcons: true } };
+export const Cards: Story = { tags: ['visual', 'visual-forced-colors'], args: { variant: 'cards', withIcons: true } };
 
 /** In a page layout: the info row under the title, above the filters and the body. */
 export const InPageLayout: Story = {

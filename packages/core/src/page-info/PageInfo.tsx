@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useMemo, useRef, useState, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
 import { CapIconSlot } from '../internal/CapIconSlot';
+import { FOCUS_RING_INSET } from '../internal/focus-ring';
 import { hasContent } from '../internal/react-nodes';
 import { getNumberFormat } from '../list-report/number-format';
 import { useOverflowEdges, type OverflowEdgesSink } from '../list-report/use-overflow-edges';
@@ -56,6 +57,10 @@ export const DEFAULT_LABELS = { list: 'Summary', empty: 'Not available' } as con
  * A row of key figures for the `info` slot of `PageLayout`: a list (`ul`) of label and value items, as a line of text
  * (`flat`) or as read-only stat cards (`cards`). Nothing is interactive. The values never take the size of a title nor
  * the primary colour. A changed value keeps its node; a changed `variant` keeps every node.
+ *
+ * When to use which: `flat` for a few short figures that support the title (a count, a total, a last update), read
+ * as one line of text; `cards` when the figures are what the user came to read, so each one gets its own small card
+ * and a larger value. Neither replaces filters or tabs: nothing in the row is interactive.
  *
  * The cards scroller is a named, focusable region only while it scrolls sideways: arrow keys and touch scroll it. In
  * the cards mode the root is a size container (`container-type: inline-size`): give a shrink-to-fit parent a width.
@@ -115,7 +120,8 @@ const PageInfoRow = /* @__PURE__ */ forwardRef<HTMLDivElement, PageInfoProps>(fu
         // A region that scrolls must be reachable from the keyboard: the arrow keys scroll it.
         tabIndex={region ? 0 : undefined}
         onKeyDown={onScrollerKeyDown}
-        className={cards ? styles.scrollerCardsClass : styles.scrollerFlatClass}
+        // The focus line is drawn 2px inside the scroller, in its 4px padding: clear of the cards and of the shades.
+        className={cards ? cn(styles.scrollerCardsClass, FOCUS_RING_INSET) : styles.scrollerFlatClass}
       >
         <ul aria-label={name} className={cards ? styles.listCardsClass : styles.listFlatClass}>
           {items.map((item, index) => {
