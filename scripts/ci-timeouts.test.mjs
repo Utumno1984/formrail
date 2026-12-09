@@ -162,6 +162,30 @@ describe("ci.yml required check names", () => {
     });
   }
 
+  // Every check name, by job key, including the matrix name of the shards (#1055): the `main` ruleset and the
+  // aggregate `e2e` match checks by these names, so a workflow change must leave the whole list as it is.
+  it("every job keeps its check name", () => {
+    expect(
+      Object.fromEntries(
+        Object.entries(jobs).map(([key, block]) => [key, /^ {4}name: (.+?)\s*$/m.exec(block)?.[1]]),
+      ),
+    ).toEqual({
+      lint: "lint",
+      typecheck: "typecheck",
+      build: "build",
+      "unit-test": "unit test",
+      changeset: "changeset",
+      bundle: "bundle",
+      "default-column": "default column",
+      "e2e-plan": "e2e plan",
+      "e2e-shard": "e2e (${{ matrix.shard }}/${{ needs.e2e-plan.outputs.total }})",
+      e2e: "e2e",
+      visual: "visual",
+      "deploy-pages": "deploy storybook",
+      site: "site smoke",
+    });
+  });
+
   it("the e2e job still requires the plan and every shard to be exactly success", () => {
     expect(jobs.e2e).toContain(
       'test "${{ needs.e2e-plan.result }}" = "success"',

@@ -3,9 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
   DOCKER_MISSING_MESSAGE,
   PLAYWRIGHT_IMAGE_DIGEST,
+  browserJobs,
   buildDockerArgs,
+  ciImageProblems,
   installedPlaywrightVersion,
   playwrightImage,
+  workflowJobs,
 } from './visual-docker.mjs';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -33,6 +36,73 @@ describe('image pin stays aligned', () => {
   });
   it('ci.yml visual job uses the same image', () => {
     expect(read('.github/workflows/ci.yml')).toContain(`image: ${playwrightImage(version)}`);
+  });
+});
+
+// Every job that starts a browser runs in the pinned image, with no `playwright install` and so no apt (#1055).
+describe('ci.yml: every Playwright job runs in the pinned image', () => {
+  const ci = read('.github/workflows/ci.yml');
+  const image = playwrightImage(installedPlaywrightVersion());
+  const jobs = workflowJobs(ci);
+  const other = image.replace(/[0-9a-f]$/, (c) => (c === '0' ? '1' : '0'));
+  // A job with its own container, appended at the end of the file.
+  const extraJob = (container, step = 'npm run test:e2e') =>
+    `${ci.trimEnd()}\n  extra:\n    runs-on: ubuntu-24.04\n${container}    steps:\n      - run: ${step}\n`;
+
+  it('e2e-shard job uses the pinned image and does not run playwright install', () => {
+    expect(jobs['e2e-shard']).toContain(`    container:\n      image: ${image}\n`);
+    expect(jobs['e2e-shard']).not.toMatch(/playwright install|apt-get/);
+  });
+
+  it('every job that runs Playwright uses the pinned image', () => {
+    // The versioned list: a job that starts browsers and is not detected here would escape the check.
+    expect(browserJobs(ci)).toEqual(['e2e-shard', 'visual', 'deploy-pages', 'site']);
+    for (const key of browserJobs(ci)) {
+      expect(jobs[key], key).toContain(`    container:\n      image: ${image}\n`);
+      expect(jobs[key], key).not.toMatch(/playwright install|apt-get/);
+    }
+    expect(ciImageProblems(ci, image)).toEqual([]);
+  });
+
+  it('all image lines of ci.yml equal playwrightImage(version)', () => {
+    const lines = ci.split('\n').filter((l) => /^\s*image:/.test(l));
+    expect(lines).toHaveLength(4);
+    for (const line of lines) expect(line.trim()).toBe(`image: ${image}`);
+  });
+
+  // Input -> verdict: each rule has at least one case that must fail and one that must pass.
+  it.each([
+    ['the digest changed in one job only', () => ci.replace(`image: ${image}`, `image: ${other}`), /line \d+: .* is not the pinned image/],
+    ['an extra job with a different image', () => extraJob(`    container:\n      image: ${other}\n`), /is not the pinned image/],
+    ['an extra job with a one-line container of another image', () => extraJob(`    container: ${other}\n`), /is not the pinned image/],
+    ['an extra browser job without a container', () => extraJob(''), /job extra starts a browser outside the pinned image/],
+    ['an extra job running playwright test outside the image', () => extraJob('', 'npx playwright test'), /job extra starts a browser/],
+    ['an extra job with a container but no image line', () => extraJob('    container:\n      options: --ipc=host\n'), /job extra starts a browser/],
+    ['a playwright install step back in a job', () => ci.replace('      - run: npm ci\n', '      - run: npm ci\n      - run: npx playwright install chromium\n'), /runs playwright install/],
+    ['the version tag changed in one job only', () => ci.replace(`image: ${image}`, `image: ${image.replace(/:v[\d.]+-/, ':v0.0.1-')}`), /is not the pinned image/],
+  ])('fails when %s', (_name, mutate, problem) => {
+    expect(ciImageProblems(mutate(), image).join('\n')).toMatch(problem);
+  });
+
+  it.each([
+    ['an extra job in the pinned image', () => extraJob(`    container:\n      image: ${image}\n`)],
+    ['an extra job that only lists the tests', () => extraJob('', 'npx playwright test --list')],
+    ['an extra job that only merges reports', () => extraJob('', 'npx playwright merge-reports ./blobs')],
+    ['a comment that mentions playwright install and another image', () => ci.replace('jobs:\n', `jobs:\n  # npx playwright install; image: ${other}\n`)],
+  ])('passes with %s', (_name, mutate) => {
+    const mutated = mutate();
+    expect(mutated).not.toBe(ci);
+    expect(ciImageProblems(mutated, image)).toEqual([]);
+  });
+
+  it('a commented browser step does not make a job a browser job', () => {
+    const mutated = ci.replace('jobs:\n  lint:\n', 'jobs:\n  lint:\n    # npm run test:e2e\n');
+    expect(mutated).not.toBe(ci);
+    expect(browserJobs(mutated)).not.toContain('lint');
+  });
+
+  it('refuses a file without a jobs: section', () => {
+    expect(() => workflowJobs('name: CI\n')).toThrow(/no jobs/);
   });
 });
 
