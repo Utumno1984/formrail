@@ -16,14 +16,17 @@ interface DemoArgs extends Omit<PageInfoProps, 'items'> {
   values: DemoValues;
 }
 
-/** Demo states of the values: as loaded, still loading (every value absent), or grown (larger numbers). */
-type DemoValues = 'loaded' | 'loading' | 'grown';
+/**
+ * Demo states of the values: as loaded, still loading (every value absent), grown (larger numbers), or long (a long
+ * number, a long amount in the currency format of `locale` and long labels).
+ */
+type DemoValues = 'loaded' | 'loading' | 'grown' | 'long';
 
-// Neutral figures of a list page; the numbers are formatted in `locale`.
+// Neutral figures of a list page; the numbers are formatted in `locale`, the amount is a string formatted by the app.
 const FIGURES: Omit<PageInfoItem, 'icon'>[] = [
   { id: 'open', label: 'Open', value: 12 },
   { id: 'overdue', label: 'Overdue', value: 3 },
-  { id: 'total', label: 'Total amount', value: 4200.5 },
+  { id: 'total', label: 'Total', value: '€ 4,200' },
   { id: 'updated', label: 'Last update', value: 'Today, 09:30' },
   { id: 'closed', label: 'Closed this month', value: 1234 },
   { id: 'average', label: 'Average age (days)', value: 6.4 },
@@ -31,13 +34,24 @@ const FIGURES: Omit<PageInfoItem, 'icon'>[] = [
   { id: 'approved', label: 'Approved', value: 98 },
 ];
 // The same figures, grown (a live count that went from 12 to 1,234): the row must not move.
-const GROWN: Record<string, number> = { open: 1234, overdue: 345, total: 14200.5, closed: 12345, average: 16.4, approved: 1098 };
+const GROWN: Record<string, PageInfoItem['value']> = { open: 1234, overdue: 345, total: '€ 14,200', closed: 12345, average: 16.4, approved: 1098 };
+// Long figures: a number that is long once formatted, an amount formatted by the app in `locale`, long labels. A value
+// never breaks inside a number (a card grows to it); a label wraps between words.
+const long = (locale: DemoArgs['locale']): Record<string, Partial<PageInfoItem>> => ({
+  open: { value: 1234567890123 },
+  total: {
+    label: 'Total amount, taxes included',
+    value: new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' }).format(1234567890.5),
+  },
+  updated: { label: 'Last update of the figures on this page' },
+});
 const ICONS = [internalIcons.info, internalIcons.warning, internalIcons.success, internalIcons.check];
 
-function demoItems(count: number, withIcons: boolean, values: DemoValues = 'loaded'): PageInfoItem[] {
+function demoItems(count: number, withIcons: boolean, values: DemoValues = 'loaded', locale?: DemoArgs['locale']): PageInfoItem[] {
+  const longFigures = values === 'long' ? long(locale) : {};
   return FIGURES.slice(0, count).map((figure, i) => {
     const value = values === 'loading' ? null : values === 'grown' ? (GROWN[figure.id] ?? figure.value) : figure.value;
-    const item = { ...figure, value };
+    const item = { ...figure, value, ...longFigures[figure.id] };
     return withIcons ? { ...item, icon: ICONS[i % ICONS.length] } : item;
   });
 }
@@ -60,14 +74,15 @@ const meta: Meta<DemoArgs> = {
     }),
     values: storyControl({
       control: 'radio',
-      options: ['loaded', 'loading', 'grown'],
-      description: 'Demo: the values as loaded, still loading (absent, shown as a dash) or grown; the row keeps its height.',
+      options: ['loaded', 'loading', 'grown', 'long'],
+      description:
+        'Demo: the values as loaded, still loading (absent, shown as a dash) or grown (the row keeps its height), or long (a long number and amount, long labels).',
     }),
   },
   args: { variant: 'flat', label: 'Summary', locale: 'en-US', itemCount: 4, withIcons: false, containerWidth: 1280, values: 'loaded' },
   render: ({ itemCount, withIcons, containerWidth, values, ...rest }) => (
     <div data-testid="frame" style={{ width: containerWidth, maxWidth: '100%' }}>
-      <PageInfo {...rest} data-testid="page-info" items={demoItems(itemCount, withIcons, values)} />
+      <PageInfo {...rest} data-testid="page-info" items={demoItems(itemCount, withIcons, values, rest.locale)} />
     </div>
   ),
 };
