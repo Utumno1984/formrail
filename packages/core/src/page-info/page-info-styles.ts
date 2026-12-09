@@ -4,9 +4,12 @@
 // The root positions the edge shades. In the cards mode it is also the size container the cards query: from 40rem of
 // its own width the cards wrap on a grid, below it they stay on one line and scroll sideways.
 // In the cards mode the root also draws the focus line of the scroller (principle 6): FOCUS_RING_INSET_OVER_CHILD of
-// internal/focus-ring.ts, joined in PageInfo.tsx, on the root's `::after`, above the cards, their icons and the shades.
+// internal/focus-ring.ts, joined in PageInfo.tsx, on the root's `::after`. That pseudo-element is always there, a box
+// over the root (the box of the scroller), the last of the row, so its line is painted above the cards, their icons and
+// the shades wherever the cards are scrolled; the focus only adds the line, never a box nor a layer. Forced colours
+// leave its colour as written (the system `Highlight`).
 export const rootClass = 'relative min-w-0 max-w-full font-rop-sans text-rop-body text-rop-text';
-export const rootCardsClass = '@container';
+export const rootCardsClass = '@container after:pointer-events-none after:absolute after:inset-0 after:forced-color-adjust-none';
 
 // The scroller. In the cards mode it scrolls sideways (with a thin native scrollbar, so a mouse with no sideways
 // wheel can still scroll), and it is a focus stop only while it scrolls (`tabIndex` set by the component). It draws no

@@ -5,6 +5,7 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PageLayout } from '../page-layout/PageLayout';
 import { DEFAULT_LABELS, PageInfo, type PageInfoItem } from './PageInfo';
+import { FOCUS_RING_INSET_OVER_CHILD } from '../internal/focus-ring';
 
 afterEach(cleanup);
 
@@ -285,16 +286,10 @@ describe('PageInfo: the cards scroller', () => {
     const { container, rerender } = render(<PageInfo items={ITEMS} variant="cards" />);
     const root = () => container.firstElementChild as HTMLElement;
     const classes = () => root().className.split(' ');
-    // A 2px line 2px inside the box of the root (which is the box of the scroller), in the focus colour once the
-    // scroller has the keyboard focus, in the system colour under forced colours, transparent until then.
-    for (const cls of [
-      'after:absolute',
-      'after:inset-0',
-      'after:[outline:2px_solid_transparent]',
-      'after:-outline-offset-2',
-      'has-[>[data-rop-focus-child]:focus-visible]:after:[outline-color:var(--color-rop-focus)]',
-      'forced-colors:has-[>[data-rop-focus-child]:focus-visible]:after:[outline-color:Highlight]',
-    ])
+    // The ring of the focus module for a marked child (a 2px line 2px inside the box of the root, which is the box of
+    // the scroller, in the focus colour while the scroller has the keyboard focus, in the system colour under forced
+    // colours), on a pseudo-element that is always a box over the root.
+    for (const cls of [...FOCUS_RING_INSET_OVER_CHILD.split(' '), 'after:absolute', 'after:inset-0', 'after:forced-color-adjust-none'])
       expect(classes()).toContain(cls);
     // The selector of the root reaches the scroller, and the scroller draws no line of its own.
     expect(root().querySelector(':scope > [data-rop-focus-child]')).toBe(scroller());
