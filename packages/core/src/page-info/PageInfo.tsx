@@ -141,7 +141,15 @@ const PageInfoRow = /* @__PURE__ */ forwardRef<HTMLDivElement, PageInfoProps>(fu
           if (event.target === event.currentTarget) setFocused(true);
         }}
         onBlur={(event) => {
-          if (event.target === event.currentTarget) setFocused(false);
+          // The window losing the focus (another app, the browser's own UI, a parent frame) blurs the scroller but
+          // leaves it the active element of its document, and the browser gives it the focus back with the window:
+          // the hold stays, or a region that stopped scrolling meanwhile would have dropped its `tabIndex` and the
+          // focus would come back to the body. Any other blur (Tab, a click, `blur()`, even with the window in the
+          // background) moves the active element away, and ends the hold.
+          if (event.target !== event.currentTarget) return;
+          const doc = event.currentTarget.ownerDocument;
+          if (!doc.hasFocus() && doc.activeElement === event.currentTarget) return;
+          setFocused(false);
         }}
         // Its focus line is drawn by the root (FOCUS_RING_INSET_OVER_CHILD), 2px inside this box, in its 4px padding:
         // clear of the cards and of the shades, and painted above them.

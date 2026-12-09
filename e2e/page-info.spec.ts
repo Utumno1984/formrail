@@ -756,3 +756,45 @@ test('PageInfo: a 640px row holds three 10rem cards per line, a 664px row four (
   expect(await perLine(663)).toEqual([3, 3, 2]);
   expect(await perLine(664)).toEqual([4, 4]);
 });
+
+test('PageInfo: a blur of the window keeps the focus hold; the region has the focus again when the window does', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await gotoStory(page, CARDS);
+  const parent = (px: number) => root(page).evaluate((el, w) => ((el.parentElement as HTMLElement).style.width = `${w}px`), px);
+  const state = () =>
+    root(page).evaluate((el) => {
+      const scroller = el.firstElementChild as HTMLElement;
+      return {
+        windowFocused: document.hasFocus(),
+        active: document.activeElement === scroller,
+        role: scroller.getAttribute('role'),
+        tabindex: scroller.getAttribute('tabindex'),
+      };
+    });
+  await parent(343);
+  await expect(region(page)).toHaveAttribute('tabindex', '0');
+  await page.keyboard.press('Tab');
+  await expect(region(page)).toBeFocused();
+  // The parent grows: the cards fit, the region keeps the focus.
+  await parent(1000);
+  await expectShades(page, false, false);
+  expect(await state()).toEqual({ windowFocused: true, active: true, role: 'region', tabindex: '0' });
+
+  // The window loses the focus, as when the user switches to another app: Playwright keeps every page focused, so the
+  // test turns that off and minimises the window. The browser blurs the region and leaves it the active element.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+  const { windowId } = await cdp.send('Browser.getWindowForTarget');
+  await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } });
+  await expect.poll(state).toEqual({ windowFocused: false, active: true, role: 'region', tabindex: '0' });
+
+  // The window gets the focus back: so does the region, not the body of the document.
+  await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  await expect.poll(state).toEqual({ windowFocused: true, active: true, role: 'region', tabindex: '0' });
+  await cdp.detach();
+
+  // The focus then leaves the region: it is a plain container again.
+  await region(page).evaluate((el) => (el as HTMLElement).blur());
+  await expect.poll(state).toEqual({ windowFocused: true, active: false, role: null, tabindex: null });
+});

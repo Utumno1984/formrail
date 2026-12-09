@@ -388,6 +388,62 @@ describe('PageInfo: the cards scroller', () => {
     expect(el).not.toHaveAttribute('tabindex');
   });
 
+  describe('a blur of the window does not end the focus hold', () => {
+    // A region that had the focus and then came to fit (its container grew past 40rem).
+    const heldRegion = () => {
+      render(
+        <>
+          <PageInfo items={ITEMS} variant="cards" />
+          <button type="button">After</button>
+        </>,
+      );
+      const el = scroller();
+      act(() => el.focus());
+      el.scrollLeft = 150;
+      fireEvent.scroll(el);
+      mock.layout.scrollWidth = 300;
+      el.scrollLeft = 0;
+      fireEvent.scroll(el);
+      expect(el).toHaveFocus();
+      return el;
+    };
+    const windowFocus = (focused: boolean) => vi.spyOn(document, 'hasFocus').mockReturnValue(focused);
+    afterEach(() => vi.restoreAllMocks());
+
+    it('the window loses the focus: the scroller, still the active element, stays a focusable region', () => {
+      const el = heldRegion();
+      windowFocus(false);
+      // The browser blurs the scroller and leaves it the active element of its document.
+      fireEvent.blur(el);
+      expect(document.activeElement).toBe(el);
+      expect(screen.getByRole('region', { name: 'Summary' })).toBe(el);
+      expect(el).toHaveAttribute('tabindex', '0');
+      // The window comes back, then the focus really leaves: the hold ends.
+      windowFocus(true);
+      fireEvent.focus(el);
+      act(() => screen.getByRole('button', { name: 'After' }).focus());
+      expect(screen.queryByRole('region')).toBeNull();
+      expect(el).not.toHaveAttribute('tabindex');
+    });
+
+    it('a blur that moves the active element away ends the hold, even with the window in the background', () => {
+      const el = heldRegion();
+      windowFocus(false);
+      act(() => el.blur());
+      expect(document.activeElement).not.toBe(el);
+      expect(screen.queryByRole('region')).toBeNull();
+      expect(el).not.toHaveAttribute('tabindex');
+    });
+
+    it('a blur while the window has the focus ends the hold', () => {
+      const el = heldRegion();
+      windowFocus(true);
+      fireEvent.blur(el);
+      expect(screen.queryByRole('region')).toBeNull();
+      expect(el).not.toHaveAttribute('tabindex');
+    });
+  });
+
   it('a focus that enters a child of the scroller does not hold the region', () => {
     mock.layout.scrollWidth = 300;
     render(<PageInfo items={[{ id: 'a', label: 'Link', value: <a href="#x">Open</a> }]} variant="cards" />);
