@@ -1141,7 +1141,11 @@ describe('one report, bounded waits and a push at every stage (#971)', () => {
       try {
         for (const dir of dirs) {
           mkdirSync(join(dir, 'scripts'));
-          writeFileSync(join(dir, 'scripts', 'heavy.sh'), '#!/usr/bin/env bash\nsleep 60\n:\n', { mode: 0o755 });
+          // The fake step waits with a bash builtin on a FIFO opened read-write (it never blocks on open and never
+          // receives data): no child process, so there is no fork window in which a second row carries the same
+          // command line and working directory.
+          spawnSync('mkfifo', [join(dir, 'wait.fifo')]);
+          writeFileSync(join(dir, 'scripts', 'heavy.sh'), '#!/usr/bin/env bash\nread -t 60 <> wait.fifo\n:\n', { mode: 0o755 });
           children.push(spawn('scripts/heavy.sh', typed, { cwd: dir, detached: true, stdio: 'ignore' }));
         }
         const cmdline = (pid) => {
