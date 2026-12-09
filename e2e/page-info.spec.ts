@@ -494,6 +494,23 @@ for (const { name, reset } of boxSizings) {
   });
 }
 
+test('PageInfo: the cards are 10rem wide from a 640px row (a 40rem container inside its 4px padding), 9rem 1px below it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await gotoStory(page, CARDS, 'itemCount:8');
+  const widths = async (row: number) => {
+    await root(page).evaluate((el, px) => ((el.parentElement as HTMLElement).style.width = `${px}px`), row);
+    expect(await root(page).evaluate((el) => el.getBoundingClientRect().width)).toBe(row);
+    return root(page).locator('li').evaluateAll((lis) => lis.map((li) => li.getBoundingClientRect().width));
+  };
+  // At the threshold the cards wrap, and the width of every card follows the same threshold as the wrapping.
+  const wide = await widths(640);
+  await expect(page.getByRole('region')).toHaveCount(0);
+  for (const [i, width] of wide.entries()) expect(Math.abs(width - 160), `card ${i} at 640px`).toBeLessThanOrEqual(0.5);
+  const narrow = await widths(639);
+  await expect(region(page)).toBeVisible();
+  for (const [i, width] of narrow.entries()) expect(Math.abs(width - 144), `card ${i} at 639px`).toBeLessThanOrEqual(0.5);
+});
+
 test.describe('PageInfo: a focused region that stops scrolling keeps the focus', () => {
   test('the parent grows from 343 to 1000px while the region has the focus: the focus stays in the row, then leaves it', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
