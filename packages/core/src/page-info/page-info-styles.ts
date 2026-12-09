@@ -8,10 +8,11 @@ export const rootCardsClass = '@container';
 
 // The scroller. In the cards mode it scrolls sideways (with a thin native scrollbar, so a mouse with no sideways
 // wheel can still scroll), and it is a focus stop only while it scrolls (`tabIndex` set by the component). The 4px
-// padding keeps the cards clear of its inside focus line.
+// padding keeps the cards clear of its inside focus line. It is positioned, so the visually hidden text of an absent
+// value (absolutely placed) is held and clipped by it, and never widens the page from a card scrolled out of view.
 export const scrollerFlatClass = 'min-w-0';
 export const scrollerCardsClass =
-  'peer min-w-0 overflow-x-auto overflow-y-hidden p-1 [scrollbar-width:thin] @min-[40rem]:overflow-visible';
+  'peer relative min-w-0 overflow-x-auto overflow-y-hidden p-1 [scrollbar-width:thin] @min-[40rem]:overflow-visible';
 
 // The list. Flat: one wrapping line of running text. Cards: one line as wide as its cards (so the scroller's observer
 // sees it grow), then a grid of equal columns from 40rem.

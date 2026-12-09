@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FOCUS_RING_INSET } from '../internal/focus-ring';
 import { PageLayout } from '../page-layout/PageLayout';
 import { DEFAULT_LABELS, PageInfo, type PageInfoItem } from './PageInfo';
 
@@ -281,6 +282,14 @@ describe('PageInfo: the cards scroller', () => {
     expect(el).not.toHaveAttribute('data-rop-overflow-end');
   });
 
+  it('draws the inside focus line of the system on the cards scroller only (principle 6)', () => {
+    const { rerender } = render(<PageInfo items={ITEMS} variant="cards" />);
+    const classes = () => scroller().className.split(' ');
+    for (const cls of FOCUS_RING_INSET.split(' ')) expect(classes()).toContain(cls);
+    rerender(<PageInfo items={ITEMS} />);
+    expect(scroller().className).not.toMatch(/outline/);
+  });
+
   it('does not take the arrow keys while it does not scroll', () => {
     mock.layout.scrollWidth = 300;
     render(<PageInfo items={ITEMS} variant="cards" />);
@@ -292,13 +301,35 @@ describe('PageInfo: the cards scroller', () => {
     render(<PageInfo items={ITEMS} variant="cards" />);
     expect(screen.queryByRole('region')).toBeNull();
     expect(scroller()).not.toHaveAttribute('tabindex');
+    // A name on a plain container is not allowed (no role to carry it): the name stays on the list only.
+    expect(scroller()).not.toHaveAttribute('aria-label');
     expect(scroller()).not.toHaveAttribute('data-rop-overflow-end');
+  });
+
+  it('stops being a region when the cards come to fit (a wider container), and becomes one again', () => {
+    render(<PageInfo items={ITEMS} variant="cards" />);
+    const el = scroller();
+    expect(screen.getByRole('region', { name: 'Summary' })).toBe(el);
+    // The engine measures on a scroll that moves: scrolled first, then the content fits and the scroll is back at 0.
+    el.scrollLeft = 150;
+    fireEvent.scroll(el);
+    mock.layout.scrollWidth = 300;
+    el.scrollLeft = 0;
+    fireEvent.scroll(el);
+    expect(screen.queryByRole('region')).toBeNull();
+    expect(el).not.toHaveAttribute('tabindex');
+    expect(el).not.toHaveAttribute('aria-label');
+    mock.layout.scrollWidth = 600;
+    el.scrollLeft = 100;
+    fireEvent.scroll(el);
+    expect(screen.getByRole('region', { name: 'Summary' })).toBe(el);
   });
 
   it('is never a region in the flat mode, even when the content is measured wider', () => {
     render(<PageInfo items={ITEMS} />);
     expect(screen.queryByRole('region')).toBeNull();
     expect(scroller()).not.toHaveAttribute('tabindex');
+    expect(scroller()).not.toHaveAttribute('aria-label');
   });
 
   it('removes its scroll listener on unmount', () => {

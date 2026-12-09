@@ -189,17 +189,32 @@ test.describe('PageInfo: the cards scroller (principles 3 and 6)', () => {
     await gotoStory(page, CARDS);
     const scroller = region(page);
     const box = (await scroller.boundingBox())!;
+    // A finger put on the cards and moved towards the inline start (CDP touch events: the browser scrolls natively).
+    const point = { x: box.x + box.width * 0.8, y: box.y + box.height / 2, id: 1 };
     const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Input.synthesizeScrollGesture', {
-      x: Math.round(box.x + box.width * 0.8),
-      y: Math.round(box.y + box.height / 2),
-      xDistance: -Math.round(box.width * 0.6),
-      yDistance: 0,
-      gestureSourceType: 'touch',
-      speed: 800,
-    });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    for (const dx of [20, 60, 120, 180]) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...point, x: point.x - dx }] });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await expect.poll(async () => (await scrollState(scroller)).left).toBeGreaterThan(0);
-    await expectShades(page, true, true);
+    // A swipe may fling on: wait until the scroll has rested for five frames, then the end shade follows where it stopped.
+    await scroller.evaluate(
+      (el) =>
+        new Promise<void>((resolve) => {
+          let last = -1;
+          let still = 0;
+          const tick = () => {
+            still = el.scrollLeft === last ? still + 1 : 0;
+            last = el.scrollLeft;
+            if (still >= 5) resolve();
+            else requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    const { left, max } = await scrollState(scroller);
+    await expectShades(page, true, left < max);
     // The page itself never scrolls sideways.
     expect(await page.evaluate(() => window.scrollX)).toBe(0);
     await cdp.detach();
