@@ -448,27 +448,51 @@ test.describe('PageInfo: in a page layout, the row lines up with the title and t
   }
 });
 
-test('PageInfo: from 640px, eight cards wrap onto more rows inside the row, and the page does not scroll sideways', async ({ page }) => {
-  await page.setViewportSize({ width: 768, height: 800 });
-  await gotoStory(page, CARDS, 'itemCount:8');
-  await expect(page.getByRole('region')).toHaveCount(0);
-  const cards = await root(page).evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    return [...el.querySelectorAll('li')].map((li) => {
-      const b = li.getBoundingClientRect();
-      return { top: Math.round(b.top), left: b.left - r.left, right: r.right - b.right };
+// The library ships no CSS reset: a page may keep the initial box sizing (the content box, as the Storybook preview
+// does) or set the usual border-box reset on every element. A card's outer width is the same on both pages.
+const boxSizings = [
+  { name: 'a page with no reset', reset: null },
+  { name: 'a page with the border-box reset', reset: '*, ::before, ::after { box-sizing: border-box; }' },
+] as const;
+
+for (const { name, reset } of boxSizings) {
+  test(`PageInfo: from 640px, eight cards wrap onto more rows inside the row, and the page does not scroll sideways (${name})`, async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 800 });
+    await gotoStory(page, CARDS, 'itemCount:8');
+    if (reset) {
+      await page.addStyleTag({ content: reset });
+      expect(await root(page).evaluate((el) => getComputedStyle(el).boxSizing)).toBe('border-box');
+    }
+    await expect(page.getByRole('region')).toHaveCount(0);
+    const cards = await root(page).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return [...el.querySelectorAll('li')].map((li) => {
+        const b = li.getBoundingClientRect();
+        return { top: Math.round(b.top), left: b.left - r.left, right: r.right - b.right, width: b.width };
+      });
     });
+    expect(cards).toHaveLength(8);
+    expect(new Set(cards.map((card) => card.top)).size).toBeGreaterThan(1);
+    // Every card is 10rem wide outside, and four of them fit a row of 736px, whatever the box sizing of the page.
+    for (const [i, card] of cards.entries()) expect(Math.abs(card.width - 160), `card ${i}`).toBeLessThanOrEqual(0.5);
+    expect(cards.filter((card) => card.top === cards[0]!.top)).toHaveLength(4);
+    for (const card of cards) {
+      expect(card.left).toBeGreaterThanOrEqual(-0.5);
+      expect(card.right).toBeGreaterThanOrEqual(-0.5);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   });
-  expect(cards).toHaveLength(8);
-  expect(new Set(cards.map((card) => card.top)).size).toBeGreaterThan(1);
-  // Four 10rem cards fit a row of 736px, whatever the box sizing of the page.
-  expect(cards.filter((card) => card.top === cards[0]!.top)).toHaveLength(4);
-  for (const card of cards) {
-    expect(card.left).toBeGreaterThanOrEqual(-0.5);
-    expect(card.right).toBeGreaterThanOrEqual(-0.5);
-  }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
-});
+
+  test(`PageInfo: at 375px the scrolling cards are 9rem wide outside (${name})`, async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 700 });
+    await gotoStory(page, CARDS);
+    if (reset) await page.addStyleTag({ content: reset });
+    await expect(region(page)).toBeVisible();
+    const widths = await root(page).locator('li').evaluateAll((lis) => lis.map((li) => li.getBoundingClientRect().width));
+    expect(widths.length).toBeGreaterThan(1);
+    for (const [i, width] of widths.entries()) expect(Math.abs(width - 144), `card ${i}`).toBeLessThanOrEqual(0.5);
+  });
+}
 
 test.describe('PageInfo: a focused region that stops scrolling keeps the focus', () => {
   test('the parent grows from 343 to 1000px while the region has the focus: the focus stays in the row, then leaves it', async ({ page }) => {

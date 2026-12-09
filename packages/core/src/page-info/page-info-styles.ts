@@ -37,15 +37,18 @@ export const scrollerCardsClass =
 export const listFlatClass = 'm-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 [overflow-x:clip]';
 export const listCardsClass = 'm-0 flex w-max min-w-full list-none gap-2 p-0 @min-[39.5rem]:w-auto @min-[39.5rem]:flex-wrap';
 
-// An item. Flat: label and value side by side. Cards: a stable width (9rem below 40rem, 10rem from it: a value that
-// changes within it never moves the other cards), the label line above the value. The width is the card's outer width
-// whatever the box sizing of the page (the library ships no reset), so four cards fit a 40rem row. A card is never
-// narrower than its value (min-content: the value is on one line), so a long amount widens its card instead of
+// An item. Flat: label and value side by side. Cards: a stable outer width (9rem below 40rem, 10rem from it: a value
+// that changes within it never moves the other cards), the label line above the value. The width never depends on the
+// page's box sizing: the library ships no reset and declares none (a page's own unlayered reset would override it
+// anyway), so the card has no width of its own. It is as wide as its content (min-content, the padding and the border
+// added whatever the box sizing), and its content is at least as wide as the value line, which has no padding nor
+// border: the outer width less the 0.75rem padding and the 1px border on each side. So four cards fit a 40rem row. A
+// card is never narrower than its value (the value is on one line), so a long amount widens its card instead of
 // breaking inside the number; the label wraps between words to the width of the card.
 export const itemFlatClass = 'relative flex min-w-0 items-start gap-1';
 export const itemCardsClass =
-  'box-border flex w-36 min-w-min shrink-0 flex-wrap content-start items-start gap-x-1.5 rounded-rop-md border border-solid ' +
-  'border-rop-border-subtle bg-rop-surface px-3 py-2 text-rop-caption text-rop-text-muted @min-[39.5rem]:w-40';
+  'flex w-min shrink-0 flex-wrap content-start items-start gap-x-1.5 rounded-rop-md border border-solid ' +
+  'border-rop-border-subtle bg-rop-surface px-3 py-2 text-rop-caption text-rop-text-muted';
 
 // The separator before every flat item but the first, drawn in the gap before the item (as wide as the gap, the dot in
 // its middle). On an item that starts a line it falls outside the list and is clipped: a line never starts with a dot.
@@ -66,7 +69,9 @@ export const labelCardsClass = 'min-w-0 flex-1 [overflow-wrap:anywhere]';
 // longest word (it never shrinks below it) and wraps only at a space; in a card it stays on one line, and the card
 // grows to it.
 export const valueFlatClass = 'font-semibold tabular-nums';
-export const valueCardsClass = 'basis-full whitespace-nowrap font-semibold tabular-nums text-rop-title-sm text-rop-text';
+export const valueCardsClass =
+  'min-w-[calc(9rem_-_1.5rem_-_2px)] basis-full whitespace-nowrap font-semibold tabular-nums text-rop-title-sm ' +
+  'text-rop-text @min-[39.5rem]:min-w-[calc(10rem_-_1.5rem_-_2px)]';
 
 // The edge shades of the cards scroller: a 12px fade on each clipped side, shown only while the scroller has the
 // attribute of that edge (written by `useOverflowEdges`). Each hangs on the edge of the scroller (4px inside the root),
