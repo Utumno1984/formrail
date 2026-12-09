@@ -28,7 +28,7 @@ import {
   normalizeValue,
   stepFrom,
 } from './number-parse';
-import { FOCUS_RING_OUTSET } from '../internal/focus-ring';
+import { FOCUS_RING_INSET, FOCUS_RING_INVALID } from '../internal/focus-ring';
 
 export type NumberInputSize = 'sm' | 'md';
 
@@ -91,10 +91,11 @@ export interface NumberInputProps extends Omit<
 
 // Same box as Input (32px / 36px), with the end padding reserving the two 24px stepper buttons. Width cap: the
 // container's stretch size, so the border box (and the steppers inside it) stays inside it (see TEXT_CONTROL_BOX, #909).
+// Keyboard focus as on Input (#1047): a 2px line on the border, inside the box, in the error colour when invalid.
 const INPUT = /* @__PURE__ */ (() =>
   'block max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
   'min-w-0 rounded-rop-md border border-rop-border bg-rop-surface ps-3 pe-[3.75rem] font-rop-sans text-rop-control-responsive text-rop-text ' +
-  'placeholder:text-rop-text-muted ' + FOCUS_RING_OUTSET + ' ' +
+  'placeholder:text-rop-text-muted ' + FOCUS_RING_INSET + ' ' + FOCUS_RING_INVALID + ' ' +
   'read-only:bg-rop-readonly-surface read-only:not-disabled:border-dashed disabled:cursor-not-allowed disabled:opacity-50')();
 const SIZE_CLASS: Record<NumberInputSize, string> = {
   sm: 'py-[5px]',
@@ -102,7 +103,9 @@ const SIZE_CLASS: Record<NumberInputSize, string> = {
 };
 // A stretched flex item like the Input; the steppers sit inside the input's border, at the end.
 const ROOT = 'relative flex min-w-0 max-w-full flex-col';
-const STEPPERS = 'absolute inset-y-px end-px flex';
+// 3px in from the top, bottom and end of the box (#1047): the focus line covers its outer 2px (the 1px border and
+// 1px inside it), and the steppers keep 1px of room from that line. Each is 24px wide and 30px (md) or 26px (sm) tall.
+const STEPPERS = 'absolute inset-y-[3px] end-[3px] flex';
 const STEPPER =
   'm-0 inline-flex w-6 cursor-pointer items-center justify-center rounded-rop-sm border-0 bg-transparent p-0 text-rop-text-muted ' +
   'not-disabled:rop-hover:text-rop-text disabled:pointer-events-none disabled:opacity-50';

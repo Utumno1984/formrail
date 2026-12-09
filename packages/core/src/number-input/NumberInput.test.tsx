@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Field, type FieldStateProps } from '../field/Field';
+import { FOCUS_RING_INSET, FOCUS_RING_INVALID, FOCUS_RING_OUTSET } from '../internal/focus-ring';
 import { NumberInput, type NumberInputProps } from './NumberInput';
 
 afterEach(cleanup);
@@ -718,6 +719,30 @@ describe('NumberInput: the wheel, refs, classes and leaks', () => {
     expect(ref.current).toBe(spin());
     expect(spin()).toHaveClass('py-4');
     expect(spin()).not.toHaveClass('py-[5px]');
+  });
+
+  it('inset and invalid focus constants: the line is drawn on the border, red when invalid; a consumer className still wins (#1047)', () => {
+    render(
+      <Field label="Quantity" error="Too many.">
+        <NumberInput />
+      </Field>,
+    );
+    render(<NumberInput aria-label="Price" />);
+    render(<NumberInput aria-label="Code" className="focus-visible:-outline-offset-4" />);
+    const parts = [...FOCUS_RING_INSET.split(' '), ...FOCUS_RING_INVALID.split(' ')];
+    const controls = [spin('Quantity'), spin('Price')];
+    expect(controls[0]).toHaveAttribute('aria-invalid', 'true');
+    for (const control of controls) {
+      for (const part of parts) expect(control, part).toHaveClass(part);
+      expect(control).not.toHaveClass('focus-visible:outline-offset-2');
+    }
+    // The outside ring is gone, and a consumer class still comes last (tailwind-merge drops the replaced offset).
+    const custom = spin('Code');
+    for (const part of parts.filter((p) => !p.includes('offset'))) expect(custom, part).toHaveClass(part);
+    expect(custom.className.split(' ').filter((c) => c.includes('outline-offset'))).toEqual(['focus-visible:-outline-offset-4']);
+    for (const control of [...controls, custom]) {
+      for (const part of FOCUS_RING_OUTSET.split(' ').filter((p) => p.includes('offset'))) expect(control).not.toHaveClass(part);
+    }
   });
 
   it('no leak of non-DOM props; min/max/step are not attributes of the text input', () => {

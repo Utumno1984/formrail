@@ -73,7 +73,6 @@ const OUTSET_BASELINE = [
   'internal/multi-select-styles.ts',
   'list-report/list-report-filter-bar-styles.ts',
   'list-report/list-report-table-styles.ts',
-  'number-input/NumberInput.tsx', // until #1047
   'object-page/object-page-styles.ts',
   'radio-group/RadioGroup.tsx',
   'select/Select.tsx',
