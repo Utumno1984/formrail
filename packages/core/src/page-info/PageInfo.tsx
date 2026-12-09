@@ -39,7 +39,10 @@ export interface PageInfoProps extends Omit<HTMLAttributes<HTMLDivElement>, 'chi
    * @default 'flat'
    */
   variant?: PageInfoVariant;
-  /** Accessible name of the list. Defaults to `labels.list`. */
+  /**
+   * Accessible name of the list.
+   * @default `labels.list`
+   */
   label?: string;
   /** Texts for localization. */
   labels?: PageInfoLabels;
@@ -65,8 +68,11 @@ export const DEFAULT_LABELS = { list: 'Summary', empty: 'Not available' } as con
  * The cards scroller is a named, focusable region only while it scrolls sideways: arrow keys and touch scroll it. In
  * the cards mode the root is a size container (`container-type: inline-size`): give a shrink-to-fit parent a width.
  */
-export const PageInfo = /* @__PURE__ */ forwardRef<HTMLDivElement, PageInfoProps>(function PageInfo(props, ref) {
-  return !props.items || props.items.length === 0 ? null : <PageInfoRow {...props} ref={ref} />;
+export const PageInfo = /* @__PURE__ */ forwardRef<HTMLDivElement, PageInfoProps>(function PageInfo(
+  { variant = 'flat', ...props },
+  ref,
+) {
+  return !props.items || props.items.length === 0 ? null : <PageInfoRow {...props} variant={variant} ref={ref} />;
 });
 
 const PageInfoRow = /* @__PURE__ */ forwardRef<HTMLDivElement, PageInfoProps>(function PageInfoRow(
