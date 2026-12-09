@@ -291,14 +291,16 @@ describe('PageInfo: the cards scroller', () => {
     const { container, rerender } = render(<PageInfo items={ITEMS} variant="cards" />);
     const root = () => container.firstElementChild as HTMLElement;
     const classes = () => root().className.split(' ');
-    // The ring of the focus module for a marked child (a 2px line 2px inside the box of the root, which is the box of
-    // the scroller, in the focus colour while the scroller has the keyboard focus, in the system colour under forced
-    // colours), on a pseudo-element that is always a box over the root.
+    // The ring of the focus module for a marked child (a 2px line 2px inside the box of the root, in the focus colour
+    // while the scroller has the keyboard focus, in the system colour under forced colours), on a pseudo-element that
+    // is always a box over the root.
     for (const cls of [...FOCUS_RING_INSET_OVER_CHILD.split(' '), 'after:absolute', 'after:inset-0', 'supports-[forced-color-adjust:none]:after:forced-color-adjust-none'])
       expect(classes()).toContain(cls);
-    // The 4px clearance between that line and the cards: while the cards scroll, and while a region keeps the focus
-    // past 40rem; none from 40rem otherwise (the cards line up with the page).
-    for (const cls of ['p-1', '@min-[40rem]:p-0', '@min-[40rem]:focus:p-1']) expect(scroller().className.split(' ')).toContain(cls);
+    // The line is in the root's 4px padding, around the scroller, which clips the cards at its own edge. From 40rem
+    // (no region) the scroller fills that padding, so the cards line up with the page, except while it keeps the focus.
+    expect(classes()).toContain('p-1');
+    for (const cls of ['@min-[39.5rem]:-m-1', '@min-[39.5rem]:focus:m-0']) expect(scroller().className.split(' ')).toContain(cls);
+    expect(scroller().className.split(' ')).not.toContain('p-1');
     // The selector of the root reaches the scroller, and the scroller draws no line of its own.
     expect(root().querySelector(':scope > [data-rop-focus-child]')).toBe(scroller());
     expect(scroller().className.split(' ')).toContain('[outline:none]');
@@ -370,6 +372,20 @@ describe('PageInfo: the cards scroller', () => {
     expect(screen.queryByRole('region')).toBeNull();
     expect(el).not.toHaveAttribute('tabindex');
     expect(el).not.toHaveAttribute('aria-label');
+  });
+
+  it('keeps the focus when the variant changes to flat while the region has it, until the focus leaves', () => {
+    const { rerender } = render(<PageInfo items={ITEMS} variant="cards" />);
+    const el = scroller();
+    act(() => el.focus());
+    rerender(<PageInfo items={ITEMS} variant="flat" />);
+    expect(el).toHaveFocus();
+    expect(screen.getByRole('region', { name: 'Summary' })).toBe(el);
+    // Flat text does not scroll: the arrow keys are left to the page.
+    expect(fireEvent.keyDown(el, { key: 'ArrowRight' })).toBe(true);
+    act(() => el.blur());
+    expect(screen.queryByRole('region')).toBeNull();
+    expect(el).not.toHaveAttribute('tabindex');
   });
 
   it('a focus that enters a child of the scroller does not hold the region', () => {

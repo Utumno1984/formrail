@@ -2,21 +2,24 @@
 // comments included, so no utility word is written in a comment). Logical properties only: the row mirrors in RTL.
 
 // The root positions the edge shades. In the cards mode it is also the size container the cards query: from 40rem of
-// its own width the cards wrap onto more rows, below it they stay on one line and scroll sideways.
+// its own width (39.5rem of its content box, inside its 4px padding) the cards wrap onto more rows, below it they stay
+// on one line and scroll sideways.
 // In the cards mode the root also draws the focus line of the scroller (principle 6): FOCUS_RING_INSET_OVER_CHILD of
 // internal/focus-ring.ts, joined in PageInfo.tsx, on the root's `::after`. That pseudo-element is always there, a box
-// over the root (the box of the scroller), the last of the row, so its line is painted above the cards, their icons and
-// the shades wherever the cards are scrolled; the focus only adds the line, never a box nor a layer. Forced colours
-// leave its colour as written (the system `Highlight`).
+// over the root, the last of the row; the focus only adds the line, never a box nor a layer. The line is 2px inside the
+// root, in its 4px padding, around the scroller: the scroller clips the cards at its own edge, 2px inside the line, so
+// a card, its text or a shade never passes under the line at any scroll position. Forced colours leave its colour as
+// written (the system `Highlight`).
 export const rootClass = 'relative min-w-0 max-w-full font-rop-sans text-rop-body text-rop-text';
-export const rootCardsClass = '@container after:pointer-events-none after:absolute after:inset-0 supports-[forced-color-adjust:none]:after:forced-color-adjust-none';
+export const rootCardsClass =
+  '@container p-1 after:pointer-events-none after:absolute after:inset-0 supports-[forced-color-adjust:none]:after:forced-color-adjust-none';
 
 // The scroller. In the cards mode it scrolls sideways (with a thin native scrollbar, so a mouse with no sideways
 // wheel can still scroll), and it is a focus stop only while it scrolls (`tabIndex` set by the component). It draws no
-// line of its own: the root draws it, above everything in the row. While the cards scroll (below 40rem) a 4px padding
-// keeps them clear of that line: the box of the region lines up with the title and the filters of a page, the cards sit
-// 4px inside it. From 40rem there is no region and no padding: the card edges line up with the title and the filters.
-// A region that keeps the focus past 40rem (it had the focus when its container grew) keeps the padding until it loses
+// line of its own: the root draws it, around it. While the cards scroll (below 40rem) the scroller sits in the root's
+// 4px padding: the row lines up with the title and the filters of a page, the cards sit 4px inside it. From 40rem there
+// is no region: a negative margin as wide as that padding puts the card edges on the title and the filters. A region
+// that keeps the focus past 40rem (it had the focus when its container grew) stays inside the padding until it loses
 // the focus, so its line never falls on the cards.
 // It is positioned, so the visually hidden text of an absent value (absolutely placed) is held and clipped by it, and
 // never widens the page from a card scrolled out of view. While it scrolls it is on a compositor layer of its own from
@@ -25,23 +28,24 @@ export const rootCardsClass = '@container after:pointer-events-none after:absolu
 // (measured by e2e/visual/page-info-focus.spec.ts).
 export const scrollerFlatClass = 'min-w-0';
 export const scrollerCardsClass =
-  'peer relative min-w-0 overflow-x-auto overflow-y-hidden p-1 [outline:none] [will-change:scroll-position] [scrollbar-width:thin] ' +
-  '@min-[40rem]:overflow-visible @min-[40rem]:p-0 @min-[40rem]:[will-change:auto] @min-[40rem]:focus:p-1';
+  'peer relative min-w-0 overflow-x-auto overflow-y-hidden [outline:none] [will-change:scroll-position] [scrollbar-width:thin] ' +
+  '@min-[39.5rem]:-m-1 @min-[39.5rem]:overflow-visible @min-[39.5rem]:[will-change:auto] @min-[39.5rem]:focus:m-0';
 
 // The list. Flat: one wrapping line of running text; it clips sideways (only sideways), so the separator of an item
 // that starts a line, drawn in the gap before it, is cut off. Cards: one line as wide as its cards (so the scroller's
 // observer sees it grow), then from 40rem the cards wrap onto more rows.
 export const listFlatClass = 'm-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 [overflow-x:clip]';
-export const listCardsClass = 'm-0 flex w-max min-w-full list-none gap-2 p-0 @min-[40rem]:w-auto @min-[40rem]:flex-wrap';
+export const listCardsClass = 'm-0 flex w-max min-w-full list-none gap-2 p-0 @min-[39.5rem]:w-auto @min-[39.5rem]:flex-wrap';
 
 // An item. Flat: label and value side by side. Cards: a stable width (9rem below 40rem, 10rem from it: a value that
-// changes within it never moves the other cards), the label line above the value. A card is never narrower than its
-// value (min-content: the value is on one line), so a long amount widens its card instead of breaking inside the
-// number; the label wraps between words to the width of the card.
+// changes within it never moves the other cards), the label line above the value. The width is the card's outer width
+// whatever the box sizing of the page (the library ships no reset), so four cards fit a 40rem row. A card is never
+// narrower than its value (min-content: the value is on one line), so a long amount widens its card instead of
+// breaking inside the number; the label wraps between words to the width of the card.
 export const itemFlatClass = 'relative flex min-w-0 items-start gap-1';
 export const itemCardsClass =
-  'flex w-36 min-w-min shrink-0 flex-wrap content-start items-start gap-x-1.5 rounded-rop-md border border-solid ' +
-  'border-rop-border-subtle bg-rop-surface px-3 py-2 text-rop-caption text-rop-text-muted @min-[40rem]:w-40';
+  'box-border flex w-36 min-w-min shrink-0 flex-wrap content-start items-start gap-x-1.5 rounded-rop-md border border-solid ' +
+  'border-rop-border-subtle bg-rop-surface px-3 py-2 text-rop-caption text-rop-text-muted @min-[39.5rem]:w-40';
 
 // The separator before every flat item but the first, drawn in the gap before the item (as wide as the gap, the dot in
 // its middle). On an item that starts a line it falls outside the list and is clipped: a line never starts with a dot.
@@ -65,7 +69,8 @@ export const valueFlatClass = 'font-semibold tabular-nums';
 export const valueCardsClass = 'basis-full whitespace-nowrap font-semibold tabular-nums text-rop-title-sm text-rop-text';
 
 // The edge shades of the cards scroller: a 12px fade on each clipped side, shown only while the scroller has the
-// attribute of that edge (written by `useOverflowEdges`). Each hangs 4px inside the scroller, clear of its focus line.
+// attribute of that edge (written by `useOverflowEdges`). Each hangs on the edge of the scroller (4px inside the root),
+// clear of the focus line.
 // The gradient is symmetric and half of it is clipped, so the same literal is right in both directions. Its colour is
 // the text colour at 24%, written in the gradient itself (no custom property of the component): without `color-mix()`
 // that gradient is dropped and the `@supports not` one, the text colour under a 24% opacity, draws the same shade.

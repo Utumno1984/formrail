@@ -91,11 +91,11 @@ const PageInfoRow = /* @__PURE__ */ forwardRef<HTMLDivElement, PageInfoProps>(fu
   const sinkRef = useRef<OverflowEdgesSink>({ setGeometry: (geometry) => setScrolls(geometry !== null) });
   useOverflowEdges(scrollerRef, sinkRef);
   // Whether the scroller has the focus. A region that stops scrolling while it has the focus (its container grew past
-  // 40rem) stays a focusable region until it loses the focus: dropping its `tabIndex` then would send the focus to the
-  // body of the document.
+  // 40rem, or the variant changed to `flat`) stays a focusable region until it loses the focus: dropping its `tabIndex`
+  // then would send the focus to the body of the document.
   const [focused, setFocused] = useState(false);
   const scrolling = cards && scrolls;
-  const region = scrolling || (cards && focused);
+  const region = scrolling || focused;
   // The arrow keys scroll the region in script, the same in every engine and for a scripted key press (which the
   // browser never scrolls for). Left and right are physical, as the native ones, in both directions.
   const onScrollerKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
