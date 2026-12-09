@@ -295,6 +295,8 @@ describe('PageInfo: the cards scroller', () => {
     expect(root().querySelector(':scope > [data-rop-focus-child]')).toBe(scroller());
     expect(scroller().className.split(' ')).toContain('[outline:none]');
     expect(scroller().className).not.toMatch(/focus-visible/);
+    // While it scrolls it is on a compositor layer of its own from the start, so taking the focus does not redraw it.
+    expect(scroller().className.split(' ')).toContain('[will-change:scroll-position]');
     rerender(<PageInfo items={ITEMS} />);
     expect(root().className).not.toMatch(/outline/);
   });

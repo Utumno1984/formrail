@@ -144,6 +144,29 @@ test.describe('PageInfo: the cards scroller (principles 3 and 6)', () => {
     ]);
   });
 
+  test('forced colours: the focus line of the region is a 2px line in the system Highlight colour, none at rest', async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await page.setViewportSize({ width: 375, height: 667 });
+    await gotoStory(page, CARDS);
+    const line = () =>
+      root(page).evaluate((el) => {
+        const s = getComputedStyle(el, '::after');
+        // The system colour, resolved the same way on a probe that forced colours leave alone.
+        const probe = document.createElement('span');
+        probe.style.cssText = 'color: Highlight; forced-color-adjust: none';
+        document.body.append(probe);
+        const highlight = getComputedStyle(probe).color;
+        probe.remove();
+        return { style: s.outlineStyle, width: s.outlineWidth, colour: s.outlineColor, highlight };
+      });
+    expect((await line()).style).toBe('none');
+    await page.keyboard.press('Tab');
+    await expect(region(page)).toBeFocused();
+    const focused = await line();
+    expect(focused).toMatchObject({ style: 'solid', width: '2px' });
+    expect(focused.colour).toBe(focused.highlight);
+  });
+
   test('the shades sit on the logical edges: in RTL the end shade is on the left', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 });
     await gotoStory(page, CARDS);
