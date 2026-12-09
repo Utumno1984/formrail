@@ -30,7 +30,7 @@ const meta: Meta<DemoArgs> = {
   parameters: { layout: 'fullscreen' },
   argTypes: {
     // The slots are filled by the demo.
-    ...withoutControls('breadcrumbs', 'title', 'actions', 'info', 'filters', 'footer', 'children', 'ref'),
+    ...withoutControls('breadcrumbs', 'title', 'actions', 'info', 'filters', 'footer', 'children'),
     className: CLASS_NAME_ARG,
     withBreadcrumbs: storyControl({ control: 'boolean', description: 'Fills the `breadcrumbs` slot.' }),
     withActions: storyControl({ control: 'boolean', description: 'Fills the `actions` slot.' }),
