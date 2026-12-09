@@ -426,13 +426,191 @@ describe('PageInfo: the cards scroller', () => {
       expect(el).not.toHaveAttribute('tabindex');
     });
 
-    it('a blur that moves the active element away ends the hold, even with the window in the background', () => {
+    // While the window is in the background, Chromium sends the scroller no `blur`/`focusout` when a script moves the
+    // focus: the test stops those events on the document before React sees them, as the browser does.
+    const withoutFocusEvents = (move: () => void, doc: Document = document) => {
+      const types = ['blur', 'focusout', 'focus', 'focusin'];
+      const stop = (event: Event) => event.stopPropagation();
+      for (const type of types) doc.addEventListener(type, stop, true);
+      try {
+        act(move);
+      } finally {
+        for (const type of types) doc.removeEventListener(type, stop, true);
+      }
+    };
+    const windowGetsTheFocus = (win: Window = window) => act(() => void win.dispatchEvent(new FocusEvent('focus')));
+    const focusListeners = (win: Window = window) => {
+      const add = vi.spyOn(win, 'addEventListener');
+      const remove = vi.spyOn(win, 'removeEventListener');
+      const of = (spy: typeof add) => spy.mock.calls.filter(([type]) => type === 'focus').map(([, listener]) => listener);
+      return { added: () => of(add), removed: () => of(remove) };
+    };
+
+    it('a focus moved away while the window is in the background ends the hold when the window has the focus again', () => {
       const el = heldRegion();
+      const after = screen.getByRole('button', { name: 'After' });
       windowFocus(false);
-      act(() => el.blur());
-      expect(document.activeElement).not.toBe(el);
+      fireEvent.blur(el);
+      withoutFocusEvents(() => after.focus());
+      expect(document.activeElement).toBe(after);
+      // No event reached the scroller: the hold is still on while the window is in the background.
+      expect(screen.getByRole('region', { name: 'Summary' })).toBe(el);
+      windowFocus(true);
+      windowGetsTheFocus();
+      expect(document.activeElement).toBe(after);
       expect(screen.queryByRole('region')).toBeNull();
       expect(el).not.toHaveAttribute('tabindex');
+      expect(el).not.toHaveAttribute('aria-label');
+    });
+
+    it('a script that drops the focus while the window is in the background: the hold ends when the window has the focus again', () => {
+      const el = heldRegion();
+      windowFocus(false);
+      fireEvent.blur(el);
+      withoutFocusEvents(() => el.blur());
+      expect(document.activeElement).toBe(document.body);
+      expect(screen.getByRole('region', { name: 'Summary' })).toBe(el);
+      windowFocus(true);
+      windowGetsTheFocus();
+      expect(document.activeElement).toBe(document.body);
+      expect(screen.queryByRole('region')).toBeNull();
+      expect(el).not.toHaveAttribute('tabindex');
+    });
+
+    it('the window gets the focus back with the scroller still the active element: the hold stays', () => {
+      const el = heldRegion();
+      windowFocus(false);
+      fireEvent.blur(el);
+      windowFocus(true);
+      windowGetsTheFocus();
+      expect(document.activeElement).toBe(el);
+      expect(screen.getByRole('region', { name: 'Summary' })).toBe(el);
+      expect(el).toHaveAttribute('tabindex', '0');
+      // The hold no longer waits for the window: a later window focus with the focus elsewhere leaves it alone, and
+      // a real loss of focus ends it.
+      act(() => screen.getByRole('button', { name: 'After' }).focus());
+      expect(screen.queryByRole('region')).toBeNull();
+    });
+
+    it('one window listener while the hold waits for the window, removed when the window has the focus again', () => {
+      const listeners = focusListeners();
+      const el = heldRegion();
+      expect(listeners.added()).toHaveLength(0);
+      windowFocus(false);
+      fireEvent.blur(el);
+      // A second window blur while the hold already waits registers nothing more.
+      fireEvent.blur(el);
+      expect(listeners.added()).toHaveLength(1);
+      expect(listeners.removed()).toHaveLength(0);
+      windowFocus(true);
+      windowGetsTheFocus();
+      expect(listeners.removed()).toEqual(listeners.added());
+      // Back to a plain hold: the next window blur waits again, with one new listener.
+      windowFocus(false);
+      fireEvent.blur(el);
+      expect(listeners.added()).toHaveLength(2);
+    });
+
+    it('the window listener is removed when the hold ends another way, and on unmount', () => {
+      const listeners = focusListeners();
+      const el = heldRegion();
+      windowFocus(false);
+      fireEvent.blur(el);
+      // The focus comes back to the scroller first: the hold no longer waits for the window.
+      fireEvent.focus(el);
+      expect(listeners.removed()).toEqual(listeners.added());
+      expect(screen.getByRole('region', { name: 'Summary' })).toBe(el);
+      // A loss of focus that the browser does report, while the window is in the background, ends the hold.
+      fireEvent.blur(el);
+      expect(listeners.added()).toHaveLength(2);
+      act(() => el.blur());
+      expect(screen.queryByRole('region')).toBeNull();
+      expect(listeners.removed()).toEqual(listeners.added());
+      // Unmount while the hold waits for the window.
+      cleanup();
+      mock.layout.scrollWidth = 600;
+      const again = heldRegion();
+      fireEvent.blur(again);
+      expect(listeners.added()).toHaveLength(3);
+      cleanup();
+      expect(listeners.removed()).toEqual(listeners.added());
+    });
+
+    it('a variant change while the hold waits for the window keeps one listener, and the window still ends the hold', () => {
+      const listeners = focusListeners();
+      const { rerender } = render(
+        <>
+          <PageInfo items={ITEMS} variant="cards" />
+          <button type="button">After</button>
+        </>,
+      );
+      const el = scroller();
+      act(() => el.focus());
+      windowFocus(false);
+      fireEvent.blur(el);
+      rerender(
+        <>
+          <PageInfo items={ITEMS} variant="flat" />
+          <button type="button">After</button>
+        </>,
+      );
+      expect(scroller()).toBe(el);
+      expect(screen.getByRole('region', { name: 'Summary' })).toBe(el);
+      expect(listeners.added()).toHaveLength(1);
+      expect(listeners.removed()).toHaveLength(0);
+      withoutFocusEvents(() => screen.getByRole('button', { name: 'After' }).focus());
+      windowFocus(true);
+      windowGetsTheFocus();
+      expect(screen.queryByRole('region')).toBeNull();
+      expect(listeners.removed()).toEqual(listeners.added());
+    });
+
+    it("listens on the window of the scroller's own document (a frame), not on the top window", () => {
+      const frame = document.createElement('iframe');
+      document.body.append(frame);
+      const frameWindow = frame.contentWindow as Window & typeof globalThis;
+      const frameDocument = frameWindow.document;
+      try {
+        const container = frameDocument.createElement('div');
+        frameDocument.body.append(container);
+        const after = frameDocument.createElement('button');
+        frameDocument.body.append(after);
+        const view = render(<PageInfo items={ITEMS} variant="cards" />, { container });
+        const el = container.firstElementChild?.firstElementChild as HTMLElement;
+        // The layout mock patches the top window's `Element`: the frame's scroller gets its widths on the node.
+        const box = { scrollWidth: 600, scrollLeft: 100 };
+        Object.defineProperty(el, 'scrollWidth', { configurable: true, get: () => box.scrollWidth });
+        Object.defineProperty(el, 'clientWidth', { configurable: true, get: () => 300 });
+        Object.defineProperty(el, 'scrollLeft', { configurable: true, get: () => box.scrollLeft });
+        fireEvent.scroll(el);
+        act(() => el.focus());
+        // The frame grows: the cards fit, the region keeps the focus.
+        Object.assign(box, { scrollWidth: 300, scrollLeft: 0 });
+        fireEvent.scroll(el);
+        expect(frameDocument.activeElement).toBe(el);
+        vi.spyOn(frameDocument, 'hasFocus').mockReturnValue(false);
+        // The top document keeps the focus: only the frame is in the background.
+        windowFocus(true);
+        fireEvent.blur(el);
+        expect(el).toHaveAttribute('role', 'region');
+        // The frame gets the focus back with the scroller still its active element: the hold stays (the top
+        // document's active element is not the scroller).
+        windowGetsTheFocus(frameWindow);
+        expect(el).toHaveAttribute('role', 'region');
+        fireEvent.blur(el);
+        withoutFocusEvents(() => after.focus(), frameDocument);
+        expect(frameDocument.activeElement).toBe(after);
+        expect(el).toHaveAttribute('role', 'region');
+        // The top window getting the focus says nothing about the frame.
+        windowGetsTheFocus();
+        expect(el).toHaveAttribute('role', 'region');
+        windowGetsTheFocus(frameWindow);
+        expect(el).not.toHaveAttribute('role');
+        expect(el).not.toHaveAttribute('tabindex');
+        view.unmount();
+      } finally {
+        frame.remove();
+      }
     });
 
     it('a blur while the window has the focus ends the hold', () => {

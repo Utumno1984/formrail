@@ -90,12 +90,26 @@ const PageInfoRow = /* @__PURE__ */ forwardRef<HTMLDivElement, PageInfoProps>(fu
   // CSS) and gives a geometry only while the content overflows, which is all this row needs to know.
   const sinkRef = useRef<OverflowEdgesSink>({ setGeometry: (geometry) => setScrolls(geometry !== null) });
   useOverflowEdges(scrollerRef, sinkRef);
-  // Whether the scroller has the focus. A region that stops scrolling while it has the focus (its container grew past
-  // 40rem, or the variant changed to `flat`) stays a focusable region until it loses the focus: dropping its `tabIndex`
-  // then would send the focus to the body of the document.
-  const [focused, setFocused] = useState(false);
+  // The focus hold: `focus` while the scroller has the focus. A region that stops scrolling while it has the focus (its
+  // container grew past 40rem, or the variant changed to `flat`) stays a focusable region until it loses the focus:
+  // dropping its `tabIndex` then would send the focus to the body of the document. `window`: the hold is kept only
+  // because the window lost the focus (see `onBlur`), and waits for the window to get it back.
+  const [hold, setHold] = useState<false | 'focus' | 'window'>(false);
   const scrolling = cards && scrolls;
-  const region = scrolling || focused;
+  const region = scrolling || hold !== false;
+  // While the window is in the background the browser sends the scroller no event when a script moves the focus away
+  // (`focus()` on another control, a call that drops the focus): the hold is checked again when the window gets the
+  // focus back, and ends unless the scroller is still the active element. One listener, removed as soon as the hold
+  // stops waiting for the window, and on unmount.
+  const waitsForWindow = hold === 'window';
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    const win = scroller?.ownerDocument.defaultView;
+    if (!waitsForWindow || !win) return;
+    const onWindowFocus = () => setHold(win.document.activeElement === scroller ? 'focus' : false);
+    win.addEventListener('focus', onWindowFocus);
+    return () => win.removeEventListener('focus', onWindowFocus);
+  }, [waitsForWindow]);
   // The arrow keys scroll the region in script, the same in every engine and for a scripted key press (which the
   // browser never scrolls for). Left and right are physical, as the native ones, in both directions.
   const onScrollerKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -138,19 +152,19 @@ const PageInfoRow = /* @__PURE__ */ forwardRef<HTMLDivElement, PageInfoProps>(fu
         tabIndex={region ? 0 : undefined}
         onKeyDown={onScrollerKeyDown}
         onFocus={(event) => {
-          if (event.target === event.currentTarget) setFocused(true);
+          if (event.target === event.currentTarget) setHold('focus');
         }}
         onBlur={(event) => {
           // The window losing the focus (another app, the browser's own UI, a parent frame) takes the focus off the
           // scroller but leaves it the active element of its document, and the browser gives it the focus back with
           // the window:
           // the hold stays, or a region that stopped scrolling meanwhile would have dropped its `tabIndex` and the
-          // focus would come back to the body. Any other loss of focus (Tab, a click, a script call, even with the
-          // window in the background) moves the active element away, and ends the hold.
+          // focus would come back to the body. It then waits for the window (see `waitsForWindow`). Any other loss of
+          // focus (Tab, a click, a script call while the window has the focus) moves the active element away, and
+          // ends the hold.
           if (event.target !== event.currentTarget) return;
           const doc = event.currentTarget.ownerDocument;
-          if (!doc.hasFocus() && doc.activeElement === event.currentTarget) return;
-          setFocused(false);
+          setHold(!doc.hasFocus() && doc.activeElement === event.currentTarget ? 'window' : false);
         }}
         // Its focus line is drawn by the root (FOCUS_RING_INSET_OVER_CHILD), 2px inside this box, in its 4px padding:
         // clear of the cards and of the shades, and painted above them.
