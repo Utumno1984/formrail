@@ -121,7 +121,7 @@ test.describe('Docs page: neutral first, then Examples / Use cases', () => {
   });
 
   test('Free page WITHOUT a copy-paste example: Storybook\'s own template, unchanged by its use cases, then "Examples"', async ({ page }) => {
-    // The twin page (same neutral stories, no use case) is rendered by Storybook's `DocsPage` untouched.
+    // The twin page (same neutral stories, no use case) is rendered by `NeutralDocsPage` with every story kept (the same blocks as Storybook's `DocsPage`).
     const twin = await pageShape(page, 'internal-docsusecasesplainneutral--docs');
     // Not vacuous: the primary, then "Stories" with the primary included and the other story.
     expect(twin.neutralAnchors).toEqual(['anchor--primary--<page>--default', 'anchor--<page>--default', 'anchor--<page>--disabled']);

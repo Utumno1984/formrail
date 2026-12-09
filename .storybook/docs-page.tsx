@@ -17,7 +17,7 @@
 // `Pro/...`), with a fixed introductory sentence. A page without `use-case` stories renders as before. A page
 // without a copy-paste example that has use cases renders Storybook's own template on the page WITHOUT them
 // (`NeutralDocsPage`), then the section: adding a use case never changes the neutral part of a page.
-import { useContext, useMemo, type ComponentProps, type ComponentType, type PropsWithChildren } from 'react';
+import { useContext, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type PropsWithChildren } from 'react';
 import { Controls, Description, DocsContext, DocsStory, Heading, Primary, Source, Stories, Subheading, Subtitle, Title, useOf } from '@storybook/addon-docs/blocks';
 import type { PreparedStory } from 'storybook/internal/types';
 import {
@@ -59,16 +59,68 @@ function StylesReminder({ sheets }: { sheets: string[] }) {
   );
 }
 
+/** `own`: the table is wider than its block and nothing of Storybook's scrolls it; `fit`: Storybook's layout stands. */
+type ControlsScroll = 'none' | 'fit' | 'own';
+
+function measureControls(container: HTMLElement): ControlsScroll {
+  const table = container.querySelector('table');
+  if (!table) return 'none';
+  // `scrollLeft` puts a table scrolled inside the container back where it started. 1.5px of slack: Storybook gives
+  // the table a 1px margin, so its box ends 1px past the block it sits in on a wide screen.
+  const wider = table.getBoundingClientRect().right + container.scrollLeft > container.getBoundingClientRect().right + 1.5;
+  if (!wider) return 'fit';
+  // A scroller of Storybook's own between the table and the container (one the reader can really scroll: `auto` or
+  // `scroll`, with something to scroll) already carries the table: one scroller per table. A `hidden` wrapper only
+  // clips it, and the CSS of the `own` mode lets it show.
+  for (let ancestor = table.parentElement; ancestor && ancestor !== container; ancestor = ancestor.parentElement) {
+    const { overflowX } = getComputedStyle(ancestor);
+    if ((overflowX === 'auto' || overflowX === 'scroll') && ancestor.scrollWidth > ancestor.clientWidth) return 'fit';
+  }
+  return 'own';
+}
+
 /**
- * The Controls block inside its own horizontal scroll container (ticket #1056): the props table's minimum
- * width (monospace prop names, the Default and Control headings) is wider than a phone, and it widened the
- * whole page. The container is a tab stop with a name, so a keyboard user can scroll it (axe
- * `scrollable-region-focusable`); its ring is in .storybook/preview-base.css.
+ * The Controls block with its props table scrolling in its own container (ticket #1056): the table's minimum
+ * width (monospace prop names, the Default and Control headings) is wider than a phone, and it widened the whole
+ * page. The container exists as such only while the table renders and overflows: then it is a named region and a
+ * tab stop, so a keyboard user can scroll it (axe `scrollable-region-focusable`), and its ring and clip are in
+ * .storybook/preview-base.css. With no table (a page with no props), or a table that fits, it is a plain block.
  */
 function ScrollableControls(props: ComponentProps<typeof Controls>) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [mode, setMode] = useState<ControlsScroll>('none');
+  useLayoutEffect(() => {
+    const container = ref.current;
+    if (!container) return undefined;
+    const update = () => setMode(measureControls(container));
+    update();
+    const resize = new ResizeObserver(update);
+    const watch = () => {
+      resize.disconnect();
+      resize.observe(container);
+      const table = container.querySelector('table');
+      if (table) resize.observe(table);
+    };
+    watch();
+    // The table arrives after the first render (docgen rows, the subcomponents' tabs): measure again then.
+    const mutations = new MutationObserver(() => {
+      watch();
+      update();
+    });
+    mutations.observe(container, { childList: true, subtree: true });
+    return () => {
+      resize.disconnect();
+      mutations.disconnect();
+    };
+  }, []);
+  const own = mode === 'own';
   return (
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be reachable by the keyboard
-    <div role="region" aria-label="Props table" tabIndex={0} data-docs-props-scroll>
+    <div
+      ref={ref}
+      data-docs-props-scroll={mode === 'none' ? undefined : mode}
+      // A scrollable region must be reachable by the keyboard (axe `scrollable-region-focusable`), and named.
+      {...(own ? { role: 'region', 'aria-label': 'Props table', tabIndex: 0 } : {})}
+    >
       <Controls {...props} />
     </div>
   );
