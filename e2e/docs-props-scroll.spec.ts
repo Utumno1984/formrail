@@ -402,6 +402,29 @@ test.describe('Docs props table scroll container (#1056) at a phone width', () =
     });
   }
 
+  test('forced colours: the reserved border takes the page colour at rest, and Highlight on focus', async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await openSettled(page, PLAIN_PAGE);
+    const region = page.getByRole('region', { name: 'Props table' }).first();
+    // The system colours, resolved on a probe of their own.
+    const system = (name: string) =>
+      page.evaluate((colour) => {
+        const probe = document.createElement('div');
+        probe.style.color = colour;
+        document.body.append(probe);
+        const read = getComputedStyle(probe).color;
+        probe.remove();
+        return read;
+      }, name);
+    const border = () => region.evaluate((el) => getComputedStyle(el).borderTopColor);
+    const [canvas, highlight] = [await system('Canvas'), await system('Highlight')];
+    // Not vacuous: the two colours differ, and the forced colours turn a transparent border into a visible one.
+    expect(canvas).not.toBe(highlight);
+    expect(await border()).toBe(canvas);
+    await tabTo(page, region);
+    expect(await border()).toBe(highlight);
+  });
+
   test('the container is a tab stop only while the table overflows: it follows the viewport', async ({ page }) => {
     await openSettled(page, PLAIN_PAGE);
     await expect(page.getByRole('region', { name: 'Props table' })).toHaveCount(1);

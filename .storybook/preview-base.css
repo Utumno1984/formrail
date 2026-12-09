@@ -46,7 +46,11 @@ body,
   outline: none;
   border-color: var(--color-rop-focus);
 }
+/* Forced colours turn a transparent border into a visible one: at rest it takes the page's colour, on focus Highlight. */
 @media (forced-colors: active) {
+  [data-docs-props-scroll='own'] {
+    border-color: Canvas;
+  }
   [data-docs-props-scroll='own']:focus-visible {
     border-color: Highlight;
   }
