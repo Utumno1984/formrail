@@ -192,37 +192,75 @@ async function tabTo(page: Page, target: ReturnType<Page['locator']>): Promise<v
   throw new Error('Tab never reached the element');
 }
 
+type Box = { left: number; right: number; top: number; bottom: number };
+
 /**
- * The 2px band inside each edge of a screenshot of the element: for every pixel of the band, whether it has the ring's
- * colour. Returns, per edge, how many pixels do not, and the size of the image (to check it is the element's box).
+ * One viewport screenshot, decoded in the page (no DOM change): how many pixels of the 2px band inside each edge of
+ * `box` are not the ring's colour, over the rows of the box the viewport shows. `null` for the top or bottom band
+ * when it is outside the viewport.
  */
-async function ringBands(page: Page, png: Buffer, ring: [number, number, number]) {
-  return page.evaluate(
-    async ({ data, rgb }) => {
-      const blob = await (await fetch(`data:image/png;base64,${data}`)).blob();
-      const bitmap = await createImageBitmap(blob);
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-      const context = canvas.getContext('2d')!;
-      context.drawImage(bitmap, 0, 0);
-      const { width: w, height: h } = bitmap;
-      const pixels = context.getImageData(0, 0, w, h).data;
-      const isRing = (x: number, y: number) => {
-        const i = (y * w + x) * 4;
-        return [0, 1, 2].every((c) => Math.abs(pixels[i + c]! - rgb[c]!) <= 8);
-      };
-      const off = { top: 0, bottom: 0, left: 0, right: 0 };
-      for (let x = 0; x < w; x += 1) {
-        for (const y of [0, 1]) if (!isRing(x, y)) off.top += 1;
-        for (const y of [h - 1, h - 2]) if (!isRing(x, y)) off.bottom += 1;
-      }
-      for (let y = 0; y < h; y += 1) {
-        for (const x of [0, 1]) if (!isRing(x, y)) off.left += 1;
-        for (const x of [w - 1, w - 2]) if (!isRing(x, y)) off.right += 1;
-      }
-      return { width: w, height: h, off };
-    },
-    { data: png.toString('base64'), rgb: ring },
-  );
+function bandsOfSlice({ base64, box, rgb }: { base64: string; box: Box; rgb: [number, number, number] }) {
+  return (async () => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+    const { width, height } = bitmap;
+    const canvas = new OffscreenCanvas(width, height);
+    const context = canvas.getContext('2d')!;
+    context.drawImage(bitmap, 0, 0);
+    const pixels = context.getImageData(0, 0, width, height).data;
+    const isRing = (x: number, y: number) => {
+      const i = (y * width + x) * 4;
+      return [0, 1, 2].every((c) => Math.abs(pixels[i + c]! - rgb[c]!) <= 8);
+    };
+    const first = Math.max(box.top, 0);
+    const last = Math.min(box.bottom, height);
+    let left = 0;
+    let right = 0;
+    for (let y = first; y < last; y += 1) {
+      for (const x of [box.left, box.left + 1]) if (!isRing(x, y)) left += 1;
+      for (const x of [box.right - 1, box.right - 2]) if (!isRing(x, y)) right += 1;
+    }
+    const band = (ys: number[]) => {
+      if (ys.some((y) => y < 0 || y >= height)) return null;
+      let off = 0;
+      for (let x = box.left; x < box.right; x += 1) for (const y of ys) if (!isRing(x, y)) off += 1;
+      return off;
+    };
+    return { rows: [first - box.top, last - box.top], left, right, top: band([box.top, box.top + 1]), bottom: band([box.bottom - 1, box.bottom - 2]) };
+  })();
+}
+
+/**
+ * The 2px band inside each edge of the element, read on screenshots of the viewport: the page is scrolled down the
+ * element (taller than a phone's viewport) a slice at a time. Returns, per edge, how many pixels of the band are not
+ * the ring's colour, and how many rows and columns were read (every one of them, for a whole band).
+ */
+async function ringBands(page: Page, target: ReturnType<Page['locator']>, ring: [number, number, number]) {
+  const off = { top: 0, bottom: 0, left: 0, right: 0 };
+  const rows = new Set<number>();
+  const read = { top: 0, bottom: 0 };
+  const { top: docTop, height } = await target.evaluate((el) => ({
+    top: el.getBoundingClientRect().top + window.scrollY,
+    height: Math.round(el.getBoundingClientRect().height),
+  }));
+  const viewport = page.viewportSize()!;
+  for (let from = 0; from < height; from += viewport.height - 100) {
+    await page.evaluate((y) => window.scrollTo(0, y), docTop + from - 50);
+    const box = await target.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) };
+    });
+    const slice = await page.evaluate(bandsOfSlice, { base64: (await page.screenshot()).toString('base64'), box, rgb: ring });
+    for (let row = slice.rows[0]!; row < slice.rows[1]!; row += 1) rows.add(row);
+    off.left += slice.left;
+    off.right += slice.right;
+    for (const edge of ['top', 'bottom'] as const) {
+      const found = slice[edge];
+      if (found === null || read[edge] > 0) continue;
+      read[edge] = box.right - box.left;
+      off[edge] += found;
+    }
+  }
+  return { off, rows: rows.size, height, read };
 }
 
 test.describe('Docs props table scroll container (#1056) at a phone width', () => {
@@ -345,15 +383,28 @@ test.describe('Docs props table scroll container (#1056) at a phone width', () =
     expect(results.violations).toEqual([]);
   });
 
-  for (const id of ['primitives-divider--docs', 'floorplans-page-layout--docs', 'floorplans-list-report--docs']) {
+  // Two pages are enough for one CSS rule (List Report's 27 tab stops before the region make a slow test).
+  for (const id of ['primitives-divider--docs', 'floorplans-page-layout--docs']) {
     test(`${id}: reached with Tab, the focus ring shows along all four edges, with the table at the start and at the end of its scroll`, async ({
       page,
     }) => {
+      // Several screenshots, each decoded in the page.
+      test.setTimeout(120_000);
       await openSettled(page, id);
       const region = page.getByRole('region', { name: 'Props table' }).first();
       await expect(region).toHaveAttribute('data-docs-props-scroll', 'own');
+      // The boxes of the region and of its table: the ring's space is reserved at rest, so focus moves nothing.
+      const boxes = () =>
+        region.evaluate((el) =>
+          [el, el.querySelector('table')!].map((node) => {
+            const r = node.getBoundingClientRect();
+            return [r.left, r.top + window.scrollY, r.width, r.height];
+          }),
+        );
+      const atRest = await boxes();
       await tabTo(page, region);
       expect(await region.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+      expect(await boxes()).toEqual(atRest);
       const ring = await focusColour(page);
       for (const end of [false, true]) {
         const scrolled = await region.evaluate((el, toEnd) => {
@@ -362,10 +413,12 @@ test.describe('Docs props table scroll container (#1056) at a phone width', () =
         }, end);
         // Not vacuous: at the end the table has moved under the left and right edges.
         if (end) expect(scrolled).toBeGreaterThan(0);
-        const box = (await region.boundingBox())!;
-        const bands = await ringBands(page, await region.screenshot(), ring);
-        // The screenshot is the region's whole box, its edges included.
-        expect([bands.width, bands.height]).toEqual([Math.round(box.width), Math.round(box.height)]);
+        const bands = await ringBands(page, region, ring);
+        // Not vacuous: every row of the side bands was read, and the whole top and bottom bands.
+        expect(bands.rows).toBe(bands.height);
+        expect(bands.read.top).toBeGreaterThan(200);
+        expect(bands.read.bottom).toBe(bands.read.top);
+        expect(await region.evaluate((el) => el === document.activeElement)).toBe(true);
         expect(bands.off, `pixels of the 2px band that are not the ring's colour (${end ? 'end' : 'start'} of the scroll)`).toEqual({
           top: 0,
           bottom: 0,
