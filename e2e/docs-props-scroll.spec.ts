@@ -78,6 +78,45 @@ async function openSettled(page: Page, id: string): Promise<void> {
   });
 }
 
+/** Eight frames in a row with the same mode on every props container (after a resize, with no navigation). */
+async function openSettledInPlace(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        let last = '';
+        let same = 0;
+        const frame = () => {
+          const reading = [...document.querySelectorAll('[data-docs-props-scroll]')].map((el) => el.getAttribute('data-docs-props-scroll')).join(' ');
+          same = reading === last ? same + 1 : 0;
+          last = reading;
+          if (same >= 8) resolve();
+          else requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      }),
+  );
+}
+
+/**
+ * Every story the Docs page renders in its own iframe (`inline: false`) has finished rendering and playing. Those
+ * iframes load and play seconds after the page itself has settled, and until then the page's Controls block can
+ * render again and drop the subcomponent tab a test has just selected.
+ */
+async function waitForStoryFrames(page: Page): Promise<void> {
+  for (const frame of page.frames()) {
+    if (frame === page.mainFrame()) continue;
+    await frame.waitForFunction(
+      () => {
+        const phase = (window as unknown as { __STORYBOOK_PREVIEW__?: { currentRender?: { phase?: string } } }).__STORYBOOK_PREVIEW__?.currentRender
+          ?.phase;
+        return !!phase && ['played', 'completed', 'finished', 'errored', 'aborted'].includes(phase);
+      },
+      undefined,
+      { timeout: 30_000 },
+    );
+  }
+}
+
 /** What the checks of a props container read, in the page. */
 function readContainers(): Array<{
   hasTable: boolean;
@@ -256,10 +295,20 @@ test.describe('Docs props table scroll container (#1056) at a phone width', () =
     await region.evaluate((el) => {
       el.scrollLeft = el.scrollWidth;
     });
+    // Every mode the container takes from now on: measured with the table scrolled out of its place, it must not
+    // drop to "fit" even for a moment (the region and the tab stop would vanish under a focused reader).
+    await page.evaluate(() => {
+      const el = document.querySelector('[data-docs-props-scroll]')!;
+      const modes: Array<string | null> = [];
+      (window as unknown as { modes: typeof modes }).modes = modes;
+      new MutationObserver(() => modes.push(el.getAttribute('data-docs-props-scroll'))).observe(el, { attributes: true });
+    });
     // A one-pixel resize measures it again, with the table scrolled out of its starting place.
     await page.setViewportSize({ width: PHONE.width + 1, height: PHONE.height });
+    await openSettledInPlace(page);
     await expect(page.locator(CONTAINER).first()).toHaveAttribute('data-docs-props-scroll', 'own');
     await expect(region).toHaveCount(1);
+    expect(await page.evaluate(() => (window as unknown as { modes: Array<string | null> }).modes.filter((mode) => mode !== 'own'))).toEqual([]);
   });
 
   test('a page with no props table has no container, no region and no tab stop for it', async ({ page }) => {
@@ -280,7 +329,8 @@ test.describe('Docs props table scroll container (#1056) at a phone width', () =
           return `${style.whiteSpace} ${style.overflowWrap}`;
         });
     expect(await read('.sbdocs-content p:not(table *) code')).toBe('normal anywhere');
-    expect(await read('.docblock-argstable code')).toBe('nowrap normal');
+    // Code in a description paragraph of the props table.
+    expect(await read('.docblock-argstable :where(p, li) code')).toBe('nowrap normal');
     // A story rendered in the Docs (the Tokens page prints class names as `<code>` in its paragraphs).
     await openSettled(page, NO_PROPS_PAGE);
     expect(await read('.docs-story :where(p, li) code')).toBe('normal normal');
@@ -342,5 +392,102 @@ test.describe('Docs props table container (#1056) at a desktop width', () => {
     await page.setViewportSize(DESKTOP);
     await expect(container).toHaveAttribute('data-docs-props-scroll', 'fit');
     await expect(page.locator(`${CONTAINER}[tabindex]`)).toHaveCount(0);
+  });
+
+  test('the container follows its table: a subcomponent with no props, then a new table that grows while the block keeps its size', async ({ page }) => {
+    await openSettled(page, PANEL_PAGE);
+    const container = page.locator(CONTAINER).first();
+    await expect(container).toHaveAttribute('data-docs-props-scroll', 'fit');
+    const marked = await container.evaluate((el) => {
+      (el as HTMLElement).dataset.probe = 'panel';
+      return el.querySelectorAll('[role="tab"]').length;
+    });
+    expect(marked).toBeGreaterThan(1);
+    const block = page.locator('[data-probe="panel"]');
+    await waitForStoryFrames(page);
+    await openSettledInPlace(page);
+    // CardHeader declares no props: its tab renders no table, and the block is a plain one again.
+    await block.getByRole('tab', { name: 'CardHeader' }).click();
+    await expect(block.getByRole('tab', { name: 'CardHeader' })).toHaveAttribute('aria-selected', 'true');
+    await expect(block.locator('table')).toHaveCount(0);
+    await expect(block).not.toHaveAttribute('data-docs-props-scroll');
+    await expect(page.getByRole('region', { name: 'Props table' })).toHaveCount(0);
+    // Back to Card: a new table node, which the container measures and watches.
+    await block.getByRole('tab', { name: 'Card', exact: true }).click();
+    await expect(block).toHaveAttribute('data-docs-props-scroll', 'fit');
+    // The table grows past the viewport (a long value in a cell) while the block keeps its box: only the table's
+    // own size changes.
+    await block.evaluate((el) => {
+      (el as HTMLElement).style.height = `${el.getBoundingClientRect().height}px`;
+      el.querySelector('table')!.style.minWidth = '1400px';
+    });
+    await expect(block).toHaveAttribute('data-docs-props-scroll', 'own');
+    await expect(page.getByRole('region', { name: 'Props table' })).toHaveAttribute('tabindex', '0');
+  });
+
+  test('the limit is the edge of the viewport: a table that ends on it fits, one pixel past it is a scroller', async ({ page }) => {
+    await openSettled(page, PLAIN_PAGE);
+    const container = page.locator(CONTAINER).first();
+    await expect(container).toHaveAttribute('data-docs-props-scroll', 'fit');
+    // Sizes the table so that its right edge is `past` pixels from the viewport's right edge.
+    const endAt = (past: number) =>
+      container.evaluate((el, by) => {
+        const table = el.querySelector('table')!;
+        const width = el.ownerDocument.documentElement.clientWidth - table.getBoundingClientRect().left + by;
+        for (const key of ['width', 'minWidth', 'maxWidth'] as const) table.style[key] = `${width}px`;
+        return { right: table.getBoundingClientRect().right, edge: el.ownerDocument.documentElement.clientWidth };
+      }, past);
+    const onEdge = await endAt(0);
+    // Exactly on the edge (a measured fact, not an assumption about the layout).
+    expect(onEdge.right).toBe(onEdge.edge);
+    await openSettledInPlace(page);
+    await expect(container).toHaveAttribute('data-docs-props-scroll', 'fit');
+    await endAt(1);
+    await expect(container).toHaveAttribute('data-docs-props-scroll', 'own');
+  });
+
+  test('the window resize listener of a props container is removed when its page unmounts', async ({ page }) => {
+    // The live `resize` listeners of the window, counted from before the page's own scripts run.
+    await page.addInitScript(() => {
+      const live = new Set<unknown>();
+      const add = window.addEventListener.bind(window);
+      const remove = window.removeEventListener.bind(window);
+      window.addEventListener = ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
+        if (type === 'resize') live.add(listener);
+        add(type, listener, options);
+      }) as typeof window.addEventListener;
+      window.removeEventListener = ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) => {
+        if (type === 'resize') live.delete(listener);
+        remove(type, listener, options);
+      }) as typeof window.removeEventListener;
+      (window as unknown as { resizeListeners: () => number }).resizeListeners = () => live.size;
+    });
+    const count = () => page.evaluate(() => (window as unknown as { resizeListeners: () => number }).resizeListeners());
+    // Storybook renders another Docs page in the same document: the previous page, and its containers, unmount.
+    const show = async (id: string, title: string) => {
+      await page.evaluate((storyId) => {
+        const channel = (window as unknown as { __STORYBOOK_ADDONS_CHANNEL__: { emit: (e: string, p: unknown) => void } }).__STORYBOOK_ADDONS_CHANNEL__;
+        channel.emit('setCurrentStory', { storyId, viewMode: 'docs' });
+      }, id);
+      await expect(page.locator('.sbdocs-title')).toHaveText(title);
+      await expect(page.locator(CONTAINER).first()).toHaveAttribute('data-docs-props-scroll', 'fit');
+      await openSettledInPlace(page);
+    };
+    await openSettled(page, PLAIN_PAGE);
+    await expect(page.locator(CONTAINER)).toHaveCount(1);
+    const first = await count();
+    // The counter sees the listeners added by the page's scripts (the container's among them).
+    expect(first).toBeGreaterThan(0);
+    const visits: Array<[string, string]> = [
+      [PANEL_PAGE, 'Card'],
+      [PLAIN_PAGE, 'Divider'],
+      [PANEL_PAGE, 'Card'],
+      [PLAIN_PAGE, 'Divider'],
+    ];
+    for (const [id, title] of visits) {
+      await show(id, title);
+    }
+    // Back on the first page after four page changes: one listener per mounted container, none left behind.
+    expect(await count()).toBe(first);
   });
 });
