@@ -35,13 +35,14 @@ export async function settleMotion(page: Page): Promise<void> {
  */
 export async function expectNoA11yViolations(
   page: Page,
-  options: { include?: string } = {},
+  options: { include?: string; exclude?: string } = {},
 ): Promise<void> {
   await settleMotion(page);
   let builder = new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .disableRules(PAGE_LEVEL_RULES);
   if (options.include) builder = builder.include(options.include);
+  if (options.exclude) builder = builder.exclude(options.exclude);
   const { violations } = await builder.analyze();
   const summary = violations.map((v) => ({
     id: v.id,
