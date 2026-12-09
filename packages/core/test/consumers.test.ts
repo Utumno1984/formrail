@@ -83,6 +83,7 @@ const EXPORTS = [
   'ObjectPageFooter',
   'ObjectPageHeader',
   'ObjectPageSection',
+  'PageInfo',
   'PageLayout',
   'Pagination',
   'ProgressBar',

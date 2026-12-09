@@ -54,3 +54,13 @@ export const FOCUS_RING_OUTSET =
 /** OUTSET for a box that owns the indicator of the input inside it (`:has(:focus-visible)`). */
 export const FOCUS_RING_OUTSET_WITHIN =
   'has-[input:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[input:focus-visible]:outline-offset-2 forced-colors:has-[input:focus-visible]:[outline-color:Highlight]';
+
+/**
+ * INSET drawn by a box for its focusable direct child marked `data-rop-focus-child`, on the box's `::after`: the owner
+ * makes that pseudo-element a positioned box over its own (the line then covers the box of the child) and painted
+ * above the child's content and its later siblings, for a scroll region whose edge shades would cover a line of its
+ * own (PageInfo cards). The child removes its own line (an entry of the guard's allowlist names it).
+ */
+export const FOCUS_RING_INSET_OVER_CHILD =
+  'has-[>[data-rop-focus-child]:focus-visible]:after:[outline:2px_solid_var(--color-rop-focus)] has-[>[data-rop-focus-child]:focus-visible]:after:-outline-offset-2 ' +
+  'forced-colors:has-[>[data-rop-focus-child]:focus-visible]:after:[outline-color:Highlight]';

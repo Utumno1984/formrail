@@ -159,7 +159,7 @@ export const FREE_AND_PRO: readonly CatalogRow[] = [
   },
   {
     area: 'Page Layout',
-    free: [item('Page Layout', 'Floorplans/Page Layout', 'PageLayout')],
+    free: [item('Page Layout', 'Floorplans/Page Layout', 'PageLayout'), item('Page info row', 'Data/PageInfo', 'PageInfo')],
     pro: [],
   },
   {

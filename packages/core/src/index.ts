@@ -106,6 +106,8 @@ export { ListReport } from './list-report/ListReport';
 export type { ListReportProps, ListReportLabels } from './list-report/ListReport';
 export { PageLayout } from './page-layout/PageLayout';
 export type { PageLayoutProps } from './page-layout/PageLayout';
+export { PageInfo } from './page-info/PageInfo';
+export type { PageInfoItem, PageInfoLabels, PageInfoProps } from './page-info/PageInfo';
 export { useListReport } from './list-report/use-list-report';
 export { useListReportScrollRestoration } from './list-report/use-list-report-scroll-restoration';
 export type {

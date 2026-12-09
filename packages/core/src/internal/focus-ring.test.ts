@@ -17,7 +17,13 @@ const expected: Record<string, string> = {
   FOCUS_RING_OUTSET: `focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 ${HIGHLIGHT}`,
   FOCUS_RING_OUTSET_WITHIN:
     'has-[input:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[input:focus-visible]:outline-offset-2 forced-colors:has-[input:focus-visible]:[outline-color:Highlight]',
+  FOCUS_RING_INSET_OVER_CHILD:
+    'has-[>[data-rop-focus-child]:focus-visible]:after:[outline:2px_solid_var(--color-rop-focus)] has-[>[data-rop-focus-child]:focus-visible]:after:-outline-offset-2 ' +
+    'forced-colors:has-[>[data-rop-focus-child]:focus-visible]:after:[outline-color:Highlight]',
 };
+
+// The focus states a ring is gated on: the control itself, a box over its input, a box over its marked direct child.
+const GATE = String.raw`(?:has-\[input:focus-visible\]|focus-visible|has-\[>\[data-rop-focus-child\]:focus-visible\]:after)`;
 
 describe('focus ring constants', () => {
   it('exports exactly the documented variants', () => {
@@ -32,12 +38,12 @@ describe('focus ring constants', () => {
   const rings = Object.entries(ring).filter(([name]) => name !== 'FOCUS_RING_INVALID');
 
   it.each(rings)('%s is outline only, gated on the focus state, with Highlight in forced-colors', (_name, value) => {
-    expect(value).toMatch(/^(?:has-\[input:focus-visible\]|focus-visible):\[outline:2px_solid_(?:var\(--color-rop-[a-z-]+\)|currentColor)\]/);
+    expect(value).toMatch(new RegExp(String.raw`^${GATE}:\[outline:2px_solid_(?:var\(--color-rop-[a-z-]+\)|currentColor)\]`));
     expect(value).not.toMatch(/(?:^|\s)(?:shadow|ring)(?:-|\s|$)|box-shadow/);
     expect(value).toContain('[outline-color:Highlight]');
-    expect(value).toMatch(/forced-colors:(?:has-\[input:focus-visible\]|focus-visible):\[outline-color:Highlight\]/);
+    expect(value).toMatch(new RegExp(String.raw`forced-colors:${GATE}:\[outline-color:Highlight\]`));
     // Every utility of the ring is behind the focus state (a bare utility would draw the ring at rest).
-    for (const part of value.split(' ')) expect(part, part).toMatch(/^(?:has-\[input:focus-visible\]|focus-visible|forced-colors):/);
+    for (const part of value.split(' ')) expect(part, part).toMatch(new RegExp(String.raw`^(?:${GATE}|forced-colors):`));
   });
 
   it('the colour of a variant is a token declared by tokens.css', () => {

@@ -862,6 +862,7 @@ export const UNCOMPARABLE_ALLOWLIST = {
   'MultiSelect.defaultValue': 'computed: `uniqueValues(undefined)` is the empty array, there is no literal default in the source',
   'NumberInput.step': 'computed: `normalizeStep(undefined)` is 1, there is no literal default in the source',
   'ObjectPageFooter.toneLabel': 'derived from the tone: `toneLabel ?? TONE_LABEL[messageTone]`',
+  'PageInfo.label': 'derived from `labels.list` (`label ?? labels?.list ?? DEFAULT_LABELS.list` in `PageInfoRow`), not a literal',
   'Pagination.boundaryCount': 'computed: `toInt(boundaryCount, 1, 0)` turns `undefined` into 1, there is no literal default in the source',
   'Pagination.siblingCount': 'computed: `toInt(siblingCount, 1, 0)` turns `undefined` into 1, there is no literal default in the source',
   'ProgressBar.getValueLabel': 'the default is a function reference (`defaultValueLabel`), there is no literal to compare',
