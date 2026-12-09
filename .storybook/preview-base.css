@@ -26,10 +26,13 @@ body,
  * The props table of a Docs page scrolls inside its own container (#1056), never the page. `ScrollableControls` sets
  * `data-docs-props-scroll="own"` only when the table reaches past the right edge of the viewport; every other case
  * ("fit") gets no rule here, so on a wide screen the table keeps the box it always had. The container is then a tab
- * stop; its focus ring is the 2px line inside the edge, so the overflow clip does not cut it.
+ * stop. Its focus ring is a 2px border in the focus colour (--color-rop-focus, the region standard of design principle
+ * 6): an outline inside the edge is painted under the scrolled table, which covers its sides, while a scroller clips its
+ * content to the padding box, inside the border. The border is there, transparent, at rest, so focus moves nothing.
  */
 [data-docs-props-scroll='own'] {
   overflow-x: auto;
+  border: 2px solid transparent;
 }
 /*
  * One scroller per table: the wrappers of the subcomponents panel (its tab panel, `overflow-x: auto`, and its scroll
@@ -40,8 +43,13 @@ body,
   overflow: visible !important;
 }
 [data-docs-props-scroll='own']:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: -2px;
+  outline: none;
+  border-color: var(--color-rop-focus);
+}
+@media (forced-colors: active) {
+  [data-docs-props-scroll='own']:focus-visible {
+    border-color: Highlight;
+  }
 }
 
 /*

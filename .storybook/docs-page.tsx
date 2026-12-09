@@ -68,11 +68,13 @@ type ControlsScroll = 'none' | 'fit' | 'own';
 function measureControls(container: HTMLElement): ControlsScroll {
   const table = container.querySelector('table');
   if (!table) return 'none';
-  // `scrollLeft` puts a table scrolled inside the container back where it started. The limit is the viewport, not the
-  // container: on a wide screen Storybook lets a table end a few pixels past its block (1px of margin, a 9px wider
+  // `scrollLeft` puts a table scrolled inside the container back where it started, and `clientLeft` takes off the
+  // border a scroller reserves for its focus ring (preview-base.css): the table is measured where it lies with no
+  // container, so a scroller is not kept for a table that fits once the border is gone. The limit is the viewport, not
+  // the container: on a wide screen Storybook lets a table end a few pixels past its block (1px of margin, a 9px wider
   // subcomponents panel, ObjectPage Footer's 14px) and the page does not scroll, so the desktop layout stays as it is.
   // A table past the viewport widens the page, or is clipped where nobody can scroll it (the subcomponents panel).
-  const right = table.getBoundingClientRect().right + container.scrollLeft;
+  const right = table.getBoundingClientRect().right + container.scrollLeft - container.clientLeft;
   return right > container.ownerDocument.documentElement.clientWidth ? 'own' : 'fit';
 }
 
@@ -93,8 +95,12 @@ function ScrollableControls(props: ComponentProps<typeof Controls>) {
     const update = () => setMode(measureControls(container));
     update();
     const resize = new ResizeObserver(update);
+    const root = container.ownerDocument.documentElement;
     const watch = () => {
       resize.disconnect();
+      // The root's box is the viewport's width: it changes when the page's vertical scrollbar appears or goes, with no
+      // window `resize` event, and a centred column then moves its table without a change of size.
+      resize.observe(root);
       resize.observe(container);
       const table = container.querySelector('table');
       if (table) resize.observe(table);
