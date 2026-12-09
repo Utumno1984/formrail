@@ -813,3 +813,70 @@ test('PageInfo: a blur of the window keeps the focus hold; the region has the fo
   await region(page).evaluate((el) => (el as HTMLElement).blur());
   await expect.poll(state).toEqual({ windowFocused: true, active: false, role: null, tabindex: null });
 });
+
+test.describe('PageInfo: flat, long values: the separator never starts a line, in LTR and in RTL (principle 3)', () => {
+  // `values:long;itemCount:8`: values that move under their label and break as the last resort make items as wide as
+  // the row, so most items start a line; the separator of each of them must be clipped, the others drawn.
+  const cases = [
+    { viewport: 320, parent: 1280 },
+    { viewport: 320, parent: 200 },
+    { viewport: 320, parent: 150 },
+    { viewport: 768, parent: 1280 },
+  ] as const;
+  for (const dir of ['ltr', 'rtl'] as const) {
+    for (const { viewport, parent } of cases) {
+      test(`${dir}, a ${parent}px parent at ${viewport}px: an item that starts a line shows no separator, every other item shows it`, async ({ page }) => {
+        await page.setViewportSize({ width: viewport, height: 800 });
+        await gotoStory(page, FLAT, `values:long;itemCount:8;locale:de-DE;containerWidth:${parent}`);
+        await expect(root(page).locator('li')).toHaveCount(8);
+        await root(page).evaluate((el, d) => el.setAttribute('dir', d), dir);
+        const result = await root(page).evaluate((el, rtl) => {
+          const list = el.querySelector('ul')!.getBoundingClientRect();
+          return [...el.querySelectorAll('li')].map((li, index) => {
+            const box = li.getBoundingClientRect();
+            const sep = index > 0 ? (li.querySelector(':scope > [aria-hidden="true"]') as HTMLElement) : null;
+            let shown = false;
+            if (sep) {
+              const r = sep.getBoundingClientRect();
+              const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+              shown = hit === sep && r.left >= list.left - 0.5 && r.right <= list.right + 0.5;
+            }
+            // The inline start of a line: the left edge of the list in LTR, its right edge in RTL.
+            const startsLine = rtl ? Math.abs(box.right - list.right) < 1 : Math.abs(box.left - list.left) < 1;
+            return { top: Math.round(box.top), startsLine, hasSep: sep !== null, shown };
+          });
+        }, dir === 'rtl');
+        // The row does wrap, and at least one item after the first shares a line or starts one: not vacuous.
+        expect(new Set(result.map((item) => item.top)).size).toBeGreaterThan(1);
+        expect(result.slice(1).some((item) => item.startsLine)).toBe(true);
+        result.forEach((item, i) => {
+          if (i === 0) expect(item.hasSep).toBe(false);
+          else expect(item.shown, `item ${i} (${item.startsLine ? 'starts a line' : 'within a line'})`).toBe(!item.startsLine);
+        });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      });
+    }
+  }
+});
+
+test('PageInfo: cards from 40rem in RTL, a text value longer than the row: no card passes the root, no region', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  for (const parent of [640, 700]) {
+    await gotoStory(page, CARDS, `values:long;itemCount:8;locale:de-DE;containerWidth:${parent}`);
+    await expect(root(page).locator('li')).toHaveCount(8);
+    await root(page).evaluate((el) => el.setAttribute('dir', 'rtl'));
+    await expect(page.getByRole('region')).toHaveCount(0);
+    await expectShades(page, false, false);
+    const rootBox = await boxOf(root(page));
+    const cards = root(page).locator('li');
+    for (let i = 0; i < 8; i++) {
+      const card = await boxOf(cards.nth(i));
+      expect(card.left, `${parent}px, card ${i} left`).toBeGreaterThanOrEqual(rootBox.left - 0.5);
+      expect(card.right, `${parent}px, card ${i} right`).toBeLessThanOrEqual(rootBox.right + 0.5);
+    }
+    // The first card sits on the inline start of the row: its right edge on the root's, in RTL.
+    expect(Math.abs((await boxOf(cards.first())).right - rootBox.right), `${parent}px`).toBeLessThanOrEqual(0.5);
+    expect((await textBoxes(cards.nth(6).locator('[data-rop-page-info-value]'))).breaks.length, `${parent}px`).toBeGreaterThan(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  }
+});
