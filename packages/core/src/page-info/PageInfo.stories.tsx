@@ -129,9 +129,9 @@ export const InPageLayout: Story = {
   parameters: { controls: { disable: true } },
   render: ({ variant, locale }) => (
     <PageLayout
-      title={<Title level={1}>Invoices</Title>}
+      title={<Title level={1}>Records</Title>}
       info={<PageInfo variant={variant} locale={locale} items={demoItems(4, false)} />}
-      filters={<Input aria-label="Search invoices" placeholder="Search invoices" />}
+      filters={<Input aria-label="Search records" placeholder="Search records" />}
     >
       <p style={{ margin: 0 }}>The body of the page.</p>
     </PageLayout>
@@ -140,7 +140,7 @@ export const InPageLayout: Story = {
     const canvas = within(canvasElement);
     const title = canvas.getByRole('heading', { level: 1 });
     const info = canvas.getByRole('list', { name: 'Summary' });
-    const filters = canvas.getByRole('textbox', { name: 'Search invoices' });
+    const filters = canvas.getByRole('textbox', { name: 'Search records' });
     // Row order: title, info, filters.
     await expect(info.getBoundingClientRect().top).toBeGreaterThan(title.getBoundingClientRect().bottom);
     await expect(filters.getBoundingClientRect().top).toBeGreaterThan(info.getBoundingClientRect().bottom);

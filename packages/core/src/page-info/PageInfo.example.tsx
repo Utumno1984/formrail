@@ -13,15 +13,15 @@ export function ReportSummary() {
   return (
     <div style={{ display: 'grid', gap: 32 }}>
       {/* `flat` (the default): a line of running text, for a few short figures that support the title. */}
-      <PageLayout title={<Title level={1}>Invoices</Title>} info={<PageInfo items={ITEMS} locale="en-US" />}>
+      <PageLayout title={<Title level={1}>Records</Title>} info={<PageInfo items={ITEMS} locale="en-US" />}>
         <p style={{ margin: 0 }}>The body of the page.</p>
       </PageLayout>
       {/* `cards`: one small card per figure, when the figures are what the user came to read. On a narrow
           container they stay on one line and scroll sideways, with a shade on each clipped side. */}
       <PageLayout
-        title={<Title level={1}>Invoices</Title>}
-        info={<PageInfo variant="cards" label="Invoice figures" items={ITEMS} locale="en-US" />}
-        filters={<Input aria-label="Search invoices" placeholder="Search invoices" />}
+        title={<Title level={1}>Records</Title>}
+        info={<PageInfo variant="cards" label="Record figures" items={ITEMS} locale="en-US" />}
+        filters={<Input aria-label="Search records" placeholder="Search records" />}
       >
         <p style={{ margin: 0 }}>The body of the page.</p>
       </PageLayout>

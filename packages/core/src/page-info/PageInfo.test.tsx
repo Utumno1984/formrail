@@ -59,8 +59,8 @@ function mockLayout(initial: Layout) {
 
 describe('PageInfo: the list', () => {
   it('renders N items in a list named by `label`, each label read with its value', () => {
-    render(<PageInfo items={ITEMS} label="Invoices summary" />);
-    expect(screen.getByRole('list', { name: 'Invoices summary' })).toBeInTheDocument();
+    render(<PageInfo items={ITEMS} label="Records summary" />);
+    expect(screen.getByRole('list', { name: 'Records summary' })).toBeInTheDocument();
     expect(items()).toHaveLength(3);
     expect(items().map((li) => li.textContent)).toEqual(['Open 12', '·Overdue 3', '·Total € 4,200']);
     // The separator is decorative: the text read is the label then the value.
