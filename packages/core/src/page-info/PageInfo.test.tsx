@@ -1,0 +1,357 @@
+import { createRef, type ReactNode } from 'react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { hydrateRoot } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PageLayout } from '../page-layout/PageLayout';
+import { DEFAULT_LABELS, PageInfo, type PageInfoItem } from './PageInfo';
+
+afterEach(cleanup);
+
+const ITEMS: PageInfoItem[] = [
+  { id: 'open', label: 'Open', value: 12 },
+  { id: 'overdue', label: 'Overdue', value: 3 },
+  { id: 'total', label: 'Total', value: '€ 4,200' },
+];
+
+const Icon = () => (
+  <svg data-testid="icon" viewBox="0 0 16 16">
+    <circle cx="8" cy="8" r="6" />
+  </svg>
+);
+
+const list = () => screen.getByRole('list');
+const items = () => within(list()).getAllByRole('listitem');
+const valueOf = (li: HTMLElement) => li.querySelector('[data-rop-page-info-value]') as HTMLElement;
+
+// --- A jsdom layout for the cards scroller: the element whose first child is the list. ---------------
+
+interface Layout {
+  scrollWidth: number;
+  clientWidth: number;
+}
+const isScroller = (el: Element) => el.firstElementChild?.tagName === 'UL';
+
+function mockLayout(initial: Layout) {
+  const layout = { ...initial };
+  const lefts = new WeakMap<Element, number>();
+  const proto = Element.prototype;
+  const names = ['scrollWidth', 'clientWidth', 'scrollLeft'] as const;
+  const saved = names.map((name) => [name, Object.getOwnPropertyDescriptor(proto, name)] as const);
+  Object.defineProperty(proto, 'scrollWidth', { configurable: true, get: function (this: Element) { return isScroller(this) ? layout.scrollWidth : 0; } });
+  Object.defineProperty(proto, 'clientWidth', { configurable: true, get: function (this: Element) { return isScroller(this) ? layout.clientWidth : 0; } });
+  Object.defineProperty(proto, 'scrollLeft', {
+    configurable: true,
+    get: function (this: Element) { return lefts.get(this) ?? 0; },
+    set: function (this: Element, v: number) { lefts.set(this, Math.max(0, Math.min(v, layout.scrollWidth - layout.clientWidth))); },
+  });
+  return {
+    layout,
+    restore: () => {
+      for (const [name, desc] of saved) {
+        if (desc) Object.defineProperty(proto, name, desc);
+        else delete (proto as unknown as Record<string, unknown>)[name];
+      }
+    },
+  };
+}
+
+describe('PageInfo: the list', () => {
+  it('renders N items in a list named by `label`, each label read with its value', () => {
+    render(<PageInfo items={ITEMS} label="Invoices summary" />);
+    expect(screen.getByRole('list', { name: 'Invoices summary' })).toBeInTheDocument();
+    expect(items()).toHaveLength(3);
+    expect(items().map((li) => li.textContent)).toEqual(['Open 12', '·Overdue 3', '·Total € 4,200']);
+    // The separator is decorative: the text read is the label then the value.
+    for (const li of items().slice(1)) expect(li.firstElementChild).toHaveAttribute('aria-hidden', 'true');
+    expect(list().tagName).toBe('UL');
+  });
+
+  it('is named "Summary" by default, and by `labels.list` without `label`', () => {
+    expect(DEFAULT_LABELS.list).toBe('Summary');
+    const { rerender } = render(<PageInfo items={ITEMS} />);
+    expect(screen.getByRole('list', { name: 'Summary' })).toBeInTheDocument();
+    rerender(<PageInfo items={ITEMS} labels={{ list: 'Riepilogo' }} />);
+    expect(screen.getByRole('list', { name: 'Riepilogo' })).toBeInTheDocument();
+    rerender(<PageInfo items={ITEMS} label="Totals" labels={{ list: 'Riepilogo' }} />);
+    expect(screen.getByRole('list', { name: 'Totals' })).toBeInTheDocument();
+  });
+
+  it('renders one item alone, with no separator', () => {
+    render(<PageInfo items={ITEMS.slice(0, 1)} />);
+    expect(items()).toHaveLength(1);
+    expect(items()[0]!.textContent).toBe('Open 12');
+  });
+
+  it('renders nothing for an empty list, and the PageLayout info slot stays empty', () => {
+    const { container } = render(<PageInfo items={[]} />);
+    expect(container).toBeEmptyDOMElement();
+    cleanup();
+    render(<PageLayout data-testid="layout" title="Reports" info={<PageInfo items={[]} />} filters={<input aria-label="Search" />} />);
+    expect(screen.queryByRole('list')).toBeNull();
+    const layout = screen.getByTestId('layout');
+    // Title area, info slot (empty: hidden by its `:empty` rule), filters, body.
+    expect(layout.children[1]).toBeEmptyDOMElement();
+    expect(layout.children[1]!.className).toContain('empty:hidden');
+  });
+
+  it('mounts from empty to filled and back', () => {
+    const { rerender, container } = render(<PageInfo items={[]} variant="cards" />);
+    rerender(<PageInfo items={ITEMS} variant="cards" />);
+    expect(items()).toHaveLength(3);
+    rerender(<PageInfo items={[]} variant="cards" />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('PageInfo: values', () => {
+  it('formats a number with Intl.NumberFormat in `locale`, and shows strings and nodes as they are', () => {
+    const node = <strong data-testid="node">7 days</strong>;
+    render(
+      <PageInfo
+        locale="de-DE"
+        items={[
+          { id: 'n', label: 'Count', value: 1234.5 },
+          { id: 's', label: 'Text', value: '1234.5' },
+          { id: 'e', label: 'Node', value: node },
+          { id: 'z', label: 'Zero', value: 0 },
+        ]}
+      />,
+    );
+    expect(valueOf(items()[0]!).textContent).toBe(new Intl.NumberFormat('de-DE').format(1234.5));
+    expect(valueOf(items()[0]!).textContent).toBe('1.234,5');
+    expect(valueOf(items()[1]!).textContent).toBe('1234.5');
+    expect(within(valueOf(items()[2]!)).getByTestId('node')).toBeInTheDocument();
+    expect(valueOf(items()[3]!).textContent).toBe('0');
+  });
+
+  it('formats with the runtime default locale without `locale`', () => {
+    render(<PageInfo items={[{ id: 'n', label: 'Count', value: 1234567 }]} />);
+    expect(valueOf(items()[0]!).textContent).toBe(new Intl.NumberFormat(undefined).format(1234567));
+  });
+
+  it.each([
+    ['null', null],
+    ['undefined', undefined],
+  ])('shows an absent value (%s) as a dash read as `labels.empty`, never as text of the value', (_, value) => {
+    const { rerender } = render(<PageInfo items={[{ id: 'a', label: 'Due', value }]} />);
+    const el = valueOf(items()[0]!);
+    expect(el.textContent).toBe(`—${DEFAULT_LABELS.empty}`);
+    expect(DEFAULT_LABELS.empty).toBe('Not available');
+    expect(within(el).getByText('—')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(el).getByText('Not available')).toHaveClass('sr-only');
+    expect(items()[0]!.textContent).not.toContain('undefined');
+    expect(items()[0]!.textContent).not.toContain('null');
+    rerender(<PageInfo items={[{ id: 'a', label: 'Due', value }]} labels={{ empty: 'Nessun valore' }} />);
+    expect(within(valueOf(items()[0]!)).getByText('Nessun valore')).toBeInTheDocument();
+  });
+
+  it('keeps the value node when a value changes or loads (placeholder, then the value)', () => {
+    const { rerender } = render(<PageInfo items={[{ id: 'a', label: 'Open', value: null }]} variant="cards" />);
+    const before = valueOf(items()[0]!);
+    rerender(<PageInfo items={[{ id: 'a', label: 'Open', value: 12 }]} variant="cards" />);
+    expect(valueOf(items()[0]!)).toBe(before);
+    rerender(<PageInfo items={[{ id: 'a', label: 'Open', value: 1234 }]} variant="cards" locale="en-US" />);
+    expect(valueOf(items()[0]!)).toBe(before);
+    expect(before.textContent).toBe('1,234');
+  });
+
+  it('hydrates server markup with an explicit locale without a mismatch', async () => {
+    const el = <PageInfo items={[{ id: 'n', label: 'Total', value: 1234567.89 }]} locale="de-DE" variant="cards" />;
+    const host = document.createElement('div');
+    host.innerHTML = renderToString(el);
+    document.body.appendChild(host);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const recoverable = vi.fn();
+    let root: ReturnType<typeof hydrateRoot> | undefined;
+    await act(async () => {
+      root = hydrateRoot(host, el, { onRecoverableError: recoverable });
+    });
+    expect(recoverable).not.toHaveBeenCalled();
+    expect(errors).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('1.234.567,89');
+    act(() => root!.unmount());
+    host.remove();
+    errors.mockRestore();
+  });
+});
+
+describe('PageInfo: icons', () => {
+  it('hides the icon from assistive technology and sizes it by the small icon step', () => {
+    render(<PageInfo items={[{ id: 'a', label: 'Open', value: 1, icon: <Icon /> }, { id: 'b', label: 'Total', value: 2 }]} />);
+    const slot = screen.getByTestId('icon').closest('[aria-hidden="true"]') as HTMLElement;
+    expect(slot).not.toBeNull();
+    expect(items()[0]!.contains(slot)).toBe(true);
+    expect(slot.className).toContain('[&_svg]:size-(--icon-rop-sm)');
+    // No icon given: no slot.
+    expect(items()[1]!.querySelectorAll('[aria-hidden="true"]')).toHaveLength(1);
+  });
+});
+
+describe('PageInfo: variants', () => {
+  it('keeps every item and value node when `variant` changes after mount', () => {
+    const { rerender } = render(<PageInfo items={ITEMS} />);
+    const lis = items();
+    const values = lis.map(valueOf);
+    const ul = list();
+    rerender(<PageInfo items={ITEMS} variant="cards" />);
+    expect(list()).toBe(ul);
+    expect(items()).toEqual(lis);
+    expect(items().map(valueOf)).toEqual(values);
+    rerender(<PageInfo items={ITEMS} variant="flat" />);
+    expect(items().map(valueOf)).toEqual(values);
+  });
+
+  it('cards: no separator, two edge shades hidden from assistive technology; flat: no shades', () => {
+    const { container, rerender } = render(<PageInfo items={ITEMS} variant="cards" />);
+    expect(items().map((li) => li.textContent)).toEqual(['Open 12', 'Overdue 3', 'Total € 4,200']);
+    const shades = container.querySelectorAll('[data-rop-page-info-edge]');
+    expect(Array.from(shades, (s) => s.getAttribute('data-rop-page-info-edge'))).toEqual(['start', 'end']);
+    for (const shade of shades) expect(shade).toHaveAttribute('aria-hidden', 'true');
+    rerender(<PageInfo items={ITEMS} />);
+    expect(container.querySelectorAll('[data-rop-page-info-edge]')).toHaveLength(0);
+  });
+
+  it('never uses a title size or the primary colour for a value (principle 8)', () => {
+    const { rerender } = render(<PageInfo items={ITEMS} variant="cards" />);
+    const check = () => {
+      for (const li of items()) {
+        const cls = valueOf(li).className + ' ' + li.className;
+        expect(cls).not.toMatch(/text-rop-title-(md|lg)|text-rop-primary/);
+      }
+    };
+    check();
+    expect(valueOf(items()[0]!).className).toContain('text-rop-title-sm');
+    rerender(<PageInfo items={ITEMS} />);
+    check();
+    expect(valueOf(items()[0]!).className).not.toContain('text-rop-title');
+  });
+});
+
+describe('PageInfo: the cards scroller', () => {
+  let mock: ReturnType<typeof mockLayout>;
+  beforeEach(() => {
+    mock = mockLayout({ scrollWidth: 600, clientWidth: 300 });
+  });
+  afterEach(() => mock.restore());
+
+  const scroller = () => list().parentElement as HTMLElement;
+
+  it('is a named, focusable region while the cards overflow, with the end edge marked', () => {
+    render(<PageInfo items={ITEMS} variant="cards" />);
+    const region = screen.getByRole('region', { name: 'Summary' });
+    expect(region).toBe(scroller());
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(region).toHaveAttribute('data-rop-overflow-end');
+    expect(region).not.toHaveAttribute('data-rop-overflow-start');
+  });
+
+  it('moves the edge mark to the start when scrolled to the end, and to both sides in between', () => {
+    render(<PageInfo items={ITEMS} variant="cards" />);
+    const el = scroller();
+    el.scrollLeft = 150;
+    fireEvent.scroll(el);
+    expect(el).toHaveAttribute('data-rop-overflow-start');
+    expect(el).toHaveAttribute('data-rop-overflow-end');
+    el.scrollLeft = 300;
+    fireEvent.scroll(el);
+    expect(el).toHaveAttribute('data-rop-overflow-start');
+    expect(el).not.toHaveAttribute('data-rop-overflow-end');
+  });
+
+  it('scrolls by 40px per arrow key (right towards the end, left back), and ignores modified and other keys', () => {
+    render(<PageInfo items={ITEMS} variant="cards" />);
+    const el = screen.getByRole('region');
+    expect(fireEvent.keyDown(el, { key: 'ArrowRight' })).toBe(false);
+    expect(el.scrollLeft).toBe(40);
+    fireEvent.keyDown(el, { key: 'ArrowRight' });
+    fireEvent.keyDown(el, { key: 'ArrowLeft' });
+    expect(el.scrollLeft).toBe(40);
+    for (const mod of ['altKey', 'ctrlKey', 'metaKey']) {
+      expect(fireEvent.keyDown(el, { key: 'ArrowRight', [mod]: true })).toBe(true);
+    }
+    expect(fireEvent.keyDown(el, { key: 'ArrowDown' })).toBe(true);
+    expect(fireEvent.keyDown(el, { key: 'Enter' })).toBe(true);
+    expect(el.scrollLeft).toBe(40);
+    // Ten presses reach the end (300px) and stop there; the end mark moves to the start.
+    for (let i = 0; i < 10; i++) fireEvent.keyDown(el, { key: 'ArrowRight' });
+    fireEvent.scroll(el);
+    expect(el.scrollLeft).toBe(300);
+    expect(el).toHaveAttribute('data-rop-overflow-start');
+    expect(el).not.toHaveAttribute('data-rop-overflow-end');
+  });
+
+  it('does not take the arrow keys while it does not scroll', () => {
+    mock.layout.scrollWidth = 300;
+    render(<PageInfo items={ITEMS} variant="cards" />);
+    expect(fireEvent.keyDown(scroller(), { key: 'ArrowRight' })).toBe(true);
+  });
+
+  it('is neither a region nor a focus stop when everything fits', () => {
+    mock.layout.scrollWidth = 300;
+    render(<PageInfo items={ITEMS} variant="cards" />);
+    expect(screen.queryByRole('region')).toBeNull();
+    expect(scroller()).not.toHaveAttribute('tabindex');
+    expect(scroller()).not.toHaveAttribute('data-rop-overflow-end');
+  });
+
+  it('is never a region in the flat mode, even when the content is measured wider', () => {
+    render(<PageInfo items={ITEMS} />);
+    expect(screen.queryByRole('region')).toBeNull();
+    expect(scroller()).not.toHaveAttribute('tabindex');
+  });
+
+  it('removes its scroll listener on unmount', () => {
+    const remove = vi.spyOn(HTMLElement.prototype, 'removeEventListener');
+    const { unmount } = render(<PageInfo items={ITEMS} variant="cards" />);
+    const el = scroller();
+    unmount();
+    expect(remove.mock.contexts.some((ctx, i) => ctx === el && remove.mock.calls[i]![0] === 'scroll')).toBe(true);
+    remove.mockRestore();
+  });
+});
+
+describe('PageInfo: identity, props and refs', () => {
+  it('warns in development about a repeated id and still renders every item', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<PageInfo items={[ITEMS[0]!, { ...ITEMS[1]!, id: 'open' }, ITEMS[2]!]} />);
+    expect(items()).toHaveLength(3);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('[formrail] <PageInfo> duplicate item id "open"'));
+    expect(warn).toHaveBeenCalledTimes(1);
+    // No React key warning: the repeated id gets a key of its own.
+    expect(error).not.toHaveBeenCalled();
+    warn.mockRestore();
+    error.mockRestore();
+  });
+
+  it('does not warn when every id is unique', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(<PageInfo items={ITEMS} />);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('leaks no non-DOM prop, merges className and forwards the ref to the root', () => {
+    const ref = createRef<HTMLDivElement>();
+    const { container } = render(
+      <PageInfo
+        ref={ref}
+        items={ITEMS}
+        variant="cards"
+        labels={{ list: 'X' }}
+        locale="en-US"
+        className="max-w-none"
+        data-testid="root"
+        {...({} as { children?: ReactNode })}
+      />,
+    );
+    const root = screen.getByTestId('root');
+    expect(ref.current).toBe(root);
+    expect(container.firstElementChild).toBe(root);
+    for (const name of ['items', 'variant', 'labels', 'locale', 'label']) expect(root.hasAttribute(name)).toBe(false);
+    // tailwind-merge: the consumer's max width replaces the component's, it is not appended to it.
+    expect(root.className.split(' ')).toContain('max-w-none');
+    expect(root.className.split(' ')).not.toContain('max-w-full');
+  });
+});

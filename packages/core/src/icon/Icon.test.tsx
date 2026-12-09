@@ -281,6 +281,7 @@ describe('internal icons', () => {
       'ObjectPageFooter',
       'ObjectPageHeader',
       'ObjectPageSection',
+      'PageInfo',
       'PageLayout',
       'Pagination',
       'ProgressBar',

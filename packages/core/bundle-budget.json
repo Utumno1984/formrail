@@ -274,6 +274,10 @@
       "baseline": 11854,
       "limit": 13040
     },
+    "PageInfo": {
+      "baseline": 13914,
+      "limit": 15306
+    },
     "PageLayout": {
       "baseline": 11378,
       "limit": 12516
