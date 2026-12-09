@@ -55,11 +55,12 @@ const meta: Meta<DemoArgs> = {
     onExport: fn(),
     onCreate: fn(),
   },
-  render: ({ withBreadcrumbs, withActions, withInfo, withFilters, withFooter, height, onExport, onCreate, ...rest }) => {
+  render: ({ withBreadcrumbs, withActions, withInfo, withFilters, withFooter, height, onExport, onCreate, children, ...rest }) => {
     const bounded = height !== 'none';
     return (
       // The layout has no margin of its own: the demo gives it one, like the main area of an app shell.
-      <div style={{ boxSizing: 'border-box', padding: 16, height: bounded ? height : undefined }}>
+      // A bounded parent shows its limit with an outline (it takes no space, so the layout keeps the height measured).
+      <div style={{ boxSizing: 'border-box', padding: 16, height: bounded ? height : undefined, outline: bounded ? '1px dashed #6b7280' : undefined, outlineOffset: -1 }}>
         <PageLayout
           {...rest}
           data-testid="layout"
@@ -92,7 +93,9 @@ const meta: Meta<DemoArgs> = {
           filters={withFilters ? <Input data-testid="filters" aria-label="Search reports" placeholder="Search reports" /> : undefined}
           footer={withFooter ? <a href="#end" data-testid="footer">End of the list</a> : undefined}
         >
-          {bounded ? (
+          {children !== undefined ? (
+            children
+          ) : bounded ? (
             <div data-testid="body" style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
               <a href="#body">Body link</a>
               {LINES.map((line) => (
@@ -147,8 +150,8 @@ export const AllSlots: Story = {
     setArgs(id, { withInfo: false, withFilters: false });
     await waitFor(() => expect(canvas.queryByTestId('info')).toBeNull());
     await expect(Math.abs(bodyTop() - (before - saved))).toBeLessThan(1);
-    // No empty wrapper is laid out: every child of the root has a box.
-    for (const row of Array.from(layout.children)) await expect(row.getClientRects().length).toBeGreaterThan(0);
+    // No empty wrapper is laid out: every child of the root that is still there has a real height.
+    for (const row of Array.from(layout.children)) await expect(row.getBoundingClientRect().height).toBeGreaterThan(0);
 
     setArgs(id, { withInfo: true, withFilters: true });
     await waitFor(() => expect(canvas.getByTestId('info')).toBeInTheDocument());
@@ -166,6 +169,8 @@ export const AllSlots: Story = {
     await expect(canvas.getByRole('link', { name: 'Body link' })).toHaveFocus();
     await userEvent.tab();
     await expect(canvas.getByTestId('footer')).toHaveFocus();
+    // The baselines show the state of the page, not the focus ring of the last stop.
+    (document.activeElement as HTMLElement | null)?.blur();
   },
 };
 
@@ -193,11 +198,26 @@ export const BoundedHeight: Story = {
 
 /** The normal flow of the document: the layout takes its content height and the page scrolls. */
 export const FlowLayout: Story = {
-  args: { height: 'none' },
+  // A body longer than any window: the document scrolls, the layout itself does not.
+  args: {
+    height: 'none',
+    children: (
+      <div data-testid="body">
+        <a href="#body">Body link</a>
+        {LINES.map((line) => (
+          <p key={line} style={{ margin: 0, paddingBlock: 12 }}>
+            {line}
+          </p>
+        ))}
+      </div>
+    ),
+  },
   parameters: NO_CONTROLS,
   play: async ({ canvasElement }) => {
     const layout = within(canvasElement).getByTestId('layout');
     await expect(layout.getBoundingClientRect().height).toBeGreaterThan(0);
     await expect(layout.scrollHeight).toBeLessThanOrEqual(layout.clientHeight + 1);
+    const page = document.scrollingElement!;
+    await expect(page.scrollHeight).toBeGreaterThan(page.clientHeight);
   },
 };

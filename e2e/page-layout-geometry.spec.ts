@@ -142,7 +142,51 @@ function scrollProblems(s: Snap): string[] {
   return s.innerScrollHeight > s.innerClientHeight ? [] : ['the body does not scroll'];
 }
 
-for (const width of [375, 1280]) {
+
+/** Empties the title wrapper: it renders nothing, so `:empty` hides it and only the actions are left in the row. */
+async function emptyTitle(page: Page): Promise<void> {
+  await page.getByTestId('layout').evaluate((root, src) => {
+    ((0, eval)(src) as (r: Element, n: string) => HTMLElement)(root, 'title').replaceChildren();
+  }, PICK);
+}
+
+/** A title that cannot wrap: one line, cut with an ellipsis, 300 characters wide. */
+async function nowrapTitle(page: Page): Promise<void> {
+  await page.getByTestId('layout').evaluate((root, src) => {
+    const title = ((0, eval)(src) as (r: Element, n: string) => HTMLElement)(root, 'title');
+    const heading = title.firstElementChild as HTMLElement;
+    heading.textContent = 'A very long title that does not wrap '.repeat(8);
+    heading.style.cssText += ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+  }, PICK);
+}
+
+/**
+ * Text zoom at 200%, simulated: the root font size doubles and so does the computed font size of the layout and of every
+ * element inside it (the tokens are in px, so the root size alone would not reach them). Only text grows, not the viewport.
+ */
+async function zoomText(page: Page): Promise<void> {
+  await page.getByTestId('layout').evaluate((root) => {
+    const els = [root, ...Array.from(root.querySelectorAll<HTMLElement>('*'))] as HTMLElement[];
+    const sizes = els.map((el) => parseFloat(getComputedStyle(el).fontSize));
+    els.forEach((el, i) => {
+      el.style.fontSize = `${sizes[i]! * 2}px`;
+    });
+    document.documentElement.style.fontSize = '200%';
+  });
+}
+
+/** Top and height of every row of the root. */
+async function rowBoxes(page: Page): Promise<{ top: number; height: number }[]> {
+  return page.getByTestId('layout').evaluate((root) =>
+    Array.from(root.children).map((c) => {
+      const r = c.getBoundingClientRect();
+      return { top: r.top, height: r.height };
+    }),
+  );
+}
+
+// The widths of the ticket: a small phone, a phone, a tablet (wide side of the 640px breakpoint) and a desktop.
+for (const width of [320, 375, 768, 1280]) {
   const wide = width >= 640;
   test.describe(`Page Layout geometry at ${width}px`, () => {
     test.use({ viewport: { width, height: 800 } });
@@ -208,6 +252,31 @@ for (const width of [375, 1280]) {
       expect(rowsProblems(s)).toEqual([]);
     });
 
+    test('principle 1: one slot changes its content at the same height and no other row moves', async ({ page }) => {
+      await open(page, 'all-slots');
+      const before = await rowBoxes(page);
+      // The info and the footer slots get another text of the same height (one line each).
+      await page.getByTestId('info').evaluate((el) => (el.textContent = '31 reports, last updated yesterday'));
+      await page.getByTestId('footer').evaluate((el) => (el.textContent = 'Start of the list'));
+      const after = await rowBoxes(page);
+      expect(after).toHaveLength(before.length);
+      before.forEach((b, i) => {
+        expect(near(after[i]!.top, b.top), `row ${i} top`).toBe(true);
+        expect(near(after[i]!.height, b.height), `row ${i} height`).toBe(true);
+      });
+    });
+
+    test('text zoom at 200%: no horizontal overflow with every slot filled', async ({ page }) => {
+      await open(page, 'all-slots');
+      const before = (await snap(page)).heading.height;
+      await zoomText(page);
+      // The zoom took effect: the heading is taller.
+      expect((await snap(page)).heading.height).toBeGreaterThan(before * 1.5);
+      await expectNoHorizontalOverflow(page.locator('body'));
+      const m = await page.evaluate(() => ({ s: document.documentElement.scrollWidth, c: document.documentElement.clientWidth }));
+      expect(m.s).toBeLessThanOrEqual(m.c);
+    });
+
     // Negative controls: one removed class, the measurement must notice.
     const bounded = (el: string, cls: string, extra: (s: Snap) => string[], shortBody: boolean) =>
       test(`without ${cls} on the ${el} (bounded)`, async ({ page }) => {
@@ -257,6 +326,67 @@ for (const width of [375, 1280]) {
     flow('area', 'gap-2', rowsProblems);
 
     if (wide) {
+      // Actions without a title: the row has one item, which has to sit at the inline end.
+      const actionsAtEnd = async (page: Page) => {
+        await emptyTitle(page);
+        const { actions, root } = await page.getByTestId('layout').evaluate((r, src) => ({
+          actions: ((0, eval)(src) as (r: Element, n: string) => HTMLElement)(r, 'actions').getBoundingClientRect().right,
+          root: r.getBoundingClientRect().right,
+        }), PICK);
+        return near(actions, root);
+      };
+      test('actions without a title sit at the end of the row', async ({ page }) => {
+        await open(page, 'all-slots');
+        expect(await actionsAtEnd(page)).toBe(true);
+      });
+      test('without sm:ms-auto on the actions: the actions without a title leave the end of the row', async ({ page }) => {
+        await open(page, 'all-slots');
+        await removeClass(page, 'actions', 'sm:ms-auto');
+        expect(await actionsAtEnd(page)).toBe(false);
+      });
+
+      // A title that cannot wrap has to be cut, not to push the actions out of the row.
+      const nowrapProblems = async (page: Page) => {
+        await nowrapTitle(page);
+        const s = await snap(page);
+        const p: string[] = [];
+        if (!near(s.actions.right, s.root.right)) p.push('actions not at the end');
+        if (s.title.right > s.actions.left + 0.5) p.push('title runs under the actions');
+        if (s.title.right > s.root.right + 1) p.push('title out of the root');
+        const m = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        if (m > 0) p.push('horizontal scroll');
+        return p;
+      };
+      test('a title that does not wrap is cut inside its box, the actions stay at the end', async ({ page }) => {
+        await open(page, 'all-slots');
+        expect(await nowrapProblems(page)).toEqual([]);
+      });
+      test('without min-w-0 on the title: a title that does not wrap pushes the actions out', async ({ page }) => {
+        await open(page, 'all-slots');
+        await removeClass(page, 'title', 'min-w-0');
+        expect((await nowrapProblems(page)).length).toBeGreaterThan(0);
+      });
+
+      // The document scrolls, the layout does not (the only scroller is the page).
+      const scrollMetrics = (page: Page) =>
+        page.getByTestId('layout').evaluate((root) => ({
+          pageScroll: document.scrollingElement!.scrollHeight,
+          pageClient: document.scrollingElement!.clientHeight,
+          rootScroll: root.scrollHeight,
+          rootClient: root.clientHeight,
+        }));
+      test('flow layout: the page scrolls and the root does not scroll inside itself', async ({ page }) => {
+        await open(page, 'flow-layout');
+        const m = await scrollMetrics(page);
+        expect(m.pageScroll).toBeGreaterThan(m.pageClient);
+        expect(Math.abs(m.rootScroll - m.rootClient)).toBeLessThanOrEqual(1);
+      });
+      test('flow layout, control: a short body does not make the page scroll (the measurement is not vacuous)', async ({ page }) => {
+        await open(page, 'all-slots');
+        const m = await scrollMetrics(page);
+        expect(m.pageScroll).toBeLessThanOrEqual(m.pageClient);
+      });
+
       flow('row', 'sm:flex-row', wideProblems);
       flow('row', 'sm:items-center', wideProblems);
       flow('title', 'sm:grow', wideProblems);
@@ -265,7 +395,7 @@ for (const width of [375, 1280]) {
         await open(page, 'all-slots');
         await widenActions(page);
         const s = await snap(page);
-        expect(s.title.width).toBeGreaterThanOrEqual(BASIS - 0.5);
+        expect(near(s.title.width, BASIS)).toBe(true);
         expect(s.actions.right).toBeLessThanOrEqual(s.root.right + 1);
         expect(s.title.left).toBeCloseTo(s.root.left, 0);
       });

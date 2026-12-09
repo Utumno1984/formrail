@@ -41,6 +41,18 @@ test.describe('expectNoA11yViolations', () => {
     await expect(expectNoA11yViolations(page)).rejects.toThrow(/button-name/);
   });
 
+  test('exclude: leaving out the nameless button lets the scan pass', async ({ page }) => {
+    await gotoStory(page, 'internal-harness--button-without-name');
+    await expectNoA11yViolations(page, { exclude: '[data-testid="nameless"]' });
+  });
+
+  test('exclude: leaving out an unrelated node still reports the nameless button', async ({ page }) => {
+    await gotoStory(page, 'internal-harness--portal-button-without-name');
+    await expect(page.getByTestId('portal-nameless')).toBeVisible();
+    // The "Open" button is a real, named node that has nothing to do with the violation.
+    await expect(expectNoA11yViolations(page, { exclude: 'button:not([data-testid])' })).rejects.toThrow(/button-name/);
+  });
+
   test('detects a violation inside a portal', async ({ page }) => {
     await gotoStory(page, 'internal-harness--portal-button-without-name');
     await expect(page.getByTestId('portal-nameless')).toBeVisible();

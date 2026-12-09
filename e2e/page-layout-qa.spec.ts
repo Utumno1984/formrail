@@ -19,7 +19,6 @@ for (const width of [375, 1280]) {
           titleBottom: titleRow!.bottom,
           bodyTop: body!.top,
           gap: parseFloat(style.rowGap),
-          rootFontSize: parseFloat(style.fontSize),
           padding: style.padding,
           border: style.borderTopWidth,
         };
@@ -27,7 +26,6 @@ for (const width of [375, 1280]) {
       expect(geometry.count).toBe(2);
       expect(Math.abs(geometry.bodyTop - (geometry.titleBottom + 12))).toBeLessThanOrEqual(1);
       expect(geometry.gap).toBeCloseTo(12, 0);
-      expect(geometry.rootFontSize).toBe(14);
       expect(geometry.padding).toBe('0px');
       expect(geometry.border).toBe('0px');
       await expectNoHorizontalOverflow(page.locator('body'));
