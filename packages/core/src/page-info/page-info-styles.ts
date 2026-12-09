@@ -37,8 +37,10 @@ export const scrollerCardsClass =
 export const listFlatClass = 'm-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 [overflow-x:clip]';
 export const listCardsClass = 'm-0 flex w-max min-w-full list-none gap-2 p-0 @min-[39.5rem]:w-auto @min-[39.5rem]:flex-wrap';
 
-// An item. Flat: label and value side by side; a value that does not fit beside the label moves under it (see the
-// label and the value below). Cards: a stable outer width (9rem below 40rem, 10rem from it: a value that changes
+// An item. Flat: running text, its icon, label and value on the lines of one paragraph: the value follows the last line
+// of its label, after the word space written between them, and moves to the next line, under the label, when it does
+// not fit there (see the label and the value below); the space is also the word gap read between label and value.
+// Cards: a stable outer width (9rem below 40rem, 10rem from it: a value that changes
 // within it never moves the other cards), the label line above the value. The width never depends on the page's box
 // sizing: the library ships no reset and declares none (a page's own unlayered reset would override it anyway), so the
 // card has no width of its own. It is as wide as its content (min-content, the padding and the border added whatever
@@ -47,7 +49,7 @@ export const listCardsClass = 'm-0 flex w-max min-w-full list-none gap-2 p-0 @mi
 // (640px) holds three cards of that width, four from 664px and eight from 1336px. A card is never narrower than its
 // value line, so a long amount widens its card instead of breaking inside the number; the label
 // wraps between words to the width of the card.
-export const itemFlatClass = 'relative flex min-w-0 flex-wrap items-start gap-x-1';
+export const itemFlatClass = 'relative min-w-0 [overflow-wrap:break-word]';
 export const itemCardsClass =
   'flex w-min shrink-0 flex-wrap content-start items-start gap-x-1.5 rounded-rop-md border border-solid ' +
   'border-rop-border-subtle bg-rop-surface px-3 py-2 text-rop-caption text-rop-text-muted';
@@ -57,27 +59,31 @@ export const itemCardsClass =
 // Never in the cards mode.
 export const separatorClass = 'absolute end-full top-0 w-4 text-center text-rop-text-muted';
 
-// The decorative icon: the small step of the icon scale, on the middle of the capitals of the label line.
+// The decorative icon: the small step of the icon scale, on the middle of the capitals of the label line. Flat: a box
+// of one text line on the first line of the item, as tall as that line and on its baseline, 0.25rem before the label.
 export const iconClass = 'text-rop-text-muted [&_svg]:size-(--icon-rop-sm)';
+export const iconFlatClass = 'me-1 inline-block';
 
-// A label wraps between words; a single word longer than the line wraps inside it, never a silent cut. Flat: the
-// label takes, beside its icon, what the value leaves, and never less than its longest word (a break inside a word
-// only for a word wider than the whole row), so the value moves under the label rather than squeeze it: the label never
-// pays for a long value.
-export const labelFlatClass = 'max-w-full grow basis-0 text-rop-text-muted [overflow-wrap:break-word]';
+// A label wraps between words; a single word longer than the line wraps inside it, never a silent cut. Flat: text of
+// the item's paragraph, after its icon: a word that does not fit the rest of a line moves to the next one, and breaks
+// inside only when it is wider than the whole row (the break rule of the item). Its last line ends where its text ends,
+// so the value that follows it is never pushed to the far edge of a box as wide as the row.
+export const labelFlatClass = 'text-rop-text-muted';
 export const labelCardsClass = 'min-w-0 flex-1 [overflow-wrap:anywhere]';
 
 // The value never uses the primary colour nor the size of a title (principle 8): body size in the flat row, the
 // smallest title step in a card. Tabular figures, so a live count does not change width digit by digit.
 // A value never breaks inside a number: the line-breaking rules of the text never break between digits and their
-// group or decimal separators. Flat: the value stays beside its label when it fits there on one line, else it moves
-// under the label, where it wraps at a space; as a last resort only (a word wider than the whole row, an account number
-// in a narrow row) it breaks inside the word, so its text is never cut by the clipping list. Cards, while they scroll
+// group or decimal separators. Flat: one unit of the item's text, never split across the label's line: it stays after
+// the last line of its label when it fits there whole, else it moves to the next line, under the label, where it
+// is at most as wide as the row and wraps at a space; as a last resort only (a word wider than the whole row, an
+// account number in a narrow row) it breaks inside the word, so its text is never cut by the clipping list. It sits on
+// the baseline of the label's text. Cards, while they scroll
 // (below 40rem): the value stays on one line and the card grows to it. From 40rem the card is as wide as its value on
 // one line, capped at the row (the container's width less the card's padding and border, so the card never passes the
 // root, with or without the focus clearance): a longer text wraps at a space inside the card, and the same last resort
 // applies to a word wider than the row.
-export const valueFlatClass = 'min-w-0 font-semibold tabular-nums [overflow-wrap:break-word]';
+export const valueFlatClass = 'inline-block max-w-full font-semibold tabular-nums';
 export const valueCardsClass =
   'min-w-[calc(9rem_-_1.5rem_-_2px)] basis-full whitespace-nowrap font-semibold tabular-nums text-rop-title-sm ' +
   'text-rop-text @min-[39.5rem]:w-max @min-[39.5rem]:min-w-[calc(10rem_-_1.5rem_-_2px)] ' +
