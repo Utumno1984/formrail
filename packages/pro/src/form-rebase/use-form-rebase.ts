@@ -25,6 +25,8 @@ interface RebaseState {
 
 const NO_APPLIED: ChangeEntry[] = [];
 const EMPTY: RebaseState = { applied: NO_APPLIED, records: [] };
+/** An update of the server is not a discard: the controls keyed by core's `resetCount` stay mounted (#1083). */
+const KEEP_RESET_COUNT = { keepResetCount: true };
 
 /** Returned by `setAt` when the path cannot be followed in the current values. */
 const UNREACHABLE = Symbol('unreachable');
@@ -172,6 +174,33 @@ function reorderedAs(current: readonly unknown[], theirs: readonly unknown[], id
  * save. A top-level key cannot be removed through `setValues`; the core API never removes one
  * either, so a merge never needs to.
  *
+ * **Text the form does not hold yet** (core's `NumberInput` and `DatePicker`: a text being typed, or one that was
+ * committed and not accepted): the merge does not see it. Applying a rebase does not change `resetCount`, so a control
+ * with `key={form.resetCount}` stays mounted, and an update of another field leaves its focus and its text alone.
+ * An update of the same field, with the key or without it:
+ * - a text being typed, and no edit of that field in the form: the server value becomes the form's (listed in
+ *   `applied`). A `DatePicker` shows it, and the text goes. A `NumberInput` keeps the text: when the user leaves the
+ *   field, the value of that text (empty, when it is not accepted) replaces the server's **with no conflict**;
+ * - a text being typed, and an edit of that field in the form: the server value is merged with the edit (a conflict,
+ *   unless the two are equal), and the text stays;
+ * - a text that was not accepted, on a field saved empty: the form holds no edit, and the field shows the server value
+ *   (listed in `applied`);
+ * - a text that was not accepted, on a field saved with a value: the empty value the form holds is an edit, so a
+ *   conflict. The text stays, and `acceptTheirs` shows the server value.
+ *
+ * One exception: when the form holds an empty value and the server's is empty too (`undefined`, `null`, or a field the
+ * server removed), the control sees no change. The text stays, with or without a conflict, also after `acceptTheirs`
+ * and also on a form that is then clean. With the key, a discard (`form.reset()`) drops it.
+ *
+ * A message kept from `onInvalidInput` is the consumer's, and neither an update nor a discard clears it by itself.
+ * Keep it in the component that takes the key, so that a discard drops it with the text, and clear it when the value
+ * is no longer empty: `if (message !== null && value != null) setMessage(null)` in the render. To hide it there is
+ * not enough: it would come back when the server empties the field. The cases without an update are on
+ * `onInvalidInput`.
+ *
+ * `acceptTheirs` of a conflict on the whole record (its `path` is `''`: a record that is not a plain object) is a
+ * discard of the draft, and adds one to `resetCount`; it is ignored while the form is saving.
+ *
  * **During a save** (`form.isSaving`): the rebase is queued (only the latest `incoming`),
  * `isPending` is `true`, and it is applied when the save settles, against the baseline the save
  * left (the one returned by the handler on success, the unchanged one on failure). A `reset`
@@ -289,7 +318,7 @@ export function useFormRebase<Values extends object>(
     unstable_batchedUpdates(() => {
       if (apply) setQueued(null);
       if (merged) {
-        form.reset(merged.incoming);
+        form.reset(merged.incoming, KEEP_RESET_COUNT);
         if (merged.values !== merged.incoming) form.setValues(merged.values);
       }
       commitState(next);
@@ -355,12 +384,12 @@ export function useFormRebase<Values extends object>(
       if (wholeValues) {
         if (f.isSaving) return;
         ownBaselineRef.current = { baseline: f.baseline };
-        f.reset();
+        f.reset(); // the whole draft goes: a discard, counted as one (no `KEEP_RESET_COUNT`)
       } else if (removesTopKey) {
         ownBaselineRef.current = { baseline: f.baseline };
         const merged = values as Values;
         unstable_batchedUpdates(() => {
-          f.reset(f.baseline);
+          f.reset(f.baseline, KEEP_RESET_COUNT);
           f.setValues(merged);
         });
       } else if (values !== f.values) {

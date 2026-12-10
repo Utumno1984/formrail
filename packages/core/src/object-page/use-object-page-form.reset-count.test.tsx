@@ -116,11 +116,97 @@ describe('useObjectPageForm: resetCount (#1078)', () => {
   });
 });
 
+// A reset for data that arrives while the user works (#1083): the same reset, not counted.
+describe('useObjectPageForm: reset with keepResetCount (#1083)', () => {
+  const KEEP = { keepResetCount: true };
+  function setup(options?: Partial<UseObjectPageFormOptions<Line>>) {
+    return renderHook(() => useObjectPageForm<Line>({ baseline: EMPTY, ...options })).result;
+  }
+
+  it('hydrates and discards as reset does, and leaves the count as it is', () => {
+    const result = setup();
+    const next: Line = { qty: 5, due: null };
+    act(() => result.current.setValue('qty', 3));
+    act(() => result.current.reset(next, KEEP));
+    expect(result.current.baseline).toBe(next);
+    expect(result.current.values).toBe(next);
+    act(() => result.current.setValue('qty', 3));
+    act(() => result.current.reset(undefined, KEEP));
+    expect(result.current.values).toBe(next);
+    expect(result.current.resetCount).toBe(0);
+  });
+
+  it('clears fieldErrors, formErrors and saveError', async () => {
+    let invalid = true;
+    const result = setup({
+      schema: {
+        '~standard': {
+          validate: (value) => (invalid ? { issues: [{ message: 'Required', path: ['qty'] }, { message: 'Incomplete' }] } : { value }),
+        },
+      },
+    });
+    await act(async () => void (await result.current.save(() => undefined)));
+    expect(result.current.fieldErrors).toEqual({ qty: 'Required' });
+    expect(result.current.formErrors).toEqual(['Incomplete']);
+    act(() => result.current.reset(undefined, KEEP));
+    expect(result.current.fieldErrors).toEqual({});
+    expect(result.current.formErrors).toEqual([]);
+    invalid = false;
+    await act(async () => void (await result.current.save(() => Promise.reject(new Error('down')))));
+    expect(result.current.saveError).toBeInstanceOf(Error);
+    act(() => result.current.reset(undefined, KEEP));
+    expect(result.current.saveError).toBeNull();
+  });
+
+  it('a reset that counts adds one, whatever the resets not counted before it', () => {
+    const result = setup();
+    act(() => {
+      result.current.reset(undefined, KEEP);
+      result.current.reset(EMPTY, KEEP);
+    });
+    act(() => result.current.reset());
+    expect(result.current.resetCount).toBe(1);
+    act(() => {
+      result.current.reset(undefined, KEEP);
+      result.current.reset();
+      result.current.reset(undefined, { keepResetCount: false });
+      result.current.reset(undefined, {});
+    });
+    expect(result.current.resetCount).toBe(4);
+  });
+
+  it.each(['succeeds', 'fails'])('wins over a save in flight that then %s, as every reset', async (outcome) => {
+    const result = setup();
+    let finish!: () => void;
+    let saved!: Promise<boolean>;
+    act(() => result.current.setValue('qty', 3));
+    act(() => {
+      saved = result.current.save(
+        () => new Promise<void>((resolve, reject) => (finish = outcome === 'succeeds' ? resolve : () => reject(new Error('down')))),
+      );
+    });
+    const hydrated: Line = { qty: 8, due: null };
+    act(() => result.current.reset(hydrated, KEEP));
+    await act(async () => {
+      finish();
+      await saved;
+    });
+    expect(result.current.baseline).toBe(hydrated);
+    expect(result.current.values).toBe(hydrated);
+    expect(result.current.saveError).toBeNull();
+    expect(result.current.resetCount).toBe(0);
+  });
+});
+
 // The documented use: `key={form.resetCount}` on a field that can keep a text it did not accept. Each field starts
 // empty, so a reset to an empty value changes no prop of it.
 interface FieldCase {
   control: string;
+  /** Not accepted. */
   typed: string;
+  /** Accepted, and the value it gives. */
+  accepted: string;
+  value: number | IsoDate;
   input: () => HTMLElement;
   Control: (props: { form: UseObjectPageFormReturn<Line> }) => ReactElement;
 }
@@ -128,6 +214,8 @@ const FIELDS: FieldCase[] = [
   {
     control: 'NumberInput',
     typed: '150',
+    accepted: '42',
+    value: 42,
     input: () => screen.getByRole('spinbutton', { name: 'Quantity' }),
     Control: ({ form }) => (
       <NumberInput aria-label="Quantity" max={100} value={form.values.qty} onValueChange={(qty) => form.setValue('qty', qty)} />
@@ -136,6 +224,8 @@ const FIELDS: FieldCase[] = [
   {
     control: 'DatePicker',
     typed: '13/45/2026',
+    accepted: '03/15/2026',
+    value: '2026-03-15',
     input: () => screen.getByRole('textbox', { name: 'Due date' }),
     Control: ({ form }) => (
       <DatePicker aria-label="Due date" locale="en-US" value={form.values.due} onValueChange={(due) => form.setValue('due', due)} />
@@ -147,7 +237,7 @@ const PATHS: [string, (form: UseObjectPageFormReturn<Line>) => void][] = [
   ['hydration to an empty value, reset({ ...empty }):', (form) => form.reset({ ...EMPTY })],
 ];
 
-describe.each(FIELDS)('$control with key={form.resetCount}', ({ typed, input, Control }) => {
+describe.each(FIELDS)('$control with key={form.resetCount}', ({ typed, accepted, value, input, Control }) => {
   let form!: UseObjectPageFormReturn<Line>;
   function Page({ keyed }: { keyed: boolean }) {
     form = useObjectPageForm<Line>({ baseline: EMPTY });
@@ -177,6 +267,18 @@ describe.each(FIELDS)('$control with key={form.resetCount}', ({ typed, input, Co
     await keepText();
     act(() => reset(form));
     expect(input()).toHaveValue(typed);
+  });
+
+  it('hydration of other data with keepResetCount, while typing: the focus and the text stay, then the text is the value', async () => {
+    render(<Page keyed />);
+    await userEvent.type(input(), accepted);
+    const node = input();
+    act(() => form.reset({ ...EMPTY }, { keepResetCount: true }));
+    expect(input()).toBe(node);
+    expect(node).toHaveFocus();
+    expect(node).toHaveValue(accepted);
+    await userEvent.tab();
+    expect(Object.values(form.values)).toContain(value);
   });
 
   it('a save of the form leaves the field mounted, with its text as typed', async () => {
