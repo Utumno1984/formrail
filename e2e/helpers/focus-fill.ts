@@ -11,6 +11,8 @@ export const FOCUS_FILL_TEXT_MIN = 4.5;
 export const FOCUS_FILL_PIXEL_TOLERANCE = 3;
 /** Least share of the pixels of a line box that show the focused background: the rest is room for rounded corners. */
 export const FOCUS_FILL_MIN_SHARE = 0.9;
+/** How much of a word may lie outside the line boxes, in px: wider than the 1px box of a text for screen readers only. */
+export const FOCUS_FILL_TEXT_TOLERANCE = 1.5;
 /** Applied while the fill is photographed: only backgrounds are left in the focused link, no text, underline or icon. */
 const HIDE_CONTENT = `:focus, :focus * { color: transparent !important; -webkit-text-fill-color: transparent !important;
   text-decoration-color: transparent !important; text-shadow: none !important; }
@@ -30,6 +32,8 @@ interface FillReading {
   image: string | null;
   /** Every element of the target that holds text (the target itself when none does), with the colours it is read in. */
   texts: { tag: string; colour: number[]; background: number[] }[];
+  /** The boxes of every word of the target, one per line it is on, without the part an ancestor clips. */
+  words: { word: string; box: FocusBox }[];
 }
 
 /** Self-contained: it runs in the browser through `evaluate`. */
@@ -56,13 +60,68 @@ function readFillInPage(target: Element): FillReading {
     return ['white', ...layers];
   };
   const background = paint(behind(target));
+  // What shows where `ink` is drawn inside the nested elements `chain`, over `base`: their backgrounds and opacities.
+  const drawn = (base: number[], [el, ...inner]: Element[], ink: string): number[] => {
+    const over = (colour: string): number[] => paint([`rgb(${base.slice(0, 3).join(' ')})`, colour]);
+    if (!el) return over(ink);
+    const { backgroundColor, backgroundImage, opacity } = getComputedStyle(el);
+    if (backgroundImage !== 'none') image ??= `<${el.tagName.toLowerCase()}> (background-image ${backgroundImage})`;
+    const full = drawn(over(backgroundColor), inner, ink);
+    return base.map((v, i) => Math.round(v + (full[i]! - v) * Number(opacity)));
+  };
+  // The part of the page where the content of `el` can show: what clips it, up to the body.
+  const clipOf = (el: Element): FocusBox => {
+    const clip = { l: -Infinity, t: -Infinity, r: Infinity, b: Infinity };
+    let skips = 'static'; // an absolute or fixed element skips the ancestors below its containing block
+    for (let e: Element | null = el; e && e !== document.body; e = e.parentElement) {
+      const cs = getComputedStyle(e);
+      const contains = cs.transform !== 'none' || (skips !== 'fixed' && cs.position !== 'static');
+      if (skips !== 'static' && !contains) continue;
+      skips = cs.position === 'absolute' || cs.position === 'fixed' ? cs.position : 'static';
+      if (cs.display === 'inline') continue; // overflow does not apply
+      const box = e.getBoundingClientRect();
+      if (cs.overflowX !== 'visible') {
+        clip.l = Math.max(clip.l, box.left + parseFloat(cs.borderLeftWidth));
+        clip.r = Math.min(clip.r, box.right - parseFloat(cs.borderRightWidth));
+      }
+      if (cs.overflowY !== 'visible') {
+        clip.t = Math.max(clip.t, box.top + parseFloat(cs.borderTopWidth));
+        clip.b = Math.min(clip.b, box.bottom - parseFloat(cs.borderBottomWidth));
+      }
+    }
+    return clip;
+  };
+  const words: FillReading['words'] = [];
   const holders = new Set<Element>();
   const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.textContent?.trim()) holders.add(n.parentElement!);
-  if (holders.size === 0) holders.add(target);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const holder = n.parentElement!;
+    if (!n.textContent?.trim()) continue;
+    holders.add(holder);
+    if (getComputedStyle(holder).visibility !== 'visible') continue;
+    const clip = clipOf(holder);
+    // Word by word: the spaces a line breaks at, or hangs past its end, show nothing.
+    for (const { 0: word, index } of n.textContent.matchAll(/\S+/g)) {
+      const range = document.createRange();
+      range.setStart(n, index);
+      range.setEnd(n, index + word.length);
+      for (const r of range.getClientRects()) {
+        const box = { l: Math.max(r.left, clip.l), t: Math.max(r.top, clip.t), r: Math.min(r.right, clip.r), b: Math.min(r.bottom, clip.b) };
+        if (box.r > box.l && box.b > box.t) words.push({ word, box });
+      }
+    }
+  }
+  const icon = holders.size === 0; // it takes the colour of the target, whatever the fill of its text
+  if (icon) holders.add(target);
   const texts = [...holders].map((el) => {
-    const layers = behind(el);
-    return { tag: `<${el.tagName.toLowerCase()}>`, colour: paint([...layers, getComputedStyle(el).color]), background: paint(layers) };
+    const chain: Element[] = [];
+    for (let e = el; e !== target; e = e.parentElement!) chain.unshift(e);
+    const { color, webkitTextFillColor } = getComputedStyle(el);
+    return {
+      tag: `<${el.tagName.toLowerCase()}>`,
+      colour: drawn(background, chain, icon ? color : webkitTextFillColor),
+      background: drawn(background, chain, 'transparent'),
+    };
   });
   const cs = getComputedStyle(target);
   const outline = { style: cs.outlineStyle, width: parseFloat(cs.outlineWidth) || 0, colour: paint([cs.outlineColor]) };
@@ -82,10 +141,28 @@ function readFillInPage(target: Element): FillReading {
     background,
     image,
     texts,
+    words,
   };
 }
 
 const rgb = (c: number[]): string => `rgb(${c.slice(0, 3).join(', ')})`;
+
+/** The word that lies the most outside the line boxes of the target: its message, or null. */
+function wordOutside({ rects, words }: FillReading): string | null {
+  let worst = { word: '', px: 0 };
+  for (const { word, box } of words) {
+    // Only the middle half of its height: a text is as tall as its font says, taller than the box of a tight line.
+    const [top, bottom] = [box.t + (box.b - box.t) / 4, box.b - (box.b - box.t) / 4];
+    const behind = rects.filter((r) => r.t <= top && r.b >= bottom);
+    const outside = behind.reduce<[number, number][]>(
+      (pieces, r) => pieces.flatMap(([from, to]): [number, number][] => [[from, Math.min(to, r.l)], [Math.max(from, r.r), to]]).filter(([from, to]) => to > from),
+      [[box.l, box.r]],
+    );
+    for (const [from, to] of outside) if (to - from > worst.px) worst = { word, px: to - from };
+  }
+  if (worst.px <= FOCUS_FILL_TEXT_TOLERANCE) return null;
+  return `${worst.px.toFixed(1)}px of the text "${worst.word}" lie outside the line boxes on focus, where the fill is not behind it`;
+}
 
 /** The first line box that does not show the focused background, on a screenshot: its message, or null. */
 async function unfilledLineBox(target: Locator, { rects, background }: FillReading): Promise<string | null> {
@@ -125,7 +202,10 @@ async function unfilledLineBox(target: Locator, { rects, background }: FillReadi
  * - the focused background reaches 3:1 against the unfocused one (WCAG 1.4.11). Both are the effective colour behind
  *   the text: the target's background over its ancestors' down to an opaque one. A background image there fails: its
  *   colour cannot be read;
- * - every text of the target, the one of a nested element included, reaches 4.5:1 on what is behind it when focused;
+ * - every text of the target, the one of a nested element included, reaches 4.5:1 when focused on the background of the
+ *   element that holds it (its `opacity` and `-webkit-text-fill-color` count);
+ * - every word of it that shows lies inside the line boxes, where that background is: a text that overflows its link
+ *   can have the colour of what is behind it there. The part an ancestor clips (a truncated text) does not show;
  * - every line box of the target (two for a wrapped link) shows the focused background, on a screenshot without its
  *   text: a link whose fill skips a line, is covered or is clipped fails. `box-decoration-break: clone` only changes
  *   the ends of the lines (rounded and padded, or cut straight), so a wrapped link passes with it, without it, and
@@ -133,6 +213,13 @@ async function unfilledLineBox(target: Locator, { rects, background }: FillReadi
  * - nothing on the page appears, disappears or moves in the flow: `analyseFocusLayout`, part (d) of
  *   `expectFocusRingInside`.
  * Motion is frozen while measuring. The target is left focused.
+ *
+ * The test of a link needs the tag `@engines`: with emulated forced colours Chromium paints every outline in `Highlight`
+ * by itself, so a link without the rule passes there, and fails in Firefox and WebKit.
+ *
+ * Not seen: a positioned sibling drawn behind the link (the colour without focus is the one of its ancestors); a text
+ * or an icon that overflows the link as generated content or as an image. Under CSS `zoom` the outline measures
+ * narrower than declared (2px reads 1.6px at 1.25): measure without it.
  *
  * Out of the contract, for the consumer's own test: what a mouse click shows (a `:focus` style passes here too; links
  * use `:focus-visible`), the exact tokens and the corner radius. A link hidden until it is focused (a skip link with
@@ -147,7 +234,7 @@ export async function expectFocusFillVisible(target: Locator): Promise<void> {
     throw new Error(`expectFocusFillVisible: ${message}`);
   };
   if ((await target.evaluate(readFillInPage)).rects.length === 0) {
-    fail(`${name} has no box (display: contents, or not rendered): there is nothing to fill`);
+    fail(`${name} has no box (display: contents, not rendered, or without a size): there is nothing to fill`);
   }
   const restore = await freezeMotion(page);
   const handle = await target.elementHandle();
@@ -190,6 +277,8 @@ export async function expectFocusFillVisible(target: Locator): Promise<void> {
           fail(`the text in the ${text.tag} of ${name} is ${rgb(text.colour)} on ${rgb(text.background)} on focus: ${ratio.toFixed(2)}:1, below ${FOCUS_FILL_TEXT_MIN}:1`);
         }
       }
+      const outside = wordOutside(after);
+      if (outside) fail(`${outside}, in ${name}`);
       const unfilled = await unfilledLineBox(target, after);
       if (unfilled) fail(`${unfilled}, in ${name}`);
     }

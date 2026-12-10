@@ -1773,6 +1773,16 @@ test.describe('fill focus', () => {
     expect(await styles(), 'the freeze of the motion is removed').toBe(before);
     await expectFocusFillVisible(await mountLink(page, { around: 'background: var(--color-rop-surface-subtle)' }));
     await expectFocusFillVisible(await mountLink(page, { focus: `${FILL} transition: background 5s;` }));
+    await expectFocusFillVisible(await mountLink(page, { rest: 'text-decoration: underline 10px #fff; text-underline-offset: -10px;' }));
+  });
+
+  test('fill focus: the page is left as it was after a failure', async ({ page }) => {
+    const link = await mountLink(page, { focus: `background: #eee; ${OUTLINE}`, rest: 'transition: background 5s;' });
+    const styles = () => page.evaluate(() => document.querySelectorAll('style').length);
+    const before = await styles();
+    await expect(expectFocusFillVisible(link)).rejects.toThrow(/below 3:1/);
+    expect(await styles(), 'the freeze of the motion is removed').toBe(before);
+    await expect(link).toHaveCSS('transition-duration', '5s');
   });
 
   test('fill focus: a faint fill fails', async ({ page }) => {
@@ -1807,10 +1817,56 @@ test.describe('fill focus', () => {
     // A nested text keeps its own colour, or its own background.
     await rejects(page, { content: 'Purchase <b style="color: #000">orders</b>' }, unreadable('b', '0, 0, 0', '10, 110, 209', '4\\.\\d\\d'));
     await rejects(page, { content: 'Purchase <b style="background: #eee">orders</b>' }, unreadable('b', '255, 255, 255', '238, 238, 238', '1\\.16'));
+    // The opacity of a nested text, over the background of its own too, and the colour its glyphs are filled with.
+    await rejects(page, { content: 'Purchase <b style="opacity: 0.5">orders</b>' }, unreadable('b', '13\\d, 18\\d, 23\\d', '10, 110, 209', '2\\.\\d\\d'));
+    await rejects(page, { content: 'Purchase <b style="opacity: 0.5; background: #555">orders</b>' }, unreadable('b', '13\\d, 18\\d, 23\\d', '48, 98, 147', '\\d\\.\\d\\d'));
+    await expectFocusFillVisible(await mountLink(page, { content: 'Purchase <b style="opacity: 0.95">orders</b>' }));
+    await rejects(page, { focus: `${FILL} -webkit-text-fill-color: var(--color-rop-focus);` }, unreadable('a', '10, 110, 209', '10, 110, 209', '1\\.00'));
     // Without a text, the colour an icon takes from the link; the icon itself is not a hole in the fill.
     const icon = '<svg width="16" height="16"><rect width="16" height="16" fill="#fff" /></svg>';
     await expectFocusFillVisible(await mountLink(page, { content: icon }));
+    await expectFocusFillVisible(await mountLink(page, { content: icon, focus: `${FILL} -webkit-text-fill-color: #000;` }));
     await rejects(page, { content: icon, focus: `background: var(--color-rop-focus); ${OUTLINE}` }, /the text in the <a> of <a data-testid="target"> is .* 1\.00:1/);
+  });
+
+  const NARROW = 'display: inline-block; white-space: nowrap; width: 60px;';
+  const CUT = 'overflow: hidden; text-overflow: ellipsis;';
+  const outside = (px: string, word: string) =>
+    new RegExp(`${px}px of the text "${word}" lie outside the line boxes on focus, where the fill is not behind it, in <a data-testid="target">`);
+
+  test('fill focus: a text that overflows the link fails @engines', async ({ page }) => {
+    await rejects(page, { rest: NARROW }, outside('\\d\\d\\.\\d', 'orders'));
+    await rejects(page, { rest: NARROW, around: 'direction: rtl;' }, outside('\\d\\d\\.\\d', 'Purchase'));
+    // Below it, and by a known width: one word as wide as its own box, moved.
+    await rejects(page, { rest: 'display: inline-block; width: 70px; height: 20px;' }, outside('\\d\\d\\.\\d', 'orders'));
+    const moved = (px: number) => ({ rest: 'display: inline-block;', content: `<span style="position: relative; left: ${px}px">Orders</span>` });
+    for (const px of [-4, 4]) await rejects(page, moved(px), outside('4\\.0', 'Orders'));
+    await rejects(page, moved(2), outside('2\\.0', 'Orders'));
+    for (const px of [-1, 1]) await expectFocusFillVisible(await mountLink(page, moved(px)));
+  });
+
+  test('fill focus: a text that nothing cuts fails, in an element with overflow hidden too @engines', async ({ page }) => {
+    // What does not clip: an inline element, and an ancestor of an absolute text that is not its containing block.
+    await rejects(page, { rest: `${NARROW} padding: 0 2px;`, content: `<span style="${CUT}">Purchase orders</span>` }, outside('\\d\\d\\.\\d', 'orders'));
+    const absolute = (position: string) => ({ rest: `display: inline-block; width: 60px; height: 20px; ${CUT}${position}`, content: '<span style="position: absolute; left: 4px; white-space: nowrap">Purchase orders</span>' });
+    await rejects(page, { ...absolute(''), around: 'position: relative;' }, outside('\\d+\\.\\d', '(Purchase|orders)'));
+    await expectFocusFillVisible(await mountLink(page, absolute('position: relative;')));
+  });
+
+  test('fill focus: a text cut, hidden or taller than its line passes @engines', async ({ page }) => {
+    const passes = async (fixture: LinkFixture) => expectFocusFillVisible(await mountLink(page, fixture));
+    for (const dir of ['ltr', 'rtl']) {
+      const around = `direction: ${dir};`;
+      await passes({ around, rest: NARROW + CUT }); // cut by the link, by an element in it, by one around it
+      await passes({ around, rest: 'display: inline-flex; width: 60px;', content: `<span style="white-space: nowrap; min-width: 0; ${CUT}">Purchase orders</span>` });
+      await passes({ around, css: 'span { display: block; overflow: hidden; width: 60px; }', rest: 'display: block; white-space: nowrap; width: 60px;' });
+      await passes({ around: `${around} width: 130px; white-space: pre-wrap;`, content: 'Purchase orders      awaiting approval   ' });
+    }
+    const hidden = 'position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; white-space: nowrap; clip-path: inset(50%)';
+    await passes({ content: `<span style="${hidden}">Open the </span>Purchase orders<span style="${hidden}"> in a new tab</span>` });
+    await passes({ rest: 'position: relative; display: inline-block; margin-top: 8px;', content: `Orders<b style="position: absolute; left: 100%; visibility: hidden">New</b>` });
+    for (const line of ['0.8', '3']) await passes({ around: `line-height: ${line};`, rest: 'display: inline-block;' });
+    await passes({ content: 'Purchase<sup style="font-size: 75%">1</sup> <small>orders</small>' });
   });
 
   test('fill focus: no transparent outline fails', async ({ page }) => {
@@ -1890,8 +1946,18 @@ test.describe('fill focus', () => {
     await rejects(page, { focus: `${FILL} opacity: 0.9;` }, /line box 1 of 1 is not filled: 0%/);
   });
 
+  test.describe('device scale 2', () => {
+    test.use({ deviceScaleFactor: 2 });
+    test('fill focus: every part of the line box is looked at on a screen of high density', async ({ page }) => {
+      await expectFocusFillVisible(await mountLink(page));
+      const css = "[data-testid='target']::after { content: ''; position: absolute; background: #fff; right: 0; top: 0; bottom: 0; width: 60px; }";
+      await rejects(page, { rest: 'display: inline-block; position: relative; width: 200px;', css }, /line box 1 of 1 is not filled: 70%/);
+    });
+  });
+
   test('fill focus: a target without a box, outside the viewport or not focusable has its own message', async ({ page }) => {
-    await rejects(page, { rest: 'display: contents;' }, new RegExp(`${LINK} has no box \\(display: contents, or not rendered\\)`));
+    await rejects(page, { rest: 'display: contents;' }, new RegExp(`${LINK} has no box \\(display: contents, not rendered, or without a size\\)`));
+    await rejects(page, { rest: 'display: inline-block; width: 0; height: 0; overflow: hidden;' }, new RegExp(`${LINK} has no box`));
     await rejects(page, { rest: 'position: fixed; left: -9999px;' }, new RegExp(`${LINK} lies outside the viewport \\(a line box at -9999\\.0, .*, the viewport 1280 x 720\\)`));
     for (const side of ['left', 'right', 'top', 'bottom']) {
       await rejects(page, { rest: `position: fixed; ${side}: -5px;` }, /lies outside the viewport \(a line box at/);

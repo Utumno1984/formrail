@@ -136,7 +136,8 @@ self-tested in `e2e/geometry.spec.ts` and `e2e/focus-indicator-helpers.spec.ts` 
   never widened per test.
 - `expectFocusFillVisible(target)` (`e2e/helpers/focus-fill.ts`) checks the focus of a link, a filled background that
   `expectFocusRingInside` rejects by contract: the focused background at 3:1 against the unfocused one behind the link,
-  every text at 4.5:1 on it, the background shown on every line box of a wrapped link (measured on a screenshot, at
+  every text at 4.5:1 on it and inside the line boxes of the link (a text that overflows it fails, a truncated one
+  passes), the background shown on every line box of a wrapped link (measured on a screenshot, at
   least 90% of each box, with or without `box-decoration-break: clone`), an outline of at least 2px added by the focus
   (transparent: it is what forced colours draws), and no shift (the layout comparison of `expectFocusRingInside`). With
   `forcedColors: 'active'` the outline must be in `Highlight` and the fill is not looked at. What a mouse click shows
