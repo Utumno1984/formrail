@@ -10,6 +10,7 @@ interface FixtureArgs {
 }
 
 function NativeForm({ required, noValidate }: FixtureArgs) {
+  const [max, setMax] = useState(100);
   const [sent, setSent] = useState<string[]>([]);
   return (
     <form
@@ -21,8 +22,11 @@ function NativeForm({ required, noValidate }: FixtureArgs) {
         setSent((all) => [...all, JSON.stringify(qty)]);
       }}
     >
-      <NumberInput aria-label="Quantity" name="qty" required={required} min={0} max={100} locale="en-US" />
+      <NumberInput aria-label="Quantity" name="qty" required={required} min={0} max={max} locale="en-US" />
       <button type="submit">Send</button>
+      <button type="button" onClick={() => setMax(200)}>
+        Raise the maximum
+      </button>
       <output aria-label="Sent">{sent.join(' ')}</output>
     </form>
   );

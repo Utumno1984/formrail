@@ -190,11 +190,14 @@ const warn = (message: string) => {
  *   `defaultValue` without calling `onValueChange`.
  * - With a `name`, a committed text that was not accepted blocks the submit of a native form, which would
  *   otherwise send an empty value in silence: the browser moves the focus to the field and shows
- *   `labels.unparsable` or `labels.outOfRange`, until the user types an acceptable text. Not when the
- *   field is `disabled` or read-only, nor in a form with `noValidate` (the way out of one that shows its
- *   own errors). A message set with `setCustomValidity` through the `ref` is never replaced. Typed text
- *   not committed yet does not block: a submit from code while the user types sends the last committed
- *   value.
+ *   `labels.unparsable` or `labels.outOfRange`, until the user types an acceptable text. If `min`, `max`
+ *   or `locale` change so that the text is acceptable, the next focus loss or Enter commits it. Not when
+ *   the field is `disabled` or read-only, nor in a form with `noValidate` (the way out of one that shows
+ *   its own errors). As with a native `type="number"`, a field out of sight blocks too, with nothing
+ *   shown: in a hidden panel that stays mounted or a closed `<details>`, show it before the submit, or use
+ *   `noValidate`. A message set with `setCustomValidity` through the `ref` is kept, unless the field
+ *   becomes disabled or read-only in the same step. Typed text not committed yet does not block: a submit
+ *   from code while the user types sends the last committed value.
  */
 export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberInputProps>(function NumberInput(props, ref) {
   const {
@@ -266,9 +269,11 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
   // the commit that refused a text until the user types an acceptable one, as a native field does: Firefox closes its
   // message only for a valid text, and while it is open it lies over the button the user needs.
   let message = '';
-  if (kept !== null && name && !blocked && (draft === null || reasonOf(numberLocale.parse(draft)))) {
+  const refused = kept === null ? null : reasonOf(numberLocale.parse(draft ?? kept));
+  if (kept !== null && name && !blocked && (draft === null || refused)) {
     const limit = (n: number | undefined) => (n === undefined ? n : numberLocale.format(n));
-    if (numberLocale.parse(draft ?? kept).kind === 'number' && (min ?? max) !== undefined) {
+    // Only a limit the text breaks now: after a change of the limits it may break none, until it is committed again.
+    if (refused === 'out-of-range') {
       // With `min > max` only `min` is accepted.
       const top = min !== undefined && max !== undefined && min > max ? min : max;
       message = (labels.outOfRange ?? DEFAULT_LABELS.outOfRange)(limit(min), limit(top));
@@ -321,13 +326,15 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
   };
 
   const commit = () => {
-    if (draft === null) return;
+    // Without a draft, a text that was not accepted is read again: the limits or the locale may accept it by now.
+    const typed = draft ?? kept;
+    if (typed === null) return;
     setDraft(null);
     if (blocked) return;
-    const typed = draft;
     const parsed = numberLocale.parse(typed);
     const reason = reasonOf(parsed);
     if (reason) {
+      if (draft === null) return; // Already reported.
       setKept(typed);
       emit(undefined);
       onInvalidInput?.(typed, reason);

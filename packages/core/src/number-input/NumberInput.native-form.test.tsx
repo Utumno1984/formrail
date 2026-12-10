@@ -1,6 +1,6 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactNode } from 'react';
+import { StrictMode, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Field, type FieldStateProps } from '../field/Field';
 import { NumberInput, type NumberInputLabels, type NumberInputProps } from './NumberInput';
@@ -195,6 +195,26 @@ describe('NumberInput: the message (#1084)', () => {
     expectBlocked('Enter a number.');
   });
 
+  // Firefox cuts `validationMessage` to 256 characters and turns `\r\n` into `\n`.
+  it('shortened by the browser: still ours, so it changes with the text and goes away', async () => {
+    const full = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'validationMessage')!;
+    const short = vi
+      .spyOn(HTMLInputElement.prototype, 'validationMessage', 'get')
+      .mockImplementation(function (this: HTMLInputElement) {
+        return (full.get!.call(this) as string).slice(0, 10);
+      });
+    try {
+      render(inForm(input()));
+      await commit('150');
+      expectBlocked('Enter a nu');
+      await commit('50');
+      expectFree();
+      expect(spin().validationMessage).toBe('');
+    } finally {
+      short.mockRestore();
+    }
+  });
+
   it('labels translate it; one left out or blank is the default, never a form that goes', async () => {
     const outOfRange = vi.fn((min?: string, max?: string) => `Da ${min} a ${max}`);
     const { rerender } = render(inForm(input({ labels: { outOfRange, unparsable: 'Inserisci un numero' } })));
@@ -214,6 +234,126 @@ describe('NumberInput: the message (#1084)', () => {
     const labels: NumberInputLabels = { increment: 'Più', decrement: 'Meno' };
     render(inForm(input({ labels })));
     expect(screen.getByRole('button', { name: 'Più' })).toBeEnabled();
+  });
+});
+
+describe('NumberInput: limits or locale changed after a text was refused (#1084)', () => {
+  const leave = () => userEvent.tab();
+  const enter = async () => {
+    const user = userEvent.setup();
+    await user.click(spin());
+    await user.keyboard('{Enter}');
+  };
+  /** Commits `text`, which is refused, then renders the field with `change`. */
+  async function refuseThen(change: NumberInputProps, text = '150', before: NumberInputProps = {}, wrap = inForm) {
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const { rerender } = render(wrap(input({ onValueChange, onInvalidInput, ...before })));
+    await commit(text);
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+    rerender(wrap(input({ onValueChange, onInvalidInput, ...before, ...change })));
+    return { onValueChange, onInvalidInput, rerender };
+  }
+
+  const REVISIONS: [string, NumberInputProps, string, number][] = [
+    ['a higher limit', { max: 200 }, '150', 150],
+    ['a limit removed', { max: undefined }, '150', 150],
+    ['a lower limit', { min: -10 }, '-5', -5],
+    ['a locale that reads the text', { locale: 'it-IT' }, '1,5', 1.5],
+  ];
+
+  it.each(REVISIONS)('%s: nothing is called and the form stays blocked, without a limit the text satisfies', async (_name, change, text) => {
+    const { onValueChange, onInvalidInput } = await refuseThen(change, text);
+    expectBlocked('Enter a number.');
+    expect(spin()).toHaveValue(text);
+    expect(qty()).toBe('');
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+  });
+
+  describe.each([
+    ['leaving the field', leave],
+    ['Enter', enter],
+  ])('%s', (_way, gesture) => {
+    const revise = async () => {
+      act(() => spin().focus());
+      await gesture();
+    };
+
+    it.each(REVISIONS)('%s: the text is committed', async (_name, change, text, expected) => {
+      const { onValueChange, onInvalidInput } = await refuseThen(change, text);
+      await revise();
+      expectFree();
+      expect(qty()).toBe(String(expected));
+      expect(onValueChange.mock.calls).toEqual([[expected]]);
+      expect(onInvalidInput).toHaveBeenCalledTimes(1);
+      await revise();
+      expect(onValueChange).toHaveBeenCalledTimes(1);
+    });
+
+    it.each<[string, NumberInputProps, string]>([
+      ['the same limits', {}, RANGE],
+      ['a limit that still refuses it', { max: 120 }, 'Enter a number from 0 to 120.'],
+    ])('%s: nothing is called again, and the message says the limits', async (_name, change, message) => {
+      const { onValueChange, onInvalidInput } = await refuseThen(change);
+      await revise();
+      await revise();
+      expectBlocked(message);
+      expect(spin()).toHaveValue('150');
+      expect(onValueChange).not.toHaveBeenCalled();
+      expect(onInvalidInput).toHaveBeenCalledTimes(1);
+    });
+
+    it('a read-only field commits nothing; editable again, it does', async () => {
+      const { onValueChange, rerender } = await refuseThen({ max: 200, readOnly: true });
+      await revise();
+      expect(spin()).toHaveValue('150');
+      expect(onValueChange).not.toHaveBeenCalled();
+      rerender(inForm(input({ max: 200, onValueChange })));
+      expectBlocked('Enter a number.');
+      await revise();
+      expect(onValueChange.mock.calls).toEqual([[150]]);
+    });
+
+    it.each(['forced', 'locked'] as const)('a %s Field commits nothing', async (state) => {
+      const wrap = (field: ReactNode, props: FieldStateProps = {}) => inForm(<Field label="Quantity" {...props}>{field}</Field>);
+      const { onValueChange, rerender } = await refuseThen({ max: 200 }, '150', {}, wrap);
+      rerender(wrap(input({ max: 200, onValueChange }), { state, stateReason: 'Set by contract.' } as FieldStateProps));
+      await revise();
+      expect(spin()).toHaveValue('150');
+      expect(onValueChange).not.toHaveBeenCalled();
+    });
+
+    it('controlled: the parent gets the number; one that refuses it gets one call and the field is empty', async () => {
+      const { onValueChange } = await refuseThen({ max: 200 }, '150', { value: undefined });
+      await revise();
+      await revise();
+      expect(onValueChange.mock.calls).toEqual([[150]]);
+      expect(spin()).toHaveValue('');
+      expectFree();
+    });
+
+    it('StrictMode: one call', async () => {
+      const { onValueChange } = await refuseThen({ max: 200 }, '150', {}, (field) => inForm(<StrictMode>{field}</StrictMode>));
+      await revise();
+      expect(onValueChange.mock.calls).toEqual([[150]]);
+      expectFree();
+    });
+
+    it('a draft wins over the text that was refused', async () => {
+      const { onValueChange } = await refuseThen({ max: 200 });
+      await userEvent.clear(spin());
+      await userEvent.type(spin(), '180');
+      await revise();
+      expect(onValueChange.mock.calls).toEqual([[180]]);
+    });
+  });
+
+  it('a disabled field commits nothing when the focus leaves it', async () => {
+    const { onValueChange } = await refuseThen({ max: 200, disabled: true });
+    fireEvent.blur(spin());
+    expect(spin()).toHaveValue('150');
+    expect(onValueChange).not.toHaveBeenCalled();
   });
 });
 
