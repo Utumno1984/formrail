@@ -383,6 +383,13 @@ describe('Switch: props hygiene', () => {
     for (const c of ['m-2', 'md:-mt-1', 'checked:m-4!']) expect(track).not.toHaveClass(c);
   });
 
+  it('className wins over the invalid-state border too (#1082)', () => {
+    render(<Switch invalid className="aria-invalid:border-rop-primary" />);
+    const cls = screen.getByRole('switch').className.split(/\s+/);
+    expect(cls).toContain('aria-invalid:border-rop-primary');
+    expect(cls).not.toContain('aria-invalid:border-rop-error');
+  });
+
   it('forwards the ref to the input', () => {
     const ref = createRef<HTMLInputElement>();
     render(<Switch ref={ref} />);

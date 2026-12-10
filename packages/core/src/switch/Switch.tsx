@@ -42,8 +42,8 @@ export interface SwitchProps
   /**
    * Classes for the track (the native input), merged with its own: a conflicting class wins. Margin utilities go on
    * the root instead, the `<label>` around track, thumb and inline label, so the margin is around the whole control.
-   * A margin set in another way (`style`, a class of your own) has no effect, and neither has one under a variant that
-   * reads the state of the input (`checked:`, `focus:`). The size of the track is fixed, 40x24: classes for its size,
+   * A margin set in another way (`style`, a class of your own) has no effect. A variant that reads the state of the
+   * input (`checked:`, `focus:`) reads the root instead, so it never matches and its negation always does. The size of the track is fixed, 40x24: classes for its size,
    * padding or alignment are not supported.
    */
   className?: string;
