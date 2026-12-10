@@ -38,6 +38,8 @@ export interface FocusRow {
   active?: true;
   /** The line comes with a highlighted background: only the line is measured for contrast, on that background. */
   highlighted?: true;
+  /** The line of a region crosses separators of 1px and what scrolls under it: its contrast is measured on the surfaces. */
+  crossing?: true;
   /** The pointer gesture that must leave no indicator (default: a click on the target), or why there is none. */
   pointer?: ((page: Page, target: Locator) => Promise<void>) | 'a text field shows its focus on a click too' | 'out of reach of the pointer';
   /** The control has a start and an end: checked in RTL too. */
@@ -74,6 +76,19 @@ const ITEM = { family: 'inset', offset: '-3px', highlighted: true, pointer: hove
 const MENU = { ...ITEM, files: ['menu/Menu.tsx'], story: 'overlays-menu--playground', open: press(canvas('button', 'More actions'), 'ArrowDown') };
 const ACTIVE = { ...ITEM, files: ['internal/listbox-styles.ts'], active: true, open: press(canvas('combobox'), 'ArrowDown'), target: (page: Page) => page.locator('[role="option"][data-highlighted]') } as const;
 const DAY = { files: ['calendar/Calendar.tsx'], story: 'forms-calendar--manual', ...FIELD };
+
+const CELL = { files: ['list-report/list-report-table-styles.ts'], story: 'floorplans-list-report--row-actions-inline-wide', family: 'inset' as const, offset: '-3px' };
+const ACTION = { files: ['button/Button.tsx'], story: 'floorplans-list-report--row-actions-inline-wide', family: 'content' as const, offset: '-2px' };
+const REGION = { family: 'inset', offset: '-2px', pseudo: '::after', crossing: true } as const;
+/** The backdrop of a modal lies under its panel, but the obstacle check cannot tell: it is made transparent. */
+const clearBackdrop = (page: Page) => page.getByRole('dialog').evaluate((el) => {
+  (el.previousElementSibling as HTMLElement).style.background = 'none';
+});
+/** A press without its release: the control takes the focus, and the page it would open does not replace it. */
+const pressOnly = async (page: Page, target: Locator) => {
+  await target.hover();
+  await page.mouse.down();
+};
 
 /** A Checkbox, Radio or Switch, with and without its label. */
 function choice(role: 'checkbox' | 'radio' | 'switch', name: string, { files }: Pick<FocusRow, 'files'>): FocusRow[] {
@@ -144,6 +159,23 @@ export const FOCUS_ROWS: FocusRow[] = [
   { ...DAY, name: 'Calendar day, selected', open: (page) => canvas('gridcell', /March 11, 2026/)(page).click(), target: css('[role="gridcell"][aria-selected="true"]') },
   { ...FIELD, name: 'PageInfo cards', files: ['page-info/PageInfo.tsx'], story: 'data-pageinfo--cards', viewport: NARROW, target: canvas('region', 'Summary'), owner: testId('page-info'), pseudo: '::after', sides: true },
   // Tables and regions.
+  { ...CELL, name: 'Table, select all', target: css('thead input'), owner: css('thead th[data-rop-select]') },
+  { ...CELL, name: 'Table, checkbox of a selected row', target: css('tbody tr[data-selected] input'), owner: css('tbody tr[data-selected] > td'), pointer: pressOnly },
+  { ...CELL, name: 'Table, sort button', target: css('thead th button'), owner: css('thead th:has(button)'), sides: true },
+  { ...CELL, name: 'Table, sort button in a narrow table', story: 'data-listreporttable--narrow-container', viewport: NARROW, target: (page) => root(page).locator('thead th button').nth(1), owner: (page) => root(page).locator('thead th:has(button)').nth(1), sides: true },
+  { ...CELL, name: 'Table, link', story: 'showcase-record-editing--customer-list', target: css('tbody a[data-record-id]'), owner: css('tbody td:has(> div > a)'), pointer: pressOnly },
+  { ...ACTION, name: 'Row action', target: css('[data-rop-row-actions-form="wide"] button'), sides: true },
+  { ...ACTION, name: 'Row action, danger', target: css('[data-rop-row-actions-form="wide"] button.text-rop-error') },
+  { ...ACTION, name: 'Row action menu, narrow', viewport: NARROW, target: css('[data-rop-row-actions-form="narrow"] button') },
+  { ...REGION, name: 'Table scroller', files: ['list-report/list-report-table-styles.ts'], story: 'data-listreporttable--sticky-after-scroll', target: css('[data-rop-focus-child]:has(> table)'), owner: css(':has(> [data-rop-focus-child])') },
+  { ...REGION, name: 'Object Page scroller', files: ['object-page/object-page-styles.ts'], story: 'floorplans-object-page-anchor-bar--scrollable', target: css('[data-object-page-scroller]'), owner: css(':has(> [data-object-page-scroller])') },
+  { ...SHELL, ...REGION, name: 'AppShell main', target: css('main'), owner: css(':has(> main)') },
+  { ...FIELD, offset: '-3px', name: 'Dialog body', files: ['internal/modal.tsx'], story: 'overlays-dialog--long-content', open: clearBackdrop, target: (page) => page.getByRole('dialog').locator('.overflow-auto') },
+  { ...FIELD, offset: '-3px', name: 'Sheet body', files: ['internal/modal.tsx'], story: 'overlays-sheet--long-content', open: clearBackdrop, target: (page) => page.getByRole('dialog').locator('.overflow-auto') },
+  { ...FIELD, name: 'AppLauncher region', files: ['app-shell/AppLauncher.tsx'], story: 'navigation-applauncher--playground', target: css('[data-rop-app-launcher]') },
+  { ...FIELD, name: 'Toast', files: ['toast/ToastProvider.tsx'], story: 'overlays-toast--tones', target: (page) => page.locator('[data-state="open"][tabindex="-1"]').first() },
+  { ...FIELD, name: 'Object Page title', files: ['object-page/object-page-styles.ts'], story: 'floorplans-object-page-footer--manual', target: css('h1[tabindex]') },
+  { ...FIELD, name: 'Object Page section title', files: ['object-page/object-page-styles.ts'], story: 'floorplans-object-page-anchor-bar--playground', target: css('h2[tabindex]') },
 ];
 
 const ownerOf = (page: Page, row: FocusRow) => (row.owner ?? row.target)(page);
@@ -200,6 +232,10 @@ export async function expectIndicator(page: Page, row: FocusRow): Promise<void> 
     const highlight = await colourOf(owner, 'backgroundColor');
     expect(highlight, 'the item is highlighted').not.toEqual(surface);
     for (const behind of [highlight, surface]) expect(contrastRatio(line, behind)).toBeGreaterThanOrEqual(FOCUS_CONTRAST_MIN);
+  } else if (row.crossing) {
+    for (const surface of ['--color-rop-surface', '--color-rop-surface-subtle']) {
+      expect(contrastRatio(line, await colourOf(page, surface)), surface).toBeGreaterThanOrEqual(FOCUS_CONTRAST_MIN);
+    }
   } else {
     await expectFocusContrastChange(target, { owner: row.owner && owner });
   }
