@@ -69,7 +69,15 @@ export const FOCUS_RING_LABEL =
   'forced-colors:has-[>:first-child_input:focus-visible]:[outline-color:Highlight]';
 
 /**
- * For the box of such a control, joined to LABEL on its label (`group/row`): the OUTSET line, which the label removes
+ * As LABEL, for the Switch (#1091), whose track fills the row to its edges: the line is 2px outside the label's `::after`,
+ * where the line of the track would be, and the owner ends that pseudo-element 4px before the end of the label.
+ */
+export const FOCUS_RING_LABEL_AFTER =
+  'has-[>:first-child_input:focus-visible]:after:[outline:2px_solid_var(--color-rop-focus)] has-[>:first-child_input:focus-visible]:after:outline-offset-2 ' +
+  'forced-colors:has-[>:first-child_input:focus-visible]:after:[outline-color:Highlight]';
+
+/**
+ * For the box of such a control, joined to LABEL or LABEL_AFTER on its label (`group/row`): the OUTSET line, which the label removes
  * through `:has()` as it draws its own. A browser without `:has()` applies neither rule, so the box keeps its line.
  */
 export const FOCUS_RING_LABELLED_BOX =
