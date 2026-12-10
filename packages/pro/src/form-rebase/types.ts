@@ -171,7 +171,10 @@ export interface RebaseResult<Values> {
  * - `baseline` and `values` are snapshots, never mutated in place: a new object whenever the content
  *   changes, the same object while it does not. The hook compares them by identity.
  * - `reset(newBaseline)` makes both `baseline` and `values` the object passed (the same reference, from the
- *   next render on); `reset()` makes `values` the current `baseline`. Neither is a user edit.
+ *   next render on); `reset()` makes `values` the current `baseline`. Neither is a user edit. To apply an update
+ *   of the server the hook adds a second argument, `{ keepResetCount: true }`: this reset is not a discard. It is for
+ *   a form that counts its resets to mount controls again (`resetCount` of core's form), which leaves the count as
+ *   it is; any other binding ignores it, and `reset: (newBaseline?) => void` is a complete binding.
  * - `values === baseline` (the same object) **only after a `reset`**. The hook reads that identity as a
  *   discard and clears the open conflicts and `applied`, as after `reset()`. When the user brings the
  *   values back to the baseline content by hand (typing the old value again), `values` must stay a
@@ -195,8 +198,11 @@ export interface RebaseFormBinding<Values extends object> {
   isSaving: boolean;
   /** Error of the last save, `null` when there is none (a save that settles with `null` clears the conflicts). */
   saveError: unknown;
-  /** `reset(newBaseline)` hydrates (baseline and values become `newBaseline`); `reset()` discards the edits. */
-  reset: (newBaseline?: Values) => void;
+  /**
+   * `reset(newBaseline)` hydrates (baseline and values become `newBaseline`); `reset()` discards the edits.
+   * `options` can be ignored (see the contract above).
+   */
+  reset: (newBaseline?: Values, options?: { keepResetCount?: boolean }) => void;
   /** Shallow merge of top-level fields into `values`. */
   setValues: (patch: Partial<Values>) => void;
 }

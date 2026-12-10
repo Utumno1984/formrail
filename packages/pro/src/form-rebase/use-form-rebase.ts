@@ -25,6 +25,8 @@ interface RebaseState {
 
 const NO_APPLIED: ChangeEntry[] = [];
 const EMPTY: RebaseState = { applied: NO_APPLIED, records: [] };
+/** An update of the server is not a discard: the controls keyed by core's `resetCount` stay mounted (#1083). */
+const KEEP_RESET_COUNT = { keepResetCount: true };
 
 /** Returned by `setAt` when the path cannot be followed in the current values. */
 const UNREACHABLE = Symbol('unreachable');
@@ -172,6 +174,22 @@ function reorderedAs(current: readonly unknown[], theirs: readonly unknown[], id
  * save. A top-level key cannot be removed through `setValues`; the core API never removes one
  * either, so a merge never needs to.
  *
+ * **Text the form does not hold yet** (core's `NumberInput` and `DatePicker`: a text being typed, or one that was
+ * left and not accepted): the merge does not see it. Applying a rebase does not change `resetCount`, so a control
+ * with `key={form.resetCount}` stays mounted, and an update of another field leaves its focus and its text alone.
+ * An update of the same field:
+ * - a text being typed: the server value becomes the form's and is listed in `applied`. A `NumberInput` keeps the
+ *   text, which replaces the server value when the user leaves the field, **with no conflict**; a `DatePicker` shows
+ *   the server value and the text goes;
+ * - a text that was not accepted on a field saved empty: the field shows the server value (listed in `applied`);
+ * - a text that was not accepted on a field saved with a value: a conflict (`mine` is the empty value). The text
+ *   stays until `acceptTheirs`, which shows the server value.
+ *
+ * A text that was not accepted stays also when the server value is empty too, since the control sees no change: a
+ * discard (`form.reset()`) drops it. A message kept from `onInvalidInput` is the consumer's: show it only while
+ * the value of the field is empty. `acceptTheirs` of a conflict on the whole form (`isEqual` decides its root) is a
+ * discard of the draft, and adds one to `resetCount`.
+ *
  * **During a save** (`form.isSaving`): the rebase is queued (only the latest `incoming`),
  * `isPending` is `true`, and it is applied when the save settles, against the baseline the save
  * left (the one returned by the handler on success, the unchanged one on failure). A `reset`
@@ -289,7 +307,7 @@ export function useFormRebase<Values extends object>(
     unstable_batchedUpdates(() => {
       if (apply) setQueued(null);
       if (merged) {
-        form.reset(merged.incoming);
+        form.reset(merged.incoming, KEEP_RESET_COUNT);
         if (merged.values !== merged.incoming) form.setValues(merged.values);
       }
       commitState(next);
@@ -355,12 +373,12 @@ export function useFormRebase<Values extends object>(
       if (wholeValues) {
         if (f.isSaving) return;
         ownBaselineRef.current = { baseline: f.baseline };
-        f.reset();
+        f.reset(); // every field takes the server value: a discard of the whole draft, counted as one
       } else if (removesTopKey) {
         ownBaselineRef.current = { baseline: f.baseline };
         const merged = values as Values;
         unstable_batchedUpdates(() => {
-          f.reset(f.baseline);
+          f.reset(f.baseline, KEEP_RESET_COUNT);
           f.setValues(merged);
         });
       } else if (values !== f.values) {

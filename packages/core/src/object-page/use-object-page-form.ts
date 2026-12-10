@@ -102,10 +102,15 @@ export interface UseObjectPageFormReturn<Values extends object> {
    * edits and returns the values to the current baseline. Both clear `saveError` and **all** the
    * `fieldErrors` and `formErrors` (also after a partial clearing in the same event). During a save
    * in flight the reset wins: the later success of that save does not overwrite the new baseline.
-   * Every call adds one to `resetCount`: a `NumberInput` or a `DatePicker` that can hold a text it
-   * did not accept needs it as its `key` to drop that text. Stable identity.
+   * Stable identity.
+   *
+   * A call adds one to `resetCount`: a `NumberInput` or a `DatePicker` that can hold a text it did
+   * not accept needs it as its `key` to drop that text. With `{ keepResetCount: true }` the call does
+   * all of the above but leaves `resetCount` as it is, so those controls stay mounted: for data that
+   * arrives while the user works and must not take the focus or the typing in progress away. A
+   * discard by the user never passes it.
    */
-  reset: (newBaseline?: Values) => void;
+  reset: (newBaseline?: Values, options?: { keepResetCount?: boolean }) => void;
   /**
    * Runs `handler(values)` once. On success the new baseline is the value returned by the handler
    * (when it is an object: what the server stored, normalization included) or else the values that
@@ -207,9 +212,10 @@ export interface UseObjectPageFormReturn<Values extends object> {
    */
   validationAttempt: number;
   /**
-   * Number of `reset` calls since mount (`0` at mount). It grows by exactly one per call, with or
-   * without a new baseline, also when neither the values nor the baseline change. It never changes
-   * on an edit, a save (successful or not) or a validation.
+   * Number of `reset` calls since mount (`0` at mount), those with `keepResetCount` left out. It
+   * grows by exactly one per call, with or without a new baseline, also when neither the values nor
+   * the baseline change. It never changes on an edit, a save (successful or not), a validation or a
+   * `reset` with `keepResetCount`.
    *
    * It is meant as the React `key` of a control that can show a text its value does not hold. A
    * `NumberInput` or a `DatePicker` keeps a text it did not accept while its value is empty, so a
@@ -221,7 +227,8 @@ export interface UseObjectPageFormReturn<Values extends object> {
    * - A message kept from `onInvalidInput` is the consumer's state: keep it in the component that
    *   takes the key, or clear it together with the `reset` call.
    * - Mounting again drops the focus and the typing in progress inside the keyed element: mind it
-   *   where a `reset` can arrive while the user is typing (a late hydration).
+   *   where a `reset` can arrive while the user is typing (a late hydration), and pass it
+   *   `{ keepResetCount: true }` when it must not.
    */
   resetCount: number;
 }
@@ -374,9 +381,9 @@ export function useObjectPageForm<Values extends object>(
   );
 
   const reset = useCallback(
-    (newBaseline?: Values) => {
-      epochRef.current += 1;
-      setResetCount(epochRef.current);
+    (newBaseline?: Values, options?: { keepResetCount?: boolean }) => {
+      epochRef.current += 1; // every reset, counted or not: a save in flight loses to it
+      if (!options?.keepResetCount) setResetCount((n) => n + 1);
       const baseline = newBaseline ?? stateRef.current.baseline;
       commit({ baseline, values: baseline });
       setErrors(NO_SCHEMA_ERRORS);
