@@ -1773,7 +1773,7 @@ test.describe('fill focus', () => {
     expect(await styles(), 'the freeze of the motion is removed').toBe(before);
     await expectFocusFillVisible(await mountLink(page, { around: 'background: var(--color-rop-surface-subtle)' }));
     await expectFocusFillVisible(await mountLink(page, { focus: `${FILL} transition: background 5s;` }));
-    await expectFocusFillVisible(await mountLink(page, { rest: 'text-decoration: underline 10px #fff; text-underline-offset: -10px;' }));
+    await expectFocusFillVisible(await mountLink(page, { rest: 'text-decoration: underline 10px #fff; text-underline-offset: -10px; text-decoration-skip-ink: none;' }));
   });
 
   test('fill focus: the page is left as it was after a failure', async ({ page }) => {
@@ -1842,7 +1842,10 @@ test.describe('fill focus', () => {
     for (const top of [-20, 20]) {
       await rejects(page, { content: `Purchase <span style="position: relative; top: ${top}px">orders</span>` }, outside('\\d\\d\\.\\d', 'orders'));
     }
-    // By a known width: a word as wide as its link, moved.
+  });
+
+  test('fill focus: a text that lies outside the link by more than the tolerance fails @engines', async ({ page }) => {
+    // A word as wide as its link, moved.
     const moved = (px: number) => ({ rest: 'display: inline-block;', content: `<span style="position: relative; left: ${px}px">Orders</span>` });
     for (const px of [-4, 4]) await rejects(page, moved(px), outside('4\\.0', 'Orders'));
     await rejects(page, moved(2), outside('2\\.0', 'Orders'));
@@ -1862,19 +1865,26 @@ test.describe('fill focus', () => {
     await expectFocusFillVisible(await mountLink(page, placed('fixed', 'transform: translateX(0);')));
   });
 
-  test('fill focus: a text cut, hidden or taller than its line passes @engines', async ({ page }) => {
-    const passes = async (fixture: LinkFixture) => expectFocusFillVisible(await mountLink(page, fixture));
-    for (const dir of ['ltr', 'rtl']) {
+  for (const dir of ['ltr', 'rtl']) {
+    test(`fill focus: a text cut by the link, in it or around it passes, ${dir} @engines`, async ({ page }) => {
+      const passes = async (fixture: LinkFixture) => expectFocusFillVisible(await mountLink(page, fixture));
       const around = `direction: ${dir};`;
-      await passes({ around, rest: NARROW + CUT }); // cut by the link, by an element in it, by one around it
+      await passes({ around, rest: NARROW + CUT });
       await passes({ around, rest: 'display: inline-flex; width: 60px;', content: `<span style="white-space: nowrap; min-width: 0; ${CUT}">Purchase orders</span>` });
       await passes({ around, css: 'span { display: block; overflow: hidden; box-sizing: content-box; width: 60px; border: 12px solid #fff; }', rest: 'display: block; white-space: nowrap; width: 60px;' });
       await passes({ around: `${around} width: 130px; white-space: pre-wrap;`, content: 'Purchase orders      awaiting approval   ' });
-    }
+    });
+  }
+
+  test('fill focus: a text cut above or below the link passes', async ({ page }) => {
     for (const top of [-20, 20]) {
       const css = 'div > span { display: block; overflow: hidden; box-sizing: content-box; height: 20px; border: 12px solid #fff; }';
-      await passes({ css, rest: 'display: block; height: 20px;', content: `Purchase <b style="position: relative; top: ${top}px">orders</b>` });
+      await expectFocusFillVisible(await mountLink(page, { css, rest: 'display: block; height: 20px;', content: `Purchase <b style="position: relative; top: ${top}px">orders</b>` }));
     }
+  });
+
+  test('fill focus: a text hidden, or taller than its line, passes @engines', async ({ page }) => {
+    const passes = async (fixture: LinkFixture) => expectFocusFillVisible(await mountLink(page, fixture));
     const hidden = 'position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; white-space: nowrap; clip-path: inset(50%)';
     await passes({ content: `<span style="${hidden}">Open the </span>Purchase orders<span style="${hidden}"> in a new tab</span>` });
     await passes({ rest: 'position: relative; display: inline-block; margin-top: 8px;', content: `Orders<b style="position: absolute; left: 100%; visibility: hidden">New</b>` });
