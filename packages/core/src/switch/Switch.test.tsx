@@ -384,7 +384,7 @@ describe('Switch: props hygiene', () => {
   });
 
   it('className wins over the invalid-state border too (#1082)', () => {
-    render(<Switch invalid className="aria-invalid:border-rop-primary" />);
+    render(<Switch aria-invalid className="aria-invalid:border-rop-primary" />);
     const cls = screen.getByRole('switch').className.split(/\s+/);
     expect(cls).toContain('aria-invalid:border-rop-primary');
     expect(cls).not.toContain('aria-invalid:border-rop-error');
