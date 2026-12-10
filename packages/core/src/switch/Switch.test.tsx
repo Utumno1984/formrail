@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { createRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Field } from '../field/Field';
+import { FOCUS_RING_LABEL_AFTER, FOCUS_RING_LABELLED_BOX, FOCUS_RING_OUTSET } from '../internal/focus-ring';
 import { Switch } from './Switch';
 
 afterEach(() => {
@@ -412,4 +413,25 @@ describe('Switch: props hygiene', () => {
     expect(data.get('a')).toBe('yes');
     expect(data.has('b')).toBe(false);
   });
+});
+
+it('focus constant by label presence: the line is around track and text, or 2px outside an unlabelled track (#1091)', () => {
+  render(
+    <>
+      <Switch>Labelled</Switch>
+      <Switch aria-label="Bare" />
+    </>,
+  );
+  const [labelled, bare] = screen.getAllByRole('switch');
+  const row = (el?: HTMLElement) => el!.closest('label')!;
+  const AFTER = 'has-[>:first-child_input:focus-visible]:after:';
+  const box = ['pointer-events-none', 'absolute', 'inset-y-0', 'start-0', 'end-1', 'rounded-rop-md'].map((c) => AFTER + c);
+  expect(labelled).toHaveClass(FOCUS_RING_LABELLED_BOX);
+  expect(row(labelled)).toHaveClass(FOCUS_RING_LABEL_AFTER, 'relative', 'max-w-full', ...box);
+  // The room for the line is on the text, inside the width cap of the row, focused or not, and no margin takes it back.
+  expect(row(labelled).lastElementChild).toHaveClass('pe-1');
+  for (const c of ['p-1', '-m-1', 'pe-1', '-me-1']) expect(row(labelled), c).not.toHaveClass(c);
+  expect(bare).toHaveClass(FOCUS_RING_OUTSET);
+  for (const c of FOCUS_RING_LABELLED_BOX.split(' ').filter((part) => part.startsWith('group-has'))) expect(bare).not.toHaveClass(c);
+  for (const c of [...FOCUS_RING_LABEL_AFTER.split(' '), 'relative', ...box]) expect(row(bare), c).not.toHaveClass(c);
 });

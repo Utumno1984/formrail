@@ -9,6 +9,7 @@ import { expectPlayToPass } from '../helpers/story';
 for (const [name, id, role] of [
   ['Checkbox', 'checkbox', 'checkbox'],
   ['Radio', 'radiogroup', 'radio'],
+  ['Switch', 'switch', 'switch'],
 ] as const) {
   test(`${name}: contrast of the focus line, labelled and unlabelled, checked and unchecked`, async ({ page }) => {
     await expectPlayToPass(page, `forms-${id}--focus-state`);

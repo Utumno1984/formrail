@@ -1,6 +1,6 @@
 // Story-only (not exported by the package): the Controls and the play check shared by the FocusState stories of the
 // text fields (Input, Textarea, DatePicker, #1032; NumberInput, #1047), of the selection fields (Select, Combobox,
-// MultiSelect, #1034) and of the choice controls (Checkbox, RadioGroup, #1035).
+// MultiSelect, #1034) and of the choice controls (Checkbox, RadioGroup, #1035; Switch, #1091).
 import type { InputType } from 'storybook/internal/csf';
 import { expect, userEvent } from 'storybook/test';
 import { storyControl } from './story-docs';
@@ -61,15 +61,15 @@ export const CHOICE_FOCUS_ARG_TYPES = {
 } satisfies Record<string, InputType>;
 
 /**
- * Tabs to a choice control and checks its line, in the focus colour: around box and text, inside the `label` element and
- * not on the box, or, without an inline label, 2px outside the box.
+ * Tabs to a choice control and checks its line, in the focus colour: around box and text, on the `label` element (or
+ * on its `pseudo`-element, 2px outside that: the Switch) and not on the box, or, without an inline label, 2px outside the box.
  */
-export async function tabToChoiceFocus(control: HTMLElement, label: string): Promise<void> {
+export async function tabToChoiceFocus(control: HTMLElement, label: string, pseudo?: '::after'): Promise<void> {
   const row = control.closest('label')!;
-  if (label) return tabToFocusLine(control, false, row);
+  if (label && !pseudo) return tabToFocusLine(control, false, row);
   await userEvent.tab();
   await expect(control).toHaveFocus();
-  const { outlineStyle, outlineOffset, outlineColor } = getComputedStyle(control);
+  const { outlineStyle, outlineOffset, outlineColor } = label ? getComputedStyle(row, pseudo) : getComputedStyle(control);
   await expect([outlineStyle, outlineOffset, outlineColor]).toEqual(['solid', '2px', tokenColour('--color-rop-focus')]);
-  await expect(getComputedStyle(row).outlineStyle).toBe('none');
+  for (const none of label ? [row, control] : [row]) await expect(getComputedStyle(none).outlineStyle).toBe('none');
 }

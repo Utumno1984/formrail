@@ -19,7 +19,7 @@ import { useFormResetSync } from '../internal/form-reset-sync';
 import { hasContent } from '../internal/react-nodes';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
-import { FOCUS_RING_OUTSET } from '../internal/focus-ring';
+import { FOCUS_RING_LABEL_AFTER, FOCUS_RING_LABELLED_BOX, FOCUS_RING_OUTSET } from '../internal/focus-ring';
 
 export interface SwitchProps
   extends Omit<
@@ -49,6 +49,13 @@ export interface SwitchProps
 const ROW =
   'group/row inline-flex max-w-full min-w-0 cursor-pointer items-start gap-2 font-rop-sans text-rop-body text-rop-text ' +
   'has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[[aria-readonly=true]]:cursor-not-allowed';
+// With an inline label the row draws the focus line around track and text (FOCUS_RING_LABEL_AFTER), on an `::after` that
+// exists only with the keyboard focus. It lies inside the row, so it adds no scroll, and lets the pointer through. It stops
+// 4px before the row's end, in the padding TEXT always has there: the line, 2px away from it, ends at the row's edge.
+const ROW_LABELLED =
+  'relative has-[>:first-child_input:focus-visible]:after:pointer-events-none has-[>:first-child_input:focus-visible]:after:absolute ' +
+  'has-[>:first-child_input:focus-visible]:after:inset-y-0 has-[>:first-child_input:focus-visible]:after:start-0 ' +
+  'has-[>:first-child_input:focus-visible]:after:end-1 has-[>:first-child_input:focus-visible]:after:rounded-rop-md';
 // The cell is one 20px text line plus the label's 2px padding (24px, as tall as the track): the track
 // is centred on the cap height of the label's first line (`CapIconSlot`), whatever the font.
 const CELL = 'w-10 py-0.5';
@@ -57,7 +64,8 @@ const CELL = 'w-10 py-0.5';
 // (`aria-readonly`) = dashed border, read-only surface, neutral thumb still at the "on" end, never
 // primary (with an error the border is red); disabled = the default look at 0.5 opacity. Colours under
 // `not-forced-colors:`; the dashed border stays in forced colours.
-const TRACK = /* @__PURE__ */ (() =>
+// `focusClasses`: the focus constant, by the presence of an inline label.
+const track = (focusClasses: string) =>
   'peer m-0 block min-w-0 flex-1 self-stretch cursor-pointer appearance-none rounded-full border-2 border-rop-text-muted bg-rop-surface ' +
   'not-forced-colors:not-aria-readonly:not-aria-invalid:checked:border-rop-primary not-forced-colors:not-aria-readonly:not-aria-invalid:checked:bg-rop-primary ' +
   'not-forced-colors:not-aria-readonly:aria-invalid:checked:bg-rop-error ' +
@@ -68,10 +76,10 @@ const TRACK = /* @__PURE__ */ (() =>
   'not-disabled:not-aria-readonly:not-aria-invalid:checked:group-active/row:border-rop-primary-active not-disabled:not-aria-readonly:not-aria-invalid:checked:group-active/row:bg-rop-primary-active ' +
   'not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:checked:group-rop-hover/row:border-rop-error-hover not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:checked:group-rop-hover/row:bg-rop-error-hover ' +
   'not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:checked:group-active/row:border-rop-error-active not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:checked:group-active/row:bg-rop-error-active ' +
-  FOCUS_RING_OUTSET + ' ' +
+  focusClasses + ' ' +
   'motion-safe:[transition-property:background-color,border-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] ' +
-  'forced-colors:border-[ButtonText] forced-colors:checked:border-[Highlight] forced-colors:checked:bg-[Highlight]')();
+  'forced-colors:border-[ButtonText] forced-colors:checked:border-[Highlight] forced-colors:checked:bg-[Highlight]';
 const BOX = 'relative flex h-6 w-10';
 const THUMB =
   'pointer-events-none absolute start-1 top-1 h-4 w-4 rounded-full bg-rop-text-muted ' +
@@ -79,7 +87,7 @@ const THUMB =
   'motion-safe:[transition-property:inset-inline-start,background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] ' +
   'forced-colors:bg-[ButtonText] forced-colors:peer-checked:bg-[HighlightText]';
-const TEXT = 'min-w-0 py-0.5 [overflow-wrap:anywhere]';
+const TEXT = 'min-w-0 py-0.5 pe-1 [overflow-wrap:anywhere]';
 
 /**
  * Switch: a styled native `<input type="checkbox" role="switch">` with an optional inline label.
@@ -137,7 +145,7 @@ export const Switch = /* @__PURE__ */ forwardRef<HTMLInputElement, SwitchProps>(
   const stateProps = controlled ? { checked } : { defaultChecked };
 
   return (
-    <label className={ROW} htmlFor={id}>
+    <label className={cn(ROW, hasInline && ROW_LABELLED, hasInline && FOCUS_RING_LABEL_AFTER)} htmlFor={id}>
       <CapIconSlot className={CELL}>
         <span className={BOX}>
           <input
@@ -157,7 +165,7 @@ export const Switch = /* @__PURE__ */ forwardRef<HTMLInputElement, SwitchProps>(
             data-rop-name={fieldProps['data-rop-name']}
             onClick={handleClick}
             onChange={handleChange}
-            className={cn(TRACK, CONTROL_INVALID, className)}
+            className={cn(track(hasInline ? FOCUS_RING_LABELLED_BOX : FOCUS_RING_OUTSET), CONTROL_INVALID, className)}
           />
           <span aria-hidden="true" className={THUMB} />
         </span>

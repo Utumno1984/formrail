@@ -22,6 +22,9 @@ const expected: Record<string, string> = {
   FOCUS_RING_LABEL:
     'has-[>:first-child_input:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[>:first-child_input:focus-visible]:-outline-offset-2 ' +
     'forced-colors:has-[>:first-child_input:focus-visible]:[outline-color:Highlight]',
+  FOCUS_RING_LABEL_AFTER:
+    'has-[>:first-child_input:focus-visible]:after:[outline:2px_solid_var(--color-rop-focus)] has-[>:first-child_input:focus-visible]:after:outline-offset-2 ' +
+    'forced-colors:has-[>:first-child_input:focus-visible]:after:[outline-color:Highlight]',
   FOCUS_RING_LABELLED_BOX:
     `focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 ${HIGHLIGHT} ` +
     'group-has-[:focus-visible]/row:focus-visible:[outline-style:none]',
@@ -31,8 +34,8 @@ const expected: Record<string, string> = {
 };
 
 // The focus states a ring is gated on: the control itself, a box over its input, a label over the box of its
-// choice control (and that box under such a label), a box over its marked direct child.
-const GATE = String.raw`(?:has-\[input:focus-visible\]|has-\[>:first-child_input:focus-visible\]|group-has-\[:focus-visible\]/row|focus-visible|has-\[>\[data-rop-focus-child\]:focus-visible\]:after)`;
+// choice control, on the label or its ::after (and that box under such a label), a box over its marked direct child.
+const GATE = String.raw`(?:has-\[input:focus-visible\]|has-\[>:first-child_input:focus-visible\](?::after)?|group-has-\[:focus-visible\]/row|focus-visible|has-\[>\[data-rop-focus-child\]:focus-visible\]:after)`;
 
 describe('focus ring constants', () => {
   it('exports exactly the documented variants', () => {
