@@ -486,7 +486,8 @@ is also what WCAG asks for in 2.1.1 Keyboard, 2.4.7 Focus Visible and 2.4.11 Foc
   icon. A trigger whose
   selection indicator is a 2px bottom border: offset -4px. An invalid field keeps its red line, which thickens from
   1px to 2px on focus (AA by design: 2.4.7 and the 3:1 of 1.4.11 hold on the changed area; 2.4.13 Focus Appearance is not
-  targeted). A choice control without a label outside a table cell (a bare checkbox, switch or radio) may keep the line
+  targeted). A choice control with an inline label: one line
+  around box and label, inside the label. A choice control without a label outside a table cell (a bare checkbox, switch or radio) may keep the line
   outside, offset +2px. In a table, the cell takes priority over its content, including the selection checkbox.
 - **Contrast.** The focus token is at least 3:1 on every background it can sit on, whatever the primary (WCAG 1.4.11):
   5.0:1 on the surface, 4.7:1 on the subtle surface, 4.3:1 on the pressed surface, 4.5:1 and 4.0:1 on the selected row
@@ -529,7 +530,7 @@ style after a tap, because media queries describe the primary input only (see th
 ### Already implemented in
 
 - [`packages/core/src/internal/focus-ring.ts`](../packages/core/src/internal/focus-ring.ts): `FOCUS_RING_INSET`,
-  `FOCUS_RING_INSET_ERROR`, `FOCUS_RING_INVALID` (the error colour of the line of an invalid field), `FOCUS_RING_FILLED`, `FOCUS_RING_FILLED_XS`, `FOCUS_RING_CONTENT`, `FOCUS_RING_INSET_DEEP`, `FOCUS_RING_OUTSET`, `FOCUS_RING_INSET_WITHIN` and `FOCUS_RING_INVALID_WITHIN` (a box that draws the line of the input inside it), one
+  `FOCUS_RING_INSET_ERROR`, `FOCUS_RING_INVALID` (the error colour of the line of an invalid field), `FOCUS_RING_FILLED`, `FOCUS_RING_FILLED_XS`, `FOCUS_RING_CONTENT`, `FOCUS_RING_INSET_DEEP`, `FOCUS_RING_OUTSET`, `FOCUS_RING_INSET_WITHIN` and `FOCUS_RING_INVALID_WITHIN` (a box that draws the line of the input inside it), `FOCUS_RING_LABEL` and `FOCUS_RING_LABELLED_BOX` (the label of a choice control and its box), one
   full-literal constant per variant, each with `Highlight` in forced-colors; the `--color-rop-focus` token is in
   [`tokens.css`](../packages/core/src/styles/tokens.css). Guarded by
   [`focus-ring.guard.test.ts`](../packages/core/src/internal/focus-ring.guard.test.ts) and `scripts/pro-style-guard.mjs`.
