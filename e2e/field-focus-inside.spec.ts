@@ -314,6 +314,50 @@ test.describe('NumberInput: the focus line is the border, the steppers stay clea
   }
 });
 
+// @touch (the chromium-touch project): a tap on a stepper, with the field already focused, steps once and leaves the
+// focus and its line on the field, at 375 and 1280px; the tap lands 1px inside the edge nearest to the line, where the
+// 3px inset made each stepper shorter (#1047, design principles 6 and 10).
+test('NumberInput: a tap on a stepper of the focused field steps once and keeps the focus and the line @touch', async ({ page }) => {
+  for (const [width, height] of [
+    [375, 667],
+    [1280, 720],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    for (const args of [undefined, 'size:sm', 'invalid:!true']) {
+      const at = `${width}px ${args}`;
+      await expectPlayToPass(page, NUMBER, args);
+      const input = field(page, 'spinbutton');
+      const colour = await colourOf(page, args === 'invalid:!true' ? '--color-rop-error' : '--color-rop-focus');
+      const [decrease, increase] = steppers(page);
+      // Focused by a tap on the field itself, as a touch user does, then by the keyboard.
+      for (const focusBy of ['tap', 'keyboard'] as const) {
+        if (focusBy === 'tap') {
+          const box = (await input.boundingBox())!;
+          await page.touchscreen.tap(box.x + 12, box.y + box.height / 2);
+        } else {
+          await keyboardFocus(page, input);
+        }
+        await expect(input, `${at} ${focusBy}`).toBeFocused();
+        const start = Number(await input.getAttribute('aria-valuenow'));
+        const inc = (await increase!.boundingBox())!;
+        await page.touchscreen.tap(inc.x + inc.width / 2, inc.y + 1);
+        await expect(input, `${at} ${focusBy}: Increase`).toHaveAttribute('aria-valuenow', String(start + 1));
+        await expect(input, `${at} ${focusBy}: Increase`).toBeFocused();
+        const dec = (await decrease!.boundingBox())!;
+        await page.touchscreen.tap(dec.x + dec.width / 2, dec.y + dec.height - 1);
+        await expect(input, `${at} ${focusBy}: Decrease`).toHaveAttribute('aria-valuenow', String(start));
+        await expect(input, `${at} ${focusBy}: Decrease`).toBeFocused();
+        expect(await page.evaluate(() => document.activeElement?.tagName), `${at} ${focusBy}`).toBe('INPUT');
+        // The line stays drawn on the field, in its colour.
+        expect(await input.evaluate((el) => el.matches(':focus-visible')), `${at} ${focusBy}`).toBe(true);
+        expect(await ringOf(input), `${at} ${focusBy}`).toEqual(LINE);
+        expect(await colourOf(input, 'outlineColor'), `${at} ${focusBy}`).toEqual(colour);
+        await input.blur();
+      }
+    }
+  }
+});
+
 // @engines: as above, Firefox and WebKit prove the forced-colors rules are there.
 test('NumberInput forced colours: Highlight, also when invalid @engines', async ({ page }) => {
   await page.emulateMedia({ forcedColors: 'active' });
