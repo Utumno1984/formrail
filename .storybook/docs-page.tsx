@@ -64,38 +64,43 @@ function StylesReminder({ sheets }: { sheets: string[] }) {
  * and Storybook's layout stands untouched; `none`: no props table (a page with no props).
  */
 type ControlsScroll = 'none' | 'fit' | 'own';
+const MODE_ATTRIBUTE = 'data-docs-props-scroll';
 
 function measureControls(container: HTMLElement): ControlsScroll {
   const table = container.querySelector('table');
   if (!table) return 'none';
-  // `scrollLeft` puts a table scrolled inside the container back where it started, and `clientLeft` takes off the
-  // border a scroller reserves for its focus ring (preview-base.css): the table is measured where it lies with no
-  // container, so a scroller is not kept for a table that fits once the border is gone. The limit is the viewport
-  // and the right edge of whatever clips the table: on a wide screen Storybook lets a table end a few pixels past its
-  // block (1px of margin, a 9px wider subcomponents panel, ObjectPage Footer's 14px) where nothing clips it and the
-  // page does not scroll, so that layout stays as it is. A table past the viewport widens the page, and a table past a
-  // clipping ancestor (the 1000px wrapper of a wide table on a desktop screen, #1071) is cut where nobody can scroll
-  // it: both scroll in the container.
-  const right = table.getBoundingClientRect().right + container.scrollLeft - container.clientLeft;
-  return right > clipRight(container, table) ? 'own' : 'fit';
+  // The table is measured where it lies with no container: the container's mode is taken off for the read (a layout
+  // read, nothing is painted) and put back with its scroll position, so a scroller is not kept for a table that fits
+  // once the scroller, its border and its clipping are gone: the answer is the same whichever mode it is in. The limit
+  // is the viewport and the right edge of whatever clips the table: on a wide screen Storybook lets a table end a few
+  // pixels past its block (1px of margin, a 9px wider subcomponents panel, ObjectPage Footer's 14px) where nothing
+  // clips it and the page does not scroll, so that layout stays as it is. A table past the viewport widens the page,
+  // and a table past a clipping ancestor (the 1000px wrapper of a wide table on a desktop screen, #1071) is cut where
+  // nobody can scroll it: both scroll in the container.
+  const mode = container.getAttribute(MODE_ATTRIBUTE);
+  const scrollLeft = container.scrollLeft;
+  container.removeAttribute(MODE_ATTRIBUTE);
+  const right = table.getBoundingClientRect().right;
+  const limit = clipRight(container, table);
+  if (mode !== null) container.setAttribute(MODE_ATTRIBUTE, mode);
+  container.scrollLeft = scrollLeft;
+  return right > limit ? 'own' : 'fit';
 }
 
 /**
  * The right edge past which the table is cut or widens the page: the viewport's, or the nearest edge of an ancestor
- * that clips horizontally (`overflow-x` other than `visible`). The container itself counts with its box as if it had no
- * border: the border is not there when the table is measured.
+ * that clips horizontally (`overflow-x` other than `visible`).
  */
 function clipRight(container: HTMLElement, table: HTMLElement): number {
   const doc = container.ownerDocument;
+  const view = doc.defaultView;
   let limit = doc.documentElement.clientWidth;
+  if (!view) return limit;
   for (let el = table.parentElement; el && el !== doc.body && el !== doc.documentElement; el = el.parentElement) {
-    const view = doc.defaultView;
-    if (!view || view.getComputedStyle(el).overflowX === 'visible') continue;
-    const box = el.getBoundingClientRect();
-    limit = Math.min(limit, el === container ? box.right : box.left + el.clientLeft + el.clientWidth);
+    if (view.getComputedStyle(el).overflowX === 'visible') continue;
+    limit = Math.min(limit, el.getBoundingClientRect().left + el.clientLeft + el.clientWidth);
   }
   return limit;
-}
 }
 
 /**
