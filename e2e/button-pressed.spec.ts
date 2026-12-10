@@ -92,6 +92,8 @@ test('forced colours: a filled plate without the focus, a Highlight line with it
   await open(button);
   const plate = await colourOf(button, 'backgroundColor');
   expect((await colourOf(button, 'backgroundColor', { alpha: true }))[3]).toBe(255);
+  // The system colour, not the one the theme gives to the content.
+  expect(await button.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(await systemColour(page, 'ButtonText'));
   expect(contrastRatio(plate, await colourOf(glyph(button), 'color'))).toBeGreaterThanOrEqual(4.5);
   expect((await ringOf(button)).style).toBe('none');
   await keyboardFocus(page, button);
