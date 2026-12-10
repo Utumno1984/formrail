@@ -1,21 +1,9 @@
 import type { Locator } from '@playwright/test';
 import { contrastRatio } from './colour';
 import { decodePng, FOCUS_CONTRAST_MIN } from './focus-contrast';
-import {
-  analyseFocusLayout,
-  describeElement,
-  FOCUS_RING_MIN_WIDTH,
-  FOCUS_RING_TOLERANCE,
-  focusAsKeyboardUser,
-  type FocusBox,
-  freezeMotion,
-  inspectFocusInPage,
-  unfocus,
-} from './geometry';
+import { analyseFocusLayout, describeElement, FOCUS_RING_MIN_WIDTH, FOCUS_RING_TOLERANCE, focusAsKeyboardUser, type FocusBox, freezeMotion, inspectFocusInPage, unfocus } from './geometry';
 
-// The filled focus indicator of links (#1033, design principle 6): on focus the link gets a background in the focus
-// colour, a light text and a transparent outline. `expectFocusRingInside` rejects it by contract (a background change
-// is not a ring), so links have their own assertion.
+// The filled focus of links (#1033): `expectFocusRingInside` rejects it by contract (a background is not a ring).
 
 /** Minimum contrast of the focused text on the focused background (WCAG 1.4.3). */
 export const FOCUS_FILL_TEXT_MIN = 4.5;
@@ -103,12 +91,9 @@ const rgb = (c: number[]): string => `rgb(${c.slice(0, 3).join(', ')})`;
 async function unfilledLineBox(target: Locator, { rects, background }: FillReading): Promise<string | null> {
   const x0 = Math.max(0, Math.floor(Math.min(...rects.map((r) => r.l))));
   const y0 = Math.max(0, Math.floor(Math.min(...rects.map((r) => r.t))));
-  const clip = {
-    x: x0,
-    y: y0,
-    width: Math.ceil(Math.max(...rects.map((r) => r.r))) - x0,
-    height: Math.ceil(Math.max(...rects.map((r) => r.b))) - y0,
-  };
+  const width = Math.ceil(Math.max(...rects.map((r) => r.r))) - x0;
+  const height = Math.ceil(Math.max(...rects.map((r) => r.b))) - y0;
+  const clip = { x: x0, y: y0, width, height };
   const png = await target.page().screenshot({ clip, animations: 'disabled', caret: 'hide', scale: 'css', style: HIDE_CONTENT });
   const image = await decodePng(target, png);
   const isFill = (x: number, y: number): boolean => {
@@ -116,8 +101,7 @@ async function unfilledLineBox(target: Locator, { rects, background }: FillReadi
     return background.slice(0, 3).every((v, i) => Math.abs(image.data[o + i]! - v) <= FOCUS_FILL_PIXEL_TOLERANCE);
   };
   for (const [i, r] of rects.entries()) {
-    let pixels = 0;
-    let filled = 0;
+    let [pixels, filled] = [0, 0];
     for (let y = Math.ceil(r.t); y < Math.floor(r.b); y++) {
       for (let x = Math.ceil(r.l); x < Math.floor(r.r); x++) {
         pixels += 1;
@@ -181,9 +165,7 @@ export async function expectFocusFillVisible(target: Locator): Promise<void> {
     const { width, height } = after.viewport;
     const T = FOCUS_RING_TOLERANCE;
     const out = after.rects.find((r) => r.l < -T || r.t < -T || r.r > width + T || r.b > height + T);
-    if (out) {
-      fail(`${name} lies outside the viewport (a line box at ${[out.l, out.t, out.r, out.b].map((v) => v.toFixed(1)).join(', ')}, the viewport ${width} x ${height}): bring it into view first`);
-    }
+    if (out) fail(`${name} lies outside the viewport (a line box at ${[out.l, out.t, out.r, out.b].map((v) => v.toFixed(1)).join(', ')}, the viewport ${width} x ${height}): bring it into view first`);
 
     const { style, width: line, colour } = after.outline;
     const why = `forced colours removes the fill, so ${name} needs a ${FOCUS_RING_MIN_WIDTH}px transparent outline, added by the focus`;

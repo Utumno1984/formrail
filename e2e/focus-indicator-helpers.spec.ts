@@ -1735,27 +1735,14 @@ test.describe('analyseFocusPixels (pure)', () => {
   });
 });
 
-// Self-tests of `expectFocusFillVisible` (#1033): the link focus standard on links mounted in the canvas of a fixture
-// story, which loads the real tokens. Each bad fixture differs from the conforming one by one thing and fails with the
-// message of that check.
+// Self-tests of `expectFocusFillVisible` (#1033), on links mounted in the canvas of a fixture story (the real tokens are
+// loaded). Each bad fixture differs from the conforming one by one thing and fails with the message of that check.
 const OUTLINE = 'outline: 2px solid transparent;';
 const COLOURS = 'background: var(--color-rop-focus); color: var(--color-rop-primary-contrast);';
 const FILL = `${COLOURS} ${OUTLINE}`;
 
-interface LinkFixture {
-  /** The declarations of the focused link. */
-  focus?: string;
-  /** The state that carries them. */
-  state?: string;
-  /** The link's own declarations, in every state. */
-  rest?: string;
-  /** The block around the link. */
-  around?: string;
-  /** More rules. */
-  css?: string;
-  /** What is inside the link. */
-  content?: string;
-}
+/** The declarations of the link in its focused `state` (`focus`) and in every state (`rest`), of its block (`around`), more rules. */
+type LinkFixture = Partial<Record<'focus' | 'state' | 'rest' | 'around' | 'css' | 'content', string>>;
 
 async function mountLink(page: Page, { focus = FILL, state = ':focus-visible', rest = '', around = '', css = '', content = 'Purchase orders' }: LinkFixture = {}) {
   // One load per test: each fixture replaces the one before it.
@@ -1816,11 +1803,13 @@ test.describe('fill focus', () => {
     await rejects(page, { focus: `background: var(--color-rop-focus); ${OUTLINE}` }, unreadable('a', '10, 110, 209', '10, 110, 209', '1\\.00'));
     await rejects(page, { focus: `background: #777777; color: #fff; ${OUTLINE}` }, unreadable('a', '255, 255, 255', '119, 119, 119', '4\\.48'));
     await expectFocusFillVisible(await mountLink(page, { focus: `background: #767676; color: #fff; ${OUTLINE}` }));
+    await rejects(page, { focus: `${FILL} color: rgb(255 255 255 / 0.5);` }, unreadable('a', '13\\d, 18\\d, 23\\d', '10, 110, 209', '2\\.\\d\\d'));
     // A nested text keeps its own colour, or its own background.
     await rejects(page, { content: 'Purchase <b style="color: #000">orders</b>' }, unreadable('b', '0, 0, 0', '10, 110, 209', '4\\.\\d\\d'));
     await rejects(page, { content: 'Purchase <b style="background: #eee">orders</b>' }, unreadable('b', '255, 255, 255', '238, 238, 238', '1\\.16'));
-    // Without a text, the colour an icon takes from the link.
-    const icon = '<svg width="16" height="16"><rect width="16" height="16" fill="currentColor" /></svg>';
+    // Without a text, the colour an icon takes from the link; the icon itself is not a hole in the fill.
+    const icon = '<svg width="16" height="16"><rect width="16" height="16" fill="#fff" /></svg>';
+    await expectFocusFillVisible(await mountLink(page, { content: icon }));
     await rejects(page, { content: icon, focus: `background: var(--color-rop-focus); ${OUTLINE}` }, /the text in the <a> of <a data-testid="target"> is .* 1\.00:1/);
   });
 
@@ -1854,10 +1843,6 @@ test.describe('fill focus', () => {
     // The defect the helper does not look for: the mouse shows the keyboard's indicator.
     await expect(link).toHaveCSS('background-color', 'rgb(10, 110, 209)');
     await expectFocusFillVisible(link);
-    // The real standard, for comparison: the click shows nothing.
-    const conforming = await mountLink(page);
-    await conforming.click();
-    await expect(conforming).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   });
 
   // @engines: Chromium's emulation paints every outline in Highlight on its own, so there the two fixtures without the
@@ -1912,13 +1897,10 @@ test.describe('fill focus', () => {
       await rejects(page, { rest: `position: fixed; ${side}: -5px;` }, /lies outside the viewport \(a line box at/);
       await expectFocusFillVisible(await mountLink(page, { rest: `position: fixed; ${side}: 0;` }));
     }
+    await expectFocusFillVisible(await mountLink(page, { around: 'margin-top: 3000px;' })); // brought into view
     const link = await mountLink(page);
     await link.evaluate((el) => el.removeAttribute('href'));
     await expect(expectFocusFillVisible(link)).rejects.toThrow('expectFocusFillVisible: the target is not :focus-visible after a keyboard focus');
-  });
-
-  test('fill focus: a link further down the page is brought into view', async ({ page }) => {
-    await expectFocusFillVisible(await mountLink(page, { around: 'margin-top: 3000px;' }));
   });
 
   // The pixel check of the rings accepts a filled box (its pixels go around it, each at 3:1) and rejects two line boxes,

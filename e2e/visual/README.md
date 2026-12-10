@@ -138,10 +138,9 @@ self-tested in `e2e/geometry.spec.ts` and `e2e/focus-indicator-helpers.spec.ts` 
   `expectFocusRingInside` rejects by contract: the focused background at 3:1 against the unfocused one behind the link,
   every text at 4.5:1 on it, the background shown on every line box of a wrapped link (measured on a screenshot, at
   least 90% of each box, with or without `box-decoration-break: clone`), an outline of at least 2px added by the focus
-  (transparent: it is what forced colours draws), and no shift, by the same layout comparison as
-  `expectFocusRingInside`. With `forcedColors: 'active'` the outline must be in `Highlight` instead and the fill is not
-  looked at. What a mouse click shows is for the component's own test. Use it instead of, not together with,
-  `expectFocusRingInside` and `expectFocusContrastChange` (which rejects a wrapped link). It runs in any e2e spec.
+  (transparent: it is what forced colours draws), and no shift (the layout comparison of `expectFocusRingInside`). With
+  `forcedColors: 'active'` the outline must be in `Highlight` and the fill is not looked at. What a mouse click shows
+  is for the component's own test. Links use only this helper: `expectFocusContrastChange` rejects a wrapped one.
 
 ## Focus contrast (pixels)
 
