@@ -24,6 +24,17 @@ test.describe('Text fields: contrast of the focus line', () => {
     });
   }
 
+  // NumberInput (#1047): its steppers sit inside the box, 1px clear of the line.
+  for (const [name, args] of [
+    ['NumberInput: the border becomes the focus line', undefined],
+    ['NumberInput invalid: red stays red', 'invalid:!true'],
+  ] as const) {
+    test(name, async ({ page }) => {
+      await gotoStory(page, 'forms-numberinput--focus-state', args);
+      await expectFocusContrastChange(page.locator('#storybook-root').getByRole('spinbutton'));
+    });
+  }
+
   test('DatePicker: input and calendar button each draw their own line', async ({ page }) => {
     await gotoStory(page, 'forms-datepicker--focus-state');
     await expectFocusContrastChange(page.locator('#storybook-root').getByRole('textbox'));

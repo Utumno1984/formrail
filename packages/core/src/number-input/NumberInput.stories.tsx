@@ -5,6 +5,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Button } from '../button/Button';
 import { Field, type FieldStateProps } from '../field/Field';
 import type { FieldState } from '../field/FieldContext';
+import { FIELD_FOCUS_ARG_TYPES, FIELD_FOCUS_ARGS, tabToFocusLine, type FieldFocusArgs } from '../internal/field-focus-story';
 import { storyControl, withoutControls } from '../internal/story-docs';
 import { NumberInput, type NumberInputSize } from './NumberInput';
 import { clamp, stepFrom } from './number-parse';
@@ -293,5 +294,36 @@ export const States: Story = {
       }
     }
     await expect(args.onValueChange).not.toHaveBeenCalled();
+  },
+};
+
+/**
+ * Keyboard focus: the border becomes a 2px line in the focus colour, inside the box, and in the error colour when the
+ * field is `invalid` (its 1px red border thickens). The steppers sit 3px in from the border, clear of the line; the
+ * label, the help, the error and the steppers do not move. The play function tabs to the field, checks the line, then
+ * presses ArrowUp and ArrowDown: `onValueChange` reports both steps, the focus and the line stay.
+ */
+export const FocusState: StoryObj<FieldFocusArgs & { onValueChange: (value: number | undefined) => void }> = {
+  tags: ['visual', 'visual-focus'],
+  args: { ...FIELD_FOCUS_ARGS, label: 'Quantity', onValueChange: fn() },
+  parameters: { controls: { include: ['invalid', 'size', 'label', 'onValueChange'] } },
+  argTypes: FIELD_FOCUS_ARG_TYPES,
+  render: ({ invalid, size, label, onValueChange }) => (
+    <div style={fieldColumn}>
+      <Field label={label} help="Units in the record." error={invalid ? 'Enter a quantity up to 100.' : undefined}>
+        <NumberInput size={size} defaultValue={12} min={0} max={100} locale="en-US" data-visual-focus="" onValueChange={onValueChange} />
+      </Field>
+    </div>
+  ),
+  play: async ({ args, canvasElement }) => {
+    const input = within(canvasElement).getByRole('spinbutton');
+    await tabToFocusLine(input, args.invalid);
+    await userEvent.keyboard('{ArrowUp}');
+    await expect(args.onValueChange).toHaveBeenLastCalledWith(13);
+    await userEvent.keyboard('{ArrowDown}');
+    await expect(args.onValueChange).toHaveBeenLastCalledWith(12);
+    await expect(args.onValueChange).toHaveBeenCalledTimes(2);
+    await expect(input).toHaveFocus();
+    await expect(input.matches(':focus-visible')).toBe(true);
   },
 };
