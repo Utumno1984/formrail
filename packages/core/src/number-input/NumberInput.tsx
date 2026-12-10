@@ -126,8 +126,9 @@ const SIZE_CLASS: Record<NumberInputSize, string> = {
 };
 // The input and, at its end, the zero-width box the steppers are positioned against: `className` and `style` are the
 // input's, so only its sibling in a row follows the width they give it (#1076). As tall as the input, also in a taller
-// stretched cell.
-const ROOT = 'flex h-fit min-w-0 max-w-full';
+// stretched cell. Positioned, so the whole field paints after the in-flow content next to it (a help text under it), not
+// only its steppers.
+const ROOT = 'relative flex h-fit min-w-0 max-w-full';
 // Never shorter than a 24px stepper and its 3px above and below, which makes the row, and so the input, as tall (#1076):
 // only a root font size under 16px gets there (the smaller field, `sm`, is 32px tall at 16px).
 const STEPPERS_EDGE = 'relative min-h-[30px] w-0';

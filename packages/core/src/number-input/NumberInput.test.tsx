@@ -1139,8 +1139,8 @@ describe('NumberInput: the wheel, refs, classes and leaks', () => {
     const group = edge.firstElementChild!;
     expect(group).toHaveClass('absolute', 'inset-y-[3px]', 'end-[3px]');
     expect(group).toContainElement(screen.getByRole('button', { name: 'Increase' }));
-    // The box around them is the edge's, not the root's: in a wider container the two end apart.
-    expect(spin().parentElement).not.toHaveClass('relative');
+    // The root is positioned too, but only so that the input paints in the same order as its steppers.
+    expect(spin().parentElement).toHaveClass('relative');
     expect(spin().parentElement).not.toHaveClass('w-64');
     expect(spin().parentElement).not.toHaveAttribute('style');
   });
