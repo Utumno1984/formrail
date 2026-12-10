@@ -79,7 +79,9 @@ export interface DatePickerProps
    * Called when a committed text is not accepted: `'unparsable'` (not a date in the locale's
    * numeric order with a 4-digit year, nor an ISO date), `'out-of-range'` (before `min`, after
    * `max`, or `min > max`), `'disabled-date'` (`isDateDisabled`). Showing a message is the
-   * consumer's (e.g. a Field `error` from its validation).
+   * consumer's (e.g. a Field `error` from its validation). With an empty saved value, discarding a
+   * form changes no prop and the text stays: with `useObjectPageForm`, pass `key={form.resetCount}`
+   * (see `resetCount`).
    */
   onInvalidInput?: ((text: string, reason: DatePickerInvalidReason) => void) | undefined;
   /** First selectable date (inclusive), also for typed text. */

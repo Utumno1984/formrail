@@ -74,7 +74,14 @@ export interface NumberInputProps extends Omit<
    * Called when a committed text is not accepted: `'unparsable'` (not a number in the locale's
    * format, see `locale`), `'out-of-range'` (below `min` or above `max`; with `min > max`, any
    * number but `min`). Showing a message is the consumer's (e.g. a Field `error` from its
-   * validation).
+   * validation). Two cases are the consumer's as well:
+   *
+   * - Clearing that message. An accepted number clears it from `onValueChange`, but emptying a text
+   *   that was not accepted calls nothing (the value already is `undefined`): clear it in `onBlur`,
+   *   and in `onKeyDown` on Enter, when `event.currentTarget.value` is blank. Not on every blur: a
+   *   text left as it was is not reported again.
+   * - Discarding a form. With an empty saved value, a reset changes no prop and the text stays: with
+   *   `useObjectPageForm`, pass `key={form.resetCount}` (see `resetCount`).
    */
   onInvalidInput?: ((text: string, reason: NumberInputInvalidReason) => void) | undefined;
   /** Lower limit. When `min > max`, `min` wins (development warning). */

@@ -258,6 +258,7 @@ describe('useObjectPageForm: reset and hydration', () => {
         'isDirty',
         'isSaving',
         'reset',
+        'resetCount',
         'save',
         'saveError',
         'setValue',

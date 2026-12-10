@@ -159,6 +159,37 @@ for (const viewport of [MOBILE_VIEWPORT, { width: 1280, height: 800 }]) {
       expect(await actionsSince(page, start)).toEqual(['onValueChange:[null]', 'onInvalidInput:["abc","unparsable"]']);
     });
 
+    // The value is `undefined` before and after: no callback tells the consumer, the story clears its own message.
+    for (const key of ['Tab', 'Enter']) {
+      test(`150 then emptied on ${key}: the error goes away, no callback`, async ({ page }) => {
+        await recordActions(page);
+        const input = await openQuantity(page);
+        await input.fill('150');
+        await input.press('Tab');
+        await expect(input).toHaveAccessibleDescription(/Maximum 100$/);
+        const start = (await actions(page)).length;
+        await input.fill('');
+        // Typing is a draft: the error goes with the commit, not before.
+        await expect(input).toHaveAccessibleDescription(/Maximum 100$/);
+        await input.press(key);
+        await expect(input).toHaveValue('');
+        await expect(input).not.toHaveAccessibleDescription(/Maximum/);
+        await expect(input).not.toHaveAttribute('aria-invalid', 'true');
+        expect(await actionsSince(page, start)).toEqual([]);
+      });
+
+      test(`150 on ${key}, then focused and left untouched: the text and its error stay`, async ({ page }) => {
+        const input = await openQuantity(page);
+        await input.fill('150');
+        await input.press(key);
+        await input.focus();
+        await input.press('Tab');
+        await expect(input).not.toBeFocused();
+        await expect(input).toHaveValue('150');
+        await expect(input).toHaveAccessibleDescription(/Maximum 100$/);
+      });
+    }
+
     test('150 committed: Increase disabled; a click on Decrease gives 100 and clears the error', async ({ page }) => {
       const input = await openQuantity(page);
       await input.fill('150');

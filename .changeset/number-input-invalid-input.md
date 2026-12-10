@@ -15,3 +15,9 @@ Migration (breaking): the clamp of a typed value on commit is replaced by `onInv
 `onInvalidInput('150', 'out-of-range')`, and typed text that is not a number no longer restores the last valid value
 in silence. Show the message from `onInvalidInput` (for example a `Field` `error`), and treat `undefined` as a value
 the form cannot save, as for an emptied field.
+
+`useObjectPageForm` returns `resetCount`, a number that starts from `0` and grows by one at every `reset` (with or
+without a new baseline), never on an edit, a save or a validation. Pass it as the `key` of a `NumberInput` or a
+`DatePicker` whose saved value can be empty (`key={form.resetCount}`): discarding the form, or hydrating it to an
+empty value, then drops a text that was not accepted, which the field could not see otherwise (its value is empty
+before and after).
