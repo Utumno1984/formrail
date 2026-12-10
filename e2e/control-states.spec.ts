@@ -322,11 +322,12 @@ test.describe('control states matrix: computed styles', () => {
     }
     for (const kind of KINDS) {
       if (kind === 'multi-select') continue;
-      // A Checkbox or Radio with an inline label: its label draws the line (#1035).
-      const labelled = /^(?:checkbox|radio)/.test(kind);
+      // A choice control with an inline label: its label draws the line (#1035), 2px outside for a Switch (#1091).
+      const labelled = /^(?:checkbox|radio|switch)/.test(kind);
+      const allowOutset = kind.startsWith('switch') ? 2 : undefined;
       for (const state of BLOCKED) {
         const target = box(page, kind, state);
-        await (labelled ? expectFocusRingInside(target, { owner: target.locator('xpath=ancestor::label') }) : expectFocusRingVisible(target));
+        await (labelled ? expectFocusRingInside(target, { owner: target.locator('xpath=ancestor::label'), allowOutset }) : expectFocusRingVisible(target));
       }
     }
     // The MultiSelect's ring is drawn by its box while the text input inside has the keyboard focus.

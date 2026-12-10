@@ -6,6 +6,8 @@ export type ColourProperty = 'backgroundColor' | 'color' | 'borderTopColor' | 'o
 export interface ColourOptions {
   /** Also return the alpha channel (`[r, g, b, a]`); default `[r, g, b]`. */
   alpha?: boolean;
+  /** Read the property on this pseudo-element of the element. */
+  pseudo?: '::after';
 }
 
 /**
@@ -20,11 +22,11 @@ export interface ColourOptions {
  */
 export function colourOf(target: Locator, property: ColourProperty, options?: ColourOptions): Promise<number[]>;
 export function colourOf(target: Page, token: `--${string}`, options?: ColourOptions): Promise<number[]>;
-export function colourOf(target: Locator | Page, what: string, { alpha = false }: ColourOptions = {}): Promise<number[]> {
+export function colourOf(target: Locator | Page, what: string, { alpha = false, pseudo }: ColourOptions = {}): Promise<number[]> {
   const element = 'goto' in target ? target.locator(':root') : target;
   return element.evaluate(
-    (el, { what, alpha }) => {
-      const style = getComputedStyle(el);
+    (el, { what, alpha, pseudo }) => {
+      const style = getComputedStyle(el, pseudo);
       const value = what.startsWith('--') ? style.getPropertyValue(what).trim() : (style[what as 'color'] as string);
       if (!CSS.supports('color', value)) throw new Error(`colourOf: ${what} is ${JSON.stringify(value)}, not a colour`);
       const ctx = document.createElement('canvas').getContext('2d')!;
@@ -32,7 +34,7 @@ export function colourOf(target: Locator | Page, what: string, { alpha = false }
       ctx.fillRect(0, 0, 1, 1);
       return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, alpha ? 4 : 3));
     },
-    { what, alpha },
+    { what, alpha, pseudo },
   );
 }
 

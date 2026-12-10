@@ -5,12 +5,12 @@ import { expect, type Locator, type Page } from '@playwright/test';
 /** The focus line of a field: on its border, inside the box (design principle 6). */
 export const LINE = { style: 'solid', width: '2px', offset: '-2px' };
 
-/** The outline an element draws, to compare with `LINE`. */
-export const ringOf = (el: Locator) =>
-  el.evaluate((node) => {
-    const s = getComputedStyle(node);
+/** The outline an element, or its pseudo-element, draws, to compare with `LINE`. */
+export const ringOf = (el: Locator, pseudo?: '::after') =>
+  el.evaluate((node, part) => {
+    const s = getComputedStyle(node, part);
     return { style: s.outlineStyle, width: s.outlineWidth, offset: s.outlineOffset };
-  });
+  }, pseudo);
 
 /** Keyboard modality first (so `:focus-visible` matches), then the focus on the element. */
 export async function keyboardFocus(page: Page, target: Locator): Promise<void> {

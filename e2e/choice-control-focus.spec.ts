@@ -4,13 +4,14 @@ import { keyboardFocus, LINE, ringOf, setArgs, systemColour } from './helpers/fi
 import { expectFocusRingInside, FOCUS_RING_CLEARANCE } from './helpers/geometry';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
-// The keyboard focus of Checkbox and Radio (#1035, design principle 6): one line around box and inline label,
-// inside the label; without a label, 2px outside the box. The 3:1 pixel check is in
+// The keyboard focus of Checkbox, Radio (#1035) and Switch (#1091), design principle 6: one line around box and inline
+// label, inside the label (around a Switch, 2px outside its track); without a label, 2px outside the box. The 3:1 pixel check is in
 // e2e/visual/choice-control-focus-contrast.spec.ts.
 
 const CONTROLS = [
   ['Checkbox', 'forms-checkbox--focus-state', 'checkbox'],
   ['Radio', 'forms-radiogroup--focus-state', 'radio'],
+  ['Switch', 'forms-switch--focus-state', 'switch'],
 ] as const;
 type Role = (typeof CONTROLS)[number][2];
 const OUTSET = { ...LINE, offset: '2px' };
@@ -22,6 +23,10 @@ const LONG = 'A long inline label that needs two or more lines in a narrow windo
 
 const root = (page: Page) => page.locator('#storybook-root');
 const rowOf = (control: Locator) => control.locator('xpath=ancestor::label');
+/** The line the label draws: on its border, or, for a Switch, on its `::after`. */
+const pseudoOf = (role: Role) => (role === 'switch' ? '::after' : undefined);
+const labelRing = (control: Locator, role: Role) => ringOf(rowOf(control), pseudoOf(role));
+const expectRingClear = (control: Locator, role: Role) => expectFocusRingInside(control, { owner: rowOf(control), allowOutset: role === 'switch' ? 2 : undefined });
 /** The control in the given state: the box itself, or the first (selected by the play) or the second radio. */
 async function controlIn(page: Page, role: Role, checked: boolean): Promise<Locator> {
   const control = root(page).getByRole(role).nth(role === 'radio' && !checked ? 1 : 0);
@@ -31,13 +36,13 @@ async function controlIn(page: Page, role: Role, checked: boolean): Promise<Loca
   return control;
 }
 /** The line around the label, none on the box, in the focus colour. */
-async function expectLabelLine(page: Page, control: Locator, what: string): Promise<void> {
-  expect(await ringOf(rowOf(control)), what).toEqual(LINE);
-  expect(await colourOf(rowOf(control), 'outlineColor'), what).toEqual(await colourOf(page, '--color-rop-focus'));
+async function expectLabelLine(page: Page, control: Locator, role: Role, what: string): Promise<void> {
+  expect(await labelRing(control, role), what).toEqual(role === 'switch' ? OUTSET : LINE);
+  expect(await colourOf(rowOf(control), 'outlineColor', { pseudo: pseudoOf(role) }), what).toEqual(await colourOf(page, '--color-rop-focus'));
   expect((await ringOf(control)).style, what).toBe('none');
 }
-async function expectNoLine(control: Locator, what?: string): Promise<void> {
-  expect([(await ringOf(rowOf(control))).style, (await ringOf(control)).style], what).toEqual(['none', 'none']);
+async function expectNoLine(control: Locator, role: Role, what?: string): Promise<void> {
+  expect([(await labelRing(control, role)).style, (await ringOf(control)).style], what).toEqual(['none', 'none']);
 }
 /** The box of the label, what lies `below` it (the next radio or field), and what the line must not move. */
 const geometry = (control: Locator) =>
@@ -53,6 +58,19 @@ const geometry = (control: Locator) =>
     const still = { inputs: all('input'), text: box(text.getBoundingClientRect()), lines: [...range.getClientRects()].map(box), scroll: document.documentElement.scrollWidth };
     return { row: box(edge), below, still };
   });
+/** A container in the given style, with a copy of the (first) control and its label as its only child. */
+async function cloneInto(page: Page, style: string): Promise<Locator> {
+  await root(page).evaluate((el, css) => {
+    el.querySelector('#host')?.remove();
+    const host = Object.assign(document.createElement('div'), { id: 'host' });
+    host.style.cssText = css;
+    host.append(el.querySelector('label:has(input)')!.cloneNode(true));
+    // A copy: it must not answer for the original (ids), nor join its radio group (name).
+    for (const node of host.querySelectorAll('*')) for (const a of ['id', 'for', 'name', 'aria-labelledby']) node.removeAttribute(a);
+    el.append(host);
+  }, style);
+  return root(page).locator('#host');
+}
 
 for (const [name, story, role] of CONTROLS) {
   test.describe(name, () => {
@@ -60,17 +78,17 @@ for (const [name, story, role] of CONTROLS) {
       for (const checked of [true, false]) {
         await expectPlayToPass(page, story);
         const control = await controlIn(page, role, checked);
-        await expectNoLine(control, 'at rest');
+        await expectNoLine(control, role, 'at rest');
         await keyboardFocus(page, control);
-        await expectLabelLine(page, control, `checked ${checked}`);
-        await expectFocusRingInside(control, { owner: rowOf(control) });
+        await expectLabelLine(page, control, role, `checked ${checked}`);
+        await expectRingClear(control, role);
       }
       // A link or a text field in the text draws its own line, not the one of the control.
       const control = root(page).getByRole(role).first();
       await rowOf(control).evaluate((row) => row.lastElementChild!.insertAdjacentHTML('beforeend', '<a href="#x">terms</a><input aria-label="Other" />'));
       for (const inner of [page.getByRole('link', { name: 'terms' }), page.getByRole('textbox', { name: 'Other' })]) {
         await keyboardFocus(page, inner);
-        await expectNoLine(control, 'focus inside the text of the label');
+        await expectNoLine(control, role, 'focus inside the text of the label');
       }
     });
 
@@ -78,7 +96,7 @@ for (const [name, story, role] of CONTROLS) {
       await expectPlayToPass(page, story, 'invalid:!true');
       const control = root(page).getByRole(role).first();
       await keyboardFocus(page, control);
-      await expectLabelLine(page, control, 'invalid');
+      await expectLabelLine(page, control, role, 'invalid');
       const text = async () => {
         const { row, still: { lines } } = await geometry(control);
         return { start: lines[0]!.x - row.x, end: row.x + row.width - lines[0]!.x - lines[0]!.width };
@@ -88,7 +106,7 @@ for (const [name, story, role] of CONTROLS) {
       const rtl = await text();
       expect(rtl.end).toBeCloseTo(ltr.start, 0);
       expect(rtl.start).toBeCloseTo(ltr.end, 0);
-      await expectFocusRingInside(control, { owner: rowOf(control) });
+      await expectRingClear(control, role);
     });
 
     test('labelled: nothing moves', async ({ page }) => {
@@ -114,16 +132,7 @@ for (const [name, story, role] of CONTROLS) {
         await expect(root(page).getByText(label, { exact: true })).toBeVisible();
         for (const [what, style] of CONTENT_SIZED) {
           const at = `"${label}", ${what}`;
-          await root(page).evaluate((el, css) => {
-            el.querySelector('#host')?.remove();
-            const host = Object.assign(document.createElement('div'), { id: 'host' });
-            host.style.cssText = css;
-            host.append(el.querySelector('label:has(input)')!.cloneNode(true));
-            // A copy: it must not answer for the original (ids), nor join its radio group (name).
-            for (const node of host.querySelectorAll('*')) for (const a of ['id', 'for', 'name', 'aria-labelledby']) node.removeAttribute(a);
-            el.append(host);
-          }, style);
-          const host = root(page).locator('#host');
+          const host = await cloneInto(page, style);
           const measure = () =>
             host.evaluate((el) => {
               const row = el.querySelector('label')!;
@@ -152,7 +161,7 @@ for (const [name, story, role] of CONTROLS) {
         const control = await controlIn(page, role, checked);
         await keyboardFocus(page, control);
         expect(await ringOf(control)).toEqual(OUTSET);
-        expect((await ringOf(rowOf(control))).style).toBe('none');
+        expect((await labelRing(control, role)).style).toBe('none');
         await expectFocusRingInside(control, { allowOutset: 2 });
       }
     });
@@ -163,14 +172,14 @@ for (const [name, story, role] of CONTROLS) {
       await setArgs(page, { label: LONG });
       await expect(root(page).getByText(LONG)).toBeVisible();
       const control = root(page).getByRole(role).first();
-      await expectFocusRingInside(control, { owner: rowOf(control) });
+      await expectRingClear(control, role);
       const { row, below, still: { lines, scroll } } = await geometry(control);
       expect(new Set(lines.map((l) => Math.round(l.y))).size).toBeGreaterThanOrEqual(2);
       for (const l of lines) {
         expect(Math.min(l.x - row.x, row.x + row.width - l.x - l.width)).toBeGreaterThanOrEqual(2 + FOCUS_RING_CLEARANCE);
         expect(l.y >= row.y && l.y + l.height <= row.y + row.height, 'the line encloses every line of text').toBe(true);
       }
-      expect(below).toBeGreaterThanOrEqual(FOCUS_RING_CLEARANCE);
+      expect(below).toBeGreaterThanOrEqual(FOCUS_RING_CLEARANCE + (role === 'switch' ? 4 : 0));
       expect(scroll).toBeLessThanOrEqual(320);
     });
 
@@ -223,7 +232,7 @@ for (const [name, story, role] of CONTROLS) {
       expect(removed).toBeGreaterThan(0);
       await keyboardFocus(page, control);
       expect(await ringOf(control)).toEqual(OUTSET);
-      expect((await ringOf(rowOf(control))).style).toBe('none');
+      expect((await labelRing(control, role)).style).toBe('none');
     });
 
     test('pointer focus: no line; Space toggles', async ({ page }) => {
@@ -234,7 +243,7 @@ for (const [name, story, role] of CONTROLS) {
         await page.mouse.click(2, 2);
         await target.click();
         await expect(control).toBeFocused();
-        await expectNoLine(control);
+        await expectNoLine(control, role);
       }
       // On the radios: from the second, selected by the click, to the first.
       const toggled = root(page).getByRole(role).first();
@@ -250,8 +259,8 @@ for (const [name, story, role] of CONTROLS) {
         const control = root(page).getByRole(role).first();
         const before = await control.isChecked();
         await keyboardFocus(page, control);
-        await expectLabelLine(page, control, state);
-        await expectFocusRingInside(control, { owner: rowOf(control) });
+        await expectLabelLine(page, control, role, state);
+        await expectRingClear(control, role);
         await page.keyboard.press('Space');
         await root(page).getByRole(role).last().click();
         await rowOf(control).locator('> :last-child').click();
@@ -265,7 +274,76 @@ test('Checkbox: the line of an indeterminate one', async ({ page }) => {
   await gotoStory(page, 'forms-checkbox--state-matrix');
   const control = page.getByRole('checkbox', { name: /^Indeterminate \/ default/ });
   await keyboardFocus(page, control);
-  await expectLabelLine(page, control, 'indeterminate');
+  await expectLabelLine(page, control, 'checkbox', 'indeterminate');
+});
+
+test.describe('Switch: the line around its track', () => {
+  const [, STORY, ROLE] = CONTROLS[2];
+
+  // As on `main`: the row is as tall as the track, which starts it, and the text comes 8px after it.
+  for (const dir of ['ltr', 'rtl']) {
+    test(`track, text and row keep their place, the line is 2px around them, ${dir.toUpperCase()}`, async ({ page }) => {
+      await expectPlayToPass(page, STORY);
+      await page.evaluate((d) => (document.documentElement.dir = d), dir);
+      const control = root(page).getByRole(ROLE);
+      const measure = () =>
+        control.evaluate((input, rtl) => {
+          const row = input.closest('label')!;
+          const start = (el: Element) => (rtl ? -el.getBoundingClientRect().right : el.getBoundingClientRect().left);
+          const own = getComputedStyle(row);
+          const line = getComputedStyle(row, '::after');
+          return {
+            row: [start(row) - start(row.parentElement!), row.getBoundingClientRect().height, own.padding, own.margin],
+            track: [start(input) - start(row), input.getBoundingClientRect().width, Math.round(input.getBoundingClientRect().top - row.getBoundingClientRect().top) + 0],
+            text: [start(row.lastElementChild!) - start(row), getComputedStyle(row.lastElementChild!).padding],
+            line: [line.top, rtl ? line.left : line.right, line.bottom, rtl ? line.right : line.left, parseFloat(line.borderRadius) > 0],
+          };
+        }, dir === 'rtl');
+      const padding = dir === 'rtl' ? '2px 0px 2px 4px' : '2px 4px 2px 0px';
+      const place = { row: [0, 24, '0px', '0px'], track: [0, 40, 0], text: [48, padding] };
+      await control.blur();
+      expect(await measure()).toMatchObject(place);
+      await keyboardFocus(page, control);
+      expect(await measure()).toEqual({ ...place, line: ['0px', '4px', '0px', '0px', true] });
+    });
+  }
+
+  test('no scroll is added: a Switch as the last child of a scrolling container', async ({ page }) => {
+    await expectPlayToPass(page, STORY);
+    for (const label of ['Yes', LONG.repeat(3)]) {
+      await setArgs(page, { label });
+      await expect(root(page).getByText(label, { exact: true })).toBeVisible();
+      for (const dir of ['ltr', 'rtl']) {
+        for (const display of ['block', 'grid', 'flex; flex-direction: column', 'flex']) {
+          const host = await cloneInto(page, `width: 288px; padding: 0; overflow: auto; direction: ${dir}; display: ${display}`);
+          const scroll = () => host.evaluate((el) => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight]);
+          const at = `"${label.slice(0, 5)}", ${dir}, ${display}`;
+          expect(await scroll(), at).toEqual([0, 0]);
+          await keyboardFocus(page, host.getByRole(ROLE));
+          expect((await labelRing(host.getByRole(ROLE), ROLE)).style, at).toBe('solid');
+          expect(await scroll(), `${at}, focused`).toEqual([0, 0]);
+        }
+      }
+    }
+  });
+
+  test('a link, a button and a field in the label stay clickable while the Switch has the focus', async ({ page }) => {
+    await expectPlayToPass(page, STORY);
+    const control = root(page).getByRole(ROLE);
+    const checked = await control.isChecked();
+    await rowOf(control).evaluate((row) => row.lastElementChild!.insertAdjacentHTML('beforeend', '<a href="#terms">terms</a><button type="button">More</button><input aria-label="Other" />'));
+    for (const inner of [page.getByRole('link', { name: 'terms' }), page.getByRole('button', { name: 'More' }), page.getByRole('textbox', { name: 'Other' })]) {
+      await keyboardFocus(page, control);
+      const hit = await inner.evaluate((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return document.elementFromPoint(x + width / 2, y + height / 2) === el;
+      });
+      expect(hit, 'nothing lies over it').toBe(true);
+      await inner.click();
+    }
+    expect(new URL(page.url()).hash).toBe('#terms');
+    await expect(control).toBeChecked({ checked });
+  });
 });
 
 // @engines: Chromium's forced-colors emulation forces every outline to Highlight on its own, so Firefox and WebKit are
@@ -277,11 +355,11 @@ test('forced colours @engines', async ({ page }) => {
     const highlight = await systemColour(page, 'Highlight');
     expect(highlight).not.toBe(await systemColour(page, 'CanvasText'));
     const control = root(page).getByRole(role).first();
-    for (const owner of [rowOf(control), control]) {
+    for (const [owner, pseudo] of [[rowOf(control), pseudoOf(role)], [control, undefined]] as const) {
       if (owner === control) await setArgs(page, { label: '' });
       await keyboardFocus(page, control);
-      await expect.poll(async () => (await ringOf(owner)).style, name).toBe('solid');
-      expect(await owner.evaluate((el) => getComputedStyle(el).outlineColor), name).toBe(highlight);
+      await expect.poll(async () => (await ringOf(owner, pseudo)).style, name).toBe('solid');
+      expect(await owner.evaluate((el, part) => getComputedStyle(el, part).outlineColor, pseudo), name).toBe(highlight);
     }
   }
 });

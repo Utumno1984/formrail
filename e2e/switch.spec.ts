@@ -1,10 +1,12 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
-import { expectFocusRingVisible, expectNoHorizontalOverflow } from './helpers/geometry';
+import { expectFocusRingInside, expectNoHorizontalOverflow } from './helpers/geometry';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
 const STORY = (name: string) => `forms-switch--${name}`;
 const toggle = (page: Page): Locator => page.getByRole('switch');
+// The label of an inline-labelled Switch draws its focus line, 2px outside its track (#1091).
+const expectLabelFocusLine = (control: Locator) => expectFocusRingInside(control, { owner: control.locator('xpath=ancestor::label'), allowOutset: 2 });
 const FIELD_LABEL = (page: Page) => page.locator('label', { hasText: /^Notifications$/ });
 const INLINE = 'Email notifications';
 
@@ -55,7 +57,7 @@ test.describe('mouse and keyboard (default)', () => {
     expect(box.height).toBeGreaterThanOrEqual(24);
     expect(box.width).toBeGreaterThanOrEqual(24);
     await page.keyboard.press('Tab');
-    await expectFocusRingVisible(toggle(page));
+    await expectLabelFocusLine(toggle(page));
   });
 });
 
@@ -176,7 +178,7 @@ for (const state of ['forced', 'locked'] as const) {
       await expect(el).toBeFocused();
       await expect(el).toHaveAttribute('aria-readonly', 'true');
       await expect(el).toHaveAccessibleDescription(/Decided by the framework agreement/);
-      await expectFocusRingVisible(el);
+      await expectLabelFocusLine(el);
     });
 
     for (const initial of [true, false]) {
