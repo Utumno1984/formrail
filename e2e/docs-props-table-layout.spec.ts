@@ -10,7 +10,7 @@ const SIZES = [
   { name: '768', width: 768, height: 900 },
   { name: '1280', width: 1280, height: 900 },
 ] as const;
-/** A table 74px wider than its 1000px column at 1280px, and a page whose Controls table is on every viewport. */
+/** A table 74px wider than its 1000px column at 1280px, cut by the wrapper that clips it: a scroller at every viewport. */
 const WIDE_TABLE_PAGE = 'overlays-tooltip--docs';
 const LIST_REPORT_PAGE = 'floorplans-list-report--docs';
 
@@ -174,3 +174,48 @@ for (const size of SIZES) {
     }
   });
 }
+
+// Ticket #1071: the right edge of a clipping ancestor is fractional when the browser is zoomed (90%, 110%, ...).
+// A table that ends exactly at that edge is not cut, so it must not become a scroller (region, tab stop, scrollbar).
+// `primitives-card--docs` has a subcomponents panel: its wrapper clips and its table ends at the wrapper's edge.
+test.describe('Docs props table flush with a clipping wrapper (#1071)', () => {
+  test.use({ viewport: { width: 1366, height: 900 } });
+
+  for (const width of [946.36, 855.45]) {
+    test(`a table flush with a clipping wrapper keeps the layout without a scroller in a ${width}px wide page`, async ({ page }) => {
+      await page.goto('/iframe.html?id=primitives-card--docs&viewMode=docs');
+      const container = page.locator('[data-docs-props-scroll]').first();
+      await expect(container).toHaveAttribute('data-docs-props-scroll', 'fit');
+      await page.addStyleTag({ content: `.sbdocs-wrapper { box-sizing: border-box; width: ${width}px !important; }` });
+      // The mode is measured again by a ResizeObserver or a window resize: give it frames to settle.
+      await page.evaluate(async () => {
+        window.dispatchEvent(new Event('resize'));
+        for (let i = 0; i < 10; i += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
+      });
+      await expect(container).toHaveAttribute('data-docs-props-scroll', 'fit');
+      await expect(page.locator('[data-docs-props-scroll][tabindex]')).toHaveCount(0);
+    });
+  }
+
+  // The tolerance is 1px, no more: a table that a clipping ancestor cuts by 2px or more stays a scroller.
+  test('a table cut by 2px by a clipping ancestor is still a scroller', async ({ page }) => {
+    await page.goto('/iframe.html?id=primitives-card--docs&viewMode=docs');
+    const container = page.locator('[data-docs-props-scroll]').first();
+    await expect(container).toHaveAttribute('data-docs-props-scroll', 'fit');
+    const cutBy = await page.evaluate(() => {
+      const table = document.querySelector<HTMLElement>('[data-docs-props-scroll] table')!;
+      let edge = Infinity;
+      for (let el = table.parentElement; el && el !== document.body; el = el.parentElement) {
+        if (getComputedStyle(el).overflowX !== 'visible') edge = Math.min(edge, el.getBoundingClientRect().left + el.clientLeft + el.clientWidth);
+      }
+      table.style.minWidth = `${edge - table.getBoundingClientRect().left + 2}px`;
+      return table.getBoundingClientRect().right - edge;
+    });
+    expect(cutBy).toBeGreaterThanOrEqual(2);
+    await page.evaluate(async () => {
+      window.dispatchEvent(new Event('resize'));
+      for (let i = 0; i < 10; i += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    await expect(container).toHaveAttribute('data-docs-props-scroll', 'own');
+  });
+});

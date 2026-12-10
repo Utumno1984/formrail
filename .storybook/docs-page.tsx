@@ -60,8 +60,9 @@ function StylesReminder({ sheets }: { sheets: string[] }) {
 }
 
 /**
- * `own`: the table reaches past the right edge of the viewport, so it scrolls in the container; `fit`: it does not,
- * and Storybook's layout stands untouched; `none`: no props table (a page with no props).
+ * `own`: the table reaches past the right edge of the viewport, or is cut by an ancestor that clips, so it scrolls in
+ * the container; `fit`: it is not, and Storybook's layout stands untouched; `none`: no props table (a page with no
+ * props).
  */
 type ControlsScroll = 'none' | 'fit' | 'own';
 const MODE_ATTRIBUTE = 'data-docs-props-scroll';
@@ -87,6 +88,9 @@ function measureControls(container: HTMLElement): ControlsScroll {
   return right > limit ? 'own' : 'fit';
 }
 
+/** `clientLeft` and `clientWidth` are integers while the rectangle is not (browser zoom): a table flush with a clipping edge may read up to a pixel past it. */
+const CLIP_TOLERANCE = 1;
+
 /**
  * The right edge past which the table is cut or widens the page: the viewport's, or the nearest edge of an ancestor
  * that clips horizontally (`overflow-x` other than `visible`).
@@ -98,7 +102,8 @@ function clipRight(container: HTMLElement, table: HTMLElement): number {
   if (!view) return limit;
   for (let el = table.parentElement; el && el !== doc.body && el !== doc.documentElement; el = el.parentElement) {
     if (view.getComputedStyle(el).overflowX === 'visible') continue;
-    limit = Math.min(limit, el.getBoundingClientRect().left + el.clientLeft + el.clientWidth);
+    // The tolerance is for the clipping ancestors only: the viewport's edge (`clientWidth`) is exact.
+    limit = Math.min(limit, el.getBoundingClientRect().left + el.clientLeft + el.clientWidth + CLIP_TOLERANCE);
   }
   return limit;
 }
@@ -106,7 +111,7 @@ function clipRight(container: HTMLElement, table: HTMLElement): number {
 /**
  * The Controls block with its props table scrolling in its own container (ticket #1056): the table's minimum
  * width (monospace prop names, the Default and Control headings) is wider than a phone, and it widened the whole
- * page. The container exists as such only while the table renders and reaches past the viewport: then it is a named
+ * page. The container exists as such only while the table renders and reaches past the viewport or is cut by an ancestor that clips: then it is a named
  * region and a tab stop, so a keyboard user can scroll it (axe `scrollable-region-focusable`), and its ring and clip
  * are in .storybook/preview-base.css. With no table (a page with no props), or a table that fits, it is a plain block
  * with no style, no role and no tab stop.

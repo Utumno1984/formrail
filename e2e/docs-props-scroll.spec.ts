@@ -13,7 +13,7 @@ const PLAIN_PAGE = 'primitives-divider--docs';
 const PANEL_PAGE = 'primitives-card--docs';
 /** A page with no props table at all. */
 const NO_PROPS_PAGE = 'foundations-tokens--docs';
-/** A table wider than the 1000px column (it ends inside the viewport at 1280px, so the page keeps its layout). */
+/** A table wider than the 1000px column: it ends inside the viewport at 1280px but the wrapper clips it, so it is a scroller (#1071). */
 const WIDE_TABLE_PAGE = 'overlays-tooltip--docs';
 const CONTAINER = '[data-docs-props-scroll]';
 
@@ -569,13 +569,16 @@ test.describe('Docs props table container (#1056) at a desktop width', () => {
           const saved = container.scrollLeft;
           container.removeAttribute('data-docs-props-scroll');
           const right = table.getBoundingClientRect().right;
-          let limit = document.documentElement.clientWidth;
+          const viewport = document.documentElement.clientWidth;
+          // A clipping ancestor's edge has the code's 1px tolerance (integer clientLeft/clientWidth against a
+          // fractional rectangle); the viewport's edge has none.
+          let clip = Infinity;
           for (let el = table.parentElement; el && el !== document.body; el = el.parentElement) {
-            if (getComputedStyle(el).overflowX !== 'visible') limit = Math.min(limit, el.getBoundingClientRect().left + el.clientLeft + el.clientWidth);
+            if (getComputedStyle(el).overflowX !== 'visible') clip = Math.min(clip, el.getBoundingClientRect().left + el.clientLeft + el.clientWidth + 1);
           }
           container.setAttribute('data-docs-props-scroll', mode!);
           container.scrollLeft = saved;
-          return { mode, cut: right > limit + 0.5, notCut: right <= limit };
+          return { mode, cut: right > viewport + 0.5 || right > clip, notCut: right <= viewport && right <= clip };
         }),
       );
       for (const c of cut) {

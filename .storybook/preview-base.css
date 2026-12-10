@@ -24,7 +24,7 @@ body,
 
 /*
  * The props table of a Docs page scrolls inside its own container (#1056), never the page. `ScrollableControls` sets
- * `data-docs-props-scroll="own"` only when the table reaches past the right edge of the viewport; every other case
+ * `data-docs-props-scroll="own"` only when the table reaches past the right edge of the viewport or is cut by an ancestor that clips (#1071); every other case
  * ("fit") gets no rule here, so on a wide screen the table keeps the box it always had. The container is then a tab
  * stop. Its focus ring is a 2px border in the focus colour (--color-rop-focus, the region standard of design principle
  * 6): an outline inside the edge is painted under the scrolled table, which covers its sides, while a scroller clips its
