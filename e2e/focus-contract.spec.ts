@@ -1,5 +1,8 @@
-import { test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { colourOf } from './helpers/colour';
+import { keyboardFocus, ringOf } from './helpers/field-focus';
 import { expectForcedColoursLine, expectIndicator, expectNoIndicatorFromPointer, FOCUS_ROWS, type FocusRow } from './helpers/focus-contract';
+import { expectFocusFillVisible } from './helpers/focus-fill';
 import { gotoStory } from './helpers/story';
 
 // One focus indicator across every component (design principle 6): the same four checks on every row of the table in
@@ -40,3 +43,112 @@ for (const row of FOCUS_ROWS) {
     }
   });
 }
+
+// What a row cannot say.
+
+/** Deletes every CSS rule that `matches` picks, as a browser that does not know it would. */
+async function dropRules(page: Page, kind: 'has' | 'supports'): Promise<void> {
+  const dropped = await page.evaluate((what) => {
+    let count = 0;
+    const walk = (group: CSSStyleSheet | CSSGroupingRule | CSSStyleRule) => {
+      for (let i = group.cssRules.length - 1; i >= 0; i--) {
+        const rule = group.cssRules[i]!;
+        const gone = what === 'has'
+          ? rule instanceof CSSStyleRule && rule.selectorText.includes(':has(')
+          : rule instanceof CSSSupportsRule && rule.conditionText.includes('box-decoration-break');
+        if (gone) {
+          group.deleteRule(i);
+          count += 1;
+        } else if ('cssRules' in rule) walk(rule as CSSGroupingRule);
+      }
+    };
+    for (const sheet of document.styleSheets) walk(sheet);
+    return count;
+  }, kind);
+  expect(dropped).toBeGreaterThan(0);
+}
+
+for (const clone of [true, false]) {
+  test(`a link on two lines is filled on both, ${clone ? 'with' : 'without'} box-decoration-break`, async ({ page }) => {
+    await gotoStory(page, 'primitives-button--text-decoration');
+    if (!clone) await dropRules(page, 'supports');
+    const link = page.getByTestId('deco-aschild-inline');
+    await link.evaluate((el) => {
+      el.textContent = 'A link long enough to take two lines';
+      el.style.cssText = 'display: inline; white-space: normal; padding: 0;';
+      el.parentElement!.style.cssText = 'display: block; width: 160px;';
+    });
+    expect(await link.evaluate((el) => el.getClientRects().length)).toBe(2);
+    expect(await link.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-box-decoration-break'))).toBe(clone ? 'clone' : 'slice');
+    await expectFocusFillVisible(link);
+  });
+}
+
+test('a link with the focus under the pointer keeps its fill', async ({ page }) => {
+  await gotoStory(page, 'navigation-breadcrumb--playground');
+  const link = page.getByRole('link', { name: 'Acme' });
+  await link.hover();
+  await expectFocusFillVisible(link);
+  expect(await colourOf(link, 'backgroundColor')).toEqual(await colourOf(page, '--color-rop-focus'));
+  expect(await colourOf(link, 'color')).toEqual(await colourOf(page, '--color-rop-primary-contrast'));
+});
+
+test('the current item of a Breadcrumb is not a link: no fill', async ({ page }) => {
+  await gotoStory(page, 'navigation-breadcrumb--playground');
+  const current = page.locator('nav [aria-current="page"]');
+  await current.evaluate((el) => (el.tabIndex = -1));
+  await keyboardFocus(page, current);
+  expect((await colourOf(current, 'backgroundColor', { alpha: true }))[3]).toBe(0);
+  expect(await colourOf(current, 'color')).toEqual(await colourOf(page, '--color-rop-text'));
+});
+
+test('Tabs: the arrow keys after a click show the line, on the clicked tab too', async ({ page }) => {
+  await gotoStory(page, 'navigation-tabs--playground');
+  const tab = (name: string) => page.getByRole('tab', { name });
+  await tab('Details').click();
+  expect((await ringOf(tab('Details'))).style).toBe('none');
+  await page.keyboard.press('ArrowRight');
+  expect((await ringOf(tab('Attachments'))).style).toBe('solid');
+  await page.keyboard.press('ArrowLeft');
+  expect((await ringOf(tab('Details'))).style).toBe('solid');
+  await tab('Details').click();
+  await page.keyboard.press('Shift');
+  expect((await ringOf(tab('Details'))).style, 'a key on the clicked tab').toBe('solid');
+});
+
+test('a cell whose only link is filled while focused draws no line', async ({ page }) => {
+  await gotoStory(page, 'showcase-record-editing--customer-list');
+  const link = page.locator('tbody a[data-record-id]').first();
+  const cell = link.locator('xpath=ancestor::td');
+  await keyboardFocus(page, link);
+  expect((await ringOf(cell)).style).toBe('solid');
+  // The mark of an `inline` Button.
+  await link.evaluate((el) => el.setAttribute('data-rop-focus-fill', ''));
+  expect((await ringOf(cell)).style).toBe('none');
+});
+
+test('a table without :has(): each control draws its own line, and so does the scroller', async ({ page }) => {
+  await gotoStory(page, 'floorplans-list-report--row-actions-inline-wide');
+  await dropRules(page, 'has');
+  for (const [control, box, pseudo] of [
+    ['thead input', 'thead th'],
+    ['tbody input', 'tbody td'],
+    ['thead th button', 'thead th:has(button)'],
+    ['[data-rop-focus-child]:has(> table)', ':has(> [data-rop-focus-child])', '::after'],
+  ] as const) {
+    const target = page.locator(control).first();
+    await keyboardFocus(page, target);
+    expect((await ringOf(target)).style, control).toBe('solid');
+    expect((await ringOf(page.locator(box).first(), pseudo)).style, box).toBe('none');
+  }
+});
+
+test('error state of a table: the line is on Retry alone, not around the table (#307)', async ({ page }) => {
+  await gotoStory(page, 'data-listreporttable--error-state');
+  const retry = page.getByRole('button', { name: 'Retry' });
+  await keyboardFocus(page, retry);
+  expect((await ringOf(retry)).style).toBe('solid');
+  for (let box = retry.locator('..'), depth = 0; depth < 10; box = box.locator('..'), depth++) {
+    for (const pseudo of [undefined, '::after'] as const) expect((await ringOf(box, pseudo)).style).toBe('none');
+  }
+});

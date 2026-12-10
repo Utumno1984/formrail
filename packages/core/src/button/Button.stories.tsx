@@ -356,20 +356,20 @@ export const PressedState: Story = {
         <Button size="icon-md" aria-label="At rest">
           {internalIcons.close}
         </Button>
-        <Button size="icon-md" aria-label="Open" data-state="open">
+        <Button size="icon-md" aria-label="Open" aria-haspopup="menu" data-state="open">
           {internalIcons.close}
         </Button>
-        <Button size="icon-md" aria-label="Open with the focus" data-state="open" data-visual-focus="">
+        <Button size="icon-md" aria-label="Open with the focus" aria-haspopup="menu" data-state="open" data-visual-focus="">
           {internalIcons.close}
         </Button>
         <Button variant="ghost" size="icon-md" aria-label="Danger at rest" style={danger}>
           {internalIcons.close}
         </Button>
-        <Button variant="ghost" size="icon-md" aria-label="Danger open" style={danger} data-state="open">
+        <Button variant="ghost" size="icon-md" aria-label="Danger open" style={danger} aria-haspopup="menu" data-state="open">
           {internalIcons.close}
         </Button>
         <Button variant="ghost">Columns</Button>
-        <Button variant="ghost" data-state="open">
+        <Button variant="ghost" aria-haspopup="menu" data-state="open">
           Columns open
         </Button>
       </div>

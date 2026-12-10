@@ -312,6 +312,20 @@ describe('ListReportTable DOM props', () => {
     expect(scroller.className).toContain('min-h-8');
   });
 
+  it('className and style go to the frame: the row height given there replaces the default', () => {
+    const { container, rerender } = render(<Host extra={{ className: '[--rop-list-report-row-height:4rem] rounded-rop-lg border', style: { height: 200 } }} />);
+    const frame = container.firstElementChild as HTMLElement;
+    const scroller = frame.firstElementChild as HTMLElement;
+    expect(frame.className).toContain('[--rop-list-report-row-height:4rem]');
+    expect(frame.className).not.toContain('2.75rem');
+    expect(frame).toHaveClass('rounded-rop-lg', 'border', 'overflow-hidden');
+    expect(frame.style.height).toBe('200px');
+    expect(scroller.className).not.toMatch(/row-height:(?:4|2\.75)rem|rounded-rop-lg|border/);
+    expect(scroller.style.height).toBe('');
+    rerender(<Host extra={{ style: { '--rop-list-report-row-height': '4rem' } }} />);
+    expect(frame.style.getPropertyValue('--rop-list-report-row-height')).toBe('4rem');
+  });
+
   it('forwards the ref to the scroll container', () => {
     const ref = createRef<HTMLDivElement>();
     function WithRef() {

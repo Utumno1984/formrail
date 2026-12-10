@@ -11,7 +11,12 @@ const sample = (page: Page, id: string) => page.getByTestId(`focus-${id}`);
 const glyph = (button: Locator) => button.locator('svg').first();
 /** The fill of the label: the colour of the text stays the one of the plate. */
 const textFill = (button: Locator) => button.evaluate((el) => getComputedStyle(el).webkitTextFillColor);
-const open = (button: Locator) => button.evaluate((el) => el.setAttribute('data-state', 'open'));
+/** As the trigger of a menu or of a panel that is showing. */
+const open = (button: Locator) =>
+  button.evaluate((el) => {
+    el.setAttribute('aria-haspopup', 'menu');
+    el.setAttribute('data-state', 'open');
+  });
 const settled = (page: Page) => page.addStyleTag({ content: '* { transition: none !important; }' });
 
 async function expectPlate(page: Page, button: Locator, colour: number[], what: string): Promise<void> {
@@ -39,6 +44,10 @@ test('transparent and icon-only buttons: a plate in the colour of the content, p
     await expectPlate(page, button, rest, `${id} open`);
     await button.hover();
     await expectPlate(page, button, rest, `${id} open, under the pointer`);
+    await page.mouse.move(0, 0);
+    // The trigger of a Collapsible is open too, but pops up nothing.
+    await button.evaluate((el) => el.removeAttribute('aria-haspopup'));
+    expect(await colourOf(button, 'backgroundColor', { alpha: true }), `${id}, trigger of a Collapsible`).toEqual(background);
   }
 });
 

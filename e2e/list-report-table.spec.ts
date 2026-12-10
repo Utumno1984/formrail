@@ -131,6 +131,60 @@ test.describe('geometry', () => {
     await expectFocusRingInside(scroller(page), { owner: scroller(page).locator('..') });
   });
 
+  test.describe('the frame a consumer sizes and styles', () => {
+    /** Styles of the frame, the box that takes `className` and `style`, and of what it is in. */
+    const styleFrame = (page: Page, css: string, parent = '') =>
+      scroller(page).evaluate((el, [own, around]) => {
+        const frame = el.parentElement!;
+        frame.style.cssText = own!;
+        frame.parentElement!.style.cssText += around!;
+      }, [css, parent]);
+    const header = (page: Page) => page.getByRole('columnheader').first();
+
+    test('the row height set on it sizes the header and the rows', async ({ page }) => {
+      await expectPlayToPass(page, STORY('plain'));
+      await styleFrame(page, '--rop-list-report-row-height: 64px;');
+      const heights = await page.locator('#storybook-root tr > :first-child').evaluateAll((cells) => cells.map((cell) => Math.round(cell.getBoundingClientRect().height)));
+      expect(new Set(heights.map((h) => h >= 64 && h <= 68))).toEqual(new Set([true]));
+    });
+
+    test('its border and rounded corners clip the header, at the top and scrolled', async ({ page }) => {
+      await expectPlayToPass(page, STORY('plain'));
+      await styleFrame(page, 'border: 2px solid red; border-radius: 24px; height: 240px;');
+      const atCorner = () =>
+        header(page).evaluate((th) => {
+          const frame = th.closest('[tabindex]')!.parentElement!;
+          const box = frame.getBoundingClientRect();
+          const corners = [[box.left + 4, box.top + 4], [box.right - 5, box.top + 4], [box.left + 4, box.bottom - 5], [box.right - 5, box.bottom - 5]];
+          return corners.map(([x, y]) => frame.contains(document.elementFromPoint(x!, y!)));
+        });
+      expect(await atCorner()).toEqual([false, false, false, false]);
+      await scroller(page).evaluate((el) => (el.scrollTop = 200));
+      expect(await atCorner()).toEqual([false, false, false, false]);
+      // Inside the border, not under it.
+      const [head, frame] = [await rect(header(page)), await rect(scroller(page).locator('..'))];
+      expect(head.top).toBeCloseTo(frame.top + 2, 0);
+      expect(head.left).toBeCloseTo(frame.left + 2, 0);
+    });
+
+    for (const [name, css, parent, height] of [
+      ['a height', 'height: 240px;', '', 240],
+      ['a maximum height', 'max-height: 240px;', '', 240],
+      ['flex: 1 in a column', 'flex: 1; min-height: 0;', 'display: flex; flex-direction: column; height: 240px;', 240],
+    ] as const) {
+      test(`${name}: the table scrolls inside it, under its sticky header`, async ({ page }) => {
+        await expectPlayToPass(page, STORY('plain'));
+        await styleFrame(page, css, parent);
+        const [frame, inner] = [await rect(scroller(page).locator('..')), await rect(scroller(page))];
+        expect(frame.height).toBeCloseTo(height, 0);
+        expect(inner.height).toBeCloseTo(frame.height, 0);
+        await scroller(page).evaluate((el) => (el.scrollTop = 200));
+        expect(await scroller(page).evaluate((el) => el.scrollTop)).toBe(200);
+        expect((await rect(header(page))).top).toBeCloseTo(frame.top, 0);
+      });
+    }
+  });
+
   test('a very long text does not widen its column', async ({ page }) => {
     await expectPlayToPass(page, STORY('plain'));
     const before = await page.getByRole('columnheader').evaluateAll((ths) => ths.map((th) => th.getBoundingClientRect().width));

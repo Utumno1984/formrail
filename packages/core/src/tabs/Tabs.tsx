@@ -186,7 +186,8 @@ const EDGE_FALLBACK_PX = 48;
 /** Sub-pixel tolerance: a fractional scroll position at either end does not count as hidden content. */
 const EDGE_EPSILON = 1;
 const CONTENT = /* @__PURE__ */ (() =>
-  'min-w-0 flex-1 data-[state=inactive]:hidden ' + FOCUS_RING_INSET)();
+  // 3px inside: at 2px the line touches the rule of the list.
+  'min-w-0 flex-1 data-[state=inactive]:hidden ' + FOCUS_RING_INSET + ' focus-visible:-outline-offset-3')();
 
 /**
  * Tabs: tablist / tab / tabpanel pattern with roving tabindex and arrow keys (Home/End, wrap,

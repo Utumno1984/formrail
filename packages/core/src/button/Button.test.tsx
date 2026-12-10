@@ -134,6 +134,11 @@ describe('Button', () => {
       }
     });
 
+    it('inline carries the mark of a control filled while focused, on a link too, and no other size does', () => {
+      const { container } = render(<><Button size="inline">A</Button><Button asChild size="inline"><a href="#b">B</a></Button><Button>C</Button></>);
+      expect([...container.children].map((el) => el.hasAttribute('data-rop-focus-fill'))).toEqual([true, true, false]);
+    });
+
     it('pressed or open: the plate on transparent and icon-only buttons, never on a filled one or on inline', () => {
       for (const [variant, size] of cases) {
         const plate = size !== 'inline' && (variant === 'ghost' || (variant === 'secondary' && size.startsWith('icon-')));

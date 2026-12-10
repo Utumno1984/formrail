@@ -41,7 +41,7 @@ export interface FocusRow {
   /** The line of a region crosses separators of 1px and what scrolls under it: its contrast is measured on the surfaces. */
   crossing?: true;
   /** The pointer gesture that must leave no indicator (default: a click on the target), or why there is none. */
-  pointer?: ((page: Page, target: Locator) => Promise<void>) | 'a text field shows its focus on a click too' | 'a tab shows its focus on a click too' | 'out of reach of the pointer';
+  pointer?: ((page: Page, target: Locator) => Promise<void>) | 'a text field shows its focus on a click too' | 'out of reach of the pointer';
   /** The control has a start and an end: checked in RTL too. */
   sides?: true;
 }
@@ -77,11 +77,8 @@ const BUTTON = { files: ['button/Button.tsx'], story: 'primitives-button--focus-
 const INLINE = { files: ['button/Button.tsx'], story: 'primitives-button--text-decoration', family: 'fill', offset: '0px' } as const;
 const LINK = { files: ['breadcrumb/Breadcrumb.tsx'], family: 'fill', offset: '0px', sides: true } as const;
 const SHELL = { files: ['app-shell/app-shell-styles.ts'], story: 'floorplans-app-shell--playground', sides: true } as const;
-/** A tab that takes the focus becomes the active one. It matches `:focus-visible` after a click as well. */
-const TAB = {
-  files: ['tabs/Tabs.tsx'], target: css('[role="tab"][data-state="active"]'), family: 'inset', offset: '-5px',
-  pointer: 'a tab shows its focus on a click too',
-} as const;
+/** A tab that takes the focus becomes the active one. */
+const TAB = { files: ['tabs/Tabs.tsx'], target: css('[role="tab"][data-state="active"]'), family: 'inset', offset: '-5px' } as const;
 const ANCHOR = { files: ['object-page/object-page-styles.ts'], story: 'floorplans-object-page-anchor-bar--playground', family: 'inset', offset: '-5px' } as const;
 const PILL = { files: ['list-report/list-report-filter-bar-styles.ts'], story: 'data-listreportfilterbar--playground' };
 const FIELD = { family: 'inset', offset: '-2px' } as const;
@@ -150,7 +147,9 @@ export const FOCUS_ROWS: FocusRow[] = [
   { ...TAB, name: 'Tabs, vertical', story: 'navigation-tabs--vertical', sides: true },
   { ...ANCHOR, name: 'Anchor Bar link', target: css('[data-object-page-anchor-bar] a:not([aria-current])') },
   { ...ANCHOR, name: 'Anchor Bar link, active', target: css('[data-object-page-anchor-bar] a[aria-current]') },
-  { ...FIELD, name: 'Collapsible', files: ['accordion/Collapsible.tsx'], story: 'navigation-collapsible--closed', target: canvas('button', 'Advanced options') },
+  { ...FIELD, offset: '-3px', name: 'Tabs panel', files: ['tabs/Tabs.tsx'], story: 'navigation-tabs--playground', open: (page) => page.getByRole('tab', { name: 'Attachments' }).click(), target: (page) => page.getByRole('tabpanel') },
+  { ...FIELD, offset: '-3px', name: 'Accordion', files: ['accordion/Collapsible.tsx'], story: 'navigation-accordion--closed', target: canvas('button', 'Shipping') },
+  { ...FIELD, offset: '-3px', name: 'Collapsible', files: ['accordion/Collapsible.tsx'], story: 'navigation-collapsible--closed', target: canvas('button', 'Advanced options') },
   // Filter pills.
   { ...PILL, name: 'Filter pill', target: css('[role="radio"][aria-checked="false"]'), family: 'inset', offset: '-2px', pointer: (_page, target) => target.hover() },
   { ...PILL, name: 'Filter pill, selected', target: css('[role="radio"][aria-checked="true"]'), family: 'filled', offset: '-4px' },
@@ -181,6 +180,7 @@ export const FOCUS_ROWS: FocusRow[] = [
   { ...FIELD, name: 'AppLauncher region', files: ['app-shell/AppLauncher.tsx'], story: 'navigation-applauncher--playground', target: css('[data-rop-app-launcher]') },
   { ...FIELD, name: 'Toast', files: ['toast/ToastProvider.tsx'], story: 'overlays-toast--tones', target: (page) => page.locator('[data-state="open"][tabindex="-1"]').first() },
   { ...FIELD, name: 'Object Page title', files: ['object-page/object-page-styles.ts'], story: 'floorplans-object-page-footer--manual', target: css('h1[tabindex]') },
+  { ...FIELD, name: 'Object Page footer, truncated message', files: ['object-page/object-page-styles.ts'], story: 'floorplans-object-page-footer--long-error-manual', args: 'messageTone:info', target: css('[data-object-page-footer-message] [tabindex="0"]') },
   { ...FIELD, name: 'Object Page section title', files: ['object-page/object-page-styles.ts'], story: 'floorplans-object-page-anchor-bar--playground', target: css('h2[tabindex]') },
 ];
 
@@ -240,7 +240,7 @@ export async function expectIndicator(page: Page, row: FocusRow): Promise<void> 
     expect(highlight, 'the background of the item').not.toEqual(surface);
     for (const behind of [highlight, surface]) expect(contrastRatio(line, behind)).toBeGreaterThanOrEqual(FOCUS_CONTRAST_MIN);
   } else if (row.crossing) {
-    for (const surface of ['--color-rop-surface', '--color-rop-surface-subtle']) {
+    for (const surface of ['--color-rop-surface', '--color-rop-surface-subtle'] as const) {
       expect(contrastRatio(line, await colourOf(page, surface)), surface).toBeGreaterThanOrEqual(FOCUS_CONTRAST_MIN);
     }
   } else {
