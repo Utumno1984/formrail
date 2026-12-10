@@ -415,6 +415,14 @@ test.describe('track and thumb geometry under a page box-sizing reset', () => {
           await page.evaluate((d) => (document.documentElement.dir = d), dir);
           const el = toggle(page);
           if ((await el.isChecked()) !== on) await el.setChecked(on);
+          // Guard: the setup really reached the elements. A checkbox is `border-box` for the browser itself, so the
+          // input cannot tell the setups apart: the box around it (a span, `content-box` by default) does. Without
+          // it the geometry below would pass even if the reset silently stopped applying.
+          const sizing = await el.evaluate((input) => ({
+            input: getComputedStyle(input).boxSizing,
+            box: getComputedStyle(input.parentElement!).boxSizing,
+          }));
+          expect(sizing).toEqual({ input: 'border-box', box: css ? 'border-box' : 'content-box' });
           const r = await el.evaluate((input) => {
             const t = input.getBoundingClientRect();
             const h = input.nextElementSibling!.getBoundingClientRect();
