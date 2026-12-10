@@ -156,10 +156,12 @@ describe.each([NUMBER, DATE])('$control with key={form.resetCount} and a server 
       render(<Page Control={Control} />);
       await typeAndLeave(rejected);
       act(() => form.setValue('code', 'mine'));
+      act(() => form.setValue('notes', 'mine too'));
       update(without(EMPTY, 'code'));
       expect(conflicts()).toEqual(['code']);
       act(() => rebase.acceptTheirs('code'));
       expect('code' in form.values).toBe(false);
+      expect(form.values.notes).toBe('mine too');
       expect(input()).toHaveValue(rejected);
       expect(form.resetCount).toBe(0);
     });
