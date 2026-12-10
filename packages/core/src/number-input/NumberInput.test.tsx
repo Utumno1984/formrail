@@ -644,6 +644,41 @@ describe('NumberInput: a committed text that is not accepted (#1078)', () => {
     vi.useRealTimers();
   });
 
+  it('a step or Home/End the parent does not apply drops the kept text: the field shows the value', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    // A parent that never changes its `undefined` value.
+    render(<NumberInput aria-label="Quantity" value={undefined} min={0} max={100} onValueChange={onValueChange} />);
+    await user.type(spin(), '150{Enter}');
+    expect(spin()).toHaveValue('150');
+    await user.keyboard('{ArrowDown}');
+    expect(onValueChange).toHaveBeenLastCalledWith(100);
+    expect(spin()).toHaveValue('');
+    await user.type(spin(), '-5{Enter}');
+    expect(spin()).toHaveValue('-5');
+    await user.keyboard('{End}');
+    expect(onValueChange).toHaveBeenLastCalledWith(100);
+    expect(spin()).toHaveValue('');
+  });
+
+  it('form.reset() drops a kept text of a controlled field too: the field shows the value', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const { container } = render(
+      <form>
+        <NumberInput aria-label="Quantity" value={undefined} max={10} onValueChange={() => {}} />
+      </form>,
+    );
+    await user.type(spin(), '50{Enter}');
+    expect(spin()).toHaveValue('50');
+    act(() => {
+      container.querySelector('form')!.reset();
+      vi.runAllTimers();
+    });
+    expect(spin()).toHaveValue('');
+    vi.useRealTimers();
+  });
+
   it('Home/End replace a kept text with the limit', async () => {
     const user = userEvent.setup();
     const onValueChange = vi.fn();
