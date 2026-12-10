@@ -26,7 +26,7 @@ export type { ValidationProviderProps } from './field/ValidationContext';
 export { Input } from './input/Input';
 export type { InputProps, InputSize } from './input/Input';
 export { NumberInput } from './number-input/NumberInput';
-export type { NumberInputProps, NumberInputLabels, NumberInputSize } from './number-input/NumberInput';
+export type { NumberInputProps, NumberInputLabels, NumberInputInvalidReason, NumberInputSize } from './number-input/NumberInput';
 export { Textarea } from './textarea/Textarea';
 export type { TextareaProps } from './textarea/Textarea';
 export {

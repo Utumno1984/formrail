@@ -32,6 +32,9 @@ import { FOCUS_RING_INSET, FOCUS_RING_INVALID } from '../internal/focus-ring';
 
 export type NumberInputSize = 'sm' | 'md';
 
+/** Why a committed text was not accepted: see `NumberInputProps.onInvalidInput`. */
+export type NumberInputInvalidReason = 'unparsable' | 'out-of-range';
+
 /** Accessible names of the stepper buttons (spec §1.13.3). */
 export interface NumberInputLabels {
   /** Default `Increase`. */
@@ -50,8 +53,9 @@ export interface NumberInputProps extends Omit<
   /**
    * Controlled value. `undefined` (the key being present) is the empty field; `null`, `NaN` and
    * `±Infinity` are shown as empty too (the last two with a development warning). A value outside
-   * `[min, max]` is shown as it is: only a user gesture clamps it. Omit the prop to leave it
-   * uncontrolled.
+   * `[min, max]` is shown as it is: only a step (arrow keys, PageUp/PageDown, Home/End, steppers)
+   * limits it, typed text never. Changing it from outside rewrites a committed text that was not
+   * accepted. Omit the prop to leave it uncontrolled.
    */
   value?: number | undefined;
   /** Initial value of the uncontrolled NumberInput, and the value a native form reset restores. */
@@ -59,11 +63,20 @@ export interface NumberInputProps extends Omit<
   /**
    * Called only for a user gesture, and only when the value really changes: on focus loss and on Enter
    * for typed text (never per keystroke), at once for ArrowUp/ArrowDown, PageUp/PageDown, Home/End
-   * and the stepper buttons. Emptying the text and leaving the field gives `undefined`. Text that is
-   * not a number restores the last valid value without a call. Never called when `value` or
+   * and the stepper buttons. Emptying the text and leaving the field gives `undefined`. A committed
+   * text that is not an acceptable number (not a number, or outside `[min, max]`) also gives
+   * `undefined` (the form never keeps a number different from the one the user sees) followed by
+   * `onInvalidInput`; the text stays as typed, to be corrected. Never called when `value` or
    * `locale` change from outside.
    */
   onValueChange?: (value: number | undefined) => void;
+  /**
+   * Called when a committed text is not accepted: `'unparsable'` (not a number in the locale's
+   * format, see `locale`), `'out-of-range'` (below `min` or above `max`; with `min > max`, any
+   * number but `min`). Showing a message is the consumer's (e.g. a Field `error` from its
+   * validation).
+   */
+  onInvalidInput?: ((text: string, reason: NumberInputInvalidReason) => void) | undefined;
   /** Lower limit. When `min > max`, `min` wins (development warning). */
   min?: number;
   /** Upper limit. */
@@ -120,15 +133,18 @@ const warn = (message: string) => {
  * `aria-describedby`, `aria-invalid`, `aria-required`, `aria-readonly`, `disabled`, `readOnly` and
  * `data-rop-name` from it, like `Input`.
  *
- * - Typing is a draft: the value is read on focus loss and on Enter, limited to `[min, max]`, and not
- *   rounded to `step`. A `value` changed from outside while the user is typing does not replace the
- *   draft; without a draft the text follows it at once.
+ * - Typing is a draft: the value is read on focus loss and on Enter, and not rounded to `step`. A
+ *   committed text outside `[min, max]` or not a number is never corrected: it stays as typed, the
+ *   value becomes `undefined` and `onInvalidInput` reports it. A `value` changed from outside while
+ *   the user is typing does not replace the draft; without a draft the text follows it at once.
  * - ArrowUp/ArrowDown ± `step`, PageUp/PageDown ± `step × 10`, Home/End → `min`/`max` (only when
- *   defined). From an empty field the first step sets `min`, or `0` without a `min` (then limited by
- *   `max`). Steps start from the current value (or the valid draft) and carry no floating-point
- *   noise. During an IME composition Enter and the arrows do nothing.
- * - The stepper buttons are out of the tab order, keep the focus where it is and are disabled at
- *   their limit. They do not repeat while held.
+ *   defined). The result is limited to `[min, max]`. From an empty field the first step sets `min`,
+ *   or `0` without a `min` (then limited by `max`). Steps start from the valid draft while typing,
+ *   else from the number of a committed text that was not accepted, else from the value, and carry
+ *   no floating-point noise. During an IME composition Enter and the arrows do nothing.
+ * - The stepper buttons are out of the tab order, keep the focus where it is and are disabled when
+ *   the value a step starts from is at (or past) their limit, updated while typing. They do not
+ *   repeat while held.
  * - The mouse wheel never changes the value.
  * - `forced`/`locked` (or `readOnly`): focusable, and no channel (typing, paste, keys, steppers)
  *   changes the value; a draft pending when the Field becomes blocked is dropped on focus loss.
@@ -141,6 +157,7 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
     value: valueProp,
     defaultValue,
     onValueChange,
+    onInvalidInput,
     min: minProp,
     max: maxProp,
     step: stepProp,
@@ -163,6 +180,10 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
   const value = controlled ? normalizeValue(valueProp) : inner;
   // What the user typed; `null` = not typing, the text derives from the value.
   const [draft, setDraft] = useState<string | null>(null);
+  // A committed text that was not accepted (it emitted `undefined`): shown as typed while the value is
+  // `undefined`. Any other value (from outside, a step, or a parent refusing the `undefined`) drops it.
+  const [kept, setKept] = useState<string | null>(null);
+  if (kept !== null && value !== undefined) setKept(null);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const composing = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -176,7 +197,7 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
   const labels = { ...DEFAULT_LABELS, ...labelsProp };
 
   const formatted = value === undefined ? '' : numberLocale.format(value);
-  const text = draft ?? formatted;
+  const text = draft ?? kept ?? formatted;
 
   useEffect(() => {
     if (min !== undefined && max !== undefined && min > max) warn(`min (${min}) is greater than max (${max}): min wins.`);
@@ -202,6 +223,7 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
       timer = setTimeout(() => {
         if (!latest.current.controlled) setInner(normalizeValue(latest.current.defaultValue));
         setDraft(null);
+        setKept(null);
         rerender();
       }, 0);
     };
@@ -222,29 +244,46 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
     if (draft === null) return;
     setDraft(null);
     if (blocked) return;
-    const parsed = numberLocale.parse(draft);
-    if (parsed.kind === 'empty') emit(undefined);
-    else if (parsed.kind === 'number') emit(clamp(parsed.value, min, max));
+    const typed = draft;
+    const parsed = numberLocale.parse(typed);
+    let reason: NumberInputInvalidReason | null = null;
+    if (parsed.kind === 'invalid') reason = 'unparsable';
+    // In range = what the limits leave unchanged (with `min > max`, only `min`, as for the steps).
+    else if (parsed.kind === 'number' && clamp(parsed.value, min, max) !== parsed.value) reason = 'out-of-range';
+    if (reason) {
+      setKept(typed);
+      emit(undefined);
+      onInvalidInput?.(typed, reason);
+      return;
+    }
+    setKept(null);
+    emit(parsed.kind === 'number' ? parsed.value : undefined);
   };
 
-  /** The value a step starts from: the valid draft, else the current value. */
+  /**
+   * The value a step starts from: the valid draft while typing (an emptied one: none), else the
+   * number of a committed text that was not accepted (`150` above `max`), else the current value.
+   */
   const base = (): number | undefined => {
-    if (draft === null) return value;
-    const parsed = numberLocale.parse(draft);
-    if (parsed.kind === 'number') return parsed.value;
-    return parsed.kind === 'empty' ? undefined : value;
+    const typed = draft === null ? null : numberLocale.parse(draft);
+    if (typed?.kind === 'number') return typed.value;
+    if (typed?.kind === 'empty') return undefined;
+    const committed = kept === null ? null : numberLocale.parse(kept);
+    return committed?.kind === 'number' ? committed.value : value;
   };
 
   const stepBy = (direction: 1 | -1, multiplier: number) => {
     if (blocked) return;
     const from = base();
     setDraft(null);
+    setKept(null);
     emit(from === undefined ? clamp(min ?? 0, min, max) : stepFrom(from, step, direction, multiplier, min, max));
   };
 
   const setTo = (target: number) => {
     if (blocked) return;
     setDraft(null);
+    setKept(null);
     emit(clamp(target, min, max));
   };
 
@@ -279,8 +318,10 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
     }
   };
 
-  const atMax = value !== undefined && max !== undefined && value >= max;
-  const atMin = value !== undefined && min !== undefined && value <= min;
+  // On the same base as a step, so the pointer and the keyboard agree (a draft of 50 under a committed 100).
+  const from = base();
+  const atMax = from !== undefined && max !== undefined && from >= max;
+  const atMin = from !== undefined && min !== undefined && from <= min;
   const integerKeypad = Number.isInteger(step) && min !== undefined && min >= 0;
   const name = fieldProps.name;
 
