@@ -503,7 +503,7 @@ is also what WCAG asks for in 2.1.1 Keyboard, 2.4.7 Focus Visible and 2.4.11 Foc
 - The focus ring of the standard: `expectFocusRingInside` from the same file, on the element that draws the ring
   (the control, or an explicit `owner`: the table cell, the label of a choice control, a focus slot, a wrapper whose
   `::after` draws a region ring), checks a visible indicator that differs from the unfocused state, a 2px line on every
-  side, the ring inside the owner's box (`allowOutset: 2` only for a choice control without a label), at least 1px from
+  side, the ring inside the owner's box (`allowOutset: 2` only for a choice control without a label or a Switch, with a label too), at least 1px from
   everything around it, including the lines drawn by box-shadows and pseudo-elements (2px when outside), and no shift
   on focus. `expectFocusContrastChange` from
   [`e2e/helpers/focus-contrast.ts`](../e2e/helpers/focus-contrast.ts) compares the pixels of the focused and unfocused

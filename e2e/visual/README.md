@@ -130,10 +130,18 @@ self-tested in `e2e/geometry.spec.ts` and `e2e/focus-indicator-helpers.spec.ts` 
 - `expectFocusRingInside(target, { owner?, allowOutset? })` checks the focus standard of design principle 6 on the
   element that draws the ring (the target, or an explicit `owner`: never "any ancestor"): a visible indicator that
   differs from the unfocused state (a background-only change fails), the ring inside the owner's border box (or, with
-  `allowOutset: 2`, a line starting at most 2px outside, for a choice control without a label), at least 1px (2px
+  `allowOutset: 2`, a line starting at most 2px outside, for a choice control without a label or a Switch), at least 1px (2px
   when outside) from every control, label, text line, border line, differently coloured background and ancestor clip
   edge around it, and no shift of the target, the owner and their siblings. Tolerance 0.5px (`FOCUS_RING_TOLERANCE`),
   never widened per test.
+- `expectFocusFillVisible(target)` (`e2e/helpers/focus-fill.ts`) checks the focus of a link, a filled background that
+  `expectFocusRingInside` rejects by contract: the focused background at 3:1 against the unfocused one behind the link,
+  every text at 4.5:1 on it and inside the line boxes of the link (a text that overflows it fails, a truncated one
+  passes), the background shown on every line box of a wrapped link (measured on a screenshot, at
+  least 90% of each box, with or without `box-decoration-break: clone`), an outline of at least 2px added by the focus
+  (transparent: it is what forced colours draws), and no shift (the layout comparison of `expectFocusRingInside`). With
+  `forcedColors: 'active'` the outline must be in `Highlight` and the fill is not looked at. What a mouse click shows
+  is for the component's own test. Links use only this helper: `expectFocusContrastChange` rejects a wrapped one.
 
 ## Focus contrast (pixels)
 
@@ -143,4 +151,5 @@ below 3:1 within 2px of one at 3:1 or more (the anti-aliased edge of the line, `
 pixels going around the owner (at most 4px inside its edge), at least the ring's perimeter x 1px of them (corner
 arcs excluded), and the line along every side: each row or column of the straight part of a side has a pixel at 3:1
 within 5px of that edge. Messages name the owner and give coordinates from its top-left corner. It runs only in the `visual` job (pinned image, deterministic rendering): a spec that calls it lives in
-`e2e/visual/` (self-test: `focus-contrast.spec.ts`), never in the sharded e2e job.
+`e2e/visual/` (self-test: `focus-contrast.spec.ts`), never in the sharded e2e job (except the test that pins its
+verdict on a filled link, in `focus-indicator-helpers.spec.ts`).
