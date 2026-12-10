@@ -24,7 +24,7 @@ body,
 
 /*
  * The props table of a Docs page scrolls inside its own container (#1056), never the page. `ScrollableControls` sets
- * `data-docs-props-scroll="own"` only when the table reaches past the right edge of the viewport; every other case
+ * `data-docs-props-scroll="own"` only when the table reaches past the right edge of the viewport or is cut by an ancestor that clips (#1071); every other case
  * ("fit") gets no rule here, so on a wide screen the table keeps the box it always had. The container is then a tab
  * stop. Its focus ring is a 2px border in the focus colour (--color-rop-focus, the region standard of design principle
  * 6): an outline inside the edge is painted under the scrolled table, which covers its sides, while a scroller clips its
@@ -41,6 +41,16 @@ body,
  */
 [data-docs-props-scroll='own'] div:not(table div) {
   overflow: visible !important;
+}
+/*
+ * The "Reset controls" button is placed from the right edge of the box that holds the table's wrapper (`position: absolute; right:
+ * 22px`). In the scroller that box is only as wide as the viewport of the scroller, while the table is wider and
+ * scrolls: the button then sat over the "Control" heading. The box takes the table's width (`fit-content` is not
+ * narrower than the table's minimum width), so the button stays in the header's last column, whatever the scroll (#1071).
+ */
+[data-docs-props-scroll='own'] div:has(> div > .docblock-argstable) {
+  width: fit-content;
+  min-width: 100%;
 }
 [data-docs-props-scroll='own']:focus-visible {
   outline: none;
