@@ -40,7 +40,7 @@ describe('ObjectPage structure', () => {
     expect(within(scroller).getAllByRole('region')).toHaveLength(2);
     const slot = container.querySelector('[data-object-page-footer-slot]') as HTMLElement;
     expect(slot).toBeEmptyDOMElement();
-    expect(scroller.nextElementSibling).toBe(slot);
+    expect(scroller.parentElement!.nextElementSibling).toBe(slot);
     expect(scroller.contains(slot)).toBe(false);
   });
 
@@ -476,7 +476,7 @@ describe('props, className and refs', () => {
         </ObjectPageSection>
       </ObjectPage>,
     );
-    expect(rootRef.current).toBe(screen.getByRole('heading', { level: 1 }).closest('[data-object-page-scroller]')?.parentElement);
+    expect(rootRef.current).toBe(screen.getByRole('heading', { level: 1 }).closest('[data-object-page-scroller]')?.parentElement?.parentElement);
     expect(headerRef.current).toContainElement(screen.getByRole('heading', { level: 1 }));
     expect(sectionRef.current).toBe(screen.getByRole('region', { name: 'S' }));
   });

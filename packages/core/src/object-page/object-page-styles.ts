@@ -1,4 +1,4 @@
-import { FOCUS_RING_INSET, FOCUS_RING_OUTSET } from '../internal/focus-ring';
+import { FOCUS_RING_INSET, FOCUS_RING_INSET_CHILD, FOCUS_RING_INSET_OVER_CHILD } from '../internal/focus-ring';
 // Class names of the Object Page layout, kept apart from its logic. Full literals on purpose, and no
 // bare utility name in a comment (the CSS build scans the sources, comments included).
 
@@ -6,6 +6,12 @@ import { FOCUS_RING_INSET, FOCUS_RING_OUTSET } from '../internal/focus-ring';
 // it does not (the document then scrolls: still one scroller). The zero minimum height lets the scroll
 // area shrink and scroll instead of pushing the footer slot out.
 export const rootClass = 'flex h-full min-h-0 min-w-0 max-w-full flex-col font-rop-sans text-rop-body text-rop-text';
+
+// The box around the scroller, which does not scroll: its `::after` draws the focus line of the scroller over the Anchor
+// Bar (the sticky level of the overlay scale, later in the tree).
+export const scrollerFrameClass = /* @__PURE__ */ (() =>
+  'relative flex min-h-0 min-w-0 flex-1 flex-col after:pointer-events-none after:absolute after:inset-0 after:z-rop-sticky ' +
+  FOCUS_RING_INSET_OVER_CHILD)();
 
 // The one scroller: header and sections scroll together inside it. A single-column grid with a zero
 // minimum column width: a wide child scrolls inside its own section, never widens the page.
@@ -21,7 +27,7 @@ export const rootClass = 'flex h-full min-h-0 min-w-0 max-w-full flex-col font-r
 // control already partly in view.
 export const scrollerClass = /* @__PURE__ */ (() =>
   'grid min-h-0 flex-1 grid-cols-1 content-start gap-6 overflow-y-auto overflow-x-hidden px-4 pt-4 sm:px-6 ' +
-  FOCUS_RING_INSET + ' ' +
+  FOCUS_RING_INSET_CHILD + ' ' +
   '[&_:not([data-object-page-anchor-bar]):not([data-object-page-anchor-bar]_*)]:scroll-mt-[calc(var(--rop-object-page-sticky-offset,0px)+0.5rem)] ' +
   '[&_:not([data-object-page-anchor-bar]):not([data-object-page-anchor-bar]_*)]:scroll-mb-[calc(var(--rop-keyboard-inset,0px)+0.5rem)]')();
 
@@ -75,12 +81,12 @@ export const footerDetailsButtonClass =
 export const footerActionsClass =
   'grid h-(--rop-object-page-footer-height) shrink-0 auto-cols-fr grid-flow-col items-center gap-2 [&>*]:min-w-0 ' +
   'sm:flex sm:h-auto sm:shrink-0 sm:justify-end';
-export const footerTruncatedClass =
-  FOCUS_RING_INSET;
+// 4px of room on each side (cancelled by the negative margin), so the focus line does not cross the first letter.
+export const footerTruncatedClass = /* @__PURE__ */ (() => '-mx-1 px-1 ' + FOCUS_RING_INSET)();
 // An error message wraps (two lines, then the details control); the full text stays in the DOM, only the
 // visual clamp changes. `[overflow-wrap:anywhere]`: a long unbroken token (an id, a URL) wraps instead of widening.
 export const footerErrorTextClass = /* @__PURE__ */ (() =>
-  'block min-w-0 max-w-full sm:max-w-[80ch] [overflow-wrap:anywhere] ' + FOCUS_RING_INSET)();
+  'block min-w-0 -mx-1 max-w-full px-1 sm:max-w-[80ch] [overflow-wrap:anywhere] ' + FOCUS_RING_INSET)();
 export const footerErrorClampClass = 'line-clamp-2';
 export const footerToneIconClass = {
   info: 'text-rop-info',
@@ -99,9 +105,9 @@ export const headerTitleRowClass = 'flex min-w-0 flex-wrap items-center gap-x-3 
 // A very long title wraps; it is never truncated (it is the identity of the object).
 export const headerTitleClass = 'min-w-0 [overflow-wrap:anywhere]';
 // The title takes the focus when the footer hides with the focus inside it (programmatic, so the
-// focus indicator shows only after a keyboard gesture).
-export const headerTitleFocusClass =
-  FOCUS_RING_OUTSET;
+// focus indicator shows only after a keyboard gesture). 4px of room around it for the line, cancelled by the negative
+// margin: nothing moves.
+export const headerTitleFocusClass = /* @__PURE__ */ (() => '-m-1 rounded-rop-sm p-1 ' + FOCUS_RING_INSET)();
 export const headerSubtitleClass = 'min-w-0 text-rop-text-muted [overflow-wrap:anywhere]';
 // Beside the identity block the actions keep their max-content width: shrunk to min-content (a Button breaks
 // anywhere) a long title squeezes "Approve" into "Appro" / "ve" at tablet width. They stay flush right when
@@ -110,7 +116,7 @@ export const headerActionsClass = 'flex min-w-0 flex-wrap items-center gap-2 sm:
 
 // Sections stop below whatever the Anchor Bar will pin at the top (it sets the variable).
 export const sectionClass = 'flex min-w-0 flex-col gap-3';
-// A section stops this many px below the bar, so the focus indicator of its title (2px wide, 2px away)
+// A section stops this many px below the bar, so the focus line of its title (in the 4px of room around it)
 // is not hidden under the bar.
 // A plain literal (not built from the constant): a string built at load time is kept in the bundle of
 // every export; a unit test pins the two together.
@@ -124,8 +130,7 @@ export const sectionBodyClass = 'min-w-0 -m-1 overflow-x-auto p-1';
 
 // Keyboard focus lands on a section title after an Anchor Bar jump (programmatic, so the focus indicator shows
 // only when the jump came from the keyboard).
-export const sectionTitleFocusClass =
-  FOCUS_RING_OUTSET;
+export const sectionTitleFocusClass = /* @__PURE__ */ (() => '-m-1 rounded-rop-sm p-1 ' + FOCUS_RING_INSET)();
 
 // The Anchor Bar: first child of the scroller, pinned at its top (the negative margins cancel the
 // scroller's padding so it spans the full width and sits flush at the top; a sticky offset is measured

@@ -48,7 +48,7 @@ function Host({
 
 const container = (): HTMLElement => screen.getByRole('table', { name: 'Fatture' }).parentElement as HTMLElement;
 // A sibling of the container, not inside the `aria-busy` element.
-const liveRegion = (): HTMLElement => container().nextElementSibling as HTMLElement;
+const liveRegion = (): HTMLElement => container().parentElement!.nextElementSibling as HTMLElement;
 const bodyRows = (): HTMLElement[] => Array.from(container().querySelectorAll('tbody > tr'));
 
 describe('ListReportTable loading', () => {
