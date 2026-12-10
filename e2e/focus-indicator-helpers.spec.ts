@@ -1804,6 +1804,7 @@ test.describe('fill focus', () => {
     const gradient = 'background-image: linear-gradient(#ffffff, #f5f6f7);';
     await rejects(page, { around: gradient }, /the background of <a .* cannot be read: an image hides the colour of <div> \(background-image linear-gradient/);
     await rejects(page, { focus: `${FILL} ${gradient}` }, /cannot be read: an image hides the colour of <a> \(/);
+    await rejects(page, { content: `Purchase <b style="${gradient}">orders</b>` }, /cannot be read: an image hides the colour of <b> \(/);
     await expectFocusFillVisible(await mountLink(page, { around: 'background: #fff;', css: `body { ${gradient} }` }));
   });
 
@@ -1837,8 +1838,11 @@ test.describe('fill focus', () => {
   test('fill focus: a text that overflows the link fails @engines', async ({ page }) => {
     await rejects(page, { rest: NARROW }, outside('\\d\\d\\.\\d', 'orders'));
     await rejects(page, { rest: NARROW, around: 'direction: rtl;' }, outside('\\d\\d\\.\\d', 'Purchase'));
-    // Below it, and by a known width: one word as wide as its own box, moved.
-    await rejects(page, { rest: 'display: inline-block; width: 70px; height: 20px;' }, outside('\\d\\d\\.\\d', 'orders'));
+    await rejects(page, { rest: 'display: inline-block; width: 70px; height: 20px;' }, outside('\\d\\d\\.\\d', 'orders')); // a second line
+    for (const top of [-20, 20]) {
+      await rejects(page, { content: `Purchase <span style="position: relative; top: ${top}px">orders</span>` }, outside('\\d\\d\\.\\d', 'orders'));
+    }
+    // By a known width: a word as wide as its link, moved.
     const moved = (px: number) => ({ rest: 'display: inline-block;', content: `<span style="position: relative; left: ${px}px">Orders</span>` });
     for (const px of [-4, 4]) await rejects(page, moved(px), outside('4\\.0', 'Orders'));
     await rejects(page, moved(2), outside('2\\.0', 'Orders'));
@@ -1847,10 +1851,15 @@ test.describe('fill focus', () => {
 
   test('fill focus: a text that nothing cuts fails, in an element with overflow hidden too @engines', async ({ page }) => {
     // What does not clip: an inline element, and an ancestor of an absolute text that is not its containing block.
-    await rejects(page, { rest: `${NARROW} padding: 0 2px;`, content: `<span style="${CUT}">Purchase orders</span>` }, outside('\\d\\d\\.\\d', 'orders'));
-    const absolute = (position: string) => ({ rest: `display: inline-block; width: 60px; height: 20px; ${CUT}${position}`, content: '<span style="position: absolute; left: 4px; white-space: nowrap">Purchase orders</span>' });
-    await rejects(page, { ...absolute(''), around: 'position: relative;' }, outside('\\d+\\.\\d', '(Purchase|orders)'));
-    await expectFocusFillVisible(await mountLink(page, absolute('position: relative;')));
+    await rejects(page, { content: `<span style="${CUT}"><b style="${NARROW}">Purchase orders</b></span>` }, outside('\\d\\d\\.\\d', 'orders'));
+    const placed = (position: string, link = '') => ({
+      rest: `display: inline-block; width: 60px; height: 20px; ${CUT} ${link}`,
+      content: `<span style="position: ${position}; margin-left: 4px; white-space: nowrap">Purchase orders</span>`,
+    });
+    await rejects(page, placed('absolute'), outside('\\d\\d\\.\\d', 'orders'));
+    await rejects(page, placed('fixed', 'position: relative;'), outside('\\d\\d\\.\\d', 'orders'));
+    await expectFocusFillVisible(await mountLink(page, placed('absolute', 'position: relative;')));
+    await expectFocusFillVisible(await mountLink(page, placed('fixed', 'transform: translateX(0);')));
   });
 
   test('fill focus: a text cut, hidden or taller than its line passes @engines', async ({ page }) => {
@@ -1859,8 +1868,12 @@ test.describe('fill focus', () => {
       const around = `direction: ${dir};`;
       await passes({ around, rest: NARROW + CUT }); // cut by the link, by an element in it, by one around it
       await passes({ around, rest: 'display: inline-flex; width: 60px;', content: `<span style="white-space: nowrap; min-width: 0; ${CUT}">Purchase orders</span>` });
-      await passes({ around, css: 'span { display: block; overflow: hidden; width: 60px; }', rest: 'display: block; white-space: nowrap; width: 60px;' });
+      await passes({ around, css: 'span { display: block; overflow: hidden; box-sizing: content-box; width: 60px; border: 12px solid #fff; }', rest: 'display: block; white-space: nowrap; width: 60px;' });
       await passes({ around: `${around} width: 130px; white-space: pre-wrap;`, content: 'Purchase orders      awaiting approval   ' });
+    }
+    for (const top of [-20, 20]) {
+      const css = 'div > span { display: block; overflow: hidden; box-sizing: content-box; height: 20px; border: 12px solid #fff; }';
+      await passes({ css, rest: 'display: block; height: 20px;', content: `Purchase <b style="position: relative; top: ${top}px">orders</b>` });
     }
     const hidden = 'position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; white-space: nowrap; clip-path: inset(50%)';
     await passes({ content: `<span style="${hidden}">Open the </span>Purchase orders<span style="${hidden}"> in a new tab</span>` });

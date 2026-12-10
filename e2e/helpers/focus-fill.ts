@@ -155,7 +155,7 @@ function wordOutside({ rects, words }: FillReading): string | null {
     const [top, bottom] = [box.t + (box.b - box.t) / 4, box.b - (box.b - box.t) / 4];
     const behind = rects.filter((r) => r.t <= top && r.b >= bottom);
     const outside = behind.reduce<[number, number][]>(
-      (pieces, r) => pieces.flatMap(([from, to]): [number, number][] => [[from, Math.min(to, r.l)], [Math.max(from, r.r), to]]).filter(([from, to]) => to > from),
+      (pieces, r) => pieces.flatMap(([from, to]): [number, number][] => [[from, Math.min(to, r.l)], [Math.max(from, r.r), to]]),
       [[box.l, box.r]],
     );
     for (const [from, to] of outside) if (to - from > worst.px) worst = { word, px: to - from };
