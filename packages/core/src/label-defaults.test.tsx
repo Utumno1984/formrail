@@ -342,7 +342,13 @@ async function labelSources(): Promise<LabelSource[]> {
       // "`1 item selected` / `${n} items selected`".
       examples: { selectedCount: [{ args: [1] }, { args: ['${n}'] }] },
     },
-    { iface: 'NumberInputLabels', from: 'DEFAULT_LABELS of number-input/NumberInput.tsx', values: NUMBER_INPUT_DEFAULT_LABELS },
+    {
+      iface: 'NumberInputLabels',
+      from: 'DEFAULT_LABELS of number-input/NumberInput.tsx',
+      values: NUMBER_INPUT_DEFAULT_LABELS,
+      // Both limits, only the lower, only the upper, both the same.
+      examples: { outOfRange: [{ args: ['0', '100'] }, { args: ['0', undefined] }, { args: [undefined, '100'] }, { args: ['5', '5'] }] },
+    },
     { iface: 'PageInfoLabels', from: 'DEFAULT_LABELS of page-info/PageInfo.tsx', values: PAGE_INFO_DEFAULT_LABELS },
     { iface: 'PaginationLabels', from: 'DEFAULT_LABELS of pagination/Pagination.tsx', values: PAGINATION_DEFAULT_LABELS },
     {

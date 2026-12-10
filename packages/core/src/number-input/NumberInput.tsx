@@ -27,6 +27,7 @@ import {
   normalizeStep,
   normalizeValue,
   stepFrom,
+  type ParseResult,
 } from './number-parse';
 import { FOCUS_RING_INSET, FOCUS_RING_INVALID } from '../internal/focus-ring';
 
@@ -35,16 +36,32 @@ export type NumberInputSize = 'sm' | 'md';
 /** Why a committed text was not accepted: see `NumberInputProps.onInvalidInput`. */
 export type NumberInputInvalidReason = 'unparsable' | 'out-of-range';
 
-/** Accessible names of the stepper buttons (spec §1.13.3). */
+/** Accessible names of the stepper buttons (spec §1.13.3), and the messages of a native form. */
 export interface NumberInputLabels {
   /** Default `Increase`. */
   increment: string;
   /** Default `Decrease`. */
   decrement: string;
+  /** What the browser says when it blocks a form on a text that is not a number. Default `Enter a number.` */
+  unparsable?: string;
+  /**
+   * What the browser says when it blocks a form on a number outside the limits, which come as the field writes them
+   * (`undefined`: no such limit; both the same: the only number accepted). Default `Enter a number from 0 to 100.`,
+   * `Enter a number that is 0 or more.`, `Enter a number that is 100 or less.`, `Enter 5.`
+   */
+  outOfRange?: (min: string | undefined, max: string | undefined) => string;
 }
 
 /** @internal Not public API: exported only for the test of the documented defaults (label-defaults.test.tsx, #549). */
-export const DEFAULT_LABELS: NumberInputLabels = { increment: 'Increase', decrement: 'Decrease' };
+export const DEFAULT_LABELS: Required<NumberInputLabels> = {
+  increment: 'Increase',
+  decrement: 'Decrease',
+  unparsable: 'Enter a number.',
+  outOfRange: (min, max) =>
+    min === max
+      ? `Enter ${min}.`
+      : `Enter a number ${min === undefined ? `that is ${max} or less` : max === undefined ? `that is ${min} or more` : `from ${min} to ${max}`}.`,
+};
 
 export interface NumberInputProps extends Omit<
   InputHTMLAttributes<HTMLInputElement>,
@@ -74,12 +91,15 @@ export interface NumberInputProps extends Omit<
    * Called when a committed text is not accepted: `'unparsable'` (not a number in the locale's
    * format, see `locale`), `'out-of-range'` (below `min` or above `max`; with `min > max`, any
    * number but `min`). Showing a message is the consumer's (e.g. a Field `error` from its
-   * validation). Two cases are the consumer's as well:
+   * validation). Three cases are the consumer's as well:
    *
    * - Clearing that message. An accepted number clears it from `onValueChange`, but emptying a text
    *   that was not accepted calls nothing (the value already is `undefined`): clear it in `onBlur`,
    *   and in `onKeyDown` on Enter, when `event.currentTarget.value` is blank. Not
    *   whenever the focus leaves: a text left as it was is not reported again.
+   * - Saving a form. In a native form the browser blocks the submit while the text stays (see the
+   *   component), unless the form is `noValidate`. Any other save is the consumer's: treat `undefined`
+   *   as a value it cannot save.
    * - Discarding a form. With an empty saved value, a reset changes no prop and the text stays: with
    *   `useObjectPageForm`, pass `key={form.resetCount}` (see `resetCount`).
    */
@@ -100,7 +120,7 @@ export interface NumberInputProps extends Omit<
    * thousands separators are never shown nor accepted.
    */
   locale?: string;
-  /** Accessible names of the stepper buttons. */
+  /** Accessible names of the stepper buttons, and the messages of a native form. */
   labels?: Partial<NumberInputLabels>;
   /**
    * Height scale.
@@ -168,6 +188,16 @@ const warn = (message: string) => {
  * - With a `name` (own or the Field's), a hidden native input carries the canonical value (`"1.5"`,
  *   `""` when empty) for `FormData`; the visible input has no `name`. A native form reset restores
  *   `defaultValue` without calling `onValueChange`.
+ * - With a `name`, a committed text that was not accepted blocks the submit of a native form, which would
+ *   otherwise send an empty value in silence: the browser moves the focus to the field and shows
+ *   `labels.unparsable` or `labels.outOfRange`, until the user types an acceptable text. If `min`, `max`
+ *   or `locale` change so that the text is acceptable, the next focus loss or Enter commits it. Not when
+ *   the field is `disabled` or read-only, nor in a form with `noValidate` (the way out of one that shows
+ *   its own errors). As with a native `type="number"`, a field out of sight blocks too, with nothing
+ *   shown: in a hidden panel that stays mounted or a closed `<details>`, show it before the submit, or use
+ *   `noValidate`. A message set with `setCustomValidity` through the `ref` is kept, unless the field
+ *   becomes disabled or read-only in the same step. Typed text not committed yet does not block: a submit
+ *   from code while the user types sends the last committed value.
  */
 export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberInputProps>(function NumberInput(props, ref) {
   const {
@@ -212,6 +242,7 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
   const max = normalizeLimit(maxProp);
   const step = normalizeStep(stepProp);
   const labels = { ...DEFAULT_LABELS, ...labelsProp };
+  const name = fieldProps.name;
 
   const formatted = value === undefined ? '' : numberLocale.format(value);
   const text = draft ?? kept ?? formatted;
@@ -227,6 +258,43 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
       warn(`value ${String(valueProp)} is not a finite number: shown as empty.`);
     }
   }, [controlled, valueProp]);
+
+  const reasonOf = (parsed: ParseResult): NumberInputInvalidReason | null => {
+    if (parsed.kind === 'invalid') return 'unparsable';
+    // In range = what the limits leave unchanged (with `min > max`, only `min`, as for the steps).
+    return parsed.kind === 'number' && clamp(parsed.value, min, max) !== parsed.value ? 'out-of-range' : null;
+  };
+
+  // The visible text is not what the hidden input sends (an empty value): the browser's validation is told (#1084). From
+  // the commit that refused a text until the user types an acceptable one, as a native field does: Firefox closes its
+  // message only for a valid text, and while it is open it lies over the button the user needs.
+  let message = '';
+  const refused = kept === null ? null : reasonOf(numberLocale.parse(draft ?? kept));
+  if (kept !== null && name && !blocked && (draft === null || refused)) {
+    const limit = (n: number | undefined) => (n === undefined ? n : numberLocale.format(n));
+    // Only a limit the text breaks now: after a change of the limits it may break none, until it is committed again.
+    if (refused === 'out-of-range') {
+      // With `min > max` only `min` is accepted.
+      const top = min !== undefined && max !== undefined && min > max ? min : max;
+      message = (labels.outOfRange ?? DEFAULT_LABELS.outOfRange)(limit(min), limit(top));
+    }
+    // Never blank, which would let the empty value go: a blank label gives the default.
+    message ||= labels.unparsable || DEFAULT_LABELS.unparsable;
+  }
+  const ownMessage = useRef('');
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input || (!message && !ownMessage.current)) return;
+    // A message that is not ours (the consumer's, through the ref) stays. A disabled or read-only field does not
+    // tell which one it has.
+    if (input.validity.customError && (!ownMessage.current || (input.willValidate && input.validationMessage !== ownMessage.current))) {
+      ownMessage.current = '';
+      return;
+    }
+    input.setCustomValidity(message);
+    // Read back: a browser may shorten it.
+    ownMessage.current = message && (input.validationMessage || message);
+  });
 
   const latest = useRef({ controlled, defaultValue });
   latest.current = { controlled, defaultValue };
@@ -258,16 +326,15 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
   };
 
   const commit = () => {
-    if (draft === null) return;
+    // Without a draft, a text that was not accepted is read again: the limits or the locale may accept it by now.
+    const typed = draft ?? kept;
+    if (typed === null) return;
     setDraft(null);
     if (blocked) return;
-    const typed = draft;
     const parsed = numberLocale.parse(typed);
-    let reason: NumberInputInvalidReason | null = null;
-    if (parsed.kind === 'invalid') reason = 'unparsable';
-    // In range = what the limits leave unchanged (with `min > max`, only `min`, as for the steps).
-    else if (parsed.kind === 'number' && clamp(parsed.value, min, max) !== parsed.value) reason = 'out-of-range';
+    const reason = reasonOf(parsed);
     if (reason) {
+      if (draft === null) return; // Already reported.
       setKept(typed);
       emit(undefined);
       onInvalidInput?.(typed, reason);
@@ -340,7 +407,6 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
   const atMax = from !== undefined && max !== undefined && from >= max;
   const atMin = from !== undefined && min !== undefined && from <= min;
   const integerKeypad = Number.isInteger(step) && min !== undefined && min >= 0;
-  const name = fieldProps.name;
 
   return (
     <div className={ROOT}>

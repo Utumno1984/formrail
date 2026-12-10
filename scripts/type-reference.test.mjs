@@ -359,6 +359,8 @@ describe('defaultOf / presentDefault: a default shown is a value of the type', (
     ['searchLabel', literals("'sm'", "'md'"), undefined],
     ['3', literals('1', '2', '3'), '3'],
     ['Next month', { literals: ['undefined'], string: true }, "'Next month'"],
+    ['Enter a number.', { literals: [], string: true }, "'Enter a number.'"],
+    ['Enter a number.', { literals: [], string: true, other: true }, "'Enter a number.'"],
     ['100%', { literals: [], string: true, number: true }, "'100%'"],
     ['100', { literals: [], string: true, number: true }, '100'],
     ['300', { literals: [], string: true }, undefined],
