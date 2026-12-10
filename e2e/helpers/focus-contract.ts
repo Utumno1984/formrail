@@ -1,0 +1,232 @@
+import { expect, type Locator, type Page } from '@playwright/test';
+import { contrastRatio, colourOf } from './colour';
+import { ringOf, systemColour } from './field-focus';
+import { expectFocusContrastChange, FOCUS_CONTRAST_MIN } from './focus-contrast';
+import { expectFocusFillVisible } from './focus-fill';
+import { analyseFocusRing, expectFocusRingInside, freezeMotion, inspectFocusInPage } from './geometry';
+
+// The focus contract: one row per control, and the same checks for all of them (e2e/focus-contract.spec.ts). The rule is
+// design principle 6; the constants are in packages/core/src/internal/focus-ring.ts, whose guard fails when a file that
+// uses one of them is in the `files` of no row.
+
+export interface FocusRow {
+  name: string;
+  /** Files of `packages/core/src` whose indicator the row checks. Literals: the unit guard reads them from this source. */
+  files: string[];
+  story: string;
+  args?: string;
+  viewport?: { width: number; height: number };
+  /** Brings the target on the page (opens a menu, a list). */
+  open?: (page: Page) => Promise<void>;
+  /** The control that takes the focus, or (`active`) the option marked as active while the focus stays on its input. */
+  target: (page: Page) => Locator;
+  /** The element that draws the line, when it is not the target. */
+  owner?: (page: Page) => Locator;
+  /** The pseudo-element of the owner that draws it. */
+  pseudo?: '::after';
+  /**
+   * What draws the indicator: `inset` a line in the focus colour inside the box; `content` the same line in the colour
+   * of the content; `filled` a contrast line inside a filled control; `fill` a filled background (links); `outset` a
+   * line 2px outside the box, only for a choice control without a label.
+   */
+  family: 'inset' | 'content' | 'filled' | 'fill' | 'outset';
+  /** The `outline-offset` of the line; '0px' for a fill, whose outline shows only with forced colours. */
+  offset: string;
+  /** The Switch with a label: its line may lie 2px outside the box. */
+  allowOutset?: 2;
+  /** An option marked by `aria-activedescendant`: it never takes the DOM focus. */
+  active?: true;
+  /** The line comes with a highlighted background: only the line is measured for contrast, on that background. */
+  highlighted?: true;
+  /** The pointer gesture that must leave no indicator (default: a click on the target), or why there is none. */
+  pointer?: ((page: Page, target: Locator) => Promise<void>) | 'a text field shows its focus on a click too' | 'out of reach of the pointer';
+  /** The control has a start and an end: checked in RTL too. */
+  sides?: true;
+}
+
+const root = (page: Page) => page.locator('#storybook-root');
+const canvas = (role: Parameters<Page['getByRole']>[0], name?: string | RegExp) => (page: Page) =>
+  (name ? root(page).getByRole(role, { name, exact: typeof name === 'string' }) : root(page).getByRole(role)).first();
+const css = (selector: string) => (page: Page) => root(page).locator(selector).first();
+const testId = (id: string) => (page: Page) => page.getByTestId(id);
+const item = (role: 'menuitem' | 'option', name: string) => (page: Page) => page.getByRole(role, { name, exact: true });
+const press = (control: (page: Page) => Locator, key: string) => async (page: Page) => {
+  await control(page).focus();
+  await page.keyboard.press(key);
+};
+/** The pointer on an item of a list opened from the keyboard: highlighted, with no line. */
+const hoverItem = async (_page: Page, target: Locator) => {
+  // Two positions: the page sees a move only when the pointer is already over the list.
+  for (const position of [{ x: 20, y: 4 }, { x: 30, y: 8 }]) await target.hover({ position });
+  await expect(target).toHaveAttribute('data-highlighted', '');
+};
+
+const TEXT_FIELD = 'a text field shows its focus on a click too';
+const NARROW = { width: 375, height: 667 };
+const BUTTON = { files: ['button/Button.tsx'], story: 'primitives-button--focus-state' };
+const INLINE = { files: ['button/Button.tsx'], story: 'primitives-button--text-decoration', family: 'fill', offset: '0px' } as const;
+const LINK = { files: ['breadcrumb/Breadcrumb.tsx'], family: 'fill', offset: '0px', sides: true } as const;
+const SHELL = { files: ['app-shell/app-shell-styles.ts'], story: 'floorplans-app-shell--playground', sides: true } as const;
+const ANCHOR = { files: ['object-page/object-page-styles.ts'], story: 'floorplans-object-page-anchor-bar--playground', family: 'inset', offset: '-5px' } as const;
+const PILL = { files: ['list-report/list-report-filter-bar-styles.ts'], story: 'data-listreportfilterbar--playground' };
+const FIELD = { family: 'inset', offset: '-2px' } as const;
+const ITEM = { family: 'inset', offset: '-3px', highlighted: true, pointer: hoverItem, sides: true } as const;
+const MENU = { ...ITEM, files: ['menu/Menu.tsx'], story: 'overlays-menu--playground', open: press(canvas('button', 'More actions'), 'ArrowDown') };
+const ACTIVE = { ...ITEM, files: ['internal/listbox-styles.ts'], active: true, open: press(canvas('combobox'), 'ArrowDown'), target: (page: Page) => page.locator('[role="option"][data-highlighted]') } as const;
+const DAY = { files: ['calendar/Calendar.tsx'], story: 'forms-calendar--manual', ...FIELD };
+
+/** A Checkbox, Radio or Switch, with and without its label. */
+function choice(role: 'checkbox' | 'radio' | 'switch', name: string, { files }: Pick<FocusRow, 'files'>): FocusRow[] {
+  const at = { files, story: `forms-${name.toLowerCase()}--focus-state`, target: canvas(role) };
+  const after = role === 'switch' ? ({ pseudo: '::after', allowOutset: 2, offset: '2px' } as const) : { offset: '-2px' };
+  return [
+    { ...at, name, owner: (page) => canvas(role)(page).locator('xpath=ancestor::label'), family: 'inset', sides: true, ...after },
+    { ...at, name: `${name} without a label`, args: 'label:', family: 'outset', offset: '2px' },
+  ];
+}
+
+export const FOCUS_ROWS: FocusRow[] = [
+  // Buttons.
+  { ...BUTTON, name: 'Button secondary', target: testId('focus-secondary-md'), family: 'inset', offset: '-2px' },
+  { ...BUTTON, name: 'Button ghost', target: testId('focus-ghost-md'), family: 'content', offset: '-2px' },
+  { ...BUTTON, name: 'Button icon-only', target: testId('focus-secondary-icon-md'), family: 'content', offset: '-2px' },
+  { ...BUTTON, name: 'Button primary', target: testId('focus-primary-md'), family: 'filled', offset: '-4px' },
+  { ...BUTTON, name: 'Button danger', target: testId('focus-danger-md'), family: 'filled', offset: '-4px' },
+  { ...BUTTON, name: 'Button danger icon-xs', target: testId('focus-danger-icon-xs'), family: 'filled', offset: '-3px' },
+  { ...INLINE, name: 'Button inline', target: testId('deco-inline') },
+  { ...INLINE, name: 'Button inline with an icon', target: testId('deco-inline-lead'), sides: true },
+  { ...INLINE, name: 'Button inline asChild', target: testId('deco-aschild-inline') },
+  // Fields.
+  { ...FIELD, name: 'Input', files: ['internal/field-control-styles.ts'], story: 'forms-input--focus-state', target: canvas('textbox'), pointer: TEXT_FIELD },
+  { ...FIELD, name: 'Textarea', files: ['internal/field-control-styles.ts'], story: 'forms-textarea--focus-state', target: canvas('textbox'), pointer: TEXT_FIELD },
+  { ...FIELD, name: 'NumberInput', files: ['number-input/NumberInput.tsx'], story: 'forms-numberinput--focus-state', target: canvas('spinbutton'), pointer: TEXT_FIELD },
+  { ...FIELD, name: 'DatePicker', files: ['internal/field-control-styles.ts'], story: 'forms-datepicker--focus-state', target: canvas('textbox'), pointer: TEXT_FIELD },
+  { ...FIELD, name: 'DatePicker calendar button', files: ['button/Button.tsx'], story: 'forms-datepicker--focus-state', target: canvas('button', /^Choose date/), family: 'content', sides: true },
+  { ...FIELD, name: 'Select', files: ['select/Select.tsx'], story: 'forms-select--focus-state', target: canvas('combobox') },
+  { ...FIELD, name: 'Combobox', files: ['internal/combobox-styles.ts'], story: 'forms-combobox--focus-state', target: canvas('combobox'), pointer: TEXT_FIELD },
+  { ...FIELD, name: 'MultiSelect', files: ['internal/multi-select-styles.ts'], story: 'forms-multiselect--focus-state', target: canvas('combobox'), owner: css('[data-rop-multi-select]'), pointer: TEXT_FIELD, sides: true },
+  // Choice controls.
+  ...choice('checkbox', 'Checkbox', { files: ['checkbox/Checkbox.tsx'] }),
+  ...choice('radio', 'RadioGroup', { files: ['radio-group/RadioGroup.tsx'] }),
+  ...choice('switch', 'Switch', { files: ['switch/Switch.tsx'] }),
+  // Links.
+  { ...LINK, name: 'Breadcrumb link', story: 'navigation-breadcrumb--playground', target: canvas('link', 'Acme') },
+  { ...LINK, name: 'Breadcrumb link, truncated', story: 'navigation-breadcrumb--six-long-truncated', target: canvas('link', /^Invoices received/) },
+  { ...LINK, name: 'Breadcrumb link asChild', story: 'navigation-breadcrumb--as-child-recipe', target: canvas('link', 'Invoices') },
+  { ...SHELL, name: 'AppShell skip link', target: canvas('link', 'Skip to content'), family: 'fill', offset: '0px', pointer: 'out of reach of the pointer' },
+  // Navigation.
+  { ...SHELL, ...FIELD, name: 'AppShell link', target: css('[data-rop-app-shell-nav-link]:not([aria-current])') },
+  { ...SHELL, ...FIELD, name: 'AppShell link, current page', target: css('[data-rop-app-shell-nav-link][aria-current]') },
+  { name: 'AppSwitcher button', files: ['app-shell/AppSwitcher.tsx'], story: 'navigation-appswitcher--playground', target: canvas('button', /^Switch app/), family: 'content', offset: '-2px', sides: true },
+  {
+    ...FIELD, name: 'AppSwitcher item in the Sheet', files: ['app-shell/AppSwitcher.tsx'], story: 'navigation-appswitcher--playground', viewport: NARROW, open: press(canvas('button', /^Switch app/), 'Enter'),
+    target: (page) => page.getByRole('dialog').getByRole('link').nth(1), sides: true,
+  },
+  { ...FIELD, name: 'AppLauncher tile', files: ['app-shell/AppLauncher.tsx'], story: 'navigation-applauncher--playground', target: canvas('link', 'App two'), sides: true },
+  { name: 'Tabs, active', files: ['tabs/Tabs.tsx'], story: 'navigation-tabs--playground', target: css('[role="tab"][data-state="active"]'), family: 'inset', offset: '-5px' },
+  { name: 'Tabs, not active', files: ['tabs/Tabs.tsx'], story: 'navigation-tabs--playground', target: css('[role="tab"][data-state="inactive"]'), family: 'inset', offset: '-5px' },
+  { name: 'Tabs, vertical', files: ['tabs/Tabs.tsx'], story: 'navigation-tabs--vertical', target: css('[role="tab"][data-state="active"]'), family: 'inset', offset: '-5px', sides: true },
+  { ...ANCHOR, name: 'Anchor Bar link', target: css('[data-object-page-anchor-bar] a:not([aria-current])') },
+  { ...ANCHOR, name: 'Anchor Bar link, active', target: css('[data-object-page-anchor-bar] a[aria-current]') },
+  { ...FIELD, name: 'Collapsible', files: ['accordion/Collapsible.tsx'], story: 'navigation-collapsible--closed', target: canvas('button', 'Advanced options') },
+  { ...FIELD, name: 'Accordion', files: ['accordion/Collapsible.tsx'], story: 'navigation-accordion--one-open', target: canvas('button', 'Shipping') },
+  // Filter pills.
+  { ...PILL, name: 'Filter pill', target: css('[role="radio"][aria-checked="false"]'), family: 'inset', offset: '-2px', pointer: (page) => page.mouse.click(1, 1) },
+  { ...PILL, name: 'Filter pill, selected', target: css('[role="radio"][aria-checked="true"]'), family: 'filled', offset: '-4px' },
+  // Items of a list.
+  { ...MENU, name: 'Menu item', target: item('menuitem', 'Duplicate') },
+  { ...MENU, name: 'Menu item, danger', target: item('menuitem', 'Delete…') },
+  { ...ITEM, name: 'Select option', files: ['internal/listbox-styles.ts', 'select/Select.tsx'], story: 'forms-select--manual', open: press(canvas('combobox'), 'Enter'), target: item('option', 'Italy') },
+  { ...ACTIVE, name: 'Combobox option', story: 'forms-combobox--manual' },
+  { ...ACTIVE, name: 'MultiSelect option', story: 'forms-multiselect--manual' },
+  // Data.
+  { ...DAY, name: 'Calendar day', target: canvas('gridcell', /March 11, 2026/) },
+  { ...DAY, name: 'Calendar day, selected', open: (page) => canvas('gridcell', /March 11, 2026/)(page).click(), target: css('[role="gridcell"][aria-selected="true"]') },
+  { ...FIELD, name: 'PageInfo cards', files: ['page-info/PageInfo.tsx'], story: 'data-pageinfo--cards', viewport: NARROW, target: canvas('region', 'Summary'), owner: testId('page-info'), pseudo: '::after', sides: true },
+  // Tables and regions.
+];
+
+const ownerOf = (page: Page, row: FocusRow) => (row.owner ?? row.target)(page);
+
+/** The colour the family gives to the line. */
+function lineColour(page: Page, row: FocusRow): Promise<number[]> {
+  if (row.family === 'content') return colourOf(row.target(page), 'color');
+  return colourOf(page, row.family === 'filled' ? '--color-rop-primary-contrast' : '--color-rop-focus');
+}
+
+/** The line on an option that is only marked as active, measured as `expectFocusRingInside` does on a focused element. */
+async function expectActiveLineInside(option: Locator): Promise<void> {
+  const page = option.page();
+  const restore = await freezeMotion(page);
+  const target = await option.elementHandle();
+  const registry = await page.evaluateHandle(() => ({ elements: [] as Element[], ids: new Map<Element, number>() }));
+  const read = async (obstacles: boolean) => (await option.evaluate(inspectFocusInPage, { target, registry, obstacles, samples: null })).snapshot!;
+  try {
+    const after = await read(true);
+    await option.evaluate((el) => el.removeAttribute('data-rop-key-active'));
+    const before = await read(false);
+    await option.evaluate((el) => el.setAttribute('data-rop-key-active', ''));
+    expect(analyseFocusRing(before, after, {})).toBeNull();
+  } finally {
+    await registry.dispose();
+    await target?.dispose();
+    await restore();
+  }
+}
+
+/** Keyboard: the indicator of the family, inside the box, in its colour, at its offset, with the contrast of the standard. */
+export async function expectIndicator(page: Page, row: FocusRow): Promise<void> {
+  const target = row.target(page);
+  const owner = ownerOf(page, row);
+  if (row.family === 'fill') {
+    // The size too: the layout check of the helper leaves out an element outside the flow (the skip link).
+    const size = () => target.evaluate((el) => [(el as HTMLElement).offsetWidth, (el as HTMLElement).offsetHeight]);
+    const before = await size();
+    await expectFocusFillVisible(target);
+    expect(await size(), 'the size with the focus').toEqual(before);
+    expect(await colourOf(target, 'backgroundColor')).toEqual(await colourOf(page, '--color-rop-focus'));
+    expect(await colourOf(target, 'color')).toEqual(await colourOf(page, '--color-rop-primary-contrast'));
+    expect(await ringOf(target)).toEqual({ style: 'solid', width: '2px', offset: row.offset });
+    expect(await target.evaluate((el) => getComputedStyle(el).borderRadius)).toBe('2px');
+    return;
+  }
+  if (row.active) await expectActiveLineInside(target);
+  else await expectFocusRingInside(target, { owner: row.owner && owner, allowOutset: row.family === 'outset' ? 2 : row.allowOutset });
+  expect(await ringOf(owner, row.pseudo)).toEqual({ style: 'solid', width: '2px', offset: row.offset });
+  const line = await colourOf(owner, 'outlineColor', { pseudo: row.pseudo });
+  expect(line).toEqual(await lineColour(page, row));
+  if (row.highlighted) {
+    const surface = await colourOf(page, '--color-rop-surface');
+    const highlight = await colourOf(owner, 'backgroundColor');
+    expect(highlight, 'the item is highlighted').not.toEqual(surface);
+    for (const behind of [highlight, surface]) expect(contrastRatio(line, behind)).toBeGreaterThanOrEqual(FOCUS_CONTRAST_MIN);
+  } else {
+    await expectFocusContrastChange(target, { owner: row.owner && owner });
+  }
+}
+
+/** Pointer: the control answers to it, with no indicator. */
+export async function expectNoIndicatorFromPointer(page: Page, row: FocusRow): Promise<void> {
+  const target = row.target(page);
+  await page.evaluate(() => document.addEventListener('click', (event) => (event.target as Element).closest('a') && event.preventDefault()));
+  if (typeof row.pointer === 'function') await row.pointer(page, target);
+  else await target.click();
+  for (const [element, pseudo] of [[target, undefined], [ownerOf(page, row), row.pseudo]] as const) {
+    expect((await ringOf(element, pseudo)).style).toBe('none');
+  }
+  if (row.family === 'fill') expect(await colourOf(target, 'backgroundColor')).not.toEqual(await colourOf(page, '--color-rop-focus'));
+}
+
+/** Forced colours: a line in the system colour `Highlight`, 2px wide at least. */
+export async function expectForcedColoursLine(page: Page, row: FocusRow): Promise<void> {
+  const target = row.target(page);
+  const owner = ownerOf(page, row);
+  if (!row.active) {
+    await page.keyboard.press('Shift');
+    await target.focus();
+  }
+  const { style, width } = await ringOf(owner, row.pseudo);
+  expect(style).toBe('solid');
+  expect(parseFloat(width)).toBeGreaterThanOrEqual(2);
+  expect(await owner.evaluate((el, pseudo) => getComputedStyle(el, pseudo).outlineColor, row.pseudo)).toBe(await systemColour(page, 'Highlight'));
+}

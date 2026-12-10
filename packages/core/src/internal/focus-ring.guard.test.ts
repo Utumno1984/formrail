@@ -96,6 +96,20 @@ function baselineDrift(users: string[], baseline: string[]) {
   return { added: users.filter((p) => !baseline.includes(p)).sort(), gone: baseline.filter((p) => !users.includes(p)) };
 }
 
+/**
+ * The files named by the rows of the focus contract (e2e/helpers/focus-contract.ts), read from its source: the literal
+ * lists of `files: [...]`.
+ */
+function contractFiles(source: string): string[] {
+  const lists = [...stripComments(source).matchAll(/\bfiles:\s*\[([^\]]*)\]/g)].map((m) => m[1]!).join(',');
+  return [...new Set([...lists.matchAll(/'([^']+)'/g)].map((m) => m[1]!))];
+}
+
+const USES_RING = /from\s+'[^']*\/focus-ring'/;
+
+// Files with a focus indicator and no row in the contract yet: a baseline that only shrinks, like OUTSET_BASELINE.
+const WITHOUT_ROW = ['internal/modal.tsx', 'list-report/list-report-table-styles.ts', 'toast/ToastProvider.tsx'];
+
 /** Rule (a) over a set of files: only internal/focus-ring.ts may hold the literal ring. */
 function literalRingOffenders(list: { path: string; text: string }[]): string[] {
   return list.flatMap((f) =>
@@ -155,6 +169,30 @@ describe('focus ring guard: the shipped sources', () => {
     const { added, gone } = baselineDrift(users, OUTSET_BASELINE);
     expect(added, 'new use of FOCUS_RING_OUTSET: use the inset family (principle 6)').toEqual([]);
     expect(gone, 'no longer uses FOCUS_RING_OUTSET: remove it from OUTSET_BASELINE').toEqual([]);
+  });
+});
+
+describe('focus contract: a row for every file with a focus indicator', () => {
+  const contract = contractFiles(readFileSync(join(srcDir, '../../../e2e/helpers/focus-contract.ts'), 'utf8'));
+  const files = shippedFiles(srcDir).map((file) => ({ path: rel(file), text: stripComments(readFileSync(file, 'utf8')) }));
+  const users = files.filter((f) => USES_RING.test(f.text)).map((f) => f.path);
+
+  it('every shipped file that uses a focus constant is in the `files` of a row', () => {
+    expect(users.length).toBeGreaterThan(15);
+    const missing = users.filter((p) => !contract.includes(p));
+    expect(missing.filter((p) => !WITHOUT_ROW.includes(p)), 'add a row to e2e/helpers/focus-contract.ts').toEqual([]);
+    expect(WITHOUT_ROW.filter((p) => !missing.includes(p)), 'it has a row now: remove it from WITHOUT_ROW').toEqual([]);
+  });
+
+  it('a row names only shipped files', () => {
+    expect(contract.filter((p) => !files.some((f) => f.path === p))).toEqual([]);
+  });
+
+  it('reads the literal lists only: not a comment, not another field', () => {
+    expect(contractFiles("// files: ['a/A.tsx']\nconst r = { files: ['b/B.tsx', 'c/c.ts'], story: 'd/D.tsx' }; const q = { files: ['b/B.tsx'] };")).toEqual(['b/B.tsx', 'c/c.ts']);
+    expect(contractFiles("const r = { story: 'x' };")).toEqual([]);
+    expect(USES_RING.test("import { A } from '../internal/focus-ring';")).toBe(true);
+    expect(USES_RING.test("import { A } from '../internal/focus';")).toBe(false);
   });
 });
 
