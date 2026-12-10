@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { createRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Field } from '../field/Field';
-import { FOCUS_RING_LABEL, FOCUS_RING_LABELLED_BOX, FOCUS_RING_OUTSET } from '../internal/focus-ring';
 import { Switch } from './Switch';
 
 afterEach(() => {
@@ -413,20 +412,4 @@ describe('Switch: props hygiene', () => {
     expect(data.get('a')).toBe('yes');
     expect(data.has('b')).toBe(false);
   });
-});
-
-it('focus constant by label presence: the line is on the label, or 2px outside an unlabelled box (#1035)', () => {
-  render(
-    <>
-      <Switch>Labelled</Switch>
-      <Switch aria-label="Bare" />
-    </>,
-  );
-  const [labelled, bare] = screen.getAllByRole('switch');
-  const row = (el?: HTMLElement) => el!.closest('label')!;
-  expect(labelled).toHaveClass(FOCUS_RING_LABELLED_BOX);
-  expect(row(labelled)).toHaveClass(FOCUS_RING_LABEL);
-  expect(bare).toHaveClass(FOCUS_RING_OUTSET);
-  for (const c of FOCUS_RING_LABELLED_BOX.split(' ').filter((part) => part.startsWith('group-has'))) expect(bare).not.toHaveClass(c);
-  for (const c of FOCUS_RING_LABEL.split(' ')) expect(row(bare), c).not.toHaveClass(c);
 });

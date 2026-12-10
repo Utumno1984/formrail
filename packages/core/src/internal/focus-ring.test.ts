@@ -24,7 +24,7 @@ const expected: Record<string, string> = {
     'forced-colors:has-[>:first-child_input:focus-visible]:[outline-color:Highlight]',
   FOCUS_RING_LABELLED_BOX:
     `focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 ${HIGHLIGHT} ` +
-    'group-has-[:focus-visible]/row:[outline-style:none]',
+    'group-has-[:focus-visible]/row:focus-visible:[outline-style:none]',
   FOCUS_RING_INSET_OVER_CHILD:
     'has-[>[data-rop-focus-child]:focus-visible]:after:[outline:2px_solid_var(--color-rop-focus)] has-[>[data-rop-focus-child]:focus-visible]:after:-outline-offset-2 ' +
     'forced-colors:has-[>[data-rop-focus-child]:focus-visible]:after:[outline-color:Highlight]',

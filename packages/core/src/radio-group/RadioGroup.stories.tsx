@@ -6,6 +6,8 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Button } from '../button/Button';
 import { Field, type FieldStateProps } from '../field/Field';
 import type { FieldState } from '../field/FieldContext';
+import { Input } from '../input/Input';
+import { CHOICE_FOCUS_ARG_TYPES, CHOICE_FOCUS_ARGS, tabToChoiceFocus } from '../internal/field-focus-story';
 import { storyControl, withoutControls } from '../internal/story-docs';
 import { RadioGroup, RadioGroupItem, type RadioGroupOrientation } from './RadioGroup';
 
@@ -436,5 +438,43 @@ export const AsyncHydration: Story = {
   play: async ({ args, canvasElement }) => {
     await waitFor(() => expect(within(canvasElement).getByRole('radio', { name: 'Team' })).toBeChecked());
     await expect(args.onValueChange).not.toHaveBeenCalled();
+  },
+};
+
+/**
+ * Keyboard focus (#1035): one line around box and inline label, inside the label; without a label, 2px outside the box.
+ * Nothing moves, and an invalid control keeps the focus colour (its box is red). The play function tabs to the control,
+ * checks the line and selects the item from the keyboard.
+ */
+export const FocusState: StoryObj<typeof CHOICE_FOCUS_ARGS & { onValueChange: (value: string) => void }> = {
+  tags: ['visual', 'visual-focus'],
+  args: { ...CHOICE_FOCUS_ARGS, onValueChange: fn() },
+  parameters: { controls: { include: ['label', 'checked', 'invalid', 'onValueChange'] } },
+  argTypes: CHOICE_FOCUS_ARG_TYPES,
+  render: ({ label, checked, invalid, onValueChange }) => (
+    <div style={fieldColumn}>
+      <Field label="Records" error={invalid ? 'Check this choice.' : undefined}>
+        <RadioGroup key={String(checked)} defaultValue={checked ? 'first' : undefined} onValueChange={onValueChange}>
+          <RadioGroupItem value="first" aria-label={label ? undefined : 'First'} data-visual-focus="">
+            {label}
+          </RadioGroupItem>
+          <RadioGroupItem value="second" aria-label={label ? undefined : 'Second'}>
+            {label ? 'Only open records' : null}
+          </RadioGroupItem>
+        </RadioGroup>
+      </Field>
+      <Field label="Notes">
+        <Input />
+      </Field>
+    </div>
+  ),
+  play: async ({ args, canvasElement }) => {
+    const radio = within(canvasElement).getAllByRole('radio')[0]!;
+    await tabToChoiceFocus(radio, args.label);
+    await userEvent.keyboard(' ');
+    await expect(radio).toBeChecked();
+    // Space on the selected item selects nothing new.
+    await expect(args.onValueChange).toHaveBeenCalledTimes(args.checked ? 0 : 1);
+    if (!args.checked) await expect(args.onValueChange).toHaveBeenLastCalledWith('first');
   },
 };

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { createRef, useRef, useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Field } from '../field/Field';
+import { FOCUS_RING_LABEL, FOCUS_RING_LABELLED_BOX, FOCUS_RING_OUTSET } from '../internal/focus-ring';
 import { useFocusFirstInvalidField } from '../object-page/use-focus-first-invalid-field';
 import { RadioGroup, RadioGroupItem } from './RadioGroup';
 
@@ -627,4 +628,20 @@ describe('RadioGroup: RTL', () => {
     );
     for (const radio of screen.getAllByRole('radio')) expect(radio).not.toHaveAttribute('data-rop-blocked');
   });
+});
+
+it('focus constant by label presence: the line is on the label, or 2px outside an unlabelled box (#1035)', () => {
+  render(
+    <RadioGroup aria-label="Plan">
+      <RadioGroupItem value="a">Labelled</RadioGroupItem>
+      <RadioGroupItem value="b" aria-label="Bare" />
+    </RadioGroup>,
+  );
+  const [labelled, bare] = screen.getAllByRole('radio');
+  const row = (el?: HTMLElement) => el!.closest('label')!;
+  expect(labelled).toHaveClass(FOCUS_RING_LABELLED_BOX);
+  expect(row(labelled)).toHaveClass(FOCUS_RING_LABEL);
+  expect(bare).toHaveClass(FOCUS_RING_OUTSET);
+  for (const c of FOCUS_RING_LABELLED_BOX.split(' ').filter((part) => part.startsWith('group-has'))) expect(bare).not.toHaveClass(c);
+  for (const c of FOCUS_RING_LABEL.split(' ')) expect(row(bare), c).not.toHaveClass(c);
 });
