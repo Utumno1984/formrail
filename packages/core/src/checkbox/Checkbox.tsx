@@ -57,9 +57,9 @@ const ROW =
   'has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[[aria-readonly=true]]:cursor-not-allowed';
 // With an inline label the row draws the focus line, 2px inside its edge (FOCUS_RING_LABEL). The cell already keeps it 2px
 // from the box; the text gets the same on its side (4px of padding, taken back by the margin, so nothing moves).
-// `box-border`: with `max-w-full` a label as wide as the column stops at its edge instead of overflowing by the 4px of
-// padding (a label that fills the column has 4px less for its text). Set explicitly, whatever the `box-sizing` of the page.
-const ROW_LABELLED = 'box-border rounded-rop-md pe-1 -me-1';
+// `max-w-[calc(100%-0.25rem)]` (the padding) on a `box-content` row: a label as wide as the column stops at its edge instead of
+// overflowing by the 4px of padding (it has 4px less for its text). A border-box rule is not an option: the CSS guard rejects it (and Tailwind would read the class name even in a comment).
+const ROW_LABELLED = 'box-content max-w-[calc(100%-0.25rem)] rounded-rop-md pe-1 -me-1';
 // The cell is one 20px text line plus the label's 2px padding (24px): the box is centred on the cap
 // height of the label's first line (`CapIconSlot`), whatever the font.
 const CELL = 'w-6 py-0.5 text-center';
@@ -73,8 +73,8 @@ const CELL = 'w-6 py-0.5 text-center';
 // - disabled: the default look at 0.5 opacity (on the row).
 // The colours live under `not-forced-colors:` so the forced-colors rules (system colours) are left
 // alone; the dashed border stays in forced colours too.
-// `ring`: the focus constant, by the presence of an inline label.
-const box = (ring: string) =>
+// `focusClasses`: the focus constant, by the presence of an inline label.
+const box = (focusClasses: string) =>
   'peer m-0 block h-3.5 w-3.5 cursor-pointer appearance-none rounded-rop-sm border border-rop-text-muted bg-rop-surface ' +
   'not-forced-colors:not-aria-readonly:not-aria-invalid:checked:bg-rop-primary not-forced-colors:not-aria-readonly:not-aria-invalid:indeterminate:bg-rop-primary ' +
   'not-forced-colors:not-aria-readonly:aria-invalid:checked:bg-rop-error not-forced-colors:not-aria-readonly:aria-invalid:indeterminate:bg-rop-error ' +
@@ -86,7 +86,7 @@ const box = (ring: string) =>
   'not-disabled:not-aria-readonly:not-aria-invalid:checked:group-active/row:bg-rop-primary-active not-disabled:not-aria-readonly:not-aria-invalid:indeterminate:group-active/row:bg-rop-primary-active ' +
   'not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:checked:group-rop-hover/row:bg-rop-error-hover not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:indeterminate:group-rop-hover/row:bg-rop-error-hover ' +
   'not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:checked:group-active/row:bg-rop-error-active not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:indeterminate:group-active/row:bg-rop-error-active ' +
-  ring + ' ' +
+  focusClasses + ' ' +
   'motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] ' +
   'forced-colors:border-[ButtonText] forced-colors:checked:bg-[Highlight] forced-colors:indeterminate:bg-[Highlight]';

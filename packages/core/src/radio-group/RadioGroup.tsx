@@ -96,9 +96,9 @@ const HORIZONTAL = 'flex-row flex-wrap gap-x-4 gap-y-1';
 const ROW =
   'group/row inline-flex max-w-full min-w-0 cursor-pointer items-start gap-1 ' +
   'has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[[data-rop-blocked]]:cursor-not-allowed';
-// With an inline label the row draws the focus line and gives the text room for it, as on Checkbox: `box-border` keeps
-// a label as wide as the column inside it (it has 4px less for its text).
-const ROW_LABELLED = 'box-border rounded-rop-md pe-1 -me-1';
+// With an inline label the row draws the focus line and gives the text room for it, as on Checkbox: the max width
+// (column minus the padding) keeps a label as wide as the column inside it (it has 4px less for its text).
+const ROW_LABELLED = 'box-content max-w-[calc(100%-0.25rem)] rounded-rop-md pe-1 -me-1';
 // The cell is one 20px text line plus the label's 2px padding (24px): the radio is centred on the cap
 // height of the label's first line (`CapIconSlot`), whatever the font.
 const CELL = 'w-6 py-0.5 text-center';
@@ -107,15 +107,15 @@ const CELL = 'w-6 py-0.5 text-center';
 // read-only, error dot; forced / locked (`aria-readonly` on the group; NOT `data-rop-blocked`, which
 // a disabled Field sets too) = dashed border, read-only surface, neutral border and dot, never
 // primary; disabled = the default look at 0.5 opacity. Colours under `not-forced-colors:`.
-// `ring`: the focus constant, by the presence of an inline label.
-const radio = (ring: string) =>
+// `focusClasses`: the focus constant, by the presence of an inline label.
+const radio = (focusClasses: string) =>
   'peer m-0 block h-3.5 w-3.5 cursor-pointer appearance-none rounded-full border border-rop-text-muted bg-rop-surface ' +
   'not-forced-colors:group-not-aria-invalid/rg:group-not-aria-readonly/rg:checked:border-rop-primary ' +
   'group-aria-readonly/rg:border-dashed not-forced-colors:group-aria-readonly/rg:bg-rop-readonly-surface ' +
   'disabled:cursor-not-allowed data-[rop-blocked]:cursor-not-allowed ' +
   'not-disabled:not-data-[rop-blocked]:group-rop-hover/row:bg-rop-surface-subtle not-disabled:not-data-[rop-blocked]:group-active/row:bg-rop-surface-pressed ' +
   'not-forced-colors:group-aria-invalid/rg:border-rop-error not-forced-colors:group-aria-invalid/rg:checked:border-rop-error ' +
-  ring + ' ' +
+  focusClasses + ' ' +
   'motion-safe:[transition-property:border-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] ' +
   'forced-colors:border-[ButtonText] forced-colors:checked:border-[Highlight]';
