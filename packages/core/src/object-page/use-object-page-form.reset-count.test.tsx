@@ -141,8 +141,6 @@ describe('useObjectPageForm: reset with keepResetCount (#1083)', () => {
     const result = setup({
       schema: {
         '~standard': {
-          version: 1,
-          vendor: 'test',
           validate: (value) => (invalid ? { issues: [{ message: 'Required', path: ['qty'] }, { message: 'Incomplete' }] } : { value }),
         },
       },
