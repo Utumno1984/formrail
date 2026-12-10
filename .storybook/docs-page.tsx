@@ -70,12 +70,32 @@ function measureControls(container: HTMLElement): ControlsScroll {
   if (!table) return 'none';
   // `scrollLeft` puts a table scrolled inside the container back where it started, and `clientLeft` takes off the
   // border a scroller reserves for its focus ring (preview-base.css): the table is measured where it lies with no
-  // container, so a scroller is not kept for a table that fits once the border is gone. The limit is the viewport, not
-  // the container: on a wide screen Storybook lets a table end a few pixels past its block (1px of margin, a 9px wider
-  // subcomponents panel, ObjectPage Footer's 14px) and the page does not scroll, so the desktop layout stays as it is.
-  // A table past the viewport widens the page, or is clipped where nobody can scroll it (the subcomponents panel).
+  // container, so a scroller is not kept for a table that fits once the border is gone. The limit is the viewport
+  // and the right edge of whatever clips the table: on a wide screen Storybook lets a table end a few pixels past its
+  // block (1px of margin, a 9px wider subcomponents panel, ObjectPage Footer's 14px) where nothing clips it and the
+  // page does not scroll, so that layout stays as it is. A table past the viewport widens the page, and a table past a
+  // clipping ancestor (the 1000px wrapper of a wide table on a desktop screen, #1071) is cut where nobody can scroll
+  // it: both scroll in the container.
   const right = table.getBoundingClientRect().right + container.scrollLeft - container.clientLeft;
-  return right > container.ownerDocument.documentElement.clientWidth ? 'own' : 'fit';
+  return right > clipRight(container, table) ? 'own' : 'fit';
+}
+
+/**
+ * The right edge past which the table is cut or widens the page: the viewport's, or the nearest edge of an ancestor
+ * that clips horizontally (`overflow-x` other than `visible`). The container itself counts with its box as if it had no
+ * border: the border is not there when the table is measured.
+ */
+function clipRight(container: HTMLElement, table: HTMLElement): number {
+  const doc = container.ownerDocument;
+  let limit = doc.documentElement.clientWidth;
+  for (let el = table.parentElement; el && el !== doc.body && el !== doc.documentElement; el = el.parentElement) {
+    const view = doc.defaultView;
+    if (!view || view.getComputedStyle(el).overflowX === 'visible') continue;
+    const box = el.getBoundingClientRect();
+    limit = Math.min(limit, el === container ? box.right : box.left + el.clientLeft + el.clientWidth);
+  }
+  return limit;
+}
 }
 
 /**

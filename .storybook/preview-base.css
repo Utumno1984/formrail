@@ -42,6 +42,16 @@ body,
 [data-docs-props-scroll='own'] div:not(table div) {
   overflow: visible !important;
 }
+/*
+ * The "Reset controls" button is placed from the right edge of the box that holds the table's wrapper (`position: absolute; right:
+ * 22px`). In the scroller that box is only as wide as the viewport of the scroller, while the table is wider and
+ * scrolls: the button then sat over the "Control" heading. The box takes the table's width (`fit-content` is not
+ * narrower than the table's minimum width), so the button stays in the header's last column, whatever the scroll (#1071).
+ */
+[data-docs-props-scroll='own'] div:has(> div > .docblock-argstable) {
+  width: fit-content;
+  min-width: 100%;
+}
 [data-docs-props-scroll='own']:focus-visible {
   outline: none;
   border-color: var(--color-rop-focus);
