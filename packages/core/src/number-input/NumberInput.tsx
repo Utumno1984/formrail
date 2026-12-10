@@ -112,22 +112,32 @@ export interface NumberInputProps extends Omit<
 // Same box as Input (32px / 36px), with the end padding reserving the two 24px stepper buttons. Width cap: the
 // container's stretch size, so the border box (and the steppers inside it) stays inside it (see TEXT_CONTROL_BOX, #909).
 // Keyboard focus as on Input (#1047): a 2px line on the border, inside the box, in the error colour when invalid.
+// Full width by default (#1076): in the row below nothing stretches it, so the width is that same stretch size (not
+// `100%`, which would let a table cell squeeze it to its padding); a consumer width class replaces it in `cn()`. The end
+// padding is at least 60px, as the steppers are at least 24px wide whatever the root font size.
 const INPUT = /* @__PURE__ */ (() =>
-  'block max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
-  'min-w-0 rounded-rop-md border border-rop-border bg-rop-surface ps-3 pe-[3.75rem] font-rop-sans text-rop-control-responsive text-rop-text ' +
+  'block w-[var(--rop-fill-max-w,100%)] max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
+  'min-w-0 rounded-rop-md border border-rop-border bg-rop-surface ps-3 pe-[max(3.75rem,60px)] font-rop-sans text-rop-control-responsive text-rop-text ' +
   'placeholder:text-rop-text-muted ' + FOCUS_RING_INSET + ' ' + FOCUS_RING_INVALID + ' ' +
   'read-only:bg-rop-readonly-surface read-only:not-disabled:border-dashed disabled:cursor-not-allowed disabled:opacity-50')();
 const SIZE_CLASS: Record<NumberInputSize, string> = {
   sm: 'py-[5px]',
   md: 'py-[7px]',
 };
-// A stretched flex item like the Input; the steppers sit inside the input's border, at the end.
-const ROOT = 'relative flex min-w-0 max-w-full flex-col';
+// The input and, at its end, the zero-width box the steppers are positioned against: `className` and `style` are the
+// input's, so only its sibling in a row follows the width they give it (#1076). As tall as the input, also in a taller
+// stretched cell. Positioned, so the whole field paints after the in-flow content next to it (a help text under it), not
+// only its steppers.
+const ROOT = 'relative flex h-fit min-w-0 max-w-full';
+// Never shorter than a 24px stepper and its 3px above and below, which makes the row, and so the input, as tall (#1076):
+// only a root font size under 16px gets there (the smaller field, `sm`, is 32px tall at 16px).
+const STEPPERS_EDGE = 'relative min-h-[30px] w-0';
 // 3px in from the top, bottom and end of the box (#1047): the focus line covers its outer 2px (the 1px border and
-// 1px inside it), and the steppers keep 1px of room from that line. Each is 24px wide and 30px (md) or 26px (sm) tall.
+// 1px inside it), and the steppers keep 1px of room from that line. Each is 24px wide and 30px (md) or 26px (sm) tall, and
+// never under 24px (WCAG 2.5.8), also where the host app sets a smaller root font size.
 const STEPPERS = 'absolute inset-y-[3px] end-[3px] flex';
 const STEPPER =
-  'm-0 inline-flex w-6 cursor-pointer items-center justify-center rounded-rop-sm border-0 bg-transparent p-0 text-rop-text-muted ' +
+  'm-0 inline-flex w-6 min-w-[24px] cursor-pointer items-center justify-center rounded-rop-sm border-0 bg-transparent p-0 text-rop-text-muted ' +
   'not-disabled:rop-hover:text-rop-text disabled:pointer-events-none disabled:opacity-50';
 
 const warn = (message: string) => {
@@ -366,29 +376,31 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
         }}
         className={cn(INPUT, CONTROL_INVALID, SIZE_CLASS[size], className)}
       />
-      {/* No focus on press, so the focus stays where it is (on the input while typing). A disabled
-          button lets the press through (`pointer-events: none`) to this group, which also blocks it. */}
-      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
-      <div className={STEPPERS} onMouseDown={(event) => event.preventDefault()}>
-        {(
-          [
-            [-1, labels.decrement, atMin, stepperIcons.minus],
-            [1, labels.increment, atMax, stepperIcons.plus],
-          ] as const
-        ).map(([direction, label, atLimit, icon]) => (
-          <button
-            key={direction}
-            type="button"
-            tabIndex={-1}
-            aria-label={label}
-            aria-controls={fieldProps.id}
-            disabled={blocked || atLimit}
-            onClick={() => stepBy(direction, 1)}
-            className={STEPPER}
-          >
-            <Icon size="sm">{icon}</Icon>
-          </button>
-        ))}
+      <div className={STEPPERS_EDGE}>
+        {/* No focus on press, so the focus stays where it is (on the input while typing). A disabled
+            button lets the press through (`pointer-events: none`) to this group, which also blocks it. */}
+        {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
+        <div className={STEPPERS} onMouseDown={(event) => event.preventDefault()}>
+          {(
+            [
+              [-1, labels.decrement, atMin, stepperIcons.minus],
+              [1, labels.increment, atMax, stepperIcons.plus],
+            ] as const
+          ).map(([direction, label, atLimit, icon]) => (
+            <button
+              key={direction}
+              type="button"
+              tabIndex={-1}
+              aria-label={label}
+              aria-controls={fieldProps.id}
+              disabled={blocked || atLimit}
+              onClick={() => stepBy(direction, 1)}
+              className={STEPPER}
+            >
+              <Icon size="sm">{icon}</Icon>
+            </button>
+          ))}
+        </div>
       </div>
       {name === undefined ? null : (
         <input type="hidden" name={name} value={canonicalString(value)} disabled={fieldProps.disabled} form={rest.form} />

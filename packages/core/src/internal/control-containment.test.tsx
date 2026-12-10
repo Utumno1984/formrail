@@ -21,8 +21,8 @@ const CAP = [
   'supports-[max-width:stretch]:[--rop-fill-max-w:stretch]',
 ];
 
-/** The classes that set the width cap: `max-w-*` and the custom property that feeds it. */
-const capOf = (el: Element): string[] => [...el.classList].filter((c) => c.startsWith('max-w-') || c.includes('--rop-fill-max-w'));
+/** The classes that set the width cap: `max-w-*` and the custom property that feeds it (not a `w-*` that reads it). */
+const capOf = (el: Element): string[] => [...el.classList].filter((c) => c.startsWith('max-w-') || c.includes('[--rop-fill-max-w:'));
 
 const cases: [string, (className?: string) => Element][] = [
   ['Input', (className) => render(<Input aria-label="x" className={className} />).getByRole('textbox')],

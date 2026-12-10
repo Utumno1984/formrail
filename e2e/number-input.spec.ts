@@ -487,7 +487,7 @@ test.describe('geometry', () => {
     await input.press('Tab');
     const { paddingEnd, steppers } = await input.evaluate((el) => {
       const cs = getComputedStyle(el);
-      const group = el.nextElementSibling as HTMLElement;
+      const group = el.parentElement!.querySelector('button')!.parentElement!;
       return { paddingEnd: parseFloat(cs.paddingRight), steppers: group.getBoundingClientRect().width };
     });
     expect(paddingEnd).toBeGreaterThanOrEqual(steppers);
