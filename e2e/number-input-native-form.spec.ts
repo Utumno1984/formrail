@@ -70,17 +70,18 @@ for (const [way, submit] of Object.entries(SUBMIT)) {
   });
 }
 
-// The first click on Send finds the text still refused; leaving the field for the second one commits it.
+// The first click on Send finds the text still refused; leaving the field for the second one commits it. At the end of
+// the button: in Firefox the browser's message lies over its start, and a click on the message only closes it.
 test('a maximum raised after 150 was refused: the second click on the button sends it', { tag: '@engines' }, async ({ page }) => {
   await gotoStory(page, STORY);
-  const send = SUBMIT['a click on the button']!;
+  const send = () => page.getByRole('button', { name: 'Send' }).click({ position: { x: 300, y: 8 } });
   await field(page).fill('150');
   await page.getByRole('button', { name: 'Raise the maximum' }).click();
-  await send(page);
+  await send();
   await expect(field(page)).toBeFocused();
   expect(await message(page)).toBe('Enter a number.');
   await expect(sent(page)).toHaveText('');
-  await send(page);
+  await send();
   await expect(sent(page)).toHaveText('"150"');
 });
 
