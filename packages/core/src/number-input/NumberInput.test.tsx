@@ -1141,6 +1141,8 @@ describe('NumberInput: the wheel, refs, classes and leaks', () => {
     expect(group).toContainElement(screen.getByRole('button', { name: 'Increase' }));
     // The box around them is the edge's, not the root's: in a wider container the two end apart.
     expect(spin().parentElement).not.toHaveClass('relative');
+    expect(spin().parentElement).not.toHaveClass('w-64');
+    expect(spin().parentElement).not.toHaveAttribute('style');
   });
 
   it('by default the input is as wide as its container, whatever its className', () => {

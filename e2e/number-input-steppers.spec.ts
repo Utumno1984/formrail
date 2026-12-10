@@ -15,6 +15,8 @@ const VIEWPORTS = [
 const DIRS = ['ltr', 'rtl'] as const;
 const SIZES = ['md', 'sm'] as const;
 type Dir = (typeof DIRS)[number];
+/** Height of the input at the default root font size, as before #1076. */
+const HEIGHT = { md: 36, sm: 32 } as const;
 
 const spin = (page: Page) => page.getByRole('spinbutton');
 const stepper = (page: Page, name: 'Decrease' | 'Increase') => page.getByRole('button', { name });
@@ -123,7 +125,7 @@ const CASES: Case[] = [
 ];
 
 /** The measurement of every case on the open story, at the current viewport and direction. */
-async function measureCases(page: Page, dir: Dir): Promise<void> {
+async function measureCases(page: Page, dir: Dir, size: (typeof SIZES)[number] = 'md'): Promise<void> {
   for (const c of CASES) {
     await arrange(page, c);
     const l = await layout(page);
@@ -131,6 +133,7 @@ async function measureCases(page: Page, dir: Dir): Promise<void> {
     // The case is the one reported: the input and the box around it do not end together.
     if (c.expected === 'narrower') expect(l.cell - l.width, at).toBeGreaterThan(8);
     else expect(l.width - l.cell, at).toBeGreaterThan(8);
+    expect(l.height, at).toBe(HEIGHT[size]);
     expectInside(l, dir, at);
   }
 }
@@ -144,7 +147,7 @@ for (const viewport of VIEWPORTS) {
         test(`an input with its own width keeps its steppers inside its border (${size})`, async ({ page }) => {
           await expectPlayToPass(page, STORY, `size:${size}`);
           await setDir(page, dir);
-          await measureCases(page, dir);
+          await measureCases(page, dir, size);
         });
 
         test(`by default the input fills its container, its steppers inside its border (${size})`, async ({ page }) => {
@@ -152,7 +155,7 @@ for (const viewport of VIEWPORTS) {
           await setDir(page, dir);
           const l = await layout(page);
           expect(Math.abs(l.cell - l.width)).toBeLessThanOrEqual(0.5);
-          expect(l.height).toBe(size === 'md' ? 36 : 32);
+          expect(l.height).toBe(HEIGHT[size]);
           expectInside(l, dir, size);
         });
       }
