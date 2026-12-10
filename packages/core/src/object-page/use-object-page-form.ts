@@ -102,7 +102,8 @@ export interface UseObjectPageFormReturn<Values extends object> {
    * edits and returns the values to the current baseline. Both clear `saveError` and **all** the
    * `fieldErrors` and `formErrors` (also after a partial clearing in the same event). During a save
    * in flight the reset wins: the later success of that save does not overwrite the new baseline.
-   * Stable identity.
+   * Every call adds one to `resetCount`: a `NumberInput` or a `DatePicker` that can hold a text it
+   * did not accept needs it as its `key` to drop that text. Stable identity.
    */
   reset: (newBaseline?: Values) => void;
   /**
@@ -205,6 +206,24 @@ export interface UseObjectPageFormReturn<Values extends object> {
    * messages), so that typing never moves the focus and every failed save does.
    */
   validationAttempt: number;
+  /**
+   * Number of `reset` calls since mount (`0` at mount). It grows by exactly one per call, with or
+   * without a new baseline, also when neither the values nor the baseline change. It never changes
+   * on an edit, a save (successful or not) or a validation.
+   *
+   * It is meant as the React `key` of a control that can show a text its value does not hold. A
+   * `NumberInput` or a `DatePicker` keeps a text it did not accept while its value is empty, so a
+   * reset to an empty value changes nothing it can see and the text would stay on a clean form.
+   * `<NumberInput key={form.resetCount} ... />` mounts it again and the text goes.
+   *
+   * - The key goes on the control, on its `Field` or on the element around a group of fields. Two
+   *   siblings never take the same key: give each its own (`key={'qty-' + form.resetCount}`).
+   * - A message kept from `onInvalidInput` is the consumer's state: keep it in the component that
+   *   takes the key, or clear it together with the `reset` call.
+   * - Mounting again drops the focus and the typing in progress inside the keyed element: mind it
+   *   where a `reset` can arrive while the user is typing (a late hydration).
+   */
+  resetCount: number;
 }
 
 // Shared identity so "no errors" never re-renders consumers that depend on `fieldErrors`.
@@ -268,6 +287,7 @@ export function useObjectPageForm<Values extends object>(
   // `fieldErrors` and `formErrors` are always set and cleared together: one state for both.
   const [errors, setErrorsState] = useState<SchemaErrors>(NO_SCHEMA_ERRORS);
   const [validationAttempt, setValidationAttempt] = useState(0);
+  const [resetCount, setResetCount] = useState(0);
 
   // Synchronous mirror of the state, so several updates in one event compose and `save` reads the
   // very latest values without being recreated.
@@ -356,6 +376,7 @@ export function useObjectPageForm<Values extends object>(
   const reset = useCallback(
     (newBaseline?: Values) => {
       epochRef.current += 1;
+      setResetCount(epochRef.current);
       const baseline = newBaseline ?? stateRef.current.baseline;
       commit({ baseline, values: baseline });
       setErrors(NO_SCHEMA_ERRORS);
@@ -472,5 +493,6 @@ export function useObjectPageForm<Values extends object>(
     fieldErrors: errors.fieldErrors,
     formErrors: errors.formErrors,
     validationAttempt,
+    resetCount,
   };
 }

@@ -213,7 +213,7 @@ test.describe('Forms copy-paste examples', () => {
     await expectNoA11yViolations(page);
   });
 
-  test('NumberInput: starts at 1; arrows and the buttons step; typing past max is clamped on blur', async ({ page }) => {
+  test('NumberInput: starts at 1; arrows and the buttons step; typing past max is kept as typed, with no value (#1078)', async ({ page }) => {
     await gotoStory(page, 'forms-numberinput--example');
     const input = page.getByRole('spinbutton', { name: 'Quantity' });
     await expect(input).toHaveAttribute('aria-valuenow', '1');
@@ -227,8 +227,9 @@ test.describe('Forms copy-paste examples', () => {
     await expect(input).toBeFocused();
     await input.fill('150');
     await page.keyboard.press('Tab');
-    await expect(input).toHaveAttribute('aria-valuenow', '100');
-    await expect(page.locator('output')).toHaveText('100 units');
+    await expect(input).toHaveValue('150');
+    await expect(input).not.toHaveAttribute('aria-valuenow');
+    await expect(page.locator('output')).toHaveText('No quantity');
     await expectNoA11yViolations(page);
   });
 

@@ -129,27 +129,33 @@ describe('NumberInput: typing commits on blur and Enter', () => {
     expect(onValueChange).toHaveBeenCalledTimes(1);
   });
 
-  it('non-numeric text restores the last valid value with no callback', async () => {
+  it('non-numeric text stays as typed: undefined, then onInvalidInput(text, "unparsable") (#1078)', async () => {
     const user = userEvent.setup();
-    const onValueChange = vi.fn();
-    render(<NumberInput aria-label="Quantity" defaultValue={4} onValueChange={onValueChange} />);
+    const calls: string[] = [];
+    const onValueChange = vi.fn((v: number | undefined) => calls.push(`value:${String(v)}`));
+    const onInvalidInput = vi.fn((text: string, reason: string) => calls.push(`invalid:${text}:${reason}`));
+    render(<NumberInput aria-label="Quantity" defaultValue={4} onValueChange={onValueChange} onInvalidInput={onInvalidInput} />);
     await user.clear(spin());
     await user.type(spin(), '4x');
     expect(spin()).toHaveValue('4x');
+    expect(onInvalidInput).not.toHaveBeenCalled();
     await user.tab();
-    expect(onValueChange).not.toHaveBeenCalled();
-    expect(spin()).toHaveValue('4');
+    expect(calls).toEqual(['value:undefined', 'invalid:4x:unparsable']);
+    expect(spin()).toHaveValue('4x');
+    expect(spin()).not.toHaveAttribute('aria-valuenow');
   });
 
-  it.each(['-', '1.234,56', '+3', '1e3'])('"%s" is not valid (it-IT): restored, no callback', async (typed) => {
+  it.each(['-', '1.234,56', '+3', '1e3'])('"%s" is not valid (it-IT): kept, reported as unparsable', async (typed) => {
     const user = userEvent.setup();
     const onValueChange = vi.fn();
-    render(<NumberInput aria-label="Quantity" locale="it-IT" defaultValue={2} onValueChange={onValueChange} />);
+    const onInvalidInput = vi.fn();
+    render(<NumberInput aria-label="Quantity" locale="it-IT" defaultValue={2} onValueChange={onValueChange} onInvalidInput={onInvalidInput} />);
     await user.clear(spin());
     await user.type(spin(), typed);
     await user.tab();
-    expect(onValueChange).not.toHaveBeenCalled();
-    expect(spin()).toHaveValue('2');
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith(undefined);
+    expect(onInvalidInput).toHaveBeenCalledExactlyOnceWith(typed, 'unparsable');
+    expect(spin()).toHaveValue(typed);
   });
 
   it('a negative number without min is accepted', async () => {
@@ -192,21 +198,39 @@ describe('NumberInput: typing commits on blur and Enter', () => {
 });
 
 describe('NumberInput: limits', () => {
-  it('typed 150 with max 100 → 100; typed -5 with min 0 → 0', async () => {
+  it('typed 150 with max 100 and -5 with min 0 stay as typed: undefined, then out-of-range (#1078)', async () => {
     const user = userEvent.setup();
     const onValueChange = vi.fn();
-    render(<Controlled min={0} max={100} initial={50} onValueChange={onValueChange} />);
+    const onInvalidInput = vi.fn();
+    render(<Controlled min={0} max={100} initial={50} onValueChange={onValueChange} onInvalidInput={onInvalidInput} />);
     await user.clear(spin());
     await user.type(spin(), '150');
     await user.tab();
-    expect(onValueChange).toHaveBeenLastCalledWith(100);
-    expect(spin()).toHaveValue('100');
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith(undefined);
+    expect(onInvalidInput).toHaveBeenCalledExactlyOnceWith('150', 'out-of-range');
+    expect(spin()).toHaveValue('150');
+    expect(spin()).not.toHaveAttribute('aria-valuenow');
     await user.clear(spin());
     await user.type(spin(), '-5');
     await user.tab();
-    expect(onValueChange).toHaveBeenLastCalledWith(0);
-    expect(spin()).toHaveValue('0');
-    expect(onValueChange).toHaveBeenCalledTimes(2);
+    // Already `undefined`: no second value call, the new text is reported.
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onInvalidInput).toHaveBeenLastCalledWith('-5', 'out-of-range');
+    expect(onInvalidInput).toHaveBeenCalledTimes(2);
+    expect(spin()).toHaveValue('-5');
+  });
+
+  it('the limits themselves are in range: 100 and 0 are accepted with no onInvalidInput', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    render(<Controlled min={0} max={100} initial={50} onValueChange={onValueChange} onInvalidInput={onInvalidInput} />);
+    await user.clear(spin());
+    await user.type(spin(), '100{Enter}');
+    await user.clear(spin());
+    await user.type(spin(), '0{Enter}');
+    expect(onValueChange.mock.calls).toEqual([[100], [0]]);
+    expect(onInvalidInput).not.toHaveBeenCalled();
   });
 
   it('an external value outside the limits is shown as it is, with no echo', () => {
@@ -218,14 +242,22 @@ describe('NumberInput: limits', () => {
     expect(screen.getByRole('button', { name: 'Increase' })).toBeDisabled();
   });
 
-  it('min > max: warns in dev, min wins, no exception', async () => {
+  it('min > max: warns in dev, min wins (the only number in range), no exception', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const user = userEvent.setup();
     const onValueChange = vi.fn();
-    render(<NumberInput aria-label="Quantity" min={10} max={5} onValueChange={onValueChange} />);
+    const onInvalidInput = vi.fn();
+    render(<NumberInput aria-label="Quantity" min={10} max={5} onValueChange={onValueChange} onInvalidInput={onInvalidInput} />);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('min (10) is greater than max (5)'));
     await user.type(spin(), '7{Enter}');
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(onInvalidInput).toHaveBeenCalledExactlyOnceWith('7', 'out-of-range');
+    await user.clear(spin());
+    await user.type(spin(), '10{Enter}');
     expect(onValueChange).toHaveBeenCalledExactlyOnceWith(10);
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+    await user.keyboard('{ArrowUp}');
+    expect(onValueChange).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
 
@@ -455,6 +487,366 @@ describe('NumberInput: steppers', () => {
   });
 });
 
+describe('NumberInput: a committed text that is not accepted (#1078)', () => {
+  it('out of range: onValueChange(undefined) comes before onInvalidInput, each once; Tab after Enter reports nothing more', async () => {
+    const user = userEvent.setup();
+    const calls: string[] = [];
+    render(
+      <Controlled
+        min={0}
+        max={100}
+        initial={7}
+        onValueChange={(v) => calls.push(`value:${String(v)}`)}
+        onInvalidInput={(text, reason) => calls.push(`invalid:${text}:${reason}`)}
+      />,
+    );
+    await user.clear(spin());
+    await user.type(spin(), '150');
+    expect(calls).toEqual([]);
+    await user.keyboard('{Enter}');
+    expect(calls).toEqual(['value:undefined', 'invalid:150:out-of-range']);
+    await user.tab();
+    // Focusing the kept text again and leaving without typing commits nothing either.
+    await user.click(spin());
+    await user.tab();
+    expect(calls).toEqual(['value:undefined', 'invalid:150:out-of-range']);
+    expect(spin()).toHaveValue('150');
+  });
+
+  it('a decimal just past the limit is out of range, not rounded in (100.5 with max 100)', async () => {
+    const user = userEvent.setup();
+    const onInvalidInput = vi.fn();
+    render(<NumberInput aria-label="Quantity" max={100} onInvalidInput={onInvalidInput} />);
+    await user.type(spin(), '100.5{Enter}');
+    expect(onInvalidInput).toHaveBeenCalledExactlyOnceWith('100.5', 'out-of-range');
+  });
+
+  it('without onInvalidInput the text is still kept and the value is undefined', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const { container } = render(
+      <form>
+        <NumberInput aria-label="Quantity" name="qty" defaultValue={5} max={10} onValueChange={onValueChange} />
+      </form>,
+    );
+    await user.clear(spin());
+    await user.type(spin(), '50');
+    await user.tab();
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith(undefined);
+    expect(spin()).toHaveValue('50');
+    expect(new FormData(container.querySelector('form')!).get('qty')).toBe('');
+  });
+
+  it('a parent that keeps its value refuses the undefined: the text follows the value', async () => {
+    const user = userEvent.setup();
+    const onInvalidInput = vi.fn();
+    render(<NumberInput aria-label="Quantity" value={40} max={100} onValueChange={() => {}} onInvalidInput={onInvalidInput} />);
+    await user.clear(spin());
+    await user.type(spin(), '150');
+    await user.tab();
+    expect(onInvalidInput).toHaveBeenCalledExactlyOnceWith('150', 'out-of-range');
+    expect(spin()).toHaveValue('40');
+  });
+
+  it('a value set from outside replaces the kept text, and a later undefined from outside shows an empty field', () => {
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const props = { 'aria-label': 'Quantity', max: 100, onValueChange, onInvalidInput };
+    const { rerender } = render(<NumberInput {...props} value={undefined} />);
+    fireEvent.change(spin(), { target: { value: '150' } });
+    fireEvent.blur(spin());
+    expect(spin()).toHaveValue('150');
+    expect(onInvalidInput).toHaveBeenCalledExactlyOnceWith('150', 'out-of-range');
+    rerender(<NumberInput {...props} value={8} />);
+    expect(spin()).toHaveValue('8');
+    rerender(<NumberInput {...props} value={undefined} />);
+    expect(spin()).toHaveValue('');
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+  });
+
+  it('emptying the kept text and leaving gives an empty field with no further call', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    render(<NumberInput aria-label="Quantity" defaultValue={5} max={10} onValueChange={onValueChange} onInvalidInput={onInvalidInput} />);
+    await user.clear(spin());
+    await user.type(spin(), '50{Enter}');
+    await user.clear(spin());
+    await user.tab();
+    expect(spin()).toHaveValue('');
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith(undefined);
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+  });
+
+  it('a valid text after a kept one is accepted, and the kept text is gone for good', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(<Controlled max={10} initial={5} onValueChange={onValueChange} />);
+    await user.clear(spin());
+    await user.type(spin(), '50{Enter}');
+    await user.clear(spin());
+    await user.type(spin(), '9{Enter}');
+    expect(onValueChange.mock.calls).toEqual([[undefined], [9]]);
+    expect(spin()).toHaveValue('9');
+  });
+
+  it('a pending draft dropped by a blocked Field reports nothing', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    function Harness({ locked }: { locked: boolean }) {
+      return (
+        <Field label="Quantity" {...((locked ? { state: 'locked', stateReason: 'Locked.' } : {}) as FieldStateProps)}>
+          <NumberInput defaultValue={1} max={10} onValueChange={onValueChange} onInvalidInput={onInvalidInput} />
+        </Field>
+      );
+    }
+    const { rerender } = render(<Harness locked={false} />);
+    await user.clear(spin());
+    await user.type(spin(), '150');
+    rerender(<Harness locked />);
+    await user.tab();
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(onInvalidInput).not.toHaveBeenCalled();
+    expect(spin()).toHaveValue('1');
+  });
+
+  it('an external value outside the limits, at mount and after a change, reports nothing (no echo)', () => {
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const props = { 'aria-label': 'Quantity', min: 0, max: 100, onValueChange, onInvalidInput };
+    const { rerender } = render(<NumberInput {...props} value={150} />);
+    rerender(<NumberInput {...props} value={-3} />);
+    rerender(<NumberInput {...props} value={undefined} />);
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(onInvalidInput).not.toHaveBeenCalled();
+  });
+
+  it('form.reset() drops a kept text and shows defaultValue', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const { container } = render(
+      <form>
+        <Field label="Quantity" name="qty">
+          <NumberInput defaultValue={4} max={10} />
+        </Field>
+      </form>,
+    );
+    await user.clear(spin());
+    await user.type(spin(), '50{Enter}');
+    expect(spin()).toHaveValue('50');
+    act(() => {
+      container.querySelector('form')!.reset();
+      vi.runAllTimers();
+    });
+    expect(spin()).toHaveValue('4');
+    vi.useRealTimers();
+  });
+
+  it('a step or Home/End the parent does not apply drops the kept text: the field shows the value', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    // A parent that never changes its `undefined` value.
+    render(<NumberInput aria-label="Quantity" value={undefined} min={0} max={100} onValueChange={onValueChange} />);
+    await user.type(spin(), '150{Enter}');
+    expect(spin()).toHaveValue('150');
+    await user.keyboard('{ArrowDown}');
+    expect(onValueChange).toHaveBeenLastCalledWith(100);
+    expect(spin()).toHaveValue('');
+    await user.type(spin(), '-5{Enter}');
+    expect(spin()).toHaveValue('-5');
+    await user.keyboard('{End}');
+    expect(onValueChange).toHaveBeenLastCalledWith(100);
+    expect(spin()).toHaveValue('');
+  });
+
+  it('form.reset() drops a kept text of a controlled field too: the field shows the value', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const { container } = render(
+      <form>
+        <NumberInput aria-label="Quantity" value={undefined} max={10} onValueChange={() => {}} />
+      </form>,
+    );
+    await user.type(spin(), '50{Enter}');
+    expect(spin()).toHaveValue('50');
+    act(() => {
+      container.querySelector('form')!.reset();
+      vi.runAllTimers();
+    });
+    expect(spin()).toHaveValue('');
+    vi.useRealTimers();
+  });
+
+  it('Home/End replace a kept text with the limit', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(<NumberInput aria-label="Quantity" min={0} max={100} defaultValue={5} onValueChange={onValueChange} />);
+    await user.clear(spin());
+    await user.type(spin(), '150{Enter}');
+    await user.keyboard('{Home}');
+    expect(spin()).toHaveValue('0');
+    expect(onValueChange).toHaveBeenLastCalledWith(0);
+  });
+});
+
+describe('NumberInput: the steppers start from the same value as the keys (#1078)', () => {
+  const inc = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Increase' });
+  const dec = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Decrease' });
+
+  it('committed 100, draft 50: Increase is enabled and a click gives 51, like ArrowUp', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(<Controlled min={0} max={100} initial={100} onValueChange={onValueChange} />);
+    expect(inc()).toBeDisabled();
+    await user.clear(spin());
+    await user.type(spin(), '50');
+    expect(inc()).toBeEnabled();
+    await user.click(inc());
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith(51);
+    expect(spin()).toHaveValue('51');
+    expect(spin()).toHaveFocus();
+  });
+
+  it('committed 100, draft 50: ArrowUp gives 51', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(<Controlled min={0} max={100} initial={100} onValueChange={onValueChange} />);
+    await user.clear(spin());
+    await user.type(spin(), '50{ArrowUp}');
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith(51);
+  });
+
+  it('committed 0, draft 50: Decrease is enabled and gives 49, like ArrowDown', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(<Controlled min={0} max={100} initial={0} onValueChange={onValueChange} />);
+    expect(dec()).toBeDisabled();
+    await user.clear(spin());
+    await user.type(spin(), '50');
+    expect(dec()).toBeEnabled();
+    await user.click(dec());
+    expect(onValueChange.mock.calls).toEqual([[49]]);
+    // Back to a committed 0, then the same draft with the key.
+    await user.keyboard('{Home}');
+    await user.clear(spin());
+    await user.type(spin(), '50{ArrowDown}');
+    expect(onValueChange.mock.calls).toEqual([[49], [0], [49]]);
+  });
+
+  it('draft 150 above max 100: Increase disabled; Decrease and ArrowUp give 100 (steps are clamped)', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(<Controlled min={0} max={100} initial={50} onValueChange={onValueChange} />);
+    await user.clear(spin());
+    await user.type(spin(), '150');
+    expect(inc()).toBeDisabled();
+    expect(dec()).toBeEnabled();
+    await user.click(dec());
+    expect(onValueChange).toHaveBeenLastCalledWith(100);
+    await user.clear(spin());
+    await user.type(spin(), '150{ArrowUp}');
+    expect(onValueChange.mock.calls).toEqual([[100]]);
+    expect(spin()).toHaveValue('100');
+  });
+
+  it('draft -5 below min 0: Decrease disabled; Increase gives 0', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(<Controlled min={0} max={100} initial={50} onValueChange={onValueChange} />);
+    await user.clear(spin());
+    await user.type(spin(), '-5');
+    expect(dec()).toBeDisabled();
+    expect(inc()).toBeEnabled();
+    await user.click(inc());
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith(0);
+  });
+
+  it('committed text 150 (not accepted): Increase disabled, Decrease gives 100 and the text shows it', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(<Controlled min={0} max={100} initial={50} onValueChange={onValueChange} />);
+    await user.clear(spin());
+    await user.type(spin(), '150');
+    await user.tab();
+    expect(spin()).toHaveValue('150');
+    expect(inc()).toBeDisabled();
+    expect(dec()).toBeEnabled();
+    await user.click(dec());
+    expect(onValueChange.mock.calls).toEqual([[undefined], [100]]);
+    expect(spin()).toHaveValue('100');
+  });
+
+  it('committed text -5 (not accepted): Decrease disabled, ArrowUp gives 0', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(<Controlled min={0} max={100} initial={50} onValueChange={onValueChange} />);
+    await user.clear(spin());
+    await user.type(spin(), '-5{Enter}');
+    expect(dec()).toBeDisabled();
+    await user.keyboard('{ArrowUp}');
+    expect(onValueChange.mock.calls).toEqual([[undefined], [0]]);
+  });
+
+  it('a text not a number (draft or committed) steps from the committed value or, when there is none, from the start', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(<Controlled min={0} max={100} initial={100} onValueChange={onValueChange} />);
+    await user.clear(spin());
+    await user.type(spin(), 'abc');
+    // Draft not a number: the committed 100 is the base.
+    expect(inc()).toBeDisabled();
+    await user.keyboard('{Enter}');
+    // Committed and not accepted: the value is undefined, the next step starts from min.
+    expect(inc()).toBeEnabled();
+    expect(dec()).toBeEnabled();
+    await user.click(inc());
+    expect(onValueChange.mock.calls).toEqual([[undefined], [0]]);
+  });
+
+  it('a draft that is not a number over a kept 150 still steps from 150', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(<Controlled min={0} max={100} initial={50} onValueChange={onValueChange} />);
+    await user.clear(spin());
+    await user.type(spin(), '150{Enter}');
+    await user.type(spin(), 'x');
+    expect(spin()).toHaveValue('150x');
+    expect(inc()).toBeDisabled();
+    await user.keyboard('{ArrowDown}');
+    expect(onValueChange).toHaveBeenLastCalledWith(100);
+  });
+
+  it('an emptied draft enables both steppers; the first step sets min', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(<Controlled min={0} max={100} initial={100} onValueChange={onValueChange} />);
+    await user.clear(spin());
+    expect(inc()).toBeEnabled();
+    expect(dec()).toBeEnabled();
+    await user.click(inc());
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith(0);
+  });
+
+  it('the disabled state follows each keystroke and the focus never leaves the input', async () => {
+    const user = userEvent.setup();
+    render(<Controlled min={0} max={100} initial={50} />);
+    await user.clear(spin());
+    const states: string[] = [];
+    const record = () => states.push(`${(spin() as HTMLInputElement).value}:${inc().disabled ? 'off' : 'on'}`);
+    for (const key of ['1', '0', '0']) {
+      await user.keyboard(key);
+      record();
+      expect(spin()).toHaveFocus();
+    }
+    await user.keyboard('{Backspace}');
+    record();
+    expect(states).toEqual(['1:on', '10:on', '100:off', '10:on']);
+    expect(spin()).toHaveFocus();
+  });
+});
+
 describe('NumberInput: forced / locked block every channel', () => {
   it.each(['forced', 'locked'] as const)('%s: typing, paste, keys and steppers change nothing', async (state) => {
     const user = userEvent.setup();
@@ -621,6 +1013,22 @@ describe('NumberInput: native form', () => {
     await user.tab();
     expect(new FormData(form).get('qty')).toBe('12.5');
     expect([...new FormData(form).keys()]).toEqual(['qty']);
+  });
+
+  it.each(['150', 'abc'])('a kept text that is not accepted ("%s") submits an empty value, never the previous one (#1078)', async (text) => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <form>
+        <NumberInput aria-label="Quantity" name="qty" defaultValue={10} min={0} max={100} locale="en-US" />
+      </form>,
+    );
+    const form = container.querySelector('form')!;
+    expect(new FormData(form).get('qty')).toBe('10');
+    await user.clear(spin());
+    await user.type(spin(), text);
+    await user.tab();
+    expect(spin()).toHaveValue(text);
+    expect(new FormData(form).get('qty')).toBe('');
   });
 
   it('no name, no hidden input', () => {
