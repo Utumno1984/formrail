@@ -27,6 +27,7 @@ import {
   normalizeStep,
   normalizeValue,
   stepFrom,
+  type ParseResult,
 } from './number-parse';
 import { FOCUS_RING_INSET, FOCUS_RING_INVALID } from '../internal/focus-ring';
 
@@ -189,10 +190,11 @@ const warn = (message: string) => {
  *   `defaultValue` without calling `onValueChange`.
  * - With a `name`, a committed text that was not accepted blocks the submit of a native form, which would
  *   otherwise send an empty value in silence: the browser moves the focus to the field and shows
- *   `labels.unparsable` or `labels.outOfRange`. Not when the field is `disabled` or read-only, nor in a
- *   form with `noValidate` (the way out of one that shows its own errors). A message set with
- *   `setCustomValidity` through the `ref` is never replaced. Typed text not committed yet does not block:
- *   a submit from code while the user types sends the last committed value.
+ *   `labels.unparsable` or `labels.outOfRange`, until the user types an acceptable text. Not when the
+ *   field is `disabled` or read-only, nor in a form with `noValidate` (the way out of one that shows its
+ *   own errors). A message set with `setCustomValidity` through the `ref` is never replaced. Typed text
+ *   not committed yet does not block: a submit from code while the user types sends the last committed
+ *   value.
  */
 export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberInputProps>(function NumberInput(props, ref) {
   const {
@@ -254,11 +256,19 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
     }
   }, [controlled, valueProp]);
 
-  // The visible text is not what the hidden input sends (an empty value): the browser's validation is told (#1084).
+  const reasonOf = (parsed: ParseResult): NumberInputInvalidReason | null => {
+    if (parsed.kind === 'invalid') return 'unparsable';
+    // In range = what the limits leave unchanged (with `min > max`, only `min`, as for the steps).
+    return parsed.kind === 'number' && clamp(parsed.value, min, max) !== parsed.value ? 'out-of-range' : null;
+  };
+
+  // The visible text is not what the hidden input sends (an empty value): the browser's validation is told (#1084). From
+  // the commit that refused a text until the user types an acceptable one, as a native field does: Firefox closes its
+  // message only for a valid text, and while it is open it lies over the button the user needs.
   let message = '';
-  if (kept !== null && name && !blocked) {
+  if (kept !== null && name && !blocked && (draft === null || reasonOf(numberLocale.parse(draft)))) {
     const limit = (n: number | undefined) => (n === undefined ? n : numberLocale.format(n));
-    if (numberLocale.parse(kept).kind === 'number' && (min ?? max) !== undefined) {
+    if (numberLocale.parse(draft ?? kept).kind === 'number' && (min ?? max) !== undefined) {
       // With `min > max` only `min` is accepted.
       const top = min !== undefined && max !== undefined && min > max ? min : max;
       message = (labels.outOfRange ?? DEFAULT_LABELS.outOfRange)(limit(min), limit(top));
@@ -316,10 +326,7 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
     if (blocked) return;
     const typed = draft;
     const parsed = numberLocale.parse(typed);
-    let reason: NumberInputInvalidReason | null = null;
-    if (parsed.kind === 'invalid') reason = 'unparsable';
-    // In range = what the limits leave unchanged (with `min > max`, only `min`, as for the steps).
-    else if (parsed.kind === 'number' && clamp(parsed.value, min, max) !== parsed.value) reason = 'out-of-range';
+    const reason = reasonOf(parsed);
     if (reason) {
       setKept(typed);
       emit(undefined);

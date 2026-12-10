@@ -16,6 +16,12 @@ Migration (breaking): the clamp of a typed value on commit is replaced by `onInv
 in silence. Show the message from `onInvalidInput` (for example a `Field` `error`), and treat `undefined` as a value
 the form cannot save, as for an emptied field.
 
+In a native form, a NumberInput with a `name` (its own or the Field's) now blocks the submit while it shows a text that
+was not accepted, also when it is not required: its hidden input would send an empty value. The browser moves the focus
+to the field and says why, with the new optional labels `unparsable` ("Enter a number.") and `outOfRange` ("Enter a
+number from 0 to 100."). A form that shows its own errors opts out with `noValidate`; a message set with
+`setCustomValidity` through the `ref` is kept.
+
 `useObjectPageForm` returns `resetCount`, a number that starts from `0` and grows by one at a `reset` (with or
 without a new baseline), never on an edit, a save or a validation. `reset` takes a new optional second argument:
 `reset(newBaseline, { keepResetCount: true })` leaves the number as it is, for data that arrives while the user is
