@@ -13,7 +13,9 @@ If you size the input yourself with `className`, `style` or your own CSS, check 
 1. `height: 100%` (`h-full`) or `flex: 1` on the input no longer fills a flex row or a grid cell taller than the field.
    Give it an explicit height.
 2. `width: auto` (`w-auto`, also from an app rule such as `input { width: auto }`) now gives the input its own intrinsic
-   width. Before, the field stayed at full width. Remove it, or use `w-full`.
+   width. Before, the field stayed at full width. Remove the `w-auto` class, or replace it with `w-full`. For an app rule,
+   remove it, narrow its selector, or set `style={{ width: '100%' }}` on the input: `w-full` does not win over a rule
+   outside every cascade layer.
 3. With the library stylesheet imported last, a width from an earlier cascade layer, or a responsive class such as
    `md:w-64`, no longer wins. Import `@formrail/core/styles.css` first, as the README says (your layers then win), or use
    an inline style.
