@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectFocusFillVisible } from './helpers/focus-fill';
 import { expectFocusRingVisible, expectNoHorizontalOverflow, expectSingleScroller } from './helpers/geometry';
 import { expectPlayToPass } from './helpers/story';
 
@@ -219,8 +220,8 @@ for (const width of [320, 375, 768, 1280]) {
 
     test('a control in every slot shows its focus ring, unclipped', async ({ page }) => {
       await open(page, 'all-slots');
+      await expectFocusFillVisible(page.getByRole('link', { name: 'Home' }));
       for (const target of [
-        page.getByRole('link', { name: 'Home' }),
         page.getByRole('button', { name: 'Create' }),
         page.getByTestId('filters'),
         page.getByRole('link', { name: 'Body link' }),

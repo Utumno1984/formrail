@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectFocusRingVisible, expectNoHorizontalOverflow, expectSingleScroller } from './helpers/geometry';
+import { expectFocusRingInside, expectNoHorizontalOverflow, expectSingleScroller } from './helpers/geometry';
 import { gotoStory } from './helpers/story';
 
 // #525 (part 2): the sales-order equivalent of the geometry, virtual keyboard and reduced-motion tests of
@@ -51,7 +51,9 @@ test.describe('Showcase/Record editing, orders: visual states (geometry)', () =>
         // The table scrolls sideways INSIDE its own scroller on narrow screens (by design): what must hold is
         // that the page itself does not.
         expect(await page.evaluate(() => document.scrollingElement!.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
-        await expectFocusRingVisible(page.getByRole('link').first());
+        // The line is the cell's.
+        const link = page.getByRole('link').first();
+        await expectFocusRingInside(link, { owner: link.locator('xpath=ancestor::td') });
       });
 
       test('the confirmation Dialog fits the viewport', async ({ page }) => {

@@ -179,7 +179,7 @@ test.describe('Object Page whose document scrolls (no height on the parent), vir
     await expect(page.getByRole('region', { name: 'Save actions' })).toBeVisible();
     // The story's frame without its height: the page grows with its content.
     await page.locator(SCROLLER).evaluate((el) => {
-      (el.parentElement!.parentElement as HTMLElement).style.height = 'auto';
+      (el.parentElement!.parentElement!.parentElement as HTMLElement).style.height = 'auto';
     });
   });
 
@@ -249,11 +249,11 @@ test.describe('Object Page whose document scrolls (no height on the parent), vir
     await page.locator(SCROLLER).evaluate((scroller) => {
       const hidden = [scroller.querySelector(':scope > div'), scroller.querySelector('#general'), scroller.querySelector('#location')];
       for (const el of hidden) (el as HTMLElement).style.display = 'none';
-      const root = scroller.parentElement as HTMLElement;
+      const root = scroller.parentElement!.parentElement as HTMLElement;
       (root.parentElement as HTMLElement).style.paddingTop = `${window.innerHeight - 20 - root.getBoundingClientRect().bottom}px`;
     });
     const layout = await page.locator(SCROLLER).evaluate((scroller) => ({
-      rootBottom: (scroller.parentElement as HTMLElement).getBoundingClientRect().bottom,
+      rootBottom: (scroller.parentElement!.parentElement as HTMLElement).getBoundingClientRect().bottom,
       documentScrolls: document.documentElement.scrollHeight > window.innerHeight,
     }));
     expect(Math.abs(layout.rootBottom - (viewport.height - 20))).toBeLessThanOrEqual(1);

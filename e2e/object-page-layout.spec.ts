@@ -41,7 +41,7 @@ test.describe('Floorplans/Object Page/Layout', () => {
   test('the root fills a 600px parent and exactly one element scrolls, header included', async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 600 });
     await gotoStory(page, STORY('overview'));
-    const root = page.locator(`${SCROLLER}`).locator('..');
+    const root = page.locator(`${SCROLLER}`).locator('xpath=../..');
     expect((await root.boundingBox())?.height).toBe(600);
     await expectSingleScroller(page.locator('#storybook-root'));
     const scroller = page.locator(SCROLLER);
