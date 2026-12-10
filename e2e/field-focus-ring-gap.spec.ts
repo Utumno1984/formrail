@@ -59,16 +59,21 @@ for (const [vp, size] of VIEWPORTS) {
       });
     }
 
+    // Select and Combobox draw the line inside their box too (#1034): the whole message offset, 8px, as the Input.
     test('Select: the ring keeps >=4px from the reason text', async ({ page }) => {
       await expectPlayToPass(page, 'forms-select--forced');
       const trigger = page.locator('button[role="combobox"]').first();
-      expect(await bottomGap(page, trigger, page.locator('[id$="-reason"]').first())).toBeGreaterThanOrEqual(4);
+      const gap = await bottomGap(page, trigger, page.locator('[id$="-reason"]').first());
+      expect(gap).toBeGreaterThanOrEqual(4);
+      expect(gap).toBeCloseTo(8, 0);
     });
 
     test('Combobox: the ring keeps >=4px from the reason text', async ({ page }) => {
       await expectPlayToPass(page, 'forms-combobox--forced');
       const input = page.getByRole('combobox').first();
-      expect(await bottomGap(page, input, page.locator('[id$="-reason"]').first())).toBeGreaterThanOrEqual(4);
+      const gap = await bottomGap(page, input, page.locator('[id$="-reason"]').first());
+      expect(gap).toBeGreaterThanOrEqual(4);
+      expect(gap).toBeCloseTo(8, 0);
     });
   });
 }
@@ -87,13 +92,18 @@ test.describe('Field focus ring vs label (#138)', () => {
     await gotoStory(page, 'forms-select--manual');
     const trigger = page.locator('button[role="combobox"]').first();
     const label = page.locator(`label[for="${await trigger.getAttribute('id')}"]`);
-    expect(await ringGap(page, trigger, label)).toBeGreaterThanOrEqual(4);
+    const gap = await ringGap(page, trigger, label);
+    expect(gap).toBeGreaterThanOrEqual(4);
+    // The whole label margin, 8px (#1034; it was 4px with the ring outside), as the Input.
+    expect(gap).toBeCloseTo(8, 0);
   });
 
   test('Combobox: the ring keeps >=4px from the label', async ({ page }) => {
     await expectPlayToPass(page, 'forms-combobox--base');
     const input = page.getByRole('combobox').first();
     const label = page.locator(`label[for="${await input.getAttribute('id')}"]`);
-    expect(await ringGap(page, input, label)).toBeGreaterThanOrEqual(4);
+    const gap = await ringGap(page, input, label);
+    expect(gap).toBeGreaterThanOrEqual(4);
+    expect(gap).toBeCloseTo(8, 0);
   });
 });

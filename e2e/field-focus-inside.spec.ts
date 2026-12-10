@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { colourOf } from './helpers/colour';
+import { keyboardFocus, LINE, ringOf, setArgs, systemColour } from './helpers/field-focus';
 import { expectFocusRingInside, expectNoHorizontalOverflow, FOCUS_RING_CLEARANCE } from './helpers/geometry';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
@@ -11,21 +12,8 @@ const FIELDS = [
   ['Input', 'forms-input--focus-state', 'textbox'],
   ['Textarea', 'forms-textarea--focus-state', 'textbox'],
 ] as const;
-const LINE = { style: 'solid', width: '2px', offset: '-2px' };
 
 const field = (page: Page, role: 'textbox' | 'spinbutton') => page.locator('#storybook-root').getByRole(role);
-const ringOf = (el: Locator) =>
-  el.evaluate((node) => {
-    const s = getComputedStyle(node);
-    return { style: s.outlineStyle, width: s.outlineWidth, offset: s.outlineOffset };
-  });
-
-/** Keyboard modality first (so `:focus-visible` matches), then the focus on the element. */
-async function keyboardFocus(page: Page, target: Locator): Promise<void> {
-  await page.keyboard.press('Shift');
-  await target.focus();
-  expect(await target.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
-}
 
 test.describe('Text fields: the focus line is the border', () => {
   test('text fields: the border becomes the focus line', async ({ page }) => {
@@ -170,17 +158,6 @@ test.describe('Text fields: the focus line is the border', () => {
 
 // @engines: Chromium's forced-colors emulation forces every outline to Highlight on its own, so Firefox and WebKit are
 // the engines that prove the rules are there (see e2e/focus-ring.spec.ts).
-/** A system colour as the engine computes it on a line (`Highlight`, `CanvasText`). */
-const systemColour = (page: Page, name: string) =>
-  page.evaluate((colour) => {
-    const probe = document.createElement('span');
-    probe.style.outline = `2px solid ${colour}`;
-    document.body.append(probe);
-    const value = getComputedStyle(probe).outlineColor;
-    probe.remove();
-    return value;
-  }, name);
-
 test('forced colours: Highlight, also when invalid @engines', async ({ page }) => {
   await page.emulateMedia({ forcedColors: 'active' });
   const system = (name: string) => systemColour(page, name);
@@ -370,13 +347,3 @@ test('NumberInput forced colours: Highlight, also when invalid @engines', async 
     expect(await input.evaluate((el) => getComputedStyle(el).outlineColor), `${args}`).toBe(highlight);
   }
 });
-
-/** Updates the args of the current story the way the Controls panel does (no remount). */
-const setArgs = (page: Page, updatedArgs: Record<string, unknown>) =>
-  page.evaluate((args) => {
-    const w = window as unknown as {
-      __STORYBOOK_ADDONS_CHANNEL__: { emit: (e: string, p: unknown) => void };
-      __STORYBOOK_PREVIEW__: { currentRender: { id: string } };
-    };
-    w.__STORYBOOK_ADDONS_CHANNEL__.emit('updateStoryArgs', { storyId: w.__STORYBOOK_PREVIEW__.currentRender.id, updatedArgs: args });
-  }, updatedArgs);
