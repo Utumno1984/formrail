@@ -19,7 +19,10 @@ the form cannot save, as for an emptied field.
 `useObjectPageForm` returns `resetCount`, a number that starts from `0` and grows by one at a `reset` (with or
 without a new baseline), never on an edit, a save or a validation. `reset` takes a new optional second argument:
 `reset(newBaseline, { keepResetCount: true })` leaves the number as it is, for data that arrives while the user is
-working. Pass `resetCount` as the `key` of a `NumberInput` or a
-`DatePicker` whose saved value can be empty (`key={form.resetCount}`): discarding the form, or hydrating it to an
+working. With `reset` passed directly as a callback that receives a second argument (a mutation's
+`onSuccess: form.reset`), the code may stop compiling: write `onSuccess: (saved) => form.reset(saved)`. A wrapper that
+takes the baseline only (`reset: (b) => form.reset(b)`) drops the option, so each of its calls counts.
+
+Pass `resetCount` as the `key` of a `NumberInput` or a `DatePicker` whose saved value can be empty (`key={form.resetCount}`): discarding the form, or hydrating it to an
 empty value, then drops a text that was not accepted, which the field could not see otherwise (its value is empty
 before and after).
