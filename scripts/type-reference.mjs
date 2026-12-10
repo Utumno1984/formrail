@@ -313,7 +313,7 @@ export function presentDefault(raw, shape, { siblings = [] } = {}) {
   if (/^'.*'$/.test(value)) return shape.string ? value : undefined;
   if (/^-?\d+(?:\.\d+)?$/.test(value)) return shape.number ? value : undefined;
   if (/^(?:true|false|null|undefined|yes|no)$/.test(value)) return undefined;
-  const expression = siblings.includes(value) || (/^[A-Za-z_$[{(]/.test(value) && /[.([{]/.test(value)) || value.includes('${');
+  const expression = siblings.includes(value) || (/^[A-Za-z_$[{(]/.test(value) && /(?:\.[A-Za-z_$]|[([{])/.test(value)) || value.includes('${');
   if (expression) return value;
   return shape.string ? `'${value.replace(/'/g, "\\'")}'` : undefined;
 }
