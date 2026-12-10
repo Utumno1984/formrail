@@ -31,7 +31,7 @@ const meta: Meta<DemoArgs> = {
     checked: { control: 'boolean' },
     onCheckedChange: { control: false },
     // Set by the demo (`inlineLabel` is the children; the stories use `checked`).
-    ...withoutControls('defaultChecked', 'children'),
+    ...withoutControls('defaultChecked', 'children', 'className'),
     // forced = value decided by a business rule; locked = not editable. Neither changes on click or Space.
     fieldState: storyControl({
       control: 'radio',
@@ -377,6 +377,37 @@ export const Rtl: Story = {
       <Field label="Alerts">
         <Controlled initial={true} inlineLabel="Push alerts" onCheckedChange={onCheckedChange} />
       </Field>
+    </div>
+  ),
+};
+
+const LONG = 'Send me a weekly digest with every invoice that changed status, grouped by supplier';
+
+/**
+ * Margin utilities of `className` (here `mx-4 my-2`) go around the whole control, off and on, with and without an inline
+ * label: track, thumb and text stay together, and a long label still wraps in a narrow column.
+ */
+export const Margin: StoryObj<{ className?: string; onCheckedChange: (checked: boolean) => void }> = {
+  args: { className: 'mx-4 my-2' },
+  parameters: NO_CONTROLS,
+  render: ({ className, onCheckedChange }) => (
+    <div style={column}>
+      {[false, true].flatMap((on) =>
+        [undefined, 'Email me'].map((label) => (
+          <div key={`${on}-${label}`} data-testid={`${on ? 'on' : 'off'}-${label ? 'labelled' : 'bare'}`} style={{ display: 'flex', alignItems: 'start' }}>
+            <span>Before</span>
+            <Switch defaultChecked={on} className={className} onCheckedChange={onCheckedChange} aria-label={label ? undefined : 'Email me'}>
+              {label}
+            </Switch>
+            <span>After</span>
+          </div>
+        )),
+      )}
+      <div data-testid="narrow" style={{ width: 160 }}>
+        <Switch className={className} onCheckedChange={onCheckedChange}>
+          {LONG}
+        </Switch>
+      </div>
     </div>
   ),
 };
