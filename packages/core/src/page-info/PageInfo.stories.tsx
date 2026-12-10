@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { addons } from 'storybook/preview-api';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
@@ -30,16 +29,15 @@ type DemoValues = 'loaded' | 'loading' | 'grown' | 'long';
  */
 type DemoLabelContent = 'text' | 'strong' | 'div' | 'div-strong' | 'p' | 'span-div';
 
-function demoLabel(text: string, content: DemoLabelContent): ReactNode {
+function DemoLabel({ text, content }: { text: string; content: Exclude<DemoLabelContent, 'text'> }) {
   const [first, ...rest] = text.split(' ');
   // The first word as plain text, the others in a `strong`; a single word is all in it.
   const mixed = rest.length > 0 ? <>{first} <strong>{rest.join(' ')}</strong></> : <strong>{first}</strong>;
-  if (content === 'strong') return mixed;
   if (content === 'div') return <div>{text}</div>;
   if (content === 'div-strong') return <div>{mixed}</div>;
   if (content === 'p') return <p>{text}</p>;
   if (content === 'span-div') return <span><div>{text}</div></span>;
-  return text;
+  return mixed;
 }
 
 // Neutral figures of a list page; the numbers are formatted in `locale`, the amount is a string formatted by the app.
@@ -88,7 +86,7 @@ function demoItems(
   return FIGURES.slice(0, count).map((figure, i) => {
     const value = values === 'loading' ? null : values === 'grown' ? (GROWN[figure.id] ?? figure.value) : figure.value;
     const texts = { ...figure, value, ...longFigures[figure.id] };
-    const item = { ...texts, label: demoLabel(texts.label, labelContent) };
+    const item = { ...texts, label: labelContent === 'text' ? texts.label : <DemoLabel text={texts.label} content={labelContent} /> };
     return withIcons ? { ...item, icon: ICONS[i % ICONS.length] } : item;
   });
 }

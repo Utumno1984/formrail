@@ -11,10 +11,10 @@ const CARDS = 'data-pageinfo--cards';
 
 /** The block contents of a label (story arg `labelContent`), each with the same content without the block element. */
 const BLOCKS = [
-  { content: 'div', selector: 'div', inline: 'text' },
-  { content: 'div-strong', selector: 'div:has(> strong)', inline: 'strong' },
-  { content: 'p', selector: 'p', inline: 'text' },
-  { content: 'span-div', selector: 'span > div', inline: 'text' },
+  { content: 'div', element: 'li > span > div', inline: 'text' },
+  { content: 'div-strong', element: 'li > span > div > strong', inline: 'strong' },
+  { content: 'p', element: 'li > span > p', inline: 'text' },
+  { content: 'span-div', element: 'li > span > span > div', inline: 'text' },
 ] as const;
 
 interface Rect {
@@ -82,10 +82,29 @@ async function readRow(page: Page): Promise<Item[]> {
   }, LABEL);
 }
 
-async function openRow(page: Page, dir: 'ltr' | 'rtl', args: string): Promise<Item[]> {
-  await gotoStory(page, FLAT, `values:long;itemCount:8;${args}`);
+/** Opens the long fixture; the label contents are then changed in the running story (`setLabels`), with no reload. */
+async function openRow(page: Page, dir: 'ltr' | 'rtl', withIcons: boolean): Promise<void> {
+  await gotoStory(page, FLAT, `values:long;itemCount:8;withIcons:!${withIcons}`);
   await expect(page.getByTestId('page-info').locator('li')).toHaveCount(8);
-  await page.getByTestId('page-info').evaluate((el, d) => el.setAttribute('dir', d), dir);
+  await page.getByTestId('page-info').evaluate((el, d) => {
+    el.setAttribute('dir', d);
+    // The status sentence twice: a value wider than the row at 1280px too, so one that moves under its label.
+    const status = el.querySelectorAll('[data-rop-page-info-value]')[6]!;
+    status.textContent = `${status.textContent} ${status.textContent}`;
+  }, dir);
+}
+
+/** Every label renders `content`: waits for `element`, the one only that content has, in all eight. */
+async function setLabels(page: Page, content: string, element: string): Promise<Item[]> {
+  await page.evaluate(
+    ([id, labelContent]) =>
+      (window as unknown as { __STORYBOOK_ADDONS_CHANNEL__: { emit: (e: string, p: unknown) => void } }).__STORYBOOK_ADDONS_CHANNEL__.emit(
+        'updateStoryArgs',
+        { storyId: id, updatedArgs: { labelContent } },
+      ),
+    [FLAT, content] as const,
+  );
+  await expect(page.getByTestId('page-info').locator(element)).toHaveCount(8);
   return readRow(page);
 }
 
@@ -98,12 +117,10 @@ test.describe('PageInfo: flat, a label that renders a block element reads as one
       for (const withIcons of [true, false]) {
         test(`${dir} at ${width}px, ${withIcons ? 'with' : 'without'} icons: the row of a label with a block element is the row of the same label without it @engines`, async ({ page }) => {
           await page.setViewportSize({ width, height: 900 });
-          const row = (content: string) => openRow(page, dir, `withIcons:!${withIcons};labelContent:${content}`);
-          const inline = { text: await row('text'), strong: await row('strong') };
-          for (const { content, selector, inline: same } of BLOCKS) {
-            const items = await row(content);
-            // Not vacuous: every label does render the block element.
-            await expect(page.getByTestId('page-info').locator(`li ${selector}`)).toHaveCount(8);
+          await openRow(page, dir, withIcons);
+          const inline = { text: await readRow(page), strong: await setLabels(page, 'strong', 'li > span > strong') };
+          for (const { content, element, inline: same } of BLOCKS) {
+            const items = await setLabels(page, content, element);
             expect(rounded(items), content).toEqual(rounded(inline[same]));
             let beside = 0;
             let under = 0;
