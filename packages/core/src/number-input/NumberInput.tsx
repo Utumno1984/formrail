@@ -130,7 +130,7 @@ const SIZE_CLASS: Record<NumberInputSize, string> = {
 const ROOT = 'flex h-fit min-w-0 max-w-full';
 // Never shorter than a 24px stepper and its 3px above and below, which makes the row, and so the input, as tall (#1076):
 // only a root font size under 16px gets there (the smaller field, `sm`, is 32px tall at 16px).
-const STEPPERS_EDGE = 'relative min-h-[30px] w-0 shrink-0';
+const STEPPERS_EDGE = 'relative min-h-[30px] w-0';
 // 3px in from the top, bottom and end of the box (#1047): the focus line covers its outer 2px (the 1px border and
 // 1px inside it), and the steppers keep 1px of room from that line. Each is 24px wide and 30px (md) or 26px (sm) tall, and
 // never under 24px (WCAG 2.5.8), also where the host app sets a smaller root font size.

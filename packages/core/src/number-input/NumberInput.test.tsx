@@ -1135,7 +1135,7 @@ describe('NumberInput: the wheel, refs, classes and leaks', () => {
     // A width class replaces the default width (the container's), instead of losing to it or winning by source order.
     expect(spin().className.split(' ').filter((c) => c.startsWith('w-'))).toEqual(['w-64']);
     const edge = spin().nextElementSibling!;
-    expect(edge).toHaveClass('relative', 'w-0', 'shrink-0');
+    expect(edge).toHaveClass('relative', 'w-0');
     const group = edge.firstElementChild!;
     expect(group).toHaveClass('absolute', 'inset-y-[3px]', 'end-[3px]');
     expect(group).toContainElement(screen.getByRole('button', { name: 'Increase' }));

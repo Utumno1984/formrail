@@ -72,17 +72,29 @@ function expectInside(l: Layout, dir: Dir, at: string): void {
   expect(l.paddingEnd, `end padding, ${at}`).toBeGreaterThanOrEqual(decrease!.width + increase!.width + INSET);
 }
 
-/** Styles the input (inline, or through a class of the host page) and puts the component in a box of its own, 400px wide. */
+/**
+ * Styles the input (inline, or through a class of the host page) and puts the component in a box of its own, 400px
+ * wide. Called again, it starts over.
+ */
 async function arrange(page: Page, { input = {}, cell = {}, className }: Pick<Case, 'input' | 'cell' | 'className'>): Promise<void> {
-  await page.addStyleTag({ content: '.host-width { width: 16rem; }' });
   await spin(page).evaluate(
     (el, { input, cell, className }) => {
+      el.removeAttribute('style');
       Object.assign(el.style, input);
+      el.classList.remove('host-width');
       if (className) el.classList.add(className);
       const root = el.parentElement!;
-      const box = document.createElement('div');
-      root.replaceWith(box);
-      box.append(root);
+      let box = root.closest<HTMLElement>('[data-e2e-box]');
+      if (!box) {
+        const sheet = document.createElement('style');
+        sheet.textContent = '.host-width { width: 16rem; }';
+        document.head.append(sheet);
+        box = document.createElement('div');
+        box.dataset.e2eBox = '';
+        root.replaceWith(box);
+        box.append(root);
+      }
+      box.removeAttribute('style');
       Object.assign(box.style, { width: '400px', maxWidth: 'calc(100vw - 32px)', ...cell });
     },
     { input, cell, className },
@@ -110,11 +122,9 @@ const CASES: Case[] = [
   { name: 'a taller flex row', input: { width: '160px' }, cell: { display: 'flex', flexDirection: 'row', height: '100px' }, expected: 'narrower' },
 ];
 
-/** The measurement of every case, at the current viewport and direction. */
-async function measureCases(page: Page, dir: Dir, open: () => Promise<void>): Promise<void> {
+/** The measurement of every case on the open story, at the current viewport and direction. */
+async function measureCases(page: Page, dir: Dir): Promise<void> {
   for (const c of CASES) {
-    await open();
-    await setDir(page, dir);
     await arrange(page, c);
     const l = await layout(page);
     const at = `${c.name}, ${dir}`;
@@ -132,7 +142,9 @@ for (const viewport of VIEWPORTS) {
 
       for (const size of SIZES) {
         test(`an input with its own width keeps its steppers inside its border (${size})`, async ({ page }) => {
-          await measureCases(page, dir, () => expectPlayToPass(page, STORY, `size:${size}`));
+          await expectPlayToPass(page, STORY, `size:${size}`);
+          await setDir(page, dir);
+          await measureCases(page, dir);
         });
 
         test(`by default the input fills its container, its steppers inside its border (${size})`, async ({ page }) => {
@@ -210,15 +222,12 @@ test('in a min-content column the input keeps its intrinsic width', async ({ pag
 for (const dir of DIRS) {
   test(`the steppers follow the input, ${dir} @engines`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
-    const open = async () => {
-      await gotoStory(page, STORY);
-      await waitForPlayEnd(page);
-    };
-    await open();
+    await gotoStory(page, STORY);
+    await waitForPlayEnd(page);
     await setDir(page, dir);
     const l = await layout(page);
     expect(Math.abs(l.cell - l.width)).toBeLessThanOrEqual(0.5);
     expectInside(l, dir, 'default');
-    await measureCases(page, dir, open);
+    await measureCases(page, dir);
   });
 }
