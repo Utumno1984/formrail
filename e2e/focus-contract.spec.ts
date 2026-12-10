@@ -152,3 +152,29 @@ test('error state of a table: the line is on Retry alone, not around the table (
     for (const pseudo of [undefined, '::after'] as const) expect((await ringOf(box, pseudo)).style).toBe('none');
   }
 });
+
+test('AppShell: the line of the content is on its cell, not around the navigation', async ({ page }) => {
+  await gotoStory(page, 'floorplans-app-shell--playground');
+  const cell = await page.locator('main').evaluate((el) => [(el as HTMLElement).offsetWidth, (el as HTMLElement).offsetHeight]);
+  const line = await page.locator(':has(> main)').evaluate((el) => {
+    const { width, height } = getComputedStyle(el, '::after');
+    return [parseFloat(width), parseFloat(height)];
+  });
+  line.forEach((size, i) => expect(Math.abs(size - cell[i]!)).toBeLessThanOrEqual(1));
+});
+
+for (const [name, story, args, selector, sides] of [
+  ['page title', 'floorplans-object-page-footer--manual', undefined, 'h1[tabindex]', ['Left', 'Right', 'Top', 'Bottom']],
+  ['section title', 'floorplans-object-page-anchor-bar--playground', undefined, 'h2[tabindex]', ['Left', 'Right', 'Top', 'Bottom']],
+  ['truncated message', 'floorplans-object-page-footer--long-error-manual', 'messageTone:info', '[data-object-page-footer-message] [tabindex="0"]', ['Left', 'Right']],
+  ['error message', 'floorplans-object-page-footer--long-error-manual', undefined, '[data-object-page-footer-text]', ['Left', 'Right']],
+] as const) {
+  test(`Object Page, ${name}: 4px between the text and the line, and nothing moves`, async ({ page }) => {
+    await gotoStory(page, story, args);
+    const room = await page.locator(selector).first().evaluate((el, edges) => {
+      const css = getComputedStyle(el) as unknown as Record<string, string>;
+      return edges.map((edge) => `${css[`padding${edge}`]} ${css[`margin${edge}`]}`);
+    }, [...sides]);
+    expect(room).toEqual(sides.map(() => '4px -4px'));
+  });
+}
