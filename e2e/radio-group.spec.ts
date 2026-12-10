@@ -1,10 +1,12 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
-import { expectFocusRingVisible, expectNoHorizontalOverflow } from './helpers/geometry';
+import { expectFocusRingInside, expectNoHorizontalOverflow } from './helpers/geometry';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
 const STORY = (name: string) => `forms-radiogroup--${name}`;
 const radio = (page: Page, name: string): Locator => page.getByRole('radio', { name, exact: true });
+// The label of an inline-labelled control draws its focus line (#1035).
+const rowOf = (control: Locator): Locator => control.locator('xpath=ancestor::label');
 const group = (page: Page): Locator => page.getByRole('radiogroup');
 const calls = (page: Page) => page.getByTestId('calls');
 const checkedValue = (page: Page) =>
@@ -34,7 +36,7 @@ test.describe('mouse and keyboard (default)', () => {
     await gotoStory(page, STORY('manual'));
     await page.keyboard.press('Tab');
     await expect(radio(page, 'Free')).toBeFocused();
-    await expectFocusRingVisible(radio(page, 'Free'));
+    await expectFocusRingInside(radio(page, 'Free'), { owner: rowOf(radio(page, 'Free')) });
     await page.keyboard.press('ArrowDown');
     await expect(radio(page, 'Business')).toBeFocused();
     await expect(radio(page, 'Business')).toBeChecked();
@@ -70,7 +72,7 @@ for (const state of ['forced', 'locked'] as const) {
       await expect(radio(page, 'Free')).toBeFocused();
       await expect(group(page)).toHaveAttribute('aria-readonly', 'true');
       await expect(group(page)).toHaveAccessibleDescription(/Decided by the framework agreement/);
-      await expectFocusRingVisible(radio(page, 'Free'));
+      await expectFocusRingInside(radio(page, 'Free'), { owner: rowOf(radio(page, 'Free')) });
     });
 
     test('controlled: real arrows and Space change nothing', async ({ page }) => {

@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { expectFocusRingVisible, expectNoHorizontalOverflow } from './helpers/geometry';
+import { expectFocusRingInside, expectFocusRingVisible, expectNoHorizontalOverflow } from './helpers/geometry';
 import { expectPlayToPass } from './helpers/story';
 
 // The states of the form controls side by side (#223). The pictures are the visual regression of
@@ -322,7 +322,12 @@ test.describe('control states matrix: computed styles', () => {
     }
     for (const kind of KINDS) {
       if (kind === 'multi-select') continue;
-      for (const state of BLOCKED) await expectFocusRingVisible(box(page, kind, state));
+      // A Checkbox or Radio with an inline label: its label draws the line (#1035).
+      const labelled = /^(?:checkbox|radio)/.test(kind);
+      for (const state of BLOCKED) {
+        const target = box(page, kind, state);
+        await (labelled ? expectFocusRingInside(target, { owner: target.locator('xpath=ancestor::label') }) : expectFocusRingVisible(target));
+      }
     }
     // The MultiSelect's ring is drawn by its box while the text input inside has the keyboard focus.
     for (const state of BLOCKED) {

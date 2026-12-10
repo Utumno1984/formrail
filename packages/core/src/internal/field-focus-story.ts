@@ -1,6 +1,6 @@
 // Story-only (not exported by the package): the Controls and the play check shared by the FocusState stories of the
-// text fields (Input, Textarea, DatePicker, #1032; NumberInput, #1047) and of the selection fields (Select, Combobox,
-// MultiSelect, #1034).
+// text fields (Input, Textarea, DatePicker, #1032; NumberInput, #1047), of the selection fields (Select, Combobox,
+// MultiSelect, #1034) and of the choice controls (Checkbox, RadioGroup, #1035).
 import type { InputType } from 'storybook/internal/csf';
 import { expect, userEvent } from 'storybook/test';
 import { storyControl } from './story-docs';
@@ -50,4 +50,26 @@ export async function expectFocusLine(control: HTMLElement, invalid: boolean, ow
   const style = getComputedStyle(owner);
   await expect([style.outlineStyle, style.outlineWidth, style.outlineOffset]).toEqual(['solid', '2px', '-2px']);
   await expect(style.outlineColor).toBe(tokenColour(invalid ? '--color-rop-error' : '--color-rop-focus'));
+}
+
+export const CHOICE_FOCUS_ARGS = { label: 'Include archived records', checked: false, invalid: false };
+
+export const CHOICE_FOCUS_ARG_TYPES = {
+  label: storyControl({ control: 'text', description: 'The inline label; empty: an unlabelled control, with its line 2px outside the box.' }),
+  checked: storyControl({ control: 'boolean', description: 'Initial state (of the first item, in a group).' }),
+  invalid: storyControl({ control: 'boolean', description: 'The surrounding `Field` gets an `error`: the box turns red, the line keeps the focus colour.' }),
+} satisfies Record<string, InputType>;
+
+/**
+ * Tabs to a choice control and checks its line, in the focus colour: around box and text, inside the `label` element and
+ * not on the box, or, without an inline label, 2px outside the box.
+ */
+export async function tabToChoiceFocus(control: HTMLElement, label: string): Promise<void> {
+  const row = control.closest('label')!;
+  if (label) return tabToFocusLine(control, false, row);
+  await userEvent.tab();
+  await expect(control).toHaveFocus();
+  const { outlineStyle, outlineOffset, outlineColor } = getComputedStyle(control);
+  await expect([outlineStyle, outlineOffset, outlineColor]).toEqual(['solid', '2px', tokenColour('--color-rop-focus')]);
+  await expect(getComputedStyle(row).outlineStyle).toBe('none');
 }

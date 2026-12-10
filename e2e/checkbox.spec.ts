@@ -1,10 +1,12 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
-import { expectFocusRingVisible, expectNoHorizontalOverflow } from './helpers/geometry';
+import { expectFocusRingInside, expectNoHorizontalOverflow } from './helpers/geometry';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
 const STORY = (name: string) => `forms-checkbox--${name}`;
 const checkbox = (page: Page): Locator => page.getByRole('checkbox');
+// The label of an inline-labelled control draws its focus line (#1035).
+const rowOf = (control: Locator): Locator => control.locator('xpath=ancestor::label');
 
 test.describe('Forms/Checkbox: stories play', () => {
   for (const name of ['playground', 'select-all', 'async-hydration', 'uncontrolled-blocked-walkthrough']) {
@@ -37,7 +39,7 @@ test.describe('mouse and keyboard (default)', () => {
     const row = page.locator('label', { has: checkbox(page) });
     expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(24);
     await page.keyboard.press('Tab');
-    await expectFocusRingVisible(checkbox(page));
+    await expectFocusRingInside(checkbox(page), { owner: rowOf(checkbox(page)) });
   });
 
   test('a click on the keyboard-focused-box is not blocked: Space toggles repeatedly', async ({ page }) => {
@@ -73,7 +75,7 @@ for (const state of ['forced', 'locked'] as const) {
       await expect(box).toBeFocused();
       await expect(box).toHaveAttribute('aria-readonly', 'true');
       await expect(box).toHaveAccessibleDescription(/Decided by the framework agreement/);
-      await expectFocusRingVisible(box);
+      await expectFocusRingInside(box, { owner: rowOf(box) });
     });
 
     for (const initial of [true, false]) {

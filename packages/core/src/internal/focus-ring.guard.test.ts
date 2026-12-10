@@ -55,6 +55,7 @@ function scan(source: string, options: { ringModule?: boolean } = {}): Finding[]
 
 // File (relative to src) -> number of `outline-none` it may hold, and the element that draws the indicator instead.
 const OUTLINE_NONE_ALLOWLIST: Record<string, { count: number; reason: string }> = {
+  'internal/focus-ring.ts': { count: 1, reason: 'FOCUS_RING_LABELLED_BOX, the box of a labelled Checkbox or Radio: its label draws the ring through :has() (FOCUS_RING_LABEL)' },
   'internal/listbox-styles.ts': { count: 1, reason: 'listbox option: the active option is marked by its own highlighted background (aria-activedescendant), focus stays on the input' },
   'internal/multi-select-styles.ts': { count: 1, reason: 'MultiSelect inner input: the wrapper draws the ring through :has(input:focus-visible)' },
   'page-info/page-info-styles.ts': { count: 1, reason: 'PageInfo cards scroller: the root draws its line on its ::after (FOCUS_RING_INSET_OVER_CHILD), above the edge shades' },
@@ -124,7 +125,8 @@ describe('focus ring guard: the shipped sources', () => {
     const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_RING_(?!INVALID(?:_WITHIN)?\b)\w+/g)].length;
     expect(constants).toBeGreaterThan(5);
     expect(scan(ring.text).filter((x) => x.rule === 'literal-ring')).toHaveLength(constants);
-    expect(scan(ring.text, { ringModule: true })).toEqual([]);
+    // The one finding left is the entry of the rule (c) allowlist (FOCUS_RING_LABELLED_BOX).
+    expect(scan(ring.text, { ringModule: true })).toEqual([{ rule: 'outline-none', text: 'outline-style:none' }]);
   });
 
   it('(a) no literal outline: 2px solid outside internal/focus-ring.ts', () => {

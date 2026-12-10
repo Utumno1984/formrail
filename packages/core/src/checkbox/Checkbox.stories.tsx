@@ -6,6 +6,8 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Button } from '../button/Button';
 import { Field, type FieldStateProps } from '../field/Field';
 import type { FieldState } from '../field/FieldContext';
+import { Input } from '../input/Input';
+import { CHOICE_FOCUS_ARG_TYPES, CHOICE_FOCUS_ARGS, tabToChoiceFocus } from '../internal/field-focus-story';
 import { storyControl, withoutControls } from '../internal/story-docs';
 import { Checkbox, type CheckedState } from './Checkbox';
 
@@ -524,5 +526,35 @@ export const ControlledInForm: Story = {
     await userEvent.click(box(canvasElement));
     await expect(box(canvasElement)).not.toBeChecked();
     await expect(args.onCheckedChange).toHaveBeenLastCalledWith(false);
+  },
+};
+
+/**
+ * Keyboard focus (#1035): one line around box and inline label, inside the label; without a label, 2px outside the box.
+ * Nothing moves on focus, and an invalid control keeps the focus colour (its box is red). The play function tabs to the control,
+ * checks the line and toggles it with Space.
+ */
+export const FocusState: StoryObj<typeof CHOICE_FOCUS_ARGS & { onCheckedChange: (checked: boolean) => void }> = {
+  tags: ['visual', 'visual-focus', 'visual-forced-colors'],
+  args: { ...CHOICE_FOCUS_ARGS, onCheckedChange: fn() },
+  parameters: { controls: { include: ['label', 'checked', 'invalid', 'onCheckedChange'] } },
+  argTypes: CHOICE_FOCUS_ARG_TYPES,
+  render: ({ label, checked, invalid, onCheckedChange }) => (
+    <div style={fieldColumn}>
+      <Field label="Records" error={invalid ? 'Check this choice.' : undefined}>
+        <Checkbox key={String(checked)} defaultChecked={checked} data-visual-focus="" onCheckedChange={onCheckedChange}>
+          {label}
+        </Checkbox>
+      </Field>
+      <Field label="Notes">
+        <Input />
+      </Field>
+    </div>
+  ),
+  play: async ({ args, canvasElement }) => {
+    await tabToChoiceFocus(box(canvasElement), args.label);
+    await userEvent.keyboard(' ');
+    await expect(args.onCheckedChange).toHaveBeenCalledTimes(1);
+    await expect(args.onCheckedChange).toHaveBeenLastCalledWith(!args.checked);
   },
 };

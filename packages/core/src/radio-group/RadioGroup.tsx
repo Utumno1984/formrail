@@ -21,7 +21,7 @@ import { useFormResetSync } from '../internal/form-reset-sync';
 import { hasContent } from '../internal/react-nodes';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
-import { FOCUS_RING_OUTSET } from '../internal/focus-ring';
+import { FOCUS_RING_LABEL, FOCUS_RING_LABELLED_BOX, FOCUS_RING_OUTSET } from '../internal/focus-ring';
 
 export type RadioGroupOrientation = 'vertical' | 'horizontal';
 
@@ -96,6 +96,8 @@ const HORIZONTAL = 'flex-row flex-wrap gap-x-4 gap-y-1';
 const ROW =
   'group/row inline-flex max-w-full min-w-0 cursor-pointer items-start gap-1 ' +
   'has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[[data-rop-blocked]]:cursor-not-allowed';
+// With an inline label the row draws the focus line, and TEXT has 4px of padding for it, focused or not, as on Checkbox.
+const ROW_LABELLED = 'rounded-rop-md';
 // The cell is one 20px text line plus the label's 2px padding (24px): the radio is centred on the cap
 // height of the label's first line (`CapIconSlot`), whatever the font.
 const CELL = 'w-6 py-0.5 text-center';
@@ -104,22 +106,23 @@ const CELL = 'w-6 py-0.5 text-center';
 // read-only, error dot; forced / locked (`aria-readonly` on the group; NOT `data-rop-blocked`, which
 // a disabled Field sets too) = dashed border, read-only surface, neutral border and dot, never
 // primary; disabled = the default look at 0.5 opacity. Colours under `not-forced-colors:`.
-const RADIO = /* @__PURE__ */ (() =>
+// `focusClasses`: the focus constant, by the presence of an inline label.
+const radio = (focusClasses: string) =>
   'peer m-0 block h-3.5 w-3.5 cursor-pointer appearance-none rounded-full border border-rop-text-muted bg-rop-surface ' +
   'not-forced-colors:group-not-aria-invalid/rg:group-not-aria-readonly/rg:checked:border-rop-primary ' +
   'group-aria-readonly/rg:border-dashed not-forced-colors:group-aria-readonly/rg:bg-rop-readonly-surface ' +
   'disabled:cursor-not-allowed data-[rop-blocked]:cursor-not-allowed ' +
   'not-disabled:not-data-[rop-blocked]:group-rop-hover/row:bg-rop-surface-subtle not-disabled:not-data-[rop-blocked]:group-active/row:bg-rop-surface-pressed ' +
   'not-forced-colors:group-aria-invalid/rg:border-rop-error not-forced-colors:group-aria-invalid/rg:checked:border-rop-error ' +
-  FOCUS_RING_OUTSET + ' ' +
+  focusClasses + ' ' +
   'motion-safe:[transition-property:border-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] ' +
-  'forced-colors:border-[ButtonText] forced-colors:checked:border-[Highlight]')();
+  'forced-colors:border-[ButtonText] forced-colors:checked:border-[Highlight]';
 const DOT =
   'pointer-events-none absolute inset-0 m-auto hidden h-2 w-2 rounded-full bg-rop-primary peer-checked:block ' +
   'not-forced-colors:group-not-aria-readonly/rg:group-aria-invalid/rg:bg-rop-error not-forced-colors:group-aria-readonly/rg:bg-rop-readonly-indicator ' +
   'forced-colors:bg-[Highlight]';
-const TEXT = 'min-w-0 py-0.5 [overflow-wrap:anywhere]';
+const TEXT = 'min-w-0 py-0.5 pe-1 [overflow-wrap:anywhere]';
 const ARROWS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
 /**
@@ -242,7 +245,8 @@ export const RadioGroupItem = /* @__PURE__ */ forwardRef<HTMLInputElement, Radio
   const generatedId = useId();
   const inputId = id ?? generatedId;
 
-  const unnamed = !hasContent(children) && !rest['aria-label'] && !rest['aria-labelledby'];
+  const hasInline = hasContent(children);
+  const unnamed = !hasInline && !rest['aria-label'] && !rest['aria-labelledby'];
   useEffect(() => {
     if (process.env.NODE_ENV !== 'production' && unnamed) {
       console.error(`[formrail] <RadioGroupItem value="${value}"> has no accessible name: give it children, \`aria-label\` or \`aria-labelledby\`.`);
@@ -277,7 +281,7 @@ export const RadioGroupItem = /* @__PURE__ */ forwardRef<HTMLInputElement, Radio
     : { defaultChecked: group.defaultValue === value };
 
   return (
-    <label className={ROW} htmlFor={inputId}>
+    <label className={cn(ROW, hasInline && ROW_LABELLED, hasInline && FOCUS_RING_LABEL)} htmlFor={inputId}>
       <CapIconSlot className={CELL}>
         <input
           {...rest}
@@ -293,11 +297,11 @@ export const RadioGroupItem = /* @__PURE__ */ forwardRef<HTMLInputElement, Radio
           onClick={handleClick}
           onKeyDown={handleKeyDown}
           onChange={handleChange}
-          className={cn(RADIO, className)}
+          className={cn(radio(hasInline ? FOCUS_RING_LABELLED_BOX : FOCUS_RING_OUTSET), className)}
         />
         <span aria-hidden="true" className={DOT} />
       </CapIconSlot>
-      {hasContent(children) ? <span className={TEXT}>{children}</span> : null}
+      {hasInline ? <span className={TEXT}>{children}</span> : null}
     </label>
   );
 });

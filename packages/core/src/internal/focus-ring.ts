@@ -60,6 +60,23 @@ export const FOCUS_RING_INVALID_WITHIN =
   'data-[invalid]:has-[input:focus-visible]:[outline-color:var(--color-rop-error)] forced-colors:data-[invalid]:has-[input:focus-visible]:[outline-color:Highlight]';
 
 /**
+ * INSET for the label of a choice control (Checkbox, Radio, #1035), around the box and its inline text. The box
+ * is in the first child of the label: a link, a button or a text field inside the text draws its own line, not this one.
+ * The text keeps 4px of padding at its end as room for the line, focused or not, so nothing moves on focus.
+ */
+export const FOCUS_RING_LABEL =
+  'has-[>:first-child_input:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[>:first-child_input:focus-visible]:-outline-offset-2 ' +
+  'forced-colors:has-[>:first-child_input:focus-visible]:[outline-color:Highlight]';
+
+/**
+ * For the box of such a control, joined to LABEL on its label (`group/row`): the OUTSET line, which the label removes
+ * through `:has()` as it draws its own. A browser without `:has()` applies neither rule, so the box keeps its line.
+ */
+export const FOCUS_RING_LABELLED_BOX =
+  'focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 forced-colors:focus-visible:[outline-color:Highlight] ' +
+  'group-has-[:focus-visible]/row:focus-visible:[outline-style:none]';
+
+/**
  * INSET drawn by a box for its focusable direct child marked `data-rop-focus-child`, on the box's `::after`: the owner
  * makes that pseudo-element a positioned box over its own (the line then covers the box of the child) and painted
  * above the child's content and its later siblings, for a scroll region whose edge shades would cover a line of its
