@@ -311,7 +311,7 @@ export async function expectFocusContrastChange(target: Locator, { owner }: Focu
 }
 
 /** Decodes a PNG into RGBA bytes in the page (a canvas, no colour conversion): no image dependency in the tests. */
-async function decodePng(target: Locator, png: Buffer): Promise<{ width: number; height: number; data: Uint8Array }> {
+export async function decodePng(target: Locator, png: Buffer): Promise<{ width: number; height: number; data: Uint8Array }> {
   const decoded = await target.page().evaluate(async (base64) => {
     const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
     const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }), {

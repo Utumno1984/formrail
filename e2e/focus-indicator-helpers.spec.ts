@@ -1,5 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
-import { analyseFocusPixels, radiusPx } from './helpers/focus-contrast';
+import { expect, type Locator, test, type Page } from '@playwright/test';
+import { analyseFocusPixels, expectFocusContrastChange, radiusPx } from './helpers/focus-contrast';
+import { expectFocusFillVisible } from './helpers/focus-fill';
 import {
   analyseFocusLayout,
   analyseFocusRing,
@@ -1731,5 +1732,200 @@ test.describe('analyseFocusPixels (pure)', () => {
     expect(radiusPx('9999px', 100, 36)).toBe(18);
     expect(radiusPx('0px', 100, 36)).toBe(0);
     expect(radiusPx('', 100, 36)).toBe(0);
+  });
+});
+
+// Self-tests of `expectFocusFillVisible` (#1033): the link focus standard on links mounted in the canvas of a fixture
+// story, which loads the real tokens. Each bad fixture differs from the conforming one by one thing and fails with the
+// message of that check.
+const OUTLINE = 'outline: 2px solid transparent;';
+const COLOURS = 'background: var(--color-rop-focus); color: var(--color-rop-primary-contrast);';
+const FILL = `${COLOURS} ${OUTLINE}`;
+
+interface LinkFixture {
+  /** The declarations of the focused link. */
+  focus?: string;
+  /** The state that carries them. */
+  state?: string;
+  /** The link's own declarations, in every state. */
+  rest?: string;
+  /** The block around the link. */
+  around?: string;
+  /** More rules. */
+  css?: string;
+  /** What is inside the link. */
+  content?: string;
+}
+
+async function mountLink(page: Page, { focus = FILL, state = ':focus-visible', rest = '', around = '', css = '', content = 'Purchase orders' }: LinkFixture = {}) {
+  // One load per test: each fixture replaces the one before it.
+  if (!page.url().includes(story('focus-inside-healthy'))) await gotoStory(page, story('focus-inside-healthy'));
+  await page.evaluate(
+    (html) => {
+      document.querySelector('#storybook-root')!.innerHTML = html;
+    },
+    `<style>[data-testid='target'] { color: var(--color-rop-primary); border-radius: 2px; outline: none; ${rest} }
+      [data-testid='target']${state} { ${focus} } ${css}</style>
+      <div style="margin: 16px; padding: 16px; font: 14px/20px sans-serif; ${around}"><span><a data-testid="target" href="#there">${content}</a> opens the list</span></div>`,
+  );
+  return target(page);
+}
+
+test.describe('fill focus', () => {
+  const rejects = async (page: Page, fixture: LinkFixture, message: RegExp) =>
+    expect(expectFocusFillVisible(await mountLink(page, fixture))).rejects.toThrow(message);
+  const LINK = '<a data-testid="target"> "Purchase orders"';
+
+  test('fill focus: a conforming link passes @engines', async ({ page }) => {
+    const link = await mountLink(page);
+    const styles = () => page.evaluate(() => document.querySelectorAll('style').length);
+    const before = await styles();
+    await link.focus(); // the unfocused state is read with the focus elsewhere, even if the target had it
+    await expectFocusFillVisible(link);
+    await expect(link).toBeFocused();
+    expect(await styles(), 'the freeze of the motion is removed').toBe(before);
+    await expectFocusFillVisible(await mountLink(page, { around: 'background: var(--color-rop-surface-subtle)' }));
+    await expectFocusFillVisible(await mountLink(page, { focus: `${FILL} transition: background 5s;` }));
+  });
+
+  test('fill focus: a faint fill fails', async ({ page }) => {
+    const focus = (background: string) => `background: ${background}; color: #000; ${OUTLINE}`;
+    const faint = (on: string, off: string, ratio: string) =>
+      new RegExp(`the background of ${LINK} is rgb\\(${on}\\) on focus and rgb\\(${off}\\) without: ${ratio}:1, below 3:1`);
+    await rejects(page, { focus: focus('var(--color-rop-surface-subtle)') }, faint('245, 246, 247', '255, 255, 255', '1\\.08'));
+    await rejects(page, { focus: focus('#969696') }, faint('150, 150, 150', '255, 255, 255', '2\\.96'));
+    await expectFocusFillVisible(await mountLink(page, { focus: focus('#949494') }));
+    // The unfocused background is the one behind the link: of the link, else of the nearest opaque ancestor, with the
+    // translucent ones in between over it.
+    const around = 'background: var(--color-rop-surface-subtle)';
+    await rejects(page, { around, focus: focus('#ffffff') }, faint('255, 255, 255', '245, 246, 247', '1\\.08'));
+    await rejects(page, { around, rest: 'background: #000', focus: focus('#222222') }, faint('34, 34, 34', '0, 0, 0', '1\\.32'));
+    await rejects(page, { around: 'background: #ff0000', css: 'span { background: rgb(0 0 0 / 0.5); }', focus: focus('#808080') }, faint('128, 128, 128', '12[78], 0, 0', '2\\.7\\d'));
+  });
+
+  test('fill focus: a background image cannot be read, on the link or behind it', async ({ page }) => {
+    const gradient = 'background-image: linear-gradient(#ffffff, #f5f6f7);';
+    await rejects(page, { around: gradient }, /the background of <a .* cannot be read: an image hides the colour of <div> \(background-image linear-gradient/);
+    await rejects(page, { focus: `${FILL} ${gradient}` }, /cannot be read: an image hides the colour of <a> \(/);
+    await expectFocusFillVisible(await mountLink(page, { around: 'background: #fff;', css: `body { ${gradient} }` }));
+  });
+
+  test('fill focus: unreadable text fails', async ({ page }) => {
+    const unreadable = (tag: string, text: string, on: string, ratio: string) =>
+      new RegExp(`the text in the <${tag}> of ${LINK} is rgb\\(${text}\\) on rgb\\(${on}\\) on focus: ${ratio}:1, below 4\\.5:1`);
+    await rejects(page, { focus: `background: var(--color-rop-focus); ${OUTLINE}` }, unreadable('a', '10, 110, 209', '10, 110, 209', '1\\.00'));
+    await rejects(page, { focus: `background: #777777; color: #fff; ${OUTLINE}` }, unreadable('a', '255, 255, 255', '119, 119, 119', '4\\.48'));
+    await expectFocusFillVisible(await mountLink(page, { focus: `background: #767676; color: #fff; ${OUTLINE}` }));
+    // A nested text keeps its own colour, or its own background.
+    await rejects(page, { content: 'Purchase <b style="color: #000">orders</b>' }, unreadable('b', '0, 0, 0', '10, 110, 209', '4\\.\\d\\d'));
+    await rejects(page, { content: 'Purchase <b style="background: #eee">orders</b>' }, unreadable('b', '255, 255, 255', '238, 238, 238', '1\\.16'));
+    // Without a text, the colour an icon takes from the link.
+    const icon = '<svg width="16" height="16"><rect width="16" height="16" fill="currentColor" /></svg>';
+    await rejects(page, { content: icon, focus: `background: var(--color-rop-focus); ${OUTLINE}` }, /the text in the <a> of <a data-testid="target"> is .* 1\.00:1/);
+  });
+
+  test('fill focus: no transparent outline fails', async ({ page }) => {
+    const forced = (problem: string) => new RegExp(`${problem}: forced colours removes the fill, so ${LINK} needs a 2px transparent outline, added by the focus`);
+    await rejects(page, { focus: `${COLOURS} outline: none;` }, forced('no outline on focus'));
+    await rejects(page, { focus: `${COLOURS} outline: 2px none;` }, forced('no outline on focus'));
+    await rejects(page, { focus: `${COLOURS} outline: 1px solid transparent;` }, forced('the outline on focus is 1px wide'));
+    await rejects(page, { rest: OUTLINE }, forced('the outline is the same with and without focus'));
+    await expectFocusFillVisible(await mountLink(page, { focus: `${COLOURS} outline: 3px solid transparent;` }));
+  });
+
+  test('fill focus: a link that grows on focus fails', async ({ page }) => {
+    await rejects(page, { focus: `${FILL} padding: 0 4px;` }, new RegExp(`focusing moved ${LINK} by 8\\.0px`));
+    await rejects(page, { focus: `${FILL} border: 1px solid;` }, new RegExp(`focusing moved ${LINK} by 2\\.0px`));
+    await rejects(page, { css: '[data-testid="target"]:focus-visible::after { content: " (here)"; }' }, new RegExp(`focusing moved ${LINK} by`));
+  });
+
+  test('fill focus: a hover-only fill fails', async ({ page }) => {
+    const none = new RegExp(`the background of ${LINK} is rgb\\(255, 255, 255\\) on focus and rgb\\(255, 255, 255\\) without: 1\\.00:1`);
+    const css = `[data-testid='target']:focus-visible { ${OUTLINE} }`;
+    await rejects(page, { state: ':hover', focus: COLOURS, css }, none);
+    const link = await mountLink(page, { state: ':hover', focus: COLOURS, css });
+    await link.hover();
+    await expect(expectFocusFillVisible(link)).rejects.toThrow(/is rgb\(10, 110, 209\) on focus and rgb\(10, 110, 209\) without: 1\.00:1/);
+  });
+
+  test('fill focus: a :focus style passes, what a click shows is for the test of the component', async ({ page }) => {
+    const link = await mountLink(page, { state: ':focus' });
+    await link.click();
+    // The defect the helper does not look for: the mouse shows the keyboard's indicator.
+    await expect(link).toHaveCSS('background-color', 'rgb(10, 110, 209)');
+    await expectFocusFillVisible(link);
+    // The real standard, for comparison: the click shows nothing.
+    const conforming = await mountLink(page);
+    await conforming.click();
+    await expect(conforming).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  });
+
+  // @engines: Chromium's emulation paints every outline in Highlight on its own, so there the two fixtures without the
+  // rule opt out of it (`forced-color-adjust: none`), and the one that keeps it proves nothing; Firefox forces an
+  // outline to CanvasText and WebKit forces nothing: there the conforming fixture proves the colour is read.
+  test('fill focus: forced colours require a Highlight outline @engines', async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    const highlight = "@media (forced-colors: active) { [data-testid='target']:focus-visible { outline-color: Highlight; } }";
+    await expectFocusFillVisible(await mountLink(page, { css: highlight }));
+    await expectFocusFillVisible(await mountLink(page, { css: highlight, focus: OUTLINE })); // the fill is not looked at
+    const not = /with forced colours the outline of <a .* on focus is rgb\(\d+, \d+, \d+\), not the system colour Highlight rgb\(\d+, \d+, \d+\)/;
+    await rejects(page, { rest: 'forced-color-adjust: none;' }, not);
+    await rejects(page, { rest: 'forced-color-adjust: none;', focus: `${COLOURS} outline: 2px solid CanvasText;` }, not);
+    await rejects(page, { css: highlight, focus: `${COLOURS} outline: 1px solid;` }, /the outline on focus is 1px wide/);
+    await rejects(page, { css: highlight, rest: 'outline: 2px solid Highlight;' }, /the outline is the same with and without focus/);
+    await rejects(page, { css: highlight, focus: `${OUTLINE} padding: 0 4px;` }, /focusing moved <a .* by 8\.0px/);
+  });
+
+  // `box-decoration-break` decides how the lines end (each one rounded and padded, or cut straight), not whether they
+  // are filled: `slice` is also what a browser without the property draws.
+  for (const dir of ['ltr', 'rtl']) {
+    test(`fill focus: wrapped link, with and without clone, ${dir} @engines`, async ({ page }) => {
+      const content = 'Purchase orders awaiting approval';
+      const around = `width: 130px; direction: ${dir};`;
+      const lines = (link: Locator) => link.evaluate((el) => new Set(Array.from(el.getClientRects(), (r) => Math.round(r.top))).size);
+      for (const value of ['clone', 'slice']) {
+        const link = await mountLink(page, { content, around, rest: `padding: 0 2px; -webkit-box-decoration-break: ${value}; box-decoration-break: ${value};` });
+        expect(await lines(link)).toBe(2);
+        await expectFocusFillVisible(link);
+      }
+      // The second line covered by its own background, then cut by the block.
+      const covered = 'Purchase orders <span style="background: #fff; color: #000">awaiting approval</span>';
+      await rejects(page, { content: covered, around }, /line box 2 of 2 is not filled: \d+% of it shows the focused background rgb\(10, 110, 209\), at least 90% is needed .*, in <a data-testid="target">/);
+      await rejects(page, { content, around: `${around} padding: 0; height: 20px; overflow: clip;` }, /line box 2 of 2 is not filled: 0%/);
+    });
+  }
+
+  test('fill focus: what is drawn over the fill fails beyond a tenth of it', async ({ page }) => {
+    const cover = (css: string) => ({
+      rest: 'display: inline-block; position: relative; width: 200px;',
+      css: `[data-testid='target']::after { content: ''; position: absolute; background: #fff; left: 2px; ${css} }`,
+    });
+    await rejects(page, cover('top: 0; bottom: 0; width: 24px;'), /line box 1 of 1 is not filled: 88%/);
+    await expectFocusFillVisible(await mountLink(page, cover('top: 0; bottom: 0; width: 16px;')));
+    await rejects(page, { focus: `${FILL} opacity: 0.9;` }, /line box 1 of 1 is not filled: 0%/);
+  });
+
+  test('fill focus: a target without a box, outside the viewport or not focusable has its own message', async ({ page }) => {
+    await rejects(page, { rest: 'display: contents;' }, new RegExp(`${LINK} has no box \\(display: contents, or not rendered\\)`));
+    await rejects(page, { rest: 'position: fixed; left: -9999px;' }, new RegExp(`${LINK} lies outside the viewport \\(a line box at -9999\\.0, .*, the viewport 1280 x 720\\)`));
+    for (const side of ['left', 'right', 'top', 'bottom']) {
+      await rejects(page, { rest: `position: fixed; ${side}: -5px;` }, /lies outside the viewport \(a line box at/);
+      await expectFocusFillVisible(await mountLink(page, { rest: `position: fixed; ${side}: 0;` }));
+    }
+    const link = await mountLink(page);
+    await link.evaluate((el) => el.removeAttribute('href'));
+    await expect(expectFocusFillVisible(link)).rejects.toThrow('expectFocusFillVisible: the target is not :focus-visible after a keyboard focus');
+  });
+
+  test('fill focus: a link further down the page is brought into view', async ({ page }) => {
+    await expectFocusFillVisible(await mountLink(page, { around: 'margin-top: 3000px;' }));
+  });
+
+  // The pixel check of the rings accepts a filled box (its pixels go around it, each at 3:1) and rejects two line boxes,
+  // whose bounding box is not filled: the fill family uses only `expectFocusFillVisible`.
+  test('fill focus: pixel contrast helper on a filled link', async ({ page }) => {
+    await expectFocusContrastChange(await mountLink(page));
+    const wrapped = await mountLink(page, { content: 'Purchase orders awaiting approval', around: 'width: 130px;' });
+    await expect(expectFocusContrastChange(wrapped)).rejects.toThrow(/leave a side of the ring open/);
   });
 });

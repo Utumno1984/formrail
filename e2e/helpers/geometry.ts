@@ -271,7 +271,10 @@ export async function expectFocusRingVisible(target: Locator): Promise<void> {
 export const FOCUS_RING_TOLERANCE = 0.5;
 /** Least gap, in CSS px, between the ring's outer edge and anything around it that is not the owner. */
 export const FOCUS_RING_CLEARANCE = 1;
-/** Largest `allowOutset`: a line that starts at most 2px outside the box, only for a choice control without a label. */
+/**
+ * Largest `allowOutset`: a line that starts at most 2px outside the box, only for a choice control without a label or a
+ * Switch (also with its label as the owner: the line is drawn around the track, by a `::after`).
+ */
 export const FOCUS_RING_MAX_OUTSET = 2;
 /** Least gap around a ring drawn outside the box (`allowOutset`). */
 export const FOCUS_RING_OUTSET_CLEARANCE = 2;
@@ -395,7 +398,7 @@ export interface FocusRingInsideOptions {
    */
   owner?: Locator;
   /**
-   * Only for a choice control without a label: the line may start up to this many px outside the box (its
+   * Only for a choice control without a label or a Switch: the line may start up to this many px outside the box (its
    * `outline-offset`, at most `FOCUS_RING_MAX_OUTSET`: `allowOutset: 2` admits `FOCUS_RING_OUTSET`, a 2px line 2px
    * out), and the ring then keeps `FOCUS_RING_OUTSET_CLEARANCE` px from everything around it.
    */
@@ -571,7 +574,7 @@ export function analyseFocusRing(
   const outerOf = (side: FocusSide) => Math.max(...ring.filter((p) => p.side === side).map((p) => p.outer));
   const outside = Math.max(...FOCUS_SIDES.map(outerOf));
   if (allowOutset === undefined && outside > T) {
-    return `the ring lies ${outside.toFixed(1)}px outside the border box of the owner ${name} (outline-offset + outline-width must be <= 0; allowOutset is only for a choice control without a label)`;
+    return `the ring lies ${outside.toFixed(1)}px outside the border box of the owner ${name} (outline-offset + outline-width must be <= 0; allowOutset is only for a choice control without a label or a Switch)`;
   }
   if (allowOutset !== undefined) {
     for (const side of FOCUS_SIDES) {
@@ -770,7 +773,7 @@ export function focusRingSamples(unfocused: FocusSnapshot, focused: FocusSnapsho
  * looks at the points of the ring for something drawn over it or a clip. Self-contained: it runs in the browser
  * through `evaluate`.
  */
-function inspectFocusInPage(
+export function inspectFocusInPage(
   owner: Element,
   arg: { target: unknown; registry: unknown; obstacles: boolean; samples: FocusRingSample[] | null },
 ): { snapshot: FocusSnapshot | null; coverage: string | null } {
@@ -1447,7 +1450,7 @@ export async function focusAsKeyboardUser(target: Locator, helper: string): Prom
  *     never `dotted`/`dashed`) and `FOCUS_RING_MIN_WIDTH` (2px) wide on every side (a 1px line, or a box-shadow drawn on
  *     two or three sides only, fails). An owner or ancestor that is scaled, rotated or masked cannot be measured: fails;
  * (b) the ring lies inside the owner's border box (`outline-offset + outline-width <= 0`), unless `allowOutset`
- *     (only a choice control without a label: the line starts at most 2px out, then with 2px clearance);
+ *     (only a choice control without a label or a Switch: the line starts at most 2px out, then with 2px clearance);
  * (c) no contact: the ring's outer edge keeps at least 1px from every visible thing around it that is not the owner or
  *     inside it: controls, labels and replaced content by their box, other elements by their border lines and by a
  *     background that differs from the one around the owner, text line by line, the border lines of the ancestors
