@@ -16,6 +16,7 @@ import { useFieldControlProps } from '../field/useFieldControlProps';
 import { CapIconSlot } from '../internal/CapIconSlot';
 import { CONTROL_INVALID } from '../internal/field-control-styles';
 import { useFormResetSync } from '../internal/form-reset-sync';
+import { splitMarginClasses } from '../internal/margin-classes';
 import { hasContent } from '../internal/react-nodes';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
@@ -38,6 +39,14 @@ export interface SwitchProps
   onCheckedChange?: (checked: boolean) => void;
   /** Inline label, to the right of the switch (to the left in RTL). */
   children?: ReactNode;
+  /**
+   * Classes for the track (the native input), merged with its own: a conflicting class wins. Margin utilities go on
+   * the root instead, the `<label>` around track, thumb and inline label, so the margin is around the whole control.
+   * A margin set in another way (`style`, a class of your own) has no effect. A variant that reads the state of the
+   * input (`checked:`, `focus:`) reads the root instead, so it never matches and its negation always does. The size of the track is fixed, 40x24: classes for its size,
+   * padding or alignment are not supported.
+   */
+  className?: string;
 }
 
 // Full literals (Tailwind scan). The track is a native input (`appearance-none`). There is no
@@ -45,7 +54,8 @@ export interface SwitchProps
 // depends on `box-sizing` (#1073): the 40x24 target is a box with no border or padding (`BOX`) and the track fills it as a
 // flex item (`flex-1 self-stretch`: growth and stretch size the OUTER box, border included). The thumb is a
 // sibling shown through `peer-checked:` so it follows the real DOM state whether the Switch is controlled or not. The state is readable without colour:
-// the thumb sits at the start when off and at the end when on (mirrored in RTL).
+// the thumb sits at the start when off and at the end when on (mirrored in RTL). The consumer's margin classes go on the row
+// (`splitMarginClasses`); any other margin is cancelled on the track, which would leave its box and the thumb (#1082).
 const ROW =
   'group/row inline-flex max-w-full min-w-0 cursor-pointer items-start gap-2 font-rop-sans text-rop-body text-rop-text ' +
   'has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[[aria-readonly=true]]:cursor-not-allowed';
@@ -66,7 +76,7 @@ const CELL = 'w-10 py-0.5';
 // `not-forced-colors:`; the dashed border stays in forced colours.
 // `focusClasses`: the focus constant, by the presence of an inline label.
 const track = (focusClasses: string) =>
-  'peer m-0 block min-w-0 flex-1 self-stretch cursor-pointer appearance-none rounded-full border-2 border-rop-text-muted bg-rop-surface ' +
+  'peer m-0! block min-w-0 flex-1 self-stretch cursor-pointer appearance-none rounded-full border-2 border-rop-text-muted bg-rop-surface ' +
   'not-forced-colors:not-aria-readonly:not-aria-invalid:checked:border-rop-primary not-forced-colors:not-aria-readonly:not-aria-invalid:checked:bg-rop-primary ' +
   'not-forced-colors:not-aria-readonly:aria-invalid:checked:bg-rop-error ' +
   'aria-readonly:border-dashed not-forced-colors:aria-readonly:bg-rop-readonly-surface ' +
@@ -126,6 +136,7 @@ export const Switch = /* @__PURE__ */ forwardRef<HTMLInputElement, SwitchProps>(
   // A cancelled click or a form reset changes `checked` behind React's back: see `useFormResetSync`.
   const realign = useFormResetSync(input, { controlled, rerender });
 
+  const { margin, rest: trackClasses } = splitMarginClasses(className);
   const hasInline = hasContent(children);
   const labelledBy = [fieldProps['aria-labelledby'], hasInline ? inlineId : undefined].filter(Boolean).join(' ');
 
@@ -145,7 +156,7 @@ export const Switch = /* @__PURE__ */ forwardRef<HTMLInputElement, SwitchProps>(
   const stateProps = controlled ? { checked } : { defaultChecked };
 
   return (
-    <label className={cn(ROW, hasInline && ROW_LABELLED, hasInline && FOCUS_RING_LABEL_AFTER)} htmlFor={id}>
+    <label className={cn(ROW, hasInline && ROW_LABELLED, hasInline && FOCUS_RING_LABEL_AFTER, margin)} htmlFor={id}>
       <CapIconSlot className={CELL}>
         <span className={BOX}>
           <input
@@ -165,7 +176,7 @@ export const Switch = /* @__PURE__ */ forwardRef<HTMLInputElement, SwitchProps>(
             data-rop-name={fieldProps['data-rop-name']}
             onClick={handleClick}
             onChange={handleChange}
-            className={cn(track(hasInline ? FOCUS_RING_LABELLED_BOX : FOCUS_RING_OUTSET), CONTROL_INVALID, className)}
+            className={cn(track(hasInline ? FOCUS_RING_LABELLED_BOX : FOCUS_RING_OUTSET), CONTROL_INVALID, trackClasses)}
           />
           <span aria-hidden="true" className={THUMB} />
         </span>

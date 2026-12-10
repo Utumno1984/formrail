@@ -1,5 +1,39 @@
 # @formrail/pro
 
+## 0.4.0
+
+### Patch Changes
+
+- cb091e8: The keyboard focus ring now has its own colour token, `--color-rop-focus` (blue-600 by default, not derived from `--color-rop-primary`), so it stays at least 3:1 on the surfaces and on the tinted selection fills whatever primary an app declares. **Visible change for themed apps:** with a custom primary, the ring no longer takes that colour; redeclare `--color-rop-focus` to retheme it (it wins everywhere, in core and Pro). Default-theme colour is unchanged. In forced-colors mode the ring is the system `Highlight` colour.
+- 94353a0: `useFormRebase` and `resetCount`, the new number of `useObjectPageForm`: applying an update from the server does not
+  change it, and neither does accepting the removal of a top-level field. A `NumberInput` or a `DatePicker` with
+  `key={form.resetCount}` stays mounted, so an update of another field leaves alone the focus, the text being typed and
+  a text that was not accepted. The hook passes `{ keepResetCount: true }` as the second argument of `reset`: a
+  `RebaseFormBinding` of your own can ignore it, unless it wraps `useObjectPageForm` (`reset: (b) => form.reset(b)`
+  drops it, and the update counts: pass it on). What happens to a text being typed, or not accepted, when the update
+  concerns its own field is on `useFormRebase`.
+- Updated dependencies [5a47dcd]
+- Updated dependencies [64f4d23]
+- Updated dependencies [0a83d8f]
+- Updated dependencies [cb091e8]
+- Updated dependencies [104459d]
+- Updated dependencies [8267c8c]
+- Updated dependencies [65f10f9]
+- Updated dependencies [1835ea4]
+- Updated dependencies [31cf2a5]
+- Updated dependencies [659c9d2]
+- Updated dependencies [370ed64]
+- Updated dependencies [9d06e44]
+- Updated dependencies [46d2d86]
+- Updated dependencies [655a4eb]
+- Updated dependencies [25069a1]
+- Updated dependencies [87589db]
+- Updated dependencies [74f984f]
+- Updated dependencies [9b86a69]
+- Updated dependencies [69696d6]
+- Updated dependencies [b7c0014]
+  - @formrail/core@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes
