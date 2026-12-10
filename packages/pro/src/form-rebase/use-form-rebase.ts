@@ -187,8 +187,8 @@ function reorderedAs(current: readonly unknown[], theirs: readonly unknown[], id
  *
  * A text that was not accepted stays also when the server value is empty too, since the control sees no change: a
  * discard (`form.reset()`) drops it. A message kept from `onInvalidInput` is the consumer's: show it only while
- * the value of the field is empty. `acceptTheirs` of a conflict on the whole form (`isEqual` decides its root) is a
- * discard of the draft, and adds one to `resetCount`.
+ * the value of the field is empty. `acceptTheirs` of a conflict on the whole record (its `path` is `''`: a record that
+ * is not a plain object) is a discard of the draft, and adds one to `resetCount`.
  *
  * **During a save** (`form.isSaving`): the rebase is queued (only the latest `incoming`),
  * `isPending` is `true`, and it is applied when the save settles, against the baseline the save
@@ -373,7 +373,7 @@ export function useFormRebase<Values extends object>(
       if (wholeValues) {
         if (f.isSaving) return;
         ownBaselineRef.current = { baseline: f.baseline };
-        f.reset(); // every field takes the server value: a discard of the whole draft, counted as one
+        f.reset(); // the whole draft goes: a discard, counted as one (no `KEEP_RESET_COUNT`)
       } else if (removesTopKey) {
         ownBaselineRef.current = { baseline: f.baseline };
         const merged = values as Values;
