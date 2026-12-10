@@ -56,10 +56,9 @@ const ROW =
   'group/row inline-flex max-w-full min-w-0 cursor-pointer items-start gap-1 font-rop-sans text-rop-body text-rop-text ' +
   'has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[[aria-readonly=true]]:cursor-not-allowed';
 // With an inline label the row draws the focus line, 2px inside its edge (FOCUS_RING_LABEL). The cell already keeps it 2px
-// from the box; the text gets the same on its side (4px of padding, taken back by the margin, so nothing moves).
-// `max-w-[calc(100%-0.25rem)]` (the padding) on a `box-content` row: a label as wide as the column stops at its edge instead of
-// overflowing by the 4px of padding (it has 4px less for its text). A border-box rule is not an option: the CSS guard rejects it (and Tailwind would read the class name even in a comment).
-const ROW_LABELLED = 'box-content max-w-[calc(100%-0.25rem)] rounded-rop-md pe-1 -me-1';
+// from the box; on the other side TEXT has 4px of padding, focused or not. The padding is on the text and not on the row,
+// so the row's `max-w-full` includes it: the line of a label as wide as its column ends at the column's edge.
+const ROW_LABELLED = 'rounded-rop-md';
 // The cell is one 20px text line plus the label's 2px padding (24px): the box is centred on the cap
 // height of the label's first line (`CapIconSlot`), whatever the font.
 const CELL = 'w-6 py-0.5 text-center';
@@ -93,7 +92,7 @@ const box = (focusClasses: string) =>
 const MARK =
   'pointer-events-none absolute inset-0 m-auto hidden h-3 w-3 text-rop-primary-contrast ' +
   'not-forced-colors:peer-aria-readonly:text-rop-readonly-indicator forced-colors:text-[HighlightText]';
-const TEXT = 'min-w-0 py-0.5 [overflow-wrap:anywhere]';
+const TEXT = 'min-w-0 py-0.5 pe-1 [overflow-wrap:anywhere]';
 
 /**
  * Checkbox: a styled native `<input type="checkbox">` with an optional inline label. Inside a

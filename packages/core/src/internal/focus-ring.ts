@@ -62,7 +62,7 @@ export const FOCUS_RING_INVALID_WITHIN =
 /**
  * INSET for the label of a choice control (Checkbox, Radio, #1035), around the box and its inline text. The box
  * is in the first child of the label: a link, a button or a text field inside the text draws its own line, not this one.
- * The label gives the line its room (padding) and takes it back (an equal negative margin), so nothing moves.
+ * The text keeps 4px of padding at its end as room for the line, focused or not, so nothing moves on focus.
  */
 export const FOCUS_RING_LABEL =
   'has-[>:first-child_input:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[>:first-child_input:focus-visible]:-outline-offset-2 ' +

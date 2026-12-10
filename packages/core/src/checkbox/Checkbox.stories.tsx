@@ -531,7 +531,7 @@ export const ControlledInForm: Story = {
 
 /**
  * Keyboard focus (#1035): one line around box and inline label, inside the label; without a label, 2px outside the box.
- * Nothing moves, and an invalid control keeps the focus colour (its box is red). The play function tabs to the control,
+ * Nothing moves on focus, and an invalid control keeps the focus colour (its box is red). The play function tabs to the control,
  * checks the line and toggles it with Space.
  */
 export const FocusState: StoryObj<typeof CHOICE_FOCUS_ARGS & { onCheckedChange: (checked: boolean) => void }> = {

@@ -640,9 +640,11 @@ it('focus constant by label presence: the line is on the label, or 2px outside a
   const [labelled, bare] = screen.getAllByRole('radio');
   const row = (el?: HTMLElement) => el!.closest('label')!;
   expect(labelled).toHaveClass(FOCUS_RING_LABELLED_BOX);
-  // With the room for the line and its compensation (the padding is never there alone).
-  expect(row(labelled)).toHaveClass(FOCUS_RING_LABEL, 'max-w-[calc(100%-0.25rem)]', 'pe-1', '-me-1');
+  // The room for the line is on the text, inside the width cap of the row, and no margin takes it back.
+  expect(row(labelled)).toHaveClass(FOCUS_RING_LABEL, 'max-w-full', 'rounded-rop-md');
+  expect(row(labelled).lastElementChild).toHaveClass('pe-1');
+  for (const c of ['pe-1', '-me-1']) expect(row(labelled), c).not.toHaveClass(c);
   expect(bare).toHaveClass(FOCUS_RING_OUTSET);
   for (const c of FOCUS_RING_LABELLED_BOX.split(' ').filter((part) => part.startsWith('group-has'))) expect(bare).not.toHaveClass(c);
-  for (const c of [...FOCUS_RING_LABEL.split(' '), 'max-w-[calc(100%-0.25rem)]', 'pe-1', '-me-1']) expect(row(bare), c).not.toHaveClass(c);
+  for (const c of [...FOCUS_RING_LABEL.split(' '), 'rounded-rop-md']) expect(row(bare), c).not.toHaveClass(c);
 });

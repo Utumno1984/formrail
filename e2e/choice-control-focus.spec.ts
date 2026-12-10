@@ -14,6 +14,10 @@ const CONTROLS = [
 ] as const;
 type Role = (typeof CONTROLS)[number][2];
 const OUTSET = { ...LINE, offset: '2px' };
+/** Containers that take their width from their content (`overflow: hidden`: what sticks out would be cut). */
+const CONTENT_SIZED = ['width: fit-content', 'display: inline-flex', 'display: table-cell', 'position: absolute', 'float: left', 'display: inline-grid'].map(
+  (css) => [css, `${css}; overflow: hidden; padding: 0`] as const,
+);
 const LONG = 'A long inline label that needs two or more lines in a narrow window';
 
 const root = (page: Page) => page.locator('#storybook-root');
@@ -98,11 +102,45 @@ for (const [name, story, role] of CONTROLS) {
         const before = await geometry(control);
         await keyboardFocus(page, control);
         expect(await geometry(control), label).toEqual(before);
-        // Nor does the room for the line move anything: the boxes and the text are where they are without it.
-        const room = (value: string) => root(page).locator('label:has(input)').evaluateAll((rows, v) => rows.forEach((row) => Object.assign((row as HTMLElement).style, { margin: v, padding: v })), value);
-        await room('0');
-        expect((await geometry(control)).still, label).toEqual(before.still);
-        await room('');
+      }
+    });
+
+    // The label has 4px of room for the line at the end of its text: a container that takes its width from the label is
+    // 4px wider, and the text must not pay for it (a negative margin that takes the room back made every label wrap).
+    test('a container as wide as its content', async ({ page }) => {
+      await expectPlayToPass(page, story);
+      for (const label of ['Yes', 'Include archived records']) {
+        await setArgs(page, { label });
+        await expect(root(page).getByText(label, { exact: true })).toBeVisible();
+        for (const [what, style] of CONTENT_SIZED) {
+          const at = `"${label}", ${what}`;
+          await root(page).evaluate((el, css) => {
+            el.querySelector('#host')?.remove();
+            const host = Object.assign(document.createElement('div'), { id: 'host' });
+            host.style.cssText = css;
+            host.append(el.querySelector('label:has(input)')!.cloneNode(true));
+            // A copy: it must not answer for the original (ids), nor join its radio group (name).
+            for (const node of host.querySelectorAll('*')) for (const a of ['id', 'for', 'name', 'aria-labelledby']) node.removeAttribute(a);
+            el.append(host);
+          }, style);
+          const host = root(page).locator('#host');
+          const measure = () =>
+            host.evaluate((el) => {
+              const row = el.querySelector('label')!;
+              const range = document.createRange();
+              range.selectNodeContents(row.lastElementChild!);
+              const end = Math.max(...[...range.getClientRects()].map((r) => r.right));
+              const { right, width, height } = row.getBoundingClientRect();
+              return { lines: range.getClientRects().length, width, height, room: right - end, overflow: el.scrollWidth - el.clientWidth, outside: right - el.getBoundingClientRect().right };
+            });
+          const rest = await measure();
+          expect(rest.lines, `${at}: one line of text`).toBe(1);
+          expect(rest.room, `${at}: the room of the line`).toBeCloseTo(4, 0);
+          expect(rest.overflow, `${at}: no overflow`).toBe(0);
+          expect(rest.outside, `${at}: the line is not cut`).toBeLessThanOrEqual(0.01);
+          await keyboardFocus(page, host.getByRole(role));
+          expect(await measure(), `${at}: focused`).toEqual(rest);
+        }
       }
     });
 
@@ -147,14 +185,20 @@ for (const [name, story, role] of CONTROLS) {
           Object.assign(host.style, { width: '288px', padding: '0', margin: '0', overflow: 'auto', boxSizing: 'content-box' });
         }, dir);
         const control = root(page).getByRole(role).first();
-        const { scroll, client, host, row } = await control.evaluate((input) => {
-          const el = document.querySelector<HTMLElement>('#storybook-root')!;
-          return { scroll: el.scrollWidth, client: el.clientWidth, host: el.getBoundingClientRect().toJSON(), row: input.closest('label')!.getBoundingClientRect().toJSON() };
-        });
-        expect(client).toBe(288);
-        expect(scroll, 'no horizontal scroll').toBe(client);
-        expect(row.right, 'the line ends inside the column').toBeLessThanOrEqual(host.right + 0.01);
-        expect(row.left, 'the line starts inside the column').toBeGreaterThanOrEqual(host.left - 0.01);
+        // As the column sizes it, then as a flex item that does not shrink: only its own width cap holds it there.
+        for (const style of ['', 'align-self: flex-start', 'flex: none; width: max-content']) {
+          const { scroll, client, host, row } = await control.evaluate((input, css) => {
+            const el = document.querySelector<HTMLElement>('#storybook-root')!;
+            const label = input.closest('label')!;
+            label.style.cssText = css;
+            return { scroll: el.scrollWidth, client: el.clientWidth, host: el.getBoundingClientRect().toJSON(), row: label.getBoundingClientRect().toJSON() };
+          }, style);
+          expect(client).toBe(288);
+          expect(scroll, `no horizontal scroll (${style})`).toBe(client);
+          expect(row.width, `the label fills the column (${style})`).toBeCloseTo(288, 0);
+          expect(row.right, `the line ends inside the column (${style})`).toBeLessThanOrEqual(host.right + 0.01);
+          expect(row.left, `the line starts inside the column (${style})`).toBeGreaterThanOrEqual(host.left - 0.01);
+        }
       });
     }
 
