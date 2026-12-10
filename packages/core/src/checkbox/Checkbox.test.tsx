@@ -458,8 +458,9 @@ it('focus constant by label presence: the line is on the label, or 2px outside a
   const [labelled, bare] = screen.getAllByRole('checkbox');
   const row = (el?: HTMLElement) => el!.closest('label')!;
   expect(labelled).toHaveClass(FOCUS_RING_LABELLED_BOX);
-  expect(row(labelled)).toHaveClass(FOCUS_RING_LABEL);
+  // With the room for the line and its compensation (the padding is never there alone).
+  expect(row(labelled)).toHaveClass(FOCUS_RING_LABEL, 'pe-1', '-me-1');
   expect(bare).toHaveClass(FOCUS_RING_OUTSET);
   for (const c of FOCUS_RING_LABELLED_BOX.split(' ').filter((part) => part.startsWith('group-has'))) expect(bare).not.toHaveClass(c);
-  for (const c of FOCUS_RING_LABEL.split(' ')) expect(row(bare), c).not.toHaveClass(c);
+  for (const c of [...FOCUS_RING_LABEL.split(' '), 'pe-1', '-me-1']) expect(row(bare), c).not.toHaveClass(c);
 });
