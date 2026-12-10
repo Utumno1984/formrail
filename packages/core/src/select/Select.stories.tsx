@@ -16,6 +16,7 @@ import {
 import { Field, type FieldStateProps } from '../field/Field';
 import { Sheet, SheetBody, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '../sheet/Sheet';
 import type { FieldState } from '../field/FieldContext';
+import { expectFocusLine, FIELD_FOCUS_ARG_TYPES, FIELD_FOCUS_ARGS, tabToFocusLine, type FieldFocusArgs } from '../internal/field-focus-story';
 import { repositionAfterMotion } from '../internal/settle-motion';
 import { storyControl, withoutControls } from '../internal/story-docs';
 import { Select, type SelectOption, type SelectSize } from './Select';
@@ -36,6 +37,12 @@ const MANY: SelectOption[] = Array.from({ length: 200 }, (_, i) => ({
   value: `c${i + 1}`,
   label: `Customer ${String(i + 1).padStart(3, '0')}`,
 }));
+
+const STATUSES: SelectOption[] = [
+  { value: 'draft', label: 'Draft' },
+  { value: 'review', label: 'In review' },
+  { value: 'approved', label: 'Approved' },
+];
 
 const LONG: SelectOption[] = [
   { value: 'a', label: 'Temporary association of enterprises between maintenance and logistics service providers of the North-East' },
@@ -427,6 +434,41 @@ export const Empty: Story = {
     await waitFor(() => expect(within(document.body).queryByRole('listbox')).toBeNull());
     await expect(trigger(canvasElement, 'Country')).toHaveTextContent(args.placeholder);
     await expect(trigger(canvasElement, 'Country')).toHaveFocus();
+  },
+};
+
+/**
+ * Keyboard focus: the border becomes a 2px line in the focus colour, inside the trigger, and in the error colour when
+ * the field is `invalid` (its 1px red border thickens); nothing around it moves. While the list is open the focus is on
+ * an option, so the trigger draws no line. The play function tabs to the trigger, checks the line, picks the next
+ * option from the keyboard (`onValueChange` reports it) and checks that the line is back.
+ */
+export const FocusState: StoryObj<FieldFocusArgs & { onValueChange: (value: string) => void }> = {
+  tags: ['visual', 'visual-focus'],
+  args: { ...FIELD_FOCUS_ARGS, label: 'Status', onValueChange: fn() },
+  parameters: { controls: { include: ['invalid', 'size', 'label', 'onValueChange'] } },
+  argTypes: FIELD_FOCUS_ARG_TYPES,
+  render: ({ invalid, size, label, onValueChange }) => (
+    <div style={fieldColumn}>
+      <Field label={label} help="Shown in the list." error={invalid ? 'Select another status.' : undefined}>
+        <Select size={size} options={STATUSES} defaultValue="draft" data-visual-focus="" onValueChange={onValueChange} />
+      </Field>
+    </div>
+  ),
+  play: async ({ args, canvasElement }) => {
+    const control = within(canvasElement).getByRole('combobox');
+    await tabToFocusLine(control, args.invalid);
+    await userEvent.keyboard('{Enter}');
+    const list = await listbox();
+    await waitFor(() => expect(within(list).getByRole('option', { name: 'Draft' })).toHaveFocus());
+    await expect(getComputedStyle(control).outlineStyle).toBe('none');
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => expect(within(list).getByRole('option', { name: 'In review' })).toHaveFocus());
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(control).toHaveFocus());
+    await expect(args.onValueChange).toHaveBeenCalledTimes(1);
+    await expect(args.onValueChange).toHaveBeenLastCalledWith('review');
+    await expectFocusLine(control, args.invalid);
   },
 };
 

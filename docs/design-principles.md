@@ -529,7 +529,7 @@ style after a tap, because media queries describe the primary input only (see th
 ### Already implemented in
 
 - [`packages/core/src/internal/focus-ring.ts`](../packages/core/src/internal/focus-ring.ts): `FOCUS_RING_INSET`,
-  `FOCUS_RING_INSET_ERROR`, `FOCUS_RING_INVALID` (the error colour of the line of an invalid text field), `FOCUS_RING_FILLED`, `FOCUS_RING_FILLED_XS`, `FOCUS_RING_CONTENT`, `FOCUS_RING_INSET_DEEP`, `FOCUS_RING_OUTSET` and `FOCUS_RING_OUTSET_WITHIN`, one
+  `FOCUS_RING_INSET_ERROR`, `FOCUS_RING_INVALID` (the error colour of the line of an invalid field), `FOCUS_RING_FILLED`, `FOCUS_RING_FILLED_XS`, `FOCUS_RING_CONTENT`, `FOCUS_RING_INSET_DEEP`, `FOCUS_RING_OUTSET`, `FOCUS_RING_INSET_WITHIN` and `FOCUS_RING_INVALID_WITHIN` (a box that draws the line of the input inside it), one
   full-literal constant per variant, each with `Highlight` in forced-colors; the `--color-rop-focus` token is in
   [`tokens.css`](../packages/core/src/styles/tokens.css). Guarded by
   [`focus-ring.guard.test.ts`](../packages/core/src/internal/focus-ring.guard.test.ts) and `scripts/pro-style-guard.mjs`.

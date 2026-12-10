@@ -15,6 +15,7 @@ import {
 } from '../dialog/Dialog';
 import { Field, type FieldStateProps } from '../field/Field';
 import type { FieldState } from '../field/FieldContext';
+import { expectFocusLine, FIELD_FOCUS_ARG_TYPES, FIELD_FOCUS_ARGS, tabToFocusLine, type FieldFocusArgs } from '../internal/field-focus-story';
 import { repositionAfterMotion } from '../internal/settle-motion';
 import { storyControl, withoutControls } from '../internal/story-docs';
 import { Sheet, SheetBody, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '../sheet/Sheet';
@@ -34,6 +35,12 @@ const COST_CENTERS: MultiSelectOption[] = [
   { value: 'rnd', label: 'Research and development' },
   { value: 'sal', label: 'Sales' },
 ];
+
+const TAGS: MultiSelectOption[] = ['Archived', 'Confirmed', 'Delivered', 'Draft', 'In progress', 'In review', 'On hold', 'Planned'].map(
+  (label) => ({ value: label, label }),
+);
+
+const FOCUS_TAGS = ['Confirmed', 'Delivered', 'In progress', 'In review', 'On hold'];
 
 const LONG_LABEL: MultiSelectOption = {
   value: 'long',
@@ -384,6 +391,36 @@ export const KeyboardSafe: Story = {
       <div style={{ height: '80vh' }} />
     </div>
   ),
+};
+
+/**
+ * Keyboard focus, with chips on several rows: the box draws one 2px line on its border, around the chips and the text
+ * input, in the focus colour or in the error colour when the field is `invalid` (its 1px red border thickens); the
+ * text input inside draws none, and nothing moves. The play function tabs to the field, checks the line of the box,
+ * then removes the last chip with Backspace: `onValueChange` reports it and the line stays.
+ */
+export const FocusState: StoryObj<FieldFocusArgs & { onValueChange: (values: string[]) => void }> = {
+  tags: ['visual', 'visual-focus'],
+  args: { ...FIELD_FOCUS_ARGS, label: 'Tags', onValueChange: fn() },
+  parameters: { controls: { include: ['invalid', 'size', 'label', 'onValueChange'] } },
+  argTypes: FIELD_FOCUS_ARG_TYPES,
+  render: ({ invalid, size, label, onValueChange }) => (
+    <div style={fieldColumn}>
+      <Field label={label} help="Shown in the list." error={invalid ? 'Remove a tag.' : undefined}>
+        <MultiSelect size={size} options={TAGS} defaultValue={FOCUS_TAGS} data-visual-focus="" onValueChange={onValueChange} />
+      </Field>
+    </div>
+  ),
+  play: async ({ args, canvasElement }) => {
+    const control = within(canvasElement).getByRole('combobox');
+    const box = canvasElement.querySelector<HTMLElement>('[data-rop-multi-select]')!;
+    await tabToFocusLine(control, args.invalid, box);
+    await userEvent.keyboard('{Backspace}');
+    await expect(args.onValueChange).toHaveBeenCalledTimes(1);
+    await expect(args.onValueChange).toHaveBeenLastCalledWith(FOCUS_TAGS.slice(0, -1));
+    await expect(control).toHaveFocus();
+    await expectFocusLine(control, args.invalid, box);
+  },
 };
 
 /** The list is above the dialog and takes the clicks; the first Escape closes only the list. */

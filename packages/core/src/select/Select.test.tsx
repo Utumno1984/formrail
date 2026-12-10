@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../dialog/Dialog';
 import { Field } from '../field/Field';
+import { FOCUS_RING_INSET, FOCUS_RING_INVALID } from '../internal/focus-ring';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '../sheet/Sheet';
 import { Select, type SelectOption } from './Select';
 
@@ -34,6 +35,21 @@ const COUNTRIES: SelectOption[] = [
 ];
 
 describe('Select', () => {
+  it('inset and invalid focus constants: the trigger draws the line on its border, a consumer class still comes last (#1034)', () => {
+    render(
+      <Field label="Country" error="Required.">
+        <Select options={COUNTRIES} />
+      </Field>,
+    );
+    render(<Select aria-label="Custom" options={COUNTRIES} className="focus-visible:-outline-offset-4" />);
+    const trigger = screen.getByRole('combobox', { name: 'Country' });
+    const offsets = (el: HTMLElement) => el.className.split(' ').filter((c) => c.includes('outline-offset'));
+    for (const part of [...FOCUS_RING_INSET.split(' '), ...FOCUS_RING_INVALID.split(' ')]) expect(trigger, part).toHaveClass(part);
+    expect(trigger).toHaveAttribute('aria-invalid', 'true');
+    expect(offsets(trigger)).toEqual(['focus-visible:-outline-offset-2']);
+    expect(offsets(screen.getByRole('combobox', { name: 'Custom' }))).toEqual(['focus-visible:-outline-offset-4']);
+  });
+
   it('is a combobox named by the Field label, described by the Field messages, with aria-expanded in sync', async () => {
     const user = userEvent.setup();
     render(

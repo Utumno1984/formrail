@@ -15,8 +15,10 @@ const expected: Record<string, string> = {
   FOCUS_RING_CONTENT: `focus-visible:[outline:2px_solid_currentColor] focus-visible:-outline-offset-2 ${HIGHLIGHT}`,
   FOCUS_RING_INSET_DEEP: `focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:-outline-offset-4 ${HIGHLIGHT}`,
   FOCUS_RING_OUTSET: `focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 ${HIGHLIGHT}`,
-  FOCUS_RING_OUTSET_WITHIN:
-    'has-[input:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[input:focus-visible]:outline-offset-2 forced-colors:has-[input:focus-visible]:[outline-color:Highlight]',
+  FOCUS_RING_INSET_WITHIN:
+    'has-[input:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[input:focus-visible]:-outline-offset-2 forced-colors:has-[input:focus-visible]:[outline-color:Highlight]',
+  FOCUS_RING_INVALID_WITHIN:
+    'data-[invalid]:has-[input:focus-visible]:[outline-color:var(--color-rop-error)] forced-colors:data-[invalid]:has-[input:focus-visible]:[outline-color:Highlight]',
   FOCUS_RING_INSET_OVER_CHILD:
     'has-[>[data-rop-focus-child]:focus-visible]:after:[outline:2px_solid_var(--color-rop-focus)] has-[>[data-rop-focus-child]:focus-visible]:after:-outline-offset-2 ' +
     'forced-colors:has-[>[data-rop-focus-child]:focus-visible]:after:[outline-color:Highlight]',
@@ -34,8 +36,8 @@ describe('focus ring constants', () => {
     expect((ring as Record<string, string>)[name]).toBe(value);
   });
 
-  // FOCUS_RING_INVALID is a colour joined to INSET, not a ring of its own: pinned in its own test below.
-  const rings = Object.entries(ring).filter(([name]) => name !== 'FOCUS_RING_INVALID');
+  // The INVALID constants are a colour joined to INSET, not a ring of their own: pinned in their own test below.
+  const rings = Object.entries(ring).filter(([name]) => !name.startsWith('FOCUS_RING_INVALID'));
 
   it.each(rings)('%s is outline only, gated on the focus state, with Highlight in forced-colors', (_name, value) => {
     expect(value).toMatch(new RegExp(String.raw`^${GATE}:\[outline:2px_solid_(?:var\(--color-rop-[a-z-]+\)|currentColor)\]`));
@@ -72,17 +74,17 @@ describe('focus ring constants', () => {
   });
 });
 
-describe('FOCUS_RING_INVALID: the error colour of the inset line', () => {
-  const parts = ring.FOCUS_RING_INVALID.split(' ');
+describe.each([
+  ['FOCUS_RING_INVALID', 'an aria-invalid control under :focus-visible', ring.FOCUS_RING_INVALID, 'aria-invalid:focus-visible'],
+  ['FOCUS_RING_INVALID_WITHIN', 'a data-invalid box over a :focus-visible input', ring.FOCUS_RING_INVALID_WITHIN, 'data-[invalid]:has-[input:focus-visible]'],
+])('%s: the error colour of the inset line', (_name, on, value, gate) => {
+  const parts = value.split(' ');
 
-  it('only sets the colour, on an aria-invalid control under :focus-visible, to the error token', () => {
-    expect(parts).toEqual([
-      'aria-invalid:focus-visible:[outline-color:var(--color-rop-error)]',
-      'forced-colors:aria-invalid:focus-visible:[outline-color:Highlight]',
-    ]);
+  it(`only sets the colour, on ${on}, to the error token`, () => {
+    expect(parts).toEqual([`${gate}:[outline-color:var(--color-rop-error)]`, `forced-colors:${gate}:[outline-color:Highlight]`]);
     expect(tokensCss).toContain('--color-rop-error:');
     // No width, style or offset: the geometry is INSET's, so the line does not move when the field turns valid.
-    expect(ring.FOCUS_RING_INVALID).not.toMatch(/\[outline:|outline-offset/);
+    expect(value).not.toMatch(/\[outline:|outline-offset/);
   });
 
   it('its forced-colors rule has the same selector as the error colour, so Highlight wins over it', () => {
