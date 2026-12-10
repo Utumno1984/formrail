@@ -1015,6 +1015,22 @@ describe('NumberInput: native form', () => {
     expect([...new FormData(form).keys()]).toEqual(['qty']);
   });
 
+  it.each(['150', 'abc'])('a kept text that is not accepted ("%s") submits an empty value, never the previous one (#1078)', async (text) => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <form>
+        <NumberInput aria-label="Quantity" name="qty" defaultValue={10} min={0} max={100} locale="en-US" />
+      </form>,
+    );
+    const form = container.querySelector('form')!;
+    expect(new FormData(form).get('qty')).toBe('10');
+    await user.clear(spin());
+    await user.type(spin(), text);
+    await user.tab();
+    expect(spin()).toHaveValue(text);
+    expect(new FormData(form).get('qty')).toBe('');
+  });
+
   it('no name, no hidden input', () => {
     const { container } = render(<NumberInput aria-label="Quantity" defaultValue={1} />);
     expect(container.querySelector('input[type="hidden"]')).toBeNull();

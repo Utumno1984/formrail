@@ -189,6 +189,88 @@ describe.each(FIELDS)('$control with key={form.resetCount}', ({ typed, input, Co
   });
 });
 
+// Mounting the field again is not a user gesture (dirty tracking): no callback, whatever the field held at that moment.
+describe('a field mounted again by key={form.resetCount} calls nothing', () => {
+  interface SpiedCase {
+    control: string;
+    texts: string[];
+    hydrated: string;
+    input: () => HTMLElement;
+    Control: (props: { form: UseObjectPageFormReturn<Line>; log: (call: string) => void }) => ReactElement;
+  }
+  const CASES: SpiedCase[] = [
+    {
+      control: 'NumberInput',
+      texts: ['42', '150', 'abc'],
+      hydrated: '5',
+      input: () => screen.getByRole('spinbutton', { name: 'Quantity' }),
+      Control: ({ form, log }) => (
+        <NumberInput
+          aria-label="Quantity"
+          max={100}
+          locale="en-US"
+          value={form.values.qty}
+          onValueChange={(qty) => {
+            log(`value:${String(qty)}`);
+            form.setValue('qty', qty);
+          }}
+          onInvalidInput={(text, reason) => log(`invalid:${text}:${reason}`)}
+        />
+      ),
+    },
+    {
+      control: 'DatePicker',
+      texts: ['03/15/2026', '13/45/2026', 'abc'],
+      hydrated: '01/02/2026',
+      input: () => screen.getByRole('textbox', { name: 'Due date' }),
+      Control: ({ form, log }) => (
+        <DatePicker
+          aria-label="Due date"
+          locale="en-US"
+          value={form.values.due}
+          onValueChange={(due) => {
+            log(`value:${String(due)}`);
+            form.setValue('due', due);
+          }}
+          onInvalidInput={(text, reason) => log(`invalid:${text}:${reason}`)}
+        />
+      ),
+    },
+  ];
+
+  describe.each(CASES)('$control', ({ texts, hydrated, input, Control }) => {
+    let form!: UseObjectPageFormReturn<Line>;
+    const calls: string[] = [];
+    function Page() {
+      form = useObjectPageForm<Line>({ baseline: EMPTY });
+      return <Control key={form.resetCount} form={form} log={(call) => calls.push(call)} />;
+    }
+    afterEach(() => void calls.splice(0));
+
+    it.each(texts)('focused, with "%s" typed and not committed: the typing goes, the form stays clean', async (text) => {
+      render(<Page />);
+      await userEvent.type(input(), text);
+      expect(calls).toEqual([]);
+      act(() => form.reset());
+      expect(input()).toHaveValue('');
+      await userEvent.click(input());
+      await userEvent.tab();
+      expect(calls).toEqual([]);
+      expect(form.isDirty).toBe(false);
+    });
+
+    it.each([false, true])('a saved value that arrives late, StrictMode %s: shown, nothing emitted, the form stays clean', async (strict) => {
+      render(strict ? <StrictMode><Page /></StrictMode> : <Page />);
+      act(() => form.reset({ qty: 5, due: '2026-01-02' }));
+      expect(input()).toHaveValue(hydrated);
+      await userEvent.click(input());
+      await userEvent.tab();
+      expect(calls).toEqual([]);
+      expect(form.isDirty).toBe(false);
+    });
+  });
+});
+
 /** The documented pattern: the message of `onInvalidInput` in the component that takes the key. */
 function QuantityField({ form }: { form: UseObjectPageFormReturn<Line> }) {
   const [message, setMessage] = useState<string | null>(null);
