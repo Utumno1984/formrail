@@ -29,7 +29,7 @@ import { useFormRebase as useBindingRebase } from '../engine';
  * An update of the same field, with the key or without it:
  * - a text being typed, and no edit of that field in the form: the server value becomes the form's (listed in
  *   `applied`). A `DatePicker` shows it, and the text goes. A `NumberInput` keeps the text: when the user leaves the
- *   field, the value of that text (the empty value, when it is not accepted) replaces the server's **with no conflict**;
+ *   field, the value of that text (empty, when it is not accepted) replaces the server's **with no conflict**;
  * - a text being typed, and an edit of that field in the form: the server value is merged with the edit (a conflict,
  *   unless the two are equal), and the text stays;
  * - a text that was not accepted, on a field saved empty: the form holds no edit, and the field shows the server value
@@ -41,13 +41,14 @@ import { useFormRebase as useBindingRebase } from '../engine';
  * server removed), the control sees no change. The text stays, with or without a conflict, also after `acceptTheirs`
  * and also on a form that is then clean. With the key, a discard (`form.reset()`) drops it.
  *
- * A message kept from `onInvalidInput` is the consumer's, and neither an update nor a discard clears it by itself. Keep
- * it in the component that takes the key, so that a discard drops it with the text, and clear it when the value is no
- * longer empty: `if (message !== null && value != null) setMessage(null)` in the render. To hide it there is not enough:
- * it would come back when the server empties the field. The cases without an update are on `onInvalidInput`.
+ * A message kept from `onInvalidInput` is the consumer's, and neither an update nor a discard clears it by itself.
+ * Keep it in the component that takes the key, so that a discard drops it with the text, and clear it when the value
+ * is no longer empty: `if (message !== null && value != null) setMessage(null)` in the render. To hide it there is
+ * not enough: it would come back when the server empties the field. The cases without an update are on
+ * `onInvalidInput`.
  *
- * `acceptTheirs` of a conflict on the whole record (its `path` is `''`: a record that is not a plain object) is a discard
- * of the draft, and adds one to `resetCount`; it is ignored while the form is saving.
+ * `acceptTheirs` of a conflict on the whole record (its `path` is `''`: a record that is not a plain object) is a
+ * discard of the draft, and adds one to `resetCount`; it is ignored while the form is saving.
  *
  * **During a save** (`form.isSaving`): the rebase is queued (only the latest `incoming`),
  * `isPending` is `true`, and it is applied when the save settles, against the baseline the save

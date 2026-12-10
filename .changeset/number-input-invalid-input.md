@@ -23,6 +23,6 @@ working. With `reset` passed directly as a callback that receives a second argum
 `onSuccess: form.reset`), the code may stop compiling: write `onSuccess: (saved) => form.reset(saved)`. A wrapper that
 takes the baseline only (`reset: (b) => form.reset(b)`) drops the option, so each of its calls counts.
 
-Pass `resetCount` as the `key` of a `NumberInput` or a `DatePicker` whose saved value can be empty (`key={form.resetCount}`): discarding the form, or hydrating it to an
-empty value, then drops a text that was not accepted, which the field could not see otherwise (its value is empty
-before and after).
+Pass `resetCount` as the `key` of a `NumberInput` or a `DatePicker` whose saved value can be empty
+(`key={form.resetCount}`): discarding the form, or hydrating it to an empty value, then drops a text that was not
+accepted, which the field could not see otherwise (its value is empty before and after).
