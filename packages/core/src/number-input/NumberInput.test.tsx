@@ -1129,6 +1129,32 @@ describe('NumberInput: the wheel, refs, classes and leaks', () => {
     expect(spin()).not.toHaveClass('py-[5px]');
   });
 
+  it('className and style stay on the input; the steppers hang from a zero-width box right after it, inside its end (#1076)', () => {
+    render(<NumberInput aria-label="Quantity" className="w-64" style={{ width: 256 }} />);
+    expect(spin()).toHaveStyle({ width: '256px' });
+    // A width class replaces the default width (the container's), instead of losing to it or winning by source order.
+    expect(spin().className.split(' ').filter((c) => c.startsWith('w-'))).toEqual(['w-64']);
+    const edge = spin().nextElementSibling!;
+    expect(edge).toHaveClass('relative', 'w-0', 'shrink-0');
+    const group = edge.firstElementChild!;
+    expect(group).toHaveClass('absolute', 'inset-y-[3px]', 'end-[3px]');
+    expect(group).toContainElement(screen.getByRole('button', { name: 'Increase' }));
+    // The box around them is the edge's, not the root's: in a wider container the two end apart.
+    expect(spin().parentElement).not.toHaveClass('relative');
+  });
+
+  it('by default the input is as wide as its container, whatever its className', () => {
+    render(<NumberInput aria-label="Quantity" className="text-end" />);
+    expect(spin()).toHaveClass('w-[var(--rop-fill-max-w,100%)]');
+  });
+
+  it.each(['sm', 'md'] as const)('%s: 24px steppers, a 30px row and a 60px end padding, in px so that no root font size shrinks them (#1076)', (size) => {
+    render(<NumberInput aria-label="Quantity" size={size} />);
+    for (const name of ['Increase', 'Decrease']) expect(screen.getByRole('button', { name })).toHaveClass('min-w-[24px]');
+    expect(spin().nextElementSibling).toHaveClass('min-h-[30px]');
+    expect(spin()).toHaveClass('pe-[max(3.75rem,60px)]');
+  });
+
   it('inset and invalid focus constants: the line is drawn on the border, red when invalid; a consumer className still wins (#1047)', () => {
     render(
       <Field label="Quantity" error="Too many.">
