@@ -442,3 +442,85 @@ test.describe('track and thumb geometry under a page box-sizing reset', () => {
     }
   }
 });
+
+// #1082: a margin class goes around the whole control. The classes are the consumer's, so the test brings their CSS.
+const MARGIN_CSS = '@layer rop.utilities { .m-2 { margin: 8px } .ms-4 { margin-inline-start: 16px } .mt-2 { margin-top: 8px } }';
+const MARGINS = [
+  { name: 'm-2', args: 'className:m-2', gaps: { start: 8, end: 8, top: 8, bottom: 8 } },
+  { name: 'ms-4 mt-2', args: 'className:ms-4 mt-2', gaps: { start: 16, end: 0, top: 8, bottom: 0 } },
+];
+const ROWS = ['off-bare', 'off-labelled', 'on-bare', 'on-labelled'];
+
+const openMargin = async (page: Page, args: string, dir: 'ltr' | 'rtl') => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); // no transition: the thumb is at rest when measured
+  await gotoStory(page, STORY('margin'), args);
+  await page.addStyleTag({ content: MARGIN_CSS });
+  await page.evaluate((d) => (document.documentElement.dir = d), dir);
+};
+
+/** Of one row of the Margin story: the room around the control, and its parts as [start, top, width, height] in its box. */
+const marginRow = (page: Page, row: string) =>
+  page.getByTestId(row).evaluate((el) => {
+    const rtl = getComputedStyle(el).direction === 'rtl';
+    const rect = (node: Element) => {
+      const { left, right, top, bottom, width, height } = node.getBoundingClientRect();
+      return { start: rtl ? -right : left, end: rtl ? -left : right, top, bottom, width, height };
+    };
+    const round = (n: number) => Math.round(n * 100) / 100 + 0; // `+ 0`: no negative zero
+    const [before, label, after] = Array.from(el.children, rect);
+    const own = rect(el);
+    const part = (node: Element | null) => {
+      if (!node) return null;
+      const r = rect(node);
+      return [r.start - label!.start, r.top - label!.top, r.width, r.height].map(round);
+    };
+    const input = el.querySelector('input')!;
+    return {
+      gaps: {
+        start: round(label!.start - before!.end),
+        end: round(after!.start - label!.end),
+        top: round(label!.top - own.top),
+        bottom: round(own.bottom - label!.bottom),
+      },
+      parts: { track: part(input), thumb: part(input.nextElementSibling), text: part(el.querySelector('label > :nth-child(2)')) },
+    };
+  });
+
+test.describe('margin classes (#1082)', () => {
+  for (const dir of ['ltr', 'rtl'] as const) {
+    for (const { name, args, gaps } of MARGINS) {
+      test(`${name}, ${dir}: the margin is around the control, whose parts stay where they are`, async ({ page }) => {
+        await openMargin(page, 'className:no-margin', dir);
+        const plain = [];
+        for (const row of ROWS) plain.push(await marginRow(page, row));
+        await openMargin(page, args, dir);
+        for (const [i, row] of ROWS.entries()) {
+          const { gaps: plainGaps, parts: plainParts } = plain[i]!;
+          const now = await marginRow(page, row);
+          expect(plainGaps, `${row}, without a margin`).toEqual({ start: 0, end: 0, top: 0, bottom: 0 });
+          expect(now.gaps, row).toEqual(gaps);
+          expect(now.parts, row).toEqual(plainParts);
+          const [start, top, width, height] = now.parts.track as [number, number, number, number];
+          expect([start, width, height], `${row}: track`).toEqual([0, 40, 24]);
+          expect(now.parts.thumb, `${row}: thumb, 4px inside the track`).toEqual([row.startsWith('on') ? 20 : 4, top + 4, 16, 16]);
+          expect(now.parts.text === null, row).toBe(row.endsWith('bare'));
+        }
+      });
+    }
+
+    test(`${dir}: with a margin a long label still wraps inside a narrow column`, async ({ page }) => {
+      await openMargin(page, 'className:m-2', dir);
+      const narrow = page.getByTestId('narrow');
+      await expectNoHorizontalOverflow(narrow);
+      const outer = (await narrow.boundingBox())!;
+      const label = (await narrow.locator('label').boundingBox())!;
+      expect([label.x - outer.x, label.width]).toEqual([8, outer.width - 16]);
+    });
+  }
+
+  test('the focus line is around track and label, or around the track alone', async ({ page }) => {
+    await openMargin(page, 'className:m-2', 'ltr');
+    await expectLabelFocusLine(page.getByTestId('on-labelled').getByRole('switch'));
+    await expectFocusRingInside(page.getByTestId('on-bare').getByRole('switch'), { allowOutset: 2 });
+  });
+});
