@@ -43,7 +43,7 @@ export interface SwitchProps
 // Full literals (Tailwind scan). The track is a native input (`appearance-none`). There is no
 // preflight, but a host page may ship a `box-sizing` reset (unlayered, or in a layer declared after ours), so no size here
 // depends on `box-sizing` (#1073): the 40x24 target is a box with no border or padding (`BOX`) and the track fills it as a
-// flex item (`flex-1 basis-0 self-stretch`: growth and stretch size the OUTER box, border included). The thumb is a
+// flex item (`flex-1 self-stretch`: growth and stretch size the OUTER box, border included). The thumb is a
 // sibling shown through `peer-checked:` so it follows the real DOM state whether the Switch is controlled or not. The state is readable without colour:
 // the thumb sits at the start when off and at the end when on (mirrored in RTL).
 const ROW =
@@ -58,7 +58,7 @@ const CELL = 'w-10 py-0.5';
 // primary (with an error the border is red); disabled = the default look at 0.5 opacity. Colours under
 // `not-forced-colors:`; the dashed border stays in forced colours.
 const TRACK = /* @__PURE__ */ (() =>
-  'peer m-0 block min-w-0 flex-1 basis-0 self-stretch cursor-pointer appearance-none rounded-full border-2 border-rop-text-muted bg-rop-surface ' +
+  'peer m-0 block min-w-0 flex-1 self-stretch cursor-pointer appearance-none rounded-full border-2 border-rop-text-muted bg-rop-surface ' +
   'not-forced-colors:not-aria-readonly:not-aria-invalid:checked:border-rop-primary not-forced-colors:not-aria-readonly:not-aria-invalid:checked:bg-rop-primary ' +
   'not-forced-colors:not-aria-readonly:aria-invalid:checked:bg-rop-error ' +
   'aria-readonly:border-dashed not-forced-colors:aria-readonly:bg-rop-readonly-surface ' +

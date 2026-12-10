@@ -409,6 +409,7 @@ test.describe('track and thumb geometry under a page box-sizing reset', () => {
     for (const dir of ['ltr', 'rtl'] as const) {
       for (const on of [false, true]) {
         test(`${setup}, ${dir}, ${on ? 'on' : 'off'}: track 40x24, thumb 16x16 with a 4px inset`, async ({ page }) => {
+          await page.emulateMedia({ reducedMotion: 'reduce' }); // no transition: the thumb is at rest when measured
           await gotoStory(page, STORY('manual'));
           if (css) await page.addStyleTag({ content: css });
           await page.evaluate((d) => (document.documentElement.dir = d), dir);
