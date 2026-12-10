@@ -7,8 +7,8 @@ import { Field, type FieldStateProps } from '../field/Field';
 import type { FieldState } from '../field/FieldContext';
 import { FIELD_FOCUS_ARG_TYPES, FIELD_FOCUS_ARGS, tabToFocusLine, type FieldFocusArgs } from '../internal/field-focus-story';
 import { storyControl, withoutControls } from '../internal/story-docs';
-import { NumberInput, type NumberInputSize } from './NumberInput';
-import { clamp, stepFrom } from './number-parse';
+import { NumberInput, type NumberInputInvalidReason, type NumberInputSize } from './NumberInput';
+import { stepFrom } from './number-parse';
 
 const STATES: FieldState[] = ['default', 'disabled', 'forced', 'locked'];
 const SIZES: NumberInputSize[] = ['sm', 'md'];
@@ -24,6 +24,7 @@ interface DemoArgs {
   invalid: boolean;
   required: boolean;
   onValueChange: (value: number | undefined) => void;
+  onInvalidInput: (text: string, reason: NumberInputInvalidReason) => void;
 }
 
 const meta: Meta<DemoArgs> = {
@@ -39,6 +40,7 @@ const meta: Meta<DemoArgs> = {
     locale: { control: 'select', options: LOCALES },
     size: { control: 'radio', options: SIZES },
     onValueChange: { control: false },
+    onInvalidInput: { control: false },
     // Set by the demo (a local controlled value, the default texts).
     ...withoutControls('value', 'defaultValue', 'labels'),
     // forced = value decided by a business rule; locked = not editable. No channel changes the value.
@@ -56,6 +58,7 @@ const meta: Meta<DemoArgs> = {
     invalid: false,
     required: false,
     onValueChange: fn(),
+    onInvalidInput: fn(),
   },
 };
 
@@ -92,33 +95,58 @@ export const Example: Story = {
   ...exampleStory('NumberInput.example.tsx'),
 };
 
-/**
- * "Quantity". Controls: the Field `fieldState`, `invalid` and `required`, `min`/`max`/`step`,
- * `locale` and `size`; `onValueChange` is in Actions. The play function presses ArrowUp three
- * times, clicks Increase (one call each, focus kept on the input), then types `150` and leaves the
- * field: the value is clamped to `max` and reported once.
- */
-export const Quantity: Story = {
-  tags: ['playground'],
-  render: ({ fieldState, invalid, required, ...args }) => (
+/** The demo's reading of a text `onInvalidInput` reported out of range: above `max` or below `min`. */
+const isAboveMax = (text: string, max: number) => Number(text.trim().replace(',', '.').replace('\u2212', '-')) > max;
+
+/** "Quantity" in a Field whose error comes from `onInvalidInput`, cleared by the next value. */
+function QuantityDemo({ fieldState, invalid, required, onInvalidInput, onValueChange, ...args }: DemoArgs) {
+  const [invalidMessage, setInvalidMessage] = useState<string | null>(null);
+  return (
     <div style={column}>
       <Field
         label="Quantity"
         help="Units on the invoice line."
         required={required}
-        error={invalid ? 'Exceeds the ordered quantity.' : undefined}
+        error={invalidMessage ?? (invalid ? 'Exceeds the ordered quantity.' : undefined)}
         {...stateProps(fieldState)}
       >
-        <Controlled {...args} initial={1} />
+        <Controlled
+          {...args}
+          initial={1}
+          onValueChange={(next) => {
+            setInvalidMessage(null);
+            onValueChange(next);
+          }}
+          onInvalidInput={(text, reason) => {
+            if (reason === 'unparsable') setInvalidMessage('Enter a number');
+            else setInvalidMessage(isAboveMax(text, args.max) ? `Maximum ${args.max}` : `Minimum ${args.min}`);
+            onInvalidInput(text, reason);
+          }}
+        />
       </Field>
     </div>
-  ),
+  );
+}
+
+/**
+ * "Quantity". Controls: the Field `fieldState`, `invalid` and `required`, `min`/`max`/`step`,
+ * `locale` and `size`; `onValueChange` and `onInvalidInput` are in Actions. A committed text
+ * outside the limits or not a number stays as typed and the Field shows "Maximum 100", "Minimum 0"
+ * or "Enter a number" from `onInvalidInput`. The play function presses ArrowUp three times, clicks
+ * Increase (one call each, focus kept on the input), then types `150` and leaves the field: the text
+ * stays, the value is `undefined` and the error is shown; a click on Decrease gives `max` and clears
+ * it.
+ */
+export const Quantity: Story = {
+  tags: ['playground'],
+  render: (args) => <QuantityDemo {...args} />,
   play: async ({ args, canvasElement }) => {
-    const input = within(canvasElement).getByRole('spinbutton', { name: /Quantity/ });
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole('spinbutton', { name: /Quantity/ });
     const { min, max, step } = args;
-    // The script needs four steps of room above 1 (the defaults have it); other Controls values are
-    // left to manual play.
-    if (args.fieldState !== 'default' || min > 1 || stepFrom(1, step, 1, 4, undefined, undefined) > max) return;
+    // The script needs four steps of room above 1 and 150 above `max` (the defaults have both); other
+    // Controls values are left to manual play.
+    if (args.fieldState !== 'default' || min > 1 || stepFrom(1, step, 1, 4, undefined, undefined) > max || max >= 150) return;
     await userEvent.click(input);
     let expected = 1;
     for (let i = 0; i < 3; i++) {
@@ -126,7 +154,7 @@ export const Quantity: Story = {
       expected = stepFrom(expected, step, 1, 1, min, max);
       await expect(args.onValueChange).toHaveBeenLastCalledWith(expected);
     }
-    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Increase' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Increase' }));
     expected = stepFrom(expected, step, 1, 1, min, max);
     await expect(args.onValueChange).toHaveBeenLastCalledWith(expected);
     await expect(input).toHaveFocus();
@@ -136,10 +164,21 @@ export const Quantity: Story = {
     // Typing is a draft: nothing is reported per keystroke.
     await expect(args.onValueChange).toHaveBeenCalledTimes(4);
     await userEvent.tab();
-    const clamped = clamp(150, min, max);
-    await expect(args.onValueChange).toHaveBeenLastCalledWith(clamped);
-    await expect(args.onValueChange).toHaveBeenCalledTimes(5);
-    await expect(input).toHaveAttribute('aria-valuenow', String(clamped));
+    // Not corrected: the text stays, the value is empty, the reason is reported once.
+    await expect(input).toHaveValue('150');
+    await expect(input).not.toHaveAttribute('aria-valuenow');
+    await expect(args.onValueChange).toHaveBeenLastCalledWith(undefined);
+    await expect(args.onInvalidInput).toHaveBeenCalledTimes(1);
+    await expect(args.onInvalidInput).toHaveBeenCalledWith('150', 'out-of-range');
+    await expect(input).toHaveAccessibleDescription(new RegExp(`Maximum ${max}$`));
+    await expect(canvas.getByRole('button', { name: 'Increase' })).toBeDisabled();
+    // Decrease starts from the 150 the user sees, and steps stay within the limits.
+    await userEvent.click(canvas.getByRole('button', { name: 'Decrease' }));
+    await expect(args.onValueChange).toHaveBeenLastCalledWith(max);
+    await expect(args.onValueChange).toHaveBeenCalledTimes(6);
+    await expect(input).toHaveAttribute('aria-valuenow', String(max));
+    await expect(input).not.toHaveAccessibleDescription(/Maximum/);
+    await expect(args.onInvalidInput).toHaveBeenCalledTimes(1);
   },
 };
 

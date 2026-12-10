@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
 import { expectFocusRingVisible, expectNoHorizontalOverflow } from './helpers/geometry';
 import { expectPlayToPass } from './helpers/story';
+import { MOBILE_VIEWPORT } from './helpers/viewports';
 
 // NumberInput (#337): commit on blur/Enter, immediate steps, locale decimals, blocked states,
 // wheel, native form, geometry. Driven against the Storybook stories `Forms/NumberInput`.
@@ -12,6 +13,28 @@ const STATES = 'forms-numberinput--states';
 
 const spin = (page: Page, name: string | RegExp = /Quantity/) => page.getByRole('spinbutton', { name });
 const valueNow = (input: Locator) => input.getAttribute('aria-valuenow');
+
+// The Actions panel's events (`fn()` args of the stories), recorded from the preview's channel: what a
+// consumer's callbacks receive, in order (#1078).
+async function recordActions(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as {
+      __actions: string[];
+      __STORYBOOK_ADDONS_CHANNEL__?: { on: (e: string, cb: (p: { data?: { name?: string; args?: unknown } }) => void) => void };
+    };
+    w.__actions = [];
+    const timer = setInterval(() => {
+      if (!w.__STORYBOOK_ADDONS_CHANNEL__) return;
+      clearInterval(timer);
+      w.__STORYBOOK_ADDONS_CHANNEL__.on('storybook/actions/action-event', (p) => w.__actions.push(`${p.data?.name}:${JSON.stringify(p.data?.args)}`));
+    }, 1);
+  });
+}
+const actions = (page: Page) => page.evaluate(() => (window as unknown as { __actions: string[] }).__actions.slice());
+/** The actions recorded after `from` (the play function's own come first). */
+async function actionsSince(page: Page, from: number): Promise<string[]> {
+  return (await actions(page)).slice(from);
+}
 
 // The stories' play functions change the value: wait for them, then bring the field back to a known
 // state through the UI (Quantity: 1, not focused; Unit price: empty, not focused).
@@ -81,31 +104,145 @@ test.describe('typing is a draft committed on blur / Enter', () => {
     await expect(input).toHaveValue('12.5');
   });
 
-  test('text that is not a number is restored on blur', async ({ page }) => {
+  test('emptying gives an empty field', async ({ page }) => {
     await openQuantity(page);
     const input = spin(page);
-    await input.fill('abc');
-    await expect(input).toHaveValue('abc');
-    await input.press('Tab');
-    await expect(input).toHaveValue('1');
-    expect(await valueNow(input)).toBe('1');
-  });
-
-  test('limits: 150 → 100, -5 → 0; emptying gives an empty field', async ({ page }) => {
-    await openQuantity(page);
-    const input = spin(page);
-    await input.fill('150');
-    await input.press('Tab');
-    await expect(input).toHaveValue('100');
-    await input.fill('-5');
-    await input.press('Enter');
-    await expect(input).toHaveValue('0');
     await input.fill('');
     await input.press('Tab');
     await expect(input).toHaveValue('');
     expect(await valueNow(input)).toBeNull();
   });
 });
+
+// #1078: a committed text the field does not accept is never corrected; the Quantity story shows the
+// reason from `onInvalidInput` as the Field error.
+for (const viewport of [MOBILE_VIEWPORT, { width: 1280, height: 800 }]) {
+  test.describe(`a committed text that is not accepted stays as typed (${viewport.width}px)`, () => {
+    test.use({ viewport });
+
+    test('out of range: 150 on Tab and -5 on Enter keep their text, value empty, the reason reported once each', async ({ page }) => {
+      await recordActions(page);
+      const input = await openQuantity(page);
+      const start = (await actions(page)).length;
+      await input.fill('150');
+      expect(await actionsSince(page, start)).toEqual([]);
+      await input.press('Tab');
+      await expect(input).toHaveValue('150');
+      expect(await valueNow(input)).toBeNull();
+      await expect(input).toHaveAccessibleDescription(/Maximum 100$/);
+      await input.fill('-5');
+      await input.press('Enter');
+      await expect(input).toHaveValue('-5');
+      await expect(input).toHaveAccessibleDescription(/Minimum 0$/);
+      // Leaving after Enter commits nothing more.
+      await input.press('Tab');
+      expect(await actionsSince(page, start)).toEqual([
+        'onValueChange:[null]',
+        'onInvalidInput:["150","out-of-range"]',
+        'onInvalidInput:["-5","out-of-range"]',
+      ]);
+      await expectNoA11yViolations(page);
+    });
+
+    test('not a number: the text stays, value empty, "Enter a number", reported once', async ({ page }) => {
+      await recordActions(page);
+      const input = await openQuantity(page);
+      const start = (await actions(page)).length;
+      await input.fill('abc');
+      await input.press('Tab');
+      await expect(input).toHaveValue('abc');
+      expect(await valueNow(input)).toBeNull();
+      await expect(input).toHaveAccessibleDescription(/Enter a number$/);
+      // Focusing the kept text and leaving it untouched reports nothing again.
+      await input.focus();
+      await input.press('Tab');
+      expect(await actionsSince(page, start)).toEqual(['onValueChange:[null]', 'onInvalidInput:["abc","unparsable"]']);
+    });
+
+    test('150 committed: Increase disabled; a click on Decrease gives 100 and clears the error', async ({ page }) => {
+      const input = await openQuantity(page);
+      await input.fill('150');
+      await input.press('Tab');
+      const inc = page.getByRole('button', { name: 'Increase' });
+      const dec = page.getByRole('button', { name: 'Decrease' });
+      await expect(inc).toBeDisabled();
+      await expect(dec).toBeEnabled();
+      await dec.click();
+      await expect(input).toHaveValue('100');
+      expect(await valueNow(input)).toBe('100');
+      await expect(input).not.toHaveAccessibleDescription(/Maximum/);
+    });
+  });
+
+  // The table of #1078: the pointer and the keyboard start a step from the same value.
+  test.describe(`the steppers follow the draft, like the keys (${viewport.width}px)`, () => {
+    test.use({ viewport });
+
+    async function commit(input: Locator, value: string) {
+      await input.fill(value);
+      await input.press('Enter');
+      expect(await valueNow(input)).toBe(value);
+    }
+
+    test('committed 100, typed 50: Increase is enabled and a click gives 51, the focus stays on the input', async ({ page }) => {
+      const input = await openQuantity(page);
+      await commit(input, '100');
+      const inc = page.getByRole('button', { name: 'Increase' });
+      await expect(inc).toBeDisabled();
+      await input.fill('50');
+      await expect(inc).toBeEnabled();
+      await expect(input).toBeFocused();
+      await inc.click();
+      await expect(input).toHaveValue('51');
+      expect(await valueNow(input)).toBe('51');
+      await expect(input).toBeFocused();
+    });
+
+    test('committed 100, typed 50: ArrowUp gives 51', async ({ page }) => {
+      const input = await openQuantity(page);
+      await commit(input, '100');
+      await input.fill('50');
+      await input.press('ArrowUp');
+      expect(await valueNow(input)).toBe('51');
+    });
+
+    test('committed 0, typed 50: ArrowDown and a click on Decrease each give 49', async ({ page }) => {
+      const input = await openQuantity(page);
+      const dec = page.getByRole('button', { name: 'Decrease' });
+      await commit(input, '0');
+      await input.fill('50');
+      await input.press('ArrowDown');
+      expect(await valueNow(input)).toBe('49');
+      await commit(input, '0');
+      await expect(dec).toBeDisabled();
+      await input.fill('50');
+      await expect(dec).toBeEnabled();
+      await dec.click();
+      expect(await valueNow(input)).toBe('49');
+    });
+
+    test('typed 150 (not committed): Increase disabled, Decrease gives 100', async ({ page }) => {
+      const input = await openQuantity(page);
+      await input.fill('150');
+      await expect(page.getByRole('button', { name: 'Increase' })).toBeDisabled();
+      await page.getByRole('button', { name: 'Decrease' }).click();
+      expect(await valueNow(input)).toBe('100');
+      await expect(input).toBeFocused();
+    });
+
+    test('the disabled state follows each keystroke and the focus stays on the input', async ({ page }) => {
+      const input = await openQuantity(page);
+      const inc = page.getByRole('button', { name: 'Increase' });
+      await input.fill('');
+      for (const [key, disabled] of [['1', false], ['0', false], ['0', true], ['Backspace', false]] as const) {
+        await page.keyboard.press(key);
+        if (disabled) await expect(inc, key).toBeDisabled();
+        else await expect(inc, key).toBeEnabled();
+        await expect(input).toBeFocused();
+      }
+    });
+  });
+}
 
 test.describe('keyboard and steppers', () => {
   test('arrows, PageUp/PageDown, Home/End: immediate, within the limits, the page does not scroll', async ({ page }) => {
@@ -189,6 +326,20 @@ test.describe('keyboard and steppers', () => {
 });
 
 test.describe('touch @touch', () => {
+  test('committed 100, typed 50: a tap on Increase gives 51 and keeps the focus on the input (#1078)', async ({ page }) => {
+    const input = await openQuantity(page);
+    await input.fill('100');
+    await input.press('Enter');
+    const inc = page.getByRole('button', { name: 'Increase' });
+    await expect(inc).toBeDisabled();
+    await input.fill('50');
+    await expect(inc).toBeEnabled();
+    await inc.tap();
+    await expect(input).toHaveValue('51');
+    expect(await valueNow(input)).toBe('51');
+    await expect(input).toBeFocused();
+  });
+
   test('tapping a stepper steps once and does not focus the button', async ({ page }) => {
     await openQuantity(page);
     await page.getByRole('button', { name: 'Increase' }).tap();
