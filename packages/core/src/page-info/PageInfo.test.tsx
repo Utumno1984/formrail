@@ -207,6 +207,22 @@ describe('PageInfo: icons', () => {
   });
 });
 
+describe('PageInfo: a label that renders a block element', () => {
+  // The layout is measured in e2e/page-info-flat-block-label.spec.ts: jsdom has none.
+  it('flat: the label carries the rule that lays the block out inline, the markup as given; cards: no such rule', () => {
+    const withDiv = [{ id: 'status', label: <div data-testid="block">Status</div>, value: 3 }];
+    const { rerender } = render(<PageInfo items={withDiv} />);
+    const block = screen.getByTestId('block');
+    const inlineRule = () => (block.parentElement as HTMLElement).className.split(' ').filter((cls) => cls.endsWith(':inline'));
+    expect(inlineRule()).toEqual(['[:where(&_:is(div,p):only-child:not(:empty,[hidden],[popover]))]:inline']);
+    expect(block).not.toHaveAttribute('class');
+    expect(items()[0]).toHaveTextContent('Status 3');
+    rerender(<PageInfo items={withDiv} variant="cards" />);
+    expect(screen.getByTestId('block')).toBe(block);
+    expect(inlineRule()).toEqual([]);
+  });
+});
+
 describe('PageInfo: variants', () => {
   it('keeps every item and value node when `variant` changes after mount', () => {
     const { rerender } = render(<PageInfo items={ITEMS} />);
