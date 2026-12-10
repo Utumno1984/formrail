@@ -79,6 +79,12 @@ function Page({ Control, baseline = EMPTY, keyed = true }: PageProps) {
 }
 const update = (incoming: Order) => act(() => rebase.rebase(incoming));
 const applied = () => rebase.applied.map((entry) => entry.path);
+/** `saved` without the key of `name`: the server removed the field. */
+function without(saved: Order, name: keyof Order): Order {
+  const incoming: Partial<Order> = { ...saved };
+  delete incoming[name];
+  return incoming as Order;
+}
 const conflicts = () => rebase.conflicts.map((conflict) => conflict.path);
 
 describe.each([NUMBER, DATE])('$control with key={form.resetCount} and a server update', (field) => {
@@ -150,14 +156,45 @@ describe.each([NUMBER, DATE])('$control with key={form.resetCount} and a server 
       render(<Page Control={Control} />);
       await typeAndLeave(rejected);
       act(() => form.setValue('code', 'mine'));
-      const incoming: Order = { qty: EMPTY.qty, due: EMPTY.due, notes: EMPTY.notes };
-      update(incoming);
+      update(without(EMPTY, 'code'));
       expect(conflicts()).toEqual(['code']);
       act(() => rebase.acceptTheirs('code'));
       expect('code' in form.values).toBe(false);
       expect(input()).toHaveValue(rejected);
       expect(form.resetCount).toBe(0);
     });
+  });
+
+  // The update is queued during the save and applied when it ends.
+  it.each(['succeeds', 'fails'])('of another field during a save that %s: the focus and the text being typed stay', async (outcome) => {
+    render(<Page Control={Control} />);
+    await type(typed);
+    const node = input();
+    let settle!: () => void;
+    let saved!: Promise<boolean>;
+    act(() => {
+      saved = form.save(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            settle = outcome === 'succeeds' ? resolve : () => reject(new Error('refused'));
+          }),
+      );
+    });
+    update({ ...EMPTY, notes: 'server' });
+    expect(rebase.isPending).toBe(true);
+    expect(form.values.notes).toBe('');
+    await act(async () => {
+      settle();
+      expect(await saved).toBe(outcome === 'succeeds');
+    });
+    expect(rebase.isPending).toBe(false);
+    expect(form.values.notes).toBe('server');
+    expect(form.resetCount).toBe(0);
+    expect(input()).toBe(node);
+    expect(node).toHaveFocus();
+    expect(node).toHaveValue(typed);
+    await userEvent.tab();
+    expect(form.values).toEqual({ ...EMPTY, notes: 'server', [name]: value });
   });
 
   it('a hydration by the application still mounts the field again', async () => {
@@ -212,6 +249,68 @@ describe.each([NUMBER, DATE])('$control with key={form.resetCount} and a server 
       expect(form.isDirty).toBe(false);
     });
 
+    it('a text not accepted and the server removed the field: acceptTheirs leaves the text on a clean form', async () => {
+      render(<Page Control={Control} keyed={keyed} baseline={SAVED} />);
+      await typeAndLeave(rejected);
+      const node = input();
+      update(without(SAVED, name));
+      expect(conflicts()).toEqual([name]);
+      expect(form.isDirty).toBe(true);
+      expect(input()).toHaveValue(rejected);
+      act(() => rebase.acceptTheirs(name));
+      expect(name in form.values).toBe(false);
+      expect(form.isDirty).toBe(false);
+      expect(conflicts()).toEqual([]);
+      expect(form.resetCount).toBe(0);
+      expect(input()).toBe(node);
+      expect(input()).toHaveValue(rejected);
+      // A discard drops it, with the key only.
+      act(() => form.reset());
+      expect(input()).toHaveValue(keyed ? '' : rejected);
+    });
+
+    it('a text not accepted and another empty value of the server: the same', async () => {
+      render(<Page Control={Control} keyed={keyed} baseline={SAVED} />);
+      await typeAndLeave(rejected);
+      // Not the empty value the control gives (`undefined` for a number, `null` for a date).
+      const otherEmpty = (field === NUMBER ? null : undefined) as never;
+      update({ ...SAVED, [name]: otherEmpty });
+      expect(conflicts()).toEqual([name]);
+      act(() => rebase.acceptTheirs(name));
+      expect(form.values[name]).toBe(otherEmpty);
+      expect(form.isDirty).toBe(false);
+      expect(input()).toHaveValue(rejected);
+      act(() => form.reset());
+      expect(input()).toHaveValue(keyed ? '' : rejected);
+    });
+
+    it('a text being typed after an edit of the field: a conflict, the text stays', async () => {
+      render(<Page Control={Control} keyed={keyed} baseline={SAVED} />);
+      const edit = field === NUMBER ? { qty: 5 } : { due: '2026-05-05' };
+      act(() => form.setValues(edit as Partial<Order>));
+      await type(typed);
+      update({ ...SAVED, ...theirs });
+      expect(conflicts()).toEqual([name]);
+      expect(form.values).toEqual({ ...SAVED, ...edit });
+      expect(input()).toHaveFocus();
+      expect(input()).toHaveValue(typed);
+    });
+
+    it.each([
+      ['empty', EMPTY],
+      ['with a value', SAVED],
+    ])('a text being typed and then not accepted, the field saved %s: the empty value replaces the server value', async (_saved, baseline) => {
+      render(<Page Control={Control} keyed={keyed} baseline={baseline} />);
+      await type(rejected);
+      const incoming = { ...baseline, ...theirs };
+      update(incoming);
+      act(() => input().blur());
+      // NumberInput only: in a DatePicker the server value has rewritten the text.
+      expect(input()).toHaveValue(field === NUMBER ? rejected : theirsText);
+      expect(form.values).toEqual(field === NUMBER ? { ...incoming, qty: undefined } : incoming);
+      expect(conflicts()).toEqual([]);
+    });
+
     it.each([
       ['empty', EMPTY],
       ['with a value', SAVED],
@@ -251,37 +350,78 @@ describe.each([NUMBER, DATE])('$control with key={form.resetCount} and a server 
   });
 });
 
+// The remedy documented on `useFormRebase`: the message in the component that takes the key, cleared in the render when
+// the value is not empty.
 describe('the message of onInvalidInput and an update of the same field', () => {
-  function Quantity({ form }: { form: Form }) {
+  const MESSAGE = 'Not accepted';
+  const QUANTITY: FieldCase['Control'] = function Quantity({ form }) {
     const [message, setMessage] = useState<string | null>(null);
+    const value = form.values.qty;
+    if (message !== null && value != null) setMessage(null);
     return (
-      <Field label="Quantity" error={form.values.qty === undefined ? (message ?? undefined) : undefined}>
-        <NumberInput
-          max={100}
-          value={form.values.qty}
-          onValueChange={(qty) => {
-            setMessage(null);
-            form.setValue('qty', qty);
-          }}
-          onInvalidInput={() => setMessage('Maximum 100')}
-        />
+      <Field label="Quantity" error={message ?? undefined}>
+        <NumberInput max={100} value={value} onValueChange={(qty) => form.setValue('qty', qty)} onInvalidInput={() => setMessage(MESSAGE)} />
       </Field>
     );
-  }
+  };
+  const DUE: FieldCase['Control'] = function Due({ form }) {
+    const [message, setMessage] = useState<string | null>(null);
+    const value = form.values.due;
+    if (message !== null && value != null) setMessage(null);
+    return (
+      <Field label="Due date" error={message ?? undefined}>
+        <DatePicker locale="en-US" value={value} onValueChange={(due) => form.setValue('due', due)} onInvalidInput={() => setMessage(MESSAGE)} />
+      </Field>
+    );
+  };
 
-  it('shown only while the value is empty, as documented: it does not stay on the server value', async () => {
-    render(<Page Control={Quantity} />);
-    await userEvent.type(NUMBER.input(), '150');
-    await userEvent.tab();
-    expect(NUMBER.input()).toHaveAccessibleDescription('Maximum 100');
-    update({ ...EMPTY, qty: 20 });
-    expect(NUMBER.input()).toHaveValue('20');
-    expect(NUMBER.input()).not.toHaveAccessibleDescription(/Maximum/);
-    // Nor does it come back when the user empties the field.
-    await userEvent.clear(NUMBER.input());
-    await userEvent.tab();
-    expect(form.values.qty).toBeUndefined();
-    expect(NUMBER.input()).not.toHaveAccessibleDescription(/Maximum/);
+  describe.each([
+    { ...NUMBER, Control: QUANTITY },
+    { ...DATE, Control: DUE },
+  ])('$control', ({ name, rejected, theirs, theirsText, emptied, input, Control }) => {
+    async function reject() {
+      await userEvent.clear(input());
+      await userEvent.type(input(), rejected);
+      act(() => input().blur());
+      expect(form.values[name] ?? null).toBeNull();
+      expect(input()).toHaveAccessibleDescription(MESSAGE);
+      expect(input()).toBeInvalid();
+    }
+    function expectNoMessage(text: string) {
+      expect(input()).toHaveValue(text);
+      expect(input()).not.toHaveAccessibleDescription(MESSAGE);
+      expect(input()).toBeValid();
+    }
+
+    it('goes with the server value, and does not come back when the server empties the field', async () => {
+      render(<Page Control={Control} />);
+      await reject();
+      update({ ...EMPTY, ...theirs });
+      expectNoMessage(theirsText);
+      update({ ...EMPTY, ...emptied });
+      expectNoMessage('');
+    });
+
+    it('stays with the text in a conflict, and goes with acceptTheirs', async () => {
+      render(<Page Control={Control} baseline={SAVED} />);
+      await reject();
+      update({ ...SAVED, ...theirs });
+      expect(input()).toHaveValue(rejected);
+      expect(input()).toHaveAccessibleDescription(MESSAGE);
+      act(() => rebase.acceptTheirs(name));
+      expectNoMessage(theirsText);
+    });
+
+    it('stays with the text when the server removed the field, and goes with it at a discard', async () => {
+      render(<Page Control={Control} baseline={SAVED} />);
+      await reject();
+      update(without(SAVED, name));
+      act(() => rebase.acceptTheirs(name));
+      expect(input()).toHaveValue(rejected);
+      expect(input()).toHaveAccessibleDescription(MESSAGE);
+      act(() => form.reset());
+      expectNoMessage('');
+    });
   });
 });
 
