@@ -136,8 +136,10 @@ describe('NumberInput: what frees a blocked form (#1084)', () => {
     render(inForm(input()));
     await commit('150');
     act(() => form().reset());
-    await waitFor(() => expect(spin()).toHaveValue(''));
-    expectFree();
+    await waitFor(() => {
+      expect(spin()).toHaveValue('');
+      expectFree();
+    });
   });
 
   it('a new key', async () => {
@@ -338,6 +340,16 @@ describe('NumberInput: limits or locale changed after a text was refused (#1084)
       await revise();
       expect(onValueChange.mock.calls).toEqual([[150]]);
       expectFree();
+    });
+
+    it('a field without a name: the text is committed too, one call', async () => {
+      const { onValueChange } = await refuseThen({ max: 200 }, '150', { name: undefined });
+      await revise();
+      expect(onValueChange.mock.calls).toEqual([[150]]);
+      expect(spin()).toHaveValue('150');
+      expectFree();
+      await revise();
+      expect(onValueChange).toHaveBeenCalledTimes(1);
     });
 
     it('a draft wins over the text that was refused', async () => {
