@@ -182,7 +182,7 @@ const PageInfoRow = /* @__PURE__ */ forwardRef<HTMLDivElement, PageInfoProps>(fu
                   </span>
                 ) : null}
                 {hasContent(item.icon) ? (
-                  <CapIconSlot aria-hidden="true" className={styles.iconClass}>
+                  <CapIconSlot aria-hidden="true" className={cn(styles.iconClass, !cards && styles.iconFlatClass)}>
                     {item.icon}
                   </CapIconSlot>
                 ) : null}

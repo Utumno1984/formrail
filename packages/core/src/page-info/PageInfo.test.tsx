@@ -192,6 +192,19 @@ describe('PageInfo: icons', () => {
     // No icon given: no slot.
     expect(items()[1]!.querySelectorAll('[aria-hidden="true"]')).toHaveLength(1);
   });
+
+  it('flat: the icon is part of the text line, 0.25rem before the label; cards: a box of the card, with no extra margin', () => {
+    const one = [{ id: 'a', label: 'Open', value: 1, icon: <Icon /> }];
+    const { rerender } = render(<PageInfo items={one} />);
+    const slotClasses = () => (screen.getByTestId('icon').closest('[aria-hidden="true"]') as HTMLElement).className.split(' ');
+    expect(slotClasses()).toEqual(expect.arrayContaining(['inline-block', 'me-1']));
+    // tailwind-merge drops the slot's own display: one display only.
+    expect(slotClasses()).not.toContain('block');
+    rerender(<PageInfo items={one} variant="cards" />);
+    expect(slotClasses()).toContain('block');
+    expect(slotClasses()).not.toContain('inline-block');
+    expect(slotClasses()).not.toContain('me-1');
+  });
 });
 
 describe('PageInfo: variants', () => {
