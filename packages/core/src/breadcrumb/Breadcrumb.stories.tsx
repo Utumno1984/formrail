@@ -119,6 +119,29 @@ export const TwoItems: Story = {
 };
 
 /** Visual: both separators, a single item, and an icon-only "Home" link with hidden text. */
+/** A link reached from the keyboard: its background is filled, and nothing moves. */
+export const FocusState: Story = {
+  tags: ['visual', 'visual-focus'],
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div style={{ ...frame, width: 360, maxWidth: '100%' }}>
+      <Breadcrumb>
+        <BreadcrumbItem>
+          <BreadcrumbLink href="#suppliers">Suppliers</BreadcrumbLink>
+        </BreadcrumbItem>
+        <BreadcrumbItem>
+          <BreadcrumbLink href="#orders" data-visual-focus="">
+            Orders
+          </BreadcrumbLink>
+        </BreadcrumbItem>
+        <BreadcrumbItem>
+          <BreadcrumbPage>2026-0142</BreadcrumbPage>
+        </BreadcrumbItem>
+      </Breadcrumb>
+    </div>
+  ),
+};
+
 export const Separators: Story = {
   tags: ['visual'],
   parameters: { controls: { disable: true } },

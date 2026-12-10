@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
-import { expectFocusRingVisible, expectNoHorizontalOverflow } from './helpers/geometry';
+import { expectFocusFillVisible } from './helpers/focus-fill';
+import { expectNoHorizontalOverflow } from './helpers/geometry';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
 const ID = 'navigation-breadcrumb--';
@@ -34,11 +35,11 @@ test.describe('Navigation/Breadcrumb', () => {
     expect(await page.evaluate(() => document.activeElement!.closest('nav'))).toBeNull();
   });
 
-  test('the focus ring of every link is fully visible, also when the item is truncated', async ({ page }) => {
+  test('the filled focus of every link is fully visible, also when the item is truncated', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     await gotoStory(page, `${ID}six-long-truncated`);
     const links = page.getByRole('link');
-    for (let i = 0; i < (await links.count()); i++) await expectFocusRingVisible(links.nth(i));
+    for (let i = 0; i < (await links.count()); i++) await expectFocusFillVisible(links.nth(i));
   });
 
   test('six long items at 375px: ellipsis on one line, no horizontal overflow, accessible name is the full text', async ({

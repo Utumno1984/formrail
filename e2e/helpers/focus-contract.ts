@@ -12,7 +12,7 @@ import { analyseFocusRing, expectFocusRingInside, freezeMotion, inspectFocusInPa
 export interface FocusRow {
   name: string;
   /** Files of `packages/core/src` whose indicator the row checks. Literals: the unit guard reads them from this source. */
-  files: string[];
+  files: readonly string[];
   story: string;
   args?: string;
   viewport?: { width: number; height: number };

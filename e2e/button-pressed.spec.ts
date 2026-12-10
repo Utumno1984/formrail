@@ -46,7 +46,7 @@ test('a danger icon and a consumer colour: the plate takes them', async ({ page 
   await gotoStory(page, STORY);
   await settled(page);
   await page.addStyleTag({ content: '[data-testid="focus-ghost-icon-sm"] { color: var(--color-rop-error) !important; } [data-testid="focus-ghost-lg"] { color: rgb(179, 18, 94) !important; }' });
-  for (const [id, colour] of [['ghost-icon-sm', await colourOf(page, '--color-rop-error')], ['ghost-lg', [179, 18, 94]]] as const) {
+  for (const [id, colour] of [['ghost-icon-sm', await colourOf(page, '--color-rop-error')], ['ghost-lg', [179, 18, 94]]] as [string, number[]][]) {
     await open(sample(page, id));
     await expectPlate(page, sample(page, id), colour, id);
   }

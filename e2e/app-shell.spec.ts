@@ -1,5 +1,6 @@
 import { devices, expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
+import { expectFocusFillVisible } from './helpers/focus-fill';
 import { expectFocusRingVisible, expectNoHorizontalOverflow, expectSingleScroller } from './helpers/geometry';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 import { VIEWPORTS } from './helpers/viewports';
@@ -113,7 +114,7 @@ test.describe('Floorplans/App Shell', () => {
     expect(await rect(page, 'main')).toEqual(before);
   });
 
-  test('the skip link: first Tab stop, visible with a focus ring when focused, Enter moves the focus to the content', async ({ page }) => {
+  test('the skip link: first Tab stop, filled when focused, Enter moves the focus to the content', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await gotoStory(page, `${ID}long-page`);
     const skip = page.getByRole('link', { name: 'Skip to content' });
@@ -121,7 +122,7 @@ test.describe('Floorplans/App Shell', () => {
     await page.keyboard.press('Tab');
     await expect(skip).toBeFocused();
     await expect(skip).toHaveCSS('opacity', '1');
-    await expectFocusRingVisible(skip);
+    await expectFocusFillVisible(skip);
     const url = page.url();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('main')).toBeFocused();
