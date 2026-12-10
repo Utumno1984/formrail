@@ -36,15 +36,24 @@ const expected: Record<string, string> = {
   FOCUS_RING_LABELLED_BOX:
     `focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 ${HIGHLIGHT} ` +
     'group-has-[:focus-visible]/row:focus-visible:[outline-style:none]',
+  FOCUS_RING_INSET_CHILD: `focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:-outline-offset-2 ${HIGHLIGHT} [&:is(:has(>:focus-visible)>*)]:focus-visible:[outline-style:none]`,
+  FOCUS_RING_CELL:
+    'has-[:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[:focus-visible]:-outline-offset-3 ' +
+    'forced-colors:has-[:focus-visible]:[outline-color:Highlight] [&:has(:focus-visible)_:focus-visible]:[outline-style:none]',
+  FOCUS_RING_CELL_LINK:
+    'has-[>div>:is(a,span):only-child:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[>div>:is(a,span):only-child:focus-visible]:-outline-offset-3 ' +
+    'forced-colors:has-[>div>:is(a,span):only-child:focus-visible]:[outline-color:Highlight] ' +
+    '[&:has(>div>:is(a,span):only-child:focus-visible)>div>:focus-visible]:[outline-style:none]',
   FOCUS_RING_INSET_OVER_CHILD:
     'has-[>[data-rop-focus-child]:focus-visible]:after:[outline:2px_solid_var(--color-rop-focus)] has-[>[data-rop-focus-child]:focus-visible]:after:-outline-offset-2 ' +
     'forced-colors:has-[>[data-rop-focus-child]:focus-visible]:after:[outline-color:Highlight]',
 };
 
 // The focus states a ring is gated on: the control itself, a box over its input, a label over the box of its
-// choice control, on the label or its ::after (and that box under such a label), a box over its marked direct child, the
-// highlighted item of a list reached from the keyboard.
-const GATE = String.raw`(?:has-\[input:focus-visible\]|has-\[>:first-child_input:focus-visible\](?::after)?|group-has-\[:focus-visible\]/row|focus-visible|has-\[>\[data-rop-focus-child\]:focus-visible\]:after|\[&:is\(:focus-visible,\[data-rop-key-active\]\):not\(\[data-rop-pointer\]_\*\)\])`;
+// choice control, on the label or its ::after (and that box under such a label), a box over its marked direct child (and
+// that child under its box), a table cell over its only control (and that control in such a cell), the highlighted item
+// of a list reached from the keyboard.
+const GATE = String.raw`(?:has-\[:focus-visible\]|has-\[>div>:is\(a,span\):only-child:focus-visible\]|\[&:is\(:has\(>:focus-visible\)>\*\)\]:focus-visible|\[&:has\([^\]]*:focus-visible\)[^\]]*:focus-visible\]|has-\[input:focus-visible\]|has-\[>:first-child_input:focus-visible\](?::after)?|group-has-\[:focus-visible\]/row|focus-visible|has-\[>\[data-rop-focus-child\]:focus-visible\]:after|\[&:is\(:focus-visible,\[data-rop-key-active\]\):not\(\[data-rop-pointer\]_\*\)\])`;
 
 describe('focus ring constants', () => {
   it('exports exactly the documented variants', () => {

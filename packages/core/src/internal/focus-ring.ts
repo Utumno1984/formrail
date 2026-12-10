@@ -121,3 +121,28 @@ export const FOCUS_RING_LABELLED_BOX =
 export const FOCUS_RING_INSET_OVER_CHILD =
   'has-[>[data-rop-focus-child]:focus-visible]:after:[outline:2px_solid_var(--color-rop-focus)] has-[>[data-rop-focus-child]:focus-visible]:after:-outline-offset-2 ' +
   'forced-colors:has-[>[data-rop-focus-child]:focus-visible]:after:[outline-color:Highlight]';
+
+/**
+ * INSET for that child, removed through `:has()` while the box draws the line: a browser without `:has()` applies neither
+ * rule, so the child keeps its own line.
+ */
+export const FOCUS_RING_INSET_CHILD =
+  'focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:-outline-offset-2 forced-colors:focus-visible:[outline-color:Highlight] ' +
+  '[&:is(:has(>:focus-visible)>*)]:focus-visible:[outline-style:none]';
+
+/**
+ * For a table cell whose only control (a checkbox, a sort button) has the focus: the line is the cell's, 3px inside it so
+ * that it clears the edge of the scroll area, and the control draws none, again through `:has()`.
+ */
+export const FOCUS_RING_CELL =
+  'has-[:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[:focus-visible]:-outline-offset-3 ' +
+  'forced-colors:has-[:focus-visible]:[outline-color:Highlight] [&:has(:focus-visible)_:focus-visible]:[outline-style:none]';
+
+/**
+ * As CELL, for a cell whose content is the consumer's: only when the control is a link or a focusable text, the only
+ * element of the cell. Any other content (a button, a field, two controls) keeps the line of its own.
+ */
+export const FOCUS_RING_CELL_LINK =
+  'has-[>div>:is(a,span):only-child:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[>div>:is(a,span):only-child:focus-visible]:-outline-offset-3 ' +
+  'forced-colors:has-[>div>:is(a,span):only-child:focus-visible]:[outline-color:Highlight] ' +
+  '[&:has(>div>:is(a,span):only-child:focus-visible)>div>:focus-visible]:[outline-style:none]';

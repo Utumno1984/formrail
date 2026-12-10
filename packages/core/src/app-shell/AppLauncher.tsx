@@ -19,7 +19,7 @@ import { TruncatedText } from '../truncated-text/TruncatedText';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
 import type { AppDescriptor, AppLauncherExtraGroup, AppLauncherExtraItem } from './types';
-import { FOCUS_RING_INSET, FOCUS_RING_OUTSET } from '../internal/focus-ring';
+import { FOCUS_RING_INSET } from '../internal/focus-ring';
 
 export interface AppLauncherLabels {
   /** Accessible name of the region (`<nav>`). Default `Apps`. */
@@ -516,8 +516,8 @@ export const AppLauncher = /* @__PURE__ */ forwardRef<HTMLElement, AppLauncherPr
         aria-labelledby={ariaLabelledBy}
         data-rop-app-launcher=""
         className={cn(
-          'relative block min-w-0 max-w-full p-1 font-rop-sans text-rop-body text-rop-text @container',
-          FOCUS_RING_OUTSET,
+          'relative block min-w-0 max-w-full rounded-rop-lg p-1 font-rop-sans text-rop-body text-rop-text @container',
+          FOCUS_RING_INSET,
           className,
         )}
       >

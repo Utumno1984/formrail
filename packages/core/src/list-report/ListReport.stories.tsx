@@ -1868,6 +1868,19 @@ export const RowActionsInlineWide: StoryObj<RowActionsArgs> = {
   render: (args) => <RowActionsReport {...args} />,
 };
 
+/** Visual fixture: a selected row, the keyboard focus on one of its inline actions: its own line, none on the cell. */
+export const RowActionsFocused: StoryObj<RowActionsArgs> = {
+  name: 'Row actions: focus on an action',
+  tags: ['internal', 'visual', 'visual-focus'],
+  argTypes: ROW_ACTIONS_ARG_TYPES,
+  args: { ...ROW_ACTIONS_INLINE_ARGS, selectable: true, preselectedIds: [ROW_ACTION_ROWS[1]!.id] },
+  render: (args) => <RowActionsReport {...args} />,
+  play: async ({ canvasElement }) => {
+    const buttons = [...canvasElement.querySelectorAll<HTMLElement>('tr[data-selected] td:last-child button')];
+    buttons.find((button) => button.checkVisibility())!.dataset.visualFocus = '';
+  },
+};
+
 /** Visual fixture: one inline action in a 30rem box: the narrow form on every viewport. */
 export const RowActionsInlineNarrow: StoryObj<RowActionsArgs> = {
   name: 'Row actions: inline, narrow',

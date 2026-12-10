@@ -1,4 +1,4 @@
-import { FOCUS_FILL_LINK, FOCUS_RING_INSET } from '../internal/focus-ring';
+import { FOCUS_FILL_LINK, FOCUS_RING_INSET, FOCUS_RING_INSET_CHILD, FOCUS_RING_INSET_OVER_CHILD } from '../internal/focus-ring';
 // Class names of the app shell, kept apart from its logic. Full literals on purpose (the CSS build scans the
 // sources, comments included, so no bare utility name appears in a comment here).
 
@@ -14,10 +14,13 @@ export const APP_SHELL_NAV_BREAKPOINT = '64rem';
 // The shell: a two-column, two-row grid. Header across the top (its own height), navigation and content below
 // (what is left). The first column takes the width of the navigation, or nothing when there is none, so the
 // content then spans the whole width. Zero minimum on the content column and row: the content scrolls inside its
-// cell instead of pushing the shell taller or wider.
-export const rootClass =
+// cell instead of pushing the shell taller or wider. Its `::after`, placed on the content's cell, draws the focus line of
+// the content over the sticky parts of a floorplan inside it.
+export const rootClass = /* @__PURE__ */ (() =>
   'relative grid min-w-0 max-w-full grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] ' +
-  'bg-rop-surface font-rop-sans text-rop-body text-rop-text';
+  'bg-rop-surface font-rop-sans text-rop-body text-rop-text ' +
+  'after:pointer-events-none after:absolute after:inset-0 after:col-start-2 after:row-start-2 after:z-rop-sticky ' +
+  FOCUS_RING_INSET_OVER_CHILD)();
 // Height of the shell. Page: the dynamic viewport height (follows a phone's address bar; never the static
 // `vh`, which a phone measures with the bar hidden). Parent: the height of the parent, which must have one.
 export const rootViewportClass = 'h-dvh';
@@ -82,7 +85,7 @@ export const navLinkIconClass = 'flex size-5 shrink-0 items-center justify-cente
 // indicator (after the skip link) is drawn inside the box.
 export const mainClass = /* @__PURE__ */ (() =>
   'col-start-2 row-start-2 min-h-0 min-w-0 overflow-y-auto ' +
-  FOCUS_RING_INSET)();
+  FOCUS_RING_INSET_CHILD)();
 
 // The skip link: always the first stop of the Tab order, transparent and not clickable until it has the focus,
 // then drawn over the start of the header (absolutely placed: nothing moves when it appears).

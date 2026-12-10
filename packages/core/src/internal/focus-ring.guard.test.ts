@@ -55,7 +55,7 @@ function scan(source: string, options: { ringModule?: boolean } = {}): Finding[]
 
 // File (relative to src) -> number of `outline-none` it may hold, and the element that draws the indicator instead.
 const OUTLINE_NONE_ALLOWLIST: Record<string, { count: number; reason: string }> = {
-  'internal/focus-ring.ts': { count: 1, reason: 'FOCUS_RING_LABELLED_BOX, the box of a labelled Checkbox, Radio or Switch: its label draws the ring through :has() (FOCUS_RING_LABEL, FOCUS_RING_LABEL_AFTER)' },
+  'internal/focus-ring.ts': { count: 4, reason: 'FOCUS_RING_LABELLED_BOX, the box of a labelled Checkbox, Radio or Switch: its label draws the ring through :has() (FOCUS_RING_LABEL, FOCUS_RING_LABEL_AFTER); FOCUS_RING_INSET_CHILD, the child of a box with FOCUS_RING_INSET_OVER_CHILD; FOCUS_RING_CELL and FOCUS_RING_CELL_LINK, the control of a cell that draws the ring' },
   'internal/listbox-styles.ts': { count: 1, reason: 'listbox option under the pointer: its highlighted background; from the keyboard the option draws its line (FOCUS_RING_ITEM)' },
   'internal/multi-select-styles.ts': { count: 1, reason: 'MultiSelect inner input: the wrapper draws the ring through :has(input:focus-visible)' },
   'page-info/page-info-styles.ts': { count: 1, reason: 'PageInfo cards scroller: the root draws its line on its ::after (FOCUS_RING_INSET_OVER_CHILD), above the edge shades' },
@@ -65,13 +65,9 @@ const OUTLINE_NONE_ALLOWLIST: Record<string, { count: number; reason: string }> 
 // Files that still draw today's outside ring (FOCUS_RING_OUTSET; its _WITHIN variant was removed in #1034,
 // the pattern still catches it). The family tickets remove them.
 const OUTSET_BASELINE = [
-  'app-shell/AppLauncher.tsx',
   'checkbox/Checkbox.tsx',
-  'list-report/list-report-table-styles.ts',
-  'object-page/object-page-styles.ts',
   'radio-group/RadioGroup.tsx',
   'switch/Switch.tsx',
-  'toast/ToastProvider.tsx',
 ];
 
 const USES_OUTSET = /\bFOCUS_RING_OUTSET(?:_WITHIN)?\b(?!_)/;
@@ -102,9 +98,6 @@ function contractFiles(source: string): string[] {
 
 const USES_RING = /from\s+'[^']*\/focus-ring'/;
 
-// Files with a focus indicator and no row in the contract yet: a baseline that only shrinks, like OUTSET_BASELINE.
-const WITHOUT_ROW = ['internal/modal.tsx', 'list-report/list-report-table-styles.ts', 'toast/ToastProvider.tsx'];
-
 /** Rule (a) over a set of files: only internal/focus-ring.ts may hold the literal ring. */
 function literalRingOffenders(list: { path: string; text: string }[]): string[] {
   return list.flatMap((f) =>
@@ -134,8 +127,10 @@ describe('focus ring guard: the shipped sources', () => {
     const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_(?:RING|FILL)_(?!INVALID(?:_WITHIN)?\b|SELECTED\b)\w+/g)].length;
     expect(constants).toBeGreaterThan(5);
     expect(scan(ring.text).filter((x) => x.rule === 'literal-ring')).toHaveLength(constants);
-    // The one finding left is the entry of the rule (c) allowlist (FOCUS_RING_LABELLED_BOX).
-    expect(scan(ring.text, { ringModule: true })).toEqual([{ rule: 'outline-none', text: 'outline-style:none' }]);
+    // The findings left are the entries of the rule (c) allowlist.
+    expect(scan(ring.text, { ringModule: true })).toEqual(
+      Array.from({ length: OUTLINE_NONE_ALLOWLIST['internal/focus-ring.ts']!.count }, () => ({ rule: 'outline-none', text: 'outline-style:none' })),
+    );
   });
 
   it('(a) no literal outline: 2px solid outside internal/focus-ring.ts', () => {
@@ -175,8 +170,7 @@ describe('focus contract: a row for every file with a focus indicator', () => {
   it('every shipped file that uses a focus constant is in the `files` of a row', () => {
     expect(users.length).toBeGreaterThan(15);
     const missing = users.filter((p) => !contract.includes(p));
-    expect(missing.filter((p) => !WITHOUT_ROW.includes(p)), 'add a row to e2e/helpers/focus-contract.ts').toEqual([]);
-    expect(WITHOUT_ROW.filter((p) => !missing.includes(p)), 'it has a row now: remove it from WITHOUT_ROW').toEqual([]);
+    expect(missing, 'add a row to e2e/helpers/focus-contract.ts').toEqual([]);
   });
 
   it('a row names only shipped files', () => {

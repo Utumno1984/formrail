@@ -236,15 +236,16 @@ describe('ListReportTable layout', () => {
     expect(bodyCellClass).toContain(ROW_HEIGHT_CLASS);
   });
 
-  it('is a single scroll container that is a tab stop; maxHeight is applied to it', () => {
+  it('is a single scroll container that is a tab stop; maxHeight is applied to the frame around it', () => {
     const { container } = render(<Host extra={{ maxHeight: 300 }} />);
-    const scroller = container.firstElementChild as HTMLElement;
+    const frame = container.firstElementChild as HTMLElement;
+    const scroller = frame.firstElementChild as HTMLElement;
     expect(scroller.className).toContain('overflow-auto');
-    expect(scroller.style.maxHeight).toBe('300px');
+    expect(frame.style.maxHeight).toBe('300px');
     expect(scroller.getAttribute('tabindex')).toBe('0');
     expect(container.querySelectorAll('.overflow-auto')).toHaveLength(1);
-    // the row-height variable is declared on the scroller, so the states inside it read the same value
-    expect(scroller.className).toContain('[--rop-list-report-row-height:2.75rem]');
+    // the row-height variable is declared on the frame, so the states inside it read the same value
+    expect(frame.className).toContain('[--rop-list-report-row-height:2.75rem]');
   });
 });
 
@@ -297,7 +298,7 @@ describe('ListReportTable cells', () => {
 describe('ListReportTable DOM props', () => {
   it('does not leak table or maxHeight (or the naming props) to the container', () => {
     const { container } = render(<Host extra={{ maxHeight: 200, caption: 'Cap', 'data-testid': 'x' }} />);
-    const scroller = container.firstElementChild as HTMLElement;
+    const scroller = container.firstElementChild!.firstElementChild as HTMLElement;
     for (const name of ['table', 'maxheight', 'maxHeight', 'caption', 'aria-label']) expect(scroller.hasAttribute(name)).toBe(false);
     expect(scroller.getAttribute('data-testid')).toBe('x');
   });
@@ -318,6 +319,6 @@ describe('ListReportTable DOM props', () => {
       return <ListReportTable ref={ref} table={table} aria-label="F" />;
     }
     const { container } = render(<WithRef />);
-    expect(ref.current).toBe(container.firstElementChild);
+    expect(ref.current).toBe(container.firstElementChild!.firstElementChild);
   });
 });

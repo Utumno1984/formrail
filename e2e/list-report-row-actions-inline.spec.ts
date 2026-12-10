@@ -225,7 +225,7 @@ test.describe('List Report inline row actions: geometry (#364)', () => {
   }
 
   for (const [name, args, expected] of [
-    ['wide', '', 84],
+    ['wide', '', 96],
     ['narrow', NARROW, 44],
   ] as const) {
     test(`${name}: one width for the column on every row (some without "Delete…"), and in loading and no-results`, async ({ page }) => {
@@ -234,7 +234,7 @@ test.describe('List Report inline row actions: geometry (#364)', () => {
       // Rows with fewer actions are there.
       await expect(rowOf(page, ON_HOLD.code).getByRole('button')).toHaveCount(1);
       expect(data.rowCount).toBe(ROWS.length);
-      // 2.75rem in the narrow form; + 1 icon slot (2.25rem) + 0.25rem in the wide one.
+      // 2.75rem in the narrow form; + 1 icon slot (2.375rem) + 0.875rem in the wide one.
       expect(Math.round(data.header)).toBe(expected);
       for (const width of data.cells) expect(width).toBeCloseTo(data.header, 1);
       // The trigger sits at the same distance from the end of the cell in every row.
@@ -333,4 +333,25 @@ test.describe('List Report inline row actions: accessibility (#364)', () => {
     await expect(trigger(page, PENDING.code)).toBeVisible();
     await expectNoA11yViolations(page);
   });
+});
+
+test('inline row actions: the buttons keep clear of the column line, and the cell draws no focus line of its own', async ({ page }) => {
+  await gotoStory(page, 'floorplans-list-report--row-actions-inline-wide');
+  const cell = page.locator('tbody tr td:last-child').filter({ has: page.locator('button:visible') }).first();
+  await expect(cell.locator('button:visible').first()).toBeVisible();
+  for (const button of await cell.locator('button:visible').all()) {
+    expect(await button.evaluate((el) => [el.getBoundingClientRect().width, el.getBoundingClientRect().height, getComputedStyle(el).borderRadius])).toEqual([34, 34, '8px']);
+    await page.keyboard.press('Shift');
+    await button.focus();
+    expect(await button.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid');
+    expect(await cell.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
+  }
+  const gap = () => cell.evaluate((td) => {
+    const box = [...td.querySelectorAll('button')].find((b) => b.checkVisibility())!.getBoundingClientRect();
+    const line = td.getBoundingClientRect();
+    return getComputedStyle(td).direction === 'rtl' ? line.right - 1 - box.right : box.left - line.left - 1;
+  });
+  expect(await gap()).toBeGreaterThanOrEqual(14);
+  await page.evaluate(() => (document.documentElement.dir = 'rtl'));
+  expect(await gap()).toBeGreaterThanOrEqual(14);
 });

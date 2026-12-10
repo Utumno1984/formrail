@@ -988,6 +988,7 @@ export const AppShellMain = /* @__PURE__ */ forwardRef<HTMLElement, AppShellMain
       id={id}
       tabIndex={-1}
       data-rop-app-shell-main=""
+      data-rop-focus-child=""
       className={cn(mainClass, className)}
       // The keyboard's room last: the consumer's padding composes with it, its bottom border cannot remove it.
       style={{ ...style, ...(mainStyle as CSSProperties) }}

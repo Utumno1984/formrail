@@ -18,7 +18,7 @@ import {
   type ObjectPageSectionEntry,
   type ObjectPageSectionInfo,
 } from './ObjectPageContext';
-import { footerSlotClass, rootClass, rootStyle, scrollerClass, scrollerStyle } from './object-page-styles';
+import { footerSlotClass, rootClass, rootStyle, scrollerClass, scrollerFrameClass, scrollerStyle } from './object-page-styles';
 import { useBottomGap } from './use-bottom-gap';
 import { useFocusNotObscured } from './use-focus-not-obscured';
 
@@ -160,14 +160,16 @@ export const ObjectPage = /* @__PURE__ */ forwardRef<HTMLDivElement, ObjectPageP
   return (
     <ObjectPageContext.Provider value={context}>
       <div {...rest} ref={mergedRef} className={cn(rootClass, className)} style={{ ...rootStyle, ...style }}>
-        {/* Focusable on purpose: a scroll area with only text in it would otherwise be out of reach of the keyboard.
-            It has no role or name: it is one extra Tab stop, announced as a bare group by some screen readers. */}
-        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
-        <div ref={scrollerRef} tabIndex={0} data-object-page-scroller="" className={scrollerClass} style={scrollerStyle}>
-          {sectionNavigation === 'anchors' && sections.length >= 2 ? (
-            <ObjectPageAnchorBar label={labels?.anchorBar ?? 'Sections'} />
-          ) : null}
-          {children}
+        <div className={scrollerFrameClass}>
+          {/* Focusable on purpose: a scroll area with only text in it would otherwise be out of reach of the keyboard.
+              It has no role or name: it is one extra Tab stop, announced as a bare group by some screen readers. */}
+          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+          <div ref={scrollerRef} tabIndex={0} data-object-page-scroller="" data-rop-focus-child="" className={scrollerClass} style={scrollerStyle}>
+            {sectionNavigation === 'anchors' && sections.length >= 2 ? (
+              <ObjectPageAnchorBar label={labels?.anchorBar ?? 'Sections'} />
+            ) : null}
+            {children}
+          </div>
         </div>
         <div ref={setFooterSlot} data-object-page-footer-slot="" className={footerSlotClass} />
       </div>

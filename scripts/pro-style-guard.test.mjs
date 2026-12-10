@@ -201,12 +201,11 @@ describe('pro style guard: the repository', () => {
 });
 
 describe('focus ring: the Pro RebaseNotice uses the very value of the core', () => {
-  // The core spells the ring as a Tailwind arbitrary declaration (internal/focus-ring.ts, FOCUS_RING_OUTSET keeps today's
-  // geometry), Pro as plain CSS: both normalised to { width, style, colour, offset } and compared. Both use the focus token.
+  // The core spells the ring as a Tailwind arbitrary declaration (internal/focus-ring.ts, FOCUS_RING_INSET), Pro as plain CSS: both normalised to { width, style, colour, offset } and compared. Both use the focus token.
   const coreButton = read('packages/core/src/internal/focus-ring.ts');
   const core = {
-    ring: /FOCUS_RING_OUTSET =\s*'focus-visible:\[outline:(\d+px)_(\w+)_(var\(--[\w-]+\))\]/.exec(coreButton),
-    offset: /FOCUS_RING_OUTSET =\s*'[^']*? focus-visible:outline-offset-(\d+)\b/.exec(coreButton),
+    ring: /FOCUS_RING_INSET =\s*'focus-visible:\[outline:(\d+px)_(\w+)_(var\(--[\w-]+\))\]/.exec(coreButton),
+    offset: /FOCUS_RING_INSET =\s*'[^']*? focus-visible:-outline-offset-(\d+)\b/.exec(coreButton),
   };
   const proCss = stripComments(read(CSS), 'css');
   const block = /\.rop-pro-rebase-notice\s*\{[\s\S]*?&:focus-visible\s*\{([^}]*)\}/.exec(proCss);
@@ -218,7 +217,7 @@ describe('focus ring: the Pro RebaseNotice uses the very value of the core', () 
   });
 
   it('same width, style, colour token and offset', () => {
-    const pro = /outline:\s*(\d+px)\s+(\w+)\s+(var\(--[\w-]+\))\s*;\s*outline-offset:\s*(\d+)px/.exec(block[1]);
+    const pro = /outline:\s*(\d+px)\s+(\w+)\s+(var\(--[\w-]+\))\s*;\s*outline-offset:\s*-(\d+)px/.exec(block[1]);
     expect(pro).not.toBeNull();
     expect([pro[1], pro[2], pro[3], pro[4]]).toEqual([core.ring[1], core.ring[2], core.ring[3], `${Number(core.offset[1])}`]);
   });

@@ -799,3 +799,16 @@ test.describe('Virtual List Report: edge shades (Pro, 375x667)', () => {
     await expectEdges(page, true, false);
   });
 });
+
+test('a control of the table with the focus: the shades let its line through, and come back after it', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await gotoStory(page, 'data-listreporttable--narrow-container');
+  const layer = page.locator('[data-rop-overflow-edges]');
+  const opacity = () => layer.evaluate((el) => getComputedStyle(el).opacity);
+  expect(await opacity()).toBe('1');
+  await page.keyboard.press('Shift');
+  await page.locator('thead th button').nth(1).focus();
+  expect(await opacity()).toBe('0');
+  await scroller(page).focus();
+  expect(await opacity()).toBe('1');
+});

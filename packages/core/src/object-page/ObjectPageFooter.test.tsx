@@ -28,7 +28,7 @@ describe('ObjectPageFooter placement', () => {
     const scroller = container.querySelector('[data-object-page-scroller]') as HTMLElement;
     expect(slotOf(container).contains(footerOf(container))).toBe(true);
     expect(scroller.contains(footerOf(container))).toBe(false);
-    expect(scroller.nextElementSibling).toBe(slotOf(container));
+    expect(scroller.parentElement!.nextElementSibling).toBe(slotOf(container));
   });
 
   it('is a region with the default name, holding the actions', () => {

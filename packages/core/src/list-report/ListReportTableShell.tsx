@@ -35,6 +35,7 @@ import { tableSize } from './list-report-table-layout';
 import {
   captionClass,
   containerClass,
+  frameClass,
   ROW_ACTIONS_COLUMN_WIDTH,
   ROW_ACTIONS_INLINE_COLUMN_WIDTH,
   rowActionsInlineContainerClass,
@@ -184,6 +185,8 @@ export type ListReportTableShellProps<Row> = ListReportTableProps<Row> & {
    * pointing at a node it renders itself). Passed to `ListReportTableHead` as `selectAllProps`.
    */
   headSelectAllProps?: { 'aria-describedby'?: string };
+  /** Style of the scroll container itself (`style` and `maxHeight` go to the frame around it). */
+  scrollerStyle?: CSSProperties;
 };
 
 function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, ref: Ref<HTMLDivElement>) {
@@ -205,6 +208,7 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
     tableProps,
     headRowProps,
     headSelectAllProps,
+    scrollerStyle,
     rowActions,
     rowActionsInline: rowActionsInlineProp,
     ...rest
@@ -338,10 +342,11 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
     inlineCount > 0
       ? ({ width: size.width, minWidth: size.minWidth, '--rop-list-report-row-actions-inline': inlineCount } as CSSProperties)
       : { width: size.width, minWidth: size.minWidth };
-  const containerStyle: CSSProperties = { ...(maxHeight !== undefined ? { maxHeight } : null), ...style };
+  const frameStyle: CSSProperties = { ...(maxHeight !== undefined ? { maxHeight } : null), ...style };
 
   return (
     <>
+    <div className={cn(frameClass, className)} style={frameStyle}>
     <div
       // A scrollable region must be reachable by keyboard (axe `scrollable-region-focusable`).
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
@@ -349,8 +354,10 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
       {...rest}
       ref={mergedRef}
       aria-busy={status === 'loading' ? true : undefined}
-      className={cn(containerClass, inlineCount > 0 && rowActionsInlineContainerClass, className)}
-      style={containerStyle}
+      // Its focus line is drawn by the frame, over the sticky header.
+      data-rop-focus-child=""
+      className={cn(containerClass, inlineCount > 0 && rowActionsInlineContainerClass)}
+      style={scrollerStyle}
     >
       <table
         aria-label={ariaLabel}
@@ -404,6 +411,7 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
         </tbody>
       </table>
       <ListReportTableEdges ref={edgesRef} rowActionsWidth={hasRowActions ? rowActionsWidth : undefined} inlineCount={inlineCount} />
+    </div>
     </div>
     {/* Always mounted (a live region inserted already filled is not announced), empty until a state changes.
         A sibling after the container, not a child: inside the `aria-busy` element its changes may be withheld. */}

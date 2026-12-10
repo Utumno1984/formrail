@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
-import { expectFocusRingVisible, expectNoHorizontalOverflow, expectSingleScroller } from './helpers/geometry';
+import { expectFocusRingInside, expectNoHorizontalOverflow, expectSingleScroller } from './helpers/geometry';
 import { expectPlayToPass } from './helpers/story';
 import { columns } from '../packages/core/src/list-report/ListReportTable.stories-data';
 
@@ -123,12 +123,12 @@ test.describe('geometry', () => {
     remWidths.forEach((w) => expect(Math.abs(w - 10 * rem)).toBeLessThanOrEqual(1));
   });
 
-  test('the focus ring of the scroll container is drawn outside it, not under the sticky header', async ({ page }) => {
+  test('the focus ring of the scroll container is drawn over the sticky header, not under it', async ({ page }) => {
     await expectPlayToPass(page, STORY('plain'));
     await page.keyboard.press('Tab');
     await expect(scroller(page)).toBeFocused();
-    expect(await scroller(page).evaluate((el) => parseFloat(getComputedStyle(el).outlineOffset))).toBeGreaterThanOrEqual(0);
-    await expectFocusRingVisible(scroller(page));
+    // By the frame around it, which does not scroll, inside its box.
+    await expectFocusRingInside(scroller(page), { owner: scroller(page).locator('..') });
   });
 
   test('a very long text does not widen its column', async ({ page }) => {
