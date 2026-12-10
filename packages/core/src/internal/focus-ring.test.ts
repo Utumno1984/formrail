@@ -13,7 +13,15 @@ const expected: Record<string, string> = {
   FOCUS_RING_FILLED: `focus-visible:[outline:2px_solid_var(--color-rop-primary-contrast)] focus-visible:-outline-offset-4 ${HIGHLIGHT}`,
   FOCUS_RING_FILLED_XS: `focus-visible:[outline:2px_solid_var(--color-rop-primary-contrast)] focus-visible:-outline-offset-3 ${HIGHLIGHT}`,
   FOCUS_RING_CONTENT: `focus-visible:[outline:2px_solid_currentColor] focus-visible:-outline-offset-2 ${HIGHLIGHT}`,
-  FOCUS_RING_INSET_DEEP: `focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:-outline-offset-4 ${HIGHLIGHT}`,
+  FOCUS_RING_INSET_DEEP: `focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:-outline-offset-5 ${HIGHLIGHT}`,
+  FOCUS_RING_ITEM:
+    '[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline:2px_solid_var(--color-rop-focus)] [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:-outline-offset-3 ' +
+    'forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-color:Highlight]',
+  FOCUS_RING_SELECTED:
+    'aria-checked:focus-visible:[outline-color:var(--color-rop-primary-contrast)] aria-checked:focus-visible:-outline-offset-4 forced-colors:aria-checked:focus-visible:[outline-color:Highlight]',
+  FOCUS_FILL_LINK:
+    `focus-visible:bg-rop-focus! focus-visible:text-rop-primary-contrast! focus-visible:rounded-[2px] focus-visible:[outline:2px_solid_transparent] focus-visible:outline-offset-0 ${HIGHLIGHT} ` +
+    'supports-[box-decoration-break:clone]:[box-decoration-break:clone]',
   FOCUS_RING_OUTSET: `focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 ${HIGHLIGHT}`,
   FOCUS_RING_INSET_WITHIN:
     'has-[input:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[input:focus-visible]:-outline-offset-2 forced-colors:has-[input:focus-visible]:[outline-color:Highlight]',
@@ -34,8 +42,9 @@ const expected: Record<string, string> = {
 };
 
 // The focus states a ring is gated on: the control itself, a box over its input, a label over the box of its
-// choice control, on the label or its ::after (and that box under such a label), a box over its marked direct child.
-const GATE = String.raw`(?:has-\[input:focus-visible\]|has-\[>:first-child_input:focus-visible\](?::after)?|group-has-\[:focus-visible\]/row|focus-visible|has-\[>\[data-rop-focus-child\]:focus-visible\]:after)`;
+// choice control, on the label or its ::after (and that box under such a label), a box over its marked direct child, the
+// highlighted item of a list reached from the keyboard.
+const GATE = String.raw`(?:has-\[input:focus-visible\]|has-\[>:first-child_input:focus-visible\](?::after)?|group-has-\[:focus-visible\]/row|focus-visible|has-\[>\[data-rop-focus-child\]:focus-visible\]:after|\[&:is\(:focus-visible,\[data-rop-key-active\]\):not\(\[data-rop-pointer\]_\*\)\])`;
 
 describe('focus ring constants', () => {
   it('exports exactly the documented variants', () => {
@@ -46,8 +55,8 @@ describe('focus ring constants', () => {
     expect((ring as Record<string, string>)[name]).toBe(value);
   });
 
-  // The INVALID constants are a colour joined to INSET, not a ring of their own: pinned in their own test below.
-  const rings = Object.entries(ring).filter(([name]) => !name.startsWith('FOCUS_RING_INVALID'));
+  // The INVALID and SELECTED constants are joined to INSET, not a ring of their own, and FOCUS_FILL_LINK is a background.
+  const rings = Object.entries(ring).filter(([name]) => !/^FOCUS_RING_(?:INVALID|SELECTED)|^FOCUS_FILL/.test(name));
 
   it.each(rings)('%s is outline only, gated on the focus state, with Highlight in forced-colors', (_name, value) => {
     expect(value).toMatch(new RegExp(String.raw`^${GATE}:\[outline:2px_solid_(?:var\(--color-rop-[a-z-]+\)|currentColor)\]`));

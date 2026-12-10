@@ -96,19 +96,19 @@ describe('Button', () => {
   });
 
   describe('focus indicator (#1031)', () => {
-    type Ring = 'INSET' | 'FILLED' | 'FILLED_XS' | 'CONTENT' | 'OUTSET';
-    const RINGS: Ring[] = ['INSET', 'FILLED', 'FILLED_XS', 'CONTENT', 'OUTSET'];
-    /** The ring constants whose every class the element carries (exactly one is expected). */
+    type Ring = 'INSET' | 'FILLED' | 'FILLED_XS' | 'CONTENT' | 'LINK';
+    const RINGS: Ring[] = ['INSET', 'FILLED', 'FILLED_XS', 'CONTENT', 'LINK'];
+    /** The focus constants whose every class the element carries (exactly one is expected). */
     const ringsOf = (className: string): Ring[] => {
       const own = new Set(className.split(' '));
-      return RINGS.filter((r) => (rings as Record<string, string>)[`FOCUS_RING_${r}`]!.split(' ').every((c) => own.has(c)));
+      return RINGS.filter((r) => (rings as Record<string, string>)[r === 'LINK' ? 'FOCUS_FILL_LINK' : `FOCUS_RING_${r}`]!.split(' ').every((c) => own.has(c)));
     };
-    const filled = { sm: 'FILLED', md: 'FILLED', lg: 'FILLED', inline: 'OUTSET', 'icon-xs': 'FILLED_XS', 'icon-sm': 'FILLED', 'icon-md': 'FILLED' } as const;
+    const filled = { sm: 'FILLED', md: 'FILLED', lg: 'FILLED', inline: 'LINK', 'icon-xs': 'FILLED_XS', 'icon-sm': 'FILLED', 'icon-md': 'FILLED' } as const;
     const EXPECTED: Record<ButtonVariant, Record<ButtonSize, Ring>> = {
       primary: filled,
       danger: filled,
-      secondary: { sm: 'INSET', md: 'INSET', lg: 'INSET', inline: 'OUTSET', 'icon-xs': 'CONTENT', 'icon-sm': 'CONTENT', 'icon-md': 'CONTENT' },
-      ghost: { sm: 'CONTENT', md: 'CONTENT', lg: 'CONTENT', inline: 'OUTSET', 'icon-xs': 'CONTENT', 'icon-sm': 'CONTENT', 'icon-md': 'CONTENT' },
+      secondary: { sm: 'INSET', md: 'INSET', lg: 'INSET', inline: 'LINK', 'icon-xs': 'CONTENT', 'icon-sm': 'CONTENT', 'icon-md': 'CONTENT' },
+      ghost: { sm: 'CONTENT', md: 'CONTENT', lg: 'CONTENT', inline: 'LINK', 'icon-xs': 'CONTENT', 'icon-sm': 'CONTENT', 'icon-md': 'CONTENT' },
     };
     const cases = Object.entries(EXPECTED).flatMap(([variant, bySize]) =>
       Object.entries(bySize).map(([size, ring]) => [variant as ButtonVariant, size as ButtonSize, ring] as const),
@@ -128,10 +128,18 @@ describe('Button', () => {
       for (const [variant, size, ring] of cases) expect(ringsOf(classOf(variant, size)), `${variant} ${size}`).toEqual([ring]);
     });
 
-    it('unavailable with a reason: the inset line on every variant and size, inline untouched', () => {
+    it('unavailable with a reason: the inset line on every variant and size, the filled focus of links on inline', () => {
       for (const [variant, size] of cases) {
-        expect(ringsOf(classOf(variant, size, 'Not now')), `${variant} ${size}`).toEqual([size === 'inline' ? 'OUTSET' : 'INSET']);
+        expect(ringsOf(classOf(variant, size, 'Not now')), `${variant} ${size}`).toEqual([size === 'inline' ? 'LINK' : 'INSET']);
       }
+    });
+
+    it('pressed or open: the plate on transparent and icon-only buttons, never on a filled one or on inline', () => {
+      for (const [variant, size] of cases) {
+        const plate = size !== 'inline' && (variant === 'ghost' || (variant === 'secondary' && size.startsWith('icon-')));
+        expect(classOf(variant, size).includes('rop-pressed:bg-current'), `${variant} ${size}`).toBe(plate);
+      }
+      expect(ghostIconXsButtonClass()).toContain('rop-pressed:bg-current');
     });
 
     it('an asChild link takes the rule of its variant; the own close of the panels the ghost icon-xs line', () => {

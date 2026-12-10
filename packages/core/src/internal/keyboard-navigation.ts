@@ -18,6 +18,12 @@ const NAVIGATION_KEYS = new Set([
   'PageDown',
 ]);
 
+/** A key that moves the focus, or the highlight of a list. */
+export const isNavigationKey = (key: string): boolean => NAVIGATION_KEYS.has(key);
+
+/** The keys that open the list of a closed combobox with an option highlighted. */
+export const LIST_OPENING_KEYS = /* @__PURE__ */ new Set(['ArrowDown', 'ArrowUp']);
+
 // A keyup lost to a window switch must not leave the flag stuck for ever (no window-level listener
 // for it: the Tailwind scan would read a bare event name there as a utility class).
 const STALE_AFTER_MS = 1000;

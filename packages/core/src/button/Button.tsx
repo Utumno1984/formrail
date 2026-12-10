@@ -21,11 +21,11 @@ import { ReasonHint } from '../internal/reason-hint';
 import { cn } from '../utils/cn';
 import { OPTICAL_LABEL_TYPOGRAPHY, OpticalLabel } from '../utils/OpticalLabel';
 import {
+  FOCUS_FILL_LINK,
   FOCUS_RING_CONTENT,
   FOCUS_RING_FILLED,
   FOCUS_RING_FILLED_XS,
   FOCUS_RING_INSET,
-  FOCUS_RING_OUTSET,
 } from '../internal/focus-ring';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
@@ -55,8 +55,20 @@ const UNAVAILABLE =
   'forced-colors:border-[GrayText] forced-colors:text-[GrayText]';
 
 // The ghost variant and the `icon-xs` size are also read on their own, by `ghostIconXsButtonClass`.
-const GHOST =
-  'bg-transparent text-rop-primary not-disabled:not-aria-disabled:rop-hover:bg-rop-surface-subtle not-disabled:not-aria-disabled:active:bg-rop-surface-pressed not-disabled:not-aria-disabled:active:text-rop-primary-active';
+const GHOST = 'bg-transparent text-rop-primary not-disabled:not-aria-disabled:rop-hover:bg-rop-surface-subtle';
+const GHOST_INLINE_PRESSED =
+  'not-disabled:not-aria-disabled:active:bg-rop-surface-pressed not-disabled:not-aria-disabled:active:text-rop-primary-active';
+// Pressed or open, a transparent or icon-only button is a filled plate: the background takes the colour the content has
+// at rest (a danger icon, a consumer colour), so it must stay the element's `color`; what is drawn on it takes the
+// surface colour through the fill of the text and the colour of the icons. The focus line, in the colour of the content,
+// takes the surface colour too. Forced colours would remove the plate: it is the system text colour there, with the
+// focus line still in `Highlight`.
+const PLATE =
+  'rop-pressed:bg-current rop-pressed:[-webkit-text-fill-color:var(--color-rop-surface)] rop-pressed:[&_svg]:text-rop-surface ' +
+  'rop-pressed:focus-visible:[outline-color:var(--color-rop-surface)] ' +
+  'forced-colors:rop-pressed:[forced-color-adjust:none] forced-colors:rop-pressed:bg-[ButtonText] forced-colors:rop-pressed:[-webkit-text-fill-color:ButtonFace] ' +
+  'forced-colors:rop-pressed:[&_svg]:text-[ButtonFace] forced-colors:rop-pressed:focus-visible:[outline-color:Highlight] ' +
+  'motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] motion-safe:ease-[var(--motion-rop-feedback-easing)]';
 const ICON_XS = 'size-6 p-0';
 const ICON_XS_ICON: IconSize = 'sm';
 
@@ -65,14 +77,21 @@ const ICON_XS_ICON: IconSize = 'sm';
  * line inside the fill of `primary` and `danger` (-3px on the 24px `icon-xs`), a line in the colour of the content on
  * transparent (`ghost`) and icon-only buttons, the focus-colour line on light ones. Unavailable with a reason, every
  * variant has the same neutral fill, on which a white line is invisible (#864): it takes the light line. `inline`
- * keeps the outside line until it gets the link focus (#1036).
+ * is a link to the eye, and takes the filled focus of links.
  */
 function focusRing(variant: ButtonVariant, size: ButtonSize, unavailable: boolean): string {
-  if (size === 'inline') return FOCUS_RING_OUTSET;
+  if (size === 'inline') return FOCUS_FILL_LINK;
   if (unavailable) return FOCUS_RING_INSET;
   if (variant === 'primary' || variant === 'danger') return size === 'icon-xs' ? FOCUS_RING_FILLED_XS : FOCUS_RING_FILLED;
   if (variant === 'ghost' || size.startsWith('icon-')) return FOCUS_RING_CONTENT;
   return FOCUS_RING_INSET;
+}
+
+/** What a transparent or icon-only button shows while pressed or open. The filled variants and `inline` (a link to the eye) have their own. */
+function pressedLook(variant: ButtonVariant, size: ButtonSize): string {
+  if (variant === 'primary' || variant === 'danger') return '';
+  if (size === 'inline') return variant === 'ghost' ? GHOST_INLINE_PRESSED : '';
+  return variant === 'ghost' || size.startsWith('icon-') ? PLATE : '';
 }
 
 const VARIANT_CLASS: Record<ButtonVariant, string> = {
@@ -140,7 +159,7 @@ type IconElement = ReactElement<SVGProps<SVGSVGElement>>;
  * those, so a bundle that needs just this button does not carry every variant and size.
  */
 export function ghostIconXsButtonClass(): string {
-  return `${BASE} ${GHOST} ${ICON_XS} ${FOCUS_RING_CONTENT}`;
+  return `${BASE} ${GHOST} ${ICON_XS} ${FOCUS_RING_CONTENT} ${PLATE}`;
 }
 
 /** @internal Not public API. The icon size of a `Button` of size `icon-xs` (see `ghostIconXsButtonClass`). */
@@ -352,6 +371,7 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
     SIZE_CLASS[size],
     labelClass,
     focusRing(variant, size, unavailable),
+    pressedLook(variant, size),
     unavailable && UNAVAILABLE,
     className,
   );

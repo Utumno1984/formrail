@@ -21,6 +21,8 @@ import * as RadixMenu from '@radix-ui/react-dropdown-menu';
 import { controlText, designWarn, DisabledReasonReported } from '../internal/design-warn';
 import { joinIds, presentReason } from '../internal/disabled-reason';
 import { adjacentTabbable } from '../internal/focus';
+import { FOCUS_RING_ITEM } from '../internal/focus-ring';
+import { itemFocusProps } from '../internal/item-focus';
 import { handleNavigationClick, hasNavigableHref } from '../internal/navigation';
 import { useTouchOutsideSwallow } from '../internal/outside-interaction';
 import { composeRefs } from '../utils/compose-refs';
@@ -376,6 +378,7 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
       collisionPadding = 8,
       onCloseAutoFocus,
       onKeyDownCapture,
+      onPointerMoveCapture,
       children,
       ...rest
     } = props;
@@ -394,8 +397,13 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
           // Radix swallows Tab inside a menu; here it closes the menu and moves on in the page.
           // Captured and stopped before Radix's handler and the focus trap, then the focus goes to
           // the neighbour of the trigger once the panel (and its trap) are gone.
+          onPointerMoveCapture={(event) => {
+            onPointerMoveCapture?.(event);
+            itemFocusProps.onPointerMoveCapture(event);
+          }}
           onKeyDownCapture={(event) => {
             onKeyDownCapture?.(event);
+            itemFocusProps.onKeyDownCapture(event);
             if (event.key !== 'Tab' || event.defaultPrevented) return;
             event.preventDefault();
             event.stopPropagation();
@@ -461,10 +469,11 @@ export interface MenuItemProps extends Omit<ComponentPropsWithoutRef<typeof Radi
   textValue?: string;
 }
 
-const ITEM =
+const ITEM = /* @__PURE__ */ (() =>
   'relative flex min-w-0 cursor-pointer select-none items-center rounded-rop-md py-1.5 ps-3 pe-3 outline-none ' +
   'data-[highlighted]:bg-rop-surface-subtle not-data-[disabled]:not-aria-disabled:active:bg-rop-surface-pressed ' +
-  'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50';
+  'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 ' +
+  FOCUS_RING_ITEM)();
 const ITEM_DANGER =
   'text-rop-error before:absolute before:inset-y-1 before:start-0 before:w-0.5 before:rounded-full before:bg-rop-error';
 // Unavailable with a reason. The content is dimmed like a disabled item, the reason under it is not (it is text the

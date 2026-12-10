@@ -37,15 +37,43 @@ export const FOCUS_RING_FILLED_XS =
   'focus-visible:[outline:2px_solid_var(--color-rop-primary-contrast)] focus-visible:-outline-offset-3 forced-colors:focus-visible:[outline-color:Highlight]';
 
 /**
+ * Joined to INSET on a control that is filled while selected (`aria-checked`, a filter pill): the line of FILLED, which the
+ * browser applies only then.
+ */
+export const FOCUS_RING_SELECTED =
+  'aria-checked:focus-visible:[outline-color:var(--color-rop-primary-contrast)] aria-checked:focus-visible:-outline-offset-4 forced-colors:aria-checked:focus-visible:[outline-color:Highlight]';
+
+/**
  * As INSET, in the colour of the control's content (`currentColor`): transparent and icon-only buttons, whose line
  * follows their label or icon, a consumer text colour included (#1031, #866).
  */
 export const FOCUS_RING_CONTENT =
   'focus-visible:[outline:2px_solid_currentColor] focus-visible:-outline-offset-2 forced-colors:focus-visible:[outline-color:Highlight]';
 
-/** Inside a trigger whose selection indicator is a 2px bottom border (offset -4px). */
+/** Inside a trigger whose selection indicator is a 2px border: 1px clear of it (offset -5px). */
 export const FOCUS_RING_INSET_DEEP =
-  'focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:-outline-offset-4 forced-colors:focus-visible:[outline-color:Highlight]';
+  'focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:-outline-offset-5 forced-colors:focus-visible:[outline-color:Highlight]';
+
+/**
+ * The highlighted item of a menu or of a list of options (offset -3px: at -2px the background of the next item touches
+ * it), above its highlighted background. The item has the DOM focus (Menu, Select) or the mark `data-rop-key-active`
+ * (Combobox, MultiSelect, whose focus stays on the input). Never while the highlight follows the pointer: the panel then
+ * has `data-rop-pointer` (a browser matches `:focus-visible` on the item under the pointer when the list was opened from
+ * the keyboard). See internal/item-focus.ts.
+ */
+export const FOCUS_RING_ITEM =
+  '[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline:2px_solid_var(--color-rop-focus)] [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:-outline-offset-3 ' +
+  'forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-color:Highlight]';
+
+/**
+ * A link and an `inline` Button: the text in the contrast colour on a background in the focus colour, with no size, border
+ * or padding of its own, so nothing moves. Important: it wins over the hover and pressed colours of the control. The
+ * transparent contour is for forced colours, which remove the background. `clone` gives every line of a wrapped link its
+ * own corners; it is there without focus too (a link with padding would move otherwise).
+ */
+export const FOCUS_FILL_LINK =
+  'focus-visible:bg-rop-focus! focus-visible:text-rop-primary-contrast! focus-visible:rounded-[2px] focus-visible:[outline:2px_solid_transparent] focus-visible:outline-offset-0 ' +
+  'forced-colors:focus-visible:[outline-color:Highlight] supports-[box-decoration-break:clone]:[box-decoration-break:clone]';
 
 /** 2px line 2px outside the contour: today's geometry, only for a choice control without a label outside a table cell. */
 export const FOCUS_RING_OUTSET =

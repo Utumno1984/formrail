@@ -1,4 +1,4 @@
-import { FOCUS_RING_INSET, FOCUS_RING_OUTSET } from '../internal/focus-ring';
+import { FOCUS_RING_INSET, FOCUS_RING_INSET_DEEP, FOCUS_RING_OUTSET } from '../internal/focus-ring';
 // Class names of the Object Page layout, kept apart from its logic. Full literals on purpose, and no
 // bare utility name in a comment (the CSS build scans the sources, comments included).
 
@@ -142,7 +142,7 @@ export const anchorBarItemClass = 'min-w-0 shrink-0';
 export const anchorBarLinkClass = /* @__PURE__ */ (() =>
   'block max-w-64 cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap border-0 border-b-2 border-solid ' +
   'px-3 py-3 text-rop-label font-[500] no-underline rop-hover:bg-rop-surface-subtle active:bg-rop-surface-pressed ' +
-  FOCUS_RING_INSET)();
+  FOCUS_RING_INSET_DEEP)();
 export const anchorBarLinkIdleClass = 'border-transparent text-rop-text-muted rop-hover:text-rop-text active:text-rop-text';
 export const anchorBarLinkActiveClass = 'border-rop-primary font-[600] text-rop-primary';
 

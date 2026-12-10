@@ -1,3 +1,4 @@
+import { FOCUS_RING_ITEM } from './focus-ring';
 // Class strings of a popover listbox (the Select today, the Combobox later). Full literals: the
 // CSS build scans the sources for utilities. No z-index here: the stacking level is the caller's
 // (`overlayLayer.popover`), applied on the same element at mount (see `overlay/layers.ts`).
@@ -32,10 +33,11 @@ export const LISTBOX_VIEWPORT = 'max-h-80 max-w-96 overflow-y-auto p-1';
  * that required `data-[highlighted]` never activated on touch. The highlight rule below stays
  * keyboard/mouse-only on purpose, decoupled from the pressed rule.
  */
-export const LISTBOX_ITEM =
+export const LISTBOX_ITEM = /* @__PURE__ */ (() =>
   'relative flex min-w-0 cursor-pointer select-none items-center rounded-rop-md py-1.5 ps-8 pe-3 outline-none ' +
   'data-[highlighted]:bg-rop-surface-subtle not-data-[disabled]:active:bg-rop-surface-pressed ' +
-  'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50';
+  'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 ' +
+  FOCUS_RING_ITEM)();
 
 /**
  * The slot of the selected-option check: at the top of the first line (the item's `py-1.5`); the

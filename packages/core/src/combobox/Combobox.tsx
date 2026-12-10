@@ -24,6 +24,7 @@ import {
 } from '../internal/combobox-styles';
 import { CapIconSlot } from '../internal/CapIconSlot';
 import { internalIcons } from '../internal/icons';
+import { isNavigationKey, LIST_OPENING_KEYS } from '../internal/keyboard-navigation';
 import { useKeyboardOpen } from '../internal/keyboard-open';
 import {
   LISTBOX_CONTENT_POPOVER,
@@ -164,6 +165,12 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
   }, [blocked, isOpen, close]);
   const shown = isOpen && !blocked;
   const keyboardOpen = useKeyboardOpen(shown);
+  // The focus line of the active option: on from a navigation key, off from a move of the pointer over the list. Typing
+  // leaves it as it is.
+  const [keyActive, setKeyActive] = useState(false);
+  useEffect(() => {
+    if (!shown) setKeyActive(false);
+  }, [shown]);
 
   // Keep the active option in view inside the list (the focus stays on the input, so the browser
   // does not scroll it by itself). Measured against the list, never `scrollIntoView`, which would
@@ -189,6 +196,7 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
       rest.onKeyDown?.(event);
       // Blocked (forced/locked): the keys that would open or drive the list never reach the hook.
       if (blocked && LIST_KEYS.has(event.key)) event.preventDefault();
+      if (shown ? isNavigationKey(event.key) : LIST_OPENING_KEYS.has(event.key)) setKeyActive(true);
     },
     onClick: (event: MouseEvent<HTMLInputElement>) => {
       rest.onClick?.(event);
@@ -248,7 +256,7 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
             }}
             className={cn(LISTBOX_CONTENT_POPOVER, overlayLayer.popover)}
           >
-            <div {...listbox} className={cn(LISTBOX_VIEWPORT, COMBOBOX_LIST)}>
+            <div {...listbox} onPointerMove={() => setKeyActive(false)} className={cn(LISTBOX_VIEWPORT, COMBOBOX_LIST)}>
               {combobox.filteredItems.length === 0 ? (
                 // A listbox may own only options: the message is one, disabled and outside
                 // `filteredItems`, so the arrows, `aria-activedescendant` and Enter never reach it.
@@ -264,6 +272,7 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
                     {...combobox.getOptionProps(option, index)}
                     data-active={index === combobox.activeIndex}
                     data-highlighted={index === combobox.activeIndex ? '' : undefined}
+                    data-rop-key-active={keyActive && index === combobox.activeIndex ? '' : undefined}
                     data-disabled={option.disabled ? '' : undefined}
                     className={cn(LISTBOX_ITEM, COMBOBOX_OPTION)}
                   >

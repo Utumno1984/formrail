@@ -18,6 +18,7 @@ import { Icon } from '../icon/Icon';
 import { COMBOBOX_ANCHOR, COMBOBOX_LIST, COMBOBOX_OPTION } from '../internal/combobox-styles';
 import { CapIconSlot } from '../internal/CapIconSlot';
 import { internalIcons } from '../internal/icons';
+import { isNavigationKey, LIST_OPENING_KEYS } from '../internal/keyboard-navigation';
 import { useKeyboardOpen } from '../internal/keyboard-open';
 import {
   LISTBOX_CONTENT_POPOVER,
@@ -206,6 +207,12 @@ export const MultiSelect = /* @__PURE__ */ forwardRef<HTMLInputElement, MultiSel
   }, [blocked, isOpen, close]);
   const shown = isOpen && !blocked;
   const keyboardOpen = useKeyboardOpen(shown);
+  // The focus line of the active option: on from a navigation key, off from a move of the pointer over the list. Typing
+  // leaves it as it is.
+  const [keyActive, setKeyActive] = useState(false);
+  useEffect(() => {
+    if (!shown) setKeyActive(false);
+  }, [shown]);
 
   // Native form reset: the event fires before the browser resets the inputs, so the state is put
   // back on the next task, and a re-render re-applies the React-owned values over the reset ones.
@@ -255,6 +262,7 @@ export const MultiSelect = /* @__PURE__ */ forwardRef<HTMLInputElement, MultiSel
     onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
       rest.onKeyDown?.(event);
       if (blocked && BLOCKED_KEYS.has(event.key)) event.preventDefault();
+      if (shown ? isNavigationKey(event.key) : LIST_OPENING_KEYS.has(event.key)) setKeyActive(true);
     },
     onClick: (event: MouseEvent<HTMLInputElement>) => {
       rest.onClick?.(event);
@@ -384,7 +392,7 @@ export const MultiSelect = /* @__PURE__ */ forwardRef<HTMLInputElement, MultiSel
             }}
             className={cn(LISTBOX_CONTENT_POPOVER, overlayLayer.popover)}
           >
-            <div {...listbox} className={cn(LISTBOX_VIEWPORT, COMBOBOX_LIST)}>
+            <div {...listbox} onPointerMove={() => setKeyActive(false)} className={cn(LISTBOX_VIEWPORT, COMBOBOX_LIST)}>
               {state.filteredOptions.length === 0 ? (
                 <div role="option" aria-disabled="true" aria-selected="false" data-disabled="" className={LISTBOX_EMPTY}>
                   {labels.emptyLabel}
@@ -398,6 +406,7 @@ export const MultiSelect = /* @__PURE__ */ forwardRef<HTMLInputElement, MultiSel
                     {...state.getOptionProps(option)}
                     data-active={index === state.activeIndex}
                     data-highlighted={index === state.activeIndex ? '' : undefined}
+                    data-rop-key-active={keyActive && index === state.activeIndex ? '' : undefined}
                     data-disabled={option.disabled ? '' : undefined}
                     className={cn(LISTBOX_ITEM, COMBOBOX_OPTION)}
                   >

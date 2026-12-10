@@ -1,4 +1,4 @@
-import { FOCUS_RING_INSET, FOCUS_RING_OUTSET } from '../internal/focus-ring';
+import { FOCUS_FILL_LINK, FOCUS_RING_INSET } from '../internal/focus-ring';
 // Class names of the app shell, kept apart from its logic. Full literals on purpose (the CSS build scans the
 // sources, comments included, so no bare utility name appears in a comment here).
 
@@ -90,7 +90,7 @@ export const skipLinkClass = /* @__PURE__ */ (() =>
   'pointer-events-none absolute start-2 top-2 z-rop-sticky rounded-rop-md border border-solid border-rop-primary ' +
   'bg-rop-surface px-3 py-2 font-rop-sans text-rop-body font-semibold text-rop-primary underline opacity-0 ' +
   'focus:pointer-events-auto focus:opacity-100 ' +
-  FOCUS_RING_OUTSET)();
+  FOCUS_FILL_LINK)();
 
 // The virtual keyboard (spec §1.10), counted once. A focused Field publishes the keyboard's height on the
 // document's root (`--rop-keyboard-inset`). The shell's root relays it (a property cannot read itself on the

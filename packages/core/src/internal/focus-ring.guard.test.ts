@@ -56,22 +56,17 @@ function scan(source: string, options: { ringModule?: boolean } = {}): Finding[]
 // File (relative to src) -> number of `outline-none` it may hold, and the element that draws the indicator instead.
 const OUTLINE_NONE_ALLOWLIST: Record<string, { count: number; reason: string }> = {
   'internal/focus-ring.ts': { count: 1, reason: 'FOCUS_RING_LABELLED_BOX, the box of a labelled Checkbox, Radio or Switch: its label draws the ring through :has() (FOCUS_RING_LABEL, FOCUS_RING_LABEL_AFTER)' },
-  'internal/listbox-styles.ts': { count: 1, reason: 'listbox option: the active option is marked by its own highlighted background (aria-activedescendant), focus stays on the input' },
+  'internal/listbox-styles.ts': { count: 1, reason: 'listbox option under the pointer: its highlighted background; from the keyboard the option draws its line (FOCUS_RING_ITEM)' },
   'internal/multi-select-styles.ts': { count: 1, reason: 'MultiSelect inner input: the wrapper draws the ring through :has(input:focus-visible)' },
   'page-info/page-info-styles.ts': { count: 1, reason: 'PageInfo cards scroller: the root draws its line on its ::after (FOCUS_RING_INSET_OVER_CHILD), above the edge shades' },
-  'menu/Menu.tsx': { count: 2, reason: 'Menu content (focus is moved to the items) and Menu items (the highlighted item is marked by its background)' },
+  'menu/Menu.tsx': { count: 2, reason: 'Menu content (focus is moved to the items) and Menu item under the pointer (its highlighted background; from the keyboard it draws its line, FOCUS_RING_ITEM)' },
 };
 
 // Files that still draw today's outside ring (FOCUS_RING_OUTSET; its _WITHIN variant was removed in #1034,
 // the pattern still catches it). The family tickets remove them.
 const OUTSET_BASELINE = [
   'app-shell/AppLauncher.tsx',
-  'app-shell/AppSwitcher.tsx',
-  'app-shell/app-shell-styles.ts',
-  'breadcrumb/Breadcrumb.tsx',
-  'button/Button.tsx', // size="inline" only, until it takes the link focus (#1036)
   'checkbox/Checkbox.tsx',
-  'list-report/list-report-filter-bar-styles.ts',
   'list-report/list-report-table-styles.ts',
   'object-page/object-page-styles.ts',
   'radio-group/RadioGroup.tsx',
@@ -135,8 +130,8 @@ describe('focus ring guard: the shipped sources', () => {
 
   it('the exemption of rule (a) is limited to the ring module: without it every exported constant is a literal ring', () => {
     const ring = files.find((f) => f.path === 'internal/focus-ring.ts')!;
-    // Every constant but FOCUS_RING_INVALID and its _WITHIN form, a colour joined to the INSET constant (no `outline: 2px solid` of its own).
-    const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_RING_(?!INVALID(?:_WITHIN)?\b)\w+/g)].length;
+    // Every constant but FOCUS_RING_INVALID, its _WITHIN form and FOCUS_RING_SELECTED, joined to the INSET constant (no `outline: 2px solid` of their own).
+    const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_(?:RING|FILL)_(?!INVALID(?:_WITHIN)?\b|SELECTED\b)\w+/g)].length;
     expect(constants).toBeGreaterThan(5);
     expect(scan(ring.text).filter((x) => x.rule === 'literal-ring')).toHaveLength(constants);
     // The one finding left is the entry of the rule (c) allowlist (FOCUS_RING_LABELLED_BOX).
