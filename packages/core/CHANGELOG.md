@@ -1,5 +1,140 @@
 # @formrail/core
 
+## 0.4.0
+
+### Migration notes
+
+Read these before upgrading; each is detailed in the entry named in brackets below.
+
+- **NumberInput no longer corrects a typed value** (NumberInput: a committed text outside `[min, max]`): a text outside the limits, or that is not a number, stays as typed, the value becomes `undefined` and `onInvalidInput(text, reason)` is called. Typing `150` with `max={100}` used to emit `100`. Show the message from `onInvalidInput` and treat `undefined` as a value the form cannot save. In a native form, a `NumberInput` with a `name` now blocks the submit while it shows such a text (In a native form, a NumberInput with a `name`); a form that shows its own errors opts out with `noValidate`. A text that was not accepted is read again on blur and on Enter, so leaving an unchanged field can call `onValueChange`.
+- **NumberInput with a size of your own** (NumberInput: the stepper buttons stay inside the field): if you give the input a height, a width or `flex: 1` through `className`, `style` or your own CSS, check the five cases listed in the entry (`h-full`, `w-auto`, layers, a height under 30px, `align-self`). With no size of your own the field looks the same.
+- **`useObjectPageForm`** (NumberInput: a committed text outside `[min, max]`; for Pro, `useFormRebase` and `resetCount`): it returns `resetCount`, and `reset` takes an optional second argument, `{ keepResetCount: true }`. Passed directly as a callback that receives a second argument (a mutation's `onSuccess: form.reset`), `reset` may stop compiling: write `onSuccess: (saved) => form.reset(saved)`. Pass `resetCount` as the `key` of a `NumberInput` or a `DatePicker` whose saved value can be empty. In Pro, a `RebaseFormBinding` of your own that wraps `reset` (`reset: (b) => form.reset(b)`) drops the option, so every update from the server counts: pass it on.
+- **Keyboard focus is drawn inside the controls** (Button, Input, Textarea, DatePicker, NumberInput, Select, Combobox, MultiSelect, Checkbox, RadioGroupItem, Switch; and the focus colour entry): the focus line is now inside the control, no longer 2px outside it, and `--color-rop-focus` (blue-600) is no longer derived from `--color-rop-primary`. This is a default visual change that can alter the screenshot baselines of your own tests. With a custom primary the line no longer takes its colour: redeclare `--color-rop-focus` to retheme it. The labels of Checkbox, RadioGroupItem and Switch are 4px wider.
+- **Switch margins** (Switch: margin utilities passed to `className`): margin classes in `className` now go around the whole control, on its `<label>`; every other class still goes to the track. A margin given with `style`, or a class of your own on the track, has no effect any more.
+- **New components**: `PageInfo` and `PageLayout` are additions; nothing to migrate.
+
+### Minor Changes
+
+- 64f4d23: Button: the keyboard focus line is drawn inside the button, with the geometry of its family, and no longer 2px
+  outside it, where it touched the controls around it. Light buttons (`secondary`) take a 2px line in the focus colour
+  on their border; filled buttons (`primary`, `danger`) a 2px line in `--color-rop-primary-contrast` inside the fill
+  (1px further in on `icon-xs`); transparent (`ghost`) and icon-only buttons a 2px line in the colour of their content,
+  which follows a custom text colour. A button unavailable with a reason (`disabledReason`) takes the light line on
+  every variant. Forced-colors mode keeps the system `Highlight` colour. `size="inline"` is unchanged.
+- 0a83d8f: Checkbox and RadioGroupItem: with an inline label, the keyboard focus is one line around the box and the text,
+  drawn inside the label, and no longer 2px outside the box. Nothing moves on focus. The label is 4px wider, focused or
+  not (the room between text and line): what follows it on the same line starts 4px later, and a label as wide as its
+  column has 4px less for its text. A horizontal group that only just fitted on one line may now wrap one item earlier.
+  Without an inline label the line stays 2px outside the box. An invalid control keeps the focus colour (its box is red). Forced-colors mode keeps the system
+  `Highlight` colour.
+- 104459d: NumberInput: the keyboard focus line is drawn on the border of the field, inside its box (2px at offset -2px), as on
+  Input, and no longer 2px outside it. An invalid field (`aria-invalid`) keeps the error colour: its 1px red border becomes
+  a 2px red line. Forced-colors mode keeps the system `Highlight` colour, also when invalid. The stepper buttons sit 3px in
+  from the border, 1px clear of the line, so they never cover it: they are 24px wide and 30px tall (`md`) or 26px tall
+  (`sm`), down from 34px and 30px.
+- 8267c8c: NumberInput: a committed text outside `[min, max]` or that is not a number is no longer corrected. It stays as
+  typed, the value becomes `undefined` (`onValueChange(undefined)` when the value changes) and the new
+  `onInvalidInput(text, reason)` is called, with `reason` `'out-of-range'` or `'unparsable'` (exported type
+  `NumberInputInvalidReason`), the same contract and order of calls as `DatePicker`. Arrow keys, PageUp/PageDown,
+  Home/End and the stepper buttons still produce values limited to `[min, max]`. The stepper buttons are now disabled
+  from the value a step would start from (the valid draft while typing, else the committed value or the number of a
+  committed text that was not accepted), so a click and the arrow keys agree.
+  
+  Migration (breaking): the clamp of a typed value on commit is replaced by `onInvalidInput`. Typing `150` with
+  `max={100}` and leaving the field used to emit `100`; it now emits `undefined` and calls
+  `onInvalidInput('150', 'out-of-range')`, and typed text that is not a number no longer restores the last valid value
+  in silence. Show the message from `onInvalidInput` (for example a `Field` `error`), and treat `undefined` as a value
+  the form cannot save, as for an emptied field.
+  
+  `useObjectPageForm` returns `resetCount`, a number that starts from `0` and grows by one at a `reset` (with or
+  without a new baseline), never on an edit, a save or a validation. `reset` takes a new optional second argument:
+  `reset(newBaseline, { keepResetCount: true })` leaves the number as it is, for data that arrives while the user is
+  working. With `reset` passed directly as a callback that receives a second argument (a mutation's
+  `onSuccess: form.reset`), the code may stop compiling: write `onSuccess: (saved) => form.reset(saved)`. A wrapper that
+  takes the baseline only (`reset: (b) => form.reset(b)`) drops the option, so each of its calls counts.
+  
+  Pass `resetCount` as the `key` of a `NumberInput` or a `DatePicker` whose saved value can be empty
+  (`key={form.resetCount}`): discarding the form, or hydrating it to an empty value, then drops a text that was not
+  accepted, which the field could not see otherwise (its value is empty before and after).
+- 65f10f9: In a native form, a NumberInput with a `name` (its own or the Field's) now blocks the submit while it shows a text that
+  was not accepted, also when it is not required: its hidden input would send an empty value. The browser moves the focus
+  to the field and says why, with the new optional `NumberInput` labels `unparsable` ("Enter a number.") and `outOfRange`
+  ("Enter a number from 0 to 100."). A form that shows its own errors opts out with `noValidate`; a message set with
+  `setCustomValidity` through the `ref` is kept. A text that was not accepted is read again when the field loses the focus
+  or on Enter, in every `NumberInput` and not only with a `name`: the limits or the locale may accept it by now. Leaving a
+  field the user has not changed can therefore call `onValueChange`, with the number the text now gives.
+- 1835ea4: NumberInput: the stepper buttons stay inside the field, 3px from its edges, when `className` or `style` gives the input a
+  width of its own in a wider container, and in a flex or grid row taller than the field. Each is at least 24x24 CSS px also
+  with a root font size under 16px (for example `html { font-size: 62.5% }`): the field is then at least 30px tall and
+  reserves at least 60px at its end. With the default root font size, and no size of your own on the input, the field looks
+  the same.
+  
+  If you size the input yourself with `className`, `style` or your own CSS, check these cases:
+  
+  1. `height: 100%` (`h-full`) or `flex: 1` on the input no longer fills a flex row or a grid cell taller than the field.
+     Give it an explicit height.
+  2. `width: auto` (`w-auto`, also from an app rule such as `input { width: auto }`) now gives the input its own intrinsic
+     width. Before, the field stayed at full width. Remove the `w-auto` class, or replace it with `w-full`. For an app rule,
+     remove it, narrow its selector, or set `style={{ width: '100%' }}` on the input: `w-full` does not win over a rule
+     outside every cascade layer.
+  3. With the library stylesheet imported last, a width from an earlier cascade layer, or a responsive class such as
+     `md:w-64`, no longer wins. Import `@formrail/core/styles.css` first, as the README says (your layers then win), or use
+     an inline style.
+  4. An explicit height under 30px: the 24px steppers pass the bottom edge of the input. Use at least 30px.
+  5. `align-self` on the input now moves it vertically, not horizontally. Align an element around the component instead.
+- 370ed64: New `PageInfo`: a row of key figures for the `info` slot of `PageLayout`, from a list of label and value items with an
+  optional decorative icon. `variant="flat"` (the default) is one line of running text; `variant="cards"` shows small
+  read-only stat cards, which below 40rem of width stay on one line and scroll sideways, with a shade on each clipped
+  side and a named, focusable region scrolled by the arrow keys. Numbers are formatted in `locale`, an absent value
+  shows a dash read as `labels.empty`, and an empty list renders nothing.
+- 9d06e44: New `PageLayout`: a generic page skeleton, a flex column with a fixed row order (breadcrumbs, title and actions,
+  info, filters, body, footer) and empty slots. A slot that is not given, or whose content renders nothing, takes no
+  space and leaves no gap. In a parent with a height only the body shrinks; without one the page scrolls. No padding,
+  no border and no landmark of its own.
+- 655a4eb: Select, Combobox and MultiSelect: the keyboard focus line is drawn on the border of the field, inside its box (2px at
+  offset -2px), as on Input, and no longer 2px outside it. On a MultiSelect one line goes around the chips and the text
+  input. An invalid field keeps the error colour: its 1px red border becomes a 2px red line, and the line turns to the
+  focus colour as soon as the field becomes valid, without moving anything. Forced-colors mode keeps the system
+  `Highlight` colour, also when invalid.
+- 74f984f: Switch: with an inline label, the keyboard focus is one line around the track and the text, and no longer around the
+  track only. Nothing moves on focus. The label is 4px wider, focused or not (the room between text and line): what
+  follows it on the same line starts 4px later, and a label as wide as its column has 4px less for its text. The label is
+  now a positioned element (`position: relative`). The line is drawn outside the label, as the track's was: a Switch
+  whose label wraps, last in a container that clips its content and with no room below it, loses the bottom side of the line. Without an inline label the line stays around the track. An invalid
+  switch keeps the focus colour (its track is red). Forced-colors mode keeps the system `Highlight` colour.
+- 69696d6: Input, Textarea and DatePicker: the keyboard focus line is drawn on the border of the field, inside its
+  box (2px at offset -2px), and no longer 2px outside it, where it came close to the label and the messages. An invalid
+  field (`aria-invalid`) keeps the error colour: its 1px red border becomes a 2px red line, and the line turns to the
+  focus colour as soon as the field becomes valid, without moving anything. Forced-colors mode keeps the system
+  `Highlight` colour, also when invalid. The DatePicker calendar button draws the Button line inside itself; the row draws none.
+
+### Patch Changes
+
+- 5a47dcd: AppLauncher: the pressed tile uses the primary tint token (`bg-rop-primary-subtle-hover`) instead of the internal blue
+  scale, so the pressed fill follows `--color-rop-primary` in the default, root and scoped themes.
+- cb091e8: The keyboard focus ring now has its own colour token, `--color-rop-focus` (blue-600 by default, not derived from `--color-rop-primary`), so it stays at least 3:1 on the surfaces and on the tinted selection fills whatever primary an app declares. **Visible change for themed apps:** with a custom primary, the ring no longer takes that colour; redeclare `--color-rop-focus` to retheme it (it wins everywhere, in core and Pro). Default-theme output is unchanged. In forced-colors mode the ring is the system `Highlight` colour. Every ring is now built from shared constants (`internal/focus-ring.ts`), the four RebaseNotice rules of Pro use the same token, and a static guard rejects new literal rings.
+- 31cf2a5: PageInfo, flat variant: a label whose content is one plain `div` or `p` (no class, no style; directly, or inside inline elements) no longer splits
+  the line: it is laid out as inline text, so the icon, the label and the value share the line as they do with a text
+  label. A `div` with a class or a style keeps its box, as before. Text next to the block (`text<div>other</div>`) now reads on
+  one line, attached, and is read and copied so (`textother`): put the whole label inside the block, or use a `span`.
+  The rule has no specificity: a `display` set by inline style, by CSS outside any layer, or by an app layer declared after
+  the library's (import `styles.css` first, as the README says) replaces it; with `styles.css` imported last the library's
+  rule wins. With your own Tailwind build, a `display` in your `base` or `components` layer loses to the rule. Labels with inline content and the cards variant are unchanged.
+  The documentation of `label` now says what content it accepts.
+- 659c9d2: PageInfo, flat variant: a value that fits after a label that wraps now follows the end of the label's last line,
+  separated by the word space, instead of sitting at the far edge of a label box as wide as the row. A value that does
+  not fit there still moves under its label, whole, and breaks inside a word only when it is wider than the row. The
+  icon, label and value of an item are now laid out as one line of running text; the cards variant is unchanged.
+- 46d2d86: Page Layout stories: operational controls (`withBreadcrumbs`, `withActions`, `withInfo`, `withFilters`, `withFooter` and a `height` select), callbacks in the Actions panel and a `play` that checks the body moves up by the height of the hidden rows. New stories "Bounded height" and "Flow layout".
+- 25069a1: Switch: the track no longer shrinks to 36x20, and the thumb no longer touches its border, when the host page applies
+  a `box-sizing: border-box` reset (unlayered, or in a layer declared after the library's). The 40x24 track is now sized
+  by a box without border or padding that it fills, so its size does not depend on `box-sizing`.
+- 87589db: Switch: margin utilities passed to `className` (such as `m-2`) now go around the whole control, on its `<label>`. They
+  used to move the track away from the thumb and shrink it. Every other class still goes to the track. The track itself
+  takes no margin any more: one set with `style` or with a class of your own has no effect.
+- 9b86a69: Text controls (`Input`, `Textarea`, `Combobox`, `MultiSelect`, `NumberInput`, `DatePicker`, the `Select` trigger) and `Button` (also with `asChild`) no longer overflow a container narrower than their intrinsic width: their width cap is now the container's stretch size (`max-width: stretch`, or its prefixed name, under `@supports`; `100%` otherwise), which keeps the border box inside the container whatever the box-sizing and the padding. Where a control already fitted, including inside a `Field`, its width is unchanged, and a `max-w-*` passed in `className` still replaces the cap.
+- b7c0014: Internal: a theme token manifest generated from `tokens.css` (names, semantic keys, defaults, derived formulas) joined with a hand-written tier classification, and a coverage test that fails when a token is unclassified. Not exported from the package entry point: no public API or bundle change.
+
 ## 0.3.0
 
 ### Migration notes

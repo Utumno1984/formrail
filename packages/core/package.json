@@ -1,6 +1,6 @@
 {
   "name": "@formrail/core",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Headless React implementation of public List Report and Object Page interaction patterns (Free tier, MIT).",
   "license": "MIT",
   "author": "Daniele Ingusci",
