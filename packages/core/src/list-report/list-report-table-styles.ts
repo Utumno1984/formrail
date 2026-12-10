@@ -147,6 +147,8 @@ export const rowActionsNarrowClass = 'flex items-center justify-center @min-[40r
 // start border), so the trigger does not move when the form changes. Empty when no action is left
 // for the menu.
 export const rowActionsTriggerSlotClass = 'flex w-[calc(var(--rop-list-report-row-height)-1px)] shrink-0 items-center justify-center';
+// Every button of the cell: 34px, an icon-sm button with room for its focus line.
+export const rowActionsButtonClass = 'size-8.5';
 // The icon of an inline action, on the scale of an icon-sm button.
 export const rowActionsInlineIconClass = 'inline-flex [&>svg]:size-(--icon-rop-md)';
 // A danger action inline: the danger colour on the ghost button (and its pressed shade).
