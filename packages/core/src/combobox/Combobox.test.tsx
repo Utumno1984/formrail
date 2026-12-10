@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Field } from '../field/Field';
+import { FOCUS_RING_INSET, FOCUS_RING_INVALID } from '../internal/focus-ring';
 import { Combobox, type ComboboxOption } from './Combobox';
 
 // jsdom lacks what the positioning engine measures.
@@ -50,6 +51,21 @@ function Controlled({
 }
 
 describe('Combobox', () => {
+  it('inset and invalid focus constants: the input draws the line on its border, a consumer class still comes last (#1034)', () => {
+    render(
+      <Field label="City" error="Required">
+        <Combobox options={CITIES} />
+      </Field>,
+    );
+    render(<Combobox aria-label="Custom" options={CITIES} className="focus-visible:-outline-offset-4" />);
+    const input = screen.getByRole('combobox', { name: 'City' });
+    const offsets = (el: HTMLElement) => el.className.split(' ').filter((c) => c.includes('outline-offset'));
+    for (const part of [...FOCUS_RING_INSET.split(' '), ...FOCUS_RING_INVALID.split(' ')]) expect(input, part).toHaveClass(part);
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(offsets(input)).toEqual(['focus-visible:-outline-offset-2']);
+    expect(offsets(screen.getByRole('combobox', { name: 'Custom' }))).toEqual(['focus-visible:-outline-offset-4']);
+  });
+
   it('is a combobox named by the Field label, described by the Field messages, with a listbox in the DOM while closed', () => {
     render(
       <Field label="City" help="Registered office" error="Required" required>

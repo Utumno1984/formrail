@@ -1,5 +1,6 @@
 // Story-only (not exported by the package): the Controls and the play check shared by the FocusState stories of the
-// text fields (Input, Textarea, DatePicker, #1032).
+// text fields (Input, Textarea, DatePicker, #1032; NumberInput, #1047) and of the selection fields (Select, Combobox,
+// MultiSelect, #1034).
 import type { InputType } from 'storybook/internal/csf';
 import { expect, userEvent } from 'storybook/test';
 import { storyControl } from './story-docs';
@@ -32,14 +33,21 @@ function tokenColour(name: string): string {
 }
 
 /**
- * Tabs to the next control and checks that it is `control`, matches `:focus-visible` and draws the line of a text
- * field: 2px solid on its border (offset -2px), in the focus colour, or in the error colour when `invalid`.
+ * Tabs to the next control and checks that it is `control`, matches `:focus-visible` and draws the line of a
+ * field: 2px solid on its border (offset -2px), in the focus colour, or in the error colour when `invalid`. Where a
+ * box around the control draws the line (the MultiSelect), pass it as `owner`: the control itself then draws none.
  */
-export async function tabToFocusLine(control: HTMLElement, invalid: boolean): Promise<void> {
+export async function tabToFocusLine(control: HTMLElement, invalid: boolean, owner: HTMLElement = control): Promise<void> {
   await userEvent.tab();
   await expect(control).toHaveFocus();
+  await expectFocusLine(control, invalid, owner);
+}
+
+/** The line of a field that has the keyboard focus, as described in `tabToFocusLine`. */
+export async function expectFocusLine(control: HTMLElement, invalid: boolean, owner: HTMLElement = control): Promise<void> {
   await expect(control.matches(':focus-visible')).toBe(true);
-  const style = getComputedStyle(control);
+  if (owner !== control) await expect(getComputedStyle(control).outlineStyle).toBe('none');
+  const style = getComputedStyle(owner);
   await expect([style.outlineStyle, style.outlineWidth, style.outlineOffset]).toEqual(['solid', '2px', '-2px']);
   await expect(style.outlineColor).toBe(tokenColour(invalid ? '--color-rop-error' : '--color-rop-focus'));
 }

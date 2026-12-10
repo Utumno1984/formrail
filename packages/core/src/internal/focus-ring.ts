@@ -20,7 +20,7 @@ export const FOCUS_RING_INSET_ERROR =
   'focus-visible:[outline:2px_solid_var(--color-rop-error)] focus-visible:-outline-offset-2 forced-colors:focus-visible:[outline-color:Highlight]';
 
 /**
- * Colour only, joined to INSET on a text field (#1032): on a control carrying `aria-invalid` the focus line is in the
+ * Colour only, joined to INSET on a field (#1032, #1034): on a control carrying `aria-invalid` the focus line is in the
  * error colour, so its 1px red border becomes a 2px red line, and it turns to the focus colour the moment the field
  * becomes valid, without moving anything. Its forced-colors rule has the same selector, so it comes after the error
  * colour and keeps `Highlight`.
@@ -51,9 +51,13 @@ export const FOCUS_RING_INSET_DEEP =
 export const FOCUS_RING_OUTSET =
   'focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 forced-colors:focus-visible:[outline-color:Highlight]';
 
-/** OUTSET for a box that owns the indicator of the input inside it (`:has(:focus-visible)`). */
-export const FOCUS_RING_OUTSET_WITHIN =
-  'has-[input:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[input:focus-visible]:outline-offset-2 forced-colors:has-[input:focus-visible]:[outline-color:Highlight]';
+/** INSET for a box that owns the indicator of the input inside it (`:has(input:focus-visible)`): the MultiSelect (#1034). */
+export const FOCUS_RING_INSET_WITHIN =
+  'has-[input:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[input:focus-visible]:-outline-offset-2 forced-colors:has-[input:focus-visible]:[outline-color:Highlight]';
+
+/** INVALID for such a box, joined to INSET_WITHIN: the box carries `data-invalid` (the `aria-invalid` is on its input). */
+export const FOCUS_RING_INVALID_WITHIN =
+  'data-[invalid]:has-[input:focus-visible]:[outline-color:var(--color-rop-error)] forced-colors:data-[invalid]:has-[input:focus-visible]:[outline-color:Highlight]';
 
 /**
  * INSET drawn by a box for its focusable direct child marked `data-rop-focus-child`, on the box's `::after`: the owner

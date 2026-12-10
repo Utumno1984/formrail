@@ -61,7 +61,8 @@ const OUTLINE_NONE_ALLOWLIST: Record<string, { count: number; reason: string }> 
   'menu/Menu.tsx': { count: 2, reason: 'Menu content (focus is moved to the items) and Menu items (the highlighted item is marked by its background)' },
 };
 
-// Files that still draw today's outside ring (FOCUS_RING_OUTSET or FOCUS_RING_OUTSET_WITHIN). The family tickets remove them.
+// Files that still draw today's outside ring (FOCUS_RING_OUTSET; its _WITHIN variant was removed in #1034,
+// the pattern still catches it). The family tickets remove them.
 const OUTSET_BASELINE = [
   'app-shell/AppLauncher.tsx',
   'app-shell/AppSwitcher.tsx',
@@ -69,13 +70,10 @@ const OUTSET_BASELINE = [
   'breadcrumb/Breadcrumb.tsx',
   'button/Button.tsx', // size="inline" only, until it takes the link focus (#1036)
   'checkbox/Checkbox.tsx',
-  'internal/combobox-styles.ts',
-  'internal/multi-select-styles.ts',
   'list-report/list-report-filter-bar-styles.ts',
   'list-report/list-report-table-styles.ts',
   'object-page/object-page-styles.ts',
   'radio-group/RadioGroup.tsx',
-  'select/Select.tsx',
   'switch/Switch.tsx',
   'toast/ToastProvider.tsx',
 ];
@@ -122,8 +120,8 @@ describe('focus ring guard: the shipped sources', () => {
 
   it('the exemption of rule (a) is limited to the ring module: without it every exported constant is a literal ring', () => {
     const ring = files.find((f) => f.path === 'internal/focus-ring.ts')!;
-    // Every constant but FOCUS_RING_INVALID, a colour joined to FOCUS_RING_INSET (no `outline: 2px solid` of its own).
-    const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_RING_(?!INVALID\b)\w+/g)].length;
+    // Every constant but FOCUS_RING_INVALID and its _WITHIN form, a colour joined to the INSET constant (no `outline: 2px solid` of its own).
+    const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_RING_(?!INVALID(?:_WITHIN)?\b)\w+/g)].length;
     expect(constants).toBeGreaterThan(5);
     expect(scan(ring.text).filter((x) => x.rule === 'literal-ring')).toHaveLength(constants);
     expect(scan(ring.text, { ringModule: true })).toEqual([]);
@@ -252,7 +250,7 @@ describe('focus ring guard: failing fixtures', () => {
     expect(baselineDrift(['a.tsx'], ['a.tsx'])).toEqual({ added: [], gone: [] });
   });
 
-  it('the OUTSET usage pattern matches both outside constants and nothing longer', () => {
+  it('the OUTSET usage pattern matches both outside constants (the removed _WITHIN too) and nothing longer', () => {
     expect(USES_OUTSET.test('cn(FOCUS_RING_OUTSET, x)')).toBe(true);
     expect(USES_OUTSET.test('cn(FOCUS_RING_OUTSET_WITHIN)')).toBe(true);
     expect(USES_OUTSET.test('cn(FOCUS_RING_OUTSET_OTHER)')).toBe(false);

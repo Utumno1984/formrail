@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { createRef, useState } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Field, type FieldStateProps } from '../field/Field';
+import { FOCUS_RING_INSET_WITHIN, FOCUS_RING_INVALID_WITHIN } from '../internal/focus-ring';
 import { MultiSelect, type MultiSelectOption, type MultiSelectProps } from './MultiSelect';
 
 beforeAll(() => {
@@ -142,6 +143,26 @@ describe('MultiSelect: ARIA', () => {
     expect(box.className).toContain('px-5');
     expect(box.className.split(/\s+/)).not.toContain('px-3');
     expect(input()).toHaveAttribute('data-testid', 'ms');
+  });
+
+  it('wrapper owns the inset line: the box has the inset and invalid constants, the input draws none (#1034)', () => {
+    const field = (error?: string) => (
+      <Field label="Cost centers" error={error}>
+        <MultiSelect options={CENTERS} defaultValue={['mkt']} />
+      </Field>
+    );
+    const { container, rerender } = render(field('Pick one'));
+    const box = container.querySelector<HTMLElement>('[data-rop-multi-select]')!;
+    const line = [...FOCUS_RING_INSET_WITHIN.split(' '), ...FOCUS_RING_INVALID_WITHIN.split(' ')];
+    for (const part of line) expect(box, part).toHaveClass(part);
+    expect(box.className.split(' ').filter((c) => c.includes('outline-offset'))).toEqual(['has-[input:focus-visible]:-outline-offset-2']);
+    const text = screen.getByRole('combobox', { name: 'Cost centers' });
+    expect(text).toHaveClass('outline-none');
+    expect(text.className).not.toContain('focus-visible');
+    // The error colour follows the state of the box, which follows its input.
+    expect(box).toHaveAttribute('data-invalid');
+    rerender(field());
+    expect(box).not.toHaveAttribute('data-invalid');
   });
 });
 

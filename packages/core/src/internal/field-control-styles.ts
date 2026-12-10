@@ -12,7 +12,8 @@ export const CONTROL_INVALID = 'aria-invalid:border-rop-error';
 // and a guard forbids a box-sizing reset: so no `w-full` / `h-*` here, which padding would push past
 // the Field. The width is the one the Field's column gives it (a stretched flex item). The keyboard
 // focus indicator is a 2px line on the border, inside the box (#1032): in the error colour when the control
-// is invalid, here and not in CONTROL_INVALID, which the Select and the Combobox share. Vertical padding is the caller's.
+// is invalid. CONTROL_INVALID holds the border only: the Select and the Combobox, which share it, join the same two
+// focus constants to their own box (#1034). Vertical padding is the caller's.
 //
 // Width cap (#909). `max-width: 100%` limits the box that `box-sizing` names: on a content-box control (a text
 // `<input>`, a `<textarea>`, a `<div>`) that is the content box, so in a column narrower than the control the padding

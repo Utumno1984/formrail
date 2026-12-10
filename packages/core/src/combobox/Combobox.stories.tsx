@@ -16,6 +16,7 @@ import {
 import { Field, type FieldStateProps } from '../field/Field';
 import type { FieldState } from '../field/FieldContext';
 import { Sheet, SheetBody, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '../sheet/Sheet';
+import { expectFocusLine, FIELD_FOCUS_ARG_TYPES, FIELD_FOCUS_ARGS, tabToFocusLine, type FieldFocusArgs } from '../internal/field-focus-story';
 import { repositionAfterMotion } from '../internal/settle-motion';
 import { storyControl, withoutControls } from '../internal/story-docs';
 import { Combobox, type ComboboxOption, type ComboboxSize } from './Combobox';
@@ -39,6 +40,12 @@ const MANY: ComboboxOption[] = Array.from({ length: 200 }, (_, i) => ({
   value: `c${i + 1}`,
   label: `Customer ${String(i + 1).padStart(3, '0')}`,
 }));
+
+const STATUSES: ComboboxOption[] = [
+  { value: 'draft', label: 'Draft' },
+  { value: 'review', label: 'In review' },
+  { value: 'approved', label: 'Approved' },
+];
 
 const LONG: ComboboxOption[] = [
   {
@@ -454,6 +461,39 @@ export const KeyboardSafe: Story = {
       <div style={{ height: '80vh' }} />
     </div>
   ),
+};
+
+/**
+ * Keyboard focus: the border becomes a 2px line in the focus colour, inside the input, and in the error colour when the
+ * field is `invalid` (its 1px red border thickens); nothing around it moves. The focus stays on the input while the
+ * list is open, and so does the line. The play function tabs to the input, checks the line, opens the list, checks the
+ * line again and picks the next option (`onValueChange` reports it).
+ */
+export const FocusState: StoryObj<FieldFocusArgs & { onValueChange: (value: string | undefined) => void }> = {
+  tags: ['visual', 'visual-focus'],
+  args: { ...FIELD_FOCUS_ARGS, label: 'Status', onValueChange: fn() },
+  parameters: { controls: { include: ['invalid', 'size', 'label', 'onValueChange'] } },
+  argTypes: FIELD_FOCUS_ARG_TYPES,
+  render: ({ invalid, size, label, onValueChange }) => (
+    <div style={fieldColumn}>
+      <Field label={label} help="Shown in the list." error={invalid ? 'Select another status.' : undefined}>
+        <Combobox size={size} options={STATUSES} defaultValue="draft" data-visual-focus="" onValueChange={onValueChange} />
+      </Field>
+    </div>
+  ),
+  play: async ({ args, canvasElement }) => {
+    const control = within(canvasElement).getByRole('combobox');
+    await tabToFocusLine(control, args.invalid);
+    await userEvent.keyboard('{ArrowDown}');
+    await listbox();
+    await expectFocusLine(control, args.invalid);
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await waitFor(() => expect(within(document.body).queryByRole('listbox')).toBeNull());
+    await expect(args.onValueChange).toHaveBeenCalledTimes(1);
+    await expect(args.onValueChange).toHaveBeenLastCalledWith('review');
+    await expect(control).toHaveFocus();
+    await expectFocusLine(control, args.invalid);
+  },
 };
 
 /** The popover is above the dialog: the options take the click and the dialog stays open. */
