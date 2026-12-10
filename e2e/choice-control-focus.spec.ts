@@ -136,6 +136,28 @@ for (const [name, story, role] of CONTROLS) {
       expect(scroll).toBeLessThanOrEqual(320);
     });
 
+    for (const dir of ['ltr', 'rtl']) {
+      test(`full-width label stays inside a scrolling column, ${dir.toUpperCase()}`, async ({ page }) => {
+        await expectPlayToPass(page, story);
+        await setArgs(page, { label: LONG.repeat(3) });
+        await expect(root(page).getByText(LONG.repeat(3))).toBeVisible();
+        await page.evaluate((d) => {
+          document.documentElement.dir = d;
+          const host = document.querySelector<HTMLElement>('#storybook-root')!;
+          Object.assign(host.style, { width: '288px', padding: '0', margin: '0', overflow: 'auto', boxSizing: 'content-box' });
+        }, dir);
+        const control = root(page).getByRole(role).first();
+        const { scroll, client, host, row } = await control.evaluate((input) => {
+          const el = document.querySelector<HTMLElement>('#storybook-root')!;
+          return { scroll: el.scrollWidth, client: el.clientWidth, host: el.getBoundingClientRect().toJSON(), row: input.closest('label')!.getBoundingClientRect().toJSON() };
+        });
+        expect(client).toBe(288);
+        expect(scroll, 'no horizontal scroll').toBe(client);
+        expect(row.right, 'the line ends inside the column').toBeLessThanOrEqual(host.right + 0.01);
+        expect(row.left, 'the line starts inside the column').toBeGreaterThanOrEqual(host.left - 0.01);
+      });
+    }
+
     test('without :has(): the box keeps its line', async ({ page }) => {
       await expectPlayToPass(page, story);
       const control = root(page).getByRole(role).first();

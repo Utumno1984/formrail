@@ -57,8 +57,9 @@ const ROW =
   'has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[[aria-readonly=true]]:cursor-not-allowed';
 // With an inline label the row draws the focus line, 2px inside its edge (FOCUS_RING_LABEL). The cell already keeps it 2px
 // from the box; the text gets the same on its side (4px of padding, taken back by the margin, so nothing moves).
-// `box-content`: the padding never narrows the text, whatever the `box-sizing` of the page.
-const ROW_LABELLED = 'box-content rounded-rop-md pe-1 -me-1';
+// `box-border`: with `max-w-full` a label as wide as the column stops at its edge instead of overflowing by the 4px of
+// padding (a label that fills the column has 4px less for its text). Set explicitly, whatever the `box-sizing` of the page.
+const ROW_LABELLED = 'box-border rounded-rop-md pe-1 -me-1';
 // The cell is one 20px text line plus the label's 2px padding (24px): the box is centred on the cap
 // height of the label's first line (`CapIconSlot`), whatever the font.
 const CELL = 'w-6 py-0.5 text-center';
