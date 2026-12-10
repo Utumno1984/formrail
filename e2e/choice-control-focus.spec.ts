@@ -15,7 +15,7 @@ const CONTROLS = [
 type Role = (typeof CONTROLS)[number][2];
 const OUTSET = { ...LINE, offset: '2px' };
 /** Containers that take their width from their content (`overflow: hidden`: what sticks out would be cut). */
-const CONTENT_SIZED = ['width: fit-content', 'display: inline-flex', 'display: table-cell', 'position: absolute', 'float: left', 'display: inline-grid'].map(
+const CONTENT_SIZED = ['width: fit-content', 'display: flex; width: max-content', 'display: inline-flex', 'display: table-cell', 'position: absolute', 'float: left', 'display: inline-grid'].map(
   (css) => [css, `${css}; overflow: hidden; padding: 0`] as const,
 );
 const LONG = 'A long inline label that needs two or more lines in a narrow window';
