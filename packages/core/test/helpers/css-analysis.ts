@@ -77,6 +77,48 @@ function declaresOnlyTailwindInternals(body: string): boolean {
 }
 
 /**
+ * Splits a selector list at the commas that separate selectors: not the ones inside parentheses or brackets
+ * (`:is(a, b)`, `:not(:empty, [hidden])`) and not an escaped one (`\\,`, part of a class name).
+ */
+export function splitSelectorList(selector: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < selector.length; i++) {
+    const c = selector[i];
+    if (c === '\\') i++;
+    else if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    else if (c === ',' && depth === 0) {
+      parts.push(selector.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  parts.push(selector.slice(start).trim());
+  return parts;
+}
+
+/**
+ * `:where(...)` as a whole selector (its closing parenthesis is the last character) in which EVERY alternative starts
+ * with a class: it keeps a rule tied to a library class while giving the rule no specificity.
+ */
+export function isScopedWhere(part: string): boolean {
+  if (!part.startsWith(':where(') || !part.endsWith(')')) return false;
+  let depth = 0;
+  for (let i = ':where'.length; i < part.length; i++) {
+    const c = part[i];
+    if (c === '\\') i++;
+    else if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') {
+      depth--;
+      if (depth === 0 && i !== part.length - 1) return false;
+    }
+  }
+  const inner = part.slice(':where('.length, -1);
+  return splitSelectorList(inner).every((alt) => alt.startsWith('.'));
+}
+
+/**
  * Returns the reasons why a compiled stylesheet is not "safe to import in somebody else's app":
  * preflight/reset leftovers, global element selectors, rules outside `@layer`.
  * Allowed: `:root, :host` blocks that only declare custom properties (the tokens), `@property`
@@ -103,7 +145,7 @@ export function findGlobalLeaks(css: string): string[] {
   for (const { selector, body } of selectorsIn(topLevel(css))) {
     // An escaped comma (`\,`, from an arbitrary-value class such as `grid-cols-[minmax(0,1fr)]`)
     // belongs to the class name, it does not separate two selectors.
-    const parts = selector.split(/(?<!\\),/).map((s) => s.trim());
+    const parts = splitSelectorList(selector);
     // Tailwind v4 emits `*, ::before, ::after, ::backdrop { --tw-...: ...; }` (inside
     // `@layer properties`) as soon as shadow-/ring-/translate-/leading- utilities are used. Those
     // are inert internal custom properties, not a reset: allowed ONLY when the block declares
@@ -124,7 +166,7 @@ export function findGlobalLeaks(css: string): string[] {
         }
         continue;
       }
-      if (part.startsWith('.') || part.startsWith('&')) continue;
+      if (part.startsWith('.') || part.startsWith('&') || isScopedWhere(part)) continue;
       problems.push(`global selector: ${part}`);
     }
   }

@@ -14,8 +14,9 @@ export interface PageInfoItem {
   id: string;
   /**
    * The label, read before the value: text, or phrasing content (a `span`, a `strong`, an `abbr`). In the flat row one
-   * `div` or `p` around the whole label is laid out as inline text too, unless your CSS sets its `display`. Any other
-   * block content (two blocks, a heading, a list) splits the flat line: give it as phrasing content instead.
+   * `div` or `p` around the whole label is laid out as inline text too (the library sets no specificity on it, so a
+   * `display` your own CSS gives that element can replace it). Any other block content (two blocks, a heading, a list)
+   * splits the flat line: give it as phrasing content instead.
    */
   label: ReactNode;
   /**
