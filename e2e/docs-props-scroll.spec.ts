@@ -540,21 +540,51 @@ test.describe('Docs props table scroll container (#1056) at a phone width', () =
 test.describe('Docs props table container (#1056) at a desktop width', () => {
   test.use({ viewport: DESKTOP });
 
-  test('on every Docs page the layout is the one without the container: no scroller, no region, no tab stop, the same table box', async ({ page, request }) => {
+  // #1071: the container is a scroller on a desktop screen only for a table that, with no container, is cut by an
+  // ancestor that clips (`overflow-x` other than `visible`) or reaches past the viewport; every other page keeps the
+  // layout without a container. The sweep takes each container out, measures its table against its ancestors, and
+  // requires "own" exactly when the table is cut, "fit" otherwise (it used to require "fit" everywhere).
+  test('on every Docs page a table that no ancestor cuts has the layout without the container (no scroller, no region, no tab stop, the same box); one that is cut is a scroller', async ({ page, request }) => {
     test.setTimeout(900_000);
     const findings: string[] = [];
     let tables = 0;
+    let scrollers = 0;
     for (const id of await docsIds(request)) {
       await openSettled(page, id);
-      for (const c of await page.evaluate(readContainers)) {
+      const containers = await page.evaluate(readContainers);
+      for (const c of containers) {
         if (!c.hasTable || c.height === 0) findings.push(`${id}: an empty container or region`);
+        if (c.mode === 'own') continue;
         if (c.mode !== 'fit') findings.push(`${id}: the container is "${c.mode}" on a desktop screen`);
         if (c.role !== null || c.tabindex !== null) findings.push(`${id}: a region or a tab stop on a desktop screen`);
         if (c.overflowX !== 'visible') findings.push(`${id}: the container clips (${c.overflowX})`);
         if (c.scrollbar > 0) findings.push(`${id}: a ${c.scrollbar}px scrollbar`);
         if (c.spacing !== '0px 0px 0px 0px') findings.push(`${id}: the container adds spacing (${c.spacing})`);
       }
-      // Take each table out of its container, the way it was before the container existed: no box may move.
+      // Without its container, is each table cut by an ancestor (or past the viewport)? "own" exactly then.
+      const cut = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('[data-docs-props-scroll]')].map((container) => {
+          const table = container.querySelector('table')!;
+          const mode = container.getAttribute('data-docs-props-scroll');
+          const saved = container.scrollLeft;
+          container.removeAttribute('data-docs-props-scroll');
+          const right = table.getBoundingClientRect().right;
+          let limit = document.documentElement.clientWidth;
+          for (let el = table.parentElement; el && el !== document.body; el = el.parentElement) {
+            if (getComputedStyle(el).overflowX !== 'visible') limit = Math.min(limit, el.getBoundingClientRect().left + el.clientLeft + el.clientWidth);
+          }
+          container.setAttribute('data-docs-props-scroll', mode!);
+          container.scrollLeft = saved;
+          return { mode, cut: right > limit + 0.5, notCut: right <= limit };
+        }),
+      );
+      for (const c of cut) {
+        if (c.cut && c.mode !== 'own') findings.push(`${id}: a table cut by an ancestor is "${c.mode}"`);
+        if (c.notCut && c.mode !== 'fit') findings.push(`${id}: a table that no ancestor cuts is "${c.mode}"`);
+        if (c.mode === 'own') scrollers += 1;
+      }
+      // Take each table out of its container, the way it was before the container existed: no box may move (a
+      // table that is a scroller is excluded: its container is the point).
       const moved = await page.evaluate(() => {
         const read = () =>
           [...document.querySelectorAll('.docblock-argstable')].map((table) => {
@@ -562,7 +592,7 @@ test.describe('Docs props table container (#1056) at a desktop width', () => {
             return `${r.left} ${r.top} ${r.width} ${r.height}`;
           });
         const before = { tables: read(), page: document.documentElement.scrollWidth };
-        for (const container of document.querySelectorAll('[data-docs-props-scroll]')) {
+        for (const container of document.querySelectorAll('[data-docs-props-scroll="fit"]')) {
           const parent = container.parentElement!;
           while (container.firstChild) parent.insertBefore(container.firstChild, container);
           container.remove();
@@ -576,20 +606,43 @@ test.describe('Docs props table container (#1056) at a desktop width', () => {
     expect(findings).toEqual([]);
     // Not vacuous: the sweep compared the tables it is about.
     expect(tables).toBeGreaterThan(50);
+    // The one the ticket is about is a scroller: the sweep saw at least one.
+    expect(scrollers).toBeGreaterThan(0);
   });
 
-  test('a table wider than its column but inside the viewport keeps its layout, and becomes a scroller when the window alone narrows', async ({ page }) => {
+  // #1071: a table wider than its column was cut by a wrapper with `overflow: hidden` on a desktop screen: it is a
+  // scroller there now (it used to keep the layout, and the last 74px of the Tooltip table could not be reached).
+  test('a table wider than its column is a scroller on a desktop screen, with the column keeping its width, also when the window narrows', async ({ page }) => {
     await openSettled(page, WIDE_TABLE_PAGE);
     const container = page.locator(CONTAINER).first();
-    await expect(container).toHaveAttribute('data-docs-props-scroll', 'fit');
+    await expect(container).toHaveAttribute('data-docs-props-scroll', 'own');
     const width = () => container.evaluate((el) => el.getBoundingClientRect().width);
     const columnWidth = await width();
-    // The column stays 1000px wide: only the viewport edge moves past the table's end.
+    await expect(page.getByRole('region', { name: 'Props table' })).toHaveAttribute('tabindex', '0');
+    // The column stays 1000px wide: only the viewport edge moves, the table stays a scroller.
     await page.setViewportSize({ width: 1120, height: DESKTOP.height });
     await expect(container).toHaveAttribute('data-docs-props-scroll', 'own');
     expect(await width()).toBe(columnWidth);
-    await expect(page.getByRole('region', { name: 'Props table' })).toHaveAttribute('tabindex', '0');
     await page.setViewportSize(DESKTOP);
+    await expect(container).toHaveAttribute('data-docs-props-scroll', 'own');
+    expect(await width()).toBe(columnWidth);
+  });
+
+  test('a table past its column that no ancestor cuts, inside the viewport, keeps its layout', async ({ page }) => {
+    await openSettled(page, PLAIN_PAGE);
+    const container = page.locator(CONTAINER).first();
+    await expect(container).toHaveAttribute('data-docs-props-scroll', 'fit');
+    // The table ends 5px past its column and well inside the viewport: not cut, so not a scroller.
+    const ends = await container.evaluate((el) => {
+      const table = el.querySelector('table')!;
+      const column = el.getBoundingClientRect();
+      const width = column.right + 5 - table.getBoundingClientRect().left;
+      for (const key of ['width', 'minWidth', 'maxWidth'] as const) table.style[key] = `${width}px`;
+      return { right: table.getBoundingClientRect().right, column: column.right, viewport: el.ownerDocument.documentElement.clientWidth };
+    });
+    expect(ends.right).toBeGreaterThan(ends.column);
+    expect(ends.right).toBeLessThan(ends.viewport);
+    await openSettledInPlace(page);
     await expect(container).toHaveAttribute('data-docs-props-scroll', 'fit');
     await expect(page.locator(`${CONTAINER}[tabindex]`)).toHaveCount(0);
   });
