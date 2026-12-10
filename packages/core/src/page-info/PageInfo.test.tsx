@@ -214,7 +214,7 @@ describe('PageInfo: a label that renders a block element', () => {
     const { rerender } = render(<PageInfo items={withDiv} />);
     const block = screen.getByTestId('block');
     const inlineRule = () => (block.parentElement as HTMLElement).className.split(' ').filter((cls) => cls.endsWith(':inline'));
-    expect(inlineRule()).toEqual(['[:where(&_:is(div,p):only-child:not(:empty,[hidden],[popover]))]:inline']);
+    expect(inlineRule()).toEqual(['[:where(&_:is(div,p):only-child:not(:empty,[hidden],[popover],[class],[style]))]:inline']);
     expect(block).not.toHaveAttribute('class');
     expect(items()[0]).toHaveTextContent('Status 3');
     rerender(<PageInfo items={withDiv} variant="cards" />);

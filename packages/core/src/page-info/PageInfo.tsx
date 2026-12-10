@@ -13,10 +13,12 @@ export interface PageInfoItem {
   /** Stable identity of the item: its DOM node is kept while the id stays. Unique within the list. */
   id: string;
   /**
-   * The label, read before the value: text, or phrasing content (a `span`, a `strong`, an `abbr`). In the flat row one
-   * `div` or `p` around the whole label is laid out as inline text too (the library sets no specificity on it, so a
-   * `display` your own CSS gives that element can replace it). Any other block content (two blocks, a heading, a list)
-   * splits the flat line: give it as phrasing content instead.
+   * The label, read before the value: text, or phrasing content (a `span`, a `strong`, an `abbr`). In the flat row a
+   * plain `div` or `p` (no class, no style) is laid out as inline text too, so it reads as one label. The library sets
+   * no specificity on it: a `display` from your own CSS replaces it, but not one in the `base` or `components` layer of
+   * your own Tailwind build. Text next to the block (`text<div>other</div>`) is read and copied attached (`textother`):
+   * put the whole label inside the block, or use a `span`. Any other block content (a block with a class or a style,
+   * two blocks, a heading, a list) splits the flat line: give it as phrasing content instead.
    */
   label: ReactNode;
   /**
@@ -39,8 +41,9 @@ export interface PageInfoLabels {
 
 export interface PageInfoProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
   /**
-   * The items, in order. An empty list renders nothing. The `label` of an item is text or phrasing content (a `div` or a
-   * `p` around the whole label reads as inline text in the flat row); other block content splits the flat line.
+   * The items, in order. An empty list renders nothing. The `label` of an item is text or phrasing content (a plain `div`
+   * or `p`, with no class and no style, around the whole label reads as inline text in the flat row); other block
+   * content splits the flat line.
    */
   items: readonly PageInfoItem[];
   /**

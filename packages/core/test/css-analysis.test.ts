@@ -9,6 +9,8 @@ describe('splitSelectorList', () => {
     ['.a:is(x, y)', ['.a:is(x, y)']],
     [':where(.a, div)', [':where(.a, div)']],
     ['.a:not(:empty, [hidden]), p', ['.a:not(:empty, [hidden])', 'p']],
+    ['.a[data-x="x,y"], p', ['.a[data-x="x,y"]', 'p']],
+    ['.a\\(, div', ['.a\\(', 'div']],
     ['.grid-cols-\\[minmax\\(0\\,1fr\\)\\]', ['.grid-cols-\\[minmax\\(0\\,1fr\\)\\]']],
   ])('%s', (input, expected) => {
     expect(splitSelectorList(input)).toEqual(expected);
@@ -31,6 +33,10 @@ describe('findGlobalLeaks: selectors', () => {
     ['.a, p', true],
     [':where(.a) , h1', true],
     [':where(.a) h1', true],
+    [':where(.a) :is(div)', true],
+    ['.a\\(, div', true],
+    ['.a[data-x="x,y"]', false],
+    [':where(.a :is(div,p):only-child:not(:empty,[hidden],[popover],[class],[style]))', false],
   ])('%s leaks: %s', (selector, leaking) => {
     expect(leaks(selector).length > 0).toBe(leaking);
   });

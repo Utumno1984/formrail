@@ -178,8 +178,10 @@ test.describe('PageInfo: flat, a label that renders a block element reads as one
       ['<span><div data-probe>Status</div></span>', 'inline'],
       ['<div><div data-probe>Status</div></div>', 'inline'],
       ['<div data-probe>Status <b>open</b></div>', 'inline'],
-      // The page's own display wins.
+      // An element with a class or a style of its own keeps its display (as on any other element).
       ['<div data-probe class="probe-flex">Status</div>', 'inline-flex'],
+      ['<div data-probe class="plain">Status</div>', 'block'],
+      ['<div data-probe style="width: 80px">Status</div>', 'block'],
       // Two blocks stay on two lines.
       ['<div data-probe>Status</div><div>Open</div>', 'block'],
       ['<div>Status</div><div data-probe>Open</div>', 'block'],
@@ -191,6 +193,40 @@ test.describe('PageInfo: flat, a label that renders a block element reads as one
       ['<h3 data-probe>Status</h3>', 'block'],
     ];
     for (const [html, expected] of cases) expect(await display(html), html).toBe(expected);
+  });
+
+  test('a box with a size, a wrapper or a truncation of its own in a label is laid out as without the rule', async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 900 });
+    await gotoStory(page, FLAT);
+    const svg = '<svg width="100" height="100" viewBox="0 0 10 10" style="width: 100%; height: 100%"><rect width="10" height="10"/></svg>';
+    const cases = [
+      `<div class="sized" style="width: 16px; height: 16px">${svg}</div> text`,
+      `<span style="display: inline-block"><div class="sized" style="width: 16px; height: 16px">${svg}</div></span> text`,
+      '<span style="display: inline-block"><div style="width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">A long label that is truncated</div></span>',
+      '<span style="display: inline-block; width: 80px; overflow: hidden"><div style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">A long label that is truncated</div></span>',
+      'text <div style="width: 60px; height: 4px; background: gray"><div style="width: 50%; height: 100%; background: black"></div></div>',
+    ];
+    for (const html of cases) {
+      // Measure the row, then again with every `div` and `p` forced back to the display of the browser (no rule).
+      const measure = (off: boolean) =>
+        page.getByTestId('page-info').evaluate(
+          (el, [labelSelector, content, forced]) => {
+            const style = document.createElement('style');
+            style.textContent = forced === 'true' ? 'li div, li p { display: block !important; }' : '';
+            document.head.append(style);
+            el.querySelector('li')!.querySelector(labelSelector!)!.innerHTML = content!;
+            const boxes = [el.querySelector('li')!, ...el.querySelectorAll('li > span:not([aria-hidden]) *')].map((n) => {
+              const r = n.getBoundingClientRect();
+              return [n.tagName, Math.round(r.width), Math.round(r.height)];
+            });
+            const out = JSON.stringify(boxes);
+            style.remove();
+            return out;
+          },
+          [LABEL, html, String(off)] as const,
+        );
+      expect(await measure(false), html).toBe(await measure(true));
+    }
   });
 
   test('cards: a block element in a label keeps its display', async ({ page }) => {
