@@ -362,6 +362,8 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
     }
   }, [iconOnly, named, size]);
 
+  // Filled while focused: a table cell that holds only this control draws no line around it (FOCUS_RING_CELL_LINK).
+  const filledFocus = size === 'inline' ? { 'data-rop-focus-fill': '' } : undefined;
   const iconSize = ICON_SIZE[size];
   const wrapLabel = !asChild && TEXT_SIZES.has(size) && isPlainText(children);
   const labelClass = size === 'inline' || iconOnly ? '' : wrapLabel ? LABEL_WRAPPED : LABEL_PLAIN;
@@ -409,6 +411,7 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
     const renderLink = (reasonId?: string) => (
       <Slot
         {...rest}
+        {...filledFocus}
         {...(type ? ({ type } as object) : {})}
         ref={ref}
         aria-describedby={describedBy(reasonId)}
@@ -434,6 +437,7 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
   const renderButton = (reasonId?: string) => (
     <button
       {...rest}
+      {...filledFocus}
       ref={ref as Ref<HTMLButtonElement>}
       type={type ?? 'button'}
       disabled={unavailable ? undefined : disabled}

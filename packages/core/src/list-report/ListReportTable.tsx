@@ -49,6 +49,9 @@ function ListReportTableImpl<Row>(props: ListReportTableProps<Row>, ref: Ref<HTM
  *   else, or a row mutated in place, keeps what is on screen: see `ListReportColumn.cell` for what to do.
  * - One scroller: the container (`forwardRef`) scrolls both ways and the header sticks to its top.
  *   Size it with the parent (flex) or with `maxHeight`. It is a tab stop so the keyboard can scroll.
+ * - `className`, `style` and `maxHeight` go to the frame around that container, which holds its size, border and
+ *   rounded corners and draws its focus line; the ref and every other attribute go to the container. The frame does
+ *   not scroll: an `overflow` given in `className` or `style` does not act on the scrolling.
  * - Columns hidden sideways: while the table is wider than its container, a translucent shade is drawn
  *   on each inline edge past which columns are hidden (at the end at first, at both ends in the middle,
  *   at the start at the end; mirrored in rtl, from `dir` or from the `direction` property, also when it

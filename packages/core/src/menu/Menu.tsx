@@ -394,13 +394,13 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
           sideOffset={sideOffset}
           collisionPadding={collisionPadding}
           loop={loop}
-          // Radix swallows Tab inside a menu; here it closes the menu and moves on in the page.
-          // Captured and stopped before Radix's handler and the focus trap, then the focus goes to
-          // the neighbour of the trigger once the panel (and its trap) are gone.
           onPointerMoveCapture={(event) => {
             onPointerMoveCapture?.(event);
             itemFocusProps.onPointerMoveCapture(event);
           }}
+          // Radix swallows Tab inside a menu; here it closes the menu and moves on in the page.
+          // Captured and stopped before Radix's handler and the focus trap, then the focus goes to
+          // the neighbour of the trigger once the panel (and its trap) are gone.
           onKeyDownCapture={(event) => {
             onKeyDownCapture?.(event);
             itemFocusProps.onKeyDownCapture(event);

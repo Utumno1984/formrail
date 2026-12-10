@@ -33,10 +33,10 @@
   }
 }
 
-/* Pressed, or open (a menu or a panel it opened is showing): the plate of the transparent and icon-only buttons (Button).
+/* Pressed, or open (the menu or the panel it pops up is showing, not a Collapsible): the plate of the transparent and icon-only buttons (Button).
    The class three times: it wins over the hover and pressed backgrounds of the variants. */
 @custom-variant rop-pressed {
-  &&&:is(:active, [data-state='open']):not(:disabled, [aria-disabled='true']) {
+  &&&:is(:active, [aria-haspopup][data-state='open']):not(:disabled, [aria-disabled='true']) {
     @slot;
   }
 }

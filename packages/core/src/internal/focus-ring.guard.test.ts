@@ -58,6 +58,7 @@ const OUTLINE_NONE_ALLOWLIST: Record<string, { count: number; reason: string }> 
   'internal/focus-ring.ts': { count: 4, reason: 'FOCUS_RING_LABELLED_BOX, the box of a labelled Checkbox, Radio or Switch: its label draws the ring through :has() (FOCUS_RING_LABEL, FOCUS_RING_LABEL_AFTER); FOCUS_RING_INSET_CHILD, the child of a box with FOCUS_RING_INSET_OVER_CHILD; FOCUS_RING_CELL and FOCUS_RING_CELL_LINK, the control of a cell that draws the ring' },
   'internal/listbox-styles.ts': { count: 1, reason: 'listbox option under the pointer: its highlighted background; from the keyboard the option draws its line (FOCUS_RING_ITEM)' },
   'internal/multi-select-styles.ts': { count: 1, reason: 'MultiSelect inner input: the wrapper draws the ring through :has(input:focus-visible)' },
+  'tabs/Tabs.tsx': { count: 1, reason: 'a tab focused by a click (data-rop-pointer): a pointer leaves no line' },
   'page-info/page-info-styles.ts': { count: 1, reason: 'PageInfo cards scroller: the root draws its line on its ::after (FOCUS_RING_INSET_OVER_CHILD), above the edge shades' },
   'menu/Menu.tsx': { count: 2, reason: 'Menu content (focus is moved to the items) and Menu item under the pointer (its highlighted background; from the keyboard it draws its line, FOCUS_RING_ITEM)' },
 };

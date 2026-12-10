@@ -79,7 +79,7 @@ export type ListReportTableProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
   /** What `useListReport` returned: the table only renders it. */
   table: UseListReportReturn<Row>;
   /**
-   * Maximum height of the scroll container (px or any CSS length). Without it the container takes
+   * Maximum height of the table (px or any CSS length), which scrolls past it. Without it the table takes
    * the height its parent gives it (e.g. a flex child with `min-height: 0`).
    */
   maxHeight?: number | string;

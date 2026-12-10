@@ -37,7 +37,7 @@ export const FOCUS_RING_FILLED_XS =
   'focus-visible:[outline:2px_solid_var(--color-rop-primary-contrast)] focus-visible:-outline-offset-3 forced-colors:focus-visible:[outline-color:Highlight]';
 
 /**
- * Joined to INSET on a control that is filled while selected (`aria-checked`, a filter pill): the line of FILLED, which the
+ * Joined to INSET on a control that is filled while selected (`aria-checked`, a pill of the FilterBar): the line of FILLED, which the
  * browser applies only then.
  */
 export const FOCUS_RING_SELECTED =
@@ -140,9 +140,10 @@ export const FOCUS_RING_CELL =
 
 /**
  * As CELL, for a cell whose content is the consumer's: only when the control is a link or a focusable text, the only
- * element of the cell. Any other content (a button, a field, two controls) keeps the line of its own.
+ * element of the cell. Any other content (a button, a field, two controls) keeps the line of its own, and a link that is
+ * filled while focused (an `inline` Button, marked `data-rop-focus-fill`) keeps its fill alone.
  */
 export const FOCUS_RING_CELL_LINK =
-  'has-[>div>:is(a,span):only-child:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[>div>:is(a,span):only-child:focus-visible]:-outline-offset-3 ' +
-  'forced-colors:has-[>div>:is(a,span):only-child:focus-visible]:[outline-color:Highlight] ' +
-  '[&:has(>div>:is(a,span):only-child:focus-visible)>div>:focus-visible]:[outline-style:none]';
+  'has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:-outline-offset-3 ' +
+  'forced-colors:has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:[outline-color:Highlight] ' +
+  '[&:has(>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible)>div>:focus-visible]:[outline-style:none]';

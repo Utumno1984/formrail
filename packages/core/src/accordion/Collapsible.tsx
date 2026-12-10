@@ -35,8 +35,9 @@ export const DISCLOSURE_TRIGGER = /* @__PURE__ */ (() =>
   // An accordion item unavailable with a reason: `aria-disabled`, still focusable, looks disabled. A focus stop: the
   // opacity is on the content (the label at about 4:1, the chevron), never on the trigger, whose focus indicator stays at full strength.
   'data-[rop-unavailable]:cursor-not-allowed data-[rop-unavailable]:[&>*]:opacity-60 forced-colors:data-[rop-unavailable]:text-[GrayText] ' +
-  // Drawn inside the box: never clipped by an ancestor with `overflow: hidden`.
-  FOCUS_RING_INSET)();
+  // Drawn inside the box: never clipped by an ancestor with `overflow: hidden`. 3px inside: at 2px it touches the rule
+  // between two items.
+  FOCUS_RING_INSET + ' focus-visible:-outline-offset-3')();
 export const DISCLOSURE_LABEL = 'min-w-0 break-words';
 const CHEVRON =
   'shrink-0 text-rop-text-muted group-data-[state=open]:rotate-180 ' +
