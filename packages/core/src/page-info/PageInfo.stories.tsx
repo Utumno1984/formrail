@@ -14,6 +14,7 @@ interface DemoArgs extends Omit<PageInfoProps, 'items'> {
   withIcons: boolean;
   containerWidth: number;
   values: DemoValues;
+  labelContent: DemoLabelContent;
 }
 
 /**
@@ -22,8 +23,25 @@ interface DemoArgs extends Omit<PageInfoProps, 'items'> {
  */
 type DemoValues = 'loaded' | 'loading' | 'grown' | 'long';
 
+/**
+ * Demo content of the labels: their plain text; text with a `strong` in it; or a block element around one of the two
+ * (a `div`, a `p`, a `div` inside a `span`), which the flat row lays out as inline text.
+ */
+type DemoLabelContent = 'text' | 'strong' | 'div' | 'div-strong' | 'p' | 'span-div';
+
+function DemoLabel({ text, content }: { text: string; content: Exclude<DemoLabelContent, 'text'> }) {
+  const [first, ...rest] = text.split(' ');
+  // The first word as plain text, the others in a `strong`; a single word is all in it.
+  const mixed = rest.length > 0 ? <>{first} <strong>{rest.join(' ')}</strong></> : <strong>{first}</strong>;
+  if (content === 'div') return <div>{text}</div>;
+  if (content === 'div-strong') return <div>{mixed}</div>;
+  if (content === 'p') return <p>{text}</p>;
+  if (content === 'span-div') return <span><div>{text}</div></span>;
+  return mixed;
+}
+
 // Neutral figures of a list page; the numbers are formatted in `locale`, the amount is a string formatted by the app.
-const FIGURES: Omit<PageInfoItem, 'icon'>[] = [
+const FIGURES: (Omit<PageInfoItem, 'icon' | 'label'> & { label: string })[] = [
   { id: 'open', label: 'Open', value: 12 },
   { id: 'overdue', label: 'Overdue', value: 3 },
   { id: 'total', label: 'Total', value: '€ 4,200' },
@@ -40,7 +58,7 @@ const GROWN: Record<string, PageInfoItem['value']> = { open: 1234, overdue: 345,
 // numbers with no break point and a status sentence longer than a wide row. A number never breaks; a label wraps
 // between words, and inside a word only when the word is wider than the card or the row. While the cards scroll a value
 // stays on one line and its card grows to it; a text longer than the row wraps at its spaces.
-const long = (locale: DemoArgs['locale']): Record<string, Partial<PageInfoItem>> => ({
+const long = (locale: DemoArgs['locale']): Record<string, { label?: string; value?: PageInfoItem['value'] }> => ({
   open: { value: 1234567890123 },
   overdue: { label: 'Rechnungseingangsbearbeitung' },
   total: {
@@ -57,11 +75,18 @@ const long = (locale: DemoArgs['locale']): Record<string, Partial<PageInfoItem>>
 });
 const ICONS = [internalIcons.info, internalIcons.warning, internalIcons.success, internalIcons.check];
 
-function demoItems(count: number, withIcons: boolean, values: DemoValues = 'loaded', locale?: DemoArgs['locale']): PageInfoItem[] {
+function demoItems(
+  count: number,
+  withIcons: boolean,
+  values: DemoValues = 'loaded',
+  locale?: DemoArgs['locale'],
+  labelContent: DemoLabelContent = 'text',
+): PageInfoItem[] {
   const longFigures = values === 'long' ? long(locale) : {};
   return FIGURES.slice(0, count).map((figure, i) => {
     const value = values === 'loading' ? null : values === 'grown' ? (GROWN[figure.id] ?? figure.value) : figure.value;
-    const item = { ...figure, value, ...longFigures[figure.id] };
+    const texts = { ...figure, value, ...longFigures[figure.id] };
+    const item = { ...texts, label: labelContent === 'text' ? texts.label : <DemoLabel text={texts.label} content={labelContent} /> };
     return withIcons ? { ...item, icon: ICONS[i % ICONS.length] } : item;
   });
 }
@@ -88,11 +113,17 @@ const meta: Meta<DemoArgs> = {
       description:
         'Demo: the values as loaded, still loading (absent, shown as a dash) or grown (the row keeps its height), or long (a long number and amount, long labels; from the sixth item, account numbers and a long status text).',
     }),
+    labelContent: storyControl({
+      control: 'select',
+      options: ['text', 'strong', 'div', 'div-strong', 'p', 'span-div'],
+      description:
+        'Demo: what each `label` renders: its text, text with a `strong`, or a block element around them (a `div`, a `p`, a `div` inside a `span`). In the flat row a block element around the whole label is laid out as inline text.',
+    }),
   },
-  args: { variant: 'flat', label: 'Summary', locale: 'en-US', itemCount: 4, withIcons: false, containerWidth: 1280, values: 'loaded' },
-  render: ({ itemCount, withIcons, containerWidth, values, ...rest }) => (
+  args: { variant: 'flat', label: 'Summary', locale: 'en-US', itemCount: 4, withIcons: false, containerWidth: 1280, values: 'loaded', labelContent: 'text' },
+  render: ({ itemCount, withIcons, containerWidth, values, labelContent, ...rest }) => (
     <div data-testid="frame" style={{ width: containerWidth, maxWidth: '100%' }}>
-      <PageInfo {...rest} data-testid="page-info" items={demoItems(itemCount, withIcons, values, rest.locale)} />
+      <PageInfo {...rest} data-testid="page-info" items={demoItems(itemCount, withIcons, values, rest.locale, labelContent)} />
     </div>
   ),
 };

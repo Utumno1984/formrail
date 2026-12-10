@@ -68,7 +68,14 @@ export const iconFlatClass = 'me-1 inline-block';
 // the item's paragraph, after its icon: a word that does not fit the rest of a line moves to the next one, and breaks
 // inside only when it is wider than the whole row (the break rule of the item). Its last line ends where its text ends,
 // so the value that follows it is never pushed to the far edge of a box as wide as the row.
-export const labelFlatClass = 'text-rop-text-muted';
+// A plain block element around the whole label (a div or a p with no class and no style) would split that paragraph:
+// it is laid out as inline text too. The rule has no specificity, so it only replaces the display of the browser's own
+// stylesheet, and the `display` class of a library component inside the label (same layer) is not overridden by it.
+// Only an element with no sibling (two blocks stay on two lines), that has content (a coloured bar keeps its box), that
+// the browser is not hiding (hidden, a closed popover) and that carries no class or style of its own (a sized box, a
+// truncating text, a track keep the box they were given, as outside the label).
+export const labelFlatClass =
+  'text-rop-text-muted [:where(&_:is(div,p):only-child:not(:empty,[hidden],[popover],[class],[style]))]:inline';
 export const labelCardsClass = 'min-w-0 flex-1 [overflow-wrap:anywhere]';
 
 // The value never uses the primary colour nor the size of a title (principle 8): body size in the flat row, the
