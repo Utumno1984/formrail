@@ -396,3 +396,47 @@ test.describe('UncontrolledBlocked: Controls and Lock / Unlock', () => {
     await expect(calls(page)).toHaveText('[]');
   });
 });
+
+// #1073: the track is 40x24 and the thumb keeps a 4px inset whatever `box-sizing` the host page sets.
+const RESETS: Record<string, string | null> = {
+  'no reset': null,
+  'unlayered border-box reset': '*, ::before, ::after { box-sizing: border-box }',
+  'border-box reset in a later layer': '@layer host-reset { *, ::before, ::after { box-sizing: border-box } }',
+};
+
+test.describe('track and thumb geometry under a page box-sizing reset', () => {
+  for (const [setup, css] of Object.entries(RESETS)) {
+    for (const dir of ['ltr', 'rtl'] as const) {
+      for (const on of [false, true]) {
+        test(`${setup}, ${dir}, ${on ? 'on' : 'off'}: track 40x24, thumb 16x16 with a 4px inset`, async ({ page }) => {
+          await page.emulateMedia({ reducedMotion: 'reduce' }); // no transition: the thumb is at rest when measured
+          await gotoStory(page, STORY('manual'));
+          if (css) await page.addStyleTag({ content: css });
+          await page.evaluate((d) => (document.documentElement.dir = d), dir);
+          const el = toggle(page);
+          if ((await el.isChecked()) !== on) await el.setChecked(on);
+          // Guard: the setup really reached the elements. A checkbox is `border-box` for the browser itself, so the
+          // input cannot tell the setups apart: the box around it (a span, `content-box` by default) does. Without
+          // it the geometry below would pass even if the reset silently stopped applying.
+          const sizing = await el.evaluate((input) => ({
+            input: getComputedStyle(input).boxSizing,
+            box: getComputedStyle(input.parentElement!).boxSizing,
+          }));
+          expect(sizing).toEqual({ input: 'border-box', box: css ? 'border-box' : 'content-box' });
+          const r = await el.evaluate((input) => {
+            const t = input.getBoundingClientRect();
+            const h = input.nextElementSibling!.getBoundingClientRect();
+            return { t: [t.left, t.top, t.width, t.height] as number[], h: [h.left, h.top, h.width, h.height] as number[] };
+          });
+          const [tl, tt, tw, th] = r.t as [number, number, number, number];
+          const [hl, ht, hw, hh] = r.h as [number, number, number, number];
+          expect([tw, th, hw, hh]).toEqual([40, 24, 16, 16]);
+          expect(ht - tt).toBe(4);
+          const fromStart = dir === 'ltr' ? hl - tl : tl + tw - (hl + hw);
+          expect(fromStart).toBe(on ? 20 : 4);
+          expect(tw - hw - fromStart).toBe(on ? 4 : 20);
+        });
+      }
+    }
+  }
+});

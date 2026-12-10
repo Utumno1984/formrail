@@ -41,7 +41,9 @@ export interface SwitchProps
 }
 
 // Full literals (Tailwind scan). The track is a native input (`appearance-none`). There is no
-// preflight, so boxes are content-box: 36x20 + 2px border = the real 40x24 target. The thumb is a
+// preflight, but a host page may ship a `box-sizing` reset (unlayered, or in a layer declared after ours), so no size here
+// depends on `box-sizing` (#1073): the 40x24 target is a box with no border or padding (`BOX`) and the track fills it as a
+// flex item (`flex-1 self-stretch`: growth and stretch size the OUTER box, border included). The thumb is a
 // sibling shown through `peer-checked:` so it follows the real DOM state whether the Switch is controlled or not. The state is readable without colour:
 // the thumb sits at the start when off and at the end when on (mirrored in RTL).
 const ROW =
@@ -56,7 +58,7 @@ const CELL = 'w-10 py-0.5';
 // primary (with an error the border is red); disabled = the default look at 0.5 opacity. Colours under
 // `not-forced-colors:`; the dashed border stays in forced colours.
 const TRACK = /* @__PURE__ */ (() =>
-  'peer m-0 box-content block h-5 w-9 cursor-pointer appearance-none rounded-full border-2 border-rop-text-muted bg-rop-surface ' +
+  'peer m-0 block min-w-0 flex-1 self-stretch cursor-pointer appearance-none rounded-full border-2 border-rop-text-muted bg-rop-surface ' +
   'not-forced-colors:not-aria-readonly:not-aria-invalid:checked:border-rop-primary not-forced-colors:not-aria-readonly:not-aria-invalid:checked:bg-rop-primary ' +
   'not-forced-colors:not-aria-readonly:aria-invalid:checked:bg-rop-error ' +
   'aria-readonly:border-dashed not-forced-colors:aria-readonly:bg-rop-readonly-surface ' +
@@ -70,6 +72,7 @@ const TRACK = /* @__PURE__ */ (() =>
   'motion-safe:[transition-property:background-color,border-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] ' +
   'forced-colors:border-[ButtonText] forced-colors:checked:border-[Highlight] forced-colors:checked:bg-[Highlight]')();
+const BOX = 'relative flex h-6 w-10';
 const THUMB =
   'pointer-events-none absolute start-1 top-1 h-4 w-4 rounded-full bg-rop-text-muted ' +
   'peer-checked:start-5 peer-checked:bg-rop-primary-contrast not-forced-colors:peer-aria-readonly:peer-checked:bg-rop-readonly-indicator ' +
@@ -136,26 +139,28 @@ export const Switch = /* @__PURE__ */ forwardRef<HTMLInputElement, SwitchProps>(
   return (
     <label className={ROW} htmlFor={id}>
       <CapIconSlot className={CELL}>
-        <input
-          {...rest}
-          {...stateProps}
-          type="checkbox"
-          role="switch"
-          ref={mergedRef}
-          id={id}
-          name={fieldProps.name}
-          disabled={fieldProps.disabled}
-          aria-describedby={fieldProps['aria-describedby']}
-          aria-labelledby={labelledBy || undefined}
-          aria-invalid={fieldProps['aria-invalid']}
-          aria-required={fieldProps['aria-required']}
-          aria-readonly={fieldProps['aria-readonly']}
-          data-rop-name={fieldProps['data-rop-name']}
-          onClick={handleClick}
-          onChange={handleChange}
-          className={cn(TRACK, CONTROL_INVALID, className)}
-        />
-        <span aria-hidden="true" className={THUMB} />
+        <span className={BOX}>
+          <input
+            {...rest}
+            {...stateProps}
+            type="checkbox"
+            role="switch"
+            ref={mergedRef}
+            id={id}
+            name={fieldProps.name}
+            disabled={fieldProps.disabled}
+            aria-describedby={fieldProps['aria-describedby']}
+            aria-labelledby={labelledBy || undefined}
+            aria-invalid={fieldProps['aria-invalid']}
+            aria-required={fieldProps['aria-required']}
+            aria-readonly={fieldProps['aria-readonly']}
+            data-rop-name={fieldProps['data-rop-name']}
+            onClick={handleClick}
+            onChange={handleChange}
+            className={cn(TRACK, CONTROL_INVALID, className)}
+          />
+          <span aria-hidden="true" className={THUMB} />
+        </span>
       </CapIconSlot>
       {hasInline ? (
         <span id={inlineId} className={TEXT}>
