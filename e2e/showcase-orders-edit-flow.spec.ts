@@ -129,7 +129,7 @@ test.describe('Showcase/Record editing, orders: EditFlow (migrated from Showcase
 
   test('Confirmed filter, status changed to Shipped and saved: the row is gone, the count follows, focus on the title', async ({ page }) => {
     await openList(page, 'module=sales-orders&sales-orders.filter=confirmed&sales-orders.sort=total.desc');
-    const parts = async () => /\((\d+)(?: of (\d+))?\)/.exec(await title(page).innerText());
+    const parts = async () => /^(\d+) of (\d+)$/.exec(await page.locator('[data-rop-count]').innerText());
     const count = async () => Number((await parts())?.[1]);
     const confirmed = await count();
     const total = (await parts())?.[2];

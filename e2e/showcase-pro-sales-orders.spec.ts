@@ -222,8 +222,7 @@ test.describe('Pro/Showcase/Record editing integrity: the review of a sales orde
     await page.getByRole('combobox', { name: 'Line 1 product' }).click();
     await page.getByRole('option').first().click();
     await page.getByRole('button', { name: 'Create' }).click();
-    // The rows of the virtual table, its header included.
-    await expect(page.getByRole('table')).toHaveAttribute('aria-rowcount', '202');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(201);
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 

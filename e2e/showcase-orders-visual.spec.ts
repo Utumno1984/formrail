@@ -74,15 +74,23 @@ test.describe('Showcase/Record editing, orders: visual states (geometry)', () =>
         const bar = page.locator('[data-rop-selection-bar]');
         await expect(page.getByRole('checkbox', { name: /^Select SO-/ }).first()).toBeVisible();
         const button = page.getByRole('button', { name: 'Delete selected' });
-        await expect(button).toHaveAttribute('aria-disabled', 'true');
-        const idle = (await bar.boundingBox())!;
+        await expect(bar).toHaveCount(0);
         for (const n of SELECTED) {
           await page.getByRole('checkbox', { name: `Select ${n}`, exact: true }).check();
         }
         await expect(button).not.toHaveAttribute('aria-disabled', 'true');
         const selected = (await bar.boundingBox())!;
-        expect(selected.height).toBeCloseTo(idle.height, 0);
-        expect(selected.y).toBeCloseTo(idle.y, 0);
+        // Disabled while every selected row is hidden by the search.
+        const search = page.getByRole('searchbox');
+        await search.fill('zzz');
+        await search.press('Enter');
+        await expect(button).toHaveAttribute('aria-disabled', 'true');
+        const idle = (await bar.boundingBox())!;
+        expect(idle.height).toBeCloseTo(selected.height, 0);
+        expect(idle.y).toBeCloseTo(selected.y, 0);
+        await search.fill('');
+        await search.press('Enter');
+        await expect(button).not.toHaveAttribute('aria-disabled', 'true');
         // The bar's controls stay inside the viewport (no wrap that pushes "Delete selected" out of view).
         const buttonBox = (await button.boundingBox())!;
         expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(viewport.width);

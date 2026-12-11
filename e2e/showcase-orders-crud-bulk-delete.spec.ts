@@ -24,7 +24,6 @@ interface OrdersStore {
 type W = { __ropShowcaseStore?: OrdersStore; __ropDeleteManyCalls?: string[][] };
 
 const table = (page: Page): Locator => page.getByRole('table', { name: /Sales orders/ });
-const title = (page: Page): Locator => page.getByRole('heading', { level: 2, name: /Sales orders/ });
 const link = (page: Page, number: string): Locator => page.getByRole('link', { name: number, exact: true });
 const rowBox = (page: Page, number: string): Locator => page.getByRole('checkbox', { name: `Select ${number}`, exact: true });
 const allBox = (page: Page): Locator => page.getByRole('checkbox', { name: 'Select all results', exact: true });

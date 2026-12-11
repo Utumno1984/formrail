@@ -535,7 +535,7 @@ const SELECTION = `${BASE}--selection-no-play`;
 const FREE_NO_BULK = 'floorplans-list-report--selection-without-bulk-actions-no-play';
 const selBar = (page: Page): Locator => page.getByRole('group', { name: 'Selection Invoices' });
 const selCount = (page: Page): Locator => page.locator('[data-rop-selection-count]');
-const clearButton = (page: Page): Locator => page.locator('[data-rop-selection-bar] button', { hasText: 'Clear selection' });
+const clearButton = (page: Page): Locator => page.locator('[data-rop-selection-bar] button').first();
 const allBox = (page: Page): Locator => page.getByRole('checkbox', { name: 'Select all results' });
 /** The action as the accessibility tree sees it (absent when under `display: none`). */
 const selectAllByRole = (page: Page): Locator => page.getByRole('button', { name: /^Select all .* results$/ });
