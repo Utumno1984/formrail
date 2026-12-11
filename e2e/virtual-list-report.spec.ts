@@ -664,7 +664,7 @@ for (const vp of [
       await expect(allBox(page)).toHaveAccessibleDescription(DESCRIPTION_10K);
       await pickRows(page, [2, 3, 4]);
       await expect(allBox(page)).toHaveAccessibleDescription(DESCRIPTION_10K);
-      await page.getByRole('button', { name: 'Status', exact: true }).click();
+      await page.getByRole('button', { name: 'Status', exact: true }).and(page.locator('[aria-haspopup="dialog"]')).click();
       const panel = page.getByRole('dialog', { name: 'Status' });
       await panel.getByRole('radio', { name: 'Pending' }).click();
       await page.keyboard.press('Escape');

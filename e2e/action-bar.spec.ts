@@ -60,10 +60,10 @@ test.describe('Primitives/ActionBar', () => {
       if (now.join() !== seen.at(-1)?.join()) seen.push(now);
     }
     expect(seen).toEqual([
-      ['Save', 'Duplicate', 'Export', 'Archive', 'More actions'],
-      ['Save', 'Duplicate', 'Export', 'More actions'],
-      ['Save', 'Duplicate', 'More actions'],
-      ['Save', 'More actions'],
+      ['Duplicate', 'Export', 'Archive', 'More actions', 'Save'],
+      ['Duplicate', 'Export', 'More actions', 'Save'],
+      ['Duplicate', 'More actions', 'Save'],
+      ['More actions', 'Save'],
       ['More actions'],
     ]);
     await resize(page, 700);
@@ -81,12 +81,14 @@ test.describe('Primitives/ActionBar', () => {
   test('keyboard: one Tab stop, the arrow keys, Home and End; the focus comes back from the menu', async ({ page }) => {
     await gotoStory(page, `${ID}rest`);
     await page.keyboard.press('Tab');
+    expect(await active(page)).toBe('Duplicate');
+    await page.keyboard.press('ArrowRight');
+    expect(await active(page)).toBe('Export');
+    await page.keyboard.press('End');
     expect(await active(page)).toBe('Save');
     await page.keyboard.press('ArrowRight');
     expect(await active(page)).toBe('Duplicate');
-    await page.keyboard.press('End');
-    expect(await active(page)).toBe('More actions');
-    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowLeft');
     expect(await active(page)).toBe('Save');
     await page.keyboard.press('ArrowLeft');
     expect(await active(page)).toBe('More actions');
@@ -95,20 +97,22 @@ test.describe('Primitives/ActionBar', () => {
     await page.keyboard.press('Enter');
     await expect(button(page, 'More actions')).toBeFocused();
     await page.keyboard.press('Home');
-    expect(await active(page)).toBe('Save');
+    expect(await active(page)).toBe('Duplicate');
     await page.keyboard.press('Tab');
     await expect(bar(page).locator(':focus')).toHaveCount(0);
     await page.keyboard.press('Shift+Tab');
-    expect(await active(page)).toBe('Save');
+    expect(await active(page)).toBe('Duplicate');
   });
 
-  test('RTL: the button of the menu is at the inline end and the arrow keys follow the direction', async ({ page }) => {
+  test('RTL: the primary is at the inline end, the button of the menu before it, and the arrow keys follow the direction', async ({ page }) => {
     await gotoStory(page, `${ID}rest`);
     await page.evaluate(() => (document.documentElement.dir = 'rtl'));
-    expect((await button(page, 'More actions').boundingBox())!.x).toBeLessThan((await button(page, 'Save').boundingBox())!.x);
+    const [first, more, primary] = await Promise.all(['Duplicate', 'More actions', 'Save'].map(async (name) => (await button(page, name).boundingBox())!.x));
+    expect(more!).toBeLessThan(first!);
+    expect(primary!).toBeLessThan(more!);
     await page.keyboard.press('Tab');
     await page.keyboard.press('ArrowLeft');
-    expect(await active(page)).toBe('Duplicate');
+    expect(await active(page)).toBe('Export');
   });
 
   test('resizing never loses the focus: to the button of the menu, and back to the line', async ({ page }) => {

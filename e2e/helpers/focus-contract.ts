@@ -43,6 +43,8 @@ export interface FocusRow {
   crossing?: true;
   /** The pointer gesture that must leave no indicator (default: a click on the target), or why there is none. */
   pointer?: ((page: Page, target: Locator) => Promise<void>) | 'a text field shows its focus on a click too' | 'out of reach of the pointer';
+  /** The colour of the line with forced colours, on a control they paint as a selection (default: `Highlight`). */
+  forced?: 'HighlightText';
   /** The control has a start and an end: checked in RTL too. */
   sides?: true;
 }
@@ -159,7 +161,7 @@ export const FOCUS_ROWS: FocusRow[] = [
   { ...FIELD, offset: '-3px', name: 'Collapsible', files: ['accordion/Collapsible.tsx'], story: 'navigation-collapsible--closed', target: canvas('button', 'Advanced options') },
   // Filter pills.
   { ...PILL, name: 'Filter pill', target: css('[role="radio"][aria-checked="false"]'), family: 'inset', offset: '-2px', pointer: (_page, target) => target.hover() },
-  { ...PILL, name: 'Filter pill, selected', target: css('[role="radio"][aria-checked="true"]'), family: 'inset', offset: '-2px' },
+  { ...PILL, name: 'Filter pill, selected', target: css('[role="radio"][aria-checked="true"]'), family: 'inset', offset: '-2px', forced: 'HighlightText' },
   // Items of a list.
   { ...MENU, name: 'Menu item', target: item('menuitem', 'Duplicate') },
   { ...MENU, name: 'Menu item, danger', target: item('menuitem', 'Delete…') },
@@ -326,7 +328,7 @@ export async function expectNoIndicatorFromPointer(page: Page, row: FocusRow): P
   if (row.family === 'item') expect(await itemBand(target)).toEqual(NO_BAND);
 }
 
-/** Forced colours: a line in the system colour `Highlight`, 2px wide at least. */
+/** Forced colours: a line in the system colour `Highlight` (or the `forced` of its row), 2px wide at least. */
 export async function expectForcedColoursLine(page: Page, row: FocusRow): Promise<void> {
   const target = row.target(page);
   const owner = ownerOf(page, row);
@@ -337,7 +339,7 @@ export async function expectForcedColoursLine(page: Page, row: FocusRow): Promis
   const { style, width } = await ringOf(owner, row.pseudo);
   expect(style).toBe('solid');
   expect(parseFloat(width)).toBeGreaterThanOrEqual(2);
-  expect(await owner.evaluate((el, pseudo) => getComputedStyle(el, pseudo).outlineColor, row.pseudo)).toBe(await systemColour(page, 'Highlight'));
+  expect(await owner.evaluate((el, pseudo) => getComputedStyle(el, pseudo).outlineColor, row.pseudo)).toBe(await systemColour(page, row.forced ?? 'Highlight'));
   if (row.family === 'item') {
     // As painted (`Highlight` is translucent): the same on the four sides, with nothing over them.
     const { x, y, width: w, height: h } = (await owner.boundingBox())!;

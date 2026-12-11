@@ -47,11 +47,11 @@ test.describe('core + pro stylesheets (README order)', () => {
     await expect(header).toHaveCSS('column-gap', '16px'); // sm:gap-4, not the base gap-3
   });
 
-  test('at 1024px the List Report header is a row', async ({ page }) => {
+  test('at 1024px the List Report commands are a row', async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 600 });
     await gotoStory(page, 'floorplans-list-report--flow-layout');
-    const header = page.locator('[class~="sm:flex-row"][class~="shrink-0"]').first();
-    await expect(header).toHaveCSS('flex-direction', 'row');
+    const commands = page.locator('[class~="@min-[48rem]/list-report:flex-row"]').first();
+    await expect(commands).toHaveCSS('flex-direction', 'row');
   });
 
   test('at 1024px the Object Page footer is a row', async ({ page }) => {

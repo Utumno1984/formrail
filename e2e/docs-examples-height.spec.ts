@@ -177,7 +177,7 @@ for (const example of EXAMPLES) {
   });
 }
 
-test('Pro example 390x844: the table box is the same before and after selecting a row', async ({ page }) => {
+test('Pro example 390x844: the table gives the selection bar its height, no more, and has it back without a selection', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await gotoStory(page, 'pro-floorplans-virtual-list-report--example');
   await expect(page.getByRole('table', { name: 'Invoices' })).toBeVisible();
@@ -186,10 +186,13 @@ test('Pro example 390x844: the table box is the same before and after selecting 
   await check.click();
   await expect(page.getByText('1 selected')).toBeVisible();
   const selected = (await measure(page, 'Invoices')).boxHeight;
+  const bar = (await page.locator('[data-rop-selection-bar]').boundingBox())!.height;
   await check.click();
   await expect(page.getByText('1 selected')).toHaveCount(0);
   const after = (await measure(page, 'Invoices')).boxHeight;
-  expect([Math.round(selected), Math.round(after)]).toEqual([Math.round(before), Math.round(before)]);
+  expect(Math.round(after)).toBe(Math.round(before));
+  // The bar covers the last line of the table, 1px.
+  expect(Math.abs(before - selected - (bar - 1))).toBeLessThanOrEqual(0.5);
 });
 
 test('ListReportTable example keeps at least 5 whole rows at 390x844', async ({ page }) => {
