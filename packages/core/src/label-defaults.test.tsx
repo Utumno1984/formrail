@@ -16,7 +16,7 @@ import { DEFAULT_LABELS as FILE_UPLOAD_DEFAULT_LABELS } from './file-upload/File
 import { ListReport } from './list-report/ListReport';
 import { DEFAULT_LABELS as TABLE_DEFAULT_LABELS } from './list-report/ListReportTableStates';
 import type { ListReportColumn } from './list-report/types';
-import { ListReportFrame } from './list-report/ListReportFrame';
+import { DEFAULT_LABELS as FRAME_DEFAULT_LABELS, ListReportFrame } from './list-report/ListReportFrame';
 import { ListReportTableShell } from './list-report/ListReportTableShell';
 import { useListReport } from './list-report/use-list-report';
 import { DEFAULT_LABELS as MENU_DEFAULT_LABELS } from './menu/Menu';
@@ -155,11 +155,10 @@ function textOf(el: Element | null | undefined, what: string): string {
 }
 
 /**
- * The texts of `ListReportFrame` (the floorplan of `ListReport` and of Pro's `VirtualListReport`, here with no
- * table) in one state: `rowCount` rows, the first `selectedCount` selected, a committed search that keeps the first
+ * `ListReportFrame` (the floorplan of `ListReport` and of Pro's `VirtualListReport`, here with no table) in one state: `rowCount` rows, the first `selectedCount` selected, a committed search that keeps the first
  * `resultCount` rows (all of them by default), `en-US`.
  */
-function frameState({ rowCount, selectedCount = 0, resultCount = rowCount }: { rowCount: number; selectedCount?: number; resultCount?: number }) {
+function renderFrame({ rowCount, selectedCount = 0, resultCount = rowCount }: { rowCount: number; selectedCount?: number; resultCount?: number }) {
   interface Row {
     id: string;
     n: string;
@@ -179,11 +178,15 @@ function frameState({ rowCount, selectedCount = 0, resultCount = rowCount }: { r
     });
     return <ListReportFrame table={table} title="Invoices" renderTable={() => null} />;
   }
-  const { container, unmount } = render(<Host />);
+  return render(<Host />);
+}
+
+/** The texts of the selection bar of `ListReportFrame`, there only with a selection. */
+function frameSelection(state: Parameters<typeof renderFrame>[0]) {
+  const { unmount } = renderFrame(state);
   const group = screen.getByRole('group');
   const [barNameId] = (group.getAttribute('aria-labelledby') ?? '').split(' ');
   const values = {
-    count: textOf(container.querySelector('[data-rop-count]'), 'count of ListReportFrame'),
     selectionCount: textOf(group.querySelector('[data-rop-selection-count]'), 'selection count of ListReportFrame'),
     selectionBar: textOf(barNameId ? document.getElementById(barNameId) : null, 'name of the selection bar of ListReportFrame'),
     clearSelection: textOf(within(group).getByRole('button', { hidden: true }), '"clear selection" button of ListReportFrame'),
@@ -192,24 +195,32 @@ function frameState({ rowCount, selectedCount = 0, resultCount = rowCount }: { r
   return values;
 }
 
+/** The count of `ListReportFrame`, there only with a search and nothing selected. */
+function frameCount(state: Parameters<typeof renderFrame>[0]): string {
+  const { container, unmount } = renderFrame(state);
+  const text = textOf(container.querySelector('[data-rop-count]'), 'count of ListReportFrame');
+  unmount();
+  return text;
+}
+
 /**
  * `ListReportFrameLabels`: its defaults are not in a constant (the count and the selection text format their
  * numbers in the locale of `useListReport`), so they are read from renderings, one per value the prose lists:
- * `(n)` and `(n of m)` for the count, "No items selected", "3 selected" and "1,234 selected (2 hidden by filters)"
- * for the selection.
+ * `n of m` for the count, "3 selected" and "1,234 selected (2 hidden by filters)" for the selection. The buttons of the
+ * menus are in a constant: a menu comes only with actions that do not fit.
  */
 function frameRendering() {
-  const none = frameState({ rowCount: 1 });
-  const three = frameState({ rowCount: 3, selectedCount: 3 });
-  const hidden = frameState({ rowCount: 1236, selectedCount: 1236, resultCount: 1234 });
+  const three = frameSelection({ rowCount: 3, selectedCount: 3 });
+  const hidden = frameSelection({ rowCount: 1236, selectedCount: 1236, resultCount: 1234 });
   return {
     values: {
-      count: [none.count, hidden.count],
-      selectionCount: [none.selectionCount, three.selectionCount, hidden.selectionCount],
-      selectionBar: none.selectionBar,
-      clearSelection: none.clearSelection,
+      ...FRAME_DEFAULT_LABELS,
+      count: frameCount({ rowCount: 1236, resultCount: 1234 }),
+      selectionCount: [three.selectionCount, hidden.selectionCount],
+      selectionBar: three.selectionBar,
+      clearSelection: three.clearSelection,
     },
-    examples: { count: [{ fill: { n: '1' } }, { fill: { n: '1,234', m: '1,236' } }] as LabelExample[] },
+    examples: { count: { fill: { n: '1,234', m: '1,236' } } as LabelExample },
   };
 }
 

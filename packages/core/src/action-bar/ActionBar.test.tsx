@@ -52,6 +52,23 @@ describe('ActionBar', () => {
     expect(onLine()).toEqual(['bbbb', 'More']);
   });
 
+  // Only the List Report asks for it (`ActionBarInternalProps`), on a phone.
+  it('together: all the actions on the line, or the primary alone and the menu, or the menu alone', () => {
+    const Together = (props: Partial<ActionBarProps>) => <Bar {...props} {...{ together: true }} />;
+    const actions = [action('aaaa', { emphasis: 'primary' }), action('bbbb'), action('cccc'), action('dddd', { overflow: 'never' })];
+    page.resizeTo(160);
+    const { rerender } = render(<Together actions={actions} />);
+    expect(onLine()).toEqual(['aaaa', 'bbbb', 'cccc', 'dddd']);
+    page.resizeTo(159);
+    expect(onLine()).toEqual(['aaaa', 'dddd', 'More']);
+    page.resizeTo(119);
+    expect(onLine()).toEqual(['dddd', 'More']);
+    rerender(<Together actions={three()} />);
+    expect(onLine()).toEqual(['More']);
+    rerender(<Together actions={[action('aaaa')]} />);
+    expect(onLine()).toEqual(['aaaa']);
+  });
+
   it('maxVisible caps the line; `always` and danger are in the menu at every width, `never` is not', async () => {
     const actions = [action('aaaa', { overflow: 'never' }), action('bbbb'), action('cccc', { tone: 'danger' }), action('dddd', { overflow: 'always' }), action('eeee', { tone: 'danger', overflow: 'never' })];
     const { rerender } = render(<Bar actions={actions} />);

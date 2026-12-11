@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryUrlAdapter } from '../internal/memory-url-adapter';
@@ -54,6 +54,7 @@ function Host({ selectable, rows = ROWS, defaultSelectedIds, onSelectedIdsChange
 }
 
 const bar = () => screen.getByRole('group', { name: 'Selection Invoices' });
+const noBar = () => expect(screen.queryByRole('group', { name: 'Selection Invoices' })).toBeNull();
 const headerBox = () => screen.getByRole('checkbox', { name: 'Select all results' });
 const rowBox = (n: number) => screen.getByRole('checkbox', { name: `Select INV-${n}` });
 const pill = (name: string) => screen.getByRole('radio', { name });
@@ -61,7 +62,7 @@ const pill = (name: string) => screen.getByRole('radio', { name });
 const clearSelection = () => screen.getByText('Clear selection').closest('button') as HTMLButtonElement;
 
 describe('<ListReport> without selectable', () => {
-  // Written by the code before #229: the floorplan must not change without `selectable`.
+  // Nothing of the selection is in the floorplan without `selectable`.
   it('renders the same DOM as before the selection existed', () => {
     const { container } = render(<Host actions={<button type="button">New</button>} />);
     expect(container.innerHTML).toMatchSnapshot();
@@ -78,8 +79,9 @@ describe('<ListReport> without selectable', () => {
 });
 
 describe('<ListReport> selection bar', () => {
+  // The order of the DOM is the one of the Tab key: shown below the table (see e2e), reached before its rows.
   it('sits between the filter bar and the table, named after the title, pointing at the table', () => {
-    const { container } = render(<Host selectable />);
+    const { container } = render(<Host selectable defaultSelectedIds={new Set(['a'])} />);
     const group = bar();
     const filters = screen.getByRole('radiogroup');
     const scroller = screen.getByRole('table').parentElement as HTMLElement;
@@ -90,11 +92,10 @@ describe('<ListReport> selection bar', () => {
     expect(container.querySelectorAll('[aria-live]')).toHaveLength(1); // only the table's
   });
 
-  it('says "No items selected", "n selected" and "n selected (m hidden by filters)"', async () => {
+  it('is there only with a selection: "n selected" and "n selected (m hidden by filters)"', async () => {
     const user = userEvent.setup();
     render(<Host selectable />);
-    expect(bar()).toHaveTextContent('No items selected');
-    expect(clearSelection()).not.toBeVisible();
+    noBar();
     await user.click(rowBox(1));
     await user.click(rowBox(2));
     await user.click(rowBox(3));
@@ -120,7 +121,7 @@ describe('<ListReport> selection bar', () => {
     expect(screen.getByRole('button', { name: 'Deselect' })).toBeVisible();
   });
 
-  it('bulkActions receives the selection and is rendered at 0 selected too', async () => {
+  it('bulkActions receives the selection, and is rendered with only hidden rows selected too', async () => {
     const user = userEvent.setup();
     const onApprove = vi.fn();
     const seen: ListReportSelection<Row>[] = [];
@@ -137,11 +138,13 @@ describe('<ListReport> selection bar', () => {
         }}
       />,
     );
-    const approve = within(bar()).getByRole('button', { name: 'Approve' });
-    expect(approve).toBeDisabled();
-    expect(seen.at(-1)?.enabled).toBe(true);
+    expect(seen).toEqual([]);
     await user.click(rowBox(1));
+    const approve = within(bar()).getByRole('button', { name: 'Approve' });
+    expect(seen.at(-1)?.enabled).toBe(true);
     await user.click(rowBox(2));
+    await user.click(pill('None'));
+    expect(approve).toBeDisabled();
     await user.click(pill('Open'));
     expect(approve).toBeEnabled();
     await user.click(approve);
@@ -155,10 +158,9 @@ describe('<ListReport> selection bar', () => {
     render(<Host selectable defaultSelectedIds={new Set(['a', 'b'])} onSelectedIdsChange={onChange} />);
     await user.click(clearSelection());
     expect(onChange).toHaveBeenCalledTimes(1);
-    expect(bar()).toHaveTextContent('No items selected');
+    noBar();
     expect(rowBox(1)).not.toBeChecked();
     expect(headerBox()).toHaveFocus();
-    expect(clearSelection()).not.toBeVisible();
   });
 
   it('with no results (disabled header checkbox) the focus goes to the table container, never the body', async () => {
@@ -190,6 +192,7 @@ describe('<ListReport> two selectable instances on the same page', () => {
   }
 
   const barOf = (title: string) => screen.getByRole('group', { name: `Selection ${title}` });
+  const noBarOf = (title: string) => expect(screen.queryByRole('group', { name: `Selection ${title}` })).toBeNull();
   const regionOf = (title: string) => screen.getByRole('table', { name: title });
   const headerOf = (title: string) => within(regionOf(title)).getByRole('checkbox', { name: 'Select all results' });
   const rowOf = (title: string, n: number) => within(regionOf(title)).getByRole('checkbox', { name: `Select INV-${n}` });
@@ -197,6 +200,8 @@ describe('<ListReport> two selectable instances on the same page', () => {
 
   it('exposes distinct group names, each pointing at its own table', () => {
     render(<Pair />);
+    fireEvent.click(rowOf('Invoices', 1));
+    fireEvent.click(rowOf('Credit notes', 1));
     const first = barOf('Invoices');
     const second = barOf('Credit notes');
     expect(first).not.toBe(second);
@@ -211,13 +216,13 @@ describe('<ListReport> two selectable instances on the same page', () => {
     await user.click(rowOf('Invoices', 1));
     await user.click(rowOf('Invoices', 2));
     expect(barOf('Invoices')).toHaveTextContent('2 selected');
-    expect(barOf('Credit notes')).toHaveTextContent('No items selected');
+    noBarOf('Credit notes');
     expect(rowOf('Credit notes', 1)).not.toBeChecked();
 
     await user.click(headerOf('Credit notes'));
     expect(barOf('Credit notes')).toHaveTextContent('4 selected');
     await user.click(clearOf('Credit notes'));
-    expect(barOf('Credit notes')).toHaveTextContent('No items selected');
+    noBarOf('Credit notes');
     expect(barOf('Invoices')).toHaveTextContent('2 selected');
     expect(rowOf('Invoices', 1)).toBeChecked();
   });

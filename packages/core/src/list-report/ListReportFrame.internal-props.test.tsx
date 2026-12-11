@@ -51,7 +51,7 @@ function Host({
   rows = ROWS,
   ...internal
 }: ListReportFrameInternalProps & { bulkActions?: (selection: ListReportSelection<Row>) => React.ReactNode; rows?: Row[] }) {
-  const table = useListReport<Row>({ rows, columns: [{ id: 'name', header: 'Name', accessor: (r) => r.name }], getRowId: (r) => r.id, selectable: true });
+  const table = useListReport<Row>({ rows, columns: [{ id: 'name', header: 'Name', accessor: (r) => r.name }], getRowId: (r) => r.id, selectable: true, defaultSelectedIds: new Set(['a']) });
   return (
     <ListReportFrame
       title="Items"
@@ -146,7 +146,7 @@ describe('keepBulkActionsFocus: a focused action hidden or removed hands the foc
   it('without keepBulkActionsFocus (ListReport): no observer, the focus of a removed action is not handled (unchanged)', async () => {
     setLaidOut((el) => el.isConnected);
     function Free({ withApprove }: { withApprove: boolean }) {
-      const table = useListReport<Row>({ rows: ROWS, columns: [{ id: 'name', header: 'Name', accessor: (r) => r.name }], getRowId: (r) => r.id, selectable: true });
+      const table = useListReport<Row>({ rows: ROWS, columns: [{ id: 'name', header: 'Name', accessor: (r) => r.name }], getRowId: (r) => r.id, selectable: true, defaultSelectedIds: new Set(['a']) });
       return <ListReport title="Items" table={table} bulkActions={() => (withApprove ? approve() : <span>Nothing</span>)} />;
     }
     const { rerender } = render(<Free withApprove />);

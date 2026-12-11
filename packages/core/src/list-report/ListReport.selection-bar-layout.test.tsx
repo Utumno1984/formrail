@@ -16,6 +16,7 @@ function Host(props: Partial<Omit<ListReportProps<Row>, 'table'>>) {
     columns: [{ id: 'id', header: 'Id', accessor: (r) => r.id }],
     getRowId: (r) => r.id,
     selectable: true,
+    defaultSelectedIds: new Set(['a']),
   });
   return <ListReport title="Invoices" table={table} {...props} />;
 }
@@ -50,7 +51,7 @@ describe('selection bar layout variant (#499)', () => {
   it('DOM order = visual order: count, then actions, then "Clear selection"', () => {
     render(<Host bulkActions={() => <button type="button">Approve</button>} />);
     const kids = Array.from(bar().children).map((c) => c.textContent);
-    expect(kids.indexOf('Approve')).toBeGreaterThan(kids.findIndex((t) => t?.startsWith('No items')));
+    expect(kids.indexOf('Approve')).toBeGreaterThan(kids.findIndex((t) => t === '1 selected'));
     expect(kids.indexOf('Clear selection')).toBeGreaterThan(kids.indexOf('Approve'));
   });
 

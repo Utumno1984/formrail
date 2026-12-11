@@ -26,7 +26,7 @@ const LABEL_EXCEPTIONS: readonly LabelException[] = [];
 /**
  * `VirtualListReportLabels.selectAllResultsAction`: its default is not in a constant (it formats the number in the
  * locale of `useListReport`), so it is read from a rendering with the 100,000 results of the prose's example, in
- * `en-US`. The button is rendered (hidden with `visibility`) even with nothing selected. Likewise
+ * `en-US`. The button is in the selection bar, so one row is selected. Likewise
  * `selectAllResultsDescription` (#504), read from the node the header checkbox's `aria-describedby` points to.
  */
 function virtualListReportRendering(): Record<string, string> {
@@ -37,7 +37,7 @@ function virtualListReportRendering(): Record<string, string> {
   const rows: Item[] = Array.from({ length: 100_000 }, (_, i) => ({ id: `r${i}`, name: `Item ${i}` }));
   const columns: ListReportColumn<Item>[] = [{ id: 'name', header: 'Name', accessor: (r) => r.name }];
   function Report() {
-    const table = useListReport<Item>({ rows, columns, getRowId: (r) => r.id, selectable: true, locale: 'en-US' });
+    const table = useListReport<Item>({ rows, columns, getRowId: (r) => r.id, selectable: true, locale: 'en-US', defaultSelectedIds: new Set([rows[0]!.id]) });
     return <VirtualListReport title="Items" table={table} />;
   }
   const layout = mockTableLayout();

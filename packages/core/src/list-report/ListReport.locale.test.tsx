@@ -22,7 +22,7 @@ const FILTERS: ListReportFilter<Item>[] = [
 ];
 
 type Locale = string | string[] | undefined;
-function Host({ locale, defaultFilter, labels }: { locale?: Locale; defaultFilter?: string; labels?: ListReportFrameProps<Item>['labels'] }) {
+function Host({ locale, defaultFilter = 'some', labels }: { locale?: Locale; defaultFilter?: string; labels?: ListReportFrameProps<Item>['labels'] }) {
   const table = useListReport<Item>({ rows: ROWS, columns: COLUMNS, getRowId: (r) => r.id, filters: FILTERS, defaultFilter, selectable: true, locale });
   // The frame without a table: 10,000 rows are never rendered (jsdom would take seconds), only the count and the bar.
   return <ListReportFrame table={table} title="Invoices" labels={labels} renderTable={() => null} />;
@@ -35,20 +35,20 @@ const runtime = (n: number) => new Intl.NumberFormat(undefined).format(n);
 afterEach(cleanup);
 
 describe('number formatting of the default texts', () => {
-  it('en-US: "(10,000)" and, with a filter, "(6,666 of 10,000)"', () => {
-    render(<Host locale="en-US" />);
-    expect(count()).toHaveTextContent('(10,000)');
+  it('en-US: "6,666 of 10,000" with a filter, no count without', () => {
+    render(<Host locale="en-US" defaultFilter="all" />);
+    expect(count()).toBeNull();
     cleanup();
-    render(<Host locale="en-US" defaultFilter="some" />);
-    expect(count()).toHaveTextContent('(6,666 of 10,000)');
+    render(<Host locale="en-US" />);
+    expect(count().textContent).toBe('6,666 of 10,000');
   });
 
-  it('de-DE: "(10.000)"; fr-FR: whatever Intl says', () => {
+  it('de-DE: "6.666 of 10.000"; fr-FR: whatever Intl says', () => {
     render(<Host locale="de-DE" />);
-    expect(count()).toHaveTextContent('(10.000)');
+    expect(count()).toHaveTextContent('6.666 of 10.000');
     cleanup();
     render(<Host locale="fr-FR" />);
-    expect(count().textContent).toBe(`(${new Intl.NumberFormat('fr-FR').format(10_000)})`);
+    expect(count().textContent).toBe([6_666, 10_000].map((n) => new Intl.NumberFormat('fr-FR').format(n)).join(' of '));
   });
 
   it('no locale: Intl.NumberFormat(undefined), the library never reads navigator.language', () => {
@@ -56,7 +56,7 @@ describe('number formatting of the default texts', () => {
     const langs = vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['de-DE']);
     try {
       render(<Host />);
-      expect(count().textContent).toBe(`(${runtime(10_000)})`);
+      expect(count().textContent).toBe(`${runtime(6_666)} of ${runtime(10_000)}`);
       expect(lang).not.toHaveBeenCalled();
       expect(langs).not.toHaveBeenCalled();
     } finally {
@@ -67,7 +67,7 @@ describe('number formatting of the default texts', () => {
 
   it.each([['en_US'], [''], [['!!']], [[]]])('invalid locale %j: no exception, the runtime default', (locale) => {
     render(<Host locale={locale as Locale} />);
-    expect(count().textContent).toBe(`(${runtime(10_000)})`);
+    expect(count().textContent).toBe(`${runtime(6_666)} of ${runtime(10_000)}`);
   });
 
   it.each([
@@ -89,18 +89,18 @@ describe('number formatting of the default texts', () => {
 
   it('an array uses the first supported locale, as Intl does', () => {
     render(<Host locale={['de-DE', 'en-US']} />);
-    expect(count()).toHaveTextContent('(10.000)');
+    expect(count()).toHaveTextContent('6.666 of 10.000');
     cleanup();
     render(<Host locale={['!!', 'de-DE']} />);
-    expect(count()).toHaveTextContent('(10.000)');
+    expect(count()).toHaveTextContent('6.666 of 10.000');
   });
 
   it("ar-EG: no exception, the digits are Intl's", () => {
     render(<Host locale="ar-EG" />);
-    expect(count().textContent).toBe(`(${new Intl.NumberFormat('ar-EG').format(10_000)})`);
+    expect(count().textContent).toBe([6_666, 10_000].map((n) => new Intl.NumberFormat('ar-EG').format(n)).join(' of '));
   });
 
-  it('selection text: "1,234 selected (56 hidden by filters)"; "No items selected" unchanged', async () => {
+  it('selection text: "1,234 selected (56 hidden by filters)"; with nothing selected there is no bar', async () => {
     const rows = ROWS.slice(0, 1290);
     const all = new Set(rows.map((r) => r.id));
     function Sel() {
@@ -120,7 +120,7 @@ describe('number formatting of the default texts', () => {
     expect(selectionText()).toBe('1,234 selected (56 hidden by filters)');
     cleanup();
     render(<Host locale="en-US" />);
-    expect(selectionText()).toBe('No items selected');
+    expect(document.querySelector('[data-rop-selection-bar]')).toBeNull();
   });
 
   it.each([
@@ -148,18 +148,18 @@ describe('number formatting of the default texts', () => {
   it('custom labels receive raw numbers; partial labels keep the formatted defaults', () => {
     const custom = vi.fn((r: number, t: number) => `[${r}/${t}]`);
     render(<Host locale="de-DE" labels={{ count: custom }} />);
-    expect(count()).toHaveTextContent('[10000/10000]');
-    expect(custom).toHaveBeenCalledWith(10_000, 10_000);
+    expect(count()).toHaveTextContent('[6666/10000]');
+    expect(custom).toHaveBeenCalledWith(6_666, 10_000);
     cleanup();
     render(<Host locale="de-DE" labels={{ clearSelection: 'Reset' }} />);
-    expect(count()).toHaveTextContent('(10.000)');
+    expect(count()).toHaveTextContent('6.666 of 10.000');
   });
 
   it('a locale change re-formats the count without a flash', () => {
     const { rerender } = render(<Host locale="en-US" />);
-    expect(count()).toHaveTextContent('(10,000)');
+    expect(count()).toHaveTextContent('6,666 of 10,000');
     rerender(<Host locale="de-DE" />);
-    expect(count()).toHaveTextContent('(10.000)');
+    expect(count()).toHaveTextContent('6.666 of 10.000');
     expect(count()).not.toHaveAttribute('data-changed');
   });
 
@@ -322,7 +322,7 @@ describe('ListReport hydration with an explicit locale', () => {
     document.body.appendChild(container);
     try {
       const html = renderToString(<Host locale="de-DE" />);
-      expect(html).toContain('(10.000)');
+      expect(html).toContain('6.666 of 10.000');
       container.innerHTML = html;
       let root: ReturnType<typeof hydrateRoot> | undefined;
       await act(async () => {

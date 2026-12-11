@@ -10,10 +10,11 @@ interface Item {
   name: string;
 }
 const ROWS: Item[] = Array.from({ length: 12_345 }, (_, i) => ({ id: `r${i}`, name: `Item ${i}` }));
+const SELECTED: ReadonlySet<string> = new Set(['r3']);
 const COLUMNS: ListReportColumn<Item>[] = [{ id: 'name', header: 'Name', accessor: (r) => r.name }];
 
-function Report({ locale = 'de-DE' }: { locale?: string }) {
-  const table = useListReport<Item>({ rows: ROWS, columns: COLUMNS, getRowId: (r) => r.id, selectable: true, locale });
+function Report({ locale = 'de-DE', ...state }: { locale?: string; defaultSearchQuery?: string; defaultSelectedIds?: ReadonlySet<string> }) {
+  const table = useListReport<Item>({ rows: ROWS, columns: COLUMNS, getRowId: (r) => r.id, selectable: true, locale, ...state });
   return <VirtualListReport title="Items" table={table} />;
 }
 
@@ -27,16 +28,16 @@ describe('VirtualListReport hydration with an explicit locale', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     try {
-      const html = renderToString(<Report />);
-      expect(html).toContain('(12.345)');
+      const html = renderToString(<Report defaultSearchQuery="Item" />);
+      expect(html).toContain('12.345 of 12.345');
       container.innerHTML = html;
       let root: ReturnType<typeof hydrateRoot> | undefined;
       await act(async () => {
-        root = hydrateRoot(container, <Report />, { onRecoverableError: recoverable });
+        root = hydrateRoot(container, <Report defaultSearchQuery="Item" />, { onRecoverableError: recoverable });
       });
       expect(recoverable).not.toHaveBeenCalled();
       expect(errors).not.toHaveBeenCalled();
-      expect(container.querySelector('[data-rop-count]')).toHaveTextContent('(12.345)');
+      expect(container.querySelector('[data-rop-count]')).toHaveTextContent('12.345 of 12.345');
       act(() => root!.unmount());
     } finally {
       container.remove();
@@ -57,14 +58,14 @@ describe('VirtualListReport hydration with an explicit locale', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     try {
-      const html = renderToString(<Report locale="en-US" />);
+      const html = renderToString(<Report locale="en-US" defaultSelectedIds={SELECTED} />);
       expect(html).toContain('data-rop-bulk-actions="false"');
       expect(html).toContain('max-sm:hidden');
       expect(html).toContain('All 12,345 results, including those not on screen');
       container.innerHTML = html;
       let root: ReturnType<typeof hydrateRoot> | undefined;
       await act(async () => {
-        root = hydrateRoot(container, <Report locale="en-US" />, { onRecoverableError: recoverable });
+        root = hydrateRoot(container, <Report locale="en-US" defaultSelectedIds={SELECTED} />, { onRecoverableError: recoverable });
       });
       expect(recoverable).not.toHaveBeenCalled();
       expect(errors).not.toHaveBeenCalled();

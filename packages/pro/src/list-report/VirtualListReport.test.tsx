@@ -22,8 +22,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function Report({ onSelectedIdsChange, onApprove, locale = 'en-US' }: { onSelectedIdsChange?: (ids: ReadonlySet<string>) => void; onApprove?: (n: number) => void; locale?: string | string[] }) {
-  const table = useListReport<Item>({ rows: ROWS, columns: COLUMNS, getRowId: (r) => r.id, selectable: true, onSelectedIdsChange, locale });
+function Report({ onSelectedIdsChange, onApprove, locale = 'en-US', search }: { search?: string; onSelectedIdsChange?: (ids: ReadonlySet<string>) => void; onApprove?: (n: number) => void; locale?: string | string[] }) {
+  const table = useListReport<Item>({ rows: ROWS, columns: COLUMNS, getRowId: (r) => r.id, selectable: true, onSelectedIdsChange, locale, defaultSearchQuery: search });
   return (
     <VirtualListReport
       title="Items"
@@ -37,16 +37,20 @@ function Report({ onSelectedIdsChange, onApprove, locale = 'en-US' }: { onSelect
   );
 }
 
-// Hidden with `visibility` when not applicable (no accessible name then): found by its marker.
+const ITEM_3: ReadonlySet<string> = new Set(['r3']);
+
+// There only with a selection; hidden with `visibility` when not applicable (no accessible name then): found by its marker.
 const selectAllAction = () => document.querySelector<HTMLButtonElement>('[data-rop-select-all-results]')!;
 
 describe('VirtualListReport', () => {
-  it('is the core floorplan (title, count, selection bar) around the virtualized table', () => {
+  it('is the core floorplan (title, selection bar with a selection) around the virtualized table', () => {
     render(<Report />);
-    expect(screen.getByRole('heading', { name: /Items/ })).toHaveTextContent('Items (100,000)');
+    expect(screen.getByRole('heading', { name: 'Items' })).toHaveTextContent(/^Items$/);
     const table = screen.getByRole('table', { name: 'Items' });
     expect(table).toHaveAttribute('aria-rowcount', '100001');
     expect(table.querySelectorAll('tbody > tr[aria-rowindex]').length).toBeLessThanOrEqual(31);
+    expect(screen.queryByRole('group', { name: 'Selection Items' })).toBeNull();
+    act(() => screen.getByRole('checkbox', { name: 'Select Item 3' }).click());
     expect(screen.getByRole('group', { name: 'Selection Items' })).toBeInTheDocument();
   });
 
@@ -54,7 +58,7 @@ describe('VirtualListReport', () => {
     const onSelectedIdsChange = vi.fn();
     render(<Report onSelectedIdsChange={onSelectedIdsChange} />);
     const user = userEvent.setup();
-    expect(selectAllAction()).not.toBeVisible();
+    expect(selectAllAction()).toBeNull();
     await user.click(screen.getByRole('checkbox', { name: 'Select Item 3' }));
     expect(selectAllAction()).toBeVisible();
     expect(screen.getByRole('button', { name: 'Select all 100,000 results' })).toBe(selectAllAction());
@@ -82,9 +86,38 @@ describe('VirtualListReport', () => {
     expect(onApprove).toHaveBeenCalledWith(4);
   });
 
+  it('the actions and the bulk actions as data (`actionItems`, `bulkActionItems`), and the slots of the row above the table', async () => {
+    const onSelect = vi.fn();
+    function WithItems() {
+      const table = useListReport<Item>({ rows: ROWS, columns: COLUMNS, getRowId: (r) => r.id, selectable: true });
+      return (
+        <VirtualListReport
+          title="Items"
+          table={table}
+          breadcrumbs={<span>Home</span>}
+          toolbarStart={<span>Start</span>}
+          actionItems={[{ id: 'new', label: 'New item', onSelect }]}
+          bulkActionItems={(selection) => [{ id: 'approve', label: 'Approve', onSelect: () => onSelect(selection.selectedResultCount) }]}
+        />
+      );
+    }
+    const { container } = render(<WithItems />);
+    const user = userEvent.setup();
+    expect(screen.getByText('Home')).toBeInTheDocument();
+    expect(screen.getByText('Start')).toBeInTheDocument();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(within(screen.getByRole('toolbar', { name: 'Actions' })).getByRole('button', { name: 'New item' })).toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: 'Select Item 3' }));
+    const bar = screen.getByRole('group', { name: 'Selection Items' });
+    expect(bar).toHaveAttribute('data-rop-bulk-actions', 'true');
+    await user.click(within(bar).getByRole('button', { name: 'Approve' }));
+    expect(onSelect).toHaveBeenCalledWith(1);
+    expect(container.innerHTML).not.toMatch(/actionitems|toolbarstart|breadcrumbs=/i);
+  });
+
   it('labels.selectAllResultsAction renames the action', async () => {
     function Labelled() {
-      const table = useListReport<Item>({ rows: ROWS, columns: COLUMNS, getRowId: (r) => r.id, selectable: true });
+      const table = useListReport<Item>({ rows: ROWS, columns: COLUMNS, getRowId: (r) => r.id, selectable: true, defaultSelectedIds: ITEM_3 });
       return <VirtualListReport title="Items" table={table} labels={{ selectAllResultsAction: (n) => `All ${n}` }} />;
     }
     render(<Labelled />);
@@ -93,11 +126,9 @@ describe('VirtualListReport', () => {
 
   describe('numbers of the default texts follow the locale of useListReport', () => {
     it('en-US: grouped, and the raw number is gone from the default texts', async () => {
-      render(<Report />);
+      render(<Report search="Item" />);
       const user = userEvent.setup();
-      const heading = screen.getByRole('heading', { name: /Items/ });
-      expect(heading).toHaveTextContent('Items (100,000)');
-      expect(heading.textContent).not.toContain('100000');
+      expect(document.querySelector('[data-rop-count]')).toHaveTextContent('100,000 of 100,000');
       await user.click(screen.getByRole('checkbox', { name: 'Select Item 3' }));
       expect(selectAllAction()).toHaveTextContent('Select all 100,000 results');
       await user.click(selectAllAction());
@@ -106,11 +137,9 @@ describe('VirtualListReport', () => {
     });
 
     it('de-DE: the thousands separator is a dot, in the count, the selection text and the action', async () => {
-      render(<Report locale="de-DE" />);
+      render(<Report locale="de-DE" search="Item" />);
       const user = userEvent.setup();
-      const heading = screen.getByRole('heading', { name: /Items/ });
-      expect(heading).toHaveTextContent('Items (100.000)');
-      expect(heading.textContent).not.toContain('100000');
+      expect(document.querySelector('[data-rop-count]')).toHaveTextContent('100.000 of 100.000');
       await user.click(screen.getByRole('checkbox', { name: 'Select Item 3' }));
       expect(selectAllAction()).toHaveTextContent('Select all 100.000 results');
       await user.click(selectAllAction());
@@ -123,13 +152,14 @@ describe('VirtualListReport', () => {
       const selectionCount = vi.fn((s: number, h: number) => `sel ${s}+${h}`);
       const action = vi.fn((n: number) => `All ${n}`);
       function Labelled() {
-        const table = useListReport<Item>({ rows: ROWS, columns: COLUMNS, getRowId: (r) => r.id, selectable: true, locale: 'de-DE' });
+        const table = useListReport<Item>({ rows: ROWS, columns: COLUMNS, getRowId: (r) => r.id, selectable: true, defaultSearchQuery: 'Item', locale: 'de-DE' });
         return <VirtualListReport title="Items" table={table} labels={{ count, selectionCount, selectAllResultsAction: action }} />;
       }
       render(<Labelled />);
-      expect(screen.getByRole('heading', { name: /Items/ })).toHaveTextContent('Items [100000/100000]');
+      expect(document.querySelector('[data-rop-count]')).toHaveTextContent('[100000/100000]');
       expect(count).toHaveBeenCalledWith(100_000, 100_000);
-      expect(selectionCount).toHaveBeenCalledWith(0, 0);
+      act(() => screen.getByRole('checkbox', { name: 'Select Item 3' }).click());
+      expect(selectionCount).toHaveBeenCalledWith(1, 0);
       expect(selectAllAction()).toHaveTextContent('All 100000');
       expect(action).toHaveBeenCalledWith(100_000);
     });
@@ -149,14 +179,16 @@ describe('without consumer bulkActions (#504)', () => {
     bulk,
     labels,
     onSelectedIdsChange,
+    selected,
   }: {
+    selected?: ReadonlySet<string>;
     rows?: Item[];
     locale?: string;
     bulk?: VirtualListReportProps<Item>['bulkActions'];
     labels?: VirtualListReportProps<Item>['labels'];
     onSelectedIdsChange?: (ids: ReadonlySet<string>) => void;
   }) {
-    const table = useListReport<Item>({ rows, columns: COLUMNS, getRowId: (r) => r.id, filters: FILTERS, selectable: true, locale, onSelectedIdsChange });
+    const table = useListReport<Item>({ rows, columns: COLUMNS, getRowId: (r) => r.id, filters: FILTERS, selectable: true, locale, onSelectedIdsChange, defaultSelectedIds: selected });
     return <VirtualListReport title="Items" table={table} bulkActions={bulk} labels={labels} />;
   }
   const bar = () => screen.getByRole('group', { name: 'Selection Items' });
@@ -168,7 +200,7 @@ describe('without consumer bulkActions (#504)', () => {
   );
 
   it('the bar takes the one-line variant and the slot of the action is hidden below 640px (CSS, decided at render)', () => {
-    render(<Bare />);
+    render(<Bare selected={ITEM_3} />);
     expect(bar()).toHaveAttribute('data-rop-bulk-actions', 'false');
     expect(selectAllAction().parentElement!.className.split(' ')).toContain('max-sm:hidden');
   });
@@ -177,7 +209,7 @@ describe('without consumer bulkActions (#504)', () => {
     ['a function that renders an action', approve],
     ['a function that returns null (the prop decides, as in the core)', () => null],
   ] as const)('with consumer bulkActions (%s): the two-line variant, the action in the slot, as before', (_label, bulk) => {
-    render(<Bare bulk={bulk} />);
+    render(<Bare bulk={bulk} selected={ITEM_3} />);
     expect(bar()).toHaveAttribute('data-rop-bulk-actions', 'true');
     expect(selectAllAction().parentElement!.className.split(' ')).not.toContain('max-sm:hidden');
   });
@@ -277,7 +309,7 @@ describe('without consumer bulkActions (#504)', () => {
     vi.spyOn(Element.prototype, 'checkVisibility').mockImplementation(function (this: Element) {
       return this.isConnected;
     });
-    const { rerender } = render(<Bare bulk={approve} />);
+    const { rerender } = render(<Bare bulk={approve} selected={ITEM_3} />);
     act(() => screen.getByRole('button', { name: 'Approve' }).focus());
     rerender(<Bare />);
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();

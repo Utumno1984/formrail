@@ -32,6 +32,7 @@ import {
   countClass,
   countFlashClass,
   countHiddenClass,
+  countWrapClass,
   filterBarClass,
   headerClass,
   rootClass,
@@ -63,7 +64,7 @@ export interface ListReportFrameLabels extends ListReportTableLabels {
   count: (resultCount: number, totalCount: number) => string;
   /**
    * Text of the selection bar (with `selectable`): the selected rows among the results and the selected
-   * ones hidden by the filters. Default: "No items selected", "3 selected", "1,234 selected (2 hidden by filters)",
+   * ones hidden by the filters. Default: "3 selected", "1,234 selected (2 hidden by filters)",
    * the numbers formatted in the `locale` of `useListReport`. A custom function receives the raw numbers and formats them itself.
    */
   selectionCount: (selectedCount: number, hiddenCount: number) => string;
@@ -89,9 +90,7 @@ const defaultSelectionCount =
   (selectedCount: number, hiddenCount: number): string =>
     hiddenCount > 0
       ? `${fmt(selectedCount)} selected (${fmt(hiddenCount)} hidden by filters)`
-      : selectedCount === 0
-        ? 'No items selected'
-        : `${fmt(selectedCount)} selected`;
+      : `${fmt(selectedCount)} selected`;
 
 /** @internal Not public API: exported only for the test of the documented defaults (label-defaults.test.tsx). */
 export const DEFAULT_LABELS = { actions: 'Actions', more: 'More', close: 'Close' };
@@ -477,7 +476,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
         <div
           data-rop-count=""
           data-changed={countChanged ? '' : undefined}
-          className={cn(countClass, countChanged && countFlashClass, !countShown && countHiddenClass)}
+          className={cn(countClass, labels?.count && countWrapClass, countChanged && countFlashClass, !countShown && countHiddenClass)}
         >
           {count(table.resultCount, table.totalCount)}
         </div>

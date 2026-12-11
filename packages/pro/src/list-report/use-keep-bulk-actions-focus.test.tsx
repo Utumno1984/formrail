@@ -73,8 +73,11 @@ const ROWS: Row[] = [
 ];
 
 /** The frame of the core with the Pro hook on its slot, around the Free table (as `VirtualListReport` does). */
-function Host({ bulkActions, rows = ROWS }: { bulkActions?: (selection: ListReportSelection<Row>) => ReactNode; rows?: Row[] }) {
-  const table = useListReport<Row>({ rows, columns: [{ id: 'name', header: 'Name', accessor: (r) => r.name }], getRowId: (r) => r.id, selectable: true });
+const SELECTED: ReadonlySet<string> = new Set(['a']);
+
+// With a selection: without one there is no bar. `noResults`: the selected row is hidden by the search.
+function Host({ bulkActions, noResults }: { bulkActions?: (selection: ListReportSelection<Row>) => ReactNode; noResults?: boolean }) {
+  const table = useListReport<Row>({ rows: ROWS, columns: [{ id: 'name', header: 'Name', accessor: (r) => r.name }], getRowId: (r) => r.id, selectable: true, defaultSelectedIds: SELECTED, searchQuery: noResults ? 'none' : '' });
   const scroller = useRef<HTMLDivElement | null>(null);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   useKeepBulkActionsFocus(slot, scroller);
@@ -193,7 +196,7 @@ describe('keepBulkActionsFocus: a focused action hidden or removed hands the foc
 
   it('without results the header checkbox is disabled: the focus goes to the table container', () => {
     setLaidOut(() => true);
-    render(<Host rows={[]} bulkActions={approve} />);
+    render(<Host noResults bulkActions={approve} />);
     const button = screen.getByRole('button', { name: 'Approve' });
     act(() => button.focus());
     setLaidOut((el) => !slotOf(button).contains(el));

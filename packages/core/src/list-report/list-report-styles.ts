@@ -36,8 +36,10 @@ export const filterBarClass = 'shrink-0';
 
 // Under the table, small and muted: how many rows the search and the pills leave.
 export const countClass =
-  'shrink-0 text-rop-label text-rop-text-muted [overflow-wrap:anywhere] transition-colors duration-[var(--motion-rop-feedback-duration)] ' +
+  'shrink-0 whitespace-nowrap text-rop-label text-rop-text-muted [overflow-wrap:anywhere] transition-colors duration-[var(--motion-rop-feedback-duration)] ' +
   'ease-[var(--motion-rop-feedback-easing)] motion-reduce:transition-none';
+// A custom `labels.count` can be any length: it wraps. The default (two numbers) never does.
+export const countWrapClass = 'whitespace-normal';
 // While the value just changed: a stronger tone, which the transition above eases in and out. With reduced motion the
 // text keeps its resting tone (the new value simply appears).
 export const countFlashClass = 'text-rop-text motion-reduce:text-rop-text-muted';

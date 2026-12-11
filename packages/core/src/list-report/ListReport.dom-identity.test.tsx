@@ -1,6 +1,7 @@
 // Dedicated regression guard for #230 (splitting ListReport into ListReportFrame, so
 // @formrail/pro can reuse it with a different table): the snapshot below was written
-// against the code BEFORE that refactor and must stay byte-for-byte identical after it.
+// against the code BEFORE that refactor and must stay byte-for-byte identical after it. Written
+// again for 0.5.0, when the layout changed: the commands above the table, the selection below it.
 import { cleanup, render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
