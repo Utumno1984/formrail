@@ -167,8 +167,12 @@ const footer = () => {
   return el && !el.hasAttribute('inert') ? el : null;
 };
 
-/** The list title, followed by its count ("Tasks (3)"). */
-const listTitle = (name: string) => screen.findByRole('heading', { level: 2, name: new RegExp(`^${name} \\(`) });
+/** The list title, once the list has its rows. */
+const listTitle = async (name: string) => {
+  const title = await screen.findByRole('heading', { level: 2, name });
+  await waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
+  return title;
+};
 
 /** The scroll container of the list (the one `useListReportScrollRestoration` saves and restores). */
 const scroller = (): HTMLElement => {

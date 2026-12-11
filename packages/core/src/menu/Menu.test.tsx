@@ -1,10 +1,10 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createRef, useState } from 'react';
+import { createRef, useRef, useState } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { overlayLayer } from '../overlay/layers';
 import { Dialog, DialogContent, DialogTitle } from '../dialog/Dialog';
-import { Menu, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, type MenuProps } from './Menu';
+import { Menu, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuLinkItem, MenuSeparator, MenuTrigger, type MenuProps } from './Menu';
 
 // jsdom lacks what Radix measures and scrolls with.
 beforeAll(() => {
@@ -423,6 +423,30 @@ describe('Menu', () => {
     expect(item).toHaveAttribute('data-tone', 'danger');
   });
 
+  it('a dangerous item is marked by a decorative icon after its content, with or without a reason; the others are not', () => {
+    render(
+      <Menu defaultOpen>
+        <MenuTrigger>x</MenuTrigger>
+        <MenuContent>
+          <MenuItem>Copy</MenuItem>
+          <MenuItem tone="danger">Delete</MenuItem>
+          <MenuItem tone="danger" disabledReason="Not yours">
+            Purge
+          </MenuItem>
+          <MenuLinkItem href="#leave" tone="danger">
+            Leave
+          </MenuLinkItem>
+        </MenuContent>
+      </Menu>,
+    );
+    expect(screen.getByRole('menuitem', { name: 'Copy' }).querySelector('svg')).toBeNull();
+    for (const name of ['Delete', 'Purge', 'Leave']) {
+      const mark = screen.getByRole('menuitem', { name }).querySelector('svg')!;
+      expect(mark).toHaveAttribute('aria-hidden', 'true');
+      expect(mark.previousSibling).toHaveTextContent(name);
+    }
+  });
+
   it('throws a clear error outside <Menu>', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(() => render(<MenuTrigger>x</MenuTrigger>)).toThrow(/must be rendered inside <Menu>/);
@@ -463,6 +487,38 @@ describe('Menu', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(trigger()).toHaveFocus());
     expect(document.body.style.pointerEvents).not.toBe('none');
+  });
+
+  it('a Dialog opened from an item gives the focus to its returnFocusRef, before the trigger of the menu', async () => {
+    const user = userEvent.setup();
+    function Host() {
+      const [dlg, setDlg] = useState(false);
+      const other = useRef<HTMLButtonElement>(null);
+      return (
+        <>
+          <button ref={other}>Other</button>
+          <Menu>
+            <MenuTrigger>Actions</MenuTrigger>
+            <MenuContent>
+              <MenuItem onSelect={() => setDlg(true)}>Delete…</MenuItem>
+            </MenuContent>
+          </Menu>
+          <Dialog open={dlg} onOpenChange={setDlg}>
+            <DialogContent returnFocusRef={other} aria-describedby={undefined}>
+              <DialogTitle>Confirm</DialogTitle>
+              <button>Inside</button>
+            </DialogContent>
+          </Dialog>
+        </>
+      );
+    }
+    render(<Host />);
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Confirm' });
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Other' })).toHaveFocus());
   });
 
   it('a press that opens nothing does not make a later opening from state skip the first item', async () => {

@@ -1,13 +1,14 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { resultCount as pill, searchList } from './helpers/list-report';
 import { gotoStory } from './helpers/story';
 
 const NO_PLAY = 'floorplans-list-report--no-play';
-const pill = (page: Page) => page.locator('[data-rop-count]');
 
-test.describe('ListReport count pill (QA extras)', () => {
+test.describe('ListReport count (QA extras)', () => {
   test('rapid repeated changes keep the flash on and end it once, after the last change', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await gotoStory(page, NO_PLAY);
+    await searchList(page, 'Plan');
     // three changes 80ms apart, inside the 200ms flash window: it must stay on throughout, then end
     const samples = await page.evaluate(async () => {
       const radio = (name: string) =>
@@ -27,23 +28,26 @@ test.describe('ListReport count pill (QA extras)', () => {
 
   test('selecting the already selected filter does not flash', async ({ page }) => {
     await gotoStory(page, NO_PLAY);
+    await searchList(page, 'Plan');
     await page.getByRole('radio', { name: 'All' }).click();
     await page.waitForTimeout(100);
     await expect(pill(page)).not.toHaveAttribute('data-changed');
   });
 
-  test('loading and error: the pill is invisible and does not flash at mount', async ({ page }) => {
+  test('loading and error: no count at mount; a narrowed list keeps it invisible', async ({ page }) => {
     for (const id of ['floorplans-list-report--loading', 'floorplans-list-report--error-state']) {
       await gotoStory(page, id);
-      await expect(pill(page)).toHaveCount(1);
+      await expect(page.getByRole('table')).toBeVisible();
+      await expect(pill(page)).toHaveCount(0);
+      await searchList(page, 'Plan');
       await expect(pill(page)).toBeHidden();
-      await expect(pill(page)).not.toHaveAttribute('data-changed');
     }
   });
 
-  test('375px: the header does not overflow horizontally with the pill', async ({ page }) => {
+  test('375px: no horizontal overflow with the count', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 });
     await gotoStory(page, NO_PLAY);
+    await searchList(page, 'Plan');
     await expect(pill(page)).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBe(0);
@@ -52,9 +56,10 @@ test.describe('ListReport count pill (QA extras)', () => {
     expect(box!.x + box!.width).toBeLessThanOrEqual(375);
   });
 
-  test('RTL: the pill stays inside the viewport and flashes on change', async ({ page }) => {
+  test('RTL: the count stays inside the viewport and flashes on change', async ({ page }) => {
     await gotoStory(page, NO_PLAY);
     await page.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
+    await searchList(page, 'Plan');
     const box = await pill(page).boundingBox();
     const vw = page.viewportSize()!.width;
     expect(box!.x).toBeGreaterThanOrEqual(0);

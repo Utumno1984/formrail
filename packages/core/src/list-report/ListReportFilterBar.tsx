@@ -7,22 +7,27 @@ import {
   type HTMLAttributes,
   type KeyboardEvent,
   type ReactElement,
+  type ReactNode,
   type Ref,
 } from 'react';
 import { Button } from '../button/Button';
 import { Field } from '../field/Field';
 import { Input } from '../input/Input';
-import { internalIcons } from '../internal/icons';
+import { Icon } from '../icon/Icon';
+import { internalIcons, searchIcon } from '../internal/icons';
 import { cn } from '../utils/cn';
 import { OpticalLabel } from '../utils/OpticalLabel';
 import {
   barClass,
+  barInReportClass,
   clearButtonClass,
   groupClass,
+  groupInPanelClass,
   pillClass,
   pillLabelClass,
   searchBoxClass,
   searchFieldClass,
+  searchIconClass,
   searchInputClass,
 } from './list-report-filter-bar-styles';
 import type { UseListReportReturn } from './types';
@@ -73,7 +78,65 @@ const isComposing = (event: KeyboardEvent | globalThis.KeyboardEvent): boolean =
   return native.isComposing || native.keyCode === 229;
 };
 
-function ListReportFilterBarImpl<Row>(props: ListReportFilterBarProps<Row>, ref: Ref<HTMLDivElement>) {
+interface FilterPillsProps<Row> {
+  table: UseListReportReturn<Row>;
+  label: string;
+  className?: string;
+}
+
+/** @internal The pills: in the bar and, in a narrow report, in the panel of the filters. */
+export function FilterPills<Row>({ table, label, className }: FilterPillsProps<Row>) {
+  const { filters, filter, setFilter } = table;
+  // The tab stop is the checked pill; when the checked filter is not (or no longer) there, the first.
+  const checkedIndex = filters.findIndex((f) => f.id === filter);
+  const tabStop = checkedIndex >= 0 ? checkedIndex : 0;
+
+  const onPillKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (!ARROWS.includes(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    const pills = Array.from(event.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="radio"]') ?? []);
+    const from = pills.indexOf(event.currentTarget);
+    const last = pills.length - 1;
+    const flip = isRtl(event.currentTarget) ? -1 : 1;
+    let to = from;
+    if (event.key === 'Home') to = 0;
+    else if (event.key === 'End') to = last;
+    else {
+      const step = event.key === 'ArrowRight' ? flip : event.key === 'ArrowLeft' ? -flip : event.key === 'ArrowDown' ? 1 : -1;
+      to = (from + step + pills.length) % pills.length;
+    }
+    if (to === from) return;
+    pills[to]?.focus();
+    const next = filters[to];
+    if (next) setFilter(next.id);
+  };
+
+  return (
+    <div role="radiogroup" aria-label={label} className={cn(groupClass, className)}>
+      {filters.map((f, index) => (
+        <button
+          key={f.id}
+          type="button"
+          role="radio"
+          aria-checked={f.id === filter}
+          tabIndex={index === tabStop ? 0 : -1}
+          className={pillClass}
+          onClick={() => setFilter(f.id)}
+          onKeyDown={onPillKeyDown}
+        >
+          <OpticalLabel className={pillLabelClass}>{f.label}</OpticalLabel>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** @internal Only `ListReportFrame` passes it: what replaces the pills in a narrow report. */
+export interface ListReportFilterBarInternalProps {
+  panel?: ReactNode;
+}
+
+function ListReportFilterBarImpl<Row>(props: ListReportFilterBarProps<Row> & ListReportFilterBarInternalProps, ref: Ref<HTMLDivElement>) {
   const {
     table,
     filtersLabel = 'Filters',
@@ -81,12 +144,13 @@ function ListReportFilterBarImpl<Row>(props: ListReportFilterBarProps<Row>, ref:
     searchPlaceholder,
     clearSearchLabel = 'Clear search',
     showSearch = true,
+    panel,
     className,
     'aria-label': ariaLabel,
     'aria-labelledby': ariaLabelledby,
     ...rest
   } = props;
-  const { filters, filter, setFilter, searchDraft, setSearchDraft, commitSearch } = table;
+  const { filters, searchDraft, setSearchDraft, commitSearch } = table;
   const inputRef = useRef<HTMLInputElement | null>(null);
   const latest = useRef({ draft: searchDraft, setSearchDraft, commitSearch });
   latest.current = { draft: searchDraft, setSearchDraft, commitSearch };
@@ -117,30 +181,6 @@ function ListReportFilterBarImpl<Row>(props: ListReportFilterBarProps<Row>, ref:
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [showSearch]);
-
-  // The tab stop is the checked pill; when the checked filter is not (or no longer) there, the first.
-  const checkedIndex = filters.findIndex((f) => f.id === filter);
-  const tabStop = checkedIndex >= 0 ? checkedIndex : 0;
-
-  const onPillKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (!ARROWS.includes(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
-    event.preventDefault();
-    const pills = Array.from(event.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="radio"]') ?? []);
-    const from = pills.indexOf(event.currentTarget);
-    const last = pills.length - 1;
-    const flip = isRtl(event.currentTarget) ? -1 : 1;
-    let to = from;
-    if (event.key === 'Home') to = 0;
-    else if (event.key === 'End') to = last;
-    else {
-      const step = event.key === 'ArrowRight' ? flip : event.key === 'ArrowLeft' ? -flip : event.key === 'ArrowDown' ? 1 : -1;
-      to = (from + step + pills.length) % pills.length;
-    }
-    if (to === from) return;
-    pills[to]?.focus();
-    const next = filters[to];
-    if (next) setFilter(next.id);
-  };
 
   const onSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     // Escape is handled by the window listener above (it must run before a Dialog's).
@@ -175,26 +215,8 @@ function ListReportFilterBarImpl<Row>(props: ListReportFilterBarProps<Row>, ref:
       aria-labelledby={ariaLabelledby}
       {...rest}
       ref={ref}
-      className={cn(barClass, className)}
+      className={cn(barClass, panel ? barInReportClass : undefined, className)}
     >
-      {filters.length > 0 ? (
-        <div role="radiogroup" aria-label={filtersLabel} className={groupClass}>
-          {filters.map((f, index) => (
-            <button
-              key={f.id}
-              type="button"
-              role="radio"
-              aria-checked={f.id === filter}
-              tabIndex={index === tabStop ? 0 : -1}
-              className={pillClass}
-              onClick={() => setFilter(f.id)}
-              onKeyDown={onPillKeyDown}
-            >
-              <OpticalLabel className={pillLabelClass}>{f.label}</OpticalLabel>
-            </button>
-          ))}
-        </div>
-      ) : null}
       {showSearch ? (
         <Field label={searchLabel} hideLabel reserveMessageSpace={false} className={searchFieldClass}>
           <div className={searchBoxClass}>
@@ -210,6 +232,9 @@ function ListReportFilterBarImpl<Row>(props: ListReportFilterBarProps<Row>, ref:
               onKeyDown={onSearchKeyDown}
               onPaste={onSearchPaste}
             />
+            <Icon size="sm" className={searchIconClass}>
+              {searchIcon}
+            </Icon>
             {searchDraft !== '' ? (
               <Button
                 variant="ghost"
@@ -224,12 +249,14 @@ function ListReportFilterBarImpl<Row>(props: ListReportFilterBarProps<Row>, ref:
           </div>
         </Field>
       ) : null}
+      {filters.length > 0 ? <FilterPills table={table} label={filtersLabel} className={panel ? groupInPanelClass : undefined} /> : null}
+      {panel}
     </div>
   );
 }
 
 /**
- * The List Report filter bar: single-choice pills and a search box, wired to `useListReport`. No
+ * The List Report filter bar: a search box and single-choice pills, wired to `useListReport`. No
  * state of its own; everything goes through `table`.
  *
  * - Pills are a `radiogroup` of `role="radio"` buttons with a roving tab stop (the checked pill).
@@ -242,7 +269,7 @@ function ListReportFilterBarImpl<Row>(props: ListReportFilterBarProps<Row>, ref:
  *   open) empty draft and committed query together and keep the focus in the input.
  * - The search box is a `Field` + `Input`: it keeps itself clear of the on-screen keyboard.
  * - The bar is a `search` landmark; name it with `aria-label` / `aria-labelledby` (default "Filters and search").
- * - From 640px the search box is a 18rem column next to the pills; below, it takes the whole row.
+ * - The search box comes first. From 640px it is an 18rem column before the pills; below, it takes the whole row.
  */
 export const ListReportFilterBar = /* @__PURE__ */ forwardRef(ListReportFilterBarImpl) as <Row>(
   props: ListReportFilterBarProps<Row> & {

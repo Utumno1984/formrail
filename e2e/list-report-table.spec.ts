@@ -254,27 +254,34 @@ test.describe('geometry', () => {
     await expect(long).toHaveAttribute('aria-sort', 'ascending');
   });
 
-  test('align end: the amount sits at the end of its header and cells (left in rtl)', async ({ page }) => {
-    await expectPlayToPass(page, STORY('plain'));
-    const edge = (cell: Locator) =>
-      cell.evaluate((td) => {
-        const range = document.createRange();
-        range.selectNodeContents(td);
-        const text = range.getBoundingClientRect();
-        const box = td.getBoundingClientRect();
-        return { textRight: text.right, boxRight: box.right, textLeft: text.left, boxLeft: box.left };
-      });
-    const cell = await edge(page.locator('#storybook-root tbody tr').first().getByRole('cell').nth(3));
-    expect(cell.boxRight - cell.textRight).toBeLessThanOrEqual(13);
-    const head = await edge(header(page, 'Amount'));
-    // header text sits before the (invisible when unsorted) arrow: inside the 12px padding + icon
-    expect(head.boxRight - head.textRight).toBeLessThanOrEqual(13);
-    expect(await header(page, 'Amount').evaluate((th) => getComputedStyle(th).textAlign)).toBe('end');
-
-    await expectPlayToPass(page, STORY('rtl'));
-    const rtl = await edge(page.locator('#storybook-root tbody tr').first().getByRole('cell').nth(3));
-    expect(rtl.textLeft - rtl.boxLeft).toBeLessThanOrEqual(13);
-  });
+  for (const dir of ['ltr', 'rtl']) {
+    test(`${dir}, align end: a header and its values end on one line, sorted or not; the arrow is before the text`, async ({ page }) => {
+      await expectPlayToPass(page, STORY(dir === 'rtl' ? 'rtl' : 'plain'));
+      /** From the end edge of the cell to its text (the arrow left out), and to its arrow. */
+      const ends = (cell: Locator) =>
+        cell.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!);
+          const fromEnd = (r: DOMRect) => (getComputedStyle(el).direction === 'rtl' ? r.left - box.left : box.right - r.right);
+          const arrow = el.querySelector('svg')?.getBoundingClientRect();
+          return { text: fromEnd(range.getBoundingClientRect()), arrow: arrow && fromEnd(arrow) };
+        });
+      const head = header(page, 'Amount');
+      expect(await head.evaluate((th) => getComputedStyle(th).textAlign)).toBe('end');
+      for (const sort of [null, 'ascending', 'descending']) {
+        if (sort) {
+          await sortButton(page, 'Amount').click();
+          await expect(head).toHaveAttribute('aria-sort', sort);
+        }
+        const value = await ends(page.locator('#storybook-root tbody tr').first().getByRole('cell').nth(3));
+        const name = await ends(head);
+        expect(value.text).toBeLessThanOrEqual(13);
+        expect(Math.abs(name.text - value.text), `header ${name.text}, value ${value.text}`).toBeLessThanOrEqual(0.6);
+        expect(name.arrow!).toBeGreaterThan(name.text);
+      }
+    });
+  }
 });
 
 test.describe('one scroller and the sticky header', () => {

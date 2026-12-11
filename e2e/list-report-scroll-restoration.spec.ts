@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { filtersButton, pickPill } from './helpers/list-report';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
 // useListReportScrollRestoration, on the iframe of the story: list <-> detail, data arriving late.
@@ -15,8 +16,9 @@ const setScrollTop = (page: Page, top: number): Promise<void> =>
 
 async function openAndScroll(page: Page, name: string, top: number): Promise<number> {
   await expect(page.getByRole('row').nth(10)).toBeVisible();
-  await pill(page, name).click();
-  await expect(pill(page, name)).toBeChecked();
+  await pickPill(page, name);
+  if (await filtersButton(page).isVisible()) await expect(filtersButton(page)).toHaveText('Filters (1)');
+  else await expect(pill(page, name)).toBeChecked();
   await setScrollTop(page, top);
   await expect.poll(() => scrollTop(page)).toBeGreaterThan(top - 2);
   const actual = await scrollTop(page);
@@ -119,7 +121,7 @@ for (const [name, width, height] of [
       await expect(scroller(page)).toHaveAttribute('aria-busy', 'true');
       await expect(page.getByRole('button', { name: /^REC-/ }).first()).toBeVisible();
       await expect.poll(async () => Math.abs((await scrollTop(page)) - saved)).toBeLessThanOrEqual(1);
-      await expect(pill(page, 'Pending')).toBeChecked();
+      await expect(filtersButton(page)).toHaveText('Filters (1)');
     });
   });
 }

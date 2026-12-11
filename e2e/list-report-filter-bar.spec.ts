@@ -63,7 +63,7 @@ test.describe('pills', () => {
           fontSize: cs.fontSize,
         };
       });
-      expect(m.boxHeight).toBe(32); // 20px line box + 2 * 5px padding + 2px border: unchanged by the fix
+      expect(m.boxHeight).toBe(36); // 20px line box + 2 * 7px padding + 2px border: as tall as a Button
       expect(m.fontSize).toBe('14px');
       expect(m.lineHeight).toBe('20px'); // keeps the normal line height (wrapped labels stay readable)
       expect(Math.abs(m.textCenter - m.boxCenter)).toBeLessThanOrEqual(1); // centering threshold of the optical QA
@@ -83,11 +83,11 @@ test.describe('pills', () => {
     await gotoStory(page, STORY('active-filter'));
     // The checked pill ("Active", the third of four) is the tab stop; the others are skipped.
     await search(page).focus();
-    await page.keyboard.press('Shift+Tab');
-    await expect(pill(page, 'Active')).toBeFocused();
     await page.keyboard.press('Tab');
-    await expect(search(page)).toBeFocused();
+    await expect(pill(page, 'Active')).toBeFocused();
     await page.keyboard.press('Shift+Tab');
+    await expect(search(page)).toBeFocused();
+    await page.keyboard.press('Tab');
     await expect(pill(page, 'Active')).toBeFocused();
 
     await page.keyboard.press('ArrowRight'); // On hold, the last
@@ -284,19 +284,19 @@ for (const [name, viewport] of [
 }
 
 test.describe('responsive', () => {
-  test('below 640px the search takes the whole row under the pills; no horizontal overflow at 320px', async ({ page }) => {
+  test('below 640px the search takes the whole row above the pills; no horizontal overflow at 320px', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await gotoStory(page, STORY('long-labels'));
     await expectNoHorizontalOverflow(page.locator('#storybook-root'));
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     const bar = await page.getByRole('search').boundingBox();
     const field = await search(page).boundingBox();
-    const lastPill = await pill(page, 'Active').boundingBox();
-    expect(bar && field && lastPill).toBeTruthy();
+    const firstPill = await page.getByRole('radio').first().boundingBox();
+    expect(bar && field && firstPill).toBeTruthy();
     // full width of the bar (the input is the Field's column)
     expect(Math.abs(field!.width - bar!.width)).toBeLessThanOrEqual(1);
-    // under the pills, not beside them
-    expect(field!.y).toBeGreaterThanOrEqual(lastPill!.y + lastPill!.height - 1);
+    // above the pills, not beside them
+    expect(firstPill!.y).toBeGreaterThanOrEqual(field!.y + field!.height - 1);
     // long labels: every pill stays inside the bar and the text wraps, so the whole label is
     // visible (no tooltip needed, also from the keyboard and on touch)
     for (const radio of await page.getByRole('radio').all()) {
@@ -320,12 +320,13 @@ test.describe('responsive', () => {
     await expectNoHorizontalOverflow(page.locator('#storybook-root'));
   });
 
-  test('from 640px up the search box sits beside the pills', async ({ page }) => {
+  test('from 640px up the search box sits beside the pills, before them', async ({ page }) => {
     await page.setViewportSize({ width: 1000, height: 700 });
     await gotoStory(page, STORY('active-filter'));
     const field = (await search(page).boundingBox())!;
-    const last = (await pill(page, 'On hold').boundingBox())!;
-    expect(field.x).toBeGreaterThanOrEqual(last.x + last.width);
+    const first = (await page.getByRole('radio').first().boundingBox())!;
+    expect(first.x).toBeGreaterThanOrEqual(field.x + field.width);
+    expect(first.y).toBeLessThan(field.y + field.height);
     expect(field.width).toBeLessThanOrEqual(288 + 1);
   });
 });

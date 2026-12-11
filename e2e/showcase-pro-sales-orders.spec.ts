@@ -222,7 +222,7 @@ test.describe('Pro/Showcase/Record editing integrity: the review of a sales orde
     await page.getByRole('combobox', { name: 'Line 1 product' }).click();
     await page.getByRole('option').first().click();
     await page.getByRole('button', { name: 'Create' }).click();
-    await expect(page.getByRole('heading', { level: 2, name: /\(201\)/ })).toBeVisible();
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(201);
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 

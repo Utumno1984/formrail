@@ -5,18 +5,21 @@ import { useState } from 'react';
 import ts from 'typescript';
 import { afterEach, describe, expect, it } from 'vitest';
 import { checkLabelDefaults, readLabelRows, REPO_ROOT, type LabelException, type LabelExample, type LabelRow, type LabelSource } from '../test/label-defaults';
+import { DEFAULT_LABELS as ACTION_BAR_DEFAULT_LABELS } from './action-bar/ActionBar';
 import { DEFAULT_LABELS as APP_LAUNCHER_DEFAULT_LABELS } from './app-shell/AppLauncher';
 import { DEFAULT_LABELS as APP_SHELL_DEFAULT_LABELS } from './app-shell/AppShell';
 import { DEFAULT_LABELS as APP_SWITCHER_DEFAULT_LABELS } from './app-shell/AppSwitcher';
+import { DEFAULT_LABELS as BREADCRUMB_DEFAULT_LABELS } from './breadcrumb/Breadcrumb';
 import { DEFAULT_LABELS as CALENDAR_DEFAULT_LABELS } from './calendar/Calendar';
 import { DEFAULT_LABELS as DATE_PICKER_DEFAULT_LABELS } from './date-picker/DatePicker';
 import { DEFAULT_LABELS as FILE_UPLOAD_DEFAULT_LABELS } from './file-upload/FileUpload';
 import { ListReport } from './list-report/ListReport';
 import { DEFAULT_LABELS as TABLE_DEFAULT_LABELS } from './list-report/ListReportTableStates';
 import type { ListReportColumn } from './list-report/types';
-import { ListReportFrame } from './list-report/ListReportFrame';
+import { DEFAULT_LABELS as FRAME_DEFAULT_LABELS, ListReportFrame } from './list-report/ListReportFrame';
 import { ListReportTableShell } from './list-report/ListReportTableShell';
 import { useListReport } from './list-report/use-list-report';
+import { DEFAULT_LABELS as MENU_DEFAULT_LABELS } from './menu/Menu';
 import { DEFAULT_LABELS as MULTI_SELECT_DEFAULT_LABELS } from './multi-select/MultiSelect';
 import { DEFAULT_LABELS as NUMBER_INPUT_DEFAULT_LABELS, NumberInput } from './number-input/NumberInput';
 import { useDirtyGuard } from './object-page/use-dirty-guard';
@@ -110,7 +113,7 @@ describe('the documented default of a label is what the component does without i
     const source = read('list-report/ListReportFrame.tsx');
     render(<Host />);
     expect(screen.getByRole('group', { name: `${proseDefault(source, 'selectionBar')} Invoices` })).toBeTruthy();
-    expect(screen.getByText(proseDefault(source, 'clearSelection') ?? 'missing').closest('button')).toBeTruthy();
+    expect(screen.getByRole('button', { name: proseDefault(source, 'clearSelection') ?? 'missing' })).toBeTruthy();
   });
 });
 
@@ -152,11 +155,10 @@ function textOf(el: Element | null | undefined, what: string): string {
 }
 
 /**
- * The texts of `ListReportFrame` (the floorplan of `ListReport` and of Pro's `VirtualListReport`, here with no
- * table) in one state: `rowCount` rows, the first `selectedCount` selected, a committed search that keeps the first
+ * `ListReportFrame` (the floorplan of `ListReport` and of Pro's `VirtualListReport`, here with no table) in one state: `rowCount` rows, the first `selectedCount` selected, a committed search that keeps the first
  * `resultCount` rows (all of them by default), `en-US`.
  */
-function frameState({ rowCount, selectedCount = 0, resultCount = rowCount }: { rowCount: number; selectedCount?: number; resultCount?: number }) {
+function renderFrame({ rowCount, selectedCount = 0, resultCount = rowCount }: { rowCount: number; selectedCount?: number; resultCount?: number }) {
   interface Row {
     id: string;
     n: string;
@@ -176,37 +178,49 @@ function frameState({ rowCount, selectedCount = 0, resultCount = rowCount }: { r
     });
     return <ListReportFrame table={table} title="Invoices" renderTable={() => null} />;
   }
-  const { container, unmount } = render(<Host />);
+  return render(<Host />);
+}
+
+/** The texts of the selection bar of `ListReportFrame`, there only with a selection. */
+function frameSelection(state: Parameters<typeof renderFrame>[0]) {
+  const { unmount } = renderFrame(state);
   const group = screen.getByRole('group');
   const [barNameId] = (group.getAttribute('aria-labelledby') ?? '').split(' ');
   const values = {
-    count: textOf(container.querySelector('[data-rop-count]'), 'count of ListReportFrame'),
     selectionCount: textOf(group.querySelector('[data-rop-selection-count]'), 'selection count of ListReportFrame'),
     selectionBar: textOf(barNameId ? document.getElementById(barNameId) : null, 'name of the selection bar of ListReportFrame'),
-    clearSelection: textOf(within(group).getByRole('button', { hidden: true }), '"clear selection" button of ListReportFrame'),
+    clearSelection: within(group).getByRole('button', { hidden: true }).getAttribute('aria-label') ?? '',
   };
   unmount();
   return values;
 }
 
+/** The count of `ListReportFrame`, there only with a search and nothing selected. */
+function frameCount(state: Parameters<typeof renderFrame>[0]): string {
+  const { container, unmount } = renderFrame(state);
+  const text = textOf(container.querySelector('[data-rop-count]'), 'count of ListReportFrame');
+  unmount();
+  return text;
+}
+
 /**
  * `ListReportFrameLabels`: its defaults are not in a constant (the count and the selection text format their
  * numbers in the locale of `useListReport`), so they are read from renderings, one per value the prose lists:
- * `(n)` and `(n of m)` for the count, "No items selected", "3 selected" and "1,234 selected (2 hidden by filters)"
- * for the selection.
+ * `n of m` for the count, "3 selected" and "1,234 selected (2 hidden by filters)" for the selection. The buttons of the
+ * menus are in a constant: a menu comes only with actions that do not fit.
  */
 function frameRendering() {
-  const none = frameState({ rowCount: 1 });
-  const three = frameState({ rowCount: 3, selectedCount: 3 });
-  const hidden = frameState({ rowCount: 1236, selectedCount: 1236, resultCount: 1234 });
+  const three = frameSelection({ rowCount: 3, selectedCount: 3 });
+  const hidden = frameSelection({ rowCount: 1236, selectedCount: 1236, resultCount: 1234 });
   return {
     values: {
-      count: [none.count, hidden.count],
-      selectionCount: [none.selectionCount, three.selectionCount, hidden.selectionCount],
-      selectionBar: none.selectionBar,
-      clearSelection: none.clearSelection,
+      ...FRAME_DEFAULT_LABELS,
+      count: frameCount({ rowCount: 1236, resultCount: 1234 }),
+      selectionCount: [three.selectionCount, hidden.selectionCount],
+      selectionBar: three.selectionBar,
+      clearSelection: three.clearSelection,
     },
-    examples: { count: [{ fill: { n: '1' } }, { fill: { n: '1,234', m: '1,236' } }] as LabelExample[] },
+    examples: { count: { fill: { n: '1,234', m: '1,236' } } as LabelExample },
   };
 }
 
@@ -303,9 +317,11 @@ async function labelSources(): Promise<LabelSource[]> {
   const tableTexts: Partial<typeof TABLE_DEFAULT_LABELS> = { ...TABLE_DEFAULT_LABELS };
   delete tableTexts.resultCount;
   return [
+    { iface: 'ActionBarLabels', from: 'DEFAULT_LABELS of action-bar/ActionBar.tsx', values: ACTION_BAR_DEFAULT_LABELS },
     { iface: 'AppLauncherLabels', from: 'DEFAULT_LABELS of app-shell/AppLauncher.tsx', values: APP_LAUNCHER_DEFAULT_LABELS },
     { iface: 'AppShellLabels', from: 'DEFAULT_LABELS of app-shell/AppShell.tsx', values: APP_SHELL_DEFAULT_LABELS },
     { iface: 'AppSwitcherLabels', from: 'DEFAULT_LABELS of app-shell/AppSwitcher.tsx', values: APP_SWITCHER_DEFAULT_LABELS },
+    { iface: 'BreadcrumbLabels', from: 'DEFAULT_LABELS of breadcrumb/Breadcrumb.tsx', values: BREADCRUMB_DEFAULT_LABELS },
     { iface: 'CalendarLabels', from: 'DEFAULT_LABELS of calendar/Calendar.tsx', values: CALENDAR_DEFAULT_LABELS },
     {
       iface: 'DatePickerLabels',
@@ -335,6 +351,7 @@ async function labelSources(): Promise<LabelSource[]> {
       from: 'announcements of ListReportTableShell (1 and 10,000 results, en-US)',
       values: { resultCount: [announcedResultCount(1), announcedResultCount(10_000)] },
     },
+    { iface: 'MenuContentLabels', from: 'DEFAULT_LABELS of menu/Menu.tsx', values: MENU_DEFAULT_LABELS },
     {
       iface: 'MultiSelectLabels',
       from: 'DEFAULT_LABELS of multi-select/MultiSelect.tsx',

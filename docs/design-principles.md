@@ -93,7 +93,7 @@ flaky. On data-entry screens that are used for hours, small jumps add up to fati
 - **Reserve or overlap, decided explicitly.** Every component that shows content conditionally chooses one of two
   strategies and documents the choice:
   - *reserve*: the space exists before the content. For content that is frequent, predictable and small: a field
-    message, a status row, the save bar, a selection bar.
+    message, a status row, the save bar.
   - *overlap*: the content is drawn above the page and takes no space. For content that is transient or summoned by
     the user: Toast, Popover, Tooltip, Menu.
 - **An overlap never covers the focus.** A component that overlaps the page provides `scroll-padding` (or an
@@ -147,9 +147,9 @@ flaky. On data-entry screens that are used for hours, small jumps add up to fati
 - [`packages/core/src/field/Field.tsx`](../packages/core/src/field/Field.tsx): `reserveMessageSpace` (on by
   default) reserves the error slot of a field, so a one-line error moves nothing below it.
 - [`packages/core/src/list-report/ListReportFrame.tsx`](../packages/core/src/list-report/ListReportFrame.tsx): the
-  selection bar is always mounted with a constant height, with or without a selection. See also
-  [#750](https://github.com/Utumno1984/formrail/issues/750), which plans to overlay it at the bottom of the table
-  area, with the focus never obscured.
+  selection bar is there only with a selection, below the table, which gives it its room from the bottom: nothing
+  above it moves, and the selected row and the focus stay in view
+  ([#750](https://github.com/Utumno1984/formrail/issues/750)).
 - [`packages/core/src/object-page/ObjectPageFooter.tsx`](../packages/core/src/object-page/ObjectPageFooter.tsx):
   the sticky save bar takes the same space whether the form is dirty or not. Known limit: with server rendering,
   the footer slot only exists once the page has mounted, so the server HTML has no footer and no reserved room; it
@@ -899,7 +899,8 @@ principle gives way, where, and why. Typical cases and their resolution:
   shows its error count or its unsaved-changes marker on its trigger, and "More filters (n)" counts the active filters
   it hides. Hiding content never hides its state.
 - **8 vs 1: contextual actions vs stability.** Actions that appear with a selection or a state take a reserved slot or
-  overlap, like the selection bar; they never push the content they act on.
+  overlap, or take their room from the end of a scrolling area, like the selection bar; they never push the content
+  they act on.
 - **10 vs 1: keyboard-safe sheet vs stability.** When the on-screen keyboard opens, the sheet the user is typing in
   shrinks to the visible area. That is the interacted element adapting, not a shift: its header with the search and
   its confirm bar stay anchored, and only the list area changes height.

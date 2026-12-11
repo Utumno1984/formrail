@@ -8,8 +8,9 @@ import { createContext } from 'react';
  * The rule ids, a stable contract (keep them when the wording of a message changes):
  * - `disabled-reason`: a disabled action with no reason (`disabledReason`), so the user cannot tell why it is
  *   unavailable.
+ * - `single-primary`: more than one primary action in the same group of actions.
  */
-export type DesignRule = 'disabled-reason';
+export type DesignRule = 'disabled-reason' | 'single-primary';
 
 const emitted = new Set<string>();
 

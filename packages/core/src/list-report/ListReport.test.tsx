@@ -60,7 +60,8 @@ function Host({
   return <ListReport ref={reportRef} table={table} title={title} {...props} />;
 }
 
-const heading = () => screen.getByRole('heading', { name: /Fatture/ });
+const heading = () => screen.getByRole('heading', { name: 'Fatture' });
+const count = () => document.querySelector('[data-rop-count]');
 
 describe('dataset demo', () => {
   it('is deterministic, with unique ids, and gives every scenario of the showcase some rows', () => {
@@ -79,46 +80,53 @@ describe('dataset demo', () => {
 });
 
 describe('<ListReport> header', () => {
-  it('shows the title with the count (n) and the actions slot', () => {
+  it('shows the title alone, with no count anywhere, and the actions slot', () => {
     render(<Host actions={<button type="button">Nuova</button>} />);
-    expect(heading()).toHaveTextContent('Fatture (40)');
+    expect(heading()).toHaveTextContent(/^Fatture$/);
+    expect(count()).toBeNull();
     expect(screen.getByRole('button', { name: 'Nuova' })).toBeVisible();
     expect(screen.getByRole('search')).toBeVisible();
     expect(screen.getByRole('table', { name: 'Fatture' })).toBeVisible();
   });
 
-  it('shows (n di m) as soon as filter or search hide some rows, and (n) again when they do not', async () => {
+  it('shows the count under the table while a pill or the search narrows the list, and none when they do not', async () => {
     const user = userEvent.setup();
     render(<Host />);
     const pending = ROWS.filter((r) => r.status === 'pending').length;
     await user.click(screen.getByRole('radio', { name: 'Da approvare' }));
-    expect(heading()).toHaveTextContent(`Fatture (${pending} of 40)`);
+    expect(count()).toHaveTextContent(`${pending} of 40`);
+    expect(heading()).toHaveTextContent(/^Fatture$/);
+    expect(screen.getByRole('table').compareDocumentPosition(count()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await user.click(screen.getByRole('radio', { name: 'Tutte' }));
-    expect(heading()).toHaveTextContent('Fatture (40)');
+    expect(count()).toBeNull();
     await user.type(screen.getByRole('searchbox', { name: 'Search' }), `${SEARCH_WORD}{Enter}`);
     const matching = ROWS.filter((r) => r.name.includes(SEARCH_WORD)).length;
-    expect(heading()).toHaveTextContent(`Fatture (${matching} of 40)`);
+    expect(count()).toHaveTextContent(`${matching} of 40`);
+    await user.clear(screen.getByRole('searchbox', { name: 'Search' }));
+    await user.type(screen.getByRole('searchbox', { name: 'Search' }), '   {Enter}');
+    expect(count()).toBeNull();
   });
 
-  it('uses the English count "(n of m)" by default, "(0 of 40)" when nothing matches, and no "of" when n equals m', async () => {
+  it('uses the English count "n of m" by default: "0 of 40" when nothing matches, "40 of 40" when everything does', async () => {
     const user = userEvent.setup();
     render(<Host />);
-    expect(heading()).toHaveAccessibleName('Fatture (40)');
-    expect(heading().textContent).not.toMatch(/\bof\b/);
+    await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'REC{Enter}');
+    expect(count()?.textContent).toBe('40 of 40');
     await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'zzz{Enter}');
-    expect(heading()).toHaveAccessibleName('Fatture (0 of 40)');
+    expect(count()?.textContent).toBe('0 of 40');
+    expect(heading()).toHaveAccessibleName('Fatture');
     // the table keeps the title alone as its name, without the count
     expect(screen.getByRole('table', { name: 'Fatture' })).toBeInTheDocument();
   });
 
-  it('shows "(0)" with an empty dataset (totalCount 0), never "(0 of 0)"', () => {
-    render(<Host rows={[]} status="ready" />);
-    expect(heading()).toHaveAccessibleName('Fatture (0)');
+  it('never shows "0 of 0" with an empty dataset (totalCount 0): the line keeps its box', () => {
+    render(<Host rows={[]} status="ready" defaultFilter="pending" />);
+    expect(count()).toHaveClass('invisible');
   });
 
   it('formats the count with labels.count', () => {
-    render(<Host labels={{ count: (n, m) => `[${n}/${m}]` }} />);
-    expect(heading()).toHaveTextContent('Fatture [40/40]');
+    render(<Host defaultFilter="pending" labels={{ count: (n, m) => `[${n}/${m}]` }} />);
+    expect(count()?.textContent).toBe(`[${ROWS.filter((r) => r.status === 'pending').length}/40]`);
   });
 
   it('takes the heading level from titleLevel (default 2)', () => {
@@ -129,15 +137,14 @@ describe('<ListReport> header', () => {
   });
 
   it('hides the count (but keeps its box) while loading without rows and on error', () => {
-    const { rerender } = render(<Host rows={[]} status="loading" />);
-    const count = () => within(heading()).getByText('(0)');
+    const { rerender } = render(<Host rows={[]} status="loading" defaultFilter="pending" />);
     expect(count()).toHaveClass('invisible');
-    rerender(<Host rows={[]} status="ready" />);
+    rerender(<Host status="ready" />);
     expect(count()).not.toHaveClass('invisible');
     rerender(<Host status="error" />);
-    expect(within(heading()).getByText('(40)')).toHaveClass('invisible');
+    expect(count()).toHaveClass('invisible');
     rerender(<Host status="loading" />);
-    expect(within(heading()).getByText('(40)')).not.toHaveClass('invisible');
+    expect(count()).not.toHaveClass('invisible');
   });
 });
 
@@ -192,11 +199,11 @@ describe('<ListReport> announcements', () => {
     expect(live()).toHaveLength(1);
     await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'zzz{Enter}');
     expect(live()).toHaveLength(1);
-    // the table announces its change of state; the count in the heading is not a second announcement
+    // the table announces its change of state; the count is not a second announcement
     const region = live()[0] as HTMLElement;
     expect(region).toHaveTextContent('No results for the current filters');
-    expect(region.textContent).not.toContain('di 40');
-    expect(heading()).not.toContainElement(region);
+    expect(region.textContent).not.toContain('of 40');
+    expect(region.contains(count())).toBe(false);
   });
 });
 
@@ -208,7 +215,8 @@ describe('<ListReport> clear filters', () => {
     await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'zzz{Enter}');
     expect(within(screen.getByRole('table')).getByText('No results for the current filters')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(heading()).toHaveTextContent('Fatture (40)');
+    expect(screen.getAllByRole('row')).toHaveLength(41);
+    expect(count()).toBeNull();
     expect(screen.getByRole('radio', { name: 'Tutte' })).toBeChecked();
     expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveValue('');
     expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveFocus();
@@ -223,7 +231,8 @@ describe('<ListReport> clear filters', () => {
     // the default pill was what left no result: the button is not dead, the rows are back
     expect(screen.getByRole('radio', { name: 'Tutte' })).toBeChecked();
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
-    expect(heading()).toHaveTextContent(`Fatture (${ROWS.filter((r) => r.status !== 'pending').length})`);
+    expect(screen.getAllByRole('row')).toHaveLength(ROWS.filter((r) => r.status !== 'pending').length + 1);
+    expect(count()).toBeNull();
   });
 
   it('goes back to the default pill (one filter change) when it has results, not to the unfiltered one', async () => {

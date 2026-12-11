@@ -31,8 +31,6 @@ const expected: Record<string, string> = {
     `${ITEM}:bg-rop-focus-item ${ITEM}:rounded-rop-sm ${ITEM}:after:absolute ${ITEM}:after:start-0 ${ITEM}:after:inset-y-[3px] ` +
     `${ITEM}:after:w-(--focus-rop-item-bar) ${ITEM}:after:rounded-e-full ${ITEM}:after:bg-rop-focus ` +
     `forced-colors:${ITEM}:[outline-width:2px] forced-colors:${ITEM}:-outline-offset-3 forced-colors:${ITEM}:[outline-color:Highlight] forced-colors:${ITEM}:after:hidden`,
-  FOCUS_RING_SELECTED:
-    'aria-checked:focus-visible:[outline-color:var(--color-rop-primary-contrast)] aria-checked:focus-visible:outline-offset-[calc(-2px_-_var(--focus-rop-width))] forced-colors:aria-checked:focus-visible:[outline-color:Highlight]',
   FOCUS_FILL_LINK:
     'focus-visible:bg-rop-focus-link! focus-visible:text-rop-focus-link-text! focus-visible:no-underline! focus-visible:[box-shadow:inset_0_calc(var(--focus-rop-link-underline)_*_-1)_0_var(--color-rop-focus)] ' +
     `focus-visible:rounded-[2px] focus-visible:[outline:2px_solid_transparent] focus-visible:outline-offset-0 ${HIGHLIGHT} supports-[box-decoration-break:clone]:[box-decoration-break:clone]`,

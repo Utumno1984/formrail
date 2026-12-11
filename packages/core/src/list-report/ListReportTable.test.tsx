@@ -222,7 +222,8 @@ describe('ListReportTable layout', () => {
     render(<Host />);
     const th = screen.getByRole('columnheader', { name: 'Importo' });
     expect(th.className).toContain('text-end');
-    expect(within(th).getByRole('button').className).toContain('justify-end');
+    // The arrow goes before the text, which ends where the values do (measured in e2e/list-report-table.spec.ts).
+    expect(within(th).getByRole('button')).toHaveClass('flex-row-reverse', 'justify-start');
     expect(screen.getAllByRole('cell')[2]!.className).toContain('text-end');
   });
 

@@ -73,8 +73,11 @@ const ROWS: Row[] = [
 ];
 
 /** The frame of the core with the Pro hook on its slot, around the Free table (as `VirtualListReport` does). */
-function Host({ bulkActions, rows = ROWS }: { bulkActions?: (selection: ListReportSelection<Row>) => ReactNode; rows?: Row[] }) {
-  const table = useListReport<Row>({ rows, columns: [{ id: 'name', header: 'Name', accessor: (r) => r.name }], getRowId: (r) => r.id, selectable: true });
+const SELECTED: ReadonlySet<string> = new Set(['a']);
+
+// With a selection: without one there is no bar. `noResults`: the selected row is hidden by the search.
+function Host({ bulkActions, noResults }: { bulkActions?: (selection: ListReportSelection<Row>) => ReactNode; noResults?: boolean }) {
+  const table = useListReport<Row>({ rows: ROWS, columns: [{ id: 'name', header: 'Name', accessor: (r) => r.name }], getRowId: (r) => r.id, selectable: true, defaultSelectedIds: SELECTED, searchQuery: noResults ? 'none' : '' });
   const scroller = useRef<HTMLDivElement | null>(null);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   useKeepBulkActionsFocus(slot, scroller);
@@ -83,7 +86,6 @@ function Host({ bulkActions, rows = ROWS }: { bulkActions?: (selection: ListRepo
       title="Items"
       table={table}
       bulkActions={bulkActions}
-      bulkActionsWideOnly
       bulkActionsSlotRef={setSlot}
       // No `scrollerRef` is given to the frame (`tableProps.ref` is undefined): the table's container is `scroller`.
       renderTable={(tableProps) => <ListReportTable {...tableProps} ref={scroller} />}
@@ -193,7 +195,7 @@ describe('keepBulkActionsFocus: a focused action hidden or removed hands the foc
 
   it('without results the header checkbox is disabled: the focus goes to the table container', () => {
     setLaidOut(() => true);
-    render(<Host rows={[]} bulkActions={approve} />);
+    render(<Host noResults bulkActions={approve} />);
     const button = screen.getByRole('button', { name: 'Approve' });
     act(() => button.focus());
     setLaidOut((el) => !slotOf(button).contains(el));
@@ -431,8 +433,8 @@ describe('edge cases', () => {
   it('an empty slot (bulkActions returns null) or one without a focused control: no observer at rest', () => {
     setLaidOut(() => true);
     const { rerender } = render(<Host bulkActions={() => null} />);
-    // The slot is the only `<div>` child of the bar (the count is a `<span>`, then "Clear selection").
-    const slot = () => Array.from(screen.getByRole('group', { name: /Selection/ }).children).find((c) => c.tagName === 'DIV')!;
+    // The slot is the last child of the bar, after "Clear selection" and the count.
+    const slot = () => screen.getByRole('group', { name: /Selection/ }).lastElementChild!;
     expect(slot()).toBeEmptyDOMElement();
     const onSlot = () => observers.filter((o) => o.targets.some((t) => slot().contains(t)));
     expect(onSlot()).toEqual([]);

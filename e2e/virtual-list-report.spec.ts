@@ -294,7 +294,7 @@ test.describe('selection', () => {
     await expect(page.getByText('100,000 selected')).toBeVisible();
     await expect(page.getByRole('checkbox', { name: 'Select all results' })).toBeFocused();
     await page.keyboard.press('Escape');
-    await expect(page.getByText('No items selected')).toBeVisible();
+    await expect(page.locator('[data-rop-selection-bar]')).toHaveCount(0);
     await expect(page.getByRole('checkbox', { name: 'Select all results' })).toBeFocused();
   });
 
@@ -529,13 +529,12 @@ test.describe('performance (reported, not gating)', () => {
   });
 });
 
-// #504 (decision 1b): below 640px without the consumer's bulkActions the selection bar is one line (count and
-// "Clear selection"), without "Select all N results"; the header checkbox selects every result and is described.
+// #504: below 640px the selection bar is one line, without "Select all N results"; the header checkbox selects every result and is described.
 const SELECTION = `${BASE}--selection-no-play`;
 const FREE_NO_BULK = 'floorplans-list-report--selection-without-bulk-actions-no-play';
 const selBar = (page: Page): Locator => page.getByRole('group', { name: 'Selection Invoices' });
 const selCount = (page: Page): Locator => page.locator('[data-rop-selection-count]');
-const clearButton = (page: Page): Locator => page.locator('[data-rop-selection-bar] button', { hasText: 'Clear selection' });
+const clearButton = (page: Page): Locator => page.locator('[data-rop-selection-bar] button').first();
 const allBox = (page: Page): Locator => page.getByRole('checkbox', { name: 'Select all results' });
 /** The action as the accessibility tree sees it (absent when under `display: none`). */
 const selectAllByRole = (page: Page): Locator => page.getByRole('button', { name: /^Select all .* results$/ });
@@ -583,35 +582,41 @@ for (const vp of [
   test.describe(`#504 selection bar without consumer bulkActions at ${vp.width}x${vp.height}`, () => {
     test.use({ viewport: vp });
 
-    test('one line at mount: count and "Clear selection" on the same row, as tall as the one-line bar of the Free ListReport', async ({ page }) => {
+    test('no bar at mount; with a selection one line: count and "Clear selection" on the same row, as tall as the one-line bar of the Free ListReport', async ({ page }) => {
       await gotoStory(page, FREE_NO_BULK);
+      await page.getByRole('checkbox', { name: /^Select REC-/ }).first().click();
       const freeHeight = (await rectOf(page.getByRole('group', { name: 'Selection Records' }))).height;
       await gotoStory(page, SELECTION);
-      await expect(selCount(page)).toHaveText('No items selected');
-      await expect(selBar(page)).toHaveAttribute('data-rop-bulk-actions', 'false');
-      expect(Math.abs(centreY(await rectOf(selCount(page))) - centreY(await rectOf(clearButton(page))))).toBeLessThanOrEqual(1);
+      await expect(scroller(page)).toBeVisible();
+      await expect(selBar(page)).toHaveCount(0);
+      await pickRows(page, [2]);
+      expect(Math.abs(centreY(await rectOf(selCount(page))) - centreY(await rectOf(clearButton(page))))).toBeLessThanOrEqual(2);
       expect(Math.abs((await rectOf(selBar(page))).height - freeHeight)).toBeLessThanOrEqual(1);
     });
 
-    test('footprint: bar and table container keep their box through 3 selected, all selected from the header checkbox, cleared', async ({ page }) => {
+    test('footprint: the bar and the top of the table hold through 3 selected, all selected from the header checkbox, cleared', async ({ page }) => {
       await gotoStory(page, SELECTION);
-      const bar0 = await rectOf(selBar(page));
       const table0 = await rectOf(scroller(page));
-      const check = async (what: string): Promise<void> => {
-        sameRect(await rectOf(selBar(page)), bar0, `bar ${what}`);
-        sameRect(await rectOf(scroller(page)), table0, `table ${what}`);
-      };
       await pickRows(page, [2, 3, 4]);
       await expect(selCount(page)).toHaveText('3 selected');
+      const bar0 = await rectOf(selBar(page));
+      const table3 = await rectOf(scroller(page));
+      // The bar takes its room from the bottom of the table.
+      sameRect({ ...table3, height: table0.height }, table0, 'table at 3 selected');
+      expect(table3.height).toBeLessThanOrEqual(table0.height + 0.5);
+      const check = async (what: string): Promise<void> => {
+        sameRect(await rectOf(selBar(page)), bar0, `bar ${what}`);
+        sameRect(await rectOf(scroller(page)), table3, `table ${what}`);
+      };
       await expect(clearButton(page)).toBeVisible();
       await check('3 selected');
       await allBox(page).click();
       await expect(selCount(page)).toHaveText('10,000 selected');
       await check('all selected');
       await clearButton(page).click();
-      await expect(selCount(page)).toHaveText('No items selected');
+      await expect(selBar(page)).toHaveCount(0);
       await expect(allBox(page)).toBeFocused();
-      await check('cleared');
+      sameRect(await rectOf(scroller(page)), table0, 'table cleared');
     });
 
     test('partial selection: "Select all N results" is not in the layout, the accessibility tree or the tab order', async ({ page }) => {
@@ -619,14 +624,18 @@ for (const vp of [
       await pickRows(page, [2, 3, 4]);
       await expect(selCount(page)).toHaveText('3 selected');
       await expect(selectAllByRole(page)).toHaveCount(0);
-      // In the DOM, under `display: none` decided by the CSS (its slot), so with no box.
+      // In the DOM, under `display: none` decided by the CSS, so with no box.
       await expect(selectAllNode(page)).toHaveCount(1);
-      expect(await selectAllNode(page).evaluate((el) => getComputedStyle(el.parentElement!).display)).toBe('none');
+      expect(await selectAllNode(page).evaluate((el) => getComputedStyle(el).display)).toBe('none');
       expect(await selectAllNode(page).boundingBox()).toBeNull();
-      // Tab order: from the search box straight to "Clear selection".
-      await page.getByRole('searchbox', { name: 'Search invoices' }).focus();
+      // Tab order: "Clear selection" is the only stop of the bar, the next one is in the table, the one before above it.
+      await clearButton(page).focus();
       await page.keyboard.press('Tab');
-      await expect(clearButton(page)).toBeFocused();
+      expect(await selBar(page).evaluate((el) => el.contains(document.activeElement))).toBe(false);
+      expect(await scroller(page).evaluate((el) => el.contains(document.activeElement))).toBe(true);
+      await clearButton(page).focus();
+      await page.keyboard.press('Shift+Tab');
+      expect(await selBar(page).evaluate((el) => el.contains(document.activeElement))).toBe(false);
     });
 
     for (const how of ['click', 'Space'] as const) {
@@ -653,41 +662,59 @@ for (const vp of [
       await expect(allBox(page)).toHaveAccessibleDescription(DESCRIPTION_10K);
       await pickRows(page, [2, 3, 4]);
       await expect(allBox(page)).toHaveAccessibleDescription(DESCRIPTION_10K);
-      await page.getByRole('radio', { name: 'Pending' }).click();
-      // The number follows the current results (resultCount), read from the count of the title: "(n of 10,000)".
-      const heading = page.getByRole('heading', { name: /Invoices/ });
-      await expect(heading).toContainText(' of 10,000)');
-      const results = /\((.+) of 10,000\)/.exec((await heading.textContent()) ?? '')![1];
-      await expect(allBox(page)).toHaveAccessibleDescription(`All ${results} results, including those not on screen`);
+      await page.getByRole('button', { name: 'Status', exact: true }).and(page.locator('[aria-haspopup="dialog"]')).click();
+      const panel = page.getByRole('dialog', { name: 'Status' });
+      await panel.getByRole('radio', { name: 'Pending' }).click();
+      await page.keyboard.press('Escape');
+      await expect(panel).toHaveCount(0);
+      // The number follows the current results, read from the table (its header is a row too).
+      await expect(table(page)).not.toHaveAttribute('aria-rowcount', '10001');
+      const results = Number(await table(page).getAttribute('aria-rowcount')) - 1;
+      expect(results).toBeGreaterThan(0);
+      await expect(allBox(page)).toHaveAccessibleDescription(`All ${new Intl.NumberFormat('en-US').format(results)} results, including those not on screen`);
     });
 
-    test('with consumer bulkActions: two lines, "Select all N results" with its box reserved first in the second line, then the consumer actions and "Clear selection"', async ({ page }) => {
+    test('with consumer bulkActions: after the count the consumer actions on the same row, no "Select all N results", the header checkbox described', async ({ page }) => {
       await gotoStory(page, SELECTION, 'withBulkActions:!true');
+      await expect(scroller(page)).toBeVisible();
+      await expect(selBar(page)).toHaveCount(0);
+      await pickRows(page, [2]);
       await expect(selBar(page)).toHaveAttribute('data-rop-bulk-actions', 'true');
       const c = await rectOf(selCount(page));
-      // Hidden at 0 selected, but with its box, on the second line.
-      const reserved = await rectOf(selectAllNode(page));
-      expect(reserved.y).toBeGreaterThan(c.y + c.height - 1);
-      await pickRows(page, [2]);
-      await expect(selectAllByRole(page)).toBeVisible();
-      const action = await rectOf(selectAllByRole(page));
-      sameRect(action, reserved, 'the action, hidden then shown');
-      const approve = await rectOf(page.getByRole('button', { name: 'Approve' }));
-      expect(approve.x).toBeGreaterThan(action.x);
       const clear = await rectOf(clearButton(page));
-      expect(clear.y).toBeGreaterThan(c.y + c.height - 1);
+      expect(clear.x + clear.width).toBeLessThanOrEqual(c.x + 0.5);
+      const bar = await rectOf(selBar(page));
+      await expect(selectAllByRole(page)).toHaveCount(0);
+      expect(await selectAllNode(page).boundingBox()).toBeNull();
+      const buttons = selBar(page).getByRole('button');
+      await expect(buttons).toHaveCount(3);
+      await expect(buttons.nth(1)).toHaveText('Approve');
+      await expect(buttons.nth(2)).toHaveText('Export');
+      let end = c.x + c.width;
+      for (const b of await Promise.all([buttons.nth(1), buttons.nth(2)].map(rectOf))) {
+        expect(b.x).toBeGreaterThanOrEqual(end - 0.5);
+        end = b.x + b.width;
+        expect(Math.abs(centreY(b) - centreY(c)), 'one row').toBeLessThanOrEqual(2);
+        expect(b.y + b.height).toBeLessThanOrEqual(bar.y + bar.height + 0.5);
+      }
+      expect(end).toBeLessThanOrEqual(bar.x + bar.width + 0.5);
+      await expect(allBox(page)).toHaveAccessibleDescription(DESCRIPTION_10K);
+      await allBox(page).click();
+      await expect(selCount(page)).toHaveText('10,000 selected');
+      sameRect(await rectOf(selBar(page)), bar, 'the bar');
     });
 
-    test('consumer bulkActions switched on and off after mount (Control): two lines then one, the focus of a removed action goes to the header checkbox', async ({ page }) => {
+    test('consumer bulkActions switched on and off after mount (Control): they come and go, the bar is the one line of before, the focus of a removed action goes to the header checkbox', async ({ page }) => {
       const errors: string[] = [];
       page.on('pageerror', (e) => errors.push(e.message));
       await gotoStory(page, SELECTION);
+      await pickRows(page, [2]);
+      await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
       const oneLine = (await rectOf(selBar(page))).height;
       await updateArgs(page, SELECTION, { withBulkActions: true });
-      await expect(selBar(page)).toHaveAttribute('data-rop-bulk-actions', 'true');
-      expect((await rectOf(selBar(page))).height).toBeGreaterThan(oneLine + 10);
-      await pickRows(page, [2]);
+      await expect(selectAllByRole(page)).toHaveCount(0);
       await page.getByRole('button', { name: 'Approve' }).focus();
+      expect(Math.abs((await rectOf(selBar(page))).height - oneLine)).toBeLessThanOrEqual(1);
       await updateArgs(page, SELECTION, { withBulkActions: false });
       await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
       await expect(allBox(page)).toBeFocused();
@@ -729,17 +756,18 @@ test.describe('#504 selection bar from 640px: unchanged', () => {
       test(`${vp.width}x${vp.height}, consumer bulkActions ${String(withBulk)}: the action only at a partial selection, box reserved, selects all, focus to the header checkbox`, async ({ page }) => {
         await page.setViewportSize(vp);
         await gotoStory(page, SELECTION, `withBulkActions:!${String(withBulk)}`);
+        await expect(scroller(page)).toBeVisible();
         await expect(selectAllByRole(page)).toHaveCount(0);
-        const reserved = await rectOf(selectAllNode(page));
-        const bar0 = await rectOf(selBar(page));
         await pickRows(page, [2, 3]);
         await expect(selectAllByRole(page)).toBeVisible();
-        sameRect(await rectOf(selectAllByRole(page)), reserved, 'the action, hidden then shown');
-        sameRect(await rectOf(selBar(page)), bar0, 'the bar');
+        const action = await rectOf(selectAllByRole(page));
+        const bar0 = await rectOf(selBar(page));
         await page.getByRole('button', { name: 'Select all 10,000 results' }).click();
         await expect(selCount(page)).toHaveText('10,000 selected');
         await expect(allBox(page)).toBeFocused();
         await expect(selectAllByRole(page)).toHaveCount(0);
+        sameRect(await rectOf(selectAllNode(page)), action, 'the action, shown then hidden');
+        sameRect(await rectOf(selBar(page)), bar0, 'the bar');
       });
     }
   }
@@ -777,14 +805,20 @@ test.describe('#504 crossing 640px with the focus on the action', () => {
     expect(await activeIsBody(page)).toBe(false);
   });
 
-  test('with consumer bulkActions the action stays below 640px, and so does its focus', async ({ page }) => {
+  test('with consumer bulkActions too: 640 to 639, the action goes and its focus goes to the header checkbox; one on a consumer action stays', async ({ page }) => {
     await page.setViewportSize({ width: 640, height: 800 });
     await gotoStory(page, SELECTION, 'withBulkActions:!true');
     await pickRows(page, [2]);
     await selectAllByRole(page).focus();
     await page.setViewportSize({ width: 639, height: 800 });
-    await expect(selectAllByRole(page)).toBeVisible();
-    await expect(selectAllByRole(page)).toBeFocused();
+    await expect(selectAllByRole(page)).toHaveCount(0);
+    await expect(allBox(page)).toBeFocused();
+    await page.setViewportSize({ width: 640, height: 800 });
+    const approve = page.getByRole('button', { name: 'Approve' });
+    await approve.focus();
+    await page.setViewportSize({ width: 639, height: 800 });
+    await expect(selectAllByRole(page)).toHaveCount(0);
+    await expect(approve).toBeFocused();
   });
 });
 
@@ -794,9 +828,9 @@ test.describe('#504 below the virtualization threshold', () => {
   test('50 rows (not virtualized): the same one-line bar, no action at a partial selection, the header checkbox described', async ({ page }) => {
     await gotoStory(page, DEFAULT, 'rowCount:50;withBulkActions:!false');
     await expect(table(page)).not.toHaveAttribute('aria-rowcount');
-    expect(Math.abs(centreY(await rectOf(selCount(page))) - centreY(await rectOf(clearButton(page))))).toBeLessThanOrEqual(1);
     await expect(allBox(page)).toHaveAccessibleDescription('All 50 results, including those not on screen');
     await pickRows(page, [2]);
+    expect(Math.abs(centreY(await rectOf(selCount(page))) - centreY(await rectOf(clearButton(page))))).toBeLessThanOrEqual(2);
     await expect(selectAllByRole(page)).toHaveCount(0);
     await allBox(page).click();
     await expect(selCount(page)).toHaveText('50 selected');
@@ -808,7 +842,7 @@ test.describe('#504 below the virtualization threshold', () => {
 test.describe('#571 focus of a bulk action hidden without a resize', () => {
   for (const { vp, withBulk } of [
     { vp: { width: 1280, height: 800 }, withBulk: false },
-    { vp: { width: 375, height: 667 }, withBulk: true },
+    { vp: { width: 640, height: 800 }, withBulk: true },
   ]) {
     test(`${vp.width}x${vp.height}, consumer bulkActions ${String(withBulk)}: "Select all N results" under visibility: hidden once every result is selected from outside, the focus goes to the header checkbox`, async ({ page }) => {
       await page.setViewportSize(vp);

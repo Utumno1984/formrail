@@ -4,6 +4,7 @@ import { ringOf, systemColour } from './field-focus';
 import { expectFocusContrastChange, FOCUS_CONTRAST_MIN } from './focus-contrast';
 import { expectFocusFillVisible, FOCUS_FILL_TEXT_MIN } from './focus-fill';
 import { expectFocusRingInside, unfocus } from './geometry';
+import { settle } from './motion';
 
 // The focus contract: one row per control, and the same checks for all of them (e2e/focus-contract.spec.ts). The rule is
 // design principle 6; the constants are in packages/core/src/internal/focus-ring.ts, whose guard fails when a file that
@@ -43,6 +44,8 @@ export interface FocusRow {
   crossing?: true;
   /** The pointer gesture that must leave no indicator (default: a click on the target), or why there is none. */
   pointer?: ((page: Page, target: Locator) => Promise<void>) | 'a text field shows its focus on a click too' | 'out of reach of the pointer';
+  /** The colour of the line with forced colours, on a control they paint as a selection (default: `Highlight`). */
+  forced?: 'HighlightText';
   /** The control has a start and an end: checked in RTL too. */
   sides?: true;
 }
@@ -123,6 +126,8 @@ export const FOCUS_ROWS: FocusRow[] = [
   { ...INLINE, name: 'Button inline', target: testId('deco-inline') },
   { ...INLINE, name: 'Button inline with an icon', target: testId('deco-inline-lead'), sides: true },
   { ...INLINE, name: 'Button inline asChild', target: testId('deco-aschild-inline') },
+  { ...BUTTON, name: 'ActionBar button', story: 'primitives-actionbar--rest', target: canvas('button', 'Duplicate'), family: 'inset', offset: '-2px' },
+  { ...BUTTON, name: 'ActionBar button of the menu', story: 'primitives-actionbar--rest', target: canvas('button', 'More actions'), family: 'inset', offset: '-2px', pointer: pressDown, sides: true },
   // Fields.
   { ...FIELD, name: 'Input', files: ['internal/field-control-styles.ts'], story: 'forms-input--focus-state', target: canvas('textbox'), pointer: TEXT_FIELD },
   { ...FIELD, name: 'Textarea', files: ['internal/field-control-styles.ts'], story: 'forms-textarea--focus-state', target: canvas('textbox'), pointer: TEXT_FIELD },
@@ -138,7 +143,8 @@ export const FOCUS_ROWS: FocusRow[] = [
   ...choice('switch', 'Switch', { files: ['switch/Switch.tsx'] }),
   // Links.
   { ...LINK, name: 'Breadcrumb link', story: 'navigation-breadcrumb--playground', target: canvas('link', 'Suppliers') },
-  { ...LINK, name: 'Breadcrumb link, truncated', story: 'navigation-breadcrumb--six-long-truncated', target: canvas('link', /^Invoices received/) },
+  { ...LINK, name: 'Breadcrumb link, truncated', story: 'navigation-breadcrumb--unbroken-code', target: canvas('link') },
+  { ...LINK, name: 'Breadcrumb button of the hidden items', story: 'navigation-breadcrumb--six-long-truncated', target: canvas('button', 'Show hidden path items'), pointer: pressDown },
   { ...LINK, name: 'Breadcrumb link asChild', story: 'navigation-breadcrumb--as-child-recipe', target: canvas('link', 'Invoices') },
   { ...SHELL, name: 'AppShell skip link', target: canvas('link', 'Skip to content'), family: 'fill', offset: '0px', pointer: 'out of reach of the pointer' },
   // Navigation.
@@ -156,10 +162,16 @@ export const FOCUS_ROWS: FocusRow[] = [
   { ...FIELD, offset: '-3px', name: 'Collapsible', files: ['accordion/Collapsible.tsx'], story: 'navigation-collapsible--closed', target: canvas('button', 'Advanced options') },
   // Filter pills.
   { ...PILL, name: 'Filter pill', target: css('[role="radio"][aria-checked="false"]'), family: 'inset', offset: '-2px', pointer: (_page, target) => target.hover() },
-  { ...PILL, name: 'Filter pill, selected', target: css('[role="radio"][aria-checked="true"]'), family: 'filled', offset: '-4px' },
+  { ...PILL, name: 'Filter pill, selected', target: css('[role="radio"][aria-checked="true"]'), family: 'inset', offset: '-2px', forced: 'HighlightText' },
   // Items of a list.
   { ...MENU, name: 'Menu item', target: item('menuitem', 'Duplicate') },
   { ...MENU, name: 'Menu item, danger', target: item('menuitem', 'Delete…') },
+  // An icon alone: the line of the icon buttons, not the band of the rows.
+  { ...MENU, name: 'Menu panel, close', args: 'presentation:sheet', target: item('menuitem', 'Close'), family: 'content', offset: '-2px', open: async (page) => {
+      await MENU.open(page);
+      await page.locator('[data-rop-menu-panel] > [aria-hidden]').evaluate((el: HTMLElement) => (el.style.background = 'none'));
+      await settle(page.getByRole('menu'));
+    } },
   { ...MENU, name: 'Menu item, unavailable', story: 'overlays-menu--disabled-with-reason', target: (page) => page.getByRole('menuitem', { name: /^Archive/ }) },
   { ...ITEM, name: 'Select option', files: ['internal/listbox-styles.ts', 'select/Select.tsx'], story: 'forms-select--focus-state', open: press(canvas('combobox'), 'Enter'), target: item('option', 'Approved') },
   { ...ACTIVE, name: 'Combobox option', story: 'forms-combobox--manual' },
@@ -319,7 +331,7 @@ export async function expectNoIndicatorFromPointer(page: Page, row: FocusRow): P
   if (row.family === 'item') expect(await itemBand(target)).toEqual(NO_BAND);
 }
 
-/** Forced colours: a line in the system colour `Highlight`, 2px wide at least. */
+/** Forced colours: a line in the system colour `Highlight` (or the `forced` of its row), 2px wide at least. */
 export async function expectForcedColoursLine(page: Page, row: FocusRow): Promise<void> {
   const target = row.target(page);
   const owner = ownerOf(page, row);
@@ -330,7 +342,7 @@ export async function expectForcedColoursLine(page: Page, row: FocusRow): Promis
   const { style, width } = await ringOf(owner, row.pseudo);
   expect(style).toBe('solid');
   expect(parseFloat(width)).toBeGreaterThanOrEqual(2);
-  expect(await owner.evaluate((el, pseudo) => getComputedStyle(el, pseudo).outlineColor, row.pseudo)).toBe(await systemColour(page, 'Highlight'));
+  expect(await owner.evaluate((el, pseudo) => getComputedStyle(el, pseudo).outlineColor, row.pseudo)).toBe(await systemColour(page, row.forced ?? 'Highlight'));
   if (row.family === 'item') {
     // As painted (`Highlight` is translucent): the same on the four sides, with nothing over them.
     const { x, y, width: w, height: h } = (await owner.boundingBox())!;

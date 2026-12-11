@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { formatMoney, makeRecords } from '../packages/core/src/internal/demo-data';
+import { resultCount } from './helpers/list-report';
 import { expectNoA11yViolations } from './helpers/a11y';
 import { expectNoHorizontalOverflow, expectSingleScroller } from './helpers/geometry';
 import { expectPlayToPass } from './helpers/story';
@@ -76,9 +77,11 @@ test.describe('accessibility', () => {
     });
   }
 
-  test('the table is named by the title (aria-labelledby), the count is part of the heading only', async ({ page }) => {
+  test('the table is named by the title (aria-labelledby), the count is not part of the heading', async ({ page }) => {
     await gotoStory(page, PLAYGROUND);
-    await expect(heading(page)).toHaveText('Records (200)');
+    await pill(page, 'Pending').click();
+    await expect(resultCount(page)).toBeVisible();
+    await expect(heading(page)).toHaveText('Records');
     const id = await table(page).getAttribute('aria-labelledby');
     expect(id).toBeTruthy();
     await expect(page.locator(`[id="${id}"]`)).toHaveText('Records');
@@ -176,12 +179,18 @@ test.describe('responsive', () => {
     await expectNoHorizontalOverflow(page.getByRole('search'));
   });
 
-  test('desktop: title and actions on one row', async ({ page }) => {
+  test('desktop: the search, the pills and the actions on one row, under the title and right above the table', async ({ page }) => {
     await gotoStory(page, PLAYGROUND);
-    const title = await heading(page).boundingBox();
-    const action = await page.getByRole('button', { name: 'New record' }).boundingBox();
-    expect(action!.y).toBeLessThan(title!.y + title!.height);
-    expect(action!.x).toBeGreaterThan(title!.x + title!.width);
+    const title = (await heading(page).boundingBox())!;
+    const field = (await search(page).boundingBox())!;
+    const first = (await pill(page, 'All').boundingBox())!;
+    const action = (await page.getByRole('button', { name: 'New record' }).boundingBox())!;
+    const box = (await scroller(page).boundingBox())!;
+    expect(field.y).toBeGreaterThanOrEqual(title.y + title.height);
+    for (const one of [first, action]) expect(one.y).toBeLessThan(field.y + field.height);
+    expect(first.x).toBeGreaterThan(field.x + field.width);
+    expect(action.x).toBeGreaterThan(first.x + first.width);
+    expect(action.y + action.height).toBeLessThanOrEqual(box.y);
   });
 });
 
@@ -208,13 +217,14 @@ test.describe('real keyboard (no mouse)', () => {
     await page.keyboard.press('ArrowRight');
     await expect(pill(page, 'Pending')).toBeChecked();
     await expect(pill(page, 'Pending')).toBeFocused();
-    await expect(heading(page)).toHaveText(`Records (${PENDING.length} of 200)`);
+    await expect(resultCount(page)).toHaveText(`${PENDING.length} of 200`);
 
-    await page.keyboard.press('Tab');
+    // The search comes before the pills.
+    await page.keyboard.press('Shift+Tab');
     await expect(search(page)).toBeFocused();
     await page.keyboard.type('Plan');
     await page.keyboard.press('Enter');
-    await expect(heading(page)).toHaveText(`Records (${FOUND.length} of 200)`);
+    await expect(resultCount(page)).toHaveText(`${FOUND.length} of 200`);
     await expect(bodyRows(page)).toHaveCount(FOUND.length);
 
     await tabTo(page, page.getByRole('button', { name: 'Amount' }));
@@ -229,12 +239,12 @@ test.describe('real keyboard (no mouse)', () => {
     await page.keyboard.type('zzz');
     await page.keyboard.press('Enter');
     await expect(table(page).getByText('No results for the current filters', { exact: true })).toBeVisible();
-    await expect(heading(page)).toHaveText('Records (0 of 200)');
+    await expect(resultCount(page)).toHaveText('0 of 200');
 
     await tabTo(page, page.getByRole('button', { name: 'Clear filters' }));
     await page.keyboard.press('Enter');
     await expect(bodyRows(page)).toHaveCount(200);
-    await expect(heading(page)).toHaveText('Records (200)');
+    await expect(resultCount(page)).toHaveCount(0);
     await expect(pill(page, 'All')).toBeChecked();
     await expect(search(page)).toHaveValue('');
     await expect(search(page)).toBeFocused();
@@ -286,13 +296,13 @@ test.describe('"Simulate loading"', () => {
     await pill(page, 'Pending').click();
     await search(page).fill('Plan');
     await search(page).press('Enter');
-    await expect(heading(page)).toHaveText(`Records (${FOUND.length} of 200)`);
+    await expect(resultCount(page)).toHaveText(`${FOUND.length} of 200`);
     await page.getByRole('button', { name: 'Simulate loading' }).click();
     await expect(scroller(page)).toHaveAttribute('aria-busy', 'true');
     await expect(scroller(page)).not.toHaveAttribute('aria-busy', 'true');
     await expect(pill(page, 'Pending')).toBeChecked();
     await expect(search(page)).toHaveValue('Plan');
-    await expect(heading(page)).toHaveText(`Records (${FOUND.length} of 200)`);
+    await expect(resultCount(page)).toHaveText(`${FOUND.length} of 200`);
   });
 });
 

@@ -51,7 +51,8 @@ describe('Sales orders list (#520)', () => {
   it('shows the 200 orders, with the six columns and the status as text of a badge', async () => {
     renderList();
     await screen.findAllByRole('link');
-    expect(screen.getByRole('heading', { level: 2, name: /Sales orders/ })).toHaveTextContent('200');
+    expect(screen.getByRole('heading', { level: 2, name: 'Sales orders' })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /^SO-/ })).toHaveLength(200);
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent?.trim())).toEqual([
       'Number',
       'Customer',
@@ -68,7 +69,7 @@ describe('Sales orders list (#520)', () => {
     renderList();
     await screen.findAllByRole('link');
     await userEvent.click(screen.getByRole('radio', { name: 'Cancelled' }));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: /Sales orders/ })).toHaveTextContent('20 of 200'));
+    await waitFor(() => expect(document.querySelector('[data-rop-count]')?.textContent).toBe('20 of 200'));
     for (const row of dataRows()) expect(cell(row, 5)).toHaveTextContent('Cancelled');
     expect(window.location.search).toContain('sales-orders.filter=cancelled');
 }, 20_000);

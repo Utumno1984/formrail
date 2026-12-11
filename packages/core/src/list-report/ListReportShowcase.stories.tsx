@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { filterPill, pickFilter } from '../internal/story-filter';
 import { Button } from '../button/Button';
 import {
   Dialog,
@@ -308,13 +309,13 @@ export const SmartFilterBarShowcase: Story = {
     if (!win) throw new Error('SmartFilterBarShowcase: no window');
     resetBrowserState(win);
     await waitFor(() => expect(canvas.getAllByRole('row').length).toBeGreaterThan(10), { timeout: 5000 });
-    await expect(canvas.getByRole('radio', { name: 'All' })).toBeChecked();
+    await expect(filterPill(canvas, 'All')).toBeChecked();
     // Resetting the URL (a navigation, not a gesture) must not be reported in Actions.
     await expect(args.onFilterChange).not.toHaveBeenCalled();
     await expect(args.onSearchQueryChange).not.toHaveBeenCalled();
     await expect(args.onSortChange).not.toHaveBeenCalled();
 
-    await userEvent.click(canvas.getByRole('radio', { name: 'Active' }));
+    await pickFilter(canvas, 'Active');
     await expect(args.onFilterChange).toHaveBeenLastCalledWith('active');
     // "E-10" matches the first 99 personnel numbers: still enough rows to scroll after the "Active" pill.
     await userEvent.type(canvas.getByRole('searchbox', { name: 'Search' }), 'E-10{Enter}');
@@ -345,7 +346,7 @@ export const SmartFilterBarShowcase: Story = {
     await expect(params.get('q')).toBe('E-10');
     await expect(params.get('sort')).toBe('hired.desc');
     await expect(scrollerOf(canvas).scrollTop).toBe(before);
-    await expect(canvas.getByRole('radio', { name: 'Active' })).toBeChecked();
+    await expect(filterPill(canvas, 'Active')).toBeChecked();
     await expect(canvas.getByRole('searchbox', { name: 'Search' })).toHaveValue('E-10');
     await expect(firstRow()).toBe(rowBefore);
     await waitFor(() => expect(trigger).toHaveFocus());
@@ -370,9 +371,9 @@ export const SmartFilterBarShowcaseActiveFilter: Story = {
     if (!win) throw new Error('SmartFilterBarShowcaseActiveFilter: no window');
     resetBrowserState(win);
     await waitFor(() => expect(canvas.getAllByRole('row').length).toBeGreaterThan(10));
-    await userEvent.click(canvas.getByRole('radio', { name: 'Active' }));
+    await pickFilter(canvas, 'Active');
     await userEvent.click(canvas.getByRole('button', { name: 'Hire date' }));
-    await expect(canvas.getByRole('radio', { name: 'Active' })).toBeChecked();
+    await expect(filterPill(canvas, 'Active')).toBeChecked();
     await waitFor(() => expect(win.location.search).toContain('sort=hired.desc'));
   },
 };
@@ -393,7 +394,7 @@ export const SmartFilterBarShowcaseOverlayOpen: Story = {
     if (!win) throw new Error('SmartFilterBarShowcaseOverlayOpen: no window');
     resetBrowserState(win);
     await waitFor(() => expect(canvas.getAllByRole('row').length).toBeGreaterThan(10));
-    await userEvent.click(canvas.getByRole('radio', { name: 'Active' }));
+    await pickFilter(canvas, 'Active');
     await userEvent.click(canvas.getByRole('button', { name: 'New' }));
     await within(document.body).findByRole('dialog', { name: 'New employee' });
     // Entry motion finished and the overlay measured on its final geometry before the picture (#111).

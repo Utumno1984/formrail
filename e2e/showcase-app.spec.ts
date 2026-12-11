@@ -84,7 +84,7 @@ test.describe('Showcase/Record editing as an app: the Modules bar', () => {
     await expect(nav(page).getByRole('link')).toHaveText(['Sales orders', 'Customers']);
     await expect(modLink(page, 'Sales orders')).toHaveAttribute('aria-current', 'page');
     await expect(modLink(page, 'Customers')).not.toHaveAttribute('aria-current');
-    await expect(page.getByRole('heading', { level: 2, name: /Sales orders/ })).toContainText('200');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(200);
     expect(await modLink(page, 'Customers').getAttribute('href')).toContain('module=customers');
   });
 
@@ -96,7 +96,7 @@ test.describe('Showcase/Record editing as an app: the Modules bar', () => {
     await expect(modLink(page, 'Sales orders')).not.toHaveAttribute('aria-current');
     expect(params(page).get('module')).toBe('customers');
     // The customers of the app: the 200 of the Customers story and those the orders name (so every order's link opens one).
-    await expect(page.getByRole('heading', { level: 2, name: /Customers/ })).toContainText('(336)');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(336);
     await page.goBack();
     await expect(page.getByRole('heading', { level: 2, name: /Sales orders/ })).toBeVisible();
     await expect(modLink(page, 'Sales orders')).toHaveAttribute('aria-current', 'page');
@@ -265,7 +265,7 @@ test.describe('Showcase/Record editing as an app: edge cases', () => {
     await expect(page.getByText(`There is no customer with id "${stored!.customerId}".`)).toBeVisible();
     await back(page).click();
     await expect(page.getByRole('heading', { level: 2, name: /Customers/ })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 2, name: /Customers/ })).toContainText('(335)');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(335);
     expect(params(page).get('record')).toBeNull();
     // The way back to the order is browser Back: the entry before the customer.
     await page.goBack();

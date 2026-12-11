@@ -92,7 +92,9 @@ describe('derived tokens (optional overrides resolved at the point of use)', () 
   // nothing in tokens.css does. If that ever changes, the whole theming contract goes with it.
   it('every compiled utility is var(<token>, <formula>), never a bare var(<token>)', () => {
     for (const [name, value] of derived) {
-      expect(stylesCss, name).toContain(`var(${name}, ${value})`);
+      // Public, and no component reads it since the count of the List Report lost its tint (#750): no utility.
+      if (name === '--color-rop-primary-muted') expect(stylesCss, name).not.toContain(name);
+      else expect(stylesCss, name).toContain(`var(${name}, ${value})`);
       expect(stylesCss, name).not.toContain(`var(${name})`);
     }
   });

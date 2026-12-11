@@ -299,7 +299,7 @@ test.describe('Showcase/Record editing: creating a sales order', () => {
     expect(created[0]).toMatchObject({ customerName: 'Hoevenstrand Coatings BV', currency: 'EUR', status: 'draft', totalMinor: 10_000_000_000 });
     expect(await store(page)).toHaveLength(201);
     await expect(page.getByText('Sales order SO-NEW-0201 created')).toBeVisible();
-    await expect(page.getByRole('heading', { level: 2, name: /Sales orders/ })).toContainText('201');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(201);
     // Sorted by Total descending: the new order is the first row, its link has the focus.
     const link = page.getByRole('link', { name: 'SO-NEW-0201', exact: true });
     await expect(link).toBeVisible();
@@ -414,7 +414,7 @@ test.describe('Showcase/Record editing: deleting a sales order from the list', (
     await dialog.getByRole('button', { name: 'Delete sales order', exact: true }).dblclick();
     await expect(page.getByRole('link', { name: SECOND, exact: true })).toHaveCount(0);
     expect((await store(page)).some((o) => o.number === SECOND)).toBe(true);
-    await expect(page.getByRole('heading', { level: 2, name: /Sales orders/ })).toContainText('199');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(199);
     await expect(trigger(page, THIRD)).toBeFocused();
     await expect(page.getByText(`Sales order ${SECOND} deleted`)).toBeVisible({ timeout: 8000 });
     expect((await store(page)).some((o) => o.number === SECOND)).toBe(false);
@@ -429,7 +429,7 @@ test.describe('Showcase/Record editing: deleting a sales order from the list', (
     await dialog.getByRole('button', { name: 'Delete sales order', exact: true }).click();
     await expect(page.getByText(`Could not delete ${SECOND}`)).toBeVisible();
     await expect.poll(() => shownNumbers(page)).toEqual(before);
-    await expect(page.getByRole('heading', { level: 2, name: /Sales orders/ })).toContainText('200');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(200);
     expect((await store(page)).some((o) => o.number === SECOND)).toBe(true);
     await page.evaluate(() => (window as unknown as W).__ropShowcaseStore!.configure({ deleteOutcome: 'success' }));
     const again = await askDelete(page, SECOND);
@@ -509,9 +509,17 @@ test.describe('Showcase/Record editing: deleting several sales orders', () => {
     return dialog;
   };
 
-  test('nothing selected: "Delete selected" is aria-disabled and focusable; a click opens nothing', async ({ page }) => {
+  test('only a hidden order selected: "Delete selected" is aria-disabled and focusable, a click opens nothing; nothing selected: not there', async ({ page }) => {
     await openList(page);
     const button = page.getByRole('button', { name: 'Delete selected' });
+    await expect(button).toHaveCount(0);
+    const statuses = await page.evaluate(() =>
+      Object.fromEntries(((window as unknown as W).__ropShowcaseStore?.snapshot() ?? []).map((o) => [o.number, o.status])),
+    );
+    await rowBox(page, (await shownNumbers(page)).find((n) => statuses[n] !== 'invoiced')!).check();
+    await expect(button).not.toHaveAttribute('aria-disabled', 'true');
+    await page.getByRole('radio', { name: 'Invoiced' }).click();
+    await expect(counter(page)).toHaveText('0 selected (1 hidden by filters)');
     await expect(button).toHaveAttribute('aria-disabled', 'true');
     // Checked after EACH gesture; `force`: actionability treats aria-disabled as disabled. The short wait gives an
     // async dialog time to appear.
@@ -550,7 +558,7 @@ test.describe('Showcase/Record editing: deleting several sales orders', () => {
     const bulk = (await calls(page)).deleteMany;
     expect(bulk).toHaveLength(1);
     expect(bulk[0]).toHaveLength(3);
-    await expect(page.getByText('No items selected')).toBeVisible();
+    await expect(page.locator('[data-rop-selection-bar]')).toHaveCount(0);
   });
 
   test('deleteOutcome error: every row comes back selected, an error toast with the count, nothing deleted', async ({ page }) => {
@@ -589,22 +597,22 @@ test.describe('Showcase/Record editing: deleting several sales orders', () => {
     for (const n of hidden) await expect(rowBox(page, n)).toBeChecked();
   });
 
-  test('deleting every result: "No results for the current filters" with a stable footprint, the selection bar keeps its height, focus on the table container', async ({ page }) => {
+  test('deleting every result: "No results for the current filters" with a stable footprint, the selection bar leaves its room to the table, focus on the table container', async ({ page }) => {
     await openList(page, 'sales-orders.filter=cancelled');
-    await page.getByRole('checkbox', { name: 'Select all results' }).check();
     const count = (await shownNumbers(page)).length;
     const bar = page.locator('[data-rop-selection-bar]');
-    const barBefore = (await bar.boundingBox())!;
     const container = table(page).locator('xpath=..');
     const tableBefore = (await container.boundingBox())!;
+    await page.getByRole('checkbox', { name: 'Select all results' }).check();
+    await expect(bar).toHaveCount(1);
+    const tableSelected = (await container.boundingBox())!;
+    expect(tableSelected.y).toBeCloseTo(tableBefore.y, 0);
     const dialog = await askBulk(page, `Delete ${count} sales orders?`);
     await dialog.getByRole('button', { name: `Delete ${count} sales orders`, exact: true }).click();
     await expect(table(page).getByText('No results for the current filters')).toBeVisible();
     await expect(page.getByText(`${count} sales orders deleted`)).toBeVisible();
-    const barAfter = (await bar.boundingBox())!;
+    await expect(bar).toHaveCount(0);
     const tableAfter = (await container.boundingBox())!;
-    expect(barAfter.height).toBeCloseTo(barBefore.height, 0);
-    expect(barAfter.y).toBeCloseTo(barBefore.y, 0);
     expect(tableAfter.height).toBeCloseTo(tableBefore.height, 0);
     expect(tableAfter.y).toBeCloseTo(tableBefore.y, 0);
     await expect.poll(() => container.evaluate((el) => el === document.activeElement)).toBe(true);

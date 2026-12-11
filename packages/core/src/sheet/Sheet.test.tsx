@@ -313,6 +313,15 @@ describe('Sheet: what differs from Dialog', () => {
     expect(panel).not.toHaveClass('w-[42rem]');
   });
 
+  it('the scroll of the body stops at its ends', () => {
+    render(
+      <Sheet defaultOpen>
+        <SheetPanel />
+      </Sheet>,
+    );
+    expect(screen.getByText('Corpo')).toHaveClass('supports-[overscroll-behavior:contain]:overscroll-contain');
+  });
+
   it('side="bottom": the whole width, anchored to the bottom edge, the size is its maximum height', () => {
     const { rerender } = render(
       <Sheet defaultOpen>
@@ -324,6 +333,7 @@ describe('Sheet: what differs from Dialog', () => {
     expect(panel.className).toContain('bottom-[calc(100dvh-var(--rop-vv-top)-var(--rop-vv-h))]');
     expect(panel.className).toContain('--rop-modal-from-translate:0_100%');
     expect(panel).not.toHaveClass('w-[30rem]', 'right-0', 'left-0', 'h-[var(--rop-vv-h)]');
+    expect(panel).toHaveClass('pb-[env(safe-area-inset-bottom)]');
     rerender(
       <Sheet defaultOpen>
         <SheetPanel extra={{ side: 'bottom', size: 'sm', className: 'max-h-[10rem]' }} />

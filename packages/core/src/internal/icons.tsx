@@ -92,3 +92,28 @@ export const navMenuIcon = /* @__PURE__ */ (() => (
     <path d="M4 7h16M4 12h16M4 17h16" />
   </svg>
 ))();
+
+// Kept apart for the same reason: the search box of the List Report, and the mark of a dangerous item of a menu.
+export const searchIcon = /* @__PURE__ */ (() => (
+  <svg {...stroke}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-4-4" />
+  </svg>
+))();
+export const trashIcon = /* @__PURE__ */ (() => (
+  <svg {...stroke}>
+    <path d="M4 7h16m-10 4v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+  </svg>
+))();
+
+// Kept apart for the same reason: only the List Report uses them. A bolt ("actions") and a funnel (what narrows a list).
+export const actionsIcon = /* @__PURE__ */ (() => (
+  <svg {...stroke}>
+    <path d="M13 3 5 14h6l-1 7 8-11h-6z" />
+  </svg>
+))();
+export const funnelIcon = /* @__PURE__ */ (() => (
+  <svg {...stroke}>
+    <path d="M4 5h16l-6.5 7.5V18l-3 2v-7.5z" />
+  </svg>
+))();

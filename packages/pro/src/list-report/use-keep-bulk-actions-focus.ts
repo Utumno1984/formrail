@@ -51,7 +51,7 @@ function activeIn(slot: Element): Element | null {
  * - `container`: the table's container (the scroll container, which holds the header checkbox).
  *
  * What it sees, only while a control of the slot has the focus (no observer at rest): the box of the slot and of
- * the focused control (a `display: none` from a class, an attribute or a media query, e.g. the slot hidden below
+ * the focused control (a `display: none` from a class, an attribute or a media query, e.g. the action hidden below
  * 640px when the viewport is resized or a tablet rotated across it), and any change of children or of the
  * `hidden`/`class`/`style` attributes anywhere inside the slot, nested controls included (a control removed, a
  * wrapper hidden, a control under `visibility: hidden`). Not seen: a change outside the slot that hides it

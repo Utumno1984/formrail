@@ -1,0 +1,417 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createRef, Profiler, StrictMode } from 'react';
+import { renderToString } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stubLineLayout } from '../../test/helpers/line-layout';
+import { resetDesignWarnings } from '../internal/design-warn';
+import { ActionBar, type ActionBarAction, type ActionBarProps } from './ActionBar';
+
+const action = (id: string, rest: Partial<ActionBarAction> = {}): ActionBarAction => ({ id, label: id, onSelect: () => {}, ...rest });
+// 10px per letter, no gap: aaaa 40, bbbb 40, cccc 40, More 40.
+const three = () => [action('aaaa'), action('bbbb'), action('cccc')];
+
+const Bar = (props: Partial<ActionBarProps>) => <ActionBar aria-label="Tools" actions={three()} labels={{ more: 'More' }} {...props} />;
+const onLine = () => [...screen.getByRole('toolbar').querySelectorAll('button')].map((button) => button.textContent);
+const inMenu = () => screen.getAllByRole('menuitem').map((item) => item.textContent);
+const more = () => screen.getByRole('button', { name: 'More' });
+
+let page: ReturnType<typeof stubLineLayout>;
+beforeEach(() => {
+  page = stubLineLayout('[role="toolbar"]', 1000);
+  resetDesignWarnings();
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('ActionBar', () => {
+  it('a toolbar with a name; with no actions, nothing', () => {
+    const { container, rerender } = render(<Bar />);
+    expect(screen.getByRole('toolbar', { name: 'Tools' })).toBeTruthy();
+    expect(onLine()).toEqual(['aaaa', 'bbbb', 'cccc']);
+    rerender(<Bar actions={[]} />);
+    expect(container.innerHTML).toBe('');
+  });
+
+  it('what does not fit goes into the menu, the lowest priority first, then the last; the primary last of all', () => {
+    const actions = [action('aaaa', { label: 'aaaaaaaa', priority: -1 }), action('bbbb', { emphasis: 'primary', priority: -5 }), action('cccc'), action('dddd')];
+    render(<Bar actions={actions} />);
+    expect(onLine()).toEqual(['aaaaaaaa', 'cccc', 'dddd', 'bbbb']);
+    page.resizeTo(199);
+    expect(onLine()).toEqual(['cccc', 'dddd', 'More', 'bbbb']);
+    page.resizeTo(159);
+    expect(onLine()).toEqual(['cccc', 'More', 'bbbb']);
+    page.resizeTo(119);
+    expect(onLine()).toEqual(['More', 'bbbb']);
+    page.resizeTo(79);
+    expect(onLine()).toEqual(['More']);
+    page.resizeTo(80);
+    expect(onLine()).toEqual(['More', 'bbbb']);
+  });
+
+  it('each button counts for its own width, wherever the primary is in the data', () => {
+    render(<Bar actions={[action('aaaa', { label: 'aaaaaaaa', emphasis: 'primary' }), action('bbbb'), action('cccc')]} />);
+    expect(onLine()).toEqual(['bbbb', 'cccc', 'aaaaaaaa']);
+    page.resizeTo(159);
+    expect(onLine()).toEqual(['More', 'aaaaaaaa']);
+  });
+
+  // Only the List Report asks for it (`ActionBarInternalProps`), on a phone.
+  it('together: all the actions on the line, or the primary alone and the menu, or the menu alone', () => {
+    const Together = (props: Partial<ActionBarProps>) => <Bar {...props} {...{ together: true }} />;
+    const actions = [action('aaaa', { emphasis: 'primary' }), action('bbbb'), action('cccc'), action('dddd', { overflow: 'never' })];
+    page.resizeTo(160);
+    const { rerender } = render(<Together actions={actions} />);
+    expect(onLine()).toEqual(['bbbb', 'cccc', 'dddd', 'aaaa']);
+    page.resizeTo(159);
+    expect(onLine()).toEqual(['dddd', 'More', 'aaaa']);
+    page.resizeTo(119);
+    expect(onLine()).toEqual(['dddd', 'More']);
+    rerender(<Together actions={three()} />);
+    expect(onLine()).toEqual(['More']);
+    rerender(<Together actions={[action('aaaa')]} />);
+    expect(onLine()).toEqual(['aaaa']);
+  });
+
+  it('maxVisible caps the line; `always` and danger are in the menu at every width, `never` is not', async () => {
+    const actions = [action('aaaa', { overflow: 'never' }), action('bbbb'), action('cccc', { tone: 'danger' }), action('dddd', { overflow: 'always' }), action('eeee', { tone: 'danger', overflow: 'never' })];
+    const { rerender } = render(<Bar actions={actions} />);
+    expect(onLine()).toEqual(['aaaa', 'bbbb', 'eeee', 'More']);
+    rerender(<Bar actions={actions} maxVisible={2} />);
+    expect(onLine()).toEqual(['aaaa', 'eeee', 'More']);
+    page.resizeTo(10);
+    expect(onLine()).toEqual(['aaaa', 'eeee', 'More']);
+    await userEvent.click(more());
+    expect(inMenu()).toEqual(['bbbb', 'dddd', 'cccc']);
+    expect([...screen.getByRole('menu').children].map((el) => el.getAttribute('role'))).toEqual(['menuitem', 'menuitem', 'separator', 'menuitem']);
+  });
+
+  it('a menu with only destructive actions has no separator', async () => {
+    render(<Bar actions={[action('aaaa'), action('cccc', { tone: 'danger' })]} />);
+    await userEvent.click(more());
+    expect(screen.queryByRole('separator')).toBeNull();
+  });
+
+  it('a single action never goes into a menu', () => {
+    page.resizeTo(10);
+    render(<Bar actions={[action('aaaa', { emphasis: 'primary' })]} />);
+    expect(onLine()).toEqual(['aaaa']);
+  });
+
+  it('calls onSelect once, from the button and from the menu item, by pointer, Enter and Space', async () => {
+    const onSelect = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = render(<Bar actions={[action('aaaa', { onSelect }), action('bbbb')]} />);
+    await user.click(screen.getByRole('button', { name: 'aaaa' }));
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    expect(onSelect).toHaveBeenCalledTimes(3);
+    rerender(<Bar actions={[action('aaaa', { onSelect, overflow: 'always' }), action('bbbb')]} />);
+    for (const key of ['{Enter}', ' ']) {
+      act(() => more().focus());
+      await user.keyboard('{Enter}');
+      await user.keyboard(key);
+    }
+    await user.click(more());
+    await user.click(screen.getByRole('menuitem'));
+    expect(onSelect).toHaveBeenCalledTimes(6);
+  });
+
+  it('disabledReason and disabled, on the line and in the menu: nothing runs, the reason is the description', async () => {
+    const onSelect = vi.fn();
+    const user = userEvent.setup();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const actions = [action('aaaa', { onSelect, disabled: true, disabledReason: 'Why' }), action('bbbb', { onSelect, disabled: true }), action('cccc')];
+    const { rerender } = render(<Bar actions={actions} />);
+    const button = screen.getByRole('button', { name: 'aaaa' });
+    expect(button).toHaveAccessibleDescription('Why');
+    expect(button).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'bbbb' })).toBeDisabled();
+    await user.click(button);
+    await user.click(screen.getByRole('button', { name: 'bbbb' }));
+    expect(warn).not.toHaveBeenCalled();
+    rerender(<Bar actions={actions} maxVisible={0} />);
+    await user.click(more());
+    const item = screen.getByRole('menuitem', { name: 'aaaa' });
+    expect(item).toHaveAccessibleDescription('Why');
+    await user.click(item);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('a reason that comes and goes does not remount the button', () => {
+    const { rerender } = render(<Bar actions={[action('aaaa'), action('bbbb')]} />);
+    const button = screen.getByRole('button', { name: 'aaaa' });
+    button.focus();
+    rerender(<Bar actions={[action('aaaa', { disabledReason: 'Why' }), action('bbbb')]} />);
+    expect(screen.getByRole('button', { name: 'aaaa' })).toBe(button);
+    expect(button).toHaveFocus();
+  });
+
+  it('one primary: the one with the highest priority; the others are secondary, with a warning that names them', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(<Bar actions={[action('aaaa', { emphasis: 'primary' }), action('bbbb', { emphasis: 'primary', priority: 1 }), action('cccc', { emphasis: 'primary' })]} />);
+    const primary = screen.getAllByRole('button').filter((button) => button.className.includes('bg-rop-primary '));
+    expect(primary.map((button) => button.textContent)).toEqual(['bbbb']);
+    expect(warn.mock.calls.flat()).toEqual([expect.stringMatching(/^\[formrail\] design: single-primary: .*"aaaa", "cccc"/)]);
+  });
+
+  it('no primary, or one: no warning', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { rerender } = render(<Bar />);
+    rerender(<Bar actions={[action('aaaa', { emphasis: 'primary' }), action('bbbb')]} />);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('a missing name is reported, an aria-labelledby is not missing', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { rerender } = render(<Bar aria-label=" " aria-labelledby="title" />);
+    expect(error).not.toHaveBeenCalled();
+    rerender(<Bar aria-label=" " />);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('<ActionBar> needs an accessible name'));
+  });
+
+  it('labels.more and moreIcon change the button of the menu', () => {
+    const { unmount } = render(<Bar maxVisible={1} labels={undefined} />);
+    expect(onLine()).toEqual(['aaaa', 'More actions']);
+    unmount();
+    render(<Bar maxVisible={1} labels={{ more: 'Actions' }} moreIcon={<svg data-testid="bolt" />} />);
+    expect(screen.getByRole('button', { name: 'Actions' }).contains(screen.getByTestId('bolt'))).toBe(true);
+  });
+
+  it('forwards the ref, className wins, and no prop of its own reaches the page', () => {
+    const ref = createRef<HTMLDivElement>();
+    render(<ActionBar aria-label="Tools" actions={three()} ref={ref} maxVisible={2} labels={{ more: 'x' }} moreIcon={<svg />} className="gap-4" id="bar" />);
+    expect(ref.current).toBe(screen.getByRole('toolbar'));
+    expect(ref.current!.className).toContain('gap-4');
+    expect(ref.current!.className).not.toContain('gap-2');
+    expect(ref.current!.getAttributeNames().sort()).toEqual(['aria-label', 'class', 'id', 'role']);
+  });
+});
+
+describe('ActionBar: measuring', () => {
+  it('shows the split at once, in StrictMode too', () => {
+    page.resizeTo(100);
+    render(
+      <StrictMode>
+        <Bar />
+      </StrictMode>,
+    );
+    expect(onLine()).toEqual(['aaaa', 'More']);
+  });
+
+  it('a resize that changes nothing renders nothing, nor does an array that is new at every render', () => {
+    const onRender = vi.fn();
+    const view = () => (
+      <Profiler id="bar" onRender={onRender}>
+        <Bar />
+      </Profiler>
+    );
+    const { rerender } = render(view());
+    onRender.mockClear();
+    page.notify();
+    page.resizeTo(900);
+    expect(onRender).not.toHaveBeenCalled();
+    rerender(view());
+    expect(onRender).toHaveBeenCalledTimes(1);
+    page.resizeTo(100);
+    expect(onLine()).toEqual(['aaaa', 'More']);
+  });
+
+  it('a container that gets wider when the split makes the line shorter settles, and does not go back and forth', () => {
+    const onRender = vi.fn();
+    // 110px for the three actions, not enough; 130px once one is in the menu, as if all three could come back.
+    page.layout.room = (bar) => (bar.querySelector('[data-rop-overflow-more]') && bar.children.length < 4 ? 130 : 110);
+    render(
+      <Profiler id="bar" onRender={onRender}>
+        <Bar />
+      </Profiler>,
+    );
+    expect(onLine()).toEqual(['aaaa', 'More']);
+    onRender.mockClear();
+    page.notify();
+    expect(onRender).not.toHaveBeenCalled();
+  });
+
+  it('measures again when a label changes, when an action is added, and when the font arrives', () => {
+    page.resizeTo(120);
+    const { rerender } = render(<Bar />);
+    expect(onLine()).toEqual(['aaaa', 'bbbb', 'cccc']);
+    rerender(<Bar actions={[...three().slice(0, 2), action('cccc', { label: 'ccccccc' })]} />);
+    expect(onLine()).toEqual(['aaaa', 'bbbb', 'More']);
+    rerender(<Bar />);
+    expect(onLine()).toEqual(['aaaa', 'bbbb', 'cccc']);
+    rerender(<Bar actions={[...three(), action('dddd')]} />);
+    expect(onLine()).toEqual(['aaaa', 'bbbb', 'More']);
+    rerender(<Bar />);
+    page.layout.letter = 11;
+    page.notify();
+    expect(onLine()).toEqual(['aaaa', 'More']);
+    page.layout.letter = 10;
+    page.notify();
+    expect(onLine()).toEqual(['aaaa', 'bbbb', 'cccc']);
+  });
+
+  it('on a server: the primary and the button of the menu, so nothing comes and goes', () => {
+    const html = renderToString(<Bar actions={[action('aaaa'), action('bbbb', { emphasis: 'primary' }), action('cccc', { overflow: 'never' })]} />);
+    const box = document.createElement('div');
+    box.innerHTML = html;
+    expect([...box.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['cccc', 'More', 'bbbb']);
+    for (const emphasis of ['primary', 'secondary'] as const) {
+      const one = renderToString(<Bar actions={[action('aaaa', { emphasis })]} />);
+      expect(one).toContain('aaaa');
+      expect(one).not.toContain('More');
+    }
+  });
+});
+
+describe('ActionBar: focus', () => {
+  const tabStops = () => [...screen.getByRole('toolbar').querySelectorAll('[tabindex="0"]')].map((el) => el.textContent);
+  const key = (name: string, init = {}) => fireEvent.keyDown(document.activeElement!, { key: name, ...init });
+
+  it('the primary is the last stop, after the button of the menu: the keys follow what the eye sees', () => {
+    const actions = [action('aaaa', { emphasis: 'primary' }), action('bbbb'), action('cccc')];
+    render(<Bar actions={actions} maxVisible={1} />);
+    expect(onLine()).toEqual(['More', 'aaaa']);
+    expect(tabStops()).toEqual(['More']);
+    screen.getByRole('button', { name: 'More' }).focus();
+    key('ArrowRight');
+    expect(document.activeElement).toHaveTextContent('aaaa');
+    key('Home');
+    expect(document.activeElement).toHaveTextContent('More');
+    key('End');
+    expect(document.activeElement).toHaveTextContent('aaaa');
+  });
+
+  it('one Tab stop, where the focus was last; a disabled button is not one', () => {
+    render(<Bar actions={[action('aaaa', { disabled: true }), action('bbbb'), action('cccc')]} maxVisible={2} />);
+    expect(tabStops()).toEqual(['bbbb']);
+    act(() => screen.getByRole('button', { name: 'bbbb' }).focus());
+    key('ArrowRight');
+    expect(more()).toHaveFocus();
+    expect(tabStops()).toEqual(['More']);
+    page.resizeTo(10);
+    expect(tabStops()).toEqual(['More']);
+  });
+
+  it('a button that is disabled with a reason is a Tab stop: the keyboard reaches the reason', () => {
+    render(<Bar actions={[action('aaaa', { disabled: true, disabledReason: 'Not now' }), action('bbbb')]} />);
+    expect(screen.getByRole('button', { name: 'aaaa' })).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('button', { name: 'bbbb' })).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('a Tab stop that leaves the line hands over to the first button', () => {
+    render(<Bar />);
+    act(() => screen.getByRole('button', { name: 'cccc' }).focus());
+    act(() => (document.activeElement as HTMLElement).blur());
+    expect(tabStops()).toEqual(['cccc']);
+    page.resizeTo(100);
+    expect(tabStops()).toEqual(['aaaa']);
+  });
+
+  it('arrows wrap, Home and End go to the ends, a key with a modifier is left alone, RTL mirrors the arrows', () => {
+    render(<Bar />);
+    const [a, b, c] = screen.getAllByRole('button') as [HTMLElement, HTMLElement, HTMLElement];
+    act(() => a.focus());
+    key('ArrowLeft');
+    expect(c).toHaveFocus();
+    key('ArrowRight');
+    expect(a).toHaveFocus();
+    key('End');
+    expect(c).toHaveFocus();
+    key('Home');
+    expect(a).toHaveFocus();
+    for (const modifier of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey']) key('ArrowRight', { [modifier]: true });
+    key('ArrowDown');
+    expect(a).toHaveFocus();
+    screen.getByRole('toolbar').style.direction = 'rtl';
+    key('ArrowLeft');
+    expect(b).toHaveFocus();
+    key('ArrowRight');
+    expect(a).toHaveFocus();
+  });
+
+  it("a key the consumer handles, and the keys pressed in the menu, do not move the focus of the bar", async () => {
+    const { rerender } = render(<Bar onKeyDown={(event) => event.preventDefault()} />);
+    const a = screen.getByRole('button', { name: 'aaaa' });
+    act(() => a.focus());
+    key('End');
+    expect(a).toHaveFocus();
+    rerender(<Bar maxVisible={1} />);
+    await userEvent.click(more());
+    await userEvent.keyboard('{ArrowDown}');
+    expect(screen.getByRole('menuitem', { name: 'bbbb' })).toHaveFocus();
+    key('ArrowRight');
+    expect(screen.getByRole('menuitem', { name: 'bbbb' })).toHaveFocus();
+  });
+
+  it('a focused button that goes into the menu gives the focus to the button of the menu, and no other does', () => {
+    render(<Bar />);
+    act(() => screen.getByRole('button', { name: 'aaaa' }).focus());
+    page.resizeTo(100);
+    expect(screen.getByRole('button', { name: 'aaaa' })).toHaveFocus();
+    page.resizeTo(1000);
+    act(() => screen.getByRole('button', { name: 'cccc' }).focus());
+    page.resizeTo(100);
+    expect(more()).toHaveFocus();
+  });
+
+  it('the button of the menu that goes away gives the focus to the last button; while it stays, it keeps it', () => {
+    page.resizeTo(10);
+    render(<Bar actions={[...three(), action('dddd', { disabled: true })]} />);
+    act(() => more().focus());
+    page.resizeTo(100);
+    expect(more()).toHaveFocus();
+    page.resizeTo(1000);
+    expect(screen.getByRole('button', { name: 'cccc' })).toHaveFocus();
+  });
+
+  it('the button of the menu that goes away never gives the focus to the primary, which is the last one', () => {
+    page.resizeTo(10);
+    render(<Bar actions={[action('pppp', { emphasis: 'primary' }), ...three()]} />);
+    act(() => more().focus());
+    page.resizeTo(1000);
+    expect(screen.getByRole('button', { name: 'cccc' })).toHaveFocus();
+  });
+
+  it('with nothing but the primary to take it, the focus of the button of the menu stays on the bar', () => {
+    page.resizeTo(10);
+    render(<Bar actions={[action('aaaa', { disabled: true }), action('pppp', { emphasis: 'primary' })]} />);
+    act(() => more().focus());
+    page.resizeTo(1000);
+    const bar = screen.getByRole('toolbar');
+    expect(bar).toHaveFocus();
+    key('ArrowRight');
+    expect(screen.getByRole('button', { name: 'pppp' })).toHaveFocus();
+    expect(bar).not.toHaveAttribute('tabindex');
+  });
+
+  it('a focused menu item that comes back to the line keeps the focus there; one that stays in the menu keeps it there', async () => {
+    page.resizeTo(10);
+    render(<Bar />);
+    act(() => more().focus());
+    await userEvent.keyboard('{Enter}{ArrowDown}');
+    expect(screen.getByRole('menuitem', { name: 'bbbb' })).toHaveFocus();
+    page.resizeTo(100);
+    expect(screen.getByRole('menuitem', { name: 'bbbb' })).toHaveFocus();
+    page.resizeTo(1000);
+    expect(screen.getByRole('button', { name: 'bbbb' })).toHaveFocus();
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('a resize does not take a focus that is elsewhere', () => {
+    render(
+      <>
+        <input aria-label="Other" />
+        <Bar />
+      </>,
+    );
+    const other = screen.getByRole('textbox');
+    act(() => other.focus());
+    page.resizeTo(10);
+    page.resizeTo(1000);
+    expect(other).toHaveFocus();
+  });
+});

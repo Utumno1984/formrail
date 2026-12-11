@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { makeRecords } from '../packages/core/src/internal/demo-data';
+import { resultCount } from './helpers/list-report';
 import { expectNoA11yViolations } from './helpers/a11y';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
@@ -12,7 +13,6 @@ const search = (page: Page): Locator => page.getByRole('searchbox', { name: 'Sea
 const amount = (page: Page): Locator => page.getByRole('button', { name: 'Amount' });
 const table = (page: Page): Locator => page.getByRole('table', { name: 'Records' });
 const bodyRows = (page: Page): Locator => table(page).locator('tbody tr:not([aria-hidden])');
-const heading = (page: Page): Locator => page.getByRole('heading', { name: /Records/ });
 const own = async (page: Page, prefix = ''): Promise<Record<string, string | null>> => {
   const search = new URL(page.url()).searchParams;
   const key = (name: string) => (prefix ? `${prefix}.${name}` : name);
@@ -93,7 +93,7 @@ test.describe('Floorplans/List Report: UrlState', () => {
     await expect(page.getByRole('columnheader', { name: 'Amount' })).toHaveAttribute('aria-sort', 'descending');
     await expect(bodyRows(page)).toHaveCount(PENDING_PLAN.length);
     await expect(bodyRows(page).first()).toContainText(PENDING_PLAN[0]!.code);
-    await expect(heading(page)).toHaveText(`Records (${PENDING_PLAN.length} of 200)`);
+    await expect(resultCount(page)).toHaveText(`${PENDING_PLAN.length} of 200`);
   });
 
   test('a hand-edited invalid URL shows the defaults, with no error and no rewrite', async ({ page }) => {
@@ -257,7 +257,7 @@ test.describe('Floorplans/List Report: UrlState', () => {
     await expect(search(page)).toHaveValue('pla');
     const amber = matching('amber').length;
     await expect(bodyRows(page)).toHaveCount(amber);
-    await expect(heading(page)).toHaveText(`Records (${amber} of 200)`);
+    await expect(resultCount(page)).toHaveText(`${amber} of 200`);
     await page.clock.runFor(2_000); // well past the commit delay
     await page.clock.resume();
     expect((await own(page)).q).toBe('amber');

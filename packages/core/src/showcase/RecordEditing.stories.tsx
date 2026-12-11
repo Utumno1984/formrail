@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { filterPill, pickFilter } from '../internal/story-filter';
 import { formatMoney } from '../internal/demo-data';
 import { githubSource, showcaseFiles, showcaseSource } from '../internal/story-example';
 import { storyControls } from '../internal/story-docs';
@@ -218,7 +219,7 @@ export const RecordEditing: StoryObj<AppArgs> = {
     await expect(navLink(canvas, 'Customers')).not.toHaveAttribute('aria-current');
 
     // The orders: a pill, a sort and a scroll of their own.
-    await userEvent.click(canvas.getByRole('radio', { name: 'Confirmed' }));
+    await pickFilter(canvas, 'Confirmed');
     await userEvent.click(canvas.getByRole('button', { name: 'Total' }));
     const scrollerOf = () => canvas.getByRole('table').parentElement as HTMLElement;
     scrollerOf().scrollTop = 300;
@@ -231,13 +232,13 @@ export const RecordEditing: StoryObj<AppArgs> = {
     await appListReady(canvas, 'customers');
     await expect(navLink(canvas, 'Customers')).toHaveAttribute('aria-current', 'page');
     await expect(navLink(canvas, 'Sales orders')).not.toHaveAttribute('aria-current');
-    await expect(canvas.getByRole('radio', { name: 'All' })).toBeChecked();
+    await expect(filterPill(canvas, 'All')).toBeChecked();
     await expect(new URLSearchParams(win.location.search).get(APP_LIST_PARAMS['sales-orders'].filter)).toBe('confirmed');
 
     // Back to the orders: the list as it was left.
     await userEvent.click(navLink(canvas, 'Sales orders'));
     await appListReady(canvas, 'sales-orders');
-    await expect(canvas.getByRole('radio', { name: 'Confirmed' })).toBeChecked();
+    await expect(filterPill(canvas, 'Confirmed')).toBeChecked();
     await expect(canvas.getByRole('columnheader', { name: /Total/ })).toHaveAttribute('aria-sort', 'descending');
     await waitFor(() => expect(Math.abs(scrollerOf().scrollTop - 300)).toBeLessThanOrEqual(1));
 
@@ -480,6 +481,9 @@ const listRender = (args: ListToRecordArgs) => <RecordCrud {...args} module={SAL
 /** Lets a programmatic scroll report itself (next frame) and be saved before the script leaves the list. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
 
+/** How many records the list shows. */
+const listSize = (el: HTMLElement) => el.querySelectorAll('tbody tr').length;
+
 async function startList(canvasElement: HTMLElement, minRows = 10) {
   const canvas = within(canvasElement);
   const win = canvasElement.ownerDocument.defaultView;
@@ -506,7 +510,7 @@ export const SalesOrderListToRecord: StoryObj<ListToRecordArgs> = {
     await expect(args.onNavigate).not.toHaveBeenCalled();
     await expect(canvas.getByRole('heading', { level: 2, name: /Sales orders/ })).toBeVisible();
 
-    await userEvent.click(canvas.getByRole('radio', { name: 'Confirmed' }));
+    await pickFilter(canvas, 'Confirmed');
     await userEvent.click(canvas.getByRole('button', { name: 'Total' }));
     await expect(canvas.getByRole('columnheader', { name: /Total/ })).toHaveAttribute('aria-sort', 'descending');
     const scrollerOf = () => canvas.getByRole('table').parentElement as HTMLElement;
@@ -543,7 +547,7 @@ export const SalesOrderListToRecord: StoryObj<ListToRecordArgs> = {
     await expect(params.get('record')).toBeNull();
     await expect(params.get(LIST_PARAMS.filter)).toBe('confirmed');
     await expect(params.get(LIST_PARAMS.sort)).toBe('total.desc');
-    await expect(canvas.getByRole('radio', { name: 'Confirmed' })).toBeChecked();
+    await expect(filterPill(canvas, 'Confirmed')).toBeChecked();
     await expect(canvas.getByRole('columnheader', { name: /Total/ })).toHaveAttribute('aria-sort', 'descending');
     await waitFor(() => expect(Math.abs(scrollerOf().scrollTop - before)).toBeLessThanOrEqual(1));
     await waitFor(() => expect(canvas.getByRole('link', { name: number })).toHaveFocus());
@@ -575,7 +579,7 @@ export const SalesOrderEditFlow: StoryObj<ListToRecordArgs> = {
   play: async ({ canvasElement, args }) => {
     const { canvas, win } = await startList(canvasElement);
     const body = within(document.body);
-    await userEvent.click(canvas.getByRole('radio', { name: 'Confirmed' }));
+    await pickFilter(canvas, 'Confirmed');
     await userEvent.click(canvas.getByRole('button', { name: 'Total' }));
     const scrollerOf = () => canvas.getByRole('table').parentElement as HTMLElement;
     scrollerOf().scrollTop = 300;
@@ -636,7 +640,7 @@ export const SalesOrderEditFlow: StoryObj<ListToRecordArgs> = {
     let params = new URLSearchParams(win.location.search);
     await expect(params.get('record')).toBeNull();
     await expect([params.get(LIST_PARAMS.filter), params.get(LIST_PARAMS.sort)]).toEqual(['confirmed', 'total.desc']);
-    await expect(canvas.getByRole('radio', { name: 'Confirmed' })).toBeChecked();
+    await expect(filterPill(canvas, 'Confirmed')).toBeChecked();
 
     // 3. Another order: change, Back, "Discard changes": the list and the store are unchanged.
     const other = pickLink(number);
@@ -802,7 +806,7 @@ export const SalesOrderCrud: StoryObj<CrudArgs> = {
   render: crudRender,
   play: async ({ canvasElement, args }) => {
     const { canvas, win } = await startList(canvasElement);
-    await expect(canvas.getByRole('heading', { level: 2, name: /\(200\)/ })).toBeVisible();
+    await expect(listSize(canvasElement)).toBe(200);
     await userEvent.click(canvas.getByRole('button', { name: 'Total' }));
 
     await userEvent.click(canvas.getByRole('button', { name: 'New sales order' }));
@@ -832,7 +836,7 @@ export const SalesOrderCrud: StoryObj<CrudArgs> = {
     const params = new URLSearchParams(win.location.search);
     await expect(params.get('create')).toBeNull();
     await expect(params.get(LIST_PARAMS.sort)).toBe('total.desc');
-    await expect(canvas.getByRole('heading', { level: 2, name: /\(201\)/ })).toBeVisible();
+    await expect(listSize(canvasElement)).toBe(201);
     await expect(canvas.getByRole('columnheader', { name: /Total/ })).toHaveAttribute('aria-sort', 'descending');
     await waitFor(() => expect(canvas.getByRole('link', { name: 'SO-NEW-0201' })).toHaveFocus());
     await expect(await within(document.body).findByText('Sales order SO-NEW-0201 created')).toBeVisible();
@@ -842,8 +846,8 @@ export const SalesOrderCrud: StoryObj<CrudArgs> = {
 
 /**
  * Delete from the list, optimistic: "..." of the second order -> "Delete" -> the confirmation (focus on Cancel) ->
- * "Delete sales order". The row goes AT ONCE, before the server answers (the store still holds it), the count goes
- * from 200 to 199, the focus lands on the "..." of the row that took its place, and once the server answered a
+ * "Delete sales order". The row goes AT ONCE, before the server answers (the store still holds it), the list goes
+ * from 200 orders to 199, the focus lands on the "..." of the row that took its place, and once the server answered a
  * toast confirms it. Controls: `saveDelayMs` (how long the server takes), `deleteOutcome` (`error`: the row comes
  * back where it was, with an error toast). On an order page "Delete" waits for the server.
  */
@@ -854,7 +858,7 @@ export const SalesOrderCrudDelete: StoryObj<CrudArgs> = {
   play: async ({ canvasElement, args }) => {
     const { canvas } = await startList(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
-    await expect(canvas.getByRole('heading', { level: 2, name: /\(200\)/ })).toBeVisible();
+    await expect(listSize(canvasElement)).toBe(200);
 
     await userEvent.click(canvas.getByRole('button', { name: `Actions for ${SECOND}` }));
     await userEvent.click(await body.findByRole('menuitem', { name: 'Delete' }));
@@ -868,7 +872,7 @@ export const SalesOrderCrudDelete: StoryObj<CrudArgs> = {
     if (args.deleteOutcome !== 'error' && Number(args.saveDelayMs) > 0) {
       await expect(mountedStore()?.snapshot().some((o) => o.number === SECOND)).toBe(true);
     }
-    await expect(canvas.getByRole('heading', { level: 2, name: /\(199\)/, hidden: true })).toBeInTheDocument();
+    await expect(listSize(canvasElement)).toBe(199);
     // After the dialog's exit animation.
     await waitFor(() => expect(canvas.getByRole('button', { name: `Actions for ${THIRD}` })).toHaveFocus(), { timeout: 3000 });
     await expect(body.queryByRole('dialog')).toBeNull();
@@ -889,7 +893,7 @@ export const SalesOrderCrudDelete: StoryObj<CrudArgs> = {
 /**
  * Bulk delete from the list, optimistic and atomic: tick three orders (the bar says "3 selected"), "Delete
  * selected" -> "Delete 3 sales orders?" (focus on Cancel) -> "Delete 3 sales orders". The three rows go AT ONCE,
- * before the server answers (the store still holds them), the count goes from 200 to 197, the focus lands on
+ * before the server answers (the store still holds them), the list goes from 200 orders to 197, the focus lands on
  * "Select all results", and once the server answered a toast confirms it. Controls: `saveDelayMs`, `deleteOutcome`
  * (`error`: all three rows come back where they were, still selected, with an error toast).
  */
@@ -902,8 +906,8 @@ export const SalesOrderCrudBulkDelete: StoryObj<CrudArgs> = {
   play: async ({ canvasElement, args }) => {
     const { canvas } = await startList(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
-    await expect(canvas.getByRole('heading', { level: 2, name: /\(200\)/ })).toBeVisible();
-    await expect(canvas.getByRole('button', { name: 'Delete selected' })).toHaveAttribute('aria-disabled', 'true');
+    await expect(listSize(canvasElement)).toBe(200);
+    await expect(canvas.queryByRole('button', { name: 'Delete selected' })).toBeNull();
 
     for (const n of BULK) await userEvent.click(canvas.getByRole('checkbox', { name: `Select ${n}` }));
     await expect(canvas.getByText('3 selected')).toBeVisible();
@@ -916,7 +920,7 @@ export const SalesOrderCrudBulkDelete: StoryObj<CrudArgs> = {
     if (args.deleteOutcome !== 'error' && Number(args.saveDelayMs) > 0) {
       await expect(mountedStore()?.snapshot().some((o) => o.number === BULK[0])).toBe(true);
     }
-    await expect(canvas.getByRole('heading', { level: 2, name: /\(197\)/, hidden: true })).toBeInTheDocument();
+    await expect(listSize(canvasElement)).toBe(197);
     await waitFor(() => expect(canvas.getByRole('checkbox', { name: 'Select all results' })).toHaveFocus(), { timeout: 3000 });
     await expect(body.queryByRole('dialog')).toBeNull();
     if (args.deleteOutcome === 'error') {
@@ -930,7 +934,7 @@ export const SalesOrderCrudBulkDelete: StoryObj<CrudArgs> = {
     await waitFor(() => expect(done).toBeVisible());
     await expect(mountedStore()?.snapshot()).toHaveLength(197);
     await expect(args.onDeleted).toHaveBeenCalledTimes(3);
-    await expect(canvas.getByText('No items selected')).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: 'Delete selected' })).toBeNull();
     await expect(canvas.getByRole('checkbox', { name: 'Select all results' })).toHaveFocus();
   },
 };
@@ -1009,7 +1013,7 @@ export const SalesOrderDeleteConfirmList: StoryObj<CrudArgs> = {
   },
 };
 
-/** The selection bar with "Delete selected" disabled (nothing selected). */
+/** Nothing selected: no selection bar, so no "Delete selected". */
 export const SalesOrderBulkDeleteIdle: StoryObj<CrudArgs> = {
   tags: ['visual'],
   argTypes: CRUD_ARGTYPES,
@@ -1017,7 +1021,8 @@ export const SalesOrderBulkDeleteIdle: StoryObj<CrudArgs> = {
   render: crudRender,
   play: async ({ canvasElement }) => {
     const { canvas } = await startList(canvasElement, 5);
-    await expect(canvas.getByRole('button', { name: 'Delete selected' })).toHaveAttribute('aria-disabled', 'true');
+    await expect(canvas.getByRole('checkbox', { name: 'Select all results' })).not.toBeChecked();
+    await expect(canvas.queryByRole('button', { name: 'Delete selected' })).toBeNull();
   },
 };
 
@@ -1223,9 +1228,9 @@ export const CustomerListToRecord: StoryObj<CustomerListArgs> = {
   render: customerListRender,
   play: async ({ canvasElement, args }) => {
     const { canvas, win } = await startCustomers(canvasElement);
-    await expect(canvas.getByRole('heading', { level: 2, name: /Customers/ })).toHaveTextContent('(200)');
-    await userEvent.click(canvas.getByRole('radio', { name: 'On hold' }));
-    await expect(canvas.getByRole('heading', { level: 2, name: /Customers/ })).toHaveTextContent(/of 200/);
+    await expect(listSize(canvasElement)).toBe(200);
+    await pickFilter(canvas, 'On hold');
+    await expect(canvas.getByText(/^\d+ of 200$/)).toBeVisible();
     const link = canvas.getAllByRole('link')[0] as HTMLElement;
     const code = link.textContent ?? '';
     await expect(link.getAttribute('href')).toContain('module=customers');
@@ -1246,13 +1251,13 @@ export const CustomerListToRecord: StoryObj<CustomerListArgs> = {
     await expect(within(document.body).queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(canvas.getAllByRole('row').length).toBeGreaterThan(2), { timeout: 5000 });
     await expect(new URLSearchParams(win.location.search).get(CUSTOMER_LIST_PARAMS.filter)).toBe('on-hold');
-    await expect(canvas.getByRole('radio', { name: 'On hold' })).toBeChecked();
+    await expect(filterPill(canvas, 'On hold')).toBeChecked();
     await waitFor(() => expect(canvas.getByRole('link', { name: code })).toHaveFocus());
 
-    await userEvent.click(canvas.getByRole('radio', { name: 'All' }));
+    await pickFilter(canvas, 'All');
     await userEvent.type(canvas.getByRole('searchbox', { name: 'Search' }), 'munchen{Enter}');
     await waitFor(() => expect(new URLSearchParams(win.location.search).get(CUSTOMER_LIST_PARAMS.search)).toBe('munchen'));
-    await waitFor(() => expect(canvas.getByRole('heading', { level: 2, name: /Customers/ })).toHaveTextContent(/of 200/));
+    await waitFor(() => expect(canvas.getByText(/^\d+ of 200$/)).toBeVisible());
   },
 };
 
@@ -1347,7 +1352,7 @@ export const CustomerList: StoryObj<CustomerListArgs> = {
   args: CUSTOMER_VISUAL_ARGS,
   render: customerListRender,
   play: async ({ canvasElement }) => {
-    const { canvas } = await startCustomers(canvasElement, 5);
-    await expect(canvas.getByRole('heading', { level: 2, name: /Customers/ })).toHaveTextContent('(200)');
+    await startCustomers(canvasElement, 5);
+    await expect(listSize(canvasElement)).toBe(200);
   },
 };

@@ -280,6 +280,21 @@ describe('Dialog', () => {
     expect(screen.getByRole('button', { name: 'Esci' })).toBeInTheDocument();
   });
 
+  it('a close button with a className or a style of its own is not moved to the margin of the header', async () => {
+    render(
+      <Dialog defaultOpen>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Modifica fornitore</DialogTitle>
+          <DialogClose aria-label="Plain" />
+          <DialogClose aria-label="Class" className="ms-auto" />
+          <DialogClose aria-label="Style" style={{ marginInlineEnd: 4 }} />
+        </DialogContent>
+      </Dialog>,
+    );
+    expect(await screen.findByRole('button', { name: 'Plain' })).toHaveAttribute('data-rop-close');
+    for (const name of ['Class', 'Style']) expect(screen.getByRole('button', { name })).not.toHaveAttribute('data-rop-close');
+  });
+
   it('removes the scroll lock and the aria-hidden on siblings when unmounted while open', () => {
     const { unmount } = render(
       <>

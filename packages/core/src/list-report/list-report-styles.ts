@@ -4,54 +4,87 @@
 // A flex column that takes the height of its parent: the full height is the parent's when it has one,
 // the content height when it does not (the page then scrolls and the layout never collapses to zero).
 // The zero minimum height lets the table container shrink and scroll instead of pushing the page.
-export const rootClass = 'flex h-full min-h-0 min-w-0 max-w-full flex-col gap-3 font-rop-sans text-rop-body text-rop-text';
+export const rootClass = 'flex h-full min-h-0 min-w-0 max-w-full flex-col font-rop-sans text-rop-body text-rop-text';
 
-// Title above, actions below on a narrow screen; side by side from 640px.
-export const headerClass = 'flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4';
+// The rows above the table: the title (or the path), then one row of commands. Its width, not the screen's, decides:
+// from 40rem (640px) the commands are on one row, from 48rem (768px) the pills take the place of the button that opens
+// them. The one place of those two rules is the variants here and those of `ListReportFilterBar`; the script reads the
+// results (`flex-direction` of the row of commands, `display` of that button).
+export const topClass = '@container/list-report mb-3 flex min-w-0 shrink-0 flex-col';
 
+export const headerClass = 'relative min-w-0 not-last:mb-3 @min-[40rem]/list-report:not-last:mb-4';
 export const titleClass = 'min-w-0 [overflow-wrap:anywhere]';
+// With a path the title is its last node: the heading is there for screen readers only.
+export const titleInPathClass = 'sr-only';
+// That node is as large as a title, and the path before it sits on its baseline.
+export const breadcrumbsClass =
+  'min-w-0 [&_ol]:items-baseline [&_li]:items-baseline [&_[aria-current=page]]:font-semibold [&_[aria-current=page]]:text-rop-title-sm ' +
+  '@min-[40rem]/list-report:[&_[aria-current=page]]:text-rop-title-md';
 
-// Invisible (not removed) while there is no count to show: the header keeps the same box.
-// A small pill (token background, border and radius). The background transition reads the motion token
-// and is switched off by `motion-reduce` (prefers-reduced-motion).
-export const countClass =
-  'inline-block whitespace-nowrap rounded-rop-sm border border-rop-border bg-rop-surface-subtle px-1.5 font-normal text-rop-text-muted transition-[background-color,border-color] duration-[var(--motion-rop-feedback-duration)] ease-[var(--motion-rop-feedback-easing)] motion-reduce:transition-none';
-// A custom `labels.count` can be any length ("3.334 di 10.000 fatture visualizzate"): it wraps inside the pill
-// instead of widening the page. Only the default text (a short number between parentheses) never wraps.
-export const countWrapClass = 'whitespace-normal';
-// While the value just changed: a stronger tone, which the transition above eases in and out. With
-// reduced motion the pill keeps its resting tone (the new value simply appears).
-// (primary-subtle keeps the muted text above 4.5:1 while the flash lasts.)
-export const countFlashClass = 'bg-rop-primary-subtle border-rop-primary-muted motion-reduce:bg-rop-surface-subtle motion-reduce:border-rop-border';
-export const countHiddenClass = 'invisible';
+// One row: what the user looks for at the start and the actions at the end. The start keeps its natural width
+// and is the first to yield, its own content wrapping. On a phone: one row each, as wide as the report.
+export const commandsClass =
+  'flex min-w-0 flex-col gap-2 @min-[40rem]/list-report:flex-row @min-[40rem]/list-report:items-start @min-[40rem]/list-report:gap-4';
+export const startClass = 'max-w-full @max-[40rem]/list-report:min-w-0 @min-[40rem]/list-report:shrink-[999]';
+// Free actions: they wrap when there is no room for them on one line.
+export const actionsClass =
+  'flex min-w-0 flex-wrap items-center gap-2 pointer-coarse:[&>:is(button,a)]:min-h-11 @max-[40rem]/list-report:[&>:is(button,a)]:grow ' +
+  '@min-[40rem]/list-report:ms-auto @min-[40rem]/list-report:justify-end';
+// Actions given as data: the room left by the start, whatever is in the menu (a width that followed the buttons would
+// never see the room come back), with a floor for a primary action and the button of the menu. Between the two widths the
+// search yields to them first, down to its own floor.
+export const actionItemsClass =
+  'min-w-0 @min-[40rem]/list-report:min-w-28 @min-[40rem]/list-report:grow @min-[40rem]/list-report:basis-64 @min-[48rem]/list-report:min-w-56 @min-[48rem]/list-report:basis-0';
+// On a phone, the buttons of the row are as wide as each other.
+export const actionBarClass = '@max-[40rem]/list-report:[&>*]:grow @max-[40rem]/list-report:[&>*]:basis-0 @min-[40rem]/list-report:justify-end';
 
-export const actionsClass = 'flex min-w-0 flex-wrap items-center gap-2';
-
+// The bar of the search and of the pills: its own row on a phone.
 export const filterBarClass = 'shrink-0';
+
+// Under the table, small and muted: how many rows the search and the pills leave. It starts where the first column does:
+// the text of a cell, or the checkbox. The line closes the table, over the border of the last row as in the selection bar: a
+// row cut by the scroller would read as one with the count.
+export const countClass =
+  'relative -mt-px shrink-0 border-t border-rop-border pt-2 whitespace-nowrap ps-3 text-rop-caption text-rop-text-muted [overflow-wrap:anywhere] transition-colors duration-[var(--motion-rop-feedback-duration)] ' +
+  'ease-[var(--motion-rop-feedback-easing)] motion-reduce:transition-none';
+export const countSelectableClass = 'ps-3.75';
+// With no rows the message has its own line under it.
+export const countNoRowsClass = 'border-transparent';
+// A custom `labels.count` can be any length: it wraps. The default (two numbers) never does.
+export const countWrapClass = 'whitespace-normal';
+// While the value just changed: a stronger tone, which the transition above eases in and out. With reduced motion the
+// text keeps its resting tone (the new value simply appears).
+export const countFlashClass = 'text-rop-text motion-reduce:text-rop-text-muted';
+// Invisible (not removed) while there is nothing true to say: the table keeps the same box.
+export const countHiddenClass = 'invisible';
 
 // The one scroller: it takes what is left of the column (and, without a bounded parent, the height of
 // its rows).
 export const tableClass = 'min-h-0 flex-1';
 
-// Selection bar (only with `selection.enabled`): always mounted, below the bar of pills and search, above the table.
-// Its height never depends on the selection: the count is one truncated line whose basis is zero (its
-// length never moves the actions), the "clear" button keeps its box while hidden and the bulk actions are
-// always rendered. Wide: count, actions, "clear" on one line. Narrow (below 640px) with `bulkActions`: the
-// count on its own line, then the actions and "clear" at the end — two lines at 0 and at n alike. Narrow
-// without `bulkActions` (`data-rop-bulk-actions="false"`, decided at render): count and "clear" on one
-// line while there is room, the count yields down to a minimum of 8ch (about "3 selecte", the digits plus
-// the start of the word: enough to read the number even when truncated; `max-sm:` so that from 640px the
-// minimum is 0 as before #509); below that the bar wraps to two lines (count, then "clear" at the end). The wrap depends only on the width, the text size and the label
-// of "clear" (hidden, it keeps its box), never on the selection. DOM order = visual order.
+// Selection bar: there only with a selection, below the table, which gives it its room (nothing above moves). Before the
+// table in the DOM (and in the Tab order: after it, the actions would be one Tab per row away), shown after it. When it
+// is the page that scrolls it sticks to the bottom of the screen, above the safe area.
+// The foot of the table, as its header is the head: as wide, on the same surface, with no gap and one line between them
+// (over the border of the last row). One row at every width: the button that clears, as wide as the column of the
+// checkboxes; the count, from where the text of the first column starts; the actions at the end. The
+// corners are painted, not cut: stuck to the screen, no row shows through them.
 export const selectionBarClass =
-  'group flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-rop-md border border-rop-border bg-rop-surface-subtle ' +
-  'px-3 py-1 sm:flex-nowrap';
-export const selectionCountClass =
-  'min-w-0 basis-full text-rop-text max-sm:group-data-[rop-bulk-actions=false]:min-w-[8ch] group-data-[rop-bulk-actions=false]:flex-1 ' +
-  'group-data-[rop-bulk-actions=false]:basis-0 sm:flex-1 sm:basis-0';
-export const selectionActionsClass = 'flex min-w-0 flex-wrap items-center gap-2';
-// The bulk actions of a frame that gets them from the Pro alone (the frame's internal `bulkActionsWideOnly`):
-// not displayed below 640px (the same breakpoint as the rest of the bar), so the bar is the one-line bar
-// without `bulkActions` there; from 640px the slot is laid out as above.
-export const selectionActionsWideOnlyClass = 'max-sm:hidden';
-export const selectionClearClass = 'ms-auto shrink-0 whitespace-nowrap';
+  'sticky bottom-[env(safe-area-inset-bottom)] z-rop-sticky order-last -mt-px flex shrink-0 items-center gap-2 overflow-clip border-t border-rop-border bg-rop-surface-subtle py-2 pe-2 ' +
+  'after:pointer-events-none after:absolute after:inset-0 after:rounded-b-rop-md after:[box-shadow:0_0_0_var(--radius-rop-md)_var(--color-rop-surface)]';
+// As wide as the column of the checkboxes (see `frameClass` of the table).
+export const selectionClearSlotClass = 'flex w-11 shrink-0 justify-center';
+export const selectionClearClass = 'text-rop-text pointer-coarse:size-11 [&_svg]:size-(--icon-rop-md)';
+// The count yields before the actions do, down to its first words: the number stays readable. Moved up like the labels
+// of the buttons next to it (see `OpticalLabel`).
+export const selectionCountClass = 'relative -top-px min-w-[10ch] shrink-[999] ps-1 font-semibold text-rop-text';
+// Next to free actions it takes what they leave, and takes nothing from them: a fraction of a pixel less and they would wrap.
+export const selectionCountFillClass = 'grow basis-0';
+// Free actions: they wrap when there is no room for them on one line. The one the Pro adds ("Select all N results") is
+// not displayed below 640px, where it would cost a line: the checkbox of the header does the same. Here and not in the
+// Pro, whose styles never win over the ones of a core button.
+export const selectionActionsClass =
+  'ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2 pointer-coarse:[&>:is(button,a)]:min-h-11 max-sm:[&>[data-rop-select-all-results]]:hidden';
+// Bulk actions given as data: the room the count leaves, at least that of the button of the menu.
+export const selectionItemsClass = 'min-w-28 flex-1 basis-0';
+export const selectionItemsBarClass = 'justify-end';

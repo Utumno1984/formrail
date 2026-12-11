@@ -30,6 +30,7 @@ import { cn } from '../utils/cn';
 import { internalIcons } from './icons';
 import { useBeganBeforeOpening } from './outside-interaction';
 import { FOCUS_RING_INSET, FOCUS_RING_INSET_CLEAR } from './focus-ring';
+import { trackVisualViewport } from './visual-viewport';
 
 interface ModalContextValue {
   /** Where the content publishes its `returnFocusRef`, read by `useReturnFocus` at close time. */
@@ -106,12 +107,19 @@ const PanelPartsContext = /* @__PURE__ */ createContext<PanelPartsValue | null>(
 
 // Under a coarse pointer (a phone, a tablet) the default close button of a Sheet is 44 x 44 px, the touch target of
 // WCAG 2.5.5 and of the platforms' guidelines; with a precise pointer it keeps the `icon-xs` size (24 x 24).
-const TOUCH_CLOSE = 'pointer-coarse:size-11';
+const TOUCH_CLOSE = 'pointer-coarse:size-11 pointer-coarse:[&_svg]:size-5';
+// The close button of every panel is in the colour of the text: it is not one of the actions.
+const CLOSE_COLOUR = 'text-rop-text';
 // The panel's own close button sits where a `SheetClose` at the end of the header would: at the top end corner.
 // After the children in the DOM, so it is the last Tab stop and never takes the opening focus from a field.
-const DEFAULT_CLOSE_PLACE = 'absolute top-4 end-6 pointer-coarse:top-2 pointer-coarse:end-2';
-// Room the header keeps at its end for that button (24 px from the edge + 24 px + a 12 px gap; 8 + 44 + 12 under a
-// coarse pointer: 64 px in both cases).
+const DEFAULT_CLOSE_PLACE = 'absolute top-4 end-4 pointer-coarse:top-2 pointer-coarse:end-2';
+// Last in a header, the button goes into its padding by the room around its glyph: what ends at the margin is the glyph,
+// as the texts and the buttons of the panel do, not the target. Only there: a button the consumer places (in an element
+// of its own, with a `className` or a `style`) stays where it is put.
+const CLOSE_IN_HEADER = '[&>[data-rop-close]:last-child]:-me-2';
+const TOUCH_CLOSE_IN_HEADER = 'pointer-coarse:[&>[data-rop-close]:last-child]:-me-4';
+// Room the header keeps at its end for that button (16 px from the edge + 24 px, or 8 + 44 under a coarse pointer, and
+// at least a 12 px gap).
 const DEFAULT_CLOSE_HEADER_ROOM = 'pe-16';
 // With no header, the panel keeps that room above its first part instead: an element of its own (first in the
 // panel), not a padding of the panel, which a `p-*` / `py-*` in the consumer's `className` would take away.
@@ -297,23 +305,6 @@ function MountedReporter({ report }: { report: (mounted: boolean) => void }) {
     return () => report(false);
   }, [report]);
   return null;
-}
-
-/** Keeps `--rop-vv-top` / `--rop-vv-h` on the node in sync with `window.visualViewport`. */
-function trackVisualViewport(node: HTMLElement): () => void {
-  const vv = window.visualViewport;
-  if (!vv) return () => undefined;
-  const update = () => {
-    node.style.setProperty('--rop-vv-top', `${vv.offsetTop}px`);
-    node.style.setProperty('--rop-vv-h', `${vv.height}px`);
-  };
-  update();
-  vv.addEventListener('resize', update);
-  vv.addEventListener('scroll', update);
-  return () => {
-    vv.removeEventListener('resize', update);
-    vv.removeEventListener('scroll', update);
-  };
 }
 
 function hasAccessibleName(node: HTMLElement): boolean {
@@ -726,7 +717,7 @@ function OwnCloseButton({ label, part }: { label: string | undefined; part: stri
       {...(own ? { 'aria-label': label } : naming)}
       id={closeId}
       ref={setRef}
-      className={cn(ghostIconXsButtonClass(), TOUCH_CLOSE, DEFAULT_CLOSE_PLACE)}
+      className={cn(ghostIconXsButtonClass(), CLOSE_COLOUR, TOUCH_CLOSE, DEFAULT_CLOSE_PLACE)}
       data-rop-default-close=""
     >
       {cloneElement(internalIcons.close, {
@@ -755,6 +746,8 @@ export const ModalHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, HTMLAttrib
       ref={ref}
       className={cn(
         'flex shrink-0 items-start justify-between gap-3 border-b border-rop-border px-6 py-4',
+        CLOSE_IN_HEADER,
+        parts?.touchTargets && TOUCH_CLOSE_IN_HEADER,
         parts?.defaultCloseShown && DEFAULT_CLOSE_HEADER_ROOM,
         className,
       )}
@@ -842,7 +835,7 @@ export const ModalBody = /* @__PURE__ */ forwardRef<HTMLDivElement, HTMLAttribut
       tabIndex={tabIndex ?? (scrollable ? 0 : undefined)}
       className={cn(
         // Clear of the edge: the body reaches the edges of the panel, which clips what it holds.
-        'min-h-0 min-w-0 flex-1 overflow-auto px-6 py-4 text-rop-body ' + FOCUS_RING_INSET + ' ' + FOCUS_RING_INSET_CLEAR,
+        'min-h-0 min-w-0 flex-1 overflow-auto supports-[overscroll-behavior:contain]:overscroll-contain px-6 py-4 text-rop-body ' + FOCUS_RING_INSET + ' ' + FOCUS_RING_INSET_CLEAR,
         className,
       )}
     />
@@ -936,7 +929,15 @@ function DefaultClose({
   const { naming, closeId, setRef } = useCloseNaming(ownName, rest.id, forwardedRef);
   return (
     <RadixDialog.Close asChild>
-      <Button {...({ ...naming, ...rest } as { 'aria-label': string })} id={closeId} ref={setRef} variant="ghost" size="icon-xs" className={cn(touchTargets && TOUCH_CLOSE, className)}>
+      <Button
+        {...({ ...naming, ...rest } as { 'aria-label': string })}
+        id={closeId}
+        ref={setRef}
+        variant="ghost"
+        size="icon-xs"
+        data-rop-close={className === undefined && rest.style === undefined ? '' : undefined}
+        className={cn(CLOSE_COLOUR, touchTargets && TOUCH_CLOSE, className)}
+      >
         {internalIcons.close}
       </Button>
     </RadixDialog.Close>

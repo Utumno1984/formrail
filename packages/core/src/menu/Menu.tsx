@@ -1,4 +1,5 @@
 import {
+  cloneElement,
   createContext,
   forwardRef,
   useCallback,
@@ -15,19 +16,24 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type SVGProps,
 } from 'react';
 import { flushSync } from 'react-dom';
 import * as RadixMenu from '@radix-ui/react-dropdown-menu';
 import { controlText, designWarn, DisabledReasonReported } from '../internal/design-warn';
+import { iconClass } from '../icon/Icon';
 import { joinIds, presentReason } from '../internal/disabled-reason';
 import { adjacentTabbable } from '../internal/focus';
-import { FOCUS_RING_ITEM } from '../internal/focus-ring';
+import { FOCUS_RING_CONTENT, FOCUS_RING_ITEM } from '../internal/focus-ring';
+import { internalIcons, trashIcon } from '../internal/icons';
 import { itemFocusProps } from '../internal/item-focus';
+import { MODAL_BACKDROP } from '../internal/modal';
 import { handleNavigationClick, hasNavigableHref } from '../internal/navigation';
 import { useTouchOutsideSwallow } from '../internal/outside-interaction';
+import { trackVisualViewport } from '../internal/visual-viewport';
 import { composeRefs } from '../utils/compose-refs';
 import { overlayLayer } from '../overlay/layers';
-import { useReturnFocus } from '../overlay/use-return-focus';
+import { setFocusHeir, useReturnFocus } from '../overlay/use-return-focus';
 import { cn } from '../utils/cn';
 
 type OpenedBy = 'pointer' | 'first' | 'last';
@@ -41,7 +47,11 @@ interface MenuContextValue {
   mounted: { current: boolean };
   /** Set by Tab when there is nowhere to go: the focus leaves the page, it is not given back to the trigger. */
   skipReturn: { current: boolean };
+  /** The page behind is inert: `modal`, and always behind a panel. */
   modal: boolean;
+  /** The open menu is a panel (`presentation` of `MenuContent`). */
+  panel: boolean;
+  setPanel: (panel: boolean) => void;
 }
 
 const MenuContext = /* @__PURE__ */ createContext<MenuContextValue | null>(null);
@@ -68,7 +78,7 @@ export interface MenuProps {
   /**
    * Modal: the page behind is inert while the menu is open, and an outside click or
    * tap only closes it (it never reaches what is underneath). With `false` the page stays
-   * interactive.
+   * interactive. A panel (`presentation` of `MenuContent`) is always modal.
    */
   modal?: boolean;
   /** Reading direction. Default: inherited. */
@@ -84,19 +94,20 @@ export interface MenuProps {
  * - If the trigger is unmounted while the menu is open the menu closes and the focus is left alone.
  * - Do not give the trigger an `id` (or an `asChild` child with one): the menu takes its name from
  *   the trigger through the id Radix generates for it.
- * - Opening a `Dialog` from an item: pass the trigger's ref as the dialog's `returnFocusRef`, so the
- *   focus comes back to the trigger when the dialog closes.
  * - Tab closes the menu and moves the focus to the next tabbable element after the trigger (inside
  *   the enclosing modal `Dialog`/`Sheet` when there is one, wrapping around); positive `tabindex`
  *   ordering is not honoured. With nothing tabbable beyond the trigger on a page, the focus leaves
  *   the page (it ends on `body`) and is not returned to the trigger.
  * - `MenuContent` `loop` (default `true`) wraps the arrow keys from the last item to the first and
  *   back; `loop={false}` stops at the ends. Typeahead and Home / End are Radix's and unaffected.
+ * - No submenus, in either `presentation` of `MenuContent`.
  */
-export function Menu({ children, open: openProp, defaultOpen = false, onOpenChange, modal = true, dir }: MenuProps) {
+export function Menu({ children, open: openProp, defaultOpen = false, onOpenChange, modal: modalProp = true, dir }: MenuProps) {
   const controlled = openProp !== undefined;
   const [inner, setInner] = useState(defaultOpen);
   const open = controlled ? openProp : inner;
+  const [panel, setPanel] = useState(false);
+  const modal = modalProp || panel;
   const triggerRef = useRef<HTMLElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const openedBy = useRef<OpenedBy>('first');
@@ -147,8 +158,8 @@ export function Menu({ children, open: openProp, defaultOpen = false, onOpenChan
   });
 
   const value = useMemo(
-    () => ({ open, setOpen, triggerRef, contentRef, openedBy, mounted, skipReturn, modal }),
-    [open, setOpen, modal],
+    () => ({ open, setOpen, triggerRef, contentRef, openedBy, mounted, skipReturn, modal, panel, setPanel }),
+    [open, setOpen, modal, panel],
   );
   return (
     <MenuContext.Provider value={value}>
@@ -230,7 +241,31 @@ type RadixMenuContentProps = ComponentPropsWithoutRef<typeof RadixMenu.Content>;
 // The Radix props below are redeclared (same types) only to document them: Radix's own declarations
 // carry no description, or one this component does not honour (`onCloseAutoFocus`: the focus return
 // is `useReturnFocus`'s), and the props table shows the TSDoc of the declaration (ticket #401).
-export interface MenuContentProps extends Omit<RadixMenuContentProps, 'asChild' | 'forceMount'> {
+export type MenuPresentation = 'menu' | 'auto' | 'sheet';
+
+export interface MenuContentLabels {
+  /** Name of the button that closes the panel. Default `Close`. */
+  close: string;
+}
+
+/** @internal Not public API: exported only for the test of the documented defaults (label-defaults.test.tsx). */
+export const DEFAULT_LABELS: MenuContentLabels = { close: 'Close' };
+
+export interface MenuContentProps extends Omit<RadixMenuContentProps, 'asChild' | 'forceMount' | 'title'> {
+  /**
+   * What the menu looks like. `menu`: anchored to its trigger. `sheet`: a panel at the bottom of the screen, as wide
+   * as it, with a `title` and a button that closes it. `auto`: the panel on a screen narrower than 768px, the anchored
+   * menu otherwise; for a menu that can be long, on a phone. Decided when the menu opens.
+   *
+   * The items, their `onSelect` and the keyboard are the same. The panel is modal whatever `modal` says; the props
+   * about the position have no effect on it, nor do the sizes and the spacing of `className`.
+   * @default 'menu'
+   */
+  presentation?: MenuPresentation;
+  /** Title of the panel: give it with a `presentation` other than `menu`. Without it, the name of the trigger. */
+  title?: string;
+  /** Texts of the panel, for localization. */
+  labels?: Partial<MenuContentLabels>;
   /**
    * Arrow-key navigation wraps from the last item to the first and back. With
    * `false` it stops at the first / last item. (Radix itself does not wrap, `false`; this
@@ -294,7 +329,7 @@ export interface MenuContentProps extends Omit<RadixMenuContentProps, 'asChild' 
   onEscapeKeyDown?: RadixMenuContentProps['onEscapeKeyDown'];
   /**
    * Called on a pointer press outside the menu, before it closes. Call `event.preventDefault()` to
-   * keep it open. Except for a touch tap outside a modal menu (the default): that one closes the menu
+   * keep it open. Except for a touch tap outside a modal menu (the default) that is not a panel: that one closes the menu
    * at the press whatever the handler does, so the tap cannot reach the page underneath.
    */
   onPointerDownOutside?: RadixMenuContentProps['onPointerDownOutside'];
@@ -346,7 +381,7 @@ function OpenFocus() {
       const panel = contentRef.current;
       if (cancelled || !panel) return;
       // An item unavailable with a reason is reachable (it explains itself) but never the first choice.
-      const reachable = [...panel.querySelectorAll<HTMLElement>('[role="menuitem"]:not([data-disabled])')];
+      const reachable = [...panel.querySelectorAll<HTMLElement>(`[role="menuitem"]:not([data-disabled]):not([${CLOSE_ITEM}])`)];
       const enabled = reachable.filter((item) => item.getAttribute('aria-disabled') !== 'true');
       const items = enabled.length > 0 ? enabled : reachable;
       (openedBy.current === 'last' ? items[items.length - 1] : items[0])?.focus();
@@ -358,15 +393,93 @@ function OpenFocus() {
   return null;
 }
 
-/** Modal menu, touch: a tap outside closes it and does not reach the page (see `useTouchOutsideSwallow`). */
+/**
+ * Modal menu, touch: a tap outside closes it and does not reach the page (see `useTouchOutsideSwallow`). A panel needs
+ * none of it: the backdrop takes the tap.
+ */
 function TouchOutsideGuard() {
-  const { contentRef, triggerRef, setOpen, modal } = useMenuContext('MenuContent');
+  const { contentRef, triggerRef, setOpen, modal, panel } = useMenuContext('MenuContent');
   const close = useCallback(() => setOpen(false), [setOpen]);
-  useTouchOutsideSwallow({ enabled: modal, contentRef, anchorRef: triggerRef, close });
+  useTouchOutsideSwallow({ enabled: modal && !panel, contentRef, anchorRef: triggerRef, close });
   return null;
 }
 
-/** The menu panel, in a portal on the `popover` level. Scrolls inside when the room runs out. */
+// The panel of `presentation="sheet"`: the same Radix menu, drawn at the bottom of the screen. Radix positions its content
+// through a wrapper with inline styles: the important declarations below win over them. Lifted by the on-screen keyboard
+// and as tall as its content up to 85% of what is visible (`trackVisualViewport`).
+const PANEL_ROOT =
+  '[--rop-vv-top:0px] [--rop-vv-h:100dvh] [&>[data-radix-popper-content-wrapper]]:transform-none! ' +
+  '[&>[data-radix-popper-content-wrapper]]:inset-x-0! [&>[data-radix-popper-content-wrapper]]:top-auto! ' +
+  '[&>[data-radix-popper-content-wrapper]]:bottom-[calc(100dvh-var(--rop-vv-top)-var(--rop-vv-h))]! [&>[data-radix-popper-content-wrapper]]:min-w-0!';
+// After the consumer's `className`, whose sizes are the anchored menu's. No exit animation: the focus goes back to the
+// trigger as soon as the menu is closed (see `useReturnFocus`).
+const PANEL =
+  'flex w-auto min-w-0 max-w-none flex-col h-auto min-h-0 max-h-[calc(var(--rop-vv-h)*0.85)] overflow-hidden rounded-b-none rounded-t-rop-lg ' +
+  'border-0 p-0 pb-[env(safe-area-inset-bottom)] [box-shadow:0_-10px_30px_rgb(0_0_0/0.25)] ' +
+  '[--rop-modal-from-translate:0_100%] motion-safe:animate-rop-modal-in';
+// The end keeps the room of the button that closes the panel.
+const PANEL_HEADER = 'flex shrink-0 items-center border-b border-rop-border-subtle py-4 ps-4 pe-14';
+const PANEL_TITLE = 'min-w-0 text-rop-title-md font-[600] [overflow-wrap:anywhere]';
+// Under a finger a row is 48px tall (36px and the padding of the item).
+const PANEL_BODY =
+  'min-h-0 overflow-y-auto overflow-x-hidden supports-[overscroll-behavior:contain]:overscroll-contain p-1 [&_[role=menuitem]]:max-w-none pointer-coarse:[&_[role=menuitem]]:min-h-9';
+// Its glyph ends where the icons of the items do. An icon alone, not a row of the list: the fill is the pointer's, and from
+// the keyboard it has the line of the icon buttons (the close button of a Dialog or a Sheet).
+const PANEL_CLOSE = /* @__PURE__ */ (() =>
+  'absolute top-2 end-0.5 flex size-11 cursor-pointer items-center justify-center rounded-rop-md ' +
+  '[&:is([data-rop-pointer]_*)]:data-[highlighted]:not-active:bg-rop-surface-subtle active:bg-rop-surface-pressed ' +
+  FOCUS_RING_CONTENT +
+  ' [&:is([data-rop-pointer]_*)]:focus-visible:[outline-style:none]')();
+/** On the item that closes the panel: never the one that receives the focus on opening. */
+const CLOSE_ITEM = 'data-rop-menu-close';
+
+const isNarrow = () =>
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function' && !window.matchMedia('(min-width: 768px)').matches;
+
+interface PanelPartsProps {
+  title: string | undefined;
+  titleId: string;
+  closeLabel: string;
+  children?: ReactNode;
+}
+
+/** The title, the items and, last for the keyboard, the item that closes the panel (no text: typeahead skips it). */
+function PanelParts({ title, titleId, closeLabel, children }: PanelPartsProps) {
+  const { openedBy, triggerRef } = useMenuContext('MenuContent');
+  const [triggerName] = useState(() => triggerRef.current?.getAttribute('aria-label') ?? triggerRef.current?.textContent);
+  const header = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => trackVisualViewport(header.current!.closest<HTMLElement>('[data-rop-menu-panel]')!), []);
+  // The press on the trigger opens the panel, which can come up under it: its release must not choose an item, nor close.
+  useEffect(() => {
+    if (openedBy.current !== 'pointer') return undefined;
+    const press = new AbortController();
+    const over = () => press.abort();
+    const options = { capture: true, signal: press.signal };
+    document.addEventListener('click', (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      over();
+    }, options);
+    document.addEventListener('pointerdown', over, options);
+    document.addEventListener('keydown', over, options);
+    return over;
+  }, [openedBy]);
+  return (
+    <>
+      <div ref={header} className={PANEL_HEADER}>
+        <span id={titleId} className={PANEL_TITLE}>
+          {title ?? triggerName}
+        </span>
+      </div>
+      <div className={PANEL_BODY}>{children}</div>
+      <RadixMenu.Item aria-label={closeLabel} {...{ [CLOSE_ITEM]: '' }} className={PANEL_CLOSE}>
+        {cloneElement(internalIcons.close, { className: iconClass('md'), 'aria-hidden': true, focusable: 'false' })}
+      </RadixMenu.Item>
+    </>
+  );
+}
+
+/** The menu, in a portal on the `popover` level. Scrolls inside when the room runs out. */
 export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMenu.Content>, MenuContentProps>(
   function MenuContent(props, ref) {
     const {
@@ -379,54 +492,116 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
       onCloseAutoFocus,
       onKeyDownCapture,
       onPointerMoveCapture,
+      onInteractOutside,
+      presentation = 'menu',
+      title: titleProp,
+      labels,
       children,
       ...rest
     } = props;
-    const { contentRef, openedBy, triggerRef, setOpen, skipReturn } = useMenuContext('MenuContent');
-    const composed = useMemo(() => composeRefs(ref, contentRef), [ref, contentRef]);
+    const { contentRef, open, openedBy, panel, setPanel, triggerRef, setOpen, skipReturn } = useMenuContext('MenuContent');
+    const composed = useMemo(
+      () =>
+        composeRefs(ref, contentRef, (node: HTMLDivElement | null) => {
+          // A dialog opened from an item: the item is gone when it closes, and the focus goes to the trigger.
+          const trigger = triggerRef.current;
+          if (node) setFocusHeir(node, () => [triggerRef.current ?? trigger]);
+        }),
+      [ref, contentRef, triggerRef],
+    );
+    const title = titleProp?.trim() ? titleProp : undefined;
+    const titleId = useId();
+    const refused = useRef(false);
+    // At the opening, and not again if the screen turns: the menu would be mounted again and lose the focus. Radix mounts
+    // a portal in the commit after this effect, so the menu is mounted once.
+    useLayoutEffect(() => {
+      if (open) setPanel(presentation === 'sheet' || (presentation === 'auto' && isNarrow()));
+    }, [open, presentation, setPanel]);
+    const untitled = presentation !== 'menu' && title === undefined;
+    useEffect(() => {
+      if (process.env.NODE_ENV !== 'production' && untitled) {
+        console.warn('[formrail] <MenuContent>: a menu that can open as a panel needs a `title`. Without it the panel shows the name of the trigger.');
+      }
+    }, [untitled]);
+    const content = (
+      <RadixMenu.Content
+        {...rest}
+        {...(panel && { hideWhenDetached: false, 'data-presentation': 'sheet' })}
+        {...(panel && title !== undefined && { 'aria-labelledby': titleId })}
+        ref={composed}
+        side={side}
+        align={align}
+        sideOffset={sideOffset}
+        collisionPadding={collisionPadding}
+        loop={loop}
+        onPointerMoveCapture={(event) => {
+          onPointerMoveCapture?.(event);
+          itemFocusProps.onPointerMoveCapture(event);
+        }}
+        // Radix swallows Tab inside a menu; here it closes the menu and moves on in the page.
+        // Captured and stopped before Radix's handler and the focus trap, then the focus goes to
+        // the neighbour of the trigger once the panel (and its trap) are gone.
+        onKeyDownCapture={(event) => {
+          onKeyDownCapture?.(event);
+          itemFocusProps.onKeyDownCapture(event);
+          if (event.key !== 'Tab' || event.defaultPrevented) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const from = triggerRef.current;
+          const target = from ? adjacentTabbable(from, event.shiftKey, contentRef.current) : null;
+          // Nowhere to go (a trigger that is the last or first tabbable of the page): do not let
+          // `useReturnFocus` bounce the focus back to the trigger; it ends on `body`.
+          if (!target) skipReturn.current = true;
+          setOpen(false);
+          requestAnimationFrame(() => target?.focus());
+        }}
+        // A press outside a panel closes it on its click, on the backdrop, unless it was refused here. Radix would close on
+        // the press, and the click would reach the page.
+        onInteractOutside={(event) => {
+          onInteractOutside?.(event);
+          if (!panel) return;
+          refused.current = event.defaultPrevented;
+          event.preventDefault();
+        }}
+        // The return of the focus is `useReturnFocus`'s, not Radix's.
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event);
+          event.preventDefault();
+          openedBy.current = 'first';
+        }}
+        className={cn(CONTENT, overlayLayer.popover, className, panel && PANEL)}
+      >
+        <OpenFocus />
+        <TouchOutsideGuard />
+        {panel ? (
+          <PanelParts title={title} titleId={titleId} closeLabel={labels?.close ?? DEFAULT_LABELS.close}>
+            {children}
+          </PanelParts>
+        ) : (
+          children
+        )}
+      </RadixMenu.Content>
+    );
     return (
       <RadixMenu.Portal>
-        <RadixMenu.Content
-          {...rest}
-          ref={composed}
-          side={side}
-          align={align}
-          sideOffset={sideOffset}
-          collisionPadding={collisionPadding}
-          loop={loop}
-          onPointerMoveCapture={(event) => {
-            onPointerMoveCapture?.(event);
-            itemFocusProps.onPointerMoveCapture(event);
-          }}
-          // Radix swallows Tab inside a menu; here it closes the menu and moves on in the page.
-          // Captured and stopped before Radix's handler and the focus trap, then the focus goes to
-          // the neighbour of the trigger once the panel (and its trap) are gone.
-          onKeyDownCapture={(event) => {
-            onKeyDownCapture?.(event);
-            itemFocusProps.onKeyDownCapture(event);
-            if (event.key !== 'Tab' || event.defaultPrevented) return;
-            event.preventDefault();
-            event.stopPropagation();
-            const from = triggerRef.current;
-            const target = from ? adjacentTabbable(from, event.shiftKey, contentRef.current) : null;
-            // Nowhere to go (a trigger that is the last or first tabbable of the page): do not let
-            // `useReturnFocus` bounce the focus back to the trigger; it ends on `body`.
-            if (!target) skipReturn.current = true;
-            setOpen(false);
-            requestAnimationFrame(() => target?.focus());
-          }}
-          // The return of the focus is `useReturnFocus`'s, not Radix's.
-          onCloseAutoFocus={(event) => {
-            onCloseAutoFocus?.(event);
-            event.preventDefault();
-            openedBy.current = 'first';
-          }}
-          className={cn(CONTENT, overlayLayer.popover, className)}
-        >
-          <OpenFocus />
-          <TouchOutsideGuard />
-          {children}
-        </RadixMenu.Content>
+        {panel ? (
+          <div data-rop-menu-panel="" className={PANEL_ROOT}>
+            <div
+              aria-hidden="true"
+              data-state="open"
+              className={cn(MODAL_BACKDROP, 'pointer-events-auto', overlayLayer.popover)}
+              // The focus stays in the menu.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (!refused.current) setOpen(false);
+              }}
+            />
+            {content}
+          </div>
+        ) : (
+          content
+        )}
       </RadixMenu.Portal>
     );
   },
@@ -442,7 +617,7 @@ export interface MenuItemProps extends Omit<ComponentPropsWithoutRef<typeof Radi
    */
   onSelect?: (event: Event) => void;
   /**
-   * `danger`: a destructive action; marked with a bar besides the colour. Name the action in the text ("Delete…").
+   * `danger`: a destructive action; marked with a bin at its end besides the colour, unless the item has an icon of its own. Name the action in the text ("Delete…").
    * @default 'default'
    */
   tone?: MenuItemTone;
@@ -474,9 +649,11 @@ const ITEM = /* @__PURE__ */ (() =>
   'data-[highlighted]:bg-rop-surface-subtle not-data-[disabled]:not-aria-disabled:active:bg-rop-surface-pressed ' +
   'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 ' +
   FOCUS_RING_ITEM)();
+// On the focus fill the red is a step darker (4.5:1). One icon per item: no mark next to the item's own.
 const ITEM_DANGER =
-  // On the focus fill the red is a step darker (4.5:1). Forced colours take the colour of the bar, which would hide a side of the focus line.
-  'text-rop-error focus-visible:text-rop-error-hover before:absolute before:inset-y-1 before:start-0 before:w-0.5 before:rounded-full before:bg-rop-error forced-colors:before:hidden';
+  'text-rop-error focus-visible:text-rop-error-hover has-[svg:not([data-rop-menu-danger])]:[&_[data-rop-menu-danger]]:hidden';
+// The mark of a dangerous item, at its end so that the texts stay aligned.
+const DANGER_MARK = 'ms-auto box-content shrink-0 ps-3';
 // Unavailable with a reason. The content is dimmed like a disabled item, the reason under it is not (it is text the
 // user must read: the full muted colour, AA on the item's backgrounds). Forced colours: the content in the system's
 // "disabled" colour, since the opacity alone would not set it apart there.
@@ -488,12 +665,24 @@ const ITEM_UNAVAILABLE = 'group/rop-menu-item cursor-not-allowed flex-wrap max-w
 // label must stay readable, and it stays apart from an available item (dark or red text). The reason under it uses the
 // same token, so the action's name is never lighter than its explanation (the name leads, the smaller reason follows).
 // On the focus fill both are a step darker (4.5:1).
-// The danger bar is dimmed with the state.
 const ITEM_UNAVAILABLE_CONTENT =
-  'flex min-w-0 items-center text-rop-text-muted not-forced-colors:group-focus-visible/rop-menu-item:text-[color-mix(in_srgb,var(--color-rop-text-muted)_80%,var(--color-rop-text))] forced-colors:text-[GrayText]';
-const ITEM_UNAVAILABLE_DANGER = 'before:opacity-60';
+  'flex min-w-0 grow items-center text-rop-text-muted not-forced-colors:group-focus-visible/rop-menu-item:text-[color-mix(in_srgb,var(--color-rop-text-muted)_80%,var(--color-rop-text))] forced-colors:text-[GrayText]';
 const ITEM_REASON =
   'basis-full text-start text-rop-caption text-rop-text-muted not-forced-colors:group-focus-visible/rop-menu-item:text-[color-mix(in_srgb,var(--color-rop-text-muted)_80%,var(--color-rop-text))] [overflow-wrap:anywhere]';
+
+const dangerMark = /* @__PURE__ */ (() =>
+  cloneElement(trashIcon, { className: cn(iconClass('sm'), DANGER_MARK), 'aria-hidden': true, focusable: 'false', 'data-rop-menu-danger': '' } as SVGProps<SVGSVGElement>))();
+
+/** The content of an item, and the mark of a dangerous one. */
+const withMark = (tone: MenuItemTone, children: ReactNode) =>
+  tone === 'danger' ? (
+    <>
+      {children}
+      {dangerMark}
+    </>
+  ) : (
+    children
+  );
 
 /**
  * The content of an item unavailable with a reason: the content, then the reason as secondary text. The reason is
@@ -546,6 +735,7 @@ export const MenuItem = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMenu.I
     const reasonId = useId();
     const node = useRef<HTMLDivElement | null>(null);
     const composed = useMemo(() => composeRefs(ref, node), [ref]);
+    const content = withMark(tone, children);
     useDisabledWithoutReasonWarning('MenuItem', !!disabled && !unavailable, node, rest.textValue);
     return (
       <RadixMenu.Item
@@ -564,14 +754,14 @@ export const MenuItem = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMenu.I
           }
           onSelect?.(event);
         }}
-        className={cn(ITEM, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, unavailable && tone === 'danger' && ITEM_UNAVAILABLE_DANGER, className)}
+        className={cn(ITEM, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, className)}
       >
         {unavailable ? (
           <UnavailableContent reasonId={reasonId} reason={reason}>
-            {children}
+            {content}
           </UnavailableContent>
         ) : (
-          children
+          content
         )}
       </RadixMenu.Item>
     );
@@ -590,7 +780,7 @@ export interface MenuLinkItemProps
    */
   onNavigate?: (event: ReactMouseEvent<HTMLAnchorElement>) => void;
   /**
-   * `danger`: marked with a bar besides the colour.
+   * `danger`: marked with a bin at its end besides the colour, unless the item has an icon of its own.
    * @default 'default'
    */
   tone?: MenuItemTone;
@@ -653,6 +843,7 @@ export const MenuLinkItem = /* @__PURE__ */ forwardRef<HTMLAnchorElement, MenuLi
     const reasonId = useId();
     const node = useRef<HTMLAnchorElement | null>(null);
     const composed = useMemo(() => composeRefs(ref, node), [ref]);
+    const content = withMark(tone, children);
     useDisabledWithoutReasonWarning('MenuLinkItem', disabledProp && !unavailable, node, textValue);
     const { setOpen, triggerRef, contentRef } = useMenuContext('MenuLinkItem');
     // Radix turns Space (outside a typeahead search) into a click on the item, after this item's keydown handler.
@@ -719,14 +910,14 @@ export const MenuLinkItem = /* @__PURE__ */ forwardRef<HTMLAnchorElement, MenuLi
             if (event.defaultPrevented || disabled || event.button !== 1 || !hasNavigableHref(href)) return;
             setOpen(false);
           }}
-          className={cn(ITEM, ITEM_LINK, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, unavailable && tone === 'danger' && ITEM_UNAVAILABLE_DANGER, className)}
+          className={cn(ITEM, ITEM_LINK, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, className)}
         >
           {unavailable ? (
             <UnavailableContent reasonId={reasonId} reason={reason}>
-              {children}
+              {content}
             </UnavailableContent>
           ) : (
-            children
+            content
           )}
         </a>
       </RadixMenu.Item>

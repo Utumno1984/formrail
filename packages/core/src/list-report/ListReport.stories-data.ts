@@ -15,8 +15,7 @@ export const LABELS = {
   retry: 'Retry',
   clearFilters: 'Clear filters',
   resultCount: (count: number) => (count === 1 ? '1 result' : `${count} results`),
-  count: (resultCount: number, totalCount: number) =>
-    resultCount === totalCount ? `(${resultCount})` : `(${resultCount} of ${totalCount})`,
+  count: (resultCount: number, totalCount: number) => `${resultCount} of ${totalCount}`,
 };
 
 /** One pill per status that matters, in the order of the legend: `pending` is the one most stories pick. */

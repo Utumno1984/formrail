@@ -3,6 +3,7 @@ import { makeRecords } from '../packages/core/src/internal/demo-data';
 import { makeRows } from '../packages/core/src/list-report/ListReportTable.stories-data';
 import { expectNoA11yViolations } from './helpers/a11y';
 import { expectNoHorizontalOverflow } from './helpers/geometry';
+import { pickPill } from './helpers/list-report';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
 const STORY = (name: string) => `floorplans-list-report--${name}`;
@@ -20,7 +21,6 @@ const scroller = (page: Page): Locator => table(page).locator('..');
 const bar = (page: Page): Locator => page.getByRole('group', { name: 'Selection Records' });
 const allBox = (page: Page): Locator => page.getByRole('checkbox', { name: 'Select all results' });
 const rowBox = (page: Page, number: string): Locator => page.getByRole('checkbox', { name: `Select ${number}` });
-const pill = (page: Page, name: string): Locator => page.getByRole('radio', { name });
 const clearSelection = (page: Page): Locator => page.getByRole('button', { name: 'Clear selection' });
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -69,21 +69,23 @@ for (const vp of VIEWPORTS) {
       await expectPlayToPass(page, TABLE_STORY);
     });
 
-    test('mouse tour of the smoke test: the bar and the table never move', async ({ page }) => {
+    test('mouse tour of the smoke test: the bar and the top of the table never move', async ({ page }) => {
       await gotoStory(page, STORY('selection-no-play'));
-      await expect(bar(page)).toHaveText(/No items selected/);
-      await expect(clearSelection(page)).toBeHidden();
-      const bar0 = await box(bar(page));
+      await expect(scroller(page)).toBeVisible();
+      await expect(bar(page)).toHaveCount(0);
       const table0 = await box(scroller(page));
 
       for (const row of SCENARIO) await rowBox(page, row.code).click();
       await expect(bar(page)).toContainText('3 selected');
       await expect(clearSelection(page)).toBeVisible();
-      sameBox(await box(bar(page)), bar0, 'bar at 3 selected');
-      sameBox(await box(scroller(page)), table0, 'table at 3 selected');
+      const bar0 = await box(bar(page));
+      // The bar takes its room from the bottom of the table: the top does not move, the bottom of both is the one of before.
+      const table3 = await box(scroller(page));
+      sameBox({ ...table3, height: table0.height }, table0, 'table at 3 selected');
+      expect(table3.height).toBeLessThanOrEqual(table0.height + 0.5);
       for (const row of SCENARIO) await expect(rowBox(page, row.code).locator('xpath=ancestor::tr')).toHaveAttribute('data-selected', '');
 
-      await pill(page, 'Pending').click();
+      await pickPill(page, 'Pending');
       await expect(bar(page)).toContainText('1 selected (2 hidden by filters)');
       expect(await indeterminate(allBox(page))).toBe(true);
       // A native checkbox exposes "mixed" through its indeterminate property (no aria-checked needed).
@@ -91,18 +93,19 @@ for (const vp of VIEWPORTS) {
       await expect(page.getByRole('button', { name: 'Approve' })).toBeEnabled();
       sameBox(await box(bar(page)), bar0, 'bar with hidden ids');
 
-      await pill(page, 'All').click();
+      await pickPill(page, 'All');
       for (const row of SCENARIO) await expect(rowBox(page, row.code)).toBeChecked();
       await allBox(page).click();
       await expect(allBox(page)).toBeChecked();
       await expect(bar(page)).toContainText('200 selected');
       sameBox(await box(bar(page)), bar0, 'bar at 200 selected');
-      sameBox(await box(scroller(page)), table0, 'table at 200 selected');
+      sameBox(await box(scroller(page)), table3, 'table at 200 selected');
+      // The bar and the page never overflow: the table scrolls inside its own container.
+      await expectNoHorizontalOverflow(bar(page));
       await allBox(page).click();
       await expect(allBox(page)).not.toBeChecked();
-      await expect(bar(page)).toContainText('No items selected');
-      // The table scrolls inside its own container; the bar and the page never overflow.
-      await expectNoHorizontalOverflow(bar(page));
+      await expect(bar(page)).toHaveCount(0);
+      sameBox(await box(scroller(page)), table0, 'table with nothing selected');
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     });
 
@@ -122,7 +125,7 @@ for (const vp of VIEWPORTS) {
 
       await tabTo(page, clearSelection(page), 'Shift+Tab');
       await page.keyboard.press('Enter');
-      await expect(bar(page)).toContainText('No items selected');
+      await expect(bar(page)).toHaveCount(0);
       expect(await isFocused(allBox(page))).toBe(true);
       await expect(first).not.toBeChecked();
       // The focus line of the header checkbox is a box around it, inside its cell.

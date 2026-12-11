@@ -18,6 +18,10 @@
       "baseline": 22451,
       "limit": 24697
     },
+    "ActionBar": {
+      "baseline": 52678,
+      "limit": 57946
+    },
     "AppLauncher": {
       "baseline": 35854,
       "limit": 39440
@@ -55,16 +59,16 @@
       "limit": 13110
     },
     "Breadcrumb": {
-      "baseline": 11070,
-      "limit": 12178
+      "baseline": 47795,
+      "limit": 52575
     },
     "BreadcrumbItem": {
       "baseline": 11276,
       "limit": 12404
     },
     "BreadcrumbLink": {
-      "baseline": 32280,
-      "limit": 35508
+      "baseline": 39020,
+      "limit": 42922
     },
     "BreadcrumbPage": {
       "baseline": 32078,
@@ -203,8 +207,8 @@
       "limit": 12416
     },
     "ListReport": {
-      "baseline": 64840,
-      "limit": 71324
+      "baseline": 76140,
+      "limit": 83754
     },
     "ListReportFilterBar": {
       "baseline": 21687,
@@ -219,8 +223,8 @@
       "limit": 9324
     },
     "MenuContent": {
-      "baseline": 40831,
-      "limit": 44915
+      "baseline": 43661,
+      "limit": 48028
     },
     "MenuGroup": {
       "baseline": 6727,

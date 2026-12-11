@@ -60,7 +60,7 @@ const OUTLINE_NONE_ALLOWLIST: Record<string, { count: number; reason: string }> 
   'internal/multi-select-styles.ts': { count: 1, reason: 'MultiSelect inner input: the wrapper draws the ring through :has(input:focus-visible)' },
   'tabs/Tabs.tsx': { count: 1, reason: 'a tab focused by a click (data-rop-pointer): a pointer leaves no line' },
   'page-info/page-info-styles.ts': { count: 1, reason: 'PageInfo cards scroller: the root draws its line on its ::after (FOCUS_RING_INSET_OVER_CHILD), above the edge shades' },
-  'menu/Menu.tsx': { count: 2, reason: 'Menu content (focus is moved to the items) and Menu item under the pointer (its highlighted background; from the keyboard it has its fill and its bar, FOCUS_RING_ITEM)' },
+  'menu/Menu.tsx': { count: 3, reason: 'Menu content (focus is moved to the items); Menu item, under the pointer (its highlighted background; from the keyboard it has its fill and its bar, FOCUS_RING_ITEM); the item that closes the panel, under the pointer (its highlighted background)' },
 };
 
 // Files that still draw today's outside ring (FOCUS_RING_OUTSET; its _WITHIN variant was removed in #1034,
@@ -125,7 +125,7 @@ describe('focus ring guard: the shipped sources', () => {
   it('the exemption of rule (a) is limited to the ring module: without it every exported constant is a literal ring', () => {
     const ring = files.find((f) => f.path === 'internal/focus-ring.ts')!;
     // Every constant but the ones joined to another (no `outline: 2px solid` of their own).
-    const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_(?:RING|FILL)_(?!INVALID(?:_WITHIN)?\b|SELECTED\b|INSET_CLEAR\b|CELL_CHOICE\b)\w+/g)].length;
+    const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_(?:RING|FILL)_(?!INVALID(?:_WITHIN)?\b|INSET_CLEAR\b|CELL_CHOICE\b)\w+/g)].length;
     expect(constants).toBeGreaterThan(5);
     expect(scan(ring.text).filter((x) => x.rule === 'literal-ring')).toHaveLength(constants);
     // The findings left are the entries of the rule (c) allowlist.

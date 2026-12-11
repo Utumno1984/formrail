@@ -42,13 +42,6 @@ export const FOCUS_RING_FILLED_XS =
   'focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-primary-contrast)] focus-visible:outline-offset-[calc(-1px_-_var(--focus-rop-width))] forced-colors:focus-visible:[outline-color:Highlight]';
 
 /**
- * Joined to INSET on a control that is filled while selected (`aria-checked`, a pill of the FilterBar): the line of FILLED, which the
- * browser applies only then.
- */
-export const FOCUS_RING_SELECTED =
-  'aria-checked:focus-visible:[outline-color:var(--color-rop-primary-contrast)] aria-checked:focus-visible:outline-offset-[calc(-2px_-_var(--focus-rop-width))] forced-colors:aria-checked:focus-visible:[outline-color:Highlight]';
-
-/**
  * As INSET, in the colour of the control's content (`currentColor`): transparent and icon-only buttons, whose line
  * follows their label or icon, a consumer text colour included (#1031, #866).
  */
@@ -67,8 +60,8 @@ export const FOCUS_RING_INSET_DEEP =
   'focus-visible:relative focus-visible:after:absolute focus-visible:after:inset-[3px] focus-visible:after:rounded-(--focus-rop-radius) focus-visible:after:pointer-events-none focus-visible:[outline-style:none]';
 
 /**
- * The highlighted item of a menu or of a list of options, from the keyboard: a fill, a bar at its start (its `::after`, over
- * the bar of a `danger` item, so the item is positioned) and, in a theme that gives it a width, a line around it. The item
+ * The highlighted item of a menu or of a list of options, from the keyboard: a fill, a bar at its start (its `::after`,
+ * so the item is positioned) and, in a theme that gives it a width, a line around it. The item
  * has the DOM focus (Menu, Select) or the mark `data-rop-key-active` (Combobox, MultiSelect, whose focus stays on the
  * input). Never while the highlight follows the pointer: the panel then has `data-rop-pointer` (a browser matches
  * `:focus-visible` on the item under the pointer when the list was opened from the keyboard). Forced colours remove the
