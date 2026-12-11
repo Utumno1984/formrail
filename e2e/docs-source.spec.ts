@@ -161,12 +161,15 @@ test.describe('Storybook "Show code"', () => {
   // Sharded so the ~50 pages (~380 blocks) run in parallel workers, ~4 pages per test: one page (the List
   // Report's, ~30 live stories) takes ~30 s alone and several minutes when the machine is busy.
   const SHARDS = 12;
+  // Minutes each on a busy machine: one per shard, whatever pages are added before them.
+  const SLOW_PAGES = ['showcase-record-editing--docs', 'floorplans-list-report--docs', 'pro-floorplans-virtual-list-report--docs'];
   for (let shard = 0; shard < SHARDS; shard++) {
     test(`every story's "Show code" (pages ${shard + 1}/${SHARDS})`, async ({ page, request }) => {
       test.setTimeout(600_000);
       const index = (await (await request.get('/index.json')).json()) as { entries: Record<string, IndexEntry> };
       const docs = Object.values(index.entries)
         .filter((e) => e.type === 'docs')
+        .sort((a, b) => Number(SLOW_PAGES.includes(b.id)) - Number(SLOW_PAGES.includes(a.id)))
         .filter((_, i) => i % SHARDS === shard);
       expect(docs.length).toBeGreaterThan(2);
       let checked = 0;
