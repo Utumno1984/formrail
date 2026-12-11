@@ -159,7 +159,10 @@ export const FOCUS_ROWS: FocusRow[] = [
   // Items of a list.
   { ...MENU, name: 'Menu item', target: item('menuitem', 'Duplicate') },
   { ...MENU, name: 'Menu item, danger', target: item('menuitem', 'Delete…') },
-  { ...MENU, name: 'Menu panel, close', args: 'presentation:sheet', target: item('menuitem', 'Close') },
+  { ...MENU, name: 'Menu panel, close', args: 'presentation:sheet', target: item('menuitem', 'Close'), open: async (page) => {
+      await MENU.open(page);
+      await page.locator('[data-rop-menu-panel] > [aria-hidden]').evaluate((el: HTMLElement) => (el.style.background = 'none'));
+    } },
   { ...ITEM, name: 'Select option', files: ['internal/listbox-styles.ts', 'select/Select.tsx'], story: 'forms-select--focus-state', open: press(canvas('combobox'), 'Enter'), target: item('option', 'Approved') },
   { ...ACTIVE, name: 'Combobox option', story: 'forms-combobox--manual' },
   { ...ACTIVE, name: 'MultiSelect option', story: 'forms-multiselect--manual' },
