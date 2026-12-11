@@ -540,9 +540,9 @@ test.describe('the focus when the details control goes away (phone)', () => {
           const ring = await page.evaluate(() => {
             const el = document.activeElement as HTMLElement;
             const probe = document.createElement('span');
-            probe.style.color = 'var(--color-rop-primary)';
+            probe.style.color = 'var(--color-rop-focus)';
             document.body.append(probe);
-            const primary = getComputedStyle(probe).color;
+            const focus = getComputedStyle(probe).color;
             probe.remove();
             const cs = getComputedStyle(el);
             return {
@@ -550,13 +550,13 @@ test.describe('the focus when the details control goes away (phone)', () => {
               color: cs.outlineColor,
               width: cs.outlineWidth,
               offset: cs.outlineOffset,
-              primary,
+              focus,
             };
           });
           expect(ring.visible).toBe(true);
           expect(ring.width).toBe('2px');
           expect(ring.offset).toBe('-2px');
-          expect(ring.color).toBe(ring.primary);
+          expect(ring.color).toBe(ring.focus);
         }
       });
     }

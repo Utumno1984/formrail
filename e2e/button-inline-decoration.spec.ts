@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test';
+import { expectFocusFillVisible } from './helpers/focus-fill';
 import { gotoStory } from './helpers/story';
 
 const STORY = 'primitives-button--text-decoration';
@@ -48,7 +49,9 @@ test.describe('Primitives/Button text-decoration (#115)', () => {
     await page.keyboard.press('Tab');
     await inline.focus();
     expect(await inline.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
-    expect(await decoration(inline)).toBe('underline');
+    // With the focus a 2px line takes its place: one line under the text, never two. The helper looks for it on the pixels.
+    expect(await decoration(inline)).toBe('none');
+    await expectFocusFillVisible(inline);
   });
 
   test('the underline persists under forced-colors: active', async ({ page }) => {
