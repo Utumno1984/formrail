@@ -423,6 +423,30 @@ describe('Menu', () => {
     expect(item).toHaveAttribute('data-tone', 'danger');
   });
 
+  it('a dangerous item is marked by a decorative icon after its content, with or without a reason; the others are not', () => {
+    render(
+      <Menu defaultOpen>
+        <MenuTrigger>x</MenuTrigger>
+        <MenuContent>
+          <MenuItem>Copy</MenuItem>
+          <MenuItem tone="danger">Delete</MenuItem>
+          <MenuItem tone="danger" disabledReason="Not yours">
+            Purge
+          </MenuItem>
+          <MenuLinkItem href="#leave" tone="danger">
+            Leave
+          </MenuLinkItem>
+        </MenuContent>
+      </Menu>,
+    );
+    expect(screen.getByRole('menuitem', { name: 'Copy' }).querySelector('svg')).toBeNull();
+    for (const name of ['Delete', 'Purge', 'Leave']) {
+      const mark = screen.getByRole('menuitem', { name }).querySelector('svg')!;
+      expect(mark).toHaveAttribute('aria-hidden', 'true');
+      expect(mark.previousSibling).toHaveTextContent(name);
+    }
+  });
+
   it('throws a clear error outside <Menu>', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(() => render(<MenuTrigger>x</MenuTrigger>)).toThrow(/must be rendered inside <Menu>/);

@@ -42,9 +42,9 @@ export const searchBoxClass = 'relative flex min-w-0 flex-col';
 
 // The native clear button of a search input is hidden: the system has its own, with a name.
 // Under a finger it is as tall as the buttons next to it. The text starts after the icon (38px from the outer edge) and
-// is on one line with the labels of the pills and of the buttons, which are 1px up (see `OpticalLabel`).
+// is on one line with the labels of the pills and of the buttons, which are 1px up (see `OpticalLabel`); the larger text under a finger is 1px down.
 export const searchInputClass =
-  'ps-[37px] pe-9 pt-1.5 pb-2 pointer-coarse:min-h-11 [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-cancel-button]:appearance-none ' +
+  'ps-[37px] pe-9 pt-1.5 pb-2 pointer-coarse:min-h-11 pointer-coarse:pt-2 pointer-coarse:pb-1.5 [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-cancel-button]:appearance-none ' +
   '[&::-webkit-search-decoration]:appearance-none';
 
 export const searchIconClass = 'pointer-events-none absolute inset-y-0 start-3 my-auto text-rop-text-muted';

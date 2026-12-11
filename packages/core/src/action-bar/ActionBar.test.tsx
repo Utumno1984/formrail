@@ -39,17 +39,17 @@ describe('ActionBar', () => {
   it('what does not fit goes into the menu, the lowest priority first, then the last; the primary last of all', () => {
     const actions = [action('aaaa', { label: 'aaaaaaaa', priority: -1 }), action('bbbb', { emphasis: 'primary', priority: -5 }), action('cccc'), action('dddd')];
     render(<Bar actions={actions} />);
-    expect(onLine()).toEqual(['aaaaaaaa', 'bbbb', 'cccc', 'dddd']);
+    expect(onLine()).toEqual(['aaaaaaaa', 'cccc', 'dddd', 'bbbb']);
     page.resizeTo(199);
-    expect(onLine()).toEqual(['bbbb', 'cccc', 'dddd', 'More']);
+    expect(onLine()).toEqual(['cccc', 'dddd', 'More', 'bbbb']);
     page.resizeTo(159);
-    expect(onLine()).toEqual(['bbbb', 'cccc', 'More']);
+    expect(onLine()).toEqual(['cccc', 'More', 'bbbb']);
     page.resizeTo(119);
-    expect(onLine()).toEqual(['bbbb', 'More']);
+    expect(onLine()).toEqual(['More', 'bbbb']);
     page.resizeTo(79);
     expect(onLine()).toEqual(['More']);
     page.resizeTo(80);
-    expect(onLine()).toEqual(['bbbb', 'More']);
+    expect(onLine()).toEqual(['More', 'bbbb']);
   });
 
   // Only the List Report asks for it (`ActionBarInternalProps`), on a phone.
@@ -58,9 +58,9 @@ describe('ActionBar', () => {
     const actions = [action('aaaa', { emphasis: 'primary' }), action('bbbb'), action('cccc'), action('dddd', { overflow: 'never' })];
     page.resizeTo(160);
     const { rerender } = render(<Together actions={actions} />);
-    expect(onLine()).toEqual(['aaaa', 'bbbb', 'cccc', 'dddd']);
+    expect(onLine()).toEqual(['bbbb', 'cccc', 'dddd', 'aaaa']);
     page.resizeTo(159);
-    expect(onLine()).toEqual(['aaaa', 'dddd', 'More']);
+    expect(onLine()).toEqual(['dddd', 'More', 'aaaa']);
     page.resizeTo(119);
     expect(onLine()).toEqual(['dddd', 'More']);
     rerender(<Together actions={three()} />);
@@ -251,7 +251,7 @@ describe('ActionBar: measuring', () => {
     const html = renderToString(<Bar actions={[action('aaaa'), action('bbbb', { emphasis: 'primary' }), action('cccc', { overflow: 'never' })]} />);
     const box = document.createElement('div');
     box.innerHTML = html;
-    expect([...box.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['bbbb', 'cccc', 'More']);
+    expect([...box.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['cccc', 'More', 'bbbb']);
     expect(renderToString(<Bar actions={[action('aaaa', { emphasis: 'primary' })]} />)).not.toContain('More');
   });
 });
@@ -259,6 +259,20 @@ describe('ActionBar: measuring', () => {
 describe('ActionBar: focus', () => {
   const tabStops = () => [...screen.getByRole('toolbar').querySelectorAll('[tabindex="0"]')].map((el) => el.textContent);
   const key = (name: string, init = {}) => fireEvent.keyDown(document.activeElement!, { key: name, ...init });
+
+  it('the primary is the last stop, after the button of the menu: the keys follow what the eye sees', () => {
+    const actions = [action('aaaa', { emphasis: 'primary' }), action('bbbb'), action('cccc')];
+    render(<Bar actions={actions} maxVisible={1} />);
+    expect(onLine()).toEqual(['More', 'aaaa']);
+    expect(tabStops()).toEqual(['More']);
+    screen.getByRole('button', { name: 'More' }).focus();
+    key('ArrowRight');
+    expect(document.activeElement).toHaveTextContent('aaaa');
+    key('Home');
+    expect(document.activeElement).toHaveTextContent('More');
+    key('End');
+    expect(document.activeElement).toHaveTextContent('aaaa');
+  });
 
   it('one Tab stop, where the focus was last; a disabled button is not one', () => {
     render(<Bar actions={[action('aaaa', { disabled: true }), action('bbbb'), action('cccc')]} maxVisible={2} />);

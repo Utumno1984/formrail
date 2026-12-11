@@ -61,13 +61,14 @@ export const tableClass = 'min-h-0 flex-1';
 // is the page that scrolls it sticks to the bottom of the screen, above the safe area.
 // The foot of the table, as its header is the head: as wide, on the same surface, with no gap and one line between them
 // (over the border of the last row). One row at every width: the button that clears, as wide as the column of the
-// checkboxes; the count, from where the text of the first column starts; the actions at the end.
+// checkboxes; the count, from where the text of the first column starts; the actions at the end. The
+// corners are painted, not cut: stuck to the screen, no row shows through them.
 export const selectionBarClass =
-  'sticky bottom-[env(safe-area-inset-bottom)] z-rop-sticky order-last -mt-px flex shrink-0 items-center gap-2 rounded-b-rop-md ' +
-  'border-t border-rop-border bg-rop-surface-subtle py-2 pe-2';
+  'sticky bottom-[env(safe-area-inset-bottom)] z-rop-sticky order-last -mt-px flex shrink-0 items-center gap-2 overflow-clip border-t border-rop-border bg-rop-surface-subtle py-2 pe-2 ' +
+  'after:pointer-events-none after:absolute after:inset-0 after:rounded-b-rop-md after:[box-shadow:0_0_0_var(--radius-rop-md)_var(--color-rop-surface)]';
 // As wide as the column of the checkboxes (see `frameClass` of the table).
 export const selectionClearSlotClass = 'flex w-11 shrink-0 justify-center';
-export const selectionClearClass = 'text-rop-text pointer-coarse:size-11';
+export const selectionClearClass = 'text-rop-text pointer-coarse:size-11 [&_svg]:size-(--icon-rop-md)';
 // The count yields before the actions do, down to its first words: the number stays readable. Moved up like the labels
 // of the buttons next to it (see `OpticalLabel`).
 export const selectionCountClass = 'relative -top-px min-w-[10ch] shrink-[999] ps-1 font-semibold text-rop-text';

@@ -59,7 +59,7 @@ const headerBox = () => screen.getByRole('checkbox', { name: 'Select all results
 const rowBox = (n: number) => screen.getByRole('checkbox', { name: `Select INV-${n}` });
 const pill = (name: string) => screen.getByRole('radio', { name });
 // Found by its text: while hidden it has no accessible name.
-const clearSelection = () => screen.getByText('Clear selection').closest('button') as HTMLButtonElement;
+const clearSelection = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Clear selection' });
 
 describe('<ListReport> without selectable', () => {
   // Nothing of the selection is in the floorplan without `selectable`.
@@ -196,7 +196,7 @@ describe('<ListReport> two selectable instances on the same page', () => {
   const regionOf = (title: string) => screen.getByRole('table', { name: title });
   const headerOf = (title: string) => within(regionOf(title)).getByRole('checkbox', { name: 'Select all results' });
   const rowOf = (title: string, n: number) => within(regionOf(title)).getByRole('checkbox', { name: `Select INV-${n}` });
-  const clearOf = (title: string) => within(barOf(title)).getByText('Clear selection').closest('button') as HTMLButtonElement;
+  const clearOf = (title: string) => within(barOf(title)).getByRole<HTMLButtonElement>('button', { name: 'Clear selection' });
 
   it('exposes distinct group names, each pointing at its own table', () => {
     render(<Pair />);

@@ -31,7 +31,7 @@ const flashing = () => pill().hasAttribute('data-changed');
 describe('<ListReport> count pill', () => {
   it('is small muted text with no box, and a token-driven transition', () => {
     render(<Host rows={ROWS} />);
-    expect(pill()).toHaveClass('text-rop-label', 'text-rop-text-muted');
+    expect(pill()).toHaveClass('text-rop-caption', 'text-rop-text-muted');
     expect(pill().className).not.toMatch(/(^|\s)(bg-|border|rounded|p[xy]?-)/);
     // duration and easing come from the motion tokens, never from literals; reduced motion switches it off
     expect(countClass).toContain('duration-[var(--motion-rop-feedback-duration)]');
