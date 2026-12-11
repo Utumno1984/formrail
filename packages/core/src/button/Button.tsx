@@ -180,6 +180,10 @@ interface ButtonBaseProps
   /**
    * Visual emphasis. A `ghost` button with a light text colour of its own (on a dark bar) needs a dark
    * `--color-rop-surface` there too: pressed or open, it is a plate in its text colour with the label in the surface colour.
+   * A `ghost` or icon-only button draws its focus line and that plate in the colour of its content, so in development a
+   * content colour below 3:1 (WCAG 1.4.11) on the colour behind the button logs one `console.warn` naming the button, both
+   * colours and the ratio; silence it by fixing the colour. A disabled button, one over an image or a gradient, and a
+   * production build are not checked.
    * @default 'secondary'
    */
   variant?: ButtonVariant;
