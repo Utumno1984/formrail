@@ -419,7 +419,7 @@ describe('scripts/heavy.sh', () => {
     // PS4 that calls a hook before every line it traces; on the line `child=$!` the hook waits for the command, then
     // signals heavy.sh. bash runs a trap only between commands, so that trap runs once `child` is set. The third group
     // reaches the trap with `child` still empty: heavy.sh reads its script from a FIFO the test feeds, stops after the
-    // launch line, waiting for the next one, and the signal comes before the test writes it.
+    // launch line, waiting for the next one, and the signal comes before the test writes the rest.
 
     /** Each wait inside the hook (the pid of the command, then its end), and the wait for the command in the FIFO test. */
     const HOOK_WAIT_MS = 3000;
@@ -557,6 +557,12 @@ describe('scripts/heavy.sh', () => {
         const fifo = join(dir, 'heavy.fifo');
         expect(spawnSync('mkfifo', [fifo]).status, `mkfifo ${fifo}`).toBe(0);
         const lines = readFileSync(script, 'utf8').split('\n');
+        // The line that launches the command in the background: the script is cut right after it, so the signal comes
+        // after the launch and before every later line (the trap included, were it set after the launch).
+        const launches = lines.flatMap((text, index) => (text.includes('"$@"') && text.endsWith(' &') ? [index + 1] : []));
+        expect(launches, 'the lines of scripts/heavy.sh that launch the command in the background').toHaveLength(1);
+        const launch = launches[0];
+        expect(launch, 'the launch comes before `child=$!`').toBeLessThan(line);
         // Read and write: opening never blocks, and bash reads the FIFO (byte by byte, it cannot seek) until it is closed.
         const writer = openSync(fifo, 'r+');
         let open = true;
@@ -564,11 +570,11 @@ describe('scripts/heavy.sh', () => {
           if (open) closeSync(writer);
           open = false;
         };
-        writeSync(writer, `${lines.slice(0, line - 1).join('\n')}\n`); // everything up to the launch of the command
+        writeSync(writer, `${lines.slice(0, launch).join('\n')}\n`); // everything up to the launch of the command, included
         const run = startHeavy([...untraced, 'bash', '-c', `echo $$ > ${pidFile}; exec sleep 30`], {
           scriptFile: fifo,
           env: env(dir, { SHELLOPTS: 'xtrace', PS4: '+ ' }),
-          awaited: `the ${signal} sent before heavy.sh read line ${line}`,
+          awaited: `the ${signal} sent before heavy.sh read line ${launch + 1}`,
           limitMs: RUN_LIMIT_MS,
         });
         run.done.catch(() => {}); // awaited below; handled here too in case a wait throws first
@@ -578,7 +584,7 @@ describe('scripts/heavy.sh', () => {
           const commandPid = readPid(pidFile);
           // Once `kill` returns the signal is pending: heavy.sh handles it before it can read a byte of what follows.
           process.kill(run.child.pid, signal);
-          writeSync(writer, lines.slice(line - 1).join('\n'));
+          writeSync(writer, lines.slice(launch).join('\n'));
           close();
           expect(await deadWithin(commandPid, HOOK_WAIT_MS), `the command ${commandPid} ended after the signal`).toBe(true);
           const end = await ended;
