@@ -84,9 +84,10 @@ export const footerActionsClass =
 // 4px of room on each side (cancelled by the negative margin), so the focus line does not cross the first letter.
 export const footerTruncatedClass = /* @__PURE__ */ (() => '-mx-1 px-1 ' + FOCUS_RING_INSET)();
 // An error message wraps (two lines, then the details control); the full text stays in the DOM, only the
-// visual clamp changes. `[overflow-wrap:anywhere]`: a long unbroken token (an id, a URL) wraps instead of widening.
+// visual clamp changes. The measure (80ch) is the text's, without the room for the line, also in an app that sets
+// border-box on everything. `[overflow-wrap:anywhere]`: a long unbroken token (an id, a URL) wraps instead of widening.
 export const footerErrorTextClass = /* @__PURE__ */ (() =>
-  'block min-w-0 -mx-1 max-w-full px-1 sm:max-w-[80ch] [overflow-wrap:anywhere] ' + FOCUS_RING_INSET)();
+  'box-content! block min-w-0 -mx-1 max-w-full px-1 sm:max-w-[80ch] [overflow-wrap:anywhere] ' + FOCUS_RING_INSET)();
 export const footerErrorClampClass = 'line-clamp-2';
 export const footerToneIconClass = {
   info: 'text-rop-info',

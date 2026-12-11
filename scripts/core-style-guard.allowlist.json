@@ -1,0 +1,16 @@
+[
+  {
+    "file": "packages/core/src/internal/focus-ring.ts",
+    "rule": "radius-literal",
+    "value": "rounded-[2px]",
+    "context": "focus-visible:text-rop-primary-contrast! focus-visible:rounded-[2px]",
+    "reason": "The filled focus of a link has a 2px radius (#1036): the smallest radius token is 4px, and one of 2px would be a new public name for this one use."
+  },
+  {
+    "file": "packages/core/src/list-report/list-report-table-styles.ts",
+    "rule": "radius-literal",
+    "value": "rounded-[inherit]",
+    "context": "after:z-rop-sticky after:rounded-[inherit]",
+    "reason": "Not a size: the focus line of the table takes the corners the consumer gives to its frame. No class of the scale says inherit."
+  }
+]

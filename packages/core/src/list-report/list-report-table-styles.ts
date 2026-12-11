@@ -160,15 +160,16 @@ export const rowActionsInlineDangerClass = 'text-rop-error not-disabled:not-aria
 // table in the tree, so it is painted above the sticky header and the opaque cells, and below every
 // overlay (menus, tooltips, modals are on higher levels). It never takes a pointer event. The colour is
 // the text colour at a low alpha, resolved on the layer: a scoped theme (a dark surface with a light
-// text) gets a light shade. While a control of the table shows its focus the layer is transparent: it would cover the
-// line of a cell at the edge.
+// text) gets a light shade. While a control of a cell shows its focus the layer is transparent: it would cover the
+// line of a cell at the edge. Not for a control of a state (Retry) nor for a row action (the only sticky cells of the
+// body, which no shade covers): their line is their own.
 // Without `color-mix()` (Safari 16.0 and 16.1) the custom property would hold a value that is invalid
 // where it is used, and no shade would be drawn: there, and only there (`@supports not`), the colour is
 // the text colour itself and each shade's `::before` is at 24% opacity (see `edgeShadowStartClass`), the
 // same alpha over the same gradient, still following a scoped theme. Where `color-mix()` is supported
 // neither rule applies, so the rendering is unchanged.
 export const edgeLayerClass =
-  'pointer-events-none sticky start-0 bottom-0 z-rop-sticky h-0 [&:is(table:has(:focus-visible)+*)]:opacity-0 ' +
+  'pointer-events-none sticky start-0 bottom-0 z-rop-sticky h-0 [&:is(table:has(:focus-visible:not([data-rop-state]_*,td.sticky_*))+*)]:opacity-0 ' +
   '[--rop-list-report-edge-color:color-mix(in_srgb,var(--color-rop-text)_24%,transparent)] ' +
   'not-supports-[color:color-mix(in_srgb,red,blue)]:[--rop-list-report-edge-color:var(--color-rop-text)]';
 // Each shade hangs from the layer, as tall as the scrollport, or as the table when it is shorter than

@@ -548,6 +548,8 @@ export const ColumnsHiddenSideways: Story = {
     await expect(box).toBeChecked();
     await expect(box.closest('tr')).toHaveAttribute('data-selected');
     await expect(args.onSelectedIdsChange).toHaveBeenCalledTimes(1);
+    // A scripted click shows the focus as a key does, and the shades are off under a focus line: a pointer leaves them on.
+    box.blur();
 
     scroller.scrollLeft = scroller.scrollWidth;
     await waitFor(() => expect(scroller).not.toHaveAttribute('data-rop-overflow-end'));

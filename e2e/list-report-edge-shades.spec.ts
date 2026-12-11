@@ -812,3 +812,20 @@ test('a control of the table with the focus: the shades let its line through, an
   await scroller(page).focus();
   expect(await opacity()).toBe('1');
 });
+
+// No shade covers these lines: they are the control's own, away from the edges.
+for (const [name, width, story, selector] of [
+  ['Retry in the error state', 375, 'data-listreporttable--error-state', '[data-rop-state] button'],
+  ['a row action', 768, 'floorplans-list-report--row-actions-inline-wide', '[data-rop-row-actions-form="wide"] button'],
+  ['the menu of a row, the only action', 375, 'floorplans-list-report--row-actions', 'tbody td:last-child button:visible'],
+] as const) {
+  test(`${name} with the focus: the shades stay`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 667 });
+    await gotoStory(page, story);
+    await page.keyboard.press('Shift');
+    const control = page.locator(selector).first();
+    await control.focus();
+    expect(await control.evaluate((el) => el.matches('table :focus-visible'))).toBe(true);
+    expect(await page.locator('[data-rop-overflow-edges]').evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+  });
+}
