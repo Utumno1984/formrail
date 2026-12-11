@@ -144,6 +144,11 @@ describe('the panel', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('[formrail] <MenuContent>'));
   });
 
+  it('without a title, on a trigger whose name is not a text: that name all the same', async () => {
+    const panel = await open({ title: undefined, trigger: <img alt="Actions" src="data:," /> });
+    expect(panel).toHaveAccessibleName('Actions');
+  });
+
   it('auto without a title warns on a wide screen too; menu without a title does not', () => {
     const { unmount } = render(<Demo />);
     expect(warn).not.toHaveBeenCalled();
@@ -248,8 +253,11 @@ describe('the panel', () => {
     render(<Demo onSelect={onSelect} presentation="sheet" title="Record" />);
     fireEvent.pointerDown(trigger(), { button: 0 });
     const rename = await screen.findByRole('menuitem', { name: 'Rename' });
+    const onClick = vi.fn();
+    rename.addEventListener('click', onClick);
     // Nor follow a link.
     expect(fireEvent.click(rename)).toBe(false);
+    expect(onClick).not.toHaveBeenCalled();
     expect(onSelect).not.toHaveBeenCalled();
     fireEvent.click(rename);
     expect(onSelect).toHaveBeenCalledTimes(1);
