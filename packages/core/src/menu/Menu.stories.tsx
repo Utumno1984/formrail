@@ -24,6 +24,7 @@ type DisabledItem = 'none' | 'rename' | 'duplicate' | 'archive';
 interface DemoArgs {
   side: Side;
   align: Align;
+  presentation: MenuPresentation;
   disabledItem: DisabledItem;
   /** The `disabledReason` of the item chosen by `disabledItem` (blank: none, the item is plainly `disabled`). */
   disabledReason: string;
@@ -60,6 +61,11 @@ const meta: Meta<DemoArgs> = {
       options: ['start', 'center', 'end'] satisfies Align[],
       description: 'Prop of `MenuContent` (see its tab): alignment against the trigger.',
     }),
+    presentation: storyControl({
+      control: 'radio',
+      options: ['menu', 'auto', 'sheet'] satisfies MenuPresentation[],
+      description: 'Prop of `MenuContent` (see its tab): anchored, a panel on a phone, or always a panel.',
+    }),
     loop: storyControl({ control: 'boolean', description: 'Prop of `MenuContent` (see its tab): the arrow keys wrap from the last item to the first.' }),
     disabledItem: storyControl({
       control: 'select',
@@ -79,6 +85,7 @@ const meta: Meta<DemoArgs> = {
   args: {
     side: 'bottom',
     align: 'start',
+    presentation: 'menu',
     disabledItem: 'archive',
     disabledReason: '',
     modal: true,
@@ -152,7 +159,7 @@ function BasicMenu({ args }: { args: DemoArgs }) {
       <MenuTrigger asChild>
         <Button variant="secondary">More actions</Button>
       </MenuTrigger>
-      <MenuContent side={args.side} align={args.align} loop={args.loop}>
+      <MenuContent side={args.side} align={args.align} loop={args.loop} presentation={args.presentation} title="More actions">
         <Items args={args} />
       </MenuContent>
     </Menu>
@@ -168,7 +175,7 @@ export const Example: Story = {
 };
 
 /**
- * Controls: `side`, `align`, `modal`, `loop`, and which item is disabled; every `onSelect` and
+ * Controls: `side`, `align`, `presentation`, `modal`, `loop`, and which item is disabled; every `onSelect` and
  * `onOpenChange` is in Actions. The play function opens the menu with ArrowDown, checks that the
  * disabled item is skipped, picks "Duplicate" with Enter and checks the action, the closing and the
  * focus back on the trigger.
@@ -361,7 +368,7 @@ function DialogDemo({ args, opensDialog }: { args: DemoArgs; opensDialog: boolea
         <MenuTrigger asChild ref={triggerRef}>
           <Button variant="secondary">More actions</Button>
         </MenuTrigger>
-        <MenuContent>
+        <MenuContent presentation={args.presentation} title="More actions">
           <MenuItem onSelect={args.onDuplicate}>Duplicate</MenuItem>
           <MenuItem
             tone="danger"
@@ -643,7 +650,7 @@ export const Rtl: Story = {
           <MenuTrigger asChild>
             <Button variant="secondary">More actions</Button>
           </MenuTrigger>
-          <MenuContent align="start">
+          <MenuContent align="start" presentation={args.presentation} title="More actions">
             <Items args={args} />
           </MenuContent>
         </Menu>
@@ -902,11 +909,6 @@ const PANEL_ITEMS = ['Rename', 'Duplicate', 'Share…', 'Export', 'Print', 'Move
 export const BottomPanel: StoryObj<PanelArgs> = {
   tags: ['visual'],
   argTypes: {
-    presentation: storyControl({
-      control: 'radio',
-      options: ['menu', 'auto', 'sheet'] satisfies MenuPresentation[],
-      description: 'Prop of `MenuContent` (see its tab): anchored, a panel on a phone, or always a panel.',
-    }),
     title: storyControl({ control: 'text', description: 'Prop of `MenuContent` (see its tab): the title of the panel.' }),
     items: storyControl({ control: { type: 'range', min: 2, max: PANEL_ITEMS.length, step: 1 }, description: 'How many items, besides "Delete".' }),
     withReason: storyControl({ control: 'boolean', description: 'The second item has a `disabledReason`.' }),

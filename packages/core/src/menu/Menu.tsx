@@ -330,7 +330,7 @@ export interface MenuContentProps extends Omit<RadixMenuContentProps, 'asChild' 
   onEscapeKeyDown?: RadixMenuContentProps['onEscapeKeyDown'];
   /**
    * Called on a pointer press outside the menu, before it closes. Call `event.preventDefault()` to
-   * keep it open. Except for a touch tap outside a modal menu (the default): that one closes the menu
+   * keep it open. Except for a touch tap outside a modal menu (the default) that is not a panel: that one closes the menu
    * at the press whatever the handler does, so the tap cannot reach the page underneath.
    */
   onPointerDownOutside?: RadixMenuContentProps['onPointerDownOutside'];
@@ -394,11 +394,14 @@ function OpenFocus() {
   return null;
 }
 
-/** Modal menu, touch: a tap outside closes it and does not reach the page (see `useTouchOutsideSwallow`). */
+/**
+ * Modal menu, touch: a tap outside closes it and does not reach the page (see `useTouchOutsideSwallow`). A panel needs
+ * none of it: the backdrop takes the tap.
+ */
 function TouchOutsideGuard() {
-  const { contentRef, triggerRef, setOpen, modal } = useMenuContext('MenuContent');
+  const { contentRef, triggerRef, setOpen, modal, panel } = useMenuContext('MenuContent');
   const close = useCallback(() => setOpen(false), [setOpen]);
-  useTouchOutsideSwallow({ enabled: modal, contentRef, anchorRef: triggerRef, close });
+  useTouchOutsideSwallow({ enabled: modal && !panel, contentRef, anchorRef: triggerRef, close });
   return null;
 }
 
@@ -440,10 +443,25 @@ interface PanelPartsProps {
 
 /** The title, the items and, last for the keyboard, the item that closes the panel (no text: typeahead skips it). */
 function PanelParts({ title, titleId, closeLabel, children }: PanelPartsProps) {
-  const { triggerRef } = useMenuContext('MenuContent');
+  const { openedBy, triggerRef } = useMenuContext('MenuContent');
   const [triggerName] = useState(() => triggerRef.current?.getAttribute('aria-label') ?? triggerRef.current?.textContent);
   const header = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => trackVisualViewport(header.current!.closest<HTMLElement>('[data-rop-menu-panel]')!), []);
+  // The press on the trigger opens the panel, which can come up under it: its release must not choose an item, nor close.
+  useEffect(() => {
+    if (openedBy.current !== 'pointer') return undefined;
+    const press = new AbortController();
+    const over = () => press.abort();
+    const options = { capture: true, signal: press.signal };
+    document.addEventListener('click', (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      over();
+    }, options);
+    document.addEventListener('pointerdown', over, options);
+    document.addEventListener('keydown', over, options);
+    return over;
+  }, [openedBy]);
   return (
     <>
       <div ref={header} className={PANEL_HEADER}>
@@ -472,6 +490,7 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
       onCloseAutoFocus,
       onKeyDownCapture,
       onPointerMoveCapture,
+      onInteractOutside,
       presentation = 'menu',
       title: titleProp,
       labels,
@@ -482,6 +501,7 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
     const composed = useMemo(() => composeRefs(ref, contentRef), [ref, contentRef]);
     const title = titleProp?.trim() ? titleProp : undefined;
     const titleId = useId();
+    const refused = useRef(false);
     // At the opening, and not again if the screen turns: the menu would be mounted again and lose the focus. Radix mounts
     // a portal in the commit after this effect, so the menu is mounted once.
     useLayoutEffect(() => {
@@ -525,6 +545,14 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
           setOpen(false);
           requestAnimationFrame(() => target?.focus());
         }}
+        // A press outside a panel closes it on its click, on the backdrop, unless it was refused here. Radix would close on
+        // the press, and the click would reach the page.
+        onInteractOutside={(event) => {
+          onInteractOutside?.(event);
+          if (!panel || !event.type.endsWith('pointerDownOutside')) return;
+          refused.current = event.defaultPrevented;
+          event.preventDefault();
+        }}
         // The return of the focus is `useReturnFocus`'s, not Radix's.
         onCloseAutoFocus={(event) => {
           onCloseAutoFocus?.(event);
@@ -548,7 +576,17 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
       <RadixMenu.Portal>
         {panel ? (
           <div data-rop-menu-panel="" className={PANEL_ROOT}>
-            <div data-state="open" className={cn(MODAL_BACKDROP, overlayLayer.popover)} />
+            <div
+              aria-hidden="true"
+              data-state="open"
+              className={cn(MODAL_BACKDROP, 'pointer-events-auto', overlayLayer.popover)}
+              // The focus stays in the menu.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (!refused.current) setOpen(false);
+              }}
+            />
             {content}
           </div>
         ) : (

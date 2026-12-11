@@ -1,5 +1,5 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent, { PointerEventsCheckLevel } from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActionBar } from '../action-bar/ActionBar';
@@ -193,6 +193,88 @@ describe('the panel', () => {
     cleanup();
     await open({ menu: { modal: false }, presentation: 'menu' });
     expect(trigger().closest('[aria-hidden="true"]')).toBeNull();
+  });
+
+  // jsdom has no stylesheet: it takes the backdrop for a part of the page, which the open menu makes inert.
+  const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+  const backdrop = () => document.querySelector<HTMLElement>('[data-rop-menu-panel] > [aria-hidden]')!;
+
+  it('a click on what is behind it closes it, once, and is nobody else\'s', async () => {
+    const onOpenChange = vi.fn();
+    const onClick = vi.fn();
+    render(
+      // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+      <div onClick={onClick}>
+        <Demo menu={{ onOpenChange }} presentation="sheet" title="Record" />
+      </div>,
+    );
+    await userEvent.click(trigger());
+    onClick.mockClear();
+    await user.pointer({ target: backdrop(), keys: '[MouseLeft>]' });
+    // Not on the press: the release would reach the page.
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    await user.pointer({ target: backdrop(), keys: '[/MouseLeft]' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
+    expect(onClick).not.toHaveBeenCalled();
+    await waitFor(() => expect(trigger()).toHaveFocus());
+  });
+
+  it('a press on what is behind it leaves the focus where it is', async () => {
+    render(<Demo menu={{ defaultOpen: true }} presentation="sheet" title="Record" />);
+    const first = await screen.findByRole('menuitem', { name: 'Rename' });
+    await waitFor(() => expect(first).toHaveFocus());
+    await user.pointer({ target: backdrop(), keys: '[MouseLeft>]' });
+    expect(first).toHaveFocus();
+  });
+
+  it.each(['onPointerDownOutside', 'onInteractOutside'] as const)('%s can keep it open', async (handler) => {
+    let refuse = true;
+    const onOutside = vi.fn((event: Event) => {
+      if (refuse) event.preventDefault();
+    });
+    await open({ [handler]: onOutside });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await user.click(backdrop());
+    expect(onOutside).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    refuse = false;
+    await user.click(backdrop());
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  });
+
+  it.each(['pointerDown', 'keyDown'] as const)('the press that opens it cannot choose an item; after a %s a click can', async (next) => {
+    const onSelect = vi.fn();
+    render(<Demo onSelect={onSelect} presentation="sheet" title="Record" />);
+    fireEvent.pointerDown(trigger(), { button: 0 });
+    const rename = await screen.findByRole('menuitem', { name: 'Rename' });
+    fireEvent.click(rename);
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.click(rename);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+
+    fireEvent.pointerDown(trigger(), { button: 0 });
+    const again = await screen.findByRole('menuitem', { name: 'Rename' });
+    fireEvent[next](next === 'keyDown' ? again : document.body);
+    fireEvent.click(again);
+    expect(onSelect).toHaveBeenCalledTimes(2);
+  });
+
+  it('opened from state, the first click counts; and nothing is left behind when it closes', async () => {
+    const onSelect = vi.fn();
+    const onClick = vi.fn();
+    const { rerender } = render(<Demo menu={{ open: true }} onSelect={onSelect} presentation="sheet" title="Record" />);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    rerender(<Demo menu={{ open: false }} presentation="sheet" title="Record" />);
+    fireEvent.pointerDown(trigger(), { button: 0 });
+    rerender(<Demo menu={{ open: true }} presentation="sheet" title="Record" />);
+    await menu();
+    rerender(<Demo menu={{ open: false }} presentation="sheet" title="Record" />);
+    trigger().addEventListener('click', onClick);
+    fireEvent.click(trigger());
+    expect(onClick).toHaveBeenCalledTimes(1);
   });
 
   it('a trigger out of sight does not hide it', async () => {
