@@ -37,13 +37,6 @@ export const FOCUS_RING_FILLED_XS =
   'focus-visible:[outline:2px_solid_var(--color-rop-primary-contrast)] focus-visible:-outline-offset-3 forced-colors:focus-visible:[outline-color:Highlight]';
 
 /**
- * Joined to INSET on a control that is filled while selected (`aria-checked`, a pill of the FilterBar): the line of FILLED, which the
- * browser applies only then.
- */
-export const FOCUS_RING_SELECTED =
-  'aria-checked:focus-visible:[outline-color:var(--color-rop-primary-contrast)] aria-checked:focus-visible:-outline-offset-4 forced-colors:aria-checked:focus-visible:[outline-color:Highlight]';
-
-/**
  * As INSET, in the colour of the control's content (`currentColor`): transparent and icon-only buttons, whose line
  * follows their label or icon, a consumer text colour included (#1031, #866).
  */

@@ -43,14 +43,15 @@ const BOTTOM_SIZE_CLASS: Record<SheetSize, string> = {
 // Left and right: as tall as the visual viewport (`top`/`height` follow it, see `modalPanelClass`), so an on-screen
 // keyboard does not hide the active field. Bottom: lifted by the keyboard's height (the distance between the layout
 // viewport's bottom and the visual viewport's) and capped by the size, with the safe area of the screen kept free below
-// its last part. Every side slides in from its edge and out
+// its last part; no outline (the shadow and the corners set it apart), but a transparent one, which forced colours show.
+// Every side slides in from its edge and out
 // again (`--rop-modal-from-translate`); instant under reduced motion.
 const SIDE_CLASS: Record<SheetSide, string> = {
   right:
     'top-[var(--rop-vv-top)] h-[var(--rop-vv-h)] right-0 [--rop-modal-from-translate:100%_0] [box-shadow:-10px_0_30px_rgb(0_0_0/0.25)]',
   left: 'top-[var(--rop-vv-top)] h-[var(--rop-vv-h)] left-0 [--rop-modal-from-translate:-100%_0] [box-shadow:10px_0_30px_rgb(0_0_0/0.25)]',
   bottom:
-    'inset-x-0 w-full bottom-[calc(100dvh-var(--rop-vv-top)-var(--rop-vv-h))] rounded-t-rop-lg pb-[env(safe-area-inset-bottom)] [--rop-modal-from-translate:0_100%] [box-shadow:0_-10px_30px_rgb(0_0_0/0.25)]',
+    'inset-x-0 w-full bottom-[calc(100dvh-var(--rop-vv-top)-var(--rop-vv-h))] rounded-t-rop-lg [outline:1px_solid_transparent] pb-[env(safe-area-inset-bottom)] [--rop-modal-from-translate:0_100%] [box-shadow:0_-10px_30px_rgb(0_0_0/0.25)]',
 };
 
 const BASE = /* @__PURE__ */ modalPanelClass('fixed max-w-full');

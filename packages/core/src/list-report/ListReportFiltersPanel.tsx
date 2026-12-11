@@ -3,7 +3,7 @@ import { Button } from '../button/Button';
 import { funnelIcon } from '../internal/icons';
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '../sheet/Sheet';
 import { FilterPills } from './ListReportFilterBar';
-import { filtersButtonClass, panelPillsClass } from './list-report-filter-bar-styles';
+import { filtersButtonClass, panelBodyClass, panelHeaderClass } from './list-report-filter-bar-styles';
 import { getNumberFormat } from './number-format';
 import type { UseListReportReturn } from './types';
 
@@ -45,11 +45,11 @@ export function ListReportFiltersPanel<Row>({ table, label, closeLabel, wide }: 
         </Button>
       </SheetTrigger>
       <SheetContent side="bottom" returnFocusRef={pillRef} labels={{ close: closeLabel }}>
-        <SheetHeader>
+        <SheetHeader className={panelHeaderClass}>
           <SheetTitle>{label}</SheetTitle>
         </SheetHeader>
-        <SheetBody>
-          <FilterPills table={table} label={label} className={panelPillsClass} />
+        <SheetBody className={panelBodyClass}>
+          <FilterPills table={table} label={label} />
         </SheetBody>
       </SheetContent>
     </Sheet>

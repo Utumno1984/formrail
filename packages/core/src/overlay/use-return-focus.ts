@@ -22,6 +22,23 @@ export interface UseReturnFocusOptions {
   opener?: () => HTMLElement | null | undefined;
 }
 
+const heirs = /* @__PURE__ */ new WeakMap<Element, () => HTMLElement | null | undefined>();
+
+/**
+ * @internal Says where the focus goes once `el`, a part of the page that comes and goes (the selection bar of the List
+ * Report), is gone with the opener of an overlay in it. A `returnFocusRef` of the overlay comes first.
+ */
+export function setFocusHeir(el: Element, heir: () => HTMLElement | null | undefined): void {
+  heirs.set(el, heir);
+}
+
+// React removes a part of the page from its top: the opener is still inside it.
+function heirOf(opener: Element | null): HTMLElement | null | undefined {
+  let el = opener?.isConnected ? null : opener;
+  while (el && !heirs.has(el)) el = el.parentElement;
+  return el && heirs.get(el)!();
+}
+
 function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {
   return !!el && el.isConnected && !el.matches(':disabled');
 }
@@ -115,7 +132,7 @@ export function useReturnFocus({ open, fallbackRef, skipWhen, opener }: UseRetur
     const frame = requestAnimationFrame(() => {
       pendingReturnRef.current = false;
       if (skipWhenRef.current?.()) return;
-      const target = [openerRef.current, fallbackRefRef.current?.current].find(canTakeFocus);
+      const target = [openerRef.current, fallbackRefRef.current?.current, heirOf(openerRef.current)].find(canTakeFocus);
       target?.focus();
     });
     return () => {

@@ -13,7 +13,8 @@ import {
 import { Button } from '../button/Button';
 import { Field } from '../field/Field';
 import { Input } from '../input/Input';
-import { internalIcons } from '../internal/icons';
+import { Icon } from '../icon/Icon';
+import { internalIcons, searchIcon } from '../internal/icons';
 import { cn } from '../utils/cn';
 import { OpticalLabel } from '../utils/OpticalLabel';
 import {
@@ -26,6 +27,7 @@ import {
   pillLabelClass,
   searchBoxClass,
   searchFieldClass,
+  searchIconClass,
   searchInputClass,
 } from './list-report-filter-bar-styles';
 import type { UseListReportReturn } from './types';
@@ -230,6 +232,9 @@ function ListReportFilterBarImpl<Row>(props: ListReportFilterBarProps<Row> & Lis
               onKeyDown={onSearchKeyDown}
               onPaste={onSearchPaste}
             />
+            <Icon size="sm" className={searchIconClass}>
+              {searchIcon}
+            </Icon>
             {searchDraft !== '' ? (
               <Button
                 variant="ghost"

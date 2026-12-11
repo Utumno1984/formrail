@@ -16,6 +16,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type SVGProps,
 } from 'react';
 import { flushSync } from 'react-dom';
 import * as RadixMenu from '@radix-ui/react-dropdown-menu';
@@ -24,7 +25,7 @@ import { iconClass } from '../icon/Icon';
 import { joinIds, presentReason } from '../internal/disabled-reason';
 import { adjacentTabbable } from '../internal/focus';
 import { FOCUS_RING_ITEM } from '../internal/focus-ring';
-import { internalIcons } from '../internal/icons';
+import { internalIcons, trashIcon } from '../internal/icons';
 import { itemFocusProps } from '../internal/item-focus';
 import { MODAL_BACKDROP } from '../internal/modal';
 import { handleNavigationClick, hasNavigableHref } from '../internal/navigation';
@@ -419,13 +420,13 @@ const PANEL =
   'border-0 p-0 pb-[env(safe-area-inset-bottom)] [box-shadow:0_-10px_30px_rgb(0_0_0/0.25)] ' +
   '[--rop-modal-from-translate:0_100%] motion-safe:animate-rop-modal-in';
 // The end keeps the room of the button that closes the panel.
-const PANEL_HEADER = 'flex min-h-8 shrink-0 items-center border-b border-rop-border py-4 ps-4 pe-14';
+const PANEL_HEADER = 'flex shrink-0 items-center border-b border-rop-border-subtle py-4 ps-4 pe-14';
 const PANEL_TITLE = 'min-w-0 text-rop-title-md font-[600] [overflow-wrap:anywhere]';
 // Under a finger a row is 48px tall (36px and the padding of the item).
 const PANEL_BODY =
   'min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-1 [&_[role=menuitem]]:max-w-none pointer-coarse:[&_[role=menuitem]]:min-h-9';
 const PANEL_CLOSE = /* @__PURE__ */ (() =>
-  'absolute top-2.5 end-1.5 flex size-11 cursor-pointer items-center justify-center rounded-rop-md outline-none ' +
+  'absolute top-2 end-2 flex size-11 cursor-pointer items-center justify-center rounded-rop-md outline-none ' +
   'data-[highlighted]:bg-rop-surface-subtle active:bg-rop-surface-pressed ' +
   FOCUS_RING_ITEM)();
 /** On the item that closes the panel: never the one that receives the focus on opening. */
@@ -607,7 +608,7 @@ export interface MenuItemProps extends Omit<ComponentPropsWithoutRef<typeof Radi
    */
   onSelect?: (event: Event) => void;
   /**
-   * `danger`: a destructive action; marked with a bar besides the colour. Name the action in the text ("Delete…").
+   * `danger`: a destructive action; marked with a bin at its end besides the colour, unless the item has an icon of its own. Name the action in the text ("Delete…").
    * @default 'default'
    */
   tone?: MenuItemTone;
@@ -639,8 +640,9 @@ const ITEM = /* @__PURE__ */ (() =>
   'data-[highlighted]:bg-rop-surface-subtle not-data-[disabled]:not-aria-disabled:active:bg-rop-surface-pressed ' +
   'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 ' +
   FOCUS_RING_ITEM)();
-const ITEM_DANGER =
-  'text-rop-error before:absolute before:inset-y-1 before:start-0 before:w-0.5 before:rounded-full before:bg-rop-error';
+const ITEM_DANGER = 'text-rop-error';
+// The mark of a dangerous item, at its end so that the texts stay aligned. One icon per item: not next to the item's own.
+const DANGER_MARK = 'ms-auto box-content shrink-0 ps-3 [[role=menuitem]:has(svg:not([data-rop-menu-danger]))_&]:hidden';
 // Unavailable with a reason. The content is dimmed like a disabled item, the reason under it is not (it is text the
 // user must read: the full muted colour, AA on the item's backgrounds). Forced colours: the content in the system's
 // "disabled" colour, since the opacity alone would not set it apart there.
@@ -651,10 +653,22 @@ const ITEM_UNAVAILABLE = 'cursor-not-allowed flex-wrap max-w-[calc(20rem-1.5rem-
 // The content in the muted text colour (5.5:1), also for a danger item: the item is a stop of the arrow keys, so its
 // label must stay readable, and it stays apart from an available item (dark or red text). The reason under it uses the
 // same token, so the action's name is never lighter than its explanation (the name leads, the smaller reason follows).
-// The danger bar is dimmed with the state.
-const ITEM_UNAVAILABLE_CONTENT = 'flex min-w-0 items-center text-rop-text-muted forced-colors:text-[GrayText]';
-const ITEM_UNAVAILABLE_DANGER = 'before:opacity-60';
+const ITEM_UNAVAILABLE_CONTENT = 'flex min-w-0 grow items-center text-rop-text-muted forced-colors:text-[GrayText]';
 const ITEM_REASON = 'basis-full text-start text-rop-caption text-rop-text-muted [overflow-wrap:anywhere]';
+
+const dangerMark = /* @__PURE__ */ (() =>
+  cloneElement(trashIcon, { className: cn(iconClass('sm'), DANGER_MARK), 'aria-hidden': true, focusable: 'false', 'data-rop-menu-danger': '' } as SVGProps<SVGSVGElement>))();
+
+/** The content of an item, and the mark of a dangerous one. */
+const withMark = (tone: MenuItemTone, children: ReactNode) =>
+  tone === 'danger' ? (
+    <>
+      {children}
+      {dangerMark}
+    </>
+  ) : (
+    children
+  );
 
 /**
  * The content of an item unavailable with a reason: the content, then the reason as secondary text. The reason is
@@ -707,6 +721,7 @@ export const MenuItem = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMenu.I
     const reasonId = useId();
     const node = useRef<HTMLDivElement | null>(null);
     const composed = useMemo(() => composeRefs(ref, node), [ref]);
+    const content = withMark(tone, children);
     useDisabledWithoutReasonWarning('MenuItem', !!disabled && !unavailable, node, rest.textValue);
     return (
       <RadixMenu.Item
@@ -725,14 +740,14 @@ export const MenuItem = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMenu.I
           }
           onSelect?.(event);
         }}
-        className={cn(ITEM, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, unavailable && tone === 'danger' && ITEM_UNAVAILABLE_DANGER, className)}
+        className={cn(ITEM, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, className)}
       >
         {unavailable ? (
           <UnavailableContent reasonId={reasonId} reason={reason}>
-            {children}
+            {content}
           </UnavailableContent>
         ) : (
-          children
+          content
         )}
       </RadixMenu.Item>
     );
@@ -751,7 +766,7 @@ export interface MenuLinkItemProps
    */
   onNavigate?: (event: ReactMouseEvent<HTMLAnchorElement>) => void;
   /**
-   * `danger`: marked with a bar besides the colour.
+   * `danger`: marked with a bin at its end besides the colour, unless the item has an icon of its own.
    * @default 'default'
    */
   tone?: MenuItemTone;
@@ -814,6 +829,7 @@ export const MenuLinkItem = /* @__PURE__ */ forwardRef<HTMLAnchorElement, MenuLi
     const reasonId = useId();
     const node = useRef<HTMLAnchorElement | null>(null);
     const composed = useMemo(() => composeRefs(ref, node), [ref]);
+    const content = withMark(tone, children);
     useDisabledWithoutReasonWarning('MenuLinkItem', disabledProp && !unavailable, node, textValue);
     const { setOpen, triggerRef, contentRef } = useMenuContext('MenuLinkItem');
     // Radix turns Space (outside a typeahead search) into a click on the item, after this item's keydown handler.
@@ -880,14 +896,14 @@ export const MenuLinkItem = /* @__PURE__ */ forwardRef<HTMLAnchorElement, MenuLi
             if (event.defaultPrevented || disabled || event.button !== 1 || !hasNavigableHref(href)) return;
             setOpen(false);
           }}
-          className={cn(ITEM, ITEM_LINK, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, unavailable && tone === 'danger' && ITEM_UNAVAILABLE_DANGER, className)}
+          className={cn(ITEM, ITEM_LINK, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, className)}
         >
           {unavailable ? (
             <UnavailableContent reasonId={reasonId} reason={reason}>
-              {children}
+              {content}
             </UnavailableContent>
           ) : (
-            children
+            content
           )}
         </a>
       </RadixMenu.Item>

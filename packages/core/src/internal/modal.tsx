@@ -107,7 +107,9 @@ const PanelPartsContext = /* @__PURE__ */ createContext<PanelPartsValue | null>(
 
 // Under a coarse pointer (a phone, a tablet) the default close button of a Sheet is 44 x 44 px, the touch target of
 // WCAG 2.5.5 and of the platforms' guidelines; with a precise pointer it keeps the `icon-xs` size (24 x 24).
-const TOUCH_CLOSE = 'pointer-coarse:size-11';
+const TOUCH_CLOSE = 'pointer-coarse:size-11 pointer-coarse:[&_svg]:size-5';
+// The close button of every panel is in the colour of the text: it is not one of the actions.
+const CLOSE_COLOUR = 'text-rop-text';
 // The panel's own close button sits where a `SheetClose` at the end of the header would: at the top end corner.
 // After the children in the DOM, so it is the last Tab stop and never takes the opening focus from a field.
 const DEFAULT_CLOSE_PLACE = 'absolute top-4 end-6 pointer-coarse:top-2 pointer-coarse:end-2';
@@ -710,7 +712,7 @@ function OwnCloseButton({ label, part }: { label: string | undefined; part: stri
       {...(own ? { 'aria-label': label } : naming)}
       id={closeId}
       ref={setRef}
-      className={cn(ghostIconXsButtonClass(), TOUCH_CLOSE, DEFAULT_CLOSE_PLACE)}
+      className={cn(ghostIconXsButtonClass(), CLOSE_COLOUR, TOUCH_CLOSE, DEFAULT_CLOSE_PLACE)}
       data-rop-default-close=""
     >
       {cloneElement(internalIcons.close, {
@@ -920,7 +922,7 @@ function DefaultClose({
   const { naming, closeId, setRef } = useCloseNaming(ownName, rest.id, forwardedRef);
   return (
     <RadixDialog.Close asChild>
-      <Button {...({ ...naming, ...rest } as { 'aria-label': string })} id={closeId} ref={setRef} variant="ghost" size="icon-xs" className={cn(touchTargets && TOUCH_CLOSE, className)}>
+      <Button {...({ ...naming, ...rest } as { 'aria-label': string })} id={closeId} ref={setRef} variant="ghost" size="icon-xs" className={cn(CLOSE_COLOUR, touchTargets && TOUCH_CLOSE, className)}>
         {internalIcons.close}
       </Button>
     </RadixDialog.Close>

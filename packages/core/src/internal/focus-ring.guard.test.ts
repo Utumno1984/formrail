@@ -124,8 +124,8 @@ describe('focus ring guard: the shipped sources', () => {
 
   it('the exemption of rule (a) is limited to the ring module: without it every exported constant is a literal ring', () => {
     const ring = files.find((f) => f.path === 'internal/focus-ring.ts')!;
-    // Every constant but FOCUS_RING_INVALID, its _WITHIN form and FOCUS_RING_SELECTED, joined to the INSET constant (no `outline: 2px solid` of their own).
-    const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_(?:RING|FILL)_(?!INVALID(?:_WITHIN)?\b|SELECTED\b)\w+/g)].length;
+    // Every constant but FOCUS_RING_INVALID and its _WITHIN form, joined to the INSET constant (no `outline: 2px solid` of their own).
+    const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_(?:RING|FILL)_(?!INVALID(?:_WITHIN)?\b)\w+/g)].length;
     expect(constants).toBeGreaterThan(5);
     expect(scan(ring.text).filter((x) => x.rule === 'literal-ring')).toHaveLength(constants);
     // The findings left are the entries of the rule (c) allowlist.

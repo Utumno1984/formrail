@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type FocusEvent, type HTMLAttributes, type RefObject } from 'react';
+import { setFocusHeir } from '../overlay/use-return-focus';
 
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -31,7 +32,7 @@ interface SelectionBarOptions {
   /** The id of the scroll area of the table. */
   tableId: string;
   /** Where the focus goes when the bar goes away with it. */
-  focusTable: () => void;
+  focusTarget: () => HTMLElement | null | undefined;
 }
 
 /**
@@ -39,18 +40,19 @@ interface SelectionBarOptions {
  * a focus moved with the keyboard never ends up under it, and the focus inside it is not lost when it goes. Returns the
  * props of the bar.
  */
-export function useSelectionBar({ shown, rootRef, tableId, focusTable }: SelectionBarOptions): Pick<HTMLAttributes<HTMLElement>, 'onFocus' | 'onBlur'> & { ref: RefObject<HTMLDivElement | null> } {
+export function useSelectionBar({ shown, rootRef, tableId, focusTarget }: SelectionBarOptions): Pick<HTMLAttributes<HTMLElement>, 'onFocus' | 'onBlur'> & { ref: RefObject<HTMLDivElement | null> } {
   const ref = useRef<HTMLDivElement | null>(null);
   const wasShown = useRef(shown);
   // React hears no blur of an element it removes: the one thing that tells a focus lost with the bar from one that left.
   const hasFocus = useRef(false);
-  const latest = useRef(focusTable);
-  latest.current = focusTable;
+  const latest = useRef(focusTarget);
+  latest.current = focusTarget;
 
   useIsomorphicLayoutEffect(() => {
     const before = wasShown.current;
     wasShown.current = shown;
     const bar = ref.current;
+    if (bar) setFocusHeir(bar, () => latest.current());
     const area = rootRef.current?.querySelector(`[id="${tableId}"]`);
     if (shown && !before && bar && area) {
       const row = (el: Element | null | undefined) => (el && area.contains(el) ? el.closest('tbody tr') : null);
@@ -62,7 +64,7 @@ export function useSelectionBar({ shown, rootRef, tableId, focusTable }: Selecti
     if (!shown && hasFocus.current) {
       hasFocus.current = false;
       const active = document.activeElement;
-      if (!active || active === document.body) latest.current();
+      if (!active || active === document.body) latest.current()?.focus();
     }
   }, [shown, rootRef, tableId]);
 

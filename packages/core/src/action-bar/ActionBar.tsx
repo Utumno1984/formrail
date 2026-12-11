@@ -69,7 +69,7 @@ export const DEFAULT_LABELS = { more: 'More actions', close: 'Close' };
 export interface ActionBarProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'role' | 'aria-label'> {
   /** Accessible name of the toolbar. */
   'aria-label': string;
-  /** The actions, in the order they are shown. The array may be a new one at every render. With none, nothing is rendered. */
+  /** The actions, in the order they are shown; the primary one is always last, after the menu. The array may be a new one at every render. With none, nothing is rendered. */
   actions: readonly ActionBarAction[];
   /** At most this many actions on the line, even when more would fit. Without it, as many as fit. */
   maxVisible?: number;
@@ -131,12 +131,19 @@ function plan(actions: readonly ActionBarAction[], together = false) {
   };
 }
 
+/** The primary is at the end of the line, whatever is in the menu: it never moves. */
+function primaryLast(actions: readonly ActionBarAction[]) {
+  const { primary } = plan(actions);
+  return primary < 0 ? actions : [...actions.filter((_, index) => index !== primary), actions[primary]!];
+}
+
 const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBarInternalProps>(function Bar(props, ref) {
-  const { actions, together, maxVisible, labels, moreIcon, className, onKeyDown, 'aria-label': name, ...rest } = props;
+  const { actions: given, together, maxVisible, labels, moreIcon, className, onKeyDown, 'aria-label': name, ...rest } = props;
   const barRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const composed = useMemo(() => composeRefs(ref, barRef), [ref]);
   const [stop, setStop] = useState<string | null>(null);
+  const actions = primaryLast(given);
   const { primary, others, order, always, initial } = plan(actions, together);
   const more = labels?.more ?? DEFAULT_LABELS.more;
 
@@ -168,8 +175,11 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
   const hidden = actions.map((action, index) => ({ action, index })).filter(({ index }) => inMenu.includes(index));
   const hasMenu = measuring || hidden.length > 0;
   // One Tab stop: where the focus was last, or the first button that takes it.
-  const stops = onLine.map((index) => actions[index]!).filter((action) => !action.disabled || presentReason(action.disabledReason)).map(stopOf);
-  if (hasMenu) stops.push(MORE);
+  const line = onLine.filter((index) => index !== primary);
+  const last = onLine.filter((index) => index === primary);
+  const stopsOf = (indexes: number[]) =>
+    indexes.map((index) => actions[index]!).filter((action) => !action.disabled || presentReason(action.disabledReason)).map(stopOf);
+  const stops = [...stopsOf(line), ...(hasMenu ? [MORE] : []), ...stopsOf(last)];
   const current = stop !== null && stops.includes(stop) ? stop : stops[0];
   const tabStop = (key: string) => ({ tabIndex: key === current ? 0 : -1, onFocus: () => setStop(key) });
 
@@ -209,27 +219,29 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
   const dangers = hidden.filter(({ action }) => action.tone === 'danger');
   const safe = hidden.filter(({ action }) => action.tone !== 'danger');
 
+  const button = (index: number) => {
+    const action = actions[index]!;
+    const emphasis = action.emphasis === 'primary' && index !== primary ? 'secondary' : (action.emphasis ?? 'secondary');
+    return (
+      <Button
+        key={action.id}
+        variant={action.tone === 'danger' ? 'danger' : VARIANT[emphasis]}
+        leadingIcon={action.icon}
+        disabled={presentReason(action.disabledReason) ? undefined : action.disabled}
+        // Passed even when there is none: a reason that comes and goes must not remount the button.
+        disabledReason={action.disabledReason}
+        className={BUTTON}
+        onClick={() => action.onSelect()}
+        {...tabStop(stopOf(action))}
+      >
+        {action.label}
+      </Button>
+    );
+  };
+
   return (
     <div {...rest} ref={composed} role="toolbar" aria-label={name} onKeyDown={moveFocus} className={cn(BAR, className)}>
-      {onLine.map((index) => {
-        const action = actions[index]!;
-        const emphasis = action.emphasis === 'primary' && index !== primary ? 'secondary' : (action.emphasis ?? 'secondary');
-        return (
-          <Button
-            key={action.id}
-            variant={action.tone === 'danger' ? 'danger' : VARIANT[emphasis]}
-            leadingIcon={action.icon}
-            disabled={presentReason(action.disabledReason) ? undefined : action.disabled}
-            // Passed even when there is none: a reason that comes and goes must not remount the button.
-            disabledReason={action.disabledReason}
-            className={BUTTON}
-            onClick={() => action.onSelect()}
-            {...tabStop(stopOf(action))}
-          >
-            {action.label}
-          </Button>
-        );
-      })}
+      {line.map(button)}
       {hasMenu ? (
         // Not modal: a modal menu locks the scroll of the page, and the scrollbar that goes changes the room of the bar.
         <Menu modal={false}>
@@ -245,6 +257,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
           </MenuContent>
         </Menu>
       ) : null}
+      {last.map(button)}
     </div>
   );
 });

@@ -17,8 +17,6 @@ const expected: Record<string, string> = {
   FOCUS_RING_ITEM:
     '[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline:2px_solid_var(--color-rop-focus)] [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:-outline-offset-3 ' +
     'forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-color:Highlight]',
-  FOCUS_RING_SELECTED:
-    'aria-checked:focus-visible:[outline-color:var(--color-rop-primary-contrast)] aria-checked:focus-visible:-outline-offset-4 forced-colors:aria-checked:focus-visible:[outline-color:Highlight]',
   FOCUS_FILL_LINK:
     `focus-visible:bg-rop-focus! focus-visible:text-rop-primary-contrast! focus-visible:rounded-[2px] focus-visible:[outline:2px_solid_transparent] focus-visible:outline-offset-0 ${HIGHLIGHT} ` +
     'supports-[box-decoration-break:clone]:[box-decoration-break:clone]',

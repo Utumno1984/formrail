@@ -1178,6 +1178,7 @@ interface CommandsArgs {
   search: boolean;
   filters: boolean;
   actions: 'data' | 'free' | 'none';
+  bulkActions: 'data' | 'free' | 'none';
   status: ShowcaseArgs['status'];
   /** Width of the demo container (px). */
   containerWidth: number;
@@ -1206,7 +1207,7 @@ const PATH = (
   </Breadcrumb>
 );
 
-function CommandsReport({ breadcrumbs, search, filters, actions, status, containerWidth, flow, rowCount, onAction, onBulkAction }: CommandsArgs) {
+function CommandsReport({ breadcrumbs, search, filters, actions, bulkActions, status, containerWidth, flow, rowCount, onAction, onBulkAction }: CommandsArgs) {
   const rows = useMemo(() => COMMANDS_ROWS.slice(0, rowCount), [rowCount]);
   const table = useListReport<DemoRecord>({
     rows: status === 'loading' ? [] : rows,
@@ -1216,6 +1217,7 @@ function CommandsReport({ breadcrumbs, search, filters, actions, status, contain
     selectable: true,
     searchCommitDelay: 0,
   });
+  const [confirm, confirmDialog] = useConfirmDialog();
   const action = (id: string, label: string, rest?: Partial<ActionBarAction>): ActionBarAction => ({ id, label, onSelect: () => onAction(id), ...rest });
   return (
     <div style={{ boxSizing: 'border-box', padding: 16, fontFamily: 'var(--font-rop-sans)' }}>
@@ -1238,7 +1240,20 @@ function CommandsReport({ breadcrumbs, search, filters, actions, status, contain
                 ]
               : undefined
           }
+          bulkActions={
+            bulkActions === 'free'
+              ? (selection) => [
+                  <Button key="archive" onClick={selection.clearSelection}>
+                    Archive
+                  </Button>,
+                  <Button key="approve" variant="primary">
+                    Approve
+                  </Button>,
+                ]
+              : undefined
+          }
           bulkActionItems={(selection) => {
+            if (bulkActions !== 'data') return [];
             const bulk = (id: string, label: string, rest?: Partial<ActionBarAction>): ActionBarAction => ({
               id,
               label,
@@ -1255,10 +1270,19 @@ function CommandsReport({ breadcrumbs, search, filters, actions, status, contain
                   selection.clearSelection();
                 },
               }),
-              bulk('delete', 'Delete…', { tone: 'danger' }),
+              bulk('delete', 'Delete…', {
+                tone: 'danger',
+                onSelect: async () => {
+                  const codes = selection.getSelectedRows().map((r) => r.code);
+                  if (!(await confirm({ title: 'Delete the selected records?', confirmLabel: 'Delete', tone: 'danger' }))) return;
+                  onBulkAction('delete', codes);
+                  selection.clearSelection();
+                },
+              }),
             ];
           }}
         />
+        {confirmDialog}
       </div>
     </div>
   );
@@ -1281,6 +1305,7 @@ export const Commands: StoryObj<CommandsArgs> = {
     search: { control: 'boolean', description: '`showSearch`.' },
     filters: { control: 'boolean', description: 'Three pills (`filters` of `useListReport`).' },
     actions: { control: 'radio', options: ['data', 'free', 'none'], description: 'Five actions as data (`actionItems`), two free buttons (`actions`), or none.' },
+    bulkActions: { control: 'radio', options: ['data', 'free', 'none'], description: 'The actions on the selection: four as data (`bulkActionItems`), two free buttons (`bulkActions`), or none.' },
     containerWidth: { control: { type: 'range', min: 320, max: 1280, step: 10 }, description: 'Width of the demo container (px).' },
     flow: { control: 'boolean', description: 'The report has no height of its own: the page scrolls, and the selection bar sticks to the bottom of the screen.' },
     rowCount: { control: 'select', options: [0, 3, 200], description: 'How many records there are.' },
@@ -1294,6 +1319,7 @@ export const Commands: StoryObj<CommandsArgs> = {
     search: true,
     filters: true,
     actions: 'data',
+    bulkActions: 'data',
     status: 'ready',
     containerWidth: 1280,
     flow: false,
@@ -1304,7 +1330,7 @@ export const Commands: StoryObj<CommandsArgs> = {
   render: (args) => <CommandsReport {...args} />,
   play: async ({ args, canvasElement }) => {
     // Written for the default configuration.
-    if (!args.search || args.rowCount !== 200 || args.status !== 'ready') return;
+    if (!args.search || args.bulkActions !== 'data' || args.rowCount !== 200 || args.status !== 'ready') return;
     const canvas = within(canvasElement);
     const found = COMMANDS_ROWS.filter((r) => r.name.includes(SEARCH_WORD));
     const count = () => canvasElement.querySelector('[data-rop-count]');

@@ -12,8 +12,9 @@ import {
 } from 'react';
 import { ActionBar, type ActionBarAction, type ActionBarInternalProps, type ActionBarProps } from '../action-bar/ActionBar';
 import { Button } from '../button/Button';
-import { actionsIcon } from '../internal/icons';
+import { actionsIcon, internalIcons } from '../internal/icons';
 import { hasContent } from '../internal/react-nodes';
+import { Tooltip } from '../tooltip/Tooltip';
 import { TruncatedText } from '../truncated-text/TruncatedText';
 import { Title, type TitleLevel } from '../typography/Title';
 import { cn } from '../utils/cn';
@@ -32,6 +33,7 @@ import {
   countClass,
   countFlashClass,
   countHiddenClass,
+  countSelectableClass,
   countWrapClass,
   filterBarClass,
   headerClass,
@@ -40,6 +42,7 @@ import {
   selectionActionsWideOnlyClass,
   selectionBarClass,
   selectionClearClass,
+  selectionClearSlotClass,
   selectionCountClass,
   selectionItemsBarClass,
   selectionItemsClass,
@@ -68,7 +71,7 @@ export interface ListReportFrameLabels extends ListReportTableLabels {
    * the numbers formatted in the `locale` of `useListReport`. A custom function receives the raw numbers and formats them itself.
    */
   selectionCount: (selectedCount: number, hiddenCount: number) => string;
-  /** Button of the selection bar that empties the selection (hidden ids included). Default `Clear selection`. */
+  /** Name, and tooltip, of the icon button of the selection bar that empties the selection (hidden ids included). Default `Clear selection`. */
   clearSelection: string;
   /** Name of the selection bar, followed by the title ("Selection Invoices"). Default `Selection`. */
   selectionBar: string;
@@ -211,10 +214,7 @@ export type ListReportFrameProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    * (`selection.selectedResultCount === 0`). Act on `selection.getSelectedRows()`: only the selected rows the user can
    * see. To have a menu for the ones that do not fit, use `bulkActionItems`. Never reaches the DOM.
    *
-   * The presence of the prop decides the layout of the bar below 640px, not what it returns: without it the
-   * count and "Clear selection" share one line (the count yields down to a minimum width of 8ch, then the bar wraps
-   * to two lines; from 640px there is no minimum); with it, even a function that returns `null`, the count has its own line and the actions
-   * and "Clear selection" are below it.
+   * The bar is one row: where there is little room the count is cut first (its full text is a tooltip), then the buttons wrap.
    */
   bulkActions?: (selection: ListReportSelection<Row>) => ReactNode;
   /**
@@ -342,19 +342,19 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
   };
 
   // The bar goes away with the selection: a focus inside it goes to the "select all results" checkbox of the table
-  // (or, when it is disabled because there are no results, to the table container), never to the body.
+  // (or, when it is disabled because there are no results, to the table container), never to the body. So does the one of
+  // an overlay opened from the bar.
   const tableId = `${baseId}-table`;
-  const focusTable = () => {
+  const focusTarget = () => {
     const root = rootRef.current;
     const header = root?.querySelector<HTMLInputElement>('th[data-rop-select] input');
-    const target = header && !header.disabled ? header : root?.querySelector<HTMLElement>(`[id="${tableId}"]`);
-    target?.focus();
+    return header && !header.disabled ? header : root?.querySelector<HTMLElement>(`[id="${tableId}"]`);
   };
   const selected = selection.enabled && selection.selectedResultCount + selection.hiddenSelectedCount > 0;
-  const selectionBar = useSelectionBar({ shown: selected, rootRef, tableId, focusTable });
+  const selectionBar = useSelectionBar({ shown: selected, rootRef, tableId, focusTarget });
   const clearSelection = () => {
     selection.clearSelection();
-    focusTable();
+    focusTarget()?.focus();
   };
 
   const actionsLabel = labels?.actions ?? DEFAULT_LABELS.actions;
@@ -396,6 +396,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
   ) : actions ? (
     <div className={actionsClass}>{actions}</div>
   ) : null;
+  const clearLabel = labels?.clearSelection ?? 'Clear selection';
   const bulkItems = selected ? bulkActionItems?.(selection) : undefined;
 
   return (
@@ -431,6 +432,13 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
           <span id={`${baseId}-selection`} hidden>
             {labels?.selectionBar ?? 'Selection'}
           </span>
+          <div className={selectionClearSlotClass}>
+            <Tooltip content={clearLabel}>
+              <Button size="icon-md" variant="ghost" aria-label={clearLabel} onClick={clearSelection} className={selectionClearClass}>
+                {internalIcons.close}
+              </Button>
+            </Tooltip>
+          </div>
           <TruncatedText className={selectionCountClass} data-rop-selection-count="">
             {(labels?.selectionCount ?? defaultSelectionCount(fmt))(selection.selectedResultCount, selection.hiddenSelectedCount)}
           </TruncatedText>
@@ -452,9 +460,6 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
               />
             </div>
           ) : null}
-          <Button size="sm" variant="ghost" onClick={clearSelection} className={selectionClearClass}>
-            {labels?.clearSelection ?? 'Clear selection'}
-          </Button>
         </div>
       ) : null}
       {renderTable({
@@ -476,7 +481,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
         <div
           data-rop-count=""
           data-changed={countChanged ? '' : undefined}
-          className={cn(countClass, labels?.count && countWrapClass, countChanged && countFlashClass, !countShown && countHiddenClass)}
+          className={cn(countClass, selection.enabled && countSelectableClass, labels?.count && countWrapClass, countChanged && countFlashClass, !countShown && countHiddenClass)}
         >
           {count(table.resultCount, table.totalCount)}
         </div>
