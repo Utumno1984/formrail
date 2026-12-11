@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 // Static guard on the keyboard focus ring (#863). Every ring comes from internal/focus-ring.ts, so a colour or geometry
 // change is made in one place. Three rules, each with a failing fixture below:
-//   (a) no literal `outline: 2px solid` outside focus-ring.ts;
+//   (a) no literal `outline: 2px solid`, or of the width token, outside focus-ring.ts;
 //   (b) `--color-rop-primary` never inside an outline declaration (the ring is the focus token);
 //   (c) no `outline-none` / `outline-hidden` (its Tailwind v4 name) / `outline-0` / `outline: none` unless the file is in OUTLINE_NONE_ALLOWLIST, which names the
 //       element that draws the indicator instead.
@@ -37,7 +37,7 @@ interface Finding {
   text: string;
 }
 
-const LITERAL_RING = /outline\s*:\s*["'`]?2px[\s_]+solid/g;
+const LITERAL_RING = /outline\s*:\s*["'`]?(?:2px|var\(--focus-rop-[^)]*\))[\s_]+solid/g;
 // An outline declaration (`outline: ...`, `outline-color: ...`, `[outline:...]`) or an outline colour utility that names the primary:
 // the theme utility, the arbitrary value `outline-[...]` and the variable shorthand `outline-(--x)`, with or without a type hint
 // (`outline-(color:--x)`). Variants, `!` and an opacity modifier (`/50`) sit outside the matched text.
@@ -55,28 +55,20 @@ function scan(source: string, options: { ringModule?: boolean } = {}): Finding[]
 
 // File (relative to src) -> number of `outline-none` it may hold, and the element that draws the indicator instead.
 const OUTLINE_NONE_ALLOWLIST: Record<string, { count: number; reason: string }> = {
-  'internal/focus-ring.ts': { count: 1, reason: 'FOCUS_RING_LABELLED_BOX, the box of a labelled Checkbox, Radio or Switch: its label draws the ring through :has() (FOCUS_RING_LABEL, FOCUS_RING_LABEL_AFTER)' },
-  'internal/listbox-styles.ts': { count: 1, reason: 'listbox option: the active option is marked by its own highlighted background (aria-activedescendant), focus stays on the input' },
+  'internal/focus-ring.ts': { count: 5, reason: 'FOCUS_RING_INSET_DEEP, a tab: its own ::after draws the ring; FOCUS_RING_LABELLED_BOX, the box of a labelled Checkbox, Radio or Switch: its label draws the ring through :has() (FOCUS_RING_LABEL, FOCUS_RING_LABEL_AFTER); FOCUS_RING_INSET_CHILD, the child of a box with FOCUS_RING_INSET_OVER_CHILD; FOCUS_RING_CELL and FOCUS_RING_CELL_LINK, the control of a cell that draws the ring' },
+  'internal/listbox-styles.ts': { count: 1, reason: 'listbox option under the pointer: its highlighted background; from the keyboard the option has its fill and its bar (FOCUS_RING_ITEM)' },
   'internal/multi-select-styles.ts': { count: 1, reason: 'MultiSelect inner input: the wrapper draws the ring through :has(input:focus-visible)' },
+  'tabs/Tabs.tsx': { count: 1, reason: 'a tab focused by a click (data-rop-pointer): a pointer leaves no line' },
   'page-info/page-info-styles.ts': { count: 1, reason: 'PageInfo cards scroller: the root draws its line on its ::after (FOCUS_RING_INSET_OVER_CHILD), above the edge shades' },
-  'menu/Menu.tsx': { count: 2, reason: 'Menu content (focus is moved to the items) and Menu items (the highlighted item is marked by its background)' },
+  'menu/Menu.tsx': { count: 2, reason: 'Menu content (focus is moved to the items) and Menu item under the pointer (its highlighted background; from the keyboard it has its fill and its bar, FOCUS_RING_ITEM)' },
 };
 
 // Files that still draw today's outside ring (FOCUS_RING_OUTSET; its _WITHIN variant was removed in #1034,
 // the pattern still catches it). The family tickets remove them.
 const OUTSET_BASELINE = [
-  'app-shell/AppLauncher.tsx',
-  'app-shell/AppSwitcher.tsx',
-  'app-shell/app-shell-styles.ts',
-  'breadcrumb/Breadcrumb.tsx',
-  'button/Button.tsx', // size="inline" only, until it takes the link focus (#1036)
   'checkbox/Checkbox.tsx',
-  'list-report/list-report-filter-bar-styles.ts',
-  'list-report/list-report-table-styles.ts',
-  'object-page/object-page-styles.ts',
   'radio-group/RadioGroup.tsx',
   'switch/Switch.tsx',
-  'toast/ToastProvider.tsx',
 ];
 
 const USES_OUTSET = /\bFOCUS_RING_OUTSET(?:_WITHIN)?\b(?!_)/;
@@ -95,6 +87,17 @@ function allowlistDrift(counts: Map<string, number>, allowlist: Record<string, {
 function baselineDrift(users: string[], baseline: string[]) {
   return { added: users.filter((p) => !baseline.includes(p)).sort(), gone: baseline.filter((p) => !users.includes(p)) };
 }
+
+/**
+ * The files named by the rows of the focus contract (e2e/helpers/focus-contract.ts), read from its source: the literal
+ * lists of `files: [...]`.
+ */
+function contractFiles(source: string): string[] {
+  const lists = [...stripComments(source).matchAll(/\bfiles:\s*\[([^\]]*)\]/g)].map((m) => m[1]!).join(',');
+  return [...new Set([...lists.matchAll(/'([^']+)'/g)].map((m) => m[1]!))];
+}
+
+const USES_RING = /from\s+'[^']*\/focus-ring'/;
 
 /** Rule (a) over a set of files: only internal/focus-ring.ts may hold the literal ring. */
 function literalRingOffenders(list: { path: string; text: string }[]): string[] {
@@ -121,12 +124,14 @@ describe('focus ring guard: the shipped sources', () => {
 
   it('the exemption of rule (a) is limited to the ring module: without it every exported constant is a literal ring', () => {
     const ring = files.find((f) => f.path === 'internal/focus-ring.ts')!;
-    // Every constant but FOCUS_RING_INVALID and its _WITHIN form, a colour joined to the INSET constant (no `outline: 2px solid` of its own).
-    const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_RING_(?!INVALID(?:_WITHIN)?\b)\w+/g)].length;
+    // Every constant but the ones joined to another (no `outline: 2px solid` of their own).
+    const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_(?:RING|FILL)_(?!INVALID(?:_WITHIN)?\b|SELECTED\b|INSET_CLEAR\b|CELL_CHOICE\b)\w+/g)].length;
     expect(constants).toBeGreaterThan(5);
     expect(scan(ring.text).filter((x) => x.rule === 'literal-ring')).toHaveLength(constants);
-    // The one finding left is the entry of the rule (c) allowlist (FOCUS_RING_LABELLED_BOX).
-    expect(scan(ring.text, { ringModule: true })).toEqual([{ rule: 'outline-none', text: 'outline-style:none' }]);
+    // The findings left are the entries of the rule (c) allowlist.
+    expect(scan(ring.text, { ringModule: true })).toEqual(
+      Array.from({ length: OUTLINE_NONE_ALLOWLIST['internal/focus-ring.ts']!.count }, () => ({ rule: 'outline-none', text: 'outline-style:none' })),
+    );
   });
 
   it('(a) no literal outline: 2px solid outside internal/focus-ring.ts', () => {
@@ -158,6 +163,29 @@ describe('focus ring guard: the shipped sources', () => {
   });
 });
 
+describe('focus contract: a row for every file with a focus indicator', () => {
+  const contract = contractFiles(readFileSync(join(srcDir, '../../../e2e/helpers/focus-contract.ts'), 'utf8'));
+  const files = shippedFiles(srcDir).map((file) => ({ path: rel(file), text: stripComments(readFileSync(file, 'utf8')) }));
+  const users = files.filter((f) => USES_RING.test(f.text)).map((f) => f.path);
+
+  it('every shipped file that uses a focus constant is in the `files` of a row', () => {
+    expect(users.length).toBeGreaterThan(15);
+    const missing = users.filter((p) => !contract.includes(p));
+    expect(missing, 'add a row to e2e/helpers/focus-contract.ts').toEqual([]);
+  });
+
+  it('a row names only shipped files', () => {
+    expect(contract.filter((p) => !files.some((f) => f.path === p))).toEqual([]);
+  });
+
+  it('reads the literal lists only: not a comment, not another field', () => {
+    expect(contractFiles("// files: ['a/A.tsx']\nconst r = { files: ['b/B.tsx', 'c/c.ts'], story: 'd/D.tsx' }; const q = { files: ['b/B.tsx'] };")).toEqual(['b/B.tsx', 'c/c.ts']);
+    expect(contractFiles("const r = { story: 'x' };")).toEqual([]);
+    expect(USES_RING.test("import { A } from '../internal/focus-ring';")).toBe(true);
+    expect(USES_RING.test("import { A } from '../internal/focus';")).toBe(false);
+  });
+});
+
 describe('focus ring guard: failing fixtures', () => {
   const rules = (source: string, options?: { ringModule?: boolean }) => scan(source, options).map((f) => f.rule);
 
@@ -166,6 +194,8 @@ describe('focus ring guard: failing fixtures', () => {
     ["const c = 'focus-visible:[outline:2px_solid_var(--color-rop-focus)]';", 'even with the focus token'],
     ['.a:focus-visible { outline: 2px solid var(--color-rop-focus); }', 'plain CSS'],
     ['.a { outline:2px solid #000 }', 'no space'],
+    ["const c = 'focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)]';", 'the width token'],
+    ['.a:focus-visible { outline: var(--focus-rop-width, 2px) solid var(--color-rop-focus); }', 'the width token in plain CSS'],
     ["const s = { outline: '2px solid red' };", 'a style object with quotes'],
     ['const s = { outline: `2px solid red` };', 'a style object with a template'],
   ])('(a) flags a literal ring: %s (%s)', (source) => {

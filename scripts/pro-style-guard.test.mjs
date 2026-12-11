@@ -67,6 +67,7 @@ describe('pro style guard: what is accepted', () => {
     ['rounded-rop-md in @apply', CSS, '.a { @apply rounded-rop-md bg-rop-surface p-4 gap-3; }'],
     ['a radius token', CSS, '.a { border-radius: var(--radius-rop-md); }'],
     ['inherit radius', CSS, '.a { border-radius: inherit; }'],
+    ['the focus ring with the width token', CSS, '.a { outline: var(--focus-rop-width, 2px) solid var(--color-rop-focus); }'],
     ['the focus ring (focus token, Highlight in forced-colors)', CSS, '.a { outline: 2px solid var(--color-rop-focus); outline-offset: 2px; @media (forced-colors: active) { outline-color: Highlight; } }'],
     ['currentColor outline', CSS, '.a { outline: 1px solid currentColor; outline-offset: -1px; }'],
     ['a transparent outline', CSS, '.a { outline: 1px solid transparent; }'],
@@ -201,12 +202,11 @@ describe('pro style guard: the repository', () => {
 });
 
 describe('focus ring: the Pro RebaseNotice uses the very value of the core', () => {
-  // The core spells the ring as a Tailwind arbitrary declaration (internal/focus-ring.ts, FOCUS_RING_OUTSET keeps today's
-  // geometry), Pro as plain CSS: both normalised to { width, style, colour, offset } and compared. Both use the focus token.
+  // The core spells the ring as a Tailwind arbitrary declaration (internal/focus-ring.ts, FOCUS_RING_INSET), Pro as plain CSS: both normalised to { width, style, colour, offset } and compared. Both use the focus token.
   const coreButton = read('packages/core/src/internal/focus-ring.ts');
   const core = {
-    ring: /FOCUS_RING_OUTSET =\s*'focus-visible:\[outline:(\d+px)_(\w+)_(var\(--[\w-]+\))\]/.exec(coreButton),
-    offset: /FOCUS_RING_OUTSET =\s*'[^']*? focus-visible:outline-offset-(\d+)\b/.exec(coreButton),
+    ring: /FOCUS_RING_INSET =\s*'[^']*? focus-visible:\[outline:var\((--[\w-]+)\)_(\w+)_(var\(--[\w-]+\))\]/.exec(coreButton),
+    offset: /FOCUS_RING_INSET =\s*'[^']*? focus-visible:-outline-offset-\((--[\w-]+)\)/.exec(coreButton),
   };
   const proCss = stripComments(read(CSS), 'css');
   const block = /\.rop-pro-rebase-notice\s*\{[\s\S]*?&:focus-visible\s*\{([^}]*)\}/.exec(proCss);
@@ -218,9 +218,10 @@ describe('focus ring: the Pro RebaseNotice uses the very value of the core', () 
   });
 
   it('same width, style, colour token and offset', () => {
-    const pro = /outline:\s*(\d+px)\s+(\w+)\s+(var\(--[\w-]+\))\s*;\s*outline-offset:\s*(\d+)px/.exec(block[1]);
+    // With the 2px of a core that has no width token yet.
+    const pro = /outline:\s*var\((--[\w-]+), 2px\)\s+(\w+)\s+(var\(--[\w-]+\))\s*;\s*outline-offset:\s*calc\(var\((--[\w-]+), 2px\) \* -1\)/.exec(block[1]);
     expect(pro).not.toBeNull();
-    expect([pro[1], pro[2], pro[3], pro[4]]).toEqual([core.ring[1], core.ring[2], core.ring[3], `${Number(core.offset[1])}`]);
+    expect([pro[1], pro[2], pro[3], pro[4]]).toEqual([core.ring[1], core.ring[2], core.ring[3], core.offset[1]]);
   });
 });
 
@@ -580,6 +581,8 @@ describe('pro style guard: the focus ring (#863)', () => {
     ['a literal ring with a non-focus colour in CSS', CSS, '.a { outline: 2px solid var(--color-rop-border); }', 'outline-ring'],
     ['a literal ring in a TS string, even with the focus token', TSX, "const c = 'focus-visible:[outline:2px_solid_var(--color-rop-focus)]';", 'outline-ring'],
     ['a literal ring in a TS style object', TSX, 'const s = { outline: "2px solid var(--color-rop-focus)" };', 'outline-ring'],
+    ['a ring of the width token with a non-focus colour in CSS', CSS, '.a { outline: var(--focus-rop-width, 2px) solid var(--color-rop-border); }', 'outline-ring'],
+    ['a ring of the width token in a TS string', TSX, "const c = 'focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)]';", 'outline-ring'],
     ['the primary in a CSS outline', CSS, '.a { outline: 2px solid var(--color-rop-primary); }', 'outline-primary'],
     ['the primary in an outline-color', CSS, '.a { outline-color: var(--color-rop-primary); }', 'outline-primary'],
     ['the primary in an arbitrary outline class', TSX, "const c = 'focus-visible:[outline:1px_solid_var(--color-rop-primary)]';", 'outline-primary'],
@@ -646,9 +649,9 @@ describe('pro style guard: the focus ring (#863)', () => {
 
   it('Pro CSS: every focus ring uses the focus token and has Highlight in forced-colors (no primary)', () => {
     const css = stripComments(read(CSS), 'css');
-    const rings = [...css.matchAll(/outline:\s*2px solid var\((--[\w-]+)\);\s*outline-offset:\s*-?\d+px;\s*@media \(forced-colors: active\) \{\s*outline-color: Highlight;\s*\}/g)];
+    const rings = [...css.matchAll(/outline:\s*var\(--focus-rop-width, 2px\) solid var\((--[\w-]+)\);\s*outline-offset:\s*calc\(var\(--focus-rop-width, 2px\) \* -1\);\s*@media \(forced-colors: active\) \{\s*outline-color: Highlight;\s*\}/g)];
     expect(rings.length).toBe(4);
     for (const r of rings) expect(r[1]).toBe('--color-rop-focus');
-    expect([...css.matchAll(/outline:\s*2px solid/g)].length).toBe(4);
+    expect([...css.matchAll(/outline:\s*\S.* solid/g)].length).toBe(4);
   });
 });

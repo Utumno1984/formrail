@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 
 /** A colour property of `CSSStyleDeclaration` read by `colourOf` on an element. */
-export type ColourProperty = 'backgroundColor' | 'color' | 'borderTopColor' | 'outlineColor';
+export type ColourProperty = 'backgroundColor' | 'color' | `border${'Top' | 'Right' | 'Bottom' | 'Left'}Color` | 'outlineColor';
 
 export interface ColourOptions {
   /** Also return the alpha channel (`[r, g, b, a]`); default `[r, g, b]`. */
@@ -36,6 +36,20 @@ export function colourOf(target: Locator | Page, what: string, { alpha = false, 
     },
     { what, alpha, pseudo },
   );
+}
+
+/** What is painted at some points of the viewport (CSS px): the colour of their pixels in a screenshot. */
+export async function pixelsAt(page: Page, points: readonly (readonly [x: number, y: number])[]): Promise<number[][]> {
+  const png = (await page.screenshot({ scale: 'css' })).toString('base64');
+  return page.evaluate(async ({ png, points }) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${png}`;
+    await img.decode();
+    const canvas = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height });
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    return points.map(([x, y]) => Array.from(ctx.getImageData(Math.floor(x), Math.floor(y), 1, 1).data.slice(0, 3)));
+  }, { png, points });
 }
 
 /** WCAG 2 relative luminance of an 8-bit sRGB colour (`[r, g, b]`, alpha ignored): 0 is black, 1 is white. */

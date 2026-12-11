@@ -271,8 +271,11 @@ export async function expectFocusRingVisible(target: Locator): Promise<void> {
 export const FOCUS_RING_TOLERANCE = 0.5;
 /** Least gap, in CSS px, between the ring's outer edge and anything around it that is not the owner. */
 export const FOCUS_RING_CLEARANCE = 1;
-/** Largest `allowOutset`: a line at most 2px outside the box, only for a choice control without a label or a Switch (with a label too). */
-export const FOCUS_RING_MAX_OUTSET = 2;
+/**
+ * Largest `allowOutset`, only for a choice control without a label or a Switch (with a label too): 2px, or 5px for the box
+ * around a checkbox in a table cell. The caller names the one it means.
+ */
+export const FOCUS_RING_MAX_OUTSET = 5;
 /** Least gap around a ring drawn outside the box (`allowOutset`). */
 export const FOCUS_RING_OUTSET_CLEARANCE = 2;
 /**
@@ -996,6 +999,9 @@ export function inspectFocusInPage(
       containsPaint(s) ||
       /transform|opacity|filter|perspective/.test(s.willChange);
     const layered = (el: Element): boolean => chain(el).some(isLayer);
+    // A descendant of the owner whose outermost layer has a negative z-index is painted below the ring (checked in
+    // Chromium, Firefox and WebKit): whatever is inside that layer, at whatever level, stays in it.
+    const below = (el: Element): boolean => owner.contains(el) && !!chain(el).filter(isLayer).at(-1)?.zIndex.startsWith('-');
     // Outside the owner's box the owner is not hit, so the hit order says nothing about the ring: a layer is painted over
     // an outline there unless a z-index on its chain is negative, or the owner's side is a layer too and comes later in
     // the document (checked in Chromium).
@@ -1029,7 +1035,7 @@ export function inspectFocusInPage(
           const paint = paintAt(e, s.x, s.y);
           if (paint === null) continue;
           const layer = paint === 'layer' || layered(e);
-          if (s.paint === 'layer' && !layer) continue;
+          if (s.paint === 'layer' && (!layer || below(e))) continue;
           if (!s.inside && !(layer && paintedAfter(e))) continue;
           return `the ring is covered at ${at(s)} by ${e === target || owner.contains(e) ? 'the owner\'s descendant ' : ''}${nameOf(e)}`;
         }
@@ -1464,7 +1470,8 @@ export async function focusAsKeyboardUser(target: Locator, helper: string): Prom
  *     or `contain: paint` cuts it), and nothing above it may paint there (a sibling, a sticky column, an overlay, a
  *     positioned child). An outline or a pseudo-element ring is only covered by what is painted as a layer (positioned,
  *     with opacity, a transform, a filter, a blend, an isolation, a clip-path, a mask or paint containment); a box-shadow
- *     ring by anything that paints over the owner's background. Outside the box (`allowOutset`) the owner is not hit:
+ *     ring by anything that paints over the owner's background. A layer of the owner on a negative z-index is below an
+ *     outline, with all it holds. Outside the box (`allowOutset`) the owner is not hit:
  *     a layer covers the ring there unless a z-index on its side is negative, or the owner's side is a layer that comes
  *     later in the document. A layer of an ancestor that encloses the whole owner is a backdrop (a tint), not a cover;
  *     an in-flow pseudo-element is not measured;

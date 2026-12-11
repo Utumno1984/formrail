@@ -1,5 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
+import { colourOf } from './helpers/colour';
+import { keyboardFocus, ringOf, setArgs } from './helpers/field-focus';
+import { itemBand } from './helpers/focus-contract';
+import { expectFocusFillVisible } from './helpers/focus-fill';
 import { expectPlayToPass } from './helpers/story';
 
 const STORY = 'foundations-theming--switcher';
@@ -49,6 +53,62 @@ test.describe('Foundations/Theming', () => {
   // #316: the bare native radio showed no dot on Chrome Android. The switcher now uses RadioGroup,
   // which draws its own indicator: the radio is `appearance: none` and a sibling dot is displayed
   // only for the checked one, so the selected state never depends on native radio rendering.
+  test('the two looks of the keyboard focus: the variables alone change it, both ways, without a reload', async ({ page }) => {
+    await expectPlayToPass(page, STORY);
+    await page.evaluate(() => ((window as unknown as { __noReload: boolean }).__noReload = true));
+    const trigger = page.getByRole('button', { name: 'More actions' });
+    const item = page.getByRole('menuitem', { name: 'Rename' });
+    const link = page.getByRole('link', { name: 'Open the supplier' });
+    const token = (name: `--${string}`) => colourOf(page, name);
+    const bar = () => item.evaluate((el) => getComputedStyle(el, '::after').width);
+    const shadow = () => link.evaluate((el) => getComputedStyle(el).boxShadow);
+    const openMenu = async () => {
+      await keyboardFocus(page, trigger);
+      await page.keyboard.press('ArrowDown');
+      await expect(item).toBeFocused();
+    };
+    const closeMenu = async () => {
+      await page.keyboard.press('Escape');
+      await expect(item).toHaveCount(0);
+    };
+    const itemIsBand = async () => {
+      await expect.poll(bar).toBe('3px');
+      expect(await itemBand(item)).toEqual({ band: true, bar: true });
+      expect((await ringOf(item)).width).toBe('0px');
+      expect(await colourOf(item, 'backgroundColor')).toEqual(await token('--color-rop-blue-100'));
+    };
+    const linkIsBand = async () => {
+      await expect.poll(shadow).toContain('0px -2px 0px 0px inset');
+      expect(await colourOf(link, 'backgroundColor')).toEqual(await token('--color-rop-blue-100'));
+      expect(await colourOf(link, 'color')).toEqual(await token('--color-rop-blue-800'));
+      await expectFocusFillVisible(link);
+    };
+
+    await openMenu();
+    await itemIsBand();
+    await setArgs(page, { focusStyle: 'line' });
+    await expect.poll(bar).toBe('0px');
+    expect(await ringOf(item)).toEqual({ style: 'solid', width: '2px', offset: '-3px' });
+    expect(await colourOf(item, 'outlineColor')).toEqual(await token('--color-rop-blue-800'));
+    expect(await colourOf(item, 'backgroundColor')).toEqual(await token('--color-rop-surface'));
+    await closeMenu();
+
+    await keyboardFocus(page, link);
+    expect(await shadow()).toContain('0px 0px 0px 0px inset');
+    expect(await colourOf(link, 'backgroundColor')).toEqual(await token('--color-rop-blue-800'));
+    expect(await colourOf(link, 'color')).toEqual(await token('--color-rop-primary-contrast'));
+    await expectFocusFillVisible(link);
+
+    await setArgs(page, { focusStyle: 'band' });
+    await linkIsBand();
+    await openMenu();
+    await itemIsBand();
+    await closeMenu();
+    // The first look declares nothing: it is the one of the style sheet.
+    expect(await page.evaluate(() => document.documentElement.style.length)).toBe(0);
+    expect(await page.evaluate(() => (window as unknown as { __noReload?: boolean }).__noReload)).toBe(true);
+  });
+
   test('the selected theme radio shows a drawn indicator (not the native one)', async ({ page }) => {
     await expectPlayToPass(page, STORY);
     const dotOf = (name: string) =>

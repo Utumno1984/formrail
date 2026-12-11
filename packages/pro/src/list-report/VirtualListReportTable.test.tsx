@@ -150,6 +150,13 @@ describe('below the threshold, with no rows and in every state: the Free table',
     }
   });
 
+  it('the browser does not anchor the scroll while the rows are virtualized, and does below the threshold', () => {
+    const { rerender } = render(<Host count={1000} threshold={100} />);
+    expect(scroller().style.overflowAnchor).toBe('none');
+    rerender(<Host count={50} threshold={100} />);
+    expect(scroller().style.overflowAnchor).toBe('');
+  });
+
   it('at or above the threshold it virtualizes (the threshold is configurable)', () => {
     render(<Host count={200} />);
     expect(spacers().length).toBeGreaterThan(0);

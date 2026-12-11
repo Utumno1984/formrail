@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import { colourOf, pixelsAt } from './helpers/colour';
+import { keyboardFocus } from './helpers/field-focus';
 import { expectFocusRingInside } from './helpers/geometry';
 import { gotoStory } from './helpers/story';
 
@@ -185,12 +187,12 @@ test.describe('F2: what draws without being the ring', () => {
     await expectFocusRingInside(target);
   });
 
-  test('passes: the real Toast (elevation 0 4px 16px) with its ring moved inside; fails on its outset ring, not on its elevation', async ({ page }) => {
+  test('passes: the real Toast (elevation 0 4px 16px) with its ring inside; fails with the ring moved outside, not on its elevation', async ({ page }) => {
     await gotoStory(page, 'overlays-toast--tones');
     const toast = page.locator('[data-state="open"]').first();
-    await expect(expectFocusRingInside(toast)).rejects.toThrow(/^expectFocusRingInside: the ring lies 4\.0px outside the border box/);
-    await page.addStyleTag({ content: '[data-state="open"]:focus-visible { outline-offset: -2px !important; }' });
     await expectFocusRingInside(toast);
+    await page.addStyleTag({ content: '[data-state="open"]:focus-visible { outline-offset: 2px !important; }' });
+    await expect(expectFocusRingInside(toast)).rejects.toThrow(/^expectFocusRingInside: the ring lies 4\.0px outside the border box/);
   });
 
   test('fails: a glow (a blurred box-shadow) as the only focus style', async ({ page }) => {
@@ -435,6 +437,25 @@ test.describe('F3: what covers or cuts the ring', () => {
         '.f-inner { display: block; width: 100%; height: 34px; line-height: 34px; text-align: center; background: #ffffff; }',
       );
       await expect(expectFocusRingInside(target)).rejects.toThrow(/the ring is covered at .* by the owner's descendant <span> "Focus me"$/);
+    });
+  }
+
+  for (const [name, outer, inner, covered] of [
+    ['on a negative z-index, with a layer on a positive one inside it', 'position: relative; z-index: -1', 'position: relative; z-index: 10', false],
+    ['on a negative z-index inside a layer without one', 'position: relative', 'position: relative; z-index: -1', true],
+  ] as const) {
+    test(`${covered ? 'fails' : 'passes'}: a child ${name}, and its pixels agree`, async ({ page }) => {
+      const target = await mount(
+        page,
+        `<div class="f-row"><button type="button" class="f-btn f-in" data-testid="target" style="padding: 0; width: 120px; isolation: isolate"><span class="f-inner" style="${outer}${covered ? '; isolation: isolate; background: none' : ''}"><span class="f-inner" style="${inner}">Focus me</span></span></button></div>`,
+        '.f-inner { display: block; width: 100%; height: 34px; line-height: 34px; text-align: center; background: #ffffff; }',
+      );
+      if (covered) await expect(expectFocusRingInside(target)).rejects.toThrow(/the ring is covered at .* by the owner's descendant <span> "Focus me"$/);
+      else await expectFocusRingInside(target);
+      await keyboardFocus(page, target);
+      const box = (await target.boundingBox())!;
+      const [line] = await pixelsAt(page, [[box.x + box.width / 2, box.y + 1]]);
+      expect(line).toEqual(covered ? [255, 255, 255] : await colourOf(page, '--color-rop-focus'));
     });
   }
 

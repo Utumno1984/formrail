@@ -1,6 +1,6 @@
 import { createRef, useState } from 'react';
 import { renderToString } from 'react-dom/server';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { resetRtlScrollType, rtlScrollType, type RtlScrollType } from '../internal/rtl-scroll';
 import { Tabs, TabsContent, TabsList, TabsTrigger, type TabsProps } from './Tabs';
@@ -26,6 +26,41 @@ function Demo(props: Partial<TabsProps> & { disabled?: string; tabs?: string[] }
 }
 
 describe('Tabs', () => {
+  it('the mark of a clicked tab (no focus line): gone on blur and on a key, never on a tab unavailable with a reason', async () => {
+    const user = userEvent.setup();
+    render(
+      <Tabs defaultValue="a">
+        <TabsList aria-label="Sections">
+          <TabsTrigger value="a">A</TabsTrigger>
+          <TabsTrigger value="b" disabledReason="Not yet">B</TabsTrigger>
+        </TabsList>
+      </Tabs>,
+    );
+    const [a, b] = screen.getAllByRole('tab') as [HTMLElement, HTMLElement];
+    await user.click(a);
+    expect(a).toHaveAttribute('data-rop-pointer');
+    await user.keyboard('{Shift}');
+    expect(a).not.toHaveAttribute('data-rop-pointer');
+    await user.click(a);
+    act(() => a.blur());
+    expect(a).not.toHaveAttribute('data-rop-pointer');
+    // It takes no focus from the click, so it would never lose the mark.
+    await user.click(b);
+    expect(b).not.toHaveAttribute('data-rop-pointer');
+  });
+
+  it.each([
+    ['the right button', { button: 2 }],
+    ['the middle button', { button: 1 }],
+    ['Ctrl and the main button', { button: 0, ctrlKey: true }],
+  ])('a press that does not focus the tab leaves no mark: %s', (_name, init) => {
+    render(<Demo />);
+    const tab = screen.getAllByRole('tab')[1]!;
+    fireEvent.mouseDown(tab, init);
+    expect(tab).not.toHaveFocus();
+    expect(tab).not.toHaveAttribute('data-rop-pointer');
+  });
+
   it('exposes tablist / tab / tabpanel roles and their relations', () => {
     render(<Demo />);
     const list = screen.getByRole('tablist', { name: 'Sections' });

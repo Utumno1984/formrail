@@ -189,6 +189,28 @@ export const SizeLg: Story = { tags: ['visual'], args: { size: 'lg' }, render: r
 /** `xl`: maximum width 960px; on a narrower viewport it shrinks to the viewport minus 16px per side. */
 export const SizeXl: Story = { tags: ['visual'], args: { size: 'xl' }, render: renderOpen, play: playOpen };
 
+/** A body that scrolls, with the keyboard focus: the line is inside the body, clear of the edges of the panel. */
+export const BodyFocus: Story = {
+  tags: ['internal', 'visual', 'visual-focus'],
+  render: ({ size, dismissible, onOpenChange }) => (
+    <Page>
+      <Dialog defaultOpen onOpenChange={onOpenChange}>
+        <Panel size={size} dismissible={dismissible}>
+          {LONG}
+        </Panel>
+      </Dialog>
+    </Page>
+  ),
+  play: async () => {
+    const body = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[role="dialog"] .overflow-auto[tabindex="0"]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    body.dataset.visualFocus = '';
+  },
+};
+
 /** Long content: only `DialogBody` scrolls; header and footer stay put and the page is locked. */
 export const LongContent: Story = {
   tags: ['visual'],

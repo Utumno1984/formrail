@@ -33,6 +33,14 @@
   }
 }
 
+/* Pressed, or open (the menu or the panel it pops up is showing, not a Collapsible): the plate of the transparent and icon-only buttons (Button).
+   The class three times: it wins over the hover and pressed backgrounds of the variants. */
+@custom-variant rop-pressed {
+  &&&:is(:active, [aria-haspopup][data-state='open']):not(:disabled, [aria-disabled='true']) {
+    @slot;
+  }
+}
+
 @theme static {
   /* Semantic colors */
   --color-rop-text: #1d2d3e;
@@ -57,10 +65,20 @@
   --color-rop-blue-800: color-mix(in srgb, var(--color-rop-blue-600) 62%, black);
   --color-rop-primary: var(--color-rop-blue-600);
   --color-rop-primary-contrast: #ffffff;
-  /* Keyboard focus ring (internal/focus-ring.ts). Aliased to blue-600, NOT to the primary: a light primary
-     must not turn the ring into a faint line, and the tints of the primary (selected row) must keep a ring
-     that stands out on them. Override it to retheme the ring; at least 3:1 on the surfaces (WCAG 1.4.11). */
-  --color-rop-focus: var(--color-rop-blue-600);
+  /* The look of the keyboard focus (internal/focus-ring.ts), all of it: a look is a set of these values.
+     The line around a control and the bar of a list item are in `focus`: NOT the primary, since a light one
+     would make a faint line; at least 3:1 on the surfaces (WCAG 1.4.11). The item of a menu or of a list has a
+     fill, a bar at its start and, with a width, a line around it; a link has a fill, a text colour (a derived
+     token, end of this file) and, with a height, an underline. */
+  --color-rop-focus: var(--color-rop-blue-800);
+  --color-rop-focus-item: var(--color-rop-blue-100);
+  --color-rop-focus-link: var(--color-rop-blue-100);
+  --focus-rop-width: 2px;
+  /* Corners of the line of what has none of its own (a tab, a table cell, an accordion row, a scroll area). */
+  --focus-rop-radius: 6px;
+  --focus-rop-item-bar: 3px;
+  --focus-rop-item-line: 0px;
+  --focus-rop-link-underline: 2px;
   --color-rop-info: #0070f2;
   --color-rop-success: #107e3e;
   --color-rop-warning: #b25f00;
@@ -300,6 +318,8 @@
   --color-rop-primary-muted: color-mix(in srgb, var(--color-rop-primary) 50%, white);
   --color-rop-error-hover: color-mix(in srgb, var(--color-rop-error) 80%, black);
   --color-rop-error-active: color-mix(in srgb, var(--color-rop-error) 62%, black);
+  /* The text of a focused link: on `focus-link`, at least 4.5:1. */
+  --color-rop-focus-link-text: var(--color-rop-focus);
   /* Forced / locked form controls (#223): a value the user can see and focus but not change. Drawn
      neutral (never primary) on a subtle surface with a dashed border; disabled keeps the 0.5 opacity. */
   --color-rop-readonly-surface: var(--color-rop-surface-subtle);

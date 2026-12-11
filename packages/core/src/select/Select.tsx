@@ -27,6 +27,7 @@ import { textOf } from '../internal/react-nodes';
 import { overlayLayer } from '../overlay/layers';
 import { cn } from '../utils/cn';
 import { FOCUS_RING_INSET, FOCUS_RING_INVALID } from '../internal/focus-ring';
+import { itemFocusProps } from '../internal/item-focus';
 
 export type SelectSize = 'sm' | 'md';
 
@@ -256,6 +257,11 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
         <RadixSelect.Content
           ref={content}
           {...gestureProps}
+          {...itemFocusProps}
+          onKeyDownCapture={(event) => {
+            gestureProps.onKeyDownCapture();
+            itemFocusProps.onKeyDownCapture(event);
+          }}
           position="popper"
           sideOffset={4}
           collisionPadding={8}

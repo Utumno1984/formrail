@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { colourOf } from './helpers/colour';
 import { describeElement, expectFocusRingInside } from './helpers/geometry';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
@@ -137,7 +138,7 @@ test.describe('expectFocusRingInside: no false red', () => {
     );
     await expectFocusRingInside(target);
     await target.evaluate((el) => el.removeAttribute('aria-invalid'));
-    await expect(target).toHaveCSS('outline-color', 'rgb(10, 110, 209)');
+    expect(await colourOf(target, 'outlineColor')).toEqual([6, 68, 130]);
     await expectFocusRingInside(target);
   });
 

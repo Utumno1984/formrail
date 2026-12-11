@@ -134,7 +134,12 @@
     var check = function () {
       if (!on()) return;
       var up = true;
-      for (var i = 0; i < frames.length; i++) if (!storyUp(frames[i])) up = false;
+      for (var i = 0; i < frames.length; i++) {
+        // Storybook's story iframes are lazy: one far below the fold never loads while the guard keeps the page
+        // at the top, and the guard would wait for it until MAX_MS. Load what it waits for.
+        if (!settled && frames[i].loading === 'lazy') frames[i].loading = 'eager';
+        if (!storyUp(frames[i])) up = false;
+      }
       var now = performance.now();
       if (!up || !document.querySelector('.sbdocs-content')) settledSince = null;
       else if (settledSince === null) settledSince = now;

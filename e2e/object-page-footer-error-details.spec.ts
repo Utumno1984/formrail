@@ -412,18 +412,33 @@ test.describe('the details control on a phone', () => {
 test.describe('measure on a wide desktop', () => {
   test.use({ viewport: { width: 1440, height: 800 } });
 
-  test('the error text is no wider than about 80 characters', async ({ page }) => {
-    await open(page, MESSAGES.veryLong);
-    const r = await page.locator(TEXT).evaluate((el) => {
+  const measure = (page: Page) =>
+    page.locator(TEXT).evaluate((el) => {
       const probe = document.createElement('span');
       probe.style.cssText = 'position:absolute;width:80ch;visibility:hidden';
       el.appendChild(probe);
       const limit = probe.getBoundingClientRect().width;
       probe.remove();
-      return { width: el.getBoundingClientRect().width, limit };
+      // The text alone: its box has room for the focus line on each side.
+      const css = getComputedStyle(el);
+      return { width: el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight), limit };
     });
+
+  test('the error text is no wider than about 80 characters', async ({ page }) => {
+    await open(page, MESSAGES.veryLong);
+    const r = await measure(page);
     expect(r.width).toBeLessThanOrEqual(r.limit + 1);
   });
+
+  // The room for the focus line takes nothing from the text, also where the app sets border-box on everything.
+  for (const sizing of ['content-box', 'border-box']) {
+    test(`a long error text is about 80 characters wide (${sizing})`, async ({ page }) => {
+      await open(page, MESSAGES.veryLong);
+      await page.addStyleTag({ content: `*, ::before, ::after { box-sizing: ${sizing}; }` });
+      const r = await measure(page);
+      expect(Math.abs(r.width - r.limit)).toBeLessThanOrEqual(1);
+    });
+  }
 });
 
 // Below 640px the message row reserves nothing without a message: the bar grows upward when one arrives, the content
@@ -525,9 +540,9 @@ test.describe('the focus when the details control goes away (phone)', () => {
           const ring = await page.evaluate(() => {
             const el = document.activeElement as HTMLElement;
             const probe = document.createElement('span');
-            probe.style.color = 'var(--color-rop-primary)';
+            probe.style.color = 'var(--color-rop-focus)';
             document.body.append(probe);
-            const primary = getComputedStyle(probe).color;
+            const focus = getComputedStyle(probe).color;
             probe.remove();
             const cs = getComputedStyle(el);
             return {
@@ -535,13 +550,13 @@ test.describe('the focus when the details control goes away (phone)', () => {
               color: cs.outlineColor,
               width: cs.outlineWidth,
               offset: cs.outlineOffset,
-              primary,
+              focus,
             };
           });
           expect(ring.visible).toBe(true);
           expect(ring.width).toBe('2px');
           expect(ring.offset).toBe('-2px');
-          expect(ring.color).toBe(ring.primary);
+          expect(ring.color).toBe(ring.focus);
         }
       });
     }
@@ -592,9 +607,13 @@ test.describe('the details control lines up with the text (phone)', () => {
       await open(page, MESSAGES.medium);
       if (expanded) await page.getByRole('button', { name: 'Show details' }).click();
       const left = await page.evaluate((textSel) => {
-        const range = document.createRange();
-        range.selectNodeContents(document.querySelector('[data-object-page-footer-details]')!);
-        return { control: range.getBoundingClientRect().left, text: document.querySelector(textSel)!.getBoundingClientRect().left };
+        // What is written, not the boxes: the box of the text has room for the focus line on each side.
+        const leftOf = (selector: string) => {
+          const range = document.createRange();
+          range.selectNodeContents(document.querySelector(selector)!);
+          return range.getBoundingClientRect().left;
+        };
+        return { control: leftOf('[data-object-page-footer-details]'), text: leftOf(textSel) };
       }, TEXT);
       expect(Math.abs(left.control - left.text)).toBeLessThanOrEqual(1);
     });

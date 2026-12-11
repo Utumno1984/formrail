@@ -15,10 +15,16 @@ import { describeElement, focusAsKeyboardUser, freezeMotion, unfocus } from './g
 export const FOCUS_CONTRAST_MIN = 3;
 
 /**
- * Area photographed around the owner's border box, in CSS px: the widest ring the standard allows outside the box
- * (offset +2px, 2px line). A change further out is not part of the indicator.
+ * Area photographed around the owner's border box, in CSS px: the ring the standard allows outside the box (offset +2px,
+ * 2px line). A change further out is not part of the indicator. A wider ring (a checkbox in a table cell) names its `pad`.
  */
 export const FOCUS_CONTRAST_PAD = 4;
+
+/**
+ * Steps of 255 a channel of a pixel may move by itself when the browser paints an area again (measured: one step of blue,
+ * on two pixels of the corner of a box, after a neighbour had the focus): nobody sees it, it is no change.
+ */
+export const REPAINT_NOISE = 1;
 
 /**
  * How far inside the owner's border box the contrasting pixels may start, in CSS px: the deepest ring of the standard
@@ -106,7 +112,7 @@ export function analyseFocusPixels(input: FocusPixelInput): FocusPixelResult {
   let bottom = -1;
   for (let i = 0; i < n; i++) {
     const o = i * 4;
-    if (unfocused[o] === focused[o] && unfocused[o + 1] === focused[o + 1] && unfocused[o + 2] === focused[o + 2]) continue;
+    if ([0, 1, 2].every((c) => Math.abs(unfocused[o + c]! - focused[o + c]!) <= REPAINT_NOISE)) continue;
     changed += 1;
     const r = contrastRatio([unfocused[o]!, unfocused[o + 1]!, unfocused[o + 2]!], [focused[o]!, focused[o + 1]!, focused[o + 2]!]);
     ratio[i] = r;
@@ -250,6 +256,8 @@ export function radiusPx(value: string, width: number, height: number): number {
 export interface FocusContrastOptions {
   /** The element that draws the indicator (default: the target). Never discovered: pass it explicitly. */
   owner?: Locator;
+  /** How far outside the owner's box its ring reaches, in CSS px (default `FOCUS_CONTRAST_PAD`). */
+  pad?: number;
 }
 
 /**
@@ -257,7 +265,7 @@ export interface FocusContrastOptions {
  * focused), that the change is a real indicator for WCAG 1.4.11: see `analyseFocusPixels` for the rules. Motion is
  * frozen while capturing, the caret is hidden. The target is left focused.
  */
-export async function expectFocusContrastChange(target: Locator, { owner }: FocusContrastOptions = {}): Promise<void> {
+export async function expectFocusContrastChange(target: Locator, { owner, pad = FOCUS_CONTRAST_PAD }: FocusContrastOptions = {}): Promise<void> {
   const page = target.page();
   const ownerLocator = owner ?? target;
   const restore = await freezeMotion(page);
@@ -276,13 +284,13 @@ export async function expectFocusContrastChange(target: Locator, { owner }: Focu
         viewport: { width: window.innerWidth, height: window.innerHeight },
       };
     });
-    const x = Math.max(0, Math.floor(box.left - FOCUS_CONTRAST_PAD));
-    const y = Math.max(0, Math.floor(box.top - FOCUS_CONTRAST_PAD));
+    const x = Math.max(0, Math.floor(box.left - pad));
+    const y = Math.max(0, Math.floor(box.top - pad));
     const clip = {
       x,
       y,
-      width: Math.min(box.viewport.width, Math.ceil(box.right + FOCUS_CONTRAST_PAD)) - x,
-      height: Math.min(box.viewport.height, Math.ceil(box.bottom + FOCUS_CONTRAST_PAD)) - y,
+      width: Math.min(box.viewport.width, Math.ceil(box.right + pad)) - x,
+      height: Math.min(box.viewport.height, Math.ceil(box.bottom + pad)) - y,
     };
     const shot = () => page.screenshot({ clip, animations: 'disabled', caret: 'hide', scale: 'css' });
     const unfocusedPng = await shot();

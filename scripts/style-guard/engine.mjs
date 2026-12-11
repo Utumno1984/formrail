@@ -23,7 +23,7 @@
 //                   the formatting; any other form of value (a callback, `'red'.trim()`) still has its string literals judged
 //   spacing-literal  an arbitrary px/rem spacing utility off the Tailwind scale (`p-[13px]`); `p-4` is fine
 //   unknown-token    a `var(--color-rop-x)` (or `--radius-rop-*`, `--text-rop-*`, ...) that `tokens.css` does not declare
-//   outline-ring     a literal `outline: 2px solid` (the focus ring is drawn by the core constants in internal/focus-ring.ts). The only
+//   outline-ring     a literal `outline: 2px solid`, or of the width token (the focus ring is drawn by the core constants in internal/focus-ring.ts). The only
 //                   sanctioned form is a Pro CSS rule whose colour is `var(--color-rop-focus)`; in a TS/TSX string it is never allowed
 //   outline-primary  `--color-rop-primary` inside an outline declaration or an `outline-rop-primary` utility: the ring is the focus token (#863)
 //   outline-none     `outline: none`, `outline: 0`, `outline-none`, `outline-0`: only with an allowlist entry that names the element
@@ -280,7 +280,7 @@ function checkSource(config, file, source, tokens) {
   }
 
   // The focus ring (#863): the colour is the focus token, the ring is not typed by hand, nothing removes it silently.
-  for (const m of text.matchAll(/outline\s*:\s*["'`]?2px[\s_]+solid([^;}\n"'`\]]*)/g)) {
+  for (const m of text.matchAll(/outline\s*:\s*["'`]?(?:2px|var\(--focus-rop-[^)]*\))[\s_]+solid([^;}\n"'`\]]*)/g)) {
     const colour = m[1];
     if (/--color-rop-primary(?![\w-])/.test(colour)) continue; // reported as outline-primary below
     if (kind === 'css' && /var\(\s*--color-rop-focus\s*\)/.test(colour)) continue;

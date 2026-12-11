@@ -1,4 +1,4 @@
-import { FOCUS_RING_OUTSET } from '../internal/focus-ring';
+import { FOCUS_RING_CELL, FOCUS_RING_CELL_CHOICE, FOCUS_RING_CELL_LINK, FOCUS_RING_INSET } from '../internal/focus-ring';
 // Class names of ListReportTable, kept apart from its logic. Full literals on purpose: the CSS build
 // scans the sources (comments included) for utilities, so no bare utility name appears in a comment.
 // Logical properties (`text-start`, `justify-start`) so that `dir="rtl"` mirrors the layout.
@@ -12,39 +12,44 @@ export const ROW_HEIGHT_CLASS = 'h-(--rop-list-report-row-height)';
 // The one scroller: the consumer sizes it (flex parent or `maxHeight`). Focusable so that a
 // keyboard user can scroll it; `min-h-0` lets it shrink inside a flex column. An element focused behind
 // the sticky header is still inside the scrollport, so the browser would not scroll it into view; the
-// scroll padding moves the snapport edge below the header. It is the header's real height (row height
-// + 3px of cell padding and bottom line, the same as ROW_PITCH_EXTRA_PX, which a class literal cannot
-// interpolate) plus 4px so that the focus indicator, drawn 2px away from the control and 2px thick,
-// stays in view too.
+// scroll padding moves the snapport edge below the header, with room for the focus line around the element: up to half a
+// row less 7px (the cell of a one-line link, the box around a checkbox). It is the sum of that and of the header's real
+// height (row height + 3px of cell padding and bottom line, the same as ROW_PITCH_EXTRA_PX, which a class literal cannot
+// interpolate).
+// Its focus line is drawn inside its edge, over the sticky header and the edge shades: a browser paints the line of
+// a stacking context above its children on a negative level, and the table and the shades are there.
 export const containerClass = /* @__PURE__ */ (() =>
-  '[--rop-list-report-row-height:2.75rem] relative min-h-0 max-w-full scroll-pt-[calc(var(--rop-list-report-row-height)+7px)] overflow-auto font-rop-sans text-rop-body text-rop-text ' +
-  FOCUS_RING_OUTSET)();
+  '[--rop-list-report-row-height:2.75rem] relative isolate min-h-0 max-w-full scroll-pt-[calc(var(--rop-list-report-row-height)*1.5-4px)] overflow-auto font-rop-sans text-rop-body text-rop-text ' +
+  FOCUS_RING_INSET)();
 
-// Separate borders (not merged ones): cell borders and sticky cells behave with them.
-export const tableClass = 'table-fixed border-separate border-spacing-0 text-start';
+// Separate borders (not merged ones): cell borders and sticky cells behave with them. The negative level keeps it, sticky
+// cells included, under the focus line of the scroller.
+export const tableClass = 'relative -z-rop-sticky table-fixed border-separate border-spacing-0 text-start';
 
 export const captionClass = 'sr-only';
 
 // Plain literals, no template interpolation: a bundler cannot prove an interpolation pure, so it
 // would keep these strings in the bundle of every export. The sticky level is the `stickyLayer` of
-// the overlay scale (a unit test pins the two together).
-export const headerCellClass =
+// the overlay scale (a unit test pins the two together). The focus line of the one control of a cell is the cell's.
+export const headerCellClass = /* @__PURE__ */ (() =>
   'sticky top-0 z-rop-sticky h-(--rop-list-report-row-height) overflow-hidden whitespace-nowrap border-b ' +
-  'border-rop-border bg-rop-surface-subtle px-3 align-middle font-semibold text-rop-text';
+  'border-rop-border bg-rop-surface-subtle px-3 align-middle font-semibold text-rop-text ' + FOCUS_RING_CELL)();
 
 // `py-px` is the user-agent padding of a cell, made explicit: a row is `height + 2px + 1px` tall
 // (ROW_PITCH_EXTRA), and the state/filler cells of the loading, empty and error body are sized with it.
-export const bodyCellClass =
-  'h-(--rop-list-report-row-height) overflow-hidden border-b border-rop-border px-3 py-px align-middle';
+export const bodyCellClass = /* @__PURE__ */ (() =>
+  'h-(--rop-list-report-row-height) overflow-hidden border-b border-rop-border px-3 py-px align-middle ' + FOCUS_RING_CELL_LINK + ' ' + FOCUS_RING_CELL_CHOICE)();
 export const ROW_PITCH_EXTRA_PX = 3;
 
-// Content that is not plain text: its layout is up to the consumer, the cell only contains it.
-export const nodeWrapperClass = 'min-w-0 overflow-hidden';
+// Content that is not plain text: its layout is up to the consumer, the cell only contains it. A checkbox or a radio without
+// a label is as tall as its wrapper: the focus line around it is not clipped.
+export const nodeWrapperClass = 'min-w-0 overflow-hidden has-[label>:only-child_input:focus-visible]:overflow-visible';
 
 export const sortButtonClass = /* @__PURE__ */ (() =>
   'flex w-full min-w-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-start [font:inherit] ' +
   'rounded-rop-sm text-inherit rop-hover:bg-rop-border-subtle/30 active:bg-rop-border-subtle/60 ' +
-  FOCUS_RING_OUTSET)();
+  // Seen only without `:has()`: the cell draws the line instead.
+  FOCUS_RING_INSET)();
 
 // The arrow always takes its space (no shift when a column becomes sorted): unsorted it is invisible.
 export const sortIconClass = 'text-rop-text-muted';
@@ -78,9 +83,10 @@ export const skeletonBarClass = 'block h-3 w-3/4 max-w-48 rounded-rop-md bg-rop-
 // Selection column (only with `selection.enabled`): a square column as wide as a row is tall, the box
 // centred in it. The header cell keeps the sticky classes of the other header cells.
 export const SELECT_COLUMN_WIDTH = 'var(--rop-list-report-row-height)';
-export const selectHeaderCellClass =
-  'sticky top-0 z-rop-sticky h-(--rop-list-report-row-height) border-b border-rop-border bg-rop-surface-subtle px-0 align-middle';
-export const selectBodyCellClass = 'h-(--rop-list-report-row-height) border-b border-rop-border px-0 py-px align-middle';
+export const selectHeaderCellClass = /* @__PURE__ */ (() =>
+  'sticky top-0 z-rop-sticky h-(--rop-list-report-row-height) border-b border-rop-border bg-rop-surface-subtle px-0 align-middle ' + FOCUS_RING_CELL_CHOICE)();
+export const selectBodyCellClass = /* @__PURE__ */ (() =>
+  'h-(--rop-list-report-row-height) border-b border-rop-border px-0 py-px align-middle ' + FOCUS_RING_CELL_CHOICE)();
 export const selectBoxClass = 'flex items-center justify-center';
 // A selectable row: a subtle hover, and the selected tone (from the primary scale) with a stronger tone on
 // hover. Pressing keeps the hover tone (no flicker while the checkbox is pressed). In forced colours the
@@ -121,13 +127,14 @@ export const rowActionsItemLabelClass = 'min-w-0 [overflow-wrap:anywhere]';
 // The threshold is a literal: a custom property cannot appear in a container condition.
 export const rowActionsInlineContainerClass = '@container';
 // The width of the actions column, on the table (its `<col>` and its `min-width` read it): one row
-// height (the slot of the trigger, as in the narrow form) plus, in the wide form, 2.25rem per inline
-// slot (a 2rem button and a 0.25rem gap) and 0.25rem of start padding. It depends only on the count
+// height (the slot of the trigger, as in the narrow form) plus, in the wide form, 2.375rem per inline
+// slot (a 34px button and a 0.25rem gap) and 0.875rem of start padding, the room between the first button (its
+// focus line runs along its edge) and the column line. It depends only on the count
 // (`--rop-list-report-row-actions-inline`, set on the table) and on the form, never on a row.
 export const ROW_ACTIONS_INLINE_COLUMN_WIDTH = 'var(--rop-list-report-row-actions-width)';
 export const rowActionsInlineTableClass =
   '[--rop-list-report-row-actions-width:var(--rop-list-report-row-height)] ' +
-  '@min-[40rem]:[--rop-list-report-row-actions-width:calc(var(--rop-list-report-row-height)+var(--rop-list-report-row-actions-inline)*2.25rem+0.25rem)]';
+  '@min-[40rem]:[--rop-list-report-row-actions-width:calc(var(--rop-list-report-row-height)+var(--rop-list-report-row-actions-inline)*2.375rem+0.875rem)]';
 // Wide form: the inline buttons, aligned to the end of the cell next to the trigger's slot (a row with
 // fewer inline actions leaves the first slots empty; the trigger is always at the same place).
 export const rowActionsWideClass = 'hidden items-center justify-end gap-1 @min-[40rem]:flex';
@@ -137,6 +144,9 @@ export const rowActionsNarrowClass = 'flex items-center justify-center @min-[40r
 // start border), so the trigger does not move when the form changes. Empty when no action is left
 // for the menu.
 export const rowActionsTriggerSlotClass = 'flex w-[calc(var(--rop-list-report-row-height)-1px)] shrink-0 items-center justify-center';
+// Every button of the cell: 34px, an icon-sm button with room for its focus line, and never taller than the row
+// (a compact row keeps its height).
+export const rowActionsButtonClass = 'size-[min(2.125rem,var(--rop-list-report-row-height))]';
 // The icon of an inline action, on the scale of an icon-sm button.
 export const rowActionsInlineIconClass = 'inline-flex [&>svg]:size-(--icon-rop-md)';
 // A danger action inline: the danger colour on the ghost button (and its pressed shade).
@@ -144,18 +154,18 @@ export const rowActionsInlineDangerClass = 'text-rop-error not-disabled:not-aria
 
 // Edge shades (`ListReportTableEdges`): a layer after the table, inside the scroller, rendered only while
 // the table overflows sideways. Sticky at the bottom and at the inline start of the scrollport, as wide
-// as it and 0px tall: it adds no scrollable size. On the sticky level of the overlay scale and after the
-// table in the tree, so it is painted above the sticky header and the opaque cells, and below every
+// as it and 0px tall: it adds no scrollable size. On the level of the table and after it in the tree, so it is
+// painted above the sticky header and the opaque cells, below the focus line of the scroller and below every
 // overlay (menus, tooltips, modals are on higher levels). It never takes a pointer event. The colour is
 // the text colour at a low alpha, resolved on the layer: a scoped theme (a dark surface with a light
-// text) gets a light shade. Translucent, so a focus indicator under it stays in sight.
+// text) gets a light shade. Translucent, so the focus line of a cell under it stays in sight.
 // Without `color-mix()` (Safari 16.0 and 16.1) the custom property would hold a value that is invalid
 // where it is used, and no shade would be drawn: there, and only there (`@supports not`), the colour is
 // the text colour itself and each shade's `::before` is at 24% opacity (see `edgeShadowStartClass`), the
 // same alpha over the same gradient, still following a scoped theme. Where `color-mix()` is supported
 // neither rule applies, so the rendering is unchanged.
 export const edgeLayerClass =
-  'pointer-events-none sticky start-0 bottom-0 z-rop-sticky h-0 ' +
+  'pointer-events-none sticky start-0 bottom-0 -z-rop-sticky h-0 ' +
   '[--rop-list-report-edge-color:color-mix(in_srgb,var(--color-rop-text)_24%,transparent)] ' +
   'not-supports-[color:color-mix(in_srgb,red,blue)]:[--rop-list-report-edge-color:var(--color-rop-text)]';
 // Each shade hangs from the layer, as tall as the scrollport, or as the table when it is shorter than

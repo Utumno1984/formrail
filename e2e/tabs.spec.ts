@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
-import { expectFocusRingVisible, expectNoHorizontalOverflow } from './helpers/geometry';
+import { expectFocusRingInside, expectNoHorizontalOverflow } from './helpers/geometry';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
 const ID = 'navigation-tabs--';
@@ -107,7 +107,7 @@ test.describe('Navigation/Tabs', () => {
 
   test('focus ring is visible and not clipped by the scrolling list', async ({ page }) => {
     await gotoStory(page, `${ID}many-tabs`);
-    await expectFocusRingVisible(page.getByRole('tab', { name: 'Overview' }));
+    await expectFocusRingInside(page.getByRole('tab', { name: 'Overview' }));
   });
 
   test('12 tabs at 375px: the list scrolls inside, the page does not, the focused tab is brought into view', async ({ page }) => {

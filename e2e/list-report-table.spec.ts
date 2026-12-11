@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
-import { expectFocusRingVisible, expectNoHorizontalOverflow, expectSingleScroller } from './helpers/geometry';
+import { colourOf, pixelsAt } from './helpers/colour';
+import { expectFocusRingInside, expectNoHorizontalOverflow, expectSingleScroller } from './helpers/geometry';
 import { expectPlayToPass } from './helpers/story';
 import { columns } from '../packages/core/src/list-report/ListReportTable.stories-data';
 
@@ -96,6 +97,14 @@ test.describe('sorting', () => {
   });
 });
 
+/** Styles of the box that takes `className` and `style` (it declares the row height), and of what it is in. */
+const styleBox = (page: Page, css: string, parent = '') =>
+  scroller(page).evaluate((el, [own, around]) => {
+    const box = el.closest<HTMLElement>('[class*="[--rop-list-report-row-height:"]')!;
+    box.style.cssText += own!;
+    box.parentElement!.style.cssText += around!;
+  }, [css, parent]);
+
 test.describe('geometry', () => {
   test('columns with a width have exactly it; the others share the rest; the table fills the container', async ({ page }) => {
     await expectPlayToPass(page, STORY('plain'));
@@ -123,12 +132,77 @@ test.describe('geometry', () => {
     remWidths.forEach((w) => expect(Math.abs(w - 10 * rem)).toBeLessThanOrEqual(1));
   });
 
-  test('the focus ring of the scroll container is drawn outside it, not under the sticky header', async ({ page }) => {
+  test('the focus ring of the scroll container is drawn inside it, over the sticky header', async ({ page }) => {
     await expectPlayToPass(page, STORY('plain'));
+    await styleBox(page, 'max-height: 240px;');
+    await scroller(page).evaluate((el) => (el.scrollTop = 100));
     await page.keyboard.press('Tab');
     await expect(scroller(page)).toBeFocused();
-    expect(await scroller(page).evaluate((el) => parseFloat(getComputedStyle(el).outlineOffset))).toBeGreaterThanOrEqual(0);
-    await expectFocusRingVisible(scroller(page));
+    await expectFocusRingInside(scroller(page));
+    // What is painted there, on the four sides: at the top, over the header.
+    const { top, bottom, left, right } = await rect(scroller(page));
+    const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+    const focus = await colourOf(page, '--color-rop-focus');
+    expect(await pixelsAt(page, [[x, top + 1], [x, bottom - 1], [left + 1, y], [right - 1, y], [left + 1, top + 20]])).toEqual(Array(5).fill(focus));
+  });
+
+  test.describe('the box a consumer sizes and styles', () => {
+    test('the row height set on it sizes the header and the rows', async ({ page }) => {
+      await expectPlayToPass(page, STORY('plain'));
+      await styleBox(page, '--rop-list-report-row-height: 64px;');
+      const heights = await page.locator('#storybook-root tr > :first-child').evaluateAll((cells) => cells.map((cell) => Math.round(cell.getBoundingClientRect().height)));
+      expect(new Set(heights.map((h) => h >= 64 && h <= 68))).toEqual(new Set([true]));
+    });
+
+    test('its border and rounded corners clip the header, at the top and scrolled', async ({ page }) => {
+      await expectPlayToPass(page, STORY('plain'));
+      await styleBox(page, 'border: 2px solid red; border-radius: 24px; height: 240px;');
+      const atCorner = () =>
+        scroller(page).evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          const corners = [[box.left + 4, box.top + 4], [box.right - 5, box.top + 4], [box.left + 4, box.bottom - 5], [box.right - 5, box.bottom - 5]];
+          return corners.map(([x, y]) => el.contains(document.elementFromPoint(x!, y!)));
+        });
+      expect(await atCorner()).toEqual([false, false, false, false]);
+      await scroller(page).evaluate((el) => (el.scrollTop = 200));
+      expect(await atCorner()).toEqual([false, false, false, false]);
+      // Inside the border, not under it.
+      const [head, box] = [await rect(page.getByRole('columnheader').first()), await rect(scroller(page))];
+      expect(head.top).toBeCloseTo(box.top + 2, 0);
+      expect(head.left).toBeCloseTo(box.left + 2, 0);
+    });
+
+    for (const [name, css, parent] of [
+      ['a height', 'height: 240px;', ''],
+      ['a maximum height', 'max-height: 240px;', ''],
+      ['a maximum height, display: block', 'max-height: 240px; display: block;', ''],
+      ['a maximum height, display: grid', 'max-height: 240px; display: grid;', ''],
+      ['a maximum height, display: inline-block', 'max-height: 240px; display: inline-block;', ''],
+      ['a maximum height, display: flex', 'max-height: 240px; display: flex;', ''],
+      ['a maximum height in percent, display: block', 'max-height: 100%; display: block;', 'height: 240px;'],
+      ['a maximum height with a border, display: block', 'max-height: 240px; display: block; box-sizing: border-box; border: 2px solid red; border-radius: 12px;', ''],
+      ['flex: 1 in a column', 'flex: 1; min-height: 0;', 'display: flex; flex-direction: column; height: 240px;'],
+      ['flex: 1 in a column, display: grid', 'flex: 1; min-height: 0; display: grid;', 'display: flex; flex-direction: column; height: 240px;'],
+    ] as const) {
+      test(`${name}: every row is reached by scrolling, under the sticky header`, async ({ page }) => {
+        await expectPlayToPass(page, STORY('plain'));
+        await styleBox(page, css, parent);
+        const box = await rect(scroller(page));
+        expect(box.height).toBeCloseTo(240, 0);
+        // The wheel, as a user does: a script scrolls a box that hides its overflow too.
+        await page.mouse.move(box.left + 60, box.top + 120);
+        await page.mouse.wheel(0, 5000);
+        await expect.poll(() => scroller(page).evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+        const border = await scroller(page).evaluate((el) => el.clientTop);
+        expect((await rect(page.getByRole('columnheader').first())).top).toBeCloseTo(box.top + border, 0);
+        const last = page.locator('#storybook-root tbody tr').last();
+        expect((await rect(last)).bottom).toBeLessThanOrEqual(box.bottom - border + 1);
+        expect(await last.evaluate((tr) => {
+          const { left, bottom } = tr.getBoundingClientRect();
+          return tr.contains(document.elementFromPoint(left + 60, bottom - 6));
+        })).toBe(true);
+      });
+    }
   });
 
   test('a very long text does not widen its column', async ({ page }) => {

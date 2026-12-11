@@ -22,7 +22,7 @@ import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
 import { APP_SHELL_WIDE_QUERY } from './breakpoint';
 import type { AppDescriptor } from './types';
-import { FOCUS_RING_INSET, FOCUS_RING_OUTSET } from '../internal/focus-ring';
+import { FOCUS_RING_CONTENT, FOCUS_RING_INSET } from '../internal/focus-ring';
 
 export interface AppSwitcherLabels {
   /**
@@ -162,7 +162,7 @@ const TRIGGER = /* @__PURE__ */ (() =>
   'inline-flex min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-rop-md border border-solid border-transparent ' +
   'bg-transparent px-2 py-1.5 font-rop-sans text-rop-body font-semibold text-rop-text ' +
   'rop-hover:bg-rop-surface-subtle active:bg-rop-surface-pressed data-[state=open]:bg-rop-surface-subtle ' +
-  FOCUS_RING_OUTSET + ' ' +
+  FOCUS_RING_CONTENT + ' ' +
   'motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)]')();
 const TRIGGER_ICON = 'flex size-5 shrink-0 items-center justify-center text-rop-primary [&>svg]:size-5';

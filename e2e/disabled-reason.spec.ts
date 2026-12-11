@@ -4,6 +4,7 @@
 import { devices, expect, test, type Locator, type Page } from '@playwright/test';
 import { makeRecords } from '../packages/core/src/internal/demo-data';
 import { expectNoA11yViolations, settleMotion } from './helpers/a11y';
+import { colourOf, contrastRatio } from './helpers/colour';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 import { VIEWPORTS } from './helpers/viewports';
 
@@ -603,7 +604,7 @@ test.describe('disabledReason: the hint follows its control when the layout move
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
     const after = await expectFollowed(page, control, `Delete: ${ROW_REASON}`, gapBetween, 300);
-    expect(Math.abs(gapBetween(after.hint, after.control) - 11)).toBeLessThanOrEqual(1);
+    expect(Math.abs(gapBetween(after.hint, after.control) - 21)).toBeLessThanOrEqual(1);
     await removeInserted(page);
     await expectClosedOutOfView(page, control, `Delete: ${ROW_REASON}`);
   });
@@ -628,10 +629,10 @@ test.describe('disabledReason: the hint follows its control when the layout move
     await page.keyboard.press('Tab');
     await expect(control).toBeFocused();
     const after = await expectFollowed(page, control, `Delete: ${ROW_REASON}`, gapBetween);
-    // Beside the actions cell at the gap (6 px), 11 px from the button in it, on the button's line.
+    // Beside the actions cell at the gap (6 px), 21 px from the button in it (the line of the column, 14 px of room), on the button's line.
     const cell = (await control.locator('xpath=ancestor::td[1]').boundingBox())!;
     expect(Math.abs(cell.x - (after.hint.x + after.hint.width) - 6)).toBeLessThanOrEqual(1);
-    expect(Math.abs(gapBetween(after.hint, after.control) - 11)).toBeLessThanOrEqual(1);
+    expect(Math.abs(gapBetween(after.hint, after.control) - 21)).toBeLessThanOrEqual(1);
     expect(Math.abs(after.hint.y + after.hint.height / 2 - (after.control.y + after.control.height / 2))).toBeLessThanOrEqual(1);
   });
 
@@ -663,10 +664,10 @@ function contrast(a: [number, number, number], b: [number, number, number]): num
 /**
  * How a node is painted on white: its text colour (or its `::before` background), with its alpha and the opacity of the
  * node and of every ancestor (opacity multiplies down the tree and fades whatever the node paints, its outline
- * included); plus its computed outline and its own effective opacity.
+ * included); plus its computed outline (or the one of its `ring` pseudo-element) and its own effective opacity.
  */
-const painted = (locator: Locator, what: 'color' | 'before' = 'color') =>
-  locator.evaluate((el, which) => {
+const painted = (locator: Locator, what: 'color' | 'before' = 'color', ring?: '::after') =>
+  locator.evaluate((el, [which, ring]) => {
     let opacity = 1;
     for (let n: Element | null = el; n; n = n.parentElement) opacity *= Number(getComputedStyle(n).opacity);
     const style = getComputedStyle(el, which === 'before' ? '::before' : null);
@@ -674,7 +675,7 @@ const painted = (locator: Locator, what: 'color' | 'before' = 'color') =>
     const [r = 0, g = 0, b = 0, a = 1] = (source.match(/[\d.]+/g) ?? []).map(Number);
     const own = which === 'before' ? opacity * Number(style.opacity) : opacity;
     const mix = (v: number) => Math.round(v * a * own + 255 * (1 - a * own));
-    const outer = getComputedStyle(el);
+    const outer = getComputedStyle(el, ring);
     return {
       rgb: [mix(r), mix(g), mix(b)] as [number, number, number],
       opacity,
@@ -682,7 +683,7 @@ const painted = (locator: Locator, what: 'color' | 'before' = 'color') =>
       outlineWidth: outer.outlineWidth,
       outlineStyle: outer.outlineStyle,
     };
-  }, what);
+  }, [what, ring] as const);
 
 const rgbOf = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number) as [number, number, number];
 const WHITE: [number, number, number] = [255, 255, 255];
@@ -691,7 +692,8 @@ test.describe('disabledReason: a focus stop at full strength (#775)', () => {
   test('the focus ring of an unavailable Button, Tab and Accordion trigger is the one of an available control, at 3:1 or more', async ({
     page,
   }) => {
-    const cases: { story: string; unavailable: (p: Page) => Locator; available: (p: Page) => Locator; reach: (p: Page) => Promise<void> }[] = [
+    // A tab draws its ring on its `::after`.
+    const cases: { story: string; ring?: '::after'; unavailable: (p: Page) => Locator; available: (p: Page) => Locator; reach: (p: Page) => Promise<void> }[] = [
       {
         story: BUTTON,
         unavailable: exportButton,
@@ -700,6 +702,7 @@ test.describe('disabledReason: a focus stop at full strength (#775)', () => {
       },
       {
         story: TABS,
+        ring: '::after',
         unavailable: (p) => p.getByRole('tab', { name: 'Details' }),
         available: (p) => p.getByRole('tab', { name: 'Overview' }),
         reach: async (p) => p.keyboard.press('ArrowRight'),
@@ -711,21 +714,21 @@ test.describe('disabledReason: a focus stop at full strength (#775)', () => {
         reach: async (p) => p.keyboard.press('ArrowDown'),
       },
     ];
-    for (const { story, unavailable, available, reach } of cases) {
+    for (const { story, ring: part, unavailable, available, reach } of cases) {
       await gotoStory(page, story);
       await page.mouse.click(700, 600);
       // The available control, reached from the keyboard (Tab from the page): the reference ring.
       await page.keyboard.press('Tab');
       await expect(available(page)).toBeFocused();
-      const reference = await painted(available(page));
+      const reference = await painted(available(page), 'color', part);
       await reach(page);
       await expect(unavailable(page)).toBeFocused();
-      const ring = await painted(unavailable(page));
+      const ring = await painted(unavailable(page), 'color', part);
       expect(ring.opacity, story).toBe(1);
       expect(ring.outlineStyle, story).toBe('solid');
       expect(ring.outlineWidth, story).toBe(reference.outlineWidth);
       expect(ring.outlineColor, story).toBe(reference.outlineColor);
-      expect(contrast(rgbOf(ring.outlineColor), WHITE), story).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(await colourOf(unavailable(page), 'outlineColor', { pseudo: part }), WHITE), story).toBeGreaterThanOrEqual(3);
     }
   });
 

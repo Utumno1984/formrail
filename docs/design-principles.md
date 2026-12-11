@@ -474,24 +474,30 @@ is also what WCAG asks for in 2.1.1 Keyboard, 2.4.7 Focus Visible and 2.4.11 Foc
   gesture such as dragging a sheet closed is fine when a button does the same.
 - The focus is visible and never covered, by a sticky bar, a toast or the on-screen keyboard.
 - **The focus ring** is a 2px line drawn inside the contour of the control, concentric with its radius (8, then 6, then
-  4 px as the box nests), written as `outline` only (never a shadow utility, never a pseudo-element) and only under
+  4 px as the box nests), written as `outline` only (never a shadow utility; on a pseudo-element only where corners would
+  bend a border of the control: a tab, a table cell) and only under
   `:focus-visible` (or `:has(:focus-visible)` for the box that owns the ring of the control inside it). Its colour is
-  `--color-rop-focus` (blue-600 by default), which does not follow `--color-rop-primary`: a light primary must not turn the
+  `--color-rop-focus` (blue-800 by default), which does not follow `--color-rop-primary`: a light primary must not turn the
   ring into a faint line. In forced-colors mode the colour is the system `Highlight`. Every ring comes from
   `internal/focus-ring.ts`; a literal ring, the primary in an outline and a bare `outline: none` are stopped by a static
   guard.
-- **Measures per family.** Light controls, items and regions: line inside, offset -2px. Filled controls: white line
+- **The look is a set of values.** Every colour and size of the focus is a token (`--color-rop-focus*`, `--focus-rop-*`):
+  a theme changes the look, also at run time, by changing values only.
+- **Measures per family.** Light controls and regions: line inside, offset -2px, with 6px corners on a box that has none.
+  The item of a menu or of a list, from the keyboard: a fill and a 3px bar at its start, no line. A link: a fill and a 2px
+  line under the text. Forced colours draw a line on both. Filled controls: white line
   (`--color-rop-primary-contrast`) at offset -4px (-3px on the extra-small size), clear of the fill. Transparent and
   icon-only buttons: a line in the colour of their content (`currentColor`), offset -2px, so it follows their label or
   icon. A trigger whose
-  selection indicator is a 2px bottom border: offset -4px. An invalid field keeps its red line, which thickens from
+  selection indicator is a 2px border: 3px clear of it. An invalid field keeps its red line, which thickens from
   1px to 2px on focus (AA by design: 2.4.7 and the 3:1 of 1.4.11 hold on the changed area; 2.4.13 Focus Appearance is not
   targeted). A Checkbox, Radio or Switch with an inline label: one line around box and label, in the focus
   colour also when invalid (its box is red), inside the label; around the track of a Switch, which fills its row, the line keeps the offset +2px and only its end is inside the label. A choice control without a label outside a table cell (a bare checkbox,
-  switch or radio) may keep the line outside, offset +2px. In a table, the cell takes priority over its content, including the selection checkbox.
+  switch or radio) may keep the line outside, offset +2px. In a table, the cell takes priority over a sort button or a single link; a bare checkbox or radio has a 28px box of its own around it, smaller in a low row.
 - **Contrast.** The focus token is at least 3:1 on every background it can sit on, whatever the primary (WCAG 1.4.11):
-  5.0:1 on the surface, 4.7:1 on the subtle surface, 4.3:1 on the pressed surface, 4.5:1 and 4.0:1 on the selected row
-  at rest and hovered (blue primary; the tints follow a custom primary, the ring does not). The white inner ring of a
+  9.7:1 on the surface, 9.0:1 on the subtle surface, 8.2:1 on the pressed surface, 8.7:1 and 7.8:1 on the selected row
+  at rest and hovered (blue primary; the tints follow a custom primary, the ring does not). On the fill of an item or of
+  a link, 7.8:1. The white inner ring of a
   filled control is 5.0:1 on the primary, 7.1:1 on its hover and 9.7:1 on its pressed shade, and 5.5:1, 7.8:1 and
   10.6:1 on the error fill and its hover and pressed shades.
 
@@ -503,7 +509,7 @@ is also what WCAG asks for in 2.1.1 Keyboard, 2.4.7 Focus Visible and 2.4.11 Foc
 - The focus ring of the standard: `expectFocusRingInside` from the same file, on the element that draws the ring
   (the control, or an explicit `owner`: the table cell, the label of a choice control, a focus slot, a wrapper whose
   `::after` draws a region ring), checks a visible indicator that differs from the unfocused state, a 2px line on every
-  side, the ring inside the owner's box (`allowOutset: 2` only for a choice control without a label or a Switch, with a label too), at least 1px from
+  side, the ring inside the owner's box (`allowOutset`: 2 for a choice control without a label or a Switch, with a label too, 5 in a table cell), at least 1px from
   everything around it, including the lines drawn by box-shadows and pseudo-elements (2px when outside), and no shift
   on focus. `expectFocusContrastChange` from
   [`e2e/helpers/focus-contrast.ts`](../e2e/helpers/focus-contrast.ts) compares the pixels of the focused and unfocused
@@ -530,8 +536,8 @@ style after a tap, because media queries describe the primary input only (see th
 ### Already implemented in
 
 - [`packages/core/src/internal/focus-ring.ts`](../packages/core/src/internal/focus-ring.ts): `FOCUS_RING_INSET`,
-  `FOCUS_RING_INSET_ERROR`, `FOCUS_RING_INVALID` (the error colour of the line of an invalid field), `FOCUS_RING_FILLED`, `FOCUS_RING_FILLED_XS`, `FOCUS_RING_CONTENT`, `FOCUS_RING_INSET_DEEP`, `FOCUS_RING_OUTSET`, `FOCUS_RING_INSET_WITHIN` and `FOCUS_RING_INVALID_WITHIN` (a box that draws the line of the input inside it), `FOCUS_RING_LABEL`, `FOCUS_RING_LABEL_AFTER` and `FOCUS_RING_LABELLED_BOX` (the label of a Checkbox or Radio, the one of a Switch, and their box), one
-  full-literal constant per variant, each with `Highlight` in forced-colors; the `--color-rop-focus` token is in
+  `FOCUS_RING_INSET_ERROR`, `FOCUS_RING_INVALID` (the error colour of the line of an invalid field), `FOCUS_RING_FILLED`, `FOCUS_RING_FILLED_XS`, `FOCUS_RING_CONTENT`, `FOCUS_RING_INSET_CLEAR`, `FOCUS_RING_INSET_DEEP`, `FOCUS_RING_ITEM`, `FOCUS_FILL_LINK`, `FOCUS_RING_OUTSET`, `FOCUS_RING_INSET_WITHIN` and `FOCUS_RING_INVALID_WITHIN` (a box that draws the line of the input inside it), `FOCUS_RING_LABEL`, `FOCUS_RING_LABEL_AFTER` and `FOCUS_RING_LABELLED_BOX` (the label of a Checkbox or Radio, the one of a Switch, and their box), one
+  full-literal constant per variant, each with `Highlight` in forced-colors; the tokens are in
   [`tokens.css`](../packages/core/src/styles/tokens.css). Guarded by
   [`focus-ring.guard.test.ts`](../packages/core/src/internal/focus-ring.guard.test.ts) and `scripts/pro-style-guard.mjs`.
 - [`packages/core/src/styles/tokens.css`](../packages/core/src/styles/tokens.css): the `rop-hover` variant applies

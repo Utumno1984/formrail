@@ -401,8 +401,8 @@ test.describe('Pro/RebaseNotice', () => {
     await expect(list).toHaveAttribute('data-more', '');
     const ring = page.locator('.rop-pro-rebase-notice__applied-ring');
     const box = (await ring.boundingBox())!;
-    // The strip just outside the left edge of the list, where the 2px ring (offset 2px) is drawn.
-    const clip = { x: box.x - 8, y: box.y + 40, width: 6, height: 200 };
+    // The strip between the left edge of the wrapper and the list, where the 2px ring (inside the wrapper) is drawn.
+    const clip = { x: box.x, y: box.y + 40, width: 6, height: 200 };
     const before = await page.screenshot({ clip });
     await list.focus();
     await expect(list).toBeFocused();

@@ -19,7 +19,7 @@ import { TruncatedText } from '../truncated-text/TruncatedText';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
 import type { AppDescriptor, AppLauncherExtraGroup, AppLauncherExtraItem } from './types';
-import { FOCUS_RING_OUTSET } from '../internal/focus-ring';
+import { FOCUS_RING_INSET } from '../internal/focus-ring';
 
 export interface AppLauncherLabels {
   /** Accessible name of the region (`<nav>`). Default `Apps`. */
@@ -147,7 +147,7 @@ const ROW_MIN_HEIGHT = 'min-h-[calc(3lh+1.5rem+2px)]';
 const TILE = /* @__PURE__ */ (() =>
   'relative flex min-w-0 flex-1 items-start gap-3 rounded-rop-md border border-solid border-rop-border bg-rop-surface p-3 ' +
   'text-start font-rop-sans text-rop-body text-rop-text no-underline ' +
-  FOCUS_RING_OUTSET)();
+  FOCUS_RING_INSET)();
 
 // Hover and pressed feedback only on a tile that can be opened. Motion through the feedback tokens, off under
 // prefers-reduced-motion (`motion-safe:`).
@@ -516,8 +516,8 @@ export const AppLauncher = /* @__PURE__ */ forwardRef<HTMLElement, AppLauncherPr
         aria-labelledby={ariaLabelledBy}
         data-rop-app-launcher=""
         className={cn(
-          'relative block min-w-0 max-w-full p-1 font-rop-sans text-rop-body text-rop-text @container',
-          FOCUS_RING_OUTSET,
+          'relative block min-w-0 max-w-full rounded-rop-lg p-1 font-rop-sans text-rop-body text-rop-text @container',
+          FOCUS_RING_INSET,
           className,
         )}
       >

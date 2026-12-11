@@ -19,7 +19,7 @@ export function DeleteInvoice() {
         tabIndex={-1}
         onFocus={(e) => setFocused(e.target === e.currentTarget)}
         onBlur={(e) => e.target === e.currentTarget && setFocused(false)}
-        style={{ outline: focused ? '2px solid var(--color-rop-primary)' : 'none', outlineOffset: 2 }}
+        style={{ outline: focused ? '2px solid var(--color-rop-focus)' : 'none', outlineOffset: 2 }}
       >
         <span role="status">{deleted ? 'Invoice deleted' : ''}</span>
       </span>

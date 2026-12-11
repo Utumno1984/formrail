@@ -14,7 +14,7 @@ import { storyControls } from '../internal/story-docs';
 // One sample per ring variant of internal/focus-ring.ts, drawn with the real constants. The ring is keyboard-only, so the
 // `play` function Tabs to each sample, asserts the computed colour, and then pins the ring it measured as an inline style:
 // the samples keep their ring after the focus moves on, which is what the visual baseline photographs. The theming
-// switch redeclares a light primary: the ring (blue-600 by default) must not follow it.
+// switch redeclares a light primary: the ring (the focus token) must not follow it.
 
 type Surface = 'white' | 'subtle';
 
@@ -50,6 +50,10 @@ const sample: CSSProperties = {
   color: 'var(--color-rop-text)',
 };
 
+// The line of FOCUS_RING_INSET_DEEP without the focus.
+const PINNED_TAB = `[data-ring='inset-deep'][data-pinned] { position: relative; }
+  [data-ring='inset-deep'][data-pinned]::after { content: ''; position: absolute; inset: 3px; border-radius: var(--focus-rop-radius); outline: var(--focus-rop-width) solid var(--color-rop-focus); outline-offset: calc(var(--focus-rop-width) * -1); }`;
+
 function FocusDemo({ primary, surface, visualFocus = false }: FocusDemoProps & FocusDemoInternals) {
   const vars = { '--color-rop-primary': primary, '--color-rop-primary-contrast': contrastOn(primary) } as CSSProperties;
   const filled: CSSProperties = { ...sample, background: 'var(--color-rop-primary)', color: 'var(--color-rop-primary-contrast)', border: '2px solid transparent', borderRadius: 8 };
@@ -58,7 +62,8 @@ function FocusDemo({ primary, surface, visualFocus = false }: FocusDemoProps & F
       data-testid="focus-demo"
       style={{ ...vars, display: 'grid', gap: 20, padding: 24, maxWidth: 480, background: SURFACE[surface], color: 'var(--color-rop-text)', fontFamily: 'var(--font-rop-sans)' }}
     >
-      <small>Primary: {primary}. The focus ring stays blue-600.</small>
+      <style>{PINNED_TAB}</style>
+      <small>Primary: {primary}. The focus ring keeps its colour.</small>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'center' }}>
         <div
           tabIndex={0}
@@ -117,7 +122,7 @@ const meta = {
   title: 'Foundations/Focus',
   // A verification and visual story of the internal ring constants, not a documented component: no Docs page (the
   // rule is documented in design principle 6, the overridable token in the core README's token table). The ring is a
-  // 2px `outline` under `:focus-visible`, coloured by `--color-rop-focus` (blue-600 by default), which does not
+  // 2px `outline` under `:focus-visible`, coloured by `--color-rop-focus`, which does not
   // follow `--color-rop-primary`; in forced-colors mode it is the system `Highlight` colour.
   tags: ['!autodocs'],
   parameters: { layout: 'padded' },
@@ -132,7 +137,15 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const FOCUS = 'rgb(10, 110, 209)';
+/** What `--color-rop-focus` computes to as an outline colour. */
+function focusColour(): string {
+  const probe = document.createElement('span');
+  probe.style.outline = '2px solid var(--color-rop-focus)';
+  document.body.append(probe);
+  const { outlineColor } = getComputedStyle(probe);
+  probe.remove();
+  return outlineColor;
+}
 const WHITE = 'rgb(255, 255, 255)';
 const ERROR = 'rgb(210, 10, 10)'; // --color-rop-error (#d20a0a)
 
@@ -143,13 +156,18 @@ async function tabThroughSamples(canvasElement: HTMLElement, expected: Record<st
   for (const name of ['Inset', 'Inset error', 'Filled', 'Filled extra small', 'Deep', 'Outset']) {
     const el = canvas.getByLabelText(name);
     await expect(el).toHaveFocus();
-    const style = getComputedStyle(el);
     const key = el.getAttribute('data-ring')!;
+    // The line of a tab is on its `::after`, pinned by the style sheet of the story.
+    const pseudo = key === 'inset-deep' ? '::after' : undefined;
+    const style = getComputedStyle(el, pseudo);
     await expect(style.outlineStyle).toBe('solid');
     await expect(style.outlineWidth).toBe('2px');
-    await expect(style.outlineColor).toBe(key.startsWith('filled') ? fillContrast : (expected[key] ?? FOCUS));
-    el.style.outline = `${style.outlineWidth} ${style.outlineStyle} ${style.outlineColor}`;
-    el.style.outlineOffset = style.outlineOffset;
+    await expect(style.outlineColor).toBe(key.startsWith('filled') ? fillContrast : (expected[key] ?? focusColour()));
+    if (pseudo) el.setAttribute('data-pinned', '');
+    else {
+      el.style.outline = `${style.outlineWidth} ${style.outlineStyle} ${style.outlineColor}`;
+      el.style.outlineOffset = style.outlineOffset;
+    }
     await userEvent.tab();
   }
   (document.activeElement as HTMLElement | null)?.blur();
@@ -161,7 +179,7 @@ export const Variants: Story = {
   play: async ({ canvasElement }) => tabThroughSamples(canvasElement, { 'inset-error': ERROR }, WHITE),
 };
 
-/** A light primary on the subtle surface: the fills turn yellow, the ring stays blue-600. */
+/** A light primary on the subtle surface: the fills turn yellow, the ring keeps its colour. */
 export const LightPrimary: Story = {
   tags: ['visual'],
   args: { primary: '#ffd84d', surface: 'subtle' },
@@ -186,7 +204,7 @@ export const KeyboardFocus: Story = {
     await expect(inset).toHaveFocus();
     await expect(inset.matches(':focus-visible')).toBe(true);
     const style = getComputedStyle(inset);
-    await expect(style.outlineColor).toBe(FOCUS);
+    await expect(style.outlineColor).toBe(focusColour());
     await expect(style.outlineOffset).toBe('-2px');
     await expect(inset).toHaveAttribute('data-visual-focus');
   },

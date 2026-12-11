@@ -21,6 +21,8 @@ import * as RadixMenu from '@radix-ui/react-dropdown-menu';
 import { controlText, designWarn, DisabledReasonReported } from '../internal/design-warn';
 import { joinIds, presentReason } from '../internal/disabled-reason';
 import { adjacentTabbable } from '../internal/focus';
+import { FOCUS_RING_ITEM } from '../internal/focus-ring';
+import { itemFocusProps } from '../internal/item-focus';
 import { handleNavigationClick, hasNavigableHref } from '../internal/navigation';
 import { useTouchOutsideSwallow } from '../internal/outside-interaction';
 import { composeRefs } from '../utils/compose-refs';
@@ -326,7 +328,7 @@ export interface MenuContentProps extends Omit<RadixMenuContentProps, 'asChild' 
 const CONTENT =
   'min-w-[calc(10rem-10px)] max-w-[calc(var(--radix-dropdown-menu-content-available-width)-10px)] ' +
   'max-h-[calc(var(--radix-dropdown-menu-content-available-height)-10px)] ' +
-  'overflow-y-auto overflow-x-hidden rounded-rop-md border border-rop-border bg-rop-surface p-1 font-rop-sans text-rop-body ' +
+  'overflow-y-auto overflow-x-hidden rounded-rop-md border border-rop-border-subtle bg-rop-surface p-1 font-rop-sans text-rop-body ' +
   'text-rop-text outline-none [box-shadow:0_4px_16px_rgb(0_0_0/0.2)]';
 
 /**
@@ -376,6 +378,7 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
       collisionPadding = 8,
       onCloseAutoFocus,
       onKeyDownCapture,
+      onPointerMoveCapture,
       children,
       ...rest
     } = props;
@@ -391,11 +394,16 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
           sideOffset={sideOffset}
           collisionPadding={collisionPadding}
           loop={loop}
+          onPointerMoveCapture={(event) => {
+            onPointerMoveCapture?.(event);
+            itemFocusProps.onPointerMoveCapture(event);
+          }}
           // Radix swallows Tab inside a menu; here it closes the menu and moves on in the page.
           // Captured and stopped before Radix's handler and the focus trap, then the focus goes to
           // the neighbour of the trigger once the panel (and its trap) are gone.
           onKeyDownCapture={(event) => {
             onKeyDownCapture?.(event);
+            itemFocusProps.onKeyDownCapture(event);
             if (event.key !== 'Tab' || event.defaultPrevented) return;
             event.preventDefault();
             event.stopPropagation();
@@ -461,26 +469,31 @@ export interface MenuItemProps extends Omit<ComponentPropsWithoutRef<typeof Radi
   textValue?: string;
 }
 
-const ITEM =
+const ITEM = /* @__PURE__ */ (() =>
   'relative flex min-w-0 cursor-pointer select-none items-center rounded-rop-md py-1.5 ps-3 pe-3 outline-none ' +
   'data-[highlighted]:bg-rop-surface-subtle not-data-[disabled]:not-aria-disabled:active:bg-rop-surface-pressed ' +
-  'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50';
+  'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 ' +
+  FOCUS_RING_ITEM)();
 const ITEM_DANGER =
-  'text-rop-error before:absolute before:inset-y-1 before:start-0 before:w-0.5 before:rounded-full before:bg-rop-error';
+  // On the focus fill the red is a step darker (4.5:1). Forced colours take the colour of the bar, which would hide a side of the focus line.
+  'text-rop-error focus-visible:text-rop-error-hover before:absolute before:inset-y-1 before:start-0 before:w-0.5 before:rounded-full before:bg-rop-error forced-colors:before:hidden';
 // Unavailable with a reason. The content is dimmed like a disabled item, the reason under it is not (it is text the
 // user must read: the full muted colour, AA on the item's backgrounds). Forced colours: the content in the system's
 // "disabled" colour, since the opacity alone would not set it apart there.
 // At most 20rem for the whole menu (the width of the reason's hint elsewhere): the item's content box is 20rem minus
 // its own padding (1.5rem) and the panel's padding and border (10px), so a long reason wraps instead of widening the
 // menu. On the item, not on the reason: the intrinsic width of a wrapping flex row is still the sum of its parts.
-const ITEM_UNAVAILABLE = 'cursor-not-allowed flex-wrap max-w-[calc(20rem-1.5rem-10px)]';
+const ITEM_UNAVAILABLE = 'group/rop-menu-item cursor-not-allowed flex-wrap max-w-[calc(20rem-1.5rem-10px)]';
 // The content in the muted text colour (5.5:1), also for a danger item: the item is a stop of the arrow keys, so its
 // label must stay readable, and it stays apart from an available item (dark or red text). The reason under it uses the
 // same token, so the action's name is never lighter than its explanation (the name leads, the smaller reason follows).
+// On the focus fill both are a step darker (4.5:1).
 // The danger bar is dimmed with the state.
-const ITEM_UNAVAILABLE_CONTENT = 'flex min-w-0 items-center text-rop-text-muted forced-colors:text-[GrayText]';
+const ITEM_UNAVAILABLE_CONTENT =
+  'flex min-w-0 items-center text-rop-text-muted not-forced-colors:group-focus-visible/rop-menu-item:text-[color-mix(in_srgb,var(--color-rop-text-muted)_80%,var(--color-rop-text))] forced-colors:text-[GrayText]';
 const ITEM_UNAVAILABLE_DANGER = 'before:opacity-60';
-const ITEM_REASON = 'basis-full text-start text-rop-caption text-rop-text-muted [overflow-wrap:anywhere]';
+const ITEM_REASON =
+  'basis-full text-start text-rop-caption text-rop-text-muted not-forced-colors:group-focus-visible/rop-menu-item:text-[color-mix(in_srgb,var(--color-rop-text-muted)_80%,var(--color-rop-text))] [overflow-wrap:anywhere]';
 
 /**
  * The content of an item unavailable with a reason: the content, then the reason as secondary text. The reason is

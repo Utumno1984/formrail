@@ -288,6 +288,26 @@ export const OpenWithGroups: Story = {
   },
 };
 
+/** The second item reached from the keyboard: the focus line over the highlighted background. Under the pointer there is only the background. */
+export const FocusState: Story = {
+  tags: ['visual', 'visual-focus'],
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <Page>
+      <Menu defaultOpen modal={false}>
+        <MenuTrigger asChild>
+          <Button variant="secondary">More actions</Button>
+        </MenuTrigger>
+        <MenuContent>
+          <MenuItem>Rename</MenuItem>
+          <MenuItem data-visual-focus="">Duplicate</MenuItem>
+          <MenuItem tone="danger">Delete…</MenuItem>
+        </MenuContent>
+      </Menu>
+    </Page>
+  ),
+};
+
 /** Near the right edge: at 375px the menu stays inside the viewport (visual baseline). */
 export const NearRightEdge: Story = {
   tags: ['visual'],

@@ -11,12 +11,15 @@ export const FOCUS_FILL_TEXT_MIN = 4.5;
 export const FOCUS_FILL_PIXEL_TOLERANCE = 3;
 /** Least share of the pixels of a line box that show the focused background: the rest is room for rounded corners. */
 export const FOCUS_FILL_MIN_SHARE = 0.9;
+/** Within how many px of the bottom of its box the line under a text is looked for. */
+export const FOCUS_FILL_LINE_REACH = 4;
 /** How much of a word may lie outside the line boxes, in px: wider than the 1px box of a text for screen readers only. */
 export const FOCUS_FILL_TEXT_TOLERANCE = 1.5;
-/** Applied while the fill is photographed: only backgrounds are left in the focused link, no text, underline or icon. */
-const HIDE_CONTENT = `:focus, :focus * { color: transparent !important; -webkit-text-fill-color: transparent !important;
+/** Applied while the fill is photographed: only backgrounds are left in the link, focused or not, no text, underline or icon. */
+const PHOTO = 'data-focus-fill-photo';
+const HIDE_CONTENT = `[${PHOTO}], [${PHOTO}] * { color: transparent !important; -webkit-text-fill-color: transparent !important;
   text-decoration-color: transparent !important; text-shadow: none !important; }
-  :focus svg, :focus img { visibility: hidden !important; }`;
+  [${PHOTO}] svg, [${PHOTO}] img { visibility: hidden !important; }`;
 
 interface FillReading {
   forcedColors: boolean;
@@ -164,28 +167,62 @@ function wordOutside({ rects, words }: FillReading): string | null {
   return `${worst.px.toFixed(1)}px of the text "${worst.word}" lie outside the line boxes on focus, where the fill is not behind it`;
 }
 
-/** The first line box that does not show the focused background, on a screenshot: its message, or null. */
-async function unfilledLineBox(target: Locator, { rects, background }: FillReading): Promise<string | null> {
+interface Photo {
+  /** The colour of a pixel of the viewport. */
+  at: (x: number, y: number) => number[];
+}
+
+/** The line boxes of the target on a screenshot without its text. */
+async function photograph(target: Locator, rects: FocusBox[]): Promise<Photo> {
   const x0 = Math.max(0, Math.floor(Math.min(...rects.map((r) => r.l))));
   const y0 = Math.max(0, Math.floor(Math.min(...rects.map((r) => r.t))));
   const width = Math.ceil(Math.max(...rects.map((r) => r.r))) - x0;
   const height = Math.ceil(Math.max(...rects.map((r) => r.b))) - y0;
   const clip = { x: x0, y: y0, width, height };
-  const png = await target.page().screenshot({ clip, animations: 'disabled', caret: 'hide', scale: 'css', style: HIDE_CONTENT });
-  const image = await decodePng(target, png);
+  await target.evaluate((el, name) => el.setAttribute(name, ''), PHOTO);
+  try {
+    const png = await target.page().screenshot({ clip, animations: 'disabled', caret: 'hide', scale: 'css', style: HIDE_CONTENT });
+    const image = await decodePng(target, png);
+    return { at: (x, y) => Array.from(image.data.slice(((y - y0) * image.width + (x - x0)) * 4, ((y - y0) * image.width + (x - x0)) * 4 + 3)) };
+  } finally {
+    await target.evaluate((el, name) => el.removeAttribute(name), PHOTO);
+  }
+}
+
+/** The whole pixels of a line box, row by row (a sliver narrower than a pixel, the space a line breaks at, has none). */
+const columnsOf = (r: FocusBox): number[] => Array.from({ length: Math.max(0, Math.floor(r.r) - Math.ceil(r.l)) }, (_, i) => Math.ceil(r.l) + i);
+
+/**
+ * The rows of a line box where the focus draws a line under the text: at least `FOCUS_RING_MIN_WIDTH` one under the other,
+ * near the bottom of the box, where `FOCUS_FILL_MIN_SHARE` of the pixels differ at 3:1 from what is there without the focus.
+ */
+function lineUnder(r: FocusBox, focused: Photo, unfocused: Photo): number[] {
+  const columns = columnsOf(r);
+  const bottom = Math.round(r.b); // where a browser paints the edge of a box that ends between two pixels
+  let run: number[] = [];
+  for (let y = Math.max(Math.ceil(r.t), bottom - FOCUS_FILL_LINE_REACH); y < bottom; y++) {
+    const strong = columns.filter((x) => contrastRatio(focused.at(x, y), unfocused.at(x, y)) >= FOCUS_CONTRAST_MIN);
+    if (strong.length / columns.length >= FOCUS_FILL_MIN_SHARE) run.push(y);
+    else if (run.length >= FOCUS_RING_MIN_WIDTH) break;
+    else run = [];
+  }
+  return run.length >= FOCUS_RING_MIN_WIDTH ? run : [];
+}
+
+/** The first line box that does not show the focused background, outside the rows of the line under it: its message, or null. */
+function unfilledLineBox({ rects, background }: FillReading, focused: Photo, lines: number[][]): string | null {
   const isFill = (x: number, y: number): boolean => {
-    const o = ((y - y0) * image.width + (x - x0)) * 4;
-    return background.slice(0, 3).every((v, i) => Math.abs(image.data[o + i]! - v) <= FOCUS_FILL_PIXEL_TOLERANCE);
+    const colour = focused.at(x, y);
+    return background.slice(0, 3).every((v, i) => Math.abs(colour[i]! - v) <= FOCUS_FILL_PIXEL_TOLERANCE);
   };
   for (const [i, r] of rects.entries()) {
     let [pixels, filled] = [0, 0];
     for (let y = Math.ceil(r.t); y < Math.floor(r.b); y++) {
-      for (let x = Math.ceil(r.l); x < Math.floor(r.r); x++) {
+      for (const x of columnsOf(r)) {
         pixels += 1;
-        if (isFill(x, y)) filled += 1;
+        if (lines[i]!.includes(y) || isFill(x, y)) filled += 1;
       }
     }
-    // A sliver narrower than a pixel (the space a line breaks at) has none to look at.
     if (pixels > 0 && filled / pixels < FOCUS_FILL_MIN_SHARE) {
       return `line box ${i + 1} of ${rects.length} is not filled: ${Math.round((filled / pixels) * 100)}% of it shows the focused background ${rgb(background)}, at least ${FOCUS_FILL_MIN_SHARE * 100}% is needed (something is drawn over it, it is clipped, or the fill skips it)`;
     }
@@ -201,13 +238,14 @@ async function unfilledLineBox(target: Locator, { rects, background }: FillReadi
  *   colour has to be the system `Highlight`, and the fill is not looked at;
  * - the focused background reaches 3:1 against the unfocused one (WCAG 1.4.11). Both are the effective colour behind
  *   the text: the target's background over its ancestors' down to an opaque one. A background image there fails: its
- *   colour cannot be read;
+ *   colour cannot be read. A fainter fill needs a line at least 2px thick under every line box (the last
+ *   `FOCUS_FILL_LINE_REACH` px of it), drawn by the focus and at 3:1 against what is there without it;
  * - every text of the target, the one of a nested element included, reaches 4.5:1 when focused on the background of the
  *   element that holds it (its `opacity` and `-webkit-text-fill-color` count);
  * - every word of it that shows lies inside the line boxes, where that background is: a text that overflows its link
  *   can have the colour of what is behind it there. The part an ancestor clips (a truncated text) does not show;
  * - every line box of the target (two for a wrapped link) shows the focused background, on a screenshot without its
- *   text: a link whose fill skips a line, is covered or is clipped fails. `box-decoration-break: clone` only changes
+ *   text (the line under it counts as filled): a link whose fill skips a line, is covered or is clipped fails. `box-decoration-break: clone` only changes
  *   the ends of the lines (rounded and padded, or cut straight), so a wrapped link passes with it, without it, and
  *   where it is missing;
  * - nothing on the page appears, disappears or moves in the flow: `analyseFocusLayout`, part (d) of
@@ -268,8 +306,17 @@ export async function expectFocusFillVisible(target: Locator): Promise<void> {
       const image = before.image ?? after.image;
       if (image) fail(`the background of ${name} cannot be read: an image hides the colour of ${image}`);
       const fill = contrastRatio(before.background, after.background);
+      const photo = await photograph(target, after.rects);
+      let lines: number[][] = after.rects.map(() => []);
       if (fill < FOCUS_CONTRAST_MIN) {
-        fail(`the background of ${name} is ${rgb(after.background)} on focus and ${rgb(before.background)} without: ${fill.toFixed(2)}:1, below ${FOCUS_CONTRAST_MIN}:1`);
+        await unfocus(page);
+        const unfocused = await photograph(target, after.rects);
+        await focusAsKeyboardUser(target, 'expectFocusFillVisible');
+        lines = after.rects.map((r) => lineUnder(r, photo, unfocused));
+        const without = after.rects.findIndex((r, i) => columnsOf(r).length > 0 && lines[i]!.length === 0);
+        if (without >= 0) {
+          fail(`the background of ${name} is ${rgb(after.background)} on focus and ${rgb(before.background)} without: ${fill.toFixed(2)}:1, below ${FOCUS_CONTRAST_MIN}:1, and no line of ${FOCUS_RING_MIN_WIDTH}px under line box ${without + 1} of ${after.rects.length} does`);
+        }
       }
       for (const text of after.texts) {
         const ratio = contrastRatio(text.colour, text.background);
@@ -279,7 +326,7 @@ export async function expectFocusFillVisible(target: Locator): Promise<void> {
       }
       const outside = wordOutside(after);
       if (outside) fail(`${outside}, in ${name}`);
-      const unfilled = await unfilledLineBox(target, after);
+      const unfilled = unfilledLineBox(after, photo, lines);
       if (unfilled) fail(`${unfilled}, in ${name}`);
     }
 

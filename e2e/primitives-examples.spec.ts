@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { colourOf } from './helpers/colour';
 import { expectNoA11yViolations } from './helpers/a11y';
 import { gotoStory } from './helpers/story';
 
@@ -48,7 +49,7 @@ test.describe('Primitives copy-paste examples', () => {
     });
     expect(outline.style).toBe('solid');
     expect(outline.width).toBe('2px');
-    // The ring colour is the focus token (#863), no longer the primary (the two are the same blue in the default theme).
+    // The ring colour is the focus token (#863), not the primary.
     const focusToken = await page.evaluate(() => {
       const probe = document.createElement('i');
       probe.style.color = 'var(--color-rop-focus)';
@@ -57,7 +58,7 @@ test.describe('Primitives copy-paste examples', () => {
       probe.remove();
       return color;
     });
-    expect(focusToken).toBe('rgb(10, 110, 209)');
+    expect(await colourOf(page, '--color-rop-focus')).toEqual([6, 68, 130]);
     expect(outline.color).toBe(focusToken);
     await expect(page.getByRole('button', { name: 'Show the notice again' })).toBeDisabled();
   });

@@ -178,8 +178,8 @@
 
     /* Focusable from script only (where the focus goes when nothing else of the notice is left). */
     &:focus-visible {
-      outline: 2px solid var(--color-rop-focus);
-      outline-offset: 2px;
+      outline: var(--focus-rop-width, 2px) solid var(--color-rop-focus);
+      outline-offset: calc(var(--focus-rop-width, 2px) * -1);
 
       @media (forced-colors: active) {
         outline-color: Highlight;
@@ -236,7 +236,8 @@
   }
 
   .rop-pro-rebase-notice__summary {
-    @apply cursor-pointer rounded-rop-sm;
+    /* 4px of room on each side, cancelled by the margin, so that the focus line does not cross the text. */
+    @apply -mx-1 cursor-pointer rounded-rop-sm px-1;
 
     /* Touch target of 44px (a 20px line today): padding inside the box, so it takes room of its own and covers
        neither the title above nor the list below (a negative margin would make it overlap its neighbours). */
@@ -245,8 +246,8 @@
     }
 
     &:focus-visible {
-      outline: 2px solid var(--color-rop-focus);
-      outline-offset: 2px;
+      outline: var(--focus-rop-width, 2px) solid var(--color-rop-focus);
+      outline-offset: calc(var(--focus-rop-width, 2px) * -1);
 
       @media (forced-colors: active) {
         outline-color: Highlight;
@@ -254,17 +255,20 @@
     }
   }
 
-  /* The focus ring of the list sits on this wrapper, not on the list: the list carries the fade mask, which clips
-     anything drawn outside its border box (WCAG 2.4.7). The ring stands 5px off the list, so after a scroll the text
-     of the first visible row does not rest on it. `position: relative` is for the cap probe below. */
+  /* The focus ring of the list sits on this wrapper, not on the list: the list carries the fade mask, which would
+     fade it (WCAG 2.4.7). The ring is inside the wrapper's 7px of padding (cancelled by the negative margin: the list
+     does not move), 5px off the list, so after a scroll the text of the first visible row does not rest on it.
+     `position: relative` is for the cap probe below. */
   .rop-pro-rebase-notice__applied-ring {
-    @apply relative mt-2 min-w-0;
+    @apply relative min-w-0 rounded-rop-sm;
+    margin: calc(0.5rem - 7px) -7px -7px;
+    padding: 7px;
     /* The CSS cap of the list: the one place it is written. The list is never taller than this. */
     --_rop-pro-rebase-cap: min(var(--rop-pro-rebase-applied-max-height, 20rem), 40dvh);
 
     &:has(> .rop-pro-rebase-notice__applied:focus-visible) {
-      outline: 2px solid var(--color-rop-focus);
-      outline-offset: 5px;
+      outline: var(--focus-rop-width, 2px) solid var(--color-rop-focus);
+      outline-offset: calc(var(--focus-rop-width, 2px) * -1);
 
       @media (forced-colors: active) {
         outline-color: Highlight;
@@ -322,8 +326,8 @@
      a keyboard user is never left without an indicator). */
   @supports not selector(:has(*)) {
     .rop-pro-rebase-notice__applied:focus-visible {
-      outline: 2px solid var(--color-rop-focus);
-      outline-offset: -2px;
+      outline: var(--focus-rop-width, 2px) solid var(--color-rop-focus);
+      outline-offset: calc(var(--focus-rop-width, 2px) * -1);
 
       @media (forced-colors: active) {
         outline-color: Highlight;

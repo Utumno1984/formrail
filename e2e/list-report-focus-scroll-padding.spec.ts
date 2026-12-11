@@ -122,3 +122,55 @@ for (const [name, story] of [
     }
   });
 }
+
+// The line of a link alone in a cell is around its cell, the one of a checkbox is a box around it: both are taller than
+// the control the browser scrolls into view.
+for (const height of ['44px', '2rem', '24px']) {
+  test(`rows of ${height}: the focus line of a cell's link, and the one around a checkbox, stay below the sticky header on Shift+Tab`, async ({
+    page,
+  }) => {
+    await gotoStory(page, 'floorplans-list-report--row-actions-inline-wide');
+    const scroller = page.locator('[tabindex="0"]:has(> table)');
+    await expect(scroller.locator('tbody input').first()).toBeVisible();
+    for (const selector of ['td:nth-child(2) a', 'input[type="checkbox"]']) {
+      // The row whose control is 1px below the header; the keys start from the next stop.
+      await scroller.evaluate(
+        (el, { height, selector }) => {
+          (el as HTMLElement).style.setProperty('--rop-list-report-row-height', height);
+          (el as HTMLElement).style.maxHeight = '200px';
+          for (const td of el.querySelectorAll('tbody td:nth-child(2)')) {
+            const div = document.createElement('div');
+            div.append(Object.assign(document.createElement('a'), { href: '#', textContent: 'Open' }));
+            td.replaceChildren(div);
+          }
+          el.scrollTop = 60;
+          const bottom = el.querySelector('thead th')!.getBoundingClientRect().bottom;
+          const rows = [...el.querySelectorAll('tbody tr')].filter((tr) => tr.querySelector(selector));
+          const i = rows.findIndex((tr) => tr.querySelector(selector)!.getBoundingClientRect().top >= bottom);
+          const control = rows[i]!.querySelector<HTMLElement>(selector)!;
+          el.scrollTop += control.getBoundingClientRect().top - bottom - 1;
+          control.setAttribute('data-expected', '');
+          const stops = [...el.querySelectorAll<HTMLElement>('tbody input, tbody a, tbody button')];
+          stops[stops.indexOf(control) + 1]!.focus({ preventScroll: true });
+        },
+        { height, selector },
+      );
+      await page.keyboard.press('Shift+Tab');
+      await focusSettled(scroller);
+      const control = scroller.locator('[data-expected]');
+      await expect(control).toBeFocused();
+      const [line, header] = await control.evaluate((el) => {
+        const style = getComputedStyle(el);
+        const cell = el.closest('td')!;
+        const own = style.outlineStyle !== 'none';
+        const top = own
+          ? el.getBoundingClientRect().top - parseFloat(style.outlineOffset) - parseFloat(style.outlineWidth)
+          : cell.getBoundingClientRect().top + parseFloat(getComputedStyle(cell, '::after').top);
+        if (own === (el.tagName === 'A')) throw new Error('not the element that draws the line');
+        return [top, el.closest('table')!.querySelector('thead th')!.getBoundingClientRect().bottom];
+      });
+      expect(line, selector).toBeGreaterThanOrEqual(header! - 0.5);
+      await control.evaluate((el) => el.removeAttribute('data-expected'));
+    }
+  });
+}

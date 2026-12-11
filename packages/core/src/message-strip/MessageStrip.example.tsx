@@ -29,7 +29,7 @@ export function DismissibleNotice() {
           onBlur={(e) => e.target === e.currentTarget && setFocused(false)}
           data-testid="notice"
           style={{
-            outline: focused ? '2px solid var(--color-rop-primary)' : 'none',
+            outline: focused ? '2px solid var(--color-rop-focus)' : 'none',
             outlineOffset: 2,
           }}
         >

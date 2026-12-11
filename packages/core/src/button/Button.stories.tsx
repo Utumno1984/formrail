@@ -345,6 +345,38 @@ function FocusSample({ size, label, ...props }: Omit<ButtonProps, 'size'> & { si
 const focusOffset = ({ variant, size, ariaDisabled }: FocusStateArgs) =>
   ariaDisabled || variant === 'secondary' || variant === 'ghost' ? '-2px' : size === 'icon-xs' ? '-3px' : '-4px';
 
+/** Pressed, or open (its menu is showing): a transparent or icon-only button is a plate in the colour of its content, a danger icon too. */
+export const PressedState: Story = {
+  tags: ['visual', 'visual-focus'],
+  parameters: { controls: { disable: true } },
+  render: () => {
+    const danger = { color: 'var(--color-rop-error)' };
+    return (
+      <div style={row}>
+        <Button size="icon-md" aria-label="At rest">
+          {internalIcons.close}
+        </Button>
+        <Button size="icon-md" aria-label="Open" aria-haspopup="menu" data-state="open">
+          {internalIcons.close}
+        </Button>
+        <Button size="icon-md" aria-label="Open with the focus" aria-haspopup="menu" data-state="open" data-visual-focus="">
+          {internalIcons.close}
+        </Button>
+        <Button variant="ghost" size="icon-md" aria-label="Danger at rest" style={danger}>
+          {internalIcons.close}
+        </Button>
+        <Button variant="ghost" size="icon-md" aria-label="Danger open" style={danger} aria-haspopup="menu" data-state="open">
+          {internalIcons.close}
+        </Button>
+        <Button variant="ghost">Columns</Button>
+        <Button variant="ghost" aria-haspopup="menu" data-state="open">
+          Columns open
+        </Button>
+      </div>
+    );
+  },
+};
+
 /**
  * Keyboard focus inside the box: light buttons take a line in the focus colour, filled ones a white line inside the
  * fill, transparent and icon-only ones a line in the colour of their content, and a button unavailable with a reason

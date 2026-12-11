@@ -20,7 +20,7 @@ describe('theme token manifest', () => {
     expect(parseThemeTokens(tokensCss).tokens.map((token) => token.cssVar).sort()).toEqual([...names].sort());
     expect(THEME_MANIFEST.map((entry) => entry.cssVar).sort()).toEqual([...names].sort());
     const groups = new Set(THEME_MANIFEST.map((entry) => entry.group));
-    for (const group of ['color', 'text', 'font', 'icon', 'space', 'radius', 'container', 'z-index', 'motion', 'animate']) {
+    for (const group of ['color', 'text', 'font', 'icon', 'space', 'radius', 'focus', 'container', 'z-index', 'motion', 'animate']) {
       expect(groups, group).toContain(group);
     }
     const keys = THEME_MANIFEST.map((entry) => entry.key);
@@ -82,7 +82,7 @@ describe('theme token manifest', () => {
   it('every entry is complete and every key is unique', () => {
     const types = ['color', 'length', 'number', 'font-family', 'font-weight', 'duration', 'easing', 'z-index', 'shadow', 'animation'];
     const derived = parseThemeTokens(tokensCss).tokens.filter((token) => token.derivedFrom !== undefined);
-    expect(derived.map((token) => token.key)).toHaveLength(10);
+    expect(derived.map((token) => token.key)).toHaveLength(11);
     for (const entry of THEME_MANIFEST) {
       expect(entry.key, entry.cssVar).toMatch(/^[a-z][a-z-]*\.[a-z0-9][a-z0-9-]*$/);
       expect(entry.key.startsWith(`${entry.group}.`), entry.cssVar).toBe(true);

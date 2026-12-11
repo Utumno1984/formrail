@@ -12,6 +12,7 @@ import { useResizeAndMutationEffect } from '../utils/use-resize-and-mutation-eff
 import { useKeepFocusInTable } from './keep-focus-in-table';
 import {
   rowActionsBodyCellClass,
+  rowActionsButtonClass,
   rowActionsInlineDangerClass,
   rowActionsInlineIconClass,
   rowActionsItemIconClass,
@@ -136,7 +137,7 @@ function RowActionsMenu({
             if (event.button === 0 && !event.ctrlKey) event.currentTarget.focus({ preventScroll: true });
           }}
         >
-          <Button ref={setTrigger} variant="ghost" size="icon-sm" aria-label={triggerLabel}>
+          <Button ref={setTrigger} variant="ghost" size="icon-sm" aria-label={triggerLabel} className={rowActionsButtonClass}>
             {moreIcon}
           </Button>
         </MenuTrigger>
@@ -238,7 +239,7 @@ function InlineRowAction({ action, label }: { action: ListReportRowAction; label
           aria-describedby={reason === undefined ? undefined : reasonId}
           // With a reason the button is a focus stop: its focus indicator stays at full strength (no opacity on the button), the icon
           // is dimmed instead (75%: 3:1 or more for the icon colours).
-          className={cn(action.tone === 'danger' && rowActionsInlineDangerClass, reason !== undefined && 'aria-disabled:opacity-100')}
+          className={cn(rowActionsButtonClass, action.tone === 'danger' && rowActionsInlineDangerClass, reason !== undefined && 'aria-disabled:opacity-100')}
           // Enter and Space on a `<button>` are a click: one path for pointer and keyboard.
           onClick={() => {
             if (!disabled) onSelect(context);

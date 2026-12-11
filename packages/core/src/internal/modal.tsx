@@ -29,7 +29,7 @@ import { useReturnFocus } from '../overlay/use-return-focus';
 import { cn } from '../utils/cn';
 import { internalIcons } from './icons';
 import { useBeganBeforeOpening } from './outside-interaction';
-import { FOCUS_RING_INSET } from './focus-ring';
+import { FOCUS_RING_INSET, FOCUS_RING_INSET_CLEAR } from './focus-ring';
 
 interface ModalContextValue {
   /** Where the content publishes its `returnFocusRef`, read by `useReturnFocus` at close time. */
@@ -841,7 +841,8 @@ export const ModalBody = /* @__PURE__ */ forwardRef<HTMLDivElement, HTMLAttribut
       ref={setRef}
       tabIndex={tabIndex ?? (scrollable ? 0 : undefined)}
       className={cn(
-        'min-h-0 min-w-0 flex-1 overflow-auto px-6 py-4 text-rop-body ' + FOCUS_RING_INSET,
+        // Clear of the edge: the body reaches the edges of the panel, which clips what it holds.
+        'min-h-0 min-w-0 flex-1 overflow-auto px-6 py-4 text-rop-body ' + FOCUS_RING_INSET + ' ' + FOCUS_RING_INSET_CLEAR,
         className,
       )}
     />

@@ -419,6 +419,8 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
             {/* The calendar is a plain control here: not the Field's (its id is the input's). */}
             <FieldContext.Provider value={null}>
               <Calendar
+                // The border of every panel that pops up.
+                className="border-rop-border-subtle"
                 value={selected}
                 onValueChange={pick}
                 min={min}

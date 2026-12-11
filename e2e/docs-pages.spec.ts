@@ -108,6 +108,33 @@ test.describe('Storybook Docs pages', () => {
     });
   }
 
+  // The story iframes of a Docs page are lazy, and the guard waits for all of them: with nobody touching the page, one
+  // far below the fold must load all the same, or the guard waits for it until its 60 s cap and undoes every scroll
+  // that is not a gesture (a script, find-in-page, a screen reader).
+  test('the scroll guard turns off by itself on a page with story iframes far below the fold', async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.goto('/iframe.html?id=overlays-dialog--docs&viewMode=docs');
+    await page.waitForSelector('.sbdocs-content iframe', { timeout: 15_000 });
+    const lastTop = await page.locator('.sbdocs-content iframe').last().evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+    // Chromium loads a lazy iframe 2500px below the viewport at most.
+    expect(lastTop, 'every iframe is near the fold: the check proves nothing').toBeGreaterThan(4000);
+    const notUp = () =>
+      page.locator('.sbdocs-content iframe').evaluateAll((frames) =>
+        frames
+          .filter((frame) => !(frame as HTMLIFrameElement).contentDocument?.querySelector('#storybook-root')?.firstElementChild)
+          .map((frame) => frame.id),
+      );
+    // Under the 60 s cap: past it the guard is off anyway.
+    await expect.poll(notUp, { message: 'story iframes that did not load', timeout: 40_000 }).toEqual([]);
+    const scrollByScript = () =>
+      page.evaluate(async () => {
+        window.scrollTo(0, 3000);
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return window.scrollY;
+      });
+    await expect.poll(scrollByScript, { message: 'the guard still undoes a scroll from a script', timeout: 10_000 }).toBeGreaterThan(2000);
+  });
+
   // An anchor is a place the reader asked for: a deep link (hash at load) or a `hashchange` while the guard is on
   // takes the page there and keeps it there, even when a script (what an autofocus does) scrolls it away.
   for (const how of ['a hash in the URL at load', 'a hashchange']) {
