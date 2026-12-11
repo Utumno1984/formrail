@@ -95,8 +95,8 @@ function keepFocus(container: HTMLElement, menu: HTMLElement | null, next: reado
       const last = items.filter((el, i) => i !== primary && focusable(el)).pop();
       if (last) return focus(last);
       container.tabIndex = -1;
-      container.addEventListener('blur', () => container.removeAttribute('tabindex'), { once: true });
       container.focus({ preventScroll: true });
+      container.addEventListener('focusout', () => container.removeAttribute('tabindex'), { once: true });
     }
   } else if (next.some((index) => items[index]?.contains(active))) {
     focus(trigger);
