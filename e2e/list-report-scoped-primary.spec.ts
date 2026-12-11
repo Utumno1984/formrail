@@ -86,7 +86,7 @@ async function expectNeutralCountFlash(page: Page, rootPrimary?: string): Promis
       if (el) {
         const s = getComputedStyle(el);
         w.__seen[el.hasAttribute('data-changed') ? 'flash' : 'rest']!.push(s.color);
-        w.__seen.box!.push(`${s.backgroundColor} ${s.borderTopWidth}`);
+        w.__seen.box!.push(`${s.backgroundColor} ${s.borderWidth} ${s.borderTopColor}`);
       }
       requestAnimationFrame(tick);
     };
@@ -97,7 +97,7 @@ async function expectNeutralCountFlash(page: Page, rootPrimary?: string): Promis
   await expect(count).toHaveCount(1);
   await expect(count).not.toHaveAttribute('data-changed');
   await expect.poll(() => page.evaluate(() => (window as unknown as { __seen: { rest: string[] } }).__seen.rest.length)).toBeGreaterThan(1);
-  const [seen, strong, rest] = await page.evaluate(() => {
+  const [seen, strong, rest, line] = await page.evaluate(() => {
     const colour = (token: string) => {
       const probe = document.createElement('div');
       probe.style.color = `var(${token})`;
@@ -108,9 +108,10 @@ async function expectNeutralCountFlash(page: Page, rootPrimary?: string): Promis
     };
     const { __seen: all } = window as unknown as { __seen: Record<string, string[]> };
     const unique = Object.fromEntries(Object.entries(all).map(([key, values]) => [key, [...new Set(values)]]));
-    return [unique, colour('--color-rop-text'), colour('--color-rop-text-muted')] as const;
+    return [unique, colour('--color-rop-text'), colour('--color-rop-text-muted'), colour('--color-rop-border')] as const;
   });
-  expect(seen).toEqual({ flash: [strong], rest: [rest], box: ['rgba(0, 0, 0, 0) 0px'] });
+  // no box: its one line is the one that closes the table, in the grey of the lines of the rows
+  expect(seen).toEqual({ flash: [strong], rest: [rest], box: [`rgba(0, 0, 0, 0) 1px 0px 0px ${line}`] });
 }
 
 test.describe('Floorplans/List Report: selection follows a redeclared primary', () => {
