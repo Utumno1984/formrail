@@ -108,9 +108,13 @@ done
 # whole process group) reaches the command too: without the forward, SIGTERM freed the slot and left the command running.
 # A child started with `&` in a script ignores SIGINT, so both signals are forwarded as SIGTERM. `0<&0` keeps the
 # standard input of the command (a background child would get /dev/null).
+# The trap is set before the launch: a signal in between would stop this script and leave the command running.
+child=
+stopped=0
+trap 'stopped=1; [ -z "$child" ] || kill -TERM "$child" 2>/dev/null || true' INT TERM
 HEAVY_LOCK_HELD="$class" "$@" {fd}>&- 0<&0 &
 child=$!
-trap 'kill -TERM "$child" 2>/dev/null' INT TERM
+[ "$stopped" -eq 0 ] || kill -TERM "$child" 2>/dev/null || true
 set +e
 status=0
 while :; do
