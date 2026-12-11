@@ -549,7 +549,7 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
         // the press, and the click would reach the page.
         onInteractOutside={(event) => {
           onInteractOutside?.(event);
-          if (!panel || !event.type.endsWith('pointerDownOutside')) return;
+          if (!panel) return;
           refused.current = event.defaultPrevented;
           event.preventDefault();
         }}

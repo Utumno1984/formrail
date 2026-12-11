@@ -248,7 +248,8 @@ describe('the panel', () => {
     render(<Demo onSelect={onSelect} presentation="sheet" title="Record" />);
     fireEvent.pointerDown(trigger(), { button: 0 });
     const rename = await screen.findByRole('menuitem', { name: 'Rename' });
-    fireEvent.click(rename);
+    // Nor follow a link.
+    expect(fireEvent.click(rename)).toBe(false);
     expect(onSelect).not.toHaveBeenCalled();
     fireEvent.click(rename);
     expect(onSelect).toHaveBeenCalledTimes(1);
