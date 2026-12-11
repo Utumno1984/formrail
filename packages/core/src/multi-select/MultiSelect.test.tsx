@@ -167,6 +167,24 @@ describe('MultiSelect: ARIA', () => {
 });
 
 describe('MultiSelect: picking', () => {
+  it('the focus line of the active option: from an arrow key, not left over for the next opening', async () => {
+    const user = userEvent.setup();
+    render(<Controlled onValueChange={vi.fn()} />);
+    const marked = () => document.querySelectorAll('[role="option"][data-rop-key-active]').length;
+    const highlighted = () => document.querySelectorAll('[role="option"][data-highlighted]').length;
+    await user.tab();
+    // A key that moves the caret of a closed list.
+    await user.keyboard('{Home}a');
+    expect([highlighted(), marked()]).toEqual([1, 0]);
+    await user.keyboard('{ArrowDown}');
+    expect([highlighted(), marked()]).toEqual([1, 1]);
+    await user.keyboard('{Escape}');
+    expect(input()).toHaveAttribute('aria-expanded', 'false');
+    await user.keyboard('{Backspace}a');
+    expect(input()).toHaveAttribute('aria-expanded', 'true');
+    expect([highlighted(), marked()]).toEqual([1, 0]);
+  });
+
   it('click toggles, calls onValueChange once per gesture, keeps the list open on the same active option and empties the filter', async () => {
     const user = userEvent.setup();
     const onValueChange = vi.fn();

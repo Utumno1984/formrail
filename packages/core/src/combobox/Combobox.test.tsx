@@ -113,6 +113,24 @@ describe('Combobox', () => {
     expect(input).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('the focus line of the active option: from an arrow key, not left over for the next opening', async () => {
+    const user = userEvent.setup();
+    render(<Controlled aria-label="City" onValueChange={vi.fn()} />);
+    const marked = () => document.querySelectorAll('[role="option"][data-rop-key-active]').length;
+    const highlighted = () => document.querySelectorAll('[role="option"][data-highlighted]').length;
+    await user.tab();
+    // A key that moves the caret of a closed list.
+    await user.keyboard('{Home}t');
+    expect([highlighted(), marked()]).toEqual([1, 0]);
+    await user.keyboard('{ArrowDown}');
+    expect([highlighted(), marked()]).toEqual([1, 1]);
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('combobox')).toHaveAttribute('aria-expanded', 'false');
+    await user.keyboard('{Backspace}t');
+    expect(screen.getByRole('combobox')).toHaveAttribute('aria-expanded', 'true');
+    expect([highlighted(), marked()]).toEqual([1, 0]);
+  });
+
   it('a click on an option selects it, closes the list, calls onValueChange once and keeps the focus on the input', async () => {
     const user = userEvent.setup();
     const onValueChange = vi.fn();

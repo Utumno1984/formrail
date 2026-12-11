@@ -119,6 +119,26 @@ test('Tabs: the arrow keys after a click show the line, on the clicked tab too',
   expect((await ringOf(tab('Details'))).style, 'a key on the clicked tab').toBe('solid');
 });
 
+for (const [name, role, rowName, arrow] of [
+  ['Menu', 'menuitem', 'Menu item', 'ArrowDown'],
+  ['Select', 'option', 'Select option', 'ArrowUp'],
+] as const) {
+  test(`${name}: after the pointer, a key that moves the highlight brings the line back: an arrow, a letter`, async ({ page }) => {
+    const row = FOCUS_ROWS.find((r) => r.name === rowName)!;
+    await open(page, row);
+    const target = row.target(page);
+    const highlighted = page.locator(`[role="${role}"][data-highlighted]`);
+    for (const key of [arrow, 'letter']) {
+      await expectNoIndicatorFromPointer(page, row);
+      // The first letter of an item other than the one under the pointer.
+      await page.keyboard.press(key === 'letter' ? (await page.locator(`[role="${role}"]:not([data-highlighted]):not([data-disabled])`).first().innerText()).trim()[0]! : key);
+      await expect(target).not.toBeFocused();
+      await expect(highlighted).toBeFocused();
+      expect((await ringOf(highlighted)).style, key).toBe('solid');
+    }
+  });
+}
+
 for (const [name, press] of [
   ['a right click', (tab: Locator) => tab.click({ button: 'right' })],
   ['a Ctrl+click', (tab: Locator) => tab.click({ modifiers: ['Control'] })],

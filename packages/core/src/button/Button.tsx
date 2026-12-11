@@ -170,7 +170,8 @@ export const ICON_XS_BUTTON_ICON_SIZE: IconSize = ICON_XS_ICON;
 interface ButtonBaseProps
   extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'aria-label' | 'aria-labelledby'> {
   /**
-   * Visual emphasis.
+   * Visual emphasis. A `ghost` button with a light text colour of its own (on a dark bar) needs a dark
+   * `--color-rop-surface` there too: pressed or open, it is a plate in its text colour with the label in the surface colour.
    * @default 'secondary'
    */
   variant?: ButtonVariant;
