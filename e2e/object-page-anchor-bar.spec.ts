@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
+import { ringOf } from './helpers/field-focus';
 import { expectNoHorizontalOverflow, expectSingleScroller } from './helpers/geometry';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
@@ -98,11 +99,12 @@ test.describe('Floorplans/Object Page/Anchor Bar', () => {
       const r = el.getBoundingClientRect();
       return { barBottom: document.querySelector('nav[aria-label]')!.getBoundingClientRect().bottom, top: r.top, left: r.left };
     });
-    // The indicator is drawn 2px away and 2px wide: 4px above the title, which must still be below the bar.
-    expect(top - 4).toBeGreaterThanOrEqual(barBottom - 0.5);
+    // The line is drawn inside the box of the title, along its edge: the whole box, so the whole line, is below the bar.
+    expect(await ringOf(heading)).toEqual({ style: 'solid', width: '2px', offset: '-2px' });
+    expect(top).toBeGreaterThanOrEqual(barBottom - 0.5);
     const covered = await page.evaluate(
       ({ x, y }) => !!document.elementFromPoint(x, y)?.closest('nav[aria-label]'),
-      { x: left + 10, y: top - 3 },
+      { x: left + 10, y: top + 1 },
     );
     expect(covered).toBe(false);
   });

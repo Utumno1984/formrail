@@ -185,12 +185,12 @@ test.describe('F2: what draws without being the ring', () => {
     await expectFocusRingInside(target);
   });
 
-  test('passes: the real Toast (elevation 0 4px 16px) with its ring moved inside; fails on its outset ring, not on its elevation', async ({ page }) => {
+  test('passes: the real Toast (elevation 0 4px 16px) with its ring inside; fails with the ring moved outside, not on its elevation', async ({ page }) => {
     await gotoStory(page, 'overlays-toast--tones');
     const toast = page.locator('[data-state="open"]').first();
-    await expect(expectFocusRingInside(toast)).rejects.toThrow(/^expectFocusRingInside: the ring lies 4\.0px outside the border box/);
-    await page.addStyleTag({ content: '[data-state="open"]:focus-visible { outline-offset: -2px !important; }' });
     await expectFocusRingInside(toast);
+    await page.addStyleTag({ content: '[data-state="open"]:focus-visible { outline-offset: 2px !important; }' });
+    await expect(expectFocusRingInside(toast)).rejects.toThrow(/^expectFocusRingInside: the ring lies 4\.0px outside the border box/);
   });
 
   test('fails: a glow (a blurred box-shadow) as the only focus style', async ({ page }) => {

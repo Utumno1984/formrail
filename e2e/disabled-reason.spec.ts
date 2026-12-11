@@ -603,7 +603,7 @@ test.describe('disabledReason: the hint follows its control when the layout move
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
     const after = await expectFollowed(page, control, `Delete: ${ROW_REASON}`, gapBetween, 300);
-    expect(Math.abs(gapBetween(after.hint, after.control) - 11)).toBeLessThanOrEqual(1);
+    expect(Math.abs(gapBetween(after.hint, after.control) - 21)).toBeLessThanOrEqual(1);
     await removeInserted(page);
     await expectClosedOutOfView(page, control, `Delete: ${ROW_REASON}`);
   });
@@ -628,10 +628,10 @@ test.describe('disabledReason: the hint follows its control when the layout move
     await page.keyboard.press('Tab');
     await expect(control).toBeFocused();
     const after = await expectFollowed(page, control, `Delete: ${ROW_REASON}`, gapBetween);
-    // Beside the actions cell at the gap (6 px), 11 px from the button in it, on the button's line.
+    // Beside the actions cell at the gap (6 px), 21 px from the button in it (the line of the column, 14 px of room), on the button's line.
     const cell = (await control.locator('xpath=ancestor::td[1]').boundingBox())!;
     expect(Math.abs(cell.x - (after.hint.x + after.hint.width) - 6)).toBeLessThanOrEqual(1);
-    expect(Math.abs(gapBetween(after.hint, after.control) - 11)).toBeLessThanOrEqual(1);
+    expect(Math.abs(gapBetween(after.hint, after.control) - 21)).toBeLessThanOrEqual(1);
     expect(Math.abs(after.hint.y + after.hint.height / 2 - (after.control.y + after.control.height / 2))).toBeLessThanOrEqual(1);
   });
 

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { BUDGET_FILES, FREE_AND_PRO, catalogHref, formatBytes, sizeSummary, type BudgetFile } from '../.storybook/free-and-pro';
-import { expectFocusRingVisible } from './helpers/geometry';
+import { expectFocusRingInside, expectFocusRingVisible } from './helpers/geometry';
 
 // The Introduction page is dogfooded (ticket #275): the examples are real library components and must
 // work, not just compile.
@@ -35,32 +35,35 @@ test.describe('Introduction page', () => {
 
     test('Tab walks every stop in visual order, Shift+Tab walks back, and the keyboard leaves the demo @engines', async ({ page }) => {
       const demo = listReportDemo(page);
-      const stops = [
-        demo.getByRole('button', { name: 'New invoice', exact: true }),
+      const stops: { stop: Locator; owner?: Locator }[] = [
+        { stop: demo.getByRole('button', { name: 'New invoice', exact: true }) },
         // Only the checked pill: the others are behind the arrow keys (see the roving test below).
-        demo.getByRole('radio', { name: 'All', exact: true }),
-        demo.getByRole('searchbox', { name: 'Search' }),
-        scroller(demo),
-        ...headers.map((name) => demo.getByRole('columnheader', { name }).getByRole('button')),
+        { stop: demo.getByRole('radio', { name: 'All', exact: true }) },
+        { stop: demo.getByRole('searchbox', { name: 'Search' }) },
+        // The line of the scroller is drawn by its frame, the line of a sort button by its cell.
+        { stop: scroller(demo), owner: scroller(demo).locator('..') },
+        ...headers
+          .map((name) => demo.getByRole('columnheader', { name }))
+          .map((cell) => ({ stop: cell.getByRole('button'), owner: cell })),
       ];
 
       // From outside the demo: the permalink of the heading right above it.
       await page.getByRole('heading', { name: /Two complete floorplans/ }).getByRole('link').focus();
-      for (const stop of stops) {
+      for (const { stop, owner } of stops) {
         await page.keyboard.press('Tab');
         await expect(stop).toBeFocused();
         // Reached and also visibly marked: a stop without a focus ring reads as "Tab skipped it". The
-        // helper also fails on a transparent ring or one cut by an ancestor's overflow (the sortable
-        // headers sit inside an `overflow-hidden` <th>); it re-focuses the same element, so the next
-        // Tab still starts from here.
-        await expectFocusRingVisible(stop);
+        // helpers also fail on a transparent ring or one cut by an ancestor's overflow; they re-focus
+        // the same element, so the next Tab still starts from here.
+        if (owner) await expectFocusRingInside(stop, { owner });
+        else await expectFocusRingVisible(stop);
         await expect(stop).toBeFocused();
       }
 
       await page.keyboard.press('Tab');
       expect(await demo.evaluate((el) => el.contains(document.activeElement))).toBe(false);
 
-      for (const stop of [...stops].reverse()) {
+      for (const { stop } of [...stops].reverse()) {
         await page.keyboard.press('Shift+Tab');
         await expect(stop).toBeFocused();
       }
