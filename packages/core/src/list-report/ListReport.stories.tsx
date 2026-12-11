@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { exampleStory } from '../internal/example-story';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import type { ActionBarAction } from '../action-bar/ActionBar';
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbPage } from '../breadcrumb/Breadcrumb';
 import { Button } from '../button/Button';
 import { useConfirmDialog } from '../confirm-dialog/use-confirm-dialog';
 import { formatMoney, makeRecords, type DemoRecord } from '../internal/demo-data';
@@ -474,8 +476,7 @@ const URL_LABELS = {
   retry: 'Retry',
   clearFilters: 'Clear filters',
   resultCount: (count: number) => (count === 1 ? '1 result' : `${count} results`),
-  count: (resultCount: number, totalCount: number) =>
-    resultCount === totalCount ? `(${resultCount})` : `(${resultCount} of ${totalCount})`,
+  count: (resultCount: number, totalCount: number) => `${resultCount} of ${totalCount}`,
 };
 
 /** Strings, so that the e2e can pick one through the URL args of Storybook (`searchCommitDelay:800`). */
@@ -1157,6 +1158,172 @@ const SELECTION_ARGS: SelectionArgs = {
 const selectionBar = (canvas: ReturnType<typeof within>) => canvas.getByRole('group', { name: 'Selection Records' });
 const rowBox = (canvas: ReturnType<typeof within>, number: string) => canvas.getByRole('checkbox', { name: `Select ${number}` });
 const allBox = (canvas: ReturnType<typeof within>) => canvas.getByRole('checkbox', { name: 'Select all results' }) as HTMLInputElement;
+
+// --- Commands: the path, the row above the table, the selection below it -------------------------
+
+interface CommandsArgs {
+  breadcrumbs: boolean;
+  search: boolean;
+  filters: boolean;
+  actions: 'data' | 'free' | 'none';
+  status: ShowcaseArgs['status'];
+  /** Width of the demo container (px). */
+  containerWidth: number;
+  /** No parent height: the page scrolls. */
+  flow: boolean;
+  rowCount: number;
+  onAction: (id: string) => void;
+  onBulkAction: (id: string, codes: string[]) => void;
+}
+
+const COMMANDS_FILTERS = FILTERS.slice(0, 3);
+const COMMANDS_ROWS = makeRecords(200);
+
+const PATH = (
+  <Breadcrumb>
+    {['Home', 'Workspace', 'Inventory'].map((name) => (
+      <BreadcrumbItem key={name}>
+        <BreadcrumbLink href={`#${name.toLowerCase()}`} onClick={(event) => event.preventDefault()}>
+          {name}
+        </BreadcrumbLink>
+      </BreadcrumbItem>
+    ))}
+    <BreadcrumbItem>
+      <BreadcrumbPage>Records</BreadcrumbPage>
+    </BreadcrumbItem>
+  </Breadcrumb>
+);
+
+function CommandsReport({ breadcrumbs, search, filters, actions, status, containerWidth, flow, rowCount, onAction, onBulkAction }: CommandsArgs) {
+  const rows = useMemo(() => COMMANDS_ROWS.slice(0, rowCount), [rowCount]);
+  const table = useListReport<DemoRecord>({
+    rows: status === 'loading' ? [] : rows,
+    columns: URL_COLUMNS,
+    getRowId: (r) => r.id,
+    filters: filters ? COMMANDS_FILTERS : undefined,
+    selectable: true,
+    searchCommitDelay: 0,
+  });
+  const action = (id: string, label: string, rest?: Partial<ActionBarAction>): ActionBarAction => ({ id, label, onSelect: () => onAction(id), ...rest });
+  return (
+    <div style={{ boxSizing: 'border-box', padding: 16, fontFamily: 'var(--font-rop-sans)' }}>
+      <div style={{ width: containerWidth, maxWidth: '100%', height: flow ? undefined : 'calc(100dvh - 32px)' }}>
+        <ListReport
+          title="Records"
+          breadcrumbs={breadcrumbs ? PATH : undefined}
+          table={table}
+          status={status}
+          showSearch={search}
+          actions={actions === 'free' ? [<Button key="export">Export</Button>, <Button key="new" variant="primary">New record</Button>] : undefined}
+          actionItems={
+            actions === 'data'
+              ? [
+                  action('new', 'New record', { emphasis: 'primary' }),
+                  action('import', 'Import'),
+                  action('export', 'Export'),
+                  action('print', 'Print'),
+                  action('delete-all', 'Delete all…', { tone: 'danger' }),
+                ]
+              : undefined
+          }
+          bulkActionItems={(selection) => {
+            const bulk = (id: string, label: string, rest?: Partial<ActionBarAction>): ActionBarAction => ({
+              id,
+              label,
+              disabledReason: selection.selectedResultCount === 0 ? 'Every selected record is hidden by the filters' : undefined,
+              onSelect: () => onBulkAction(id, selection.getSelectedRows().map((r) => r.code)),
+              ...rest,
+            });
+            return [
+              bulk('approve', 'Approve', { emphasis: 'primary' }),
+              bulk('assign', 'Assign'),
+              bulk('archive', 'Archive', {
+                onSelect: () => {
+                  onBulkAction('archive', selection.getSelectedRows().map((r) => r.code));
+                  selection.clearSelection();
+                },
+              }),
+              bulk('delete', 'Delete…', { tone: 'danger' }),
+            ];
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Everything at once: a path (`breadcrumbs`), the row of commands (the search, then the pills, and the actions at the
+ * end) right above the table, the selection below it. The actions are data (`actionItems`, `bulkActionItems`): the ones
+ * that do not fit go into "Actions", above the table, and "More", below it. With less than 768px for the report
+ * (Control `containerWidth`) there are three rows: the path, the search with the "Filters" button (its panel comes from
+ * the bottom), the actions.
+ *
+ * The play function narrows the list ("n of 200" comes below the table), selects a record (the bar takes its place, the
+ * row of commands does not move), approves it, then clears the selection (the focus goes to "Select all results").
+ */
+export const Commands: StoryObj<CommandsArgs> = {
+  tags: ['visual', 'happy-path'],
+  argTypes: {
+    breadcrumbs: { control: 'boolean', description: 'A path in the place of the title.' },
+    search: { control: 'boolean', description: '`showSearch`.' },
+    filters: { control: 'boolean', description: 'Three pills (`filters` of `useListReport`).' },
+    actions: { control: 'radio', options: ['data', 'free', 'none'], description: 'Five actions as data (`actionItems`), two free buttons (`actions`), or none.' },
+    containerWidth: { control: { type: 'range', min: 320, max: 1280, step: 10 }, description: 'Width of the demo container (px).' },
+    flow: { control: 'boolean', description: 'The report has no height of its own: the page scrolls, and the selection bar sticks to the bottom of the screen.' },
+    rowCount: { control: 'select', options: [0, 3, 200], description: 'How many records there are.' },
+    onAction: { control: false },
+    onBulkAction: { control: false },
+    ...{ dataset: HIDDEN, searchCommitDelay: HIDDEN, firstSortDirection: HIDDEN, onRetry: HIDDEN, locale: HIDDEN },
+    ...{ onSortChange: HIDDEN, onFilterChange: HIDDEN, onSearchQueryChange: HIDDEN },
+  },
+  args: {
+    breadcrumbs: true,
+    search: true,
+    filters: true,
+    actions: 'data',
+    status: 'ready',
+    containerWidth: 1280,
+    flow: false,
+    rowCount: 200,
+    onAction: fn(),
+    onBulkAction: fn(),
+  },
+  render: (args) => <CommandsReport {...args} />,
+  play: async ({ args, canvasElement }) => {
+    // Written for the default configuration.
+    if (!args.search || args.rowCount !== 200 || args.status !== 'ready') return;
+    const canvas = within(canvasElement);
+    const found = COMMANDS_ROWS.filter((r) => r.name.includes(SEARCH_WORD));
+    const count = () => canvasElement.querySelector('[data-rop-count]');
+    const bar = () => canvas.queryByRole('group', { name: 'Selection Records' });
+    const box = canvas.getByRole('searchbox', { name: 'Search' });
+    const table = canvas.getByRole('table', { name: 'Records' });
+    await expect(canvas.getByRole('heading', { name: 'Records' })).toBeInTheDocument();
+    await expect(count()).toBeNull();
+    await expect(bar()).toBeNull();
+
+    await userEvent.type(box, `${SEARCH_WORD}{Enter}`);
+    await waitFor(() => expect(count()).toHaveTextContent(`${found.length} of 200`));
+    const top = table.parentElement!.getBoundingClientRect().top;
+    await userEvent.click(rowBox(canvas, found[0]!.code));
+    await expect(bar()).toHaveTextContent('1 selected');
+    await expect(count()).toBeNull();
+    await expect(table.parentElement!.getBoundingClientRect().top).toBe(top);
+    await userEvent.click(within(bar()!).getByRole('button', { name: 'Approve' }));
+    await expect(args.onBulkAction).toHaveBeenLastCalledWith('approve', [found[0]!.code]);
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Clear selection' }));
+    await expect(bar()).toBeNull();
+    await expect(allBox(canvas)).toHaveFocus();
+    await userEvent.clear(box);
+    await userEvent.type(box, '{Enter}');
+    await waitFor(() => expect(count()).toBeNull());
+  },
+};
+
+/** Fixture of the e2e suite: `Commands` without the play function. */
+export const CommandsNoPlay: StoryObj<CommandsArgs> = { ...Commands, tags: ['internal'], play: undefined };
 
 /**
  * Multiple selection on the data (`useListReport({ selectable: true })`): a checkbox column with a tri-state

@@ -3,23 +3,33 @@ import {
   useId,
   useMemo,
   useRef,
+  useState,
+  type ComponentType,
   type HTMLAttributes,
   type ReactElement,
   type ReactNode,
   type Ref,
 } from 'react';
+import { ActionBar, type ActionBarAction, type ActionBarInternalProps, type ActionBarProps } from '../action-bar/ActionBar';
 import { Button } from '../button/Button';
+import { actionsIcon } from '../internal/icons';
+import { hasContent } from '../internal/react-nodes';
 import { TruncatedText } from '../truncated-text/TruncatedText';
 import { Title, type TitleLevel } from '../typography/Title';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
-import { ListReportFilterBar } from './ListReportFilterBar';
+import { useResizeAndMutationEffect } from '../utils/use-resize-and-mutation-effect';
+import { ListReportFilterBar, type ListReportFilterBarInternalProps, type ListReportFilterBarProps } from './ListReportFilterBar';
+import { activeFilterCount, ListReportFiltersPanel } from './ListReportFiltersPanel';
 import type { ListReportTableLabels } from './ListReportTableStates';
 import type { ListReportTableStatus } from './ListReportTableShell';
 import {
+  actionBarClass,
+  actionItemsClass,
   actionsClass,
+  breadcrumbsClass,
+  commandsClass,
   countClass,
-  countWrapClass,
   countFlashClass,
   countHiddenClass,
   filterBarClass,
@@ -28,20 +38,26 @@ import {
   selectionActionsClass,
   selectionActionsWideOnlyClass,
   selectionBarClass,
-  selectionCountClass,
   selectionClearClass,
+  selectionCountClass,
+  selectionItemsBarClass,
+  selectionItemsClass,
+  startClass,
   tableClass,
   titleClass,
+  titleInPathClass,
+  topClass,
 } from './list-report-styles';
 import type { ListReportRowActions, ListReportSelection, UseListReportReturn } from './types';
 import { useChangeFlash } from './use-change-flash';
+import { useSelectionBar } from './use-selection-bar';
 import { getNumberFormat } from './number-format';
 
-/** Texts of `ListReportFrame`: those of the table plus the count in the header (the count default is English). */
+/** Texts of `ListReportFrame`: those of the table plus the count, the selection bar and the menus (the defaults are English). */
 export interface ListReportFrameLabels extends ListReportTableLabels {
   /**
-   * The count next to the title. Default: `(n)`, and `(n of m)` when a pill or the search hide some of the rows,
-   * the numbers formatted in the `locale` of `useListReport` (`Intl.NumberFormat`; with SSR pass `locale`).
+   * The count under the table, shown while a pill or the search narrows the list and nothing is selected. Default:
+   * `n of m`, the numbers formatted in the `locale` of `useListReport` (`Intl.NumberFormat`; with SSR pass `locale`).
    * A custom function receives the raw numbers and formats them itself.
    */
   count: (resultCount: number, totalCount: number) => string;
@@ -55,12 +71,18 @@ export interface ListReportFrameLabels extends ListReportTableLabels {
   clearSelection: string;
   /** Name of the selection bar, followed by the title ("Selection Invoices"). Default `Selection`. */
   selectionBar: string;
+  /** Button of the menu of the `actionItems` that do not fit, and name of their toolbar. Default `Actions`. */
+  actions?: string;
+  /** Button of the menu of the `bulkActionItems` that do not fit: not the text of `actions`. Default `More`. */
+  more?: string;
+  /** Button that closes the panels of a phone (filters, actions). Default `Close`. */
+  close?: string;
 }
 
 const defaultCount =
   (fmt: (n: number) => string) =>
   (resultCount: number, totalCount: number): string =>
-    resultCount === totalCount ? `(${fmt(resultCount)})` : `(${fmt(resultCount)} of ${fmt(totalCount)})`;
+    `${fmt(resultCount)} of ${fmt(totalCount)}`;
 
 const defaultSelectionCount =
   (fmt: (n: number) => string) =>
@@ -70,6 +92,9 @@ const defaultSelectionCount =
       : selectedCount === 0
         ? 'No items selected'
         : `${fmt(selectedCount)} selected`;
+
+/** @internal Not public API: exported only for the test of the documented defaults (label-defaults.test.tsx). */
+export const DEFAULT_LABELS = { actions: 'Actions', more: 'More', close: 'Close' };
 
 /** @internal The props `ListReportFrame` computed for its table, handed to `renderTable`. */
 export interface ListReportFrameTableProps<Row> {
@@ -99,8 +124,25 @@ export type ListReportFrameProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
   titleLevel?: TitleLevel;
   /** What `useListReport` returned. */
   table: UseListReportReturn<Row>;
-  /** Buttons next to the title (below it on a narrow screen). */
+  /**
+   * The path above the report: a `Breadcrumb` whose last item (`BreadcrumbPage`) is the title. It takes the place of
+   * the title, which stays a heading for screen readers.
+   */
+  breadcrumbs?: ReactNode;
+  /**
+   * Replaces the search and the pills at the start of the row of commands above the table (`null`: nothing there).
+   */
+  toolbarStart?: ReactNode;
+  /**
+   * The actions of the list as buttons of your own, at the end of the row of commands above the table. They wrap when
+   * they do not fit; to have a menu instead, use `actionItems`.
+   */
   actions?: ReactNode;
+  /**
+   * The actions of the list as data (see `ActionBar`), instead of `actions`: the ones that do not fit go into the
+   * "Actions" menu, the primary last.
+   */
+  actionItems?: readonly ActionBarAction[];
   /**
    * Passed to `renderTable` as is.
    * @default 'ready'
@@ -165,9 +207,10 @@ export type ListReportFrameProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    */
   scrollerRef?: Ref<HTMLDivElement>;
   /**
-   * Bulk actions of the selection bar (with `useListReport({ selectable: true })`): rendered at 0 selected
-   * too, so they decide themselves whether to be disabled (`selection.selectedResultCount === 0`). Act on
-   * `selection.getSelectedRows()`: only the selected rows the user can see. Never reaches the DOM.
+   * Bulk actions of the selection bar (with `useListReport({ selectable: true })`), as buttons of your own. The bar is
+   * there only with a selection, rows hidden by the filters included, so they decide themselves whether to be disabled
+   * (`selection.selectedResultCount === 0`). Act on `selection.getSelectedRows()`: only the selected rows the user can
+   * see. To have a menu for the ones that do not fit, use `bulkActionItems`. Never reaches the DOM.
    *
    * The presence of the prop decides the layout of the bar below 640px, not what it returns: without it the
    * count and "Clear selection" share one line (the count yields down to a minimum width of 8ch, then the bar wraps
@@ -175,6 +218,10 @@ export type ListReportFrameProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    * and "Clear selection" are below it.
    */
   bulkActions?: (selection: ListReportSelection<Row>) => ReactNode;
+  /**
+   * The bulk actions as data (see `ActionBar`), after `bulkActions`: the ones that do not fit go into the "More" menu.
+   */
+  bulkActionItems?: (selection: ListReportSelection<Row>) => readonly ActionBarAction[];
   /**
    * Actions of each row, in a menu in a trailing sticky column of the table (see `ListReportTable`'s
    * `rowActions`). Passed to `renderTable` as is; never reaches the DOM.
@@ -217,12 +264,29 @@ export interface ListReportFrameInternalProps {
   bulkActionsSlotRef?: Ref<HTMLDivElement>;
 }
 
+// The two pieces with the props only this frame gives them.
+const CommandBar = ActionBar as ComponentType<ActionBarProps & ActionBarInternalProps>;
+const FilterBar = ListReportFilterBar as <Row>(
+  props: ListReportFilterBarProps<Row> & ListReportFilterBarInternalProps & { ref?: Ref<HTMLDivElement> },
+) => ReactElement | null;
+
+/** `row` (a wide report) or `column` (a narrow one), as the CSS decided; `''` on a server and where there is no CSS. */
+function useFlexDirection() {
+  const [el, ref] = useState<HTMLElement | null>(null);
+  const [direction, setDirection] = useState('');
+  useResizeAndMutationEffect(() => el ? { target: el, update: () => setDirection(getComputedStyle(el).flexDirection) } : undefined, [el]);
+  return [ref, direction] as const;
+}
+
 function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportFrameInternalProps, ref: Ref<HTMLDivElement>) {
   const {
     title,
     titleLevel = 2,
     table,
+    breadcrumbs,
+    toolbarStart,
     actions,
+    actionItems,
     status,
     errorMessage,
     onRetry,
@@ -238,6 +302,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
     showSearch = true,
     scrollerRef,
     bulkActions,
+    bulkActionItems,
     rowActions,
     rowActionsInline,
     renderTable,
@@ -248,7 +313,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
   } = props;
   const baseId = useId();
   const nameId = `${baseId}-name`;
-  const barRef = useRef<HTMLDivElement | null>(null);
+  const startRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const mergedRef = useMemo(() => composeRefs(ref, rootRef), [ref]);
   const { selection } = table;
@@ -256,71 +321,112 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
   const numberFormat = getNumberFormat(table.locale);
   const fmt = (n: number) => numberFormat.format(n);
   const count = labels?.count ?? defaultCount(fmt);
-  // The pill eases to a stronger tone when the numbers change (not at mount); the text itself just changes.
+  // The count eases to a stronger tone when the numbers change (not at mount); the text itself just changes.
   const countChanged = useChangeFlash(`${table.resultCount}/${table.totalCount}`);
 
+  const [commandsRef, direction] = useFlexDirection();
+  const wide = direction === 'row';
   const showBar = showSearch || table.filters.length > 0;
-  // The count is hidden (not removed) while there is nothing true to say: no rows yet, or an error.
-  const countShown = status !== 'error' && !(status === 'loading' && table.totalCount === 0);
+  const narrowed = table.searchQuery.trim() !== '' || activeFilterCount(table) > 0;
+  // The count is hidden (not removed) while there is nothing true to say: no rows, or an error.
+  const countShown = status !== 'error' && table.totalCount > 0;
 
-  // The button that was clicked leaves with the state: the focus goes to the search box (the first pill
-  // when there is none), where the user goes on filtering, never to the body.
+  // The button that was clicked leaves with the state: the focus goes to the search box (without one, to the pill or
+  // to the button of the filters, whichever is displayed), where the user goes on filtering, never to the body.
   const clearFilters = () => {
     table.clearFilters();
-    // Only the bar is searched (an `actions` slot may hold its own inputs).
-    const bar = barRef.current;
-    const target = bar?.querySelector<HTMLElement>('input[type="search"]') ?? bar?.querySelector<HTMLElement>('[role="radio"]');
-    target?.focus();
+    // Only the start of the commands is searched (an `actions` slot may hold its own inputs).
+    const start = startRef.current;
+    const search = start?.querySelector<HTMLElement>('input[type="search"]');
+    if (search) search.focus();
+    else start?.querySelector<HTMLElement>(wide || !direction ? '[role="radio"]' : '[aria-haspopup="dialog"]')?.focus();
   };
 
-  // "Clear selection" hides itself: the focus goes to the "select all results" checkbox of the table
+  // The bar goes away with the selection: a focus inside it goes to the "select all results" checkbox of the table
   // (or, when it is disabled because there are no results, to the table container), never to the body.
   const tableId = `${baseId}-table`;
-  const selectedAny = selection.selectedResultCount + selection.hiddenSelectedCount > 0;
-  const clearSelection = () => {
-    selection.clearSelection();
+  const focusTable = () => {
     const root = rootRef.current;
     const header = root?.querySelector<HTMLInputElement>('th[data-rop-select] input');
     const target = header && !header.disabled ? header : root?.querySelector<HTMLElement>(`[id="${tableId}"]`);
     target?.focus();
   };
+  const selected = selection.enabled && selection.selectedResultCount + selection.hiddenSelectedCount > 0;
+  const selectionBar = useSelectionBar({ shown: selected, rootRef, tableId, focusTable });
+  const clearSelection = () => {
+    selection.clearSelection();
+    focusTable();
+  };
+
+  const actionsLabel = labels?.actions ?? DEFAULT_LABELS.actions;
+  const close = labels?.close ?? DEFAULT_LABELS.close;
+  const start =
+    toolbarStart !== undefined ? (
+      toolbarStart
+    ) : showBar ? (
+      <FilterBar
+        table={table}
+        filtersLabel={filtersLabel}
+        searchLabel={searchLabel}
+        clearSearchLabel={clearSearchLabel}
+        searchPlaceholder={searchPlaceholder}
+        aria-label={filterBarLabel}
+        aria-labelledby={filterBarLabelledBy}
+        showSearch={showSearch}
+        panel={
+          table.filters.length > 0 ? (
+            <ListReportFiltersPanel table={table} label={filtersLabel ?? 'Filters'} closeLabel={close} wide={wide} />
+          ) : undefined
+        }
+        className={filterBarClass}
+      />
+    ) : null;
+  const end = actionItems ? (
+    actionItems.length > 0 ? (
+      <div className={actionItemsClass}>
+        <CommandBar
+          aria-label={actionsLabel}
+          actions={actionItems}
+          together={direction === 'column'}
+          labels={{ more: actionsLabel, close }}
+          moreIcon={actionsIcon}
+          className={actionBarClass}
+        />
+      </div>
+    ) : null
+  ) : actions ? (
+    <div className={actionsClass}>{actions}</div>
+  ) : null;
+  const bulkItems = selected ? bulkActionItems?.(selection) : undefined;
 
   return (
     <div {...rest} ref={mergedRef} className={cn(rootClass, className)}>
-      <div className={headerClass}>
-        <Title level={titleLevel} className={titleClass}>
-          <span id={nameId}>{title}</span>{' '}
-          <span
-            data-rop-count=""
-            data-changed={countChanged ? '' : undefined}
-            className={cn(countClass, labels?.count && countWrapClass, countChanged && countFlashClass, !countShown && countHiddenClass)}
-          >
-            {count(table.resultCount, table.totalCount)}
-          </span>
-        </Title>
-        {actions ? <div className={actionsClass}>{actions}</div> : null}
+      <div className={topClass}>
+        <div className={headerClass}>
+          {hasContent(breadcrumbs) ? <div className={breadcrumbsClass}>{breadcrumbs}</div> : null}
+          <Title level={titleLevel} className={hasContent(breadcrumbs) ? titleInPathClass : titleClass}>
+            <span id={nameId}>{title}</span>
+          </Title>
+        </div>
+        {hasContent(start) || end ? (
+          <div ref={commandsRef} className={commandsClass}>
+            {hasContent(start) ? (
+              <div ref={startRef} className={startClass}>
+                {start}
+              </div>
+            ) : null}
+            {end}
+          </div>
+        ) : null}
       </div>
-      {showBar ? (
-        <ListReportFilterBar
-          ref={barRef}
-          table={table}
-          filtersLabel={filtersLabel}
-          searchLabel={searchLabel}
-          clearSearchLabel={clearSearchLabel}
-          searchPlaceholder={searchPlaceholder}
-          aria-label={filterBarLabel}
-          aria-labelledby={filterBarLabelledBy}
-          showSearch={showSearch}
-          className={filterBarClass}
-        />
-      ) : null}
-      {selection.enabled ? (
+      {selected ? (
         <div
+          {...selectionBar}
           role="group"
           aria-labelledby={`${baseId}-selection ${nameId}`}
           aria-controls={tableId}
           data-rop-selection-bar=""
-          data-rop-bulk-actions={bulkActions && !bulkActionsWideOnly ? 'true' : 'false'}
+          data-rop-bulk-actions={(bulkActions && !bulkActionsWideOnly) || bulkItems?.length ? 'true' : 'false'}
           className={selectionBarClass}
         >
           <span id={`${baseId}-selection`} hidden>
@@ -337,14 +443,17 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
               {bulkActions(selection)}
             </div>
           ) : null}
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={clearSelection}
-            className={selectionClearClass}
-            // Hidden, not removed: it keeps its box (the bar never changes height) and leaves the tab order.
-            style={selectedAny ? undefined : { visibility: 'hidden' }}
-          >
+          {bulkItems?.length ? (
+            <div className={selectionItemsClass}>
+              <ActionBar
+                aria-label={labels?.selectionBar ?? 'Selection'}
+                actions={bulkItems}
+                labels={{ more: labels?.more ?? DEFAULT_LABELS.more, close }}
+                className={selectionItemsBarClass}
+              />
+            </div>
+          ) : null}
+          <Button size="sm" variant="ghost" onClick={clearSelection} className={selectionClearClass}>
             {labels?.clearSelection ?? 'Clear selection'}
           </Button>
         </div>
@@ -364,14 +473,23 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
         rowActions,
         rowActionsInline,
       })}
+      {narrowed && !selected ? (
+        <div
+          data-rop-count=""
+          data-changed={countChanged ? '' : undefined}
+          className={cn(countClass, countChanged && countFlashClass, !countShown && countHiddenClass)}
+        >
+          {count(table.resultCount, table.totalCount)}
+        </div>
+      ) : null}
     </div>
   );
 }
 
 /**
- * @internal The List Report floorplan without a fixed table: title with the result count, an actions
- * slot, the bar of pills and search and the selection bar, ending with whatever `renderTable` returns
- * for the table props the floorplan computed (ref, id, `aria-labelledby`, status, labels, …).
+ * @internal The List Report floorplan without a fixed table: the title or the path, the row of commands
+ * (search, pills, actions), whatever `renderTable` returns for the table props the floorplan computed
+ * (ref, id, `aria-labelledby`, status, labels, …) and, below it, the selection bar or the count.
  * `ListReport` is `ListReportFrame` with `renderTable` = `ListReportTable`; a virtualized floorplan
  * (`@formrail/pro`) renders a different table from the same props. Exported from
  * `@formrail/core/internal`; not public API, no semver guarantee.

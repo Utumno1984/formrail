@@ -346,8 +346,7 @@ const LABELS = {
   retry: 'Retry',
   clearFilters: 'Clear filters',
   resultCount: (count: number) => (count === 1 ? '1 result' : `${count} results`),
-  count: (resultCount: number, totalCount: number) =>
-    resultCount === totalCount ? `(${resultCount})` : `(${resultCount} of ${totalCount})`,
+  count: (resultCount: number, totalCount: number) => `${resultCount} of ${totalCount}`,
 };
 
 /**

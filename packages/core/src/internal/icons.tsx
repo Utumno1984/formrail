@@ -92,3 +92,15 @@ export const navMenuIcon = /* @__PURE__ */ (() => (
     <path d="M4 7h16M4 12h16M4 17h16" />
   </svg>
 ))();
+
+// Kept apart for the same reason: only the List Report uses them. A bolt ("actions") and a funnel (what narrows a list).
+export const actionsIcon = /* @__PURE__ */ (() => (
+  <svg {...stroke}>
+    <path d="M13 3 5 14h6l-1 7 8-11h-6z" />
+  </svg>
+))();
+export const funnelIcon = /* @__PURE__ */ (() => (
+  <svg {...stroke}>
+    <path d="M4 5h16l-6.5 7.5V18l-3 2v-7.5z" />
+  </svg>
+))();

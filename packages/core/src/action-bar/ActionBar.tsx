@@ -90,6 +90,11 @@ export const ActionBar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarPro
   return props.actions.length > 0 ? <Bar {...props} ref={ref} /> : null;
 });
 
+/** @internal Only the List Report passes it: the actions that can leave the line leave it all at once, the primary last. */
+export interface ActionBarInternalProps {
+  together?: boolean;
+}
+
 const BAR = 'flex w-full min-w-0 flex-nowrap items-center gap-2';
 // One line each, whatever the room: a label that does not fit is in the menu, never wrapped nor cut.
 const BUTTON = 'max-w-none whitespace-nowrap pointer-coarse:min-h-11 pointer-coarse:min-w-11';
@@ -108,7 +113,7 @@ const indexesOf = (actions: readonly ActionBarAction[], test: (action: ActionBar
 const overflowOf = ({ overflow, tone }: ActionBarAction) => overflow ?? (tone === 'danger' ? 'always' : 'auto');
 
 /** Which actions leave the line and in which order, and which one is the primary (-1: none). */
-function plan(actions: readonly ActionBarAction[]) {
+function plan(actions: readonly ActionBarAction[], together = false) {
   const priority = (index: number) => actions[index]!.priority ?? 0;
   const primaries = indexesOf(actions, (action) => action.emphasis === 'primary').sort((a, b) => priority(b) - priority(a) || a - b);
   const primary = primaries[0] ?? -1;
@@ -119,20 +124,20 @@ function plan(actions: readonly ActionBarAction[]) {
     primary,
     others: primaries.slice(1),
     // A menu with one action in it says less than the action itself.
-    order: actions.length > 1 ? order.map((index) => [index]) : [],
+    order: actions.length < 2 ? [] : together ? [order.filter((index) => index !== primary), order.filter((index) => index === primary)] : order.map((index) => [index]),
     always: indexesOf(actions, (action) => overflowOf(action) === 'always'),
     /** Out of the menu whatever the room: what a server can tell. */
     initial: order.filter((index) => index !== primary),
   };
 }
 
-const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps>(function Bar(props, ref) {
-  const { actions, maxVisible, labels, moreIcon, className, onKeyDown, 'aria-label': name, ...rest } = props;
+const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBarInternalProps>(function Bar(props, ref) {
+  const { actions, together, maxVisible, labels, moreIcon, className, onKeyDown, 'aria-label': name, ...rest } = props;
   const barRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const composed = useMemo(() => composeRefs(ref, barRef), [ref]);
   const [stop, setStop] = useState<string | null>(null);
-  const { primary, others, order, always, initial } = plan(actions);
+  const { primary, others, order, always, initial } = plan(actions, together);
   const more = labels?.more ?? DEFAULT_LABELS.more;
 
   const { inMenu, measuring } = useMeasuredOverflow({
