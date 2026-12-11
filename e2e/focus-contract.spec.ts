@@ -236,12 +236,18 @@ for (const height of ['44px', '2rem', '24px']) {
 }
 
 test('a checkbox alone in a cell of the consumer: nothing cuts the box around it', async ({ page }) => {
+  // A checkbox without a label, in the wrapper of a cell whose content is the consumer's (a link).
   await gotoStory(page, 'floorplans-list-report--row-actions-inline-wide');
-  // The label of a row's checkbox, in the first cell of data of the row.
-  const cell = page.locator('tbody tr').first().locator('td').nth(1);
-  await cell.evaluate((td) => td.firstElementChild!.replaceChildren(td.closest('tr')!.querySelector('label')!));
-  await expectFocusRingInside(cell.locator('input'), { allowOutset: 5 });
-  expect((await ringOf(cell.locator('input'))).offset).toBe('5px');
+  const checkbox = await page.locator('#storybook-root tbody label').first().evaluate((el) => el.outerHTML);
+  await gotoStory(page, 'showcase-record-editing--customer-list');
+  const cell = page.locator('#storybook-root tbody td:has(> div > a)').first();
+  await cell.evaluate((td, html) => {
+    td.firstElementChild!.innerHTML = html;
+    td.setAttribute('data-cell', '');
+  }, checkbox);
+  const box = page.locator('[data-cell] input');
+  await expectFocusRingInside(box, { allowOutset: 5 });
+  expect((await ringOf(box)).offset).toBe('5px');
 });
 
 for (const [name, story, panel, open] of [
