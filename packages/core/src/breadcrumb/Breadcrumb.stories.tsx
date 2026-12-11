@@ -170,7 +170,6 @@ export const TwoItems: Story = {
   ),
 };
 
-/** Visual: both separators, a single item, and an icon-only "Home" link with hidden text. */
 /** A link reached from the keyboard: its background is filled, and nothing moves. */
 export const FocusState: Story = {
   tags: ['visual', 'visual-focus'],
@@ -194,6 +193,7 @@ export const FocusState: Story = {
   ),
 };
 
+/** Visual: both separators, a single item, and an icon-only "Home" link with hidden text. */
 export const Separators: Story = {
   tags: ['visual'],
   parameters: { controls: { disable: true } },

@@ -1,4 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { colourOf, contrastRatio, pixelsAt } from './helpers/colour';
+import { keyboardFocus, systemColour } from './helpers/field-focus';
+import { FOCUS_CONTRAST_MIN } from './helpers/focus-contrast';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
 // #501: a shade on each inline edge of the List Report's scroll container that hides columns. Geometry
@@ -388,7 +391,7 @@ test.describe('List Report: edge shades (Free)', () => {
     await expect(box).toBeChecked();
   });
 
-  test('the shades cover the whole visible height, header included, on the sticky level, also after a vertical scroll', async ({ page }) => {
+  test('the shades cover the whole visible height, header included, above the sticky header, also after a vertical scroll', async ({ page }) => {
     await page.setViewportSize(PHONE);
     await gotoStory(page, ROW_ACTIONS);
     await waitForRows(page);
@@ -403,19 +406,20 @@ test.describe('List Report: edge shades (Free)', () => {
       expect(Math.abs(b.height - b.clientHeight)).toBeLessThanOrEqual(1);
     }
     // The point of the start shade over the sticky header is the scroller's (the shade takes no pointer),
-    // and the shade is painted above the header: the layer is after the table on the sticky level.
+    // and the shade is painted above the header: the layer is after the table, on its level, which holds the header.
     const z = await scroller(page).evaluate((el) => {
       const layer = el.querySelector('[data-rop-overflow-edges]')!;
       const th = el.querySelector('thead th')!;
       return {
         layer: getComputedStyle(layer).zIndex,
+        table: getComputedStyle(el.querySelector('table')!).zIndex,
         header: getComputedStyle(th).zIndex,
         token: getComputedStyle(document.documentElement).getPropertyValue('--z-index-rop-sticky').trim(),
         afterTable: el.lastElementChild === layer && el.firstElementChild?.tagName === 'TABLE',
       };
     });
     expect(z.token).not.toBe('');
-    expect([z.layer, z.header, z.afterTable]).toEqual([z.token, z.token, true]);
+    expect([z.layer, z.table, z.header, z.afterTable]).toEqual([`-${z.token}`, `-${z.token}`, z.token, true]);
   });
 
   test('stable footprint: the container and the table measure the same with and without the shades', async ({ page }) => {
@@ -800,32 +804,49 @@ test.describe('Virtual List Report: edge shades (Pro, 375x667)', () => {
   });
 });
 
-test('a control of the table with the focus: the shades let its line through, and come back after it', async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 667 });
-  await gotoStory(page, 'data-listreporttable--narrow-container');
-  const layer = page.locator('[data-rop-overflow-edges]');
-  const opacity = () => layer.evaluate((el) => getComputedStyle(el).opacity);
-  expect(await opacity()).toBe('1');
-  await page.keyboard.press('Shift');
-  await page.locator('thead th button').nth(1).focus();
-  expect(await opacity()).toBe('0');
-  await scroller(page).focus();
-  expect(await opacity()).toBe('1');
-});
+test.describe('the focus line of a cell flush with the edge, under its shade', () => {
+  // Three columns of 120px fill the 360px of the scroller: whatever the scroll, a header cell ends exactly at each edge.
+  const STORY = 'data-listreporttable--twenty-columns';
 
-// No shade covers these lines: they are the control's own, away from the edges.
-for (const [name, width, story, selector] of [
-  ['Retry in the error state', 375, 'data-listreporttable--error-state', '[data-rop-state] button'],
-  ['a row action', 768, 'floorplans-list-report--row-actions-inline-wide', '[data-rop-row-actions-form="wide"] button'],
-  ['the menu of a row, the only action', 375, 'floorplans-list-report--row-actions', 'tbody td:last-child button:visible'],
-] as const) {
-  test(`${name} with the focus: the shades stay`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 667 });
-    await gotoStory(page, story);
-    await page.keyboard.press('Shift');
-    const control = page.locator(selector).first();
-    await control.focus();
-    expect(await control.evaluate((el) => el.matches('table :focus-visible'))).toBe(true);
-    expect(await page.locator('[data-rop-overflow-edges]').evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
-  });
-}
+  /** Scrolled to the middle, the focus on the header cell at one edge: its box. */
+  async function focusAtEdge(page: Page, edge: 'start' | 'end') {
+    await page.setViewportSize({ width: 768, height: 667 });
+    await gotoStory(page, STORY);
+    expect(await scroller(page).evaluate((el) => el.clientWidth)).toBe(360);
+    await scrollFromStart(page, 5 * 120);
+    await expectEdges(page, true, true);
+    const cell = scroller(page).locator('thead th').nth(edge === 'start' ? 5 : 7);
+    await keyboardFocus(page, cell.getByRole('button'));
+    const [box, port] = [(await cell.boundingBox())!, (await scroller(page).boundingBox())!];
+    expect(edge === 'start' ? box.x : box.x + box.width).toBeCloseTo(edge === 'start' ? port.x : port.x + port.width, 1);
+    return box;
+  }
+  /** The colours of the pixels of a cell at some distances from one of its edges, `0` the outermost. */
+  const fromEdge = (page: Page, box: { x: number; y: number; width: number; height: number }, edge: 'start' | 'end', distances: number[]) =>
+    pixelsAt(page, distances.map((d) => [edge === 'start' ? box.x + d : box.x + box.width - 1 - d, box.y + box.height / 2] as const));
+
+  for (const edge of ['start', 'end'] as const) {
+    test(`${edge}: the shade is there, and the line keeps 3:1 on the pixels around it`, async ({ page }) => {
+      const box = await focusAtEdge(page, edge);
+      await expectEdges(page, true, true);
+      const [outside, line, lineInner, inside] = await fromEdge(page, box, edge, [0, 1, 2, 3]);
+      const plain = await colourOf(scroller(page).locator('thead th').nth(6), 'backgroundColor');
+      // The shade, at its darkest on the outermost pixel.
+      expect(contrastRatio(plain, outside!)).toBeGreaterThan(1.3);
+      expect(contrastRatio(line!, outside!)).toBeGreaterThanOrEqual(FOCUS_CONTRAST_MIN);
+      expect(contrastRatio(lineInner!, inside!)).toBeGreaterThanOrEqual(FOCUS_CONTRAST_MIN);
+    });
+
+    test(`${edge}, forced colours: the line is whole, beside the line of the edge`, async ({ page }) => {
+      await page.emulateMedia({ forcedColors: 'active' });
+      const box = await focusAtEdge(page, edge);
+      const canvasText = await systemColour(page, 'CanvasText');
+      // `Highlight` is translucent: the line as painted on its top side, away from the edges.
+      const [highlight] = await pixelsAt(page, [[box.x + box.width / 2, box.y + 2]]);
+      const pixels = await fromEdge(page, box, edge, [0, 1, 2, 3, 4]);
+      expect(pixels.slice(0, 2).map((rgb) => `rgb(${rgb.join(', ')})`)).toEqual([canvasText, canvasText]);
+      expect(pixels.slice(2, 4)).toEqual([highlight, highlight]);
+      expect(contrastRatio(highlight!, pixels[4]!)).toBeGreaterThanOrEqual(FOCUS_CONTRAST_MIN);
+    });
+  }
+});

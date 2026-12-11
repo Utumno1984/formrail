@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type FocusEvent,
   type HTMLAttributes,
   type KeyboardEvent,
@@ -343,12 +344,13 @@ function VirtualListReportTableImpl<Row>(props: VirtualListReportTableProps<Row>
     return children;
   };
 
+  const containerStyle: CSSProperties | undefined = virtual ? { overflowAnchor: 'none', ...style } : style;
+
   return (
     <ListReportTableShell
       {...shellProps}
       ref={mergedRef}
-      style={style}
-      scrollerStyle={virtual ? { overflowAnchor: 'none' } : undefined}
+      style={containerStyle}
       onKeyDown={handleKeyDown}
       onMouseDown={handleMouseDown}
       tableProps={virtual ? { 'aria-rowcount': table.resultCount + 1 } : undefined}

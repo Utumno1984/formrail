@@ -156,7 +156,7 @@ export const anchorBarLinkActiveClass = 'border-rop-primary font-[600] text-rop-
 // viewport (style); the text scrolls inside it. Radix Popover, as the other popovers of the system.
 export const footerPanelClass =
   'flex w-[min(32rem,var(--radix-popover-content-available-width))] max-w-(--radix-popover-content-available-width) flex-col ' +
-  'overflow-hidden rounded-rop-md border border-rop-border bg-rop-surface font-rop-sans text-rop-body text-rop-text ' +
+  'overflow-hidden rounded-rop-md border border-rop-border-subtle bg-rop-surface font-rop-sans text-rop-body text-rop-text ' +
   '[box-shadow:0_4px_16px_rgb(0_0_0/0.2)] motion-safe:data-[state=open]:animate-rop-overlay-in';
 export const footerPanelBodyClass = /* @__PURE__ */ (() =>
   'min-h-0 flex-1 overflow-y-auto px-6 py-4 [overflow-wrap:anywhere] ' + FOCUS_RING_INSET)();

@@ -344,7 +344,7 @@ test('inline row actions: the buttons keep clear of the column line, and the cel
     await page.keyboard.press('Shift');
     await button.focus();
     expect(await button.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid');
-    expect(await cell.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
+    expect(await cell.evaluate((el) => [getComputedStyle(el).outlineStyle, getComputedStyle(el, '::after').outlineStyle])).toEqual(['none', 'none']);
   }
   const gap = () => cell.evaluate((td) => {
     const box = [...td.querySelectorAll('button')].find((b) => b.checkVisibility())!.getBoundingClientRect();
@@ -355,3 +355,17 @@ test('inline row actions: the buttons keep clear of the column line, and the cel
   await page.evaluate(() => (document.documentElement.dir = 'rtl'));
   expect(await gap()).toBeGreaterThanOrEqual(14);
 });
+
+for (const [height, row, button] of [
+  ['2rem', 35, 32],
+  ['1.75rem', 31, 28],
+  ['2.75rem', 47, 34],
+] as const) {
+  test(`inline row actions: a row height of ${height} (plus 3px of padding and line) is the height of every row`, async ({ page }) => {
+    await gotoStory(page, 'floorplans-list-report--row-actions-inline-wide');
+    const heights = (selector: string) => page.locator(selector).evaluateAll((els) => [...new Set(els.filter((el) => el.checkVisibility()).map((el) => el.getBoundingClientRect().height))]);
+    await scroller(page).evaluate((el, value) => (el as HTMLElement).style.setProperty('--rop-list-report-row-height', value), height);
+    expect(await heights('#storybook-root tbody tr')).toEqual([row]);
+    expect(await heights('#storybook-root tbody td:last-child button')).toEqual([button]);
+  });
+}

@@ -2191,9 +2191,6 @@ export const ColumnsHiddenSideways: StoryObj<RowActionsArgs> = {
     await expect(box).toBeChecked();
     await expect(row).toHaveAttribute('data-selected');
     await expect(args.onSelectedIdsChange).toHaveBeenCalledTimes(1);
-    // A scripted click shows the focus as a key does, and the shades are off under a focus line: a pointer leaves them on.
-    box.blur();
-    await waitFor(() => expect(getComputedStyle(shade('end').parentElement!).opacity).toBe('1'));
   },
 };
 

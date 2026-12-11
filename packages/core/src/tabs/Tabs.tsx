@@ -25,7 +25,7 @@ import { scrollFromStart, towardsEndSign } from '../internal/rtl-scroll';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
 import { useResizeAndMutationEffect } from '../utils/use-resize-and-mutation-effect';
-import { FOCUS_RING_INSET, FOCUS_RING_INSET_DEEP } from '../internal/focus-ring';
+import { FOCUS_RING_INSET, FOCUS_RING_INSET_CLEAR, FOCUS_RING_INSET_DEEP } from '../internal/focus-ring';
 
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -148,7 +148,7 @@ const TRIGGER = /* @__PURE__ */ (() =>
   'not-data-[disabled]:not-data-[state=active]:rop-hover:bg-rop-surface-subtle not-data-[disabled]:not-data-[state=active]:rop-hover:text-rop-text ' +
   'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 forced-colors:data-[disabled]:text-[GrayText] ' +
   // Drawn inside the box: never clipped by the scrolling list. Not after a click (see `handleMouseDown`).
-  FOCUS_RING_INSET_DEEP + ' data-[rop-pointer]:focus-visible:[outline-style:none] ' +
+  FOCUS_RING_INSET_DEEP + ' data-[rop-pointer]:focus-visible:after:[outline-style:none] ' +
   'motion-safe:[transition-property:border-color,color,background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)]')();
 const FOCUSABLE =
@@ -186,8 +186,8 @@ const EDGE_FALLBACK_PX = 48;
 /** Sub-pixel tolerance: a fractional scroll position at either end does not count as hidden content. */
 const EDGE_EPSILON = 1;
 const CONTENT = /* @__PURE__ */ (() =>
-  // 3px inside: at 2px the line touches the rule of the list.
-  'min-w-0 flex-1 data-[state=inactive]:hidden ' + FOCUS_RING_INSET + ' focus-visible:-outline-offset-3')();
+  // Clear of the edge: the line would touch the rule of the list.
+  'min-w-0 flex-1 data-[state=inactive]:hidden ' + FOCUS_RING_INSET + ' ' + FOCUS_RING_INSET_CLEAR)();
 
 /**
  * Tabs: tablist / tab / tabpanel pattern with roving tabindex and arrow keys (Home/End, wrap,
@@ -492,8 +492,10 @@ export const TabsTrigger = /* @__PURE__ */ forwardRef<HTMLButtonElement, TabsTri
     const handleMouseDown = (event: MouseEvent<HTMLButtonElement>) => {
       onMouseDown?.(event);
       if (unavailable) event.preventDefault();
-      // Radix focuses a clicked tab from script, which the browser takes for a keyboard focus.
-      if (!event.defaultPrevented) event.currentTarget.setAttribute('data-rop-pointer', '');
+      // Radix focuses a clicked tab from script, which the browser takes for a keyboard focus. Only the press it focuses
+      // the tab for: any other one leaves the focus where it is, so nothing would remove the mark, and the keyboard focus
+      // would show no line.
+      if (event.button === 0 && !event.ctrlKey && !event.defaultPrevented) event.currentTarget.setAttribute('data-rop-pointer', '');
     };
     const handleBlur = (event: FocusEvent<HTMLButtonElement>) => {
       onBlur?.(event);

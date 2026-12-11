@@ -1,6 +1,6 @@
 import { createRef, useState } from 'react';
 import { renderToString } from 'react-dom/server';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { resetRtlScrollType, rtlScrollType, type RtlScrollType } from '../internal/rtl-scroll';
 import { Tabs, TabsContent, TabsList, TabsTrigger, type TabsProps } from './Tabs';
@@ -47,6 +47,18 @@ describe('Tabs', () => {
     // It takes no focus from the click, so it would never lose the mark.
     await user.click(b);
     expect(b).not.toHaveAttribute('data-rop-pointer');
+  });
+
+  it.each([
+    ['the right button', { button: 2 }],
+    ['the middle button', { button: 1 }],
+    ['Ctrl and the main button', { button: 0, ctrlKey: true }],
+  ])('a press that does not focus the tab leaves no mark: %s', (_name, init) => {
+    render(<Demo />);
+    const tab = screen.getAllByRole('tab')[1]!;
+    fireEvent.mouseDown(tab, init);
+    expect(tab).not.toHaveFocus();
+    expect(tab).not.toHaveAttribute('data-rop-pointer');
   });
 
   it('exposes tablist / tab / tabpanel roles and their relations', () => {

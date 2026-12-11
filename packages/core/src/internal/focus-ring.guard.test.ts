@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 // Static guard on the keyboard focus ring (#863). Every ring comes from internal/focus-ring.ts, so a colour or geometry
 // change is made in one place. Three rules, each with a failing fixture below:
-//   (a) no literal `outline: 2px solid` outside focus-ring.ts;
+//   (a) no literal `outline: 2px solid`, or of the width token, outside focus-ring.ts;
 //   (b) `--color-rop-primary` never inside an outline declaration (the ring is the focus token);
 //   (c) no `outline-none` / `outline-hidden` (its Tailwind v4 name) / `outline-0` / `outline: none` unless the file is in OUTLINE_NONE_ALLOWLIST, which names the
 //       element that draws the indicator instead.
@@ -37,7 +37,7 @@ interface Finding {
   text: string;
 }
 
-const LITERAL_RING = /outline\s*:\s*["'`]?2px[\s_]+solid/g;
+const LITERAL_RING = /outline\s*:\s*["'`]?(?:2px|var\(--focus-rop-[^)]*\))[\s_]+solid/g;
 // An outline declaration (`outline: ...`, `outline-color: ...`, `[outline:...]`) or an outline colour utility that names the primary:
 // the theme utility, the arbitrary value `outline-[...]` and the variable shorthand `outline-(--x)`, with or without a type hint
 // (`outline-(color:--x)`). Variants, `!` and an opacity modifier (`/50`) sit outside the matched text.
@@ -55,12 +55,12 @@ function scan(source: string, options: { ringModule?: boolean } = {}): Finding[]
 
 // File (relative to src) -> number of `outline-none` it may hold, and the element that draws the indicator instead.
 const OUTLINE_NONE_ALLOWLIST: Record<string, { count: number; reason: string }> = {
-  'internal/focus-ring.ts': { count: 4, reason: 'FOCUS_RING_LABELLED_BOX, the box of a labelled Checkbox, Radio or Switch: its label draws the ring through :has() (FOCUS_RING_LABEL, FOCUS_RING_LABEL_AFTER); FOCUS_RING_INSET_CHILD, the child of a box with FOCUS_RING_INSET_OVER_CHILD; FOCUS_RING_CELL and FOCUS_RING_CELL_LINK, the control of a cell that draws the ring' },
-  'internal/listbox-styles.ts': { count: 1, reason: 'listbox option under the pointer: its highlighted background; from the keyboard the option draws its line (FOCUS_RING_ITEM)' },
+  'internal/focus-ring.ts': { count: 5, reason: 'FOCUS_RING_INSET_DEEP, a tab: its own ::after draws the ring; FOCUS_RING_LABELLED_BOX, the box of a labelled Checkbox, Radio or Switch: its label draws the ring through :has() (FOCUS_RING_LABEL, FOCUS_RING_LABEL_AFTER); FOCUS_RING_INSET_CHILD, the child of a box with FOCUS_RING_INSET_OVER_CHILD; FOCUS_RING_CELL and FOCUS_RING_CELL_LINK, the control of a cell that draws the ring' },
+  'internal/listbox-styles.ts': { count: 1, reason: 'listbox option under the pointer: its highlighted background; from the keyboard the option has its fill and its bar (FOCUS_RING_ITEM)' },
   'internal/multi-select-styles.ts': { count: 1, reason: 'MultiSelect inner input: the wrapper draws the ring through :has(input:focus-visible)' },
   'tabs/Tabs.tsx': { count: 1, reason: 'a tab focused by a click (data-rop-pointer): a pointer leaves no line' },
   'page-info/page-info-styles.ts': { count: 1, reason: 'PageInfo cards scroller: the root draws its line on its ::after (FOCUS_RING_INSET_OVER_CHILD), above the edge shades' },
-  'menu/Menu.tsx': { count: 3, reason: 'Menu content (focus is moved to the items); Menu item and the item that closes the panel, under the pointer (its highlighted background; from the keyboard it draws its line, FOCUS_RING_ITEM)' },
+  'menu/Menu.tsx': { count: 3, reason: 'Menu content (focus is moved to the items); Menu item and the item that closes the panel, under the pointer (its highlighted background; from the keyboard it has its fill and its bar, FOCUS_RING_ITEM)' },
 };
 
 // Files that still draw today's outside ring (FOCUS_RING_OUTSET; its _WITHIN variant was removed in #1034,
@@ -124,8 +124,8 @@ describe('focus ring guard: the shipped sources', () => {
 
   it('the exemption of rule (a) is limited to the ring module: without it every exported constant is a literal ring', () => {
     const ring = files.find((f) => f.path === 'internal/focus-ring.ts')!;
-    // Every constant but FOCUS_RING_INVALID and its _WITHIN form, joined to the INSET constant (no `outline: 2px solid` of their own).
-    const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_(?:RING|FILL)_(?!INVALID(?:_WITHIN)?\b)\w+/g)].length;
+    // Every constant but the ones joined to another (no `outline: 2px solid` of their own).
+    const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_(?:RING|FILL)_(?!INVALID(?:_WITHIN)?\b|INSET_CLEAR\b|CELL_CHOICE\b)\w+/g)].length;
     expect(constants).toBeGreaterThan(5);
     expect(scan(ring.text).filter((x) => x.rule === 'literal-ring')).toHaveLength(constants);
     // The findings left are the entries of the rule (c) allowlist.
@@ -194,6 +194,8 @@ describe('focus ring guard: failing fixtures', () => {
     ["const c = 'focus-visible:[outline:2px_solid_var(--color-rop-focus)]';", 'even with the focus token'],
     ['.a:focus-visible { outline: 2px solid var(--color-rop-focus); }', 'plain CSS'],
     ['.a { outline:2px solid #000 }', 'no space'],
+    ["const c = 'focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)]';", 'the width token'],
+    ['.a:focus-visible { outline: var(--focus-rop-width, 2px) solid var(--color-rop-focus); }', 'the width token in plain CSS'],
     ["const s = { outline: '2px solid red' };", 'a style object with quotes'],
     ['const s = { outline: `2px solid red` };', 'a style object with a template'],
   ])('(a) flags a literal ring: %s (%s)', (source) => {

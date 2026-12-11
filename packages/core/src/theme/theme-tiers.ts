@@ -61,6 +61,8 @@ export const THEME_TIERS: Readonly<Record<string, ThemeTierEntry>> = {
   'color.primary': primary('color', contrast('color.surface', 3)),
   'color.primary-contrast': primary('color', contrast('color.primary', 4.5)),
   'color.focus': primary('color', contrast('color.surface', 3), contrast('color.surface-subtle', 3), contrast('color.primary-subtle', 3)),
+  'color.focus-item': advanced('color'),
+  'color.focus-link': advanced('color'),
   'color.surface': primary('color'),
   'color.surface-subtle': primary('color'),
   'color.text': primary('color', contrast('color.surface', 4.5), contrast('color.surface-subtle', 4.5)),
@@ -82,6 +84,7 @@ export const THEME_TIERS: Readonly<Record<string, ThemeTierEntry>> = {
   'color.primary-muted': advanced('color'),
   'color.error-hover': advanced('color'),
   'color.error-active': advanced('color'),
+  'color.focus-link-text': advanced('color', contrast('color.focus-link', 4.5)),
   'color.readonly-surface': advanced('color'),
   'color.readonly-indicator': advanced('color'),
 
@@ -129,6 +132,13 @@ export const THEME_TIERS: Readonly<Record<string, ThemeTierEntry>> = {
   'radius.sm': advanced('length'),
   'radius.md': advanced('length'),
   'radius.lg': advanced('length'),
+
+  // The keyboard focus: its line, its corners, the marks of a list item and of a link.
+  'focus.width': advanced('length'),
+  'focus.radius': advanced('length'),
+  'focus.item-bar': advanced('length'),
+  'focus.item-line': advanced('length'),
+  'focus.link-underline': advanced('length'),
 
   'container.description-list': fixed('length', 'A container query threshold, compiled into the CSS at build time.', { runtime: false }),
 

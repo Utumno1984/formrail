@@ -520,7 +520,7 @@ describe('Button', () => {
       );
       const cls = screen.getByRole('button').className.split(/\s+/);
       for (const c of consumer.split(' ')) expect(cls).toContain(c);
-      expect(cls).not.toContain('focus-visible:[outline:2px_solid_currentColor]');
+      expect(cls).not.toContain('focus-visible:[outline:var(--focus-rop-width)_solid_currentColor]');
       for (const c of ring.split(' ').filter((x) => /outline-offset|\[outline:/.test(x) && x.startsWith('focus-visible:'))) {
         expect(cls).not.toContain(c);
       }

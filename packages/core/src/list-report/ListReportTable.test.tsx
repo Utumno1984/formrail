@@ -237,16 +237,15 @@ describe('ListReportTable layout', () => {
     expect(bodyCellClass).toContain(ROW_HEIGHT_CLASS);
   });
 
-  it('is a single scroll container that is a tab stop; maxHeight is applied to the frame around it', () => {
+  it('is a single scroll container that is a tab stop; maxHeight is applied to it', () => {
     const { container } = render(<Host extra={{ maxHeight: 300 }} />);
-    const frame = container.firstElementChild as HTMLElement;
-    const scroller = frame.firstElementChild as HTMLElement;
+    const scroller = container.firstElementChild as HTMLElement;
     expect(scroller.className).toContain('overflow-auto');
-    expect(frame.style.maxHeight).toBe('300px');
+    expect(scroller.style.maxHeight).toBe('300px');
     expect(scroller.getAttribute('tabindex')).toBe('0');
     expect(container.querySelectorAll('.overflow-auto')).toHaveLength(1);
-    // the row-height variable is declared on the frame, so the states inside it read the same value
-    expect(frame.className).toContain('[--rop-list-report-row-height:2.75rem]');
+    // the row-height variable is declared on the scroller, so the states inside it read the same value
+    expect(scroller.className).toContain('[--rop-list-report-row-height:2.75rem]');
   });
 });
 
@@ -299,7 +298,7 @@ describe('ListReportTable cells', () => {
 describe('ListReportTable DOM props', () => {
   it('does not leak table or maxHeight (or the naming props) to the container', () => {
     const { container } = render(<Host extra={{ maxHeight: 200, caption: 'Cap', 'data-testid': 'x' }} />);
-    const scroller = container.firstElementChild!.firstElementChild as HTMLElement;
+    const scroller = container.firstElementChild as HTMLElement;
     for (const name of ['table', 'maxheight', 'maxHeight', 'caption', 'aria-label']) expect(scroller.hasAttribute(name)).toBe(false);
     expect(scroller.getAttribute('data-testid')).toBe('x');
   });
@@ -313,18 +312,13 @@ describe('ListReportTable DOM props', () => {
     expect(scroller.className).toContain('min-h-8');
   });
 
-  it('className and style go to the frame: the row height given there replaces the default', () => {
-    const { container, rerender } = render(<Host extra={{ className: '[--rop-list-report-row-height:4rem] rounded-rop-lg border', style: { height: 200 } }} />);
-    const frame = container.firstElementChild as HTMLElement;
-    const scroller = frame.firstElementChild as HTMLElement;
-    expect(frame.className).toContain('[--rop-list-report-row-height:4rem]');
-    expect(frame.className).not.toContain('2.75rem');
-    expect(frame).toHaveClass('rounded-rop-lg', 'border', 'overflow-hidden');
-    expect(frame.style.height).toBe('200px');
-    expect(scroller.className).not.toMatch(/row-height:(?:4|2\.75)rem|rounded-rop-lg|border/);
-    expect(scroller.style.height).toBe('');
+  it('the row height given in className or style replaces the default', () => {
+    const { container, rerender } = render(<Host extra={{ className: '[--rop-list-report-row-height:4rem]' }} />);
+    const scroller = container.firstElementChild as HTMLElement;
+    expect(scroller.className).toContain('[--rop-list-report-row-height:4rem]');
+    expect(scroller.className).not.toContain('2.75rem');
     rerender(<Host extra={{ style: { '--rop-list-report-row-height': '4rem' } }} />);
-    expect(frame.style.getPropertyValue('--rop-list-report-row-height')).toBe('4rem');
+    expect(scroller.style.getPropertyValue('--rop-list-report-row-height')).toBe('4rem');
   });
 
   it('forwards the ref to the scroll container', () => {
@@ -334,6 +328,6 @@ describe('ListReportTable DOM props', () => {
       return <ListReportTable ref={ref} table={table} aria-label="F" />;
     }
     const { container } = render(<WithRef />);
-    expect(ref.current).toBe(container.firstElementChild!.firstElementChild);
+    expect(ref.current).toBe(container.firstElementChild);
   });
 });

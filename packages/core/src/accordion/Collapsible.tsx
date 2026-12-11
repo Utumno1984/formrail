@@ -15,7 +15,7 @@ import { Icon } from '../icon/Icon';
 import { internalIcons } from '../internal/icons';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
-import { FOCUS_RING_INSET } from '../internal/focus-ring';
+import { FOCUS_RING_INSET, FOCUS_RING_INSET_CLEAR } from '../internal/focus-ring';
 
 /** What a trigger / content pair shares: whether the panel is open and where its trigger is. */
 export interface DisclosureState {
@@ -35,9 +35,9 @@ export const DISCLOSURE_TRIGGER = /* @__PURE__ */ (() =>
   // An accordion item unavailable with a reason: `aria-disabled`, still focusable, looks disabled. A focus stop: the
   // opacity is on the content (the label at about 4:1, the chevron), never on the trigger, whose focus indicator stays at full strength.
   'data-[rop-unavailable]:cursor-not-allowed data-[rop-unavailable]:[&>*]:opacity-60 forced-colors:data-[rop-unavailable]:text-[GrayText] ' +
-  // Drawn inside the box: never clipped by an ancestor with `overflow: hidden`. 3px inside: at 2px it touches the rule
+  // Drawn inside the box: never clipped by an ancestor with `overflow: hidden`. Clear of the edge: it would touch the rule
   // between two items.
-  FOCUS_RING_INSET + ' focus-visible:-outline-offset-3')();
+  FOCUS_RING_INSET + ' ' + FOCUS_RING_INSET_CLEAR)();
 export const DISCLOSURE_LABEL = 'min-w-0 break-words';
 const CHEVRON =
   'shrink-0 text-rop-text-muted group-data-[state=open]:rotate-180 ' +

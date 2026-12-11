@@ -56,3 +56,12 @@ test('the Pro RebaseNotice focus ring equals the core Button focus ring (compute
   expect(pro).toEqual(core);
   expect(pro.offset).toBe('-2px');
 });
+
+test('the Pro RebaseNotice follows the width of the focus line', async ({ page }) => {
+  await gotoStory(page, 'pro-rebasenotice--one-conflict');
+  await page.addStyleTag({ content: ':root { --focus-rop-width: 4px; }' });
+  const notice = page.locator('.rop-pro-rebase-notice');
+  await page.keyboard.press('Tab');
+  await notice.evaluate((el) => (el as HTMLElement).focus());
+  expect(await ringOf(notice)).toMatchObject({ style: 'solid', width: '4px', offset: '-4px' });
+});

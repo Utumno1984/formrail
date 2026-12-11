@@ -363,7 +363,7 @@ export interface MenuContentProps extends Omit<RadixMenuContentProps, 'asChild' 
 const CONTENT =
   'min-w-[calc(10rem-10px)] max-w-[calc(var(--radix-dropdown-menu-content-available-width)-10px)] ' +
   'max-h-[calc(var(--radix-dropdown-menu-content-available-height)-10px)] ' +
-  'overflow-y-auto overflow-x-hidden rounded-rop-md border border-rop-border bg-rop-surface p-1 font-rop-sans text-rop-body ' +
+  'overflow-y-auto overflow-x-hidden rounded-rop-md border border-rop-border-subtle bg-rop-surface p-1 font-rop-sans text-rop-body ' +
   'text-rop-text outline-none [box-shadow:0_4px_16px_rgb(0_0_0/0.2)]';
 
 /**
@@ -647,7 +647,8 @@ const ITEM = /* @__PURE__ */ (() =>
   'data-[highlighted]:bg-rop-surface-subtle not-data-[disabled]:not-aria-disabled:active:bg-rop-surface-pressed ' +
   'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 ' +
   FOCUS_RING_ITEM)();
-const ITEM_DANGER = 'text-rop-error';
+// On the focus fill the red is a step darker (4.5:1).
+const ITEM_DANGER = 'text-rop-error focus-visible:text-rop-error-hover';
 // The mark of a dangerous item, at its end so that the texts stay aligned. One icon per item: not next to the item's own.
 const DANGER_MARK = 'ms-auto box-content shrink-0 ps-3 [[role=menuitem]:has(svg:not([data-rop-menu-danger]))_&]:hidden';
 // Unavailable with a reason. The content is dimmed like a disabled item, the reason under it is not (it is text the
@@ -656,12 +657,15 @@ const DANGER_MARK = 'ms-auto box-content shrink-0 ps-3 [[role=menuitem]:has(svg:
 // At most 20rem for the whole menu (the width of the reason's hint elsewhere): the item's content box is 20rem minus
 // its own padding (1.5rem) and the panel's padding and border (10px), so a long reason wraps instead of widening the
 // menu. On the item, not on the reason: the intrinsic width of a wrapping flex row is still the sum of its parts.
-const ITEM_UNAVAILABLE = 'cursor-not-allowed flex-wrap max-w-[calc(20rem-1.5rem-10px)]';
+const ITEM_UNAVAILABLE = 'group/rop-menu-item cursor-not-allowed flex-wrap max-w-[calc(20rem-1.5rem-10px)]';
 // The content in the muted text colour (5.5:1), also for a danger item: the item is a stop of the arrow keys, so its
 // label must stay readable, and it stays apart from an available item (dark or red text). The reason under it uses the
 // same token, so the action's name is never lighter than its explanation (the name leads, the smaller reason follows).
-const ITEM_UNAVAILABLE_CONTENT = 'flex min-w-0 grow items-center text-rop-text-muted forced-colors:text-[GrayText]';
-const ITEM_REASON = 'basis-full text-start text-rop-caption text-rop-text-muted [overflow-wrap:anywhere]';
+// On the focus fill both are a step darker (4.5:1).
+const ITEM_UNAVAILABLE_CONTENT =
+  'flex min-w-0 grow items-center text-rop-text-muted not-forced-colors:group-focus-visible/rop-menu-item:text-[color-mix(in_srgb,var(--color-rop-text-muted)_80%,var(--color-rop-text))] forced-colors:text-[GrayText]';
+const ITEM_REASON =
+  'basis-full text-start text-rop-caption text-rop-text-muted not-forced-colors:group-focus-visible/rop-menu-item:text-[color-mix(in_srgb,var(--color-rop-text-muted)_80%,var(--color-rop-text))] [overflow-wrap:anywhere]';
 
 const dangerMark = /* @__PURE__ */ (() =>
   cloneElement(trashIcon, { className: cn(iconClass('sm'), DANGER_MARK), 'aria-hidden': true, focusable: 'false', 'data-rop-menu-danger': '' } as SVGProps<SVGSVGElement>))();

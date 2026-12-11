@@ -8,6 +8,7 @@ import { resetDesignWarnings } from '../internal/design-warn';
 import { TooltipProvider } from '../tooltip/Tooltip';
 import { ListReport } from './ListReport';
 import { ListReportTable } from './ListReportTable';
+import { rowActionsButtonClass } from './list-report-table-styles';
 import type { ListReportColumn, ListReportRowAction, ListReportRowActionContext, ListReportRowActions } from './types';
 import { useListReport } from './use-list-report';
 
@@ -173,7 +174,7 @@ describe('ListReportTable rowActionsInline — two forms from the same descripto
   it('the inline button: ghost icon-sm, danger tone, the icon decorative, named by labels.rowAction', () => {
     render(<Host rowActionsInline={1} labels={{ rowAction: (action, row) => `${action} record ${row}` }} />);
     const button = within(form('REC-0001', 'wide')).getByRole('button', { name: 'Delete record REC-0001' });
-    expect(button.className).toContain('size-8');
+    expect(button).toHaveClass(rowActionsButtonClass);
     expect(button.className).toContain('text-rop-error');
     const icon = within(button).getByTestId('trash');
     expect(icon.parentElement).toHaveAttribute('aria-hidden', 'true');
