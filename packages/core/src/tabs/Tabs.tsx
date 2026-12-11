@@ -492,8 +492,9 @@ export const TabsTrigger = /* @__PURE__ */ forwardRef<HTMLButtonElement, TabsTri
     const handleMouseDown = (event: MouseEvent<HTMLButtonElement>) => {
       onMouseDown?.(event);
       if (unavailable) event.preventDefault();
-      // Radix focuses a clicked tab from script, which the browser takes for a keyboard focus.
-      if (!event.defaultPrevented) event.currentTarget.setAttribute('data-rop-pointer', '');
+      // Radix focuses a clicked tab from script, which the browser takes for a keyboard focus. Only the press it focuses
+      // the tab for: after any other one no blur would remove the mark, and the keyboard focus would show no line.
+      if (event.button === 0 && !event.ctrlKey && !event.defaultPrevented) event.currentTarget.setAttribute('data-rop-pointer', '');
     };
     const handleBlur = (event: FocusEvent<HTMLButtonElement>) => {
       onBlur?.(event);

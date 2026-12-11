@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { colourOf } from './helpers/colour';
 import { keyboardFocus, ringOf } from './helpers/field-focus';
 import { expectForcedColoursLine, expectIndicator, expectNoIndicatorFromPointer, FOCUS_ROWS, type FocusRow } from './helpers/focus-contract';
@@ -118,6 +118,23 @@ test('Tabs: the arrow keys after a click show the line, on the clicked tab too',
   await page.keyboard.press('Shift');
   expect((await ringOf(tab('Details'))).style, 'a key on the clicked tab').toBe('solid');
 });
+
+for (const [name, press] of [
+  ['a right click', (tab: Locator) => tab.click({ button: 'right' })],
+  ['a Ctrl+click', (tab: Locator) => tab.click({ modifiers: ['Control'] })],
+] as const) {
+  test(`Tabs: ${name} does not take the line from the tab the arrow keys reach later`, async ({ page }) => {
+    await gotoStory(page, 'navigation-tabs--playground');
+    const tab = (text: string) => page.getByRole('tab', { name: text });
+    await tab('Details').focus();
+    await press(tab('Attachments'));
+    await expect(tab('Attachments')).not.toBeFocused();
+    await tab('Details').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(tab('Attachments')).toBeFocused();
+    expect((await ringOf(tab('Attachments'))).style).toBe('solid');
+  });
+}
 
 test('a cell whose only link is filled while focused draws no line', async ({ page }) => {
   await gotoStory(page, 'showcase-record-editing--customer-list');
