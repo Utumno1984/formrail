@@ -5,7 +5,7 @@
 // pessimistic Delete, the story-only add-ons of the Pro showcase. Not exported by the package.
 // Spec §1.4: the editor is mounted already hydrated (`key` per record + `baseline` at mount); a fetch in flight is
 // a loading state, never an editor that is hydrated afterwards (no render with empty values before the data).
-import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { Button } from '../button/Button';
 import { ConfirmDialog } from '../confirm-dialog/ConfirmDialog';
 import { useConfirmDialog, type ConfirmOptions } from '../confirm-dialog/use-confirm-dialog';
@@ -379,6 +379,13 @@ export function RecordEditor<T extends { id: string }, V extends object, D>({
           close: 'Close',
         },
   });
+  // "Back to list" and "Cancel". `detail > 1`: the second click of a double click, whose first one opened this page:
+  // "New …" of the list and "Back to list" share a piece of the screen, so a double click on the first would open the
+  // page and leave it at once. (A double click on "Back to list" itself leaves at its first click.)
+  const leave = (event: MouseEvent) => {
+    if (event.detail <= 1) guard(onBack);
+  };
+
   // #525: inside the showcase app the page registers its guard (the modules bar asks it before leaving) and lends its
   // sections the links to related records, each behind that same guard. Outside the app: neither.
   const app = useContext(RecordAppContext);
@@ -546,7 +553,7 @@ export function RecordEditor<T extends { id: string }, V extends object, D>({
             status={record ? definition.status?.(form.baseline) : undefined}
             actions={
               <>
-                <Button variant="secondary" onClick={() => guard(onBack)}>
+                <Button variant="secondary" onClick={leave}>
                   Back to list
                 </Button>
                 {record && onDelete ? (
@@ -571,7 +578,7 @@ export function RecordEditor<T extends { id: string }, V extends object, D>({
             </Button>
             {creating ? (
               // Leaves the page (through the guard); it is not the "Discard" of the Update.
-              <Button variant="secondary" onClick={() => guard(onBack)}>
+              <Button variant="secondary" onClick={leave}>
                 Cancel
               </Button>
             ) : (

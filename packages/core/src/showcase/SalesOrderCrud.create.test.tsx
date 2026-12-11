@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { getProduct } from '../internal/demo-data';
@@ -29,6 +29,16 @@ describe('the creation page of a sales order (#521)', () => {
     await screen.findByRole('heading', { level: 1, name: /SO-/ });
     expect(screen.queryByRole('combobox', { name: /Customer/ })).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Customer' })).toHaveAttribute('readonly');
+  }, 20_000);
+
+  it.each(['Back to list', 'Cancel'])('%s: the second click of a double click that began elsewhere stays on the page', async (name) => {
+    await openCreation();
+    const button = screen.getByRole('button', { name });
+    fireEvent.click(button, { detail: 2 });
+    expect(window.location.search).toContain('create=1');
+    expect(screen.getByRole('heading', { level: 1, name: 'New sales order' })).toBeTruthy();
+    fireEvent.click(button, { detail: 1 });
+    await listReady();
   }, 20_000);
 
   it('born clean: "Back to list" leaves at once, with no "Unsaved changes"', async () => {
