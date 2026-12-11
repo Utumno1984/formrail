@@ -12,4 +12,4 @@ One keyboard focus indicator across every component:
 
 A transparent or icon-only Button that is pressed, or whose menu or panel is open (`aria-haspopup` with `data-state="open"`), is a filled plate in the colour of its content.
 
-**`ListReportTable`, `VirtualListReportTable`: one more element.** The scroll container now sits inside a frame that does not scroll. `className`, `style` and `maxHeight` go to the frame; the ref and every other attribute go to the scroll container, as before. Sizes, borders, rounded corners and `--rop-list-report-row-height` work as before, but an `overflow-*` class (or an `overflow` style) no longer acts on the scrolling. The scroll container of `ObjectPage` also has one more element around it.
+The scroll container of `ObjectPage` has one more element around it.

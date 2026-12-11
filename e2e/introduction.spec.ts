@@ -40,8 +40,8 @@ test.describe('Introduction page', () => {
         // Only the checked pill: the others are behind the arrow keys (see the roving test below).
         { stop: demo.getByRole('radio', { name: 'All', exact: true }) },
         { stop: demo.getByRole('searchbox', { name: 'Search' }) },
-        // The line of the scroller is drawn by its frame, the line of a sort button by its cell.
-        { stop: scroller(demo), owner: scroller(demo).locator('..') },
+        { stop: scroller(demo), owner: scroller(demo) },
+        // The line of a sort button is drawn by its cell.
         ...headers
           .map((name) => demo.getByRole('columnheader', { name }))
           .map((cell) => ({ stop: cell.getByRole('button'), owner: cell })),

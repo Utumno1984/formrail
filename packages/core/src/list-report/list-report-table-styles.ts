@@ -1,34 +1,29 @@
-import { FOCUS_RING_CELL, FOCUS_RING_CELL_LINK, FOCUS_RING_INSET, FOCUS_RING_INSET_CHILD, FOCUS_RING_INSET_OVER_CHILD } from '../internal/focus-ring';
+import { FOCUS_RING_CELL, FOCUS_RING_CELL_LINK, FOCUS_RING_INSET } from '../internal/focus-ring';
 // Class names of ListReportTable, kept apart from its logic. Full literals on purpose: the CSS build
 // scans the sources (comments included) for utilities, so no bare utility name appears in a comment.
 // Logical properties (`text-start`, `justify-start`) so that `dir="rtl"` mirrors the layout.
 // The row height is a component-owned CSS variable (`--rop-list-report-row-height`), declared on the
-// frame of the table so that everything inside it (the loading/empty states of the List Report, which
+// scroll container so that everything inside it (the loading/empty states of the List Report, which
 // must have the same footprint) reads the same value; a consumer overrides it with `style` or
-// `className`. Cells carry a 1px border on top of it, with the default
+// `className` on that container. Cells carry a 1px border on top of it, with the default
 // content-box sizing: the row pitch is constant.
 export const ROW_HEIGHT_CLASS = 'h-(--rop-list-report-row-height)';
 
-// The frame: the box the consumer sizes (flex parent, `maxHeight`, `className`, `style`). It does not scroll, so its
-// `::after` can draw the focus line of the scroller over the sticky header (the sticky level of the overlay scale,
-// later in the tree).
-export const frameClass = /* @__PURE__ */ (() =>
-  '[--rop-list-report-row-height:2.75rem] relative flex min-h-0 max-w-full flex-col overflow-hidden font-rop-sans text-rop-body text-rop-text ' +
-  'after:pointer-events-none after:absolute after:inset-0 after:z-rop-sticky after:rounded-[inherit] ' +
-  FOCUS_RING_INSET_OVER_CHILD)();
-
-// The one scroller: it fills the frame. Focusable so that a
-// keyboard user can scroll it; `min-h-0` lets it shrink inside the frame. An element focused behind
+// The one scroller: the consumer sizes it (flex parent or `maxHeight`). Focusable so that a
+// keyboard user can scroll it; `min-h-0` lets it shrink inside a flex column. An element focused behind
 // the sticky header is still inside the scrollport, so the browser would not scroll it into view; the
 // scroll padding moves the snapport edge below the header. It is the header's real height (row height
 // + 3px of cell padding and bottom line, the same as ROW_PITCH_EXTRA_PX, which a class literal cannot
 // interpolate) plus 4px of air.
+// Its focus line is drawn inside its edge, over the sticky header and the edge shades: a browser paints the line of
+// a stacking context above its children on a negative level, and the table and the shades are on -1.
 export const containerClass = /* @__PURE__ */ (() =>
-  'relative min-h-0 max-w-full flex-auto scroll-pt-[calc(var(--rop-list-report-row-height)+7px)] overflow-auto ' +
-  FOCUS_RING_INSET_CHILD)();
+  '[--rop-list-report-row-height:2.75rem] relative isolate min-h-0 max-w-full scroll-pt-[calc(var(--rop-list-report-row-height)+7px)] overflow-auto font-rop-sans text-rop-body text-rop-text ' +
+  FOCUS_RING_INSET)();
 
-// Separate borders (not merged ones): cell borders and sticky cells behave with them.
-export const tableClass = 'table-fixed border-separate border-spacing-0 text-start';
+// Separate borders (not merged ones): cell borders and sticky cells behave with them. The negative level keeps it, sticky
+// cells included, under the focus line of the scroller.
+export const tableClass = 'relative -z-1 table-fixed border-separate border-spacing-0 text-start';
 
 export const captionClass = 'sr-only';
 
@@ -156,8 +151,8 @@ export const rowActionsInlineDangerClass = 'text-rop-error not-disabled:not-aria
 
 // Edge shades (`ListReportTableEdges`): a layer after the table, inside the scroller, rendered only while
 // the table overflows sideways. Sticky at the bottom and at the inline start of the scrollport, as wide
-// as it and 0px tall: it adds no scrollable size. On the sticky level of the overlay scale and after the
-// table in the tree, so it is painted above the sticky header and the opaque cells, and below every
+// as it and 0px tall: it adds no scrollable size. On the level of the table and after it in the tree, so it is
+// painted above the sticky header and the opaque cells, below the focus line of the scroller and below every
 // overlay (menus, tooltips, modals are on higher levels). It never takes a pointer event. The colour is
 // the text colour at a low alpha, resolved on the layer: a scoped theme (a dark surface with a light
 // text) gets a light shade. While a control of a cell shows its focus the layer is transparent: it would cover the
@@ -169,7 +164,7 @@ export const rowActionsInlineDangerClass = 'text-rop-error not-disabled:not-aria
 // same alpha over the same gradient, still following a scoped theme. Where `color-mix()` is supported
 // neither rule applies, so the rendering is unchanged.
 export const edgeLayerClass =
-  'pointer-events-none sticky start-0 bottom-0 z-rop-sticky h-0 [&:is(table:has(:focus-visible:not([data-rop-state]_*,td.sticky_*))+*)]:opacity-0 ' +
+  'pointer-events-none sticky start-0 bottom-0 -z-1 h-0 [&:is(table:has(:focus-visible:not([data-rop-state]_*,td.sticky_*))+*)]:opacity-0 ' +
   '[--rop-list-report-edge-color:color-mix(in_srgb,var(--color-rop-text)_24%,transparent)] ' +
   'not-supports-[color:color-mix(in_srgb,red,blue)]:[--rop-list-report-edge-color:var(--color-rop-text)]';
 // Each shade hangs from the layer, as tall as the scrollport, or as the table when it is shorter than

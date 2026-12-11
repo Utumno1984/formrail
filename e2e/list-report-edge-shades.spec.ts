@@ -388,7 +388,7 @@ test.describe('List Report: edge shades (Free)', () => {
     await expect(box).toBeChecked();
   });
 
-  test('the shades cover the whole visible height, header included, on the sticky level, also after a vertical scroll', async ({ page }) => {
+  test('the shades cover the whole visible height, header included, above the sticky header, also after a vertical scroll', async ({ page }) => {
     await page.setViewportSize(PHONE);
     await gotoStory(page, ROW_ACTIONS);
     await waitForRows(page);
@@ -403,19 +403,20 @@ test.describe('List Report: edge shades (Free)', () => {
       expect(Math.abs(b.height - b.clientHeight)).toBeLessThanOrEqual(1);
     }
     // The point of the start shade over the sticky header is the scroller's (the shade takes no pointer),
-    // and the shade is painted above the header: the layer is after the table on the sticky level.
+    // and the shade is painted above the header: the layer is after the table, on its level, which holds the header.
     const z = await scroller(page).evaluate((el) => {
       const layer = el.querySelector('[data-rop-overflow-edges]')!;
       const th = el.querySelector('thead th')!;
       return {
         layer: getComputedStyle(layer).zIndex,
+        table: getComputedStyle(el.querySelector('table')!).zIndex,
         header: getComputedStyle(th).zIndex,
         token: getComputedStyle(document.documentElement).getPropertyValue('--z-index-rop-sticky').trim(),
         afterTable: el.lastElementChild === layer && el.firstElementChild?.tagName === 'TABLE',
       };
     });
     expect(z.token).not.toBe('');
-    expect([z.layer, z.header, z.afterTable]).toEqual([z.token, z.token, true]);
+    expect([z.layer, z.table, z.header, z.afterTable]).toEqual(['-1', '-1', z.token, true]);
   });
 
   test('stable footprint: the container and the table measure the same with and without the shades', async ({ page }) => {

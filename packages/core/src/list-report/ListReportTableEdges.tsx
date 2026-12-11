@@ -21,7 +21,7 @@ interface ListReportTableEdgesProps {
  * @internal The shades on the inline edges of the List Report's scroll container that hide columns.
  * A layer placed after the `<table>`, inside the scroller: sticky at the bottom and at the inline start
  * of the scrollport, as wide as the scrollport and 0px tall (so it adds no scrollable size), with the
- * two shades hanging from it, as tall as the scrollport. After the table and on the sticky level, it
+ * two shades hanging from it, as tall as the scrollport. After the table and on its level, it
  * is painted above the sticky header and the opaque cells; it never takes a click (`pointer-events`)
  * and is hidden from assistive technology. Which shade shows is CSS alone, from the
  * `data-rop-overflow-*` attributes of the scroller (see `useOverflowEdges`); this component only

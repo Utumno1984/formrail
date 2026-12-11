@@ -92,7 +92,8 @@ const DAY = { files: ['calendar/Calendar.tsx'], story: 'forms-calendar--manual',
 
 const CELL = { files: ['list-report/list-report-table-styles.ts'], story: 'floorplans-list-report--row-actions-inline-wide', family: 'inset' as const, offset: '-3px' };
 const ACTION = { files: ['button/Button.tsx'], story: 'floorplans-list-report--row-actions-inline-wide', family: 'content' as const, offset: '-2px' };
-const REGION = { family: 'inset', offset: '-2px', pseudo: '::after', crossing: true } as const;
+const REGION = { family: 'inset', offset: '-2px', crossing: true } as const;
+const AROUND = { ...REGION, pseudo: '::after' } as const;
 /** The backdrop of a modal lies under its panel, but the obstacle check cannot tell: it is made transparent. */
 const clearBackdrop = (page: Page) => page.getByRole('dialog').evaluate((el) => {
   (el.previousElementSibling as HTMLElement).style.background = 'none';
@@ -172,9 +173,9 @@ export const FOCUS_ROWS: FocusRow[] = [
   { ...ACTION, name: 'Row action', target: css('[data-rop-row-actions-form="wide"] button'), sides: true },
   { ...ACTION, name: 'Row action, danger', target: css('[data-rop-row-actions-form="wide"] button.text-rop-error') },
   { ...ACTION, name: 'Row action menu, narrow', viewport: NARROW, target: css('[data-rop-row-actions-form="narrow"] button') },
-  { ...REGION, name: 'Table scroller', files: ['list-report/list-report-table-styles.ts'], story: 'data-listreporttable--sticky-after-scroll', target: css('[data-rop-focus-child]:has(> table)'), owner: css(':has(> [data-rop-focus-child])') },
-  { ...REGION, name: 'Object Page scroller', files: ['object-page/object-page-styles.ts'], story: 'floorplans-object-page-anchor-bar--scrollable', target: css('[data-object-page-scroller]'), owner: css(':has(> [data-object-page-scroller])') },
-  { ...SHELL, ...REGION, name: 'AppShell main', target: css('main'), owner: css(':has(> main)') },
+  { ...REGION, name: 'Table scroller', files: ['list-report/list-report-table-styles.ts'], story: 'data-listreporttable--sticky-after-scroll', target: css('[tabindex="0"]:has(> table)') },
+  { ...AROUND, name: 'Object Page scroller', files: ['object-page/object-page-styles.ts'], story: 'floorplans-object-page-anchor-bar--scrollable', target: css('[data-object-page-scroller]'), owner: css(':has(> [data-object-page-scroller])') },
+  { ...SHELL, ...AROUND, name: 'AppShell main', target: css('main'), owner: css(':has(> main)') },
   { ...FIELD, offset: '-3px', name: 'Dialog body', files: ['internal/modal.tsx'], story: 'overlays-dialog--long-content', open: clearBackdrop, target: (page) => page.getByRole('dialog').locator('.overflow-auto') },
   { ...FIELD, offset: '-3px', name: 'Sheet body', files: ['internal/modal.tsx'], story: 'overlays-sheet--long-content', open: clearBackdrop, target: (page) => page.getByRole('dialog').locator('.overflow-auto') },
   { ...FIELD, name: 'AppLauncher region', files: ['app-shell/AppLauncher.tsx'], story: 'navigation-applauncher--playground', target: css('[data-rop-app-launcher]') },

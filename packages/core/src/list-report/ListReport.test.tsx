@@ -443,9 +443,7 @@ describe('<ListReport> root', () => {
     for (const cls of ['flex', 'flex-col', 'h-full', 'min-h-0']) expect(root).toHaveClass(cls);
     expect(rootClass).toContain('min-h-0');
     // the table container takes what is left of the column
-    // The frame of the table takes the room; the scroller fills the frame.
-    expect(screen.getByRole('table').parentElement!.parentElement).toHaveClass('flex-1', 'min-h-0');
-    expect(screen.getByRole('table').parentElement).toHaveClass('flex-auto', 'min-h-0');
+    expect(screen.getByRole('table').parentElement).toHaveClass('flex-1', 'min-h-0');
   });
 
   it('className wins over the defaults, the ref is the root and HTML props land on it', () => {

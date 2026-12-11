@@ -120,7 +120,7 @@ test.describe('single scroller', () => {
   test('the report fills a 600px parent (not shorter, not taller)', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await gotoStory(page, PLAYGROUND);
-    const root = scroller(page).locator('xpath=../..');
+    const root = scroller(page).locator('..');
     const b = await root.boundingBox();
     close(b!.height, 600);
   });

@@ -147,19 +147,18 @@ test('a cell whose only link is filled while focused draws no line', async ({ pa
   expect((await ringOf(cell)).style).toBe('none');
 });
 
-test('a table without :has(): each control draws its own line, and so does the scroller', async ({ page }) => {
+test('a table without :has(): each control draws its own line', async ({ page }) => {
   await gotoStory(page, 'floorplans-list-report--row-actions-inline-wide');
   await dropRules(page, 'has');
-  for (const [control, box, pseudo] of [
+  for (const [control, box] of [
     ['thead input', 'thead th'],
     ['tbody input', 'tbody td'],
     ['thead th button', 'thead th:has(button)'],
-    ['[data-rop-focus-child]:has(> table)', ':has(> [data-rop-focus-child])', '::after'],
   ] as const) {
     const target = page.locator(control).first();
     await keyboardFocus(page, target);
     expect((await ringOf(target)).style, control).toBe('solid');
-    expect((await ringOf(page.locator(box).first(), pseudo)).style, box).toBe('none');
+    expect((await ringOf(page.locator(box).first())).style, box).toBe('none');
   }
 });
 
