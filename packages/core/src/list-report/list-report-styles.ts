@@ -43,7 +43,7 @@ export const filterBarClass = 'shrink-0';
 export const countClass =
   'mt-2 shrink-0 whitespace-nowrap ps-3 text-rop-caption text-rop-text-muted [overflow-wrap:anywhere] transition-colors duration-[var(--motion-rop-feedback-duration)] ' +
   'ease-[var(--motion-rop-feedback-easing)] motion-reduce:transition-none';
-export const countSelectableClass = 'ps-3.5';
+export const countSelectableClass = 'ps-3.75';
 // A custom `labels.count` can be any length: it wraps. The default (two numbers) never does.
 export const countWrapClass = 'whitespace-normal';
 // While the value just changed: a stronger tone, which the transition above eases in and out. With reduced motion the

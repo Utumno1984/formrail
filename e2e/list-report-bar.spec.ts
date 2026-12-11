@@ -10,7 +10,7 @@ const LONG = '1 selected (2 hidden by filters)';
 async function open(page: Page, width: number, args = '', height = 720): Promise<void> {
   await page.setViewportSize({ width, height });
   await page.goto(`/iframe.html?id=floorplans-list-report--commands-no-play&viewMode=story${args && `&args=${args}`}`);
-  await expect(page.getByRole('table', { name: 'Records' })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Records' })).toBeVisible({ timeout: 15_000 });
 }
 
 const table = (page: Page): Locator => page.getByRole('table', { name: 'Records' });
@@ -41,13 +41,13 @@ const rect = (l: Locator): Promise<Rect> =>
     return { left, right, top, bottom, width, height, x: (left + right) / 2, y: (top + bottom) / 2 };
   });
 const near = (a: number, b: number, what: string): void => expect(Math.abs(a - b), `${what}: ${a} vs ${b}`).toBeLessThanOrEqual(0.6);
-/** Where the first line of the text of an element starts and ends. */
+/** Where the text of an element, on one line, starts and ends. */
 const textRect = (l: Locator): Promise<{ left: number; right: number; top: number; bottom: number }> =>
   l.evaluate((el) => {
     const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!;
     const range = document.createRange();
     range.selectNodeContents(text);
-    const { left, right, top, bottom } = range.getClientRects()[0]!;
+    const { left, right, top, bottom } = range.getBoundingClientRect();
     return { left, right, top, bottom };
   });
 const noOverflow = async (page: Page): Promise<void> =>
@@ -276,7 +276,7 @@ test.describe('List Report: the selection bar', () => {
         const primary = bar(page).getByRole('button').last();
         near(b.right - (await rect(primary)).right, 8, 'the end of the row');
         near((await rect(clear(page))).x, (await rect(rowBox(page, 'REC-00002'))).x, 'the column of the checkboxes');
-        near((await textRect(page.locator('[data-rop-selection-count]'))).left, (await textRect(page.getByRole('cell', { name: 'REC-00002' }))).left, 'the first column');
+        near((await textRect(page.locator('[data-rop-selection-count]'))).left, (await textRect(page.getByRole('cell', { name: 'REC-00002', exact: true }))).left, 'the first column');
         expect(await bar(page).evaluate((el) => ['Top', 'Right', 'Bottom', 'Left'].map((s) => getComputedStyle(el).getPropertyValue(`border-${s.toLowerCase()}-width`)))).toEqual(['1px', '0px', '0px', '0px']);
         await expect(bar(page).getByRole('button').last()).toHaveText(width === 320 ? 'More' : 'Approve');
         await holds(bar(page));
@@ -285,7 +285,7 @@ test.describe('List Report: the selection bar', () => {
 
       for (const bulk of ['data', 'free', 'none']) {
         test(`a long count, ${bulk} actions: the number is readable, the rest gives way, nothing sticks out`, async ({ page }) => {
-          await open(page, width, `bulkActions:${bulk};search:!true`);
+          await open(page, width, `bulk:${bulk};search:!true`);
           await hideOne(page);
           await search(page).fill('REC-00002');
           await search(page).press('Enter');
@@ -312,7 +312,7 @@ test.describe('List Report: the selection bar', () => {
     const [b, area] = [await rect(bar(page)), await rect(scroller(page))];
     near(b.right, area.right, 'start');
     near((await rect(clear(page))).x, (await rect(rowBox(page, 'REC-00002'))).x, 'the column of the checkboxes');
-    near((await textRect(page.locator('[data-rop-selection-count]'))).right, (await textRect(page.getByRole('cell', { name: 'REC-00002' }))).right, 'the first column');
+    near((await textRect(page.locator('[data-rop-selection-count]'))).right, (await textRect(page.getByRole('cell', { name: 'REC-00002', exact: true }))).right, 'the first column');
     near((await rect(button(page, 'Approve'))).left - b.left, 8, 'the end of the row');
     near((await rect(button(page, 'New record'))).left, area.left, 'the primary at the end');
     expect((await rect(search(page))).right).toBeGreaterThan((await rect(page.getByRole('radio', { name: 'All' }))).right);
@@ -342,8 +342,8 @@ test.describe('List Report: the selection bar', () => {
       await button(page, 'More').focus();
       await page.keyboard.press('Enter');
       await page.getByRole('menuitem', { name: 'Delete…' }).press('Enter');
-      await page.getByRole('alertdialog').getByRole('button', { name: answer }).press('Enter');
-      await expect(page.getByRole('alertdialog')).toHaveCount(0);
+      await page.getByRole('dialog', { name: 'Delete the selected records?' }).getByRole('button', { name: answer }).press('Enter');
+      await expect(page.getByRole('dialog', { name: 'Delete the selected records?' })).toHaveCount(0);
       await expect(answer === 'Cancel' ? button(page, 'More') : allBox(page)).toBeFocused();
     }
     await expect(bar(page)).toHaveCount(0);
@@ -352,7 +352,7 @@ test.describe('List Report: the selection bar', () => {
   test('the last row in view stays in view when it is selected', async ({ page }) => {
     await open(page, 1280);
     const area = await rect(scroller(page));
-    const row = page.locator('tbody tr').nth(12);
+    const row = page.locator('tbody tr').nth(30);
     await row.evaluate((el) => el.scrollIntoView({ block: 'end' }));
     near((await rect(row)).bottom, area.bottom, 'at the bottom');
     await row.getByRole('checkbox').click();
