@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { exampleStory } from '../internal/example-story';
 import { forwardRef, type AnchorHTMLAttributes } from 'react';
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { CLASS_NAME_ARG, storyControl } from '../internal/story-docs';
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbPage, type BreadcrumbProps } from './Breadcrumb';
 
@@ -95,6 +95,58 @@ export const Playground: Story = {
     await userEvent.tab();
     await expect(current).not.toHaveFocus();
     await expect(canvasElement.querySelectorAll('[data-rop-breadcrumb-separator][aria-hidden="true"]')).toHaveLength(4);
+  },
+};
+
+const PATH = ['Home', 'Workspaces', 'Northern region', 'Public documents', 'Archive of the year', 'Annual report'];
+
+/**
+ * Six items in a narrow container: the first and the last two on the line, the others in the menu of the "…" button.
+ * Controls: the number of items, the container width. The play function narrows the container, opens the menu and
+ * follows one of its links.
+ */
+export const Shortened: Story = {
+  args: { items: 6, width: 640 },
+  argTypes: { textLength: { table: { disable: true } } },
+  render: ({ items, width, onNavigate, separator }) => {
+    const labels = PATH.slice(0, items);
+    return (
+      <div data-testid="container" style={{ width, maxWidth: '100%', padding: 4 }}>
+        <Breadcrumb separator={separator}>
+          {labels.map((label, i) => (
+            <BreadcrumbItem key={label}>
+              {i === labels.length - 1 ? (
+                <BreadcrumbPage>{label}</BreadcrumbPage>
+              ) : (
+                <BreadcrumbLink
+                  href={`#${i}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onNavigate(label);
+                  }}
+                >
+                  {label}
+                </BreadcrumbLink>
+              )}
+            </BreadcrumbItem>
+          ))}
+        </Breadcrumb>
+      </div>
+    );
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    canvas.getByTestId('container').style.width = '360px';
+    const more = await canvas.findByRole('button', { name: 'Show hidden path items' });
+    await expect(canvas.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['›Home', '›…', '›Archive of the year', '›Annual report']);
+    await userEvent.click(more);
+    const menu = within(await body.findByRole('menu'));
+    await expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Workspaces', 'Northern region', 'Public documents']);
+    await userEvent.click(menu.getByRole('menuitem', { name: 'Northern region' }));
+    await expect(args.onNavigate).toHaveBeenCalledWith('Northern region');
+    await waitFor(() => expect(more).toHaveFocus());
+    await expect(body.queryByRole('menu')).toBeNull();
   },
 };
 

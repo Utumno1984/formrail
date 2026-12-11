@@ -160,7 +160,7 @@ const STUB_FROM = 6;
 // On a shortened line only the first item and the current page are cut: first the first one, down to about six
 // letters (a short one, not at all), then the current page.
 const FIRST_IS_CUT = '[&:first-child:not(:last-child)]:shrink-[9999]';
-const FIRST_STUB = '[&:first-child:not(:last-child)]:min-w-[8ch]';
+const FIRST_STUB = '[&:first-child:not(:last-child)]:min-w-[10ch]';
 const FIRST_WHOLE = '[&:first-child:not(:last-child)]:min-w-min';
 
 function Separator() {

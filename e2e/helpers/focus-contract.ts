@@ -119,6 +119,8 @@ export const FOCUS_ROWS: FocusRow[] = [
   { ...INLINE, name: 'Button inline', target: testId('deco-inline') },
   { ...INLINE, name: 'Button inline with an icon', target: testId('deco-inline-lead'), sides: true },
   { ...INLINE, name: 'Button inline asChild', target: testId('deco-aschild-inline') },
+  { ...BUTTON, name: 'ActionBar button', story: 'primitives-actionbar--rest', target: canvas('button', 'Duplicate'), family: 'inset', offset: '-2px' },
+  { ...BUTTON, name: 'ActionBar button of the menu', story: 'primitives-actionbar--rest', target: canvas('button', 'More actions'), family: 'inset', offset: '-2px', pointer: pressDown, sides: true },
   // Fields.
   { ...FIELD, name: 'Input', files: ['internal/field-control-styles.ts'], story: 'forms-input--focus-state', target: canvas('textbox'), pointer: TEXT_FIELD },
   { ...FIELD, name: 'Textarea', files: ['internal/field-control-styles.ts'], story: 'forms-textarea--focus-state', target: canvas('textbox'), pointer: TEXT_FIELD },
@@ -134,7 +136,8 @@ export const FOCUS_ROWS: FocusRow[] = [
   ...choice('switch', 'Switch', { files: ['switch/Switch.tsx'] }),
   // Links.
   { ...LINK, name: 'Breadcrumb link', story: 'navigation-breadcrumb--playground', target: canvas('link', 'Suppliers') },
-  { ...LINK, name: 'Breadcrumb link, truncated', story: 'navigation-breadcrumb--six-long-truncated', target: canvas('link', /^Invoices received/) },
+  { ...LINK, name: 'Breadcrumb link, truncated', story: 'navigation-breadcrumb--unbroken-code', target: canvas('link') },
+  { ...LINK, name: 'Breadcrumb button of the hidden items', story: 'navigation-breadcrumb--six-long-truncated', target: canvas('button', 'Show hidden path items'), pointer: pressDown },
   { ...LINK, name: 'Breadcrumb link asChild', story: 'navigation-breadcrumb--as-child-recipe', target: canvas('link', 'Invoices') },
   { ...SHELL, name: 'AppShell skip link', target: canvas('link', 'Skip to content'), family: 'fill', offset: '0px', pointer: 'out of reach of the pointer' },
   // Navigation.
