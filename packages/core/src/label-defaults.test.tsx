@@ -113,7 +113,7 @@ describe('the documented default of a label is what the component does without i
     const source = read('list-report/ListReportFrame.tsx');
     render(<Host />);
     expect(screen.getByRole('group', { name: `${proseDefault(source, 'selectionBar')} Invoices` })).toBeTruthy();
-    expect(screen.getByText(proseDefault(source, 'clearSelection') ?? 'missing').closest('button')).toBeTruthy();
+    expect(screen.getByRole('button', { name: proseDefault(source, 'clearSelection') ?? 'missing' })).toBeTruthy();
   });
 });
 
@@ -189,7 +189,7 @@ function frameSelection(state: Parameters<typeof renderFrame>[0]) {
   const values = {
     selectionCount: textOf(group.querySelector('[data-rop-selection-count]'), 'selection count of ListReportFrame'),
     selectionBar: textOf(barNameId ? document.getElementById(barNameId) : null, 'name of the selection bar of ListReportFrame'),
-    clearSelection: textOf(within(group).getByRole('button', { hidden: true }), '"clear selection" button of ListReportFrame'),
+    clearSelection: within(group).getByRole('button', { hidden: true }).getAttribute('aria-label') ?? '',
   };
   unmount();
   return values;

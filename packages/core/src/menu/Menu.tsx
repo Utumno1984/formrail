@@ -422,7 +422,7 @@ const PANEL_HEADER = 'flex shrink-0 items-center border-b border-rop-border-subt
 const PANEL_TITLE = 'min-w-0 text-rop-title-md font-[600] [overflow-wrap:anywhere]';
 // Under a finger a row is 48px tall (36px and the padding of the item).
 const PANEL_BODY =
-  'min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-1 [&_[role=menuitem]]:max-w-none pointer-coarse:[&_[role=menuitem]]:min-h-9';
+  'min-h-0 overflow-y-auto overflow-x-hidden supports-[overscroll-behavior:contain]:overscroll-contain p-1 [&_[role=menuitem]]:max-w-none pointer-coarse:[&_[role=menuitem]]:min-h-9';
 // Its glyph ends where the icons of the items do.
 const PANEL_CLOSE = /* @__PURE__ */ (() =>
   'absolute top-2 end-0.5 flex size-11 cursor-pointer items-center justify-center rounded-rop-md outline-none ' +
@@ -647,10 +647,11 @@ const ITEM = /* @__PURE__ */ (() =>
   'data-[highlighted]:bg-rop-surface-subtle not-data-[disabled]:not-aria-disabled:active:bg-rop-surface-pressed ' +
   'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 ' +
   FOCUS_RING_ITEM)();
-// On the focus fill the red is a step darker (4.5:1).
-const ITEM_DANGER = 'text-rop-error focus-visible:text-rop-error-hover';
-// The mark of a dangerous item, at its end so that the texts stay aligned. One icon per item: not next to the item's own.
-const DANGER_MARK = 'ms-auto box-content shrink-0 ps-3 [[role=menuitem]:has(svg:not([data-rop-menu-danger]))_&]:hidden';
+// On the focus fill the red is a step darker (4.5:1). One icon per item: no mark next to the item's own.
+const ITEM_DANGER =
+  'text-rop-error focus-visible:text-rop-error-hover has-[svg:not([data-rop-menu-danger])]:[&_[data-rop-menu-danger]]:hidden';
+// The mark of a dangerous item, at its end so that the texts stay aligned.
+const DANGER_MARK = 'ms-auto box-content shrink-0 ps-3';
 // Unavailable with a reason. The content is dimmed like a disabled item, the reason under it is not (it is text the
 // user must read: the full muted colour, AA on the item's backgrounds). Forced colours: the content in the system's
 // "disabled" colour, since the opacity alone would not set it apart there.

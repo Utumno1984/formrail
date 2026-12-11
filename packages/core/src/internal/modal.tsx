@@ -116,8 +116,8 @@ const DEFAULT_CLOSE_PLACE = 'absolute top-4 end-4 pointer-coarse:top-2 pointer-c
 // Last in a header, the button goes into its padding by the room around its glyph: what ends at the margin is the glyph,
 // as the texts and the buttons of the panel do, not the target. Only there: a button the consumer places (in an element
 // of its own, with a `className` or a `style`) stays where it is put.
-const CLOSE_IN_HEADER = '[:where([data-rop-panel-header])>&:where(:last-child)]:-me-2';
-const TOUCH_CLOSE_IN_HEADER = 'pointer-coarse:[:where([data-rop-panel-header])>&:where(:last-child)]:-me-4';
+const CLOSE_IN_HEADER = '[&>[data-rop-close]:last-child]:-me-2';
+const TOUCH_CLOSE_IN_HEADER = 'pointer-coarse:[&>[data-rop-close]:last-child]:-me-4';
 // Room the header keeps at its end for that button (16 px from the edge + 24 px, or 8 + 44 under a coarse pointer, and
 // at least a 12 px gap).
 const DEFAULT_CLOSE_HEADER_ROOM = 'pe-16';
@@ -744,9 +744,10 @@ export const ModalHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, HTMLAttrib
     <div
       {...rest}
       ref={ref}
-      data-rop-panel-header=""
       className={cn(
         'flex shrink-0 items-start justify-between gap-3 border-b border-rop-border px-6 py-4',
+        CLOSE_IN_HEADER,
+        parts?.touchTargets && TOUCH_CLOSE_IN_HEADER,
         parts?.defaultCloseShown && DEFAULT_CLOSE_HEADER_ROOM,
         className,
       )}
@@ -834,7 +835,7 @@ export const ModalBody = /* @__PURE__ */ forwardRef<HTMLDivElement, HTMLAttribut
       tabIndex={tabIndex ?? (scrollable ? 0 : undefined)}
       className={cn(
         // Clear of the edge: the body reaches the edges of the panel, which clips what it holds.
-        'min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain px-6 py-4 text-rop-body ' + FOCUS_RING_INSET + ' ' + FOCUS_RING_INSET_CLEAR,
+        'min-h-0 min-w-0 flex-1 overflow-auto supports-[overscroll-behavior:contain]:overscroll-contain px-6 py-4 text-rop-body ' + FOCUS_RING_INSET + ' ' + FOCUS_RING_INSET_CLEAR,
         className,
       )}
     />
@@ -924,7 +925,6 @@ function DefaultClose({
   ...rest
 }: Omit<ModalCloseProps, 'asChild' | 'children'> & { forwardedRef: ForwardedRef<HTMLButtonElement> }) {
   const touchTargets = !!useContext(PanelPartsContext)?.touchTargets;
-  const placedHere = className === undefined && rest.style === undefined;
   const ownName = !!rest['aria-label']?.trim() || !!rest['aria-labelledby']?.trim();
   const { naming, closeId, setRef } = useCloseNaming(ownName, rest.id, forwardedRef);
   return (
@@ -935,7 +935,8 @@ function DefaultClose({
         ref={setRef}
         variant="ghost"
         size="icon-xs"
-        className={cn(CLOSE_COLOUR, placedHere && CLOSE_IN_HEADER, touchTargets && TOUCH_CLOSE, touchTargets && placedHere && TOUCH_CLOSE_IN_HEADER, className)}
+        data-rop-close={className === undefined && rest.style === undefined ? '' : undefined}
+        className={cn(CLOSE_COLOUR, touchTargets && TOUCH_CLOSE, className)}
       >
         {internalIcons.close}
       </Button>

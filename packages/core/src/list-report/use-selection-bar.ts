@@ -43,7 +43,7 @@ interface SelectionBarOptions {
 export function useSelectionBar({ shown, rootRef, tableId, focusTarget }: SelectionBarOptions): Pick<HTMLAttributes<HTMLElement>, 'onFocus' | 'onBlur'> & { ref: RefObject<HTMLDivElement | null> } {
   const ref = useRef<HTMLDivElement | null>(null);
   const wasShown = useRef(shown);
-  // React hears no blur of an element it removes: the one thing that tells a focus lost with the bar from one that left.
+  // React is not told that an element it removes loses the focus: the one thing that tells a focus lost with the bar from one that left.
   const hasFocus = useRef(false);
   const latest = useRef(focusTarget);
   latest.current = focusTarget;

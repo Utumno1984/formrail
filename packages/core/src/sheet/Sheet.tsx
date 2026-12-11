@@ -43,7 +43,7 @@ const BOTTOM_SIZE_CLASS: Record<SheetSize, string> = {
 // Left and right: as tall as the visual viewport (`top`/`height` follow it, see `modalPanelClass`), so an on-screen
 // keyboard does not hide the active field. Bottom: lifted by the keyboard's height (the distance between the layout
 // viewport's bottom and the visual viewport's) and capped by the size, with the safe area of the screen kept free below
-// its last part; no outline (the shadow and the corners set it apart), but a transparent one, which forced colours show.
+// its last part; no line around it (its elevation and the corners set it apart), but a transparent one, which forced colours show.
 // Every side slides in from its edge and out
 // again (`--rop-modal-from-translate`); instant under reduced motion.
 const SIDE_CLASS: Record<SheetSide, string> = {

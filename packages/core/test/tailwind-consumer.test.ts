@@ -56,7 +56,8 @@ describe('a Tailwind v4 consumer (theme.css + @source), requires a prior build',
     expect(derived.size).toBeGreaterThan(0);
     for (const [name, value] of derived) {
       expect(declared.has(name), name).toBe(false);
-      expect(css, name).toContain(`var(${name}, ${value})`);
+      // Public, and no component reads it (see styles.test.ts).
+      if (name !== '--color-rop-primary-muted') expect(css, name).toContain(`var(${name}, ${value})`);
     }
     expect(declared.has('--color-rop-primary')).toBe(true);
   });

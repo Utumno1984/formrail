@@ -319,7 +319,7 @@ describe('Sheet: what differs from Dialog', () => {
         <SheetPanel />
       </Sheet>,
     );
-    expect(screen.getByText('Corpo')).toHaveClass('overscroll-contain');
+    expect(screen.getByText('Corpo')).toHaveClass('supports-[overscroll-behavior:contain]:overscroll-contain');
   });
 
   it('side="bottom": the whole width, anchored to the bottom edge, the size is its maximum height', () => {

@@ -434,8 +434,8 @@ describe('edge cases', () => {
   it('an empty slot (bulkActions returns null) or one without a focused control: no observer at rest', () => {
     setLaidOut(() => true);
     const { rerender } = render(<Host bulkActions={() => null} />);
-    // The slot is the only `<div>` child of the bar (the count is a `<span>`, then "Clear selection").
-    const slot = () => Array.from(screen.getByRole('group', { name: /Selection/ }).children).find((c) => c.tagName === 'DIV')!;
+    // The slot is the last child of the bar, after "Clear selection" and the count.
+    const slot = () => screen.getByRole('group', { name: /Selection/ }).lastElementChild!;
     expect(slot()).toBeEmptyDOMElement();
     const onSlot = () => observers.filter((o) => o.targets.some((t) => slot().contains(t)));
     expect(onSlot()).toEqual([]);

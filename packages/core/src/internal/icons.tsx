@@ -102,7 +102,7 @@ export const searchIcon = /* @__PURE__ */ (() => (
 ))();
 export const trashIcon = /* @__PURE__ */ (() => (
   <svg {...stroke}>
-    <path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+    <path d="M4 7h16m-10 4v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" />
   </svg>
 ))();
 

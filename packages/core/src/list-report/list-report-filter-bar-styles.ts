@@ -27,8 +27,8 @@ export const pillClass = /* @__PURE__ */ (() =>
   'inline-flex min-w-0 max-w-full cursor-pointer select-none items-center rounded-full border border-rop-border bg-rop-surface ' +
   'px-3.5 py-[7px] font-rop-sans text-rop-label text-rop-text pointer-coarse:min-h-11 not-aria-checked:rop-hover:bg-rop-surface-subtle ' +
   'not-aria-checked:active:bg-rop-surface-pressed ' +
-  'aria-checked:border-rop-primary aria-checked:bg-rop-primary-subtle-hover aria-checked:text-rop-primary-active ' +
-  'forced-colors:aria-checked:forced-color-adjust-none forced-colors:aria-checked:border-[Highlight] ' +
+  'aria-checked:border-rop-primary aria-checked:bg-rop-primary-subtle-hover aria-checked:text-rop-primary-active aria-checked:active:bg-rop-surface-pressed ' +
+  'supports-[forced-color-adjust:none]:forced-colors:aria-checked:forced-color-adjust-none forced-colors:aria-checked:border-[Highlight] ' +
   'forced-colors:aria-checked:bg-[Highlight] forced-colors:aria-checked:text-[HighlightText] ' +
   FOCUS_RING_INSET + ' forced-colors:aria-checked:focus-visible:[outline-color:HighlightText]')();
 
