@@ -270,6 +270,167 @@ test.describe('List Report: the commands of a phone', () => {
   });
 });
 
+/** A report of this width, in a screen with room around it. */
+const openReport = async (page: Page, width: number, args = ''): Promise<void> => {
+  await open(page, 1000, `containerWidth:${width}${args && `;${args}`}`);
+  near((await rect(scroller(page))).width, width, 'the report');
+};
+/** The controls above the table that are on screen. */
+const commands = (page: Page): Locator => page.locator('input[type="search"], [role="radio"], button').filter({ visible: true }).and(page.locator('div:has(> h2) + div *'));
+/** No control above the table out of the report or over another one; how many rows they make. */
+const commandRows = async (page: Page): Promise<number> => {
+  const area = await rect(scroller(page));
+  // The button that clears the search is in its field.
+  const rects = await Promise.all((await commands(page).all()).map(rect));
+  for (const [i, r] of rects.entries()) {
+    expect(r.left).toBeGreaterThanOrEqual(area.left - 0.5);
+    expect(r.right).toBeLessThanOrEqual(area.right + 0.5);
+    expect(r.bottom).toBeLessThanOrEqual(area.top - 11.5);
+    for (const other of rects.slice(i + 1)) expect(r.right <= other.left - 7.5 || r.bottom <= other.top - 7.5 || other.bottom <= r.top - 7.5, 'apart').toBe(true);
+  }
+  await noOverflow(page);
+  return new Set(rects.map((r) => Math.round(r.y))).size;
+};
+const setText = (l: Locator, text: string): Promise<void> =>
+  l.evaluate((el, value) => {
+    document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!.nodeValue = value;
+  }, text);
+
+test.describe('List Report: the commands by the width of the report', () => {
+  for (const width of [639, 640, 700, 736, 767, 768]) {
+    const oneRow = width >= 640;
+    const pills = width >= 768;
+    test(`${width}px: ${oneRow ? 'one row' : 'two rows'}, ${pills ? 'the pills' : 'the button of their panel'}, the primary last`, async ({ page }) => {
+      await openReport(page, width);
+      expect(await commandRows(page)).toBe(oneRow ? 1 : 2);
+      await expect(page.getByRole('radio')).toHaveCount(pills ? 3 : 0);
+      await expect(button(page, 'Filters')).toHaveCount(pills ? 0 : 1);
+      const [input, primary, area] = [await rect(search(page)), await rect(button(page, 'New record')), await rect(scroller(page))];
+      near(primary.right, area.right, 'the primary at the end');
+      await expect(toolbar(page).getByRole('button').last()).toHaveText('New record');
+      for (const box of await commands(page).all()) near((await rect(box)).height, 36, 'height');
+      const next = await rect(pills ? page.getByRole('radio', { name: 'All' }) : button(page, 'Filters'));
+      near(next.left - input.right, pills ? 16 : 8, 'the search to what filters');
+      near(area.top - primary.bottom, 12, 'commands to table');
+      const path = page.getByRole('navigation', { name: 'Breadcrumb' });
+      near(input.top - (await rect(path)).bottom, oneRow ? 16 : 12, 'path to commands');
+      await expect(path.locator('[aria-current="page"]')).toHaveCSS('font-size', oneRow ? '20px' : '16px');
+      // As wide as on a computer, but where the actions would have less than they need.
+      if (width >= 700) near(input.width, 288, 'the search');
+      else if (oneRow) expect(input.width).toBeGreaterThan(230);
+      else near(primary.width, (await rect(button(page, 'Actions'))).width, 'equal widths');
+    });
+
+    for (const args of ['filters:!false', 'search:!false', 'search:!false;filters:!false', 'actions:free', 'actions:none', 'toolbarStart:!true', 'toolbarStart:!true;actions:free', 'breadcrumbs:!false']) {
+      test(`${width}px, ${args.replaceAll('!', '')}: nothing sticks out`, async ({ page }) => {
+        await openReport(page, width, args);
+        const rows = await commandRows(page);
+        if (oneRow) expect(rows).toBe(1);
+        if (oneRow && /^(filters|actions)/.test(args)) near((await rect(search(page))).width, 288, 'the search');
+      });
+    }
+
+    for (const actions of ['data', 'free']) {
+      test(`${width}px, long texts, ${actions} actions: nothing sticks out, the search stays usable`, async ({ page }) => {
+        await openReport(page, width, `actions:${actions}`);
+        if (!pills) await setText(button(page, 'Filters'), 'Filter the records by status');
+        await setText(button(page, 'New record'), 'New record from an existing template');
+        await expect.poll(() => commandRows(page)).toBeLessThanOrEqual(2);
+        expect((await rect(search(page))).width).toBeGreaterThanOrEqual(191.5);
+      });
+    }
+  }
+
+  test('a chosen pill, "Filters (1)": still one row at 640px', async ({ page }) => {
+    await openReport(page, 640);
+    await button(page, 'Filters').click();
+    await page.getByRole('radio', { name: 'Pending' }).click();
+    await page.keyboard.press('Escape');
+    await expect(button(page, 'Filters (1)')).toBeFocused();
+    expect(await commandRows(page)).toBe(1);
+    await expect(button(page, 'New record')).toBeVisible();
+  });
+
+  test('the menu of the actions gives them back as the report widens, across every width', async ({ page }) => {
+    await open(page, 1312);
+    const names = () => toolbar(page).getByRole('button').allTextContents();
+    const all = ['Import', 'Export', 'Print', 'Actions', 'New record'];
+    const few = ['Actions', 'New record'];
+    await expect.poll(names).toEqual(all);
+    const at: Record<number, string[]> = {};
+    // The report is 32px narrower than the screen.
+    for (const width of [672, 671, 672, 799, 800, 1312]) {
+      await page.setViewportSize({ width, height: 720 });
+      if (width === 1312) await expect.poll(names).toEqual(all);
+      else if (width === 672) await expect.poll(names).toEqual(few);
+      expect(await commandRows(page)).toBe(width === 671 ? 2 : 1);
+      at[width] = await names();
+    }
+    expect(at[799]!.length, 'more of them than at 640px').toBeGreaterThan(few.length);
+  });
+
+  test('the panel of the filters: open from a phone to a tablet, closed by a wide report, the focus on the checked pill', async ({ page }) => {
+    await open(page, 500);
+    await button(page, 'Filters').click();
+    await page.getByRole('radio', { name: 'Pending' }).click();
+    // 700px for the report: one row now, the same panel.
+    await page.setViewportSize({ width: 732, height: 720 });
+    await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Pending' })).toBeFocused();
+    await page.setViewportSize({ width: 832, height: 720 });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('radio', { name: 'Pending' })).toBeFocused();
+    await page.setViewportSize({ width: 732, height: 720 });
+    await expect(button(page, 'Filters (1)')).toBeEnabled();
+  });
+
+  for (const width of [700, 800]) {
+    test(`${width}px, no search: "Clear filters" puts the focus on ${width < 768 ? 'the button of the filters' : 'the first pill'}`, async ({ page }) => {
+      await openReport(page, width);
+      await search(page).fill('zzz');
+      await search(page).press('Enter');
+      // The Control that takes the search box away, the query still there.
+      await page.evaluate(() =>
+        (window as unknown as { __STORYBOOK_ADDONS_CHANNEL__: { emit: (e: string, p: unknown) => void } }).__STORYBOOK_ADDONS_CHANNEL__.emit('updateStoryArgs', {
+          storyId: 'floorplans-list-report--commands-no-play',
+          updatedArgs: { search: false },
+        }),
+      );
+      await expect(search(page)).toHaveCount(0);
+      await page.getByRole('button', { name: 'Clear filters' }).click();
+      await expect(width < 768 ? button(page, 'Filters') : page.getByRole('radio', { name: 'All' })).toBeFocused();
+    });
+  }
+
+  test.describe('under a finger', () => {
+    test.use({ hasTouch: true, isMobile: true });
+
+    test('a portrait tablet: one row, 44px tall', async ({ page }) => {
+      await open(page, 768, '', 1024);
+      expect(await commandRows(page)).toBe(1);
+      for (const box of await commands(page).all()) near((await rect(box)).height, 44, 'height');
+      await expect(page.getByRole('radio')).toHaveCount(0);
+    });
+  });
+});
+
+test.describe('Virtual List Report: the selection bar with bulkActions', () => {
+  for (const width of [360, 375, 639, 640]) {
+    test(`${width}px: one row${width < 640 ? ', no "Select all N results"' : ''}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 720 });
+      await page.goto('/iframe.html?id=pro-floorplans-virtual-list-report--selection-no-play&viewMode=story&args=withBulkActions:!true');
+      await page.getByRole('checkbox', { name: 'Select INV-000002' }).click({ timeout: 15_000 });
+      const selection = page.getByRole('group', { name: 'Selection Invoices' });
+      const names = ['Select all 10,000 results', 'Approve', 'Export'].slice(width < 640 ? 1 : 0);
+      await expect(selection.getByRole('button')).toHaveText(['', ...names]);
+      expect(await rowsOf(clear(page), ...names.map((name) => button(page, name)))).toBe(1);
+      await expect(allBox(page)).toHaveAccessibleDescription('All 10,000 results, including those not on screen');
+      await holds(selection);
+      await noOverflow(page);
+    });
+  }
+});
+
 test.describe('List Report: the selection bar', () => {
   for (const width of WIDTHS) {
     test.describe(`${width}px`, () => {
@@ -389,8 +550,23 @@ test.describe('List Report: the count and the states', () => {
       await expect(count(page)).toHaveCSS('font-size', '12px');
       const area = await rect(scroller(page));
       near(area.top, before.top, 'the table does not move');
-      near((await rect(count(page))).top - area.bottom, 8, 'under the table');
+      // One line closes the table (over the border of the last row), then the text.
+      const line = await count(page).evaluate((el) => {
+        const { borderTopWidth, borderTopColor, paddingTop } = getComputedStyle(el);
+        return { border: parseFloat(borderTopWidth), color: borderTopColor, padding: parseFloat(paddingTop) };
+      });
+      expect(line.border, 'the line').toBe(1);
+      const row = scroller(page).locator('tbody td').first();
+      expect(line.color, 'the line of a row').toBe(await row.evaluate((el) => getComputedStyle(el).borderBottomColor));
+      near((await rect(count(page))).top - area.bottom, -1, 'the line ends the table');
+      near((await rect(count(page))).top + line.border + line.padding - area.bottom, 8, 'the text under the table');
       near((await textRect(count(page))).left, (await rect(allBox(page))).left, 'where the checkbox starts');
+      await search(page).fill('zzz');
+      await search(page).press('Enter');
+      await expect(count(page)).toHaveText('0 of 200');
+      await expect(count(page), 'no rows: the message has its own line').toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+      await search(page).fill('Plan');
+      await search(page).press('Enter');
       await rowBox(page, 'REC-00001').click();
       await expect(count(page)).toHaveCount(0);
       await expect(bar(page)).toBeVisible();

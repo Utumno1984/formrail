@@ -46,9 +46,9 @@ describe('VirtualListReport hydration with an explicit locale', () => {
     }
   });
 
-  // #504: the bar without consumer bulkActions and the description of the header checkbox are decided at render
+  // #504: the bar and the description of the header checkbox are decided at render
   // (the CSS hides the action below 640px, no `matchMedia`): the server markup is the client's.
-  it('renderToString + hydrateRoot (en-US), no consumer bulkActions: one-line variant and description, no warning', async () => {
+  it('renderToString + hydrateRoot (en-US), with a selection: the bar and the description, no warning', async () => {
     const layout = mockTableLayout();
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     const recoverable = vi.fn();
@@ -59,8 +59,8 @@ describe('VirtualListReport hydration with an explicit locale', () => {
     document.body.appendChild(container);
     try {
       const html = renderToString(<Report locale="en-US" defaultSelectedIds={SELECTED} />);
-      expect(html).toContain('data-rop-bulk-actions="false"');
-      expect(html).toContain('max-sm:hidden');
+      expect(html).toContain('data-rop-bulk-actions="true"');
+      expect(html).toContain('max-sm:[&amp;&gt;[data-rop-select-all-results]]:hidden');
       expect(html).toContain('All 12,345 results, including those not on screen');
       container.innerHTML = html;
       let root: ReturnType<typeof hydrateRoot> | undefined;

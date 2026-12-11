@@ -6,44 +6,50 @@
 // The zero minimum height lets the table container shrink and scroll instead of pushing the page.
 export const rootClass = 'flex h-full min-h-0 min-w-0 max-w-full flex-col font-rop-sans text-rop-body text-rop-text';
 
-// The rows above the table: the title (or the path), then one row of commands. Its width, not the screen's, decides
-// between the two layouts, at 48rem (768px): the one place of that rule is the variants below, and the script reads the
-// result (`flex-direction` of the row of commands).
+// The rows above the table: the title (or the path), then one row of commands. Its width, not the screen's, decides:
+// from 40rem (640px) the commands are on one row, from 48rem (768px) the pills take the place of the button that opens
+// them. The one place of those two rules is the variants here and those of `ListReportFilterBar`; the script reads the
+// results (`flex-direction` of the row of commands, `display` of that button).
 export const topClass = '@container/list-report mb-3 flex min-w-0 shrink-0 flex-col';
 
-export const headerClass = 'relative min-w-0 not-last:mb-3 @min-[48rem]/list-report:not-last:mb-4';
+export const headerClass = 'relative min-w-0 not-last:mb-3 @min-[40rem]/list-report:not-last:mb-4';
 export const titleClass = 'min-w-0 [overflow-wrap:anywhere]';
 // With a path the title is its last node: the heading is there for screen readers only.
 export const titleInPathClass = 'sr-only';
 // That node is as large as a title, and the path before it sits on its baseline.
 export const breadcrumbsClass =
   'min-w-0 [&_ol]:items-baseline [&_li]:items-baseline [&_[aria-current=page]]:font-semibold [&_[aria-current=page]]:text-rop-title-sm ' +
-  '@min-[48rem]/list-report:[&_[aria-current=page]]:text-rop-title-md';
+  '@min-[40rem]/list-report:[&_[aria-current=page]]:text-rop-title-md';
 
-// Wide: one row, what the user looks for at the start and the actions at the end. The start keeps its natural width
-// and is the first to yield, its own content wrapping. Narrow: one row each, as wide as the report.
+// One row: what the user looks for at the start and the actions at the end. The start keeps its natural width
+// and is the first to yield, its own content wrapping. On a phone: one row each, as wide as the report.
 export const commandsClass =
-  'flex min-w-0 flex-col gap-2 @min-[48rem]/list-report:flex-row @min-[48rem]/list-report:items-start @min-[48rem]/list-report:gap-4';
-export const startClass = 'max-w-full @max-[48rem]/list-report:min-w-0 @min-[48rem]/list-report:shrink-[999]';
+  'flex min-w-0 flex-col gap-2 @min-[40rem]/list-report:flex-row @min-[40rem]/list-report:items-start @min-[40rem]/list-report:gap-4';
+export const startClass = 'max-w-full @max-[40rem]/list-report:min-w-0 @min-[40rem]/list-report:shrink-[999]';
 // Free actions: they wrap when there is no room for them on one line.
 export const actionsClass =
-  'flex min-w-0 flex-wrap items-center gap-2 pointer-coarse:[&>:is(button,a)]:min-h-11 @max-[48rem]/list-report:[&>:is(button,a)]:grow ' +
-  '@min-[48rem]/list-report:ms-auto @min-[48rem]/list-report:justify-end';
+  'flex min-w-0 flex-wrap items-center gap-2 pointer-coarse:[&>:is(button,a)]:min-h-11 @max-[40rem]/list-report:[&>:is(button,a)]:grow ' +
+  '@min-[40rem]/list-report:ms-auto @min-[40rem]/list-report:justify-end';
 // Actions given as data: the room left by the start, whatever is in the menu (a width that followed the buttons would
-// never see the room come back), with a floor for a primary action and the button of the menu.
-export const actionItemsClass = 'min-w-0 @min-[48rem]/list-report:min-w-56 @min-[48rem]/list-report:flex-1 @min-[48rem]/list-report:basis-0';
-// Narrow, the buttons of the row are as wide as each other.
-export const actionBarClass = '@max-[48rem]/list-report:[&>*]:grow @max-[48rem]/list-report:[&>*]:basis-0 @min-[48rem]/list-report:justify-end';
+// never see the room come back), with a floor for a primary action and the button of the menu. Between the two widths the
+// search yields to them first, down to its own floor.
+export const actionItemsClass =
+  'min-w-0 @min-[40rem]/list-report:min-w-28 @min-[40rem]/list-report:grow @min-[40rem]/list-report:basis-64 @min-[48rem]/list-report:min-w-56 @min-[48rem]/list-report:basis-0';
+// On a phone, the buttons of the row are as wide as each other.
+export const actionBarClass = '@max-[40rem]/list-report:[&>*]:grow @max-[40rem]/list-report:[&>*]:basis-0 @min-[40rem]/list-report:justify-end';
 
-// The bar of the search and of the pills: its own row on a narrow report.
+// The bar of the search and of the pills: its own row on a phone.
 export const filterBarClass = 'shrink-0';
 
 // Under the table, small and muted: how many rows the search and the pills leave. It starts where the first column does:
-// the text of a cell, or the checkbox.
+// the text of a cell, or the checkbox. The line closes the table, over the border of the last row as in the selection bar: a
+// row cut by the scroller would read as one with the count.
 export const countClass =
-  'mt-2 shrink-0 whitespace-nowrap ps-3 text-rop-caption text-rop-text-muted [overflow-wrap:anywhere] transition-colors duration-[var(--motion-rop-feedback-duration)] ' +
+  'relative -mt-px shrink-0 border-t border-rop-border pt-2 whitespace-nowrap ps-3 text-rop-caption text-rop-text-muted [overflow-wrap:anywhere] transition-colors duration-[var(--motion-rop-feedback-duration)] ' +
   'ease-[var(--motion-rop-feedback-easing)] motion-reduce:transition-none';
 export const countSelectableClass = 'ps-3.75';
+// With no rows the message has its own line under it.
+export const countNoRowsClass = 'border-transparent';
 // A custom `labels.count` can be any length: it wraps. The default (two numbers) never does.
 export const countWrapClass = 'whitespace-normal';
 // While the value just changed: a stronger tone, which the transition above eases in and out. With reduced motion the
@@ -74,11 +80,11 @@ export const selectionClearClass = 'text-rop-text pointer-coarse:size-11 [&_svg]
 export const selectionCountClass = 'relative -top-px min-w-[10ch] shrink-[999] ps-1 font-semibold text-rop-text';
 // Next to free actions it takes what they leave, and takes nothing from them: a fraction of a pixel less and they would wrap.
 export const selectionCountFillClass = 'grow basis-0';
-// Free actions: they wrap when there is no room for them on one line.
-export const selectionActionsClass = 'ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2 pointer-coarse:[&>:is(button,a)]:min-h-11';
-// The bulk actions of a frame that gets them from the Pro alone (the frame's internal `bulkActionsWideOnly`): not
-// displayed below 640px, so the bar is the one of a report without `bulkActions` there.
-export const selectionActionsWideOnlyClass = 'max-sm:hidden';
+// Free actions: they wrap when there is no room for them on one line. The one the Pro adds ("Select all N results") is
+// not displayed below 640px, where it would cost a line: the checkbox of the header does the same. Here and not in the
+// Pro, whose styles never win over the ones of a core button.
+export const selectionActionsClass =
+  'ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2 pointer-coarse:[&>:is(button,a)]:min-h-11 max-sm:[&>[data-rop-select-all-results]]:hidden';
 // Bulk actions given as data: the room the count leaves, at least that of the button of the menu.
 export const selectionItemsClass = 'min-w-28 flex-1 basis-0';
 export const selectionItemsBarClass = 'justify-end';

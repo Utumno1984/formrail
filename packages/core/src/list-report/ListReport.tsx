@@ -17,8 +17,8 @@ function ListReportImpl<Row>(props: ListReportProps<Row>, ref: Ref<HTMLDivElemen
  * something to say: the count or the selection bar.
  *
  * - Wide (the report at least 768px): the search and the pills at the start of the row, wrapping, the actions at its
- *   end. Narrow: at most three rows, the title, the search with a "Filters (n)" button that opens the pills in a panel
- *   at the bottom of the screen, and the actions.
+ *   end. From 640px: the same row, with a "Filters (n)" button that opens the pills in a panel at the bottom of the
+ *   screen. Narrower: at most three rows, the title, the search with that button, the actions.
  * - `actionItems` are the actions as data (`ActionBar`'s): what does not fit goes into a menu. `actions` is a free slot,
  *   which wraps. `toolbarStart` replaces the search and the pills, `breadcrumbs` the title (which stays a heading for
  *   screen readers).

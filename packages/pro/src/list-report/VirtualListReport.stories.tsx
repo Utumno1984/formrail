@@ -161,7 +161,7 @@ const meta: Meta<DemoArgs> = {
           'Same props and `useListReport` state as the Free `ListReport`; below `virtualizeThreshold` it is the Free table (same DOM, no virtualizer). ' +
           'Rows are mounted only around the viewport, between spacer rows of a native `<table>`; the focused row stays mounted; ' +
           'shift-click / Shift+Space select a range over the current results; "Select all N results" and Escape act on the data. ' +
-          'Below 640px without the consumer\'s `bulkActions` the selection bar is one line (no "Select all N results"): the header checkbox selects every result, and its description says so.',
+          'Below 640px the selection bar has no "Select all N results": the header checkbox selects every result, and its description says so.',
       },
     },
   },
@@ -204,7 +204,7 @@ const meta: Meta<DemoArgs> = {
     withBulkActions: storyControl({
       control: 'boolean',
       description:
-        'Pass `bulkActions` (Approve, Export) to the floorplan. Without them, below 640px the selection bar is one line and has no "Select all N results" (the header checkbox selects every result).',
+        'Pass `bulkActions` (Approve, Export) to the floorplan.',
     }),
     locale: storyControl({
       control: 'select',
@@ -325,9 +325,8 @@ export const DefaultNoPlay: Story = { ...Default, tags: [], play: undefined };
 
 /**
  * Selection on 10,000 invoices without the consumer's `bulkActions` (Control `withBulkActions`: on, the Approve and
- * Export actions come back, and below 640px the bar has two lines again). Below 640px the bar is one line, count and
- * "Clear selection": no "Select all N results"; the header checkbox selects every result, the rows never mounted
- * included, and its description says so ("All 10,000 results, including those not on screen"). From 640px the
+ * Export actions come back). Below 640px the bar never has "Select all N results": the header checkbox selects every
+ * result, the rows never mounted included, and its description says so ("All 10,000 results, including those not on screen"). From 640px the
  * action is there as in `Default`. The play function selects three invoices, checks the bar and the description,
  * selects everything from the header checkbox, checks that the bar did not move, then clears the selection and
  * checks that the bar is gone and the focus is on the header checkbox. Where the action is there, it then gives it the focus and selects
@@ -370,9 +369,9 @@ export const Selection: Story = {
     await expect(args.onSelectedIdsChange).toHaveBeenCalledTimes(3);
     await expect(allBox).toBePartiallyChecked();
     await expect(allBox).toHaveAccessibleDescription(description);
-    // Below 640px without the consumer's actions the action is not there at all; otherwise it is shown.
+    // Below 640px the action is not there at all; from there it is shown.
     const action = canvas.queryByRole('button', { name: /^Select all .+ results$/ });
-    if (win.innerWidth < 640 && !args.withBulkActions) await expect(action).toBeNull();
+    if (win.innerWidth < 640) await expect(action).toBeNull();
     else await expect(action).toBeVisible();
     await unmoved(one);
 
@@ -388,7 +387,7 @@ export const Selection: Story = {
     await expect(allBox).toHaveFocus();
     await unmoved(empty);
 
-    // Where the action exists (from 640px, or with the consumer's actions): it has the focus and every result gets
+    // Where the action exists (from 640px): it has the focus and every result gets
     // selected by a change that is not a gesture on it (a programmatic click on the header checkbox does not move the
     // focus). The action is then under `visibility: hidden`: the focus goes to the header checkbox, never to the body.
     if (!action) return;
@@ -507,8 +506,8 @@ export const VisualSelection: Story = {
 };
 
 /**
- * Visual baseline: `VisualSelection` without the consumer's `bulkActions`: below 640px the selection bar is one line
- * (count and "Clear selection", no "Select all N results"); from 640px "Select all 100,000 results" is shown.
+ * Visual baseline: `VisualSelection` without the consumer's `bulkActions`: below 640px the selection bar is the count
+ * and "Clear selection"; from 640px "Select all 100,000 results" is shown.
  */
 export const VisualSelectionWithoutBulkActions: Story = {
   // Tags written out, not spread: Storybook's indexer reads them statically.

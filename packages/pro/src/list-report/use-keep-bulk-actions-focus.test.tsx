@@ -86,7 +86,6 @@ function Host({ bulkActions, noResults }: { bulkActions?: (selection: ListReport
       title="Items"
       table={table}
       bulkActions={bulkActions}
-      bulkActionsWideOnly
       bulkActionsSlotRef={setSlot}
       // No `scrollerRef` is given to the frame (`tableProps.ref` is undefined): the table's container is `scroller`.
       renderTable={(tableProps) => <ListReportTable {...tableProps} ref={scroller} />}

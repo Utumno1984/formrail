@@ -6,7 +6,7 @@ import { FOCUS_RING_INSET } from '../internal/focus-ring';
 // Search and pills on one row from 640px up; below, the search takes the whole row and the pills wrap.
 export const barClass = 'flex min-w-0 max-w-full flex-wrap items-center gap-x-4 gap-y-2 font-rop-sans text-rop-body text-rop-text';
 
-// In a narrow List Report (see `topClass` there): one row, the search and the button that opens the panel of the pills.
+// In a List Report too narrow for the pills (see `topClass` there): one row, the search and the button that opens their panel.
 export const barInReportClass = '@max-[48rem]/list-report:flex-nowrap @max-[48rem]/list-report:gap-x-2';
 // It fills the row when there is no search. One line and, under a finger, 44px, like the buttons of an ActionBar.
 export const filtersButtonClass =
@@ -37,10 +37,14 @@ export const pillClass = /* @__PURE__ */ (() =>
 // several lines and 14px lines would be cramped.
 export const pillLabelClass = 'text-start [overflow-wrap:anywhere]';
 
-export const searchFieldClass = 'w-full min-w-0 sm:w-72 @max-[48rem]/list-report:w-full';
+// With its box below, for a List Report between a phone and a wide one: as wide as from 640px, and it yields to the
+// actions next to it, down to 12rem.
+export const searchFieldClass =
+  'w-full min-w-0 sm:w-72 @max-[40rem]/list-report:w-full @min-[40rem]/list-report:@max-[48rem]/list-report:w-auto';
 
 // A column, so that the input is a stretched flex item (the library has no box-sizing reset: no `w-full` on it).
-export const searchBoxClass = 'relative flex min-w-0 flex-col';
+export const searchBoxClass =
+  'relative flex min-w-0 flex-col @min-[40rem]/list-report:@max-[48rem]/list-report:grid @min-[40rem]/list-report:@max-[48rem]/list-report:grid-cols-[minmax(12rem,18rem)]';
 
 // The native clear button of a search input is hidden: the system has its own, with a name.
 // Under a finger it is as tall as the buttons next to it. The text starts after the icon (38px from the outer edge) and

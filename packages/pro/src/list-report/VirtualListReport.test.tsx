@@ -166,9 +166,9 @@ describe('VirtualListReport', () => {
   });
 });
 
-// #504: below 640px without consumer bulkActions the bar has no "Select all N results" (CSS) and the header
-// checkbox, which selects every result there, is described.
-describe('without consumer bulkActions (#504)', () => {
+// #504: below 640px the bar has no "Select all N results" (CSS) and the header checkbox, which selects every result
+// there, is described.
+describe('below 640px (#504)', () => {
   const FILTERS: ListReportFilter<Item>[] = [
     { id: 'all', label: 'All' },
     { id: 'even', label: 'Even', predicate: (r) => Number(r.id.slice(1)) % 2 === 0 },
@@ -199,19 +199,14 @@ describe('without consumer bulkActions (#504)', () => {
     </Button>
   );
 
-  it('the bar takes the one-line variant and the slot of the action is hidden below 640px (CSS, decided at render)', () => {
-    render(<Bare selected={ITEM_3} />);
-    expect(bar()).toHaveAttribute('data-rop-bulk-actions', 'false');
-    expect(selectAllAction().parentElement!.className.split(' ')).toContain('max-sm:hidden');
-  });
-
   it.each([
+    ['none', undefined],
     ['a function that renders an action', approve],
-    ['a function that returns null (the prop decides, as in the core)', () => null],
-  ] as const)('with consumer bulkActions (%s): the two-line variant, the action in the slot, as before', (_label, bulk) => {
+    ['a function that returns null', () => null],
+  ] as const)('consumer bulkActions, %s: the action is hidden below 640px (CSS, decided at render), and the header checkbox is described', (_label, bulk) => {
     render(<Bare bulk={bulk} selected={ITEM_3} />);
-    expect(bar()).toHaveAttribute('data-rop-bulk-actions', 'true');
-    expect(selectAllAction().parentElement!.className.split(' ')).not.toContain('max-sm:hidden');
+    expect(selectAllAction().parentElement).toHaveClass('max-sm:[&>[data-rop-select-all-results]]:hidden');
+    expect(allBox()).toHaveAccessibleDescription('All 100,000 results, including those not on screen');
   });
 
   it('the header checkbox keeps its name and is described: at 0, at a partial selection, with a filter (the number follows resultCount)', async () => {
@@ -313,26 +308,20 @@ describe('without consumer bulkActions (#504)', () => {
     act(() => screen.getByRole('button', { name: 'Approve' }).focus());
     rerender(<Bare />);
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
-    expect(bar()).toHaveAttribute('data-rop-bulk-actions', 'false');
     await waitFor(() => expect(allBox()).toHaveFocus());
-    // And back: two lines again, nothing thrown.
+    // And back, nothing thrown.
     rerender(<Bare bulk={approve} />);
-    expect(bar()).toHaveAttribute('data-rop-bulk-actions', 'true');
+    expect(bar()).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
   });
 
-  it('the internal props of the frame are not props of VirtualListReport', () => {
-    function Typed() {
-      const table = useListReport<Item>({ rows: ROWS, columns: COLUMNS, getRowId: (r) => r.id, selectable: true });
-      // @ts-expect-error internal to the core's frame, never a prop of the floorplan
-      return <VirtualListReport title="Items" table={table} bulkActionsWideOnly />;
-    }
+  it('keepBulkActionsFocus, an internal prop the frame had, is not a prop of VirtualListReport', () => {
     function TypedFocus() {
       const table = useListReport<Item>({ rows: ROWS, columns: COLUMNS, getRowId: (r) => r.id, selectable: true });
       // @ts-expect-error internal to the core's frame, never a prop of the floorplan
       return <VirtualListReport title="Items" table={table} keepBulkActionsFocus={false} />;
     }
-    expect([Typed, TypedFocus]).toHaveLength(2);
+    expect(TypedFocus).toBeTypeOf('function');
   });
 
   it('#571: bulkActionsSlotRef, the frame\'s internal ref of the slot, is not a prop of VirtualListReport either', () => {

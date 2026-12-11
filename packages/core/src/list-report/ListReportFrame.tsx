@@ -19,9 +19,8 @@ import { TruncatedText } from '../truncated-text/TruncatedText';
 import { Title, type TitleLevel } from '../typography/Title';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
-import { useResizeAndMutationEffect } from '../utils/use-resize-and-mutation-effect';
 import { ListReportFilterBar, type ListReportFilterBarInternalProps, type ListReportFilterBarProps } from './ListReportFilterBar';
-import { activeFilterCount, ListReportFiltersPanel } from './ListReportFiltersPanel';
+import { activeFilterCount, ListReportFiltersPanel, useComputedStyle } from './ListReportFiltersPanel';
 import type { ListReportTableLabels } from './ListReportTableStates';
 import type { ListReportTableStatus } from './ListReportTableShell';
 import {
@@ -33,13 +32,13 @@ import {
   countClass,
   countFlashClass,
   countHiddenClass,
+  countNoRowsClass,
   countSelectableClass,
   countWrapClass,
   filterBarClass,
   headerClass,
   rootClass,
   selectionActionsClass,
-  selectionActionsWideOnlyClass,
   selectionBarClass,
   selectionClearClass,
   selectionClearSlotClass,
@@ -247,15 +246,6 @@ export type ListReportFrameProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
  */
 export interface ListReportFrameInternalProps {
   /**
-   * The bulk actions exist from 640px only. Below 640px their slot is under `display: none`, decided by the CSS
-   * at the bar's own breakpoint (no measure, no `matchMedia`, the same markup on the server): out of the layout,
-   * of the accessibility tree and of the tab order. The bar then takes the one-line layout of a bar without
-   * `bulkActions` (`data-rop-bulk-actions="false"`). From 640px nothing changes (the bar is one line either way).
-   * `VirtualListReport` sets it when the consumer passes no `bulkActions`: its "Select all N results" is then
-   * the only action, and below 640px the header checkbox does the same (it selects every result too).
-   */
-  bulkActionsWideOnly?: boolean;
-  /**
    * The slot of the bulk actions: the element that wraps what `bulkActions` returns (null while there is none). Only
    * a ref: the rule "a focused control of the slot hidden or removed hands the focus to the header checkbox" lives
    * in `@formrail/pro` (`VirtualListReport`), which observes the slot through it, so the Free `ListReport` carries
@@ -269,14 +259,6 @@ const CommandBar = ActionBar as ComponentType<ActionBarProps & ActionBarInternal
 const FilterBar = ListReportFilterBar as <Row>(
   props: ListReportFilterBarProps<Row> & ListReportFilterBarInternalProps & { ref?: Ref<HTMLDivElement> },
 ) => ReactElement | null;
-
-/** `row` (a wide report) or `column` (a narrow one), as the CSS decided; `''` on a server and where there is no CSS. */
-function useFlexDirection() {
-  const [el, ref] = useState<HTMLElement | null>(null);
-  const [direction, setDirection] = useState('');
-  useResizeAndMutationEffect(() => el ? { target: el, update: () => setDirection(getComputedStyle(el).flexDirection) } : undefined, [el]);
-  return [ref, direction] as const;
-}
 
 function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportFrameInternalProps, ref: Ref<HTMLDivElement>) {
   const {
@@ -307,7 +289,6 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
     rowActionsInline,
     renderTable,
     className,
-    bulkActionsWideOnly = false,
     bulkActionsSlotRef,
     ...rest
   } = props;
@@ -324,22 +305,23 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
   // The count eases to a stronger tone when the numbers change (not at mount); the text itself just changes.
   const countChanged = useChangeFlash(`${table.resultCount}/${table.totalCount}`);
 
-  const [commandsRef, direction] = useFlexDirection();
-  const wide = direction === 'row';
+  const [commands, setCommands] = useState<HTMLElement | null>(null);
+  const stacked = useComputedStyle(commands, 'flexDirection') === 'column';
   const showBar = showSearch || table.filters.length > 0;
   const narrowed = table.searchQuery.trim() !== '' || activeFilterCount(table) > 0;
   // The count is hidden (not removed) while there is nothing true to say: no rows, or an error.
   const countShown = status !== 'error' && table.totalCount > 0;
 
   // The button that was clicked leaves with the state: the focus goes to the search box (without one, to the pill or
-  // to the button of the filters, whichever is displayed), where the user goes on filtering, never to the body.
+  // to the button of the filters: the pill that is not displayed takes no focus), where the user goes on filtering, never to the body.
   const clearFilters = () => {
     table.clearFilters();
     // Only the start of the commands is searched (an `actions` slot may hold its own inputs).
     const start = startRef.current;
-    const search = start?.querySelector<HTMLElement>('input[type="search"]');
-    if (search) search.focus();
-    else start?.querySelector<HTMLElement>(wide || !direction ? '[role="radio"]' : '[aria-haspopup="dialog"]')?.focus();
+    const find = (selector: string) => start?.querySelector<HTMLElement>(selector);
+    const target = find('input[type="search"]') ?? find('[role="radio"]');
+    target?.focus();
+    if (!target?.matches(':focus')) find('[aria-haspopup="dialog"]')?.focus();
   };
 
   // The bar goes away with the selection: a focus inside it goes to the "select all results" checkbox of the table
@@ -375,7 +357,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
         showSearch={showSearch}
         panel={
           table.filters.length > 0 ? (
-            <ListReportFiltersPanel table={table} label={filtersLabel ?? 'Filters'} closeLabel={close} wide={wide} />
+            <ListReportFiltersPanel table={table} label={filtersLabel ?? 'Filters'} closeLabel={close} />
           ) : undefined
         }
         className={filterBarClass}
@@ -387,7 +369,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
         <CommandBar
           aria-label={actionsLabel}
           actions={actionItems}
-          together={direction === 'column'}
+          together={stacked}
           labels={{ more: actionsLabel, close }}
           moreIcon={actionsIcon}
           className={actionBarClass}
@@ -410,7 +392,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
           </Title>
         </div>
         {hasContent(start) || end ? (
-          <div ref={commandsRef} className={commandsClass}>
+          <div ref={setCommands} className={commandsClass}>
             {hasContent(start) ? (
               <div ref={startRef} className={startClass}>
                 {start}
@@ -427,7 +409,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
           aria-labelledby={`${baseId}-selection ${nameId}`}
           aria-controls={tableId}
           data-rop-selection-bar=""
-          data-rop-bulk-actions={(bulkActions && !bulkActionsWideOnly) || bulkItems?.length ? 'true' : 'false'}
+          data-rop-bulk-actions={bulkActions || bulkItems?.length ? 'true' : 'false'}
           className={selectionBarClass}
         >
           <span id={`${baseId}-selection`} hidden>
@@ -444,10 +426,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
             {(labels?.selectionCount ?? defaultSelectionCount(fmt))(selection.selectedResultCount, selection.hiddenSelectedCount)}
           </TruncatedText>
           {bulkActions ? (
-            <div
-              ref={bulkActionsSlotRef}
-              className={cn(selectionActionsClass, bulkActionsWideOnly && selectionActionsWideOnlyClass)}
-            >
+            <div ref={bulkActionsSlotRef} className={selectionActionsClass}>
               {bulkActions(selection)}
             </div>
           ) : null}
@@ -482,7 +461,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
         <div
           data-rop-count=""
           data-changed={countChanged ? '' : undefined}
-          className={cn(countClass, selection.enabled && countSelectableClass, labels?.count && countWrapClass, countChanged && countFlashClass, !countShown && countHiddenClass)}
+          className={cn(countClass, selection.enabled && countSelectableClass, table.resultCount === 0 && countNoRowsClass, labels?.count && countWrapClass, countChanged && countFlashClass, !countShown && countHiddenClass)}
         >
           {count(table.resultCount, table.totalCount)}
         </div>

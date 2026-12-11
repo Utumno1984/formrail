@@ -1,7 +1,7 @@
 import { createRef } from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { selectionActionsClass, selectionActionsWideOnlyClass } from './list-report-styles';
+import { selectionActionsClass } from './list-report-styles';
 import { ListReport } from './ListReport';
 import { ListReportFrame, type ListReportFrameInternalProps } from './ListReportFrame';
 import { ListReportTable } from './ListReportTable';
@@ -64,7 +64,6 @@ function Host({
 }
 
 const approve = () => <button type="button">Approve</button>;
-const bar = (): HTMLElement => screen.getByRole('group', { name: /Selection/ });
 const slotOf = (button: HTMLElement): HTMLElement => button.parentElement!;
 const allBox = (): HTMLElement => screen.getByRole('checkbox', { name: 'Select all results' });
 
@@ -77,41 +76,9 @@ function setLaidOut(laidOut: (el: Element) => boolean) {
 }
 const observerOf = (el: Element) => observers.find((o) => o.targets.includes(el));
 
-describe('bulkActionsWideOnly: the bar of a frame whose only action is the Pro one', () => {
-  it('the bar takes the one-line variant of a bar without bulkActions, and the slot is hidden below 640px (CSS)', () => {
-    render(<Host bulkActions={approve} bulkActionsWideOnly />);
-    expect(bar().getAttribute('data-rop-bulk-actions')).toBe('false');
-    const slot = slotOf(screen.getByRole('button', { name: 'Approve' }));
-    expect(slot.className.split(' ')).toEqual(expect.arrayContaining([...selectionActionsClass.split(' '), 'max-sm:hidden']));
-    expect(selectionActionsWideOnlyClass).toBe('max-sm:hidden');
-  });
-
-  it('false or absent: the variant follows the presence of bulkActions as before, the slot has its classes only', () => {
-    for (const wideOnly of [false, undefined]) {
-      const { unmount } = render(<Host bulkActions={approve} bulkActionsWideOnly={wideOnly} />);
-      expect(bar().getAttribute('data-rop-bulk-actions')).toBe('true');
-      expect(slotOf(screen.getByRole('button', { name: 'Approve' })).className).toBe(selectionActionsClass);
-      unmount();
-    }
-  });
-
-  it('switching it on and off after mount flips the variant without remounting the bar or the slot', () => {
-    const { rerender } = render(<Host bulkActions={approve} />);
-    const node = bar();
-    const slot = slotOf(screen.getByRole('button', { name: 'Approve' }));
-    rerender(<Host bulkActions={approve} bulkActionsWideOnly />);
-    expect(bar()).toBe(node);
-    expect(slotOf(screen.getByRole('button', { name: 'Approve' }))).toBe(slot);
-    expect(node.getAttribute('data-rop-bulk-actions')).toBe('false');
-    rerender(<Host bulkActions={approve} />);
-    expect(node.getAttribute('data-rop-bulk-actions')).toBe('true');
-    expect(slot.className).toBe(selectionActionsClass);
-  });
-
-  it('never reaches the DOM: no attribute named after either internal prop, anywhere', () => {
-    // #571: `keepBulkActionsFocus` is gone (its rule lives in the Pro); the frame's second internal prop is now
-    // `bulkActionsSlotRef`. Both names stay in the patterns.
-    const { container } = render(<Host bulkActions={approve} bulkActionsWideOnly bulkActionsSlotRef={createRef()} />);
+describe('the slot of the bulk actions', () => {
+  it('never in the DOM: no attribute named after an internal prop, present or past, anywhere', () => {
+    const { container } = render(<Host bulkActions={approve} bulkActionsSlotRef={createRef()} />);
     const names = Array.from(container.querySelectorAll('*')).flatMap((el) => el.getAttributeNames());
     expect(names.filter((n) => /wideonly|keepbulk|slotref/i.test(n))).toEqual([]);
     expect(container.innerHTML).not.toMatch(/bulkActionsWideOnly|keepBulkActionsFocus|bulkActionsSlotRef/i);

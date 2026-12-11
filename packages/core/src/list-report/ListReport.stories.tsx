@@ -1124,11 +1124,11 @@ function SelectionReport({
             withBulkActions
               ? (selection) => (
             <>
-              <Button size="sm" variant="primary" disabled={selection.selectedResultCount === 0} onClick={() => onApprove(numbers())}>
-                Approve
-              </Button>
               <Button size="sm" disabled={selection.selectedResultCount === 0} onClick={() => onExport(numbers())}>
                 Export
+              </Button>
+              <Button size="sm" variant="primary" disabled={selection.selectedResultCount === 0} onClick={() => onApprove(numbers())}>
+                Approve
               </Button>
             </>
               )
@@ -1177,6 +1177,7 @@ interface CommandsArgs {
   breadcrumbs: boolean;
   search: boolean;
   filters: boolean;
+  toolbarStart: boolean;
   actions: 'data' | 'free' | 'none';
   bulk: 'data' | 'free' | 'none';
   status: ShowcaseArgs['status'];
@@ -1207,7 +1208,7 @@ const PATH = (
   </Breadcrumb>
 );
 
-function CommandsReport({ breadcrumbs, search, filters, actions, bulk, status, containerWidth, flow, rowCount, onAction, onBulkAction }: CommandsArgs) {
+function CommandsReport({ breadcrumbs, search, filters, toolbarStart, actions, bulk, status, containerWidth, flow, rowCount, onAction, onBulkAction }: CommandsArgs) {
   const rows = useMemo(() => COMMANDS_ROWS.slice(0, rowCount), [rowCount]);
   const table = useListReport<DemoRecord>({
     rows: status === 'loading' ? [] : rows,
@@ -1228,6 +1229,7 @@ function CommandsReport({ breadcrumbs, search, filters, actions, bulk, status, c
           table={table}
           status={status}
           showSearch={search}
+          toolbarStart={toolbarStart ? <Button>View: due this month</Button> : undefined}
           actions={actions === 'free' ? [<Button key="export">Export</Button>, <Button key="new" variant="primary">New record</Button>] : undefined}
           actionItems={
             actions === 'data'
@@ -1292,8 +1294,8 @@ function CommandsReport({ breadcrumbs, search, filters, actions, bulk, status, c
  * Everything at once: a path (`breadcrumbs`), the row of commands (the search, then the pills, and the actions at the
  * end) right above the table, the selection below it. The actions are data (`actionItems`, `bulkActionItems`): the ones
  * that do not fit go into "Actions", above the table, and "More", below it. With less than 768px for the report
- * (Control `containerWidth`) there are three rows: the path, the search with the "Filters" button (its panel comes from
- * the bottom), the actions.
+ * (Control `containerWidth`) the pills are in a panel, opened from the bottom by the "Filters" button; with less than
+ * 640px there are three rows: the path, the search with that button, the actions.
  *
  * The play function narrows the list ("n of 200" comes below the table), selects a record (the bar takes its place, the
  * row of commands does not move), approves it, then clears the selection (the focus goes to "Select all results").
@@ -1304,6 +1306,7 @@ export const Commands: StoryObj<CommandsArgs> = {
     breadcrumbs: { control: 'boolean', description: 'A path in the place of the title.' },
     search: { control: 'boolean', description: '`showSearch`.' },
     filters: { control: 'boolean', description: 'Three pills (`filters` of `useListReport`).' },
+    toolbarStart: { control: 'boolean', description: 'A button of your own in the place of the search and of the pills.' },
     actions: { control: 'radio', options: ['data', 'free', 'none'], description: 'Five actions as data (`actionItems`), two free buttons (`actions`), or none.' },
     bulk: { control: 'radio', options: ['data', 'free', 'none'], description: 'The actions on the selection: four as data (`bulkActionItems`), two free buttons (`bulkActions`), or none.' },
     containerWidth: { control: { type: 'range', min: 320, max: 1280, step: 10 }, description: 'Width of the demo container (px).' },
@@ -1318,6 +1321,7 @@ export const Commands: StoryObj<CommandsArgs> = {
     breadcrumbs: true,
     search: true,
     filters: true,
+    toolbarStart: false,
     actions: 'data',
     bulk: 'data',
     status: 'ready',
@@ -1330,7 +1334,7 @@ export const Commands: StoryObj<CommandsArgs> = {
   render: (args) => <CommandsReport {...args} />,
   play: async ({ args, canvasElement }) => {
     // Written for the default configuration.
-    if (!args.search || args.bulk !== 'data' || args.rowCount !== 200 || args.status !== 'ready') return;
+    if (!args.search || args.toolbarStart || args.bulk !== 'data' || args.rowCount !== 200 || args.status !== 'ready') return;
     const canvas = within(canvasElement);
     const found = COMMANDS_ROWS.filter((r) => r.name.includes(SEARCH_WORD));
     const count = () => canvasElement.querySelector('[data-rop-count]');

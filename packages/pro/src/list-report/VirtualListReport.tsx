@@ -58,7 +58,7 @@ function VirtualListReportImpl<Row>(props: VirtualListReportProps<Row>, ref: Ref
   const fmt = (n: number) => getNumberFormat(table.locale).format(n);
   const selectAllLabel = labels?.selectAllResultsAction ?? defaultSelectAllAction(fmt);
   // The header checkbox selects every result, mounted or not: a description says so (and how many), since the
-  // "Select all N results" action that says it on a wide screen is not there below 640px without consumer actions.
+  // "Select all N results" action that says it on a wide screen is not there below 640px.
   const descriptionId = `${useId()}-select-all-description`;
   const description =
     table.selection.enabled && table.resultCount > 0
@@ -78,6 +78,7 @@ function VirtualListReportImpl<Row>(props: VirtualListReportProps<Row>, ref: Ref
           size="sm"
           variant="ghost"
           onClick={selectAll}
+          // Also what hides it below 640px (the core's CSS of the slot).
           data-rop-select-all-results=""
           // Hidden, not removed: it keeps its box (nothing in the bar moves) and leaves the tab order.
           style={partial ? undefined : { visibility: 'hidden' }}
@@ -96,10 +97,6 @@ function VirtualListReportImpl<Row>(props: VirtualListReportProps<Row>, ref: Ref
       labels={labels}
       scrollerRef={mergedScrollerRef}
       bulkActions={table.selection.enabled ? renderBulkActions : bulkActions}
-      // Without consumer actions (the prop, not what it returns, as in the core), "Select all N results" is the only
-      // one: below 640px the bar drops it (CSS) and keeps the one line of a bar without actions; the header
-      // checkbox selects every result there. The focus of an action hidden or removed goes to that checkbox.
-      bulkActionsWideOnly={table.selection.enabled && !bulkActions}
       bulkActionsSlotRef={setActionsSlot}
       renderTable={(tableProps) => (
         <>
@@ -130,12 +127,10 @@ function VirtualListReportImpl<Row>(props: VirtualListReportProps<Row>, ref: Ref
  *   (`labels.selectAllResultsAction`), visible only while some but not all of the results are selected:
  *   it selects every current result (the core's `toggleAllResults`, on the data — no row is mounted for
  *   it), then the focus goes to the header checkbox. The consumer's `bulkActions` follow it.
- * - Below 640px without the consumer's `bulkActions` (the prop: one that returns `null` counts as given) the
- *   action is not there (CSS at the bar's breakpoint: out of the layout, of the accessibility tree and of the
- *   tab order) and the bar is one line, count and "Clear selection", as in `ListReport`. The header checkbox
- *   selects every result there too, unmounted rows included; its description says so ("All 10,000 results,
- *   including those not on screen", `labels.selectAllResultsDescription`). With the consumer's `bulkActions`, or
- *   from 640px, the bar is as above. When the action (or a consumer action) has the focus and goes away (a
+ * - Below 640px the action is never there (CSS: out of the layout, of the accessibility tree and of the tab order):
+ *   the bar is the one of `ListReport`, on one line. The header checkbox selects every result there too, unmounted
+ *   rows included; its description says so ("All 10,000 results, including those not on screen",
+ *   `labels.selectAllResultsDescription`). When the action (or a consumer action) has the focus and goes away (a
  *   viewport resized or a tablet rotated across 640px, `bulkActions` dropped), the focus goes to the header checkbox.
  * - `scrollerRef` is the table's scroll container, as in `ListReport` (`useListReportScrollRestoration`).
  *

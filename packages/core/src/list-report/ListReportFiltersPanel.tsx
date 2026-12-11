@@ -3,6 +3,7 @@ import { Button } from '../button/Button';
 import { funnelIcon } from '../internal/icons';
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '../sheet/Sheet';
 import { FilterPills } from './ListReportFilterBar';
+import { useResizeAndMutationEffect } from '../utils/use-resize-and-mutation-effect';
 import { filtersButtonClass, panelBodyClass, panelClass, panelHeaderClass } from './list-report-filter-bar-styles';
 import { getNumberFormat } from './number-format';
 import type { UseListReportReturn } from './types';
@@ -11,8 +12,13 @@ export interface ListReportFiltersPanelProps<Row> {
   table: UseListReportReturn<Row>;
   label: string;
   closeLabel: string;
-  /** The report is wide: the pills are in the bar. */
-  wide: boolean;
+}
+
+/** @internal A property of an element as the CSS of this width has it; `''` on a server. */
+export function useComputedStyle(el: Element | null, property: 'display' | 'flexDirection'): string {
+  const [value, setValue] = useState('');
+  useResizeAndMutationEffect(() => (el ? { target: el, update: () => setValue(getComputedStyle(el)[property]) } : undefined), [el, property]);
+  return value;
 }
 
 /** @internal How many pills narrow the list: the chosen one, when it has a predicate ("All" has none). */
@@ -21,12 +27,13 @@ export function activeFilterCount<Row>({ filters, filter }: UseListReportReturn<
 }
 
 /**
- * @internal The button "Filters (n)" of a narrow List Report and the panel it opens, with the same pills as the bar of a
- * wide one. A report that becomes wide closes it, and the focus goes to the checked pill of the bar.
+ * @internal The button "Filters (n)" of a List Report too narrow for the pills and the panel it opens, with the same pills
+ * as the bar of a wide one, where the button is not displayed. A report that becomes wide closes it, and the focus goes to the checked pill of the bar.
  */
-export function ListReportFiltersPanel<Row>({ table, label, closeLabel, wide }: ListReportFiltersPanelProps<Row>) {
+export function ListReportFiltersPanel<Row>({ table, label, closeLabel }: ListReportFiltersPanelProps<Row>) {
   const [open, setOpen] = useState(false);
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
+  const wide = useComputedStyle(trigger, 'display') === 'none';
   useEffect(() => {
     if (wide) setOpen(false);
   }, [wide]);

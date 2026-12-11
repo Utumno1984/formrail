@@ -50,7 +50,7 @@ test.describe('core + pro stylesheets (README order)', () => {
   test('at 1024px the List Report commands are a row', async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 600 });
     await gotoStory(page, 'floorplans-list-report--flow-layout');
-    const commands = page.locator('[class~="@min-[48rem]/list-report:flex-row"]').first();
+    const commands = page.locator('[class~="@min-[40rem]/list-report:flex-row"]').first();
     await expect(commands).toHaveCSS('flex-direction', 'row');
   });
 

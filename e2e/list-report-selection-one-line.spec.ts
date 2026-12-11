@@ -162,14 +162,14 @@ for (const vp of [
       await expectNoHorizontalOverflow(bar(page));
     });
 
-    // #504 (decision 1b of the maintainer): below 640px the Pro has "Select all N results" only with the consumer's
-    // bulkActions. The story `Default` passes them (Approve, Export).
-    test('Pro VirtualListReport with consumer bulkActions: "Select all N results" is there, nothing over anything else', async ({ page }) => {
+    // Below 640px the Pro never has "Select all N results". The story `Default` passes bulkActions (Approve, Export).
+    test('Pro VirtualListReport with consumer bulkActions: one line, no "Select all N results", nothing over anything else', async ({ page }) => {
       await gotoStory(page, PRO);
       await rowBoxes(page).first().click();
       const c = await box(count(page));
-      const a = await box(page.getByRole('button', { name: /^Select all .* results$/ }));
-      expect(a.x).toBeGreaterThanOrEqual(c.x + c.width - 0.5);
+      await expect(page.getByRole('button', { name: /^Select all .* results$/ })).toHaveCount(0);
+      expect((await box(page.getByRole('button', { name: 'Approve' }))).x).toBeGreaterThanOrEqual(c.x + c.width - 0.5);
+      await oneRow(page);
       await expectApart(page);
       await expectNoHorizontalOverflow(proBar(page));
     });

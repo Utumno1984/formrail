@@ -29,10 +29,10 @@ const pill = () => screen.getByText(/^\d+ of \d+$/);
 const flashing = () => pill().hasAttribute('data-changed');
 
 describe('<ListReport> count pill', () => {
-  it('is small muted text with no box, and a token-driven transition', () => {
+  it('is small muted text with no box (only the line that closes the table), and a token-driven transition', () => {
     render(<Host rows={ROWS} />);
     expect(pill()).toHaveClass('text-rop-caption', 'text-rop-text-muted');
-    expect(pill().className).not.toMatch(/(^|\s)(bg-|border|rounded|p[xy]?-)/);
+    expect(pill().className).not.toMatch(/(^|\s)(bg-|border(?!-t |-rop-border )|rounded|p[xy]?-)/);
     // duration and easing come from the motion tokens, never from literals; reduced motion switches it off
     expect(countClass).toContain('duration-[var(--motion-rop-feedback-duration)]');
     expect(countClass).toContain('ease-[var(--motion-rop-feedback-easing)]');

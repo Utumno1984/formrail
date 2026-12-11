@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ActionBarAction } from '../action-bar/ActionBar';
 import { Breadcrumb, BreadcrumbItem, BreadcrumbPage } from '../breadcrumb/Breadcrumb';
 import { ListReport, type ListReportProps } from './ListReport';
@@ -130,19 +130,30 @@ describe('the panel of the filters', () => {
     expect(button(/Filters/)).toBeNull();
   });
 
-  // The CSS of a narrow report, which jsdom does not have: the row of commands is a column.
-  let css: HTMLStyleElement;
-  beforeEach(() => {
-    css = document.createElement('style');
-    css.textContent = '[class*="list-report:flex-row"] { flex-direction: column }';
-    document.head.append(css);
-  });
-  afterEach(() => css.remove());
+  /** The CSS of a report of one width or of the other, which jsdom does not have. */
+  const css = (text: string) => {
+    const style = document.createElement('style');
+    style.textContent = text;
+    document.head.append(style);
+    onTestFinished(() => style.remove());
+  };
+  const WIDE = '[aria-haspopup="dialog"] { display: none }';
+  const NARROW = '[role="search"] > [role="radiogroup"] { display: none }';
+  const ROW = '[class*="list-report:flex-row"] { flex-direction: row }';
+  const COLUMN = '[class*="list-report:flex-row"] { flex-direction: column }';
 
   it('the button does nothing in a wide report, where it is not displayed', () => {
-    css.remove();
+    css(WIDE);
+    const { container } = render(<Host />);
+    expect(container.querySelector('[aria-haspopup="dialog"]')).toBeDisabled();
+  });
+
+  it.each([ROW, COLUMN])('a narrow report, its commands on one row or not: the button opens the panel (%s)', async (direction) => {
+    css(NARROW + direction);
     render(<Host />);
-    expect(button('Filters')).toBeDisabled();
+    expect(button('Filters')).toBeEnabled();
+    await userEvent.click(button('Filters')!);
+    expect(screen.getByRole('dialog', { name: 'Filters' })).toBeInTheDocument();
   });
 
   it('opens a dialog with the same pills: a choice applies at once, and the focus goes back to the button', async () => {
