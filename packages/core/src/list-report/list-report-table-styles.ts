@@ -1,4 +1,4 @@
-import { FOCUS_RING_CELL, FOCUS_RING_CELL_LINK, FOCUS_RING_INSET } from '../internal/focus-ring';
+import { FOCUS_RING_CELL, FOCUS_RING_CELL_CHOICE, FOCUS_RING_CELL_LINK, FOCUS_RING_INSET } from '../internal/focus-ring';
 // Class names of ListReportTable, kept apart from its logic. Full literals on purpose: the CSS build
 // scans the sources (comments included) for utilities, so no bare utility name appears in a comment.
 // Logical properties (`text-start`, `justify-start`) so that `dir="rtl"` mirrors the layout.
@@ -37,11 +37,12 @@ export const headerCellClass = /* @__PURE__ */ (() =>
 // `py-px` is the user-agent padding of a cell, made explicit: a row is `height + 2px + 1px` tall
 // (ROW_PITCH_EXTRA), and the state/filler cells of the loading, empty and error body are sized with it.
 export const bodyCellClass = /* @__PURE__ */ (() =>
-  'h-(--rop-list-report-row-height) overflow-hidden border-b border-rop-border px-3 py-px align-middle ' + FOCUS_RING_CELL_LINK)();
+  'h-(--rop-list-report-row-height) overflow-hidden border-b border-rop-border px-3 py-px align-middle ' + FOCUS_RING_CELL_LINK + ' ' + FOCUS_RING_CELL_CHOICE)();
 export const ROW_PITCH_EXTRA_PX = 3;
 
-// Content that is not plain text: its layout is up to the consumer, the cell only contains it.
-export const nodeWrapperClass = 'min-w-0 overflow-hidden';
+// Content that is not plain text: its layout is up to the consumer, the cell only contains it. A checkbox or a radio without
+// a label is as tall as its wrapper: the focus line around it is not clipped.
+export const nodeWrapperClass = 'min-w-0 overflow-hidden has-[label>:only-child_input:focus-visible]:overflow-visible';
 
 export const sortButtonClass = /* @__PURE__ */ (() =>
   'flex w-full min-w-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-start [font:inherit] ' +
@@ -82,9 +83,9 @@ export const skeletonBarClass = 'block h-3 w-3/4 max-w-48 rounded-rop-md bg-rop-
 // centred in it. The header cell keeps the sticky classes of the other header cells.
 export const SELECT_COLUMN_WIDTH = 'var(--rop-list-report-row-height)';
 export const selectHeaderCellClass = /* @__PURE__ */ (() =>
-  'sticky top-0 z-rop-sticky h-(--rop-list-report-row-height) border-b border-rop-border bg-rop-surface-subtle px-0 align-middle ' + FOCUS_RING_CELL)();
+  'sticky top-0 z-rop-sticky h-(--rop-list-report-row-height) border-b border-rop-border bg-rop-surface-subtle px-0 align-middle ' + FOCUS_RING_CELL_CHOICE)();
 export const selectBodyCellClass = /* @__PURE__ */ (() =>
-  'h-(--rop-list-report-row-height) border-b border-rop-border px-0 py-px align-middle ' + FOCUS_RING_CELL)();
+  'h-(--rop-list-report-row-height) border-b border-rop-border px-0 py-px align-middle ' + FOCUS_RING_CELL_CHOICE)();
 export const selectBoxClass = 'flex items-center justify-center';
 // A selectable row: a subtle hover, and the selected tone (from the primary scale) with a stronger tone on
 // hover. Pressing keeps the hover tone (no flicker while the checkbox is pressed). In forced colours the

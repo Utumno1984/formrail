@@ -119,15 +119,16 @@ Do **not** also import `styles.css`: loading both duplicates the utilities and i
 (it does not crash, but the output is redundant and the cascade order is not guaranteed).
 
 `theme.css` only declares variables in the `rop` namespace (`--color-rop-*`, `--text-rop-*`,
-`--font-rop-*`, `--radius-rop-*`, `--z-index-rop-*`, `--container-rop-*`, `--motion-rop-*`, `--animate-rop-*`, `--space-rop-*`); it never redefines Tailwind defaults. You
+`--font-rop-*`, `--radius-rop-*`, `--z-index-rop-*`, `--container-rop-*`, `--motion-rop-*`, `--animate-rop-*`, `--space-rop-*`, `--focus-rop-*`); it never redefines Tailwind defaults. You
 can use `text-rop-body`, `font-rop-mono`, `z-rop-modal`, `bg-rop-primary`... in your own markup.
 
 ### Tokens
 
 | Group | Names |
 |---|---|
-| Colors | `text`, `text-muted`, `surface`, `surface-subtle`, `border`, `primary`, `primary-contrast`, `focus` (keyboard focus ring: blue-600 by default, independent of `primary`; redeclare it to retheme the ring), `info`, `success`, `warning`, `error` |
-| Derived colors (see below) | `primary-hover`, `primary-active`, `primary-subtle`, `primary-subtle-hover`, `primary-muted`, `error-hover`, `error-active`, `surface-pressed`, `readonly-surface`, `readonly-indicator` |
+| Colors | `text`, `text-muted`, `surface`, `surface-subtle`, `border`, `primary`, `primary-contrast`, `focus`, `focus-item`, `focus-link` (the keyboard focus, see below), `info`, `success`, `warning`, `error` |
+| Derived colors (see below) | `primary-hover`, `primary-active`, `primary-subtle`, `primary-subtle-hover`, `primary-muted`, `error-hover`, `error-active`, `surface-pressed`, `focus-link-text`, `readonly-surface`, `readonly-indicator` |
+| Keyboard focus | `--color-rop-focus` (the line and the bar: blue-800 by default, independent of `primary`), `--focus-rop-width` (the line, 2px), `--focus-rop-radius` (its corners on what has none, 6px); on the item of a menu or of a list `--color-rop-focus-item` (fill), `--focus-rop-item-bar` (3px) and `--focus-rop-item-line` (0px); on a link `--color-rop-focus-link` (fill), `--color-rop-focus-link-text` and `--focus-rop-link-underline` (2px). Two sets of values ready to copy, a band or a line alone, are on the Theming page of the Storybook |
 | Type scale (size + line height) | `caption`, `body`, `label`, `title-sm`, `title-md`, `title-lg` |
 | Control text size | `--text-rop-control` (0.875rem, fine pointer from 768 px up), `--text-rop-control-touch` (1rem, below 768 px and on a coarse pointer at any width: iOS Safari zooms a focused field under 16 px), used by the `text-rop-control-responsive` utility on every text control. The line height is the fixed `--text-rop-control--line-height` (1.25rem), so the control height never changes. Redefine either token like any other: with `@theme` (mode b) or with un-layered CSS on `:root` (mode a); neither is redefined under a media query by the library, so your value wins on every screen. A laptop whose primary pointer is fine and whose touch screen is secondary (`any-pointer: coarse`) keeps 14 px, the same limit as `rop-hover` |
 | Families | `font-rop-sans`, `font-rop-mono` (system stacks, no web font; the mono stack ends with `monospace`) |
@@ -156,6 +157,7 @@ mechanism.
 | `primary-subtle` / `primary-subtle-hover` / `primary-muted` | `color-mix(in srgb, var(--color-rop-primary) 8%, white)` / `16%` / `50%` (row selection fill at rest and on hover / press; count-flash border) |
 | `error-hover` / `error-active` | `color-mix(in srgb, var(--color-rop-error) 80%, black)` / `62%` |
 | `surface-pressed` | `color-mix(in srgb, var(--color-rop-surface-subtle) 96%, black)` |
+| `focus-link-text` | `var(--color-rop-focus)` |
 | `readonly-surface` | `var(--color-rop-surface-subtle)` |
 | `readonly-indicator` | `var(--color-rop-text-muted)` |
 

@@ -155,7 +155,7 @@ describe('MultiSelect: ARIA', () => {
     const box = container.querySelector<HTMLElement>('[data-rop-multi-select]')!;
     const line = [...FOCUS_RING_INSET_WITHIN.split(' '), ...FOCUS_RING_INVALID_WITHIN.split(' ')];
     for (const part of line) expect(box, part).toHaveClass(part);
-    expect(box.className.split(' ').filter((c) => c.includes('outline-offset'))).toEqual(['has-[input:focus-visible]:-outline-offset-2']);
+    expect(box.className.split(' ').filter((c) => c.includes('outline-offset'))).toEqual(['has-[input:focus-visible]:-outline-offset-(--focus-rop-width)']);
     const text = screen.getByRole('combobox', { name: 'Cost centers' });
     expect(text).toHaveClass('outline-none');
     expect(text.className).not.toContain('focus-visible');

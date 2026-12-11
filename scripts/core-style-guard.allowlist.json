@@ -3,7 +3,35 @@
     "file": "packages/core/src/internal/focus-ring.ts",
     "rule": "radius-literal",
     "value": "rounded-[2px]",
-    "context": "focus-visible:text-rop-primary-contrast! focus-visible:rounded-[2px]",
+    "context": "focus-visible:rounded-[2px] focus-visible:[outline:2px_solid_transparent]",
     "reason": "The filled focus of a link has a 2px radius (#1036): the smallest radius token is 4px, and one of 2px would be a new public name for this one use."
+  },
+  {
+    "file": "packages/core/src/styles/tokens.css",
+    "rule": "palette-scale",
+    "value": "--color-rop-blue-100",
+    "context": "--color-rop-focus-item: var(--color-rop-blue-100)",
+    "reason": "The default of a focus token, declared where the scale is: like the focus colour, it must not follow the primary."
+  },
+  {
+    "file": "packages/core/src/styles/tokens.css",
+    "rule": "palette-scale",
+    "value": "--color-rop-blue-100",
+    "context": "--color-rop-focus-link: var(--color-rop-blue-100)",
+    "reason": "The default of a focus token, declared where the scale is: like the focus colour, it must not follow the primary."
+  },
+  {
+    "file": "packages/core/src/theme/theme-manifest.generated.ts",
+    "rule": "palette-scale",
+    "value": "--color-rop-blue-100",
+    "context": "\"key\":\"color.focus-item\",\"default\":\"var(--color-rop-blue-100)\"",
+    "reason": "Generated from tokens.css, where the same default has its own entry."
+  },
+  {
+    "file": "packages/core/src/theme/theme-manifest.generated.ts",
+    "rule": "palette-scale",
+    "value": "--color-rop-blue-100",
+    "context": "\"key\":\"color.focus-link\",\"default\":\"var(--color-rop-blue-100)\"",
+    "reason": "Generated from tokens.css, where the same default has its own entry."
   }
 ]

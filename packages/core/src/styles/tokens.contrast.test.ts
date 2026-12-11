@@ -1,3 +1,4 @@
+import menuSource from '../menu/Menu.tsx?raw';
 import tokensCss from './tokens.css?raw';
 
 // Resolves a token from the real tokens.css (hex, var(), color-mix in srgb, white/black), so the
@@ -96,8 +97,22 @@ describe('contrast', () => {
     expect(luminance(token('error-active'))).toBeLessThan(luminance(token('error-hover')));
   });
 
-  it.each(['surface', 'surface-subtle'])('the focus ring (blue-600) on %s is at least 3:1 (WCAG 1.4.11)', (name) => {
-    expect(contrast(token('blue-600'), token(name))).toBeGreaterThanOrEqual(3);
+  // The line of a control on the surfaces, the bar of an item and the line under a link on their fill.
+  it.each(['surface', 'surface-subtle', 'focus-item', 'focus-link'])('the focus colour on %s is at least 3:1 (WCAG 1.4.11)', (name) => {
+    expect(contrast(token('focus'), token(name))).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each([
+    ['text', 'focus-item'],
+    ['error-hover', 'focus-item'], // a danger item
+    ['focus-link-text', 'focus-link'],
+  ])('%s on the focus fill %s is at least 4.5:1 (WCAG AA)', (text, fill) => {
+    expect(contrast(token(text), token(fill))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('an item unavailable with a reason: its text on the focus fill is at least 4.5:1 (WCAG AA)', () => {
+    const colour = /in-\[:focus-visible\]:text-\[(color-mix\([^\]]*\))\]/.exec(menuSource)![1]!.replaceAll('_', ' ').replace(/,(?! )/g, ', ');
+    expect(contrast(resolve(colour), token('focus-item'))).toBeGreaterThanOrEqual(4.5);
   });
 
   // StatusBadge: the dark text token on each tone's background. The tinted tones are the tone token
@@ -214,12 +229,12 @@ describe('contrast', () => {
   // The focus ring token is its own colour (blue-600 by default), not an alias of the primary: a light primary
   // must not drag the ring down to a faint line (#863, WCAG 1.4.11).
   it('the focus ring token is independent of the primary', () => {
-    expect(declarations.get('--color-rop-focus')).toBe('var(--color-rop-blue-600)');
+    expect(declarations.get('--color-rop-focus')).toBe('var(--color-rop-blue-800)');
     expect(declarations.get('--color-rop-focus')).not.toMatch(/--color-rop-primary(?![\w-])/);
-    expect(token('focus')).toEqual(token('blue-600'));
+    expect(token('focus')).toEqual(token('blue-800'));
     expect(tokensCss).toMatch(/@theme static\s*\{[\s\S]*--color-rop-focus:/);
     withPrimary('#ffd84d', () => {
-      expect(token('focus')).toEqual([10, 110, 209]);
+      expect(token('focus')).toEqual(token('blue-800'));
     });
   });
 });
@@ -285,7 +300,7 @@ describe('focus ring contrast with a redeclared --color-rop-primary (#863)', () 
     withPrimary(hex, () => {
       // The tints really follow the primary (otherwise this would only re-test the default blue).
       if (bg.startsWith('primary-')) expect(token(bg)).toEqual(resolve(hex).map((c) => c * (bg === 'primary-subtle' ? 0.08 : 0.16) + 255 * (bg === 'primary-subtle' ? 0.92 : 0.84)));
-      expect(token('focus')).toEqual([10, 110, 209]);
+      expect(token('focus')).toEqual(token('blue-800'));
       expect(contrast(token('focus'), token(bg))).toBeGreaterThanOrEqual(3);
     });
   });

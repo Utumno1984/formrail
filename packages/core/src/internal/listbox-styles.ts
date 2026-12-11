@@ -8,7 +8,7 @@ import { FOCUS_RING_ITEM } from './focus-ring';
 /** The positioned panel, never taller or wider than the room the viewport leaves. */
 export const LISTBOX_CONTENT =
   'min-w-(--radix-select-trigger-width) max-w-(--radix-select-content-available-width) max-h-(--radix-select-content-available-height) ' +
-  'overflow-hidden rounded-rop-md border border-rop-border bg-rop-surface font-rop-sans text-rop-body text-rop-text ' +
+  'overflow-hidden rounded-rop-md border border-rop-border-subtle bg-rop-surface font-rop-sans text-rop-body text-rop-text ' +
   '[box-shadow:0_4px_16px_rgb(0_0_0/0.2)]';
 
 /**
@@ -18,7 +18,7 @@ export const LISTBOX_CONTENT =
  */
 export const LISTBOX_CONTENT_POPOVER =
   'min-w-(--radix-popover-trigger-width) max-w-(--radix-popover-content-available-width) max-h-(--radix-popover-content-available-height) ' +
-  'flex flex-col overflow-hidden rounded-rop-md border border-rop-border bg-rop-surface font-rop-sans text-rop-body text-rop-text ' +
+  'flex flex-col overflow-hidden rounded-rop-md border border-rop-border-subtle bg-rop-surface font-rop-sans text-rop-body text-rop-text ' +
   '[box-shadow:0_4px_16px_rgb(0_0_0/0.2)]';
 
 /** The scroll container: at most 20rem tall and 24rem wide, the list scrolls here, never the page. */

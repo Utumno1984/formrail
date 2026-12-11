@@ -328,7 +328,7 @@ export interface MenuContentProps extends Omit<RadixMenuContentProps, 'asChild' 
 const CONTENT =
   'min-w-[calc(10rem-10px)] max-w-[calc(var(--radix-dropdown-menu-content-available-width)-10px)] ' +
   'max-h-[calc(var(--radix-dropdown-menu-content-available-height)-10px)] ' +
-  'overflow-y-auto overflow-x-hidden rounded-rop-md border border-rop-border bg-rop-surface p-1 font-rop-sans text-rop-body ' +
+  'overflow-y-auto overflow-x-hidden rounded-rop-md border border-rop-border-subtle bg-rop-surface p-1 font-rop-sans text-rop-body ' +
   'text-rop-text outline-none [box-shadow:0_4px_16px_rgb(0_0_0/0.2)]';
 
 /**
@@ -475,7 +475,8 @@ const ITEM = /* @__PURE__ */ (() =>
   'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 ' +
   FOCUS_RING_ITEM)();
 const ITEM_DANGER =
-  'text-rop-error before:absolute before:inset-y-1 before:start-0 before:w-0.5 before:rounded-full before:bg-rop-error';
+  // On the focus fill the red is a step darker (4.5:1).
+  'text-rop-error focus-visible:text-rop-error-hover before:absolute before:inset-y-1 before:start-0 before:w-0.5 before:rounded-full before:bg-rop-error';
 // Unavailable with a reason. The content is dimmed like a disabled item, the reason under it is not (it is text the
 // user must read: the full muted colour, AA on the item's backgrounds). Forced colours: the content in the system's
 // "disabled" colour, since the opacity alone would not set it apart there.
@@ -486,10 +487,13 @@ const ITEM_UNAVAILABLE = 'cursor-not-allowed flex-wrap max-w-[calc(20rem-1.5rem-
 // The content in the muted text colour (5.5:1), also for a danger item: the item is a stop of the arrow keys, so its
 // label must stay readable, and it stays apart from an available item (dark or red text). The reason under it uses the
 // same token, so the action's name is never lighter than its explanation (the name leads, the smaller reason follows).
+// On the focus fill both are a step darker (4.5:1).
 // The danger bar is dimmed with the state.
-const ITEM_UNAVAILABLE_CONTENT = 'flex min-w-0 items-center text-rop-text-muted forced-colors:text-[GrayText]';
+const ITEM_UNAVAILABLE_CONTENT =
+  'flex min-w-0 items-center text-rop-text-muted not-forced-colors:in-[:focus-visible]:text-[color-mix(in_srgb,var(--color-rop-text-muted)_80%,var(--color-rop-text))] forced-colors:text-[GrayText]';
 const ITEM_UNAVAILABLE_DANGER = 'before:opacity-60';
-const ITEM_REASON = 'basis-full text-start text-rop-caption text-rop-text-muted [overflow-wrap:anywhere]';
+const ITEM_REASON =
+  'basis-full text-start text-rop-caption text-rop-text-muted not-forced-colors:in-[:focus-visible]:text-[color-mix(in_srgb,var(--color-rop-text-muted)_80%,var(--color-rop-text))] [overflow-wrap:anywhere]';
 
 /**
  * The content of an item unavailable with a reason: the content, then the reason as secondary text. The reason is

@@ -5,55 +5,67 @@ import tokensCss from '../styles/tokens.css?raw';
 // Pins the declarations of each variant (#863): a geometry or colour change is a decision, not a side effect.
 const HIGHLIGHT = 'forced-colors:focus-visible:[outline-color:Highlight]';
 
+// The line (its width is a custom property), its place inside the contour, and the item of a list reached from the keyboard.
+const LINE = '[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)]';
+const INSIDE = '-outline-offset-(--focus-rop-width)';
+const ITEM = '[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]';
+const CELL_LINK = 'has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]';
+const cellLine = (gate: string) =>
+  `${gate}:after:${LINE} ${gate}:after:${INSIDE} forced-colors:${gate}:after:[outline-color:Highlight] ` +
+  `${gate}:after:absolute ${gate}:after:inset-px forced-colors:${gate}:after:inset-0.5 ${gate}:after:rounded-(--focus-rop-radius) ${gate}:after:pointer-events-none`;
+
 const expected: Record<string, string> = {
-  FOCUS_RING_INSET: `focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:-outline-offset-2 ${HIGHLIGHT}`,
-  FOCUS_RING_INSET_ERROR: `focus-visible:[outline:2px_solid_var(--color-rop-error)] focus-visible:-outline-offset-2 ${HIGHLIGHT}`,
+  FOCUS_RING_INSET: `[:where(&:focus-visible)]:rounded-(--focus-rop-radius) focus-visible:${LINE} focus-visible:${INSIDE} ${HIGHLIGHT}`,
+  FOCUS_RING_INSET_ERROR: `focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-error)] focus-visible:${INSIDE} ${HIGHLIGHT}`,
   FOCUS_RING_INVALID:
     'aria-invalid:focus-visible:[outline-color:var(--color-rop-error)] forced-colors:aria-invalid:focus-visible:[outline-color:Highlight]',
-  FOCUS_RING_FILLED: `focus-visible:[outline:2px_solid_var(--color-rop-primary-contrast)] focus-visible:-outline-offset-4 ${HIGHLIGHT}`,
-  FOCUS_RING_FILLED_XS: `focus-visible:[outline:2px_solid_var(--color-rop-primary-contrast)] focus-visible:-outline-offset-3 ${HIGHLIGHT}`,
-  FOCUS_RING_CONTENT: `focus-visible:[outline:2px_solid_currentColor] focus-visible:-outline-offset-2 ${HIGHLIGHT}`,
-  FOCUS_RING_INSET_DEEP: `focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:-outline-offset-5 ${HIGHLIGHT}`,
+  FOCUS_RING_FILLED: `focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-primary-contrast)] focus-visible:outline-offset-[calc(-2px_-_var(--focus-rop-width))] ${HIGHLIGHT}`,
+  FOCUS_RING_FILLED_XS: `focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-primary-contrast)] focus-visible:outline-offset-[calc(-1px_-_var(--focus-rop-width))] ${HIGHLIGHT}`,
+  FOCUS_RING_CONTENT: `focus-visible:[outline:var(--focus-rop-width)_solid_currentColor] focus-visible:${INSIDE} ${HIGHLIGHT}`,
+  FOCUS_RING_INSET_CLEAR: 'focus-visible:outline-offset-[calc(-1px_-_var(--focus-rop-width))]',
+  FOCUS_RING_INSET_DEEP:
+    `focus-visible:after:${LINE} focus-visible:after:${INSIDE} forced-colors:focus-visible:after:[outline-color:Highlight] ` +
+    'focus-visible:relative focus-visible:after:absolute focus-visible:after:inset-[3px] focus-visible:after:rounded-(--focus-rop-radius) focus-visible:after:pointer-events-none focus-visible:[outline-style:none]',
   FOCUS_RING_ITEM:
-    '[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline:2px_solid_var(--color-rop-focus)] [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:-outline-offset-3 ' +
-    'forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-color:Highlight]',
+    `${ITEM}:[outline:var(--focus-rop-item-line)_solid_var(--color-rop-focus)] ${ITEM}:outline-offset-[calc(-1px_-_var(--focus-rop-item-line))] ` +
+    `${ITEM}:bg-rop-focus-item ${ITEM}:rounded-rop-sm ${ITEM}:after:absolute ${ITEM}:after:start-0 ${ITEM}:after:inset-y-[3px] ` +
+    `${ITEM}:after:w-(--focus-rop-item-bar) ${ITEM}:after:rounded-e-full ${ITEM}:after:bg-rop-focus ` +
+    `forced-colors:${ITEM}:[outline-width:2px] forced-colors:${ITEM}:-outline-offset-3 forced-colors:${ITEM}:[outline-color:Highlight]`,
   FOCUS_RING_SELECTED:
-    'aria-checked:focus-visible:[outline-color:var(--color-rop-primary-contrast)] aria-checked:focus-visible:-outline-offset-4 forced-colors:aria-checked:focus-visible:[outline-color:Highlight]',
+    'aria-checked:focus-visible:[outline-color:var(--color-rop-primary-contrast)] aria-checked:focus-visible:outline-offset-[calc(-2px_-_var(--focus-rop-width))] forced-colors:aria-checked:focus-visible:[outline-color:Highlight]',
   FOCUS_FILL_LINK:
-    `focus-visible:bg-rop-focus! focus-visible:text-rop-primary-contrast! focus-visible:rounded-[2px] focus-visible:[outline:2px_solid_transparent] focus-visible:outline-offset-0 ${HIGHLIGHT} ` +
-    'supports-[box-decoration-break:clone]:[box-decoration-break:clone]',
-  FOCUS_RING_OUTSET: `focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 ${HIGHLIGHT}`,
-  FOCUS_RING_INSET_WITHIN:
-    'has-[input:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[input:focus-visible]:-outline-offset-2 forced-colors:has-[input:focus-visible]:[outline-color:Highlight]',
+    'focus-visible:bg-rop-focus-link! focus-visible:text-rop-focus-link-text! focus-visible:no-underline! focus-visible:[box-shadow:inset_0_calc(var(--focus-rop-link-underline)_*_-1)_0_var(--color-rop-focus)] ' +
+    `focus-visible:rounded-[2px] focus-visible:[outline:2px_solid_transparent] focus-visible:outline-offset-0 ${HIGHLIGHT} supports-[box-decoration-break:clone]:[box-decoration-break:clone]`,
+  FOCUS_RING_OUTSET: `focus-visible:${LINE} focus-visible:outline-offset-2 ${HIGHLIGHT}`,
+  FOCUS_RING_INSET_WITHIN: `has-[input:focus-visible]:${LINE} has-[input:focus-visible]:${INSIDE} forced-colors:has-[input:focus-visible]:[outline-color:Highlight]`,
   FOCUS_RING_INVALID_WITHIN:
     'data-[invalid]:has-[input:focus-visible]:[outline-color:var(--color-rop-error)] forced-colors:data-[invalid]:has-[input:focus-visible]:[outline-color:Highlight]',
   FOCUS_RING_LABEL:
-    'has-[>:first-child_input:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[>:first-child_input:focus-visible]:-outline-offset-2 ' +
+    `has-[>:first-child_input:focus-visible]:${LINE} has-[>:first-child_input:focus-visible]:${INSIDE} ` +
     'forced-colors:has-[>:first-child_input:focus-visible]:[outline-color:Highlight]',
   FOCUS_RING_LABEL_AFTER:
-    'has-[>:first-child_input:focus-visible]:after:[outline:2px_solid_var(--color-rop-focus)] has-[>:first-child_input:focus-visible]:after:outline-offset-2 ' +
+    `has-[>:first-child_input:focus-visible]:after:${LINE} has-[>:first-child_input:focus-visible]:after:outline-offset-2 ` +
     'forced-colors:has-[>:first-child_input:focus-visible]:after:[outline-color:Highlight]',
   FOCUS_RING_LABELLED_BOX:
-    `focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 ${HIGHLIGHT} ` +
+    `focus-visible:${LINE} focus-visible:outline-offset-2 ${HIGHLIGHT} ` +
     'group-has-[:focus-visible]/row:focus-visible:[outline-style:none]',
-  FOCUS_RING_INSET_CHILD: `focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:-outline-offset-2 ${HIGHLIGHT} [&:is(:has(>:focus-visible)>*)]:focus-visible:[outline-style:none]`,
-  FOCUS_RING_CELL:
-    'has-[:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[:focus-visible]:-outline-offset-3 ' +
-    'forced-colors:has-[:focus-visible]:[outline-color:Highlight] forced-colors:has-[:focus-visible]:-outline-offset-4 [&:has(:focus-visible)_:focus-visible]:[outline-style:none]',
+  FOCUS_RING_INSET_CHILD: `focus-visible:${LINE} focus-visible:${INSIDE} ${HIGHLIGHT} [&:is(:has(>:focus-visible)>*)]:focus-visible:[outline-style:none]`,
+  FOCUS_RING_CELL: `${cellLine('has-[:focus-visible]')} [&:has(:focus-visible)_:focus-visible]:[outline-style:none]`,
   FOCUS_RING_CELL_LINK:
-    'has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:-outline-offset-3 ' +
-    'forced-colors:has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:[outline-color:Highlight] forced-colors:has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:-outline-offset-4 ' +
+    `${cellLine(CELL_LINK)} ${CELL_LINK}:relative ` +
     '[&:has(>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible)>div>:focus-visible]:[outline-style:none]',
+  FOCUS_RING_CELL_CHOICE:
+    '[&_label>:only-child_input:not([role=switch]):focus-visible]:[outline-offset:calc((min(28px,var(--rop-list-report-row-height)_-_4px)_-_14px)_/_2_-_var(--focus-rop-width))]',
   FOCUS_RING_INSET_OVER_CHILD:
-    'has-[>[data-rop-focus-child]:focus-visible]:after:[outline:2px_solid_var(--color-rop-focus)] has-[>[data-rop-focus-child]:focus-visible]:after:-outline-offset-2 ' +
+    `has-[>[data-rop-focus-child]:focus-visible]:after:${LINE} has-[>[data-rop-focus-child]:focus-visible]:after:${INSIDE} has-[>[data-rop-focus-child]:focus-visible]:after:rounded-(--focus-rop-radius) ` +
     'forced-colors:has-[>[data-rop-focus-child]:focus-visible]:after:[outline-color:Highlight]',
 };
 
 // The focus states a ring is gated on: the control itself, a box over its input, a label over the box of its
 // choice control, on the label or its ::after (and that box under such a label), a box over its marked direct child (and
-// that child under its box), a table cell over its only control (and that control in such a cell), the highlighted item
-// of a list reached from the keyboard.
-const GATE = String.raw`(?:has-\[:focus-visible\]|has-\[>div>:is\(a,span\):only-child:not\(\[data-rop-focus-fill\]\):focus-visible\]|\[&:is\(:has\(>:focus-visible\)>\*\)\]:focus-visible|\[&:has\(\S*:focus-visible\)\S*:focus-visible\]|has-\[input:focus-visible\]|has-\[>:first-child_input:focus-visible\](?::after)?|group-has-\[:focus-visible\]/row|focus-visible|has-\[>\[data-rop-focus-child\]:focus-visible\]:after|\[&:is\(:focus-visible,\[data-rop-key-active\]\):not\(\[data-rop-pointer\]_\*\)\])`;
+// that child under its box), a table cell, on its ::after, over its only control (and that control in such a cell), the highlighted
+// item of a list reached from the keyboard, or its ::after.
+const GATE = String.raw`(?:has-\[:focus-visible\](?::after)?|has-\[>div>:is\(a,span\):only-child:not\(\[data-rop-focus-fill\]\):focus-visible\](?::after)?|\[:where\(&:focus-visible\)\]|\[&:is\(:has\(>:focus-visible\)>\*\)\]:focus-visible|\[&:has\(\S*:focus-visible\)\S*:focus-visible\]|has-\[input:focus-visible\]|has-\[>:first-child_input:focus-visible\](?::after)?|group-has-\[:focus-visible\]/row|focus-visible(?::after)?|has-\[>\[data-rop-focus-child\]:focus-visible\]:after|\[&:is\(:focus-visible,\[data-rop-key-active\]\):not\(\[data-rop-pointer\]_\*\)\](?::after)?)`;
 
 describe('focus ring constants', () => {
   it('exports exactly the documented variants', () => {
@@ -64,11 +76,11 @@ describe('focus ring constants', () => {
     expect((ring as Record<string, string>)[name]).toBe(value);
   });
 
-  // The INVALID and SELECTED constants are joined to INSET, not a ring of their own, and FOCUS_FILL_LINK is a background.
-  const rings = Object.entries(ring).filter(([name]) => !/^FOCUS_RING_(?:INVALID|SELECTED)|^FOCUS_FILL/.test(name));
+  // The INVALID, SELECTED, INSET_CLEAR and CELL_CHOICE constants are joined to another, not a ring of their own, and FOCUS_FILL_LINK is a background.
+  const rings = Object.entries(ring).filter(([name]) => !/^FOCUS_RING_(?:INVALID|SELECTED|INSET_CLEAR|CELL_CHOICE)|^FOCUS_FILL/.test(name));
 
   it.each(rings)('%s is outline only, gated on the focus state, with Highlight in forced-colors', (_name, value) => {
-    expect(value).toMatch(new RegExp(String.raw`^${GATE}:\[outline:2px_solid_(?:var\(--color-rop-[a-z-]+\)|currentColor)\]`));
+    expect(value).toMatch(new RegExp(String.raw`(?:^|\s)${GATE}:\[outline:var\(--focus-rop-(?:width|item-line)\)_solid_(?:var\(--color-rop-[a-z-]+\)|currentColor)\](?:\s|$)`));
     expect(value).not.toMatch(/(?:^|\s)(?:shadow|ring)(?:-|\s|$)|box-shadow/);
     expect(value).toContain('[outline-color:Highlight]');
     expect(value).toMatch(new RegExp(String.raw`forced-colors:${GATE}:\[outline-color:Highlight\]`));
@@ -76,12 +88,13 @@ describe('focus ring constants', () => {
     for (const part of value.split(' ')) expect(part, part).toMatch(new RegExp(String.raw`^(?:${GATE}|forced-colors):`));
   });
 
-  it('the colour of a variant is a token declared by tokens.css', () => {
+  it('the colour and the width of a variant are tokens declared by tokens.css', () => {
     for (const [key, value] of rings) {
       // The content variant has no token: its line is the colour of the content (pinned below).
       if (key === 'FOCUS_RING_CONTENT') continue;
-      const name = /var\((--color-rop-[a-z-]+)\)/.exec(value)![1]!;
-      expect(tokensCss, name).toContain(`${name}:`);
+      const names = [...value.matchAll(/var\((--(?:color|focus)-rop-[a-z-]+)\)/g)].map((m) => m[1]!);
+      expect(names.length).toBeGreaterThan(1);
+      for (const name of names) expect(tokensCss, name).toContain(`${name}:`);
     }
   });
 
@@ -93,11 +106,11 @@ describe('focus ring constants', () => {
     }
   });
 
-  it('FOCUS_RING_CONTENT draws a 2px currentColor line inside the contour', () => {
+  it('FOCUS_RING_CONTENT draws a currentColor line inside the contour', () => {
     const declarations = ring.FOCUS_RING_CONTENT.split(' ');
-    expect(declarations).toContain('focus-visible:[outline:2px_solid_currentColor]');
-    expect(declarations).toContain('focus-visible:-outline-offset-2');
-    expect(ring.FOCUS_RING_CONTENT).not.toContain('var(');
+    expect(declarations).toContain('focus-visible:[outline:var(--focus-rop-width)_solid_currentColor]');
+    expect(declarations).toContain('focus-visible:-outline-offset-(--focus-rop-width)');
+    expect(ring.FOCUS_RING_CONTENT).not.toContain('var(--color');
     expect(ring.FOCUS_RING_CONTENT).not.toMatch(/(?:^|\s)focus-visible:outline-offset/);
   });
 });
@@ -121,10 +134,35 @@ describe.each([
   });
 });
 
+// The default look (a fill and a bar on the item of a list, a fill and a line under a link) and the one of a line alone are
+// two sets of these values: their names are public.
+describe('focus look: the custom properties', () => {
+  it('tokens.css declares every one of them, with the default look', () => {
+    const value = (name: string) => new RegExp(String.raw`^  ${name}: (.+);$`, 'm').exec(tokensCss)?.[1];
+    expect(
+      Object.fromEntries(['width', 'radius', 'item-bar', 'item-line', 'link-underline'].map((name) => [name, value(`--focus-rop-${name}`)])),
+    ).toEqual({ width: '2px', radius: '6px', 'item-bar': '3px', 'item-line': '0px', 'link-underline': '2px' });
+    expect(Object.fromEntries(['focus', 'focus-item', 'focus-link', 'focus-link-text'].map((name) => [name, value(`--color-rop-${name}`)]))).toEqual({
+      focus: 'var(--color-rop-blue-800)',
+      'focus-item': 'var(--color-rop-blue-100)',
+      'focus-link': 'var(--color-rop-blue-100)',
+      'focus-link-text': 'var(--color-rop-focus)',
+    });
+  });
+
+  it('every one of them is read by a constant', () => {
+    const all = Object.values(ring).join(' ');
+    for (const name of tokensCss.match(/--(?:focus-rop|color-rop-focus)[\w-]*(?=:)/g)!) {
+      // A colour is read as a variable or through its utility.
+      expect(all.includes(`(${name})`) || all.includes(`-${name.replace('--color-', '')}`), name).toBe(true);
+    }
+  });
+});
+
 describe('focus ring and consumer classes', () => {
   it('a consumer outline colour class does not drop the forced-colors Highlight utility (tailwind-merge)', async () => {
     const { cn } = await import('../utils/cn');
-    for (const value of Object.values(ring)) {
+    for (const value of Object.values(ring).filter((v) => v.includes('outline-color'))) {
       const merged = cn(value, 'focus-visible:outline-red-500');
       expect(merged).toContain('[outline-color:Highlight]');
       expect(merged).toContain('focus-visible:outline-red-500');

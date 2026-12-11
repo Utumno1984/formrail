@@ -46,7 +46,7 @@ describe('Select', () => {
     const offsets = (el: HTMLElement) => el.className.split(' ').filter((c) => c.includes('outline-offset'));
     for (const part of [...FOCUS_RING_INSET.split(' '), ...FOCUS_RING_INVALID.split(' ')]) expect(trigger, part).toHaveClass(part);
     expect(trigger).toHaveAttribute('aria-invalid', 'true');
-    expect(offsets(trigger)).toEqual(['focus-visible:-outline-offset-2']);
+    expect(offsets(trigger)).toEqual(['focus-visible:-outline-offset-(--focus-rop-width)']);
     expect(offsets(screen.getByRole('combobox', { name: 'Custom' }))).toEqual(['focus-visible:-outline-offset-4']);
   });
 
