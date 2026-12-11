@@ -330,4 +330,11 @@ export async function expectForcedColoursLine(page: Page, row: FocusRow): Promis
   expect(style).toBe('solid');
   expect(parseFloat(width)).toBeGreaterThanOrEqual(2);
   expect(await owner.evaluate((el, pseudo) => getComputedStyle(el, pseudo).outlineColor, row.pseudo)).toBe(await systemColour(page, 'Highlight'));
+  if (row.family === 'item') {
+    // As painted (`Highlight` is translucent): the same on the four sides, with nothing over them.
+    const { x, y, width: w, height: h } = (await owner.boundingBox())!;
+    const [top, ...sides] = await pixelsAt(page, [[x + w / 2, y + 2], [x + 2, y + h / 2], [x + w - 2, y + h / 2], [x + w / 2, y + h - 2]]);
+    for (const side of sides) expect(side).toEqual(top);
+    expect(top).not.toEqual(await colourOf(owner, 'backgroundColor'));
+  }
 }

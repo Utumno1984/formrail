@@ -178,7 +178,7 @@ function ThemingDemo({ preset: initialPreset, customColor: initialColor, focusSt
           <StatusBadge tone="info" data-testid="themed-badge">Pending</StatusBadge>
           <StatusBadge tone="success">Approved</StatusBadge>
         </div>
-        <div style={{ ...row, marginTop: 12 }}>
+        <div style={{ ...row, marginTop: 12, fontSize: 'var(--text-rop-body)' }}>
           <Menu>
             <MenuTrigger asChild>
               <Button variant="secondary">More actions</Button>

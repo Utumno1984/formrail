@@ -235,6 +235,40 @@ for (const height of ['44px', '2rem', '24px']) {
   });
 }
 
+test('a checkbox alone in a cell of the consumer: nothing cuts the box around it', async ({ page }) => {
+  await gotoStory(page, 'floorplans-list-report--row-actions-inline-wide');
+  // The label of a row's checkbox, in the first cell of data of the row.
+  const cell = page.locator('tbody tr').first().locator('td').nth(1);
+  await cell.evaluate((td) => td.firstElementChild!.replaceChildren(td.closest('tr')!.querySelector('label')!));
+  await expectFocusRingInside(cell.locator('input'), { allowOutset: 5 });
+  expect((await ringOf(cell.locator('input'))).offset).toBe('5px');
+});
+
+for (const [name, story, panel, open] of [
+  ['Menu', 'overlays-menu--playground', '[role="menu"]', 'More actions'],
+  ['Select', 'forms-select--focus-state', '[role="listbox"]', null],
+  ['Combobox', 'forms-combobox--manual', '[role="listbox"]', null],
+  ['MultiSelect', 'forms-multiselect--manual', '[role="listbox"]', null],
+  ['DatePicker', 'forms-datepicker--focus-state', '[role="dialog"] *', 'Choose date'],
+] as const) {
+  test(`${name}: the border of the panel is the light one`, async ({ page }) => {
+    await gotoStory(page, story);
+    const trigger = open ? page.getByRole('button', { name: open }).first() : page.getByRole('combobox').first();
+    await trigger.focus();
+    await page.keyboard.press(name === 'DatePicker' ? 'Enter' : 'ArrowDown');
+    await expect(page.locator(panel).first()).toBeVisible();
+    const borders = await page.locator(panel).first().evaluate((el) => {
+      // The box that has a border: the panel, the box around it, or the one in the dialog of a calendar.
+      const boxes = [el, el.parentElement!, el.parentElement!.parentElement!, ...el.parentElement!.querySelectorAll('div')];
+      const box = boxes.find((b) => getComputedStyle(b).borderTopWidth !== '0px' && b.getBoundingClientRect().width > 100);
+      box?.setAttribute('data-panel', '');
+      return Boolean(box);
+    });
+    expect(borders).toBe(true);
+    expect(await colourOf(page.locator('[data-panel]'), 'borderTopColor')).toEqual(await colourOf(page, '--color-rop-border-subtle'));
+  });
+}
+
 test('error state of a table: the line is on Retry alone, not around the table (#307)', async ({ page }) => {
   await gotoStory(page, 'data-listreporttable--error-state');
   const retry = page.getByRole('button', { name: 'Retry' });

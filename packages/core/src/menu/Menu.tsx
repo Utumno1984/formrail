@@ -475,8 +475,8 @@ const ITEM = /* @__PURE__ */ (() =>
   'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 ' +
   FOCUS_RING_ITEM)();
 const ITEM_DANGER =
-  // On the focus fill the red is a step darker (4.5:1).
-  'text-rop-error focus-visible:text-rop-error-hover before:absolute before:inset-y-1 before:start-0 before:w-0.5 before:rounded-full before:bg-rop-error';
+  // On the focus fill the red is a step darker (4.5:1). Forced colours take the colour of the bar, which would hide a side of the focus line.
+  'text-rop-error focus-visible:text-rop-error-hover before:absolute before:inset-y-1 before:start-0 before:w-0.5 before:rounded-full before:bg-rop-error forced-colors:before:hidden';
 // Unavailable with a reason. The content is dimmed like a disabled item, the reason under it is not (it is text the
 // user must read: the full muted colour, AA on the item's backgrounds). Forced colours: the content in the system's
 // "disabled" colour, since the opacity alone would not set it apart there.

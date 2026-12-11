@@ -72,14 +72,14 @@ export const FOCUS_RING_INSET_DEEP =
  * has the DOM focus (Menu, Select) or the mark `data-rop-key-active` (Combobox, MultiSelect, whose focus stays on the
  * input). Never while the highlight follows the pointer: the panel then has `data-rop-pointer` (a browser matches
  * `:focus-visible` on the item under the pointer when the list was opened from the keyboard). Forced colours remove the
- * fill and the bar: the line is there whatever the theme. See internal/item-focus.ts.
+ * fill, and the bar would hide a side of the line: the line alone is there, whatever the theme. See internal/item-focus.ts.
  */
 export const FOCUS_RING_ITEM =
   '[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline:var(--focus-rop-item-line)_solid_var(--color-rop-focus)] [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:outline-offset-[calc(-1px_-_var(--focus-rop-item-line))] ' +
   '[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:bg-rop-focus-item [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:rounded-rop-sm ' +
   '[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:absolute [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:start-0 [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:inset-y-[3px] ' +
   '[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:w-(--focus-rop-item-bar) [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:rounded-e-full [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:bg-rop-focus ' +
-  'forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-width:2px] forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:-outline-offset-3 forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-color:Highlight]';
+  'forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-width:2px] forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:-outline-offset-3 forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-color:Highlight] forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:hidden';
 
 /**
  * A link and an `inline` Button: the text on a fill, with a line under it in place of its own. The line is drawn inside

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { colourOf } from './helpers/colour';
 import { expectNoA11yViolations } from './helpers/a11y';
 import { gotoStory } from './helpers/story';
 
@@ -57,7 +58,7 @@ test.describe('Primitives copy-paste examples', () => {
       probe.remove();
       return color;
     });
-    expect(focusToken).toBe('rgb(6, 68, 130)');
+    expect(await colourOf(page, '--color-rop-focus')).toEqual([6, 68, 130]);
     expect(outline.color).toBe(focusToken);
     await expect(page.getByRole('button', { name: 'Show the notice again' })).toBeDisabled();
   });
