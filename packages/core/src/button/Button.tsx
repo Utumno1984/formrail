@@ -167,7 +167,7 @@ type IconElement = ReactElement<SVGProps<SVGSVGElement>>;
  * those, so a bundle that needs just this button does not carry every variant and size.
  */
 export function ghostIconXsButtonClass(): string {
-  return `${BASE} ${GHOST} ${ICON_XS} ${FOCUS_RING_CONTENT} ${PLATE}`;
+  return `${BASE} ${GHOST} ${ICON_XS} ${FOCUS_RING_CONTENT} ${PLATE} ${DISABLED_CONTENT} ${UNAVAILABLE_CONTENT} ${FOCUS_RING_DISABLED}`;
 }
 
 /** @internal Not public API. The icon size of a `Button` of size `icon-xs` (see `ghostIconXsButtonClass`). */

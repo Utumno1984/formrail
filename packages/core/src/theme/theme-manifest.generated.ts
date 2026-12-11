@@ -9,6 +9,8 @@ export const GENERATED_TOKENS: readonly ParsedToken[] = [
   {"cssVar":"--color-rop-surface-subtle","group":"color","key":"color.surface-subtle","default":"#f5f6f7"},
   {"cssVar":"--color-rop-border","group":"color","key":"color.border","default":"#7b8fa5"},
   {"cssVar":"--color-rop-border-subtle","group":"color","key":"color.border-subtle","default":"#c4cdd6"},
+  {"cssVar":"--color-rop-disabled-content","group":"color","key":"color.disabled-content","default":"#a7b4c2"},
+  {"cssVar":"--color-rop-disabled-surface","group":"color","key":"color.disabled-surface","default":"#e9edf1"},
   {"cssVar":"--color-rop-blue-600","group":"color","key":"color.blue-600","default":"#0a6ed1"},
   {"cssVar":"--color-rop-blue-50","group":"color","key":"color.blue-50","default":"color-mix(in srgb, var(--color-rop-blue-600) 8%, white)"},
   {"cssVar":"--color-rop-blue-100","group":"color","key":"color.blue-100","default":"color-mix(in srgb, var(--color-rop-blue-600) 16%, white)"},
@@ -103,4 +105,5 @@ export const GENERATED_TOKENS: readonly ParsedToken[] = [
   {"cssVar":"--color-rop-focus-link-text","group":"color","key":"color.focus-link-text","default":"var(--color-rop-focus)","derivedFrom":"var(--color-rop-focus)"},
   {"cssVar":"--color-rop-readonly-surface","group":"color","key":"color.readonly-surface","default":"var(--color-rop-surface-subtle)","derivedFrom":"var(--color-rop-surface-subtle)"},
   {"cssVar":"--color-rop-readonly-indicator","group":"color","key":"color.readonly-indicator","default":"var(--color-rop-text-muted)","derivedFrom":"var(--color-rop-text-muted)"},
+  {"cssVar":"--color-rop-control-ink","group":"color","key":"color.control-ink","default":"color-mix(in srgb, var(--color-rop-text) 80%, var(--color-rop-surface))","derivedFrom":"color-mix(in srgb, var(--color-rop-text) 80%, var(--color-rop-surface))"},
 ];

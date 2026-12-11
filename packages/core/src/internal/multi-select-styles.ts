@@ -12,7 +12,7 @@ import { FOCUS_RING_INSET_WITHIN, FOCUS_RING_INVALID_WITHIN } from './focus-ring
  */
 // Width cap: the container's stretch size, so the border box stays inside it (see TEXT_CONTROL_BOX, #909).
 export const MULTI_SELECT_BOX = /* @__PURE__ */ (() =>
-  'flex min-w-0 max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
+  'group/multi-select flex min-w-0 max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
   'cursor-text flex-wrap items-center gap-1 rounded-rop-md border border-rop-border bg-rop-surface px-3 ' +
   'font-rop-sans text-rop-control-responsive text-rop-text ' + FOCUS_RING_INSET_WITHIN + ' ' + FOCUS_RING_INVALID_WITHIN + ' ' +
   'data-[readonly]:bg-rop-readonly-surface data-[readonly]:not-data-[disabled]:border-dashed data-[disabled]:cursor-not-allowed ' +
@@ -37,7 +37,7 @@ export const MULTI_SELECT_INPUT =
  */
 export const MULTI_SELECT_CHIP =
   'inline-flex min-w-0 max-w-full items-center gap-0.5 rounded-rop-sm border border-rop-border-subtle bg-rop-surface-subtle py-px ps-1.5 pe-0.5 ' +
-  'text-rop-caption text-rop-text in-data-[disabled]:text-rop-disabled-content forced-colors:in-data-[disabled]:text-[GrayText]';
+  'text-rop-caption text-rop-text group-data-[disabled]/multi-select:text-rop-disabled-content forced-colors:group-data-[disabled]/multi-select:text-[GrayText]';
 
 /** A chip without a remove button (disabled, forced, locked): the same box, symmetric padding. */
 export const MULTI_SELECT_CHIP_STATIC = 'pe-1.5';

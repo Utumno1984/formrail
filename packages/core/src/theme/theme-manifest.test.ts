@@ -82,7 +82,7 @@ describe('theme token manifest', () => {
   it('every entry is complete and every key is unique', () => {
     const types = ['color', 'length', 'number', 'font-family', 'font-weight', 'duration', 'easing', 'z-index', 'shadow', 'animation'];
     const derived = parseThemeTokens(tokensCss).tokens.filter((token) => token.derivedFrom !== undefined);
-    expect(derived.map((token) => token.key)).toHaveLength(11);
+    expect(derived.map((token) => token.key)).toHaveLength(12);
     for (const entry of THEME_MANIFEST) {
       expect(entry.key, entry.cssVar).toMatch(/^[a-z][a-z-]*\.[a-z0-9][a-z0-9-]*$/);
       expect(entry.key.startsWith(`${entry.group}.`), entry.cssVar).toBe(true);

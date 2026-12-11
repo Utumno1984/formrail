@@ -19,6 +19,11 @@ const expected: Record<string, string> = {
   FOCUS_RING_INSET_ERROR: `focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-error)] focus-visible:${INSIDE} ${HIGHLIGHT}`,
   FOCUS_RING_INVALID:
     'aria-invalid:focus-visible:[outline-color:var(--color-rop-error)] forced-colors:aria-invalid:focus-visible:[outline-color:Highlight]',
+  FOCUS_RING_DISABLED:
+    'aria-disabled:focus-visible:[outline-color:var(--color-rop-disabled-content)] forced-colors:aria-disabled:focus-visible:[outline-color:Highlight]',
+  FOCUS_RING_DISABLED_DEEP:
+    'data-[disabled]:focus-visible:after:[outline-color:var(--color-rop-disabled-content)] forced-colors:data-[disabled]:focus-visible:after:[outline-color:Highlight]',
+  FOCUS_ITEM_DISABLED: `aria-disabled:${ITEM}:after:bg-rop-disabled-content`,
   FOCUS_RING_FILLED: `focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-primary-contrast)] focus-visible:outline-offset-[calc(-2px_-_var(--focus-rop-width))] ${HIGHLIGHT}`,
   FOCUS_RING_FILLED_XS: `focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-primary-contrast)] focus-visible:outline-offset-[calc(-1px_-_var(--focus-rop-width))] ${HIGHLIGHT}`,
   FOCUS_RING_CONTENT: `focus-visible:[outline:var(--focus-rop-width)_solid_currentColor] focus-visible:${INSIDE} ${HIGHLIGHT}`,
@@ -74,8 +79,11 @@ describe('focus ring constants', () => {
     expect((ring as Record<string, string>)[name]).toBe(value);
   });
 
-  // The INVALID, SELECTED, INSET_CLEAR and CELL_CHOICE constants are joined to another, not a ring of their own, and FOCUS_FILL_LINK is a background.
-  const rings = Object.entries(ring).filter(([name]) => !/^FOCUS_RING_(?:INVALID|SELECTED|INSET_CLEAR|CELL_CHOICE)|^FOCUS_FILL/.test(name));
+  // The INVALID, DISABLED, SELECTED, INSET_CLEAR and CELL_CHOICE constants are joined to another, not a ring of their own,
+  // FOCUS_FILL_LINK is a background and FOCUS_ITEM_DISABLED the colour of a bar.
+  const rings = Object.entries(ring).filter(
+    ([name]) => !/^FOCUS_RING_(?:INVALID|DISABLED|SELECTED|INSET_CLEAR|CELL_CHOICE)|^FOCUS_FILL|^FOCUS_ITEM_DISABLED$/.test(name),
+  );
 
   it.each(rings)('%s is outline only, gated on the focus state, with Highlight in forced-colors', (_name, value) => {
     expect(value).toMatch(new RegExp(String.raw`(?:^|\s)${GATE}:\[outline:var\(--focus-rop-(?:width|item-line)\)_solid_(?:var\(--color-rop-[a-z-]+\)|currentColor)\](?:\s|$)`));
@@ -110,6 +118,26 @@ describe('focus ring constants', () => {
     expect(declarations).toContain('focus-visible:-outline-offset-(--focus-rop-width)');
     expect(ring.FOCUS_RING_CONTENT).not.toContain('var(--color');
     expect(ring.FOCUS_RING_CONTENT).not.toMatch(/(?:^|\s)focus-visible:outline-offset/);
+  });
+});
+
+// The disabled line (#876, design principle 6): a disabled control that stays focusable draws the line of its family in the
+// disabled grey; only the colour changes, and forced colours keep Highlight.
+describe.each([
+  ['FOCUS_RING_DISABLED', 'an aria-disabled control under :focus-visible', ring.FOCUS_RING_DISABLED, 'aria-disabled:focus-visible'],
+  ['FOCUS_RING_DISABLED_DEEP', 'the ::after of a data-disabled trigger under :focus-visible', ring.FOCUS_RING_DISABLED_DEEP, 'data-[disabled]:focus-visible:after'],
+])('%s: the disabled colour of the line', (_name, on, value, gate) => {
+  const parts = value.split(' ');
+
+  it(`only sets the colour, on ${on}, to the disabled content token`, () => {
+    expect(parts).toEqual([`${gate}:[outline-color:var(--color-rop-disabled-content)]`, `forced-colors:${gate}:[outline-color:Highlight]`]);
+    expect(tokensCss).toContain('--color-rop-disabled-content:');
+    expect(value).not.toMatch(/\[outline:|outline-offset|--color-rop-primary|--color-rop-focus/);
+  });
+
+  it('its forced-colors rule has the same selector as the disabled colour, so Highlight wins over it', () => {
+    const selector = (part: string) => part.replace(/^forced-colors:/, '').replace(/:\[outline-color:[^\]]+\]$/, '');
+    expect(selector(parts[1]!)).toBe(selector(parts[0]!));
   });
 });
 

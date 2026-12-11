@@ -73,6 +73,9 @@ export const THEME_TIERS: Readonly<Record<string, ThemeTierEntry>> = {
   'color.success': primary('color', contrast('color.surface', 4.5)),
   'color.warning': primary('color', contrast('color.surface', 4.5)),
   'color.error': primary('color', contrast('color.surface', 4.5)),
+  // The disabled look (#876): base tokens, never derived from the primary; the content stays lighter than an enabled outline.
+  'color.disabled-content': advanced('color', order('lighter-than', 'color.border')),
+  'color.disabled-surface': advanced('color'),
   'font.sans': primary('font-family'),
 
   // Derived colours (`@theme reference`): advanced overrides of a computed default.
@@ -87,6 +90,8 @@ export const THEME_TIERS: Readonly<Record<string, ThemeTierEntry>> = {
   'color.focus-link-text': advanced('color', contrast('color.focus-link', 4.5)),
   'color.readonly-surface': advanced('color'),
   'color.readonly-indicator': advanced('color'),
+  // One ink for a light bordered control (#932): border, label and icons of a secondary Button.
+  'color.control-ink': advanced('color', contrast('color.surface', 4.5), contrast('color.surface-subtle', 4.5)),
 
   'color.blue-50': fixed('color', BLUE_SCALE, { scope: 'root' }),
   'color.blue-100': fixed('color', BLUE_SCALE, { scope: 'root' }),
