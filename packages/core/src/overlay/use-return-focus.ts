@@ -26,17 +26,22 @@ const heirs = /* @__PURE__ */ new WeakMap<Element, () => HTMLElement | null | un
 
 /**
  * @internal Says where the focus goes once `el`, a part of the page that comes and goes (the selection bar of the List
- * Report), is gone with the opener of an overlay in it. A `returnFocusRef` of the overlay comes first.
+ * Report, a menu), is gone with the opener of an overlay in it. A `returnFocusRef` of the overlay comes first.
  */
 export function setFocusHeir(el: Element, heir: () => HTMLElement | null | undefined): void {
   heirs.set(el, heir);
 }
 
-// React removes a part of the page from its top: the opener is still inside it.
-function heirOf(opener: Element | null): HTMLElement | null | undefined {
-  let el = opener?.isConnected ? null : opener;
-  while (el && !heirs.has(el)) el = el.parentElement;
-  return el && heirs.get(el)!();
+// React removes a part of the page from its top: the opener is still inside it. So can be the heir, in a part that is
+// gone too (the button of a menu of the selection bar).
+function heirOf(opener: HTMLElement | null): HTMLElement | null | undefined {
+  let heir: HTMLElement | null | undefined = opener;
+  while (heir && !heir.isConnected) {
+    let el: Element | null = heir;
+    while (el && !heirs.has(el)) el = el.parentElement;
+    heir = el && heirs.get(el)!();
+  }
+  return heir;
 }
 
 function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {

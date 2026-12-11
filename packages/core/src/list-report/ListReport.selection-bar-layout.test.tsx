@@ -65,7 +65,7 @@ describe('selection bar layout variant (#499)', () => {
 
 // Every way an action of the bar can lose its bar: the focus ends where "Clear selection" puts it.
 describe('a dialog opened from the bar that clears the selection', () => {
-  function Report({ title, after = 'clear' }: { title: string; after?: 'clear' | 'cancel' }) {
+  function Report({ title, after = 'clear', overflow = 'never' }: { title: string; after?: 'clear' | 'cancel'; overflow?: 'always' | 'never' }) {
     const [confirm, dialog] = useConfirmDialog();
     const table = useListReport<Row>({
       rows: [{ id: 'a' }],
@@ -80,7 +80,7 @@ describe('a dialog opened from the bar that clears the selection', () => {
     };
     return (
       <>
-        <ListReport title={title} table={table} bulkActionItems={() => [{ id: 'go', label: `Go ${title}`, overflow: 'never', onSelect }, { id: 'x', label: 'Other', onSelect: () => {} }]} />
+        <ListReport title={title} table={table} bulkActionItems={() => [{ id: 'go', label: `Go ${title}`, overflow, onSelect }, { id: 'x', label: 'Other', onSelect: () => {} }]} />
         {dialog}
       </>
     );
@@ -104,4 +104,16 @@ describe('a dialog opened from the bar that clears the selection', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Yes' }));
     await waitFor(() => expect(button).toHaveFocus());
   });
+
+  for (const after of ['clear', 'cancel'] as const) {
+    it(`from the menu of the bar, ${after}: ${after === 'clear' ? 'the header checkbox' : 'the button of the menu'}`, async () => {
+      render(<Report title="One" after={after} overflow="always" />);
+      const more = screen.getByRole('button', { name: 'More' });
+      more.focus();
+      fireEvent.keyDown(more, { key: 'Enter' });
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Go One' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Yes' }));
+      await waitFor(() => expect(after === 'clear' ? header() : screen.getByRole('button', { name: 'More' })).toHaveFocus());
+    });
+  }
 });

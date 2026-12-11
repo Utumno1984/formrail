@@ -33,7 +33,7 @@ import { useTouchOutsideSwallow } from '../internal/outside-interaction';
 import { trackVisualViewport } from '../internal/visual-viewport';
 import { composeRefs } from '../utils/compose-refs';
 import { overlayLayer } from '../overlay/layers';
-import { useReturnFocus } from '../overlay/use-return-focus';
+import { setFocusHeir, useReturnFocus } from '../overlay/use-return-focus';
 import { cn } from '../utils/cn';
 
 type OpenedBy = 'pointer' | 'first' | 'last';
@@ -94,8 +94,6 @@ export interface MenuProps {
  * - If the trigger is unmounted while the menu is open the menu closes and the focus is left alone.
  * - Do not give the trigger an `id` (or an `asChild` child with one): the menu takes its name from
  *   the trigger through the id Radix generates for it.
- * - Opening a `Dialog` from an item: pass the trigger's ref as the dialog's `returnFocusRef`, so the
- *   focus comes back to the trigger when the dialog closes.
  * - Tab closes the menu and moves the focus to the next tabbable element after the trigger (inside
  *   the enclosing modal `Dialog`/`Sheet` when there is one, wrapping around); positive `tabindex`
  *   ordering is not honoured. With nothing tabbable beyond the trigger on a page, the focus leaves
@@ -499,7 +497,15 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
       ...rest
     } = props;
     const { contentRef, open, openedBy, panel, setPanel, triggerRef, setOpen, skipReturn } = useMenuContext('MenuContent');
-    const composed = useMemo(() => composeRefs(ref, contentRef), [ref, contentRef]);
+    const composed = useMemo(
+      () =>
+        composeRefs(ref, contentRef, (node: HTMLDivElement | null) => {
+          // A dialog opened from an item: the item is gone when it closes, and the focus goes to the trigger.
+          const trigger = triggerRef.current;
+          if (node) setFocusHeir(node, () => triggerRef.current ?? trigger);
+        }),
+      [ref, contentRef, triggerRef],
+    );
     const title = titleProp?.trim() ? titleProp : undefined;
     const titleId = useId();
     const refused = useRef(false);
