@@ -1446,12 +1446,10 @@ export const SelectionWithoutBulkActions: StoryObj<SelectionArgs> = {
     await expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(0.5);
     await expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(0.5);
     await expect(Math.abs(after.width - before.width)).toBeLessThanOrEqual(0.5);
-    // Below 640px the count is never squeezed under its minimum (8ch), whatever the width or the text size;
-    // from 640px there is no minimum.
+    // The count is never squeezed under its minimum, whatever the width or the text size.
     const countEl = canvasElement.querySelector<HTMLElement>('[data-rop-selection-count]')!;
     const minWidth = parseFloat(getComputedStyle(countEl).minWidth);
-    if (window.innerWidth < 640) await expect(minWidth).toBeGreaterThan(0);
-    else await expect(minWidth).toBe(0);
+    await expect(minWidth).toBeGreaterThan(0);
     await expect(countEl.getBoundingClientRect().width).toBeGreaterThanOrEqual(minWidth - 0.5);
     await userEvent.click(clear);
     await noSelectionBar(canvas);

@@ -550,7 +550,7 @@ test.describe('Showcase/Record editing: deleting several sales orders', () => {
     const bulk = (await calls(page)).deleteMany;
     expect(bulk).toHaveLength(1);
     expect(bulk[0]).toHaveLength(3);
-    await expect(page.getByText('No items selected')).toBeVisible();
+    await expect(page.locator('[data-rop-selection-bar]')).toHaveCount(0);
   });
 
   test('deleteOutcome error: every row comes back selected, an error toast with the count, nothing deleted', async ({ page }) => {

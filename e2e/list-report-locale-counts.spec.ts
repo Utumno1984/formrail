@@ -11,23 +11,25 @@ const PRO = 'pro-floorplans-virtual-list-report--default-no-play';
 
 const fmt = (locale: string, n: number) => new Intl.NumberFormat(locale).format(n);
 const PLAN = makeRecords(TOTAL).filter((r) => r.name.includes('Plan')).length;
-const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 test.describe('Free ListReport: locale-formatted count and selection text', () => {
   for (const locale of ['en-US', 'de-DE', 'fr-FR']) {
     test(`play passes and the count follows ${locale}`, async ({ page }) => {
+      test.slow(); // 1,200 rows, rendered twice
       await expectPlayToPass(page, FREE, `locale:${locale}`);
-      const total = fmt(locale, TOTAL).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[\u00a0\u202f ]/g, '\\s');
+      expect(await count(page).textContent()).toBe(`${fmt(locale, PLAN)} of ${fmt(locale, TOTAL)}`);
+      // The exact characters of Intl (fr-FR: U+202F) are checked on the raw texts.
+      await gotoStory(page, FREE_NO_PLAY, `locale:${locale}`);
+      await page.getByRole('checkbox', { name: 'Select all results' }).click();
       const selection = page.locator('[data-rop-selection-count]');
-      await expect(selection).toHaveText(
-        new RegExp(`^${escape(fmt(locale, PLAN))} selected \\(${escape(fmt(locale, TOTAL - PLAN))} hidden by filters\\)$`.replace(/[\u00a0\u202f]/g, '\\s')),
-      );
-      // The regex accepts any space: the exact characters of Intl are checked on the raw text.
+      await expect(selection).toBeVisible();
+      expect(await selection.textContent()).toBe(`${fmt(locale, TOTAL)} selected`);
+      await page.getByRole('searchbox', { name: 'Search' }).fill('Plan');
+      await page.keyboard.press('Enter');
+      await expect(selection).toHaveText(/hidden by filters/);
       expect(await selection.textContent()).toBe(`${fmt(locale, PLAN)} selected (${fmt(locale, TOTAL - PLAN)} hidden by filters)`);
-      // The bar has the place of the count: cleared, the count is there.
+      // The bar has the place of the count.
       await expect(count(page)).toHaveCount(0);
-      await page.getByRole('button', { name: 'Clear selection' }).click();
-      await expect(count(page)).toHaveText(new RegExp(`^.+ of ${total}$`));
     });
   }
 

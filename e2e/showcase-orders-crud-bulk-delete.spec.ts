@@ -79,17 +79,23 @@ test.describe('Showcase/Record editing, orders: Crud (bulk delete), the rest of 
   test('the CRUD list is selectable with a selection bar; the Update story is not selectable', async ({ page }) => {
     await openList(page);
     await expect(allBox(page)).toBeVisible();
+    await expect(bar(page)).toHaveCount(0);
+    await selectRows(page, (await shownNumbers(page))[0]!);
     await expect(bar(page)).toBeVisible();
-    await expect(counter(page)).toHaveText('No items selected');
     await page.goto('/iframe.html?id=showcase-record-editing--sales-order-list-to-record-manual&viewMode=story');
     await expect(table(page)).toBeVisible();
     await expect(page.getByRole('checkbox')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Delete selected' })).toHaveCount(0);
   });
 
-  test('0 selected: "Delete selected" is aria-disabled and focusable (not natively disabled); click and Enter reach no store call', async ({ page }) => {
+  test('only hidden rows selected: "Delete selected" is aria-disabled and focusable (not natively disabled); click and Enter reach no store call', async ({ page }) => {
     await openList(page);
     await countBulkDeletes(page);
+    // With nothing selected there is no bar: the one selected row is hidden by a filter.
+    const statuses = Object.fromEntries((await snapshot(page)).map((o) => [o.number, o.status]));
+    await selectRows(page, (await shownNumbers(page)).find((n) => statuses[n] !== 'invoiced')!);
+    await page.getByRole('radio', { name: 'Invoiced' }).click();
+    await expect(counter(page)).toHaveText('0 selected (1 hidden by filters)');
     const button = bulkButton(page);
     await expect(button).toHaveAttribute('aria-disabled', 'true');
     // Playwright's `toBeDisabled` counts `aria-disabled`: read the native property instead.
@@ -130,7 +136,7 @@ test.describe('Showcase/Record editing, orders: Crud (bulk delete), the rest of 
 
   test('confirmed: one deleteMany with exactly those ids, then a toast; focus on "Select all results", never body', async ({ page }) => {
     await openList(page, '', SLOW);
-    await expect(title(page)).toContainText('200');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(200);
     await countBulkDeletes(page);
     const picked = [SECOND, THIRD, FOURTH];
     const ids = await Promise.all(picked.map((n) => idOf(page, n)));
@@ -138,15 +144,15 @@ test.describe('Showcase/Record editing, orders: Crud (bulk delete), the rest of 
     const dialog = await askBulk(page, 'Delete 3 sales orders?');
     await dialog.getByRole('button', { name: 'Delete 3 sales orders', exact: true }).click();
     for (const n of picked) await expect(link(page, n)).toHaveCount(0);
-    await expect(title(page)).toContainText('197');
-    await expect(counter(page)).toHaveText('No items selected');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(197);
+    await expect(bar(page)).toHaveCount(0);
     expect(await storeSize(page)).toBe(200); // the server has not answered yet
     await expect(allBox(page)).toBeFocused();
     await expect(page.getByText('3 sales orders deleted')).toBeVisible({ timeout: 10_000 });
     expect(await storeSize(page)).toBe(197);
     expect(await inStore(page, THIRD)).toBe(false);
     expect(await bulkCalls(page)).toEqual([ids]);
-    await expect(title(page)).toContainText('197');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(197);
     await expect(allBox(page)).toBeFocused();
   });
 
@@ -158,10 +164,10 @@ test.describe('Showcase/Record editing, orders: Crud (bulk delete), the rest of 
     const dialog = await askBulk(page, 'Delete 3 sales orders?');
     await dialog.getByRole('button', { name: 'Delete 3 sales orders', exact: true }).click();
     for (const n of picked) await expect(link(page, n)).toHaveCount(0);
-    await expect(title(page)).toContainText('197');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(197);
     await expect(page.getByText('Could not delete 3 sales orders')).toBeVisible({ timeout: 10_000 });
     expect(await shownNumbers(page)).toEqual(before);
-    await expect(title(page)).toContainText('200');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(200);
     await expect(counter(page)).toHaveText('3 selected');
     for (const n of picked) await expect(rowBox(page, n)).toBeChecked();
     expect(await storeSize(page)).toBe(200);
@@ -182,7 +188,7 @@ test.describe('Showcase/Record editing, orders: Crud (bulk delete), the rest of 
     await dialog.getByRole('button', { name: 'Delete 1 sales order', exact: true }).click();
     await expect(link(page, visible)).toHaveCount(0);
     await page.getByRole('button', { name: 'Clear selection' }).click();
-    await expect(counter(page)).toHaveText('No items selected');
+    await expect(bar(page)).toHaveCount(0);
     await expect(page.getByText('Could not delete 1 sales order')).toBeVisible({ timeout: 10_000 });
     await expect(link(page, visible)).toBeVisible();
     await expect(counter(page)).toHaveText('1 selected');

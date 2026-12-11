@@ -73,6 +73,8 @@ async function expectNeutralCountFlash(page: Page, rootPrimary?: string): Promis
       document.documentElement.style.setProperty('--color-rop-primary', value);
     }, rootPrimary);
   }
+  // A selection has the place of the count.
+  await page.getByRole('button', { name: 'Clear selection' }).click();
   // A frame of the flash is easy to miss: the colours are read from the moment the count is there, with no transition.
   await page.addStyleTag({ content: '[data-rop-count] { transition: none !important; }' });
   await page.getByRole('searchbox', { name: 'Search' }).fill('Plan');

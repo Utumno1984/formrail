@@ -21,7 +21,6 @@ const scroller = (page: Page): Locator => table(page).locator('..');
 const bar = (page: Page): Locator => page.getByRole('group', { name: 'Selection Records' });
 const allBox = (page: Page): Locator => page.getByRole('checkbox', { name: 'Select all results' });
 const rowBox = (page: Page, number: string): Locator => page.getByRole('checkbox', { name: `Select ${number}` });
-const pill = (page: Page, name: string): Locator => page.getByRole('radio', { name });
 const clearSelection = (page: Page): Locator => page.getByRole('button', { name: 'Clear selection' });
 
 type Box = { x: number; y: number; width: number; height: number };
