@@ -111,7 +111,7 @@ describe('contrast', () => {
   });
 
   it('an item unavailable with a reason: its text on the focus fill is at least 4.5:1 (WCAG AA)', () => {
-    const colour = /in-\[:focus-visible\]:text-\[(color-mix\([^\]]*\))\]/.exec(menuSource)![1]!.replaceAll('_', ' ').replace(/,(?! )/g, ', ');
+    const colour = /group-focus-visible\/rop-menu-item:text-\[(color-mix\([^\]]*\))\]/.exec(menuSource)![1]!.replaceAll('_', ' ').replace(/,(?! )/g, ', ');
     expect(contrast(resolve(colour), token('focus-item'))).toBeGreaterThanOrEqual(4.5);
   });
 

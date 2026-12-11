@@ -483,17 +483,17 @@ const ITEM_DANGER =
 // At most 20rem for the whole menu (the width of the reason's hint elsewhere): the item's content box is 20rem minus
 // its own padding (1.5rem) and the panel's padding and border (10px), so a long reason wraps instead of widening the
 // menu. On the item, not on the reason: the intrinsic width of a wrapping flex row is still the sum of its parts.
-const ITEM_UNAVAILABLE = 'cursor-not-allowed flex-wrap max-w-[calc(20rem-1.5rem-10px)]';
+const ITEM_UNAVAILABLE = 'group/rop-menu-item cursor-not-allowed flex-wrap max-w-[calc(20rem-1.5rem-10px)]';
 // The content in the muted text colour (5.5:1), also for a danger item: the item is a stop of the arrow keys, so its
 // label must stay readable, and it stays apart from an available item (dark or red text). The reason under it uses the
 // same token, so the action's name is never lighter than its explanation (the name leads, the smaller reason follows).
 // On the focus fill both are a step darker (4.5:1).
 // The danger bar is dimmed with the state.
 const ITEM_UNAVAILABLE_CONTENT =
-  'flex min-w-0 items-center text-rop-text-muted not-forced-colors:in-[:focus-visible]:text-[color-mix(in_srgb,var(--color-rop-text-muted)_80%,var(--color-rop-text))] forced-colors:text-[GrayText]';
+  'flex min-w-0 items-center text-rop-text-muted not-forced-colors:group-focus-visible/rop-menu-item:text-[color-mix(in_srgb,var(--color-rop-text-muted)_80%,var(--color-rop-text))] forced-colors:text-[GrayText]';
 const ITEM_UNAVAILABLE_DANGER = 'before:opacity-60';
 const ITEM_REASON =
-  'basis-full text-start text-rop-caption text-rop-text-muted not-forced-colors:in-[:focus-visible]:text-[color-mix(in_srgb,var(--color-rop-text-muted)_80%,var(--color-rop-text))] [overflow-wrap:anywhere]';
+  'basis-full text-start text-rop-caption text-rop-text-muted not-forced-colors:group-focus-visible/rop-menu-item:text-[color-mix(in_srgb,var(--color-rop-text-muted)_80%,var(--color-rop-text))] [overflow-wrap:anywhere]';
 
 /**
  * The content of an item unavailable with a reason: the content, then the reason as secondary text. The reason is

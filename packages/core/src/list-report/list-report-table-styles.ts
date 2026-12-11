@@ -17,14 +17,14 @@ export const ROW_HEIGHT_CLASS = 'h-(--rop-list-report-row-height)';
 // height (row height + 3px of cell padding and bottom line, the same as ROW_PITCH_EXTRA_PX, which a class literal cannot
 // interpolate).
 // Its focus line is drawn inside its edge, over the sticky header and the edge shades: a browser paints the line of
-// a stacking context above its children on a negative level, and the table and the shades are on -1.
+// a stacking context above its children on a negative level, and the table and the shades are there.
 export const containerClass = /* @__PURE__ */ (() =>
   '[--rop-list-report-row-height:2.75rem] relative isolate min-h-0 max-w-full scroll-pt-[calc(var(--rop-list-report-row-height)*1.5-4px)] overflow-auto font-rop-sans text-rop-body text-rop-text ' +
   FOCUS_RING_INSET)();
 
 // Separate borders (not merged ones): cell borders and sticky cells behave with them. The negative level keeps it, sticky
 // cells included, under the focus line of the scroller.
-export const tableClass = 'relative -z-1 table-fixed border-separate border-spacing-0 text-start';
+export const tableClass = 'relative -z-rop-sticky table-fixed border-separate border-spacing-0 text-start';
 
 export const captionClass = 'sr-only';
 
@@ -165,7 +165,7 @@ export const rowActionsInlineDangerClass = 'text-rop-error not-disabled:not-aria
 // same alpha over the same gradient, still following a scoped theme. Where `color-mix()` is supported
 // neither rule applies, so the rendering is unchanged.
 export const edgeLayerClass =
-  'pointer-events-none sticky start-0 bottom-0 -z-1 h-0 ' +
+  'pointer-events-none sticky start-0 bottom-0 -z-rop-sticky h-0 ' +
   '[--rop-list-report-edge-color:color-mix(in_srgb,var(--color-rop-text)_24%,transparent)] ' +
   'not-supports-[color:color-mix(in_srgb,red,blue)]:[--rop-list-report-edge-color:var(--color-rop-text)]';
 // Each shade hangs from the layer, as tall as the scrollport, or as the table when it is shorter than

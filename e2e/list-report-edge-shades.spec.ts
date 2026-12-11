@@ -419,7 +419,7 @@ test.describe('List Report: edge shades (Free)', () => {
       };
     });
     expect(z.token).not.toBe('');
-    expect([z.layer, z.table, z.header, z.afterTable]).toEqual(['-1', '-1', z.token, true]);
+    expect([z.layer, z.table, z.header, z.afterTable]).toEqual([`-${z.token}`, `-${z.token}`, z.token, true]);
   });
 
   test('stable footprint: the container and the table measure the same with and without the shades', async ({ page }) => {
