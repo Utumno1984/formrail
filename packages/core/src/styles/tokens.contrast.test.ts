@@ -226,7 +226,7 @@ describe('contrast', () => {
     expect(declarations.get('--color-rop-readonly-indicator')).toBe('var(--color-rop-text-muted)');
   });
 
-  // The focus ring token is its own colour (blue-600 by default), not an alias of the primary: a light primary
+  // The focus ring token is its own colour (blue-800 by default), not an alias of the primary: a light primary
   // must not drag the ring down to a faint line (#863, WCAG 1.4.11).
   it('the focus ring token is independent of the primary', () => {
     expect(declarations.get('--color-rop-focus')).toBe('var(--color-rop-blue-800)');

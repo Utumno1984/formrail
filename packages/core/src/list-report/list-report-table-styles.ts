@@ -12,13 +12,14 @@ export const ROW_HEIGHT_CLASS = 'h-(--rop-list-report-row-height)';
 // The one scroller: the consumer sizes it (flex parent or `maxHeight`). Focusable so that a
 // keyboard user can scroll it; `min-h-0` lets it shrink inside a flex column. An element focused behind
 // the sticky header is still inside the scrollport, so the browser would not scroll it into view; the
-// scroll padding moves the snapport edge below the header. It is the header's real height (row height
-// + 3px of cell padding and bottom line, the same as ROW_PITCH_EXTRA_PX, which a class literal cannot
-// interpolate) plus 4px of air.
+// scroll padding moves the snapport edge below the header, with room for the focus line around the element: up to half a
+// row less 7px (the cell of a one-line link, the box around a checkbox). It is the sum of that and of the header's real
+// height (row height + 3px of cell padding and bottom line, the same as ROW_PITCH_EXTRA_PX, which a class literal cannot
+// interpolate).
 // Its focus line is drawn inside its edge, over the sticky header and the edge shades: a browser paints the line of
 // a stacking context above its children on a negative level, and the table and the shades are on -1.
 export const containerClass = /* @__PURE__ */ (() =>
-  '[--rop-list-report-row-height:2.75rem] relative isolate min-h-0 max-w-full scroll-pt-[calc(var(--rop-list-report-row-height)+7px)] overflow-auto font-rop-sans text-rop-body text-rop-text ' +
+  '[--rop-list-report-row-height:2.75rem] relative isolate min-h-0 max-w-full scroll-pt-[calc(var(--rop-list-report-row-height)*1.5-4px)] overflow-auto font-rop-sans text-rop-body text-rop-text ' +
   FOCUS_RING_INSET)();
 
 // Separate borders (not merged ones): cell borders and sticky cells behave with them. The negative level keeps it, sticky
