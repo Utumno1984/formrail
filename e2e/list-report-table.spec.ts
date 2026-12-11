@@ -97,11 +97,12 @@ test.describe('sorting', () => {
   });
 });
 
-/** Styles of the box that takes `className` and `style`, the scroll container, and of what it is in. */
+/** Styles of the box that takes `className` and `style` (it declares the row height), and of what it is in. */
 const styleBox = (page: Page, css: string, parent = '') =>
   scroller(page).evaluate((el, [own, around]) => {
-    (el as HTMLElement).style.cssText += own!;
-    el.parentElement!.style.cssText += around!;
+    const box = el.closest<HTMLElement>('[class*="[--rop-list-report-row-height:"]')!;
+    box.style.cssText += own!;
+    box.parentElement!.style.cssText += around!;
   }, [css, parent]);
 
 test.describe('geometry', () => {
@@ -188,7 +189,10 @@ test.describe('geometry', () => {
         await styleBox(page, css, parent);
         const box = await rect(scroller(page));
         expect(box.height).toBeCloseTo(240, 0);
-        await scroller(page).evaluate((el) => (el.scrollTop = el.scrollHeight));
+        // The wheel, as a user does: a script scrolls a box that hides its overflow too.
+        await page.mouse.move(box.left + 60, box.top + 120);
+        await page.mouse.wheel(0, 5000);
+        await expect.poll(() => scroller(page).evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
         const border = await scroller(page).evaluate((el) => el.clientTop);
         expect((await rect(page.getByRole('columnheader').first())).top).toBeCloseTo(box.top + border, 0);
         const last = page.locator('#storybook-root tbody tr').last();

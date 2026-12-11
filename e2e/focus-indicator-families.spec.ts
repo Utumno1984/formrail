@@ -447,7 +447,7 @@ test.describe('F3: what covers or cuts the ring', () => {
     test(`${covered ? 'fails' : 'passes'}: a child ${name}, and its pixels agree`, async ({ page }) => {
       const target = await mount(
         page,
-        `<div class="f-row"><button type="button" class="f-btn f-in" data-testid="target" style="padding: 0; width: 120px; isolation: isolate"><span class="f-inner" style="${outer}${covered ? '; isolation: isolate' : ''}"><span class="f-inner" style="${inner}">Focus me</span></span></button></div>`,
+        `<div class="f-row"><button type="button" class="f-btn f-in" data-testid="target" style="padding: 0; width: 120px; isolation: isolate"><span class="f-inner" style="${outer}${covered ? '; isolation: isolate; background: none' : ''}"><span class="f-inner" style="${inner}">Focus me</span></span></button></div>`,
         '.f-inner { display: block; width: 100%; height: 34px; line-height: 34px; text-align: center; background: #ffffff; }',
       );
       if (covered) await expect(expectFocusRingInside(target)).rejects.toThrow(/the ring is covered at .* by the owner's descendant <span> "Focus me"$/);
