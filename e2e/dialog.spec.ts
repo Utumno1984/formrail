@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { expectNoA11yViolations } from './helpers/a11y';
+import { expectNoA11yViolations, settleMotion } from './helpers/a11y';
+import { expectMarkAtMargin } from './helpers/close-mark';
 import { expectNoHorizontalOverflow, expectSingleScroller } from './helpers/geometry';
 import { expectPlayToPass, gotoStory as openStory } from './helpers/story';
 import { waitForOutsidePressArmed } from './helpers/overlay';
@@ -186,6 +187,18 @@ test.describe('layout', () => {
       expect(box!.width).toBeCloseTo(max, 0);
       // Horizontally centred.
       expect(box!.x + box!.width / 2).toBeCloseTo(640, 0);
+    });
+  }
+
+  for (const dir of ['ltr', 'rtl']) {
+    test(`${dir}: the mark of the close button ends at the margin, where the last button does`, async ({ page }) => {
+      if (dir === 'rtl') await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => document.documentElement.setAttribute('dir', 'rtl')));
+      await gotoStory(page, STORY('size-md'));
+      const dialog = dialogOf(page);
+      await settleMotion(page);
+      const close = dialog.getByRole('button', { name: 'Close: Edit supplier' });
+      await expectMarkAtMargin(close, dialog, 24);
+      expect((await close.boundingBox())!.width).toBe(24);
     });
   }
 

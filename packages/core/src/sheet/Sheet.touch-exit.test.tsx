@@ -226,7 +226,7 @@ describe('SheetContent closeButton: the sheet draws its own close button when it
     const user = userEvent.setup();
     const { unmount } = render(
       <Bare>
-        <SheetClose className="absolute top-4 end-6 pointer-coarse:top-2 pointer-coarse:end-2" data-rop-default-close="" />
+        <SheetClose className="absolute top-4 end-4 pointer-coarse:top-2 pointer-coarse:end-2" data-rop-default-close="" />
       </Bare>,
     );
     await user.click(screen.getByRole('button', { name: 'Open' }));

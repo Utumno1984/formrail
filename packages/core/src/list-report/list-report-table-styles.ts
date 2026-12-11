@@ -65,10 +65,12 @@ export const ALIGN_TEXT = {
   end: 'text-end',
 } as const;
 
+// The content of a sort button: its text, then the arrow. At the end the arrow comes before the text, which so ends where
+// the values of the column do.
 export const ALIGN_JUSTIFY = {
   start: 'justify-start',
   center: 'justify-center',
-  end: 'justify-end',
+  end: 'flex-row-reverse justify-start',
 } as const;
 
 // Stable states (loading / empty / no results / error). The body of every state is at least

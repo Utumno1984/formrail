@@ -14,6 +14,8 @@ export const filtersButtonClass =
 // The panel of the pills looks like the one of a menu (`Menu`): the same sides, the same line under the title.
 export const panelHeaderClass = 'border-rop-border-subtle ps-4';
 export const panelBodyClass = 'px-4';
+// The margin of that panel is 16px, not the 24px of a Sheet: its close button is as much closer to the edge.
+export const panelClass = 'pointer-coarse:[&>[data-rop-default-close]]:end-0.5 [&>[data-rop-default-close]]:end-2';
 export const groupInPanelClass = '@max-[48rem]/list-report:hidden';
 
 export const groupClass = 'flex min-w-0 max-w-full flex-wrap gap-2';

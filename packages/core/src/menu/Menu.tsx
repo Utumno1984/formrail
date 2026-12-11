@@ -423,8 +423,9 @@ const PANEL_TITLE = 'min-w-0 text-rop-title-md font-[600] [overflow-wrap:anywher
 // Under a finger a row is 48px tall (36px and the padding of the item).
 const PANEL_BODY =
   'min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-1 [&_[role=menuitem]]:max-w-none pointer-coarse:[&_[role=menuitem]]:min-h-9';
+// Its glyph ends where the icons of the items do.
 const PANEL_CLOSE = /* @__PURE__ */ (() =>
-  'absolute top-2 end-2 flex size-11 cursor-pointer items-center justify-center rounded-rop-md outline-none ' +
+  'absolute top-2 end-0.5 flex size-11 cursor-pointer items-center justify-center rounded-rop-md outline-none ' +
   'data-[highlighted]:bg-rop-surface-subtle active:bg-rop-surface-pressed ' +
   FOCUS_RING_ITEM)();
 /** On the item that closes the panel: never the one that receives the focus on opening. */

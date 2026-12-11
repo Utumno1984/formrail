@@ -1,5 +1,6 @@
 import { devices, expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations, settleMotion } from './helpers/a11y';
+import { expectMarkAtMargin } from './helpers/close-mark';
 import { expectNoHorizontalOverflow, expectSingleScroller } from './helpers/geometry';
 import { expectPlayToPass, gotoStory as openStory } from './helpers/story';
 import { waitForOutsidePressArmed } from './helpers/overlay';
@@ -178,6 +179,30 @@ test.describe('geometry', () => {
       const box = await sheetOf(page).boundingBox();
       expect(box!.width).toBeCloseTo(width, 0);
     });
+  }
+
+  for (const dir of ['ltr', 'rtl']) {
+    for (const touch of [false, true]) {
+      test.describe(`the mark of the close button, ${dir}, ${touch ? 'a finger' : 'a mouse'}`, () => {
+        if (touch) test.use({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 667 } });
+
+        test('it ends at the margin, where the last button does: a SheetClose and the own button of the sheet', async ({ page }) => {
+          if (dir === 'rtl') await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => document.documentElement.setAttribute('dir', 'rtl')));
+          for (const [story, name, close] of [
+            ['size-lg', 'Supplier detail', 'Close: Supplier detail'],
+            ['full-width-on-mobile', 'Filters', 'Close: Filters'],
+          ] as const) {
+            await gotoStory(page, STORY(story));
+            const sheet = page.getByRole('dialog', { name });
+            await expect(sheet).toBeVisible();
+            await settleMotion(page);
+            const button = sheet.getByRole('button', { name: close });
+            await expectMarkAtMargin(button, sheet, 24);
+            expect((await button.boundingBox())!.width).toBe(touch ? 44 : 24);
+          }
+        });
+      });
+    }
   }
 
   test('lg takes at most 100% of a 360px viewport and does not overflow', async ({ page }) => {

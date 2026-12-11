@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
+import { markFromEnd } from './helpers/close-mark';
 
 // The look and the layout of the List Report around its table: the commands above, the selection and the count below.
 // Real measures of the boxes, at four widths.
@@ -195,7 +196,7 @@ test.describe('List Report: the commands of a phone', () => {
       });
       const glyph = await close.locator('svg').evaluate((el) => [getComputedStyle(el).color, el.getBoundingClientRect().width]);
       const edges = await panel.evaluate((el) => [getComputedStyle(el).borderTopWidth, getComputedStyle(el).boxShadow !== 'none']);
-      return { style, glyph, edges, title: Math.round(t.left), size: [x.width, x.height], x: Math.round(p.right - x.right), y: Math.round(x.top - p.top) };
+      return { style, glyph, edges, mark: await markFromEnd(close, panel), title: Math.round(t.left), size: [x.width, x.height], x: Math.round(p.right - x.right), y: Math.round(x.top - p.top) };
     };
     await button(page, 'Filters').tap();
     const filtersPanel = page.getByRole('dialog');
@@ -214,6 +215,22 @@ test.describe('List Report: the commands of a phone', () => {
     await button(page, 'Actions').tap();
     const menu = page.getByRole('menu');
     expect(await head(menu, 'Actions', menu.getByRole('menuitem', { name: 'Close' }))).toEqual(filters);
+    // The mark ends where the bin of the dangerous action does, inside the 16px margin of the panel.
+    near(filters.mark, await markFromEnd(menu.getByRole('menuitem', { name: 'Delete all…' }).locator('svg'), menu), 'the bin');
+  });
+
+  test('right to left, the marks of the two panels are on one line too', async ({ page }) => {
+    await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => document.documentElement.setAttribute('dir', 'rtl')));
+    await open(page, 375, '', 667);
+    await button(page, 'Filters').tap();
+    const panel = page.getByRole('dialog');
+    const close = panel.getByRole('button', { name: /Close/ });
+    const ofFilters = await markFromEnd(close, panel);
+    await close.tap();
+    await button(page, 'Actions').tap();
+    const menu = page.getByRole('menu');
+    near(ofFilters, await markFromEnd(menu.getByRole('menuitem', { name: 'Close' }), menu), 'the close of the menu');
+    near(ofFilters, await markFromEnd(menu.getByRole('menuitem', { name: 'Delete all…' }).locator('svg'), menu), 'the bin');
   });
 
   test('a dangerous action of the menu is marked by a bin at its end: the texts stay aligned', async ({ page }) => {
