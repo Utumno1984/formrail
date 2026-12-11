@@ -136,7 +136,7 @@ test.describe('where the focus goes', () => {
   test('no part of the table in view: the table, which comes into view', async ({ page }) => {
     await open(page, REPORT, 'flow:!true');
     await page.evaluate(() => {
-      document.body.style.paddingTop = '600px';
+      document.body.style.paddingTop = '700px';
     });
     await page.getByRole('checkbox', { name: 'Select REC-00004' }).evaluate((el) => (el as HTMLInputElement).click());
     expect(await place(page)).toEqual({ page: 0, table: 0, side: 0 });
@@ -154,6 +154,8 @@ test.describe('where the focus goes', () => {
       if (dir === 'rtl') await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => document.documentElement.setAttribute('dir', 'rtl')));
       await open(page, REPORT, 'flow:!true');
       await selectFarRow(page, 'REC-00060');
+      // The top of the table in view, for one of the two.
+      if (dir === 'ltr') await page.evaluate(() => window.scrollTo(0, 60));
       // Still on the screen, but not in the table.
       const side = dir === 'rtl' ? -12 : 12;
       await area(page).evaluate((el, left) => {

@@ -385,10 +385,10 @@ test.describe('List Report: the commands by the width of the report', () => {
     // A pill the focus has left gives nothing.
     await page.setViewportSize({ width: 832, height: 720 });
     await page.getByRole('radio', { name: 'Pending' }).focus();
-    await search(page).focus();
+    await page.getByRole('radio', { name: 'Pending' }).blur();
     await page.setViewportSize({ width: 732, height: 720 });
     await expect(button(page, 'Filters (1)')).toBeEnabled();
-    await expect(search(page)).toBeFocused();
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
   });
 
   for (const width of [700, 800]) {
