@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
-import { expectPlayToPass } from './helpers/story';
+import { expectPlayToPass, gotoStory } from './helpers/story';
 
 // The row selection and the count flash (#293) are drawn with tints of --color-rop-primary, so they must
 // follow a primary redeclared on a wrapper or on :root, not stay the default blue. A `play` function cannot
@@ -60,6 +60,57 @@ async function expectRowStates(page: Page, base: Rgb): Promise<void> {
   await expectColour(row, tint(base, 8), 'back to rest');
 }
 
+/**
+ * The count is a small muted text and its flash a stronger grey: whatever the primary, every colour it takes from its
+ * first appearance to rest is one of the two greys of the text (or a step between them).
+ */
+async function expectNeutralCountFlash(page: Page, rootPrimary?: string): Promise<void> {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await gotoStory(page, NO_PLAY);
+  if (rootPrimary) {
+    await page.evaluate((value) => {
+      document.querySelector<HTMLElement>('[data-testid="violet-scope"]')!.style.removeProperty('--color-rop-primary');
+      document.documentElement.style.setProperty('--color-rop-primary', value);
+    }, rootPrimary);
+  }
+  // A frame of the flash is easy to miss: the colours are read from the moment the count is there, with no transition.
+  await page.addStyleTag({ content: '[data-rop-count] { transition: none !important; }' });
+  await page.getByRole('searchbox', { name: 'Search' }).fill('Plan');
+  await page.evaluate(() => {
+    const w = window as unknown as { __seen: Record<string, string[]> };
+    w.__seen = { flash: [], rest: [], box: [] };
+    const tick = () => {
+      const el = document.querySelector('[data-rop-count]');
+      if (el) {
+        const s = getComputedStyle(el);
+        w.__seen[el.hasAttribute('data-changed') ? 'flash' : 'rest']!.push(s.color);
+        w.__seen.box!.push(`${s.backgroundColor} ${s.borderTopWidth}`);
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.getByRole('searchbox', { name: 'Search' }).press('Enter');
+  const count = page.locator('[data-rop-count]');
+  await expect(count).toHaveCount(1);
+  await expect(count).not.toHaveAttribute('data-changed');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __seen: { rest: string[] } }).__seen.rest.length)).toBeGreaterThan(1);
+  const [seen, strong, rest] = await page.evaluate(() => {
+    const colour = (token: string) => {
+      const probe = document.createElement('div');
+      probe.style.color = `var(${token})`;
+      document.querySelector('[data-testid="violet-scope"]')!.append(probe);
+      const out = getComputedStyle(probe).color;
+      probe.remove();
+      return out;
+    };
+    const { __seen: all } = window as unknown as { __seen: Record<string, string[]> };
+    const unique = Object.fromEntries(Object.entries(all).map(([key, values]) => [key, [...new Set(values)]]));
+    return [unique, colour('--color-rop-text'), colour('--color-rop-text-muted')] as const;
+  });
+  expect(seen).toEqual({ flash: [strong], rest: [rest], box: ['rgba(0, 0, 0, 0) 0px'] });
+}
+
 test.describe('Floorplans/List Report: selection follows a redeclared primary', () => {
   test.describe('on a wrapper', () => {
     test.use({ reducedMotion: 'reduce' });
@@ -90,35 +141,8 @@ test.describe('Floorplans/List Report: selection follows a redeclared primary', 
     });
   });
 
-  test('count flash: the pill takes the scoped violet tint and border, then returns to rest', async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await expectPlayToPass(page, NO_PLAY);
-    const pill = page.locator('[data-rop-count]');
-    const rest = await colour(pill);
-    // the flash is short (200ms): poll every frame for the final tinted fill and border
-    // #579: the poll starts BEFORE the click. The final colours hold only between the end of the 120ms
-    // transition and the end of the 200ms flash; a poll started after the click and the `data-changed`
-    // check began, under CPU load, after that window had closed (9/10 runs at load avg ~9).
-    const [fill, border] = [tint(VIOLET, 8), tint(VIOLET, 50)];
-    const tinted = page.waitForFunction(
-      ([el, f, b]) => {
-        const read = (prop: 'backgroundColor' | 'borderTopColor') => {
-          const ctx = document.createElement('canvas').getContext('2d')!;
-          ctx.fillStyle = getComputedStyle(el as Element)[prop];
-          ctx.fillRect(0, 0, 1, 1);
-          return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3));
-        };
-        const close = (a: number[], e: number[]) => a.every((c, i) => Math.abs(c - e[i]!) <= 1);
-        return close(read('backgroundColor'), f as number[]) && close(read('borderTopColor'), b as number[]);
-      },
-      [await pill.elementHandle(), fill, border] as const,
-      { polling: 'raf', timeout: 2_000 },
-    );
-    await page.getByRole('radio', { name: 'Pending' }).click();
-    await expect(pill).toHaveAttribute('data-changed', '');
-    await tinted;
-    await expect(pill).not.toHaveAttribute('data-changed');
-    await expect.poll(() => colour(pill)).toEqual(rest);
+  test('count flash: neutral under a scoped primary too, like the rest of the count', async ({ page }) => {
+    await expectNeutralCountFlash(page);
   });
 
   for (const [name, hex, base] of [
@@ -142,41 +166,8 @@ test.describe('Floorplans/List Report: selection follows a redeclared primary', 
         await expectRowStates(page, base);
       });
 
-      test('count flash follows the :root primary', async ({ page }) => {
-        await page.emulateMedia({ reducedMotion: 'no-preference' });
-        // the flash is easy to miss at 200ms: make the colour change instant and watch for the attribute
-        await page.addStyleTag({ content: '[data-rop-count] { transition: none !important; }' });
-        await page.evaluate(() => {
-          const el = document.querySelector('[data-rop-count]')!;
-          const w = window as unknown as { __flash?: Promise<{ bg: string; border: string }> };
-          w.__flash = new Promise((resolve) => {
-            const observer = new MutationObserver(() => {
-              if (!el.hasAttribute('data-changed')) return;
-              requestAnimationFrame(() => {
-                const s = getComputedStyle(el);
-                resolve({ bg: s.backgroundColor, border: s.borderTopColor });
-              });
-              observer.disconnect();
-            });
-            observer.observe(el, { attributes: true, attributeFilter: ['data-changed'] });
-          });
-        });
-        await page.getByRole('radio', { name: 'Pending' }).click();
-        const seen = await page.evaluate(() => (window as unknown as { __flash: Promise<{ bg: string; border: string }> }).__flash);
-        // compare through the browser itself, with literal colours and no var()
-        const [bg, border] = await page.evaluate((p) => {
-          const probe = (value: string) => {
-            const el = document.createElement('div');
-            el.style.backgroundColor = value;
-            document.body.append(el);
-            const out = getComputedStyle(el).backgroundColor;
-            el.remove();
-            return out;
-          };
-          return [probe(`color-mix(in srgb, ${p} 8%, white)`), probe(`color-mix(in srgb, ${p} 50%, white)`)] as const;
-        }, hex);
-        expect(seen.bg, 'fill during the flash').toBe(bg);
-        expect(seen.border, 'border during the flash').toBe(border);
+      test('count flash: neutral, the :root primary does not colour it', async ({ page }) => {
+        await expectNeutralCountFlash(page, hex);
       });
     });
   }

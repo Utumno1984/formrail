@@ -126,7 +126,7 @@ test.describe('List Report row actions', () => {
     await dialog.getByRole('button', { name: 'Delete record' }).click();
     await expect(dialog).toHaveCount(0);
     await expect(trigger(page, PENDING.code)).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: /Records/ })).toContainText(`(${ROWS.length - 1})`);
+    await expect(page.locator('tbody tr')).toHaveCount(ROWS.length - 1);
     // The return happens after the exit animation of the dialog.
     await expect(scroller(page)).toBeFocused();
     await page.waitForTimeout(500);

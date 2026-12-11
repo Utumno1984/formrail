@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectPlayToPass, gotoStory } from './helpers/story';
+import { filtersButton, pickPill } from './helpers/list-report';
 import { waitForOutsidePressArmed } from './helpers/overlay';
 
 // #130: "New" opens a Dialog/Sheet above a mounted List Report; closing it must leave the report as it
@@ -14,8 +15,8 @@ const table = (page: Page): Locator => page.getByRole('table', { name: /Records/
 const scroller = (page: Page): Locator => table(page).locator('..');
 const newButton = (page: Page): Locator => page.getByRole('button', { name: 'New', exact: true });
 const searchbox = (page: Page): Locator => page.getByRole('searchbox', { name: 'Search' });
-// CSS, not a role query: with a modal open the page behind is aria-hidden.
-const heading = (page: Page): Locator => page.locator('#storybook-root h2');
+// CSS, not role queries: with a modal open the page behind is aria-hidden.
+const count = (page: Page): Locator => page.locator('#storybook-root [data-rop-count]');
 const overlay = (page: Page): Locator => page.getByRole('dialog', { name: 'New record' });
 
 const TALL_STORY = 'floorplans-list-report--cancel-action-overlay-tall-page';
@@ -32,11 +33,11 @@ const open = async (
 
 /** Pill, committed search and sort, then scroll the table (down, and sideways where it is wider than its box). */
 async function prepare(page: Page): Promise<void> {
-  await page.getByRole('radio', { name: 'Active' }).click();
+  await pickPill(page, 'Active');
   await searchbox(page).fill(SEARCH);
   await searchbox(page).press('Enter');
   await page.getByRole('button', { name: 'Amount' }).click();
-  await expect(heading(page)).toContainText(' of 200)');
+  await expect(count(page)).toHaveText(/ of 200$/);
   const left = await scroller(page).evaluate((el) => {
     el.scrollTop = 700;
     el.scrollLeft = Math.min(120, el.scrollWidth - el.clientWidth);
@@ -50,7 +51,7 @@ interface State {
   top: number;
   left: number;
   width: number;
-  heading: string;
+  count: string | null;
   firstRow: string;
 }
 
@@ -62,7 +63,7 @@ const snapshot = (page: Page): Promise<State> =>
       top: s.scrollTop,
       left: s.scrollLeft,
       width: s.getBoundingClientRect().width,
-      heading: document.querySelector('#storybook-root h2')!.textContent ?? '',
+      count: document.querySelector('#storybook-root [data-rop-count]')!.textContent,
       firstRow: t.querySelectorAll('tbody tr')[0]?.textContent ?? '',
     };
   });
@@ -71,7 +72,9 @@ async function expectRestored(page: Page, before: State): Promise<void> {
   await expect(overlay(page)).toHaveCount(0);
   const after = await snapshot(page);
   expect(after).toEqual(before);
-  await expect(page.getByRole('radio', { name: 'Active' })).toBeChecked();
+  // A phone has the pills in a panel: its button says one is on.
+  if (await filtersButton(page).isVisible()) await expect(filtersButton(page)).toHaveText('Filters (1)');
+  else await expect(page.getByRole('radio', { name: 'Active' })).toBeChecked();
   await expect(searchbox(page)).toHaveValue(SEARCH);
   await expect(newButton(page)).toBeFocused();
 }
@@ -98,7 +101,7 @@ for (const kind of ['dialog', 'sheet'] as const) {
         await open(page, STORY, kind);
         await prepare(page);
         const node = await table(page).elementHandle();
-        const listNode = await heading(page).locator('xpath=ancestor::div[1]').elementHandle();
+        const listNode = await count(page).locator('xpath=ancestor::div[1]').elementHandle();
         const before = await snapshot(page);
         expect(before.top).toBe(700);
 
@@ -162,7 +165,7 @@ for (const kind of ['dialog', 'sheet'] as const) {
         expect(await snapshot(page)).toEqual(before);
         await expect(newButton(page)).toBeFocused();
         await searchbox(page).press('Enter');
-        await expect(heading(page)).not.toHaveText(before.heading);
+        await expect(count(page)).not.toHaveText(before.count!);
       });
     }
 
@@ -201,7 +204,7 @@ for (const kind of ['dialog', 'sheet'] as const) {
       // Precondition: the data has not arrived yet when the overlay is up (it arrives 1.5 s after mount).
       await expect(page.locator('#storybook-root [data-rop-skeleton]').first()).toBeVisible();
       // The rows arrive (1.5 s after mount) while the overlay is open.
-      await expect(heading(page)).toContainText('(200)');
+      await expect(page.locator('#storybook-root tbody tr')).toHaveCount(200);
       await expect(overlay(page)).toBeVisible();
       await overlay(page).getByRole('button', { name: 'Cancel' }).click();
       await expect(overlay(page)).toHaveCount(0);
