@@ -1,5 +1,6 @@
 import { devices, expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
+import { settle } from './helpers/motion';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
 const ID = 'primitives-actionbar--';
@@ -154,6 +155,8 @@ test.describe('Primitives/ActionBar under a finger', () => {
     await button(page, 'More actions').tap();
     const archive = page.getByRole('menuitem', { name: 'Archive' });
     await expect(archive.getByText('Only the owner of the record can do this')).toBeVisible();
+    // `force`, for an unavailable item, skips the wait for a still element too: the panel comes up from under the screen.
+    await settle(page.getByRole('menu'));
     await archive.tap({ force: true });
     await expect(archive).toBeVisible();
   });

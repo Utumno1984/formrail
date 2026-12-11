@@ -4,6 +4,7 @@ import { ringOf, systemColour } from './field-focus';
 import { expectFocusContrastChange, FOCUS_CONTRAST_MIN } from './focus-contrast';
 import { expectFocusFillVisible, FOCUS_FILL_TEXT_MIN } from './focus-fill';
 import { expectFocusRingInside, unfocus } from './geometry';
+import { settle } from './motion';
 
 // The focus contract: one row per control, and the same checks for all of them (e2e/focus-contract.spec.ts). The rule is
 // design principle 6; the constants are in packages/core/src/internal/focus-ring.ts, whose guard fails when a file that
@@ -165,9 +166,11 @@ export const FOCUS_ROWS: FocusRow[] = [
   // Items of a list.
   { ...MENU, name: 'Menu item', target: item('menuitem', 'Duplicate') },
   { ...MENU, name: 'Menu item, danger', target: item('menuitem', 'Delete…') },
-  { ...MENU, name: 'Menu panel, close', args: 'presentation:sheet', target: item('menuitem', 'Close'), open: async (page) => {
+  // An icon alone: the line of the icon buttons, not the band of the rows.
+  { ...MENU, name: 'Menu panel, close', args: 'presentation:sheet', target: item('menuitem', 'Close'), family: 'content', offset: '-2px', open: async (page) => {
       await MENU.open(page);
       await page.locator('[data-rop-menu-panel] > [aria-hidden]').evaluate((el: HTMLElement) => (el.style.background = 'none'));
+      await settle(page.getByRole('menu'));
     } },
   { ...MENU, name: 'Menu item, unavailable', story: 'overlays-menu--disabled-with-reason', target: (page) => page.getByRole('menuitem', { name: /^Archive/ }) },
   { ...ITEM, name: 'Select option', files: ['internal/listbox-styles.ts', 'select/Select.tsx'], story: 'forms-select--focus-state', open: press(canvas('combobox'), 'Enter'), target: item('option', 'Approved') },

@@ -131,7 +131,7 @@ test.describe('Introduction page', () => {
       await expectOnly('Approved');
     });
 
-    test('stops that come and go keep their place: clear-search after the input, clear-filters after the headers', async ({ page }) => {
+    test('stops that come and go keep their place: clear-search after the input and before the pills, clear-filters after the headers', async ({ page }) => {
       const demo = listReportDemo(page);
       const search = demo.getByRole('searchbox', { name: 'Search' });
       const clearSearch = demo.getByRole('button', { name: 'Clear search', exact: true });
@@ -145,8 +145,10 @@ test.describe('Introduction page', () => {
 
       await page.keyboard.press('Tab');
       await expect(clearSearch).toBeFocused();
-      await page.keyboard.press('Tab');
-      await expect(scroller(demo)).toBeFocused();
+      for (const stop of [demo.getByRole('radio', { name: 'All', exact: true }), demo.getByRole('button', { name: 'New invoice', exact: true }), scroller(demo)]) {
+        await page.keyboard.press('Tab');
+        await expect(stop).toBeFocused();
+      }
       for (const name of headers) {
         await page.keyboard.press('Tab');
         await expect(header(name)).toBeFocused();

@@ -24,7 +24,7 @@ import { controlText, designWarn, DisabledReasonReported } from '../internal/des
 import { iconClass } from '../icon/Icon';
 import { joinIds, presentReason } from '../internal/disabled-reason';
 import { adjacentTabbable } from '../internal/focus';
-import { FOCUS_RING_ITEM } from '../internal/focus-ring';
+import { FOCUS_RING_CONTENT, FOCUS_RING_ITEM } from '../internal/focus-ring';
 import { internalIcons, trashIcon } from '../internal/icons';
 import { itemFocusProps } from '../internal/item-focus';
 import { MODAL_BACKDROP } from '../internal/modal';
@@ -423,11 +423,13 @@ const PANEL_TITLE = 'min-w-0 text-rop-title-md font-[600] [overflow-wrap:anywher
 // Under a finger a row is 48px tall (36px and the padding of the item).
 const PANEL_BODY =
   'min-h-0 overflow-y-auto overflow-x-hidden supports-[overscroll-behavior:contain]:overscroll-contain p-1 [&_[role=menuitem]]:max-w-none pointer-coarse:[&_[role=menuitem]]:min-h-9';
-// Its glyph ends where the icons of the items do.
+// Its glyph ends where the icons of the items do. An icon alone, not a row of the list: the fill is the pointer's, and from
+// the keyboard it has the line of the icon buttons (the close button of a Dialog or a Sheet).
 const PANEL_CLOSE = /* @__PURE__ */ (() =>
-  'absolute top-2 end-0.5 flex size-11 cursor-pointer items-center justify-center rounded-rop-md outline-none ' +
-  'data-[highlighted]:bg-rop-surface-subtle active:bg-rop-surface-pressed ' +
-  FOCUS_RING_ITEM)();
+  'absolute top-2 end-0.5 flex size-11 cursor-pointer items-center justify-center rounded-rop-md ' +
+  '[[data-rop-pointer]_&]:data-[highlighted]:not-active:bg-rop-surface-subtle active:bg-rop-surface-pressed ' +
+  FOCUS_RING_CONTENT +
+  ' [[data-rop-pointer]_&]:focus-visible:[outline-style:none]')();
 /** On the item that closes the panel: never the one that receives the focus on opening. */
 const CLOSE_ITEM = 'data-rop-menu-close';
 
