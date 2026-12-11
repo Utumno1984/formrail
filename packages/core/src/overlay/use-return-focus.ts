@@ -22,26 +22,34 @@ export interface UseReturnFocusOptions {
   opener?: () => HTMLElement | null | undefined;
 }
 
-const heirs = /* @__PURE__ */ new WeakMap<Element, () => HTMLElement | null | undefined>();
+interface Heir {
+  heir: () => HTMLElement | null | undefined;
+  preventScroll: boolean;
+}
+const heirs = /* @__PURE__ */ new WeakMap<Element, Heir>();
 
 /**
  * @internal Says where the focus goes once `el`, a part of the page that comes and goes (the selection bar of the List
- * Report, a menu), is gone with the opener of an overlay in it. A `returnFocusRef` of the overlay comes first.
+ * Report, a menu), is gone with the opener of an overlay in it. A `returnFocusRef` of the overlay comes first. With
+ * `preventScroll` the heir is in view already, and is focused where it is.
  */
-export function setFocusHeir(el: Element, heir: () => HTMLElement | null | undefined): void {
-  heirs.set(el, heir);
+export function setFocusHeir(el: Element, heir: Heir['heir'], preventScroll = false): void {
+  heirs.set(el, { heir, preventScroll });
 }
 
 // React removes a part of the page from its top: the opener is still inside it. So can be the heir, in a part that is
 // gone too (the button of a menu of the selection bar).
-function heirOf(opener: HTMLElement | null): HTMLElement | null | undefined {
+function heirOf(opener: HTMLElement | null): [HTMLElement | null | undefined, FocusOptions?] {
   let heir: HTMLElement | null | undefined = opener;
+  let options: FocusOptions | undefined;
   while (heir && !heir.isConnected) {
     let el: Element | null = heir;
     while (el && !heirs.has(el)) el = el.parentElement;
-    heir = el && heirs.get(el)!();
+    const found: Heir | null | undefined = el && heirs.get(el);
+    heir = found?.heir();
+    options = found ? { preventScroll: found.preventScroll } : undefined;
   }
-  return heir;
+  return [heir, options];
 }
 
 function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {
@@ -64,8 +72,9 @@ function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {
  *
  * Declared limits:
  * - If the remembered element was unmounted or is `disabled` at close time, the focus goes to
- *   `fallbackRef` (same checks); without a usable fallback nothing is focused and nothing throws.
- *   The focus is never moved to an arbitrary node.
+ *   `fallbackRef` (same checks); without a usable fallback, an element unmounted with a menu or with the selection
+ *   bar of a List Report leaves it to the trigger of that menu, or to the table. Else nothing is focused and nothing
+ *   throws: the focus is never moved to an arbitrary node.
  * - If nothing but `body` had the focus before opening, there is nothing to return to (fallback,
  *   else left as is). An overlay mounted already open has no remembered element either.
  * - The focus is returned even if the user moved it elsewhere in the meantime (as Radix does).
@@ -137,8 +146,9 @@ export function useReturnFocus({ open, fallbackRef, skipWhen, opener }: UseRetur
     const frame = requestAnimationFrame(() => {
       pendingReturnRef.current = false;
       if (skipWhenRef.current?.()) return;
-      const target = [openerRef.current, fallbackRefRef.current?.current, heirOf(openerRef.current)].find(canTakeFocus);
-      target?.focus();
+      const [heir, options] = heirOf(openerRef.current);
+      const target = [openerRef.current, fallbackRefRef.current?.current, heir].find(canTakeFocus);
+      target?.focus(target === heir ? options : undefined);
     });
     return () => {
       pendingReturnRef.current = false;

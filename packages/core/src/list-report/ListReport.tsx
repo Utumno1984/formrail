@@ -38,11 +38,11 @@ function ListReportImpl<Row>(props: ListReportProps<Row>, ref: Ref<HTMLDivElemen
  * - Selection (`useListReport({ selectable: true })`): with rows selected, a bar below the table, which gives it its
  *   room from the bottom: nothing above moves, and the row just selected stays in view. When it is the page that
  *   scrolls, the bar sticks to the bottom of the screen. It has the count ("3 selected (2 hidden by filters)"), the bulk
- *   actions (`bulkActions`, a free slot, or `bulkActionItems`, as data with a "More" menu) and "Clear selection" (then
- *   the focus goes to the "select all results" checkbox, as when an action empties the selection). In the Tab order it
- *   is before the table. The buttons of the bar leave with the selection: a Dialog that one of them opens needs
- *   `returnFocusRef`. The bar is a named group, not a live region: the checkbox that was toggled already says its new
- *   state.
+ *   actions (`bulkActions`, a free slot, or `bulkActionItems`, as data with a "More" menu) and "Clear selection". In
+ *   the Tab order it is before the table. Its buttons leave with the selection: the focus then goes to the "select all
+ *   results" checkbox or, when that is out of view, to the one of the first row in view, and nothing scrolls. The same
+ *   when an action empties the selection, or a Dialog opened from the bar (no `returnFocusRef` needed). The bar is a
+ *   named group, not a live region: the checkbox that was toggled already says its new state.
  *
  * The parts stay exported (`ListReportFilterBar`, `ListReportTable`) for other layouts.
  */

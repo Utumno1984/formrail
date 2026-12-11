@@ -324,20 +324,12 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
     if (!target?.matches(':focus')) find('[aria-haspopup="dialog"]')?.focus();
   };
 
-  // The bar goes away with the selection: a focus inside it goes to the "select all results" checkbox of the table
-  // (or, when it is disabled because there are no results, to the table container), never to the body. So does the one of
-  // an overlay opened from the bar.
   const tableId = `${baseId}-table`;
-  const focusTarget = () => {
-    const root = rootRef.current;
-    const header = root?.querySelector<HTMLInputElement>('th[data-rop-select] input');
-    return header && !header.disabled ? header : root?.querySelector<HTMLElement>(`[id="${tableId}"]`);
-  };
   const selected = selection.enabled && selection.selectedResultCount + selection.hiddenSelectedCount > 0;
-  const selectionBar = useSelectionBar({ shown: selected, rootRef, tableId, focusTarget });
+  const { bar: selectionBar, focusTable } = useSelectionBar({ shown: selected, rootRef, tableId });
   const clearSelection = () => {
     selection.clearSelection();
-    focusTarget()?.focus();
+    focusTable();
   };
 
   const actionsLabel = labels?.actions ?? DEFAULT_LABELS.actions;
