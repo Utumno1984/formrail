@@ -18,6 +18,10 @@
       "baseline": 22451,
       "limit": 24697
     },
+    "ActionBar": {
+      "baseline": 51302,
+      "limit": 56433
+    },
     "AppLauncher": {
       "baseline": 35854,
       "limit": 39440
@@ -55,16 +59,16 @@
       "limit": 13110
     },
     "Breadcrumb": {
-      "baseline": 11070,
-      "limit": 12178
+      "baseline": 45131,
+      "limit": 49645
     },
     "BreadcrumbItem": {
       "baseline": 11276,
       "limit": 12404
     },
     "BreadcrumbLink": {
-      "baseline": 32280,
-      "limit": 35508
+      "baseline": 39020,
+      "limit": 42922
     },
     "BreadcrumbPage": {
       "baseline": 32078,

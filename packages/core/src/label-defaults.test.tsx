@@ -5,9 +5,11 @@ import { useState } from 'react';
 import ts from 'typescript';
 import { afterEach, describe, expect, it } from 'vitest';
 import { checkLabelDefaults, readLabelRows, REPO_ROOT, type LabelException, type LabelExample, type LabelRow, type LabelSource } from '../test/label-defaults';
+import { DEFAULT_LABELS as ACTION_BAR_DEFAULT_LABELS } from './action-bar/ActionBar';
 import { DEFAULT_LABELS as APP_LAUNCHER_DEFAULT_LABELS } from './app-shell/AppLauncher';
 import { DEFAULT_LABELS as APP_SHELL_DEFAULT_LABELS } from './app-shell/AppShell';
 import { DEFAULT_LABELS as APP_SWITCHER_DEFAULT_LABELS } from './app-shell/AppSwitcher';
+import { DEFAULT_LABELS as BREADCRUMB_DEFAULT_LABELS } from './breadcrumb/Breadcrumb';
 import { DEFAULT_LABELS as CALENDAR_DEFAULT_LABELS } from './calendar/Calendar';
 import { DEFAULT_LABELS as DATE_PICKER_DEFAULT_LABELS } from './date-picker/DatePicker';
 import { DEFAULT_LABELS as FILE_UPLOAD_DEFAULT_LABELS } from './file-upload/FileUpload';
@@ -303,9 +305,11 @@ async function labelSources(): Promise<LabelSource[]> {
   const tableTexts: Partial<typeof TABLE_DEFAULT_LABELS> = { ...TABLE_DEFAULT_LABELS };
   delete tableTexts.resultCount;
   return [
+    { iface: 'ActionBarLabels', from: 'DEFAULT_LABELS of action-bar/ActionBar.tsx', values: ACTION_BAR_DEFAULT_LABELS },
     { iface: 'AppLauncherLabels', from: 'DEFAULT_LABELS of app-shell/AppLauncher.tsx', values: APP_LAUNCHER_DEFAULT_LABELS },
     { iface: 'AppShellLabels', from: 'DEFAULT_LABELS of app-shell/AppShell.tsx', values: APP_SHELL_DEFAULT_LABELS },
     { iface: 'AppSwitcherLabels', from: 'DEFAULT_LABELS of app-shell/AppSwitcher.tsx', values: APP_SWITCHER_DEFAULT_LABELS },
+    { iface: 'BreadcrumbLabels', from: 'DEFAULT_LABELS of breadcrumb/Breadcrumb.tsx', values: BREADCRUMB_DEFAULT_LABELS },
     { iface: 'CalendarLabels', from: 'DEFAULT_LABELS of calendar/Calendar.tsx', values: CALENDAR_DEFAULT_LABELS },
     {
       iface: 'DatePickerLabels',

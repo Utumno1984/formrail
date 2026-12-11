@@ -19,6 +19,7 @@ const EXPORTS = [
   'AccordionContent',
   'AccordionItem',
   'AccordionTrigger',
+  'ActionBar',
   'AppLauncher',
   'AppShell',
   'AppShellHeader',

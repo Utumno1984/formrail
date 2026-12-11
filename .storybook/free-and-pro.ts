@@ -49,6 +49,7 @@ export const FREE_AND_PRO: readonly CatalogRow[] = [
     area: 'Primitives',
     free: [
       item('Button', 'Primitives/Button', 'Button'),
+      item('ActionBar', 'Primitives/ActionBar', 'ActionBar'),
       item('Avatar', 'Primitives/Avatar', 'Avatar'),
       item('Card', 'Primitives/Card', 'Card', 'CardHeader', 'CardTitle', 'CardDescription', 'CardBody', 'CardFooter'),
       item('Divider', 'Primitives/Divider', 'Divider'),

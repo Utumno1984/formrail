@@ -159,7 +159,7 @@ describe('ActionBar', () => {
 
   it('forwards the ref, className wins, and no prop of its own reaches the page', () => {
     const ref = createRef<HTMLDivElement>();
-    render(<Bar ref={ref as never} maxVisible={2} labels={{ more: 'x' }} moreIcon={<svg />} className="gap-4" id="bar" />);
+    render(<ActionBar aria-label="Tools" actions={three()} ref={ref} maxVisible={2} labels={{ more: 'x' }} moreIcon={<svg />} className="gap-4" id="bar" />);
     expect(ref.current).toBe(screen.getByRole('toolbar'));
     expect(ref.current!.className).toContain('gap-4');
     expect(ref.current!.className).not.toContain('gap-2');
