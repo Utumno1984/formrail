@@ -174,7 +174,10 @@ const meta: Meta<DemoArgs> = {
       'status',
       'table',
       'titleLevel',
+      'breadcrumbs',
+      'toolbarStart',
       'actions',
+      'actionItems',
       'errorMessage',
       'onRetry',
       'onClearFilters',
@@ -184,6 +187,7 @@ const meta: Meta<DemoArgs> = {
       'showSearch',
       'scrollerRef',
       'bulkActions',
+      'bulkActionItems',
       'rowActions',
       'rowActionsInline',
       'handleRef',
@@ -242,7 +246,7 @@ export const Example: Story = { tags: ['example', '!visual'], ...exampleStory('V
  * 100,000 invoices. Controls: dataset size, threshold, overscan, row height, selection. The play function
  * scrolls to the bottom (last row `aria-rowindex` = N + 1), selects INV-000010, scrolls to INV-005000
  * and shift-clicks it (4,991 selected, across rows that are not mounted), selects all the results with
- * the selection bar's action, then empties the selection with Escape.
+ * the selection bar's action, then empties the selection with Escape (the bar goes away).
  */
 export const Default: Story = {
   tags: ['playground'],
@@ -282,7 +286,7 @@ export const Default: Story = {
     await expect(canvas.getByText(`${fmt.format(count)} selected`, { normalizer: (t) => t })).toBeInTheDocument();
     await expect(canvas.getByRole('checkbox', { name: 'Select all results' })).toHaveFocus();
     await user.keyboard('{Escape}');
-    await expect(canvas.getByText('No items selected')).toBeInTheDocument();
+    await expect(canvas.queryByRole('group', { name: 'Selection Invoices' })).toBeNull();
     await expect(args.onSelectedIdsChange).toHaveBeenLastCalledWith(new Set());
   },
 };
@@ -298,12 +302,10 @@ export const LocaleCount: Story = {
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     const fmt = new Intl.NumberFormat(args.locale);
-    const heading = canvas.getByRole('heading', { name: /Invoices/ });
-    await expect(heading.textContent).toBe(`Invoices (${fmt.format(10_000)})`);
     const search = canvas.getByRole('searchbox', { name: 'Search invoices' });
     await userEvent.type(search, 'INV-001{Enter}');
     await expect(args.onSearchQueryChange).toHaveBeenLastCalledWith('INV-001');
-    await waitFor(() => expect(heading.textContent).toBe(`Invoices (${fmt.format(1000)} of ${fmt.format(10_000)})`));
+    await waitFor(() => expect(canvasElement.querySelector('[data-rop-count]')?.textContent).toBe(`${fmt.format(1000)} of ${fmt.format(10_000)}`));
     const user = userEvent.setup();
     await user.click(await canvas.findByRole('checkbox', { name: 'Select INV-001000' }));
     await expect(canvas.getByText('1 selected')).toBeInTheDocument();
@@ -328,7 +330,7 @@ export const DefaultNoPlay: Story = { ...Default, tags: [], play: undefined };
  * included, and its description says so ("All 10,000 results, including those not on screen"). From 640px the
  * action is there as in `Default`. The play function selects three invoices, checks the bar and the description,
  * selects everything from the header checkbox, checks that the bar did not move, then clears the selection and
- * checks that the focus is on the header checkbox. Where the action is there, it then gives it the focus and selects
+ * checks that the bar is gone and the focus is on the header checkbox. Where the action is there, it then gives it the focus and selects
  * every result from outside: the action hides itself (`visibility: hidden`) and the focus goes to the header checkbox.
  * Last, it activates the action with Enter (the focus goes to the header checkbox), clicks the title (the focus on
  * body), changes the selection from outside so that the action shows and hides again, and checks that the focus is
@@ -343,26 +345,28 @@ export const Selection: Story = {
     const canvas = within(canvasElement);
     const win = canvasElement.ownerDocument.defaultView!;
     const fmt = new Intl.NumberFormat(args.locale);
-    const bar = canvas.getByRole('group', { name: 'Selection Invoices' });
-    const count = bar.querySelector('[data-rop-selection-count]') as HTMLElement;
+    // The bar is there only with a selection.
+    const bar = () => canvas.queryByRole('group', { name: 'Selection Invoices' });
+    const count = () => bar()?.querySelector('[data-rop-selection-count]') as HTMLElement;
     const allBox = canvas.getByRole('checkbox', { name: 'Select all results' });
     const description = `All ${fmt.format(10_000)} results, including those not on screen`;
-    const box0 = bar.getBoundingClientRect();
-    const table0 = scrollerOf(canvasElement).getBoundingClientRect();
-    const unmoved = async () => {
-      const now = bar.getBoundingClientRect();
-      const table = scrollerOf(canvasElement).getBoundingClientRect();
-      for (const k of ['x', 'y', 'width', 'height'] as const) {
-        await expect(Math.abs(now[k] - box0[k])).toBeLessThanOrEqual(0.5);
-        await expect(Math.abs(table[k] - table0[k])).toBeLessThanOrEqual(0.5);
+    const boxes = () => [scrollerOf(canvasElement), bar()].map((el) => el?.getBoundingClientRect());
+    const unmoved = async (since: ReturnType<typeof boxes>) => {
+      for (const [i, now] of boxes().entries()) {
+        for (const k of ['x', 'y', 'width', 'height'] as const) await expect(Math.abs((now?.[k] ?? 0) - (since[i]?.[k] ?? 0))).toBeLessThanOrEqual(0.5);
       }
     };
-    await expect(count).toHaveTextContent('No items selected');
+    const empty = boxes();
+    await expect(bar()).toBeNull();
     await expect(allBox).toHaveAccessibleDescription(description);
 
     const user = userEvent.setup();
-    for (const number of ['INV-000002', 'INV-000003', 'INV-000004']) await user.click(canvas.getByRole('checkbox', { name: `Select ${number}` }));
-    await expect(count).toHaveTextContent('3 selected');
+    await user.click(canvas.getByRole('checkbox', { name: 'Select INV-000002' }));
+    const one = boxes();
+    // The table gives the bar its room from the bottom: nothing above it moves.
+    await expect(Math.abs(one[0]!.y - empty[0]!.y)).toBeLessThanOrEqual(0.5);
+    for (const number of ['INV-000003', 'INV-000004']) await user.click(canvas.getByRole('checkbox', { name: `Select ${number}` }));
+    await expect(count()).toHaveTextContent('3 selected');
     await expect(args.onSelectedIdsChange).toHaveBeenCalledTimes(3);
     await expect(allBox).toBePartiallyChecked();
     await expect(allBox).toHaveAccessibleDescription(description);
@@ -370,19 +374,19 @@ export const Selection: Story = {
     const action = canvas.queryByRole('button', { name: /^Select all .+ results$/ });
     if (win.innerWidth < 640 && !args.withBulkActions) await expect(action).toBeNull();
     else await expect(action).toBeVisible();
-    await unmoved();
+    await unmoved(one);
 
     // The header checkbox, in its partial state, selects every result (not only the mounted rows).
     await user.click(allBox);
-    await expect(count).toHaveTextContent(`${fmt.format(10_000)} selected`);
+    await expect(count()).toHaveTextContent(`${fmt.format(10_000)} selected`);
     await expect(args.onSelectedIdsChange).toHaveBeenCalledTimes(4);
     await expect(allBox).toBeChecked();
-    await unmoved();
+    await unmoved(one);
 
     await user.click(canvas.getByRole('button', { name: 'Clear selection' }));
-    await expect(count).toHaveTextContent('No items selected');
+    await expect(bar()).toBeNull();
     await expect(allBox).toHaveFocus();
-    await unmoved();
+    await unmoved(empty);
 
     // Where the action exists (from 640px, or with the consumer's actions): it has the focus and every result gets
     // selected by a change that is not a gesture on it (a programmatic click on the header checkbox does not move the
@@ -393,12 +397,12 @@ export const Selection: Story = {
     shown.focus();
     await expect(shown).toHaveFocus();
     allBox.click();
-    await expect(count).toHaveTextContent(`${fmt.format(10_000)} selected`);
+    await expect(count()).toHaveTextContent(`${fmt.format(10_000)} selected`);
     await waitFor(() => expect(allBox).toHaveFocus());
     await expect(canvasElement.ownerDocument.activeElement).not.toBe(canvasElement.ownerDocument.body);
     await user.click(canvas.getByRole('button', { name: 'Clear selection' }));
-    await expect(count).toHaveTextContent('No items selected');
-    await unmoved();
+    await expect(bar()).toBeNull();
+    await unmoved(empty);
 
     // The action activated for real, from the keyboard: every result selected, the focus on the header checkbox.
     // Then a click on a blank area (the focus on body) and the selection changed from outside, the action shown then
@@ -406,21 +410,21 @@ export const Selection: Story = {
     await user.click(canvas.getByRole('checkbox', { name: 'Select INV-000002' }));
     canvas.getByRole('button', { name: /^Select all .+ results$/ }).focus();
     await user.keyboard('{Enter}');
-    await expect(count).toHaveTextContent(`${fmt.format(10_000)} selected`);
+    await expect(count()).toHaveTextContent(`${fmt.format(10_000)} selected`);
     await expect(allBox).toHaveFocus();
     await user.click(canvas.getByRole('heading', { name: /Invoices/ }));
     const body = canvasElement.ownerDocument.body;
     await expect(canvasElement.ownerDocument.activeElement).toBe(body);
     canvas.getByRole('checkbox', { name: 'Select INV-000002' }).click();
-    await expect(count).toHaveTextContent(`${fmt.format(9_999)} selected`);
+    await expect(count()).toHaveTextContent(`${fmt.format(9_999)} selected`);
     allBox.click();
-    await expect(count).toHaveTextContent(`${fmt.format(10_000)} selected`);
+    await expect(count()).toHaveTextContent(`${fmt.format(10_000)} selected`);
     // Two frames: the observers' callbacks, if any were left, would have run.
     await new Promise<void>((resolve) => win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve())));
     await expect(canvasElement.ownerDocument.activeElement).toBe(body);
     await user.click(canvas.getByRole('button', { name: 'Clear selection' }));
-    await expect(count).toHaveTextContent('No items selected');
-    await unmoved();
+    await expect(bar()).toBeNull();
+    await unmoved(empty);
   },
 };
 

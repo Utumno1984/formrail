@@ -427,8 +427,8 @@ function CrudList<T extends { id: string }>({
 }) {
   const [confirm, confirmDialog] = useConfirmDialog();
   const [buttonKey, setButtonKey] = useState(0);
-  // "Delete selected" (#366) in the selection bar. `aria-disabled`, not `disabled`: with nothing selected it
-  // stays focusable, so the focus the dialog gives back to it is not lost. It acts on the selected rows the user
+  // "Delete selected" (#366) in the selection bar. `aria-disabled`, not `disabled`: with only hidden rows selected
+  // it stays focusable, so the focus the dialog gives back to it is not lost. It acts on the selected rows the user
   // can see (`getSelectedRows`); the ones hidden by the filters are said in the dialog and left alone.
   const bulkActions = useCallback(
     (selection: ListReportSelection<T>) => {
@@ -438,7 +438,10 @@ function CrudList<T extends { id: string }>({
         const rows = selection.getSelectedRows();
         if (rows.length === 0) return;
         const button = event.currentTarget;
+        // Read now: the bar goes away with the selection.
         const bar = button.closest<HTMLElement>('[data-rop-selection-bar]');
+        const root = bar?.parentElement;
+        const tableId = bar?.getAttribute('aria-controls') ?? '';
         const hidden = selection.hiddenSelectedCount;
         // Read when the dialog has closed. Cancel/Escape: the button itself (the dialog's own return). After the
         // confirmation the selection is empty, so the "select all results" checkbox of the table (or its
@@ -447,10 +450,9 @@ function CrudList<T extends { id: string }>({
         const returnFocusRef: RefObject<HTMLElement | null> = {
           get current() {
             if (!confirmed) return button;
-            const root = bar?.parentElement;
             const header = root?.querySelector<HTMLInputElement>('th[data-rop-select] input');
             if (header && !header.disabled) return header;
-            return root?.querySelector<HTMLElement>(`[id="${bar?.getAttribute('aria-controls') ?? ''}"]`) ?? null;
+            return root?.querySelector<HTMLElement>(`[id="${tableId}"]`) ?? null;
           },
           set current(_value) {
             /* read-only view */

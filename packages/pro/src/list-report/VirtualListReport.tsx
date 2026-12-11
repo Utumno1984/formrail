@@ -123,7 +123,7 @@ function VirtualListReportImpl<Row>(props: VirtualListReportProps<Row>, ref: Ref
 
 /**
  * The List Report floorplan of `@formrail/core` (`ListReport`) with the virtualized table
- * (`VirtualListReportTable`): the same title/count, actions, filter bar and selection bar (the core's
+ * (`VirtualListReportTable`): the same title, row of commands, count and selection bar (the core's
  * `ListReportFrame`, not a copy), the same props, plus `virtualizeThreshold`, `overscan` and `handleRef`.
  *
  * - With `useListReport({ selectable: true })` the selection bar gains "Select all N results"

@@ -264,7 +264,7 @@ function ListReportFilterBarImpl<Row>(props: ListReportFilterBarProps<Row> & Lis
  *   open) empty draft and committed query together and keep the focus in the input.
  * - The search box is a `Field` + `Input`: it keeps itself clear of the on-screen keyboard.
  * - The bar is a `search` landmark; name it with `aria-label` / `aria-labelledby` (default "Filters and search").
- * - From 640px the search box is a 18rem column before the pills; below, it takes the whole row.
+ * - The search box comes first. From 640px it is an 18rem column before the pills; below, it takes the whole row.
  */
 export const ListReportFilterBar = /* @__PURE__ */ forwardRef(ListReportFilterBarImpl) as <Row>(
   props: ListReportFilterBarProps<Row> & {

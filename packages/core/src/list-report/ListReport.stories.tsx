@@ -158,7 +158,10 @@ const meta: Meta<ShowcaseArgs> = {
       'table',
       'labels',
       'titleLevel',
+      'breadcrumbs',
+      'toolbarStart',
       'actions',
+      'actionItems',
       'errorMessage',
       'onClearFilters',
       'loadingRowCount',
@@ -166,6 +169,7 @@ const meta: Meta<ShowcaseArgs> = {
       'showSearch',
       'scrollerRef',
       'bulkActions',
+      'bulkActionItems',
       'rowActions',
       'rowActionsInline',
       'ref',
@@ -222,11 +226,13 @@ type Story = StoryObj<ShowcaseArgs>;
 
 const NO_CONTROLS = { controls: { disable: true } };
 
-const heading = (canvas: ReturnType<typeof within>) => canvas.getByRole('heading', { name: /Records/ });
+const heading = (canvas: ReturnType<typeof within>) => canvas.getByRole('heading', { name: 'Records' });
+/** The count under the table (null: not there). */
+const countText = (el: HTMLElement) => el.querySelector('[data-rop-count]')?.textContent ?? null;
 const bodyRows = (canvas: ReturnType<typeof within>) => canvas.getAllByRole('row').slice(1);
 
 /**
- * Copy-paste example: the whole floorplan (title, actions, filter pills, search and table) from one `useListReport` call, in a parent with a bounded height.
+ * Copy-paste example: the whole floorplan (title, search, filter pills, actions and table) from one `useListReport` call, in a parent with a bounded height.
  */
 export const Example: Story = {
   tags: ['example', '!visual'],
@@ -237,12 +243,12 @@ export const Example: Story = {
  * Demo code: "Show code" prints this story's demo wrapper with the live Controls, not code to paste (see
  * the example at the top of the page).
  *
- * A record list example: title with count, actions, filters and search, and a table that
- * fills the space with a single scroller. Controls: `status`, `dataset`, `searchCommitDelay`,
+ * A record list example: the title, one row with the search, the filters and the actions, and a table that
+ * fills the space with a single scroller. The count is below the table, only while the list is narrowed. Controls: `status`, `dataset`, `searchCommitDelay`,
  * `firstSortDirection` of the "Due date" column and container width; the callbacks show up in Actions.
  * The play function picks "Pending", searches for a name, sorts by amount descending (the raw amount, in the currency of each record), checks
- * the first rows and the "n of 200" count, then searches for a non-existent text, clicks "Clear filters"
- * and checks that 200 rows are back and that the focus is on the search field.
+ * the first rows and the "n of 200" count under the table, then searches for a non-existent text, clicks "Clear filters"
+ * and checks that 200 rows are back, that the count is gone and that the focus is on the search field.
  */
 export const Playground: Story = {
   tags: ['playground'],
@@ -256,14 +262,14 @@ export const Playground: Story = {
 
     await userEvent.click(canvas.getByRole('radio', { name: 'Pending' }));
     await expect(args.onFilterChange).toHaveBeenLastCalledWith('pending');
-    await expect(heading(canvas)).toHaveTextContent(`Records (${pending.length} of 200)`);
+    await expect(countText(canvasElement)).toBe(`${pending.length} of 200`);
 
     const search = canvas.getByRole('searchbox', { name: 'Search' });
     await userEvent.type(search, `${SEARCH_WORD}{Enter}`);
     await expect(args.onSearchQueryChange).toHaveBeenLastCalledWith(SEARCH_WORD);
     const found = pending.filter((r) => r.name.includes(SEARCH_WORD));
     await expect(found.length).toBeGreaterThan(2);
-    await expect(heading(canvas)).toHaveTextContent(`Records (${found.length} of 200)`);
+    await expect(countText(canvasElement)).toBe(`${found.length} of 200`);
 
     await userEvent.click(canvas.getByRole('button', { name: 'Amount' }));
     await expect(args.onSortChange).toHaveBeenLastCalledWith({ columnId: 'amount', direction: 'desc' });
@@ -279,7 +285,7 @@ export const Playground: Story = {
     await expect(canvas.getByText('No results for the current filters', { selector: 'p' })).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Clear filters' }));
     await waitFor(() => expect(bodyRows(canvas)).toHaveLength(200));
-    await expect(heading(canvas)).toHaveTextContent('Records (200)');
+    await expect(countText(canvasElement)).toBeNull();
     await expect(canvas.getByRole('radio', { name: 'All' })).toBeChecked();
     await expect(search).toHaveValue('');
     await expect(search).toHaveFocus();
@@ -288,8 +294,8 @@ export const Playground: Story = {
 
 /**
  * Numbers in the locale of `useListReport({ locale })` (Control `locale`): 1,200 records. The play function
- * searches a name, checks the "n of 1,200" count in the chosen locale, selects all the rows from the header and
- * checks the selection text, also with most of the selection hidden by the search. Stories and baselines always use a fixed locale.
+ * selects all the rows from the header and checks the selection text in the chosen locale, also with most of the
+ * selection hidden by a search, then clears the selection and checks the "n of 1,200" count that takes its place. Stories and baselines always use a fixed locale.
  */
 export const LocaleCount: Story = {
   tags: ['edge-case'],
@@ -299,7 +305,6 @@ export const LocaleCount: Story = {
     const canvas = within(canvasElement);
     const fmt = new Intl.NumberFormat(args.locale);
     const selectionText = () => canvasElement.querySelector('[data-rop-selection-count]')?.textContent;
-    await expect(heading(canvas).textContent).toBe(`Records (${fmt.format(1200)})`);
     // Select every row from the header, then narrow the list: most of the selection ends up hidden by the filter.
     await userEvent.click(canvas.getAllByRole('checkbox')[0]!);
     await expect(selectionText()).toBe(`${fmt.format(1200)} selected`);
@@ -307,8 +312,9 @@ export const LocaleCount: Story = {
     await expect(args.onSearchQueryChange).toHaveBeenLastCalledWith(SEARCH_WORD);
     const found = makeRecords(1200).filter((r) => r.name.includes(SEARCH_WORD)).length;
     await expect(1200 - found).toBeGreaterThanOrEqual(1000);
-    await waitFor(() => expect(heading(canvas).textContent).toBe(`Records (${fmt.format(found)} of ${fmt.format(1200)})`));
-    await expect(selectionText()).toBe(`${fmt.format(found)} selected (${fmt.format(1200 - found)} hidden by filters)`);
+    await waitFor(() => expect(selectionText()).toBe(`${fmt.format(found)} selected (${fmt.format(1200 - found)} hidden by filters)`));
+    await userEvent.click(canvas.getByRole('button', { name: 'Clear selection' }));
+    await expect(countText(canvasElement)).toBe(`${fmt.format(found)} of ${fmt.format(1200)}`);
   },
 };
 
@@ -352,7 +358,7 @@ export const LocaleCountNoPlay: Story = { ...LocaleCount, tags: ['internal', 'ed
 /** Fixture of the e2e suite: `LocaleCountNoPlay` with a long custom `labels.count` (no `whitespace-nowrap`: it wraps). */
 export const LocaleCountLongLabel: Story = { ...LocaleCountNoPlay, tags: ['internal', 'edge-case'], args: { ...LocaleCountNoPlay.args, longCountLabel: true } };
 
-/** Active filter ("Pending"): the count says "n of 200". */
+/** Active filter ("Pending"): the count, under the table, says "n of 200". */
 export const WithActiveFilter: Story = {
   tags: ['visual'],
   parameters: NO_CONTROLS,
@@ -361,12 +367,12 @@ export const WithActiveFilter: Story = {
     const canvas = within(canvasElement);
     const pending = makeRecords(200).filter((r) => r.status === 'pending').length;
     await expect(canvas.getByRole('radio', { name: 'Pending' })).toBeChecked();
-    await expect(heading(canvas)).toHaveTextContent(`Records (${pending} of 200)`);
+    await expect(countText(canvasElement)).toBe(`${pending} of 200`);
     await expect(bodyRows(canvas)).toHaveLength(pending);
   },
 };
 
-/** Loading with no rows: skeletons in the same footprint, the count is not there yet (but its space is). */
+/** Loading with no rows: skeletons in the same footprint. */
 export const Loading: Story = {
   tags: ['visual'],
   parameters: NO_CONTROLS,
@@ -386,7 +392,8 @@ export const Empty: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('No data', { selector: 'p' })).toBeVisible();
-    await expect(heading(canvas)).toHaveTextContent('Records (0)');
+    await expect(heading(canvas)).toBeVisible();
+    await expect(countText(canvasElement)).toBeNull();
   },
 };
 
@@ -399,7 +406,7 @@ export const NoResults: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('No results for the current filters', { selector: 'p' })).toBeVisible();
     await expect(canvas.getByRole('button', { name: 'Clear filters' })).toBeVisible();
-    await expect(heading(canvas)).toHaveTextContent('Records (0 of 200)');
+    await expect(countText(canvasElement)).toBe('0 of 200');
   },
 };
 
@@ -422,28 +429,31 @@ export const ErrorState: Story = {
 };
 
 /**
- * The count is a small pill that briefly changes colour when the number changes (not on mount).
- * No Controls (the callbacks and Controls are in the Playground). The play function picks "Pending" and checks
- * that the pill marks the change (`data-changed`) and then returns to rest, then goes back to "All" and checks the
- * same cycle. With `prefers-reduced-motion` the tone does not change (see e2e): the number just appears.
+ * The count under the table is there while a filter or the search narrows the list, and briefly takes a stronger
+ * tone when its numbers change (not on mount).
+ * No Controls (the callbacks and Controls are in the Playground). The play function searches a name, picks "Pending"
+ * and checks that the count marks the change (`data-changed`) and then returns to rest, then goes back to "All" and
+ * checks the same cycle. With `prefers-reduced-motion` the tone does not change (see e2e): the number just appears.
  */
 export const CountPill: Story = {
   tags: ['edge-case'],
   parameters: NO_CONTROLS,
+  args: { defaultSearchQuery: SEARCH_WORD },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const pill = canvasElement.querySelector('[data-rop-count]');
-    if (!(pill instanceof HTMLElement)) throw new Error('count pill not found');
+    if (!(pill instanceof HTMLElement)) throw new Error('count not found');
     await expect(pill).not.toHaveAttribute('data-changed');
-    const pending = makeRecords(200).filter((r) => r.status === 'pending').length;
+    const found = makeRecords(200).filter((r) => r.name.includes(SEARCH_WORD));
+    const pending = found.filter((r) => r.status === 'pending').length;
 
     await userEvent.click(canvas.getByRole('radio', { name: 'Pending' }));
-    await expect(pill).toHaveTextContent(`(${pending} of 200)`);
+    await expect(pill).toHaveTextContent(`${pending} of 200`);
     await expect(pill).toHaveAttribute('data-changed');
     await waitFor(() => expect(pill).not.toHaveAttribute('data-changed'));
 
     await userEvent.click(canvas.getByRole('radio', { name: 'All' }));
-    await expect(pill).toHaveTextContent('(200)');
+    await expect(pill).toHaveTextContent(`${found.length} of 200`);
     await expect(pill).toHaveAttribute('data-changed');
     await waitFor(() => expect(pill).not.toHaveAttribute('data-changed'));
   },
@@ -1130,7 +1140,7 @@ function SelectionReport({
 }
 
 const SELECTION_ARG_TYPES = {
-  selectable: { control: 'boolean', description: '`selectable` of `useListReport`: without it there is no checkbox column and no selection bar' },
+  selectable: { control: 'boolean', description: '`selectable` of `useListReport`: without it there is no checkbox column and never a selection bar' },
   controlled: { control: 'boolean', description: 'Controlled `selectedIds` (the parent state is shown above the report) or uncontrolled `defaultSelectedIds`' },
   preselected: {
     control: 'select',
@@ -1156,6 +1166,7 @@ const SELECTION_ARGS: SelectionArgs = {
 };
 
 const selectionBar = (canvas: ReturnType<typeof within>) => canvas.getByRole('group', { name: 'Selection Records' });
+const noSelectionBar = async (canvas: ReturnType<typeof within>) => expect(canvas.queryByRole('group', { name: 'Selection Records' })).toBeNull();
 const rowBox = (canvas: ReturnType<typeof within>, number: string) => canvas.getByRole('checkbox', { name: `Select ${number}` });
 const allBox = (canvas: ReturnType<typeof within>) => canvas.getByRole('checkbox', { name: 'Select all results' }) as HTMLInputElement;
 
@@ -1327,14 +1338,14 @@ export const CommandsNoPlay: StoryObj<CommandsArgs> = { ...Commands, tags: ['int
 
 /**
  * Multiple selection on the data (`useListReport({ selectable: true })`): a checkbox column with a tri-state
- * "Select all results" header, and a selection bar between the filters and the table that is always there
- * (the table never moves), with the count, "Clear selection" and the bulk actions ("Approve", "Export",
- * disabled at 0; they receive only the selected rows the user can see). Ids hidden by a pill stay selected:
+ * "Select all results" header and, with a selection, a bar below the table (which gives it its room from the bottom:
+ * nothing above moves), with the count, "Clear selection" and the bulk actions ("Approve", "Export", disabled when
+ * every selected row is hidden; they receive only the selected rows the user can see). Ids hidden by a pill stay selected:
  * the bar says how many. Controls: `selectable`, `controlled` (the parent's set is shown above) and the
  * initial selection; `onSelectedIdsChange` and the bulk actions show up in Actions.
  * The play function selects three records, picks "Pending" (one left visible, two hidden; the header is
  * indeterminate), approves (Actions gets only the visible record), goes back to "All" (the three are
- * still selected), selects all, then clears the selection and checks that the focus is on the header checkbox.
+ * still selected), selects all, then clears the selection and checks that the bar is gone and the focus is on the header checkbox.
  */
 export const Selection: StoryObj<SelectionArgs> = {
   // The first story of the page after the example and the Playground (#723): data, a selection, a bulk action.
@@ -1346,7 +1357,7 @@ export const Selection: StoryObj<SelectionArgs> = {
     // Written for the default configuration (selectable, nothing preselected).
     if (!args.selectable || args.preselected !== 'none') return;
     const canvas = within(canvasElement);
-    await expect(selectionBar(canvas)).toHaveTextContent('No items selected');
+    await noSelectionBar(canvas);
     for (const row of SCENARIO) await userEvent.click(rowBox(canvas, row.code));
     await expect(selectionBar(canvas)).toHaveTextContent('3 selected');
     await expect(args.onSelectedIdsChange).toHaveBeenCalledTimes(3);
@@ -1365,19 +1376,18 @@ export const Selection: StoryObj<SelectionArgs> = {
     await expect(selectionBar(canvas)).toHaveTextContent('200 selected');
 
     await userEvent.click(canvas.getByRole('button', { name: 'Clear selection' }));
-    await expect(selectionBar(canvas)).toHaveTextContent('No items selected');
+    await noSelectionBar(canvas);
     await expect(allBox(canvas)).not.toBeChecked();
     await expect(allBox(canvas)).toHaveFocus();
-    await expect(canvas.getByRole('button', { name: 'Approve' })).toBeDisabled();
+    await expect(canvas.queryByRole('button', { name: 'Approve' })).toBeNull();
   },
 };
 
 /**
- * `Selection` without bulk actions: below 640px the count and "Clear selection" share one line and the
- * bar keeps the same box at 0 and at n selected. The `withBulkActions` Control adds the bulk actions back (two
+ * `Selection` without bulk actions: below 640px the count and "Clear selection" share one line, and the
+ * bar keeps the same box while the number changes. The `withBulkActions` Control adds the bulk actions back (two
  * lines below 640px, as before); `containerWidth` narrows the demo container. The play function selects
- * three records, checks the count and that "Clear selection" shows up, that the bar did not move, then
- * clears and checks that the focus is on the header checkbox.
+ * three records, checks the count and that the bar did not move nor move the first row, then clears and checks that the focus is on the header checkbox.
  */
 export const SelectionWithoutBulkActions: StoryObj<SelectionArgs> = {
   ...Selection,
@@ -1392,9 +1402,14 @@ export const SelectionWithoutBulkActions: StoryObj<SelectionArgs> = {
   play: async ({ args, canvasElement }) => {
     if (!args.selectable || args.preselected !== 'none') return;
     const canvas = within(canvasElement);
-    await expect(selectionBar(canvas)).toHaveTextContent('No items selected');
+    await noSelectionBar(canvas);
+    const top = () => allBox(canvas).getBoundingClientRect().y;
+    const topBefore = top();
+    await userEvent.click(rowBox(canvas, SCENARIO[0]!.code));
+    await expect(selectionBar(canvas)).toHaveTextContent('1 selected');
     const before = selectionBar(canvas).getBoundingClientRect();
-    for (const row of SCENARIO) await userEvent.click(rowBox(canvas, row.code));
+    for (const row of SCENARIO.slice(1)) await userEvent.click(rowBox(canvas, row.code));
+    await expect(Math.abs(top() - topBefore)).toBeLessThanOrEqual(0.5);
     await expect(selectionBar(canvas)).toHaveTextContent('3 selected');
     await expect(args.onSelectedIdsChange).toHaveBeenCalledTimes(3);
     const clear = canvas.getByRole('button', { name: 'Clear selection' });
@@ -1412,7 +1427,7 @@ export const SelectionWithoutBulkActions: StoryObj<SelectionArgs> = {
     else await expect(minWidth).toBe(0);
     await expect(countEl.getBoundingClientRect().width).toBeGreaterThanOrEqual(minWidth - 0.5);
     await userEvent.click(clear);
-    await expect(selectionBar(canvas)).toHaveTextContent('No items selected');
+    await noSelectionBar(canvas);
     await expect(allBox(canvas)).toHaveFocus();
   },
 };
@@ -1431,14 +1446,14 @@ export const SelectionNoPlay: StoryObj<SelectionArgs> = {
   play: undefined,
 };
 
-/** Selectable, nothing selected: the bar says so and the bulk actions are disabled. */
+/** Selectable, nothing selected: no bar. */
 export const SelectionNone: StoryObj<SelectionArgs> = {
   ...Selection,
   tags: ['visual', 'edge-case'],
   parameters: NO_CONTROLS,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(selectionBar(canvas)).toHaveTextContent('No items selected');
+    await noSelectionBar(canvas);
     await expect(allBox(canvas)).not.toBeChecked();
   },
 };
@@ -1488,13 +1503,11 @@ const DEFAULT_BLUE: [number, number, number] = [10, 110, 209]; // #0a6ed1
 
 /**
  * Only `--color-rop-primary` is redeclared on a wrapper (Violet, `#6b3fa0`) and the selection follows it:
- * the selected rows are tinted with 8% of the violet (16% when hovered or pressed) and the count pill flashes
- * with it, not with the default blue. The tint tokens are computed where they are used, so they stay unset on
+ * the selected rows are tinted with 8% of the violet (16% when hovered or pressed), not with the default blue. The tint tokens are computed where they are used, so they stay unset on
  * the wrapper. Same three preselected records as "Selection some".
  * The play function checks that the tinted rows are violet (and not the default blue family), that an
- * unselected row is not tinted, that a row follows its checkbox off and on, and that the count pill
- * flashes when a filter changes the number. A script cannot trigger the CSS `:hover`/`:active` nor read the
- * flash mid-transition: the hover, pressed and flash colours are proved with a real mouse in
+ * unselected row is not tinted and that a row follows its checkbox off and on. A script cannot trigger the CSS
+ * `:hover`/`:active`: the hover and pressed colours are proved with a real mouse in
  * `e2e/list-report-scoped-primary.spec.ts`.
  */
 export const SelectionScopedPrimary: StoryObj<SelectionArgs> = {
@@ -1532,12 +1545,6 @@ export const SelectionScopedPrimary: StoryObj<SelectionArgs> = {
     await expect(near(channels(selected), tint(SCOPED_VIOLET, 8))).toBe(false);
     await userEvent.click(rowBox(canvas, FIRST_OPEN.code));
     await expect(near(channels(selected), tint(SCOPED_VIOLET, 8))).toBe(true);
-
-    const pill = canvasElement.querySelector('[data-rop-count]');
-    if (!(pill instanceof HTMLElement)) throw new Error('count pill not found');
-    await userEvent.click(canvas.getByRole('radio', { name: 'Pending' }));
-    await expect(pill).toHaveAttribute('data-changed');
-    await waitFor(() => expect(pill).not.toHaveAttribute('data-changed'));
   },
 };
 
@@ -1614,7 +1621,8 @@ function DeleteRecipe({ onDelete, onSelectedIdsChange }: DeleteRecipeArgs) {
  * Recipe: a "Delete" bulk action. It deletes `selection.getSelectedRows()` (only the selected rows that are
  * visible) and removes those ids from its own controlled `selectedIds`: the hook keeps ids that left the
  * data, so the consumer that deletes rows updates the selection itself. Ids hidden by a pill stay selected.
- * The play function selects two records, deletes them and checks that 18 are left and nothing is selected.
+ * The play function selects two records, deletes them and checks that 18 are left, that nothing is selected and
+ * that the focus is on the header checkbox (the button that had it left with the bar).
  */
 export const SelectionDeleteRecipe: StoryObj<DeleteRecipeArgs> = {
   argTypes: {
@@ -1633,10 +1641,11 @@ export const SelectionDeleteRecipe: StoryObj<DeleteRecipeArgs> = {
     await expect(selectionBar(canvas)).toHaveTextContent('2 selected');
     await userEvent.click(canvas.getByRole('button', { name: 'Delete' }));
     await expect(args.onDelete).toHaveBeenCalledWith([first!.code, second!.code]);
-    await expect(canvas.getByRole('heading', { name: /Records/ })).toHaveTextContent('Records (18)');
+    await expect(bodyRows(canvas)).toHaveLength(18);
     await expect(canvas.queryByRole('checkbox', { name: `Select ${first!.code}` })).toBeNull();
-    await expect(selectionBar(canvas)).toHaveTextContent('No items selected');
-    await expect(canvas.getByRole('button', { name: 'Delete' })).toBeDisabled();
+    await noSelectionBar(canvas);
+    await expect(canvas.queryByRole('button', { name: 'Delete' })).toBeNull();
+    await expect(allBox(canvas)).toHaveFocus();
   },
 };
 
