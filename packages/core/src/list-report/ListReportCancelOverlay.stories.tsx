@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { filterPill, pickFilter } from '../internal/story-filter';
 import { Button } from '../button/Button';
 import {
   Dialog,
@@ -189,7 +190,7 @@ export const CancelActionOverlay: Story = {
     const body = within(document.body);
     const scroller = canvas.getByRole('table', { name: /Records/ }).parentElement as HTMLElement;
 
-    await userEvent.click(canvas.getByRole('radio', { name: 'Active' }));
+    await pickFilter(canvas, 'Active');
     // "REC-00" matches the first 99 record codes: still enough rows to scroll after the "Active" pill.
     await userEvent.type(canvas.getByRole('searchbox', { name: 'Search' }), 'REC-00{Enter}');
     await userEvent.click(canvas.getByRole('button', { name: 'Amount' }));
@@ -215,7 +216,7 @@ export const CancelActionOverlay: Story = {
     await expect(args.onOpenChange).toHaveBeenLastCalledWith(false);
     await expect(scroller.scrollTop).toBe(before.top);
     await expect(scroller.scrollLeft).toBe(before.left);
-    await expect(canvas.getByRole('radio', { name: 'Active' })).toBeChecked();
+    await expect(filterPill(canvas, 'Active')).toBeChecked();
     await expect(canvas.getByRole('searchbox', { name: 'Search' })).toHaveValue('REC-00');
     await expect(firstRow()).toBe(rowBefore);
     await waitFor(() => expect(trigger).toHaveFocus());

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { exampleStory } from '../internal/example-story';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { filterPill, pickFilter } from '../internal/story-filter';
 import type { ActionBarAction } from '../action-bar/ActionBar';
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbPage } from '../breadcrumb/Breadcrumb';
 import { Button } from '../button/Button';
@@ -260,7 +261,7 @@ export const Playground: Story = {
     const all = makeRecords(200);
     const pending = all.filter((r) => r.status === 'pending');
 
-    await userEvent.click(canvas.getByRole('radio', { name: 'Pending' }));
+    await pickFilter(canvas, 'Pending');
     await expect(args.onFilterChange).toHaveBeenLastCalledWith('pending');
     await expect(countText(canvasElement)).toBe(`${pending.length} of 200`);
 
@@ -286,7 +287,7 @@ export const Playground: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Clear filters' }));
     await waitFor(() => expect(bodyRows(canvas)).toHaveLength(200));
     await expect(countText(canvasElement)).toBeNull();
-    await expect(canvas.getByRole('radio', { name: 'All' })).toBeChecked();
+    await expect(filterPill(canvas, 'All')).toBeChecked();
     await expect(search).toHaveValue('');
     await expect(search).toHaveFocus();
   },
@@ -366,7 +367,7 @@ export const WithActiveFilter: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const pending = makeRecords(200).filter((r) => r.status === 'pending').length;
-    await expect(canvas.getByRole('radio', { name: 'Pending' })).toBeChecked();
+    await expect(filterPill(canvas, 'Pending')).toBeChecked();
     await expect(countText(canvasElement)).toBe(`${pending} of 200`);
     await expect(bodyRows(canvas)).toHaveLength(pending);
   },
@@ -447,12 +448,12 @@ export const CountPill: Story = {
     const found = makeRecords(200).filter((r) => r.name.includes(SEARCH_WORD));
     const pending = found.filter((r) => r.status === 'pending').length;
 
-    await userEvent.click(canvas.getByRole('radio', { name: 'Pending' }));
+    await pickFilter(canvas, 'Pending');
     await expect(pill).toHaveTextContent(`${pending} of 200`);
     await expect(pill).toHaveAttribute('data-changed');
     await waitFor(() => expect(pill).not.toHaveAttribute('data-changed'));
 
-    await userEvent.click(canvas.getByRole('radio', { name: 'All' }));
+    await pickFilter(canvas, 'All');
     await expect(pill).toHaveTextContent(`${found.length} of 200`);
     await expect(pill).toHaveAttribute('data-changed');
     await waitFor(() => expect(pill).not.toHaveAttribute('data-changed'));
@@ -603,7 +604,7 @@ export const UrlState: StoryObj<UrlStateArgs> = {
     win.history.replaceState(win.history.state, '', `${win.location.pathname}${clean ? `?${clean}` : ''}${win.location.hash}`);
     win.dispatchEvent(new PopStateEvent('popstate', { state: win.history.state }));
     const search = canvas.getByRole('searchbox', { name: 'Search' });
-    await waitFor(() => expect(canvas.getByRole('radio', { name: 'All' })).toBeChecked());
+    await waitFor(() => expect(filterPill(canvas, 'All')).toBeChecked());
     await waitFor(() => expect(search).toHaveValue(''));
     await expect(args.onFilterChange).not.toHaveBeenCalled();
     await expect(args.onSearchQueryChange).not.toHaveBeenCalled();
@@ -611,7 +612,7 @@ export const UrlState: StoryObj<UrlStateArgs> = {
     const length = win.history.length;
     const step = args.history === 'push' ? 1 : 0;
 
-    await userEvent.click(canvas.getByRole('radio', { name: 'Pending' }));
+    await pickFilter(canvas, 'Pending');
     await expect(args.onFilterChange).toHaveBeenLastCalledWith('pending');
     await expect(own()).toBe(`${filterKey}=pending&${searchKey}=&${sortKey}=`);
     await expect(win.history.length).toBe(length + step);
@@ -632,7 +633,7 @@ export const UrlState: StoryObj<UrlStateArgs> = {
     await expect(win.history.length).toBe(length + 4 * step);
 
     // The report shows what the URL says.
-    await expect(canvas.getByRole('radio', { name: 'Pending' })).toBeChecked();
+    await expect(filterPill(canvas, 'Pending')).toBeChecked();
     await expect(canvas.getByRole('columnheader', { name: 'Amount' })).toHaveAttribute('aria-sort', 'descending');
     const expected = URL_ROWS.filter((r) => r.status === 'pending' && r.name.includes('Plan')).sort(
       (a, b) => b.amountMinor - a.amountMinor,
@@ -827,10 +828,10 @@ export const UrlStateRouterRecipe: StoryObj<UrlStateRouterRecipeArgs> = {
     const frameSearch = win.location.search;
     const query = () => canvas.getByTestId('router-query');
 
-    await userEvent.click(canvas.getByRole('radio', { name: 'Pending' }));
+    await pickFilter(canvas, 'Pending');
     await userEvent.click(canvas.getByRole('button', { name: 'Amount' }));
     await expect(query()).toHaveTextContent('filter=pending&sort=amount.asc');
-    await userEvent.click(canvas.getByRole('radio', { name: 'Active' }));
+    await pickFilter(canvas, 'Active');
     await expect(query()).toHaveTextContent('filter=active&sort=amount.asc');
     await expect(args.onFilterChange).toHaveBeenCalledTimes(2);
     await expect(args.onWrite).toHaveBeenCalledTimes(3);
@@ -838,13 +839,13 @@ export const UrlStateRouterRecipe: StoryObj<UrlStateRouterRecipeArgs> = {
 
     if (args.history === 'push') {
       await userEvent.click(canvas.getByRole('button', { name: 'Back' }));
-      await expect(canvas.getByRole('radio', { name: 'Pending' })).toBeChecked();
+      await expect(filterPill(canvas, 'Pending')).toBeChecked();
       await expect(query()).toHaveTextContent('filter=pending&sort=amount.asc');
       // Navigation is not a gesture: no callback, no write.
       await expect(args.onFilterChange).toHaveBeenCalledTimes(2);
       await expect(args.onWrite).toHaveBeenCalledTimes(3);
       await userEvent.click(canvas.getByRole('button', { name: 'Forward' }));
-      await expect(canvas.getByRole('radio', { name: 'Active' })).toBeChecked();
+      await expect(filterPill(canvas, 'Active')).toBeChecked();
     } else {
       await expect(canvas.getByRole('button', { name: 'Back' })).toBeDisabled();
     }
@@ -1010,8 +1011,8 @@ export const ScrollRestoration: StoryObj<ScrollRestorationArgs> = {
 
     const scroller = () => canvas.getByRole('table', { name: 'Records' }).parentElement as HTMLElement;
     await waitFor(() => expect(canvas.getAllByRole('row').length).toBeGreaterThan(10));
-    await userEvent.click(canvas.getByRole('radio', { name: 'Pending' }));
-    await waitFor(() => expect(canvas.getByRole('radio', { name: 'Pending' })).toBeChecked());
+    await pickFilter(canvas, 'Pending');
+    await waitFor(() => expect(filterPill(canvas, 'Pending')).toBeChecked());
 
     scroller().scrollTop = 600;
     await waitFor(() => expect(scroller().scrollTop).toBe(600));
@@ -1026,11 +1027,11 @@ export const ScrollRestoration: StoryObj<ScrollRestorationArgs> = {
     await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
     await expect(args.onCancel).toHaveBeenCalledOnce();
     // First the loading state (the skeleton is not scrolled), then the data and the saved position, with the same pill.
-    await waitFor(() => expect(canvas.getByRole('radio', { name: 'Pending' })).toBeChecked());
+    await waitFor(() => expect(filterPill(canvas, 'Pending')).toBeChecked());
     await waitFor(() => expect(scroller()).toHaveAttribute('aria-busy', 'true'));
     await expect(scroller().scrollTop).toBe(0);
     await waitFor(() => expect(Math.abs(scroller().scrollTop - 600)).toBeLessThanOrEqual(1), { timeout: 5000 });
-    await expect(canvas.getByRole('radio', { name: 'Pending' })).toBeChecked();
+    await expect(filterPill(canvas, 'Pending')).toBeChecked();
     await expect(win.scrollY).toBe(windowScroll);
   },
 };
@@ -1363,13 +1364,13 @@ export const Selection: StoryObj<SelectionArgs> = {
     await expect(args.onSelectedIdsChange).toHaveBeenCalledTimes(3);
     await expect(allBox(canvas).indeterminate).toBe(true);
 
-    await userEvent.click(canvas.getByRole('radio', { name: 'Pending' }));
+    await pickFilter(canvas, 'Pending');
     await expect(selectionBar(canvas)).toHaveTextContent('1 selected (2 hidden by filters)');
     await expect(allBox(canvas).indeterminate).toBe(OPEN_COUNT > 1);
     await userEvent.click(canvas.getByRole('button', { name: 'Approve' }));
     await expect(args.onApprove).toHaveBeenLastCalledWith([FIRST_OPEN.code]);
 
-    await userEvent.click(canvas.getByRole('radio', { name: 'All' }));
+    await pickFilter(canvas, 'All');
     for (const row of SCENARIO) await expect(rowBox(canvas, row.code)).toBeChecked();
     await userEvent.click(allBox(canvas));
     await expect(allBox(canvas)).toBeChecked();

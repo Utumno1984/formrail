@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { filterPill, pickFilter } from '../internal/story-filter';
 import { formatMoney } from '../internal/demo-data';
 import { githubSource, showcaseFiles, showcaseSource } from '../internal/story-example';
 import { storyControls } from '../internal/story-docs';
@@ -218,7 +219,7 @@ export const RecordEditing: StoryObj<AppArgs> = {
     await expect(navLink(canvas, 'Customers')).not.toHaveAttribute('aria-current');
 
     // The orders: a pill, a sort and a scroll of their own.
-    await userEvent.click(canvas.getByRole('radio', { name: 'Confirmed' }));
+    await pickFilter(canvas, 'Confirmed');
     await userEvent.click(canvas.getByRole('button', { name: 'Total' }));
     const scrollerOf = () => canvas.getByRole('table').parentElement as HTMLElement;
     scrollerOf().scrollTop = 300;
@@ -231,13 +232,13 @@ export const RecordEditing: StoryObj<AppArgs> = {
     await appListReady(canvas, 'customers');
     await expect(navLink(canvas, 'Customers')).toHaveAttribute('aria-current', 'page');
     await expect(navLink(canvas, 'Sales orders')).not.toHaveAttribute('aria-current');
-    await expect(canvas.getByRole('radio', { name: 'All' })).toBeChecked();
+    await expect(filterPill(canvas, 'All')).toBeChecked();
     await expect(new URLSearchParams(win.location.search).get(APP_LIST_PARAMS['sales-orders'].filter)).toBe('confirmed');
 
     // Back to the orders: the list as it was left.
     await userEvent.click(navLink(canvas, 'Sales orders'));
     await appListReady(canvas, 'sales-orders');
-    await expect(canvas.getByRole('radio', { name: 'Confirmed' })).toBeChecked();
+    await expect(filterPill(canvas, 'Confirmed')).toBeChecked();
     await expect(canvas.getByRole('columnheader', { name: /Total/ })).toHaveAttribute('aria-sort', 'descending');
     await waitFor(() => expect(Math.abs(scrollerOf().scrollTop - 300)).toBeLessThanOrEqual(1));
 
@@ -509,7 +510,7 @@ export const SalesOrderListToRecord: StoryObj<ListToRecordArgs> = {
     await expect(args.onNavigate).not.toHaveBeenCalled();
     await expect(canvas.getByRole('heading', { level: 2, name: /Sales orders/ })).toBeVisible();
 
-    await userEvent.click(canvas.getByRole('radio', { name: 'Confirmed' }));
+    await pickFilter(canvas, 'Confirmed');
     await userEvent.click(canvas.getByRole('button', { name: 'Total' }));
     await expect(canvas.getByRole('columnheader', { name: /Total/ })).toHaveAttribute('aria-sort', 'descending');
     const scrollerOf = () => canvas.getByRole('table').parentElement as HTMLElement;
@@ -546,7 +547,7 @@ export const SalesOrderListToRecord: StoryObj<ListToRecordArgs> = {
     await expect(params.get('record')).toBeNull();
     await expect(params.get(LIST_PARAMS.filter)).toBe('confirmed');
     await expect(params.get(LIST_PARAMS.sort)).toBe('total.desc');
-    await expect(canvas.getByRole('radio', { name: 'Confirmed' })).toBeChecked();
+    await expect(filterPill(canvas, 'Confirmed')).toBeChecked();
     await expect(canvas.getByRole('columnheader', { name: /Total/ })).toHaveAttribute('aria-sort', 'descending');
     await waitFor(() => expect(Math.abs(scrollerOf().scrollTop - before)).toBeLessThanOrEqual(1));
     await waitFor(() => expect(canvas.getByRole('link', { name: number })).toHaveFocus());
@@ -578,7 +579,7 @@ export const SalesOrderEditFlow: StoryObj<ListToRecordArgs> = {
   play: async ({ canvasElement, args }) => {
     const { canvas, win } = await startList(canvasElement);
     const body = within(document.body);
-    await userEvent.click(canvas.getByRole('radio', { name: 'Confirmed' }));
+    await pickFilter(canvas, 'Confirmed');
     await userEvent.click(canvas.getByRole('button', { name: 'Total' }));
     const scrollerOf = () => canvas.getByRole('table').parentElement as HTMLElement;
     scrollerOf().scrollTop = 300;
@@ -639,7 +640,7 @@ export const SalesOrderEditFlow: StoryObj<ListToRecordArgs> = {
     let params = new URLSearchParams(win.location.search);
     await expect(params.get('record')).toBeNull();
     await expect([params.get(LIST_PARAMS.filter), params.get(LIST_PARAMS.sort)]).toEqual(['confirmed', 'total.desc']);
-    await expect(canvas.getByRole('radio', { name: 'Confirmed' })).toBeChecked();
+    await expect(filterPill(canvas, 'Confirmed')).toBeChecked();
 
     // 3. Another order: change, Back, "Discard changes": the list and the store are unchanged.
     const other = pickLink(number);
@@ -1228,7 +1229,7 @@ export const CustomerListToRecord: StoryObj<CustomerListArgs> = {
   play: async ({ canvasElement, args }) => {
     const { canvas, win } = await startCustomers(canvasElement);
     await expect(listSize(canvasElement)).toBe(200);
-    await userEvent.click(canvas.getByRole('radio', { name: 'On hold' }));
+    await pickFilter(canvas, 'On hold');
     await expect(canvas.getByText(/^\d+ of 200$/)).toBeVisible();
     const link = canvas.getAllByRole('link')[0] as HTMLElement;
     const code = link.textContent ?? '';
@@ -1250,10 +1251,10 @@ export const CustomerListToRecord: StoryObj<CustomerListArgs> = {
     await expect(within(document.body).queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(canvas.getAllByRole('row').length).toBeGreaterThan(2), { timeout: 5000 });
     await expect(new URLSearchParams(win.location.search).get(CUSTOMER_LIST_PARAMS.filter)).toBe('on-hold');
-    await expect(canvas.getByRole('radio', { name: 'On hold' })).toBeChecked();
+    await expect(filterPill(canvas, 'On hold')).toBeChecked();
     await waitFor(() => expect(canvas.getByRole('link', { name: code })).toHaveFocus());
 
-    await userEvent.click(canvas.getByRole('radio', { name: 'All' }));
+    await pickFilter(canvas, 'All');
     await userEvent.type(canvas.getByRole('searchbox', { name: 'Search' }), 'munchen{Enter}');
     await waitFor(() => expect(new URLSearchParams(win.location.search).get(CUSTOMER_LIST_PARAMS.search)).toBe('munchen'));
     await waitFor(() => expect(canvas.getByText(/^\d+ of 200$/)).toBeVisible());
