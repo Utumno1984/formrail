@@ -48,6 +48,24 @@ export const FOCUS_RING_FILLED_XS =
 export const FOCUS_RING_CONTENT =
   'focus-visible:[outline:var(--focus-rop-width)_solid_currentColor] focus-visible:-outline-offset-(--focus-rop-width) forced-colors:focus-visible:[outline-color:Highlight]';
 
+/**
+ * Colour only, joined to the constant of its family on a control that is disabled but stays focusable (`aria-disabled`,
+ * with a `disabledReason`, #876): the line takes the colour of the disabled content, `--color-rop-disabled-content`, with
+ * the geometry of the family unchanged. A deliberate, scoped rule of design principle 6: WCAG 1.4.11 exempts an inactive
+ * control, the line still shows where the focus is, and a line in the focus colour would make the control look
+ * available. Its forced-colors rule has the same selector, so it keeps `Highlight`.
+ */
+export const FOCUS_RING_DISABLED =
+  'aria-disabled:focus-visible:[outline-color:var(--color-rop-disabled-content)] forced-colors:aria-disabled:focus-visible:[outline-color:Highlight]';
+
+/** As DISABLED, for a line drawn on the `::after` of a trigger (DEEP, a tab) marked `data-disabled`. */
+export const FOCUS_RING_DISABLED_DEEP =
+  'data-[disabled]:focus-visible:after:[outline-color:var(--color-rop-disabled-content)] forced-colors:data-[disabled]:focus-visible:after:[outline-color:Highlight]';
+
+/** As DISABLED, for the bar of a highlighted item (ITEM) that is unavailable: the bar in the disabled colour, never red or blue. */
+export const FOCUS_ITEM_DISABLED =
+  'aria-disabled:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:bg-rop-disabled-content';
+
 /** The INSET line of a region that reaches the edge of what clips it, or a rule: 1px further inside. Joined to INSET. */
 export const FOCUS_RING_INSET_CLEAR = 'focus-visible:outline-offset-[calc(-1px_-_var(--focus-rop-width))]';
 

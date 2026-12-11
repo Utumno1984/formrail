@@ -25,7 +25,7 @@ import { scrollFromStart, towardsEndSign } from '../internal/rtl-scroll';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
 import { useResizeAndMutationEffect } from '../utils/use-resize-and-mutation-effect';
-import { FOCUS_RING_INSET, FOCUS_RING_INSET_CLEAR, FOCUS_RING_INSET_DEEP } from '../internal/focus-ring';
+import { FOCUS_RING_DISABLED_DEEP, FOCUS_RING_INSET, FOCUS_RING_INSET_CLEAR, FOCUS_RING_INSET_DEEP } from '../internal/focus-ring';
 
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -142,23 +142,20 @@ const TRIGGER = /* @__PURE__ */ (() =>
   'px-3 py-2 font-rop-sans text-rop-body font-medium text-rop-text-muted ' +
   'data-[orientation=horizontal]:border-b-2 ' +
   'data-[orientation=vertical]:border-e-2 data-[orientation=vertical]:justify-start data-[orientation=vertical]:text-start ' +
-  'not-forced-colors:data-[state=active]:border-rop-primary not-forced-colors:data-[state=active]:text-rop-text ' +
+  'not-forced-colors:data-[state=active]:border-rop-primary not-forced-colors:not-data-[disabled]:data-[state=active]:text-rop-text ' +
   'forced-colors:data-[state=active]:border-[Highlight] ' +
   // `data-disabled`: a disabled tab, with the `disabled` attribute or, with a reason, `aria-disabled`.
   'not-data-[disabled]:not-data-[state=active]:rop-hover:bg-rop-surface-subtle not-data-[disabled]:not-data-[state=active]:rop-hover:text-rop-text ' +
-  'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 forced-colors:data-[disabled]:text-[GrayText] ' +
+  // Grey (#876), never an opacity: a tab unavailable with a reason is a focus stop, and its line is grey too.
+  'data-[disabled]:cursor-not-allowed data-[disabled]:text-rop-disabled-content forced-colors:data-[disabled]:text-[GrayText] ' +
   // Drawn inside the box: never clipped by the scrolling list. Not after a click (see `handleMouseDown`).
-  FOCUS_RING_INSET_DEEP + ' data-[rop-pointer]:focus-visible:after:[outline-style:none] ' +
+  FOCUS_RING_INSET_DEEP + ' ' + FOCUS_RING_DISABLED_DEEP + ' data-[rop-pointer]:focus-visible:after:[outline-style:none] ' +
   'motion-safe:[transition-property:border-color,color,background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)]')();
 const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),' +
   'textarea:not([disabled]),summary,[contenteditable]:not([contenteditable="false"]),[tabindex]:not([tabindex^="-"])';
 const LABEL ='min-w-0 truncate';
-// A tab unavailable with a reason is a focus stop: no opacity on the tab (it would fade its focus indicator), only on its
-// label, which stays at about 3.3:1 (the muted text at 75%): readable, and still lighter than an available tab, which
-// also has the not-allowed cursor and no hover.
-const TRIGGER_UNAVAILABLE = 'data-[disabled]:opacity-100 [&>span]:opacity-75';
 // Horizontal list only: a positioning box around the tablist, so the edge indicators are not
 // children of `role="tablist"` (which may only own tabs).
 // `isolate`: the indicators' sticky-level layer stays local to this box.
@@ -541,7 +538,7 @@ export const TabsTrigger = /* @__PURE__ */ forwardRef<HTMLButtonElement, TabsTri
         onBlur={handleBlur}
         onMouseDown={handleMouseDown}
         onKeyDown={handleKeyDown}
-        className={cn(TRIGGER, unavailable && TRIGGER_UNAVAILABLE, className)}
+        className={cn(TRIGGER, className)}
       >
         {explained ? <ExplainedTab reason={reason} render={tab} /> : tab()}
       </RadixTabs.Trigger>

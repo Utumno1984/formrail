@@ -15,7 +15,7 @@ import { Icon } from '../icon/Icon';
 import { internalIcons } from '../internal/icons';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
-import { FOCUS_RING_INSET, FOCUS_RING_INSET_CLEAR } from '../internal/focus-ring';
+import { FOCUS_RING_DISABLED, FOCUS_RING_INSET, FOCUS_RING_INSET_CLEAR } from '../internal/focus-ring';
 
 /** What a trigger / content pair shares: whether the panel is open and where its trigger is. */
 export interface DisclosureState {
@@ -31,16 +31,17 @@ export const DISCLOSURE_TRIGGER = /* @__PURE__ */ (() =>
   'group flex w-full min-w-0 cursor-pointer items-center justify-between gap-3 border-0 bg-transparent ' +
   'px-3 py-3 text-start font-rop-sans text-rop-body font-medium text-rop-text ' +
   'not-disabled:not-data-[rop-unavailable]:rop-hover:bg-rop-surface-subtle ' +
-  'disabled:cursor-not-allowed disabled:opacity-50 ' +
-  // An accordion item unavailable with a reason: `aria-disabled`, still focusable, looks disabled. A focus stop: the
-  // opacity is on the content (the label at about 4:1, the chevron), never on the trigger, whose focus indicator stays at full strength.
-  'data-[rop-unavailable]:cursor-not-allowed data-[rop-unavailable]:[&>*]:opacity-60 forced-colors:data-[rop-unavailable]:text-[GrayText] ' +
+  // Disabled (#876): grey label and chevron, never an opacity. An accordion item unavailable with a reason: `aria-disabled`,
+  // still focusable, the same grey, and a grey focus line.
+  'disabled:cursor-not-allowed disabled:text-rop-disabled-content forced-colors:disabled:text-[GrayText] ' +
+  'data-[rop-unavailable]:cursor-not-allowed data-[rop-unavailable]:text-rop-disabled-content forced-colors:data-[rop-unavailable]:text-[GrayText] ' +
   // Drawn inside the box: never clipped by an ancestor with `overflow: hidden`. Clear of the edge: it would touch the rule
   // between two items.
-  FOCUS_RING_INSET + ' ' + FOCUS_RING_INSET_CLEAR)();
+  FOCUS_RING_INSET + ' ' + FOCUS_RING_INSET_CLEAR + ' ' + FOCUS_RING_DISABLED)();
 export const DISCLOSURE_LABEL = 'min-w-0 break-words';
 const CHEVRON =
-  'shrink-0 text-rop-text-muted group-data-[state=open]:rotate-180 ' +
+  'shrink-0 text-rop-text-muted group-disabled:text-rop-disabled-content group-data-[rop-unavailable]:text-rop-disabled-content ' +
+  'forced-colors:group-disabled:text-[GrayText] forced-colors:group-data-[rop-unavailable]:text-[GrayText] group-data-[state=open]:rotate-180 ' +
   'motion-safe:[transition-property:rotate] motion-safe:duration-[var(--motion-rop-disclosure-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-disclosure-easing)]';
 // `overflow: hidden` is only in the keyframes (it clips while the height animates, never at rest).

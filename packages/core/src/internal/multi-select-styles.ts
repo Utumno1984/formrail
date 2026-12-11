@@ -15,8 +15,10 @@ export const MULTI_SELECT_BOX = /* @__PURE__ */ (() =>
   'flex min-w-0 max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
   'cursor-text flex-wrap items-center gap-1 rounded-rop-md border border-rop-border bg-rop-surface px-3 ' +
   'font-rop-sans text-rop-control-responsive text-rop-text ' + FOCUS_RING_INSET_WITHIN + ' ' + FOCUS_RING_INVALID_WITHIN + ' ' +
-  'data-[readonly]:bg-rop-readonly-surface data-[readonly]:not-data-[disabled]:border-dashed data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 ' +
-  'data-[invalid]:border-rop-error')();
+  'data-[readonly]:bg-rop-readonly-surface data-[readonly]:not-data-[disabled]:border-dashed data-[disabled]:cursor-not-allowed ' +
+  'data-[disabled]:border-rop-disabled-content data-[disabled]:bg-rop-disabled-surface data-[disabled]:text-rop-disabled-content ' +
+  'forced-colors:data-[disabled]:text-[GrayText] forced-colors:data-[disabled]:border-[GrayText] ' +
+  'data-[invalid]:not-data-[disabled]:border-rop-error')();
 
 export const MULTI_SELECT_SIZE = {
   sm: 'py-[5px]',
@@ -26,7 +28,7 @@ export const MULTI_SELECT_SIZE = {
 /** The text input inside the box: no box of its own, it takes the rest of the last row (at least 4rem). */
 export const MULTI_SELECT_INPUT =
   'm-0 block min-w-16 max-w-full grow basis-16 border-0 bg-transparent p-0 font-rop-sans text-rop-control-responsive text-rop-text outline-none ' +
-  'placeholder:text-rop-text-muted disabled:cursor-not-allowed';
+  'placeholder:text-rop-text-muted disabled:cursor-not-allowed disabled:text-rop-disabled-content disabled:placeholder:text-rop-disabled-content forced-colors:disabled:text-[GrayText]';
 
 /**
  * One chip: one body line tall at most (caption text + 1px padding + 1px border = 20px), so a row of
@@ -35,7 +37,7 @@ export const MULTI_SELECT_INPUT =
  */
 export const MULTI_SELECT_CHIP =
   'inline-flex min-w-0 max-w-full items-center gap-0.5 rounded-rop-sm border border-rop-border-subtle bg-rop-surface-subtle py-px ps-1.5 pe-0.5 ' +
-  'text-rop-caption text-rop-text';
+  'text-rop-caption text-rop-text in-data-[disabled]:text-rop-disabled-content forced-colors:in-data-[disabled]:text-[GrayText]';
 
 /** A chip without a remove button (disabled, forced, locked): the same box, symmetric padding. */
 export const MULTI_SELECT_CHIP_STATIC = 'pe-1.5';

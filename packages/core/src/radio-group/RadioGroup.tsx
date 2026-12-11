@@ -95,7 +95,8 @@ const VERTICAL = 'flex-col gap-1';
 const HORIZONTAL = 'flex-row flex-wrap gap-x-4 gap-y-1';
 const ROW =
   'group/row inline-flex max-w-full min-w-0 cursor-pointer items-start gap-1 ' +
-  'has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[[data-rop-blocked]]:cursor-not-allowed';
+  'has-[:disabled]:cursor-not-allowed has-[:disabled]:text-rop-disabled-content forced-colors:has-[:disabled]:text-[GrayText] ' +
+  'has-[[data-rop-blocked]]:cursor-not-allowed';
 // With an inline label the row draws the focus line, and TEXT has 4px of padding for it, focused or not, as on Checkbox.
 const ROW_LABELLED = 'rounded-rop-md';
 // The cell is one 20px text line plus the label's 2px padding (24px): the radio is centred on the cap
@@ -105,23 +106,25 @@ const CELL = 'w-6 py-0.5 text-center';
 // selectors: default = primary border and dot when selected; invalid = error border and, unless
 // read-only, error dot; forced / locked (`aria-readonly` on the group; NOT `data-rop-blocked`, which
 // a disabled Field sets too) = dashed border, read-only surface, neutral border and dot, never
-// primary; disabled = the default look at 0.5 opacity. Colours under `not-forced-colors:`.
+// primary; disabled (#876) = grey border and dot on a grey fill, never an opacity. Colours under `not-forced-colors:`.
 // `focusClasses`: the focus constant, by the presence of an inline label.
 const radio = (focusClasses: string) =>
   'peer m-0 block h-3.5 w-3.5 cursor-pointer appearance-none rounded-full border border-rop-text-muted bg-rop-surface ' +
-  'not-forced-colors:group-not-aria-invalid/rg:group-not-aria-readonly/rg:checked:border-rop-primary ' +
+  'not-forced-colors:not-disabled:group-not-aria-invalid/rg:group-not-aria-readonly/rg:checked:border-rop-primary ' +
+  'not-forced-colors:disabled:border-rop-disabled-content not-forced-colors:disabled:bg-rop-disabled-surface ' +
   'group-aria-readonly/rg:border-dashed not-forced-colors:group-aria-readonly/rg:bg-rop-readonly-surface ' +
   'disabled:cursor-not-allowed data-[rop-blocked]:cursor-not-allowed ' +
   'not-disabled:not-data-[rop-blocked]:group-rop-hover/row:bg-rop-surface-subtle not-disabled:not-data-[rop-blocked]:group-active/row:bg-rop-surface-pressed ' +
-  'not-forced-colors:group-aria-invalid/rg:border-rop-error not-forced-colors:group-aria-invalid/rg:checked:border-rop-error ' +
+  'not-forced-colors:not-disabled:group-aria-invalid/rg:border-rop-error not-forced-colors:not-disabled:group-aria-invalid/rg:checked:border-rop-error ' +
   focusClasses + ' ' +
   'motion-safe:[transition-property:border-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] ' +
-  'forced-colors:border-[ButtonText] forced-colors:checked:border-[Highlight]';
+  'forced-colors:border-[ButtonText] forced-colors:not-disabled:checked:border-[Highlight] forced-colors:disabled:border-[GrayText]';
 const DOT =
   'pointer-events-none absolute inset-0 m-auto hidden h-2 w-2 rounded-full bg-rop-primary peer-checked:block ' +
-  'not-forced-colors:group-not-aria-readonly/rg:group-aria-invalid/rg:bg-rop-error not-forced-colors:group-aria-readonly/rg:bg-rop-readonly-indicator ' +
-  'forced-colors:bg-[Highlight]';
+  'not-forced-colors:peer-not-disabled:group-not-aria-readonly/rg:group-aria-invalid/rg:bg-rop-error not-forced-colors:group-aria-readonly/rg:bg-rop-readonly-indicator ' +
+  'not-forced-colors:peer-disabled:bg-rop-disabled-content ' +
+  'forced-colors:bg-[Highlight] forced-colors:peer-disabled:bg-[GrayText]';
 const TEXT = 'min-w-0 py-0.5 pe-1 [overflow-wrap:anywhere]';
 const ARROWS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 

@@ -36,7 +36,7 @@ export const LISTBOX_VIEWPORT = 'max-h-80 max-w-96 overflow-y-auto p-1';
 export const LISTBOX_ITEM = /* @__PURE__ */ (() =>
   'relative flex min-w-0 cursor-pointer select-none items-center rounded-rop-md py-1.5 ps-8 pe-3 outline-none ' +
   'data-[highlighted]:bg-rop-surface-subtle not-data-[disabled]:active:bg-rop-surface-pressed ' +
-  'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 ' +
+  'data-[disabled]:cursor-not-allowed data-[disabled]:text-rop-disabled-content forced-colors:data-[disabled]:text-[GrayText] ' +
   FOCUS_RING_ITEM)();
 
 /**

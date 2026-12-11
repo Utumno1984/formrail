@@ -52,6 +52,14 @@
   /* Soft neutral for fills (progress track, skeleton, hover tints), which must stay light enough for the
      tones drawn on top of them; not for outlines that identify a control. */
   --color-rop-border-subtle: #c4cdd6;
+  /* The disabled state (#876), whatever the component and its colour: a neutral grey, never the control at a reduced
+     opacity, and never derived from the primary (a brand colour does not tint it). `disabled-content` is the text,
+     icon, border, indicator and the focus line of a disabled control: 2.11:1 on `surface`, 1.95:1 on `surface-subtle`,
+     1.88:1 on `primary-subtle` (a selected row), 1.79:1 on `disabled-surface`; lighter than `border` (3.33:1), darker
+     than `border-subtle`. `disabled-surface` is the fill of a disabled filled control and of a disabled field: 1.18:1
+     on `surface`, darker than `readonly-surface`. WCAG 1.4.3 and 1.4.11 exempt inactive components. */
+  --color-rop-disabled-content: #a7b4c2;
+  --color-rop-disabled-surface: #e9edf1;
   /* Primary scale: blue-600 is the only hardcoded value; every other step is mixed from it. Resolved on
      :root and independent of --color-rop-primary. */
   --color-rop-blue-600: #0a6ed1;
@@ -321,10 +329,15 @@
   /* The text of a focused link: on `focus-link`, at least 4.5:1. */
   --color-rop-focus-link-text: var(--color-rop-focus);
   /* Forced / locked form controls (#223): a value the user can see and focus but not change. Drawn
-     neutral (never primary) on a subtle surface with a dashed border; disabled keeps the 0.5 opacity. */
+     neutral (never primary) on a subtle surface with a dashed border; disabled is the grey of `disabled-*`, with a
+     solid border, never an opacity. */
   --color-rop-readonly-surface: var(--color-rop-surface-subtle);
   /* The "on" part (tick, dash, thumb, dot, selected day) of a forced / locked control. */
   --color-rop-readonly-indicator: var(--color-rop-text-muted);
+  /* One ink for a light control with a border (#932, design principle 8): its border (`currentColor`), label and icons.
+     Between the text and the surface, so it follows a theme that redefines them: 7.39:1 on `surface`, 6.83:1 on
+     `surface-subtle` (hover), 6.25:1 on `surface-pressed`, 6.60:1 on `primary-subtle`, 5.92:1 on `primary-subtle-hover`. */
+  --color-rop-control-ink: color-mix(in srgb, var(--color-rop-text) 80%, var(--color-rop-surface));
 }
 
 /* The size of a text control: `--text-rop-control`, or `--text-rop-control-touch` below 768px and on a

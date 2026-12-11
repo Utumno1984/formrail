@@ -58,7 +58,8 @@ export interface SwitchProps
 // (`splitMarginClasses`); any other margin is cancelled on the track, which would leave its box and the thumb (#1082).
 const ROW =
   'group/row inline-flex max-w-full min-w-0 cursor-pointer items-start gap-2 font-rop-sans text-rop-body text-rop-text ' +
-  'has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[[aria-readonly=true]]:cursor-not-allowed';
+  'has-[:disabled]:cursor-not-allowed has-[:disabled]:text-rop-disabled-content forced-colors:has-[:disabled]:text-[GrayText] ' +
+  'has-[[aria-readonly=true]]:cursor-not-allowed';
 // With an inline label the row draws the focus line around track and text (FOCUS_RING_LABEL_AFTER), on an `::after` that
 // exists only with the keyboard focus. It lies inside the row, so it adds no scroll, and lets the pointer through. It stops
 // 4px before the row's end, in the padding TEXT always has there: the line, 2px away from it, ends at the row's edge.
@@ -72,13 +73,14 @@ const CELL = 'w-10 py-0.5';
 // States (#223), with mutually exclusive selectors (not the order of the rules): default = primary
 // track when on; invalid (not read-only) = error border, and error track when on; forced / locked
 // (`aria-readonly`) = dashed border, read-only surface, neutral thumb still at the "on" end, never
-// primary (with an error the border is red); disabled = the default look at 0.5 opacity. Colours under
+// primary (with an error the border is red); disabled (#876) = grey border and thumb on a grey track, on or off. Colours under
 // `not-forced-colors:`; the dashed border stays in forced colours.
 // `focusClasses`: the focus constant, by the presence of an inline label.
 const track = (focusClasses: string) =>
   'peer m-0! block min-w-0 flex-1 self-stretch cursor-pointer appearance-none rounded-full border-2 border-rop-text-muted bg-rop-surface ' +
-  'not-forced-colors:not-aria-readonly:not-aria-invalid:checked:border-rop-primary not-forced-colors:not-aria-readonly:not-aria-invalid:checked:bg-rop-primary ' +
-  'not-forced-colors:not-aria-readonly:aria-invalid:checked:bg-rop-error ' +
+  'not-forced-colors:not-disabled:not-aria-readonly:not-aria-invalid:checked:border-rop-primary not-forced-colors:not-disabled:not-aria-readonly:not-aria-invalid:checked:bg-rop-primary ' +
+  'not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:checked:bg-rop-error ' +
+  'not-forced-colors:disabled:border-rop-disabled-content not-forced-colors:disabled:bg-rop-disabled-surface ' +
   'aria-readonly:border-dashed not-forced-colors:aria-readonly:bg-rop-readonly-surface ' +
   'disabled:cursor-not-allowed aria-readonly:cursor-not-allowed ' +
   'not-checked:not-disabled:not-aria-readonly:group-rop-hover/row:bg-rop-surface-subtle not-checked:not-disabled:not-aria-readonly:group-active/row:bg-rop-surface-pressed ' +
@@ -89,14 +91,16 @@ const track = (focusClasses: string) =>
   focusClasses + ' ' +
   'motion-safe:[transition-property:background-color,border-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] ' +
-  'forced-colors:border-[ButtonText] forced-colors:checked:border-[Highlight] forced-colors:checked:bg-[Highlight]';
+  'forced-colors:border-[ButtonText] forced-colors:not-disabled:checked:border-[Highlight] forced-colors:not-disabled:checked:bg-[Highlight] ' +
+  'forced-colors:disabled:border-[GrayText]';
 const BOX = 'relative flex h-6 w-10';
 const THUMB =
   'pointer-events-none absolute start-1 top-1 h-4 w-4 rounded-full bg-rop-text-muted ' +
   'peer-checked:start-5 peer-checked:bg-rop-primary-contrast not-forced-colors:peer-aria-readonly:peer-checked:bg-rop-readonly-indicator ' +
+  'not-forced-colors:peer-disabled:bg-rop-disabled-content not-forced-colors:peer-disabled:peer-checked:bg-rop-disabled-content ' +
   'motion-safe:[transition-property:inset-inline-start,background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] ' +
-  'forced-colors:bg-[ButtonText] forced-colors:peer-checked:bg-[HighlightText]';
+  'forced-colors:bg-[ButtonText] forced-colors:peer-checked:bg-[HighlightText] forced-colors:peer-disabled:bg-[GrayText] forced-colors:peer-disabled:peer-checked:bg-[GrayText]';
 const TEXT = 'min-w-0 py-0.5 pe-1 [overflow-wrap:anywhere]';
 
 /**

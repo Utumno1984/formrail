@@ -139,7 +139,8 @@ const INPUT = /* @__PURE__ */ (() =>
   'block w-[var(--rop-fill-max-w,100%)] max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
   'min-w-0 rounded-rop-md border border-rop-border bg-rop-surface ps-3 pe-[max(3.75rem,60px)] font-rop-sans text-rop-control-responsive text-rop-text ' +
   'placeholder:text-rop-text-muted ' + FOCUS_RING_INSET + ' ' + FOCUS_RING_INVALID + ' ' +
-  'read-only:bg-rop-readonly-surface read-only:not-disabled:border-dashed disabled:cursor-not-allowed disabled:opacity-50')();
+  'read-only:bg-rop-readonly-surface read-only:not-disabled:border-dashed ' +
+  'disabled:cursor-not-allowed disabled:border-rop-disabled-content disabled:bg-rop-disabled-surface disabled:text-rop-disabled-content disabled:placeholder:text-rop-disabled-content forced-colors:disabled:text-[GrayText] forced-colors:disabled:border-[GrayText]')();
 const SIZE_CLASS: Record<NumberInputSize, string> = {
   sm: 'py-[5px]',
   md: 'py-[7px]',
@@ -158,7 +159,7 @@ const STEPPERS_EDGE = 'relative min-h-[30px] w-0';
 const STEPPERS = 'absolute inset-y-[3px] end-[3px] flex';
 const STEPPER =
   'm-0 inline-flex w-6 min-w-[24px] cursor-pointer items-center justify-center rounded-rop-sm border-0 bg-transparent p-0 text-rop-text-muted ' +
-  'not-disabled:rop-hover:text-rop-text disabled:pointer-events-none disabled:opacity-50';
+  'not-disabled:rop-hover:text-rop-text disabled:pointer-events-none disabled:text-rop-disabled-content forced-colors:disabled:text-[GrayText]';
 
 const warn = (message: string) => {
   if (process.env.NODE_ENV !== 'production') console.warn(`[formrail] <NumberInput> ${message}`);

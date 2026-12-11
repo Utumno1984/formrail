@@ -87,7 +87,8 @@ export interface SelectProps
 const TRIGGER = /* @__PURE__ */ (() =>
   'flex max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
   'min-w-0 items-center justify-between gap-2 rounded-rop-md border border-rop-border bg-rop-surface px-3 ' +
-  'cursor-pointer font-rop-sans text-rop-control-responsive text-rop-text text-start ' + FOCUS_RING_INSET + ' ' + FOCUS_RING_INVALID + ' data-[placeholder]:text-rop-text-muted disabled:cursor-not-allowed disabled:opacity-50 ' +
+  'cursor-pointer font-rop-sans text-rop-control-responsive text-rop-text text-start ' + FOCUS_RING_INSET + ' ' + FOCUS_RING_INVALID + ' data-[placeholder]:text-rop-text-muted ' +
+  'disabled:cursor-not-allowed disabled:border-rop-disabled-content disabled:bg-rop-disabled-surface disabled:text-rop-disabled-content forced-colors:disabled:text-[GrayText] forced-colors:disabled:border-[GrayText] ' +
   'aria-readonly:cursor-not-allowed aria-readonly:bg-rop-readonly-surface aria-readonly:border-dashed ' +
   'not-disabled:not-aria-readonly:rop-hover:bg-rop-surface-subtle not-disabled:not-aria-readonly:active:bg-rop-surface-pressed')();
 const SIZE_CLASS: Record<SelectSize, string> = {
