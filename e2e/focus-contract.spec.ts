@@ -38,7 +38,9 @@ for (const row of FOCUS_ROWS) {
     if (row.sides) {
       test('RTL: the indicator of its family', async ({ page }) => {
         await open(page, row);
-        await page.evaluate(() => (document.documentElement.dir = 'rtl'));
+        // An open panel names its own direction.
+        await page.evaluate(() => [document.documentElement, ...document.querySelectorAll<HTMLElement>('[dir]')].forEach((el) => (el.dir = 'rtl')));
+        await expect(row.target(page)).toHaveCSS('direction', 'rtl');
         await expectIndicator(page, row);
       });
     }
