@@ -11,9 +11,15 @@ describe('deleting several sales orders (#521)', () => {
     for (const n of numbers) await userEvent.click(screen.getByRole('checkbox', { name: `Select ${n}` }));
   };
 
-  it('"Delete selected" is aria-disabled with nothing selected: a click opens nothing', async () => {
+  it('"Delete selected" is not there with nothing selected, aria-disabled with only a hidden order selected: a click opens nothing', async () => {
     renderCrud();
-    await listReady();
+    const [first] = await listReady();
+    expect(screen.queryByRole('button', { name: 'Delete selected' })).toBeNull();
+    await tick([first!]);
+    expect(screen.getByRole('button', { name: 'Delete selected' }).getAttribute('aria-disabled')).toBeNull();
+    const status = store().snapshot().find((o) => o.number === first)!.status;
+    await userEvent.click(screen.getByRole('radio', { name: status === 'invoiced' ? 'Draft' : 'Invoiced' }));
+    await waitFor(() => expect(screen.getByText('0 selected (1 hidden by filters)')).toBeTruthy());
     const button = screen.getByRole('button', { name: 'Delete selected' });
     expect(button.getAttribute('aria-disabled')).toBe('true');
     await userEvent.click(button);

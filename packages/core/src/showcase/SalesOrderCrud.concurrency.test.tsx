@@ -244,9 +244,13 @@ describe('deleting a sales order from its page: the window between the confirmat
 describe('deleting several sales orders while other deletes are in flight (#527)', () => {
   const props: Props = {};
 
-  it('"Delete selected" with nothing selected: not natively disabled, click and Enter open nothing and never reach the store', async () => {
+  it('"Delete selected" with only a hidden order selected: not natively disabled, click and Enter open nothing and never reach the store', async () => {
     renderCrud(props);
     await listReady();
+    const hiddenOne = store().snapshot().find((o) => o.status !== 'invoiced')!;
+    await select(hiddenOne.number);
+    await userEvent.click(screen.getByRole('radio', { name: SALES_ORDER_STATUS_LABEL.invoiced }));
+    await waitFor(() => expect(counter()).toBe('0 selected (1 hidden by filters)'));
     const button = screen.getByRole('button', { name: 'Delete selected' });
     expect(button.getAttribute('aria-disabled')).toBe('true');
     expect((button as HTMLButtonElement).disabled).toBe(false);
@@ -279,7 +283,7 @@ describe('deleting several sales orders while other deletes are in flight (#527)
     await waitFor(() => expect(counter()).toBe('1 selected (1 hidden by filters)'));
     await confirmBulk('Delete 1 sales order?', 'Delete 1 sales order');
     await userEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
-    await waitFor(() => expect(counter()).toBe('No items selected'));
+    await waitFor(() => expect(counter()).toBe(''));
     await act(async () => release());
     expect(await screen.findByText('Could not delete 1 sales order')).toBeTruthy();
     // The row that came back is selected again; the hidden one, deselected by the user, is not.

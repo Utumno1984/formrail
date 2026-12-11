@@ -29,6 +29,8 @@ const renderList = (module = CUSTOMERS) => {
 const codes = () => screen.queryAllByRole('link').map((l) => l.textContent ?? '');
 const listReady = () => waitFor(() => expect(codes().length).toBeGreaterThan(5));
 const heading = () => screen.getByRole('heading', { level: 2 });
+/** The count under the table, while a pill or the search narrows the list. */
+const narrowed = () => document.querySelector('[data-rop-count]')?.textContent;
 const search = async (text: string) => {
   const box = screen.getByRole('searchbox', { name: 'Search' });
   await userEvent.clear(box);
@@ -41,7 +43,8 @@ describe('the customer list (#523)', () => {
     renderList();
     await listReady();
     expect(heading()).toHaveTextContent('Customers');
-    expect(heading()).toHaveTextContent('(200)');
+    expect(codes()).toHaveLength(200);
+    expect(narrowed()).toBeUndefined();
     const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
     for (const name of ['Code', 'Name', 'Country', 'Account manager', 'Credit limit', 'Status']) {
       expect(headers.some((h) => h?.includes(name)), name).toBe(true);
@@ -68,12 +71,12 @@ describe('the customer list (#523)', () => {
     await listReady();
     const count = (status: string) => seed.filter((c) => c.status === status).length;
     await userEvent.click(screen.getByRole('radio', { name: 'On hold' }));
-    await waitFor(() => expect(heading()).toHaveTextContent(`(${count('on-hold')} of 200)`));
+    await waitFor(() => expect(narrowed()).toBe(`${count('on-hold')} of 200`));
     expect(codes()).toEqual(seed.filter((c) => c.status === 'on-hold').map((c) => c.code));
     await userEvent.click(screen.getByRole('radio', { name: 'Archived' }));
-    await waitFor(() => expect(heading()).toHaveTextContent(`(${count('archived')} of 200)`));
+    await waitFor(() => expect(narrowed()).toBe(`${count('archived')} of 200`));
     await userEvent.click(screen.getByRole('radio', { name: 'Active' }));
-    await waitFor(() => expect(heading()).toHaveTextContent(`(${count('active')} of 200)`));
+    await waitFor(() => expect(narrowed()).toBe(`${count('active')} of 200`));
   });
 
   it('the search finds a code, a name and a city, accents and case ignored; not the country nor the account manager', { timeout: 30_000 }, async () => {
@@ -118,7 +121,7 @@ describe('the customer list (#523)', () => {
   it('the code opens the customer page; a name changed and saved is in the list when it comes back', async () => {
     const { onNavigate, onSaved } = renderList(FEW);
     await listReady();
-    expect(heading()).toHaveTextContent('(20)');
+    expect(codes()).toHaveLength(20);
     await userEvent.click(screen.getByRole('link', { name: 'C-10004' }));
     expect(onNavigate).toHaveBeenLastCalledWith({ to: 'record', id: 'cus-4' });
     const name = await screen.findByRole('textbox', { name: 'Name' });
