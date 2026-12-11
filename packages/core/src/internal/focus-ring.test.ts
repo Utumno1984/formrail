@@ -39,10 +39,10 @@ const expected: Record<string, string> = {
   FOCUS_RING_INSET_CHILD: `focus-visible:[outline:2px_solid_var(--color-rop-focus)] focus-visible:-outline-offset-2 ${HIGHLIGHT} [&:is(:has(>:focus-visible)>*)]:focus-visible:[outline-style:none]`,
   FOCUS_RING_CELL:
     'has-[:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[:focus-visible]:-outline-offset-3 ' +
-    'forced-colors:has-[:focus-visible]:[outline-color:Highlight] [&:has(:focus-visible)_:focus-visible]:[outline-style:none]',
+    'forced-colors:has-[:focus-visible]:[outline-color:Highlight] forced-colors:has-[:focus-visible]:-outline-offset-4 [&:has(:focus-visible)_:focus-visible]:[outline-style:none]',
   FOCUS_RING_CELL_LINK:
     'has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:-outline-offset-3 ' +
-    'forced-colors:has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:[outline-color:Highlight] ' +
+    'forced-colors:has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:[outline-color:Highlight] forced-colors:has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:-outline-offset-4 ' +
     '[&:has(>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible)>div>:focus-visible]:[outline-style:none]',
   FOCUS_RING_INSET_OVER_CHILD:
     'has-[>[data-rop-focus-child]:focus-visible]:after:[outline:2px_solid_var(--color-rop-focus)] has-[>[data-rop-focus-child]:focus-visible]:after:-outline-offset-2 ' +

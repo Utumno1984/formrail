@@ -132,11 +132,12 @@ export const FOCUS_RING_INSET_CHILD =
 
 /**
  * For a table cell whose only control (a checkbox, a sort button) has the focus: the line is the cell's, 3px inside it so
- * that it clears the edge of the scroll area, and the control draws none, again through `:has()`.
+ * that it clears the edge of the scroll area, and the control draws none, again through `:has()`. With forced colours it is
+ * 4px inside: the edge of the scroll area that hides columns is then an opaque 2px line over the cells.
  */
 export const FOCUS_RING_CELL =
   'has-[:focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[:focus-visible]:-outline-offset-3 ' +
-  'forced-colors:has-[:focus-visible]:[outline-color:Highlight] [&:has(:focus-visible)_:focus-visible]:[outline-style:none]';
+  'forced-colors:has-[:focus-visible]:[outline-color:Highlight] forced-colors:has-[:focus-visible]:-outline-offset-4 [&:has(:focus-visible)_:focus-visible]:[outline-style:none]';
 
 /**
  * As CELL, for a cell whose content is the consumer's: only when the control is a link or a focusable text, the only
@@ -145,5 +146,5 @@ export const FOCUS_RING_CELL =
  */
 export const FOCUS_RING_CELL_LINK =
   'has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:[outline:2px_solid_var(--color-rop-focus)] has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:-outline-offset-3 ' +
-  'forced-colors:has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:[outline-color:Highlight] ' +
+  'forced-colors:has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:[outline-color:Highlight] forced-colors:has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:-outline-offset-4 ' +
   '[&:has(>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible)>div>:focus-visible]:[outline-style:none]';
