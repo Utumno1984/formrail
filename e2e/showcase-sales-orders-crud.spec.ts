@@ -509,9 +509,17 @@ test.describe('Showcase/Record editing: deleting several sales orders', () => {
     return dialog;
   };
 
-  test('nothing selected: "Delete selected" is aria-disabled and focusable; a click opens nothing', async ({ page }) => {
+  test('only a hidden order selected: "Delete selected" is aria-disabled and focusable, a click opens nothing; nothing selected: not there', async ({ page }) => {
     await openList(page);
     const button = page.getByRole('button', { name: 'Delete selected' });
+    await expect(button).toHaveCount(0);
+    const statuses = await page.evaluate(() =>
+      Object.fromEntries(((window as unknown as W).__ropShowcaseStore?.snapshot() ?? []).map((o) => [o.number, o.status])),
+    );
+    await rowBox(page, (await shownNumbers(page)).find((n) => statuses[n] !== 'invoiced')!).check();
+    await expect(button).not.toHaveAttribute('aria-disabled', 'true');
+    await page.getByRole('radio', { name: 'Invoiced' }).click();
+    await expect(counter(page)).toHaveText('0 selected (1 hidden by filters)');
     await expect(button).toHaveAttribute('aria-disabled', 'true');
     // Checked after EACH gesture; `force`: actionability treats aria-disabled as disabled. The short wait gives an
     // async dialog time to appear.
@@ -589,22 +597,22 @@ test.describe('Showcase/Record editing: deleting several sales orders', () => {
     for (const n of hidden) await expect(rowBox(page, n)).toBeChecked();
   });
 
-  test('deleting every result: "No results for the current filters" with a stable footprint, the selection bar keeps its height, focus on the table container', async ({ page }) => {
+  test('deleting every result: "No results for the current filters" with a stable footprint, the selection bar leaves its room to the table, focus on the table container', async ({ page }) => {
     await openList(page, 'sales-orders.filter=cancelled');
-    await page.getByRole('checkbox', { name: 'Select all results' }).check();
     const count = (await shownNumbers(page)).length;
     const bar = page.locator('[data-rop-selection-bar]');
-    const barBefore = (await bar.boundingBox())!;
     const container = table(page).locator('xpath=..');
     const tableBefore = (await container.boundingBox())!;
+    await page.getByRole('checkbox', { name: 'Select all results' }).check();
+    await expect(bar).toHaveCount(1);
+    const tableSelected = (await container.boundingBox())!;
+    expect(tableSelected.y).toBeCloseTo(tableBefore.y, 0);
     const dialog = await askBulk(page, `Delete ${count} sales orders?`);
     await dialog.getByRole('button', { name: `Delete ${count} sales orders`, exact: true }).click();
     await expect(table(page).getByText('No results for the current filters')).toBeVisible();
     await expect(page.getByText(`${count} sales orders deleted`)).toBeVisible();
-    const barAfter = (await bar.boundingBox())!;
+    await expect(bar).toHaveCount(0);
     const tableAfter = (await container.boundingBox())!;
-    expect(barAfter.height).toBeCloseTo(barBefore.height, 0);
-    expect(barAfter.y).toBeCloseTo(barBefore.y, 0);
     expect(tableAfter.height).toBeCloseTo(tableBefore.height, 0);
     expect(tableAfter.y).toBeCloseTo(tableBefore.y, 0);
     await expect.poll(() => container.evaluate((el) => el === document.activeElement)).toBe(true);
