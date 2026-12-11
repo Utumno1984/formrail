@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { colourOf } from './helpers/colour';
 
 // Ticket #1056: at a phone width the props table of a Docs page scrolls inside its own container; the page never
 // scrolls horizontally. At a desktop width the container does not exist as a scroller: the table has the box it
@@ -168,19 +169,11 @@ function readContainers(): Array<{
   });
 }
 
-/** The colour of `--color-rop-focus`, resolved on a probe of its own (never read from the container under test). */
+/** The colour of `--color-rop-focus` (never read from the container under test). */
 async function focusColour(page: Page): Promise<[number, number, number]> {
-  const rgb = await page.evaluate(() => {
-    const probe = document.createElement('div');
-    probe.style.color = 'var(--color-rop-focus)';
-    document.body.append(probe);
-    const read = getComputedStyle(probe).color;
-    probe.remove();
-    return read;
-  });
-  const channels = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(rgb);
-  expect(channels, `--color-rop-focus resolves to an opaque colour (${rgb})`).not.toBeNull();
-  return [Number(channels![1]), Number(channels![2]), Number(channels![3])];
+  const [r, g, b, a] = await colourOf(page, '--color-rop-focus', { alpha: true });
+  expect(a, '--color-rop-focus resolves to an opaque colour').toBe(255);
+  return [r!, g!, b!];
 }
 
 /** Presses Tab until the element has focus, the way a keyboard user reaches it. */
@@ -363,18 +356,15 @@ test.describe('Docs props table scroll container (#1056) at a phone width', () =
     await expect(region).toBeFocused();
     // The ring is the container's 2px border in the focus colour (an outline would be painted under the table: see
     // the pixel test below), and no outline is drawn on top of it.
-    const [r, g, b] = await focusColour(page);
+    const focus = await focusColour(page);
     const ring = await region.evaluate((el) => {
-      const style = getComputedStyle(el);
-      return {
-        outline: style.outlineStyle,
-        sides: (['Top', 'Right', 'Bottom', 'Left'] as const).map((side) => {
-          const read = (key: string) => style.getPropertyValue(`border-${side.toLowerCase()}-${key}`);
-          return `${read('width')} ${read('style')} ${read('color')}`;
-        }),
-      };
+      const { outlineStyle, borderWidth, borderStyle } = getComputedStyle(el);
+      return { outline: outlineStyle, width: borderWidth, style: borderStyle };
     });
-    expect(ring).toEqual({ outline: 'none', sides: Array(4).fill(`2px solid rgb(${r}, ${g}, ${b})`) });
+    expect(ring).toEqual({ outline: 'none', width: '2px', style: 'solid' });
+    for (const side of ['Top', 'Right', 'Bottom', 'Left'] as const) {
+      expect(await colourOf(region, `border${side}Color`, { alpha: true }), side).toEqual([...focus, 255]);
+    }
     await page.keyboard.press('ArrowRight');
     await expect.poll(() => region.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
     // Only the rule this container answers to: Storybook's own Controls widgets (toggle labels) have contrast

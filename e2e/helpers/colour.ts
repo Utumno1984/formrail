@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 
 /** A colour property of `CSSStyleDeclaration` read by `colourOf` on an element. */
-export type ColourProperty = 'backgroundColor' | 'color' | 'borderTopColor' | 'outlineColor';
+export type ColourProperty = 'backgroundColor' | 'color' | `border${'Top' | 'Right' | 'Bottom' | 'Left'}Color` | 'outlineColor';
 
 export interface ColourOptions {
   /** Also return the alpha channel (`[r, g, b, a]`); default `[r, g, b]`. */

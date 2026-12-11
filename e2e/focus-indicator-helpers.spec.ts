@@ -1515,6 +1515,15 @@ test.describe('analyseFocusPixels (pure)', () => {
     expect(analyse(image(W, H, WHITE)).error).toMatch(/nothing changes in the owner area/);
   });
 
+  test('a pixel that moves by one step of a channel does not change (the noise of a repaint); by two steps it does', () => {
+    const spot = (colour: number[]) => analyse(image(W, H, WHITE, (x, y) => (frame(x, y) ? FOCUS : x === 18 && y === 10 ? colour : null)));
+    expect(spot([254, 254, 254, 255])).toMatchObject({ error: null, changed: 2 * (W + H) - 4 });
+    for (const colour of [[253, 255, 255, 255], [255, 253, 255, 255], [255, 255, 253, 255]]) {
+      expect(spot(colour).error, colour.join()).toMatch(/1 changed pixels have a contrast below 3:1 .* at \(18, 10\)/);
+    }
+    expect(analyse(image(W, H, [254, 254, 254, 255])).error).toMatch(/nothing changes in the owner area/);
+  });
+
   test('a background-only highlight (1.08:1) fails: no pixel reaches 3:1', () => {
     expect(analyse(image(W, H, SUBTLE)).error).toMatch(/no pixel changes with a contrast of at least 3:1 \(800 pixels change, the strongest by 1\.08:1\)/);
   });
@@ -1811,11 +1820,16 @@ test.describe('fill focus', () => {
     await expect(link).toBeFocused();
     await expectFocusFillVisible(await mountLink(page, { focus: `${PALE} ${under(3)}`, rest: 'text-decoration: underline;' }));
     await expectFocusFillVisible(await mountLink(page, { focus: `${PALE} ${under(2)}`, content: 'Purchase orders awaiting approval', around: 'width: 130px;' }));
+    // A link whose box ends between two pixels, in every engine whatever its fonts: the line is painted on whole ones.
+    for (const px of [0.25, 0.5, 0.75]) {
+      await expectFocusFillVisible(await mountLink(page, { focus: `${PALE} ${under(2)}`, around: `margin-top: ${16 + px}px;` }));
+    }
   });
 
   test('fill focus: a faint fill without such a line fails', async ({ page }) => {
     await rejects(page, { focus: PALE }, noLine());
     await rejects(page, { focus: `${PALE} ${under(1)}` }, noLine());
+    await rejects(page, { focus: `${PALE} ${under(1)}`, around: 'margin-top: 16.75px;' }, noLine());
     await rejects(page, { focus: `${PALE} ${under(2, '#9db8d4')}` }, noLine()); // a faint line
     await rejects(page, { focus: `${PALE} box-shadow: inset 0 2px 0 #064482;` }, noLine()); // over the text
     await rejects(page, { focus: `${PALE} background-image: none; text-decoration: underline 2px;` }, noLine()); // it is the text's

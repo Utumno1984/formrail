@@ -198,7 +198,7 @@ const columnsOf = (r: FocusBox): number[] => Array.from({ length: Math.max(0, Ma
  */
 function lineUnder(r: FocusBox, focused: Photo, unfocused: Photo): number[] {
   const columns = columnsOf(r);
-  const bottom = Math.floor(r.b);
+  const bottom = Math.round(r.b); // where a browser paints the edge of a box that ends between two pixels
   let run: number[] = [];
   for (let y = Math.max(Math.ceil(r.t), bottom - FOCUS_FILL_LINE_REACH); y < bottom; y++) {
     const strong = columns.filter((x) => contrastRatio(focused.at(x, y), unfocused.at(x, y)) >= FOCUS_CONTRAST_MIN);

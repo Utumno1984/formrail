@@ -295,7 +295,8 @@ export async function expectIndicator(page: Page, row: FocusRow): Promise<void> 
       expect(contrastRatio(line, await colourOf(page, surface)), surface).toBeGreaterThanOrEqual(FOCUS_CONTRAST_MIN);
     }
   } else {
-    await expectFocusContrastChange(target, { owner: row.owner && owner });
+    // An `outset` line starts at its offset from the box, and is 2px wide.
+    await expectFocusContrastChange(target, { owner: row.owner && owner, pad: row.family === 'outset' ? parseFloat(row.offset) + 2 : undefined });
   }
 }
 
