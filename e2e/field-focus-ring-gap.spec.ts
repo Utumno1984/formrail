@@ -42,13 +42,13 @@ for (const [vp, size] of VIEWPORTS) {
   test.describe(`Field focus ring vs FieldMessage (#147) ${vp}`, () => {
     test.use({ viewport: size });
 
-    // The Input's line is inside its box (#1032): the gap to the first message is the whole message offset, 8px (it was
-    // 4px with the ring 4px outside). The error of f-error follows the help, so only the threshold applies to it.
+    // The Input's line is inside its box (#1032): the gap to the first message is the whole message offset, 4px (#1040; it was
+    // 8px while the ring of fields was drawn outside). The error of f-error follows the help, so only the threshold applies to it.
     for (const [testId, suffix, expected] of [
-      ['f-help', 'help', 8],
+      ['f-help', 'help', 4],
       ['f-error', 'error', null],
-      ['f-forced', 'reason', 8],
-      ['f-locked', 'reason', 8],
+      ['f-forced', 'reason', 4],
+      ['f-locked', 'reason', 4],
     ] as const) {
       test(`Input ${testId}: the ring keeps >=4px from the ${suffix} text`, async ({ page }) => {
         await gotoStory(page, 'forms-field--overview');
@@ -59,13 +59,13 @@ for (const [vp, size] of VIEWPORTS) {
       });
     }
 
-    // Select and Combobox draw the line inside their box too (#1034): the whole message offset, 8px, as the Input.
+    // Select and Combobox draw the line inside their box too (#1034): the whole message offset, 4px (#1040), as the Input.
     test('Select: the ring keeps >=4px from the reason text', async ({ page }) => {
       await expectPlayToPass(page, 'forms-select--forced');
       const trigger = page.locator('button[role="combobox"]').first();
       const gap = await bottomGap(page, trigger, page.locator('[id$="-reason"]').first());
       expect(gap).toBeGreaterThanOrEqual(4);
-      expect(gap).toBeCloseTo(8, 0);
+      expect(gap).toBeCloseTo(4, 0);
     });
 
     test('Combobox: the ring keeps >=4px from the reason text', async ({ page }) => {
@@ -73,7 +73,7 @@ for (const [vp, size] of VIEWPORTS) {
       const input = page.getByRole('combobox').first();
       const gap = await bottomGap(page, input, page.locator('[id$="-reason"]').first());
       expect(gap).toBeGreaterThanOrEqual(4);
-      expect(gap).toBeCloseTo(8, 0);
+      expect(gap).toBeCloseTo(4, 0);
     });
   });
 }

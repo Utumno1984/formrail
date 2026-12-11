@@ -19,6 +19,7 @@ import { Icon, type IconSize } from '../icon/Icon';
 import { joinIds, presentReason, ReasonDescription } from '../internal/disabled-reason';
 import { ReasonHint } from '../internal/reason-hint';
 import { cn } from '../utils/cn';
+import { useContentContrast } from './content-contrast';
 import { OPTICAL_LABEL_TYPOGRAPHY, OpticalLabel } from '../utils/OpticalLabel';
 import {
   FOCUS_FILL_LINK,
@@ -334,7 +335,7 @@ function useUnavailable(disabledReason: unknown, disabled: boolean | undefined) 
  * at the container width and the text overflows it horizontally instead of wrapping; keep inline
  * labels short or clip/scroll the container.
  */
-export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(function Button(props, ref) {
+export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(function Button(props, forwardedRef) {
   const {
     variant = 'secondary',
     size = 'md',
@@ -351,6 +352,7 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
   } = props;
   const reason = useUnavailable(disabledReason, disabled);
   const unavailable = reason !== undefined;
+  const ref = useContentContrast(forwardedRef, props, unavailable);
   const rest = unavailable ? (withoutActionHandlers(own as ActionHandlers) as typeof own) : own;
   // Wrapped in the reason's hint whenever the prop is passed, whatever its value: a reason that appears while
   // the button has the focus must not remount it. Never wrapped without the prop (nothing changes for that button).

@@ -142,8 +142,8 @@ describe('focus look: the custom properties', () => {
     ).toEqual({ width: '2px', radius: '6px', 'item-bar': '3px', 'item-line': '0px', 'link-underline': '2px' });
     expect(Object.fromEntries(['focus', 'focus-item', 'focus-link', 'focus-link-text'].map((name) => [name, value(`--color-rop-${name}`)]))).toEqual({
       focus: 'var(--color-rop-blue-800)',
-      'focus-item': 'var(--color-rop-blue-100)',
-      'focus-link': 'var(--color-rop-blue-100)',
+      'focus-item': 'color-mix(in srgb, var(--color-rop-blue-600) 16%, var(--color-rop-surface))',
+      'focus-link': 'color-mix(in srgb, var(--color-rop-blue-600) 16%, var(--color-rop-surface))',
       'focus-link-text': 'var(--color-rop-focus)',
     });
   });

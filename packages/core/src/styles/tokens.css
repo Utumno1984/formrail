@@ -79,8 +79,8 @@
      fill, a bar at its start and, with a width, a line around it; a link has a fill, a text colour (a derived
      token, end of this file) and, with a height, an underline. */
   --color-rop-focus: var(--color-rop-blue-800);
-  --color-rop-focus-item: var(--color-rop-blue-100);
-  --color-rop-focus-link: var(--color-rop-blue-100);
+  --color-rop-focus-item: color-mix(in srgb, var(--color-rop-blue-600) 16%, var(--color-rop-surface));
+  --color-rop-focus-link: color-mix(in srgb, var(--color-rop-blue-600) 16%, var(--color-rop-surface));
   --focus-rop-width: 2px;
   /* Corners of the line of what has none of its own (a tab, a table cell, an accordion row, a scroll area). */
   --focus-rop-radius: 6px;
@@ -132,12 +132,13 @@
      - field-gap: from the last message, or the reserved error line, to the next field. The Field carries
        it (a page stacks Fields with no gap of its own); the last Field of its container does not.
      The step between two fields with no message is offset + one caption line + field-gap = 44px, kept
-     constant: 8 + 16 + 20 while the focus ring is drawn outside the control (it must not touch the
-     message, #147); 4 + 16 + 24 once the ring is drawn inside it (change both values together).
+     constant: 4 + 16 + 24. The focus line of a field is drawn inside the control (it keeps at least 1px from
+     the first message), so the offset is 4px (it was 8 + 16 + 20 with an outer ring, #147); change both
+     values together.
      Not Tailwind spacing tokens: they generate no utility. */
-  --space-rop-field-message-offset: 0.5rem;
+  --space-rop-field-message-offset: 0.25rem;
   --space-rop-field-message-gap: 0.125rem;
-  --space-rop-field-gap: 1.25rem;
+  --space-rop-field-gap: 1.5rem;
 
   /* Radii */
   --radius-rop-sm: 0.25rem;

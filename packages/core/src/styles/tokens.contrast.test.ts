@@ -8,19 +8,19 @@ type Rgb = [number, number, number];
 const declarations = new Map<string, string>();
 for (const m of tokensCss.matchAll(/(--[\w-]+):\s*([^;]+);/g)) declarations.set(m[1]!, m[2]!.trim());
 
-function resolve(value: string): Rgb {
+function resolve(value: string, decls: Map<string, string> = declarations): Rgb {
   const v = value.trim();
   const hex = v.match(/^#([0-9a-f]{6})$/i);
   if (hex) return [0, 2, 4].map((i) => parseInt(hex[1]!.slice(i, i + 2), 16)) as Rgb;
   if (v === 'white') return [255, 255, 255];
   if (v === 'black') return [0, 0, 0];
   const ref = v.match(/^var\((--[\w-]+)\)$/);
-  if (ref) return resolve(declarations.get(ref[1]!) ?? fail(`missing token ${ref[1]}`));
+  if (ref) return resolve(decls.get(ref[1]!) ?? fail(`missing token ${ref[1]}`), decls);
   const mix = v.match(/^color-mix\(in srgb,\s*(.+?)\s+(\d+(?:\.\d+)?)%,\s*(.+)\)$/);
   if (mix) {
     const p = Number(mix[2]) / 100;
-    const a = resolve(mix[1]!);
-    const b = resolve(mix[3]!);
+    const a = resolve(mix[1]!, decls);
+    const b = resolve(mix[3]!, decls);
     return a.map((c, i) => c * p + b[i]! * (1 - p)) as Rgb;
   }
   return fail(`unsupported color expression: ${v}`);
@@ -108,6 +108,22 @@ describe('contrast', () => {
     ['focus-link-text', 'focus-link'],
   ])('%s on the focus fill %s is at least 4.5:1 (WCAG AA)', (text, fill) => {
     expect(contrast(token(text), token(fill))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // The focus fills follow the surface (a mix of the primary with `--color-rop-surface`), so a dark theme of the
+  // consumer does not leave a light fill behind light text (#1040 follow-up).
+  it.each(['focus-item', 'focus-link'])('%s on the default surface is the same colour as before (blue-100)', (name) => {
+    const [a, b] = [token(name), token('blue-100')];
+    for (let i = 0; i < 3; i += 1) expect(Math.abs(a[i]! - b[i]!)).toBeLessThanOrEqual(1);
+  });
+
+  it.each(['focus-item', 'focus-link'])('%s in a dark theme: the text on it is at least 4.5:1, and it is not light', (name) => {
+    const dark = new Map(declarations);
+    dark.set('--color-rop-surface', '#14181d');
+    dark.set('--color-rop-text', '#f2f5f8');
+    const fill = resolve(declarations.get(`--color-rop-${name}`)!, dark);
+    expect(contrast(resolve('var(--color-rop-text)', dark), fill)).toBeGreaterThanOrEqual(4.5);
+    expect(luminance(fill)).toBeLessThan(0.1);
   });
 
   it('an item unavailable with a reason: its text on the focus fill is at least 4.5:1 (WCAG AA)', () => {
