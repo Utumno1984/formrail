@@ -104,7 +104,7 @@ describe('contrast', () => {
 
   it.each([
     ['text', 'focus-item'],
-    ['error-hover', 'focus-item'], // a danger item
+    [/text-rop-error focus-visible:text-rop-([\w-]+)/.exec(menuSource)?.[1] ?? 'error', 'focus-item'], // a danger item
     ['focus-link-text', 'focus-link'],
   ])('%s on the focus fill %s is at least 4.5:1 (WCAG AA)', (text, fill) => {
     expect(contrast(token(text), token(fill))).toBeGreaterThanOrEqual(4.5);
