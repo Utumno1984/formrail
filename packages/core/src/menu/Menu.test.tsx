@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createRef, useState } from 'react';
+import { createRef, useRef, useState } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { overlayLayer } from '../overlay/layers';
 import { Dialog, DialogContent, DialogTitle } from '../dialog/Dialog';
@@ -487,6 +487,38 @@ describe('Menu', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(trigger()).toHaveFocus());
     expect(document.body.style.pointerEvents).not.toBe('none');
+  });
+
+  it('a Dialog opened from an item gives the focus to its returnFocusRef, before the trigger of the menu', async () => {
+    const user = userEvent.setup();
+    function Host() {
+      const [dlg, setDlg] = useState(false);
+      const other = useRef<HTMLButtonElement>(null);
+      return (
+        <>
+          <button ref={other}>Other</button>
+          <Menu>
+            <MenuTrigger>Actions</MenuTrigger>
+            <MenuContent>
+              <MenuItem onSelect={() => setDlg(true)}>Delete…</MenuItem>
+            </MenuContent>
+          </Menu>
+          <Dialog open={dlg} onOpenChange={setDlg}>
+            <DialogContent returnFocusRef={other} aria-describedby={undefined}>
+              <DialogTitle>Confirm</DialogTitle>
+              <button>Inside</button>
+            </DialogContent>
+          </Dialog>
+        </>
+      );
+    }
+    render(<Host />);
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Confirm' });
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Other' })).toHaveFocus());
   });
 
   it('a press that opens nothing does not make a later opening from state skip the first item', async () => {

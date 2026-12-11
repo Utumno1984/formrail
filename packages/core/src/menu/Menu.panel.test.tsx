@@ -248,6 +248,22 @@ describe('the panel', () => {
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
   });
 
+  it('a touch outside it can be refused too', async () => {
+    let refuse = true;
+    const onPointerDownOutside = vi.fn((event: Event) => {
+      if (refuse) event.preventDefault();
+    });
+    await open({ onPointerDownOutside });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await user.pointer({ target: backdrop(), keys: '[TouchA]' });
+    expect(onPointerDownOutside).toHaveBeenCalledTimes(1);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    refuse = false;
+    await user.pointer({ target: backdrop(), keys: '[TouchA]' });
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  });
+
   it.each(['pointerDown', 'keyDown'] as const)('the press that opens it cannot choose an item; after a %s a click can', async (next) => {
     const onSelect = vi.fn();
     render(<Demo onSelect={onSelect} presentation="sheet" title="Record" />);

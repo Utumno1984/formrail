@@ -190,6 +190,17 @@ test.describe('layout', () => {
     });
   }
 
+  test.describe('under a finger', () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 667 } });
+
+    test('the mark of the close button stays in the margin', async ({ page }) => {
+      await gotoStory(page, STORY('size-md'));
+      const dialog = dialogOf(page);
+      await settleMotion(page);
+      await expectMarkAtMargin(dialog.getByRole('button', { name: 'Close: Edit supplier' }), dialog, 24);
+    });
+  });
+
   for (const dir of ['ltr', 'rtl']) {
     test(`${dir}: the mark of the close button ends at the margin, where the last button does`, async ({ page }) => {
       if (dir === 'rtl') await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => document.documentElement.setAttribute('dir', 'rtl')));
