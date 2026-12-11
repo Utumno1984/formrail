@@ -133,7 +133,7 @@ export const FOCUS_ROWS: FocusRow[] = [
   ...choice('radio', 'RadioGroup', { files: ['radio-group/RadioGroup.tsx'] }),
   ...choice('switch', 'Switch', { files: ['switch/Switch.tsx'] }),
   // Links.
-  { ...LINK, name: 'Breadcrumb link', story: 'navigation-breadcrumb--playground', target: canvas('link', 'Acme') },
+  { ...LINK, name: 'Breadcrumb link', story: 'navigation-breadcrumb--playground', target: canvas('link', 'Suppliers') },
   { ...LINK, name: 'Breadcrumb link, truncated', story: 'navigation-breadcrumb--six-long-truncated', target: canvas('link', /^Invoices received/) },
   { ...LINK, name: 'Breadcrumb link asChild', story: 'navigation-breadcrumb--as-child-recipe', target: canvas('link', 'Invoices') },
   { ...SHELL, name: 'AppShell skip link', target: canvas('link', 'Skip to content'), family: 'fill', offset: '0px', pointer: 'out of reach of the pointer' },

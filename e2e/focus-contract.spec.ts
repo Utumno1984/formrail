@@ -86,7 +86,7 @@ for (const clone of [true, false]) {
 
 test('a link with the focus under the pointer keeps its fill', async ({ page }) => {
   await gotoStory(page, 'navigation-breadcrumb--playground');
-  const link = page.getByRole('link', { name: 'Acme' });
+  const link = page.getByRole('link', { name: 'Suppliers' });
   await link.hover();
   await expectFocusFillVisible(link);
   expect(await colourOf(link, 'backgroundColor')).toEqual(await colourOf(page, '--color-rop-focus'));
