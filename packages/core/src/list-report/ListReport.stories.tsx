@@ -1299,7 +1299,7 @@ function CommandsReport({ breadcrumbs, search, filters, actions, bulk, status, c
  * row of commands does not move), approves it, then clears the selection (the focus goes to "Select all results").
  */
 export const Commands: StoryObj<CommandsArgs> = {
-  tags: ['visual', 'happy-path'],
+  tags: ['visual'],
   argTypes: {
     breadcrumbs: { control: 'boolean', description: 'A path in the place of the title.' },
     search: { control: 'boolean', description: '`showSearch`.' },
