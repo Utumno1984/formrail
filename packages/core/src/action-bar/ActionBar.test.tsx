@@ -52,6 +52,13 @@ describe('ActionBar', () => {
     expect(onLine()).toEqual(['More', 'bbbb']);
   });
 
+  it('each button counts for its own width, wherever the primary is in the data', () => {
+    render(<Bar actions={[action('aaaa', { label: 'aaaaaaaa', emphasis: 'primary' }), action('bbbb'), action('cccc')]} />);
+    expect(onLine()).toEqual(['bbbb', 'cccc', 'aaaaaaaa']);
+    page.resizeTo(159);
+    expect(onLine()).toEqual(['More', 'aaaaaaaa']);
+  });
+
   // Only the List Report asks for it (`ActionBarInternalProps`), on a phone.
   it('together: all the actions on the line, or the primary alone and the menu, or the menu alone', () => {
     const Together = (props: Partial<ActionBarProps>) => <Bar {...props} {...{ together: true }} />;
