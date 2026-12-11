@@ -142,7 +142,7 @@ test.describe('where the focus goes', () => {
     expect(await place(page)).toEqual({ page: 0, table: 0, side: 0 });
     await button(page, 'Clear selection').evaluate((el) => {
       el.focus({ preventScroll: true });
-      el.click();
+      (el as HTMLElement).click();
     });
     await expect(area(page)).toBeFocused();
     await expect(area(page)).toBeInViewport();

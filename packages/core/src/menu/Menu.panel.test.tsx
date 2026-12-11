@@ -254,13 +254,14 @@ describe('the panel', () => {
       if (refuse) event.preventDefault();
     });
     await open({ onPointerDownOutside });
+    // Not on the trigger, which is 0 by 0 here.
     await new Promise((resolve) => setTimeout(resolve, 0));
-    await user.pointer({ target: backdrop(), keys: '[TouchA]' });
+    await user.pointer({ target: backdrop(), keys: '[TouchA]', coords: { clientX: 5, clientY: 5 } });
     expect(onPointerDownOutside).toHaveBeenCalledTimes(1);
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(screen.getByRole('menu')).toBeInTheDocument();
     refuse = false;
-    await user.pointer({ target: backdrop(), keys: '[TouchA]' });
+    await user.pointer({ target: backdrop(), keys: '[TouchA]', coords: { clientX: 5, clientY: 5 } });
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
   });
 
