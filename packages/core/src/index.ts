@@ -9,6 +9,8 @@ export { Icon } from './icon/Icon';
 export type { IconProps, IconSize } from './icon/Icon';
 export { Button } from './button/Button';
 export type { ButtonProps, ButtonVariant, ButtonSize, ButtonTextSize, ButtonIconSize } from './button/Button';
+export { ActionBar } from './action-bar/ActionBar';
+export type { ActionBarProps, ActionBarAction, ActionBarEmphasis, ActionBarLabels } from './action-bar/ActionBar';
 export { MessageStrip } from './message-strip/MessageStrip';
 export type { MessageStripProps, MessageStripTone } from './message-strip/MessageStrip';
 export { StatusBadge } from './status-badge/StatusBadge';
@@ -175,7 +177,7 @@ export type { ProgressBarProps, ProgressBarTone } from './progress-bar/ProgressB
 export { Skeleton } from './skeleton/Skeleton';
 export type { SkeletonProps, SkeletonVariant, SkeletonTextVariant } from './skeleton/Skeleton';
 export { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbPage } from './breadcrumb/Breadcrumb';
-export type { BreadcrumbProps, BreadcrumbLinkProps, BreadcrumbSeparator } from './breadcrumb/Breadcrumb';
+export type { BreadcrumbProps, BreadcrumbLabels, BreadcrumbLinkProps, BreadcrumbSeparator } from './breadcrumb/Breadcrumb';
 export { Divider } from './divider/Divider';
 export type { DividerProps, DividerOrientation, DividerSpacing } from './divider/Divider';
 export { Pagination } from './pagination/Pagination';
