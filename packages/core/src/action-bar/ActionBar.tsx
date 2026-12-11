@@ -125,7 +125,7 @@ function plan(actions: readonly ActionBarAction[]) {
 }
 
 const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps>(function Bar(props, ref) {
-  const { actions, maxVisible, labels, moreIcon = dotsIcon, className, onKeyDown, 'aria-label': name, ...rest } = props;
+  const { actions, maxVisible, labels, moreIcon, className, onKeyDown, 'aria-label': name, ...rest } = props;
   const barRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const composed = useMemo(() => composeRefs(ref, barRef), [ref]);
@@ -227,7 +227,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps>(function 
         // Not modal: a modal menu locks the scroll of the page, and the scrollbar that goes changes the room of the bar.
         <Menu modal={false}>
           <MenuTrigger asChild {...tabStop(MORE)}>
-            <Button leadingIcon={moreIcon} className={BUTTON} {...{ [OVERFLOW_MORE]: '' }}>
+            <Button leadingIcon={moreIcon ?? dotsIcon} className={BUTTON} {...{ [OVERFLOW_MORE]: '' }}>
               {more}
             </Button>
           </MenuTrigger>
