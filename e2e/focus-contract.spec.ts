@@ -107,9 +107,12 @@ test('Tabs: the arrow keys after a click show the line, on the clicked tab too',
   const tab = (name: string) => page.getByRole('tab', { name });
   await tab('Details').click();
   expect((await ringOf(tab('Details'))).style).toBe('none');
+  // The arrow keys move the focus a moment later (a timer): the line is looked for once the focus is there.
   await page.keyboard.press('ArrowRight');
+  await expect(tab('Attachments')).toBeFocused();
   expect((await ringOf(tab('Attachments'))).style).toBe('solid');
   await page.keyboard.press('ArrowLeft');
+  await expect(tab('Details')).toBeFocused();
   expect((await ringOf(tab('Details'))).style).toBe('solid');
   await tab('Details').click();
   await page.keyboard.press('Shift');
