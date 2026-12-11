@@ -84,7 +84,7 @@ test.describe('Showcase/Record editing as an app: the Modules bar', () => {
     await expect(nav(page).getByRole('link')).toHaveText(['Sales orders', 'Customers']);
     await expect(modLink(page, 'Sales orders')).toHaveAttribute('aria-current', 'page');
     await expect(modLink(page, 'Customers')).not.toHaveAttribute('aria-current');
-    await expect(page.getByRole('heading', { level: 2, name: /Sales orders/ })).toContainText('200');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(200);
     expect(await modLink(page, 'Customers').getAttribute('href')).toContain('module=customers');
   });
 

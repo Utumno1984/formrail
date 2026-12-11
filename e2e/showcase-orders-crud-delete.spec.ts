@@ -150,13 +150,13 @@ test.describe('Showcase/Record editing, orders: Crud (Delete from the list), the
     const dialog = await askDelete(page, target);
     await confirmButton(dialog).click();
     await expect(link(page, target)).toHaveCount(0);
-    await expect(title(page)).toContainText('199');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(199);
     // The user moves on while the server works.
     await page.getByRole('button', { name: 'New sales order' }).focus();
     await expect(page.getByText(`Could not delete ${target}`)).toBeVisible({ timeout: 10_000 });
     await expect(link(page, target)).toBeVisible();
     expect(await shownNumbers(page)).toEqual(before);
-    await expect(title(page)).toContainText('200');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(200);
     expect(await inStore(page, target)).toBe(true);
     await expect(page.getByRole('button', { name: 'New sales order' })).toBeFocused();
   });
@@ -170,10 +170,10 @@ test.describe('Showcase/Record editing, orders: Crud (Delete from the list), the
     await confirmButton(await askDelete(page, FIFTH)).click();
     await expect(link(page, SECOND)).toHaveCount(0);
     await expect(link(page, FIFTH)).toHaveCount(0);
-    await expect(title(page)).toContainText('198');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(198);
     await expect.poll(() => storeSize(page), { timeout: 15_000 }).toBe(198);
     expect((await deleteCalls(page)).sort()).toEqual([idSecond, idFifth].sort());
-    await expect(title(page)).toContainText('198');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(198);
   });
 });
 

@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { makeEmployees } from '../packages/core/src/internal/demo-data';
+import { filtersButton, pickPill } from './helpers/list-report';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
 // #132: the Smart Filter Bar showcase. URL state + scroll restoration + "New" -> Cancel, on the iframe.
@@ -152,7 +153,7 @@ test.describe('Floorplans/List Report: SmartFilterBarShowcase', () => {
         };
       });
       await gotoStory(page, FIXTURE);
-      await pill(page, 'Active').click();
+      await pickPill(page, 'Active');
       await scroller(page).evaluate((el) => void (el.scrollTop = 400));
       await expect.poll(() => scrollTop(page)).toBe(400);
       const newButton = page.getByRole('button', { name: 'New', exact: true });
@@ -185,7 +186,7 @@ test.describe('Floorplans/List Report: SmartFilterBarShowcase', () => {
       await expect(sheet).toHaveCount(0);
       await expect(newButton).toBeFocused();
       expect(await scrollTop(page)).toBe(400);
-      await expect(pill(page, 'Active')).toBeChecked();
+      await expect(filtersButton(page)).toHaveText('Filters (1)');
     });
   });
 });

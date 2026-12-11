@@ -44,6 +44,7 @@ import {
   selectionClearClass,
   selectionClearSlotClass,
   selectionCountClass,
+  selectionCountFillClass,
   selectionItemsBarClass,
   selectionItemsClass,
   startClass,
@@ -439,7 +440,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
               </Button>
             </Tooltip>
           </div>
-          <TruncatedText className={selectionCountClass} data-rop-selection-count="">
+          <TruncatedText className={cn(selectionCountClass, !bulkItems?.length && selectionCountFillClass)} data-rop-selection-count="">
             {(labels?.selectionCount ?? defaultSelectionCount(fmt))(selection.selectedResultCount, selection.hiddenSelectedCount)}
           </TruncatedText>
           {bulkActions ? (

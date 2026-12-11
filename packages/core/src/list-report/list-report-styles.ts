@@ -72,6 +72,8 @@ export const selectionClearClass = 'text-rop-text pointer-coarse:size-11 [&_svg]
 // The count yields before the actions do, down to its first words: the number stays readable. Moved up like the labels
 // of the buttons next to it (see `OpticalLabel`).
 export const selectionCountClass = 'relative -top-px min-w-[10ch] shrink-[999] ps-1 font-semibold text-rop-text';
+// Next to free actions it takes what they leave, and takes nothing from them: a fraction of a pixel less and they would wrap.
+export const selectionCountFillClass = 'grow basis-0';
 // Free actions: they wrap when there is no room for them on one line.
 export const selectionActionsClass = 'ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2 pointer-coarse:[&>:is(button,a)]:min-h-11';
 // The bulk actions of a frame that gets them from the Pro alone (the frame's internal `bulkActionsWideOnly`): not

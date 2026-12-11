@@ -299,7 +299,7 @@ test.describe('Showcase/Record editing: creating a sales order', () => {
     expect(created[0]).toMatchObject({ customerName: 'Hoevenstrand Coatings BV', currency: 'EUR', status: 'draft', totalMinor: 10_000_000_000 });
     expect(await store(page)).toHaveLength(201);
     await expect(page.getByText('Sales order SO-NEW-0201 created')).toBeVisible();
-    await expect(page.getByRole('heading', { level: 2, name: /Sales orders/ })).toContainText('201');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(201);
     // Sorted by Total descending: the new order is the first row, its link has the focus.
     const link = page.getByRole('link', { name: 'SO-NEW-0201', exact: true });
     await expect(link).toBeVisible();
@@ -414,7 +414,7 @@ test.describe('Showcase/Record editing: deleting a sales order from the list', (
     await dialog.getByRole('button', { name: 'Delete sales order', exact: true }).dblclick();
     await expect(page.getByRole('link', { name: SECOND, exact: true })).toHaveCount(0);
     expect((await store(page)).some((o) => o.number === SECOND)).toBe(true);
-    await expect(page.getByRole('heading', { level: 2, name: /Sales orders/ })).toContainText('199');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(199);
     await expect(trigger(page, THIRD)).toBeFocused();
     await expect(page.getByText(`Sales order ${SECOND} deleted`)).toBeVisible({ timeout: 8000 });
     expect((await store(page)).some((o) => o.number === SECOND)).toBe(false);
@@ -429,7 +429,7 @@ test.describe('Showcase/Record editing: deleting a sales order from the list', (
     await dialog.getByRole('button', { name: 'Delete sales order', exact: true }).click();
     await expect(page.getByText(`Could not delete ${SECOND}`)).toBeVisible();
     await expect.poll(() => shownNumbers(page)).toEqual(before);
-    await expect(page.getByRole('heading', { level: 2, name: /Sales orders/ })).toContainText('200');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(200);
     expect((await store(page)).some((o) => o.number === SECOND)).toBe(true);
     await page.evaluate(() => (window as unknown as W).__ropShowcaseStore!.configure({ deleteOutcome: 'success' }));
     const again = await askDelete(page, SECOND);

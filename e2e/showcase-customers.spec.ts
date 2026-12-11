@@ -55,7 +55,7 @@ test.describe('Showcase/Record editing, customers: the stories play', () => {
 test.describe('Showcase/Record editing, customers: the list', () => {
   test('200 customers with the six columns, the credit limit right-aligned in the customer currency, no word of another language', async ({ page }) => {
     await openList(page);
-    await expect(page.getByRole('heading', { level: 2, name: /Customers/ })).toContainText('200');
+    await expect(page.locator('#storybook-root tbody tr')).toHaveCount(200);
     for (const header of ['Code', 'Name', 'Country', 'Account manager', 'Credit limit', 'Status']) {
       await expect(page.getByRole('columnheader', { name: new RegExp(header) })).toBeVisible();
     }
@@ -70,7 +70,7 @@ test.describe('Showcase/Record editing, customers: the list', () => {
   test('the pill "On hold" and the search on code, name and city (accents ignored)', async ({ page }) => {
     await openList(page);
     await page.getByRole('radio', { name: 'On hold' }).click();
-    await expect(page.getByRole('heading', { level: 2, name: /Customers/ })).toContainText('25 of 200');
+    await expect(page.locator('[data-rop-count]')).toHaveText('25 of 200');
     await expect(page.getByRole('row').nth(1).getByRole('cell').nth(5)).toHaveText('On hold');
     expect(params(page).get('customers.filter')).toBe('on-hold');
     await page.getByRole('radio', { name: 'All' }).click();
