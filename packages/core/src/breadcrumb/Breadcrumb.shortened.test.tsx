@@ -28,9 +28,9 @@ const Page = () => (
   </BreadcrumbItem>
 );
 /** Home 50, Aaaa 50, Bbbb 50, Cccc 50, Page 50: 250 in all. */
-const Path = (props: Parameters<typeof Breadcrumb>[0]) => (
+const Path = ({ path = ['Home', 'Aaaa', 'Bbbb', 'Cccc'], ...props }: Parameters<typeof Breadcrumb>[0] & { path?: string[] }) => (
   <Breadcrumb {...props}>
-    {['Home', 'Aaaa', 'Bbbb', 'Cccc'].map((label) => (
+    {path.map((label) => (
       <Link key={label} label={label} />
     ))}
     <Page />
@@ -209,6 +209,60 @@ describe('Breadcrumb that does not fit', () => {
     expect(onClick).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('menu')).toBeNull();
     await waitFor(() => expect(more()).toHaveFocus());
+  });
+
+  it.each([false, true])('a link that cancels the click closes the menu too (asChild: %s)', async (asChild) => {
+    page.resizeTo(10);
+    const cancel = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+    render(
+      <Breadcrumb>
+        <Link label="Home" />
+        <BreadcrumbItem>
+          {asChild ? (
+            <BreadcrumbLink asChild>
+              <a href="#a" onClick={cancel}>
+                Aaaa
+              </a>
+            </BreadcrumbLink>
+          ) : (
+            <BreadcrumbLink href="#a" onClick={cancel}>
+              Aaaa
+            </BreadcrumbLink>
+          )}
+        </BreadcrumbItem>
+        <Link label="Bbbb" />
+        <Page />
+      </Breadcrumb>,
+    );
+    await userEvent.click(more());
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Aaaa' }));
+    expect(cancel).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  });
+
+  it('a focused item that stays in the menu keeps the focus while the line changes', async () => {
+    page.resizeTo(170);
+    render(<Path />);
+    act(() => more().focus());
+    await userEvent.keyboard('{Enter}{ArrowDown}');
+    const item = screen.getByRole('menuitem', { name: 'Bbbb' });
+    expect(item).toHaveFocus();
+    page.resizeTo(10);
+    expect(list()).toEqual(['Home', '…', 'Page']);
+    expect(screen.getByRole('menuitem', { name: 'Bbbb' })).toBe(item);
+    expect(item).toHaveFocus();
+  });
+
+  it('a menu open when the path gets short does not open again when it gets long', async () => {
+    page.resizeTo(10);
+    const { rerender } = render(<Path />);
+    await userEvent.click(more());
+    expect(menu()).toHaveLength(3);
+    rerender(<Path path={['Home']} />);
+    expect(list()).toEqual(['Home', 'Page']);
+    rerender(<Path />);
+    expect(list()).toEqual(['Home', '…', 'Page']);
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   it('the focus follows its link into the menu and back; a menu that went away does not come back open', async () => {

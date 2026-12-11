@@ -98,7 +98,7 @@ export const Breadcrumb = /* @__PURE__ */ forwardRef<HTMLElement, BreadcrumbProp
     if (whole) setOpen(false);
   }, [whole]);
 
-  const line = measuring ? items : items.filter((_, index) => !inMenu.includes(index));
+  const line = items.filter((_, index) => measuring || !inMenu.includes(index));
   if (measuring || shortened) {
     line.splice(
       1,

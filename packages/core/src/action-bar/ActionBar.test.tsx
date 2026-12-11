@@ -196,6 +196,21 @@ describe('ActionBar: measuring', () => {
     expect(onLine()).toEqual(['aaaa', 'More']);
   });
 
+  it('a container that gets wider when the split makes the line shorter settles, and does not go back and forth', () => {
+    const onRender = vi.fn();
+    // 110px for the three actions, not enough; 130px once one is in the menu, as if all three could come back.
+    page.layout.room = (bar) => (bar.querySelector('[data-rop-overflow-more]') && bar.children.length < 4 ? 130 : 110);
+    render(
+      <Profiler id="bar" onRender={onRender}>
+        <Bar />
+      </Profiler>,
+    );
+    expect(onLine()).toEqual(['aaaa', 'More']);
+    onRender.mockClear();
+    page.notify();
+    expect(onRender).not.toHaveBeenCalled();
+  });
+
   it('measures again when a label changes, when an action is added, and when the font arrives', () => {
     page.resizeTo(120);
     const { rerender } = render(<Bar />);
@@ -266,6 +281,8 @@ describe('ActionBar: focus', () => {
     screen.getByRole('toolbar').style.direction = 'rtl';
     key('ArrowLeft');
     expect(b).toHaveFocus();
+    key('ArrowRight');
+    expect(a).toHaveFocus();
   });
 
   it("a key the consumer handles, and the keys pressed in the menu, do not move the focus of the bar", async () => {
