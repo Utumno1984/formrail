@@ -19,6 +19,7 @@ import type { ListReportColumn } from './list-report/types';
 import { ListReportFrame } from './list-report/ListReportFrame';
 import { ListReportTableShell } from './list-report/ListReportTableShell';
 import { useListReport } from './list-report/use-list-report';
+import { DEFAULT_LABELS as MENU_DEFAULT_LABELS } from './menu/Menu';
 import { DEFAULT_LABELS as MULTI_SELECT_DEFAULT_LABELS } from './multi-select/MultiSelect';
 import { DEFAULT_LABELS as NUMBER_INPUT_DEFAULT_LABELS, NumberInput } from './number-input/NumberInput';
 import { useDirtyGuard } from './object-page/use-dirty-guard';
@@ -339,6 +340,7 @@ async function labelSources(): Promise<LabelSource[]> {
       from: 'announcements of ListReportTableShell (1 and 10,000 results, en-US)',
       values: { resultCount: [announcedResultCount(1), announcedResultCount(10_000)] },
     },
+    { iface: 'MenuContentLabels', from: 'DEFAULT_LABELS of menu/Menu.tsx', values: MENU_DEFAULT_LABELS },
     {
       iface: 'MultiSelectLabels',
       from: 'DEFAULT_LABELS of multi-select/MultiSelect.tsx',

@@ -15,7 +15,7 @@ import {
 import { exampleStory } from '../internal/example-story';
 import { storyControl, withoutControls } from '../internal/story-docs';
 import { Sheet, SheetBody, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '../sheet/Sheet';
-import { Menu, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuLinkItem, MenuSeparator, MenuTrigger } from './Menu';
+import { Menu, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuLinkItem, MenuSeparator, MenuTrigger, type MenuPresentation } from './Menu';
 
 type Side = 'top' | 'right' | 'bottom' | 'left';
 type Align = 'start' | 'center' | 'end';
@@ -879,5 +879,74 @@ export const NavigationItemsOpen: StoryObj<NavigationArgs> = {
     const body = within(canvasElement.ownerDocument.body);
     await expect(await body.findByRole('menu', { name: 'Switch workspace' })).toBeVisible();
     await expect(body.getByRole('menuitem', { name: 'Billing' })).not.toHaveAttribute('href');
+  },
+};
+
+interface PanelArgs {
+  presentation: MenuPresentation;
+  title: string;
+  items: number;
+  withReason: boolean;
+  onSelect: (event: Event) => void;
+  onOpenChange: (open: boolean) => void;
+}
+
+const PANEL_ITEMS = ['Rename', 'Duplicate', 'Share…', 'Export', 'Print', 'Move…', 'Assign…', 'Subscribe', 'Show history', 'Copy the link', 'Archive'];
+
+/**
+ * `presentation="auto"` on `MenuContent`: below 768px the menu is a panel at the bottom of the screen, with the same items and
+ * the same keyboard; from 768px it is anchored to its button, as always. Controls: `presentation`, `title`, how many items,
+ * one of them unavailable. The play function opens the menu, chooses an item, checks the call and the focus back on the
+ * button, then leaves the menu open (visual baseline).
+ */
+export const BottomPanel: StoryObj<PanelArgs> = {
+  tags: ['visual'],
+  argTypes: {
+    presentation: storyControl({
+      control: 'radio',
+      options: ['menu', 'auto', 'sheet'] satisfies MenuPresentation[],
+      description: 'Prop of `MenuContent` (see its tab): anchored, a panel on a phone, or always a panel.',
+    }),
+    title: storyControl({ control: 'text', description: 'Prop of `MenuContent` (see its tab): the title of the panel.' }),
+    items: storyControl({ control: { type: 'range', min: 2, max: PANEL_ITEMS.length, step: 1 }, description: 'How many items, besides "Delete".' }),
+    withReason: storyControl({ control: 'boolean', description: 'The second item has a `disabledReason`.' }),
+    onSelect: storyControl({ control: false, description: 'The `onSelect` of every `MenuItem`.' }),
+  },
+  args: { presentation: 'auto', title: 'Record actions', items: 4, withReason: true, onSelect: fn() },
+  render: ({ presentation, title, items, withReason, onSelect, onOpenChange }) => (
+    <Page>
+      <Menu onOpenChange={onOpenChange}>
+        <MenuTrigger asChild>
+          <Button variant="secondary">More actions</Button>
+        </MenuTrigger>
+        <MenuContent presentation={presentation} title={title}>
+          {PANEL_ITEMS.slice(0, items).map((name, index) => (
+            <MenuItem key={name} onSelect={onSelect} disabledReason={withReason && index === 1 ? 'Only its owner can duplicate a record' : undefined}>
+              {name}
+            </MenuItem>
+          ))}
+          <MenuSeparator />
+          <MenuItem tone="danger" onSelect={onSelect}>
+            Delete…
+          </MenuItem>
+        </MenuContent>
+      </Menu>
+    </Page>
+  ),
+  play: async ({ args, canvasElement }) => {
+    const trigger = within(canvasElement).getByRole('button', { name: 'More actions' });
+    const body = within(canvasElement.ownerDocument.body);
+    const panel = args.presentation === 'sheet' || (args.presentation === 'auto' && window.innerWidth < 768);
+    const name = panel && args.title.trim() ? args.title : 'More actions';
+    await userEvent.click(trigger);
+    const menu = await body.findByRole('menu', { name });
+    if (panel) await expect(menu).toHaveAttribute('data-presentation', 'sheet');
+    else await expect(menu).not.toHaveAttribute('data-presentation');
+    await userEvent.click(body.getByRole('menuitem', { name: 'Rename' }));
+    await expect(args.onSelect).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+    await waitFor(() => expect(trigger).toHaveFocus());
+    await userEvent.click(trigger);
+    await body.findByRole('menu', { name });
   },
 };

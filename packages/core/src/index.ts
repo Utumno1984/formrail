@@ -212,6 +212,8 @@ export type {
   MenuProps,
   MenuTriggerProps,
   MenuContentProps,
+  MenuContentLabels,
+  MenuPresentation,
   MenuItemProps,
   MenuItemTone,
   MenuLinkItemProps,

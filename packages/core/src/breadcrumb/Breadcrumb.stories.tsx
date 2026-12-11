@@ -142,7 +142,7 @@ export const Shortened: Story = {
     await expect(canvas.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['›Home', '›…', '›Archive of the year', '›Annual report']);
     await userEvent.click(more);
     const menu = within(await body.findByRole('menu'));
-    await expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Workspaces', 'Northern region', 'Public documents']);
+    await expect(menu.getAllByRole('menuitem').map((item) => item.textContent).filter(Boolean)).toEqual(['Workspaces', 'Northern region', 'Public documents']);
     await userEvent.click(menu.getByRole('menuitem', { name: 'Northern region' }));
     await expect(args.onNavigate).toHaveBeenCalledWith('Northern region');
     await waitFor(() => expect(more).toHaveFocus());

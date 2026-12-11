@@ -60,7 +60,7 @@ const OUTLINE_NONE_ALLOWLIST: Record<string, { count: number; reason: string }> 
   'internal/multi-select-styles.ts': { count: 1, reason: 'MultiSelect inner input: the wrapper draws the ring through :has(input:focus-visible)' },
   'tabs/Tabs.tsx': { count: 1, reason: 'a tab focused by a click (data-rop-pointer): a pointer leaves no line' },
   'page-info/page-info-styles.ts': { count: 1, reason: 'PageInfo cards scroller: the root draws its line on its ::after (FOCUS_RING_INSET_OVER_CHILD), above the edge shades' },
-  'menu/Menu.tsx': { count: 2, reason: 'Menu content (focus is moved to the items) and Menu item under the pointer (its highlighted background; from the keyboard it draws its line, FOCUS_RING_ITEM)' },
+  'menu/Menu.tsx': { count: 3, reason: 'Menu content (focus is moved to the items); Menu item and the item that closes the panel, under the pointer (its highlighted background; from the keyboard it draws its line, FOCUS_RING_ITEM)' },
 };
 
 // Files that still draw today's outside ring (FOCUS_RING_OUTSET; its _WITHIN variant was removed in #1034,

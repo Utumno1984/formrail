@@ -57,12 +57,14 @@ export interface ActionBarAction {
 }
 
 export interface ActionBarLabels {
-  /** Text of the button that opens the menu. Default `More actions`. */
+  /** Text of the button that opens the menu, and title of the panel the menu is on a phone. Default `More actions`. */
   more?: string;
+  /** Name of the button that closes that panel. Default `Close`. */
+  close?: string;
 }
 
 /** @internal Not public API: exported only for the test of the documented defaults (label-defaults.test.tsx). */
-export const DEFAULT_LABELS = { more: 'More actions' };
+export const DEFAULT_LABELS = { more: 'More actions', close: 'Close' };
 
 export interface ActionBarProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'role' | 'aria-label'> {
   /** Accessible name of the toolbar. */
@@ -79,7 +81,7 @@ export interface ActionBarProps extends Omit<HTMLAttributes<HTMLDivElement>, 'ch
 
 /**
  * A line of actions: the ones that do not fit its container go into a "More actions" menu, the least important first,
- * and come back when there is room. The line takes the width its container gives it, and its height never changes.
+ * and come back when there is room. On a phone the menu is a panel at the bottom of the screen. The line takes the width its container gives it, and its height never changes.
  *
  * A `role="toolbar"` (APG): one Tab stop, then the arrow keys, Home and End move between the buttons. If the focused
  * button goes into the menu, the focus goes to the button that opens it.
@@ -231,7 +233,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps>(function 
               {more}
             </Button>
           </MenuTrigger>
-          <MenuContent ref={menuRef} align="end" className={MENU}>
+          <MenuContent ref={menuRef} presentation="auto" title={more} labels={{ close: labels?.close ?? DEFAULT_LABELS.close }} align="end" className={MENU}>
             {items(safe)}
             {safe.length > 0 && dangers.length > 0 ? <MenuSeparator /> : null}
             {items(dangers)}

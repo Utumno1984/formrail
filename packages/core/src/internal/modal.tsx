@@ -30,6 +30,7 @@ import { cn } from '../utils/cn';
 import { internalIcons } from './icons';
 import { useBeganBeforeOpening } from './outside-interaction';
 import { FOCUS_RING_INSET } from './focus-ring';
+import { trackVisualViewport } from './visual-viewport';
 
 interface ModalContextValue {
   /** Where the content publishes its `returnFocusRef`, read by `useReturnFocus` at close time. */
@@ -297,23 +298,6 @@ function MountedReporter({ report }: { report: (mounted: boolean) => void }) {
     return () => report(false);
   }, [report]);
   return null;
-}
-
-/** Keeps `--rop-vv-top` / `--rop-vv-h` on the node in sync with `window.visualViewport`. */
-function trackVisualViewport(node: HTMLElement): () => void {
-  const vv = window.visualViewport;
-  if (!vv) return () => undefined;
-  const update = () => {
-    node.style.setProperty('--rop-vv-top', `${vv.offsetTop}px`);
-    node.style.setProperty('--rop-vv-h', `${vv.height}px`);
-  };
-  update();
-  vv.addEventListener('resize', update);
-  vv.addEventListener('scroll', update);
-  return () => {
-    vv.removeEventListener('resize', update);
-    vv.removeEventListener('scroll', update);
-  };
 }
 
 function hasAccessibleName(node: HTMLElement): boolean {
@@ -842,7 +826,7 @@ export const ModalBody = /* @__PURE__ */ forwardRef<HTMLDivElement, HTMLAttribut
       tabIndex={tabIndex ?? (scrollable ? 0 : undefined)}
       className={cn(
         // 3px inside: the body reaches the edges of the panel, which clips what it holds.
-        'min-h-0 min-w-0 flex-1 overflow-auto px-6 py-4 text-rop-body ' + FOCUS_RING_INSET + ' focus-visible:-outline-offset-3',
+        'min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain px-6 py-4 text-rop-body ' + FOCUS_RING_INSET + ' focus-visible:-outline-offset-3',
         className,
       )}
     />

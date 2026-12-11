@@ -39,12 +39,14 @@ const ON_LINE: Place = {};
 const PlaceContext = /* @__PURE__ */ createContext<Place>(ON_LINE);
 
 export interface BreadcrumbLabels {
-  /** Accessible name of the "…" button, which opens the menu of the items that do not fit. Default `Show hidden path items`. */
+  /** Accessible name of the "…" button, which opens the menu of the items that do not fit, and title of the panel the menu is on a phone. Default `Show hidden path items`. */
   more?: string;
+  /** Name of the button that closes that panel. Default `Close`. */
+  close?: string;
 }
 
 /** @internal Not public API: exported only for the test of the documented defaults (label-defaults.test.tsx). */
-export const DEFAULT_LABELS = { more: 'Show hidden path items' };
+export const DEFAULT_LABELS = { more: 'Show hidden path items', close: 'Close' };
 
 export interface BreadcrumbProps extends HTMLAttributes<HTMLElement> {
   /** Decorative separator between items (the chevron is mirrored in RTL). */
@@ -80,6 +82,7 @@ export const Breadcrumb = /* @__PURE__ */ forwardRef<HTMLElement, BreadcrumbProp
   const listRef = useRef<HTMLOListElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
+  const more = labels?.more ?? DEFAULT_LABELS.more;
   const items = itemsOf(children);
   const parent = items.length - 2;
   const { inMenu, measuring } = useMeasuredOverflow({
@@ -107,10 +110,10 @@ export const Breadcrumb = /* @__PURE__ */ forwardRef<HTMLElement, BreadcrumbProp
         <Separator />
         {/* Not modal, as in ActionBar: the scroll lock of a modal menu changes the room of the list. */}
         <Menu modal={false} open={open} onOpenChange={setOpen}>
-          <MenuTrigger aria-label={labels?.more ?? DEFAULT_LABELS.more} className={MORE}>
+          <MenuTrigger aria-label={more} className={MORE}>
             …
           </MenuTrigger>
-          <MenuContent ref={menuRef} className={MENU}>
+          <MenuContent ref={menuRef} presentation="auto" title={more} labels={{ close: labels?.close ?? DEFAULT_LABELS.close }} className={MENU}>
             <PlaceContext.Provider value={inMenuPlace}>
               {inMenu.map((index) => (
                 <div key={index} role="none" className={MENU_ROW} {...{ [OVERFLOW_INDEX]: index }}>
