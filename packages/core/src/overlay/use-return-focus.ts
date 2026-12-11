@@ -22,34 +22,28 @@ export interface UseReturnFocusOptions {
   opener?: () => HTMLElement | null | undefined;
 }
 
-interface Heir {
-  heir: () => HTMLElement | null | undefined;
-  preventScroll: boolean;
-}
-const heirs = /* @__PURE__ */ new WeakMap<Element, Heir>();
+/** @internal An element, and how it is focused. */
+export type Heir = [el?: HTMLElement | null, options?: FocusOptions];
+const heirs = /* @__PURE__ */ new WeakMap<Element, () => Heir>();
 
 /**
  * @internal Says where the focus goes once `el`, a part of the page that comes and goes (the selection bar of the List
- * Report, a menu), is gone with the opener of an overlay in it. A `returnFocusRef` of the overlay comes first. With
- * `preventScroll` the heir is in view already, and is focused where it is.
+ * Report, a menu), is gone with the opener of an overlay in it. A `returnFocusRef` of the overlay comes first.
  */
-export function setFocusHeir(el: Element, heir: Heir['heir'], preventScroll = false): void {
-  heirs.set(el, { heir, preventScroll });
+export function setFocusHeir(el: Element, heir: () => Heir): void {
+  heirs.set(el, heir);
 }
 
 // React removes a part of the page from its top: the opener is still inside it. So can be the heir, in a part that is
 // gone too (the button of a menu of the selection bar).
-function heirOf(opener: HTMLElement | null): [HTMLElement | null | undefined, FocusOptions?] {
-  let heir: HTMLElement | null | undefined = opener;
-  let options: FocusOptions | undefined;
-  while (heir && !heir.isConnected) {
-    let el: Element | null = heir;
+function heirOf(opener: HTMLElement | null): Heir {
+  let heir: Heir = [opener];
+  while (heir[0] && !heir[0].isConnected) {
+    let el: Element | null = heir[0];
     while (el && !heirs.has(el)) el = el.parentElement;
-    const found: Heir | null | undefined = el && heirs.get(el);
-    heir = found?.heir();
-    options = found ? { preventScroll: found.preventScroll } : undefined;
+    heir = el ? heirs.get(el)!() : [];
   }
-  return [heir, options];
+  return heir;
 }
 
 function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {

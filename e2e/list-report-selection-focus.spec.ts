@@ -133,19 +133,39 @@ test.describe('where the focus goes', () => {
     expect(await place(page)).toEqual(before);
   });
 
-  test('the checkboxes out of view sideways: the table, which does not scroll back', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 720 });
+  test('no part of the table in view: the table, which comes into view', async ({ page }) => {
     await open(page, REPORT, 'flow:!true');
-    await selectFarRow(page, 'REC-00060');
-    await area(page).evaluate((el) => {
-      el.scrollLeft = 120;
+    await page.evaluate(() => {
+      document.body.style.paddingTop = '600px';
     });
-    const before = await place(page);
-    expect(before.side).toBe(120);
-    await button(page, 'Clear selection').press('Enter');
+    await page.getByRole('checkbox', { name: 'Select REC-00004' }).evaluate((el) => (el as HTMLInputElement).click());
+    expect(await place(page)).toEqual({ page: 0, table: 0, side: 0 });
+    await button(page, 'Clear selection').evaluate((el) => {
+      el.focus({ preventScroll: true });
+      el.click();
+    });
     await expect(area(page)).toBeFocused();
-    expect(await place(page)).toEqual(before);
+    await expect(area(page)).toBeInViewport();
   });
+
+  for (const dir of ['ltr', 'rtl']) {
+    test(`${dir}: the checkboxes cut sideways: the table, which does not scroll back`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 720 });
+      if (dir === 'rtl') await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => document.documentElement.setAttribute('dir', 'rtl')));
+      await open(page, REPORT, 'flow:!true');
+      await selectFarRow(page, 'REC-00060');
+      // Still on the screen, but not in the table.
+      const side = dir === 'rtl' ? -12 : 12;
+      await area(page).evaluate((el, left) => {
+        el.scrollLeft = left;
+      }, side);
+      const before = await place(page);
+      expect(before.side).toBe(side);
+      await button(page, 'Clear selection').press('Enter');
+      await expect(area(page)).toBeFocused();
+      expect(await place(page)).toEqual(before);
+    });
+  }
 });
 
 test.describe('while the bar is there', () => {

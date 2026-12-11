@@ -505,7 +505,7 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
         composeRefs(ref, contentRef, (node: HTMLDivElement | null) => {
           // A dialog opened from an item: the item is gone when it closes, and the focus goes to the trigger.
           const trigger = triggerRef.current;
-          if (node) setFocusHeir(node, () => triggerRef.current ?? trigger);
+          if (node) setFocusHeir(node, () => [triggerRef.current ?? trigger]);
         }),
       [ref, contentRef, triggerRef],
     );

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type FocusEvent, type HTMLAttributes, type RefObject } from 'react';
-import { setFocusHeir } from '../overlay/use-return-focus';
+import { setFocusHeir, type Heir } from '../overlay/use-return-focus';
 
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -28,10 +28,10 @@ function reveal(el: Element, area: Element, bar: Element, slack = Infinity): voi
 
 /**
  * Where the focus goes when the bar goes away with it: to the first checkbox of the table that is wholly in view, the one
- * of "select all results" before those of the rows; without one (no rows), to the scroll area of the table. Focused with
- * `preventScroll`: clearing the selection never moves the page nor the table.
+ * of "select all results" before those of the rows; without one (no rows), to the scroll area of the table. Nothing
+ * scrolls for it, unless no part of the table is in view.
  */
-function focusTargetOf(area: HTMLElement): HTMLElement {
+function focusTargetOf(area: HTMLElement): [HTMLElement, FocusOptions] {
   const { body, documentElement } = area.ownerDocument;
   // The part of the screen the table is seen in.
   let [top, left, bottom, right] = [0, 0, documentElement.clientHeight, documentElement.clientWidth];
@@ -44,15 +44,11 @@ function focusTargetOf(area: HTMLElement): HTMLElement {
     right = Math.min(right, box.right);
   }
   const cellOf = (box: Element) => box.closest('th,td')!;
-  const head = area.querySelector('thead');
   const boxes = [...area.querySelectorAll<HTMLElement>('th[data-rop-select] input:enabled, tbody td:first-child input[type="checkbox"]')].filter((box) => {
-    const cell = cellOf(box);
-    const rect = cell.getBoundingClientRect();
-    // The cells of the header stick to the top of the area, over the rows.
-    const from = head && !head.contains(cell) ? Math.max(top, head.rows[0]!.cells[0]!.getBoundingClientRect().bottom) : top;
-    return rect.top >= from - 1 && rect.bottom <= bottom + 1 && rect.left >= left - 1 && rect.right <= right + 1;
+    const rect = cellOf(box).getBoundingClientRect();
+    return rect.top >= top - 1 && rect.bottom <= bottom + 1 && rect.left >= left - 1 && rect.right <= right + 1;
   });
-  // Nor under something of the page that is stuck there. (While a modal menu closes the page takes no pointer: the whole
+  // Nor under what is stuck there: the header of the table, a bar of the page. (While a modal menu closes the page takes no pointer: the whole
   // document is what is found.)
   const bare = boxes.find((box) => {
     const cell = cellOf(box);
@@ -60,7 +56,8 @@ function focusTargetOf(area: HTMLElement): HTMLElement {
     const hit = area.ownerDocument.elementFromPoint?.(x + width / 2, y + 2);
     return !hit || cell.contains(hit) || hit.contains(cell);
   });
-  return bare ?? boxes[0] ?? area;
+  const target = bare ?? boxes[0];
+  return [target ?? area, { preventScroll: !!target || (bottom > top && right > left) }];
 }
 
 interface SelectionBarOptions {
@@ -87,17 +84,20 @@ export function useSelectionBar({ shown, rootRef, tableId }: SelectionBarOptions
   const wasShown = useRef(shown);
   // React is not told that an element it removes loses the focus: the one thing that tells a focus lost with the bar from one that left.
   const hasFocus = useRef(false);
-  const focusTarget = useCallback(() => {
+  const focusTarget = useCallback((): Heir => {
     const area = rootRef.current?.querySelector<HTMLElement>(`[id="${tableId}"]`);
-    return area && focusTargetOf(area);
+    return area ? focusTargetOf(area) : [];
   }, [rootRef, tableId]);
-  const focusTable = () => focusTarget()?.focus({ preventScroll: true });
+  const focusTable = useCallback(() => {
+    const [target, options] = focusTarget();
+    target?.focus(options);
+  }, [focusTarget]);
 
   useIsomorphicLayoutEffect(() => {
     const before = wasShown.current;
     wasShown.current = shown;
     const bar = ref.current;
-    if (bar) setFocusHeir(bar, focusTarget, true);
+    if (bar) setFocusHeir(bar, focusTarget);
     const area = rootRef.current?.querySelector(`[id="${tableId}"]`);
     if (shown && !before && bar && area) {
       const row = (el: Element | null | undefined) => (el && area.contains(el) ? el.closest('tbody tr') : null);
@@ -109,9 +109,9 @@ export function useSelectionBar({ shown, rootRef, tableId }: SelectionBarOptions
     if (!shown && hasFocus.current) {
       hasFocus.current = false;
       const active = document.activeElement;
-      if (!active || active === document.body) focusTarget()?.focus({ preventScroll: true });
+      if (!active || active === document.body) focusTable();
     }
-  }, [shown, rootRef, tableId, focusTarget]);
+  }, [shown, rootRef, tableId, focusTarget, focusTable]);
 
   useEffect(() => {
     const root = rootRef.current;
