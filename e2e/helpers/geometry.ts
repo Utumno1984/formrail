@@ -271,8 +271,11 @@ export async function expectFocusRingVisible(target: Locator): Promise<void> {
 export const FOCUS_RING_TOLERANCE = 0.5;
 /** Least gap, in CSS px, between the ring's outer edge and anything around it that is not the owner. */
 export const FOCUS_RING_CLEARANCE = 1;
-/** Largest `allowOutset`: a line at most 2px outside the box, only for a choice control without a label or a Switch (with a label too). */
-export const FOCUS_RING_MAX_OUTSET = 2;
+/**
+ * Largest `allowOutset`, only for a choice control without a label or a Switch (with a label too): 2px, or 5px for the box
+ * around a checkbox in a table cell. The caller names the one it means.
+ */
+export const FOCUS_RING_MAX_OUTSET = 5;
 /** Least gap around a ring drawn outside the box (`allowOutset`). */
 export const FOCUS_RING_OUTSET_CLEARANCE = 2;
 /**

@@ -16,9 +16,9 @@ export const FOCUS_CONTRAST_MIN = 3;
 
 /**
  * Area photographed around the owner's border box, in CSS px: the widest ring the standard allows outside the box
- * (offset +2px, 2px line). A change further out is not part of the indicator.
+ * (offset +5px, 2px line: a checkbox in a table cell). A change further out is not part of the indicator.
  */
-export const FOCUS_CONTRAST_PAD = 4;
+export const FOCUS_CONTRAST_PAD = 7;
 
 /**
  * How far inside the owner's border box the contrasting pixels may start, in CSS px: the deepest ring of the standard

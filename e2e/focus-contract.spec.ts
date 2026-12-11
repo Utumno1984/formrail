@@ -1,8 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { colourOf } from './helpers/colour';
 import { keyboardFocus, ringOf } from './helpers/field-focus';
-import { expectForcedColoursLine, expectIndicator, expectNoIndicatorFromPointer, FOCUS_ROWS, type FocusRow } from './helpers/focus-contract';
+import { expectForcedColoursLine, expectIndicator, expectNoIndicatorFromPointer, FOCUS_ROWS, type FocusRow, itemBand } from './helpers/focus-contract';
 import { expectFocusFillVisible } from './helpers/focus-fill';
+import { expectFocusRingInside } from './helpers/geometry';
 import { gotoStory } from './helpers/story';
 
 // One focus indicator across every component (design principle 6): the same four checks on every row of the table in
@@ -89,8 +90,8 @@ test('a link with the focus under the pointer keeps its fill', async ({ page }) 
   const link = page.getByRole('link', { name: 'Suppliers' });
   await link.hover();
   await expectFocusFillVisible(link);
-  expect(await colourOf(link, 'backgroundColor')).toEqual(await colourOf(page, '--color-rop-focus'));
-  expect(await colourOf(link, 'color')).toEqual(await colourOf(page, '--color-rop-primary-contrast'));
+  expect(await colourOf(link, 'backgroundColor')).toEqual(await colourOf(page, '--color-rop-focus-link'));
+  expect(await colourOf(link, 'color')).toEqual(await colourOf(page, '--color-rop-focus'));
 });
 
 test('the current item of a Breadcrumb is not a link: no fill', async ({ page }) => {
@@ -106,24 +107,24 @@ test('Tabs: the arrow keys after a click show the line, on the clicked tab too',
   await gotoStory(page, 'navigation-tabs--playground');
   const tab = (name: string) => page.getByRole('tab', { name });
   await tab('Details').click();
-  expect((await ringOf(tab('Details'))).style).toBe('none');
+  expect((await ringOf(tab('Details'), '::after')).style).toBe('none');
   // The arrow keys move the focus a moment later (a timer): the line is looked for once the focus is there.
   await page.keyboard.press('ArrowRight');
   await expect(tab('Attachments')).toBeFocused();
-  expect((await ringOf(tab('Attachments'))).style).toBe('solid');
+  expect((await ringOf(tab('Attachments'), '::after')).style).toBe('solid');
   await page.keyboard.press('ArrowLeft');
   await expect(tab('Details')).toBeFocused();
-  expect((await ringOf(tab('Details'))).style).toBe('solid');
+  expect((await ringOf(tab('Details'), '::after')).style).toBe('solid');
   await tab('Details').click();
   await page.keyboard.press('Shift');
-  expect((await ringOf(tab('Details'))).style, 'a key on the clicked tab').toBe('solid');
+  expect((await ringOf(tab('Details'), '::after')).style, 'a key on the clicked tab').toBe('solid');
 });
 
 for (const [name, role, rowName, arrow] of [
   ['Menu', 'menuitem', 'Menu item', 'ArrowDown'],
   ['Select', 'option', 'Select option', 'ArrowUp'],
 ] as const) {
-  test(`${name}: after the pointer, a key that moves the highlight brings the line back: an arrow, a letter`, async ({ page }) => {
+  test(`${name}: after the pointer, a key that moves the highlight brings the bar back: an arrow, a letter`, async ({ page }) => {
     const row = FOCUS_ROWS.find((r) => r.name === rowName)!;
     await open(page, row);
     const target = row.target(page);
@@ -134,7 +135,7 @@ for (const [name, role, rowName, arrow] of [
       await page.keyboard.press(key === 'letter' ? (await page.locator(`[role="${role}"]:not([data-highlighted]):not([data-disabled])`).first().innerText()).trim()[0]! : key);
       await expect(target).not.toBeFocused();
       await expect(highlighted).toBeFocused();
-      expect((await ringOf(highlighted)).style, key).toBe('solid');
+      expect(await itemBand(highlighted), key).toEqual({ band: true, bar: true });
     }
   });
 }
@@ -152,19 +153,20 @@ for (const [name, press] of [
     await tab('Details').focus();
     await page.keyboard.press('ArrowRight');
     await expect(tab('Attachments')).toBeFocused();
-    expect((await ringOf(tab('Attachments'))).style).toBe('solid');
+    expect((await ringOf(tab('Attachments'), '::after')).style).toBe('solid');
   });
 }
 
-test('a cell whose only link is filled while focused draws no line', async ({ page }) => {
+test('a cell whose only link is filled while focused draws no line, and one whose link is not draws it alone', async ({ page }) => {
   await gotoStory(page, 'showcase-record-editing--customer-list');
   const link = page.locator('tbody a[data-record-id]').first();
   const cell = link.locator('xpath=ancestor::td');
   await keyboardFocus(page, link);
-  expect((await ringOf(cell)).style).toBe('solid');
+  expect((await ringOf(cell, '::after')).style).toBe('solid');
+  expect((await ringOf(link)).style).toBe('none');
   // The mark of an `inline` Button.
   await link.evaluate((el) => el.setAttribute('data-rop-focus-fill', ''));
-  expect((await ringOf(cell)).style).toBe('none');
+  expect((await ringOf(cell, '::after')).style).toBe('none');
 });
 
 test('a table without :has(): each control draws its own line', async ({ page }) => {
@@ -178,9 +180,60 @@ test('a table without :has(): each control draws its own line', async ({ page })
     const target = page.locator(control).first();
     await keyboardFocus(page, target);
     expect((await ringOf(target)).style, control).toBe('solid');
-    expect((await ringOf(page.locator(box).first())).style, box).toBe('none');
+    expect((await ringOf(page.locator(box).first(), '::after')).style, box).toBe('none');
   }
 });
+
+for (const name of ['Tabs', 'Anchor Bar link', 'Tabs panel', 'Accordion', 'Table, sort button', 'Table, link', 'Table scroller', 'Object Page scroller', 'AppShell main', 'Dialog body']) {
+  test(`${name}: the line has corners, and the box without the focus has its own`, async ({ page }) => {
+    const row = FOCUS_ROWS.find((r) => r.name === name)!;
+    await open(page, row);
+    const drawn = (row.owner ?? row.target)(page);
+    const radius = (pseudo?: '::after') => drawn.evaluate((el, part) => getComputedStyle(el, part).borderRadius, pseudo);
+    const rest = await radius();
+    await keyboardFocus(page, row.target(page));
+    expect(await radius(row.pseudo)).toBe('6px');
+    if (row.pseudo) expect(await radius(), 'the box itself keeps its corners').toBe(rest);
+    else {
+      await page.addStyleTag({ content: ':root { --focus-rop-radius: 9px; }' });
+      expect(await radius(), 'the corners follow the variable').toBe('9px');
+    }
+  });
+}
+
+for (const [name, side] of [['Tabs', 'bottom'], ['Tabs, vertical', 'right'], ['Anchor Bar link, active', 'bottom']] as const) {
+  test(`${name}: the line is clear of the bar of the selection, which keeps its colour`, async ({ page }) => {
+    const row = FOCUS_ROWS.find((r) => r.name === name)!;
+    await open(page, row);
+    const tab = row.target(page);
+    const bar = () => tab.evaluate((el, edge) => [getComputedStyle(el).getPropertyValue(`border-${edge}-width`), getComputedStyle(el).getPropertyValue(`border-${edge}-color`)], side);
+    const rest = await bar();
+    expect(parseFloat(rest[0]!), 'there is a bar').toBeGreaterThanOrEqual(2);
+    await keyboardFocus(page, tab);
+    expect(await bar()).toEqual(rest);
+    // From the inner edge of the bar (the padding box) to the line.
+    expect(await tab.evaluate((el, edge) => getComputedStyle(el, '::after').getPropertyValue(edge), side)).toBe('3px');
+  });
+}
+
+for (const height of ['44px', '2rem', '24px']) {
+  test(`a checkbox alone in a cell, rows of ${height}: the box around it touches no edge of the cell`, async ({ page }) => {
+    await gotoStory(page, 'floorplans-list-report--row-actions-inline-wide');
+    await page.locator('[tabindex="0"]:has(> table)').evaluate((el, value) => el.style.setProperty('--rop-list-report-row-height', value), height);
+    for (const selector of ['thead input', 'tbody input']) {
+      const box = page.locator(selector).first();
+      await keyboardFocus(page, box);
+      const reach = await box.evaluate((el) => parseFloat(getComputedStyle(el).outlineOffset) + parseFloat(getComputedStyle(el).outlineWidth));
+      const [own, cell] = [(await box.boundingBox())!, (await box.locator('xpath=ancestor::*[self::th or self::td]').boundingBox())!];
+      if (height === '44px') expect(own.width + 2 * reach, 'its size').toBe(28);
+      expect(own.x - reach, selector).toBeGreaterThanOrEqual(cell.x + 1);
+      expect(own.x + own.width + reach, selector).toBeLessThanOrEqual(cell.x + cell.width - 1);
+      expect(own.y - reach, selector).toBeGreaterThanOrEqual(cell.y + 1);
+      expect(own.y + own.height + reach, selector).toBeLessThanOrEqual(cell.y + cell.height - 1);
+      await expectFocusRingInside(box, { allowOutset: Math.max(1, reach - 2) });
+    }
+  });
+}
 
 test('error state of a table: the line is on Retry alone, not around the table (#307)', async ({ page }) => {
   await gotoStory(page, 'data-listreporttable--error-state');

@@ -344,7 +344,7 @@ test('inline row actions: the buttons keep clear of the column line, and the cel
     await page.keyboard.press('Shift');
     await button.focus();
     expect(await button.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid');
-    expect(await cell.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
+    expect(await cell.evaluate((el) => [getComputedStyle(el).outlineStyle, getComputedStyle(el, '::after').outlineStyle])).toEqual(['none', 'none']);
   }
   const gap = () => cell.evaluate((td) => {
     const box = [...td.querySelectorAll('button')].find((b) => b.checkVisibility())!.getBoundingClientRect();

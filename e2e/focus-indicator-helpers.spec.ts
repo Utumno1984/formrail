@@ -80,11 +80,11 @@ test.describe('expectFocusRingInside: fixtures', () => {
     await expect(expectFocusRingInside(target(page), { allowOutset: 1 })).rejects.toThrow(/the ring lies 4\.0px outside .*, more than allowOutset 1px plus its 2px line/);
   });
 
-  for (const allowOutset of [0, 3, -1]) {
-    test(`refuses allowOutset ${allowOutset} (more than 0, at most 2)`, async ({ page }) => {
+  for (const allowOutset of [0, 6, -1]) {
+    test(`refuses allowOutset ${allowOutset} (more than 0, at most 5)`, async ({ page }) => {
       await gotoStory(page, story('focus-inside-choice-healthy'));
       await expect(expectFocusRingInside(target(page), { allowOutset })).rejects.toThrow(
-        new RegExp(`allowOutset must be more than 0 and at most 2px, got ${allowOutset}`),
+        new RegExp(`allowOutset must be more than 0 and at most 5px, got ${allowOutset}`),
       );
     });
   }
@@ -1483,7 +1483,7 @@ test.describe('focusRingSamples (pure): where the ring is looked at', () => {
 // Pure verdicts of the pixel check (the screenshots themselves are taken in the visual job).
 
 const WHITE = [255, 255, 255, 255];
-const FOCUS = [10, 110, 209, 255]; // --color-rop-focus, 5.0:1 on white
+const FOCUS = [10, 110, 209, 255]; // a blue line, 5.0:1 on white
 const SUBTLE = [245, 246, 247, 255]; // surface-subtle, 1.08:1 on white
 
 /** A W x H image filled with `fill`, with `paint(x, y)` overriding some pixels. */
@@ -1738,7 +1738,7 @@ test.describe('analyseFocusPixels (pure)', () => {
 // Self-tests of `expectFocusFillVisible` (#1033), on links mounted in the canvas of a fixture story (the real tokens are
 // loaded). Each bad fixture differs from the conforming one by one thing and fails with the message of that check.
 const OUTLINE = 'outline: 2px solid transparent;';
-const COLOURS = 'background: var(--color-rop-focus); color: var(--color-rop-primary-contrast);';
+const COLOURS = 'background: #0a6ed1; color: #ffffff;';
 const FILL = `${COLOURS} ${OUTLINE}`;
 
 /** The declarations of the link in its focused `state` (`focus`) and in every state (`rest`), of its block (`around`), more rules. */
@@ -1800,6 +1800,35 @@ test.describe('fill focus', () => {
     await rejects(page, { around: 'background: #ff0000', css: 'span { background: rgb(0 0 0 / 0.5); }', focus: focus('#808080') }, faint('128, 128, 128', '12[78], 0, 0', '2\\.7\\d'));
   });
 
+  // The look of the links of the library: a pale fill, and a line under the text.
+  const PALE = `background: #d8e8f8; color: #064482; ${OUTLINE}`;
+  const under = (px: number, colour = '#064482') => `box-shadow: inset 0 -${px}px 0 ${colour};`;
+  const noLine = (box = '1 of 1') => new RegExp(`without: 1\\.\\d\\d:1, below 3:1, and no line of 2px under line box ${box} does`);
+
+  test('fill focus: a faint fill with a line of 2px under the text passes @engines', async ({ page }) => {
+    await expectFocusFillVisible(await mountLink(page, { focus: `${PALE} ${under(2)}` }));
+    const link = target(page);
+    await expect(link).toBeFocused();
+    await expectFocusFillVisible(await mountLink(page, { focus: `${PALE} ${under(3)}`, rest: 'text-decoration: underline;' }));
+    await expectFocusFillVisible(await mountLink(page, { focus: `${PALE} ${under(2)}`, content: 'Purchase orders awaiting approval', around: 'width: 130px;' }));
+  });
+
+  test('fill focus: a faint fill without such a line fails', async ({ page }) => {
+    await rejects(page, { focus: PALE }, noLine());
+    await rejects(page, { focus: `${PALE} ${under(1)}` }, noLine());
+    await rejects(page, { focus: `${PALE} ${under(2, '#9db8d4')}` }, noLine()); // a faint line
+    await rejects(page, { focus: `${PALE} box-shadow: inset 0 2px 0 #064482;` }, noLine()); // over the text
+    await rejects(page, { focus: `${PALE} background-image: none; text-decoration: underline 2px;` }, noLine()); // it is the text's
+    // A line that is there without the focus too.
+    await rejects(page, { focus: PALE, rest: under(2) }, noLine());
+    // A line as wide as half of the text, and one under the last line alone.
+    const half = `[data-testid='target']:focus-visible::after { content: ''; position: absolute; left: 0; bottom: 0; width: 50%; height: 2px; background: #064482; }`;
+    await rejects(page, { focus: PALE, rest: 'position: relative; display: inline-block;', css: half }, noLine());
+    await rejects(page, { focus: PALE, rest: 'position: relative; display: inline;', content: 'Purchase orders <b style="box-shadow: inset 0 -2px 0 #064482">awaiting approval</b>', around: 'width: 130px;' }, noLine('1 of 2'));
+    // The text on the pale fill is still read.
+    await rejects(page, { focus: `${PALE} ${under(2)} color: #0a6ed1;` }, /the text in the <a> of .* 4\.\d\d:1, below 4\.5:1/);
+  });
+
   test('fill focus: a background image cannot be read, on the link or behind it', async ({ page }) => {
     const gradient = 'background-image: linear-gradient(#ffffff, #f5f6f7);';
     await rejects(page, { around: gradient }, /the background of <a .* cannot be read: an image hides the colour of <div> \(background-image linear-gradient/);
@@ -1811,7 +1840,7 @@ test.describe('fill focus', () => {
   test('fill focus: unreadable text fails', async ({ page }) => {
     const unreadable = (tag: string, text: string, on: string, ratio: string) =>
       new RegExp(`the text in the <${tag}> of ${LINK} is rgb\\(${text}\\) on rgb\\(${on}\\) on focus: ${ratio}:1, below 4\\.5:1`);
-    await rejects(page, { focus: `background: var(--color-rop-focus); ${OUTLINE}` }, unreadable('a', '10, 110, 209', '10, 110, 209', '1\\.00'));
+    await rejects(page, { focus: `background: #0a6ed1; ${OUTLINE}` }, unreadable('a', '10, 110, 209', '10, 110, 209', '1\\.00'));
     await rejects(page, { focus: `background: #777777; color: #fff; ${OUTLINE}` }, unreadable('a', '255, 255, 255', '119, 119, 119', '4\\.48'));
     await expectFocusFillVisible(await mountLink(page, { focus: `background: #767676; color: #fff; ${OUTLINE}` }));
     await rejects(page, { focus: `${FILL} color: rgb(255 255 255 / 0.5);` }, unreadable('a', '13\\d, 18\\d, 23\\d', '10, 110, 209', '2\\.\\d\\d'));
@@ -1822,12 +1851,12 @@ test.describe('fill focus', () => {
     await rejects(page, { content: 'Purchase <b style="opacity: 0.5">orders</b>' }, unreadable('b', '13\\d, 18\\d, 23\\d', '10, 110, 209', '2\\.\\d\\d'));
     await rejects(page, { content: 'Purchase <b style="opacity: 0.5; background: #555">orders</b>' }, unreadable('b', '13\\d, 18\\d, 23\\d', '48, 98, 147', '\\d\\.\\d\\d'));
     await expectFocusFillVisible(await mountLink(page, { content: 'Purchase <b style="opacity: 0.95">orders</b>' }));
-    await rejects(page, { focus: `${FILL} -webkit-text-fill-color: var(--color-rop-focus);` }, unreadable('a', '10, 110, 209', '10, 110, 209', '1\\.00'));
+    await rejects(page, { focus: `${FILL} -webkit-text-fill-color: #0a6ed1;` }, unreadable('a', '10, 110, 209', '10, 110, 209', '1\\.00'));
     // Without a text, the colour an icon takes from the link; the icon itself is not a hole in the fill.
     const icon = '<svg width="16" height="16"><rect width="16" height="16" fill="#fff" /></svg>';
     await expectFocusFillVisible(await mountLink(page, { content: icon }));
     await expectFocusFillVisible(await mountLink(page, { content: icon, focus: `${FILL} -webkit-text-fill-color: #000;` }));
-    await rejects(page, { content: icon, focus: `background: var(--color-rop-focus); ${OUTLINE}` }, /the text in the <a> of <a data-testid="target"> is .* 1\.00:1/);
+    await rejects(page, { content: icon, focus: `background: #0a6ed1; ${OUTLINE}` }, /the text in the <a> of <a data-testid="target"> is .* 1\.00:1/);
   });
 
   const NARROW = 'display: inline-block; white-space: nowrap; width: 60px;';

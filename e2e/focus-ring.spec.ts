@@ -2,9 +2,9 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { colourOf } from './helpers/colour';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
-// The keyboard focus ring is drawn with --color-rop-focus (blue-600 by default), not with the primary (#863): a
+// The keyboard focus ring is drawn with --color-rop-focus (blue-800 by default), not with the primary (#863): a
 // consumer that sets a light primary keeps a visible ring, and forced-colors mode uses the system Highlight colour.
-const BLUE = [10, 110, 209];
+const BLUE = [6, 68, 130];
 
 /** Keyboard modality first (so `:focus-visible` matches), then the focus on the element, as the Pro RebaseNotice test does. */
 async function focusFromKeyboard(page: Page, target: Locator): Promise<void> {
@@ -28,7 +28,7 @@ test.describe('focus token: independent of the primary', () => {
     ['the forest preset', 'Forest', null],
     ['a dark custom primary', 'Custom colour', '#10081c'],
   ] as const) {
-    test(`Theming, ${name}: the ring of a focused Button is still blue-600`, async ({ page }) => {
+    test(`Theming, ${name}: the ring of a focused Button is still blue-800`, async ({ page }) => {
       await gotoStory(page, 'foundations-theming--switcher');
       await page.getByRole('radio', { name: preset }).click();
       if (hex) await page.getByLabel('Primary').fill(hex);

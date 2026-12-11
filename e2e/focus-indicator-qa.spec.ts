@@ -137,7 +137,7 @@ test.describe('expectFocusRingInside: no false red', () => {
     );
     await expectFocusRingInside(target);
     await target.evaluate((el) => el.removeAttribute('aria-invalid'));
-    await expect(target).toHaveCSS('outline-color', 'rgb(10, 110, 209)');
+    await expect(target).toHaveCSS('outline-color', 'rgb(6, 68, 130)');
     await expectFocusRingInside(target);
   });
 

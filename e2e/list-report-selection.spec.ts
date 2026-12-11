@@ -125,8 +125,8 @@ for (const vp of VIEWPORTS) {
       await expect(bar(page)).toContainText('No items selected');
       expect(await isFocused(allBox(page))).toBe(true);
       await expect(first).not.toBeChecked();
-      // The focus line of the header checkbox is its cell's.
-      const ring = await allBox(page).evaluate((el) => getComputedStyle(el.closest('th')!).outlineStyle);
+      // The focus line of the header checkbox is a box around it, inside its cell.
+      const ring = await allBox(page).evaluate((el) => getComputedStyle(el).outlineStyle);
       expect(ring).toBe('solid');
     });
 

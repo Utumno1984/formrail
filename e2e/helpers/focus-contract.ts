@@ -1,9 +1,9 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { contrastRatio, colourOf } from './colour';
+import { contrastRatio, colourOf, pixelsAt } from './colour';
 import { ringOf, systemColour } from './field-focus';
 import { expectFocusContrastChange, FOCUS_CONTRAST_MIN } from './focus-contrast';
-import { expectFocusFillVisible } from './focus-fill';
-import { analyseFocusRing, expectFocusRingInside, freezeMotion, inspectFocusInPage, unfocus } from './geometry';
+import { expectFocusFillVisible, FOCUS_FILL_TEXT_MIN } from './focus-fill';
+import { expectFocusRingInside, unfocus } from './geometry';
 
 // The focus contract: one row per control, and the same checks for all of them (e2e/focus-contract.spec.ts). The rule is
 // design principle 6; the constants are in packages/core/src/internal/focus-ring.ts, whose guard fails when a file that
@@ -26,17 +26,18 @@ export interface FocusRow {
   pseudo?: '::after';
   /**
    * What draws the indicator: `inset` a line in the focus colour inside the box; `content` the same line in the colour
-   * of the content; `filled` a contrast line inside a filled control; `fill` a filled background (links); `outset` a
-   * line 2px outside the box, only for a choice control without a label.
+   * of the content; `filled` a contrast line inside a filled control; `fill` a band behind the text and a line under it
+   * (links); `item` a band and a bar at its start (the items of a list); `outset` a line outside the box, only for a
+   * choice control without a label.
    */
-  family: 'inset' | 'content' | 'filled' | 'fill' | 'outset';
-  /** The `outline-offset` of the line; '0px' for a fill, whose outline shows only with forced colours. */
+  family: 'inset' | 'content' | 'filled' | 'fill' | 'item' | 'outset';
+  /** The `outline-offset` of the line; for a fill and an item, whose outline shows only with forced colours, the one it has without them. */
   offset: string;
   /** The Switch with a label: its line may lie 2px outside the box. */
   allowOutset?: 2;
   /** An option marked by `aria-activedescendant`: it never takes the DOM focus. */
   active?: true;
-  /** The line is measured for contrast alone, on the background of its owner: an item highlighted with the focus, a current page whose bar the line follows. */
+  /** The line is measured for contrast alone, on the background of its owner: a current page whose bar the line follows. */
   lineOnly?: true;
   /** The line of a region crosses separators of 1px and what scrolls under it: its contrast is measured on the surfaces. */
   crossing?: true;
@@ -78,11 +79,11 @@ const INLINE = { files: ['button/Button.tsx'], story: 'primitives-button--text-d
 const LINK = { files: ['breadcrumb/Breadcrumb.tsx'], family: 'fill', offset: '0px', sides: true } as const;
 const SHELL = { files: ['app-shell/app-shell-styles.ts'], story: 'floorplans-app-shell--playground', sides: true } as const;
 /** A tab that takes the focus becomes the active one. */
-const TAB = { files: ['tabs/Tabs.tsx'], target: css('[role="tab"][data-state="active"]'), family: 'inset', offset: '-5px' } as const;
-const ANCHOR = { files: ['object-page/object-page-styles.ts'], story: 'floorplans-object-page-anchor-bar--playground', family: 'inset', offset: '-5px' } as const;
+const TAB = { files: ['tabs/Tabs.tsx'], target: css('[role="tab"][data-state="active"]'), family: 'inset', pseudo: '::after', offset: '-2px' } as const;
+const ANCHOR = { files: ['object-page/object-page-styles.ts'], story: 'floorplans-object-page-anchor-bar--playground', family: 'inset', pseudo: '::after', offset: '-2px' } as const;
 const PILL = { files: ['list-report/list-report-filter-bar-styles.ts'], story: 'data-listreportfilterbar--playground' };
 const FIELD = { family: 'inset', offset: '-2px' } as const;
-const ITEM = { family: 'inset', offset: '-3px', lineOnly: true, pointer: hoverItem, sides: true } as const;
+const ITEM = { family: 'item', offset: '-1px', pointer: hoverItem, sides: true } as const;
 const MENU = { ...ITEM, files: ['menu/Menu.tsx'], story: 'overlays-menu--playground', open: press(canvas('button', 'More actions'), 'ArrowDown') };
 const ACTIVE = { ...ITEM, files: ['internal/listbox-styles.ts'], active: true, open: async (page: Page) => {
     await hideCanvas(page);
@@ -90,7 +91,9 @@ const ACTIVE = { ...ITEM, files: ['internal/listbox-styles.ts'], active: true, o
   }, target: (page: Page) => page.locator('[role="option"][data-highlighted]') } as const;
 const DAY = { files: ['calendar/Calendar.tsx'], story: 'forms-calendar--manual', ...FIELD };
 
-const CELL = { files: ['list-report/list-report-table-styles.ts'], story: 'floorplans-list-report--row-actions-inline-wide', family: 'inset' as const, offset: '-3px' };
+const CELL = { files: ['list-report/list-report-table-styles.ts'], story: 'floorplans-list-report--row-actions-inline-wide', family: 'inset' as const, pseudo: '::after' as const, offset: '-2px' };
+/** The box around a checkbox alone in a cell: 28px, for one of 14px. */
+const CELL_CHOICE = { files: CELL.files, story: CELL.story, family: 'outset', offset: '5px' } as const;
 const ACTION = { files: ['button/Button.tsx'], story: 'floorplans-list-report--row-actions-inline-wide', family: 'content' as const, offset: '-2px' };
 const REGION = { family: 'inset', offset: '-2px', crossing: true } as const;
 const AROUND = { ...REGION, pseudo: '::after' } as const;
@@ -157,6 +160,7 @@ export const FOCUS_ROWS: FocusRow[] = [
   // Items of a list.
   { ...MENU, name: 'Menu item', target: item('menuitem', 'Duplicate') },
   { ...MENU, name: 'Menu item, danger', target: item('menuitem', 'Delete…') },
+  { ...MENU, name: 'Menu item, unavailable', story: 'overlays-menu--disabled-with-reason', target: (page) => page.getByRole('menuitem', { name: /^Archive/ }) },
   { ...ITEM, name: 'Select option', files: ['internal/listbox-styles.ts', 'select/Select.tsx'], story: 'forms-select--focus-state', open: press(canvas('combobox'), 'Enter'), target: item('option', 'Approved') },
   { ...ACTIVE, name: 'Combobox option', story: 'forms-combobox--manual' },
   { ...ACTIVE, name: 'MultiSelect option', story: 'forms-multiselect--manual' },
@@ -165,8 +169,8 @@ export const FOCUS_ROWS: FocusRow[] = [
   { ...DAY, name: 'Calendar day, selected', open: (page) => canvas('gridcell', /March 11, 2026/)(page).click(), target: css('[role="gridcell"][aria-selected="true"]') },
   { ...FIELD, name: 'PageInfo cards', files: ['page-info/PageInfo.tsx'], story: 'data-pageinfo--cards', viewport: NARROW, target: canvas('region', 'Summary'), owner: testId('page-info'), pseudo: '::after', sides: true },
   // Tables and regions.
-  { ...CELL, name: 'Table, select all', target: css('thead input'), owner: css('thead th[data-rop-select]') },
-  { ...CELL, name: 'Table, checkbox of a selected row', target: css('tbody tr[data-selected] input'), owner: css('tbody tr[data-selected] > td'), pointer: pressDown },
+  { ...CELL_CHOICE, name: 'Table, select all', target: css('thead input') },
+  { ...CELL_CHOICE, name: 'Table, checkbox of a selected row', target: css('tbody tr[data-selected] input'), pointer: pressDown },
   { ...CELL, name: 'Table, sort button', target: css('thead th button'), owner: css('thead th:has(button)'), sides: true },
   { ...CELL, name: 'Table, sort button in a narrow table', story: 'data-listreporttable--narrow-container', viewport: NARROW, target: (page) => root(page).locator('thead th button').nth(1), owner: (page) => root(page).locator('thead th:has(button)').nth(1), sides: true },
   { ...CELL, name: 'Table, link', story: 'showcase-record-editing--customer-list', target: css('tbody a[data-record-id]'), owner: css('tbody td:has(> div > a)'), pointer: pressDown },
@@ -193,24 +197,66 @@ function lineColour(page: Page, row: FocusRow): Promise<number[]> {
   return colourOf(page, row.family === 'filled' ? '--color-rop-primary-contrast' : '--color-rop-focus');
 }
 
-/** The line on an option that is only marked as active, measured as `expectFocusRingInside` does on a focused element. */
-async function expectActiveLineInside(option: Locator): Promise<void> {
-  const page = option.page();
-  const restore = await freezeMotion(page);
-  const target = await option.elementHandle();
-  const registry = await page.evaluateHandle(() => ({ elements: [] as Element[], ids: new Map<Element, number>() }));
-  const read = async (obstacles: boolean) => (await option.evaluate(inspectFocusInPage, { target, registry, obstacles, samples: null })).snapshot!;
-  try {
-    const after = await read(true);
-    await option.evaluate((el) => el.removeAttribute('data-rop-key-active'));
-    const before = await read(false);
-    await option.evaluate((el) => el.setAttribute('data-rop-key-active', ''));
-    // The option never matches `:focus-visible`: everything else is measured.
-    expect(analyseFocusRing(before, { ...after, focusVisible: true }, {})).toBeNull();
-  } finally {
-    await registry.dispose();
-    await target?.dispose();
-    await restore();
+/** The line under the text of a link with the focus, and what is left of its own. */
+const underlineOf = (link: Locator) => link.evaluate((el) => {
+  const { boxShadow, textDecorationLine } = getComputedStyle(el);
+  const colour = /^(?:color|rgba?)\([^)]*\) /.exec(boxShadow)?.[0] ?? '';
+  const lengths = boxShadow.slice(colour.length);
+  return { line: lengths.endsWith(' inset') ? `inset, ${lengths.slice(0, -' inset'.length)}` : lengths, text: textDecorationLine };
+});
+
+export const NO_BAND = { band: false, bar: false };
+
+/** Whether an item of a list shows its band and the bar of the focus (a `danger` item has a bar of its own). */
+export const itemBand = (item: Locator) => item.evaluate((el) => {
+  const probe = document.createElement('span');
+  probe.style.cssText = 'background-color: var(--color-rop-focus-item); color: var(--color-rop-focus)';
+  document.body.append(probe);
+  const { backgroundColor, color } = getComputedStyle(probe);
+  probe.remove();
+  const after = getComputedStyle(el, '::after');
+  return { band: getComputedStyle(el).backgroundColor === backgroundColor, bar: after.content !== 'none' && after.backgroundColor === color };
+});
+
+/** An item of a list with the focus (or marked as active): a band, a bar at its start, shorter than the item, and nothing moves. */
+async function expectItemBand(page: Page, row: FocusRow): Promise<void> {
+  const target = row.target(page);
+  if (!row.active) {
+    await page.keyboard.press('Shift');
+    await target.focus();
+    expect(await target.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+  }
+  expect(await itemBand(target)).toEqual({ band: true, bar: true });
+  expect(await ringOf(target)).toEqual({ style: 'solid', width: '0px', offset: row.offset });
+  // The same item under the pointer, highlighted without the band: no text of it moves.
+  const read = () => target.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return [el.getBoundingClientRect(), ...range.getClientRects()].map(({ x, y, width, height }) => [x, y, width, height]);
+  });
+  const focused = await read();
+  await target.evaluate((el) => el.parentElement!.setAttribute('data-rop-pointer', ''));
+  expect(await itemBand(target)).toEqual(NO_BAND);
+  expect(await read(), 'the item and its texts under the pointer').toEqual(focused);
+  await target.evaluate((el) => el.parentElement!.removeAttribute('data-rop-pointer'));
+  // What is painted: the bar at the start of the item, over any other, the band at its end.
+  const box = (await target.boundingBox())!;
+  const rtl = await target.evaluate((el) => getComputedStyle(el).direction === 'rtl');
+  const bar = await target.evaluate((el) => {
+    const { top, bottom, width } = getComputedStyle(el, '::after');
+    return { top, bottom, width };
+  });
+  expect(bar).toEqual({ top: '3px', bottom: '3px', width: '3px' });
+  const at = (px: number, y: number) => [rtl ? box.x + box.width - px : box.x + px, box.y + y] as const;
+  const middle = box.height / 2;
+  const [start, next, end, above, below] = await pixelsAt(page, [at(1, middle), at(5, middle), at(box.width - 5, middle), at(5, 1.5), at(5, box.height - 1.5)]);
+  const [line, band, surface] = await Promise.all((['--color-rop-focus', '--color-rop-focus-item', '--color-rop-surface'] as const).map((token) => colourOf(page, token)));
+  expect(start).toEqual(line);
+  for (const point of [next, end, above, below]) expect(point).toEqual(band);
+  for (const behind of [band!, surface!]) expect(contrastRatio(line!, behind), 'the bar').toBeGreaterThanOrEqual(FOCUS_CONTRAST_MIN);
+  // Every text of the item is read on the band.
+  for (const holder of await target.locator('xpath=descendant-or-self::*[text()[normalize-space()]]').all()) {
+    expect(contrastRatio(await colourOf(holder, 'color'), band!), await holder.innerText()).toBeGreaterThanOrEqual(FOCUS_FILL_TEXT_MIN);
   }
 }
 
@@ -224,14 +270,18 @@ export async function expectIndicator(page: Page, row: FocusRow): Promise<void> 
     const before = await size();
     await expectFocusFillVisible(target);
     expect(await size(), 'the size with the focus').toEqual(before);
-    expect(await colourOf(target, 'backgroundColor')).toEqual(await colourOf(page, '--color-rop-focus'));
-    expect(await colourOf(target, 'color')).toEqual(await colourOf(page, '--color-rop-primary-contrast'));
+    expect(await colourOf(target, 'backgroundColor')).toEqual(await colourOf(page, '--color-rop-focus-link'));
+    expect(await colourOf(target, 'color')).toEqual(await colourOf(page, '--color-rop-focus'));
+    expect(await underlineOf(target)).toEqual({ line: 'inset, 0px -2px 0px 0px', text: 'none' });
     expect(await ringOf(target)).toEqual({ style: 'solid', width: '2px', offset: row.offset });
     expect(await target.evaluate((el) => getComputedStyle(el).borderRadius)).toBe('2px');
     return;
   }
-  if (row.active) await expectActiveLineInside(target);
-  else await expectFocusRingInside(target, { owner: row.owner && owner, allowOutset: row.family === 'outset' ? 2 : row.allowOutset });
+  if (row.family === 'item') {
+    await expectItemBand(page, row);
+    return;
+  }
+  await expectFocusRingInside(target, { owner: row.owner && owner, allowOutset: row.family === 'outset' ? parseFloat(row.offset) : row.allowOutset });
   expect(await ringOf(owner, row.pseudo)).toEqual({ style: 'solid', width: '2px', offset: row.offset });
   const line = await colourOf(owner, 'outlineColor', { pseudo: row.pseudo });
   expect(line).toEqual(await lineColour(page, row));
@@ -261,7 +311,11 @@ export async function expectNoIndicatorFromPointer(page: Page, row: FocusRow): P
   for (const [element, pseudo] of [[target, undefined], [ownerOf(page, row), row.pseudo]] as const) {
     expect((await ringOf(element, pseudo)).style).toBe('none');
   }
-  if (row.family === 'fill') expect(await colourOf(target, 'backgroundColor')).not.toEqual(await colourOf(page, '--color-rop-focus'));
+  if (row.family === 'fill') {
+    expect(await colourOf(target, 'backgroundColor')).not.toEqual(await colourOf(page, '--color-rop-focus-link'));
+    expect((await underlineOf(target)).line).toBe('none');
+  }
+  if (row.family === 'item') expect(await itemBand(target)).toEqual(NO_BAND);
 }
 
 /** Forced colours: a line in the system colour `Highlight`, 2px wide at least. */
