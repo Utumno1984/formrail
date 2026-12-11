@@ -25,12 +25,12 @@ const bar = (): HTMLElement => screen.getByRole('group', { name: /Selection/ });
 
 // #499: the layout variant of the selection bar is decided at render by the PRESENCE of `bulkActions`.
 describe('selection bar layout variant (#499)', () => {
-  it('without bulkActions the bar says so (one line below 640px)', () => {
+  it('without bulkActions the bar says so', () => {
     render(<Host />);
     expect(bar().getAttribute('data-rop-bulk-actions')).toBe('false');
   });
 
-  it('with bulkActions the bar keeps the two-line variant', () => {
+  it('with bulkActions the bar says so', () => {
     render(<Host bulkActions={() => <button type="button">Approve</button>} />);
     expect(bar().getAttribute('data-rop-bulk-actions')).toBe('true');
   });

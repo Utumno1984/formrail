@@ -35,6 +35,8 @@ describe('the creation page of a sales order (#521)', () => {
     await openCreation();
     const button = screen.getByRole('button', { name });
     fireEvent.click(button, { detail: 2 });
+    // Leaving the page is not immediate.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
     expect(window.location.search).toContain('create=1');
     expect(screen.getByRole('heading', { level: 1, name: 'New sales order' })).toBeTruthy();
     fireEvent.click(button, { detail: 1 });
