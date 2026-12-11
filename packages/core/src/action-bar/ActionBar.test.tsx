@@ -259,7 +259,11 @@ describe('ActionBar: measuring', () => {
     const box = document.createElement('div');
     box.innerHTML = html;
     expect([...box.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['cccc', 'More', 'bbbb']);
-    expect(renderToString(<Bar actions={[action('aaaa', { emphasis: 'primary' })]} />)).not.toContain('More');
+    for (const emphasis of ['primary', 'secondary'] as const) {
+      const one = renderToString(<Bar actions={[action('aaaa', { emphasis })]} />);
+      expect(one).toContain('aaaa');
+      expect(one).not.toContain('More');
+    }
   });
 });
 
@@ -290,6 +294,12 @@ describe('ActionBar: focus', () => {
     expect(tabStops()).toEqual(['More']);
     page.resizeTo(10);
     expect(tabStops()).toEqual(['More']);
+  });
+
+  it('a button that is disabled with a reason is a Tab stop: the keyboard reaches the reason', () => {
+    render(<Bar actions={[action('aaaa', { disabled: true, disabledReason: 'Not now' }), action('bbbb')]} />);
+    expect(screen.getByRole('button', { name: 'aaaa' })).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('button', { name: 'bbbb' })).toHaveAttribute('tabindex', '-1');
   });
 
   it('a Tab stop that leaves the line hands over to the first button', () => {
@@ -364,6 +374,18 @@ describe('ActionBar: focus', () => {
     act(() => more().focus());
     page.resizeTo(1000);
     expect(screen.getByRole('button', { name: 'cccc' })).toHaveFocus();
+  });
+
+  it('with nothing but the primary to take it, the focus of the button of the menu stays on the bar', () => {
+    page.resizeTo(10);
+    render(<Bar actions={[action('aaaa', { disabled: true }), action('pppp', { emphasis: 'primary' })]} />);
+    act(() => more().focus());
+    page.resizeTo(1000);
+    const bar = screen.getByRole('toolbar');
+    expect(bar).toHaveFocus();
+    key('ArrowRight');
+    expect(screen.getByRole('button', { name: 'pppp' })).toHaveFocus();
+    expect(bar).not.toHaveAttribute('tabindex');
   });
 
   it('a focused menu item that comes back to the line keeps the focus there; one that stays in the menu keeps it there', async () => {

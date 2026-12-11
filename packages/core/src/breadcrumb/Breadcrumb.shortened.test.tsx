@@ -146,6 +146,75 @@ describe('Breadcrumb that does not fit', () => {
     expect(screen.getByRole('menu').textContent).toContain('Category');
   });
 
+  // A path that goes through three items, which are never shortened, and is four items long again.
+  const Crumb = ({ label }: { label: string }) => <Link label={label} />;
+  const four = (
+    <Breadcrumb>
+      <Link label="Home" />
+      <Link label="Aaaa" />
+      <Link label="Bbbb" />
+      <Page />
+    </Breadcrumb>
+  );
+  const three = (
+    <Breadcrumb>
+      <Link label="Home" />
+      <Link label="Aaaa" />
+      <Page />
+    </Breadcrumb>
+  );
+  const crumbs = (...labels: string[]) => (
+    <Breadcrumb>
+      {labels.map((label) => (
+        <Crumb key={label} label={label} />
+      ))}
+    </Breadcrumb>
+  );
+  it.each([
+    ['in a room that has grown', 180, 1000, ['Home', '…', 'Bbbb', 'Page'], ['Home', 'Aaaa', 'Bbbb', 'Page']],
+    ['in a room that is now short', 1000, 180, ['Home', 'Aaaa', 'Bbbb', 'Page'], ['Home', '…', 'Bbbb', 'Page']],
+  ])('is measured again after a while with three items, %s', (_, before, after, first, last) => {
+    page.resizeTo(before);
+    const { rerender } = render(four);
+    expect(list()).toEqual(first);
+    rerender(three);
+    page.resizeTo(after);
+    rerender(four);
+    expect(list()).toEqual(last);
+  });
+
+  it('is measured again after a while with three items, when the items are a component of the consumer', () => {
+    page.resizeTo(250);
+    const { rerender } = render(crumbs('Home', 'Aaaa', 'Bbbb', 'Page'));
+    expect(list()).toEqual(['Home', 'Aaaa', 'Bbbb', 'Page']);
+    rerender(crumbs('Home', 'Aaaa', 'Page'));
+    rerender(crumbs('Home', 'Aaaa aaaa', 'Bbbb bbbb', 'Page'));
+    expect(list()).toEqual(['Home', '…', 'Bbbb bbbb', 'Page']);
+  });
+
+  it('a link without an href is an item that leads nowhere in the menu', async () => {
+    page.resizeTo(10);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const onClick = vi.fn();
+    render(
+      <Breadcrumb>
+        <Link label="Home" />
+        <BreadcrumbItem>
+          <BreadcrumbLink onClick={onClick}>Aaaa</BreadcrumbLink>
+        </BreadcrumbItem>
+        <Link label="Bbbb" />
+        <Page />
+      </Breadcrumb>,
+    );
+    await userEvent.click(more());
+    expect(screen.getByRole('menuitem', { name: 'Aaaa' })).not.toHaveAttribute('href');
+    expect(screen.getByRole('menuitem', { name: 'Bbbb' })).toHaveAttribute('href', '#Bbbb');
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Aaaa' }));
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(errors).not.toHaveBeenCalled();
+  });
+
   it('a child that renders several items is left alone', () => {
     page.resizeTo(10);
     const Several = () => (

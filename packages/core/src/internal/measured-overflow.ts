@@ -78,7 +78,8 @@ const FOCUSABLE = 'a[href],button:not(:disabled)';
 
 /**
  * Called while every item is on the page, before `next` goes into the menu: a focus that would be lost goes to the
- * trigger (its item goes into the menu) or back to the line (the trigger, or the item of the menu, goes away), never to `primary`.
+ * trigger (its item goes into the menu) or back to the line (the trigger, or the item of the menu, goes away), never to
+ * `primary`: when no other item takes it, it stays on the line itself.
  */
 function keepFocus(container: HTMLElement, menu: HTMLElement | null, next: readonly number[], primary: number): void {
   const active = document.activeElement;
@@ -90,7 +91,13 @@ function keepFocus(container: HTMLElement, menu: HTMLElement | null, next: reado
   if (trigger?.contains(active) || menu?.contains(active)) {
     const index = active.closest(`[${OVERFLOW_INDEX}]`)?.getAttribute(OVERFLOW_INDEX);
     if (index && !next.includes(Number(index))) focus(items[Number(index)]);
-    else if (next.length === 0) focus(items.filter((el, i) => i !== primary && focusable(el)).pop());
+    else if (next.length === 0) {
+      const last = items.filter((el, i) => i !== primary && focusable(el)).pop();
+      if (last) return focus(last);
+      container.tabIndex = -1;
+      container.addEventListener('blur', () => container.removeAttribute('tabindex'), { once: true });
+      container.focus({ preventScroll: true });
+    }
   } else if (next.some((index) => items[index]?.contains(active))) {
     focus(trigger);
   }
@@ -134,6 +141,8 @@ export function useMeasuredOverflow({ containerRef, menuRef, count, signature, i
 
   useIsomorphicLayoutEffect(() => {
     const container = containerRef.current;
+    // Not measured for a while: what comes next is measured like the first time.
+    if (!enabled) setSplit(null);
     if (!enabled || !container) return;
     const { count: items, initial: first, primary: main, rules: current } = input.current;
     if (split === null) {

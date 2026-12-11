@@ -260,7 +260,7 @@ export const BreadcrumbLink = /* @__PURE__ */ forwardRef<HTMLAnchorElement, Brea
 
 interface PathMenuItemProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'onSelect'> {
   closeMenu: () => void;
-  /** The element of an `asChild` link. */
+  /** The element of an `asChild` link. Without it, and without an `href`, the item leads nowhere, as the link does on the line. */
   child?: ReactElement;
 }
 
@@ -272,15 +272,15 @@ const PathMenuItem = /* @__PURE__ */ forwardRef<HTMLAnchorElement, PathMenuItemP
       onClick?.(event);
       closeMenu();
     };
-    if (!child) {
+    if (!child && href !== undefined) {
       return (
-        <MenuLinkItem {...rest} ref={ref} href={href ?? ''} onClick={onItemClick}>
+        <MenuLinkItem {...rest} ref={ref} href={href} onClick={onItemClick}>
           {children}
         </MenuLinkItem>
       );
     }
     const asChild = { ...rest, ...(href === undefined ? {} : { href }), ref, asChild: true, onClick: onItemClick, className: 'text-inherit no-underline' };
-    return <MenuItem {...(asChild as object)}>{child}</MenuItem>;
+    return <MenuItem {...(asChild as object)}>{child ?? <span>{children}</span>}</MenuItem>;
   },
 );
 

@@ -127,7 +127,7 @@ function plan(actions: readonly ActionBarAction[], together = false) {
     order: actions.length < 2 ? [] : together ? [order.filter((index) => index !== primary), order.filter((index) => index === primary)] : order.map((index) => [index]),
     always: indexesOf(actions, (action) => overflowOf(action) === 'always'),
     /** Out of the menu whatever the room: what a server can tell. */
-    initial: order.filter((index) => index !== primary),
+    initial: actions.length < 2 ? [] : order.filter((index) => index !== primary),
   };
 }
 

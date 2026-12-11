@@ -381,7 +381,14 @@ test.describe('List Report: the commands by the width of the report', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('radio', { name: 'Pending' })).toBeFocused();
     await page.setViewportSize({ width: 732, height: 720 });
+    await expect(button(page, 'Filters (1)'), 'the focus of the pill, which is not displayed any more').toBeFocused();
+    // A pill the focus has left gives nothing.
+    await page.setViewportSize({ width: 832, height: 720 });
+    await page.getByRole('radio', { name: 'Pending' }).focus();
+    await search(page).focus();
+    await page.setViewportSize({ width: 732, height: 720 });
     await expect(button(page, 'Filters (1)')).toBeEnabled();
+    await expect(search(page)).toBeFocused();
   });
 
   for (const width of [700, 800]) {
