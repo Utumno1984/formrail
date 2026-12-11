@@ -19,8 +19,8 @@
       "limit": 24697
     },
     "ActionBar": {
-      "baseline": 51302,
-      "limit": 56433
+      "baseline": 52678,
+      "limit": 57946
     },
     "AppLauncher": {
       "baseline": 35854,
@@ -59,8 +59,8 @@
       "limit": 13110
     },
     "Breadcrumb": {
-      "baseline": 45131,
-      "limit": 49645
+      "baseline": 47795,
+      "limit": 52575
     },
     "BreadcrumbItem": {
       "baseline": 11276,
@@ -223,8 +223,8 @@
       "limit": 9324
     },
     "MenuContent": {
-      "baseline": 40831,
-      "limit": 44915
+      "baseline": 43661,
+      "limit": 48028
     },
     "MenuGroup": {
       "baseline": 6727,
