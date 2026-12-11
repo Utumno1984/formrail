@@ -358,6 +358,14 @@ describe('ActionBar: focus', () => {
     expect(screen.getByRole('button', { name: 'cccc' })).toHaveFocus();
   });
 
+  it('the button of the menu that goes away never gives the focus to the primary, which is the last one', () => {
+    page.resizeTo(10);
+    render(<Bar actions={[action('pppp', { emphasis: 'primary' }), ...three()]} />);
+    act(() => more().focus());
+    page.resizeTo(1000);
+    expect(screen.getByRole('button', { name: 'cccc' })).toHaveFocus();
+  });
+
   it('a focused menu item that comes back to the line keeps the focus there; one that stays in the menu keeps it there', async () => {
     page.resizeTo(10);
     render(<Bar />);

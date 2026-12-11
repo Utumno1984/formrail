@@ -155,6 +155,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
     always,
     max: maxVisible,
     initial: [...always, ...initial],
+    primary,
     signature: JSON.stringify([more, primary, actions.map(({ id, label, icon, emphasis, tone }) => [id, label, !!icon, emphasis, tone])]),
   });
 

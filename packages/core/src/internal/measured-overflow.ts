@@ -78,9 +78,9 @@ const FOCUSABLE = 'a[href],button:not(:disabled)';
 
 /**
  * Called while every item is on the page, before `next` goes into the menu: a focus that would be lost goes to the
- * trigger (its item goes into the menu) or back to the line (the trigger, or the item of the menu, goes away).
+ * trigger (its item goes into the menu) or back to the line (the trigger, or the item of the menu, goes away), never to `primary`.
  */
-function keepFocus(container: HTMLElement, menu: HTMLElement | null, next: readonly number[]): void {
+function keepFocus(container: HTMLElement, menu: HTMLElement | null, next: readonly number[], primary: number): void {
   const active = document.activeElement;
   if (!active || active === document.body) return;
   const items = [...container.children].filter((child) => !child.hasAttribute(OVERFLOW_MORE));
@@ -90,7 +90,7 @@ function keepFocus(container: HTMLElement, menu: HTMLElement | null, next: reado
   if (trigger?.contains(active) || menu?.contains(active)) {
     const index = active.closest(`[${OVERFLOW_INDEX}]`)?.getAttribute(OVERFLOW_INDEX);
     if (index && !next.includes(Number(index))) focus(items[Number(index)]);
-    else if (next.length === 0) focus(items.filter(focusable).pop());
+    else if (next.length === 0) focus(items.filter((el, i) => i !== primary && focusable(el)).pop());
   } else if (next.some((index) => items[index]?.contains(active))) {
     focus(trigger);
   }
@@ -104,6 +104,8 @@ export interface MeasuredOverflowOptions extends OverflowRules {
   count: number;
   /** What the widths depend on, as a text: a new one measures again (an array that is new at every render does not). */
   signature: string;
+  /** The item that does not get the focus of a trigger that goes away: an Enter would do what nobody asked for. */
+  primary?: number;
   /** What goes into the menu before the first measure (on a server). */
   initial?: readonly number[];
   enabled?: boolean;
@@ -118,13 +120,13 @@ export interface MeasuredOverflow {
 
 const NONE: readonly number[] = [];
 
-export function useMeasuredOverflow({ containerRef, menuRef, count, signature, initial = NONE, enabled = true, ...rules }: MeasuredOverflowOptions): MeasuredOverflow {
+export function useMeasuredOverflow({ containerRef, menuRef, count, signature, initial = NONE, enabled = true, primary = -1, ...rules }: MeasuredOverflowOptions): MeasuredOverflow {
   const key = JSON.stringify([signature, count, rules]);
   // `null`: not mounted yet. `key: null`: to be measured again.
   const [split, setSplit] = useState<{ key: string | null; inMenu: readonly number[] } | null>(null);
   const measuring = enabled && split !== null && split.key !== key;
-  const input = useRef({ count, initial, rules });
-  input.current = { count, initial, rules };
+  const input = useRef({ count, initial, primary, rules });
+  input.current = { count, initial, primary, rules };
   /** Measured with every item on the page, and the split that came out of it. */
   const full = useRef<{ measure: OverflowMeasure; inMenu: readonly number[] } | null>(null);
   /** Measured after the split: what a later resize is compared with. */
@@ -133,13 +135,13 @@ export function useMeasuredOverflow({ containerRef, menuRef, count, signature, i
   useIsomorphicLayoutEffect(() => {
     const container = containerRef.current;
     if (!enabled || !container) return;
-    const { count: items, initial: first, rules: current } = input.current;
+    const { count: items, initial: first, primary: main, rules: current } = input.current;
     if (split === null) {
       setSplit({ key: null, inMenu: first });
     } else if (measuring) {
       const all = measure(container);
       const inMenu = all.widths.length === items ? splitToFit(all, current) : NONE;
-      keepFocus(container, menuRef.current, inMenu);
+      keepFocus(container, menuRef.current, inMenu, main);
       full.current = { measure: all, inMenu };
       settled.current = null;
       setSplit({ key, inMenu });
