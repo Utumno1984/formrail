@@ -427,9 +427,9 @@ const PANEL_BODY =
 // the keyboard it has the line of the icon buttons (the close button of a Dialog or a Sheet).
 const PANEL_CLOSE = /* @__PURE__ */ (() =>
   'absolute top-2 end-0.5 flex size-11 cursor-pointer items-center justify-center rounded-rop-md ' +
-  '[[data-rop-pointer]_&]:data-[highlighted]:not-active:bg-rop-surface-subtle active:bg-rop-surface-pressed ' +
+  '[&:is([data-rop-pointer]_*)]:data-[highlighted]:not-active:bg-rop-surface-subtle active:bg-rop-surface-pressed ' +
   FOCUS_RING_CONTENT +
-  ' [[data-rop-pointer]_&]:focus-visible:[outline-style:none]')();
+  ' [&:is([data-rop-pointer]_*)]:focus-visible:[outline-style:none]')();
 /** On the item that closes the panel: never the one that receives the focus on opening. */
 const CLOSE_ITEM = 'data-rop-menu-close';
 
