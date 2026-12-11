@@ -201,6 +201,22 @@ test.describe('geometry', () => {
             expect((await button.boundingBox())!.width).toBe(touch ? 44 : 24);
           }
         });
+
+        test('placed by the consumer, in an element of its own in the header, it stays where it is put', async ({ page }) => {
+          if (dir === 'rtl') await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => document.documentElement.setAttribute('dir', 'rtl')));
+          await gotoStory(page, STORY('size-lg'));
+          const button = page.getByRole('button', { name: 'Close: Supplier detail' });
+          await expect(button).toBeVisible();
+          await settleMotion(page);
+          const beyond = await button.evaluate((el) => {
+            const own = document.createElement('div');
+            el.replaceWith(own);
+            own.append(el);
+            const [box, room] = [el.getBoundingClientRect(), own.getBoundingClientRect()];
+            return { left: room.left - box.left, right: box.right - room.right };
+          });
+          expect(beyond).toEqual({ left: 0, right: 0 });
+        });
       });
     }
   }

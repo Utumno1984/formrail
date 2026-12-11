@@ -104,8 +104,6 @@ interface PanelPartsValue {
 }
 
 const PanelPartsContext = /* @__PURE__ */ createContext<PanelPartsValue | null>(null);
-/** Whether a part is inside a `ModalHeader`: the default close button there ends where the text does (`CLOSE_IN_HEADER`). */
-const InHeaderContext = /* @__PURE__ */ createContext(false);
 
 // Under a coarse pointer (a phone, a tablet) the default close button of a Sheet is 44 x 44 px, the touch target of
 // WCAG 2.5.5 and of the platforms' guidelines; with a precise pointer it keeps the `icon-xs` size (24 x 24).
@@ -115,10 +113,11 @@ const CLOSE_COLOUR = 'text-rop-text';
 // The panel's own close button sits where a `SheetClose` at the end of the header would: at the top end corner.
 // After the children in the DOM, so it is the last Tab stop and never takes the opening focus from a field.
 const DEFAULT_CLOSE_PLACE = 'absolute top-4 end-4 pointer-coarse:top-2 pointer-coarse:end-2';
-// In a header the button goes into its padding by the room around its glyph: what ends at the margin is the glyph, as
-// the texts and the buttons of the panel do, not the target.
-const CLOSE_IN_HEADER = '-me-2';
-const TOUCH_CLOSE_IN_HEADER = 'pointer-coarse:-me-4';
+// Last in a header, the button goes into its padding by the room around its glyph: what ends at the margin is the glyph,
+// as the texts and the buttons of the panel do, not the target. Only there: a button the consumer places (in an element
+// of its own, with a `className` or a `style`) stays where it is put.
+const CLOSE_IN_HEADER = '[:where([data-rop-panel-header])>&:where(:last-child)]:-me-2';
+const TOUCH_CLOSE_IN_HEADER = 'pointer-coarse:[:where([data-rop-panel-header])>&:where(:last-child)]:-me-4';
 // Room the header keeps at its end for that button (16 px from the edge + 24 px, or 8 + 44 under a coarse pointer, and
 // at least a 12 px gap).
 const DEFAULT_CLOSE_HEADER_ROOM = 'pe-16';
@@ -742,17 +741,16 @@ export const ModalHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, HTMLAttrib
   const register = parts?.registerHeader;
   useLayoutEffect(() => register?.(), [register]);
   return (
-    <InHeaderContext.Provider value={true}>
-      <div
-        {...rest}
-        ref={ref}
-        className={cn(
-          'flex shrink-0 items-start justify-between gap-3 border-b border-rop-border px-6 py-4',
-          parts?.defaultCloseShown && DEFAULT_CLOSE_HEADER_ROOM,
-          className,
-        )}
-      />
-    </InHeaderContext.Provider>
+    <div
+      {...rest}
+      ref={ref}
+      data-rop-panel-header=""
+      className={cn(
+        'flex shrink-0 items-start justify-between gap-3 border-b border-rop-border px-6 py-4',
+        parts?.defaultCloseShown && DEFAULT_CLOSE_HEADER_ROOM,
+        className,
+      )}
+    />
   );
 });
 
@@ -926,7 +924,7 @@ function DefaultClose({
   ...rest
 }: Omit<ModalCloseProps, 'asChild' | 'children'> & { forwardedRef: ForwardedRef<HTMLButtonElement> }) {
   const touchTargets = !!useContext(PanelPartsContext)?.touchTargets;
-  const inHeader = useContext(InHeaderContext);
+  const placedHere = className === undefined && rest.style === undefined;
   const ownName = !!rest['aria-label']?.trim() || !!rest['aria-labelledby']?.trim();
   const { naming, closeId, setRef } = useCloseNaming(ownName, rest.id, forwardedRef);
   return (
@@ -937,7 +935,7 @@ function DefaultClose({
         ref={setRef}
         variant="ghost"
         size="icon-xs"
-        className={cn(CLOSE_COLOUR, inHeader && CLOSE_IN_HEADER, touchTargets && TOUCH_CLOSE, touchTargets && inHeader && TOUCH_CLOSE_IN_HEADER, className)}
+        className={cn(CLOSE_COLOUR, placedHere && CLOSE_IN_HEADER, touchTargets && TOUCH_CLOSE, touchTargets && placedHere && TOUCH_CLOSE_IN_HEADER, className)}
       >
         {internalIcons.close}
       </Button>
