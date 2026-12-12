@@ -5,8 +5,8 @@ import { FOCUS_RING_INSET, FOCUS_RING_INVALID } from './focus-ring';
 // top-level class string: a `"..." + CONST` is not tree-shakable, so it would stay in every
 // per-import bundle (bundle budget).
 
-/** The border of a control carrying `aria-invalid`. */
-export const CONTROL_INVALID = 'aria-invalid:border-rop-error';
+/** The border of a control carrying `aria-invalid`; disabled, it is the grey of the disabled look (#876), whatever the order of the rules. */
+export const CONTROL_INVALID = 'aria-invalid:not-disabled:border-rop-error';
 
 // Box of the text controls (Input, Textarea). The library ships no preflight (boxes are content-box)
 // and a guard forbids a box-sizing reset: so no `w-full` / `h-*` here, which padding would push past
@@ -34,4 +34,5 @@ export const TEXT_CONTROL_BOX = /* @__PURE__ */ (() =>
   'block max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
   'min-w-0 rounded-rop-md border border-rop-border bg-rop-surface px-3 font-rop-sans text-rop-control-responsive text-rop-text ' +
   'placeholder:text-rop-text-muted ' + FOCUS_RING_INSET + ' ' + FOCUS_RING_INVALID + ' ' +
-  'read-only:bg-rop-readonly-surface read-only:not-disabled:border-dashed disabled:cursor-not-allowed disabled:opacity-50')();
+  'read-only:bg-rop-readonly-surface read-only:not-disabled:border-dashed ' +
+  'disabled:cursor-not-allowed disabled:border-rop-disabled-content disabled:bg-rop-disabled-surface disabled:text-rop-disabled-content disabled:placeholder:text-rop-disabled-content forced-colors:disabled:text-[GrayText] forced-colors:disabled:border-[GrayText]')();

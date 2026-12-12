@@ -228,11 +228,14 @@ describe('Calendar: the selected day per state', () => {
     expect(classes(container.querySelector('[role="group"]')!)).toContain('border-dashed');
   });
 
-  it('disabled: the default primary fill (the 0.5 opacity is on the frame), no dashed frame', () => {
+  it('disabled: the selected day filled with the disabled tokens (no primary, no opacity), a grey solid frame', () => {
     const { container } = render(<Calendar {...BASE} aria-label="Due" disabled readOnly />);
-    expect(classes(selectedDay())).toContain('bg-rop-primary');
+    expect(classes(selectedDay())).toContain('bg-rop-disabled-surface');
+    expect(classes(selectedDay())).toContain('text-rop-disabled-content');
+    expect(classes(selectedDay())).not.toContain('bg-rop-primary');
     const root = classes(container.firstElementChild!);
-    expect(root).toContain('opacity-50');
+    expect(root).toContain('border-rop-disabled-content');
+    expect(root.filter((c) => c.includes('opacity'))).toEqual([]);
     expect(root).not.toContain('border-dashed');
   });
 });

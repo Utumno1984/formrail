@@ -19,7 +19,7 @@ import { TruncatedText } from '../truncated-text/TruncatedText';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
 import type { AppDescriptor, AppLauncherExtraGroup, AppLauncherExtraItem } from './types';
-import { FOCUS_RING_INSET } from '../internal/focus-ring';
+import { FOCUS_RING_DISABLED, FOCUS_RING_INSET } from '../internal/focus-ring';
 
 export interface AppLauncherLabels {
   /** Accessible name of the region (`<nav>`). Default `Apps`. */
@@ -156,8 +156,11 @@ const TILE_ENABLED =
   'motion-safe:[transition-property:background-color,border-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)]';
 
-// Disabled: a dashed border (a cue that does not rely on colour) and muted content; the reason is visible text.
-const TILE_DISABLED = 'cursor-not-allowed border-dashed bg-rop-surface-subtle text-rop-text-muted';
+// Disabled: a dashed border (a cue that does not rely on colour), the name and the icon in the disabled grey (#876) and a
+// grey focus line; the reason is visible text, in its own colour.
+const TILE_DISABLED = /* @__PURE__ */ (() =>
+  'cursor-not-allowed border-dashed bg-rop-surface-subtle text-rop-disabled-content forced-colors:text-[GrayText] ' + FOCUS_RING_DISABLED)();
+const ICON_DISABLED = 'text-rop-disabled-content forced-colors:text-[GrayText]';
 
 // Current app: a primary border twice as thick (drawn inside the box, no change of size) and a bar on the inline start
 // edge, which is a shape, not only a colour. `forced-colors`: the bar keeps a system colour.
@@ -311,7 +314,7 @@ function renderTile(t: TileParts) {
   const body = (
     <>
       {hasIcon ? (
-        <span aria-hidden="true" className={cn(ICON, t.disabled && 'opacity-60')}>
+        <span aria-hidden="true" className={cn(ICON, t.disabled && ICON_DISABLED)}>
           {t.icon}
         </span>
       ) : null}

@@ -22,7 +22,7 @@ import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
 import { APP_SHELL_WIDE_QUERY } from './breakpoint';
 import type { AppDescriptor } from './types';
-import { FOCUS_RING_CONTENT, FOCUS_RING_INSET } from '../internal/focus-ring';
+import { FOCUS_RING_CONTENT, FOCUS_RING_DISABLED, FOCUS_RING_INSET } from '../internal/focus-ring';
 
 export interface AppSwitcherLabels {
   /**
@@ -172,7 +172,9 @@ const TRIGGER_LABEL = 'min-w-0 truncate';
 const MENU_ITEM = 'gap-2 data-[current]:font-semibold';
 const ITEM_ICON = 'flex size-5 shrink-0 items-center justify-center text-rop-primary [&>svg]:size-5';
 const ITEM_TEXT = 'flex min-w-0 flex-1 flex-col';
-const ITEM_REASON = 'text-rop-caption italic';
+// The text the user must read: the muted colour, also on a disabled item (whose name is grey).
+const ITEM_REASON = 'text-rop-caption italic text-rop-text-muted';
+const ITEM_ICON_DISABLED = 'text-rop-disabled-content forced-colors:text-[GrayText]';
 const ITEM_CHECK = 'shrink-0 text-rop-primary';
 
 // An app in the Sheet: a full-width row with the same parts; the current app also has a bar on the start edge (a
@@ -188,14 +190,17 @@ const SHEET_ITEM_ENABLED =
   'cursor-pointer rop-hover:bg-rop-surface-subtle active:bg-rop-surface-pressed ' +
   'motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)]';
-const SHEET_ITEM_DISABLED = 'cursor-not-allowed text-rop-text-muted';
+// Disabled (#876): the name and the icon in the disabled grey, a grey focus line; the reason stays in the muted text colour.
+const SHEET_ITEM_DISABLED = /* @__PURE__ */ (() =>
+  'cursor-not-allowed text-rop-disabled-content forced-colors:text-[GrayText] ' + FOCUS_RING_DISABLED)();
 const SHEET_ITEM_CURRENT =
   'bg-rop-primary-subtle font-semibold ' +
   "before:absolute before:inset-y-1.5 before:start-0 before:w-1 before:rounded-e-full before:bg-rop-primary before:content-[''] " +
   'forced-colors:before:bg-[Highlight]';
 const EMPTY = 'm-0 px-3 py-2 text-rop-text-muted';
 // The same muted text in the Menu, on a disabled item that is not dimmed further (it is a message, not an app).
-const EMPTY_ITEM = 'cursor-default text-rop-text-muted data-[disabled]:cursor-default data-[disabled]:opacity-100';
+const EMPTY_ITEM =
+  'cursor-default text-rop-text-muted data-[disabled]:cursor-default data-[disabled]:text-rop-text-muted forced-colors:data-[disabled]:text-[CanvasText]';
 
 type Form = 'menu' | 'sheet';
 
@@ -352,7 +357,7 @@ export const AppSwitcher = /* @__PURE__ */ forwardRef<HTMLButtonElement, AppSwit
   const itemBody = (app: AppDescriptor, reasonId: string | undefined) => (
     <>
       {hasIcon(app) ? (
-        <span aria-hidden="true" className={cn(ITEM_ICON, app.disabled && 'opacity-60')}>
+        <span aria-hidden="true" className={cn(ITEM_ICON, app.disabled && ITEM_ICON_DISABLED)}>
           {app.icon}
         </span>
       ) : null}

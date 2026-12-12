@@ -34,6 +34,20 @@ export const Example: Story = { tags: ['example', '!visual'], ...exampleStory('T
 const readVar = (name: string): string =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
+// What the colours of a disabled control and of a light bordered control are for (#876, #932). Their swatches are in the
+// palette above, like every token; this list says where each one is drawn.
+const CONTROL_COLOUR_ROLES = [
+  {
+    name: 'rop-disabled-content',
+    role: 'Text, icons, border, indicator and focus line of a disabled control. A base token, never derived from the primary; a disabled control is never drawn at a reduced opacity.',
+  },
+  { name: 'rop-disabled-surface', role: 'Fill of a disabled filled control (primary, danger, a checked choice) and of a disabled field.' },
+  {
+    name: 'rop-control-ink',
+    role: 'Border, label and icons of a light bordered control, the secondary Button and the controls built on it: one ink, with a 1px border and a 400 label. The text mixed 80% with the surface.',
+  },
+] as const;
+
 const section = { margin: '0 0 32px' } as const;
 const heading = { margin: '0 0 12px', fontSize: 'var(--text-rop-title-sm)', lineHeight: 'var(--text-rop-title-sm--line-height)' } as const;
 
@@ -69,6 +83,22 @@ function Tokens() {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section style={section} aria-labelledby="tokens-control">
+        <h2 id="tokens-control" style={heading}>
+          Disabled and control ink
+        </h2>
+        <dl data-testid="control-colour-roles" style={{ margin: 0, display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '8px 12px', alignItems: 'start' }}>
+          {CONTROL_COLOUR_ROLES.map(({ name, role }) => (
+            <div key={name} style={{ display: 'contents' }}>
+              <dt style={{ margin: 0 }}>
+                <code style={{ fontFamily: 'var(--font-rop-mono)', fontSize: 'var(--text-rop-caption)' }}>{name}</code>
+              </dt>
+              <dd style={{ margin: 0 }}>{role}</dd>
+            </div>
+          ))}
+        </dl>
       </section>
 
       <section style={section} aria-labelledby="tokens-type">

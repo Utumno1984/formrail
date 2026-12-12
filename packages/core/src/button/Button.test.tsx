@@ -301,6 +301,80 @@ describe('Button', () => {
       expect(button).not.toHaveClass('px-1');
     });
 
+    // One ink (#932): the border of a secondary is `currentColor`, so a consumer text colour recolours the border too,
+    // and a consumer border colour replaces `border-current` (its class wins over the variant's).
+    it('secondary: a consumer text colour replaces the ink and keeps the border on currentColor', () => {
+      render(
+        <Button variant="secondary" className="text-rop-error">
+          x
+        </Button>,
+      );
+      const button = screen.getByRole('button');
+      expect(button).toHaveClass('text-rop-error', 'border-current');
+      expect(button).not.toHaveClass('text-rop-control-ink');
+      expect(button).not.toHaveClass('border-transparent');
+    });
+
+    it('secondary: a consumer border colour wins over currentColor, and the ink stays', () => {
+      render(
+        <Button variant="secondary" className="border-rop-error">
+          x
+        </Button>,
+      );
+      const button = screen.getByRole('button');
+      expect(button).toHaveClass('border-rop-error', 'text-rop-control-ink');
+      expect(button).not.toHaveClass('border-current');
+      expect(button).not.toHaveClass('border-transparent');
+    });
+
+    it('secondary, untouched: one ink and a currentColor border, with a 400 label', () => {
+      render(<Button variant="secondary">x</Button>);
+      const button = screen.getByRole('button');
+      expect(button).toHaveClass('border-current', 'text-rop-control-ink', 'font-[400]');
+      expect(button).not.toHaveClass('border-transparent');
+      expect(button).not.toHaveClass('font-[500]');
+    });
+
+    // Disabled look (#876): unavailable with a reason, a button takes the grey of its family (a grey fill on primary and
+    // danger, grey content on all) and a grey focus line; pending (`aria-busy`, #844), it is `aria-disabled` too but
+    // keeps its look, its colours and its focus line.
+    const VARIANTS: readonly ButtonVariant[] = ['primary', 'secondary', 'ghost', 'danger'];
+    const GREY_FILL = 'aria-disabled:bg-rop-disabled-surface';
+    const GREY_CONTENT = 'aria-disabled:text-rop-disabled-content';
+    const classesOf = (variant: ButtonVariant, props: Record<string, unknown>) => {
+      const { unmount } = render(
+        <Button variant={variant} {...props}>
+          x
+        </Button>,
+      );
+      const button = screen.getByRole('button');
+      const result = { list: button.className.split(/\s+/), ariaDisabled: button.getAttribute('aria-disabled') };
+      unmount();
+      return result;
+    };
+
+    it('unavailable with a reason: the grey of its family and a grey focus line', () => {
+      for (const variant of VARIANTS) {
+        const { list, ariaDisabled } = classesOf(variant, { disabledReason: 'Select a record first.' });
+        expect(ariaDisabled, variant).toBe('true');
+        expect(list.includes(GREY_FILL), `${variant}: grey fill`).toBe(variant === 'primary' || variant === 'danger');
+        expect(list, variant).toContain(GREY_CONTENT);
+        for (const cls of rings.FOCUS_RING_DISABLED.split(' ')) expect(list, variant).toContain(cls);
+      }
+    });
+
+    it('pending (aria-busy): aria-disabled, and never grey, on every variant', () => {
+      for (const variant of VARIANTS) {
+        const { list, ariaDisabled } = classesOf(variant, { 'aria-busy': true, 'aria-disabled': true });
+        expect(ariaDisabled, variant).toBe('true');
+        expect(list, `${variant}: no grey fill`).not.toContain(GREY_FILL);
+        expect(list, `${variant}: no grey content`).not.toContain(GREY_CONTENT);
+        for (const cls of rings.FOCUS_RING_DISABLED.split(' ')) expect(list, `${variant}: no grey focus line`).not.toContain(cls);
+      }
+      // The string form of the attribute is pending too.
+      expect(classesOf('primary', { 'aria-busy': 'true', 'aria-disabled': 'true' }).list).not.toContain(GREY_FILL);
+    });
+
     it('text sizes carry no min-height: a smaller consumer h-* is a plain override', () => {
       render(
         <Button size="md" className="h-8">

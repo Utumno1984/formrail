@@ -4,7 +4,7 @@
 import { devices, expect, test, type Locator, type Page } from '@playwright/test';
 import { makeRecords } from '../packages/core/src/internal/demo-data';
 import { expectNoA11yViolations, settleMotion } from './helpers/a11y';
-import { colourOf, contrastRatio } from './helpers/colour';
+import { colourOf } from './helpers/colour';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 import { VIEWPORTS } from './helpers/viewports';
 
@@ -685,11 +685,10 @@ const painted = (locator: Locator, what: 'color' | 'before' = 'color', ring?: ':
     };
   }, [what, ring] as const);
 
-const rgbOf = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number) as [number, number, number];
 const WHITE: [number, number, number] = [255, 255, 255];
 
-test.describe('disabledReason: a focus stop at full strength (#775)', () => {
-  test('the focus ring of an unavailable Button, Tab and Accordion trigger is the one of an available control, at 3:1 or more', async ({
+test.describe('disabledReason: a focus stop at full strength (#775), in the disabled grey (#876)', () => {
+  test('the focus line of an unavailable Button, Tab and Accordion trigger has the geometry of an available one, in the disabled grey, never an opacity', async ({
     page,
   }) => {
     // A tab draws its ring on its `::after`.
@@ -727,37 +726,41 @@ test.describe('disabledReason: a focus stop at full strength (#775)', () => {
       expect(ring.opacity, story).toBe(1);
       expect(ring.outlineStyle, story).toBe('solid');
       expect(ring.outlineWidth, story).toBe(reference.outlineWidth);
-      expect(ring.outlineColor, story).toBe(reference.outlineColor);
-      expect(contrastRatio(await colourOf(unavailable(page), 'outlineColor', { pseudo: part }), WHITE), story).toBeGreaterThanOrEqual(3);
+      // Design principle 6, the scoped rule of a disabled control that stays focusable: the line is the colour of its
+      // content, `--color-rop-disabled-content` (an inactive control is exempt from the 3:1 of WCAG 1.4.11), not the
+      // focus colour of an available control, which would make it look available.
+      expect(await colourOf(unavailable(page), 'outlineColor', { pseudo: part }), story).toEqual(await colourOf(page, '--color-rop-disabled-content'));
+      expect(ring.outlineColor, story).not.toBe(reference.outlineColor);
     }
   });
 
-  test('the label of an unavailable control reads at 3:1 or more, and differs from an available one', async ({ page }) => {
+  test('the label of an unavailable control is the disabled grey and differs from an available one; its reason stays readable', async ({ page }) => {
+    const grey = async () => colourOf(page, '--color-rop-disabled-content');
     const label = async (locator: Locator) => (await painted(locator)).rgb;
     await gotoStory(page, BUTTON);
-    const background = rgbOf(await exportButton(page).evaluate((el) => getComputedStyle(el).backgroundColor));
-    expect(contrast(await label(exportButton(page)), background)).toBeGreaterThanOrEqual(4.5);
+    expect(await label(exportButton(page))).toEqual(await grey());
+    expect(await label(exportButton(page))).not.toEqual(await label(page.getByRole('button', { name: 'Select all' })));
 
     await gotoStory(page, TABS);
     const details = await label(page.getByRole('tab', { name: 'Details' }).locator('span').first());
     const attachments = await label(page.getByRole('tab', { name: 'Attachments' }).locator('span').first());
-    expect(contrast(details, WHITE)).toBeGreaterThanOrEqual(3);
+    expect(details).toEqual(await grey());
     expect(details).not.toEqual(attachments);
 
     await gotoStory(page, ACCORDION);
     const shipping = await label(page.getByRole('button', { name: 'Shipping' }).locator('span').first());
     const billing = await label(page.getByRole('button', { name: 'Billing' }).locator('span').first());
-    expect(contrast(shipping, WHITE)).toBeGreaterThanOrEqual(3);
+    expect(shipping).toEqual(await grey());
     expect(shipping).not.toEqual(billing);
 
-    // Menu items, and the row action's menu item (a danger one): the name and the reason both at 3:1 or more, and the
-    // name never lighter than the smaller reason under it (the action leads, the explanation follows).
+    // Menu items, and the row action's menu item (a danger one): the name in the disabled grey (never red), the reason
+    // under it the text the user must read, at 4.5:1 or more on white and darker than the name.
     const nameAndReason = async (item: Locator) => {
       const name = await label(item.locator('[data-rop-menu-item-content]'));
       const reason = await label(item.locator('[data-rop-menu-item-reason]'));
-      expect(contrast(name, WHITE)).toBeGreaterThanOrEqual(3);
-      expect(contrast(reason, WHITE)).toBeGreaterThanOrEqual(3);
-      expect(luminance(name)).toBeLessThanOrEqual(luminance(reason));
+      expect(name).toEqual(await grey());
+      expect(contrast(reason, WHITE)).toBeGreaterThanOrEqual(4.5);
+      expect(luminance(reason)).toBeLessThan(luminance(name));
     };
     await gotoStory(page, MENU_LINKS_OPEN);
     await nameAndReason(page.getByRole('menuitem', { name: 'Billing' }));
@@ -769,14 +772,15 @@ test.describe('disabledReason: a focus stop at full strength (#775)', () => {
     await nameAndReason(page.getByRole('menuitem', { name: 'Delete…' }));
   });
 
-  test('an unavailable danger item: its bar follows the dimmed state of its label', async ({ page }) => {
+  test('an unavailable danger item highlighted from the keyboard: its bar is the disabled grey, never red', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 });
     await expectPlayToPass(page, ROW_ACTIONS_REASON);
     const item = page.getByRole('menuitem', { name: 'Delete…' });
-    const bar = await painted(item, 'before');
-    // Dimmed with the state, not at the full red of an available danger item (5.5:1 on white).
-    expect(bar.rgb).not.toEqual([210, 10, 10]);
-    expect(contrast(bar.rgb, WHITE)).toBeLessThan(contrast([210, 10, 10], WHITE) - 1);
+    await expect(item).toBeFocused();
+    expect(await item.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+    const bar = await colourOf(item, 'backgroundColor', { pseudo: '::after' });
+    expect(bar).toEqual(await colourOf(page, '--color-rop-disabled-content'));
+    expect(bar).not.toEqual(await colourOf(page, '--color-rop-error'));
   });
 
   test('a wide Accordion trigger: the hint starts at the label, not in the middle of the trigger', async ({ page }) => {

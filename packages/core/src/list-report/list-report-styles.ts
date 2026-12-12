@@ -43,9 +43,10 @@ export const filterBarClass = 'shrink-0';
 
 // Under the table, small and muted: how many rows the search and the pills leave. It starts where the first column does:
 // the text of a cell, or the checkbox. The line closes the table, over the border of the last row as in the selection bar: a
-// row cut by the scroller would read as one with the count.
+// row cut by the scroller would read as one with the count. It is the line of a row, so it takes the colour of the lines
+// between the rows (`border-rop-border-subtle`).
 export const countClass =
-  'relative -mt-px shrink-0 border-t border-rop-border pt-2 whitespace-nowrap ps-3 text-rop-caption text-rop-text-muted [overflow-wrap:anywhere] transition-colors duration-[var(--motion-rop-feedback-duration)] ' +
+  'relative -mt-px shrink-0 border-t border-rop-border-subtle pt-2 whitespace-nowrap ps-3 text-rop-caption text-rop-text-muted [overflow-wrap:anywhere] transition-colors duration-[var(--motion-rop-feedback-duration)] ' +
   'ease-[var(--motion-rop-feedback-easing)] motion-reduce:transition-none';
 export const countSelectableClass = 'ps-3.75';
 // With no rows the message has its own line under it.

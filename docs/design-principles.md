@@ -500,6 +500,18 @@ is also what WCAG asks for in 2.1.1 Keyboard, 2.4.7 Focus Visible and 2.4.11 Foc
   a link, 7.8:1. The white inner ring of a
   filled control is 5.0:1 on the primary, 7.1:1 on its hover and 9.7:1 on its pressed shade, and 5.5:1, 7.8:1 and
   10.6:1 on the error fill and its hover and pressed shades.
+- **The line of a disabled control that keeps the focus** (a scoped rule, the one deliberate exception to the 3:1 figure
+  above; maintainer decision, 2026-12-03). A disabled control that stays focusable to explain itself (an `aria-disabled`
+  Button, with or without `disabledReason`, a row action, a Tab, an Accordion item, an AppShell tile or link) draws its
+  focus line in the colour of its content, `--color-rop-disabled-content`: 2.11:1 on the surface, 1.88:1 on a selected
+  row, 1.79:1 on `--color-rop-disabled-surface`. The geometry of its family does not change; only the colour does. An
+  unavailable item of a menu or a list, highlighted from the keyboard, follows the same rule: its line (whatever width a
+  theme gives it) and its bar are the disabled grey, and its fill is the neutral `--color-rop-surface-subtle` of the
+  pointer highlight, not the focus tint, so its reason stays readable (5.09:1). Why:
+  WCAG 1.4.11 exempts inactive components, the line still shows where the focus is (2.4.7), and a line in the active
+  colour would make the control look available. The rule covers disabled controls only: a check that measures the 3:1
+  of the line exempts them by name, never by lowering its threshold for everything. In forced-colors mode the line stays
+  the system `Highlight`, so the focus is always found.
 
 ### How to verify
 
@@ -529,14 +541,16 @@ is also what WCAG asks for in 2.1.1 Keyboard, 2.4.7 Focus Visible and 2.4.11 Foc
 ### Allowed exceptions
 
 None: as a constraint, this principle cannot be waived by a ticket. What varies is the form of the equivalent, not
-its existence (a long press and Shift+Space can select the same range). A limit of the platform is documented as a
+its existence (a long press and Shift+Space can select the same range). The grey focus line of a disabled control
+that keeps the focus is not an exception to the constraint: the line is there, and its colour follows the scoped rule
+"The line of a disabled control that keeps the focus" above. A limit of the platform is documented as a
 limit, not granted as an exception: for example, a hybrid device whose primary pointer is a mouse may keep a hover
 style after a tap, because media queries describe the primary input only (see the `rop-hover` variant below).
 
 ### Already implemented in
 
 - [`packages/core/src/internal/focus-ring.ts`](../packages/core/src/internal/focus-ring.ts): `FOCUS_RING_INSET`,
-  `FOCUS_RING_INSET_ERROR`, `FOCUS_RING_INVALID` (the error colour of the line of an invalid field), `FOCUS_RING_FILLED`, `FOCUS_RING_FILLED_XS`, `FOCUS_RING_CONTENT`, `FOCUS_RING_INSET_CLEAR`, `FOCUS_RING_INSET_DEEP`, `FOCUS_RING_ITEM`, `FOCUS_FILL_LINK`, `FOCUS_RING_OUTSET`, `FOCUS_RING_INSET_WITHIN` and `FOCUS_RING_INVALID_WITHIN` (a box that draws the line of the input inside it), `FOCUS_RING_LABEL`, `FOCUS_RING_LABEL_AFTER` and `FOCUS_RING_LABELLED_BOX` (the label of a Checkbox or Radio, the one of a Switch, and their box), one
+  `FOCUS_RING_INSET_ERROR`, `FOCUS_RING_INVALID` (the error colour of the line of an invalid field), `FOCUS_RING_FILLED`, `FOCUS_RING_FILLED_XS`, `FOCUS_RING_CONTENT`, `FOCUS_RING_INSET_CLEAR`, `FOCUS_RING_INSET_DEEP`, `FOCUS_RING_ITEM`, `FOCUS_FILL_LINK`, `FOCUS_RING_OUTSET`, `FOCUS_RING_INSET_WITHIN` and `FOCUS_RING_INVALID_WITHIN` (a box that draws the line of the input inside it), `FOCUS_RING_LABEL`, `FOCUS_RING_LABEL_AFTER` and `FOCUS_RING_LABELLED_BOX` (the label of a Checkbox or Radio, the one of a Switch, and their box), `FOCUS_RING_DISABLED` and `FOCUS_RING_DISABLED_DEEP` (colour only: the grey line of a disabled control that keeps the focus, on the geometry of its family; `FOCUS_RING_ITEM` carries the same rule for an unavailable item, with a grey bar and the neutral fill), one
   full-literal constant per variant, each with `Highlight` in forced-colors; the tokens are in
   [`tokens.css`](../packages/core/src/styles/tokens.css). Guarded by
   [`focus-ring.guard.test.ts`](../packages/core/src/internal/focus-ring.guard.test.ts) and `scripts/pro-style-guard.mjs`.
@@ -646,6 +660,10 @@ the one that matters, and a disabled button with no explanation is noise that ne
 action tells the user what the screen is for. When secondary information is as loud as the title and the actions,
 the eye has no place to start.
 
+A frame of another colour or weight than its content reads as two objects, a box and a text, and a weaker frame makes
+an action look like a field or a disabled control. One ink and one stroke make the control one shape, and its weight is
+set by one pair of tokens, so the order filled primary > outlined secondary > ghost (text only) holds by construction.
+
 ### Mandatory rules
 
 - At most one primary action per block, dialog or step.
@@ -664,6 +682,15 @@ the eye has no place to start.
 - **Visual weight follows importance.** Size, position, colour, border and presence in the heading are given in
   proportion to the importance of each element for the main task. Secondary information (metadata, counts,
   timestamps, status details) never competes with the title and with the actions.
+- **One ink and one stroke for a light bordered control.** A control drawn on a light background with a visible border
+  (an outlined button, an icon-only outlined button, an unchecked toggle pill, a Calendar day drawn with a contour, a
+  link drawn as a framed box) uses one colour token for its border, its label and its icons, and a border width that
+  matches the optical weight of the label and icon strokes. The pair moves together in every state: rest, hover,
+  pressed, outcome and disabled. A state changes the background, or the shared token for all of them; never the border
+  alone or the content alone. Filled controls are not concerned: their border is their fill. For the `secondary`
+  Button the ink is `--color-rop-control-ink` (the text mixed 80% with the surface, 7.39:1 on the surface), the border
+  is `currentColor` and 1px goes with a 400 label (maintainer decision, 2026-12-07); disabled, all of them are
+  `--color-rop-disabled-content`.
 
 ### How to verify
 
@@ -678,6 +705,13 @@ the eye has no place to start.
 - Visual weight: in a header, the computed font size of the title is the largest of the header, and no secondary text
   uses the primary colour or a weight above the title's. The weight is also judged first in the cold pass of a review
   (see [Classifying review findings](#classifying-review-findings)).
+- One ink and one stroke: [`e2e/control-ink.spec.ts`](../e2e/control-ink.spec.ts) runs `expectOneInkAndStroke` from
+  [`e2e/helpers/control-ink.ts`](../e2e/helpers/control-ink.ts) on every entry of `CONTROL_INK_CASES`, at rest, on
+  hover, while pressed, focused from the keyboard and disabled, and in forced-colors mode: every drawn border side has
+  the colour of the control, of its label and of its icons, and the width that goes with the weight of the label. A
+  control joins the check with a cell in the story `Internal/ControlInk` and one entry in the list. The contrast of the
+  ink on every background a secondary is drawn on (at least 4.5:1) is pinned in
+  [`packages/core/src/styles/tokens.contrast.test.ts`](../packages/core/src/styles/tokens.contrast.test.ts).
 - Automatic checks: development warnings with the `[formrail] design:` prefix (planned in
   [#776](https://github.com/Utumno1984/formrail/issues/776)) and the story guard
   (planned in [#777](https://github.com/Utumno1984/formrail/issues/777)).
@@ -693,6 +727,15 @@ Each needs a stated reason in the ticket.
   overflow.
 - A disabled control may stay visible when its presence explains the workflow (the confirm action of a form that is
   not valid yet), provided its reason says what to do.
+- One ink and one stroke does not apply to: containers, whose border delimits an area (Card, Divider, panels and
+  popups, table cells, the selection bar, the save bar, the FileUpload drop area, MessageStrip, Toast); fields (Input,
+  Textarea, NumberInput, Select as a field, Combobox, MultiSelect and its chips, the DatePicker input; maintainer
+  decision, 2026-12-05), whose border marks an input area, not a content, and must tell a field apart from an action, so
+  it keeps a colour different from its text; selection indicators (the bottom or end bar of a Tab and of an Anchor Bar
+  link is a state cue, not a contour); composite tiles (the AppLauncher tile frames an icon, a name and a description
+  with their own hierarchy); non-interactive indicators (StatusBadge, Avatar, the List Report count pill); the keyboard
+  focus line of principle 6, drawn over or inside the border, which wins (see [8 vs 6](#precedence-when-principles-conflict));
+  forced-colors mode, where the system colours apply.
 
 ### Already implemented in
 
@@ -709,6 +752,11 @@ Each needs a stated reason in the ticket.
   [#785](https://github.com/Utumno1984/formrail/issues/785).
 - See also [#775](https://github.com/Utumno1984/formrail/issues/775) (`disabledReason` on Button, menu items, row
   actions, tabs and accordion items).
+- [`packages/core/src/button/Button.tsx`](../packages/core/src/button/Button.tsx): the `secondary` variant draws its
+  border in `currentColor` with the `--color-rop-control-ink` label and icons (one ink), and every control built on it
+  follows; the AppShell skip link
+  ([`packages/core/src/app-shell/app-shell-styles.ts`](../packages/core/src/app-shell/app-shell-styles.ts),
+  `skipLinkClass`) is the precedent for the colour of a framed link.
 
 ### Related rules
 
@@ -898,6 +946,9 @@ principle gives way, where, and why. Typical cases and their resolution:
 - **7 vs 4: disclosure vs state visibility.** A closed block shows the state of what it hides: a collapsed section
   shows its error count or its unsaved-changes marker on its trigger, and "More filters (n)" counts the active filters
   it hides. Hiding content never hides its state.
+- **8 vs 6: border vs focus line.** On a light bordered control the keyboard focus line of principle 6 is drawn over or
+  inside its border, in the focus colour: with a 1px border, the 2px line at offset -2px covers the border and 1px
+  inside it. The focus line is not part of the ink and may differ from it; the border keeps the ink underneath.
 - **8 vs 1: contextual actions vs stability.** Actions that appear with a selection or a state take a reserved slot or
   overlap, or take their room from the end of a scrolling area, like the selection bar; they never push the content
   they act on.

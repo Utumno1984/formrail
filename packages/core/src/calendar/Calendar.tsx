@@ -154,7 +154,16 @@ const DAY_TODAY_UNSELECTED = 'border-rop-primary text-rop-primary forced-colors:
 const DAY_TODAY_UNSELECTED_READONLY = 'border-rop-readonly-indicator text-rop-text forced-colors:border-[CanvasText]';
 // Forced / locked frame: dashed, on the read-only surface (the dashed border stays in forced colours).
 const ROOT_READONLY = 'border-dashed not-forced-colors:bg-rop-readonly-surface';
-const DAY_UNAVAILABLE = 'text-rop-text-muted line-through';
+// A day that cannot be picked in an enabled calendar: struck through, in the disabled grey (#876).
+const DAY_UNAVAILABLE = 'text-rop-disabled-content line-through forced-colors:text-[GrayText]';
+// A disabled calendar (#876): frame, headers, days and month buttons in the disabled grey, never an opacity; the selected
+// day keeps its fill, grey. Forced colours: the system "disabled" colour, no fill.
+const ROOT_DISABLED =
+  'border-rop-disabled-content text-rop-disabled-content [&_th]:text-rop-disabled-content ' +
+  'forced-colors:border-[GrayText] forced-colors:text-[GrayText] forced-colors:[&_th]:text-[GrayText]';
+const DAY_SELECTED_DISABLED = 'bg-rop-disabled-surface font-[600] text-rop-disabled-content forced-colors:border-[GrayText] forced-colors:text-[GrayText]';
+const DAY_TODAY_UNSELECTED_DISABLED =
+  'border-rop-disabled-content text-rop-disabled-content forced-colors:border-[GrayText] forced-colors:text-[GrayText]';
 
 // SSR: useLayoutEffect warns on the server (React 18).
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
@@ -460,7 +469,7 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
       /* Focusable by script only while disabled: where the focus goes when it is disabled under the user. */
       tabIndex={disabled ? -1 : rest.tabIndex}
       data-invalid={invalid || undefined}
-      className={cn(ROOT, invalid && 'border-rop-error', disabled && 'opacity-50', readOnly && ROOT_READONLY, className)}
+      className={cn(ROOT, invalid && !disabled && 'border-rop-error', disabled && ROOT_DISABLED, readOnly && ROOT_READONLY, className)}
     >
       <div className={HEADER}>
         <Button
@@ -542,9 +551,12 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
                         DAY,
                         interactive && selectable && !isSelected && DAY_HOVER,
                         isToday && DAY_TODAY,
-                        isToday && !isSelected && (readOnly ? DAY_TODAY_UNSELECTED_READONLY : DAY_TODAY_UNSELECTED),
+                        isToday &&
+                          !isSelected &&
+                          (disabled ? DAY_TODAY_UNSELECTED_DISABLED : readOnly ? DAY_TODAY_UNSELECTED_READONLY : DAY_TODAY_UNSELECTED),
                         !selectable && !isSelected && DAY_UNAVAILABLE,
-                        isSelected && (readOnly ? DAY_SELECTED_READONLY : invalid ? DAY_SELECTED_INVALID : DAY_SELECTED),
+                        isSelected &&
+                          (disabled ? DAY_SELECTED_DISABLED : readOnly ? DAY_SELECTED_READONLY : invalid ? DAY_SELECTED_INVALID : DAY_SELECTED),
                       )}
                     >
                       {formatters.day(date)}

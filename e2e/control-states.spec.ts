@@ -104,7 +104,10 @@ function look(page: Page, kind: Kind, state: State): Promise<Look> {
   }, kind);
 }
 
-type Tokens = Record<'primary' | 'error' | 'surface' | 'readonlySurface' | 'readonlyIndicator' | 'text' | 'primaryContrast', string>;
+type Tokens = Record<
+  'primary' | 'error' | 'surface' | 'readonlySurface' | 'readonlyIndicator' | 'text' | 'primaryContrast' | 'disabledContent' | 'disabledSurface',
+  string
+>;
 
 /**
  * The real token colours, resolved by the browser. A base token is read through a `var()` on a probe;
@@ -146,6 +149,8 @@ function tokens(page: Page): Promise<Tokens> {
       ),
       text: read('text'),
       primaryContrast: read('primary-contrast'),
+      disabledContent: read('disabled-content'),
+      disabledSurface: read('disabled-surface'),
     };
   });
 }
@@ -227,14 +232,17 @@ test.describe('control states matrix: computed styles', () => {
     }
   });
 
-  test('(6) disabled: 0.5 opacity, solid border, primary indicator', async ({ page }) => {
+  test('(6) disabled (#876): the disabled grey, never an opacity: a solid grey border, a grey indicator on the grey fill', async ({ page }) => {
     const t = await tokens(page);
     for (const kind of KINDS) {
       const l = await look(page, kind, 'disabled');
-      expect(l.opacity, kind).toBe(0.5);
-      expect(l.borderStyles[0], kind).toBe('solid');
-      if (FILLED.includes(kind)) expect(l.background, `${kind} fill`).toBe(t.primary);
-      if (kind === 'radio') expect(l.mark, 'radio dot').toBe(t.primary);
+      expect(l.opacity, kind).toBe(1);
+      expect(l.borderStyles, kind).toEqual(['solid', 'solid', 'solid', 'solid']);
+      expect(l.borderColors, `${kind} border`).toEqual([t.disabledContent, t.disabledContent, t.disabledContent, t.disabledContent]);
+      // The fill is the disabled surface whether the control is on or off: no primary fill.
+      expect(l.background, `${kind} fill`).toBe(t.disabledSurface);
+      if (ON.includes(kind)) expect(l.mark, `${kind} indicator`).toBe(t.disabledContent);
+      for (const colour of [l.background, l.mark, ...l.borderColors]) expect(colour, `${kind}: no primary`).not.toBe(t.primary);
     }
   });
 
@@ -400,15 +408,19 @@ test.describe('calendar matrix: computed styles', () => {
     await expectPlayToPass(page, CALENDAR);
   });
 
-  test('default / invalid / disabled: solid frame, the selected day filled with primary / error / primary', async ({ page }) => {
+  test('default / invalid / disabled: solid frame, the selected day filled with primary / error / the disabled surface', async ({ page }) => {
     const t = await tokens(page);
-    const fills: Record<string, string> = { default: t.primary, invalid: t.error, disabled: t.primary };
+    const fills: Record<string, string> = { default: t.primary, invalid: t.error, disabled: t.disabledSurface };
     for (const state of NOT_BLOCKED) {
       const l = await calendarLook(page, state);
       expect(l.rootStyles, state).toEqual(['solid', 'solid', 'solid', 'solid']);
       expect(l.dayBackground, state).toBe(fills[state]);
-      expect(l.opacity, state).toBe(state === 'disabled' ? 0.5 : 1);
+      expect(l.opacity, state).toBe(1);
     }
+    // Disabled (#876): the frame and the selected day's text in the disabled grey, never an opacity.
+    const disabled = await calendarLook(page, 'disabled');
+    expect(disabled.rootColor, 'disabled frame').toBe(t.disabledContent);
+    expect(disabled.dayColor, 'disabled selected day').toBe(t.disabledContent);
     expect((await calendarLook(page, 'invalid')).rootColor).toBe(t.error);
     // Invalid with nothing selected: only the frame is red.
     const empty = await calendarLook(page, 'invalid-empty');

@@ -151,15 +151,19 @@ test.describe('invalid', () => {
       page.locator('input[type="radio"]').evaluateAll((els) =>
         els.map((e) => ({
           checked: (e as HTMLInputElement).checked,
+          disabled: (e as HTMLInputElement).disabled,
           border: getComputedStyle(e).borderTopColor,
           dot: getComputedStyle(e.nextElementSibling as Element).backgroundColor,
         })),
       );
     const rows = await read();
     const selected = rows.find((r) => r.checked)!;
-    const other = rows.find((r) => !r.checked)!;
+    // An enabled unselected radio: the story's option disabled on its own is grey (#876), not in the error colour.
+    const other = rows.find((r) => !r.checked && !r.disabled)!;
+    const disabled = rows.find((r) => r.disabled)!;
     expect(selected.border).toBe(other.border);
     expect(selected.dot).toBe(other.border);
+    expect(disabled.border).not.toBe(other.border);
   });
 });
 

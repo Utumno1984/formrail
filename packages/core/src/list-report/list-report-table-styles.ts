@@ -35,10 +35,11 @@ export const headerCellClass = /* @__PURE__ */ (() =>
   'sticky top-0 z-rop-sticky h-(--rop-list-report-row-height) overflow-hidden whitespace-nowrap border-b ' +
   'border-rop-border bg-rop-surface-subtle px-3 align-middle font-semibold text-rop-text ' + FOCUS_RING_CELL)();
 
-// `py-px` is the user-agent padding of a cell, made explicit: a row is `height + 2px + 1px` tall
+// The line between two rows is the subtle border; the one under the header (and the start border of the sticky
+// actions column) stays `border-rop-border`. `py-px` is the user-agent padding of a cell, made explicit: a row is `height + 2px + 1px` tall
 // (ROW_PITCH_EXTRA), and the state/filler cells of the loading, empty and error body are sized with it.
 export const bodyCellClass = /* @__PURE__ */ (() =>
-  'h-(--rop-list-report-row-height) overflow-hidden border-b border-rop-border px-3 py-px align-middle ' + FOCUS_RING_CELL_LINK + ' ' + FOCUS_RING_CELL_CHOICE)();
+  'h-(--rop-list-report-row-height) overflow-hidden border-b border-rop-border-subtle px-3 py-px align-middle ' + FOCUS_RING_CELL_LINK + ' ' + FOCUS_RING_CELL_CHOICE)();
 export const ROW_PITCH_EXTRA_PX = 3;
 
 // Content that is not plain text: its layout is up to the consumer, the cell only contains it. A checkbox or a radio without
@@ -88,7 +89,7 @@ export const SELECT_COLUMN_WIDTH = 'var(--rop-list-report-row-height)';
 export const selectHeaderCellClass = /* @__PURE__ */ (() =>
   'sticky top-0 z-rop-sticky h-(--rop-list-report-row-height) border-b border-rop-border bg-rop-surface-subtle px-0 align-middle ' + FOCUS_RING_CELL_CHOICE)();
 export const selectBodyCellClass = /* @__PURE__ */ (() =>
-  'h-(--rop-list-report-row-height) border-b border-rop-border px-0 py-px align-middle ' + FOCUS_RING_CELL_CHOICE)();
+  'h-(--rop-list-report-row-height) border-b border-rop-border-subtle px-0 py-px align-middle ' + FOCUS_RING_CELL_CHOICE)();
 export const selectBoxClass = 'flex items-center justify-center';
 // A selectable row: a subtle hover, and the selected tone (from the primary scale) with a stronger tone on
 // hover. Pressing keeps the hover tone (no flicker while the checkbox is pressed). In forced colours the
@@ -111,10 +112,10 @@ export const ROW_ACTIONS_COLUMN_WIDTH = 'var(--rop-list-report-row-height)';
 export const rowActionsHeaderCellClass =
   'sticky top-0 end-0 z-rop-sticky h-(--rop-list-report-row-height) border-b border-s border-rop-border bg-rop-surface-subtle px-0 align-middle';
 export const rowActionsBodyCellClass =
-  'sticky end-0 h-(--rop-list-report-row-height) border-b border-s border-rop-border bg-inherit px-0 py-px align-middle';
+  'sticky end-0 h-(--rop-list-report-row-height) border-b border-s border-rop-border border-b-rop-border-subtle bg-inherit px-0 py-px align-middle';
 // The skeleton row has no row background: the cell takes the surface itself.
 export const rowActionsSkeletonCellClass =
-  'sticky end-0 h-(--rop-list-report-row-height) border-b border-s border-rop-border bg-rop-surface px-0 py-px align-middle';
+  'sticky end-0 h-(--rop-list-report-row-height) border-b border-s border-rop-border border-b-rop-border-subtle bg-rop-surface px-0 py-px align-middle';
 export const rowActionsRowClass = 'bg-rop-surface';
 // Items of the actions menu: an optional decorative icon, then the label, which wraps (a long word
 // breaks) instead of widening the menu beyond the room the menu leaves it.

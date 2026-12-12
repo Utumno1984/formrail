@@ -19,10 +19,12 @@ import { Icon, type IconSize } from '../icon/Icon';
 import { joinIds, presentReason, ReasonDescription } from '../internal/disabled-reason';
 import { ReasonHint } from '../internal/reason-hint';
 import { cn } from '../utils/cn';
+import { useContentContrast } from './content-contrast';
 import { OPTICAL_LABEL_TYPOGRAPHY, OpticalLabel } from '../utils/OpticalLabel';
 import {
   FOCUS_FILL_LINK,
   FOCUS_RING_CONTENT,
+  FOCUS_RING_DISABLED,
   FOCUS_RING_FILLED,
   FOCUS_RING_FILLED_XS,
   FOCUS_RING_INSET,
@@ -45,14 +47,19 @@ const BASE = /* @__PURE__ */ (() =>
   'inline-flex max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
   'shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 ' +
   'rounded-rop-md border border-transparent text-center no-underline font-rop-sans font-[500] [overflow-wrap:anywhere] ' +
-  'disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50')();
-// Unavailable with a reason: the button is a focus stop, so its focus indicator must stay at full strength (WCAG 2.4.7,
-// 1.4.11). No opacity on the box (it would fade the focus indicator too): neutral colours of their own, whatever the
-// variant, with the label at 5:1 on its background (muted text on the subtle surface). Forced colours: an
-// `aria-disabled` control gets no system "disabled" colour of its own (only `:disabled` does), so it is given one.
-const UNAVAILABLE =
-  'aria-disabled:opacity-100 border-rop-border-subtle bg-rop-surface-subtle text-rop-text-muted ' +
-  'forced-colors:border-[GrayText] forced-colors:text-[GrayText]';
+  'disabled:cursor-not-allowed aria-disabled:cursor-not-allowed')();
+// Disabled (#876): the neutral grey of the disabled tokens, by family, never an opacity (it would read as "available,
+// but quieter" and fade the focus line). Filled (primary, danger): a grey fill and grey content; light (secondary): grey
+// content, and so a grey border, which is `currentColor`; transparent (ghost): grey content. Native `disabled`, and
+// `aria-disabled` (a reason, an `asChild` link) unless the button is pending (`aria-busy`, #844), which keeps its look.
+// Forced colours: the system "disabled" colour, which an `aria-disabled` control does not get on its own.
+const DISABLED_FILLED = 'disabled:bg-rop-disabled-surface disabled:text-rop-disabled-content';
+const DISABLED_CONTENT = 'disabled:text-rop-disabled-content forced-colors:disabled:text-[GrayText]';
+const UNAVAILABLE_FILLED = 'aria-disabled:bg-rop-disabled-surface aria-disabled:text-rop-disabled-content';
+// The border too: forced colours repaint the border in a system colour of their own, not in `currentColor`, so a
+// secondary would keep a ButtonText border around its GrayText label (one ink, design principle 8).
+const UNAVAILABLE_CONTENT =
+  'aria-disabled:text-rop-disabled-content forced-colors:aria-disabled:text-[GrayText] forced-colors:aria-disabled:border-[GrayText]';
 
 // The ghost variant and the `icon-xs` size are also read on their own, by `ghostIconXsButtonClass`.
 const GHOST = 'bg-transparent text-rop-primary not-disabled:not-aria-disabled:rop-hover:bg-rop-surface-subtle';
@@ -80,6 +87,7 @@ const ICON_XS_ICON: IconSize = 'sm';
  * is a link to the eye, and takes the filled focus of links.
  */
 function focusRing(variant: ButtonVariant, size: ButtonSize, unavailable: boolean): string {
+  // Disabled but focusable, the line is grey (FOCUS_RING_DISABLED, joined below); its geometry is the one chosen here.
   if (size === 'inline') return FOCUS_FILL_LINK;
   if (unavailable) return FOCUS_RING_INSET;
   if (variant === 'primary' || variant === 'danger') return size === 'icon-xs' ? FOCUS_RING_FILLED_XS : FOCUS_RING_FILLED;
@@ -98,8 +106,10 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
   // Hover/active only on an enabled control; primary/danger darken (keeps the white text AA).
   primary:
     'bg-rop-primary text-rop-primary-contrast not-disabled:not-aria-disabled:rop-hover:bg-rop-primary-hover not-disabled:not-aria-disabled:active:bg-rop-primary-active',
+  // One ink (#932, design principle 8): the border is the colour of the label and icons, in every state, and the 1px
+  // border goes with a 400 label.
   secondary:
-    'border-rop-border bg-rop-surface text-rop-text not-disabled:not-aria-disabled:rop-hover:bg-rop-surface-subtle not-disabled:not-aria-disabled:active:bg-rop-surface-pressed',
+    'border-current bg-rop-surface text-rop-control-ink font-[400] not-disabled:not-aria-disabled:rop-hover:bg-rop-surface-subtle not-disabled:not-aria-disabled:active:bg-rop-surface-pressed',
   ghost: GHOST,
   danger:
     'bg-rop-error text-rop-primary-contrast not-disabled:not-aria-disabled:rop-hover:bg-rop-error-hover not-disabled:not-aria-disabled:active:bg-rop-error-active',
@@ -159,7 +169,7 @@ type IconElement = ReactElement<SVGProps<SVGSVGElement>>;
  * those, so a bundle that needs just this button does not carry every variant and size.
  */
 export function ghostIconXsButtonClass(): string {
-  return `${BASE} ${GHOST} ${ICON_XS} ${FOCUS_RING_CONTENT} ${PLATE}`;
+  return `${BASE} ${GHOST} ${ICON_XS} ${FOCUS_RING_CONTENT} ${PLATE} ${DISABLED_CONTENT} ${UNAVAILABLE_CONTENT} ${FOCUS_RING_DISABLED}`;
 }
 
 /** @internal Not public API. The icon size of a `Button` of size `icon-xs` (see `ghostIconXsButtonClass`). */
@@ -172,6 +182,10 @@ interface ButtonBaseProps
   /**
    * Visual emphasis. A `ghost` button with a light text colour of its own (on a dark bar) needs a dark
    * `--color-rop-surface` there too: pressed or open, it is a plate in its text colour with the label in the surface colour.
+   * A `ghost` or icon-only button draws its focus line and that plate in the colour of its content, so in development a
+   * content colour below 3:1 (WCAG 1.4.11) on the colour behind the button logs one `console.warn` naming the button, both
+   * colours and the ratio; silence it by fixing the colour. A disabled button, one over an image or a gradient, and a
+   * production build are not checked.
    * @default 'secondary'
    */
   variant?: ButtonVariant;
@@ -327,7 +341,7 @@ function useUnavailable(disabledReason: unknown, disabled: boolean | undefined) 
  * at the container width and the text overflows it horizontally instead of wrapping; keep inline
  * labels short or clip/scroll the container.
  */
-export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(function Button(props, ref) {
+export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(function Button(props, forwardedRef) {
   const {
     variant = 'secondary',
     size = 'md',
@@ -344,6 +358,7 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
   } = props;
   const reason = useUnavailable(disabledReason, disabled);
   const unavailable = reason !== undefined;
+  const ref = useContentContrast(forwardedRef, props, unavailable);
   const rest = unavailable ? (withoutActionHandlers(own as ActionHandlers) as typeof own) : own;
   // Wrapped in the reason's hint whenever the prop is passed, whatever its value: a reason that appears while
   // the button has the focus must not remount it. Never wrapped without the prop (nothing changes for that button).
@@ -368,6 +383,9 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
   const iconSize = ICON_SIZE[size];
   const wrapLabel = !asChild && TEXT_SIZES.has(size) && isPlainText(children);
   const labelClass = size === 'inline' || iconOnly ? '' : wrapLabel ? LABEL_WRAPPED : LABEL_PLAIN;
+  // A pending button (`aria-busy`, #844) is `aria-disabled` too, but keeps its look.
+  const pending = rest['aria-busy'] === true || rest['aria-busy'] === 'true';
+  const filled = variant === 'primary' || variant === 'danger';
   const classes = cn(
     BASE,
     VARIANT_CLASS[variant],
@@ -375,7 +393,11 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
     labelClass,
     focusRing(variant, size, unavailable),
     pressedLook(variant, size),
-    unavailable && UNAVAILABLE,
+    filled && DISABLED_FILLED,
+    DISABLED_CONTENT,
+    !pending && filled && UNAVAILABLE_FILLED,
+    !pending && UNAVAILABLE_CONTENT,
+    !pending && FOCUS_RING_DISABLED,
     className,
   );
   const leading = leadingIcon ? <Icon size={iconSize}>{leadingIcon}</Icon> : null;

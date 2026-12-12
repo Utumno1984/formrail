@@ -8,19 +8,19 @@ type Rgb = [number, number, number];
 const declarations = new Map<string, string>();
 for (const m of tokensCss.matchAll(/(--[\w-]+):\s*([^;]+);/g)) declarations.set(m[1]!, m[2]!.trim());
 
-function resolve(value: string): Rgb {
+function resolve(value: string, decls: Map<string, string> = declarations): Rgb {
   const v = value.trim();
   const hex = v.match(/^#([0-9a-f]{6})$/i);
   if (hex) return [0, 2, 4].map((i) => parseInt(hex[1]!.slice(i, i + 2), 16)) as Rgb;
   if (v === 'white') return [255, 255, 255];
   if (v === 'black') return [0, 0, 0];
   const ref = v.match(/^var\((--[\w-]+)\)$/);
-  if (ref) return resolve(declarations.get(ref[1]!) ?? fail(`missing token ${ref[1]}`));
+  if (ref) return resolve(decls.get(ref[1]!) ?? fail(`missing token ${ref[1]}`), decls);
   const mix = v.match(/^color-mix\(in srgb,\s*(.+?)\s+(\d+(?:\.\d+)?)%,\s*(.+)\)$/);
   if (mix) {
     const p = Number(mix[2]) / 100;
-    const a = resolve(mix[1]!);
-    const b = resolve(mix[3]!);
+    const a = resolve(mix[1]!, decls);
+    const b = resolve(mix[3]!, decls);
     return a.map((c, i) => c * p + b[i]! * (1 - p)) as Rgb;
   }
   return fail(`unsupported color expression: ${v}`);
@@ -108,6 +108,22 @@ describe('contrast', () => {
     ['focus-link-text', 'focus-link'],
   ])('%s on the focus fill %s is at least 4.5:1 (WCAG AA)', (text, fill) => {
     expect(contrast(token(text), token(fill))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // The focus fills follow the surface (a mix of the primary with `--color-rop-surface`), so a dark theme of the
+  // consumer does not leave a light fill behind light text (#1040 follow-up).
+  it.each(['focus-item', 'focus-link'])('%s on the default surface is the same colour as before (blue-100)', (name) => {
+    const [a, b] = [token(name), token('blue-100')];
+    for (let i = 0; i < 3; i += 1) expect(Math.abs(a[i]! - b[i]!)).toBeLessThanOrEqual(1);
+  });
+
+  it.each(['focus-item', 'focus-link'])('%s in a dark theme: the text on it is at least 4.5:1, and it is not light', (name) => {
+    const dark = new Map(declarations);
+    dark.set('--color-rop-surface', '#14181d');
+    dark.set('--color-rop-text', '#f2f5f8');
+    const fill = resolve(declarations.get(`--color-rop-${name}`)!, dark);
+    expect(contrast(resolve('var(--color-rop-text)', dark), fill)).toBeGreaterThanOrEqual(4.5);
+    expect(luminance(fill)).toBeLessThan(0.1);
   });
 
   it('an item unavailable with a reason: its text on the focus fill is at least 4.5:1 (WCAG AA)', () => {
@@ -329,5 +345,88 @@ describe('focus ring contrast with a redeclared --color-rop-primary (#863)', () 
 
   it.each(['error', 'error-hover', 'error-active'])('primary-contrast on %s is at least 3:1', (fill) => {
     expect(contrast(token('primary-contrast'), token(fill))).toBeGreaterThanOrEqual(3);
+  });
+});
+
+// A figure written in a token comment is the ratio of the colours as the page draws them (8-bit channels), to 2 decimals.
+const token8 = (name: string): Rgb => token(name).map(Math.round) as Rgb;
+const expectFigure = (ratio: number, figure: number) => expect(Math.abs(ratio - figure)).toBeLessThanOrEqual(0.005 + 1e-9);
+
+// The disabled look (#876): two base tokens, a neutral grey that no brand colour tints. The figures are the ones written in
+// the token comment of tokens.css; the invariants keep a disabled outline lighter than an enabled one.
+describe('disabled tokens (#876)', () => {
+  it('declares the two base tokens with their decided values', () => {
+    expect(declarations.get('--color-rop-disabled-content')).toBe('#a7b4c2');
+    expect(declarations.get('--color-rop-disabled-surface')).toBe('#e9edf1');
+  });
+
+  it.each([
+    ['disabled-content', 'surface', 2.11],
+    ['disabled-content', 'surface-subtle', 1.95],
+    ['disabled-content', 'primary-subtle', 1.88],
+    ['disabled-content', 'disabled-surface', 1.79],
+    ['disabled-surface', 'surface', 1.18],
+  ] as const)('%s on %s is %s:1', (fg, bg, figure) => {
+    expectFigure(contrast(token8(fg), token8(bg)), figure);
+  });
+
+  it('a disabled outline is visible (2:1 or more), lighter than an enabled one (border) and darker than border-subtle', () => {
+    const surface = token('surface');
+    const disabled = contrast(token('disabled-content'), surface);
+    expect(disabled).toBeGreaterThanOrEqual(2);
+    expect(disabled).toBeLessThan(contrast(token('border'), surface));
+    expect(disabled).toBeGreaterThan(contrast(token('border-subtle'), surface));
+  });
+
+  it('a disabled field is darker than a read-only one (they differ by fill as well as by border)', () => {
+    expect(luminance(token('disabled-surface'))).toBeLessThan(luminance(token('readonly-surface')));
+  });
+
+  it.each(['#0a6ed1', '#ffd84d'])('the disabled tokens do not move with the primary %s', (hex) => {
+    const before = [token('disabled-content'), token('disabled-surface')];
+    withPrimary(hex, () => {
+      expect([token('disabled-content'), token('disabled-surface')]).toEqual(before);
+      expectFigure(contrast(token8('disabled-content'), token8('surface')), 2.11);
+    });
+  });
+});
+
+// One ink for a light bordered control (#932, option (b), stroke S1): between the text and the surface, at least 4.5:1 (its
+// label) and so 3:1 (its border) on every background a secondary Button is drawn on. The figures are the token comment's.
+describe('control ink (#932)', () => {
+  it('is mixed from the text and the surface, not a fixed colour', () => {
+    expect(declarations.get('--color-rop-control-ink')).toBe('color-mix(in srgb, var(--color-rop-text) 80%, var(--color-rop-surface))');
+  });
+
+  it.each([
+    ['surface', 7.39],
+    ['surface-subtle', 6.83],
+    ['surface-pressed', 6.25],
+    ['primary-subtle', 6.6],
+    ['primary-subtle-hover', 5.92],
+  ] as const)('on %s it is %s:1 (at least 4.5:1)', (bg, figure) => {
+    const ratio = contrast(token8('control-ink'), token8(bg));
+    expectFigure(ratio, figure);
+    expect(ratio).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('is lighter than the text and far darker than the field border, so a button stands apart from a field', () => {
+    const surface = token('surface');
+    const ink = contrast(token('control-ink'), surface);
+    expect(ink).toBeLessThan(contrast(token('text'), surface));
+    expect(ink).toBeGreaterThan(contrast(token('border'), surface) + 3);
+  });
+
+  it('follows a wrapper that redefines the text and the surface, and keeps 4.5:1 there', () => {
+    const previous = ['--color-rop-text', '--color-rop-surface'].map((n) => declarations.get(n)!);
+    declarations.set('--color-rop-text', '#000000');
+    declarations.set('--color-rop-surface', '#f0f0f0');
+    try {
+      expect(token('control-ink').map(Math.round)).toEqual([48, 48, 48]);
+      expect(contrast(token('control-ink'), token('surface'))).toBeGreaterThanOrEqual(4.5);
+    } finally {
+      declarations.set('--color-rop-text', previous[0]!);
+      declarations.set('--color-rop-surface', previous[1]!);
+    }
   });
 });

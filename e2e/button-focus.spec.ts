@@ -99,11 +99,12 @@ test.describe('Button focus inside the box', () => {
     expect(await colourOf(ghost, 'outlineColor')).toEqual([179, 18, 94]);
   });
 
-  test('aria-disabled with a reason: inset line, contrast check passes', async ({ page }) => {
+  test('aria-disabled with a reason: inset 2px line in the disabled grey, kept inside, the hint opens on Tab and nothing moves', async ({ page }) => {
     for (const variant of ['primary', 'secondary', 'ghost', 'danger']) {
       for (const size of ['md', 'icon-xs']) {
         await gotoStory(page, STORY, `variant:${variant};size:${size};ariaDisabled:!true`);
-        const focus = await colourOf(page, '--color-rop-focus');
+        // A disabled control that keeps the focus draws its line in the disabled grey (#876), whatever the variant.
+        const focus = await colourOf(page, '--color-rop-disabled-content');
         const button = marked(page);
         await expect(button).toHaveAttribute('aria-disabled', 'true');
         await keyboardFocus(page, button);

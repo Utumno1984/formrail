@@ -1,5 +1,5 @@
 import { expect, type Locator, test, type Page } from '@playwright/test';
-import { analyseFocusPixels, expectFocusContrastChange, radiusPx } from './helpers/focus-contrast';
+import { analyseFocusPixels, analyseInactiveLine, expectFocusContrastChange, INACTIVE_FOCUS_LINES, radiusPx } from './helpers/focus-contrast';
 import { expectFocusFillVisible } from './helpers/focus-fill';
 import {
   analyseFocusLayout,
@@ -1741,6 +1741,96 @@ test.describe('analyseFocusPixels (pure)', () => {
     expect(radiusPx('9999px', 100, 36)).toBe(18);
     expect(radiusPx('0px', 100, 36)).toBe(0);
     expect(radiusPx('', 100, 36)).toBe(0);
+  });
+});
+
+// The exempt line of a disabled control that keeps the focus (`inactive`, no 3:1 threshold): enough pixels change AND the
+// line runs along every side. A count alone is not enough: one side of a long box carries more than `width + height` pixels.
+const GREY_LINE = [167, 180, 194, 255];
+const analyseInactive = (focused: Uint8Array, over: Partial<Parameters<typeof analyseInactiveLine>[0]> = {}) =>
+  analyseInactiveLine({ width: W, height: H, unfocused: image(W, H, WHITE), focused, owner: OWNER, ...over });
+const insetLine = (sides: readonly ('left' | 'right' | 'top' | 'bottom')[], width = 2) => (x: number, y: number) =>
+  (sides.includes('left') && x < width) || (sides.includes('right') && x >= W - width) || (sides.includes('top') && y < width) || (sides.includes('bottom') && y >= H - width) ? GREY_LINE : null;
+
+test.describe('analyseInactiveLine (pure): the line runs along every side', () => {
+  test('a 2px line on every side passes, with no contrast threshold (grey on white, below 3:1)', () => {
+    const r = analyseInactive(image(W, H, WHITE, insetLine(['left', 'right', 'top', 'bottom'])));
+    expect(r.error).toBeNull();
+  });
+
+  test('a line outside the box, within the reach of the ring, passes as well', () => {
+    const wide = { width: W + 8, height: H + 8, owner: { left: 4, top: 4, right: 4 + W, bottom: 4 + H } };
+    const ring = (x: number, y: number) => ((x === 3 || x === 4 + W) && y >= 3 && y <= 4 + H) || ((y === 3 || y === 4 + H) && x >= 3 && x <= 4 + W) ? GREY_LINE : null;
+    const r = analyseInactiveLine({ ...wide, unfocused: image(W + 8, H + 8, WHITE), focused: image(W + 8, H + 8, WHITE, ring) });
+    expect(r.error).toBeNull();
+  });
+
+  const SIDES = ['left', 'right', 'top', 'bottom'] as const;
+  for (const missing of SIDES) {
+    test(`the ${missing} side open fails, naming it`, () => {
+      const r = analyseInactive(image(W, H, WHITE, insetLine(SIDES.filter((s) => s !== missing))));
+      expect(r.error).toMatch(new RegExp(`leaves a side open \\(.*${missing}: `));
+    });
+  }
+
+  test('a line on one side only fails, even with more pixels than width + height', () => {
+    // A 40x20 box needs 60 changed pixels: a 12px-thick band on the left alone changes 240 and still leaves three sides open.
+    const r = analyseInactive(image(W, H, WHITE, (x) => (x < 12 ? GREY_LINE : null)));
+    expect(r.changed).toBeGreaterThan(W + H);
+    expect(r.error).toMatch(/leaves a side open .*right: .*top: .*bottom: /);
+  });
+
+  test('too few pixels: a speck fails with the count', () => {
+    const r = analyseInactive(image(W, H, WHITE, (x, y) => (x < 3 && y < 3 ? GREY_LINE : null)));
+    expect(r.error).toMatch(/9 pixels change on focus, fewer than half the perimeter of the box \(60\)/);
+  });
+
+  test('nothing changes fails', () => {
+    expect(analyseInactive(image(W, H, WHITE)).error).toMatch(/0 pixels change on focus/);
+  });
+
+  test('exactly the least number of pixels is enough for the count; one less is not', () => {
+    const exact = (limit: number) => { let n = 0; return (x: number, y: number) => ((x < 2 || x >= W - 2 || y < 2 || y >= H - 2) && n++ < limit ? GREY_LINE : null); };
+    expect(analyseInactive(image(W, H, WHITE, exact(60))).error).not.toMatch(/fewer than half the perimeter/);
+    expect(analyseInactive(image(W, H, WHITE, exact(59))).error).toMatch(/59 pixels change on focus/);
+  });
+
+  test('the corners are left out: a line that does not reach the corners (rounded) passes', () => {
+    // The first and last 6px of each side are empty (a radius of 6 and its anti-aliasing), the straight part is full.
+    const rounded = (x: number, y: number) => {
+      if (x < 6 && (y < 6 || y >= H - 6)) return null;
+      if (x >= W - 6 && (y < 6 || y >= H - 6)) return null;
+      return insetLine(['left', 'right', 'top', 'bottom'])(x, y);
+    };
+    expect(analyseInactive(image(W, H, WHITE, rounded)).error).toBeNull();
+  });
+
+  test('a gap of one pixel in the straight part of a side fails', () => {
+    const gap = (x: number, y: number) => (x < 2 && y === 9 ? null : insetLine(['left', 'right', 'top', 'bottom'])(x, y));
+    expect(analyseInactive(image(W, H, WHITE, gap)).error).toMatch(/left: 1 px of the side with no changed pixel/);
+  });
+
+  test('the reach: a 1px frame 5px inside the edge still counts as that side; 6px inside does not', () => {
+    const frameAt = (inset: number) => (x: number, y: number) =>
+      x >= inset && x < W - inset && y >= inset && y < H - inset && (x === inset || x === W - inset - 1 || y === inset || y === H - inset - 1) ? GREY_LINE : null;
+    expect(analyseInactive(image(W, H, WHITE, frameAt(5))).error).toBeNull();
+    expect(analyseInactive(image(W, H, WHITE, frameAt(6))).error).toMatch(/leaves a side open \(left: .*right: .*top: .*bottom: /);
+  });
+
+  test('a capture of the wrong size throws', () => {
+    expect(() => analyseInactive(new Uint8Array(8))).toThrow(/expected 3200 bytes per capture/);
+  });
+});
+
+test.describe('expectFocusContrastChange: the exempt names', () => {
+  test('the list holds exactly the one line that is exempt by name', () => {
+    expect(INACTIVE_FOCUS_LINES).toEqual(['Button, aria-disabled with a reason']);
+  });
+
+  test('a name outside the list is refused before anything is read', async ({ page }) => {
+    await expect(expectFocusContrastChange(page.locator('#nothing'), { inactive: 'Link, anything' as never })).rejects.toThrow(
+      /"Link, anything" is not an exempt line of INACTIVE_FOCUS_LINES/,
+    );
   });
 });
 

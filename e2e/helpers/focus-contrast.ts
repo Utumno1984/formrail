@@ -253,11 +253,77 @@ export function radiusPx(value: string, width: number, height: number): number {
   return Math.min(Math.max(px, 0), width / 2, height / 2);
 }
 
+/**
+ * The focus lines of a control that is disabled but stays focusable (#876): by the scoped rule of design principle 6 the
+ * line is the colour of its content, `--color-rop-disabled-content`, below 3:1 by design (WCAG 1.4.11 exempts an inactive
+ * control). Listed by name, so the 3:1 check is never lowered for any other line; the name is passed as `inactive`.
+ */
+export const INACTIVE_FOCUS_LINES = ['Button, aria-disabled with a reason'] as const;
+
 export interface FocusContrastOptions {
   /** The element that draws the indicator (default: the target). Never discovered: pass it explicitly. */
   owner?: Locator;
   /** How far outside the owner's box its ring reaches, in CSS px (default `FOCUS_CONTRAST_PAD`). */
   pad?: number;
+  /**
+   * An exempt line of `INACTIVE_FOCUS_LINES`, by name: no 3:1 check, the line must still change at least half the
+   * perimeter of the owner's box in pixels (a line, not a speck). Its colour is checked by the caller.
+   */
+  inactive?: (typeof INACTIVE_FOCUS_LINES)[number];
+}
+
+export interface InactiveLineInput {
+  width: number;
+  height: number;
+  unfocused: ArrayLike<number>;
+  focused: ArrayLike<number>;
+  /** The owner's border box in image pixels (may be fractional). */
+  owner: PixelBox;
+  ownerName?: string;
+}
+
+/**
+ * Pure check of an exempt line (no 3:1 threshold): enough pixels change (at least half the perimeter of the owner's
+ * box, `width + height`) AND the line runs along every side: within `MAX_RING_INSET + 1` px of each edge of the owner,
+ * on the straight part of the side (the corners, `MAX_RING_INSET + ANTI_ALIAS_REACH` px at each end, left out), every row
+ * (left, right) or column (top, bottom) has a changed pixel. A count alone passes a line on one side only.
+ */
+export function analyseInactiveLine({ width, height, unfocused, focused, owner }: InactiveLineInput): { changed: number; error: string | null } {
+  const n = width * height;
+  if (unfocused.length !== n * 4 || focused.length !== n * 4) {
+    throw new Error(`analyseInactiveLine: expected ${n * 4} bytes per capture, got ${unfocused.length} and ${focused.length}`);
+  }
+  const moved = (x: number, y: number): boolean => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return false;
+    const o = (y * width + x) * 4;
+    return focused[o] !== unfocused[o] || focused[o + 1] !== unfocused[o + 1] || focused[o + 2] !== unfocused[o + 2];
+  };
+  let changed = 0;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (moved(x, y)) changed += 1;
+  const w = owner.right - owner.left;
+  const h = owner.bottom - owner.top;
+  const least = Math.round(w + h);
+  if (changed < least) {
+    return { changed, error: `${changed} pixels change on focus, fewer than half the perimeter of the box (${least}): no visible line` };
+  }
+  const reach = MAX_RING_INSET + 1;
+  const skip = MAX_RING_INSET + ANTI_ALIAS_REACH;
+  const any = (x0: number, x1: number, y0: number, y1: number): boolean => {
+    for (let y = Math.floor(y0); y <= Math.ceil(y1); y++) for (let x = Math.floor(x0); x <= Math.ceil(x1); x++) if (moved(x, y)) return true;
+    return false;
+  };
+  const open: string[] = [];
+  const side = (name: string, from: number, to: number, covered: (k: number) => boolean) => {
+    let missing = 0;
+    for (let k = Math.ceil(from); k <= Math.floor(to); k++) if (!covered(k)) missing += 1;
+    if (missing > 0) open.push(`${name}: ${missing} px of the side with no changed pixel`);
+  };
+  side('left', owner.top + skip, owner.bottom - skip - 1, (y) => any(owner.left - reach, owner.left + reach, y, y));
+  side('right', owner.top + skip, owner.bottom - skip - 1, (y) => any(owner.right - reach - 1, owner.right + reach, y, y));
+  side('top', owner.left + skip, owner.right - skip - 1, (x) => any(x, x, owner.top - reach, owner.top + reach));
+  side('bottom', owner.left + skip, owner.right - skip - 1, (x) => any(x, x, owner.bottom - reach - 1, owner.bottom + reach));
+  if (open.length > 0) return { changed, error: `the line leaves a side open (${open.join('; ')}): it must run along every side` };
+  return { changed, error: null };
 }
 
 /**
@@ -265,7 +331,10 @@ export interface FocusContrastOptions {
  * focused), that the change is a real indicator for WCAG 1.4.11: see `analyseFocusPixels` for the rules. Motion is
  * frozen while capturing, the caret is hidden. The target is left focused.
  */
-export async function expectFocusContrastChange(target: Locator, { owner, pad = FOCUS_CONTRAST_PAD }: FocusContrastOptions = {}): Promise<void> {
+export async function expectFocusContrastChange(target: Locator, { owner, pad = FOCUS_CONTRAST_PAD, inactive }: FocusContrastOptions = {}): Promise<void> {
+  if (inactive !== undefined && !INACTIVE_FOCUS_LINES.includes(inactive)) {
+    throw new Error(`expectFocusContrastChange: "${String(inactive)}" is not an exempt line of INACTIVE_FOCUS_LINES`);
+  }
   const page = target.page();
   const ownerLocator = owner ?? target;
   const restore = await freezeMotion(page);
@@ -303,6 +372,18 @@ export async function expectFocusContrastChange(target: Locator, { owner, pad = 
     const ownerName = await ownerLocator.evaluate(describeElement);
     const w = box.right - box.left;
     const h = box.bottom - box.top;
+    if (inactive) {
+      const found = analyseInactiveLine({
+        width: focused.width,
+        height: focused.height,
+        unfocused: unfocused.data,
+        focused: focused.data,
+        owner: { left: box.left - x, top: box.top - y, right: box.right - x, bottom: box.bottom - y },
+        ownerName,
+      });
+      if (found.error) throw new Error(`expectFocusContrastChange: ${inactive} (${ownerName}): ${found.error}`);
+      return;
+    }
     const result = analyseFocusPixels({
       width: focused.width,
       height: focused.height,

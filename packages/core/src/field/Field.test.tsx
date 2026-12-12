@@ -631,19 +631,20 @@ describe('Field message area', () => {
     expect(field().className).not.toContain('mb-');
   });
 
-  it('declares the rhythm tokens: 8px offset, 2px between messages, 20px to the next field, a 44px step (#729)', () => {
+  it('declares the rhythm tokens: 4px offset, 2px between messages, 24px to the next field, a 44px step (#729, #1040)', () => {
     const rem = (name: string) => {
       const decl = new RegExp(`--space-rop-${name}:\\s*([\\d.]+)rem;`).exec(tokensCss);
       expect(decl, name).not.toBeNull();
       return Number(decl?.[1]) * 16;
     };
-    expect(rem('field-message-offset')).toBe(8);
+    expect(rem('field-message-offset')).toBe(4);
     expect(rem('field-message-gap')).toBe(2);
-    expect(rem('field-gap')).toBe(20);
+    expect(rem('field-gap')).toBe(24);
     // Every gap inside a field is smaller than the gap to the next one.
     expect(rem('field-message-offset')).toBeLessThan(rem('field-gap'));
     // The step between two fields with no message stays 44px: offset + one caption line (16px) + field gap. The
-    // inside focus ring changes offset and gap together (4 + 16 + 24): this catches one changed without the other.
+    // offset and gap change together (4 + 16 + 24 since the focus line is drawn inside, #1040): this catches one
+    // changed without the other.
     expect(rem('field-message-offset') + 16 + rem('field-gap')).toBe(44);
   });
 

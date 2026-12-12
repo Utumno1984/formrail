@@ -684,6 +684,43 @@ describe('Calendar: inside a Field', () => {
   });
 });
 
+describe('Calendar: the frame and today when disabled (#876)', () => {
+  const frame = () => screen.getByRole('group', { name: 'Due date' });
+
+  it('invalid and enabled: the frame is in the error colour', () => {
+    render(
+      <Field label="Due date" error="Pick a date.">
+        <Calendar {...BASE} />
+      </Field>,
+    );
+    expect(frame()).toHaveAttribute('data-invalid', 'true');
+    expect(frame().className).toContain('border-rop-error');
+  });
+
+  it('invalid and disabled: the frame keeps the disabled grey, never the error colour', () => {
+    render(
+      <Field label="Due date" error="Pick a date.">
+        <Calendar {...BASE} disabled />
+      </Field>,
+    );
+    expect(frame()).toHaveAttribute('data-invalid', 'true');
+    expect(grid()).toHaveAttribute('aria-disabled', 'true');
+    expect(frame().className).toContain('border-rop-disabled-content');
+    expect(frame().className).not.toContain('border-rop-error');
+  });
+
+  it("today, not selected: primary when enabled, the disabled grey when disabled", () => {
+    const todaySpan = () => day('Tuesday, March 10, 2026').querySelector('span')!;
+    render(<Calendar {...BASE} aria-label="Due" />);
+    expect(todaySpan().className).toContain('border-rop-primary');
+    expect(todaySpan().className).not.toContain('border-rop-disabled-content');
+    cleanup();
+    render(<Calendar {...BASE} aria-label="Due" disabled />);
+    expect(todaySpan().className).toContain('border-rop-disabled-content');
+    expect(todaySpan().className).not.toContain('border-rop-primary');
+  });
+});
+
 describe('Calendar: focus while the month changes from outside', () => {
   function Demo() {
     const [month, setMonth] = useState('2026-01');

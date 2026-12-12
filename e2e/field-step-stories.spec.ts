@@ -3,11 +3,11 @@ import { gotoStory } from './helpers/story';
 
 // #729: the 44px step between stacked Fields holds in the stories that lay Fields out in grids, groups or
 // sections, not only in a plain column. Between two Fields stacked one under the other (nothing in between):
-//   bottom of the Field's box (its reserved error line or last message included) -> next label   20px
+//   bottom of the Field's box (its reserved error line or last message included) -> next label   24px
 //   bottom of the control -> next label, for a Field with no message                             44px
 // A wrapper or a container gap that adds to the Field's own distance (a double gap), or a Field that is the last
 // child of its own wrapper (no distance at all), breaks one of the two.
-const FIELD_GAP = 20;
+const FIELD_GAP = 24;
 const STEP = 44;
 
 interface Pair {
@@ -69,7 +69,7 @@ for (const [story, minPairs, withPlain] of [
   ['floorplans-object-page-layout--edit-and-save', 3, true],
 ] as const) {
   for (const width of [375, 1280]) {
-    test(`${story} at ${width}px: 20px under every Field, a 44px step with no message`, async ({ page }) => {
+    test(`${story} at ${width}px: 24px under every Field, a 44px step with no message`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await gotoStory(page, story);
       const found = await pairs(page);

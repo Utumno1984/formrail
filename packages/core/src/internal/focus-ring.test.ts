@@ -9,6 +9,8 @@ const HIGHLIGHT = 'forced-colors:focus-visible:[outline-color:Highlight]';
 const LINE = '[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)]';
 const INSIDE = '-outline-offset-(--focus-rop-width)';
 const ITEM = '[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]';
+// The same item when it is unavailable but reachable (#876): grey line and bar, neutral fill, `Highlight` in forced colours.
+const ITEM_OFF = '[&:is([aria-disabled=true],[data-disabled]):is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]';
 const CELL_LINK = 'has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]';
 const cellLine = (gate: string) =>
   `${gate}:after:${LINE} ${gate}:after:${INSIDE} forced-colors:${gate}:after:[outline-color:Highlight] ` +
@@ -19,6 +21,10 @@ const expected: Record<string, string> = {
   FOCUS_RING_INSET_ERROR: `focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-error)] focus-visible:${INSIDE} ${HIGHLIGHT}`,
   FOCUS_RING_INVALID:
     'aria-invalid:focus-visible:[outline-color:var(--color-rop-error)] forced-colors:aria-invalid:focus-visible:[outline-color:Highlight]',
+  FOCUS_RING_DISABLED:
+    'aria-disabled:focus-visible:[outline-color:var(--color-rop-disabled-content)] forced-colors:aria-disabled:focus-visible:[outline-color:Highlight]',
+  FOCUS_RING_DISABLED_DEEP:
+    'data-[disabled]:focus-visible:after:[outline-color:var(--color-rop-disabled-content)] forced-colors:data-[disabled]:focus-visible:after:[outline-color:Highlight]',
   FOCUS_RING_FILLED: `focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-primary-contrast)] focus-visible:outline-offset-[calc(-2px_-_var(--focus-rop-width))] ${HIGHLIGHT}`,
   FOCUS_RING_FILLED_XS: `focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-primary-contrast)] focus-visible:outline-offset-[calc(-1px_-_var(--focus-rop-width))] ${HIGHLIGHT}`,
   FOCUS_RING_CONTENT: `focus-visible:[outline:var(--focus-rop-width)_solid_currentColor] focus-visible:${INSIDE} ${HIGHLIGHT}`,
@@ -30,7 +36,9 @@ const expected: Record<string, string> = {
     `${ITEM}:[outline:var(--focus-rop-item-line)_solid_var(--color-rop-focus)] ${ITEM}:outline-offset-[calc(-1px_-_var(--focus-rop-item-line))] ` +
     `${ITEM}:bg-rop-focus-item ${ITEM}:rounded-rop-sm ${ITEM}:after:absolute ${ITEM}:after:start-0 ${ITEM}:after:inset-y-[3px] ` +
     `${ITEM}:after:w-(--focus-rop-item-bar) ${ITEM}:after:rounded-e-full ${ITEM}:after:bg-rop-focus ` +
-    `forced-colors:${ITEM}:[outline-width:2px] forced-colors:${ITEM}:-outline-offset-3 forced-colors:${ITEM}:[outline-color:Highlight] forced-colors:${ITEM}:after:hidden`,
+    `forced-colors:${ITEM}:[outline-width:2px] forced-colors:${ITEM}:-outline-offset-3 forced-colors:${ITEM}:[outline-color:Highlight] forced-colors:${ITEM}:after:hidden ` +
+    `${ITEM_OFF}:[outline-color:var(--color-rop-disabled-content)] ${ITEM_OFF}:bg-rop-surface-subtle ${ITEM_OFF}:after:bg-rop-disabled-content ` +
+    `forced-colors:${ITEM_OFF}:[outline-color:Highlight]`,
   FOCUS_FILL_LINK:
     'focus-visible:bg-rop-focus-link! focus-visible:text-rop-focus-link-text! focus-visible:no-underline! focus-visible:[box-shadow:inset_0_calc(var(--focus-rop-link-underline)_*_-1)_0_var(--color-rop-focus)] ' +
     `focus-visible:rounded-[2px] focus-visible:[outline:2px_solid_transparent] focus-visible:outline-offset-0 ${HIGHLIGHT} supports-[box-decoration-break:clone]:[box-decoration-break:clone]`,
@@ -63,7 +71,7 @@ const expected: Record<string, string> = {
 // choice control, on the label or its ::after (and that box under such a label), a box over its marked direct child (and
 // that child under its box), a table cell, on its ::after, over its only control (and that control in such a cell), the highlighted
 // item of a list reached from the keyboard, or its ::after.
-const GATE = String.raw`(?:has-\[:focus-visible\](?::after)?|has-\[>div>:is\(a,span\):only-child:not\(\[data-rop-focus-fill\]\):focus-visible\](?::after)?|\[:where\(&:focus-visible\)\]|\[&:is\(:has\(>:focus-visible\)>\*\)\]:focus-visible|\[&:has\(\S*:focus-visible\)\S*:focus-visible\]|has-\[input:focus-visible\]|has-\[>:first-child_input:focus-visible\](?::after)?|group-has-\[:focus-visible\]/row|focus-visible(?::after)?|has-\[>\[data-rop-focus-child\]:focus-visible\]:after|\[&:is\(:focus-visible,\[data-rop-key-active\]\):not\(\[data-rop-pointer\]_\*\)\](?::after)?)`;
+const GATE = String.raw`(?:has-\[:focus-visible\](?::after)?|has-\[>div>:is\(a,span\):only-child:not\(\[data-rop-focus-fill\]\):focus-visible\](?::after)?|\[:where\(&:focus-visible\)\]|\[&:is\(:has\(>:focus-visible\)>\*\)\]:focus-visible|\[&:has\(\S*:focus-visible\)\S*:focus-visible\]|has-\[input:focus-visible\]|has-\[>:first-child_input:focus-visible\](?::after)?|group-has-\[:focus-visible\]/row|focus-visible(?::after)?|has-\[>\[data-rop-focus-child\]:focus-visible\]:after|\[&:is\((?:\[aria-disabled=true\],\[data-disabled\]\):is\()?:focus-visible,\[data-rop-key-active\]\):not\(\[data-rop-pointer\]_\*\)\](?::after)?)`;
 
 describe('focus ring constants', () => {
   it('exports exactly the documented variants', () => {
@@ -74,8 +82,11 @@ describe('focus ring constants', () => {
     expect((ring as Record<string, string>)[name]).toBe(value);
   });
 
-  // The INVALID, SELECTED, INSET_CLEAR and CELL_CHOICE constants are joined to another, not a ring of their own, and FOCUS_FILL_LINK is a background.
-  const rings = Object.entries(ring).filter(([name]) => !/^FOCUS_RING_(?:INVALID|SELECTED|INSET_CLEAR|CELL_CHOICE)|^FOCUS_FILL/.test(name));
+  // The INVALID, DISABLED, SELECTED, INSET_CLEAR and CELL_CHOICE constants are joined to another, not a ring of their own, and
+  // FOCUS_FILL_LINK is a background.
+  const rings = Object.entries(ring).filter(
+    ([name]) => !/^FOCUS_RING_(?:INVALID|DISABLED|SELECTED|INSET_CLEAR|CELL_CHOICE)|^FOCUS_FILL/.test(name),
+  );
 
   it.each(rings)('%s is outline only, gated on the focus state, with Highlight in forced-colors', (_name, value) => {
     expect(value).toMatch(new RegExp(String.raw`(?:^|\s)${GATE}:\[outline:var\(--focus-rop-(?:width|item-line)\)_solid_(?:var\(--color-rop-[a-z-]+\)|currentColor)\](?:\s|$)`));
@@ -113,6 +124,26 @@ describe('focus ring constants', () => {
   });
 });
 
+// The disabled line (#876, design principle 6): a disabled control that stays focusable draws the line of its family in the
+// disabled grey; only the colour changes, and forced colours keep Highlight.
+describe.each([
+  ['FOCUS_RING_DISABLED', 'an aria-disabled control under :focus-visible', ring.FOCUS_RING_DISABLED, 'aria-disabled:focus-visible'],
+  ['FOCUS_RING_DISABLED_DEEP', 'the ::after of a data-disabled trigger under :focus-visible', ring.FOCUS_RING_DISABLED_DEEP, 'data-[disabled]:focus-visible:after'],
+])('%s: the disabled colour of the line', (_name, on, value, gate) => {
+  const parts = value.split(' ');
+
+  it(`only sets the colour, on ${on}, to the disabled content token`, () => {
+    expect(parts).toEqual([`${gate}:[outline-color:var(--color-rop-disabled-content)]`, `forced-colors:${gate}:[outline-color:Highlight]`]);
+    expect(tokensCss).toContain('--color-rop-disabled-content:');
+    expect(value).not.toMatch(/\[outline:|outline-offset|--color-rop-primary|--color-rop-focus/);
+  });
+
+  it('its forced-colors rule has the same selector as the disabled colour, so Highlight wins over it', () => {
+    const selector = (part: string) => part.replace(/^forced-colors:/, '').replace(/:\[outline-color:[^\]]+\]$/, '');
+    expect(selector(parts[1]!)).toBe(selector(parts[0]!));
+  });
+});
+
 describe.each([
   ['FOCUS_RING_INVALID', 'an aria-invalid control under :focus-visible', ring.FOCUS_RING_INVALID, 'aria-invalid:focus-visible'],
   ['FOCUS_RING_INVALID_WITHIN', 'a data-invalid box over a :focus-visible input', ring.FOCUS_RING_INVALID_WITHIN, 'data-[invalid]:has-[input:focus-visible]'],
@@ -142,8 +173,8 @@ describe('focus look: the custom properties', () => {
     ).toEqual({ width: '2px', radius: '6px', 'item-bar': '3px', 'item-line': '0px', 'link-underline': '2px' });
     expect(Object.fromEntries(['focus', 'focus-item', 'focus-link', 'focus-link-text'].map((name) => [name, value(`--color-rop-${name}`)]))).toEqual({
       focus: 'var(--color-rop-blue-800)',
-      'focus-item': 'var(--color-rop-blue-100)',
-      'focus-link': 'var(--color-rop-blue-100)',
+      'focus-item': 'color-mix(in srgb, var(--color-rop-blue-600) 16%, var(--color-rop-surface))',
+      'focus-link': 'color-mix(in srgb, var(--color-rop-blue-600) 16%, var(--color-rop-surface))',
       'focus-link-text': 'var(--color-rop-focus)',
     });
   });

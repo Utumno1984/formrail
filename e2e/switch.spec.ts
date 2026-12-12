@@ -502,7 +502,8 @@ test.describe('margin classes (#1082)', () => {
           expect(now.parts, row).toEqual(plainParts);
           const [start, top, width, height] = now.parts.track as [number, number, number, number];
           expect([start, width, height], `${row}: track`).toEqual([0, 40, 24]);
-          expect(now.parts.thumb, `${row}: thumb, 4px inside the track`).toEqual([row.startsWith('on') ? 20 : 4, top + 4, 16, 16]);
+          // `top + 4` rounded as the measures are (to 0.01px), so that a sum such as 4.19 + 4 is not 8.190000000000001.
+          expect(now.parts.thumb, `${row}: thumb, 4px inside the track`).toEqual([row.startsWith('on') ? 20 : 4, Math.round((top + 4) * 100) / 100, 16, 16]);
           expect(now.parts.text === null, row).toBe(row.endsWith('bare'));
         }
       });

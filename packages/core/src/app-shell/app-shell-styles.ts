@@ -1,4 +1,4 @@
-import { FOCUS_FILL_LINK, FOCUS_RING_INSET, FOCUS_RING_INSET_CHILD, FOCUS_RING_INSET_OVER_CHILD } from '../internal/focus-ring';
+import { FOCUS_FILL_LINK, FOCUS_RING_DISABLED, FOCUS_RING_INSET, FOCUS_RING_INSET_CHILD, FOCUS_RING_INSET_OVER_CHILD } from '../internal/focus-ring';
 // Class names of the app shell, kept apart from its logic. Full literals on purpose (the CSS build scans the
 // sources, comments included, so no bare utility name appears in a comment here).
 
@@ -77,7 +77,9 @@ export const navLinkActiveClass =
   'bg-rop-primary-subtle font-semibold text-rop-primary rop-hover:bg-rop-primary-subtle-hover active:bg-rop-primary-subtle-hover ' +
   "before:absolute before:inset-y-1.5 before:start-0 before:w-1 before:rounded-e-full before:bg-rop-primary before:content-[''] " +
   'forced-colors:before:bg-[Highlight]';
-export const navLinkDisabledClass = 'cursor-not-allowed text-rop-text-muted';
+// Disabled (#876): the label and the icon in the disabled grey, and a grey focus line.
+export const navLinkDisabledClass = /* @__PURE__ */ (() =>
+  'cursor-not-allowed text-rop-disabled-content forced-colors:text-[GrayText] ' + FOCUS_RING_DISABLED)();
 export const navLinkIconClass = 'flex size-5 shrink-0 items-center justify-center';
 
 // The content: second row, second column. The only scroller of a simple page; a floorplan that takes the height
