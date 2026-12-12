@@ -6,6 +6,7 @@ import {
   expectForcedColours,
   expectFullOpacity,
   openRow,
+  optOutOfForcedColours,
   systemColour,
 } from './helpers/disabled-contract';
 import { expectPlayToPass } from './helpers/story';
@@ -46,6 +47,19 @@ for (const row of DISABLED_ROWS) {
         const target = await openRow(page, row);
         await expectDisabledFocusLine(page, row, target, true);
       });
+
+      // With `forced-color-adjust: auto` Chromium replaces an author outline colour that is not a system colour, so the
+      // test above passes whatever the forced-colors rule of the line says. A page region opted out of the system
+      // colours (`forced-color-adjust: none`, inherited) keeps the author colours: there the line is `Highlight` only
+      // because the component says so, never the disabled grey of the light theme.
+      if (!row.bar) {
+        test('(d) forced colours, in a region with forced-color-adjust: none: the focus line is still Highlight', async ({ page }) => {
+          await page.emulateMedia({ forcedColors: 'active' });
+          const target = await openRow(page, row);
+          await optOutOfForcedColours(page);
+          await expectDisabledFocusLine(page, row, target, true);
+        });
+      }
     }
   });
 }

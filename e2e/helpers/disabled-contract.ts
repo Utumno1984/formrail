@@ -370,6 +370,18 @@ export async function expectForcedColours(page: Page, row: DisabledRow, target: 
   expect(none || fill === canvas || fill === face, `${row.name}: fill ${fill} is Canvas, ButtonFace or none`).toBe(true);
 }
 
+/**
+ * Opts the whole page out of the system colours, as a consumer region with `forced-color-adjust: none` does (the property
+ * is inherited, so portals under the body are opted out too): the author colours are then used as written, which is
+ * what shows whether a component's own forced-colors rule is there.
+ */
+export async function optOutOfForcedColours(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    document.body.style.forcedColorAdjust = 'none';
+  });
+  expect(await page.evaluate(() => getComputedStyle(document.body).forcedColorAdjust), 'the page is opted out').toBe('none');
+}
+
 const isFocused = (target: Locator) => target.evaluate((el) => el === document.activeElement);
 
 /**
