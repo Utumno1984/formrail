@@ -56,8 +56,10 @@ const BASE = /* @__PURE__ */ (() =>
 const DISABLED_FILLED = 'disabled:bg-rop-disabled-surface disabled:text-rop-disabled-content';
 const DISABLED_CONTENT = 'disabled:text-rop-disabled-content forced-colors:disabled:text-[GrayText]';
 const UNAVAILABLE_FILLED = 'aria-disabled:bg-rop-disabled-surface aria-disabled:text-rop-disabled-content';
+// The border too: forced colours repaint the border in a system colour of their own, not in `currentColor`, so a
+// secondary would keep a ButtonText border around its GrayText label (one ink, design principle 8).
 const UNAVAILABLE_CONTENT =
-  'aria-disabled:text-rop-disabled-content forced-colors:aria-disabled:text-[GrayText]';
+  'aria-disabled:text-rop-disabled-content forced-colors:aria-disabled:text-[GrayText] forced-colors:aria-disabled:border-[GrayText]';
 
 // The ghost variant and the `icon-xs` size are also read on their own, by `ghostIconXsButtonClass`.
 const GHOST = 'bg-transparent text-rop-primary not-disabled:not-aria-disabled:rop-hover:bg-rop-surface-subtle';

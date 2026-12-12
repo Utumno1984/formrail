@@ -301,6 +301,40 @@ describe('Button', () => {
       expect(button).not.toHaveClass('px-1');
     });
 
+    // One ink (#932): the border of a secondary is `currentColor`, so a consumer text colour recolours the border too,
+    // and a consumer border colour replaces `border-current` (its class wins over the variant's).
+    it('secondary: a consumer text colour replaces the ink and keeps the border on currentColor', () => {
+      render(
+        <Button variant="secondary" className="text-rop-error">
+          x
+        </Button>,
+      );
+      const button = screen.getByRole('button');
+      expect(button).toHaveClass('text-rop-error', 'border-current');
+      expect(button).not.toHaveClass('text-rop-control-ink');
+      expect(button).not.toHaveClass('border-transparent');
+    });
+
+    it('secondary: a consumer border colour wins over currentColor, and the ink stays', () => {
+      render(
+        <Button variant="secondary" className="border-rop-error">
+          x
+        </Button>,
+      );
+      const button = screen.getByRole('button');
+      expect(button).toHaveClass('border-rop-error', 'text-rop-control-ink');
+      expect(button).not.toHaveClass('border-current');
+      expect(button).not.toHaveClass('border-transparent');
+    });
+
+    it('secondary, untouched: one ink and a currentColor border, with a 400 label', () => {
+      render(<Button variant="secondary">x</Button>);
+      const button = screen.getByRole('button');
+      expect(button).toHaveClass('border-current', 'text-rop-control-ink', 'font-[400]');
+      expect(button).not.toHaveClass('border-transparent');
+      expect(button).not.toHaveClass('font-[500]');
+    });
+
     it('text sizes carry no min-height: a smaller consumer h-* is a plain override', () => {
       render(
         <Button size="md" className="h-8">
