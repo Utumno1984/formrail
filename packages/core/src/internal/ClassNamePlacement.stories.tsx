@@ -75,7 +75,7 @@ const VARIANTS: { id: string; label: string; props: CaseProps }[] = [
   { id: 'app-class', label: 'className="app-margin" (a class of the app)', props: { className: 'app-margin' } },
 ];
 
-const LONG = 'Send me a weekly digest with every invoice that changed status, grouped by supplier';
+const LONG = 'Send me a weekly digest with every item that changed status, grouped by team';
 
 // part B: the text controls whose `className` goes on an inner element of a wrapper (the popover anchor, the steppers' row).
 const OPTIONS = [

@@ -381,7 +381,7 @@ export const LongHorizontal: Story = {
   ),
 };
 
-const LONG_LABEL = 'Send me a weekly digest with every invoice that changed status, grouped by supplier';
+const LONG_LABEL = 'Send me a weekly digest with every item that changed status, grouped by team';
 
 /**
  * Margin utilities of `className` (here `mx-4 my-2`) go around the whole item, selected or not, with and without an

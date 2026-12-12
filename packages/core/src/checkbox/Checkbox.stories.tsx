@@ -421,7 +421,7 @@ export const SelectAll: Story = {
   },
 };
 
-const LONG_LABEL = 'Send me a weekly digest with every invoice that changed status, grouped by supplier';
+const LONG_LABEL = 'Send me a weekly digest with every item that changed status, grouped by team';
 
 /** A Checkbox with local state seeded from `initial` (indeterminate included), its other props passed through. */
 function MarginBox({ initial, onCheckedChange, ...props }: Omit<CheckboxProps, 'checked' | 'defaultChecked'> & { initial: CheckedState }) {
