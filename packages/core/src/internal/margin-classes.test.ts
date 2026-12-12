@@ -13,6 +13,7 @@ const MARGINS = [
   '[.a_&]:m-2', '[.a>&]:m-2', '[.a+&]:m-2', '[.a~&]:m-2', '[&]:m-2', // a combinator before the `&` names an ancestor or a sibling of the element
   '[margin:4px]', '[margin-top:4px]', '[margin-inline-start:var(--x)]', 'md:[margin:4px]', '![margin:4px]', '[margin:4px]!',
   'checked:m-2', // reads the state of the input: no effect on the root, but it must not reach the track either
+  'placeholder-shown:m-2', 'group-hover/after:m-2', 'peer-[.a_&_p]:m-2', // a state, a group named after a pseudo-element, a peer
 ];
 
 const OTHERS = [
@@ -42,15 +43,18 @@ const PLACEMENTS = [
   'basis-64', 'basis-1/2', 'basis-full', 'basis-[10rem]', // flex-basis
   'grow', 'grow-0', 'grow-[2]', 'shrink', 'shrink-0', 'grow!', '!shrink', // grow and shrink
   'self-end', 'self-auto', 'self-stretch', 'justify-self-end', 'justify-self-center', // self alignment
+  'place-self-end', 'place-self-center', // self alignment on both axes
   'col-span-2', 'col-span-full', 'row-span-2', 'row-span-full', // grid spans
+  'col-start-2', 'col-start-auto', 'col-end-3', 'col-end-[span_2]', 'row-start-1', 'row-end-auto', '-col-start-1', // grid lines
   'order-2', 'order-first', 'order-last', 'order-none', '-order-1', '!-order-1', // order
   'md:flex-1', 'hover:self-end', 'rtl:md:order-2', 'flex-1!', '[&:hover]:col-span-2', // variants, important
 ];
 
 const NOT_PLACEMENTS = [
   'flex', 'flex-row', 'flex-col', 'flex-wrap', 'flex-nowrap', 'flex-row-reverse', 'flex-col-reverse', 'flex-wrap-reverse',
-  'flex-row!', 'inline-flex', 'grid', 'growx', 'shrinkx', 'col-start-2', 'row-end-1', 'place-self-end', 'justify-items-end',
-  'justify-between', 'items-center', 'self', 'order', 'grid-cols-2', 'grid-flow-col', 'gap-2', 'w-4',
+  'flex-row!', 'inline-flex', 'grid', 'growx', 'shrinkx', 'place-items-end', 'place-content-center', 'justify-items-end',
+  'justify-between', 'items-center', 'self', 'order', 'grid-cols-2', 'grid-rows-2', 'grid-flow-col', 'gap-2', 'w-4',
+  '-col-span-2', 'col-auto', 'row-auto', 'col-[2]', 'columns-2', 'col-start', 'place-self', '[order:2]', '[width:4px]', '[flex:1]',
   'after:flex-1', '[&>span]:order-2', '*:grow',
 ];
 

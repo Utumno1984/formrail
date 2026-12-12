@@ -6,9 +6,10 @@ const FAMILIES = {
   // The width of the control: `w-*`, `min-w-*`, `max-w-*`.
   width: /^!?(?:min-|max-)?w-/,
   // Its place in the parent: flex item (not `flex-row`, `flex-col`, `flex-wrap`, `flex-nowrap`: those lay out the
-  // element's own children), grid item, alignment and order.
+  // element's own children), grid item (span, start and end line), self alignment and order. An arbitrary property
+  // (`[width:4px]`, `[order:2]`) is not read: it stays on the inner element.
   placement:
-    /^!?(?:flex-(?!(?:row|col|wrap|nowrap)(?:-|!?$))|basis-|(?:grow|shrink)(?:-|!?$)|self-|justify-self-|(?:col|row)-span-|-?order-)/,
+    /^!?(?:flex-(?!(?:row|col|wrap|nowrap)(?:-|!?$))|basis-|(?:grow|shrink)(?:-|!?$)|(?:place-|justify-)?self-|(?:col|row)-span-|-?(?:col|row)-(?:start|end)-|-?order-)/,
 } as const;
 
 /** A family of utilities that goes on a control's root: its margin, its width, its place in the parent. */

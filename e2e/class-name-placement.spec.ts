@@ -3,8 +3,8 @@ import { expectFocusRingInside, expectNoHorizontalOverflow } from './helpers/geo
 import { gotoStory } from './helpers/story';
 
 // #1099: where a consumer's `className` and `style` go on the components whose `className` reaches an inner element.
-// The fixture `Internal/ClassNamePlacement` renders every row once per variant (no class, `m-2`, `ms-4 mt-2`,
-// `style={{ margin: 8 }}`, a class of the app), between "Before" and "After", with the consumer's CSS. Each case is
+// The fixture `Internal/ClassNamePlacement` renders every row once per variant (no class, `m-2`, `ms-4 mt-2`, `md:m-2`,
+// `hover:m-2`, `-mt-1`, `[margin:4px]`, `m-2!`, `style={{ margin: 8 }}`, a class of the app), between "Before" and "After", with the consumer's CSS. Each case is
 // compared with the case with no class of the same row: the margin is the room between the host and its neighbours,
 // and every part of the control keeps its size and its offset from the host.
 //
@@ -12,14 +12,29 @@ import { gotoStory } from './helpers/story';
 
 const STORY = 'internal-classnameplacement--matrix';
 
-/** The room a variant leaves around the host, in logical sides: the variants of the fixture. */
-const VARIANTS = [
-  { id: 'm-2', utility: true, gaps: { start: 8, end: 8, top: 8, bottom: 8 } },
+const NONE = { start: 0, end: 0, top: 0, bottom: 0 };
+const M2 = { start: 8, end: 8, top: 8, bottom: 8 };
+
+/**
+ * The room a variant leaves around the host, in logical sides: the variants of the fixture. `hover`: the room at rest,
+ * then with the pointer on the host.
+ */
+const VARIANTS: { id: string; utility: boolean; gaps: typeof NONE; hover?: typeof NONE }[] = [
+  { id: 'm-2', utility: true, gaps: M2 },
   { id: 'ms-4-mt-2', utility: true, gaps: { start: 16, end: 0, top: 8, bottom: 0 } },
+  // Variants (the viewport is wider than `md`), a negative margin, an arbitrary property, the important form.
+  { id: 'md-m-2', utility: true, gaps: M2 },
+  { id: 'hover-m-2', utility: true, gaps: NONE, hover: M2 },
+  { id: '-mt-1', utility: true, gaps: { start: 0, end: 0, top: -4, bottom: 0 } },
+  { id: 'arbitrary', utility: true, gaps: { start: 4, end: 4, top: 4, bottom: 4 } },
+  { id: 'important', utility: true, gaps: M2 },
   // A margin set in another way has no effect.
-  { id: 'style', utility: false, gaps: { start: 0, end: 0, top: 0, bottom: 0 } },
-  { id: 'app-class', utility: false, gaps: { start: 0, end: 0, top: 0, bottom: 0 } },
-] as const;
+  { id: 'style', utility: false, gaps: NONE },
+  { id: 'app-class', utility: false, gaps: NONE },
+];
+
+/** The fixture's case: a 1px border and a 4px padding around Before, the control and After. */
+const CASE_INSET = 1 + 4;
 
 interface RowSpec {
   /** The fixture's row. */
@@ -55,7 +70,7 @@ type Rect = [start: number, top: number, width: number, height: number];
 /** Of one case: the room between the host and its neighbours, and its parts as [start, top, width, height] in the host. */
 const measure = (page: Page, id: string, spec: RowSpec) =>
   page.locator(`[data-case="${id}"]`).evaluate(
-    (el, { host: hostSelector, parts }) => {
+    (el, { host: hostSelector, parts, inset }) => {
       const rtl = getComputedStyle(el).direction === 'rtl';
       const rect = (node: Element) => {
         const { left, right, top, bottom, width, height } = node.getBoundingClientRect();
@@ -66,7 +81,7 @@ const measure = (page: Page, id: string, spec: RowSpec) =>
       const own = rect(host);
       const before = rect(el.querySelector('[data-before]')!);
       const after = rect(el.querySelector('[data-after]')!);
-      // The case's content box: its border is 1px.
+      // The case's content box, inside its border and padding.
       const box = rect(el);
       const measured: Record<string, [number, number, number, number] | null> = {};
       for (const [name, selector] of Object.entries(parts)) {
@@ -79,11 +94,11 @@ const measure = (page: Page, id: string, spec: RowSpec) =>
         measured[name] = [r.start - own.start, r.top - own.top, r.width, r.height];
       }
       return {
-        gaps: { start: own.start - before.end, end: after.start - own.end, top: own.top - (box.top + 1), bottom: box.bottom - 1 - own.bottom },
+        gaps: { start: own.start - before.end, end: after.start - own.end, top: own.top - (box.top + inset), bottom: box.bottom - inset - own.bottom },
         parts: measured,
       };
     },
-    { host: spec.host, parts: spec.parts },
+    { host: spec.host, parts: spec.parts, inset: CASE_INSET },
   );
 
 /** Within 0.5px, side by side, so a failure shows the whole case. */
@@ -113,9 +128,17 @@ for (const dir of ['ltr', 'rtl'] as const) {
         const plain = await measure(page, `${spec.row}/none`, spec);
         expectClose(plain.gaps, { start: 0, end: 0, top: 0, bottom: 0 }, `${spec.row}, without a class`);
         for (const variant of VARIANTS.filter((v) => v.utility)) {
-          const now = await measure(page, `${spec.row}/${variant.id}`, spec);
-          expectClose(now.gaps, variant.gaps, `${spec.row}/${variant.id}`);
-          expectSameParts(now.parts, plain.parts, `${spec.row}/${variant.id}`);
+          const id = `${spec.row}/${variant.id}`;
+          const now = await measure(page, id, spec);
+          expectClose(now.gaps, variant.gaps, id);
+          expectSameParts(now.parts, plain.parts, id);
+          if (!variant.hover) continue;
+          // The pointer on the middle of the host, which the margin moves by less than half its size: it stays on it.
+          await page.locator(`[data-case="${id}"] ${spec.host}`).hover();
+          const hovered = await measure(page, id, spec);
+          expectClose(hovered.gaps, variant.hover, `${id}, hovered`);
+          expectSameParts(hovered.parts, plain.parts, `${id}, hovered`);
+          await page.mouse.move(0, 0);
         }
       }
     });

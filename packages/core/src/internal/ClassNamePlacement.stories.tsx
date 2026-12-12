@@ -26,6 +26,11 @@ const CONSUMER_CSS = `
   .m-2 { margin: 8px }
   .ms-4 { margin-inline-start: 16px }
   .mt-2 { margin-top: 8px }
+  .-mt-1 { margin-top: -4px }
+  .\\[margin\\:4px\\] { margin: 4px }
+  .m-2\\! { margin: 8px !important }
+  @media (width >= 48rem) { .md\\:m-2 { margin: 8px } }
+  @media (hover: hover) { .hover\\:m-2:hover { margin: 8px } }
 }
 .app-margin { margin: 8px }
 `;
@@ -41,6 +46,11 @@ export const VARIANTS: { id: string; label: string; props: CaseProps }[] = [
   { id: 'none', label: 'No class', props: {} },
   { id: 'm-2', label: 'className="m-2"', props: { className: 'm-2' } },
   { id: 'ms-4-mt-2', label: 'className="ms-4 mt-2"', props: { className: 'ms-4 mt-2' } },
+  { id: 'md-m-2', label: 'className="md:m-2"', props: { className: 'md:m-2' } },
+  { id: 'hover-m-2', label: 'className="hover:m-2"', props: { className: 'hover:m-2' } },
+  { id: '-mt-1', label: 'className="-mt-1"', props: { className: '-mt-1' } },
+  { id: 'arbitrary', label: 'className="[margin:4px]"', props: { className: '[margin:4px]' } },
+  { id: 'important', label: 'className="m-2!"', props: { className: 'm-2!' } },
   { id: 'style', label: 'style={{ margin: 8 }}', props: { style: { margin: 8 } } },
   { id: 'app-class', label: 'className="app-margin" (a class of the app)', props: { className: 'app-margin' } },
 ];
@@ -116,7 +126,8 @@ const ROWS: { id: string; label: string; width?: number; render: (props: CasePro
   },
 ];
 
-const caseStyle: CSSProperties = { display: 'flex', alignItems: 'start', border: '1px dashed #c4cdd6' };
+// The padding keeps the dashed border away from the control's focus line, which may reach 2px outside the host.
+const caseStyle: CSSProperties = { display: 'flex', alignItems: 'start', border: '1px dashed #c4cdd6', padding: 4 };
 
 /**
  * Each component, once per consumer class or style, between "Before" and "After" (`data-case="<row>/<variant>"`). The

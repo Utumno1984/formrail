@@ -1,12 +1,14 @@
 import { screen } from '@testing-library/react';
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   checkCompleteness,
   checkPlacement,
   isTodo,
   type PlacementEntry,
+  type PlacementRow,
   type Probe,
 } from '../../test/class-name-placement';
+import { splitHostClasses } from './margin-classes';
 import * as core from '../index';
 import {
   Accordion,
@@ -645,4 +647,40 @@ describe('className and style placement (#1099)', () => {
     if (isTodo(entry)) it.todo(`${name} (${entry.todo})`);
     else it(name, () => checkPlacement(name, entry));
   }
+});
+
+// The checks themselves: a broken row or table fails, so a green contract means something.
+describe('the contract checks fail on a broken row or table', () => {
+  /** A control drawn as a label (the root) around an input (the target), with `className` split as `margin` asks. */
+  const Inner = ({ className, style, margin = true }: Probe & { margin?: boolean }) => {
+    const { host, rest } = margin ? splitHostClasses(className, ['margin']) : { host: '', rest: className };
+    return (
+      <label className={host || undefined}>
+        <input aria-label="Probe" className={rest} style={style} />
+      </label>
+    );
+  };
+  const input = () => screen.getByRole('textbox');
+  const root = () => labelOf(screen.getByRole('textbox'));
+  const ok: PlacementRow = { render: (probe) => <Inner {...probe} />, target: input, host: root, split: ['margin'] };
+
+  it('a right row passes', () => expect(() => checkPlacement('right', ok)).not.toThrow());
+
+  it.each<[string, PlacementRow]>([
+    ['className on another element', { ...ok, render: ({ className, style }) => <label className={className}><input aria-label="Probe" style={style} /></label> }],
+    ['style on another element', { ...ok, render: ({ className, style }) => <label style={style}><input aria-label="Probe" className={className} /></label> }],
+    ['a split family left on the target', { ...ok, render: (probe) => <Inner {...probe} margin={false} /> }],
+    ['a family split by a host row', { render: (probe) => <Inner {...probe} />, target: input }],
+    ['a split row whose host is its target', { ...ok, host: input }],
+  ])('%s fails', (_, row) => expect(() => checkPlacement('broken', row)).toThrow());
+
+  const exports = { One: 1, Two: 2 };
+  it('a complete table passes', () => expect(() => checkCompleteness(exports, { One: ok }, { Two: 'a reason' })).not.toThrow());
+  it.each<[string, Record<string, PlacementEntry>, Record<string, string>]>([
+    ['an export with no row and no exclusion', { One: ok }, {}],
+    ['a row of no export', { One: ok, Three: ok }, { Two: 'a reason' }],
+    ['an exclusion of no export', { One: ok }, { Two: 'a reason', Three: 'a reason' }],
+    ['both a row and an exclusion', { One: ok, Two: ok }, { Two: 'a reason' }],
+    ['an exclusion with no reason', { One: ok }, { Two: ' ' }],
+  ])('%s fails', (_, rows, exclusions) => expect(() => checkCompleteness(exports, rows, exclusions)).toThrow());
 });
