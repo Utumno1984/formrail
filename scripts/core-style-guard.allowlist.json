@@ -9,29 +9,64 @@
   {
     "file": "packages/core/src/styles/tokens.css",
     "rule": "palette-scale",
-    "value": "--color-rop-blue-100",
-    "context": "--color-rop-focus-item: var(--color-rop-blue-100)",
+    "value": "--color-rop-blue-600",
+    "context": "--color-rop-focus-item: color-mix(in srgb, var(--color-rop-blue-600) 16%, var(--color-rop-surface))",
     "reason": "The default of a focus token, declared where the scale is: like the focus colour, it must not follow the primary."
   },
   {
     "file": "packages/core/src/styles/tokens.css",
     "rule": "palette-scale",
-    "value": "--color-rop-blue-100",
-    "context": "--color-rop-focus-link: var(--color-rop-blue-100)",
+    "value": "--color-rop-blue-600",
+    "context": "--color-rop-focus-link: color-mix(in srgb, var(--color-rop-blue-600) 16%, var(--color-rop-surface))",
     "reason": "The default of a focus token, declared where the scale is: like the focus colour, it must not follow the primary."
   },
   {
     "file": "packages/core/src/theme/theme-manifest.generated.ts",
     "rule": "palette-scale",
-    "value": "--color-rop-blue-100",
-    "context": "\"key\":\"color.focus-item\",\"default\":\"var(--color-rop-blue-100)\"",
+    "value": "--color-rop-blue-600",
+    "context": "\"key\":\"color.focus-item\",\"default\":\"color-mix(in srgb, var(--color-rop-blue-600) 16%, var(--color-rop-surface))\"",
     "reason": "Generated from tokens.css, where the same default has its own entry."
   },
   {
     "file": "packages/core/src/theme/theme-manifest.generated.ts",
     "rule": "palette-scale",
-    "value": "--color-rop-blue-100",
-    "context": "\"key\":\"color.focus-link\",\"default\":\"var(--color-rop-blue-100)\"",
+    "value": "--color-rop-blue-600",
+    "context": "\"key\":\"color.focus-link\",\"default\":\"color-mix(in srgb, var(--color-rop-blue-600) 16%, var(--color-rop-surface))\"",
+    "reason": "Generated from tokens.css, where the same default has its own entry."
+  },
+  {
+    "file": "packages/core/src/styles/tokens.css",
+    "rule": "color-literal",
+    "value": "#a7b4c2",
+    "context": "--color-rop-disabled-content: #a7b4c2",
+    "reason": "The default of a disabled token (#876), declared in tokens.css: a neutral grey of its own, never derived from the primary or from another colour."
+  },
+  {
+    "file": "packages/core/src/styles/tokens.css",
+    "rule": "color-literal",
+    "value": "#e9edf1",
+    "context": "--color-rop-disabled-surface: #e9edf1",
+    "reason": "The default of a disabled token (#876), declared in tokens.css: a neutral grey of its own, never derived from the primary or from another colour."
+  },
+  {
+    "file": "packages/core/src/internal/contrast.ts",
+    "rule": "color-literal",
+    "value": "#ffffff",
+    "context": "return parseColour(surface === '' ? '#ffffff' : surface);",
+    "reason": "Development-only contrast check (#1039): when --color-rop-surface cannot be read, it falls back to the same white that tokens.css gives the surface."
+  },
+  {
+    "file": "packages/core/src/theme/theme-manifest.generated.ts",
+    "rule": "color-literal",
+    "value": "#a7b4c2",
+    "context": "\"key\":\"color.disabled-content\",\"default\":\"#a7b4c2\"",
+    "reason": "Generated from tokens.css, where the same default has its own entry."
+  },
+  {
+    "file": "packages/core/src/theme/theme-manifest.generated.ts",
+    "rule": "color-literal",
+    "value": "#e9edf1",
+    "context": "\"key\":\"color.disabled-surface\",\"default\":\"#e9edf1\"",
     "reason": "Generated from tokens.css, where the same default has its own entry."
   }
 ]
