@@ -38,6 +38,8 @@ import {
   CardTitle,
   Checkbox,
   Collapsible,
+  Combobox,
+  DatePicker,
   CollapsibleTrigger,
   DescriptionList,
   DescriptionListItem,
@@ -68,6 +70,8 @@ import {
   MenuSeparator,
   MenuTrigger,
   MessageStrip,
+  MultiSelect,
+  NumberInput,
   ObjectPage,
   ObjectPageFooter,
   ObjectPageHeader,
@@ -162,11 +166,33 @@ const ROWS_BY_EXPORT: Record<string, PlacementEntry> = {
     split: ['margin'],
   },
 
-  // Part B: inner-target text controls with a wrapper.
-  NumberInput: { todo: 'part B' },
-  DatePicker: { todo: 'part B' },
-  Combobox: { todo: 'part B' },
-  MultiSelect: { todo: 'part B' },
+  // part B: inner-target text controls with a wrapper. The margin, width and placement classes go on the root (the
+  // popover anchor, the steppers' row); NumberInput keeps the width on the input, whose end edge holds the steppers.
+  NumberInput: {
+    render: (probe) => <NumberInput aria-label="Quantity" {...probe} />,
+    target: () => screen.getByRole('spinbutton'),
+    host: () => screen.getByRole('spinbutton').parentElement!,
+    split: ['margin', 'placement'],
+  },
+  DatePicker: {
+    render: (probe) => <DatePicker aria-label="Due date" {...probe} />,
+    target: () => screen.getByRole('textbox'),
+    host: () => screen.getByRole('textbox').parentElement!,
+    split: ['margin', 'width', 'placement'],
+  },
+  Combobox: {
+    render: (probe) => <Combobox aria-label="Country" options={OPTIONS} {...probe} />,
+    target: () => screen.getByRole('combobox'),
+    host: () => screen.getByRole('combobox').parentElement!,
+    split: ['margin', 'width', 'placement'],
+  },
+  MultiSelect: {
+    render: (probe) => <MultiSelect aria-label="Countries" options={OPTIONS} {...probe} />,
+    // The field box: the bordered element around the chips and the text input.
+    target: () => screen.getByRole('combobox').parentElement!,
+    host: () => screen.getByRole('combobox').parentElement!.parentElement!,
+    split: ['margin', 'width', 'placement'],
+  },
 
   // Part C: ProgressBar, the `style` alignment, TabsList, the JSDoc of MenuContent and the rows measured in the browser.
   ProgressBar: { todo: 'part C' },

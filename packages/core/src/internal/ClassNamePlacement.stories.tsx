@@ -5,7 +5,11 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { CSSProperties, ReactNode } from 'react';
 import { Checkbox } from '../checkbox/Checkbox';
+import { Combobox } from '../combobox/Combobox';
+import { DatePicker } from '../date-picker/DatePicker';
 import { Field } from '../field/Field';
+import { MultiSelect } from '../multi-select/MultiSelect';
+import { NumberInput } from '../number-input/NumberInput';
 import { RadioGroup, RadioGroupItem } from '../radio-group/RadioGroup';
 
 const meta = {
@@ -31,6 +35,14 @@ const CONSUMER_CSS = `
   .m-2\\! { margin: 8px !important }
   @media (width >= 48rem) { .md\\:m-2 { margin: 8px } }
   @media (hover: hover) { .hover\\:m-2:hover { margin: 8px } }
+  /* part B: width and placement */
+  .w-64 { width: 16rem }
+  .max-w-xs { max-width: 20rem }
+  .flex-1 { flex: 1 }
+  .self-end { align-self: flex-end }
+  .col-span-2 { grid-column: span 2 / span 2 }
+  .order-2 { order: 2 }
+  @media (width >= 48rem) { .md\\:w-64 { width: 16rem } }
 }
 .app-margin { margin: 8px }
 `;
@@ -42,7 +54,7 @@ export interface CaseProps {
 }
 
 /** The consumer classes and styles of the matrix: the first is the reference, with nothing. */
-export const VARIANTS: { id: string; label: string; props: CaseProps }[] = [
+const VARIANTS: { id: string; label: string; props: CaseProps }[] = [
   { id: 'none', label: 'No class', props: {} },
   { id: 'm-2', label: 'className="m-2"', props: { className: 'm-2' } },
   { id: 'ms-4-mt-2', label: 'className="ms-4 mt-2"', props: { className: 'ms-4 mt-2' } },
@@ -57,8 +69,37 @@ export const VARIANTS: { id: string; label: string; props: CaseProps }[] = [
 
 const LONG = 'Send me a weekly digest with every invoice that changed status, grouped by supplier';
 
+// part B: the text controls whose `className` goes on an inner element of a wrapper (the popover anchor, the steppers' row).
+const OPTIONS = [
+  { value: 'it', label: 'Italy' },
+  { value: 'fr', label: 'France' },
+  { value: 'de', label: 'Germany' },
+];
+/** Each text control with a reference look: a value, so its parts (chips, the text) are drawn. */
+const TEXT_CONTROLS: { id: string; label: string; render: (props: CaseProps) => ReactNode }[] = [
+  { id: 'number-input', label: 'NumberInput', render: (props) => <NumberInput aria-label="Quantity" defaultValue={3} {...props} /> },
+  {
+    id: 'date-picker',
+    label: 'DatePicker',
+    render: (props) => <DatePicker aria-label="Due date" locale="en-US" today="2026-03-15" defaultValue="2026-03-15" {...props} />,
+  },
+  { id: 'combobox', label: 'Combobox', render: (props) => <Combobox aria-label="Country" options={OPTIONS} {...props} /> },
+  {
+    id: 'multi-select',
+    label: 'MultiSelect',
+    render: (props) => <MultiSelect aria-label="Countries" options={OPTIONS} defaultValue={['it']} {...props} />,
+  },
+];
+const FIELD_VARIANTS = ['none', 'm-2', 'ms-4-mt-2', 'style', 'app-class'];
+const NARROW_VARIANTS = ['none', 'm-2', 'ms-4-mt-2'];
+const InField = ({ children }: { children: ReactNode }) => (
+  <Field label="Value" help="Applied at once." error="Enter a value.">
+    {children}
+  </Field>
+);
+
 /** One component of the matrix: its id (the spec's row) and how it renders with a case's props. */
-const ROWS: { id: string; label: string; width?: number; render: (props: CaseProps) => ReactNode }[] = [
+const ROWS: { id: string; label: string; width?: number; variants?: string[]; render: (props: CaseProps) => ReactNode }[] = [
   { id: 'checkbox-bare', label: 'Checkbox, no label', render: (props) => <Checkbox aria-label="Email me" {...props} /> },
   { id: 'checkbox-labelled', label: 'Checkbox', render: (props) => <Checkbox {...props}>Email me</Checkbox> },
   { id: 'checkbox-checked', label: 'Checkbox, ticked', render: (props) => <Checkbox defaultChecked {...props}>Email me</Checkbox> },
@@ -124,6 +165,12 @@ const ROWS: { id: string; label: string; width?: number; render: (props: CasePro
       </RadioGroup>
     ),
   },
+  // part B: the text controls with a wrapper. The Field and narrow rows: the reference and a few variants only.
+  ...TEXT_CONTROLS.flatMap(({ id, label, render }) => [
+    { id, label, render },
+    { id: `${id}-field`, label: `${label} in a Field`, variants: FIELD_VARIANTS, render: (props: CaseProps) => <InField>{render(props)}</InField> },
+    { id: `${id}-narrow`, label: `${label} in 160px`, width: 160, variants: NARROW_VARIANTS, render },
+  ]),
 ];
 
 // The padding keeps the dashed border away from the control's focus line, which may reach 2px outside the host.
@@ -145,7 +192,7 @@ export const Matrix: Story = {
         <section key={row.id} aria-label={row.label} style={{ display: 'grid', gap: 8 }}>
           <h2 style={{ margin: 0, font: 'inherit', fontWeight: 600 }}>{row.label}</h2>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'start' }}>
-            {VARIANTS.map((variant) => (
+            {VARIANTS.filter((variant) => !row.variants || row.variants.includes(variant.id)).map((variant) => (
               <div key={variant.id} style={{ display: 'grid', gap: 4 }}>
                 <span>{variant.label}</span>
                 <div data-case={`${row.id}/${variant.id}`} style={{ ...caseStyle, width: row.width }}>

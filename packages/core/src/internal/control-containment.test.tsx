@@ -53,6 +53,13 @@ const cases: [string, (className?: string) => Element][] = [
   ],
 ];
 
+/** The controls whose width classes go on a root around the field (#1099), and how to reach it from the field. */
+const ROOT_WIDTH: Record<string, (field: Element) => Element> = {
+  Combobox: (field) => field.parentElement!,
+  'MultiSelect box': (field) => field.parentElement!,
+  'DatePicker input': (field) => field.parentElement!,
+};
+
 describe('text controls and Button cap their width at the container stretch size', () => {
   it.each(cases)('%s', (_name, build) => {
     expect(capOf(build())).toEqual(CAP);
@@ -60,8 +67,18 @@ describe('text controls and Button cap their width at the container stretch size
 
   // A single `max-w-*` class carries the cap: a consumer `max-w-*` replaces it in cn() instead of losing to a later
   // `@supports` rule, and only the inert custom property stays.
-  it.each(cases)('%s: a consumer max-w-* replaces the cap', (_name, build) => {
+  it.each(cases.filter(([name]) => !(name in ROOT_WIDTH)))('%s: a consumer max-w-* replaces the cap', (_name, build) => {
     const el = build('max-w-40');
     expect(capOf(el).filter((c) => c.startsWith('max-w-'))).toEqual(['max-w-40']);
+  });
+
+  // #1099: on the controls drawn with a wrapper, a consumer width class is the whole control's, so it goes on the root
+  // (the popover anchor, the row with the calendar button) and replaces the root's own `max-w-full` there; the field
+  // keeps its cap, the root's stretch size, so it fills the root and the consumer's limit holds for what is seen.
+  it.each(cases.filter(([name]) => name in ROOT_WIDTH))('%s: a consumer max-w-* replaces the cap of the root', (name, build) => {
+    const el = build('max-w-40');
+    const root = ROOT_WIDTH[name]!(el);
+    expect([...root.classList].filter((c) => c.startsWith('max-w-'))).toEqual(['max-w-40']);
+    expect(capOf(el)).toEqual(CAP);
   });
 });
