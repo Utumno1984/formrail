@@ -219,6 +219,14 @@ const underlineOf = (link: Locator) => link.evaluate((el) => {
 
 export const NO_BAND = { band: false, bar: false };
 
+/**
+ * The rows of a control that is disabled but stays focusable (#876): by the scoped rule of design principle 6 its line,
+ * or the bar of an item, is the colour of its content, `--color-rop-disabled-content`, below 3:1 by design (WCAG 1.4.11
+ * exempts an inactive control). Listed by name, so the 3:1 check is never lowered for any other row; the text in the
+ * disabled grey is exempt with it, and every other text of the item (its reason) keeps the 4.5:1 of the band.
+ */
+export const DISABLED_FOCUS_ROWS: readonly string[] = ['Menu item, unavailable'];
+
 /** Whether an item of a list shows its band and the bar of the focus (a `danger` item has a bar of its own). */
 export const itemBand = (item: Locator) => item.evaluate((el) => {
   const probe = document.createElement('span');
@@ -238,7 +246,8 @@ async function expectItemBand(page: Page, row: FocusRow): Promise<void> {
     await target.focus();
     expect(await target.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
   }
-  expect(await itemBand(target)).toEqual({ band: true, bar: true });
+  const disabled = DISABLED_FOCUS_ROWS.includes(row.name);
+  expect(await itemBand(target)).toEqual({ band: true, bar: !disabled });
   expect(await ringOf(target)).toEqual({ style: 'solid', width: '0px', offset: row.offset });
   // The same item under the pointer, highlighted without the band: no text of it moves.
   const read = () => target.evaluate((el) => {
@@ -262,14 +271,23 @@ async function expectItemBand(page: Page, row: FocusRow): Promise<void> {
   const at = (px: number, y: number) => [rtl ? box.x + box.width - px : box.x + px, box.y + y] as const;
   const middle = box.height / 2;
   const [start, next, end, above, below] = await pixelsAt(page, [at(1, middle), at(5, middle), at(box.width - 5, middle), at(5, 1.5), at(5, box.height - 1.5)]);
-  const [line, band, surface] = await Promise.all((['--color-rop-focus', '--color-rop-focus-item', '--color-rop-surface'] as const).map((token) => colourOf(page, token)));
+  const [line, band, surface, grey] = await Promise.all(
+    ([disabled ? '--color-rop-disabled-content' : '--color-rop-focus', '--color-rop-focus-item', '--color-rop-surface', '--color-rop-disabled-content'] as const).map((token) =>
+      colourOf(page, token),
+    ),
+  );
   expect(start).toEqual(line);
   for (const point of [next, end, above, below]) expect(point).toEqual(band);
-  for (const behind of [band!, surface!]) expect(contrastRatio(line!, behind), 'the bar').toBeGreaterThanOrEqual(FOCUS_CONTRAST_MIN);
-  // Every text of the item is read on the band.
+  if (!disabled) for (const behind of [band!, surface!]) expect(contrastRatio(line!, behind), 'the bar').toBeGreaterThanOrEqual(FOCUS_CONTRAST_MIN);
+  // Every text of the item is read on the band (a disabled one: its name is the disabled grey, its reason is read).
+  let readable = 0;
   for (const holder of await target.locator('xpath=descendant-or-self::*[text()[normalize-space()]]').all()) {
-    expect(contrastRatio(await colourOf(holder, 'color'), band!), await holder.innerText()).toBeGreaterThanOrEqual(FOCUS_FILL_TEXT_MIN);
+    const colour = await colourOf(holder, 'color');
+    if (disabled && colour.join() === grey!.join()) continue;
+    readable += 1;
+    expect(contrastRatio(colour, band!), await holder.innerText()).toBeGreaterThanOrEqual(FOCUS_FILL_TEXT_MIN);
   }
+  expect(readable, 'a text read on the band').toBeGreaterThan(0);
 }
 
 /** Keyboard: the indicator of the family, inside the box, in its colour, at its offset, with the contrast of the standard. */
