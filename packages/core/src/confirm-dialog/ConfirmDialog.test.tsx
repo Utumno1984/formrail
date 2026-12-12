@@ -601,7 +601,7 @@ describe('ConfirmDialog: the page after "Keep editing", with a slow frame', () =
           Back to list
         </button>
         <label>
-          Supplier
+          Project name
           <input />
         </label>
         <ConfirmDialog
@@ -627,15 +627,15 @@ describe('ConfirmDialog: the page after "Keep editing", with a slow frame', () =
       await user.click(screen.getByRole('button', { name: 'Keep editing' }));
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(queue.length).toBeGreaterThan(0);
-      const supplier = screen.getByRole('textbox', { name: 'Supplier' });
-      await user.type(supplier, 'ACME');
+      const field = screen.getByRole('textbox', { name: 'Project name' });
+      await user.type(field, 'Blue');
       // The frame runs while the user types.
       act(() => {
         for (const cb of queue.splice(0)) cb(performance.now());
       });
-      await user.keyboard(' Ltd');
-      expect(supplier).toHaveFocus();
-      expect(supplier).toHaveValue('ACME Ltd');
+      await user.keyboard(' Lake');
+      expect(field).toHaveFocus();
+      expect(field).toHaveValue('Blue Lake');
       // The space did not press "Back to list": no dialog, and the page is in the accessibility tree.
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(screen.getByRole('button', { name: 'Back to list' })).toBeInTheDocument();
