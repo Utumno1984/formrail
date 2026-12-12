@@ -58,6 +58,8 @@ const DISABLED = { state: 'disabled' } as const;
 const PAGE: CSSProperties = { display: 'grid', gap: 24, padding: 16, maxWidth: 760, fontFamily: 'var(--font-rop-sans)', color: 'var(--color-rop-text)' };
 const ROW: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 };
 const PAIR: CSSProperties = { display: 'grid', columnGap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' };
+// The column of the menu: the trigger (32px), the 4px offset, the open panel (about 140px) and room to spare.
+const MENU_ROOM: CSSProperties = { width: 'min(20rem, 100%)', minHeight: 200 };
 const HEADING: CSSProperties = { margin: '0 0 8px', fontSize: 'var(--text-rop-label)', color: 'var(--color-rop-text-muted)' };
 
 function Family({ id, title, children }: { id: string; title: string; children: ReactNode }) {
@@ -97,6 +99,8 @@ function DisabledFamilies({ surface, focusableDisabled, onClick, onSelect, onVal
           </Side>
           <Side id="disabled">
             <Button variant="primary" {...off} onClick={onClick}>Approve</Button>
+            {/* Pending (#844): `aria-busy` and `aria-disabled`, it keeps the look of its variant, never the grey. */}
+            <Button variant="primary" aria-busy aria-disabled onClick={onClick}>Saving…</Button>
             <Button variant="secondary" {...off} onClick={onClick}>Export</Button>
             <Button variant="ghost" {...off} onClick={onClick}>Reset</Button>
             <Button variant="danger" {...off} onClick={onClick}>Delete</Button>
@@ -106,6 +110,41 @@ function DisabledFamilies({ surface, focusableDisabled, onClick, onSelect, onVal
               <a href="#archive" aria-disabled="true" onClick={(event) => event.preventDefault()}>Archive link</a>
             </Button>
           </Side>
+        </div>
+      </Family>
+
+      <Family id="items" title="Menu and listbox items">
+        <div style={{ ...ROW, alignItems: 'flex-start' }}>
+          {/* The open menu of the play hangs under its trigger in the room this column keeps (as wide as the panel's 20rem
+              and as tall as the trigger and the panel): it covers no other control, on any viewport. */}
+          <div style={MENU_ROOM}>
+            <Menu>
+              <MenuTrigger asChild>
+                <Button variant="secondary">Record actions</Button>
+              </MenuTrigger>
+              <MenuContent title="Record actions" side="bottom" align="start">
+                <MenuItem onSelect={onSelect}>Duplicate</MenuItem>
+                <MenuItem {...item} onSelect={onSelect}>Archive</MenuItem>
+                <MenuItem tone="danger" {...item} onSelect={onSelect}>Delete record</MenuItem>
+              </MenuContent>
+            </Menu>
+          </div>
+          {/* Available fields, each with a disabled option in its list. */}
+          <div style={{ width: 200 }}>
+            <Field label="Destination">
+              <Select options={OPTIONS} defaultValue="it" onValueChange={onValueChange} />
+            </Field>
+          </div>
+          <div style={{ width: 200 }}>
+            <Field label="Ship to market">
+              <Combobox options={OPTIONS} onValueChange={onValueChange} />
+            </Field>
+          </div>
+          <div style={{ width: 200 }}>
+            <Field label="Ship to regions">
+              <MultiSelect options={OPTIONS} onValueChange={onValueChange} />
+            </Field>
+          </div>
         </div>
       </Family>
 
@@ -150,37 +189,6 @@ function DisabledFamilies({ surface, focusableDisabled, onClick, onSelect, onVal
               <RadioGroupItem value="standard">Standard</RadioGroupItem>
             </RadioGroup>
           </Side>
-        </div>
-      </Family>
-
-      <Family id="items" title="Menu and listbox items">
-        <div style={ROW}>
-          <Menu>
-            <MenuTrigger asChild>
-              <Button variant="secondary">Record actions</Button>
-            </MenuTrigger>
-            <MenuContent title="Record actions">
-              <MenuItem onSelect={onSelect}>Duplicate</MenuItem>
-              <MenuItem {...item} onSelect={onSelect}>Archive</MenuItem>
-              <MenuItem tone="danger" {...item} onSelect={onSelect}>Delete record</MenuItem>
-            </MenuContent>
-          </Menu>
-          {/* Available fields, each with a disabled option in its list. */}
-          <div style={{ width: 200 }}>
-            <Field label="Destination">
-              <Select options={OPTIONS} defaultValue="it" onValueChange={onValueChange} />
-            </Field>
-          </div>
-          <div style={{ width: 200 }}>
-            <Field label="Ship to market">
-              <Combobox options={OPTIONS} onValueChange={onValueChange} />
-            </Field>
-          </div>
-          <div style={{ width: 200 }}>
-            <Field label="Ship to regions">
-              <MultiSelect options={OPTIONS} onValueChange={onValueChange} />
-            </Field>
-          </div>
         </div>
       </Family>
 
@@ -267,7 +275,8 @@ function colourValue(value: string, property: 'backgroundColor' | 'color' | 'out
  * disabled "Approve" button: with a reason it is a Tab stop, and its background, text and focus line compute to the
  * disabled tokens; Enter and Space call nothing (Actions stay empty). Natively disabled, Tab skips it and its colours are
  * the same. With forced colours the system colours replace the tokens (`GrayText`, a system fill, `Highlight`). Then
- * it opens the menu with the pointer, so the picture shows its disabled items too.
+ * it checks the pending "Saving…" button (`aria-busy`, `aria-disabled`, the colours of its variant) and opens the menu
+ * with the pointer, so the picture shows its disabled items too.
  */
 export const Families: Story = {
   tags: ['visual', 'visual-forced-colors'],
@@ -296,11 +305,22 @@ export const Families: Story = {
       approve.blur();
     } else {
       await expect(approve).toBeDisabled();
-      // From "Clear lines", the last available button, Tab skips every disabled one and lands on "Archive link".
+      // From "Clear lines", the last available button, Tab skips every disabled one: the pending "Saving…" stays a stop
+      // (it is `aria-disabled`, never `disabled`), then "Archive link".
       canvas.getByRole('button', { name: 'Clear lines' }).focus();
+      await userEvent.tab();
+      await expect(canvas.getByRole('button', { name: 'Saving…' })).toHaveFocus();
       await userEvent.tab();
       await expect(canvas.getByRole('link', { name: 'Archive link' })).toHaveFocus();
       (document.activeElement as HTMLElement | null)?.blur();
+    }
+    // Pending (#844): `aria-busy` and `aria-disabled`, in the colours of its variant (the primary fill), never the grey.
+    const saving = canvas.getByRole('button', { name: 'Saving…' });
+    await expect(saving).toHaveAttribute('aria-busy', 'true');
+    await expect(saving).toHaveAttribute('aria-disabled', 'true');
+    if (!forced) {
+      await expect(getComputedStyle(saving).backgroundColor).toBe(colourValue('var(--color-rop-primary)', 'backgroundColor'));
+      await expect(getComputedStyle(saving).color).toBe(colourValue('var(--color-rop-primary-contrast)', 'color'));
     }
     // The open menu, for the picture: a disabled item and a disabled danger item.
     await userEvent.click(canvas.getByRole('button', { name: 'Record actions' }));

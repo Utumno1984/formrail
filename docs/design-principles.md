@@ -504,7 +504,10 @@ is also what WCAG asks for in 2.1.1 Keyboard, 2.4.7 Focus Visible and 2.4.11 Foc
   above; maintainer decision, 2026-12-03). A disabled control that stays focusable to explain itself (an `aria-disabled`
   Button, with or without `disabledReason`, a row action, a Tab, an Accordion item, an AppShell tile or link) draws its
   focus line in the colour of its content, `--color-rop-disabled-content`: 2.11:1 on the surface, 1.88:1 on a selected
-  row, 1.79:1 on `--color-rop-disabled-surface`. The geometry of its family does not change; only the colour does. Why:
+  row, 1.79:1 on `--color-rop-disabled-surface`. The geometry of its family does not change; only the colour does. An
+  unavailable item of a menu or a list, highlighted from the keyboard, follows the same rule: its line (whatever width a
+  theme gives it) and its bar are the disabled grey, and its fill is the neutral `--color-rop-surface-subtle` of the
+  pointer highlight, not the focus tint, so its reason stays readable (5.09:1). Why:
   WCAG 1.4.11 exempts inactive components, the line still shows where the focus is (2.4.7), and a line in the active
   colour would make the control look available. The rule covers disabled controls only: a check that measures the 3:1
   of the line exempts them by name, never by lowering its threshold for everything. In forced-colors mode the line stays
@@ -547,7 +550,7 @@ style after a tap, because media queries describe the primary input only (see th
 ### Already implemented in
 
 - [`packages/core/src/internal/focus-ring.ts`](../packages/core/src/internal/focus-ring.ts): `FOCUS_RING_INSET`,
-  `FOCUS_RING_INSET_ERROR`, `FOCUS_RING_INVALID` (the error colour of the line of an invalid field), `FOCUS_RING_FILLED`, `FOCUS_RING_FILLED_XS`, `FOCUS_RING_CONTENT`, `FOCUS_RING_INSET_CLEAR`, `FOCUS_RING_INSET_DEEP`, `FOCUS_RING_ITEM`, `FOCUS_FILL_LINK`, `FOCUS_RING_OUTSET`, `FOCUS_RING_INSET_WITHIN` and `FOCUS_RING_INVALID_WITHIN` (a box that draws the line of the input inside it), `FOCUS_RING_LABEL`, `FOCUS_RING_LABEL_AFTER` and `FOCUS_RING_LABELLED_BOX` (the label of a Checkbox or Radio, the one of a Switch, and their box), `FOCUS_RING_DISABLED`, `FOCUS_RING_DISABLED_DEEP` and `FOCUS_ITEM_DISABLED` (colour only: the grey line of a disabled control that keeps the focus, on the geometry of its family), one
+  `FOCUS_RING_INSET_ERROR`, `FOCUS_RING_INVALID` (the error colour of the line of an invalid field), `FOCUS_RING_FILLED`, `FOCUS_RING_FILLED_XS`, `FOCUS_RING_CONTENT`, `FOCUS_RING_INSET_CLEAR`, `FOCUS_RING_INSET_DEEP`, `FOCUS_RING_ITEM`, `FOCUS_FILL_LINK`, `FOCUS_RING_OUTSET`, `FOCUS_RING_INSET_WITHIN` and `FOCUS_RING_INVALID_WITHIN` (a box that draws the line of the input inside it), `FOCUS_RING_LABEL`, `FOCUS_RING_LABEL_AFTER` and `FOCUS_RING_LABELLED_BOX` (the label of a Checkbox or Radio, the one of a Switch, and their box), `FOCUS_RING_DISABLED` and `FOCUS_RING_DISABLED_DEEP` (colour only: the grey line of a disabled control that keeps the focus, on the geometry of its family; `FOCUS_RING_ITEM` carries the same rule for an unavailable item, with a grey bar and the neutral fill), one
   full-literal constant per variant, each with `Highlight` in forced-colors; the tokens are in
   [`tokens.css`](../packages/core/src/styles/tokens.css). Guarded by
   [`focus-ring.guard.test.ts`](../packages/core/src/internal/focus-ring.guard.test.ts) and `scripts/pro-style-guard.mjs`.

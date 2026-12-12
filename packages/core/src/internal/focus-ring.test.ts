@@ -9,6 +9,8 @@ const HIGHLIGHT = 'forced-colors:focus-visible:[outline-color:Highlight]';
 const LINE = '[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)]';
 const INSIDE = '-outline-offset-(--focus-rop-width)';
 const ITEM = '[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]';
+// The same item when it is unavailable but reachable (#876): grey line and bar, neutral fill, `Highlight` in forced colours.
+const ITEM_OFF = '[&:is([aria-disabled=true],[data-disabled]):is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]';
 const CELL_LINK = 'has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]';
 const cellLine = (gate: string) =>
   `${gate}:after:${LINE} ${gate}:after:${INSIDE} forced-colors:${gate}:after:[outline-color:Highlight] ` +
@@ -23,7 +25,6 @@ const expected: Record<string, string> = {
     'aria-disabled:focus-visible:[outline-color:var(--color-rop-disabled-content)] forced-colors:aria-disabled:focus-visible:[outline-color:Highlight]',
   FOCUS_RING_DISABLED_DEEP:
     'data-[disabled]:focus-visible:after:[outline-color:var(--color-rop-disabled-content)] forced-colors:data-[disabled]:focus-visible:after:[outline-color:Highlight]',
-  FOCUS_ITEM_DISABLED: `aria-disabled:${ITEM}:after:bg-rop-disabled-content`,
   FOCUS_RING_FILLED: `focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-primary-contrast)] focus-visible:outline-offset-[calc(-2px_-_var(--focus-rop-width))] ${HIGHLIGHT}`,
   FOCUS_RING_FILLED_XS: `focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-primary-contrast)] focus-visible:outline-offset-[calc(-1px_-_var(--focus-rop-width))] ${HIGHLIGHT}`,
   FOCUS_RING_CONTENT: `focus-visible:[outline:var(--focus-rop-width)_solid_currentColor] focus-visible:${INSIDE} ${HIGHLIGHT}`,
@@ -35,7 +36,9 @@ const expected: Record<string, string> = {
     `${ITEM}:[outline:var(--focus-rop-item-line)_solid_var(--color-rop-focus)] ${ITEM}:outline-offset-[calc(-1px_-_var(--focus-rop-item-line))] ` +
     `${ITEM}:bg-rop-focus-item ${ITEM}:rounded-rop-sm ${ITEM}:after:absolute ${ITEM}:after:start-0 ${ITEM}:after:inset-y-[3px] ` +
     `${ITEM}:after:w-(--focus-rop-item-bar) ${ITEM}:after:rounded-e-full ${ITEM}:after:bg-rop-focus ` +
-    `forced-colors:${ITEM}:[outline-width:2px] forced-colors:${ITEM}:-outline-offset-3 forced-colors:${ITEM}:[outline-color:Highlight] forced-colors:${ITEM}:after:hidden`,
+    `forced-colors:${ITEM}:[outline-width:2px] forced-colors:${ITEM}:-outline-offset-3 forced-colors:${ITEM}:[outline-color:Highlight] forced-colors:${ITEM}:after:hidden ` +
+    `${ITEM_OFF}:[outline-color:var(--color-rop-disabled-content)] ${ITEM_OFF}:bg-rop-surface-subtle ${ITEM_OFF}:after:bg-rop-disabled-content ` +
+    `forced-colors:${ITEM_OFF}:[outline-color:Highlight]`,
   FOCUS_FILL_LINK:
     'focus-visible:bg-rop-focus-link! focus-visible:text-rop-focus-link-text! focus-visible:no-underline! focus-visible:[box-shadow:inset_0_calc(var(--focus-rop-link-underline)_*_-1)_0_var(--color-rop-focus)] ' +
     `focus-visible:rounded-[2px] focus-visible:[outline:2px_solid_transparent] focus-visible:outline-offset-0 ${HIGHLIGHT} supports-[box-decoration-break:clone]:[box-decoration-break:clone]`,
@@ -68,7 +71,7 @@ const expected: Record<string, string> = {
 // choice control, on the label or its ::after (and that box under such a label), a box over its marked direct child (and
 // that child under its box), a table cell, on its ::after, over its only control (and that control in such a cell), the highlighted
 // item of a list reached from the keyboard, or its ::after.
-const GATE = String.raw`(?:has-\[:focus-visible\](?::after)?|has-\[>div>:is\(a,span\):only-child:not\(\[data-rop-focus-fill\]\):focus-visible\](?::after)?|\[:where\(&:focus-visible\)\]|\[&:is\(:has\(>:focus-visible\)>\*\)\]:focus-visible|\[&:has\(\S*:focus-visible\)\S*:focus-visible\]|has-\[input:focus-visible\]|has-\[>:first-child_input:focus-visible\](?::after)?|group-has-\[:focus-visible\]/row|focus-visible(?::after)?|has-\[>\[data-rop-focus-child\]:focus-visible\]:after|\[&:is\(:focus-visible,\[data-rop-key-active\]\):not\(\[data-rop-pointer\]_\*\)\](?::after)?)`;
+const GATE = String.raw`(?:has-\[:focus-visible\](?::after)?|has-\[>div>:is\(a,span\):only-child:not\(\[data-rop-focus-fill\]\):focus-visible\](?::after)?|\[:where\(&:focus-visible\)\]|\[&:is\(:has\(>:focus-visible\)>\*\)\]:focus-visible|\[&:has\(\S*:focus-visible\)\S*:focus-visible\]|has-\[input:focus-visible\]|has-\[>:first-child_input:focus-visible\](?::after)?|group-has-\[:focus-visible\]/row|focus-visible(?::after)?|has-\[>\[data-rop-focus-child\]:focus-visible\]:after|\[&:is\((?:\[aria-disabled=true\],\[data-disabled\]\):is\()?:focus-visible,\[data-rop-key-active\]\):not\(\[data-rop-pointer\]_\*\)\](?::after)?)`;
 
 describe('focus ring constants', () => {
   it('exports exactly the documented variants', () => {
@@ -79,10 +82,10 @@ describe('focus ring constants', () => {
     expect((ring as Record<string, string>)[name]).toBe(value);
   });
 
-  // The INVALID, DISABLED, SELECTED, INSET_CLEAR and CELL_CHOICE constants are joined to another, not a ring of their own,
-  // FOCUS_FILL_LINK is a background and FOCUS_ITEM_DISABLED the colour of a bar.
+  // The INVALID, DISABLED, SELECTED, INSET_CLEAR and CELL_CHOICE constants are joined to another, not a ring of their own, and
+  // FOCUS_FILL_LINK is a background.
   const rings = Object.entries(ring).filter(
-    ([name]) => !/^FOCUS_RING_(?:INVALID|DISABLED|SELECTED|INSET_CLEAR|CELL_CHOICE)|^FOCUS_FILL|^FOCUS_ITEM_DISABLED$/.test(name),
+    ([name]) => !/^FOCUS_RING_(?:INVALID|DISABLED|SELECTED|INSET_CLEAR|CELL_CHOICE)|^FOCUS_FILL/.test(name),
   );
 
   it.each(rings)('%s is outline only, gated on the focus state, with Highlight in forced-colors', (_name, value) => {

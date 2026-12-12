@@ -62,9 +62,6 @@ export const FOCUS_RING_DISABLED =
 export const FOCUS_RING_DISABLED_DEEP =
   'data-[disabled]:focus-visible:after:[outline-color:var(--color-rop-disabled-content)] forced-colors:data-[disabled]:focus-visible:after:[outline-color:Highlight]';
 
-/** As DISABLED, for the bar of a highlighted item (ITEM) that is unavailable: the bar in the disabled colour, never red or blue. */
-export const FOCUS_ITEM_DISABLED =
-  'aria-disabled:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:bg-rop-disabled-content';
 
 /** The INSET line of a region that reaches the edge of what clips it, or a rule: 1px further inside. Joined to INSET. */
 export const FOCUS_RING_INSET_CLEAR = 'focus-visible:outline-offset-[calc(-1px_-_var(--focus-rop-width))]';
@@ -84,13 +81,20 @@ export const FOCUS_RING_INSET_DEEP =
  * input). Never while the highlight follows the pointer: the panel then has `data-rop-pointer` (a browser matches
  * `:focus-visible` on the item under the pointer when the list was opened from the keyboard). Forced colours remove the
  * fill, and the bar would hide a side of the line: the line alone is there, whatever the theme. See internal/item-focus.ts.
+ * An item that stays reachable while unavailable (`aria-disabled="true"` or `data-disabled`: a menu item with a reason,
+ * any option or item of a family that keeps a disabled one in the arrow-key order) is never blue nor red (#876): its
+ * line, whatever width a theme gives it, and its bar are `--color-rop-disabled-content`, and its fill is the neutral
+ * `--color-rop-surface-subtle` of the pointer highlight, not the `focus-item` tint. The same scoped rule of design
+ * principle 6 as DISABLED; its forced-colors rule has the same selector, so the line keeps `Highlight` there.
  */
 export const FOCUS_RING_ITEM =
   '[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline:var(--focus-rop-item-line)_solid_var(--color-rop-focus)] [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:outline-offset-[calc(-1px_-_var(--focus-rop-item-line))] ' +
   '[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:bg-rop-focus-item [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:rounded-rop-sm ' +
   '[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:absolute [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:start-0 [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:inset-y-[3px] ' +
   '[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:w-(--focus-rop-item-bar) [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:rounded-e-full [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:bg-rop-focus ' +
-  'forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-width:2px] forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:-outline-offset-3 forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-color:Highlight] forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:hidden';
+  'forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-width:2px] forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:-outline-offset-3 forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-color:Highlight] forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:hidden ' +
+  '[&:is([aria-disabled=true],[data-disabled]):is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-color:var(--color-rop-disabled-content)] [&:is([aria-disabled=true],[data-disabled]):is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:bg-rop-surface-subtle [&:is([aria-disabled=true],[data-disabled]):is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:bg-rop-disabled-content ' +
+  'forced-colors:[&:is([aria-disabled=true],[data-disabled]):is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-color:Highlight]';
 
 /**
  * A link and an `inline` Button: the text on a fill, with a line under it in place of its own. The line is drawn inside

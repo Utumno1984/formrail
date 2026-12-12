@@ -24,7 +24,7 @@ import { controlText, designWarn, DisabledReasonReported } from '../internal/des
 import { iconClass } from '../icon/Icon';
 import { joinIds, presentReason } from '../internal/disabled-reason';
 import { adjacentTabbable } from '../internal/focus';
-import { FOCUS_ITEM_DISABLED, FOCUS_RING_CONTENT, FOCUS_RING_ITEM } from '../internal/focus-ring';
+import { FOCUS_RING_CONTENT, FOCUS_RING_ITEM } from '../internal/focus-ring';
 import { internalIcons, trashIcon } from '../internal/icons';
 import { itemFocusProps } from '../internal/item-focus';
 import { MODAL_BACKDROP } from '../internal/modal';
@@ -656,13 +656,14 @@ const ITEM_DANGER =
 const DANGER_MARK = 'ms-auto box-content shrink-0 ps-3';
 // Unavailable with a reason. The content is grey like a disabled item (#876), the reason under it is not (it is text the
 // user must read: the full muted colour, AA on the item's backgrounds). Forced colours: the content in the system's
-// "disabled" colour. Highlighted from the keyboard, its bar is grey too (FOCUS_ITEM_DISABLED), never red or blue.
+// "disabled" colour. Highlighted from the keyboard, its line and bar are grey too and its fill the neutral one of the
+// pointer highlight, never red or blue (FOCUS_RING_ITEM, for an `aria-disabled` item).
 // At most 20rem for the whole menu (the width of the reason's hint elsewhere): the item's content box is 20rem minus
 // its own padding (1.5rem) and the panel's padding and border (10px), so a long reason wraps instead of widening the
 // menu. On the item, not on the reason: the intrinsic width of a wrapping flex row is still the sum of its parts.
 const ITEM_UNAVAILABLE = 'group/rop-menu-item cursor-not-allowed flex-wrap max-w-[calc(20rem-1.5rem-10px)]';
 // The content in the disabled grey, also for a danger item (never red), on every background of the item. The reason
-// under it is the muted text colour, and a step darker on the focus fill (4.5:1).
+// under it is the muted text colour (5.09:1 on the neutral focus fill), and a step darker while focused.
 const ITEM_UNAVAILABLE_CONTENT = 'flex min-w-0 grow items-center text-rop-disabled-content forced-colors:text-[GrayText]';
 const ITEM_REASON =
   'basis-full text-start text-rop-caption text-rop-text-muted not-forced-colors:group-focus-visible/rop-menu-item:text-[color-mix(in_srgb,var(--color-rop-text-muted)_80%,var(--color-rop-text))] [overflow-wrap:anywhere]';
@@ -751,7 +752,7 @@ export const MenuItem = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMenu.I
           }
           onSelect?.(event);
         }}
-        className={cn(ITEM, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, unavailable && FOCUS_ITEM_DISABLED, className)}
+        className={cn(ITEM, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, className)}
       >
         {unavailable ? (
           <UnavailableContent reasonId={reasonId} reason={reason}>
@@ -907,7 +908,7 @@ export const MenuLinkItem = /* @__PURE__ */ forwardRef<HTMLAnchorElement, MenuLi
             if (event.defaultPrevented || disabled || event.button !== 1 || !hasNavigableHref(href)) return;
             setOpen(false);
           }}
-          className={cn(ITEM, ITEM_LINK, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, unavailable && FOCUS_ITEM_DISABLED, className)}
+          className={cn(ITEM, ITEM_LINK, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, className)}
         >
           {unavailable ? (
             <UnavailableContent reasonId={reasonId} reason={reason}>
