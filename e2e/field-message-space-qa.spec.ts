@@ -45,11 +45,12 @@ for (const [vp, size, dir] of [
       return fieldInfo(page);
     };
 
-    // #729: the error slot is last; after a help or a reason it holds the 2px message gap and one line (18px), and
-    // the static message adds its line and the 2px gap (was its line and an 8px gap).
+    // #729: the error slot is last; alone it holds the 4px message offset (#1040, was 8px) and one line (20px); after a
+    // help or a reason it holds the 2px message gap and one line (18px), and the static message adds its line and the
+    // 2px gap.
     test('the error line is reserved on its own: an error never changes the height, help and reason add theirs', async ({ page }) => {
       const none = await measure(page, cases.none);
-      expect(none.msgHeight).toBeCloseTo(24, 0);
+      expect(none.msgHeight).toBeCloseTo(20, 0);
       const error = await measure(page, cases.error);
       expect(error.describedKinds.length).toBe(1);
       expect(error.fieldHeight).toBeCloseTo(none.fieldHeight, 1);

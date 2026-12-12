@@ -39,7 +39,7 @@ for (const [vp, size, dir] of VPS) {
       'help:Helpline;state:forced;stateReason:Because+rule',
       'help:;state:forced;stateReason:Because+rule',
     ]) {
-      // #729: the reason and the help right after the control, 8px from it and 2px apart; the error slot last, holding
+      // #729: the reason and the help right after the control, 4px from it (#1040, was 8px) and 2px apart; the error slot last, holding
       // the 2px message gap and one line (18px).
       test('Playground ' + args + ': stack order and slot last', async ({ page }) => {
         await gotoStory(page, 'forms-field--playground', args);
@@ -61,8 +61,8 @@ for (const [vp, size, dir] of VPS) {
         let prev = r.boxBottom;
         for (const [i, m] of r.msgs.entries()) {
           expect(m.top).toBeGreaterThanOrEqual(prev - 0.5);
-          // The message offset (8px) before the first message, the message gap (2px) between them.
-          expect(m.top - prev).toBeCloseTo(i === 0 ? 8 : 2, 0);
+          // The message offset (4px, #1040) before the first message, the message gap (2px) between them.
+          expect(m.top - prev).toBeCloseTo(i === 0 ? 4 : 2, 0);
           prev = m.bottom;
         }
         expect(r.slotTop).toBeCloseTo(prev, 0);

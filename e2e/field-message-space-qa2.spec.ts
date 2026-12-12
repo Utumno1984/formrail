@@ -52,8 +52,8 @@ for (const [vp, size, dir] of [
         await page.getByRole('button', { name: 'Show error', exact: true }).click();
         await expect.poll(async () => (await tops(page)).err).toBeGreaterThan(0);
         const short = await tops(page);
-        // #729: after a help the error takes the 2px message gap, alone the 8px offset.
-        expect(short.second - base.second).toBeCloseTo(short.err + (help ? 2 : 8), 1);
+        // #729: after a help the error takes the 2px message gap, alone the 4px offset (#1040, was 8px).
+        expect(short.second - base.second).toBeCloseTo(short.err + (help ? 2 : 4), 1);
         await page.getByRole('button', { name: 'Clear' }).click();
         await expect.poll(async () => (await tops(page)).err).toBe(0);
         expect((await tops(page)).second).toBeCloseTo(base.second, 1);
