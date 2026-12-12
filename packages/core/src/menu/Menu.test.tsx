@@ -57,6 +57,102 @@ function Demo({ onEdit, onDup, onDelete, disabledDup, ...menu }: DemoProps) {
 // `hidden`: an open modal menu hides everything outside itself, the trigger included.
 const trigger = () => screen.getByRole('button', { name: 'Actions', hidden: true });
 
+// An item that opens a Dialog whose `returnFocusRef` is "Other", not the trigger of the menu.
+function ItemOpensDialog() {
+  const [dlg, setDlg] = useState(false);
+  const other = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <button ref={other}>Other</button>
+      <Menu>
+        <MenuTrigger>Actions</MenuTrigger>
+        <MenuContent>
+          <MenuItem onSelect={() => setDlg(true)}>Delete…</MenuItem>
+        </MenuContent>
+      </Menu>
+      <Dialog open={dlg} onOpenChange={setDlg}>
+        <DialogContent returnFocusRef={other} aria-describedby={undefined}>
+          <DialogTitle>Confirm</DialogTitle>
+          <button>Inside</button>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+/**
+ * Holds every animation frame in a queue that the test releases, in the order it chooses: the frames of a loaded
+ * machine, without a real delay.
+ */
+function holdFrames() {
+  const queue = new Map<number, FrameRequestCallback>();
+  let next = 1;
+  const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+    queue.set(next, cb);
+    return next++;
+  });
+  const caf = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+    queue.delete(id);
+  });
+  const run = (ids: number[]) =>
+    act(() => {
+      for (const id of ids) {
+        const cb = queue.get(id);
+        queue.delete(id);
+        cb?.(performance.now());
+      }
+    });
+  return {
+    pending: () => [...queue.keys()],
+    run,
+    /** Runs what is left (and what those frames request), then gives the real frames back. */
+    release() {
+      for (let i = 0; i < 10 && queue.size; i += 1) run([...queue.keys()]);
+      raf.mockRestore();
+      caf.mockRestore();
+    },
+  };
+}
+
+/**
+ * Opens the menu with the pointer, chooses the item, waits for the Dialog to hold the focus and presses Escape, with
+ * every frame held from the choice of the item. Returns the frames requested before Escape (the menu's return among
+ * them) and after it (the Dialog's return).
+ */
+async function closeWithHeldFrames() {
+  const user = userEvent.setup();
+  render(<ItemOpensDialog />);
+  await user.click(screen.getByRole('button', { name: 'Actions' }));
+  const item = await screen.findByRole('menuitem', { name: 'Delete…' });
+  const frames = holdFrames();
+  await user.click(item);
+  const dialog = await screen.findByRole('dialog', { name: 'Confirm' });
+  await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+  const beforeEscape = frames.pending();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  // The Dialog's return is scheduled once its panel has unmounted.
+  await waitFor(() => expect(frames.pending().some((id) => !beforeEscape.includes(id))).toBe(true));
+  const afterEscape = frames.pending().filter((id) => !beforeEscape.includes(id));
+  const menuFrames = frames.pending().filter((id) => beforeEscape.includes(id));
+  expect(menuFrames.length).toBeGreaterThan(0);
+  // Both returns are still pending: Escape came before any frame.
+  expect(document.activeElement).toBe(document.body);
+  return { frames, menuFrames, dialogFrames: afterEscape };
+}
+
+/** Records the focus moves on the page as names: the item, the Dialog, or the button's text. */
+function recordFocus() {
+  const moves: string[] = [];
+  const onFocusIn = (event: FocusEvent) => {
+    const el = event.target as HTMLElement;
+    const name = el.getAttribute('role') === 'menuitem' ? 'item' : el.closest('[role="dialog"]') ? 'dialog' : el.textContent ?? '';
+    if (moves[moves.length - 1] !== name) moves.push(name);
+  };
+  document.addEventListener('focusin', onFocusIn);
+  return { moves, stop: () => document.removeEventListener('focusin', onFocusIn) };
+}
+
 describe('Menu', () => {
   it('has the menu button roles and names', async () => {
     const user = userEvent.setup();
@@ -519,6 +615,97 @@ describe('Menu', () => {
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Other' })).toHaveFocus());
+  });
+
+  it('a Dialog opened from an item returns to its returnFocusRef when the frames run after Escape, menu frame first', async () => {
+    const { frames, menuFrames, dialogFrames } = await closeWithHeldFrames();
+    frames.run(menuFrames);
+    frames.run(dialogFrames);
+    frames.release();
+    expect(screen.getByRole('button', { name: 'Other' })).toHaveFocus();
+  });
+
+  it('a Dialog opened from an item returns to its returnFocusRef when the frames run after Escape, Dialog frame first', async () => {
+    const { frames, menuFrames, dialogFrames } = await closeWithHeldFrames();
+    frames.run(dialogFrames);
+    expect(screen.getByRole('button', { name: 'Other' })).toHaveFocus();
+    frames.run(menuFrames);
+    frames.release();
+    expect(screen.getByRole('button', { name: 'Other' })).toHaveFocus();
+  });
+
+  it('a Dialog opened from an item: the trigger of the menu never takes the focus in between, whatever the frame timing', async () => {
+    const user = userEvent.setup();
+    // Normal frames: the reference sequence.
+    render(<ItemOpensDialog />);
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
+    const item = await screen.findByRole('menuitem', { name: 'Delete…' });
+    const normal = recordFocus();
+    await user.click(item);
+    const dialog = await screen.findByRole('dialog', { name: 'Confirm' });
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Other' })).toHaveFocus());
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    normal.stop();
+    expect(normal.moves).toEqual(['item', 'dialog', 'Other']);
+    cleanup();
+
+    // Held frames, released in both orders: the same sequence, never the trigger.
+    for (const order of ['menu first', 'Dialog first'] as const) {
+      const moves = recordFocus();
+      const { frames, menuFrames, dialogFrames } = await closeWithHeldFrames();
+      if (order === 'menu first') {
+        frames.run(menuFrames);
+        frames.run(dialogFrames);
+      } else {
+        frames.run(dialogFrames);
+        frames.run(menuFrames);
+      }
+      frames.release();
+      moves.stop();
+      expect({ order, moves: moves.moves.slice(moves.moves.indexOf('item')) }).toEqual({ order, moves: normal.moves });
+      expect(moves.moves).not.toContain('Actions');
+      cleanup();
+    }
+  });
+
+  it('the same opening and closing with slow frames ends on the returnFocusRef', async () => {
+    // Every frame 60 ms late, as on a loaded machine: the menu's return and the Dialog's both run after Escape.
+    const raf = window.requestAnimationFrame.bind(window);
+    const caf = window.cancelAnimationFrame.bind(window);
+    const waiting = new Set<number>();
+    const slow = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      const id = raf((t) => {
+        setTimeout(() => {
+          if (waiting.delete(id)) cb(t);
+        }, 60);
+      });
+      waiting.add(id);
+      return id;
+    });
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      waiting.delete(id);
+      caf(id);
+    });
+    try {
+      const user = userEvent.setup();
+      render(<ItemOpensDialog />);
+      await user.click(screen.getByRole('button', { name: 'Actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Delete…' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Confirm' });
+      await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      // Every slow frame has run (the menu's return and the Dialog's): the focus has settled.
+      await waitFor(() => expect(waiting.size).toBe(0));
+      expect(screen.getByRole('button', { name: 'Other' })).toHaveFocus();
+    } finally {
+      slow.mockRestore();
+      cancel.mockRestore();
+    }
   });
 
   it('a press that opens nothing does not make a later opening from state skip the first item', async () => {
