@@ -128,6 +128,9 @@ const ROWS: { id: string; label: string; width?: number; render: (props: CasePro
 
 // The padding keeps the dashed border away from the control's focus line, which may reach 2px outside the host.
 const caseStyle: CSSProperties = { display: 'flex', alignItems: 'start', border: '1px dashed #c4cdd6', padding: 4 };
+// The neighbours touch the host where a case sets no margin on that side: their text keeps 4px inside their box, clear
+// of the focus line, while the box measures the room the margin leaves.
+const neighbourStyle: CSSProperties = { paddingInline: 4 };
 
 /**
  * Each component, once per consumer class or style, between "Before" and "After" (`data-case="<row>/<variant>"`). The
@@ -146,9 +149,13 @@ export const Matrix: Story = {
               <div key={variant.id} style={{ display: 'grid', gap: 4 }}>
                 <span>{variant.label}</span>
                 <div data-case={`${row.id}/${variant.id}`} style={{ ...caseStyle, width: row.width }}>
-                  <span data-before="">Before</span>
+                  <span data-before="" style={neighbourStyle}>
+                    Before
+                  </span>
                   {row.render(variant.props)}
-                  <span data-after="">After</span>
+                  <span data-after="" style={neighbourStyle}>
+                    After
+                  </span>
                 </div>
               </div>
             ))}

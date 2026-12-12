@@ -189,19 +189,23 @@ test.describe('in a Field', () => {
   });
 });
 
+// One test per row: each check reads the whole page around the line, so a row is a test of its own.
 test.describe('the focus line follows the control', () => {
   for (const dir of ['ltr', 'rtl'] as const) {
     for (const variant of ['m-2', 'ms-4-mt-2']) {
-      test(`${dir}, ${variant}: around box and label, or around the box alone`, async ({ page }) => {
-        await open(page, dir);
-        for (const row of ['checkbox-labelled', 'checkbox-checked', 'checkbox-indeterminate', 'radio-labelled', 'radio-checked']) {
+      for (const row of ['checkbox-labelled', 'checkbox-checked', 'checkbox-indeterminate', 'radio-labelled', 'radio-checked']) {
+        test(`${dir}, ${variant}, ${row}: around box and label`, async ({ page }) => {
+          await open(page, dir);
           const input = page.locator(`[data-case="${row}/${variant}"] input`);
           await expectFocusRingInside(input, { owner: input.locator('xpath=ancestor::label'), allowOutset: 2 });
-        }
-        for (const row of ['checkbox-bare', 'radio-bare']) {
+        });
+      }
+      for (const row of ['checkbox-bare', 'radio-bare']) {
+        test(`${dir}, ${variant}, ${row}: around the box alone`, async ({ page }) => {
+          await open(page, dir);
           await expectFocusRingInside(page.locator(`[data-case="${row}/${variant}"] input`), { allowOutset: 2 });
-        }
-      });
+        });
+      }
     }
   }
 });
