@@ -255,3 +255,56 @@ for (const story of ['forms-checkbox--field-messages', 'forms-switch--field-mess
     });
   }
 }
+
+// #1040, the 32px Switch row: in a Field, the row of a Checkbox, a Radio and a Switch reserves the room of its focus line
+// and the first message is 4px under the row, so the line (inside the row, at its edges) is 4px from the message on all
+// three. The visible distance from the control (box, circle, track) to the message is then 4px plus what the row keeps
+// under the control: about 8.8px under the 14px box of a Checkbox or a Radio, centred on the first line of its text, and
+// about 7.8px under the 24px track of a Switch, in a row with 4px above and below it (measured in Chromium).
+const CHOICE_FIELDS = [
+  ['Checkbox', 'forms-checkbox--field-messages'],
+  ['Radio', 'forms-radiogroup--long-horizontal'],
+  ['Switch', 'forms-switch--field-messages'],
+] as const;
+for (const [control, story] of CHOICE_FIELDS) {
+  for (const width of [375, 1280]) {
+    for (const dir of ['ltr', 'rtl'] as const) {
+      test(`${control} in a Field at ${width}px, ${dir.toUpperCase()}: the line inside the row, the message 4px under it`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await gotoStory(page, story);
+        await page.evaluate((d) => {
+          document.documentElement.dir = d;
+        }, dir);
+        const message = page.locator('[id$="-help"], [id$="-error"]').first();
+        const input = message.locator('xpath=preceding-sibling::*[1]').locator('input').last();
+        // Keyboard focus, so the line is drawn.
+        await page.keyboard.press('Shift');
+        await input.focus();
+        expect(await input.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+        const m = await input.evaluate((el, id) => {
+          const row = el.closest('label')!;
+          const msg = document.getElementById(id)!;
+          const r = row.getBoundingClientRect();
+          // The outer bottom edge of the line, on the label or on its `::after` (a box inset from the label's bottom).
+          const lines = ([null, '::after'] as const).map((pseudo) => {
+            const s = getComputedStyle(row, pseudo);
+            if (s.outlineStyle === 'none' || parseFloat(s.outlineWidth) === 0 || (pseudo && s.content === 'none')) return -Infinity;
+            const bottom = pseudo ? r.bottom - parseFloat(s.bottom) : r.bottom;
+            return bottom + parseFloat(s.outlineOffset) + parseFloat(s.outlineWidth);
+          });
+          const round = (n: number) => Math.round(n * 100) / 100;
+          const top = msg.getBoundingClientRect().top;
+          return {
+            rowToMessage: round(top - r.bottom),
+            lineToMessage: round(top - Math.max(...lines)),
+            controlToMessage: round(top - el.getBoundingClientRect().bottom),
+          };
+        }, (await message.getAttribute('id'))!);
+        expect(m.rowToMessage, 'the message 4px under the row').toBe(4);
+        expect(m.lineToMessage, 'the line inside the row, 4px from the message').toBe(4);
+        expect(m.controlToMessage, `${control}: the visible distance`).toBeGreaterThanOrEqual(control === 'Switch' ? 7.5 : 8.5);
+        expect(m.controlToMessage, `${control}: the visible distance`).toBeLessThanOrEqual(control === 'Switch' ? 8 : 9);
+      });
+    }
+  }
+}
