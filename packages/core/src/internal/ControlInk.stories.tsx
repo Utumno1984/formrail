@@ -119,8 +119,8 @@ function Column({ bg }: { bg: Background }) {
         <Button size="icon-md" disabled aria-label="Close" data-testid={off('icon-md')}>
           {internalIcons.close}
         </Button>
-        <Button asChild aria-disabled data-testid={off('as-child')}>
-          <a>Open record</a>
+        <Button asChild disabled data-testid={off('as-child')}>
+          <a href="#ink">Open record</a>
         </Button>
         <Field label="Attachments" state="disabled">
           <FileUpload locale="en" data-testid={off('file-upload')} />

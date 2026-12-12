@@ -149,7 +149,7 @@ const STORY = 'internal-controlink--matrix';
 const ICON_ONLY = { plate: true } as const;
 
 /** A secondary Button (or a control built on it) of `Internal/ControlInk`, read on `surface`. */
-function inStory(name: string, id: string, { disabled = false, ...rest }: { disabled?: boolean } & Partial<ControlInkCase> = {}): ControlInkCase {
+function inStory(name: string, id: string, { disabled = false, ...rest }: { disabled?: boolean } & Partial<Omit<ControlInkCase, 'disabled'>> = {}): ControlInkCase {
   return {
     name,
     story: STORY,

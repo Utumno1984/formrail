@@ -46,6 +46,21 @@ test.describe('Foundations/Tokens', () => {
     expect(after('rop-text-muted')).toBe('swatch-rop-readonly-indicator');
   });
 
+  test('the colours of a disabled control and the control ink have a swatch and a role (#876, #932)', async ({ page }) => {
+    await gotoStory(page, STORY);
+    const colour = (name: string) => colourOf(page.getByTestId(`swatch-${name}`), 'backgroundColor', { alpha: true });
+    expect(await colour('rop-disabled-content')).toEqual([167, 180, 194, 255]); // #a7b4c2
+    expect(await colour('rop-disabled-surface')).toEqual([233, 237, 241, 255]); // #e9edf1
+    expect(await colour('rop-control-ink')).toEqual([74, 87, 101, 255]); // 80% of #1d2d3e + 20% #ffffff
+    const names = await page.locator('[data-testid^="swatch-"]').evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')));
+    // A derived token sits right after the base colour its formula reads first.
+    expect(names[names.indexOf('swatch-rop-text') + 1]).toBe('swatch-rop-control-ink');
+    const roles = page.getByTestId('control-colour-roles');
+    await expect(roles.getByRole('term')).toHaveText(['rop-disabled-content', 'rop-disabled-surface', 'rop-control-ink']);
+    await expect(roles.getByRole('definition').first()).toContainText('never drawn at a reduced opacity');
+    await expect(roles.getByRole('definition').last()).toContainText('1px border and a 400 label');
+  });
+
   test('the z-index scale is listed in strictly increasing order: sticky, overlay, modal, popover, toast, tooltip', async ({
     page,
   }) => {
