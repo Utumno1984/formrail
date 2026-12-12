@@ -220,6 +220,32 @@ describe('ProgressBar props and DOM', () => {
     expect(bar).not.toHaveClass('w-full');
   });
 
+  it('with a label, margin classes go on the block around label and bar; the bar cancels any other margin (#1099)', () => {
+    render(<ProgressBar value={5} label="L" className="ms-4 mt-2 w-40 rtl:me-1" />);
+    const bar = screen.getByRole('progressbar');
+    const root = bar.parentElement!;
+    expect(root).toHaveClass('ms-4', 'mt-2', 'rtl:me-1', 'flex', 'flex-col');
+    expect(root).not.toHaveClass('w-40');
+    expect(bar).toHaveClass('m-0!', 'w-40');
+    expect(bar).not.toHaveClass('ms-4');
+    expect(bar).not.toHaveClass('mt-2');
+    expect(bar).not.toHaveClass('rtl:me-1');
+  });
+
+  it('without a label the bar is the root: margin classes stay on it, no cancelling margin (#1099)', () => {
+    const { container } = render(<ProgressBar value={5} aria-label="Upload" className="ms-4 mt-2" />);
+    const bar = screen.getByRole('progressbar');
+    expect(container.firstElementChild).toBe(bar);
+    expect(bar).toHaveClass('ms-4', 'mt-2');
+    expect(bar).not.toHaveClass('m-0!');
+  });
+
+  it('with a label and no margin class, the block keeps its own classes only', () => {
+    render(<ProgressBar value={5} label="L" className="w-40" />);
+    const root = screen.getByRole('progressbar').parentElement!;
+    expect(root.className).toBe('flex min-w-0 flex-col gap-1 font-rop-sans text-rop-body text-rop-text');
+  });
+
   it('uses logical properties and token classes only', () => {
     render(<ProgressBar aria-label="Upload" />);
     const bar = screen.getByRole('progressbar');

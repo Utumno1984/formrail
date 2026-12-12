@@ -82,8 +82,15 @@ const ROWS: RowSpec[] = [
   ...Object.entries(TEXT_HOSTS).map(([row, host]) => ({ row, host, parts: TEXT_PARTS[row]! })),
 ];
 
+// part C: the direction is set before the story mounts too, as `Tabs` reads the inherited direction once, on mount.
+const rtlBeforeMount = (page: Page, dir: 'ltr' | 'rtl') =>
+  dir === 'rtl'
+    ? page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => document.documentElement.setAttribute('dir', 'rtl')))
+    : Promise.resolve();
+
 const open = async (page: Page, dir: 'ltr' | 'rtl', story = STORY) => {
   await page.emulateMedia({ reducedMotion: 'reduce' }); // no transition: every part is at rest when measured
+  await rtlBeforeMount(page, dir);
   await gotoStory(page, story);
   await page.evaluate((d) => (document.documentElement.dir = d), dir);
 };
@@ -238,6 +245,7 @@ const MEASURED = 'internal-classnameplacement--measured';
 
 const openMeasured = async (page: Page, dir: 'ltr' | 'rtl', reducedMotion: 'reduce' | 'no-preference' = 'reduce') => {
   await page.emulateMedia({ reducedMotion });
+  await rtlBeforeMount(page, dir);
   await gotoStory(page, MEASURED);
   await page.evaluate((d) => (document.documentElement.dir = d), dir);
 };
@@ -338,24 +346,30 @@ for (const dir of ['ltr', 'rtl'] as const) {
       }
     });
 
-    // AccordionTrigger: the heading holds the trigger only, so the margin is the room between the heading and the
-    // trigger. (Its `w-full` with a horizontal margin is wider than the heading: out of scope, recorded in #963.)
-    test('AccordionTrigger: the margin is around the trigger, inside its heading', async ({ page }) => {
+    // AccordionTrigger: the heading holds the trigger only, so the margin is the room around the trigger. Its top and
+    // bottom margins collapse through the heading (no padding, no border), so they are read from the neighbours, Before
+    // and After, against the case with no class. (Its `w-full` with a horizontal margin is wider than the heading: out
+    // of scope, recorded in #963.)
+    test('AccordionTrigger: the margin is around the trigger', async ({ page }) => {
       await openMeasured(page, dir);
-      const parts = { heading: 'h3', trigger: 'h3 > button' };
-      const plain = await boxes(page, 'accordion-trigger/none', parts);
+      const parts = { before: '[data-before]', trigger: 'h3 > button', after: '[data-after]' };
+      const gaps = (b: Awaited<ReturnType<typeof boxes>>) => ({
+        start: b.trigger!.start,
+        top: b.trigger!.top - b.before!.bottom,
+        bottom: b.after!.top - b.trigger!.bottom,
+        height: b.trigger!.height,
+      });
+      const plain = gaps(await boxes(page, 'accordion-trigger/none', parts));
       for (const [variant, m] of [
         ['ms-4', { start: 16, top: 0, bottom: 0 }],
         ['m-2', { start: 8, top: 8, bottom: 8 }],
       ] as const) {
         const id = `accordion-trigger/${variant}`;
-        const b = await boxes(page, id, parts);
         expectClose(
-          { start: b.trigger!.start - b.heading!.start, top: b.trigger!.top - b.heading!.top, bottom: b.heading!.bottom - b.trigger!.bottom },
-          m,
-          `${id}: trigger in its heading`,
+          gaps(await boxes(page, id, parts)),
+          { start: plain.start + m.start, top: plain.top + m.top, bottom: plain.bottom + m.bottom, height: plain.height },
+          `${id}: the trigger between its neighbours`,
         );
-        expectClose({ height: b.trigger!.height }, { height: plain.trigger!.height }, `${id}: the trigger's height`);
       }
     });
   });
