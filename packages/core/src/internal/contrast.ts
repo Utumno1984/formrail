@@ -5,7 +5,9 @@
  */
 export type Rgb = readonly [number, number, number];
 
-const NUMBER = String.raw`[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?`;
+// A plain string literal, not a `String.raw` tag: a bundler cannot prove a tagged template free of side effects, so a
+// module-level one survives tree-shaking and ships in every import of the package, production included.
+const NUMBER = '[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?';
 const channel = (text: string, scale: number): number => Math.min(255, Math.max(0, (Number.parseFloat(text) / scale) * 255));
 const alphaOf = (text: string | undefined): number => {
   if (text === undefined) return 1;

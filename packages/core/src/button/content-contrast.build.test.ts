@@ -11,8 +11,10 @@ import { bundleWithEsbuild, namespaceEntry } from '../../../../scripts/productio
 const dist = resolve(dirname(fileURLToPath(import.meta.url)), '../../dist/index.js');
 const MESSAGE = 'draws its focus line and its pressed plate';
 // Names that only the contrast helper has: they survive minification as strings only, so they are looked for as the text
-// that the helper carries (the source of a regular expression and a constant of the luminance formula).
-const HELPER = ['color\\(\\s*srgb', '.03928'];
+// that the helper carries (the source of a regular expression and a constant of the luminance formula), plus the number
+// pattern its module declares at the top level: a module-level value a bundler cannot prove pure (a `String.raw` tag)
+// would survive in every import of the package, production included.
+const HELPER = ['color\\(\\s*srgb', '.03928', '(?:e[+-]?'];
 
 describe('content contrast warning: absent from the production build (#1039)', () => {
   it('absent from the production build, present in the development one', async () => {
