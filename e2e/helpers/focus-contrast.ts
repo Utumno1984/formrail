@@ -319,9 +319,9 @@ export function analyseInactiveLine({ width, height, unfocused, focused, owner }
     if (missing > 0) open.push(`${name}: ${missing} px of the side with no changed pixel`);
   };
   side('left', owner.top + skip, owner.bottom - skip - 1, (y) => any(owner.left - reach, owner.left + reach, y, y));
-  side('right', owner.top + skip, owner.bottom - skip - 1, (y) => any(owner.right - reach, owner.right + reach, y, y));
+  side('right', owner.top + skip, owner.bottom - skip - 1, (y) => any(owner.right - reach - 1, owner.right + reach, y, y));
   side('top', owner.left + skip, owner.right - skip - 1, (x) => any(x, x, owner.top - reach, owner.top + reach));
-  side('bottom', owner.left + skip, owner.right - skip - 1, (x) => any(x, x, owner.bottom - reach, owner.bottom + reach));
+  side('bottom', owner.left + skip, owner.right - skip - 1, (x) => any(x, x, owner.bottom - reach - 1, owner.bottom + reach));
   if (open.length > 0) return { changed, error: `the line leaves a side open (${open.join('; ')}): it must run along every side` };
   return { changed, error: null };
 }

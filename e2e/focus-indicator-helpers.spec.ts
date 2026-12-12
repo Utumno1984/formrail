@@ -1795,6 +1795,28 @@ test.describe('analyseInactiveLine (pure): the line runs along every side', () =
     expect(analyseInactive(image(W, H, WHITE, exact(59))).error).toMatch(/59 pixels change on focus/);
   });
 
+  test('the corners are left out: a line that does not reach the corners (rounded) passes', () => {
+    // The first and last 6px of each side are empty (a radius of 6 and its anti-aliasing), the straight part is full.
+    const rounded = (x: number, y: number) => {
+      if (x < 6 && (y < 6 || y >= H - 6)) return null;
+      if (x >= W - 6 && (y < 6 || y >= H - 6)) return null;
+      return insetLine(['left', 'right', 'top', 'bottom'])(x, y);
+    };
+    expect(analyseInactive(image(W, H, WHITE, rounded)).error).toBeNull();
+  });
+
+  test('a gap of one pixel in the straight part of a side fails', () => {
+    const gap = (x: number, y: number) => (x < 2 && y === 9 ? null : insetLine(['left', 'right', 'top', 'bottom'])(x, y));
+    expect(analyseInactive(image(W, H, WHITE, gap)).error).toMatch(/left: 1 px of the side with no changed pixel/);
+  });
+
+  test('the reach: a 1px frame 5px inside the edge still counts as that side; 6px inside does not', () => {
+    const frameAt = (inset: number) => (x: number, y: number) =>
+      x >= inset && x < W - inset && y >= inset && y < H - inset && (x === inset || x === W - inset - 1 || y === inset || y === H - inset - 1) ? GREY_LINE : null;
+    expect(analyseInactive(image(W, H, WHITE, frameAt(5))).error).toBeNull();
+    expect(analyseInactive(image(W, H, WHITE, frameAt(6))).error).toMatch(/leaves a side open \(left: .*right: .*top: .*bottom: /);
+  });
+
   test('a capture of the wrong size throws', () => {
     expect(() => analyseInactive(new Uint8Array(8))).toThrow(/expected 3200 bytes per capture/);
   });
