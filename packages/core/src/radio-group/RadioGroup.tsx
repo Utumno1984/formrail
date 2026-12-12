@@ -18,6 +18,7 @@ import { FieldContext } from '../field/FieldContext';
 import { useFieldControlProps } from '../field/useFieldControlProps';
 import { CapIconSlot } from '../internal/CapIconSlot';
 import { useFormResetSync } from '../internal/form-reset-sync';
+import { splitHostClasses } from '../internal/margin-classes';
 import { hasContent } from '../internal/react-nodes';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
@@ -71,6 +72,14 @@ export interface RadioGroupItemProps
   value: string;
   /** Inline label, to the right of the radio. */
   children?: ReactNode;
+  /**
+   * Classes for the radio (the native input), merged with its own: a conflicting class wins. Margin utilities go on the
+   * root instead, the `<label>` around radio, dot and inline label, so the margin is around the whole control. A margin
+   * set in another way (`style`, a class of your own) has no effect. A variant that reads the state of the input
+   * (`checked:`, `focus:`) reads the root instead, so it never matches and its negation always does. The size of the
+   * radio is fixed, 16x16: classes for its size, padding or alignment are not supported.
+   */
+  className?: string;
 }
 
 interface RadioGroupState {
@@ -89,7 +98,9 @@ const RadioGroupContext = /* @__PURE__ */ createContext<RadioGroupState | null>(
 
 // Full literals (Tailwind scan). The radio is a native input drawn by `appearance-none`; the dot is
 // a sibling shown through `peer-checked`, so it follows the real DOM state (controlled or not).
-// No preflight: content-box, hence 14px + 2px border = 16px; the cell around it is 24px tall.
+// No preflight: content-box, hence 14px + 2px border = 16px; the cell around it is 24px tall. The consumer's margin
+// classes go on the item's row (`splitHostClasses`); any other margin is cancelled on the radio, which would leave its
+// cell and the dot (#1099).
 const GROUP = 'group/rg flex min-w-0 max-w-full font-rop-sans text-rop-body text-rop-text';
 const VERTICAL = 'flex-col gap-1';
 const HORIZONTAL = 'flex-row flex-wrap gap-x-4 gap-y-1';
@@ -109,7 +120,7 @@ const CELL = 'w-6 py-0.5 text-center';
 // primary; disabled (#876) = grey border and dot on a grey fill, never an opacity. Colours under `not-forced-colors:`.
 // `focusClasses`: the focus constant, by the presence of an inline label.
 const radio = (focusClasses: string) =>
-  'peer m-0 block h-3.5 w-3.5 cursor-pointer appearance-none rounded-full border border-rop-text-muted bg-rop-surface ' +
+  'peer m-0! block h-3.5 w-3.5 cursor-pointer appearance-none rounded-full border border-rop-text-muted bg-rop-surface ' +
   'not-forced-colors:not-disabled:group-not-aria-invalid/rg:group-not-aria-readonly/rg:checked:border-rop-primary ' +
   'not-forced-colors:disabled:border-rop-disabled-content not-forced-colors:disabled:bg-rop-disabled-surface ' +
   'group-aria-readonly/rg:border-dashed not-forced-colors:group-aria-readonly/rg:bg-rop-readonly-surface ' +
@@ -279,12 +290,13 @@ export const RadioGroupItem = /* @__PURE__ */ forwardRef<HTMLInputElement, Radio
     group.refresh();
   };
 
+  const { host: margin, rest: radioClasses } = splitHostClasses(className, ['margin']);
   const selection = group.controlled
     ? { checked: group.value === value }
     : { defaultChecked: group.defaultValue === value };
 
   return (
-    <label className={cn(ROW, hasInline && ROW_LABELLED, hasInline && FOCUS_RING_LABEL)} htmlFor={inputId}>
+    <label className={cn(ROW, hasInline && ROW_LABELLED, hasInline && FOCUS_RING_LABEL, margin)} htmlFor={inputId}>
       <CapIconSlot className={CELL}>
         <input
           {...rest}
@@ -300,7 +312,7 @@ export const RadioGroupItem = /* @__PURE__ */ forwardRef<HTMLInputElement, Radio
           onClick={handleClick}
           onKeyDown={handleKeyDown}
           onChange={handleChange}
-          className={cn(radio(hasInline ? FOCUS_RING_LABELLED_BOX : FOCUS_RING_OUTSET), className)}
+          className={cn(radio(hasInline ? FOCUS_RING_LABELLED_BOX : FOCUS_RING_OUTSET), radioClasses)}
         />
         <span aria-hidden="true" className={DOT} />
       </CapIconSlot>

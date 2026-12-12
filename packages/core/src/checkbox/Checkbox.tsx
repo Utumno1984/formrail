@@ -16,6 +16,7 @@ import { FieldContext } from '../field/FieldContext';
 import { useFieldControlProps } from '../field/useFieldControlProps';
 import { CapIconSlot } from '../internal/CapIconSlot';
 import { CONTROL_INVALID } from '../internal/field-control-styles';
+import { splitHostClasses } from '../internal/margin-classes';
 import { useFormResetSync } from '../internal/form-reset-sync';
 import { hasContent } from '../internal/react-nodes';
 import { cn } from '../utils/cn';
@@ -44,6 +45,14 @@ export interface CheckboxProps
   onCheckedChange?: (checked: boolean) => void;
   /** Inline label, to the right of the box. */
   children?: ReactNode;
+  /**
+   * Classes for the box (the native input), merged with its own: a conflicting class wins. Margin utilities go on the
+   * root instead, the `<label>` around box, mark and inline label, so the margin is around the whole control. A margin
+   * set in another way (`style`, a class of your own) has no effect. A variant that reads the state of the input
+   * (`checked:`, `focus:`) reads the root instead, so it never matches and its negation always does. The size of the box
+   * is fixed, 16x16: classes for its size, padding or alignment are not supported.
+   */
+  className?: string;
 }
 
 // Full literals (Tailwind scan). The box is drawn on a native input (`appearance-none`); the check
@@ -51,7 +60,8 @@ export interface CheckboxProps
 // whether the Checkbox is controlled or not. No preflight: boxes are content-box, hence 14px + 2px
 // border = 16px. The cell around the box is 24px tall (the minimum target size): one 20px text line
 // plus the same 2px padding as the label, so the box is centred on the cap height of the label's
-// first line (`CapIconSlot`), whatever the font.
+// first line (`CapIconSlot`), whatever the font. The consumer's margin classes go on the row (`splitHostClasses`); any
+// other margin is cancelled on the box, which would leave its cell and the mark (#1099).
 const ROW =
   'group/row inline-flex max-w-full min-w-0 cursor-pointer items-start gap-1 font-rop-sans text-rop-body text-rop-text ' +
   'has-[:disabled]:cursor-not-allowed has-[:disabled]:text-rop-disabled-content forced-colors:has-[:disabled]:text-[GrayText] ' +
@@ -75,7 +85,7 @@ const CELL = 'w-6 py-0.5 text-center';
 // alone; the dashed border stays in forced colours too. Disabled there: the system "disabled" colour, no fill.
 // `focusClasses`: the focus constant, by the presence of an inline label.
 const box = (focusClasses: string) =>
-  'peer m-0 block h-3.5 w-3.5 cursor-pointer appearance-none rounded-rop-sm border border-rop-text-muted bg-rop-surface ' +
+  'peer m-0! block h-3.5 w-3.5 cursor-pointer appearance-none rounded-rop-sm border border-rop-text-muted bg-rop-surface ' +
   'not-forced-colors:not-disabled:not-aria-readonly:not-aria-invalid:checked:bg-rop-primary not-forced-colors:not-disabled:not-aria-readonly:not-aria-invalid:indeterminate:bg-rop-primary ' +
   'not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:checked:bg-rop-error not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:indeterminate:bg-rop-error ' +
   'not-forced-colors:disabled:border-rop-disabled-content not-forced-colors:disabled:bg-rop-disabled-surface ' +
@@ -151,6 +161,7 @@ export const Checkbox = /* @__PURE__ */ forwardRef<HTMLInputElement, CheckboxPro
   // A cancelled click or a form reset changes `checked` behind React's back: see `useFormResetSync`.
   const realign = useFormResetSync(input, { controlled, rerender });
 
+  const { host: margin, rest: boxClasses } = splitHostClasses(className, ['margin']);
   const hasInline = hasContent(children);
   const labelledBy = [fieldProps['aria-labelledby'], hasInline ? inlineId : undefined].filter(Boolean).join(' ');
 
@@ -170,7 +181,7 @@ export const Checkbox = /* @__PURE__ */ forwardRef<HTMLInputElement, CheckboxPro
   const stateProps = controlled ? { checked: checked === true } : { defaultChecked };
 
   return (
-    <label className={cn(ROW, hasInline && ROW_LABELLED, hasInline && FOCUS_RING_LABEL)} htmlFor={id}>
+    <label className={cn(ROW, hasInline && ROW_LABELLED, hasInline && FOCUS_RING_LABEL, margin)} htmlFor={id}>
       <CapIconSlot className={CELL}>
         <input
           {...rest}
@@ -188,7 +199,7 @@ export const Checkbox = /* @__PURE__ */ forwardRef<HTMLInputElement, CheckboxPro
           data-rop-name={fieldProps['data-rop-name']}
           onClick={handleClick}
           onChange={handleChange}
-          className={cn(box(hasInline ? FOCUS_RING_LABELLED_BOX : FOCUS_RING_OUTSET), CONTROL_INVALID, className)}
+          className={cn(box(hasInline ? FOCUS_RING_LABELLED_BOX : FOCUS_RING_OUTSET), CONTROL_INVALID, boxClasses)}
         />
         <svg
           viewBox="0 0 24 24"
