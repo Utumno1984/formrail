@@ -427,6 +427,83 @@ export const OpensADialog: Story = {
   },
 };
 
+/**
+ * "Delete…" opens a Dialog whose `returnFocusRef` is "All records", not the menu's trigger: once the record is
+ * deleted its actions are gone, so the focus goes back to the list. Escape returns the focus there whatever the
+ * timing of the animation frames (also on a slow machine): the menu, whose item handed the focus to the Dialog,
+ * does not take it back to its trigger. Controls: `presentation` of the menu. The play function opens the menu with
+ * the pointer, chooses the item, presses Escape and checks the focus on "All records".
+ */
+export const OpensADialogReturnFocusElsewhere: Story = {
+  argTypes: {
+    // Not used by this story: no Control that controls nothing.
+    ...Object.fromEntries(
+      ['side', 'align', 'loop', 'modal', 'disabledItem', 'disabledReason', 'onRename', 'onArchive'].map((name) => [
+        name,
+        { control: false, table: { disable: true } },
+      ]),
+    ),
+  },
+  render: (args) => <ReturnElsewhereDemo args={args} />,
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const list = canvas.getByRole('button', { name: 'All records' });
+    await userEvent.click(canvas.getByRole('button', { name: 'More actions' }));
+    await userEvent.click(await body.findByRole('menuitem', { name: 'Delete…' }));
+    await expect(args.onDelete).toHaveBeenCalledTimes(1);
+    const dialog = await body.findByRole('dialog', { name: 'Delete this record?' });
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(body.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(list).toHaveFocus());
+  },
+};
+
+function ReturnElsewhereDemo({ args }: { args: DemoArgs }) {
+  const [confirm, setConfirm] = useState(false);
+  const listRef = useRef<HTMLButtonElement>(null);
+  return (
+    <Page>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <Button ref={listRef} variant="ghost">
+          All records
+        </Button>
+        <Menu onOpenChange={args.onOpenChange}>
+          <MenuTrigger asChild>
+            <Button variant="secondary">More actions</Button>
+          </MenuTrigger>
+          <MenuContent presentation={args.presentation} title="More actions">
+            <MenuItem onSelect={args.onDuplicate}>Duplicate</MenuItem>
+            <MenuItem
+              tone="danger"
+              onSelect={(event) => {
+                args.onDelete(event);
+                setConfirm(true);
+              }}
+            >
+              Delete…
+            </MenuItem>
+          </MenuContent>
+        </Menu>
+      </div>
+      <Dialog open={confirm} onOpenChange={setConfirm}>
+        <DialogContent size="sm" returnFocusRef={listRef}>
+          <DialogHeader>
+            <DialogTitle>Delete this record?</DialogTitle>
+          </DialogHeader>
+          <DialogBody>This cannot be undone.</DialogBody>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button variant="ghost">Cancel</Button>
+            </DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Page>
+  );
+}
+
 /** The menu inside a Dialog: it sits above the panel and Escape closes only the menu. */
 export const InsideDialog: Story = {
   render: (args) => (

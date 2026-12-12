@@ -279,6 +279,69 @@ test.describe('Menu: Dialog and Sheet', () => {
     await expect(menuOf(page)).toBeVisible();
   });
 
+  test('an item that opens a Dialog with a returnFocusRef elsewhere: Escape returns the focus there, also with slow frames', async ({
+    page,
+  }) => {
+    const story = STORY('opens-a-dialog-return-focus-elsewhere');
+    const list = page.getByRole('button', { name: 'All records' });
+    // Every focus move of the page, from its load: the trigger of the menu is named 'trigger'.
+    await page.addInitScript(() => {
+      const moves: string[] = [];
+      (window as unknown as { focusMoves: string[] }).focusMoves = moves;
+      document.addEventListener('focusin', (event) => {
+        const el = event.target as HTMLElement;
+        moves.push(
+          el.getAttribute('aria-haspopup') === 'menu'
+            ? 'trigger'
+            : el.closest('[role="dialog"]')
+              ? 'dialog'
+              : (el.getAttribute('role') ?? el.textContent?.trim() ?? ''),
+        );
+      });
+    });
+    const focusMoves = () => page.evaluate(() => (window as unknown as { focusMoves: string[] }).focusMoves.slice());
+    // Two more frames: every return of the focus requested before them has run.
+    const settle = () =>
+      page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    // The play function opens the menu with the pointer, chooses the item and presses Escape. With reduced motion the
+    // Dialog unmounts at once, so its return and the menu's are pending together; with the exit animation the Dialog's
+    // starts after the panel has gone.
+    const playAndCheck = async () => {
+      for (const reducedMotion of ['reduce', 'no-preference'] as const) {
+        await page.emulateMedia({ reducedMotion });
+        await expectPlayToPass(page, story);
+        await settle();
+        await expect(list).toBeFocused();
+        const moves = await focusMoves();
+        expect(moves, reducedMotion).not.toContain('trigger');
+        expect(moves.at(-1), reducedMotion).toBe('All records');
+      }
+    };
+
+    await playAndCheck();
+    await expectNoA11yViolations(page);
+
+    // Every animation frame 60 ms late, as on a loaded machine: both returns can run after Escape.
+    await page.addInitScript(() => {
+      const raf = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (cb) => raf((t) => window.setTimeout(() => cb(t), 60));
+    });
+    await playAndCheck();
+
+    // Again with the real pointer and keyboard of the browser, on the page the play function left.
+    await trigger(page).click();
+    await page.getByRole('menuitem', { name: 'Delete…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Delete this record?' });
+    await expect.poll(() => dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await settle();
+    await expect(list).toBeFocused();
+    const moves = await focusMoves();
+    expect(moves).not.toContain('trigger');
+    expect(moves.at(-1)).toBe('All records');
+  });
+
   for (const name of ['inside-dialog', 'inside-sheet']) {
     test(`${name}: the menu is above the panel, Escape closes only the menu`, async ({ page }) => {
       // The play function opens the panel and leaves it open with the menu closed.

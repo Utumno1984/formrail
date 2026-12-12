@@ -1,5 +1,5 @@
-import { act, cleanup, render } from '@testing-library/react';
-import { useRef, useState, type ReactElement } from 'react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useReturnFocus } from './use-return-focus';
 
@@ -188,6 +188,176 @@ describe('useReturnFocus', () => {
     set({ open: false }); // second close: must still return to the real opener
     await nextFrame();
     expect(document.activeElement).toBe(opener);
+  });
+
+  it('a focus moved by another component while the return is pending does not become the opener', async () => {
+    // Another overlay's deferred return (a menu whose item opened this one) can focus its own element after this
+    // overlay has closed and before its frame: that element is not this overlay's opener.
+    const other = document.createElement('button');
+    document.body.append(other);
+    try {
+      // Opener still there: the focus goes back to it.
+      const connected = setup({ open: false });
+      const opener = connected.get('opener')!;
+      act(() => opener.focus());
+      connected.set({ open: true });
+      act(() => connected.get('inside')!.focus());
+      connected.set({ open: false });
+      act(() => other.focus());
+      await nextFrame();
+      expect(document.activeElement).toBe(opener);
+      cleanup();
+
+      // Opener gone: the fallback, not the element focused in between.
+      const gone = setup({ open: false, withFallback: true });
+      act(() => gone.get('opener')!.focus());
+      gone.set({ open: true });
+      gone.set({ open: true, showOpener: false });
+      gone.set({ open: false, showOpener: false });
+      act(() => other.focus());
+      await nextFrame();
+      expect(document.activeElement).toBe(gone.get('fallback'));
+      cleanup();
+
+      // Opener disabled: the fallback too.
+      const disabled = setup({ open: false, withFallback: true });
+      act(() => disabled.get('opener')!.focus());
+      disabled.set({ open: true });
+      disabled.set({ open: true, openerDisabled: true });
+      disabled.set({ open: false, openerDisabled: true });
+      act(() => other.focus());
+      await nextFrame();
+      expect(document.activeElement).toBe(disabled.get('fallback'));
+    } finally {
+      other.remove();
+    }
+  });
+
+  it('with no opener captured, a focus moved while the return is pending: the fallback, else nothing moves', async () => {
+    const other = document.createElement('button');
+    document.body.append(other);
+    try {
+      expect(document.activeElement).toBe(document.body);
+      const plain = setup({ open: false });
+      plain.set({ open: true });
+      plain.set({ open: false });
+      act(() => other.focus());
+      const focusSpy = vi.spyOn(other, 'focus');
+      await nextFrame();
+      expect(focusSpy).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(other);
+      cleanup();
+      act(() => other.blur());
+
+      const fallback = setup({ open: false, withFallback: true });
+      fallback.set({ open: true });
+      fallback.set({ open: false });
+      act(() => other.focus());
+      await nextFrame();
+      expect(document.activeElement).toBe(fallback.get('fallback'));
+    } finally {
+      other.remove();
+    }
+  });
+
+  it('the return is pending from the closing commit: a focus moved in a later layout effect of it is not the opener', async () => {
+    // A sibling rendered after the overlay moves the focus in its layout effect, after the overlay's listener is
+    // attached again and before the passive effect that schedules the frame.
+    function MoveOnClose({ open }: { open: boolean }) {
+      const ref = useRef<HTMLButtonElement>(null);
+      useLayoutEffect(() => {
+        if (!open) ref.current?.focus();
+      }, [open]);
+      return <button ref={ref} data-testid="mover" />;
+    }
+    const tree = (open: boolean) => (
+      <>
+        <Host open={open} />
+        <MoveOnClose open={open} />
+      </>
+    );
+    const view = render(tree(false));
+    const opener = view.getByTestId('opener');
+    act(() => opener.focus());
+    view.rerender(tree(true));
+    act(() => view.getByTestId('inside').focus());
+    view.rerender(tree(false));
+    expect(document.activeElement).toBe(view.getByTestId('mover'));
+    await nextFrame();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('once its frame has returned the focus, the next opening captures the element focused since', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: false });
+    await nextFrame();
+    expect(document.activeElement).toBe(get('opener'));
+    // The return is done: a focus moved now is the user's, and it is the opener of the next opening.
+    act(() => get('fallback')!.focus());
+    set({ open: true });
+    set({ open: false });
+    await nextFrame();
+    expect(document.activeElement).toBe(get('fallback'));
+  });
+
+  it('a focus the user moves with the pointer while the return is pending is the opener: the frame leaves it there', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: false });
+    // Before the frame: the user clicks into another control (a pointer press, then the focus).
+    act(() => {
+      fireEvent.pointerDown(get('fallback')!);
+      get('fallback')!.focus();
+    });
+    await nextFrame();
+    expect(document.activeElement).toBe(get('fallback'));
+  });
+
+  it('a focus the user moves with a key while the return is pending is the opener: the frame leaves it there', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: false });
+    // Before the frame: the user presses Tab, the focus moves to the next control.
+    act(() => {
+      fireEvent.keyDown(document.body, { key: 'Tab' });
+      get('fallback')!.focus();
+    });
+    await nextFrame();
+    expect(document.activeElement).toBe(get('fallback'));
+  });
+
+  it('a key or pointer press before the overlay closed does not count as the user moving the focus after it', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    fireEvent.pointerDown(get('opener')!);
+    set({ open: true });
+    set({ open: false });
+    act(() => get('fallback')!.focus());
+    await nextFrame();
+    expect(document.activeElement).toBe(get('opener'));
+  });
+
+  it('removes its pointer and key listeners on unmount', () => {
+    const add = vi.spyOn(document, 'addEventListener');
+    const remove = vi.spyOn(document, 'removeEventListener');
+    const { view } = setup({ open: false });
+    for (const type of ['pointerdown', 'keydown']) {
+      const added = add.mock.calls.filter(([t]) => t === type);
+      expect(added).toHaveLength(1);
+      expect(added[0]?.[2]).toBe(true);
+    }
+    view.unmount();
+    for (const type of ['pointerdown', 'keydown']) {
+      const added = add.mock.calls.filter(([t]) => t === type);
+      const removed = remove.mock.calls.filter(([t]) => t === type);
+      expect(removed).toHaveLength(1);
+      expect(removed[0]?.[1]).toBe(added[0]?.[1]);
+      expect(removed[0]?.[2]).toBe(true);
+    }
   });
 
   it('removes its focusin listener on unmount, also when unmounted without passing through open=false', () => {
