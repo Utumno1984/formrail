@@ -72,6 +72,10 @@ function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {
  * - If nothing but `body` had the focus before opening, there is nothing to return to (fallback,
  *   else left as is). An overlay mounted already open has no remembered element either.
  * - The focus is returned even if the user moved it elsewhere in the meantime (as Radix does).
+ * - An element focused while a return is pending (from the close to the frame that returns the focus) is never
+ *   recorded as the opener: it was focused by someone else (the deferred return of another overlay, such as a menu
+ *   whose item opened this one), so the return still goes to the opener captured at opening, or to `fallbackRef`
+ *   when that one is gone or disabled. With no opener captured, the fallback (else nothing) as above.
  * - The content must be unmounted by the next frame after `open` becomes false; an exit animation
  *   that keeps it mounted longer must delay `open` accordingly (`ModalRoot` passes
  *   "open or still mounted", so the focus returns after the exit animation).
@@ -91,7 +95,8 @@ export function useReturnFocus({ open, fallbackRef, skipWhen, opener }: UseRetur
   const skipWhenRef = useRef(skipWhen);
   const explicitOpenerRef = useRef(opener);
   const wasOpenRef = useRef(open);
-  // True from the moment a return-to-opener is scheduled (rAF) until it fires or is cancelled.
+  // True from the commit that closes the overlay (its return-to-opener frame is scheduled right after) until that
+  // frame fires or is cancelled.
   // Guards the race where closing and reopening before that frame makes the layout effect's
   // cleanup (which also runs on reopen, and runs before the rAF's own cancellation) see
   // `document.activeElement === body` — the content just unmounted, nothing has claimed focus yet
@@ -106,7 +111,13 @@ export function useReturnFocus({ open, fallbackRef, skipWhen, opener }: UseRetur
 
   useLayoutEffect(() => {
     if (open) return undefined;
+    // The return is pending from the commit that closes, not only from the passive effect that schedules its frame:
+    // a component can move the focus in between (a layout effect, a frame of its own).
+    if (wasOpenRef.current) pendingReturnRef.current = true;
     const onFocusIn = (event: FocusEvent) => {
+      // While a return is pending, the focus is moved by someone else (the deferred return of another overlay, a
+      // component's own focus): that element is not the opener of this overlay, which returns to the one it captured.
+      if (pendingReturnRef.current) return;
       if (event.target instanceof HTMLElement && event.target !== document.body) {
         openerRef.current = event.target;
       }
@@ -136,7 +147,6 @@ export function useReturnFocus({ open, fallbackRef, skipWhen, opener }: UseRetur
     const wasOpen = wasOpenRef.current;
     wasOpenRef.current = open;
     if (open || !wasOpen) return undefined;
-    pendingReturnRef.current = true;
     const frame = requestAnimationFrame(() => {
       pendingReturnRef.current = false;
       if (skipWhenRef.current?.()) return;

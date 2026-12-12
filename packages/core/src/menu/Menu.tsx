@@ -85,6 +85,12 @@ export interface MenuProps {
   dir?: 'ltr' | 'rtl';
 }
 
+/** Whether the focus is on an element outside the menu's panel (not on `body`, where a removed panel leaves it). */
+function focusLeft(content: HTMLElement | null): boolean {
+  const active = document.activeElement;
+  return !!active && active !== document.body && !content?.contains(active);
+}
+
 /**
  * Menu button pattern (wraps `@radix-ui/react-dropdown-menu`): a trigger and a `role="menu"` in a
  * portal, on the `popover` level (above a Dialog or Sheet). The focus returns to the trigger on
@@ -135,6 +141,14 @@ export function Menu({ children, open: openProp, defaultOpen = false, onOpenChan
     [controlled],
   );
 
+  // Decided when the menu closes, the moment its return of the focus is scheduled: an item that opened another
+  // overlay (a Dialog) has handed the focus to it already. The frame that returns the focus can run after that
+  // overlay has closed too (slow frames), when the focus is on `body` again: the menu must not take it back then.
+  const handedOff = useRef(false);
+  useEffect(() => {
+    if (!open) handedOff.current = focusLeft(contentRef.current);
+  }, [open]);
+
   useReturnFocus({
     open,
     fallbackRef: triggerRef,
@@ -151,9 +165,10 @@ export function Menu({ children, open: openProp, defaultOpen = false, onOpenChan
         skipReturn.current = false;
         return true;
       }
-      // Another overlay (a Dialog opened by an item) already took the focus: leave it there.
-      const active = document.activeElement;
-      return !!active && active !== document.body && !contentRef.current?.contains(active);
+      // Another overlay (a Dialog opened by an item) held the focus when the menu closed: it returns the focus on its
+      // own close, to its opener or its `returnFocusRef`, so the menu leaves the focus to it, whatever the order of
+      // the two frames. Or something took the focus since the menu closed: leave it there.
+      return handedOff.current || focusLeft(contentRef.current);
     },
   });
 
