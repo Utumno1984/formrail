@@ -1,0 +1,184 @@
+import { expect, test, type Page } from '@playwright/test';
+import { expectFocusRingInside, expectNoHorizontalOverflow } from './helpers/geometry';
+import { gotoStory } from './helpers/story';
+
+// #1099: where a consumer's `className` and `style` go on the components whose `className` reaches an inner element.
+// The fixture `Internal/ClassNamePlacement` renders every row once per variant (no class, `m-2`, `ms-4 mt-2`,
+// `style={{ margin: 8 }}`, a class of the app), between "Before" and "After", with the consumer's CSS. Each case is
+// compared with the case with no class of the same row: the margin is the room between the host and its neighbours,
+// and every part of the control keeps its size and its offset from the host.
+//
+// A component joins with one entry in ROWS (and its row in the fixture): the host and the parts, as selectors.
+
+const STORY = 'internal-classnameplacement--matrix';
+
+/** The room a variant leaves around the host, in logical sides: the variants of the fixture. */
+const VARIANTS = [
+  { id: 'm-2', utility: true, gaps: { start: 8, end: 8, top: 8, bottom: 8 } },
+  { id: 'ms-4-mt-2', utility: true, gaps: { start: 16, end: 0, top: 8, bottom: 0 } },
+  // A margin set in another way has no effect.
+  { id: 'style', utility: false, gaps: { start: 0, end: 0, top: 0, bottom: 0 } },
+  { id: 'app-class', utility: false, gaps: { start: 0, end: 0, top: 0, bottom: 0 } },
+] as const;
+
+interface RowSpec {
+  /** The fixture's row. */
+  row: string;
+  /** The host, inside the case: the element the margin goes on. */
+  host: string;
+  /** The parts of the control, inside the host. A part not rendered (a mark of a state the row is not in) measures null. */
+  parts: Record<string, string>;
+}
+
+const CHECKBOX_PARTS = { box: 'input', check: 'input + svg', dash: 'input + svg + svg' };
+const RADIO_PARTS = { radio: 'input', dot: 'input + span' };
+const TEXT = { text: ':scope > :nth-child(2)' };
+
+const ROWS: RowSpec[] = [
+  { row: 'checkbox-bare', host: 'label', parts: CHECKBOX_PARTS },
+  { row: 'checkbox-labelled', host: 'label', parts: { ...CHECKBOX_PARTS, ...TEXT } },
+  { row: 'checkbox-checked', host: 'label', parts: { ...CHECKBOX_PARTS, ...TEXT } },
+  { row: 'checkbox-indeterminate', host: 'label', parts: { ...CHECKBOX_PARTS, ...TEXT } },
+  { row: 'radio-bare', host: 'label', parts: RADIO_PARTS },
+  { row: 'radio-labelled', host: 'label', parts: { ...RADIO_PARTS, ...TEXT } },
+  { row: 'radio-checked', host: 'label', parts: { ...RADIO_PARTS, ...TEXT } },
+];
+
+const open = async (page: Page, dir: 'ltr' | 'rtl') => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }); // no transition: every part is at rest when measured
+  await gotoStory(page, STORY);
+  await page.evaluate((d) => (document.documentElement.dir = d), dir);
+};
+
+type Rect = [start: number, top: number, width: number, height: number];
+
+/** Of one case: the room between the host and its neighbours, and its parts as [start, top, width, height] in the host. */
+const measure = (page: Page, id: string, spec: RowSpec) =>
+  page.locator(`[data-case="${id}"]`).evaluate(
+    (el, { host: hostSelector, parts }) => {
+      const rtl = getComputedStyle(el).direction === 'rtl';
+      const rect = (node: Element) => {
+        const { left, right, top, bottom, width, height } = node.getBoundingClientRect();
+        return { start: rtl ? -right : left, end: rtl ? -left : right, top, bottom, width, height };
+      };
+      const host = el.querySelector(hostSelector);
+      if (!host) throw new Error(`no ${hostSelector} in ${el.getAttribute('data-case')}`);
+      const own = rect(host);
+      const before = rect(el.querySelector('[data-before]')!);
+      const after = rect(el.querySelector('[data-after]')!);
+      // The case's content box: its border is 1px.
+      const box = rect(el);
+      const measured: Record<string, [number, number, number, number] | null> = {};
+      for (const [name, selector] of Object.entries(parts)) {
+        const node = host.querySelector(selector);
+        if (!node || node.getClientRects().length === 0) {
+          measured[name] = null;
+          continue;
+        }
+        const r = rect(node);
+        measured[name] = [r.start - own.start, r.top - own.top, r.width, r.height];
+      }
+      return {
+        gaps: { start: own.start - before.end, end: after.start - own.end, top: own.top - (box.top + 1), bottom: box.bottom - 1 - own.bottom },
+        parts: measured,
+      };
+    },
+    { host: spec.host, parts: spec.parts },
+  );
+
+/** Within 0.5px, side by side, so a failure shows the whole case. */
+const expectClose = (actual: Record<string, number>, expected: Record<string, number>, what: string) => {
+  for (const key of Object.keys(expected)) {
+    expect(Math.abs(actual[key]! - expected[key]!), `${what}: ${key} is ${actual[key]}, expected ${expected[key]}`).toBeLessThanOrEqual(0.5);
+  }
+};
+
+const expectSameParts = (actual: Record<string, Rect | null>, plain: Record<string, Rect | null>, what: string) => {
+  expect(Object.keys(actual), what).toEqual(Object.keys(plain));
+  for (const [name, rect] of Object.entries(plain)) {
+    const now = actual[name];
+    expect(now === null, `${what}: ${name} rendered as without a class`).toBe(rect === null);
+    if (!rect || !now) continue;
+    for (const [i, side] of ['start', 'top', 'width', 'height'].entries()) {
+      expect(Math.abs(now[i]! - rect[i]!), `${what}: ${name} ${side} is ${now[i]}, without a class ${rect[i]}`).toBeLessThanOrEqual(0.5);
+    }
+  }
+};
+
+for (const dir of ['ltr', 'rtl'] as const) {
+  test.describe(`${dir}`, () => {
+    test('margin classes go around the whole control', async ({ page }) => {
+      await open(page, dir);
+      for (const spec of ROWS) {
+        const plain = await measure(page, `${spec.row}/none`, spec);
+        expectClose(plain.gaps, { start: 0, end: 0, top: 0, bottom: 0 }, `${spec.row}, without a class`);
+        for (const variant of VARIANTS.filter((v) => v.utility)) {
+          const now = await measure(page, `${spec.row}/${variant.id}`, spec);
+          expectClose(now.gaps, variant.gaps, `${spec.row}/${variant.id}`);
+          expectSameParts(now.parts, plain.parts, `${spec.row}/${variant.id}`);
+        }
+      }
+    });
+
+    test('a margin set in another way has no effect', async ({ page }) => {
+      await open(page, dir);
+      for (const spec of ROWS) {
+        const plain = await measure(page, `${spec.row}/none`, spec);
+        for (const variant of VARIANTS.filter((v) => !v.utility)) {
+          const now = await measure(page, `${spec.row}/${variant.id}`, spec);
+          expectClose(now.gaps, variant.gaps, `${spec.row}/${variant.id}`);
+          expectSameParts(now.parts, plain.parts, `${spec.row}/${variant.id}`);
+        }
+      }
+    });
+
+    test('with a margin a long label still wraps inside a narrow column', async ({ page }) => {
+      await open(page, dir);
+      for (const row of ['checkbox-narrow', 'radio-narrow']) {
+        const narrow = page.locator(`[data-case="${row}/m-2"]`);
+        await expectNoHorizontalOverflow(narrow);
+        const label = (await narrow.locator('label').boundingBox())!;
+        expect(label.height, `${row}: the label wraps`).toBeGreaterThan(24 * 2);
+        const plain = (await page.locator(`[data-case="${row}/none"] label`).boundingBox())!;
+        // The column is as wide, the margin takes 16px of it: the label is 16px narrower, so it wraps more, never wider.
+        expect(Math.abs(label.width - (plain.width - 16)), `${row}: label width ${label.width}, without a class ${plain.width}`).toBeLessThanOrEqual(0.5);
+      }
+    });
+  });
+}
+
+test.describe('in a Field', () => {
+  // The help and the error keep their distance from the control: the margin is added to it, at the bottom only.
+  test('the messages keep their distance from the control', async ({ page }) => {
+    await open(page, 'ltr');
+    const distances = (variant: string) =>
+      page.locator(`[data-case="checkbox-field/${variant}"]`).evaluate((el) => {
+        const host = el.querySelector('label:has(input)')!.getBoundingClientRect();
+        const help = Array.from(el.querySelectorAll('*')).find((n) => n.children.length === 0 && n.textContent === 'Applied at once.')!;
+        const error = Array.from(el.querySelectorAll('*')).find((n) => n.children.length === 0 && n.textContent === 'Choose at least one.')!;
+        return { help: help.getBoundingClientRect().top - host.bottom, error: error.getBoundingClientRect().top - host.bottom };
+      });
+    const plain = await distances('none');
+    for (const [variant, bottom] of [['m-2', 8], ['ms-4-mt-2', 0], ['style', 0], ['app-class', 0]] as const) {
+      const now = await distances(variant);
+      expectClose(now, { help: plain.help + bottom, error: plain.error + bottom }, `checkbox-field/${variant}`);
+    }
+  });
+});
+
+test.describe('the focus line follows the control', () => {
+  for (const dir of ['ltr', 'rtl'] as const) {
+    for (const variant of ['m-2', 'ms-4-mt-2']) {
+      test(`${dir}, ${variant}: around box and label, or around the box alone`, async ({ page }) => {
+        await open(page, dir);
+        for (const row of ['checkbox-labelled', 'checkbox-checked', 'checkbox-indeterminate', 'radio-labelled', 'radio-checked']) {
+          const input = page.locator(`[data-case="${row}/${variant}"] input`);
+          await expectFocusRingInside(input, { owner: input.locator('xpath=ancestor::label'), allowOutset: 2 });
+        }
+        for (const row of ['checkbox-bare', 'radio-bare']) {
+          await expectFocusRingInside(page.locator(`[data-case="${row}/${variant}"] input`), { allowOutset: 2 });
+        }
+      });
+    }
+  }
+});

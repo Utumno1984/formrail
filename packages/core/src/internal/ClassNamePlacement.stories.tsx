@@ -1,0 +1,149 @@
+// Internal fixture for `e2e/class-name-placement.spec.ts` (#1099): every component whose `className` goes on an inner
+// element, rendered once per consumer class or style, each between "Before" and "After". The spec measures the host,
+// its neighbours and the parts of the control in each case and compares them with the case with no class.
+// Not exported from the package.
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import type { CSSProperties, ReactNode } from 'react';
+import { Checkbox } from '../checkbox/Checkbox';
+import { Field } from '../field/Field';
+import { RadioGroup, RadioGroupItem } from '../radio-group/RadioGroup';
+
+const meta = {
+  title: 'Internal/ClassNamePlacement',
+  // Test fixture, not a documented component: no Docs page; `internal`: hidden from the public sidebar (#296).
+  tags: ['!autodocs', 'internal'],
+  parameters: { layout: 'padded', controls: { disable: true } },
+} satisfies Meta;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+// The consumer's CSS: the utilities a Tailwind build of the app would emit, in the library's utility layer as the
+// app's own build would order them, and a class of the app's own, unlayered (it wins over every layered rule that is
+// not `!important`). Here so that the story shows them as the spec measures them.
+const CONSUMER_CSS = `
+@layer rop.utilities {
+  .m-2 { margin: 8px }
+  .ms-4 { margin-inline-start: 16px }
+  .mt-2 { margin-top: 8px }
+}
+.app-margin { margin: 8px }
+`;
+
+/** What a case passes to the component. */
+export interface CaseProps {
+  className?: string;
+  style?: CSSProperties;
+}
+
+/** The consumer classes and styles of the matrix: the first is the reference, with nothing. */
+export const VARIANTS: { id: string; label: string; props: CaseProps }[] = [
+  { id: 'none', label: 'No class', props: {} },
+  { id: 'm-2', label: 'className="m-2"', props: { className: 'm-2' } },
+  { id: 'ms-4-mt-2', label: 'className="ms-4 mt-2"', props: { className: 'ms-4 mt-2' } },
+  { id: 'style', label: 'style={{ margin: 8 }}', props: { style: { margin: 8 } } },
+  { id: 'app-class', label: 'className="app-margin" (a class of the app)', props: { className: 'app-margin' } },
+];
+
+const LONG = 'Send me a weekly digest with every invoice that changed status, grouped by supplier';
+
+/** One component of the matrix: its id (the spec's row) and how it renders with a case's props. */
+const ROWS: { id: string; label: string; width?: number; render: (props: CaseProps) => ReactNode }[] = [
+  { id: 'checkbox-bare', label: 'Checkbox, no label', render: (props) => <Checkbox aria-label="Email me" {...props} /> },
+  { id: 'checkbox-labelled', label: 'Checkbox', render: (props) => <Checkbox {...props}>Email me</Checkbox> },
+  { id: 'checkbox-checked', label: 'Checkbox, ticked', render: (props) => <Checkbox defaultChecked {...props}>Email me</Checkbox> },
+  {
+    id: 'checkbox-indeterminate',
+    label: 'Checkbox, indeterminate',
+    render: (props) => (
+      <Checkbox checked="indeterminate" onCheckedChange={() => {}} {...props}>
+        Email me
+      </Checkbox>
+    ),
+  },
+  { id: 'checkbox-narrow', label: 'Checkbox, long label in 160px', width: 160, render: (props) => <Checkbox {...props}>{LONG}</Checkbox> },
+  {
+    id: 'checkbox-field',
+    label: 'Checkbox in a Field',
+    render: (props) => (
+      <Field label="Notifications" help="Applied at once." error="Choose at least one.">
+        <Checkbox {...props}>Email me</Checkbox>
+      </Field>
+    ),
+  },
+  {
+    id: 'radio-bare',
+    label: 'RadioGroupItem, no label',
+    render: (props) => (
+      <RadioGroup aria-label="Plan" defaultValue="b">
+        <RadioGroupItem value="a" aria-label="Basic" {...props} />
+      </RadioGroup>
+    ),
+  },
+  {
+    id: 'radio-labelled',
+    label: 'RadioGroupItem',
+    render: (props) => (
+      <RadioGroup aria-label="Plan" defaultValue="b">
+        <RadioGroupItem value="a" {...props}>
+          Basic
+        </RadioGroupItem>
+      </RadioGroup>
+    ),
+  },
+  {
+    id: 'radio-checked',
+    label: 'RadioGroupItem, selected',
+    render: (props) => (
+      <RadioGroup aria-label="Plan" defaultValue="a">
+        <RadioGroupItem value="a" {...props}>
+          Basic
+        </RadioGroupItem>
+      </RadioGroup>
+    ),
+  },
+  {
+    id: 'radio-narrow',
+    label: 'RadioGroupItem, long label in 160px',
+    width: 160,
+    render: (props) => (
+      <RadioGroup aria-label="Digest" defaultValue="b">
+        <RadioGroupItem value="a" {...props}>
+          {LONG}
+        </RadioGroupItem>
+      </RadioGroup>
+    ),
+  },
+];
+
+const caseStyle: CSSProperties = { display: 'flex', alignItems: 'start', border: '1px dashed #c4cdd6' };
+
+/**
+ * Each component, once per consumer class or style, between "Before" and "After" (`data-case="<row>/<variant>"`). The
+ * margin classes go around the whole control, so its parts look the same in every column and only the room around it
+ * changes; a margin set in another way (`style`, a class of the app) has no effect.
+ */
+export const Matrix: Story = {
+  render: () => (
+    <div style={{ display: 'grid', gap: 24 }}>
+      <style>{CONSUMER_CSS}</style>
+      {ROWS.map((row) => (
+        <section key={row.id} aria-label={row.label} style={{ display: 'grid', gap: 8 }}>
+          <h2 style={{ margin: 0, font: 'inherit', fontWeight: 600 }}>{row.label}</h2>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'start' }}>
+            {VARIANTS.map((variant) => (
+              <div key={variant.id} style={{ display: 'grid', gap: 4 }}>
+                <span>{variant.label}</span>
+                <div data-case={`${row.id}/${variant.id}`} style={{ ...caseStyle, width: row.width }}>
+                  <span data-before="">Before</span>
+                  {row.render(variant.props)}
+                  <span data-after="">After</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  ),
+};
