@@ -111,8 +111,8 @@ function DisabledFamilies({ surface, focusableDisabled, onClick, onSelect, onVal
 
       <Family id="fields" title="Fields: disabled, beside a locked one">
         <div style={PAIR}>
-          <Field label="Customer (disabled)" {...DISABLED}><Input defaultValue="ACME Ltd" placeholder="Name" /></Field>
-          <Field label="Customer (locked)" {...LOCKED}><Input defaultValue="ACME Ltd" /></Field>
+          <Field label="Customer (disabled)" {...DISABLED}><Input defaultValue="Harbour Lights" placeholder="Name" /></Field>
+          <Field label="Customer (locked)" {...LOCKED}><Input defaultValue="Harbour Lights" /></Field>
           <Field label="Notes (disabled)" {...DISABLED}><Textarea placeholder="No notes" rows={2} /></Field>
           <Field label="Notes (locked)" {...LOCKED}><Textarea defaultValue="Deliver before noon" rows={2} /></Field>
           <Field label="Country (disabled)" {...DISABLED}><Select options={OPTIONS} defaultValue="it" onValueChange={onValueChange} /></Field>
