@@ -287,6 +287,21 @@ describe('useReturnFocus', () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it('once its frame has returned the focus, the next opening captures the element focused since', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: false });
+    await nextFrame();
+    expect(document.activeElement).toBe(get('opener'));
+    // The return is done: a focus moved now is the user's, and it is the opener of the next opening.
+    act(() => get('fallback')!.focus());
+    set({ open: true });
+    set({ open: false });
+    await nextFrame();
+    expect(document.activeElement).toBe(get('fallback'));
+  });
+
   it('removes its focusin listener on unmount, also when unmounted without passing through open=false', () => {
     const add = vi.spyOn(document, 'addEventListener');
     const remove = vi.spyOn(document, 'removeEventListener');

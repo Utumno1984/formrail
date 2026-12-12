@@ -712,6 +712,21 @@ describe('Menu', () => {
     }
   });
 
+  it('a focus moved elsewhere after the menu closed, before its frame, stays there', async () => {
+    const user = userEvent.setup();
+    render(<ItemOpensDialog />);
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
+    await screen.findByRole('menuitem', { name: 'Delete…' });
+    const frames = holdFrames();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    // Nothing held the focus outside the menu when it closed; something takes it before the menu's frame runs.
+    const other = screen.getByRole('button', { name: 'Other' });
+    act(() => other.focus());
+    frames.release();
+    expect(other).toHaveFocus();
+  });
+
   it('the same opening and closing with slow frames ends on the returnFocusRef', async () => {
     // Every frame 60 ms late, as on a loaded machine: the menu's return and the Dialog's both run after Escape.
     const raf = window.requestAnimationFrame.bind(window);
