@@ -1,4 +1,5 @@
-import { test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { colourOf } from '../helpers/colour';
 import { expectFocusContrastChange } from '../helpers/focus-contrast';
 import { gotoStory } from '../helpers/story';
 
@@ -43,10 +44,18 @@ test.describe('Button focus: contrast of the line', () => {
     }
   });
 
-  test('aria-disabled with a reason: inset line, contrast check passes', async ({ page }) => {
+  // A disabled control that stays focusable draws its line in the disabled grey, `--color-rop-disabled-content`: the
+  // scoped rule of design principle 6, as WCAG 1.4.11 exempts an inactive control from 3:1. The exemption is by name
+  // (INACTIVE_FOCUS_LINES): the line must still be there and change pixels, in that grey, with no 3:1 threshold.
+  test('aria-disabled with a reason: inset line in the disabled grey, exempt from 3:1 by name', async ({ page }) => {
     for (const variant of ['primary', 'secondary', 'ghost', 'danger']) {
       await gotoStory(page, STORY, `variant:${variant};ariaDisabled:!true`);
-      await expectFocusContrastChange(page.getByTestId('focus-marked'));
+      const target = page.getByTestId('focus-marked');
+      await expectFocusContrastChange(target, { inactive: 'Button, aria-disabled with a reason' });
+      expect(await target.evaluate((el) => getComputedStyle(el).outlineStyle), `${variant}: a solid line`).toBe('solid');
+      expect(await colourOf(target, 'outlineColor'), `${variant}: the line is the disabled grey`).toEqual(
+        await colourOf(page, '--color-rop-disabled-content'),
+      );
     }
   });
 });

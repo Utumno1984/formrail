@@ -253,11 +253,32 @@ export function radiusPx(value: string, width: number, height: number): number {
   return Math.min(Math.max(px, 0), width / 2, height / 2);
 }
 
+/**
+ * The focus lines of a control that is disabled but stays focusable (#876): by the scoped rule of design principle 6 the
+ * line is the colour of its content, `--color-rop-disabled-content`, below 3:1 by design (WCAG 1.4.11 exempts an inactive
+ * control). Listed by name, so the 3:1 check is never lowered for any other line; the name is passed as `inactive`.
+ */
+export const INACTIVE_FOCUS_LINES = ['Button, aria-disabled with a reason'] as const;
+
 export interface FocusContrastOptions {
   /** The element that draws the indicator (default: the target). Never discovered: pass it explicitly. */
   owner?: Locator;
   /** How far outside the owner's box its ring reaches, in CSS px (default `FOCUS_CONTRAST_PAD`). */
   pad?: number;
+  /**
+   * An exempt line of `INACTIVE_FOCUS_LINES`, by name: no 3:1 check, the line must still change at least half the
+   * perimeter of the owner's box in pixels (a line, not a speck). Its colour is checked by the caller.
+   */
+  inactive?: (typeof INACTIVE_FOCUS_LINES)[number];
+}
+
+/** Changed pixels between two RGBA captures of the same size. */
+export function changedPixels(unfocused: Uint8Array, focused: Uint8Array): number {
+  let changed = 0;
+  for (let i = 0; i < focused.length; i += 4) {
+    if (focused[i] !== unfocused[i] || focused[i + 1] !== unfocused[i + 1] || focused[i + 2] !== unfocused[i + 2]) changed += 1;
+  }
+  return changed;
 }
 
 /**
@@ -265,7 +286,10 @@ export interface FocusContrastOptions {
  * focused), that the change is a real indicator for WCAG 1.4.11: see `analyseFocusPixels` for the rules. Motion is
  * frozen while capturing, the caret is hidden. The target is left focused.
  */
-export async function expectFocusContrastChange(target: Locator, { owner, pad = FOCUS_CONTRAST_PAD }: FocusContrastOptions = {}): Promise<void> {
+export async function expectFocusContrastChange(target: Locator, { owner, pad = FOCUS_CONTRAST_PAD, inactive }: FocusContrastOptions = {}): Promise<void> {
+  if (inactive !== undefined && !INACTIVE_FOCUS_LINES.includes(inactive)) {
+    throw new Error(`expectFocusContrastChange: "${String(inactive)}" is not an exempt line of INACTIVE_FOCUS_LINES`);
+  }
   const page = target.page();
   const ownerLocator = owner ?? target;
   const restore = await freezeMotion(page);
@@ -303,6 +327,14 @@ export async function expectFocusContrastChange(target: Locator, { owner, pad = 
     const ownerName = await ownerLocator.evaluate(describeElement);
     const w = box.right - box.left;
     const h = box.bottom - box.top;
+    if (inactive) {
+      const changed = changedPixels(unfocused.data, focused.data);
+      const least = Math.round(w + h);
+      if (changed < least) {
+        throw new Error(`expectFocusContrastChange: ${inactive} (${ownerName}): ${changed} pixels change on focus, fewer than half the perimeter of the box (${least}): no visible line`);
+      }
+      return;
+    }
     const result = analyseFocusPixels({
       width: focused.width,
       height: focused.height,
