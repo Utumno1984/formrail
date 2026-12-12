@@ -72,10 +72,12 @@ function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {
  * - If nothing but `body` had the focus before opening, there is nothing to return to (fallback,
  *   else left as is). An overlay mounted already open has no remembered element either.
  * - The focus is returned even if the user moved it elsewhere in the meantime (as Radix does).
- * - An element focused while a return is pending (from the close to the frame that returns the focus) is never
+ * - An element focused while a return is pending (from the close to the frame that returns the focus) is not
  *   recorded as the opener: it was focused by someone else (the deferred return of another overlay, such as a menu
  *   whose item opened this one), so the return still goes to the opener captured at opening, or to `fallbackRef`
- *   when that one is gone or disabled. With no opener captured, the fallback (else nothing) as above.
+ *   when that one is gone or disabled. With no opener captured, the fallback (else nothing) as above. Unless the
+ *   user pressed a pointer or a key since the close: then the element the user focused is the opener, and the frame
+ *   leaves the focus there (a click into a field right after the close is not undone).
  * - The content must be unmounted by the next frame after `open` becomes false; an exit animation
  *   that keeps it mounted longer must delay `open` accordingly (`ModalRoot` passes
  *   "open or still mounted", so the focus returns after the exit animation).
@@ -102,6 +104,8 @@ export function useReturnFocus({ open, fallbackRef, skipWhen, opener }: UseRetur
   // `document.activeElement === body` — the content just unmounted, nothing has claimed focus yet
   // — and mistake that transient state for "the user focused something else", wiping `openerRef`.
   const pendingReturnRef = useRef(false);
+  // Whether the user pressed a pointer or a key since the overlay closed: a focus moved then is the user's own.
+  const userInputRef = useRef(false);
 
   useLayoutEffect(() => {
     fallbackRefRef.current = fallbackRef;
@@ -113,17 +117,28 @@ export function useReturnFocus({ open, fallbackRef, skipWhen, opener }: UseRetur
     if (open) return undefined;
     // The return is pending from the commit that closes, not only from the passive effect that schedules its frame:
     // a component can move the focus in between (a layout effect, a frame of its own).
-    if (wasOpenRef.current) pendingReturnRef.current = true;
+    if (wasOpenRef.current) {
+      pendingReturnRef.current = true;
+      userInputRef.current = false;
+    }
+    const onUserInput = () => {
+      userInputRef.current = true;
+    };
     const onFocusIn = (event: FocusEvent) => {
-      // While a return is pending, the focus is moved by someone else (the deferred return of another overlay, a
-      // component's own focus): that element is not the opener of this overlay, which returns to the one it captured.
-      if (pendingReturnRef.current) return;
+      // While a return is pending and the user has pressed nothing, the focus is moved by someone else (the deferred
+      // return of another overlay, a component's own focus): that element is not the opener of this overlay, which
+      // returns to the one it captured. A focus the user moved (a click into a field, Tab) is recorded as before.
+      if (pendingReturnRef.current && !userInputRef.current) return;
       if (event.target instanceof HTMLElement && event.target !== document.body) {
         openerRef.current = event.target;
       }
     };
+    document.addEventListener('pointerdown', onUserInput, true);
+    document.addEventListener('keydown', onUserInput, true);
     document.addEventListener('focusin', onFocusIn);
     return () => {
+      document.removeEventListener('pointerdown', onUserInput, true);
+      document.removeEventListener('keydown', onUserInput, true);
       document.removeEventListener('focusin', onFocusIn);
       // Runs in the mutation phase of the commit that opens the overlay, before any child can take
       // the focus. `focusin` never fires when the focus is lost to `body` (click on an empty area),

@@ -590,3 +590,57 @@ describe('ConfirmDialog: confirmLabel', () => {
     expect([missing, empty, uncontrolled].every(Boolean)).toBe(true);
   });
 });
+
+describe('ConfirmDialog: the page after "Keep editing", with a slow frame', () => {
+  /** A dirty guard as a page writes it: "Back to list" asks, "Keep editing" goes back to the form. */
+  function GuardPage() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          Back to list
+        </button>
+        <label>
+          Supplier
+          <input />
+        </label>
+        <ConfirmDialog
+          open={open}
+          onOpenChange={setOpen}
+          title="Unsaved changes"
+          confirmLabel="Leave"
+          cancelLabel="Keep editing"
+          onConfirm={() => undefined}
+        />
+      </>
+    );
+  }
+
+  it('a click into a field before the return frame keeps the focus there: typing goes on in it and the page stays reachable', async () => {
+    const user = userEvent.setup();
+    render(<GuardPage />);
+    await user.click(screen.getByRole('button', { name: 'Back to list' }));
+    // From here every frame waits (a loaded machine): the dialog's return of the focus stays pending.
+    const queue: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => queue.push(cb));
+    try {
+      await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(queue.length).toBeGreaterThan(0);
+      const supplier = screen.getByRole('textbox', { name: 'Supplier' });
+      await user.type(supplier, 'ACME');
+      // The frame runs while the user types.
+      act(() => {
+        for (const cb of queue.splice(0)) cb(performance.now());
+      });
+      await user.keyboard(' Ltd');
+      expect(supplier).toHaveFocus();
+      expect(supplier).toHaveValue('ACME Ltd');
+      // The space did not press "Back to list": no dialog, and the page is in the accessibility tree.
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Back to list' })).toBeInTheDocument();
+    } finally {
+      raf.mockRestore();
+    }
+  });
+});
