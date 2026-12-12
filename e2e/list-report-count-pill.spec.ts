@@ -29,7 +29,7 @@ test.describe('ListReport count', () => {
     await expect.poll(() => tone(pill)).toBe(await tokenColor(page, '--color-rop-text-muted'));
     // no box: its one line is the one that closes the table, in the grey of the lines of the rows
     await expect(pill).toHaveCSS('border-width', '1px 0px 0px');
-    await expect(pill).toHaveCSS('border-top-color', await tokenColor(page, '--color-rop-border'));
+    await expect(pill).toHaveCSS('border-top-color', await tokenColor(page, '--color-rop-border-subtle'));
     await expect(pill).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     // still resting a moment later: nothing flashed on its own
     await page.waitForTimeout(400);

@@ -108,7 +108,7 @@ async function expectNeutralCountFlash(page: Page, rootPrimary?: string): Promis
     };
     const { __seen: all } = window as unknown as { __seen: Record<string, string[]> };
     const unique = Object.fromEntries(Object.entries(all).map(([key, values]) => [key, [...new Set(values)]]));
-    return [unique, colour('--color-rop-text'), colour('--color-rop-text-muted'), colour('--color-rop-border')] as const;
+    return [unique, colour('--color-rop-text'), colour('--color-rop-text-muted'), colour('--color-rop-border-subtle')] as const;
   });
   // no box: its one line is the one that closes the table, in the grey of the lines of the rows
   expect(seen).toEqual({ flash: [strong], rest: [rest], box: [`rgba(0, 0, 0, 0) 1px 0px 0px ${line}`] });
