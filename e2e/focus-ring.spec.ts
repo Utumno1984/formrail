@@ -76,7 +76,8 @@ test.describe('focus token: independent of the primary', () => {
     const exportButton = page.getByRole('button', { name: 'Export' });
     await expect(exportButton).toHaveAttribute('aria-disabled', 'true');
     await focusFromKeyboard(page, exportButton);
-    expect(await colourOf(exportButton, 'outlineColor')).toEqual(BLUE);
+    // Its line is in the disabled grey (#876), not in the focus colour.
+    expect(await colourOf(exportButton, 'outlineColor')).toEqual(await colourOf(page, '--color-rop-disabled-content'));
     expect(await ringOf(exportButton)).toMatchObject({ style: 'solid', width: '2px' });
 
     await gotoStory(page, 'primitives-button--disabled');

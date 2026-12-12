@@ -103,7 +103,8 @@ test.describe('Button focus inside the box', () => {
     for (const variant of ['primary', 'secondary', 'ghost', 'danger']) {
       for (const size of ['md', 'icon-xs']) {
         await gotoStory(page, STORY, `variant:${variant};size:${size};ariaDisabled:!true`);
-        const focus = await colourOf(page, '--color-rop-focus');
+        // A disabled control that keeps the focus draws its line in the disabled grey (#876), whatever the variant.
+        const focus = await colourOf(page, '--color-rop-disabled-content');
         const button = marked(page);
         await expect(button).toHaveAttribute('aria-disabled', 'true');
         await keyboardFocus(page, button);
