@@ -4,6 +4,7 @@ import {
   checkCompleteness,
   checkPlacement,
   isTodo,
+  PROBE_CLASS,
   type PlacementEntry,
   type PlacementRow,
   type Probe,
@@ -666,12 +667,40 @@ describe('the contract checks fail on a broken row or table', () => {
 
   it('a right row passes', () => expect(() => checkPlacement('right', ok)).not.toThrow());
 
+  // Each broken row breaks one check only, the others pass on it.
   it.each<[string, PlacementRow]>([
-    ['className on another element', { ...ok, render: ({ className, style }) => <label className={className}><input aria-label="Probe" style={style} /></label> }],
-    ['style on another element', { ...ok, render: ({ className, style }) => <label style={style}><input aria-label="Probe" className={className} /></label> }],
+    [
+      'className on another element',
+      {
+        ...ok,
+        render: ({ className, style }) => {
+          const { host, rest } = splitHostClasses(className, ['margin']);
+          return (
+            <label className={host}>
+              <span className={PROBE_CLASS} />
+              <input aria-label="Probe" className={rest.replace(PROBE_CLASS, '')} style={style} />
+            </label>
+          );
+        },
+      },
+    ],
+    [
+      'style on another element',
+      {
+        ...ok,
+        render: ({ className, style }) => {
+          const { host, rest } = splitHostClasses(className, ['margin']);
+          return (
+            <label className={host} style={style}>
+              <input aria-label="Probe" className={rest} />
+            </label>
+          );
+        },
+      },
+    ],
     ['a split family left on the target', { ...ok, render: (probe) => <Inner {...probe} margin={false} /> }],
     ['a family split by a host row', { render: (probe) => <Inner {...probe} />, target: input }],
-    ['a split row whose host is its target', { ...ok, host: input }],
+    ['a split row whose host is its target', { ...ok, render: (probe) => <Inner {...probe} margin={false} />, host: input }],
   ])('%s fails', (_, row) => expect(() => checkPlacement('broken', row)).toThrow());
 
   const exports = { One: 1, Two: 2 };

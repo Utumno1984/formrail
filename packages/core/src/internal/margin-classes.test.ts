@@ -24,6 +24,7 @@ const OTHERS = [
   'before:m-2', 'hover:after:m-2', '*:m-2', '**:m-2', '[&>span]:m-2', '[&_p]:mt-1', '[&+p]:m-2', '[&::after]:m-2', '[&~p]:m-2', '[&:hover_p]:m-2', // another box
   // Another box, read at the top level of the brackets: after a nested bracket or parentheses, after an ancestor.
   '[&[data-a]_p]:m-2', '[&:not(.a)>p]:m-2', '[.a_&_p]:m-2', '[.a_&::before]:m-2', 'md:[&>span]:m-2', '[&>span]:hover:m-2',
+  '[:where(&)_p]:m-2', '[:is(&)>p]:m-2', '[:is(.a,&)~p]:m-2', // after an `&` inside parentheses
   // Every pseudo-element variant.
   'placeholder:m-2', 'file:m-2', 'marker:m-2', 'selection:m-2', 'first-letter:m-2', 'first-line:m-2', 'backdrop:m-2',
 ];

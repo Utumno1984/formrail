@@ -22,7 +22,8 @@ const PSEUDO_ELEMENT = /^(?:before|after|placeholder|file|marker|selection|first
  * Whether an arbitrary variant (`[...]`, brackets included) selects another box than the element with the class. The
  * selector is read at the top level of the brackets only: after the `&`, a combinator (`_`, the space Tailwind writes for
  * it, `>`, `+`, `~`) or a pseudo-element (`::`) moves to another box; inside parentheses or a nested bracket
- * (`:nth-child(2n+1)`, `:has(+p)`, `[data-my_x]`) none of them does, and before the `&` they name an ancestor.
+ * (`:nth-child(2n+1)`, `:has(+p)`, `[data-my_x]`) none of them does, and before the `&` they name an ancestor. The `&`
+ * counts wherever it is: after `:where(&)` or `:is(&)`, a combinator moves to another box too (`[:where(&)_p]`).
  */
 function otherBoxSelector(variant: string): boolean {
   let depth = 0;
@@ -31,7 +32,7 @@ function otherBoxSelector(variant: string): boolean {
     const char = variant[i]!;
     if ('[('.includes(char)) depth += 1;
     else if ('])'.includes(char)) depth -= 1;
-    else if (depth === 0 && char === '&') afterSelf = true;
+    else if (char === '&') afterSelf = true;
     else if (depth === 0 && afterSelf && ('_>+~'.includes(char) || (char === ':' && variant[i + 1] === ':'))) return true;
   }
   return false;
