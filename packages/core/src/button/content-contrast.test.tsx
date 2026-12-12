@@ -21,7 +21,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const warnings = (spy: ReturnType<typeof vi.spyOn>) => spy.mock.calls.map((call) => String(call[0]));
+const warnings = (spy: ReturnType<typeof spyWarn>) => spy.mock.calls.map((call) => String(call[0]));
 const spyWarn = () => vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 const ghost = (props: Partial<ButtonProps> = {}, children: ReactNode = 'Save') => (
   <Button variant="ghost" {...(props as object)}>
