@@ -152,9 +152,10 @@ const expectSameParts = (actual: Record<string, Rect | null>, plain: Record<stri
 
 for (const dir of ['ltr', 'rtl'] as const) {
   test.describe(`${dir}`, () => {
-    test('margin classes go around the whole control', async ({ page }) => {
-      await open(page, dir);
-      for (const spec of ROWS) {
+    // One test per row: the whole matrix in one test outgrows the test timeout.
+    for (const spec of ROWS) {
+      test(`margin classes go around the whole control: ${spec.row}`, async ({ page }) => {
+        await open(page, dir);
         const plain = await measure(page, `${spec.row}/none`, spec);
         expectClose(plain.gaps, { start: 0, end: 0, top: 0, bottom: 0 }, `${spec.row}, without a class`);
         for (const variant of VARIANTS.filter((v) => v.utility)) {
@@ -170,20 +171,18 @@ for (const dir of ['ltr', 'rtl'] as const) {
           expectSameParts(hovered.parts, plain.parts, `${id}, hovered`);
           await page.mouse.move(0, 0);
         }
-      }
-    });
+      });
 
-    test('a margin set in another way has no effect', async ({ page }) => {
-      await open(page, dir);
-      for (const spec of ROWS) {
+      test(`a margin set in another way has no effect: ${spec.row}`, async ({ page }) => {
+        await open(page, dir);
         const plain = await measure(page, `${spec.row}/none`, spec);
         for (const variant of VARIANTS.filter((v) => !v.utility)) {
           const now = await measure(page, `${spec.row}/${variant.id}`, spec);
           expectClose(now.gaps, variant.gaps, `${spec.row}/${variant.id}`);
           expectSameParts(now.parts, plain.parts, `${spec.row}/${variant.id}`);
         }
-      }
-    });
+      });
+    }
 
     test('with a margin a long label still wraps inside a narrow column', async ({ page }) => {
       await open(page, dir);
