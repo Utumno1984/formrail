@@ -9,7 +9,7 @@ let sheet: HTMLStyleElement;
 beforeEach(() => {
   sheet = document.createElement('style');
   sheet.textContent =
-    '.faint { color: #c4cdd6; } .fainter { color: #d7dee5; } .dark { color: #1d2d3e; } .panel { background-color: #f4f6f8; } ' +
+    '.faint { color: #c4cdd6; } .fainter { color: #d7dee5; } .faint-twin { color: #c4cdd6; } .dark { color: #1d2d3e; } .panel { background-color: #f4f6f8; } ' +
     '.faint-panel { background-color: #c4cdd6; } .gradient { background-image: linear-gradient(red, blue); } ' +
     '.half { background-color: rgba(0, 0, 0, 0.5); }';
   document.head.append(sheet);
@@ -112,6 +112,15 @@ describe('Button content contrast warning (#1039)', () => {
       </Button>,
     );
     expect(warn).not.toHaveBeenCalled();
+    // A filled variant stays out even when it is icon-only: its focus line is not in the colour of its content.
+    for (const variant of ['primary', 'danger'] as const) {
+      render(
+        <Button variant={variant} size="icon-sm" aria-label={variant} className="faint">
+          <svg />
+        </Button>,
+      );
+    }
+    expect(warn).not.toHaveBeenCalled();
     // An icon-only button is of the family, whatever its variant but the filled ones.
     render(
       <Button size="icon-sm" aria-label="Close" className="faint">
@@ -131,6 +140,15 @@ describe('Button content contrast warning (#1039)', () => {
     rerender(ghost({ className: 'fainter' }));
     expect(warn).toHaveBeenCalledTimes(2);
     expect(warnings(warn)[1]).toContain('#d7dee5');
+  });
+
+  it('the check runs again on a class change and the same pair of colours is not warned twice', () => {
+    const warn = spyWarn();
+    const { rerender } = render(ghost({ className: 'faint' }));
+    expect(warn).toHaveBeenCalledTimes(1);
+    // Another class, the same colour on the same background: the effect runs again, the pair is already known.
+    rerender(ghost({ className: 'faint-twin' }));
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it('runs after mount and on class change only, not on every render', () => {
