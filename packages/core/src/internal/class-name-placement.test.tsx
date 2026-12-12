@@ -212,7 +212,20 @@ const ROWS_BY_EXPORT: Record<string, PlacementEntry> = {
   },
   // The root takes className and, since #1099, style (the button takes the `ref` and the other HTML props).
   FileUpload: { render: (probe) => <FileUpload {...probe} />, target: outer },
-  TabsList: { todo: 'part C' },
+  // Horizontal: className on the list, margins on the scroll box that also holds the edge indicators.
+  TabsList: {
+    render: (probe) => (
+      <Tabs defaultValue="a">
+        <TabsList aria-label="Sections" {...probe}>
+          <TabsTrigger value="a">A</TabsTrigger>
+        </TabsList>
+        <TabsContent value="a">Body</TabsContent>
+      </Tabs>
+    ),
+    target: () => screen.getByRole('tablist'),
+    host: () => screen.getByRole('tablist').parentElement!,
+    split: ['margin'],
+  },
   // In the panel presentation the library's size and position classes win (JSDoc of `className`).
   MenuContent: {
     render: (probe) => (
