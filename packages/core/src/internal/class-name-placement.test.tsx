@@ -106,6 +106,15 @@ import {
   useListReport,
   type ListReportColumn,
 } from '../index';
+// part C
+import {
+  AppShellNavLink,
+  BreadcrumbLink,
+  CollapsibleContent,
+  FileUpload,
+  ProgressBar,
+  Textarea,
+} from '../index';
 
 // #1099: where `className` and `style` go, for every runtime export of `@formrail/core`. A component is a row (the
 // checks are `test/class-name-placement.ts`) or an exclusion with its reason; a row of a later part of the work is a
@@ -194,17 +203,90 @@ const ROWS_BY_EXPORT: Record<string, PlacementEntry> = {
     split: ['margin', 'width', 'placement'],
   },
 
-  // Part C: ProgressBar, the `style` alignment, TabsList, the JSDoc of MenuContent and the rows measured in the browser.
-  ProgressBar: { todo: 'part C' },
-  FileUpload: { todo: 'part C' },
+  // Part C. ProgressBar with a label: className on the bar, margins on the column of label and bar.
+  ProgressBar: {
+    render: (probe) => <ProgressBar label="Upload" value={40} {...probe} />,
+    target: () => screen.getByRole('progressbar'),
+    host: () => screen.getByRole('progressbar').parentElement!,
+    split: ['margin'],
+  },
+  // The root takes className and, since #1099, style (the button takes the `ref` and the other HTML props).
+  FileUpload: { render: (probe) => <FileUpload {...probe} />, target: outer },
   TabsList: { todo: 'part C' },
-  MenuContent: { todo: 'part C' },
-  AccordionTrigger: { todo: 'part C' },
-  AccordionContent: { todo: 'part C' },
-  CollapsibleContent: { todo: 'part C' },
-  AppShellNavLink: { todo: 'part C' },
-  BreadcrumbLink: { todo: 'part C' },
-  Textarea: { todo: 'part C' },
+  // In the panel presentation the library's size and position classes win (JSDoc of `className`).
+  MenuContent: {
+    render: (probe) => (
+      <Menu defaultOpen>
+        <MenuTrigger>Actions</MenuTrigger>
+        <MenuContent {...probe}>
+          <MenuItem>Edit</MenuItem>
+        </MenuContent>
+      </Menu>
+    ),
+    target: () => screen.getByRole('menu'),
+  },
+  // Transparent wrappers: the heading holds the trigger only, the `li` the link only.
+  AccordionTrigger: {
+    render: (probe) => (
+      <Accordion type="single">
+        <AccordionItem value="a">
+          <AccordionTrigger {...probe}>First</AccordionTrigger>
+          <AccordionContent>Body</AccordionContent>
+        </AccordionItem>
+      </Accordion>
+    ),
+    target: () => screen.getByRole('button'),
+  },
+  AppShellNavLink: {
+    render: (probe) => (
+      <AppShell>
+        <AppShellNav aria-label="Sections">
+          <AppShellNavLink href="/a" {...probe}>
+            Section A
+          </AppShellNavLink>
+        </AppShellNav>
+      </AppShell>
+    ),
+    target: () => screen.getByRole('link', { name: 'Section A', hidden: true }),
+  },
+  // The content element (its padding sits in an inner `div`).
+  AccordionContent: {
+    render: (probe) => (
+      <Accordion type="single" defaultValue="a">
+        <AccordionItem value="a">
+          <AccordionTrigger>First</AccordionTrigger>
+          <AccordionContent {...probe}>Body</AccordionContent>
+        </AccordionItem>
+      </Accordion>
+    ),
+    target: () => screen.getByRole('region'),
+  },
+  CollapsibleContent: {
+    render: (probe) => (
+      <Collapsible defaultOpen>
+        <CollapsibleTrigger>More</CollapsibleTrigger>
+        <CollapsibleContent {...probe}>Body</CollapsibleContent>
+      </Collapsible>
+    ),
+    target: () => screen.getByText('Body').parentElement!,
+  },
+  // The link only: the room around an item is the `BreadcrumbItem`'s (JSDoc of `className`).
+  BreadcrumbLink: {
+    render: (probe) => (
+      <Breadcrumb>
+        <BreadcrumbItem>
+          <BreadcrumbLink href="/a" {...probe}>
+            Home
+          </BreadcrumbLink>
+        </BreadcrumbItem>
+        <BreadcrumbItem>
+          <BreadcrumbPage>Here</BreadcrumbPage>
+        </BreadcrumbItem>
+      </Breadcrumb>
+    ),
+    target: () => screen.getByRole('link', { name: 'Home' }),
+  },
+  Textarea: { render: (probe) => <Textarea aria-label="Notes" autoResize {...probe} />, target: () => screen.getByRole('textbox') },
 
   // Host components: the outermost element (the `ref` element) takes className and style.
   Button: { render: (probe) => <Button {...probe}>Save</Button>, target: () => screen.getByRole('button') },

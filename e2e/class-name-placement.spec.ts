@@ -57,6 +57,13 @@ const ROWS: RowSpec[] = [
   { row: 'radio-bare', host: 'label', parts: RADIO_PARTS },
   { row: 'radio-labelled', host: 'label', parts: { ...RADIO_PARTS, ...TEXT } },
   { row: 'radio-checked', host: 'label', parts: { ...RADIO_PARTS, ...TEXT } },
+  // part C
+  ...['progress-labelled', 'progress-indeterminate'].map((row) => ({
+    row,
+    host: 'div:has(> [role="progressbar"])',
+    parts: { label: ':scope > span', bar: '[role="progressbar"]', fill: '[data-rop-progress-fill]' },
+  })),
+  { row: 'tabs-horizontal', host: '[data-rop-tabs-scroll]', parts: { list: '[role="tablist"]', tab: '[role="tab"]' } },
 ];
 
 const open = async (page: Page, dir: 'ltr' | 'rtl') => {
@@ -209,3 +216,169 @@ test.describe('the focus line follows the control', () => {
     }
   }
 });
+
+// part C: the rows of #1099 measured in the browser (story `Measured`), one test per row.
+const MEASURED = 'internal-classnameplacement--measured';
+
+const openMeasured = async (page: Page, dir: 'ltr' | 'rtl', reducedMotion: 'reduce' | 'no-preference' = 'reduce') => {
+  await page.emulateMedia({ reducedMotion });
+  await gotoStory(page, MEASURED);
+  await page.evaluate((d) => (document.documentElement.dir = d), dir);
+};
+
+/** Of a measured case: the logical box of each selector, relative to the case's content box (inside border and padding). */
+const boxes = (page: Page, id: string, selectors: Record<string, string>) =>
+  page.locator(`[data-measure="${id}"]`).evaluate(
+    (el, { selectors, inset }) => {
+      const rtl = getComputedStyle(el).direction === 'rtl';
+      const box = el.getBoundingClientRect();
+      const origin = { start: rtl ? box.right - inset : box.left + inset, top: box.top + inset };
+      const out: Record<string, { start: number; end: number; top: number; bottom: number; width: number; height: number }> = {};
+      for (const [name, selector] of Object.entries(selectors)) {
+        const node = el.querySelector(selector);
+        if (!node) throw new Error(`no ${selector} in ${id}`);
+        const r = node.getBoundingClientRect();
+        const start = rtl ? origin.start - r.right : r.left - origin.start;
+        out[name] = { start, end: start + r.width, top: r.top - origin.top, bottom: r.bottom - origin.top, width: r.width, height: r.height };
+      }
+      return out;
+    },
+    { selectors, inset: CASE_INSET },
+  );
+
+for (const dir of ['ltr', 'rtl'] as const) {
+  test.describe(`${dir}, measured rows`, () => {
+    // TabsList, horizontal: the scroll box holds the list and the two edge indicators. The margin goes on the box, so
+    // the indicators lie over the list only, never over the margin.
+    test('TabsList: the edge indicators stay on the list', async ({ page }) => {
+      await openMeasured(page, dir);
+      for (const [variant, gap] of [
+        ['none', { start: 0, top: 0 }],
+        ['m-2', { start: 8, top: 8 }],
+        ['ms-4-mt-2', { start: 16, top: 8 }],
+      ] as const) {
+        const id = `tabs-overflow/${variant}`;
+        const list = page.locator(`[data-measure="${id}"] [role="tablist"]`);
+        // Halfway along: tabs are hidden on both sides, so both indicators show.
+        await list.evaluate((el) => {
+          const rtl = getComputedStyle(el).direction === 'rtl';
+          el.scrollLeft = ((rtl ? -1 : 1) * (el.scrollWidth - el.clientWidth)) / 2;
+        });
+        await expect(page.locator(`[data-measure="${id}"] [data-rop-tabs-edge]`)).toHaveCount(2);
+        const b = await boxes(page, id, {
+          before: '[data-before]',
+          tabs: '[role="tablist"]',
+          start: '[data-rop-tabs-edge="start"]',
+          end: '[data-rop-tabs-edge="end"]',
+        });
+        expectClose({ start: b.tabs!.start, top: b.tabs!.top - b.before!.bottom }, gap, `${id}: the list`);
+        for (const side of ['start', 'end'] as const) {
+          const edge = b[side]!;
+          // The indicator stops 1px above the bottom, on the list's own border.
+          expectClose({ top: edge.top, bottom: edge.bottom }, { top: b.tabs!.top, bottom: b.tabs!.bottom - 1 }, `${id}: ${side} indicator`);
+        }
+        expectClose({ start: b.start!.start, end: b.end!.end }, { start: b.tabs!.start, end: b.tabs!.end }, `${id}: indicators on the list's edges`);
+      }
+    });
+
+    // TabsList, vertical: the scroll box is `contents`, so the list is the box: the margin is around it, nothing to split.
+    test('TabsList, vertical: the margin is around the list', async ({ page }) => {
+      await openMeasured(page, dir);
+      const parts = { before: '[data-before]', tabs: '[role="tablist"]', tab: '[role="tab"]' };
+      const plain = await boxes(page, 'tabs-vertical/none', parts);
+      for (const [variant, gap] of [
+        ['m-2', { start: 8, top: 8 }],
+        ['ms-4-mt-2', { start: 16, top: 8 }],
+      ] as const) {
+        const id = `tabs-vertical/${variant}`;
+        const b = await boxes(page, id, parts);
+        expectClose({ start: b.tabs!.start, top: b.tabs!.top - b.before!.bottom }, gap, `${id}: the list`);
+        expectClose(
+          { start: b.tab!.start - b.tabs!.start, top: b.tab!.top - b.tabs!.top, width: b.tab!.width, height: b.tab!.height },
+          { start: plain.tab!.start - plain.tabs!.start, top: plain.tab!.top - plain.tabs!.top, width: plain.tab!.width, height: plain.tab!.height },
+          `${id}: the first tab`,
+        );
+      }
+    });
+
+    // AppShellNavLink: the `li` holds the link only, so the margin is the room between the `li` and the link.
+    test('AppShellNavLink: the margin is around the link, inside its item', async ({ page }) => {
+      await openMeasured(page, dir);
+      const parts = { item: 'li:has(> [data-rop-app-shell-nav-link][aria-current])', link: '[data-rop-app-shell-nav-link][aria-current]' };
+      const plain = await boxes(page, 'nav-link/none', parts);
+      for (const [variant, m] of [
+        ['m-2', { start: 8, end: 8, top: 8, bottom: 8 }],
+        ['ms-4-mt-2', { start: 16, end: 0, top: 8, bottom: 0 }],
+      ] as const) {
+        const id = `nav-link/${variant}`;
+        const b = await boxes(page, id, parts);
+        expectClose(
+          { start: b.link!.start - b.item!.start, end: b.item!.end - b.link!.end, top: b.link!.top - b.item!.top, bottom: b.item!.bottom - b.link!.bottom },
+          m,
+          `${id}: link in its item`,
+        );
+        expectClose({ height: b.link!.height, itemWidth: b.item!.width }, { height: plain.link!.height, itemWidth: plain.item!.width }, `${id}: sizes`);
+        await expectNoHorizontalOverflow(page.locator(`[data-measure="${id}"] nav`));
+      }
+    });
+
+    // AccordionTrigger: the heading holds the trigger only, so the margin is the room between the heading and the
+    // trigger. (Its `w-full` with a horizontal margin is wider than the heading: out of scope, recorded in #963.)
+    test('AccordionTrigger: the margin is around the trigger, inside its heading', async ({ page }) => {
+      await openMeasured(page, dir);
+      const parts = { heading: 'h3', trigger: 'h3 > button' };
+      const plain = await boxes(page, 'accordion-trigger/none', parts);
+      for (const [variant, m] of [
+        ['ms-4', { start: 16, top: 0, bottom: 0 }],
+        ['m-2', { start: 8, top: 8, bottom: 8 }],
+      ] as const) {
+        const id = `accordion-trigger/${variant}`;
+        const b = await boxes(page, id, parts);
+        expectClose(
+          { start: b.trigger!.start - b.heading!.start, top: b.trigger!.top - b.heading!.top, bottom: b.heading!.bottom - b.trigger!.bottom },
+          m,
+          `${id}: trigger in its heading`,
+        );
+        expectClose({ height: b.trigger!.height }, { height: plain.trigger!.height }, `${id}: the trigger's height`);
+      }
+    });
+  });
+}
+
+// Textarea with `autoResize`: the component sets the inline height, so a height of the consumer's has no effect there
+// (documented in the JSDoc of `autoResize`); without `autoResize` it does.
+test('Textarea: with autoResize, a height of style or a class has no effect', async ({ page }) => {
+  await openMeasured(page, 'ltr');
+  const height = (variant: string) => page.locator(`[data-measure="textarea/${variant}"] textarea`).evaluate((el) => el.getBoundingClientRect().height);
+  const auto = await height('auto');
+  expect(auto, 'the auto height of one line is less than the consumer height').toBeLessThan(150);
+  for (const variant of ['auto-style-height', 'auto-h-40']) {
+    expect(Math.abs((await height(variant)) - auto), `textarea/${variant}`).toBeLessThanOrEqual(0.5);
+  }
+  expect(await height('style-height'), 'without autoResize the style height applies').toBeGreaterThanOrEqual(160);
+});
+
+// CollapsibleContent and AccordionContent: the content element is a host, so the margin is around it while it is open,
+// and a closed content leaves no room (it is hidden at the end of the closing animation, its margin with it).
+for (const kind of ['collapsible', 'accordion'] as const) {
+  test(`${kind} content: the margin is around the open content, and gone once closed`, async ({ page }) => {
+    await openMeasured(page, 'ltr');
+    const parts = { trigger: 'button', body: '[data-body]', after: '[data-after]' };
+    const open = { none: await boxes(page, `${kind}-content/none`, parts), mt2: await boxes(page, `${kind}-content/mt-2`, parts) };
+    expectClose(
+      { top: open.mt2.body!.top - open.mt2.trigger!.bottom, after: open.mt2.after!.top - open.mt2.trigger!.bottom },
+      { top: open.none.body!.top - open.none.trigger!.bottom + 8, after: open.none.after!.top - open.none.trigger!.bottom + 8 },
+      `${kind}-content/mt-2, open`,
+    );
+    for (const variant of ['none', 'mt-2']) {
+      await page.locator(`[data-measure="${kind}-content/${variant}"] button`).click();
+    }
+    const closed = async (variant: string) =>
+      page.locator(`[data-measure="${kind}-content/${variant}"]`).evaluate((el) => {
+        const trigger = el.querySelector('button')!.getBoundingClientRect();
+        return el.querySelector('[data-after]')!.getBoundingClientRect().top - trigger.bottom;
+      });
+    await expect(page.locator(`[data-measure="${kind}-content/mt-2"] button`)).toHaveAttribute('aria-expanded', 'false');
+    expect(Math.abs((await closed('mt-2')) - (await closed('none'))), `${kind}-content/mt-2, closed`).toBeLessThanOrEqual(0.5);
+  });
+}

@@ -11,6 +11,14 @@ import { Field } from '../field/Field';
 import { MultiSelect } from '../multi-select/MultiSelect';
 import { NumberInput } from '../number-input/NumberInput';
 import { RadioGroup, RadioGroupItem } from '../radio-group/RadioGroup';
+// part C
+import { useState } from 'react';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../accordion/Accordion';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../accordion/Collapsible';
+import { AppShell, AppShellMain, AppShellNav, AppShellNavLink } from '../app-shell/AppShell';
+import { ProgressBar } from '../progress-bar/ProgressBar';
+import { Tabs, TabsList, TabsTrigger } from '../tabs/Tabs';
+import { Textarea } from '../textarea/Textarea';
 
 const meta = {
   title: 'Internal/ClassNamePlacement',
@@ -171,6 +179,25 @@ const ROWS: { id: string; label: string; width?: number; variants?: string[]; re
     { id: `${id}-field`, label: `${label} in a Field`, variants: FIELD_VARIANTS, render: (props: CaseProps) => <InField>{render(props)}</InField> },
     { id: `${id}-narrow`, label: `${label} in 160px`, width: 160, variants: NARROW_VARIANTS, render },
   ]),
+  // part C
+  { id: 'progress-labelled', label: 'ProgressBar with a label', render: (props) => <ProgressBar label="Upload" value={40} {...props} /> },
+  {
+    id: 'progress-indeterminate',
+    label: 'ProgressBar with a label, indeterminate',
+    render: (props) => <ProgressBar label="Upload" {...props} />,
+  },
+  {
+    id: 'tabs-horizontal',
+    label: 'TabsList, horizontal',
+    render: (props) => (
+      <Tabs defaultValue="a">
+        <TabsList aria-label="Sections" {...props}>
+          <TabsTrigger value="a">General</TabsTrigger>
+          <TabsTrigger value="b">Lines</TabsTrigger>
+        </TabsList>
+      </Tabs>
+    ),
+  },
 ];
 
 // The padding keeps the dashed border away from the control's focus line, which may reach 2px outside the host.
@@ -209,6 +236,152 @@ export const Matrix: Story = {
           </div>
         </section>
       ))}
+    </div>
+  ),
+};
+
+// part C
+/** A measured case: `data-measure="<row>/<variant>"`, Before and After around the component. */
+function Measure({ id, width, children }: { id: string; width?: number; children: ReactNode }) {
+  return (
+    <div style={{ display: 'grid', gap: 4 }}>
+      <span>{id}</span>
+      <div data-measure={id} style={{ border: '1px dashed #c4cdd6', padding: 4, width }}>
+        <span data-before="" style={{ display: 'block' }}>
+          Before
+        </span>
+        {children}
+        <span data-after="" style={{ display: 'block' }}>
+          After
+        </span>
+      </div>
+    </div>
+  );
+}
+
+const SECTIONS = ['General', 'Lines', 'Taxes', 'Payments', 'Shipping', 'Notes', 'History', 'Files'];
+
+/** A disclosure open at first, with the consumer's `mt-2` on its content, and a button that toggles it. */
+function Disclosure({ kind, className }: { kind: 'collapsible' | 'accordion'; className?: string }) {
+  const [open, setOpen] = useState(true);
+  if (kind === 'collapsible') {
+    return (
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <CollapsibleTrigger>Details</CollapsibleTrigger>
+        <CollapsibleContent className={className}><span data-body="">The details of the record.</span></CollapsibleContent>
+      </Collapsible>
+    );
+  }
+  return (
+    <Accordion type="single" collapsible value={open ? 'a' : ''} onValueChange={(value) => setOpen(value === 'a')}>
+      <AccordionItem value="a">
+        <AccordionTrigger>Details</AccordionTrigger>
+        <AccordionContent className={className}><span data-body="">The details of the record.</span></AccordionContent>
+      </AccordionItem>
+    </Accordion>
+  );
+}
+
+/**
+ * The rows of #1099 measured in the browser, each with no class and with the consumer's classes: a transparent wrapper
+ * (AccordionTrigger, AppShellNavLink), the vertical TabsList (its scroll box is `contents`), the horizontal TabsList
+ * that overflows (its edge indicators), Textarea with `autoResize` and a height of the consumer's, and the content of a
+ * disclosure with a top margin while it closes. The spec reads each case by `data-measure`.
+ */
+export const Measured: Story = {
+  render: () => (
+    <div style={{ display: 'grid', gap: 24 }}>
+      <style>{CONSUMER_CSS + '@layer rop.utilities { .h-40 { height: 160px } }'}</style>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'start' }}>
+        {(['none', 'ms-4', 'm-2'] as const).map((variant) => (
+          <Measure key={variant} id={`accordion-trigger/${variant}`} width={240}>
+            <Accordion type="single" collapsible>
+              <AccordionItem value="a">
+                <AccordionTrigger className={variant === 'none' ? undefined : variant}>Details</AccordionTrigger>
+                <AccordionContent>Body</AccordionContent>
+              </AccordionItem>
+            </Accordion>
+          </Measure>
+        ))}
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'start' }}>
+        {([
+          ['none', undefined],
+          ['m-2', 'm-2'],
+          ['ms-4-mt-2', 'ms-4 mt-2'],
+        ] as const).map(([variant, className]) => (
+          <Measure key={variant} id={`nav-link/${variant}`} width={240}>
+            <div style={{ height: 160 }}>
+              <AppShell fill="parent">
+                <AppShellNav aria-label={`Sections ${variant}`}>
+                  <AppShellNavLink href="#a" active className={className}>
+                    Invoices
+                  </AppShellNavLink>
+                  <AppShellNavLink href="#b">Suppliers</AppShellNavLink>
+                </AppShellNav>
+                <AppShellMain>Body</AppShellMain>
+              </AppShell>
+            </div>
+          </Measure>
+        ))}
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'start' }}>
+        {([
+          ['none', undefined],
+          ['m-2', 'm-2'],
+          ['ms-4-mt-2', 'ms-4 mt-2'],
+        ] as const).map(([variant, className]) => (
+          <Measure key={variant} id={`tabs-vertical/${variant}`} width={240}>
+            <Tabs defaultValue="General" orientation="vertical">
+              <TabsList aria-label={`Vertical ${variant}`} className={className}>
+                {SECTIONS.slice(0, 3).map((section) => (
+                  <TabsTrigger key={section} value={section}>
+                    {section}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          </Measure>
+        ))}
+        {([
+          ['none', undefined],
+          ['m-2', 'm-2'],
+          ['ms-4-mt-2', 'ms-4 mt-2'],
+        ] as const).map(([variant, className]) => (
+          <Measure key={variant} id={`tabs-overflow/${variant}`} width={240}>
+            <Tabs defaultValue="General">
+              <TabsList aria-label={`Overflowing ${variant}`} className={className}>
+                {SECTIONS.map((section) => (
+                  <TabsTrigger key={section} value={section}>
+                    {section}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          </Measure>
+        ))}
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'start' }}>
+        {([
+          ['auto', true, {}],
+          ['auto-style-height', true, { style: { height: 160 } }],
+          ['auto-h-40', true, { className: 'h-40' }],
+          ['style-height', false, { style: { height: 160 } }],
+        ] as const).map(([variant, autoResize, props]) => (
+          <Measure key={variant} id={`textarea/${variant}`} width={240}>
+            <Textarea aria-label={`Notes ${variant}`} autoResize={autoResize} defaultValue="One line" {...props} />
+          </Measure>
+        ))}
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'start' }}>
+        {(['collapsible', 'accordion'] as const).map((kind) =>
+          (['none', 'mt-2'] as const).map((variant) => (
+            <Measure key={`${kind}/${variant}`} id={`${kind}-content/${variant}`} width={240}>
+              <Disclosure kind={kind} className={variant === 'none' ? undefined : variant} />
+            </Measure>
+          )),
+        )}
+      </div>
     </div>
   ),
 };

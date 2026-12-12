@@ -353,6 +353,12 @@ export interface MenuContentProps extends Omit<RadixMenuContentProps, 'asChild' 
    * here can race with that return, which may run right after this call.
    */
   onCloseAutoFocus?: RadixMenuContentProps['onCloseAutoFocus'];
+  /**
+   * Classes for the menu (the panel with the items), merged with its own: a conflicting class wins. In the panel at
+   * the bottom of the screen (`presentation` `sheet`, or `auto` on a narrow screen) the library's size, spacing and
+   * position classes are merged after `className` and win: the sizes of `className` are the anchored menu's.
+   */
+  className?: string;
 }
 
 // Full literals (Tailwind scan). The stacking level is `overlayLayer.popover`, set on the element.

@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type ButtonHTMLAttributes,
+  type CSSProperties,
   type ChangeEvent,
   type DragEvent,
   type MouseEvent,
@@ -91,6 +92,11 @@ export interface FileUploadProps
   labels?: Partial<FileUploadLabels>;
   /** Class of the root element (the button takes the other HTML props and the `ref`). */
   className?: string;
+  /**
+   * Inline style of the root element, as `className` (the button takes the other HTML props and the `ref`). For the
+   * button, use its own props or a class of your own on a wrapper.
+   */
+  style?: CSSProperties;
 }
 
 // Full literals (Tailwind scan). The drop area keeps its box in every state (the border is always
@@ -168,6 +174,7 @@ export const FileUpload = /* @__PURE__ */ forwardRef<HTMLButtonElement, FileUplo
     locale,
     labels: labelsProp,
     className,
+    style,
     onClick,
     form,
     // Not valid on a `button` (axe `aria-allowed-attr`): kept out of the spread, only read through
@@ -300,7 +307,7 @@ export const FileUpload = /* @__PURE__ */ forwardRef<HTMLButtonElement, FileUplo
     .join(' ');
 
   return (
-    <div className={cn(ROOT, className)}>
+    <div className={cn(ROOT, className)} style={style}>
       <div
         data-dragging={dragging && !blocked ? 'true' : undefined}
         data-readonly={readOnly ? 'true' : undefined}
