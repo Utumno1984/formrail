@@ -1,5 +1,9 @@
 ---
-'@formrail/core': patch
+'@formrail/core': minor
 ---
 
 One placement rule for `className` and `style` (#1099). `Checkbox` and `RadioGroupItem` keep sending `className` to the native input (the box, the circle), but their margin utilities, variants included (`m-2`, `ms-4 mt-2`, `md:m-2`, `hover:m-2`, `-mt-1`, `[margin:4px]`, `m-2!`), now go on the root, the `<label>` around the box, its mark and the inline label, as `Switch` does since #1082: the margin is around the whole control and the tick, the dash and the dot stay on the box. A margin set in another way (`style`, a class of your own) has no effect on the box. A margin variant of an arbitrary selector is now read at the top level of its brackets only: `[&:nth-child(2n+1)]:mt-2`, `[&:has(+p)]:m-2` and `[&[data-my_x]]:m-2` style the control itself and go on the root, while `[.a_&_p]:m-2` styles another element and stays on the inner one. A margin variant for a pseudo-element (`placeholder:`, `file:`, `marker:`, `selection:`, `first-letter:`, `first-line:`, `backdrop:`, as before `before:`, `after:`, `*:`) stays on the inner element.
+
+**Migration (`FileUpload`)**: `style` now goes on the root, the same element as `className`; it used to reach the "Choose files" button. A `style` that targeted the button now targets the root: use the `Button` props or a wrapper class for the button.
+
+`ProgressBar` with a `label`: `className` still goes to the bar, but its margin utilities now go on the root, the block around the label and the bar, so a top margin spaces the whole control instead of separating the bar from its label; any other margin on the bar has no effect. Without a `label` the bar is the root and takes every class, as before. The JSDoc of `className` on `MenuContent` (in the panel at the bottom of the screen the library's size and position classes win), on `BreadcrumbLink` (the spacing of an item belongs to `BreadcrumbItem`) and of `autoResize` on `Textarea` (a height of `style` or of a class has no effect) says where a class has no effect.
