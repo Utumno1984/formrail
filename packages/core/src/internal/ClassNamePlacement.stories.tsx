@@ -177,7 +177,17 @@ const ROWS: { id: string; label: string; width?: number; variants?: string[]; re
   ...TEXT_CONTROLS.flatMap(({ id, label, render }) => [
     { id, label, render },
     { id: `${id}-field`, label: `${label} in a Field`, variants: FIELD_VARIANTS, render: (props: CaseProps) => <InField>{render(props)}</InField> },
-    { id: `${id}-narrow`, label: `${label} in 160px`, width: 160, variants: NARROW_VARIANTS, render },
+    // Alone in a 160px column (`data-column`): the control fills it, and with a margin it shrinks to leave the margin room.
+    {
+      id: `${id}-narrow`,
+      label: `${label} in a 160px column`,
+      variants: NARROW_VARIANTS,
+      render: (props: CaseProps) => (
+        <div data-column="" style={{ width: 160 }}>
+          {render(props)}
+        </div>
+      ),
+    },
   ]),
   // part C
   { id: 'progress-labelled', label: 'ProgressBar with a label', render: (props) => <ProgressBar label="Upload" value={40} {...props} /> },
@@ -383,5 +393,87 @@ export const Measured: Story = {
         )}
       </div>
     </div>
+  ),
+};
+
+// part B: width and placement classes, and the anchored panels near the viewport's edge.
+
+/** The width and placement classes of the matrix below: the first is the reference, with nothing. */
+const PLACEMENT_CLASSES = ['none', 'w-64', 'max-w-xs', 'flex-1', 'self-end', 'col-span-2', 'order-2', 'md:w-64'];
+/** A flex row and a grid of three 360px columns, both aligned at the start, so a stretch or a move shows. */
+const LAYOUTS: Record<string, CSSProperties> = {
+  flex: { display: 'flex', alignItems: 'start', gap: 8, width: 720 },
+  grid: { display: 'grid', gridTemplateColumns: 'repeat(3, 360px)', alignItems: 'start', gap: 8 },
+};
+
+/**
+ * Each text control, in a flex row and in a grid, once per width or placement class (`data-case="<control>/<layout>/<class>"`),
+ * between "First" (80px tall, so `self-end` shows) and "Last" (`order: 1`, so `order-2` moves the control after it). The
+ * classes go on the control's root, so the whole control takes the width and the place, and the field fills it; on
+ * NumberInput the width classes stay on the input, its steppers on the input's end edge.
+ */
+export const WidthAndPlacement: Story = {
+  render: () => (
+    <div style={{ display: 'grid', gap: 24 }}>
+      <style>{CONSUMER_CSS}</style>
+      {TEXT_CONTROLS.map((control) => (
+        <section key={control.id} aria-label={control.label} style={{ display: 'grid', gap: 8 }}>
+          <h2 style={{ margin: 0, font: 'inherit', fontWeight: 600 }}>{control.label}</h2>
+          {Object.entries(LAYOUTS).map(([layout, layoutStyle]) =>
+            PLACEMENT_CLASSES.map((name) => (
+              <div key={`${layout}/${name}`} style={{ display: 'grid', gap: 4 }}>
+                <span>
+                  {layout}, {name === 'none' ? 'no class' : `className="${name}"`}
+                </span>
+                <div data-case={`${control.id}/${layout}/${name}`} style={{ ...layoutStyle, border: '1px dashed #c4cdd6', padding: 4 }}>
+                  <span data-first="" style={{ height: 80 }}>
+                    First
+                  </span>
+                  {control.render(name === 'none' ? {} : { className: name })}
+                  <span data-last="" style={{ order: 1 }}>
+                    Last
+                  </span>
+                </div>
+              </div>
+            )),
+          )}
+        </section>
+      ))}
+    </div>
+  ),
+};
+
+/**
+ * The controls with a panel, without a class and with `ms-4 mt-2`, in a row fixed at the bottom of the viewport
+ * (`data-case="<control>/<variant>"`): there is no room below, so the panel opens above the field, and the last one (a
+ * DatePicker, whose calendar is wider than the field) is at the end edge, so its panel is pushed back inside the
+ * viewport. The margin changes neither.
+ */
+const EDGE_VARIANTS = VARIANTS.filter((variant) => variant.id === 'none' || variant.id === 'ms-4-mt-2');
+
+export const ViewportEdge: Story = {
+  render: () => (
+    <>
+      <style>{CONSUMER_CSS}</style>
+      <div
+        style={{
+          position: 'fixed',
+          insetInline: 0,
+          bottom: 0,
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'end',
+          gap: 8,
+        }}
+      >
+        {['combobox', 'multi-select', 'date-picker'].flatMap((id) =>
+          EDGE_VARIANTS.map((variant) => (
+            <div key={`${id}/${variant.id}`} data-case={`${id}/${variant.id}`} style={{ display: 'flex', minWidth: 0 }}>
+              {TEXT_CONTROLS.find((control) => control.id === id)!.render(variant.props)}
+            </div>
+          )),
+        )}
+      </div>
+    </>
   ),
 };

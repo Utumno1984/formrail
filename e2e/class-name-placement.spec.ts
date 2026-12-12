@@ -49,6 +49,20 @@ const CHECKBOX_PARTS = { box: 'input', check: 'input + svg', dash: 'input + svg 
 const RADIO_PARTS = { radio: 'input', dot: 'input + span' };
 const TEXT = { text: ':scope > :nth-child(2)' };
 
+// part B: the root of each text control, found by its children (the case holds nothing else that matches), and its parts.
+const TEXT_HOSTS: Record<string, string> = {
+  'number-input': 'div:has(> input[role="spinbutton"])',
+  'date-picker': 'div:has(> input):has(> button)',
+  combobox: 'div:has(> input[role="combobox"])',
+  'multi-select': 'div:has(> [data-rop-multi-select])',
+};
+const TEXT_PARTS: Record<string, Record<string, string>> = {
+  'number-input': { input: 'input[role="spinbutton"]', decrement: 'button', increment: 'button + button' },
+  'date-picker': { input: 'input', button: 'button' },
+  combobox: { input: 'input' },
+  'multi-select': { box: '[data-rop-multi-select]', chip: '[data-rop-multi-select] > span', input: '[data-rop-multi-select] input' },
+};
+
 const ROWS: RowSpec[] = [
   { row: 'checkbox-bare', host: 'label', parts: CHECKBOX_PARTS },
   { row: 'checkbox-labelled', host: 'label', parts: { ...CHECKBOX_PARTS, ...TEXT } },
@@ -64,11 +78,13 @@ const ROWS: RowSpec[] = [
     parts: { label: ':scope > span', bar: '[role="progressbar"]', fill: '[data-rop-progress-fill]' },
   })),
   { row: 'tabs-horizontal', host: '[data-rop-tabs-scroll]', parts: { list: '[role="tablist"]', tab: '[role="tab"]' } },
+  // part B: the text controls, whose root is the popover anchor, the row with the calendar button or the steppers' row.
+  ...Object.entries(TEXT_HOSTS).map(([row, host]) => ({ row, host, parts: TEXT_PARTS[row]! })),
 ];
 
-const open = async (page: Page, dir: 'ltr' | 'rtl') => {
+const open = async (page: Page, dir: 'ltr' | 'rtl', story = STORY) => {
   await page.emulateMedia({ reducedMotion: 'reduce' }); // no transition: every part is at rest when measured
-  await gotoStory(page, STORY);
+  await gotoStory(page, story);
   await page.evaluate((d) => (document.documentElement.dir = d), dir);
 };
 
@@ -382,3 +398,251 @@ for (const kind of ['collapsible', 'accordion'] as const) {
     expect(Math.abs((await closed('mt-2')) - (await closed('none'))), `${kind}-content/mt-2, closed`).toBeLessThanOrEqual(0.5);
   });
 }
+// part B: the text controls with a wrapper (NumberInput, DatePicker, Combobox, MultiSelect). Their margin rows are in
+// ROWS above; here the Field, the narrow column, the anchored panels, and the width and placement classes.
+
+/** A box in logical coordinates (`start`/`end` follow the direction), in px. */
+interface Box {
+  start: number;
+  end: number;
+  top: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
+/** Of one element of the page: its box in logical coordinates. Run in the page. */
+const BOX_SOURCE = `(node) => {
+  const rtl = getComputedStyle(document.documentElement).direction === 'rtl';
+  const { left, right, top, bottom, width, height } = node.getBoundingClientRect();
+  return { start: rtl ? -right : left, end: rtl ? -left : right, top, bottom, width, height };
+}`;
+
+/** The visible field of a control: the box the user sees as the input (the bordered element). */
+const FIELD: Record<string, string> = {
+  'number-input': 'input[role="spinbutton"]',
+  'date-picker': 'input',
+  combobox: 'input',
+  'multi-select': '[data-rop-multi-select]',
+};
+
+const expectNear = (actual: number, expected: number, what: string, within = 0.5) =>
+  expect(Math.abs(actual - expected), `${what}: ${actual}, expected ${expected}`).toBeLessThanOrEqual(within);
+
+test.describe('in a Field, text controls', () => {
+  // The help and the error keep their distance from the control: the margin is added to it, at the bottom only.
+  test('the messages keep their distance from the control', async ({ page }) => {
+    await open(page, 'ltr');
+    for (const [id, host] of Object.entries(TEXT_HOSTS)) {
+      const distances = (variant: string) =>
+        page.locator(`[data-case="${id}-field/${variant}"]`).evaluate((el, hostSelector) => {
+          const own = el.querySelector(hostSelector)!.getBoundingClientRect();
+          const text = (t: string) => Array.from(el.querySelectorAll('*')).find((n) => n.children.length === 0 && n.textContent === t)!;
+          return {
+            help: text('Applied at once.').getBoundingClientRect().top - own.bottom,
+            error: text('Enter a value.').getBoundingClientRect().top - own.bottom,
+          };
+        }, host);
+      const plain = await distances('none');
+      for (const [variant, bottom] of [['m-2', 8], ['ms-4-mt-2', 0], ['style', 0], ['app-class', 0]] as const) {
+        const now = await distances(variant);
+        expectClose(now, { help: plain.help + bottom, error: plain.error + bottom }, `${id}-field/${variant}`);
+      }
+    }
+  });
+});
+
+const PANEL = '[data-radix-popper-content-wrapper] > *';
+
+/** Opens the panel of a case (the list, or the calendar from its button) and returns the panel and field boxes. */
+const openPanel = async (page: Page, selector: string, id: string) => {
+  const scope = page.locator(selector);
+  await scope.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await (id === 'date-picker' ? scope.locator('button').last() : scope.locator('input').first()).click();
+  await expect(page.locator(PANEL)).toBeVisible();
+  const measured = await page.evaluate(
+    ({ selector, field, host, panel, source }) => {
+      const toBox = new Function(`return ${source}`)() as (n: Element) => unknown;
+      const scopeEl = document.querySelector(selector)!;
+      const panelEl = document.querySelector(panel)!;
+      return {
+        field: toBox(scopeEl.querySelector(field)!),
+        host: toBox(scopeEl.querySelector(host)!),
+        panel: toBox(panelEl),
+        // The panel is content-box: its `min-width` is the anchor's width, its 1px border is outside.
+        panelContentWidth: parseFloat(getComputedStyle(panelEl).width),
+        viewport: { width: document.documentElement.clientWidth, height: window.innerHeight },
+        rtl: getComputedStyle(document.documentElement).direction === 'rtl',
+      };
+    },
+    { selector, field: FIELD[id]!, host: TEXT_HOSTS[id]!, panel: PANEL, source: BOX_SOURCE },
+  );
+  await page.keyboard.press('Escape');
+  await expect(page.locator(PANEL)).toHaveCount(0);
+  return measured as { field: Box; host: Box; panel: Box; panelContentWidth: number; viewport: { width: number; height: number }; rtl: boolean };
+};
+
+const PANEL_CONTROLS = ['combobox', 'multi-select', 'date-picker'];
+
+for (const dir of ['ltr', 'rtl'] as const) {
+  test.describe(`${dir}, text controls`, () => {
+    test('with a margin a text control stays inside a narrow column', async ({ page }) => {
+      await open(page, dir);
+      for (const id of Object.keys(TEXT_HOSTS)) {
+        const measureNarrow = (variant: string) =>
+          page.locator(`[data-case="${id}-narrow/${variant}"] [data-column]`).evaluate(
+            (column, { host, field, source }) => {
+              const toBox = new Function(`return ${source}`)() as (n: Element) => Box;
+              return { column: toBox(column), host: toBox(column.querySelector(host)!), field: toBox(column.querySelector(field)!) };
+            },
+            { host: TEXT_HOSTS[id]!, field: FIELD[id]!, source: BOX_SOURCE },
+          );
+        const plain = await measureNarrow('none');
+        expectNear(plain.host.width, 160, `${id}-narrow/none: the control fills the column`);
+        for (const [variant, start, end] of [['m-2', 8, 8], ['ms-4-mt-2', 16, 0]] as const) {
+          const what = `${id}-narrow/${variant}`;
+          await expectNoHorizontalOverflow(page.locator(`[data-case="${what}"] [data-column]`));
+          const now = await measureNarrow(variant);
+          // The control gives the margin its room: as wide as the column less the margin, never wider.
+          expectNear(now.host.start - now.column.start, start, `${what}: start margin`);
+          expectNear(now.column.end - now.host.end, end, `${what}: end margin`);
+          expectNear(now.field.start, now.host.start, `${what}: the field starts with the control`);
+        }
+      }
+    });
+
+    // The panel is anchored to the root, which the field fills: with a margin it starts at the field's start and keeps
+    // its distance below the field.
+    test('an anchored panel stays on the field', async ({ page }) => {
+      await open(page, dir);
+      for (const id of PANEL_CONTROLS) {
+        const plain = await openPanel(page, `[data-case="${id}/none"]`, id);
+        expectNear(plain.panel.start, plain.field.start, `${id}/none: panel start`, 1);
+        for (const variant of ['m-2', 'ms-4-mt-2']) {
+          const what = `${id}/${variant}`;
+          const now = await openPanel(page, `[data-case="${what}"]`, id);
+          expectNear(now.panel.start, now.field.start, `${what}: panel start at the field's start`, 1);
+          expectNear(now.panel.top - now.field.bottom, plain.panel.top - plain.field.bottom, `${what}: distance below the field`);
+          expectNear(now.panel.width, plain.panel.width, `${what}: panel width`);
+        }
+      }
+    });
+
+    // Collision handling is the same with a margin: no room below, so the panel opens above the field at the same
+    // distance, and it stays inside the viewport with the same 8px of room.
+    test('near the viewport edge the panel still flips and stays inside', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await gotoStory(page, 'internal-classnameplacement--viewport-edge');
+      await page.evaluate((d) => (document.documentElement.dir = d), dir);
+      for (const id of PANEL_CONTROLS) {
+        const plain = await openPanel(page, `[data-case="${id}/none"]`, id);
+        const now = await openPanel(page, `[data-case="${id}/ms-4-mt-2"]`, id);
+        for (const [what, m] of [[`${id}/none`, plain], [`${id}/ms-4-mt-2`, now]] as const) {
+          expect(m.panel.bottom, `${what}: the panel opens above the field`).toBeLessThanOrEqual(m.field.top);
+          const left = m.rtl ? -m.panel.end : m.panel.start;
+          const right = m.rtl ? -m.panel.start : m.panel.end;
+          expect(left, `${what}: room at the left edge`).toBeGreaterThanOrEqual(8 - 1);
+          expect(right, `${what}: room at the right edge`).toBeLessThanOrEqual(m.viewport.width - 8 + 1);
+          expect(m.panel.top, `${what}: room at the top edge`).toBeGreaterThanOrEqual(8 - 1);
+          // The row shrinks its items, so the two fields are not as wide: each list is as wide as its own field.
+          if (id !== 'date-picker') expectNear(m.panelContentWidth, m.host.width, `${what}: list width`, 1);
+        }
+        expectNear(now.field.top - now.panel.bottom, plain.field.top - plain.panel.bottom, `${id}/ms-4-mt-2: distance above the field`);
+      }
+    });
+
+    test('width and placement classes go with the host', async ({ page }) => {
+      await open(page, dir, WIDTH_STORY);
+      for (const id of Object.keys(TEXT_HOSTS)) {
+        for (const layout of ['flex', 'grid'] as const) {
+          const plain = await measureWidthCase(page, `${id}/${layout}/none`, id);
+          for (const name of WIDTH_CLASSES) {
+            const what = `${id}/${layout}/${name}`;
+            const m = name === 'none' ? plain : await measureWidthCase(page, what, id);
+            // The field fills the control's root (NumberInput: unless a width class sizes the input).
+            const sized = id === 'number-input' && WIDTH_FAMILY.includes(name);
+            expectNear(m.field.start, m.host.start, `${what}: field start`);
+            expectNear(m.field.top, m.host.top, `${what}: field top`);
+            expectNear(m.field.bottom, m.host.bottom, `${what}: field bottom`);
+            if (id === 'date-picker') {
+              expectNear(m.button!.end, m.host.end, `${what}: the calendar button ends the control`);
+              expectNear(m.button!.start - m.field.end, 8, `${what}: gap to the calendar button`);
+            } else if (!sized) expectNear(m.field.end, m.host.end, `${what}: field end`);
+            // NumberInput: the steppers on the input's end edge, 3px in, whatever its width.
+            if (id === 'number-input') expectNear(m.button!.end, m.field.end - 3, `${what}: steppers on the input's end edge`);
+            const span = layout === 'grid' ? 2 * 360 + 8 : null;
+            switch (name) {
+              case 'none':
+                break;
+              case 'w-64':
+              case 'md:w-64':
+                if (id === 'number-input') {
+                  expectNear(m.inputWidth, 256, `${what}: the input's width`);
+                  expectNear(m.host.start, plain.host.start, `${what}: the control stays in place`);
+                } else expectNear(m.host.width, 256, `${what}: the control's width`);
+                break;
+              case 'max-w-xs':
+                if (id === 'number-input') expect(m.inputMaxWidth, `${what}: the input's max width`).toBe('320px');
+                else expectNear(m.host.width, layout === 'grid' ? 320 : plain.host.width, `${what}: the control's width`);
+                break;
+              case 'flex-1':
+                if (layout === 'flex') {
+                  expectNear(m.host.start, m.first.end + 8, `${what}: grows from First`);
+                  expectNear(m.host.end, m.last.start - 8, `${what}: grows up to Last`);
+                } else expectNear(m.host.width, plain.host.width, `${what}: no flex item in a grid`);
+                break;
+              case 'self-end':
+                expectNear(m.host.bottom, m.first.bottom, `${what}: at the end of the cross axis`);
+                expectNear(m.host.height, plain.host.height, `${what}: height`);
+                break;
+              case 'col-span-2':
+                expectNear(m.host.width, span ?? plain.host.width, `${what}: the control's width`);
+                break;
+              case 'order-2':
+                expect(m.host.start, `${what}: after Last`).toBeGreaterThanOrEqual(m.last.end + 8 - 0.5);
+                break;
+            }
+          }
+        }
+      }
+    });
+
+    test('width and placement classes go with the host: the open list is as wide as the host', async ({ page }) => {
+      await open(page, dir, WIDTH_STORY);
+      for (const id of ['combobox', 'multi-select']) {
+        for (const name of ['flex/w-64', 'flex/flex-1', 'grid/col-span-2', 'grid/max-w-xs', 'grid/md:w-64']) {
+          const what = `${id}/${name}`;
+          const m = await openPanel(page, `[data-case="${what}"]`, id);
+          expectNear(m.panelContentWidth, m.host.width, `${what}: list width`, 1);
+          expectNear(m.panel.start, m.host.start, `${what}: list start`, 1);
+        }
+      }
+    });
+  });
+}
+
+const WIDTH_STORY = 'internal-classnameplacement--width-and-placement';
+/** The fixture's classes, in its order: one of each family, one with a variant. */
+const WIDTH_CLASSES = ['none', 'w-64', 'max-w-xs', 'flex-1', 'self-end', 'col-span-2', 'order-2', 'md:w-64'];
+const WIDTH_FAMILY = ['w-64', 'max-w-xs', 'md:w-64'];
+
+/** Of one case of the width story: the boxes of First, Last, the control's root, its field and its end button. */
+const measureWidthCase = (page: Page, id: string, control: string) =>
+  page.locator(`[data-case="${id}"]`).evaluate(
+    (el, { host, field, button, source }) => {
+      const toBox = new Function(`return ${source}`)() as (n: Element) => Box;
+      const hostEl = el.querySelector(host)!;
+      const fieldEl = hostEl.querySelector(field)!;
+      const buttonEl = button ? Array.from(hostEl.querySelectorAll('button')).at(-1)! : null;
+      return {
+        first: toBox(el.querySelector('[data-first]')!),
+        last: toBox(el.querySelector('[data-last]')!),
+        host: toBox(hostEl),
+        field: toBox(fieldEl),
+        button: buttonEl ? toBox(buttonEl) : null,
+        inputWidth: parseFloat(getComputedStyle(fieldEl).width),
+        inputMaxWidth: getComputedStyle(fieldEl).maxWidth,
+      };
+    },
+    { host: TEXT_HOSTS[control]!, field: FIELD[control]!, button: control === 'date-picker' || control === 'number-input', source: BOX_SOURCE },
+  );
