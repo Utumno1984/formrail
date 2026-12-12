@@ -4,6 +4,7 @@ import { createRef, useRef, useState } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { overlayLayer } from '../overlay/layers';
 import { Dialog, DialogContent, DialogTitle } from '../dialog/Dialog';
+import { Sheet, SheetContent, SheetTitle } from '../sheet/Sheet';
 import { Menu, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuLinkItem, MenuSeparator, MenuTrigger, type MenuProps } from './Menu';
 
 // jsdom lacks what Radix measures and scrolls with.
@@ -57,10 +58,30 @@ function Demo({ onEdit, onDup, onDelete, disabledDup, ...menu }: DemoProps) {
 // `hidden`: an open modal menu hides everything outside itself, the trigger included.
 const trigger = () => screen.getByRole('button', { name: 'Actions', hidden: true });
 
-// An item that opens a Dialog whose `returnFocusRef` is "Other", not the trigger of the menu.
-function ItemOpensDialog() {
+// An item that opens a Dialog (or a Sheet, the same modal path) whose `returnFocusRef` is "Other", not the trigger of
+// the menu.
+function ItemOpensDialog({ sheet = false }: { sheet?: boolean }) {
   const [dlg, setDlg] = useState(false);
   const other = useRef<HTMLButtonElement>(null);
+  if (sheet) {
+    return (
+      <>
+        <button ref={other}>Other</button>
+        <Menu>
+          <MenuTrigger>Actions</MenuTrigger>
+          <MenuContent>
+            <MenuItem onSelect={() => setDlg(true)}>Delete…</MenuItem>
+          </MenuContent>
+        </Menu>
+        <Sheet open={dlg} onOpenChange={setDlg}>
+          <SheetContent returnFocusRef={other} aria-describedby={undefined}>
+            <SheetTitle>Confirm</SheetTitle>
+            <button>Inside</button>
+          </SheetContent>
+        </Sheet>
+      </>
+    );
+  }
   return (
     <>
       <button ref={other}>Other</button>
@@ -119,9 +140,9 @@ function holdFrames() {
  * every frame held from the choice of the item. Returns the frames requested before Escape (the menu's return among
  * them) and after it (the Dialog's return).
  */
-async function closeWithHeldFrames() {
+async function closeWithHeldFrames({ sheet = false }: { sheet?: boolean } = {}) {
   const user = userEvent.setup();
-  render(<ItemOpensDialog />);
+  render(<ItemOpensDialog sheet={sheet} />);
   await user.click(screen.getByRole('button', { name: 'Actions' }));
   const item = await screen.findByRole('menuitem', { name: 'Delete…' });
   const frames = holdFrames();
@@ -667,6 +688,25 @@ describe('Menu', () => {
       frames.release();
       moves.stop();
       expect({ order, moves: moves.moves.slice(moves.moves.indexOf('item')) }).toEqual({ order, moves: normal.moves });
+      expect(moves.moves).not.toContain('Actions');
+      cleanup();
+    }
+  });
+
+  it('a Sheet opened from an item returns to its returnFocusRef in both frame orders, never through the trigger', async () => {
+    for (const order of ['menu first', 'Sheet first'] as const) {
+      const moves = recordFocus();
+      const { frames, menuFrames, dialogFrames } = await closeWithHeldFrames({ sheet: true });
+      if (order === 'menu first') {
+        frames.run(menuFrames);
+        frames.run(dialogFrames);
+      } else {
+        frames.run(dialogFrames);
+        frames.run(menuFrames);
+      }
+      frames.release();
+      moves.stop();
+      expect({ order, focus: document.activeElement?.textContent }).toEqual({ order, focus: 'Other' });
       expect(moves.moves).not.toContain('Actions');
       cleanup();
     }
