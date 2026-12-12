@@ -272,13 +272,58 @@ export interface FocusContrastOptions {
   inactive?: (typeof INACTIVE_FOCUS_LINES)[number];
 }
 
-/** Changed pixels between two RGBA captures of the same size. */
-export function changedPixels(unfocused: Uint8Array, focused: Uint8Array): number {
-  let changed = 0;
-  for (let i = 0; i < focused.length; i += 4) {
-    if (focused[i] !== unfocused[i] || focused[i + 1] !== unfocused[i + 1] || focused[i + 2] !== unfocused[i + 2]) changed += 1;
+export interface InactiveLineInput {
+  width: number;
+  height: number;
+  unfocused: ArrayLike<number>;
+  focused: ArrayLike<number>;
+  /** The owner's border box in image pixels (may be fractional). */
+  owner: PixelBox;
+  ownerName?: string;
+}
+
+/**
+ * Pure check of an exempt line (no 3:1 threshold): enough pixels change (at least half the perimeter of the owner's
+ * box, `width + height`) AND the line runs along every side: within `MAX_RING_INSET + 1` px of each edge of the owner,
+ * on the straight part of the side (the corners, `MAX_RING_INSET + ANTI_ALIAS_REACH` px at each end, left out), every row
+ * (left, right) or column (top, bottom) has a changed pixel. A count alone passes a line on one side only.
+ */
+export function analyseInactiveLine({ width, height, unfocused, focused, owner }: InactiveLineInput): { changed: number; error: string | null } {
+  const n = width * height;
+  if (unfocused.length !== n * 4 || focused.length !== n * 4) {
+    throw new Error(`analyseInactiveLine: expected ${n * 4} bytes per capture, got ${unfocused.length} and ${focused.length}`);
   }
-  return changed;
+  const moved = (x: number, y: number): boolean => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return false;
+    const o = (y * width + x) * 4;
+    return focused[o] !== unfocused[o] || focused[o + 1] !== unfocused[o + 1] || focused[o + 2] !== unfocused[o + 2];
+  };
+  let changed = 0;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (moved(x, y)) changed += 1;
+  const w = owner.right - owner.left;
+  const h = owner.bottom - owner.top;
+  const least = Math.round(w + h);
+  if (changed < least) {
+    return { changed, error: `${changed} pixels change on focus, fewer than half the perimeter of the box (${least}): no visible line` };
+  }
+  const reach = MAX_RING_INSET + 1;
+  const skip = MAX_RING_INSET + ANTI_ALIAS_REACH;
+  const any = (x0: number, x1: number, y0: number, y1: number): boolean => {
+    for (let y = Math.floor(y0); y <= Math.ceil(y1); y++) for (let x = Math.floor(x0); x <= Math.ceil(x1); x++) if (moved(x, y)) return true;
+    return false;
+  };
+  const open: string[] = [];
+  const side = (name: string, from: number, to: number, covered: (k: number) => boolean) => {
+    let missing = 0;
+    for (let k = Math.ceil(from); k <= Math.floor(to); k++) if (!covered(k)) missing += 1;
+    if (missing > 0) open.push(`${name}: ${missing} px of the side with no changed pixel`);
+  };
+  side('left', owner.top + skip, owner.bottom - skip - 1, (y) => any(owner.left - reach, owner.left + reach, y, y));
+  side('right', owner.top + skip, owner.bottom - skip - 1, (y) => any(owner.right - reach, owner.right + reach, y, y));
+  side('top', owner.left + skip, owner.right - skip - 1, (x) => any(x, x, owner.top - reach, owner.top + reach));
+  side('bottom', owner.left + skip, owner.right - skip - 1, (x) => any(x, x, owner.bottom - reach, owner.bottom + reach));
+  if (open.length > 0) return { changed, error: `the line leaves a side open (${open.join('; ')}): it must run along every side` };
+  return { changed, error: null };
 }
 
 /**
@@ -328,11 +373,15 @@ export async function expectFocusContrastChange(target: Locator, { owner, pad = 
     const w = box.right - box.left;
     const h = box.bottom - box.top;
     if (inactive) {
-      const changed = changedPixels(unfocused.data, focused.data);
-      const least = Math.round(w + h);
-      if (changed < least) {
-        throw new Error(`expectFocusContrastChange: ${inactive} (${ownerName}): ${changed} pixels change on focus, fewer than half the perimeter of the box (${least}): no visible line`);
-      }
+      const found = analyseInactiveLine({
+        width: focused.width,
+        height: focused.height,
+        unfocused: unfocused.data,
+        focused: focused.data,
+        owner: { left: box.left - x, top: box.top - y, right: box.right - x, bottom: box.bottom - y },
+        ownerName,
+      });
+      if (found.error) throw new Error(`expectFocusContrastChange: ${inactive} (${ownerName}): ${found.error}`);
       return;
     }
     const result = analyseFocusPixels({

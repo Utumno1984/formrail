@@ -99,7 +99,7 @@ test.describe('Button focus inside the box', () => {
     expect(await colourOf(ghost, 'outlineColor')).toEqual([179, 18, 94]);
   });
 
-  test('aria-disabled with a reason: inset line, contrast check passes', async ({ page }) => {
+  test('aria-disabled with a reason: inset 2px line in the disabled grey, kept inside, the hint opens on Tab and nothing moves', async ({ page }) => {
     for (const variant of ['primary', 'secondary', 'ghost', 'danger']) {
       for (const size of ['md', 'icon-xs']) {
         await gotoStory(page, STORY, `variant:${variant};size:${size};ariaDisabled:!true`);
