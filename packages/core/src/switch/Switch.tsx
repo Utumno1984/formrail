@@ -56,16 +56,20 @@ export interface SwitchProps
 // sibling shown through `peer-checked:` so it follows the real DOM state whether the Switch is controlled or not. The state is readable without colour:
 // the thumb sits at the start when off and at the end when on (mirrored in RTL). The consumer's margin classes go on the row
 // (`splitMarginClasses`); any other margin is cancelled on the track, which would leave its box and the thumb (#1082).
+// The track fills its 24px cell, so its focus line is drawn 2px outside it and is 2px wide: the row keeps those 4px above
+// and below (`py-1`), so the line stays inside the row, as on Checkbox and Radio, and a message under it, 4px from the
+// row in a Field (#1040), keeps its distance from the line too.
 const ROW =
-  'group/row inline-flex max-w-full min-w-0 cursor-pointer items-start gap-2 font-rop-sans text-rop-body text-rop-text ' +
+  'group/row inline-flex max-w-full min-w-0 cursor-pointer items-start gap-2 py-1 font-rop-sans text-rop-body text-rop-text ' +
   'has-[:disabled]:cursor-not-allowed has-[:disabled]:text-rop-disabled-content forced-colors:has-[:disabled]:text-[GrayText] ' +
   'has-[[aria-readonly=true]]:cursor-not-allowed';
 // With an inline label the row draws the focus line around track and text (FOCUS_RING_LABEL_AFTER), on an `::after` that
 // exists only with the keyboard focus. It lies inside the row, so it adds no scroll, and lets the pointer through. It stops
-// 4px before the row's end, in the padding TEXT always has there: the line, 2px away from it, ends at the row's edge.
+// 4px before the row's end, in the padding TEXT always has there: the line, 2px away from it, ends at the row's edge. Above
+// and below it covers the 24px of the track (`inset-y-1`, the row's padding), so the line ends at the row's edges there too.
 const ROW_LABELLED =
   'relative has-[>:first-child_input:focus-visible]:after:pointer-events-none has-[>:first-child_input:focus-visible]:after:absolute ' +
-  'has-[>:first-child_input:focus-visible]:after:inset-y-0 has-[>:first-child_input:focus-visible]:after:start-0 ' +
+  'has-[>:first-child_input:focus-visible]:after:inset-y-1 has-[>:first-child_input:focus-visible]:after:start-0 ' +
   'has-[>:first-child_input:focus-visible]:after:end-1 has-[>:first-child_input:focus-visible]:after:rounded-rop-md';
 // The cell is one 20px text line plus the label's 2px padding (24px, as tall as the track): the track
 // is centred on the cap height of the label's first line (`CapIconSlot`), whatever the font.

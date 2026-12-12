@@ -280,7 +280,8 @@ test('Checkbox: the line of an indeterminate one', async ({ page }) => {
 test.describe('Switch: the line around its track', () => {
   const [, STORY, ROLE] = CONTROLS[2];
 
-  // As on `main`: the row is as tall as the track, which starts it, and the text comes 8px after it.
+  // The row keeps 4px above and below the 24px track (#1040: the line, 2px outside the track and 2px wide, stays inside the
+  // row, clear of a message 4px under it); the track starts the row and the text comes 8px after it.
   for (const dir of ['ltr', 'rtl']) {
     test(`track, text and row keep their place, the line is 2px around them, ${dir.toUpperCase()}`, async ({ page }) => {
       await expectPlayToPass(page, STORY);
@@ -300,11 +301,11 @@ test.describe('Switch: the line around its track', () => {
           };
         }, dir === 'rtl');
       const padding = dir === 'rtl' ? '2px 0px 2px 4px' : '2px 4px 2px 0px';
-      const place = { row: [0, 24, '0px', '0px'], track: [0, 40, 0], text: [48, padding] };
+      const place = { row: [0, 32, '4px 0px', '0px'], track: [0, 40, 4], text: [48, padding] };
       await control.blur();
       expect(await measure()).toMatchObject(place);
       await keyboardFocus(page, control);
-      expect(await measure()).toEqual({ ...place, line: ['0px', '4px', '0px', '0px', true] });
+      expect(await measure()).toEqual({ ...place, line: ['4px', '4px', '4px', '0px', true] });
     });
   }
 
