@@ -699,12 +699,13 @@ describe('Calendar: the frame and today when disabled (#876)', () => {
 
   it('invalid and disabled: the frame keeps the disabled grey, never the error colour', () => {
     render(
-      <Field label="Due date" state="disabled" error="Pick a date.">
-        <Calendar {...BASE} />
+      <Field label="Due date" error="Pick a date.">
+        <Calendar {...BASE} disabled />
       </Field>,
     );
     expect(frame()).toHaveAttribute('data-invalid', 'true');
     expect(grid()).toHaveAttribute('aria-disabled', 'true');
+    expect(frame().className).toContain('border-rop-disabled-content');
     expect(frame().className).not.toContain('border-rop-error');
   });
 
