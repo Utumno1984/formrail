@@ -36,6 +36,19 @@ export interface DisabledRow {
   family: DisabledFamily;
   /** Disabled but a focus stop (`aria-disabled`, a reason): its focus line is grey, `Highlight` in forced colours. */
   focusable?: true;
+  /**
+   * How the keyboard reaches a focusable row: `Tab` (the default, a stop of the Tab order), or the arrow key that moves
+   * to it inside its composite widget (a menu, from the item the menu opened on; a tab list, from `from`).
+   */
+  reach?: 'ArrowDown' | 'ArrowRight';
+  /** The item an arrow starts from, when the focus is not already inside the widget (the selected tab). */
+  from?: (page: Page) => Locator;
+  /**
+   * In a Sheet, over a scroll-locked `<body>`: the clip check of `expectFocusRingVisible` (e2e/helpers/geometry.ts) does
+   * not follow a fixed box out of the overflow of the `<body>` and reports it clipped, so it is left out for this row; its
+   * line is drawn inside the item (a negative offset), and is read below like every other.
+   */
+  inSheet?: true;
   /** The element that draws the focus line, when it is not the target (a tab draws it on its `::after`). */
   pseudo?: '::after';
   /** An item whose focus is the bar on its `::after` (the start bar of a menu item), not an outline. */
@@ -140,6 +153,7 @@ export const DISABLED_ROWS: DisabledRow[] = [
     content: (page) => menuItem('Archive')(page).locator('[data-rop-menu-item-content]'),
     family: 'item',
     focusable: true,
+    reach: 'ArrowDown',
     bar: true,
   },
   {
@@ -150,6 +164,7 @@ export const DISABLED_ROWS: DisabledRow[] = [
     content: (page) => menuItem('Delete record')(page).locator('[data-rop-menu-item-content]'),
     family: 'item',
     focusable: true,
+    reach: 'ArrowDown',
     bar: true,
   },
   { name: 'Menu item, disabled', story: DISABLED_STATES, args: NATIVE, open: openMenu, target: menuItem('Archive'), family: 'item' },
@@ -157,13 +172,16 @@ export const DISABLED_ROWS: DisabledRow[] = [
   { name: 'Select option, disabled', story: DISABLED_STATES, open: openList('Destination'), target: option('Germany (not served)'), family: 'item' },
   { name: 'Combobox option, disabled', story: DISABLED_STATES, open: openList('Ship to market'), target: option('Germany (not served)'), family: 'item' },
   { name: 'MultiSelect option, disabled', story: DISABLED_STATES, open: openList('Ship to regions'), target: option('Germany (not served)'), family: 'item' },
+  // In the Menu of the AppSwitcher a disabled app is skipped by the arrows and the typeahead (not a focus stop); in its
+  // Sheet it keeps its focus stop, so that its reason can be read.
+  { name: 'AppSwitcher app in the menu, with a reason', story: 'navigation-appswitcher--menu-open', target: menuItem('App two'), family: 'item' },
   {
-    name: 'AppSwitcher app, with a reason',
-    story: 'navigation-appswitcher--menu-open',
-    target: menuItem('App two'),
+    name: 'AppSwitcher app in the sheet, with a reason',
+    story: 'navigation-appswitcher--sheet-open',
+    target: role('link', 'App two'),
     family: 'item',
     focusable: true,
-    bar: true,
+    inSheet: true,
   },
   {
     name: 'AppLauncher tile, with a reason',
@@ -173,7 +191,16 @@ export const DISABLED_ROWS: DisabledRow[] = [
     focusable: true,
   },
   // Tabs and sections.
-  { name: 'Tab, with a reason', story: DISABLED_STATES, target: role('tab', 'History'), family: 'transparent', focusable: true, pseudo: '::after' },
+  {
+    name: 'Tab, with a reason',
+    story: DISABLED_STATES,
+    target: role('tab', 'History'),
+    family: 'transparent',
+    focusable: true,
+    reach: 'ArrowRight',
+    from: role('tab', 'Overview'),
+    pseudo: '::after',
+  },
   { name: 'Tab, disabled', story: DISABLED_STATES, args: NATIVE, target: role('tab', 'History'), family: 'transparent' },
   { name: 'Accordion trigger, with a reason', story: DISABLED_STATES, target: button('Shipping'), family: 'transparent', focusable: true },
   { name: 'Accordion trigger, disabled', story: DISABLED_STATES, args: NATIVE, target: button('Shipping'), family: 'transparent' },
@@ -189,6 +216,8 @@ export const DISABLED_ROWS: DisabledRow[] = [
     name: 'Calendar, unavailable day',
     story: DISABLED_STATES,
     target: day('Calendar with unavailable days', 'Saturday, March 21, 2026'),
+    // The day's number is a span inside the cell: it carries the grey and the strike.
+    content: (page) => day('Calendar with unavailable days', 'Saturday, March 21, 2026')(page).locator('span').first(),
     family: 'transparent',
     struck: true,
   },
@@ -296,7 +325,7 @@ export async function expectDisabledColours(page: Page, row: DisabledRow, target
     case 'item':
       break;
   }
-  if (row.struck) expect(await target.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('line-through');
+  if (row.struck) expect(await content.evaluate((el) => getComputedStyle(el).textDecorationLine), `${row.name}: struck through`).toBe('line-through');
 }
 
 /** (b) No opacity: the control and every ancestor up to the document are at full opacity. */
@@ -341,11 +370,25 @@ export async function expectForcedColours(page: Page, row: DisabledRow, target: 
   expect(none || fill === canvas || fill === face, `${row.name}: fill ${fill} is Canvas, ButtonFace or none`).toBe(true);
 }
 
-/** Keyboard modality first, then the focus on the element. */
-async function keyboardFocus(page: Page, target: Locator): Promise<void> {
-  await page.keyboard.press('Shift');
-  await target.focus();
-  expect(await target.evaluate((el) => el.matches(':focus-visible')), 'focus-visible').toBe(true);
+const isFocused = (target: Locator) => target.evaluate((el) => el === document.activeElement);
+
+/**
+ * The keyboard brings the focus to a focusable row, never a script: a Tab stop is left with Shift+Tab and reached again
+ * with Tab (a control only focusable by script, `tabindex="-1"`, or natively disabled, fails here); an item of a composite
+ * widget is reached with the arrow of its row, from the item the focus is on.
+ */
+export async function reachFromKeyboard(page: Page, row: DisabledRow, target: Locator): Promise<void> {
+  if (!row.reach) {
+    await target.focus();
+    await page.keyboard.press('Shift+Tab');
+    expect(await isFocused(target), `${row.name}: Shift+Tab leaves it`).toBe(false);
+    await page.keyboard.press('Tab');
+  } else {
+    if (row.from) await row.from(page).focus();
+    for (let i = 0; i < 12 && !(await isFocused(target)); i++) await page.keyboard.press(row.reach);
+  }
+  await expect(target, `${row.name}: reached from the keyboard`).toBeFocused();
+  expect(await target.evaluate((el) => el.matches(':focus-visible')), `${row.name}: focus-visible`).toBe(true);
 }
 
 /**
@@ -353,9 +396,8 @@ async function keyboardFocus(page: Page, target: Locator): Promise<void> {
  * item: its start bar), or `Highlight` with forced colours; the line is visible, at the geometry of its family.
  */
 export async function expectDisabledFocusLine(page: Page, row: DisabledRow, target: Locator, forced: boolean): Promise<void> {
-  if (!row.bar && !row.pseudo && !forced) await expectFocusRingVisible(target);
-  await keyboardFocus(page, target);
-  await expect(target).toBeFocused();
+  if (!row.bar && !row.pseudo && !row.inSheet && !forced) await expectFocusRingVisible(target);
+  await reachFromKeyboard(page, row, target);
   const expected = forced ? await page.evaluate(() => {
     const probe = document.createElement('span');
     probe.style.outline = '2px solid Highlight';
@@ -376,12 +418,13 @@ export async function expectDisabledFocusLine(page: Page, row: DisabledRow, targ
   const line = await target.evaluate(
     (el, pseudo) => {
       const s = getComputedStyle(el, pseudo);
-      return { style: s.outlineStyle, width: parseFloat(s.outlineWidth), color: s.outlineColor };
+      return { style: s.outlineStyle, width: parseFloat(s.outlineWidth), offset: parseFloat(s.outlineOffset), color: s.outlineColor };
     },
     row.pseudo ?? null,
   );
   expect(line.style, `${row.name}: a solid line`).toBe('solid');
   expect(line.width, `${row.name}: 2px at least`).toBeGreaterThanOrEqual(2);
+  if (row.inSheet) expect(line.offset, `${row.name}: the line inside the item`).toBeLessThanOrEqual(-line.width);
   if (forced) expect(line.color, `${row.name}: Highlight`).toBe(expected);
   else expect(await colourOf(target, 'outlineColor', row.pseudo ? { pseudo: row.pseudo } : undefined), `${row.name}: the line`).toEqual((await tokens(page)).content);
 }

@@ -252,29 +252,35 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** What a token computes to, read through a probe on the page (`property` of a probe painted with it). */
-function tokenColour(name: string, property: 'backgroundColor' | 'color' | 'outlineColor'): string {
+/** What a colour (a token through `var()`, or a system colour) computes to, read on a probe painted with it. */
+function colourValue(value: string, property: 'backgroundColor' | 'color' | 'outlineColor'): string {
   const probe = document.createElement('span');
-  probe.style.cssText = `background-color: var(${name}); color: var(${name}); outline: 2px solid var(${name})`;
+  probe.style.cssText = `background-color: ${value}; color: ${value}; outline: 2px solid ${value}`;
   document.body.append(probe);
-  const value = getComputedStyle(probe)[property];
+  const computed = getComputedStyle(probe)[property];
   probe.remove();
-  return value;
+  return computed;
 }
 
 /**
  * Controls: `surface` (the background behind the controls) and `focusableDisabled`. The play function reaches the
  * disabled "Approve" button: with a reason it is a Tab stop, and its background, text and focus line compute to the
  * disabled tokens; Enter and Space call nothing (Actions stay empty). Natively disabled, Tab skips it and its colours are
- * the same. Then it opens the menu with the pointer, so the picture shows its disabled items too.
+ * the same. With forced colours the system colours replace the tokens (`GrayText`, a system fill, `Highlight`). Then
+ * it opens the menu with the pointer, so the picture shows its disabled items too.
  */
 export const Families: Story = {
   tags: ['visual', 'visual-forced-colors'],
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     const approve = canvas.getByRole('button', { name: 'Approve' });
-    await expect(getComputedStyle(approve).backgroundColor).toBe(tokenColour('--color-rop-disabled-surface', 'backgroundColor'));
-    await expect(getComputedStyle(approve).color).toBe(tokenColour('--color-rop-disabled-content', 'color'));
+    // With forced colours (the visual-forced-colors picture) the system replaces the tokens: content `GrayText`, a
+    // system fill, the focus line `Highlight`.
+    const forced = window.matchMedia('(forced-colors: active)').matches;
+    const content = forced ? 'GrayText' : 'var(--color-rop-disabled-content)';
+    if (forced) await expect([colourValue('Canvas', 'backgroundColor'), colourValue('ButtonFace', 'backgroundColor')]).toContain(getComputedStyle(approve).backgroundColor);
+    else await expect(getComputedStyle(approve).backgroundColor).toBe(colourValue('var(--color-rop-disabled-surface)', 'backgroundColor'));
+    await expect(getComputedStyle(approve).color).toBe(colourValue(content, 'color'));
     await expect(getComputedStyle(approve).opacity).toBe('1');
     if (args.focusableDisabled) {
       await expect(approve).toHaveAttribute('aria-disabled', 'true');
@@ -283,7 +289,7 @@ export const Families: Story = {
       for (let i = 0; i < 12 && document.activeElement !== approve; i++) await userEvent.tab();
       await expect(approve).toHaveFocus();
       await expect(approve.matches(':focus-visible')).toBe(true);
-      await expect(getComputedStyle(approve).outlineColor).toBe(tokenColour('--color-rop-disabled-content', 'outlineColor'));
+      await expect(getComputedStyle(approve).outlineColor).toBe(colourValue(forced ? 'Highlight' : content, 'outlineColor'));
       await userEvent.keyboard('{Enter}');
       await userEvent.keyboard(' ');
       await expect(args.onClick).not.toHaveBeenCalled();

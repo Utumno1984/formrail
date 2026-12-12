@@ -227,16 +227,20 @@ export const NO_BAND = { band: false, bar: false };
  */
 export const DISABLED_FOCUS_ROWS: readonly string[] = ['Menu item, unavailable'];
 
-/** Whether an item of a list shows its band and the bar of the focus (a `danger` item has a bar of its own). */
-export const itemBand = (item: Locator) => item.evaluate((el) => {
+/**
+ * Whether an item of a list shows its band and the bar of the focus (a `danger` item has a bar of its own). The bar is
+ * in `--color-rop-focus`, or in the token given: `--color-rop-disabled-content` for an item that is unavailable but
+ * reachable, whose bar is the colour of its content (#876).
+ */
+export const itemBand = (item: Locator, barToken: `--color-rop-${string}` = '--color-rop-focus') => item.evaluate((el, token) => {
   const probe = document.createElement('span');
-  probe.style.cssText = 'background-color: var(--color-rop-focus-item); color: var(--color-rop-focus)';
+  probe.style.cssText = `background-color: var(--color-rop-focus-item); color: var(${token})`;
   document.body.append(probe);
   const { backgroundColor, color } = getComputedStyle(probe);
   probe.remove();
   const after = getComputedStyle(el, '::after');
   return { band: getComputedStyle(el).backgroundColor === backgroundColor, bar: after.content !== 'none' && after.backgroundColor === color };
-});
+}, barToken);
 
 /** An item of a list with the focus (or marked as active): a band, a bar at its start, shorter than the item, and nothing moves. */
 async function expectItemBand(page: Page, row: FocusRow): Promise<void> {
@@ -247,7 +251,10 @@ async function expectItemBand(page: Page, row: FocusRow): Promise<void> {
     expect(await target.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
   }
   const disabled = DISABLED_FOCUS_ROWS.includes(row.name);
-  expect(await itemBand(target)).toEqual({ band: true, bar: !disabled });
+  const barToken = disabled ? '--color-rop-disabled-content' : '--color-rop-focus';
+  // The bar is there for an unavailable item too, in the disabled grey, never in the focus colour.
+  expect(await itemBand(target, barToken)).toEqual({ band: true, bar: true });
+  if (disabled) expect(await itemBand(target), 'no bar in the focus colour').toEqual({ band: true, bar: false });
   expect(await ringOf(target)).toEqual({ style: 'solid', width: '0px', offset: row.offset });
   // The same item under the pointer, highlighted without the band: no text of it moves.
   const read = () => target.evaluate((el) => {
@@ -272,9 +279,7 @@ async function expectItemBand(page: Page, row: FocusRow): Promise<void> {
   const middle = box.height / 2;
   const [start, next, end, above, below] = await pixelsAt(page, [at(1, middle), at(5, middle), at(box.width - 5, middle), at(5, 1.5), at(5, box.height - 1.5)]);
   const [line, band, surface, grey] = await Promise.all(
-    ([disabled ? '--color-rop-disabled-content' : '--color-rop-focus', '--color-rop-focus-item', '--color-rop-surface', '--color-rop-disabled-content'] as const).map((token) =>
-      colourOf(page, token),
-    ),
+    ([barToken, '--color-rop-focus-item', '--color-rop-surface', '--color-rop-disabled-content'] as const).map((token) => colourOf(page, token)),
   );
   expect(start).toEqual(line);
   for (const point of [next, end, above, below]) expect(point).toEqual(band);

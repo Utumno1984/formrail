@@ -161,8 +161,9 @@ const DAY_UNAVAILABLE = 'text-rop-disabled-content line-through forced-colors:te
 const ROOT_DISABLED =
   'border-rop-disabled-content text-rop-disabled-content [&_th]:text-rop-disabled-content ' +
   'forced-colors:border-[GrayText] forced-colors:text-[GrayText] forced-colors:[&_th]:text-[GrayText]';
-const DAY_SELECTED_DISABLED = 'bg-rop-disabled-surface font-[600] text-rop-disabled-content forced-colors:border-[GrayText]';
-const DAY_TODAY_UNSELECTED_DISABLED = 'border-rop-disabled-content text-rop-disabled-content forced-colors:border-[GrayText]';
+const DAY_SELECTED_DISABLED = 'bg-rop-disabled-surface font-[600] text-rop-disabled-content forced-colors:border-[GrayText] forced-colors:text-[GrayText]';
+const DAY_TODAY_UNSELECTED_DISABLED =
+  'border-rop-disabled-content text-rop-disabled-content forced-colors:border-[GrayText] forced-colors:text-[GrayText]';
 
 // SSR: useLayoutEffect warns on the server (React 18).
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
