@@ -4,7 +4,7 @@
 // overrides, so the outcome never depends on the real load of the machine.
 import { spawn, spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test, vi } from 'vitest';
@@ -100,9 +100,10 @@ const HEAVY_LIMIT_MS = 4000;
  * An asynchronous run, not `spawnSync`: a blocked event loop stops this deadline and the test timeout alike, and
  * `spawnSync` returns only once every process holding its output pipes has ended (a `flock` left waiting would keep
  * them open). `done` resolves with { status, signal, stdout, stderr } once heavy.sh and its output have ended.
+ * `scriptFile` runs another copy of the script (a FIFO the test feeds), `script` by default.
  */
-function startHeavy(args, { env: environment, awaited, input, limitMs = HEAVY_LIMIT_MS }) {
-  const child = spawn('bash', [script, ...args], { env: environment, detached: true, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
+function startHeavy(args, { env: environment, awaited, input, limitMs = HEAVY_LIMIT_MS, scriptFile = script }) {
+  const child = spawn('bash', [scriptFile, ...args], { env: environment, detached: true, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
   groups.add(child);
   const output = { stdout: '', stderr: '' };
   child.stdout.setEncoding('utf8').on('data', (chunk) => (output.stdout += chunk));
@@ -412,6 +413,200 @@ describe('scripts/heavy.sh', () => {
     },
     10_000,
   );
+
+  describe('a signal after the command has started, before heavy.sh has stored its pid', () => {
+    // The window is reached on purpose, never by timing. In the first two groups heavy.sh runs traced (xtrace) with a
+    // PS4 that calls a hook before every line it traces; on the line `child=$!` the hook waits for the command, then
+    // signals heavy.sh. bash runs a trap only between commands, so that trap runs once `child` is set. The third group
+    // reaches the trap with `child` still empty: heavy.sh reads its script from a FIFO the test feeds, stops after the
+    // launch line, waiting for the next one, and the signal comes before the test writes the rest.
+
+    /** Each wait inside the hook (the pid of the command, then its end), and the wait for the command in the FIFO test. */
+    const HOOK_WAIT_MS = 3000;
+    /** From the start of heavy.sh to the hook on `child=$!` (or to the pid of the command, in the FIFO test). */
+    const HOOK_FIRE_MS = 5000;
+    /** One run of heavy.sh: the hook fires, then waits twice at most, plus the start of bash. */
+    const RUN_LIMIT_MS = HOOK_FIRE_MS + 2 * HOOK_WAIT_MS + 1000;
+    /** The run, the run that checks the slot (HEAVY_LIMIT_MS) and a wait for the command: 20 s. */
+    const TEST_TIMEOUT_MS = RUN_LIMIT_MS + HEAVY_LIMIT_MS + HOOK_WAIT_MS + 1000;
+
+    /** The command runs without the trace options of heavy.sh: it never traces itself nor calls the hook. */
+    const untraced = ['env', '-u', 'SHELLOPTS', '-u', 'PS4'];
+
+    /** The 1-based number of the line `child=$!` of heavy.sh, read from the script: exactly one line is it. */
+    function pidLine() {
+      const lines = readFileSync(script, 'utf8').split('\n');
+      const found = lines.flatMap((line, index) => (line === 'child=$!' ? [index + 1] : []));
+      expect(found, 'the lines of scripts/heavy.sh that are `child=$!`').toHaveLength(1);
+      return found[0];
+    }
+
+    /** The pid written to `file`, or 0 while there is none. */
+    const readPid = (file) => (existsSync(file) ? Number(readFileSync(file, 'utf8').trim()) || 0 : 0);
+
+    /** `{ status, signal }` of the exit of heavy.sh (the deadline SIGKILL of `startHeavy` included). */
+    const exitOf = (child) => new Promise((resolve) => child.once('exit', (status, signal) => resolve({ status, signal })));
+
+    /**
+     * Writes the PS4 hook. It does nothing on any line but `line`. There it writes `fired` to `log` (`again` on a later
+     * call, which must not happen), waits for a pid in `pidFile`, with `afterEnd` waits until the command is reaped
+     * (`/proc/<pid>` absent: a zombie keeps it, and `kill` succeeds on a zombie), then sends `signal` to heavy.sh and
+     * writes `sent`. A wait that expires writes what it awaited instead, and no signal is sent.
+     */
+    function writeHook(dir, { line, pidFile, log, signal, afterEnd }) {
+      const hook = join(dir, 'ps4-hook.sh');
+      const waitFor = (condition, what) => [
+        `deadline=$(( $(now) + ${HOOK_WAIT_MS * 1000} ))`,
+        `until ${condition}; do`,
+        `  [ "$(now)" -lt "$deadline" ] || { echo "the hook waited ${HOOK_WAIT_MS} ms for ${what}" >> ${log}; exit 0; }`,
+        '  sleep 0.01',
+        'done',
+      ];
+      const body = [
+        '# Called by the PS4 of heavy.sh before each line it traces: $1 = the pid of heavy.sh, $2 = the line number.',
+        `[ "$2" = ${line} ] || exit 0`,
+        `if [ -e ${log} ]; then echo again >> ${log}; exit 0; fi`,
+        `echo fired > ${log}`,
+        'now() { echo "${EPOCHREALTIME//[!0-9]/}"; }', // microseconds
+        ...waitFor(`[ -s ${pidFile} ]`, `a pid in ${pidFile}`),
+        ...(afterEnd ? [`pid=$(cat ${pidFile})`, ...waitFor('[ ! -e "/proc/$pid" ]', 'the command to be reaped')] : []),
+        `kill -s ${signal.slice(3)} "$1"`,
+        `echo sent >> ${log}`,
+      ];
+      writeFileSync(hook, `${body.join('\n')}\n`);
+      return hook;
+    }
+
+    /** heavy.sh traced, with the hook called before each line; `$$` in PS4 is the pid of heavy.sh. */
+    const traced = (dir, hook) => env(dir, { SHELLOPTS: 'xtrace', PS4: `$(env -u SHELLOPTS -u PS4 bash ${hook} "$$" "$LINENO")+ ` });
+
+    test.each(['SIGTERM', 'SIGINT'])(
+      '%s while the command runs: the command ends, heavy.sh exits by itself and the slot is free',
+      async (signal) => {
+        const dir = lockDir();
+        const line = pidLine();
+        const pidFile = join(dir, 'command.pid');
+        const log = join(dir, 'hook.log');
+        const commandOut = join(dir, 'command.out');
+        const hook = writeHook(dir, { line, pidFile, log, signal, afterEnd: false });
+        // The command reports the trace options in its own environment, all its output in a file of its own.
+        const body = `exec >> ${commandOut} 2>&1; echo "SHELLOPTS=$(printenv SHELLOPTS || echo unset)"; echo "PS4=$(printenv PS4 || echo unset)"; echo $$ > ${pidFile}; exec sleep 30`;
+        const run = startHeavy([...untraced, 'bash', '-c', body], { env: traced(dir, hook), awaited: `the ${signal} sent by the hook on line ${line}`, limitMs: RUN_LIMIT_MS });
+        run.done.catch(() => {}); // awaited below; handled here too in case a wait throws first
+        const ended = exitOf(run.child);
+        try {
+          await waitUntil(() => existsSync(log), HOOK_FIRE_MS, `the PS4 hook to fire on line ${line} of heavy.sh (child=$!)`);
+          const end = await ended;
+          const hookLog = readFileSync(log, 'utf8');
+          const commandPid = readPid(pidFile);
+          expect(commandPid, `the pid of the command (hook log: ${JSON.stringify(hookLog)})`).toBeGreaterThan(1);
+          // Read as soon as heavy.sh has exited, before any clean-up: heavy.sh waited for the command, so it is gone.
+          expect(procState(commandPid) ?? 'gone', `the command ${commandPid} when heavy.sh had exited`).toMatch(/^(gone|Z)$/);
+          // An exit code, not the signal: neither the signal nor the SIGKILL of the deadline ended heavy.sh.
+          expect(end, `the exit of heavy.sh (hook log: ${JSON.stringify(hookLog)})`).toEqual({ status: 143, signal: null });
+          expect(hookLog, 'the hook fired once, and sent the signal').toBe('fired\nsent\n');
+          expect(readFileSync(commandOut, 'utf8'), 'the command ran untraced: no trace option in its environment, no trace line').toBe('SHELLOPTS=unset\nPS4=unset\n');
+          await run.done;
+          const next = await heavy(['true'], { env: env(dir, { HEAVY_WAIT_MAX_SECONDS: '1' }), awaited: 'the next step to take the freed slot' });
+          expect(next.status).toBe(0);
+          expect(groupAlive(run.child.pid), 'a process of the group of heavy.sh is still alive').toBe(false);
+        } finally {
+          killGroup(run.child.pid, 'SIGKILL');
+        }
+      },
+      TEST_TIMEOUT_MS,
+    );
+
+    test.each(['SIGTERM', 'SIGINT'])(
+      '%s once the command (exit 7) has ended: heavy.sh keeps the exit code of the command',
+      async (signal) => {
+        const dir = lockDir();
+        const line = pidLine();
+        const pidFile = join(dir, 'command.pid');
+        const log = join(dir, 'hook.log');
+        const hook = writeHook(dir, { line, pidFile, log, signal, afterEnd: true });
+        const run = startHeavy([...untraced, 'bash', '-c', `echo $$ > ${pidFile}; exit 7`], {
+          env: traced(dir, hook),
+          awaited: `the ${signal} sent by the hook on line ${line} once the command had ended`,
+          limitMs: RUN_LIMIT_MS,
+        });
+        run.done.catch(() => {}); // awaited below; handled here too in case a wait throws first
+        const ended = exitOf(run.child);
+        try {
+          await waitUntil(() => existsSync(log), HOOK_FIRE_MS, `the PS4 hook to fire on line ${line} of heavy.sh (child=$!)`);
+          const end = await ended;
+          await run.done;
+          const hookLog = readFileSync(log, 'utf8');
+          // The forwarded `kill` finds no process: that failure must not become the exit code of heavy.sh.
+          expect(end, `the exit of heavy.sh (hook log: ${JSON.stringify(hookLog)})`).toEqual({ status: 7, signal: null });
+          expect(hookLog, 'the hook fired once, and sent the signal after the command was reaped').toBe('fired\nsent\n');
+          expect(groupAlive(run.child.pid), 'a process of the group of heavy.sh is still alive').toBe(false);
+        } finally {
+          killGroup(run.child.pid, 'SIGKILL');
+        }
+      },
+      TEST_TIMEOUT_MS,
+    );
+
+    test.each(['SIGTERM', 'SIGINT'])(
+      '%s before heavy.sh has read the line that stores the pid (the trap finds no pid): the command ends, the slot is free',
+      async (signal) => {
+        const dir = lockDir();
+        const line = pidLine();
+        const pidFile = join(dir, 'command.pid');
+        const fifo = join(dir, 'heavy.fifo');
+        expect(spawnSync('mkfifo', [fifo]).status, `mkfifo ${fifo}`).toBe(0);
+        const lines = readFileSync(script, 'utf8').split('\n');
+        // The line that launches the command in the background: the script is cut right after it, so the signal comes
+        // after the launch and before every later line (the trap included, were it set after the launch).
+        const launches = lines.flatMap((text, index) => (text.includes('"$@"') && text.endsWith(' &') ? [index + 1] : []));
+        expect(launches, 'the lines of scripts/heavy.sh that launch the command in the background').toHaveLength(1);
+        const launch = launches[0];
+        expect(launch, 'the launch comes before `child=$!`').toBeLessThan(line);
+        // Read and write: opening never blocks, and bash reads the FIFO (byte by byte, it cannot seek) until it is closed.
+        const writer = openSync(fifo, 'r+');
+        let open = true;
+        const close = () => {
+          if (open) closeSync(writer);
+          open = false;
+        };
+        writeSync(writer, `${lines.slice(0, launch).join('\n')}\n`); // everything up to the launch of the command, included
+        const run = startHeavy([...untraced, 'bash', '-c', `echo $$ > ${pidFile}; exec sleep 30`], {
+          scriptFile: fifo,
+          env: env(dir, { SHELLOPTS: 'xtrace', PS4: '+ ' }),
+          awaited: `the ${signal} sent before heavy.sh read line ${launch + 1}`,
+          limitMs: RUN_LIMIT_MS,
+        });
+        run.done.catch(() => {}); // awaited below; handled here too in case a wait throws first
+        const ended = exitOf(run.child);
+        try {
+          await waitUntil(() => readPid(pidFile) > 1, HOOK_FIRE_MS, `a pid in ${pidFile}`);
+          const commandPid = readPid(pidFile);
+          // Once `kill` returns the signal is pending: heavy.sh handles it before it can read a byte of what follows.
+          process.kill(run.child.pid, signal);
+          writeSync(writer, lines.slice(launch).join('\n'));
+          close();
+          expect(await deadWithin(commandPid, HOOK_WAIT_MS), `the command ${commandPid} ended after the signal`).toBe(true);
+          const end = await ended;
+          const { stderr } = await run.done;
+          expect(end, `the exit of heavy.sh (stderr: ${JSON.stringify(stderr.slice(-2000))})`).toEqual({ status: 143, signal: null });
+          // The trace proves the path: the trap tested an empty `child` before heavy.sh stored the pid.
+          const emptyChild = /^\++ '\[' -z '' '\]'$/m.exec(stderr);
+          const stored = new RegExp(`^\\++ child=${commandPid}$`, 'm').exec(stderr);
+          expect(emptyChild, 'the trace of the trap with `child` empty').not.toBeNull();
+          expect(stored, 'the trace of `child=<pid>`').not.toBeNull();
+          expect(emptyChild.index, 'the trap ran before the pid was stored').toBeLessThan(stored.index);
+          const next = await heavy(['true'], { env: env(dir, { HEAVY_WAIT_MAX_SECONDS: '1' }), awaited: 'the next step to take the freed slot' });
+          expect(next.status).toBe(0);
+          expect(groupAlive(run.child.pid), 'a process of the group of heavy.sh is still alive').toBe(false);
+        } finally {
+          close();
+          killGroup(run.child.pid, 'SIGKILL');
+        }
+      },
+      TEST_TIMEOUT_MS,
+    );
+  });
 
   test('the command does not inherit the slot: a process it leaves running does not keep the queue closed', async () => {
     const dir = lockDir();

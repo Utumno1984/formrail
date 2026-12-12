@@ -217,7 +217,7 @@ describe('scripts', () => {
   test('heavy.sh is the reference v2.5 implementation, executable', () => {
     const file = join(root, 'scripts', 'heavy.sh');
     const hash = spawnSync('git', ['hash-object', file], { encoding: 'utf8' }).stdout.trim();
-    expect(hash).toBe('0ca8d74d82328fd3c9f7ef89d3f50814602f7e3e');
+    expect(hash).toBe('99698b3c7b2f55cfbe2613f1c6cd2cceff206975');
     expect(statSync(file).mode & 0o111).not.toBe(0);
   });
 
