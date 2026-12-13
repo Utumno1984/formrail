@@ -4,7 +4,6 @@ import type { ChangeEntry } from '../change-summary/types';
 import { useIsomorphicLayoutEffect } from '../internal/use-isomorphic-layout-effect';
 import {
   MISSING,
-  idMapKey,
   isPlainObject,
   itemId,
   own,
@@ -14,6 +13,21 @@ import {
   type PlainObject,
 } from '../internal/structural-diff';
 import { SOURCE, arrange, decisionDiffer, keysOf, type ConflictRecord, type Segment } from './compute-rebase';
+import {
+  findById,
+  insertInOrder,
+  isDraftEvent,
+  isIdSegment,
+  nodeAt,
+  overlaps,
+  resolveDraftPath,
+  sameSegments,
+  valueAt,
+  watchRecord,
+  watchDrafts,
+  type DraftEntry,
+  type DraftEvent,
+} from './draft-watch';
 import { rebaseCarrying, sameOrder } from './rebase-carry';
 import type { OpenRebaseConflict, RebaseFormBinding, UseFormRebaseOptions, UseFormRebaseReturn } from './types';
 import { itemLabel as defaultItemLabel } from '../change-summary/infer-label';
@@ -30,32 +44,6 @@ const KEEP_RESET_COUNT = { keepResetCount: true };
 
 /** Returned by `setAt` when the path cannot be followed in the current values. */
 const UNREACHABLE = Symbol('unreachable');
-
-type IdSegment = Extract<Segment, { idKey: string }>;
-
-const isIdSegment = (segment: Segment): segment is IdSegment => 'idKey' in segment;
-
-const findById = (items: readonly unknown[], segment: IdSegment): number => {
-  const key = idMapKey(segment.id);
-  return items.findIndex((item) => idMapKey(itemId(item, segment.idKey)) === key);
-};
-
-/** Value at `segments` under `root` (`MISSING` when a step is absent). */
-function valueAt(root: unknown, segments: readonly Segment[]): unknown {
-  let current = root;
-  for (const segment of segments) {
-    if (isIdSegment(segment)) {
-      if (!Array.isArray(current)) return MISSING;
-      const index = findById(current, segment);
-      if (index < 0) return MISSING;
-      current = current[index];
-    } else {
-      if (!isPlainObject(current)) return MISSING;
-      current = own(current, segment.key);
-    }
-  }
-  return current;
-}
 
 /**
  * Copy of `current` with `value` at `segments` (`MISSING` removes the key or the item). An item
@@ -262,6 +250,8 @@ export function useFormRebase<Values extends object>(
   const observedRef = useRef<{ baseline: Values; values: Values; isSaving: boolean } | null>(null);
   /** Baseline set by this hook's own `reset`, not yet observed. */
   const ownBaselineRef = useRef<{ baseline: Values } | null>(null);
+  /** The fields with a draft reported through `reportDraft` (#1092). Never state: a report renders nothing. */
+  const draftsRef = useRef<DraftEntry[]>([]);
 
   const commitState = useCallback((next: RebaseState) => {
     if (stateRef.current === next) return;
@@ -284,13 +274,37 @@ export function useFormRebase<Values extends object>(
     ownBaselineRef.current = null;
     let next = stateRef.current;
 
-    if (prev && next !== EMPTY) {
+    const drafts = draftsRef.current;
+    if (prev) {
       const saved = prev.isSaving && !form.isSaving && form.saveError === null;
       const byOwnReset = own !== null && own.baseline === form.baseline;
       const rehydrated = form.baseline !== prev.baseline && !byOwnReset;
       const discarded = !byOwnReset && form.values === form.baseline && prev.values !== prev.baseline;
-      if (saved || rehydrated || discarded) next = EMPTY;
+      if (saved || rehydrated || discarded) {
+        next = EMPTY;
+        // The same events end the watches: the server value they were about is saved over, or replaced.
+        for (const entry of drafts) entry.watch = null;
+      }
     }
+    // A committed value that has reached the form: compared with the server value of a watched field.
+    for (const entry of drafts) {
+      if (!entry.pending) continue;
+      const mine = valueAt(form.values, entry.segments);
+      if (Object.is(mine, entry.expected)) continue;
+      entry.pending = false;
+      const { watch } = entry;
+      entry.watch = null;
+      if (!watch || next.records.some((record) => overlaps(record.segments, entry.segments))) continue;
+      const differ = decisionDiffer(optionsRef.current);
+      const node = nodeAt(differ, form.values, entry.segments);
+      if (!node || !differ.differs(watch.theirs, mine, node)) continue;
+      const record = watchRecord(watch, mine, node, entry.segments, optionsRef.current.itemLabel);
+      // As in a merge, a field is a conflict or an applied change, never both.
+      const { appliedPath } = watch;
+      const applied = next.applied.filter((entry) => entry.path !== appliedPath && !entry.path.startsWith(`${appliedPath}.`));
+      next = { applied: applied.length === next.applied.length ? next.applied : applied, records: insertInOrder(next.records, record, form.values) };
+    }
+    draftsRef.current = drafts.filter((entry) => entry.open || entry.pending);
     if (next.records.length > 0) {
       const open = next.records.filter((record) => !isResolved(record, form.values));
       if (open.length !== next.records.length) next = { applied: next.applied, records: open };
@@ -311,6 +325,7 @@ export function useFormRebase<Values extends object>(
         );
         ownBaselineRef.current = { baseline: incoming };
         merged = { incoming, values: result.values };
+        watchDrafts(draftsRef.current, { baseline: form.baseline, incoming, merged: result.values, records }, optionsRef.current);
         next = records.length === 0 && result.applied.length === 0 ? EMPTY : { applied: result.applied, records };
       }
     }
@@ -331,6 +346,37 @@ export function useFormRebase<Values extends object>(
     const next = { incoming };
     queuedRef.current = next;
     setQueued(next);
+  }, []);
+
+  // Refs only: a report never renders the host, and never changes `values`, `isDirty`, `applied` or `conflicts`.
+  const reportDraft = useCallback((path: string, event: DraftEvent) => {
+    if (typeof path !== 'string' || !isDraftEvent(event)) return;
+    const segments = resolveDraftPath(formRef.current.values, path, optionsRef.current.arrayIdKeys);
+    const drafts = draftsRef.current;
+    const found = segments ? drafts.find((entry) => sameSegments(entry.segments, segments)) : undefined;
+    if (event === 'start') {
+      if (!segments) return;
+      // A control that reported from this path before is now about another item (rows keyed by index).
+      draftsRef.current = drafts.filter((entry) => entry === found || entry.reported !== path || entry.pending);
+      if (found) {
+        found.open = true;
+        found.reported = path;
+      } else draftsRef.current.push({ segments, reported: path, open: true, pending: false, expected: undefined, watch: null });
+      return;
+    }
+    // A Field whose `name` moved with its row reports from the new path; one keyed by index reports from the path
+    // it started from, now another item: that draft ends there, and its commit goes to an item no draft was about.
+    const entry = found ? (found.open ? found : undefined) : drafts.find((other) => other.open && other.reported === path);
+    if (!entry) return;
+    entry.open = false;
+    if (entry !== found) {
+      entry.watch = null;
+      entry.pending = false;
+    } else if (event === 'commit') {
+      if (!entry.pending) entry.expected = valueAt(formRef.current.values, entry.segments);
+      entry.pending = true;
+    } else if (!entry.pending) entry.watch = null;
+    if (!entry.pending) draftsRef.current = drafts.filter((other) => other !== entry);
   }, []);
 
   /** Open records, all of them or those on `path`. */
@@ -426,6 +472,7 @@ export function useFormRebase<Values extends object>(
     acceptTheirs,
     keepMine,
     acceptAllTheirs,
+    reportDraft,
     isPending: queued !== null && form.isSaving,
   };
 }

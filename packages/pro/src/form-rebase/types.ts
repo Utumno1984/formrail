@@ -254,6 +254,31 @@ export interface UseFormRebaseReturn<Values extends object> {
   keepMine: (path: string) => void;
   /** `acceptTheirs` on every open conflict, in one update. Stable identity. */
   acceptAllTheirs: () => void;
+  /**
+   * Tells the hook that a control which commits on blur has a draft: a text being typed that the form does not hold
+   * yet. `path` is the field's path in the notation of `RebaseConflict.path` (the `name` of its Field). Pass it as
+   * `onDraft` of core's `ValidationProvider`, whose Fields forward the reports of their controls, or call it from a
+   * control outside a Field. An update of a field with a draft is applied as usual (listed in `applied`), and when the
+   * committed value reaches the form and differs from the server's, the field becomes a conflict instead of a silent
+   * overwrite (see "Text the form does not hold yet" on `useFormRebase`).
+   *
+   * - `'start'`: the user changes the text. Idempotent while a draft is open.
+   * - `'commit'`: the draft ends and the control calls its change callback (just before it), also with the empty value
+   *   of a text it did not accept.
+   * - `'cancel'`: the draft ends and the change callback is not called (an equal value, a blocked field, a native
+   *   reset, an unmount).
+   *
+   * A `'commit'` or `'cancel'` with no draft open, a path that cannot be followed in `form.values`, or another event,
+   * does nothing. A report alone never renders the host and never changes `values`, `applied` or `conflicts`. Stable
+   * identity.
+   */
+  reportDraft: (path: string, event: RebaseDraftEvent) => void;
   /** `true` while a rebase is queued because a save is in flight. */
   isPending: boolean;
 }
+
+/**
+ * The events of `UseFormRebaseReturn.reportDraft`: the same strings as core's `DraftEvent`, declared here because
+ * `@formrail/pro/engine` works with no core package installed.
+ */
+type RebaseDraftEvent = 'start' | 'commit' | 'cancel';
