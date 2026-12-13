@@ -162,19 +162,51 @@ function reorderedAs(current: readonly unknown[], theirs: readonly unknown[], id
  * save. A top-level key cannot be removed through `setValues`; the core API never removes one
  * either, so a merge never needs to.
  *
- * **Text the form does not hold yet** (core's `NumberInput` and `DatePicker`: a text being typed, or one that was
- * committed and not accepted): the merge does not see it. Applying a rebase does not change `resetCount`, so a control
- * with `key={form.resetCount}` stays mounted, and an update of another field leaves its focus and its text alone.
+ * **Text the form does not hold yet** (a control that commits on blur, such as core's `NumberInput` and `DatePicker`:
+ * a text being typed, or one that was committed and not accepted): the merge does not see it. Applying a rebase does
+ * not change `resetCount`, so a control with `key={form.resetCount}` stays mounted, and an update of another field
+ * leaves its focus and its text alone. Pass `reportDraft` as `onDraft` of core's `ValidationProvider`: every Field
+ * below it with a `name` forwards the drafts of its control (core's `NumberInput` and `DatePicker` report theirs, a
+ * control of your own reports through the Field's `reportDraft`). A form that shows its errors by other means passes a
+ * stable empty `fieldErrors`, never an inline `{}`, which would render every Field again:
+ *
+ * ```tsx
+ * const NO_ERRORS = {}; // module scope
+ * <ValidationProvider fieldErrors={NO_ERRORS} onDraft={rebase.reportDraft}>…</ValidationProvider>
+ * ```
+ *
  * An update of the same field, with the key or without it:
- * - a text being typed, and no edit of that field in the form: the server value becomes the form's (listed in
- *   `applied`). A `DatePicker` shows it, and the text goes. A `NumberInput` keeps the text: when the user leaves the
- *   field, the value of that text (empty, when it is not accepted) replaces the server's **with no conflict**;
+ * - a text being typed, with its drafts reported, and no edit of that field in the form: the server value becomes the
+ *   form's, listed in `applied` at once (a `RebaseNotice` shows it while the user types), and the text stays. The field
+ *   is watched: when the committed value reaches the form and differs from the server's (`isEqual` applies), the field
+ *   leaves `applied` and becomes a conflict, with `base` the value before the first update during the draft, `mine`
+ *   the committed value (the empty value, for a text that is not accepted) and `theirs` the latest server value. A
+ *   commit equal to the server value gives none. The committed value may reach the form after the commit (a parent
+ *   that applies it in a transition), and an update between the two is watched too. The watch ends with no conflict
+ *   when the draft is cancelled, on a successful save, and on a reset or a rehydration. A commit that the parent does
+ *   not apply leaves the field watched until then: the next change of the field, by code too, is compared, since a
+ *   save would overwrite the server value with it;
+ * - the same with no reports (no `onDraft`, or a control that does not report): the text stays, and when the user
+ *   leaves the field, the value of that text (empty, when it is not accepted) replaces the server's **with no
+ *   conflict**. This holds for `DatePicker` as for `NumberInput`, since both keep a draft until the user leaves the
+ *   field: pass `onDraft`;
  * - a text being typed, and an edit of that field in the form: the server value is merged with the edit (a conflict,
  *   unless the two are equal), and the text stays;
- * - a text that was not accepted, on a field saved empty: the form holds no edit, and the field shows the server value
- *   (listed in `applied`);
+ * - a text that was not accepted, on a field saved with the empty value of the control (`undefined` for a
+ *   `NumberInput`, `null` for a `DatePicker`): the form holds no edit, and the field shows the server value (listed in
+ *   `applied`). Another empty value (a `NumberInput` saved as `null`, a field the record does not have) differs from
+ *   the one the control gives: the form holds an edit, as in the next case;
  * - a text that was not accepted, on a field saved with a value: the empty value the form holds is an edit, so a
  *   conflict. The text stays, and `acceptTheirs` shows the server value.
+ *
+ * Save pressed while the user types in a watched field: the blur commits first, so the field becomes a conflict, and
+ * the save keeps the user's value as for any open conflict (it is never blocked, and its success closes the
+ * conflicts); Enter in a `<form onSubmit>` does the same. The update was in `applied` while the user typed. In an
+ * array with an `arrayIdKeys` entry the watch follows the item by id, so an update that moves the row keeps it on that
+ * row (a Field whose `name` follows the row reports from its new path); a commit reported from the path where the draft
+ * started, now another item (rows keyed by index), ends the watch with no conflict, and so does an update that removes
+ * the row. In an array that the merge takes as one value (no `arrayIdKeys` entry, an item without id, a duplicate id),
+ * the watch and its conflict are on the whole array.
  *
  * One exception: when the form holds an empty value and the server's is empty too (`undefined`, `null`, or a field the
  * server removed), the control sees no change. The text stays, with or without a conflict, also after `acceptTheirs`
