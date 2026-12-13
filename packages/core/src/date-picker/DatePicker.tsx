@@ -62,7 +62,8 @@ export interface DatePickerProps
    * `'value' in props` makes it controlled, as for `Calendar`) = no date, an empty text. An invalid
    * string is shown as no date, with a `console.error` in development. Changing it from outside
    * (async hydration included) rewrites the text, even while the user is typing, and never calls
-   * `onValueChange`.
+   * `onValueChange`; a committed text that was not accepted stays when the value becomes empty (see the
+   * component).
    */
   value?: IsoDate | null | undefined;
   /** Initial value when uncontrolled. */
@@ -72,17 +73,47 @@ export interface DatePickerProps
    * typed text committed (focus leaving the input, Enter) that differs from the value. The empty value is `null`
    * (emptying the text). A committed text that is not an acceptable date also gives `null` (the form
    * never keeps a valid date different from the one the user sees) followed by `onInvalidInput`;
-   * the text stays as typed, to be corrected. Never called when `value` or `locale` change from
-   * outside, when the popover opens or closes, or when the focus leaves an unedited input.
+   * the text stays as typed, to be corrected. Never called when `value`, `locale`, `min`, `max` or
+   * `isDateDisabled` change from outside, nor when the popover opens or closes. Focus loss and Enter on
+   * an unedited input call it only for a text that was not accepted and that the limits accept by now.
    */
   onValueChange?: ((value: IsoDate | null) => void) | undefined;
   /**
    * Called when a committed text is not accepted: `'unparsable'` (not a date in the locale's
    * numeric order with a 4-digit year, nor an ISO date), `'out-of-range'` (before `min`, after
    * `max`, or `min > max`), `'disabled-date'` (`isDateDisabled`). Showing a message is the
-   * consumer's (e.g. a Field `error` from its validation). With an empty saved value, discarding a
-   * form changes no prop and the text stays: with `useObjectPageForm`, pass `key={form.resetCount}`
-   * (see `resetCount`).
+   * consumer's (e.g. a Field `error` from its validation). Three cases are the consumer's as well:
+   *
+   * - Clearing that message. An accepted date clears it from `onValueChange`, but emptying a text
+   *   that was not accepted calls nothing (the value already is `null`): clear it in `onBlur`, and in
+   *   `onKeyDown` on Enter, when `event.currentTarget.value` is blank. Not whenever the focus leaves:
+   *   a text left as it was is not reported again.
+   * - Discarding a form. With an empty saved value, a reset changes no prop and the text stays: with
+   *   `useObjectPageForm`, pass `key={form.resetCount}` (see `resetCount`).
+   * - Blocking the field, or setting its value from outside. The text goes and nothing is called: clear the
+   *   message there too.
+   *
+   * @example
+   * // The message is the consumer's: set it for a refused text, clear it for an accepted value or an emptied
+   * // text, and where the field is blocked or its value is set from outside (no callback tells those).
+   * const lock = () => {
+   *   setLocked(true);
+   *   setError(undefined);
+   * };
+   * <Field label="Due date" error={error} {...(locked ? { state: 'locked', stateReason: 'Approved.' } : {})}>
+   *   <DatePicker
+   *     value={dueDate}
+   *     locale="en-US"
+   *     onValueChange={(next) => {
+   *       setDueDate(next);
+   *       if (next !== null) setError(undefined);
+   *     }}
+   *     onInvalidInput={() => setError('Enter a date as MM/DD/YYYY.')}
+   *     onBlur={(event) => {
+   *       if (!event.currentTarget.value.trim()) setError(undefined);
+   *     }}
+   *   />
+   * </Field>
    */
   onInvalidInput?: ((text: string, reason: DatePickerInvalidReason) => void) | undefined;
   /** First selectable date (inclusive), also for typed text. */
@@ -174,6 +205,29 @@ function longDateFormatter(locale: string | undefined): (date: IsoDate) => strin
  *   text followed by the Field's label, so two DatePickers on a page have distinct names.
  * - The calendar inside the popover is not wired to the Field (no duplicated id).
  * - `className` goes to the input, its margin, width and placement classes to the row; `ref` is the input.
+ * - Focus loss and Enter check a text that was not accepted again: if `min`, `max` or `isDateDisabled` changed
+ *   so that it is acceptable, it is committed (see below). A `locale` with another format rewrites the text with
+ *   the value, a text that was not accepted included.
+ *
+ * A committed text that was not accepted (the same rules on `NumberInput` and `DatePicker`):
+ *
+ * - It stays on screen until the value changes to something other than the empty value it gave. A render that
+ *   still carries the value from before the commit keeps it: a parent may apply `onValueChange` in
+ *   `startTransition`, or not apply it at all. A value from outside replaces it and calls nothing.
+ * - A parent that keeps its value and refuses the empty one leaves the text on screen, as `onInvalidInput`
+ *   reported it.
+ * - A valid text is never kept: until the parent applies its value, the field shows the value it has (for one
+ *   render under `startTransition`), and a parent that refuses it brings its own value back.
+ * - When the field becomes blocked (a Field `forced`, `locked` or `disabled`, or the control's own `readOnly` or
+ *   `disabled`), the text that was not accepted and any text being typed are dropped in the same render, and the
+ *   field shows its value. Nothing is called, and the dropped text does not come back when the field is editable
+ *   again.
+ * - When `min` or `max` change, nothing is committed and the text stays as it is. The next focus loss or Enter
+ *   checks it again against the new limits: if it is accepted, `onValueChange` is called with its value; if it is
+ *   still refused, nothing is reported again.
+ * - No callback tells that a kept text was dropped (a value from outside, a block, a reset): a message set from
+ *   `onInvalidInput` is cleared by the consumer where it sets the value or blocks the field (see the example of
+ *   `onInvalidInput`).
  */
 export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePickerProps>(function DatePicker(props, ref) {
   const {

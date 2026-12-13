@@ -72,8 +72,8 @@ export interface NumberInputProps extends Omit<
    * Controlled value. `undefined` (the key being present) is the empty field; `null`, `NaN` and
    * `±Infinity` are shown as empty too (the last two with a development warning). A value outside
    * `[min, max]` is shown as it is: only a step (arrow keys, PageUp/PageDown, Home/End, steppers)
-   * limits it, typed text never. Changing it from outside rewrites a committed text that was not
-   * accepted. Omit the prop to leave it uncontrolled.
+   * limits it, typed text never. Changing it from outside to a number rewrites a committed text that
+   * was not accepted (see the component). Omit the prop to leave it uncontrolled.
    */
   value?: number | undefined;
   /** Initial value of the uncontrolled NumberInput, and the value a native form reset restores. */
@@ -92,7 +92,7 @@ export interface NumberInputProps extends Omit<
    * Called when a committed text is not accepted: `'unparsable'` (not a number in the locale's
    * format, see `locale`), `'out-of-range'` (below `min` or above `max`; with `min > max`, any
    * number but `min`). Showing a message is the consumer's (e.g. a Field `error` from its
-   * validation). Three cases are the consumer's as well:
+   * validation). Four cases are the consumer's as well:
    *
    * - Clearing that message. An accepted number clears it from `onValueChange`, but emptying a text
    *   that was not accepted calls nothing (the value already is `undefined`): clear it in `onBlur`,
@@ -103,6 +103,30 @@ export interface NumberInputProps extends Omit<
    *   as a value it cannot save.
    * - Discarding a form. With an empty saved value, a reset changes no prop and the text stays: with
    *   `useObjectPageForm`, pass `key={form.resetCount}` (see `resetCount`).
+   * - Blocking the field, or setting its value from outside. The text goes and nothing is called: clear the
+   *   message there too.
+   *
+   * @example
+   * // The message is the consumer's: set it for a refused text, clear it for an accepted value or an emptied
+   * // text, and where the field is blocked or its value is set from outside (no callback tells those).
+   * const lock = () => {
+   *   setLocked(true);
+   *   setError(undefined);
+   * };
+   * <Field label="Quantity" error={error} {...(locked ? { state: 'locked', stateReason: 'Approved.' } : {})}>
+   *   <NumberInput
+   *     value={quantity}
+   *     max={100}
+   *     onValueChange={(next) => {
+   *       setQuantity(next);
+   *       if (next !== undefined) setError(undefined);
+   *     }}
+   *     onInvalidInput={() => setError('Enter a number from 0 to 100.')}
+   *     onBlur={(event) => {
+   *       if (!event.currentTarget.value.trim()) setError(undefined);
+   *     }}
+   *   />
+   * </Field>
    */
   onInvalidInput?: ((text: string, reason: NumberInputInvalidReason) => void) | undefined;
   /** Lower limit. When `min > max`, `min` wins (development warning). */
@@ -187,6 +211,8 @@ const warn = (message: string) => {
  *   committed text outside `[min, max]` or not a number is never corrected: it stays as typed, the
  *   value becomes `undefined` and `onInvalidInput` reports it. A `value` changed from outside while
  *   the user is typing does not replace the draft; without a draft the text follows it at once.
+ * - Focus loss and Enter check a text that was not accepted again, on every field, with a `name` or without:
+ *   if `min`, `max` or `locale` changed so that it is acceptable, it is committed (see below).
  * - ArrowUp/ArrowDown ± `step`, PageUp/PageDown ± `step × 10`, Home/End → `min`/`max` (only when
  *   defined). The result is limited to `[min, max]`. From an empty field the first step sets `min`,
  *   or `0` without a `min` (then limited by `max`). Steps start from the valid draft while typing,
@@ -197,20 +223,40 @@ const warn = (message: string) => {
  *   repeat while held.
  * - The mouse wheel never changes the value.
  * - `forced`/`locked` (or `readOnly`): focusable, and no channel (typing, paste, keys, steppers)
- *   changes the value; a draft pending when the Field becomes blocked is dropped on focus loss.
+ *   changes the value; a draft pending when the Field becomes blocked is dropped at once (see below).
  * - With a `name` (own or the Field's), a hidden native input carries the canonical value (`"1.5"`,
  *   `""` when empty) for `FormData`; the visible input has no `name`. A native form reset restores
  *   `defaultValue` without calling `onValueChange`.
  * - With a `name`, a committed text that was not accepted blocks the submit of a native form, which would
  *   otherwise send an empty value in silence: the browser moves the focus to the field and shows
- *   `labels.unparsable` or `labels.outOfRange`, until the user types an acceptable text. If `min`, `max`
- *   or `locale` change so that the text is acceptable, the next focus loss or Enter commits it. Not when
- *   the field is `disabled` or read-only, nor in a form with `noValidate` (the way out of one that shows
+ *   `labels.unparsable` or `labels.outOfRange`, until the user types an acceptable text. After a change of
+ *   `min`, `max` or `locale` that makes the text acceptable, a submit is blocked with `labels.unparsable`
+ *   until the text is committed again. Not when the field is `disabled` or read-only, nor in a form with `noValidate` (the way out of one that shows
  *   its own errors). As with a native `type="number"`, a field out of sight blocks too, with nothing
  *   shown: in a hidden panel that stays mounted or a closed `<details>`, show it before the submit, or use
  *   `noValidate`. A message set with `setCustomValidity` through the `ref` is kept, unless the field
  *   becomes disabled or read-only in the same step. Typed text not committed yet does not block: a submit
  *   from code while the user types sends the last committed value.
+ *
+ * A committed text that was not accepted (the same rules on `NumberInput` and `DatePicker`):
+ *
+ * - It stays on screen until the value changes to something other than the empty value it gave. A render that
+ *   still carries the value from before the commit keeps it: a parent may apply `onValueChange` in
+ *   `startTransition`, or not apply it at all. A value from outside replaces it and calls nothing.
+ * - A parent that keeps its value and refuses the empty one leaves the text on screen, as `onInvalidInput`
+ *   reported it.
+ * - A valid text is never kept: until the parent applies its value, the field shows the value it has (for one
+ *   render under `startTransition`), and a parent that refuses it brings its own value back.
+ * - When the field becomes blocked (a Field `forced`, `locked` or `disabled`, or the control's own `readOnly` or
+ *   `disabled`), the text that was not accepted and any text being typed are dropped in the same render, and the
+ *   field shows its value. Nothing is called, and the dropped text does not come back when the field is editable
+ *   again.
+ * - When `min` or `max` change, nothing is committed and the text stays as it is. The next focus loss or Enter
+ *   checks it again against the new limits: if it is accepted, `onValueChange` is called with its value; if it is
+ *   still refused, nothing is reported again.
+ * - No callback tells that a kept text was dropped (a value from outside, a block, a reset): a message set from
+ *   `onInvalidInput` is cleared by the consumer where it sets the value or blocks the field (see the example of
+ *   `onInvalidInput`).
  */
 export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberInputProps>(function NumberInput(props, ref) {
   const {
