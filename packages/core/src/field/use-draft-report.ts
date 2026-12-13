@@ -56,7 +56,9 @@ export function useDraftReport(blocked: boolean): DraftReport {
       composeEnd: (text) => {
         const before = composition.current;
         composition.current = null;
-        if (before === null || before !== text || !open.current) return false;
+        // Not opened by this composition (`null`), or the text changed: the draft goes on. A draft already ended
+        // makes the `end` below do nothing.
+        if (before !== text) return false;
         end('cancel');
         return true;
       },

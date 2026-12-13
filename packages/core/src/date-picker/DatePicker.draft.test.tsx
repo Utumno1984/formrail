@@ -17,11 +17,13 @@ interface HostProps {
   state?: FieldStateProps['state'];
   hidden?: boolean;
   shown?: boolean;
+  /** The Field's name (a row that moves changes it). */
+  name?: string;
   log: string[];
   picker?: Partial<DatePickerProps>;
 }
 
-function Host({ external = null, state = 'default', hidden = false, shown = true, log, picker }: HostProps) {
+function Host({ external = null, state = 'default', hidden = false, shown = true, name = 'due', log, picker }: HostProps) {
   const [value, setValue] = useState(external);
   const [seen, setSeen] = useState(external);
   if (seen !== external) {
@@ -34,7 +36,7 @@ function Host({ external = null, state = 'default', hidden = false, shown = true
       <form>
         <Activity mode={hidden ? 'hidden' : 'visible'}>
           {shown ? (
-            <Field label="Due date" name="due" {...stateProps}>
+            <Field label="Due date" name={name} {...stateProps}>
               <DatePicker
                 locale="en-US"
                 today="2026-03-10"
@@ -166,10 +168,22 @@ const CASES: Case[] = [
       const { log, rerender, user } = setup({ external: SAVED });
       await user.type(input(), '1');
       rerender({ external: SAVED, state: 'locked' });
-      await user.tab();
+      // Reported when the block drops the draft, not at the next focus loss.
       return log;
     },
     ['due:start', 'due:cancel'],
+  ],
+  [
+    'a Field whose name changes during a draft (a row that moved): the commit comes with the new name',
+    async () => {
+      const { log, rerender, user } = setup({ external: SAVED, name: 'items.0.due' });
+      await user.clear(input());
+      await user.type(input(), '03/15/2026');
+      rerender({ external: SAVED, name: 'items.1.due' });
+      await user.tab();
+      return log;
+    },
+    ['items.0.due:start', 'items.1.due:commit', 'change:2026-03-15'],
   ],
   [
     'a native reset is a cancel',
@@ -248,6 +262,34 @@ const CASES: Case[] = [
     ['due:start'],
   ],
   [
+    'after a composition cancelled with no change, the text follows a value from outside',
+    async () => {
+      const { log, rerender } = setup({ external: SAVED });
+      fireEvent.compositionStart(input());
+      fireEvent.change(input(), { target: { value: '03/10/2026３' } });
+      fireEvent.change(input(), { target: { value: '03/10/2026' } });
+      fireEvent.compositionEnd(input());
+      rerender({ external: '2026-04-01' });
+      expect(input()).toHaveValue('04/01/2026');
+      return log;
+    },
+    ['due:start', 'due:cancel'],
+  ],
+  [
+    'a composition over a text not accepted, then a focus loss, is a cancel',
+    async () => {
+      const { log, user } = setup({ external: SAVED });
+      await user.clear(input());
+      await user.type(input(), '99/99/2026');
+      await user.tab();
+      act(() => input().focus());
+      fireEvent.compositionStart(input());
+      fireEvent.blur(input());
+      return log;
+    },
+    ['due:start', 'due:commit', 'change:null', 'due:start', 'due:cancel'],
+  ],
+  [
     'a composition cancelled with no change is a cancel',
     async () => {
       const { log } = setup({ external: SAVED });
@@ -301,6 +343,7 @@ const CASES: Case[] = [
     async () => {
       const { log, user } = setup({ external: SAVED, state: 'locked' });
       await user.type(input(), '1');
+      fireEvent.change(input(), { target: { value: '03/11/2026' } });
       fireEvent.compositionStart(input());
       fireEvent.compositionEnd(input());
       await user.tab();

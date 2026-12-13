@@ -15,11 +15,13 @@ interface HostProps {
   state?: FieldStateProps['state'];
   hidden?: boolean;
   shown?: boolean;
+  /** The Field's name (a row that moves changes it). */
+  name?: string;
   log: string[];
   input?: Partial<NumberInputProps>;
 }
 
-function Host({ external, state = 'default', hidden = false, shown = true, log, input }: HostProps) {
+function Host({ external, state = 'default', hidden = false, shown = true, name = 'qty', log, input }: HostProps) {
   const [value, setValue] = useState(external);
   const [seen, setSeen] = useState(external);
   if (!Object.is(seen, external)) {
@@ -32,7 +34,7 @@ function Host({ external, state = 'default', hidden = false, shown = true, log, 
       <form>
         <Activity mode={hidden ? 'hidden' : 'visible'}>
           {shown ? (
-            <Field label="Quantity" name="qty" {...stateProps}>
+            <Field label="Quantity" name={name} {...stateProps}>
               <NumberInput
                 locale="en-US"
                 value={value}
@@ -170,10 +172,21 @@ const CASES: Case[] = [
       const { log, rerender, user } = setup({ external: 10 });
       await user.type(spin(), '4');
       rerender({ external: 10, state: 'locked' });
-      await user.tab();
+      // Reported when the block drops the draft, not at the next focus loss.
       return log;
     },
     ['qty:start', 'qty:cancel'],
+  ],
+  [
+    'a Field whose name changes during a draft (a row that moved): the commit comes with the new name',
+    async () => {
+      const { log, rerender, user } = setup({ external: 10, name: 'items.0.qty' });
+      await user.type(spin(), '4');
+      rerender({ external: 10, name: 'items.1.qty' });
+      await user.tab();
+      return log;
+    },
+    ['items.0.qty:start', 'items.1.qty:commit', 'change:104'],
   ],
   [
     'a native reset is a cancel',
@@ -258,6 +271,34 @@ const CASES: Case[] = [
       return log;
     },
     ['qty:start'],
+  ],
+  [
+    'after a composition cancelled with no change, the text follows a value from outside',
+    async () => {
+      const { log, rerender } = setup({ external: 10 });
+      fireEvent.compositionStart(spin());
+      fireEvent.change(spin(), { target: { value: '10４' } });
+      fireEvent.change(spin(), { target: { value: '10' } });
+      fireEvent.compositionEnd(spin());
+      rerender({ external: 20 });
+      expect(spin()).toHaveValue('20');
+      return log;
+    },
+    ['qty:start', 'qty:cancel'],
+  ],
+  [
+    'a composition over a text not accepted, then a focus loss, is a cancel',
+    async () => {
+      const { log, user } = setup({ external: 10, input: { max: 100 } });
+      await user.clear(spin());
+      await user.type(spin(), '150');
+      await user.tab();
+      act(() => spin().focus());
+      fireEvent.compositionStart(spin());
+      fireEvent.blur(spin());
+      return log;
+    },
+    ['qty:start', 'qty:commit', 'change:undefined', 'qty:start', 'qty:cancel'],
   ],
   [
     'a composition cancelled with no change is a cancel',
@@ -352,6 +393,7 @@ const CASES: Case[] = [
     async () => {
       const { log, user } = setup({ external: 10, state: 'locked' });
       await user.type(spin(), '4');
+      fireEvent.change(spin(), { target: { value: '104' } });
       fireEvent.compositionStart(spin());
       fireEvent.compositionEnd(spin());
       await user.tab();
