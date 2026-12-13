@@ -28,7 +28,7 @@ async function typeAndScheduleUpdate(page: Page, { args, start = '20' }: { args?
   await expect(quantity(page)).toBeFocused();
 }
 
-test.describe('Pro/Patterns/Form rebase › Typing during an update', () => {
+test.describe('Pro/Patterns/Form rebase: Typing during an update', () => {
   test('the play function passes (type 42, the update arrives, Tab: a conflict, then the server value)', async ({ page }) => {
     await expectPlayToPass(page, STORY);
   });
