@@ -19,6 +19,7 @@ import { Calendar, type CalendarLabels } from '../calendar/Calendar';
 import { isIsoDate, limitsConflict, type IsoDate, type Weekday } from '../calendar/date-math';
 import { resolveLocale, toUtcDate } from '../calendar/locale';
 import { FieldContext } from '../field/FieldContext';
+import { useDraftReport } from '../field/use-draft-report';
 import { useFieldControlProps } from '../field/useFieldControlProps';
 import { Icon } from '../icon/Icon';
 import { Input, type InputSize } from '../input/Input';
@@ -79,9 +80,9 @@ export interface DatePickerProps
    * Controlled value, a calendar date `YYYY-MM-DD`. `null` (or `undefined` passed explicitly:
    * `'value' in props` makes it controlled, as for `Calendar`) = no date, an empty text. An invalid
    * string is shown as no date, with a `console.error` in development. Changing it from outside
-   * (async hydration included) rewrites the text, even while the user is typing, and never calls
-   * `onValueChange`; a committed text that was not accepted stays when the value becomes empty (see the
-   * component).
+   * (async hydration included) never calls `onValueChange`. While the user is typing, the text stays until the
+   * focus leaves the input or Enter (as on `NumberInput`); without a text being typed it follows at once. A committed
+   * text that was not accepted stays when the value becomes empty (see the component).
    */
   value?: IsoDate | null | undefined;
   /** Initial value when uncontrolled, and the value a native form reset restores. */
@@ -227,7 +228,13 @@ function longDateFormatter(locale: string | undefined): (date: IsoDate) => strin
  * - `className` goes to the input, its margin, width and placement classes to the row; `ref` is the input.
  * - Focus loss and Enter check a text that was not accepted again: if `min`, `max` or `isDateDisabled` changed
  *   so that it is acceptable, it is committed (see below). A `locale` with another format rewrites the text with
- *   the value, a text that was not accepted included.
+ *   the value, a text that was not accepted included; a text being typed stays, and is read with the format that
+ *   applies when it is committed.
+ * - Drafts (#1092): inside a `Field` with a `name`, the input reports the text being typed through the Field's
+ *   `reportDraft` (see `DraftEvent`), which forwards it to `onDraft` of a `ValidationProvider`: `'start'` when the
+ *   user changes the text or starts an IME composition, `'commit'` just before `onValueChange` (a picked date, or the
+ *   empty value of a text that was not accepted), `'cancel'` when the draft ends without it (an equal value, a block,
+ *   a native reset, an unmount, a composition cancelled with no change). Never for a value or a `locale` from outside.
  * - With a `name` (own or the Field's), a hidden native input carries the value (`"2026-03-15"`, `""` when empty)
  *   for `FormData`, the same in every locale; the visible input has no `name`. A `disabled` field sends nothing. A
  *   native form reset restores `defaultValue` without calling `onValueChange` (a controlled field keeps its value),
@@ -350,8 +357,8 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
   const [sent, setSent] = useState<{ value: IsoDate | null } | null>(null);
   if (seen.value !== selected || seen.pattern !== format.pattern) {
     setSeen({ value: selected, pattern: format.pattern });
-    // A value or a format from outside rewrites the text, even while the user is typing.
-    setDraft(null);
+    // A value or a format from outside never replaces a text being typed (#1092, as on NumberInput and Combobox): the
+    // draft is parsed with the format of the commit. Without a draft the text follows at once.
     if (seen.value !== selected) setSent(null);
     // Decision 1: only a value that changes to something other than the empty one drops a kept text (a new format
     // rewrites it too). A render that still carries the value from before the commit keeps it.
@@ -365,13 +372,17 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
   /** The value the field holds for a commit: the last one it emitted, until a value comes. */
   const current = sent === null ? selected : sent.value;
   const textValue = draft ?? kept ?? toText(selected);
+  // The draft as the Field hears it (#1092): opened by the user's text, ended here by `emit`, `commit`, a block, a reset.
+  const draftReport = useDraftReport(locked);
 
   const emit = (next: IsoDate | null) => {
     // Against the last value emitted, not the rendered one: a second commit before the parent applied the first one is
-    // a change too.
-    if (next === current) return;
+    // a change too. Equal: a draft ends with no callback.
+    if (next === current) return draftReport.end('cancel');
     setSent({ value: next });
     if (!controlled) setInner(next);
+    // Just before the callback, also for the empty value of a text that was not accepted.
+    draftReport.end('commit');
     onValueChange?.(next);
   };
 
@@ -388,12 +399,13 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
   // accept it by now; still refused, it is not reported again.
   const commit = () => {
     const typed = draft ?? kept;
-    if (typed === null) return; // Nothing typed and nothing kept: always so on a blocked field (decision 2).
+    // Nothing typed and nothing kept: always so on a blocked field (decision 2). A composition with no text yet ends here.
+    if (typed === null) return draftReport.end('cancel');
     setDraft(null);
     const parsed = parseDateText(typed, format);
     const reason = reasonOf(parsed);
     if (reason) {
-      if (draft === null) return; // Already reported.
+      if (draft === null) return draftReport.end('cancel'); // Already reported.
       setKept(typed);
       emit(null);
       onInvalidInput?.(typed, reason);
@@ -449,6 +461,7 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
         setDraft(null);
         setKept(null);
         setSent(null);
+        draftReport.end('cancel');
       }, 0);
     };
     form.addEventListener('reset', onReset);
@@ -456,7 +469,7 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
       form.removeEventListener('reset', onReset);
       clearTimeout(timer);
     };
-  }, [rest.form]);
+  }, [rest.form, draftReport]);
 
   // --- popover ----------------------------------------------------------------------------------
   const composing = useRef(false);
@@ -516,14 +529,20 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
               value={textValue}
               className={cn(INPUT, inputClasses)}
               onChange={(event: ChangeEvent<HTMLInputElement>) => {
-                if (!locked) setDraft(event.target.value);
+                if (locked) return;
+                setDraft(event.target.value);
+                draftReport.start();
               }}
               onCompositionStart={(event: CompositionEvent<HTMLInputElement>) => {
                 composing.current = true;
+                // The draft opens with the composition, before any text: an update during it is a draft's.
+                if (!locked) draftReport.composeStart(event.currentTarget.value);
                 onCompositionStart?.(event);
               }}
               onCompositionEnd={(event: CompositionEvent<HTMLInputElement>) => {
                 composing.current = false;
+                // Cancelled with no change: the text follows the value again.
+                if (draftReport.composeEnd(event.currentTarget.value)) setDraft(null);
                 onCompositionEnd?.(event);
               }}
               // Committed first: the consumer's onBlur already sees the committed value (validation on blur).

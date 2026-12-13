@@ -3,16 +3,36 @@ import { createContext } from 'react';
 export type FieldState = 'default' | 'disabled' | 'forced' | 'locked';
 
 /**
+ * How a draft of a control that commits on blur (a text being typed that the form does not hold yet) opens and ends,
+ * as reported through `FieldControlProps.reportDraft`:
+ *
+ * - `'start'`: the user changes the text (typing, paste, cut, the start of an IME composition). A `'start'` while a
+ *   draft is open does nothing, so a control may report it on every input event. Never for a value or a `locale` from
+ *   outside, a mount, a hydration or a reset.
+ * - `'commit'`: the draft ends and the control calls its change callback, with an accepted value or with the empty value
+ *   of a text it did not accept; reported just before that call. A step, an arrow key or a calendar pick that ends a
+ *   draft is a commit too.
+ * - `'cancel'`: the draft ends and the change callback is not called: the text gives the value the control already
+ *   holds, the field becomes blocked, a native form reset, an IME composition cancelled with no change, or the control
+ *   unmounts (or is hidden by `<Activity>`) with a draft open.
+ *
+ * A `'commit'` or `'cancel'` with no draft open does nothing.
+ */
+export type DraftEvent = 'start' | 'commit' | 'cancel';
+
+/**
  * What a form control receives from its `Field`. Spread it on a native `<input>` or on a control
  * whose role supports these attributes (`switch`, `checkbox`, `textbox`...): the enumerable keys
  * below are HTML/ARIA attributes, but `readOnly`/`aria-readonly` are not valid on e.g. a bare
  * `<button>` (pick the keys you need there). Keys that do not apply are absent (never
  * `undefined`/`"false"`), so they cannot override a control's own props.
  *
- * `state` and `interactionBlocked` are NOT attributes: they are non-enumerable, readable only
- * explicitly (`control.interactionBlocked`), and therefore lost by a spread. A custom control that
- * is not a native input must read `interactionBlocked` (true for `disabled`, `forced` and
- * `locked`) and ignore Space/Enter/click while it is true.
+ * `state`, `interactionBlocked` and `reportDraft` are NOT attributes: they are non-enumerable,
+ * readable only explicitly (`control.interactionBlocked`), and therefore lost by a spread. A custom
+ * control that is not a native input must read `interactionBlocked` (true for `disabled`, `forced`
+ * and `locked`) and ignore Space/Enter/click while it is true.
+ *
+ * The object keeps its identity while the Field's props that shape it do not change.
  */
 export interface FieldControlProps {
   /** The control's id: the `<label for>` of the Field points at it. */
@@ -44,6 +64,16 @@ export interface FieldControlProps {
   readonly state: FieldState;
   /** Not enumerable. True when the user must not be able to change the value. */
   readonly interactionBlocked: boolean;
+  /**
+   * Not enumerable: a spread (`<Custom {...control} />`) drops it, so pass it by name
+   * (`<Custom {...control} reportDraft={control.reportDraft} />`). Always a function.
+   *
+   * For a control that commits on blur: it reports when a draft opens and how it ends (`DraftEvent`). The Field
+   * forwards the report, with its `name`, to `onDraft` of the nearest `ValidationProvider`; with no `name`, or no
+   * `onDraft`, it does nothing. Call it from event handlers and effect clean-ups, never while rendering. Core's
+   * `NumberInput` and `DatePicker` report their own drafts. A report never writes the form.
+   */
+  readonly reportDraft: (event: DraftEvent) => void;
 }
 
 /** `null` outside a Field. */

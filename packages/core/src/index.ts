@@ -22,7 +22,7 @@ export type { FieldMessageProps, FieldMessageTone } from './field-message/FieldM
 export { Field } from './field/Field';
 export type { FieldProps, FieldStateProps } from './field/Field';
 export { useFieldControl } from './field/useFieldControl';
-export type { FieldControlProps, FieldState } from './field/FieldContext';
+export type { DraftEvent, FieldControlProps, FieldState } from './field/FieldContext';
 export { ValidationProvider } from './field/ValidationContext';
 export type { ValidationProviderProps } from './field/ValidationContext';
 export { Input } from './input/Input';

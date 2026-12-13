@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { resolveLocale } from '../calendar/locale';
 import { FieldContext } from '../field/FieldContext';
+import { useDraftReport } from '../field/use-draft-report';
 import { useFieldControlProps } from '../field/useFieldControlProps';
 import { Icon } from '../icon/Icon';
 import { CONTROL_INVALID } from '../internal/field-control-styles';
@@ -213,6 +214,12 @@ const warn = (message: string) => {
  *   committed text outside `[min, max]` or not a number is never corrected: it stays as typed, the
  *   value becomes `undefined` and `onInvalidInput` reports it. A `value` changed from outside while
  *   the user is typing does not replace the draft; without a draft the text follows it at once.
+ * - Drafts (#1092): inside a `Field` with a `name`, the input reports the text being typed through the Field's
+ *   `reportDraft` (see `DraftEvent`), which forwards it to `onDraft` of a `ValidationProvider`: `'start'` when the
+ *   user changes the text or starts an IME composition, `'commit'` just before `onValueChange` (a step included, and
+ *   the empty value of a text that was not accepted), `'cancel'` when the draft ends without it (an equal value, a
+ *   block, a native reset, an unmount, a composition cancelled with no change). Never for a value or a `locale` from
+ *   outside.
  * - Focus loss and Enter check a text that was not accepted again, on every field, with a `name` or without:
  *   if `min`, `max` or `locale` changed so that it is acceptable, it is committed (see below).
  * - ArrowUp/ArrowDown ± `step`, PageUp/PageDown ± `step × 10`, Home/End → `min`/`max` (only when
@@ -310,6 +317,8 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
   }
   /** The value the field holds for a commit: the last one it emitted, until a value comes. */
   const current = sent === null ? value : sent.value;
+  // The draft as the Field hears it (#1092): opened by the user's text, ended here by `emit`, `commit`, a block, a reset.
+  const draftReport = useDraftReport(blocked);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const composing = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -389,6 +398,7 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
         setDraft(null);
         setKept(null);
         setSent(null);
+        draftReport.end('cancel');
         rerender();
       }, 0);
     };
@@ -397,14 +407,16 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
       form.removeEventListener('reset', onReset);
       clearTimeout(timer);
     };
-  }, [rest.form]);
+  }, [rest.form, draftReport]);
 
   const emit = (next: number | undefined) => {
     // Against the last value emitted, not the rendered one: a second commit before the parent applied the first one is
-    // a change too.
-    if (Object.is(next, current)) return;
+    // a change too. Equal: a draft ends with no callback.
+    if (Object.is(next, current)) return draftReport.end('cancel');
     setSent({ value: next });
     if (!controlled) setInner(next);
+    // Just before the callback, also for the empty value of a text that was not accepted.
+    draftReport.end('commit');
     onValueChange?.(next);
   };
 
@@ -412,12 +424,13 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
   // locale may accept it by now; still refused, it is not reported again.
   const commit = () => {
     const typed = draft ?? kept;
-    if (typed === null) return; // Nothing typed and nothing kept: always so on a blocked field (decision 2).
+    // Nothing typed and nothing kept: always so on a blocked field (decision 2). A composition with no text yet ends here.
+    if (typed === null) return draftReport.end('cancel');
     setDraft(null);
     const parsed = numberLocale.parse(typed);
     const reason = reasonOf(parsed);
     if (reason) {
-      if (draft === null) return; // Already reported.
+      if (draft === null) return draftReport.end('cancel'); // Already reported.
       setKept(typed);
       emit(undefined);
       onInvalidInput?.(typed, reason);
@@ -509,7 +522,9 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
         aria-valuemax={max}
         aria-valuetext={value === undefined ? undefined : formatted}
         onChange={(event: ChangeEvent<HTMLInputElement>) => {
-          if (!blocked) setDraft(event.currentTarget.value);
+          if (blocked) return;
+          setDraft(event.currentTarget.value);
+          draftReport.start();
         }}
         onBlur={(event: FocusEvent<HTMLInputElement>) => {
           // A composition does not survive the focus loss (as on DatePicker): the next Enter commits.
@@ -520,10 +535,14 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
         onKeyDown={handleKeyDown}
         onCompositionStart={(event) => {
           composing.current = true;
+          // The draft opens with the composition, before any text: an update during it is a draft's.
+          if (!blocked) draftReport.composeStart(event.currentTarget.value);
           onCompositionStart?.(event);
         }}
         onCompositionEnd={(event) => {
           composing.current = false;
+          // Cancelled with no change: the text follows the value again.
+          if (draftReport.composeEnd(event.currentTarget.value)) setDraft(null);
           onCompositionEnd?.(event);
         }}
         className={cn(INPUT, CONTROL_INVALID, SIZE_CLASS[size], inputClasses)}

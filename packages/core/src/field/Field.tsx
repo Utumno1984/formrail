@@ -5,8 +5,8 @@ import { KEYBOARD_INSET_EVENT } from '../internal/keyboard-inset';
 import { hasContent } from '../internal/react-nodes';
 import { errorAt } from '../object-page/field-errors';
 import { cn } from '../utils/cn';
-import { FieldContext, type FieldControlProps } from './FieldContext';
-import { ValidationContext } from './ValidationContext';
+import { FieldContext, type DraftEvent, type FieldControlProps } from './FieldContext';
+import { DraftContext, ValidationContext } from './ValidationContext';
 
 /**
  * `forced`: the value is decided by a business rule. `locked`: not editable because of
@@ -218,11 +218,17 @@ export function Field(props: FieldProps) {
   const helpId = `${id}-help`;
   const describedBy = [hasReason && reasonId, hasHelp && helpId, hasError && errorId].filter(Boolean).join(' ');
   const readOnly = state === 'forced' || state === 'locked';
+  // Stable identity (a provider's function): a new `onDraft` on every render changes nothing here.
+  const draftSink = useContext(DraftContext);
 
   const control = useMemo(() => {
     const c = defineHidden({ id, 'aria-labelledby': labelId } as FieldControlProps, {
       state,
       interactionBlocked: state !== 'default',
+      // Forwarded with the Field's `name` (the one of the render the control last saw); nothing without one.
+      reportDraft: (event: DraftEvent) => {
+        if (name && draftSink) draftSink(name, event);
+      },
     });
     // Assigned only when set: an absent key cannot override the control's own prop on spread.
     if (describedBy) c['aria-describedby'] = describedBy;
@@ -235,7 +241,7 @@ export function Field(props: FieldProps) {
       c['aria-readonly'] = true;
     }
     return c;
-  }, [id, labelId, name, state, describedBy, invalid, required, readOnly]);
+  }, [id, labelId, name, state, describedBy, invalid, required, readOnly, draftSink]);
 
   return (
     <FieldContext.Provider value={control}>

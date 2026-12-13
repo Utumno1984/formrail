@@ -1,8 +1,15 @@
-import { createContext, type ReactNode } from 'react';
+import { createContext, useCallback, useRef, type ReactNode } from 'react';
 import type { FieldErrors } from '../object-page/field-errors';
+import type { DraftEvent } from './FieldContext';
 
 /** `null` outside a `ValidationProvider`. The value is the `fieldErrors` object itself. */
 export const ValidationContext = /* @__PURE__ */ createContext<FieldErrors | null>(null);
+
+/**
+ * `null` outside a `ValidationProvider`. A function of stable identity that calls the latest `onDraft` of the nearest
+ * provider: a new `onDraft` on every render re-renders no Field (it is never part of a context value).
+ */
+export const DraftContext = /* @__PURE__ */ createContext<((name: string, event: DraftEvent) => void) | null>(null);
 
 export interface ValidationProviderProps {
   /**
@@ -11,6 +18,14 @@ export interface ValidationProviderProps {
    * when this object does.
    */
   fieldErrors: FieldErrors;
+  /**
+   * Called when the control of a `Field` below with a `name` reports a draft (`FieldControlProps.reportDraft`): a text
+   * being typed that the form does not hold yet, in a control that commits on blur (`NumberInput`, `DatePicker`).
+   * `name` is the Field's `name`. Pass `useFormRebase().reportDraft` here, so an update of a field the user is typing
+   * in becomes a conflict instead of a silent overwrite. A new function on every render is fine: the latest one is
+   * called, and no Field renders again because of it. Nothing writes the form.
+   */
+  onDraft?: (name: string, event: DraftEvent) => void;
   /** The form: every `Field` below shows the error found at its `name` in `fieldErrors`. */
   children?: ReactNode;
 }
@@ -28,12 +43,21 @@ export interface ValidationProviderProps {
  *   an unrelated one, reads its error.
  * - A `Field` `error` with content wins over the provider; an empty or absent `error` falls back
  *   to it. A `Field` without `name`, or outside any provider, ignores it.
- * - Nested providers: the innermost is the only source (no merge with the outer ones).
+ * - Nested providers: the innermost is the only source (no merge with the outer ones), for `fieldErrors` and for
+ *   `onDraft`: a Field under an inner provider with no `onDraft` reports to nobody, even when an outer one has it.
  * - Every `Field` below re-renders when the `fieldErrors` object changes identity (whatever path
  *   changed), as with any React context; nothing re-renders while it keeps the same identity.
  *
  * Renders no DOM of its own and does not depend on `useObjectPageForm`.
  */
-export function ValidationProvider({ fieldErrors, children }: ValidationProviderProps) {
-  return <ValidationContext.Provider value={fieldErrors}>{children}</ValidationContext.Provider>;
+export function ValidationProvider({ fieldErrors, onDraft, children }: ValidationProviderProps) {
+  // The latest `onDraft`, read when a report comes (from an event handler or a clean-up, never while rendering).
+  const latest = useRef(onDraft);
+  latest.current = onDraft;
+  const report = useCallback((name: string, event: DraftEvent) => latest.current?.(name, event), []);
+  return (
+    <DraftContext.Provider value={report}>
+      <ValidationContext.Provider value={fieldErrors}>{children}</ValidationContext.Provider>
+    </DraftContext.Provider>
+  );
 }
