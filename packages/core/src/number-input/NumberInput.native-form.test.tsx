@@ -149,14 +149,14 @@ describe('NumberInput: what frees a blocked form (#1084)', () => {
     expectFree();
   });
 
-  it.each([{ disabled: true }, { readOnly: true }])('%o: frees it, and blocks again when the field is editable again', async (props) => {
+  it.each([{ disabled: true }, { readOnly: true }])('%o: frees it, and the form stays free when the field is editable again (#1085)', async (props) => {
     const { rerender } = render(inForm(input()));
     await commit('150');
     rerender(inForm(input(props)));
-    expect(spin()).toHaveValue('150');
+    expect(spin()).toHaveValue('');
     expectFree();
     rerender(inForm(input()));
-    expectBlocked();
+    expectFree();
   });
 
   it.each(['disabled', 'forced', 'locked'] as const)('a Field that becomes %s', async (state) => {
@@ -306,15 +306,15 @@ describe('NumberInput: limits or locale changed after a text was refused (#1084)
       expect(onInvalidInput).toHaveBeenCalledTimes(1);
     });
 
-    it('a read-only field commits nothing; editable again, it does', async () => {
+    it('a read-only field commits nothing; editable again, the dropped text does not come back (#1085)', async () => {
       const { onValueChange, rerender } = await refuseThen({ max: 200, readOnly: true });
       await revise();
-      expect(spin()).toHaveValue('150');
+      expect(spin()).toHaveValue('');
       expect(onValueChange).not.toHaveBeenCalled();
       rerender(inForm(input({ max: 200, onValueChange })));
-      expectBlocked('Enter a number.');
+      expectFree();
       await revise();
-      expect(onValueChange.mock.calls).toEqual([[150]]);
+      expect(onValueChange.mock.calls).toEqual([]);
     });
 
     it.each(['forced', 'locked'] as const)('a %s Field commits nothing', async (state) => {
@@ -322,7 +322,7 @@ describe('NumberInput: limits or locale changed after a text was refused (#1084)
       const { onValueChange, rerender } = await refuseThen({ max: 200 }, '150', {}, wrap);
       rerender(wrap(input({ max: 200, onValueChange }), { state, stateReason: 'Set by contract.' } as FieldStateProps));
       await revise();
-      expect(spin()).toHaveValue('150');
+      expect(spin()).toHaveValue('');
       expect(onValueChange).not.toHaveBeenCalled();
     });
 
@@ -364,7 +364,7 @@ describe('NumberInput: limits or locale changed after a text was refused (#1084)
   it('a disabled field commits nothing when the focus leaves it', async () => {
     const { onValueChange } = await refuseThen({ max: 200, disabled: true });
     fireEvent.blur(spin());
-    expect(spin()).toHaveValue('150');
+    expect(spin()).toHaveValue('');
     expect(onValueChange).not.toHaveBeenCalled();
   });
 });

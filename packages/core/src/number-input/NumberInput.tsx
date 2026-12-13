@@ -238,12 +238,30 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
   const controlled = 'value' in props;
   const [inner, setInner] = useState<number | undefined>(() => normalizeValue(defaultValue));
   const value = controlled ? normalizeValue(valueProp) : inner;
+
+  // --- the text and its commit contract (#1085): the rules that keep or drop a text live here and in `commit` --------
   // What the user typed; `null` = not typing, the text derives from the value.
   const [draft, setDraft] = useState<string | null>(null);
-  // A committed text that was not accepted (it emitted `undefined`): shown as typed while the value is
-  // `undefined`. Any other value (from outside, a step, or a parent refusing the `undefined`) drops it.
+  // A committed text that was not accepted (it emitted `undefined`), shown as typed.
   const [kept, setKept] = useState<string | null>(null);
-  if (kept !== null && value !== undefined) setKept(null);
+  // The value of the last render, and the last value emitted since that value came: what a commit compares with. A
+  // parent may apply a value later (`startTransition`) or never: the render after a commit may still carry the old one.
+  const [seen, setSeen] = useState(value);
+  const [sent, setSent] = useState<{ value: number | undefined } | null>(null);
+  if (!Object.is(seen, value)) {
+    setSeen(value);
+    setSent(null);
+    // Decision 1: only a value that changes to something other than the empty one drops a kept text. A render that
+    // still carries the value from before the commit keeps it.
+    if (value !== undefined) setKept(null);
+  }
+  // Decision 2: a blocked field shows its value, in this render (no frame with the text), and calls nothing.
+  if (blocked && (draft !== null || kept !== null)) {
+    setDraft(null);
+    setKept(null);
+  }
+  /** The value the field holds for a commit: the last one it emitted, until a value comes. */
+  const current = sent === null ? value : sent.value;
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const composing = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -322,6 +340,7 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
         if (!latest.current.controlled) setInner(normalizeValue(latest.current.defaultValue));
         setDraft(null);
         setKept(null);
+        setSent(null);
         rerender();
       }, 0);
     };
@@ -333,13 +352,17 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
   }, [rest.form]);
 
   const emit = (next: number | undefined) => {
-    if (Object.is(next, value)) return;
+    // Against the last value emitted, not the rendered one: a second commit before the parent applied the first one is
+    // a change too.
+    if (Object.is(next, current)) return;
+    setSent({ value: next });
     if (!controlled) setInner(next);
     onValueChange?.(next);
   };
 
+  // Focus loss and Enter. Without a draft, a text that was not accepted is read again (decision 3): the limits or the
+  // locale may accept it by now; still refused, it is not reported again.
   const commit = () => {
-    // Without a draft, a text that was not accepted is read again: the limits or the locale may accept it by now.
     const typed = draft ?? kept;
     if (typed === null) return;
     setDraft(null);
@@ -442,6 +465,8 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
           if (!blocked) setDraft(event.currentTarget.value);
         }}
         onBlur={(event: FocusEvent<HTMLInputElement>) => {
+          // A composition does not survive the focus loss (as on DatePicker): the next Enter commits.
+          composing.current = false;
           onBlur?.(event);
           commit();
         }}

@@ -26,7 +26,7 @@ import { overlayLayer } from '../overlay/layers';
 import { useReturnFocus } from '../overlay/use-return-focus';
 import { splitHostClasses } from '../internal/margin-classes';
 import { cn } from '../utils/cn';
-import { formatDateText, getDateTextFormat, parseDateText } from './date-format';
+import { formatDateText, getDateTextFormat, parseDateText, type ParsedDateText } from './date-format';
 
 export type DatePickerSize = InputSize;
 
@@ -243,56 +243,70 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
     }
   }, [defaultValue, minProp, maxProp]);
 
-  // --- text -------------------------------------------------------------------------------------
-  // The text follows the value and the format: whenever either changes (from outside, or from a
-  // commit the parent did not accept) it is rewritten, during render (no frame with the old text)
-  // and without any callback. A commit records the value it emitted, so the parent applying it
-  // does not rewrite the text the user is looking at (an invalid text emitting `null`).
-  const [textValue, setTextValue] = useState(() => toText(selected));
-  const [edited, setEdited] = useState(false);
-  const syncKey = `${selected ?? ''}|${format.pattern}`;
-  const [synced, setSynced] = useState(syncKey);
-  if (synced !== syncKey) {
-    setSynced(syncKey);
-    setTextValue(toText(selected));
-    setEdited(false);
+  // --- the text and its commit contract (#1085): the rules that keep or drop a text live here and in `commit` --------
+  // What the user typed; `null` = not typing, the text derives from the value and the format.
+  const [draft, setDraft] = useState<string | null>(null);
+  // A committed text that was not accepted (it emitted `null`), shown as typed.
+  const [kept, setKept] = useState<string | null>(null);
+  // The value and format of the last render, and the last value emitted since that value came: what a commit compares
+  // with. A parent may apply a value later (`startTransition`) or never: the render after a commit may still carry the
+  // old one.
+  const [seen, setSeen] = useState({ value: selected, pattern: format.pattern });
+  const [sent, setSent] = useState<{ value: IsoDate | null } | null>(null);
+  if (seen.value !== selected || seen.pattern !== format.pattern) {
+    setSeen({ value: selected, pattern: format.pattern });
+    // A value or a format from outside rewrites the text, even while the user is typing.
+    setDraft(null);
+    if (seen.value !== selected) setSent(null);
+    // Decision 1: only a value that changes to something other than the empty one drops a kept text (a new format
+    // rewrites it too). A render that still carries the value from before the commit keeps it.
+    if (selected !== null || seen.pattern !== format.pattern) setKept(null);
   }
-  // A Field that becomes disabled/forced/locked while the user is typing: the uncommitted text is
-  // dropped (it could never be committed), the value is shown.
-  if (locked && edited) {
-    setEdited(false);
-    setTextValue(toText(selected));
+  // Decision 2: a blocked field shows its value, in this render (no frame with the text), and calls nothing.
+  if (locked && (draft !== null || kept !== null)) {
+    setDraft(null);
+    setKept(null);
   }
+  /** The value the field holds for a commit: the last one it emitted, until a value comes. */
+  const current = sent === null ? selected : sent.value;
+  const textValue = draft ?? kept ?? toText(selected);
 
   const emit = (next: IsoDate | null) => {
-    setSynced(`${next ?? ''}|${format.pattern}`);
-    if (next === selected) return;
+    // Against the last value emitted, not the rendered one: a second commit before the parent applied the first one is
+    // a change too.
+    if (next === current) return;
+    setSent({ value: next });
     if (!controlled) setInner(next);
     onValueChange?.(next);
   };
 
+  const reasonOf = (parsed: ParsedDateText): DatePickerInvalidReason | null => {
+    if (parsed.kind === 'invalid') return 'unparsable';
+    if (parsed.kind === 'empty') return null;
+    if (limitsConflict({ min, max }) || (min !== undefined && parsed.date < min) || (max !== undefined && parsed.date > max)) {
+      return 'out-of-range';
+    }
+    return isDateDisabled?.(parsed.date) ? 'disabled-date' : null;
+  };
+
+  // Focus loss and Enter. Without a draft, a text that was not accepted is read again (decision 3): the limits may
+  // accept it by now; still refused, it is not reported again.
   const commit = () => {
-    if (!edited || locked) return;
-    setEdited(false);
-    const typed = textValue;
+    const typed = draft ?? kept;
+    if (typed === null) return;
+    setDraft(null);
+    if (locked) return;
     const parsed = parseDateText(typed, format);
-    if (parsed.kind === 'empty') {
-      setTextValue('');
+    const reason = reasonOf(parsed);
+    if (reason) {
+      if (draft === null) return; // Already reported.
+      setKept(typed);
       emit(null);
+      onInvalidInput?.(typed, reason);
       return;
     }
-    let reason: DatePickerInvalidReason | null = null;
-    if (parsed.kind === 'invalid') reason = 'unparsable';
-    else if (limitsConflict({ min, max }) || (min !== undefined && parsed.date < min) || (max !== undefined && parsed.date > max)) {
-      reason = 'out-of-range';
-    } else if (isDateDisabled?.(parsed.date)) reason = 'disabled-date';
-    if (parsed.kind === 'invalid' || reason) {
-      emit(null);
-      onInvalidInput?.(typed, reason ?? 'unparsable');
-      return;
-    }
-    setTextValue(formatDateText(parsed.date, format));
-    emit(parsed.date);
+    setKept(null);
+    emit(parsed.kind === 'date' ? parsed.date : null);
   };
 
   // --- popover ----------------------------------------------------------------------------------
@@ -313,8 +327,8 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
   });
 
   const pick = (date: IsoDate) => {
-    setEdited(false);
-    setTextValue(formatDateText(date, format));
+    setDraft(null);
+    setKept(null);
     emit(date);
     setOpen(false);
   };
@@ -351,9 +365,7 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
             value={textValue}
             className={cn(INPUT, inputClasses)}
             onChange={(event: ChangeEvent<HTMLInputElement>) => {
-              if (locked) return;
-              setTextValue(event.target.value);
-              setEdited(true);
+              if (!locked) setDraft(event.target.value);
             }}
             onCompositionStart={(event: CompositionEvent<HTMLInputElement>) => {
               composing.current = true;

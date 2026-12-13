@@ -537,7 +537,7 @@ describe('NumberInput: a committed text that is not accepted (#1078)', () => {
     expect(new FormData(container.querySelector('form')!).get('qty')).toBe('');
   });
 
-  it('a parent that keeps its value refuses the undefined: the text follows the value', async () => {
+  it('a parent that keeps its value refuses the undefined: the text stays (#1085)', async () => {
     const user = userEvent.setup();
     const onInvalidInput = vi.fn();
     render(<NumberInput aria-label="Quantity" value={40} max={100} onValueChange={() => {}} onInvalidInput={onInvalidInput} />);
@@ -545,7 +545,7 @@ describe('NumberInput: a committed text that is not accepted (#1078)', () => {
     await user.type(spin(), '150');
     await user.tab();
     expect(onInvalidInput).toHaveBeenCalledExactlyOnceWith('150', 'out-of-range');
-    expect(spin()).toHaveValue('40');
+    expect(spin()).toHaveValue('150');
   });
 
   it('a value set from outside replaces the kept text, and a later undefined from outside shows an empty field', () => {
