@@ -17,13 +17,15 @@ const FAMILIES = {
   // `shrink`, `flex-grow` and `flex-shrink` alone. So `flex-row`, `flex-col`, `flex-wrap`, which lay out the element's
   // own children, stay on the element. A value from the app's theme (`order-<name>` from `--order-<name>`) is not
   // read. `basis-*` (theme sizes such as `basis-xs`), `*-self-*`, the grid spans and lines keep any value. An
-  // arbitrary property (`[width:4px]`, `[order:2]`) is not read: it stays on the inner element.
-  placement: new RegExp(
-    `^!?(?:(?:flex-(?:${INT}(?:/${INT})?|auto|initial|none|${ARBITRARY}|(?:grow|shrink)(?:-(?:${INT}|${ARBITRARY}))?)` +
-      `|(?:grow|shrink)(?:-(?:${INT}|${ARBITRARY}))?|-?order-(?:${INT}|${ARBITRARY})|order-(?:first|last|none)` +
-      `|-?(?:col|row)-(?:${INT}|${ARBITRARY})|(?:col|row)-auto)!?$` +
-      '|basis-|(?:place-|justify-)?self-|(?:col|row)-span-|-?(?:col|row)-(?:start|end)-)',
-  ),
+  // arbitrary property (`[width:4px]`, `[order:2]`) is not read: it stays on the inner element. Built inside a pure
+  // function, so a bundle that never splits classes drops it, as it drops the literal patterns.
+  placement: /* @__PURE__ */ (() =>
+    new RegExp(
+      `^!?(?:(?:flex-(?:${INT}(?:/${INT})?|auto|initial|none|${ARBITRARY}|(?:grow|shrink)(?:-(?:${INT}|${ARBITRARY}))?)` +
+        `|(?:grow|shrink)(?:-(?:${INT}|${ARBITRARY}))?|-?order-(?:${INT}|${ARBITRARY})|order-(?:first|last|none)` +
+        `|-?(?:col|row)-(?:${INT}|${ARBITRARY})|(?:col|row)-auto)!?$` +
+        '|basis-|(?:place-|justify-)?self-|(?:col|row)-span-|-?(?:col|row)-(?:start|end)-)',
+    ))(),
 } as const;
 
 /** A family of utilities that goes on a control's root: its margin, its width, its place in the parent. */
