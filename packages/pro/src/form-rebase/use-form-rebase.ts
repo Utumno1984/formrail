@@ -181,7 +181,9 @@ function reorderedAs(current: readonly unknown[], theirs: readonly unknown[], id
  *   leaves `applied` and becomes a conflict, with `base` the value before the first update during the draft, `mine`
  *   the committed value (the empty value, for a text that is not accepted) and `theirs` the latest server value. A
  *   commit equal to the server value gives none. The committed value may reach the form after the commit (a parent
- *   that applies it in a transition), and an update between the two is watched too. The watch ends with no conflict
+ *   that applies it in a transition), and an update between the two is watched too. A value the form holds but React
+ *   has not rendered yet when the update comes is merged as an edit of the user (`getLatest` of the form, see
+ *   `RebaseFormBinding`): a conflict when it differs. The watch ends with no conflict
  *   when the draft is cancelled, on a successful save, and on a reset or a rehydration. A commit that the parent does
  *   not apply leaves the field watched until then: the next change of the field, by code too, is compared, since a
  *   save would overwrite the server value with it;
@@ -317,24 +319,27 @@ export function useFormRebase<Values extends object>(
         for (const entry of drafts) entry.watch = null;
       }
     }
-    // A committed value that has reached the form: compared with the server value of a watched field.
-    for (const entry of drafts) {
-      if (!entry.pending) continue;
-      const mine = valueAt(form.values, entry.segments);
-      if (Object.is(mine, entry.expected)) continue;
-      entry.pending = false;
-      const { watch } = entry;
-      entry.watch = null;
-      if (!watch) continue;
-      const differ = decisionDiffer(optionsRef.current);
-      const node = nodeAt(differ, form.values, entry.segments);
-      if (!node || !differ.differs(watch.theirs, mine, node)) continue;
-      const record = watchRecord(watch, mine, node, entry.segments, optionsRef.current.itemLabel);
-      // As in a merge, a field is a conflict or an applied change, never both.
-      const { appliedPath } = watch;
-      const applied = next.applied.filter((entry) => entry.path !== appliedPath && !entry.path.startsWith(`${appliedPath}.`));
-      next = { applied: applied.length === next.applied.length ? next.applied : applied, records: insertInOrder(next.records, record, form.values) };
-    }
+    // A committed value that has reached `values`: compared with the server value of a watched field.
+    const land = (values: Values) => {
+      for (const entry of drafts) {
+        if (!entry.pending) continue;
+        const mine = valueAt(values, entry.segments);
+        if (Object.is(mine, entry.expected)) continue;
+        entry.pending = false;
+        const { watch } = entry;
+        entry.watch = null;
+        if (!watch) continue;
+        const differ = decisionDiffer(optionsRef.current);
+        const node = nodeAt(differ, values, entry.segments);
+        if (!node || !differ.differs(watch.theirs, mine, node)) continue;
+        const record = watchRecord(watch, mine, node, entry.segments, optionsRef.current.itemLabel);
+        // As in a merge, a field is a conflict or an applied change, never both.
+        const { appliedPath } = watch;
+        const applied = next.applied.filter((entry) => entry.path !== appliedPath && !entry.path.startsWith(`${appliedPath}.`));
+        next = { applied: applied.length === next.applied.length ? next.applied : applied, records: insertInOrder(next.records, record, values) };
+      }
+    };
+    land(form.values);
     draftsRef.current = drafts.filter((entry) => entry.open || entry.pending);
     if (next.records.length > 0) {
       const open = next.records.filter((record) => !isResolved(record, form.values));
@@ -347,16 +352,23 @@ export function useFormRebase<Values extends object>(
     if (apply) {
       queuedRef.current = null;
       const { incoming } = pending;
-      if (incoming !== form.baseline) {
+      // The merge reads the form's latest state, not the one of this render: a change the form has queued and React
+      // has not rendered yet (a `setValue` in `startTransition`) is merged as the user's, so the `reset` below never
+      // replaces it with the server value in silence. A committed value among those changes lands first, and the merge
+      // emits its conflict again in the order of the result.
+      const latest = form.getLatest ? form.getLatest() : form;
+      if (incoming !== latest.baseline) {
+        land(latest.values);
         const { arrayIdKeys, labels, isEqual, itemLabel } = optionsRef.current;
-        // The conflicts still open (`next.records`, checked above against these values) go into the merge (#584).
+        // The conflicts still open (`next.records`) go into the merge (#584), which emits again only those the user's
+        // value still has.
         const { result, records } = rebaseCarrying(
-          { baseline: form.baseline, values: form.values, incoming, arrayIdKeys, labels, isEqual, itemLabel },
+          { baseline: latest.baseline, values: latest.values, incoming, arrayIdKeys, labels, isEqual, itemLabel },
           next.records,
         );
         ownBaselineRef.current = { baseline: incoming };
         merged = { incoming, values: result.values };
-        watchDrafts(draftsRef.current, { baseline: form.baseline, incoming, merged: result.values, records }, optionsRef.current);
+        watchDrafts(draftsRef.current, { baseline: latest.baseline, incoming, merged: result.values, records }, optionsRef.current);
         next = records.length === 0 && result.applied.length === 0 ? EMPTY : { applied: result.applied, records };
       }
     }

@@ -43,7 +43,9 @@ import { useFormRebase as useBindingRebase } from '../engine';
  *   leaves `applied` and becomes a conflict, with `base` the value before the first update during the draft, `mine`
  *   the committed value (the empty value, for a text that is not accepted) and `theirs` the latest server value. A
  *   commit equal to the server value gives none. The committed value may reach the form after the commit (a parent
- *   that applies it in a transition), and an update between the two is watched too. The watch ends with no conflict
+ *   that applies it in a transition), and an update between the two is watched too. A value the form holds but React
+ *   has not rendered yet when the update comes is merged as an edit of the user (`getLatest` of the form, see
+ *   `RebaseFormBinding`): a conflict when it differs. The watch ends with no conflict
  *   when the draft is cancelled, on a successful save, and on a reset or a rehydration. A commit that the parent does
  *   not apply leaves the field watched until then: the next change of the field, by code too, is compared, since a
  *   save would overwrite the server value with it;

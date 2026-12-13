@@ -189,6 +189,13 @@ export interface RebaseResult<Values> {
  *   Called right after `reset(newBaseline)` in the same batch, it applies on top of that reset, and no
  *   render shows the values of the reset alone.
  * - `isSaving` is `true` while a save is in flight; `saveError` is `null` when the last save did not fail.
+ * - `getLatest()` (optional) returns the latest `baseline` and `values`, including changes React has not rendered yet.
+ *   A form that keeps its values in React state needs it: a change made in `startTransition` (a control whose change
+ *   callback the app applies in a transition) can still be queued when the hook applies an update. Without
+ *   `getLatest` the merge reads `baseline` and `values` as rendered, and the `reset` that applies the update comes
+ *   after that change in React's queue, so the server value replaces it with no conflict. Core's form provides it. A
+ *   binding over a synchronous external store (React Hook Form, TanStack Form) can leave it out: its `values` is
+ *   never behind the store when the hook reads it.
  */
 export interface RebaseFormBinding<Values extends object> {
   /** Last saved or hydrated version (the base of the merge). */
@@ -206,6 +213,11 @@ export interface RebaseFormBinding<Values extends object> {
   reset: (newBaseline?: Values, options?: { keepResetCount?: boolean }) => void;
   /** Shallow merge of top-level fields into `values`. */
   setValues: (patch: Partial<Values>) => void;
+  /**
+   * The latest `baseline` and `values`, changes not rendered yet included (see the contract above). Optional: without
+   * it the merge reads `baseline` and `values` as rendered.
+   */
+  getLatest?: () => { baseline: Values; values: Values };
 }
 
 /** Options of `useFormRebase` (the merge options of {@link RebaseOptions}). */
