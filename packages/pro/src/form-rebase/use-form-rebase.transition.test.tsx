@@ -299,6 +299,23 @@ describe('useFormRebase: acceptTheirs with a change still in its transition', ()
     expect(applied()).toEqual(['qty']);
   });
 
+  it('acceptTheirs of the whole record, with a hydration still in its transition: the discard leaves the hydration alone and the update closed', () => {
+    // A class instance is not merged key by key: the conflict is on the whole record.
+    class ServerOrder {}
+    mount();
+    act(() => form.setValue('notes', 'mine'));
+    act(() => rebase.rebase(Object.assign(new ServerOrder(), { ...SAVED, notes: 'server' }) as Order));
+    expect(conflicts().map((c) => c?.path)).toEqual(['']);
+    const hydrated: Order = { ...SAVED, qty: 77 };
+    act(() => {
+      startTransition(() => form.reset(hydrated));
+      rebase.acceptTheirs('');
+    });
+    expect(conflicts()).toEqual([]);
+    expect(applied()).toEqual([]);
+    expect(form.baseline).toBe(hydrated);
+  });
+
   it('acceptTheirs of a key the server removed, with a hydration still in its transition: the hydration kept', () => {
     conflictOnRemovedKey();
     const hydrated: Order = { ...SAVED, notes: 'hydrated' };
