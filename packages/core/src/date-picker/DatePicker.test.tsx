@@ -450,10 +450,37 @@ describe('DatePicker: no echo (rule of absent values)', () => {
     const { rerender } = render(<DatePicker {...BASE} aria-label="Due date" value={null} onValueChange={onValueChange} />);
     await user.type(input(), '03/1');
     rerender(<DatePicker {...BASE} aria-label="Due date" value="2026-08-01" onValueChange={onValueChange} />);
-    expect(input()).toHaveValue('08/01/2026');
+    // #1092: the draft stays until the focus leaves the input, as on NumberInput (it was rewritten to 08/01/2026).
+    expect(input()).toHaveValue('03/1');
     expect(input()).toHaveFocus();
-    await user.tab();
     expect(onValueChange).not.toHaveBeenCalled();
+    await user.tab();
+    // The draft is committed against the new value: a text that is not a date gives the empty value.
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenCalledWith(null);
+    expect(input()).toHaveValue('03/1');
+  });
+
+  it('a locale changed during a draft: the draft is parsed with the new format at the commit', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const { rerender } = render(<DatePicker {...BASE} aria-label="Due date" value="2026-01-10" onValueChange={onValueChange} />);
+    await user.clear(input());
+    await user.type(input(), '03/04/2026');
+    // en-US reads March 4; en-GB reads 3 April. The text being typed stays, the placeholder follows the locale.
+    rerender(<DatePicker {...BASE} locale="en-GB" aria-label="Due date" value="2026-01-10" onValueChange={onValueChange} />);
+    expect(input()).toHaveValue('03/04/2026');
+    expect(input()).toHaveAttribute('placeholder', 'DD/MM/YYYY');
+    expect(onValueChange).not.toHaveBeenCalled();
+    await user.tab();
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenCalledWith('2026-04-03');
+  });
+
+  it('with no draft, an external value rewrites the text at once', () => {
+    const { rerender } = render(<DatePicker {...BASE} aria-label="Due date" value="2026-01-10" />);
+    rerender(<DatePicker {...BASE} aria-label="Due date" value="2026-08-01" />);
+    expect(input()).toHaveValue('08/01/2026');
   });
 
   it('a locale changed after mount reformats placeholder and text, no callback', () => {
