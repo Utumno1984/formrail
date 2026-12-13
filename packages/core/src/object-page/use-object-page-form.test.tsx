@@ -255,6 +255,7 @@ describe('useObjectPageForm: reset and hydration', () => {
         'baseline',
         'fieldErrors',
         'formErrors',
+        'getLatest',
         'isDirty',
         'isSaving',
         'reset',
