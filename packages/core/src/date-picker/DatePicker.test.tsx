@@ -1273,6 +1273,19 @@ describe('DatePicker: what a commit compares with, and what else drops a kept te
     expect(input()).toHaveValue('03/10/2026');
   });
 
+  it('the selected date that cannot be picked (before min), clicked while typing: nothing happens', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(<DatePicker {...BASE} aria-label="Due date" value="2026-03-10" min="2026-03-12" onValueChange={onValueChange} />);
+    fireEvent.change(input(), { target: { value: '03/1' } });
+    await user.click(button());
+    expect(day('Tuesday, March 10, 2026')).toHaveAttribute('aria-disabled', 'true');
+    await user.click(day('Tuesday, March 10, 2026'));
+    expect(popover()).not.toBeNull();
+    expect(input()).toHaveValue('03/1');
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
   it('the selected date picked while typing: the text goes, nothing is called, and a focus loss commits nothing', async () => {
     const user = userEvent.setup();
     const onValueChange = vi.fn();
