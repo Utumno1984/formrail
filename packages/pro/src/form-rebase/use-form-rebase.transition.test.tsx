@@ -257,13 +257,34 @@ describe('useFormRebase: acceptTheirs with a change still in its transition', ()
     expect(conflicts()).toEqual([]);
   });
 
-  /** A conflict on a top-level key the server removed: base x, mine y, theirs missing. */
+  it('acceptTheirs of an item the user removed, with a hydration and a removal still in their transition: put back where the latest record has it', () => {
+    mount();
+    const [a, b] = SAVED.lines as [Line, Line];
+    const c: Line = { id: 'c', qty: 3 };
+    act(() => form.reset({ ...SAVED, lines: [a, b, c] }));
+    act(() => form.setValue('lines', [a, c]));
+    act(() => rebase.rebase({ ...SAVED, lines: [a, { id: 'b', qty: 9 }, c] }));
+    const [conflict] = rebase.conflicts;
+    expect(conflict && { mine: conflict.mine, theirs: conflict.theirs }).toEqual({ mine: undefined, theirs: { id: 'b', qty: 9 } });
+    act(() => {
+      startTransition(() => {
+        form.reset({ ...SAVED, lines: [c, b, a] });
+        form.setValue('lines', [c, a]);
+      });
+      rebase.acceptTheirs(conflict!.path);
+    });
+    // After its predecessor in the latest record (`c`), not in the record of the update (`a`).
+    expect(form.values.lines).toEqual([c, { id: 'b', qty: 9 }, a]);
+  });
+
+  /** A conflict on a top-level key the server removed (base x, mine y, theirs missing), and `qty` applied. */
   function conflictOnRemovedKey() {
     mount();
     act(() => form.reset(TAGGED));
     act(() => form.setValues({ tag: 'y' } as Partial<Order>));
-    act(() => rebase.rebase(SAVED));
+    act(() => rebase.rebase({ ...SAVED, qty: 20 }));
     expect(conflicts().map((c) => c?.path)).toEqual(['tag']);
+    expect(applied()).toEqual(['qty']);
   }
 
   it('acceptTheirs of a key the server removed, with another field still in its transition: the key goes, the field kept', () => {
@@ -272,9 +293,10 @@ describe('useFormRebase: acceptTheirs with a change still in its transition', ()
       startTransition(() => form.setValue('notes', 'typed'));
       rebase.acceptTheirs('tag');
     });
-    expect(form.values).toEqual({ ...SAVED, notes: 'typed' });
+    expect(form.values).toEqual({ ...SAVED, qty: 20, notes: 'typed' });
     expect('tag' in form.values).toBe(false);
     expect(conflicts()).toEqual([]);
+    expect(applied()).toEqual(['qty']);
   });
 
   it('acceptTheirs of a key the server removed, with a hydration still in its transition: the hydration kept', () => {
@@ -288,6 +310,8 @@ describe('useFormRebase: acceptTheirs with a change still in its transition', ()
     expect(form.values).toEqual(hydrated);
     expect(form.isDirty).toBe(false);
     expect(conflicts()).toEqual([]);
+    // A hydration, as when it renders before the click: the list of the update's changes goes with the update.
+    expect(applied()).toEqual([]);
   });
 });
 

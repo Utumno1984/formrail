@@ -475,10 +475,12 @@ export function useFormRebase<Values extends object>(
       }
       if (wholeValues) {
         if (f.isSaving) return;
-        ownBaselineRef.current = { baseline: latest.baseline };
+        ownBaselineRef.current = { baseline: f.baseline };
         f.reset(); // the whole draft goes: a discard, counted as one (no `KEEP_RESET_COUNT`)
       } else if (removesTopKey) {
-        ownBaselineRef.current = { baseline: latest.baseline };
+        // The rendered baseline: a hydration still queued (`latest.baseline` is then another record) is seen as one
+        // when it renders, and ends the update's `applied` and the watches.
+        ownBaselineRef.current = { baseline: f.baseline };
         const merged = values as Values;
         unstable_batchedUpdates(() => {
           f.reset(latest.baseline, KEEP_RESET_COUNT);
