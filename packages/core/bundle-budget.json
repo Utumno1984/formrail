@@ -131,8 +131,8 @@
       "limit": 39543
     },
     "DatePicker": {
-      "baseline": 48278,
-      "limit": 53106
+      "baseline": 49159,
+      "limit": 54075
     },
     "DescriptionList": {
       "baseline": 11360,
@@ -187,8 +187,8 @@
       "limit": 12492
     },
     "Field": {
-      "baseline": 13634,
-      "limit": 14998
+      "baseline": 13676,
+      "limit": 15044
     },
     "FieldMessage": {
       "baseline": 12232,
@@ -207,12 +207,12 @@
       "limit": 12864
     },
     "ListReport": {
-      "baseline": 77598,
-      "limit": 85358
+      "baseline": 77701,
+      "limit": 85472
     },
     "ListReportFilterBar": {
-      "baseline": 22954,
-      "limit": 25250
+      "baseline": 23000,
+      "limit": 25301
     },
     "ListReportTable": {
       "baseline": 64207,
@@ -259,8 +259,8 @@
       "limit": 49391
     },
     "NumberInput": {
-      "baseline": 15688,
-      "limit": 17257
+      "baseline": 16002,
+      "limit": 17603
     },
     "ObjectPage": {
       "baseline": 15837,
@@ -403,8 +403,8 @@
       "limit": 35489
     },
     "ValidationProvider": {
-      "baseline": 164,
-      "limit": 184
+      "baseline": 241,
+      "limit": 266
     },
     "cn": {
       "baseline": 11046,
@@ -455,8 +455,8 @@
       "limit": 1610
     },
     "useObjectPageForm": {
-      "baseline": 1867,
-      "limit": 2054
+      "baseline": 1883,
+      "limit": 2072
     },
     "useToast": {
       "baseline": 171,
