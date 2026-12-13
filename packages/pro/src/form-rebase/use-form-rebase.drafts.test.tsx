@@ -1,0 +1,634 @@
+// A text being typed and a server update of the same field (#1092): `reportDraft` tells `useFormRebase` that a
+// control which commits on blur has a draft, so the overwrite of a newer server value becomes a conflict. Here the
+// reports are made directly, as a control outside a Field makes them, and the committed value is set as the control's
+// change callback sets it.
+import { Profiler, StrictMode, startTransition, type ReactNode } from 'react';
+import { act, render } from '@testing-library/react';
+import { useObjectPageForm, type UseObjectPageFormReturn } from '@formrail/core';
+import { useFormRebase } from './use-form-rebase';
+import { resolveDraftPath } from './draft-watch';
+import type { OpenRebaseConflict, UseFormRebaseOptions, UseFormRebaseReturn } from './types';
+
+interface Line {
+  id?: string;
+  name: string;
+  qty: number;
+}
+interface Order {
+  qty: number | string | null | undefined;
+  notes: string;
+  lines: Line[];
+  code?: string;
+}
+
+const LINES: Line[] = [
+  { id: 'a', name: 'Chair', qty: 1 },
+  { id: 'b', name: 'Desk', qty: 2 },
+];
+const SAVED: Order = { qty: 10, notes: '', lines: LINES };
+const BY_ID: UseFormRebaseOptions<Order> = { arrayIdKeys: { lines: 'id' } };
+
+let form!: UseObjectPageFormReturn<Order>;
+let rebase!: UseFormRebaseReturn<Order>;
+let renders = 0;
+
+function Host({ baseline, options }: { baseline: Order; options: UseFormRebaseOptions<Order> }) {
+  form = useObjectPageForm<Order>({ baseline });
+  rebase = useFormRebase(form, options);
+  return null;
+}
+
+function mount(baseline: Order = SAVED, options: UseFormRebaseOptions<Order> = BY_ID, wrap: (node: ReactNode) => ReactNode = (n) => n) {
+  renders = 0;
+  return render(
+    <>
+      {wrap(
+        <Profiler id="host" onRender={() => (renders += 1)}>
+          <Host baseline={baseline} options={options} />
+        </Profiler>,
+      )}
+    </>,
+  );
+}
+
+const report = (path: string, event: 'start' | 'commit' | 'cancel') => act(() => rebase.reportDraft(path, event));
+const update = (incoming: Order) => act(() => rebase.rebase(incoming));
+const set = (value: Order['qty']) => act(() => form.setValue('qty', value));
+/** The control commits `value`: `'commit'` just before its change callback, in the same event. */
+const commit = (value: Order['qty'], path = 'qty') =>
+  act(() => {
+    rebase.reportDraft(path, 'commit');
+    form.setValue('qty', value);
+  });
+const conflicts = () => rebase.conflicts.map((c) => c.path);
+const applied = () => rebase.applied.map((entry) => entry.path);
+const sides = (c: OpenRebaseConflict | undefined) => c && { path: c.path, base: c.base, mine: c.mine, theirs: c.theirs };
+const withLine = (index: number, patch: Partial<Line>, lines: Line[] = form.values.lines) =>
+  lines.map((line, i) => (i === index ? { ...line, ...patch } : line));
+
+/** `saved` without the key `name`: the server removed the field. */
+function without(saved: Order, name: keyof Order): Order {
+  const incoming: Partial<Order> = { ...saved };
+  delete incoming[name];
+  return incoming as Order;
+}
+
+/** A save whose handler settles when the test says so. */
+function startSave() {
+  let settle!: (ok: boolean) => void;
+  let sent: Order | undefined;
+  let done!: Promise<boolean>;
+  act(() => {
+    done = form.save(
+      (values) =>
+        new Promise<void>((resolve, reject) => {
+          sent = values;
+          settle = (ok) => (ok ? resolve() : reject(new Error('refused')));
+        }),
+    );
+  });
+  return {
+    sent: () => sent,
+    settle: async (ok = true) => {
+      await act(async () => {
+        settle(ok);
+        await done;
+      });
+    },
+  };
+}
+
+describe('useFormRebase: reportDraft called directly', () => {
+  it('a draft, an update of its field, a different commit: a conflict (base, mine, theirs)', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    // Announced at once, while the user is still typing; no conflict yet.
+    expect(applied()).toEqual(['qty']);
+    expect(conflicts()).toEqual([]);
+    expect(form.values.qty).toBe(20);
+    commit(42);
+    expect(form.values.qty).toBe(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+    expect(rebase.conflicts[0]).toMatchObject({ baseMissing: false, mineMissing: false, theirsMissing: false, label: 'Qty' });
+    // A field is a conflict or an applied change, never both.
+    expect(applied()).toEqual([]);
+  });
+
+  it('the same under StrictMode', () => {
+    mount(SAVED, BY_ID, (node) => <StrictMode>{node}</StrictMode>);
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    commit(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+  });
+
+  it('a draft not accepted after an update: a conflict with the empty value', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    commit(undefined);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: undefined, theirs: 20 }]);
+    expect(rebase.conflicts[0]?.mineMissing).toBe(false);
+  });
+
+  it('a draft committed to the server value: no conflict', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    // The control holds 20 already: it reports `'cancel'` and calls nothing.
+    report('qty', 'cancel');
+    expect(conflicts()).toEqual([]);
+    set(55);
+    expect(conflicts()).toEqual([]);
+    expect(form.values.qty).toBe(55);
+  });
+
+  it('a commit back to the value before the update: a conflict', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    commit(10);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 10, theirs: 20 }]);
+  });
+
+  it('a commit equal by isEqual: no conflict', () => {
+    mount(SAVED, { ...BY_ID, isEqual: (a, b, path) => (path === 'qty' ? String(a) === String(b) : undefined) });
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    commit('20');
+    expect(form.values.qty).toBe('20');
+    expect(conflicts()).toEqual([]);
+    // The watch is over: a later change by code is not compared.
+    set(55);
+    expect(conflicts()).toEqual([]);
+  });
+
+  it('a commit applied in a transition: still a conflict', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    report('qty', 'commit');
+    // Renders come before the committed value lands: they do not end the watch.
+    act(() => form.setValue('notes', 'a render before the value lands'));
+    expect(conflicts()).toEqual([]);
+    act(() => startTransition(() => form.setValue('qty', 42)));
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+  });
+
+  it('an update between a commit and its transition: still a conflict', () => {
+    mount();
+    report('qty', 'start');
+    report('qty', 'commit');
+    update({ ...SAVED, qty: 20 });
+    // The value the update put there is not the committed one.
+    expect(conflicts()).toEqual([]);
+    expect(applied()).toEqual(['qty']);
+    set(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+  });
+
+  it('typing again before the transition lands: still a conflict', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    report('qty', 'commit');
+    report('qty', 'start');
+    set(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+  });
+
+  it('a stray cancel after a commit that has not landed: the commit is still compared', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    report('qty', 'commit');
+    report('qty', 'cancel');
+    report('qty', 'commit');
+    set(42);
+    expect(conflicts()).toEqual(['qty']);
+  });
+
+  it('two updates during one draft: one conflict', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    update({ ...SAVED, qty: 30, notes: 'other' });
+    commit(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 30 }]);
+  });
+
+  it('an update that leaves the field alone keeps the watch', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    update({ ...SAVED, qty: 20, notes: 'other' });
+    commit(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+  });
+
+  it('an update of another field during a draft: no watch, the commit is the value', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, notes: 'server' });
+    commit(42);
+    expect(conflicts()).toEqual([]);
+    expect(form.values).toEqual({ ...SAVED, notes: 'server', qty: 42 });
+  });
+
+  it('a draft committed with no update: no conflict, and nothing is left watching', () => {
+    mount();
+    report('qty', 'start');
+    commit(42);
+    update({ ...SAVED, qty: 20 });
+    // The value 42 is an edit in the form: the merge decides, as for any edit.
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+    act(() => rebase.acceptTheirs('qty'));
+    set(55);
+    expect(conflicts()).toEqual([]);
+  });
+
+  it('a draft on a field the user had edited: the conflict of the merge, once', () => {
+    mount();
+    set(5);
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 5, theirs: 20 }]);
+    commit(42);
+    expect(conflicts()).toEqual(['qty']);
+    act(() => rebase.keepMine('qty'));
+    expect(conflicts()).toEqual([]);
+    set(43);
+    expect(conflicts()).toEqual([]);
+  });
+
+  it.each([
+    ['cancel', () => report('qty', 'cancel')],
+    [
+      'a successful save',
+      async () => {
+        const save = startSave();
+        await save.settle(true);
+      },
+    ],
+    ['a rehydration', () => act(() => form.reset({ ...SAVED, qty: 20, notes: 'hydrated' }))],
+    [
+      'a discard',
+      () => {
+        act(() => form.setValue('notes', 'mine'));
+        act(() => form.reset());
+      },
+    ],
+  ])('a watch ended by %s: no conflict afterwards', async (_end, end) => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    await end();
+    expect(conflicts()).toEqual([]);
+    commit(42);
+    set(55);
+    expect(conflicts()).toEqual([]);
+  });
+
+  it('a failed save keeps the watch', async () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    const save = startSave();
+    await save.settle(false);
+    commit(42);
+    expect(conflicts()).toEqual(['qty']);
+  });
+
+  it('a watch ended by the conflict it opened: a new draft is not compared', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    commit(42);
+    act(() => rebase.acceptTheirs('qty'));
+    expect(form.values.qty).toBe(20);
+    report('qty', 'start');
+    commit(43);
+    expect(conflicts()).toEqual([]);
+  });
+
+  describe('an update queued during a save and a draft', () => {
+    it('applied while the draft is open: the field is watched', async () => {
+      mount();
+      report('qty', 'start');
+      const save = startSave();
+      update({ ...SAVED, qty: 20 });
+      expect(rebase.isPending).toBe(true);
+      await save.settle(true);
+      expect(form.values.qty).toBe(20);
+      commit(42);
+      expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+    });
+
+    it('a draft committed before it is applied: an edit, merged as such', async () => {
+      mount();
+      report('qty', 'start');
+      const save = startSave();
+      update({ ...SAVED, qty: 20 });
+      commit(42);
+      expect(conflicts()).toEqual([]);
+      await save.settle(true);
+      expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+    });
+
+    it('a draft cancelled before it is applied: not watched', async () => {
+      mount();
+      report('qty', 'start');
+      const save = startSave();
+      update({ ...SAVED, qty: 20 });
+      report('qty', 'cancel');
+      await save.settle(true);
+      set(42);
+      expect(conflicts()).toEqual([]);
+    });
+  });
+
+  describe('a draft in a row', () => {
+    const MOVED = (qty: number): Order => ({ ...SAVED, lines: [{ ...LINES[1]!, qty }, LINES[0]!] });
+
+    it('a draft in a row the update moves: the conflict follows the row', () => {
+      mount();
+      report('lines.1.qty', 'start');
+      update(MOVED(5));
+      expect(applied()).toEqual(['lines.0.qty']);
+      // The Field of the row moved with it: its name is now `lines.0.qty`.
+      act(() => {
+        rebase.reportDraft('lines.0.qty', 'commit');
+        form.setValue('lines', withLine(0, { qty: 9 }));
+      });
+      expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.0.qty', base: 2, mine: 9, theirs: 5 }]);
+    });
+
+    it('a commit that resolves to another item (rows keyed by index): no conflict, and the watch is over', () => {
+      mount();
+      report('lines.1.qty', 'start');
+      update(MOVED(5));
+      // The control at index 1 now shows the item `a`: its commit goes there.
+      act(() => {
+        rebase.reportDraft('lines.1.qty', 'commit');
+        form.setValue('lines', withLine(1, { qty: 9 }));
+      });
+      expect(conflicts()).toEqual([]);
+      act(() => form.setValue('lines', withLine(0, { qty: 7 })));
+      expect(conflicts()).toEqual([]);
+    });
+
+    it('an item with no id: the array is one value, as in the merge', () => {
+      const lines = [LINES[0]!, { name: 'Lamp', qty: 3 }];
+      const saved = { ...SAVED, lines };
+      mount(saved);
+      report('lines.1.qty', 'start');
+      update({ ...saved, lines: [LINES[0]!, { name: 'Lamp', qty: 4 }] });
+      act(() => {
+        rebase.reportDraft('lines.1.qty', 'commit');
+        form.setValue('lines', withLine(1, { qty: 9 }));
+      });
+      expect(conflicts()).toEqual(['lines']);
+    });
+
+    it('a draft in a row the update removes', () => {
+      mount();
+      report('lines.1.qty', 'start');
+      expect(() => update({ ...SAVED, lines: [LINES[0]!] })).not.toThrow();
+      expect(applied()).toEqual(['lines.1']);
+      // The row unmounts with its control.
+      report('lines.1.qty', 'cancel');
+      act(() => form.setValue('lines', [{ ...LINES[1]!, qty: 9 }, ...form.values.lines]));
+      expect(conflicts()).toEqual([]);
+    });
+  });
+
+  it('a watch conflict and a merge conflict: the same API', () => {
+    const options: UseFormRebaseOptions<Order> = {
+      ...BY_ID,
+      labels: { 'lines.qty': 'Quantity' },
+      itemLabel: (_path, item) => (item as Line).name,
+    };
+    const edited = (watch: boolean) => {
+      mount(SAVED, options);
+      if (watch) {
+        report('lines.1.qty', 'start');
+        update({ ...SAVED, lines: withLine(1, { qty: 5 }, LINES) });
+        act(() => {
+          rebase.reportDraft('lines.1.qty', 'commit');
+          form.setValue('lines', withLine(1, { qty: 9 }));
+        });
+      } else {
+        act(() => form.setValue('lines', withLine(1, { qty: 9 })));
+        update({ ...SAVED, lines: withLine(1, { qty: 5 }, LINES) });
+      }
+      // The user moves the row: `currentPath` and the labels follow it.
+      act(() => form.setValue('lines', [form.values.lines[1]!, form.values.lines[0]!]));
+      return rebase.conflicts;
+    };
+    const fromMerge = edited(false);
+    const fromWatch = edited(true);
+    expect(fromWatch).toEqual(fromMerge);
+    expect(fromWatch[0]).toMatchObject({ path: 'lines.1.qty', currentPath: 'lines.0.qty', label: 'Lines > Desk > Quantity' });
+
+    // A later update of the field: one conflict, `theirs` updated, `base` the value it replaced.
+    update({ ...SAVED, lines: [LINES[0]!, { ...LINES[1]!, qty: 6 }] });
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.0.qty', base: 5, mine: 9, theirs: 6 }]);
+    act(() => rebase.acceptTheirs('lines.0.qty'));
+    expect(form.values.lines.find((line) => line.id === 'b')?.qty).toBe(6);
+    expect(conflicts()).toEqual([]);
+  });
+
+  it.each(['keepMine', 'acceptAllTheirs'] as const)('a watch conflict and %s', (resolve) => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    commit(42);
+    act(() => (resolve === 'keepMine' ? rebase.keepMine('qty') : rebase.acceptAllTheirs()));
+    expect(conflicts()).toEqual([]);
+    expect(form.values.qty).toBe(resolve === 'keepMine' ? 42 : 20);
+  });
+
+  it('a watch conflict takes its place in the order of the form', () => {
+    mount();
+    act(() => form.setValue('notes', 'mine'));
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20, notes: 'server' });
+    expect(conflicts()).toEqual(['notes']);
+    commit(42);
+    expect(conflicts()).toEqual(['qty', 'notes']);
+  });
+
+  it('a watch conflict after the existing ones when its field comes later', () => {
+    mount();
+    act(() => form.setValue('qty', 5));
+    report('notes', 'start');
+    update({ ...SAVED, qty: 20, notes: 'server' });
+    act(() => {
+      rebase.reportDraft('notes', 'commit');
+      form.setValue('notes', 'mine');
+    });
+    expect(conflicts()).toEqual(['qty', 'notes']);
+  });
+
+  it('a draft left by pressing Save: the documented result', async () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    // The notice shows the update before the user leaves the field.
+    expect(applied()).toEqual(['qty']);
+    // Pointer: the blur commits, then the click saves (two events).
+    commit(42);
+    expect(conflicts()).toEqual(['qty']);
+    const save = startSave();
+    expect(save.sent()?.qty).toBe(42);
+    await save.settle(true);
+    // The save keeps the user's value, as for any open conflict, and is never blocked.
+    expect(form.baseline.qty).toBe(42);
+    expect(conflicts()).toEqual([]);
+    expect(applied()).toEqual([]);
+  });
+
+  it('a draft left by pressing Enter in a form: the commit and the save in one event', async () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    let sent: Order | undefined;
+    let done!: Promise<boolean>;
+    await act(async () => {
+      rebase.reportDraft('qty', 'commit');
+      form.setValue('qty', 42);
+      done = form.save((values) => {
+        sent = values;
+      });
+      await done;
+    });
+    expect(sent?.qty).toBe(42);
+    expect(form.baseline.qty).toBe(42);
+    expect(conflicts()).toEqual([]);
+  });
+
+  it('a commit the parent does not apply, then a change by code: the documented result', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    // The parent keeps the server value: nothing reaches the form.
+    report('qty', 'commit');
+    act(() => form.setValue('notes', 'other'));
+    expect(conflicts()).toEqual([]);
+    // The next change of the field would overwrite the server value at Save: it is compared.
+    set(55);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 55, theirs: 20 }]);
+  });
+
+  it.each([
+    ['null', { ...SAVED, qty: null }],
+    ['undefined', { ...SAVED, qty: undefined }],
+    ['a key the server removed', without(SAVED, 'qty')],
+  ])('a refused text and a server that empties the field: %s', (_case, incoming) => {
+    mount();
+    report('qty', 'start');
+    update(incoming);
+    // The control holds an empty value already: `'cancel'`, no callback.
+    report('qty', 'cancel');
+    expect(conflicts()).toEqual([]);
+    expect(form.values.qty).toBe(incoming.qty);
+    set(55);
+    expect(conflicts()).toEqual([]);
+  });
+
+  it('a field saved as null and a text not accepted: as documented', () => {
+    mount({ ...SAVED, qty: null });
+    // `undefined` (the empty value of a NumberInput) is not `null`: an edit.
+    report('qty', 'start');
+    commit(undefined);
+    expect(form.isDirty).toBe(true);
+    update({ ...SAVED, qty: 20 });
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: null, mine: undefined, theirs: 20 }]);
+  });
+
+  it('no draft reports: today’s behaviour', () => {
+    mount();
+    update({ ...SAVED, qty: 20 });
+    set(42);
+    expect(conflicts()).toEqual([]);
+    expect(form.values.qty).toBe(42);
+  });
+
+  it('reportDraft alone changes nothing', () => {
+    mount();
+    update({ ...SAVED, qty: 20, notes: 'server' });
+    const before = { renders, values: form.values, isDirty: form.isDirty, applied: rebase.applied, conflicts: rebase.conflicts };
+    const reportDraft = rebase.reportDraft;
+    for (const event of ['start', 'commit', 'start', 'cancel', 'commit', 'cancel', 'start', 'commit'] as const) report('qty', event);
+    report('lines.0.qty', 'start');
+    expect(renders).toBe(before.renders);
+    expect(form.values).toBe(before.values);
+    expect(form.isDirty).toBe(before.isDirty);
+    expect(rebase.applied).toBe(before.applied);
+    expect(rebase.conflicts).toBe(before.conflicts);
+    // Stable identity across renders.
+    set(42);
+    expect(rebase.reportDraft).toBe(reportDraft);
+  });
+
+  it('reportDraft with an unknown path or event: nothing', () => {
+    mount();
+    const calls: [string, string][] = [
+      ['nope.deep', 'start'],
+      ['qty.inner', 'start'],
+      ['lines.9.qty', 'start'],
+      ['lines.x.qty', 'start'],
+      ['', 'start'],
+      ['qty', 'begin'],
+    ];
+    const count = renders;
+    for (const [path, event] of calls) expect(() => report(path, event as 'start')).not.toThrow();
+    expect(() => act(() => rebase.reportDraft(undefined as unknown as string, 'start'))).not.toThrow();
+    expect(renders).toBe(count);
+    // None of them opened a draft on `qty`.
+    update({ ...SAVED, qty: 20 });
+    commit(42);
+    expect(conflicts()).toEqual([]);
+  });
+});
+
+describe('resolveDraftPath', () => {
+  const values = {
+    qty: 1,
+    'a.b': { c: 1 },
+    lines: [{ id: 'x', qty: 1 }, { id: 'y' }],
+    blocks: [{ qty: 1 }],
+    twice: [{ id: 1 }, { id: 1 }],
+    tags: ['t'],
+    nested: { lines: [{ id: 7 }] },
+  };
+  const keys = { lines: 'id', twice: 'id', blocks: 'id', 'nested.lines': 'id' };
+  it.each([
+    ['qty', [{ key: 'qty' }]],
+    ['absent', [{ key: 'absent' }]],
+    ['a.b.c', [{ key: 'a.b' }, { key: 'c' }]],
+    ['lines.1.qty', [{ key: 'lines' }, { idKey: 'id', id: 'y' }, { key: 'qty' }]],
+    ['nested.lines.0', [{ key: 'nested' }, { key: 'lines' }, { idKey: 'id', id: 7 }]],
+    // As the merge: an item with no id, duplicate ids, no arrayIdKeys entry: the array is one value.
+    ['blocks.0.qty', [{ key: 'blocks' }]],
+    ['twice.1', [{ key: 'twice' }]],
+    ['tags.0', [{ key: 'tags' }]],
+    ['lines.2.qty', null],
+    ['lines.01', null],
+    ['lines.-1', null],
+    ['qty.x', null],
+    ['absent.x', null],
+    ['', null],
+  ])('%s', (path, expected) => {
+    expect(resolveDraftPath(values, path, keys)).toEqual(expected);
+  });
+
+  it('without arrayIdKeys, every array is one value', () => {
+    expect(resolveDraftPath(values, 'lines.1.qty', undefined)).toEqual([{ key: 'lines' }]);
+  });
+
+  it('a root that is an array: nothing to watch', () => {
+    expect(resolveDraftPath([{ id: 1 }], '0', undefined)).toBeNull();
+  });
+});
