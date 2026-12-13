@@ -4,7 +4,6 @@ import {
   useEffect,
   useId,
   useMemo,
-  useReducer,
   useRef,
   useState,
   type ChangeEvent,
@@ -408,7 +407,6 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
   const name = fieldProps.name;
   const inputRef = useRef<HTMLInputElement>(null);
   const composedRef = useMemo(() => composeRefs(inputRef, ref), [ref]);
-  const [, rerender] = useReducer((n: number) => n + 1, 0);
 
   // The visible text is not what the hidden input sends (an empty value): the browser's validation is told, as on
   // NumberInput (#1084). From the commit that refused a text until the user types an acceptable one.
@@ -451,7 +449,6 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
         setDraft(null);
         setKept(null);
         setSent(null);
-        rerender();
       }, 0);
     };
     form.addEventListener('reset', onReset);

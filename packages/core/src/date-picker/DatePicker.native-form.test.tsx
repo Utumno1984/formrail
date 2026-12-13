@@ -238,6 +238,23 @@ describe('DatePicker: a text that is not accepted blocks a native form (#1094)',
     expectBlocked(message);
   });
 
+  // Firefox cuts `validationMessage` to 256 characters and turns `\r\n` into `\n`.
+  it('shortened by the browser: still ours, so it changes with the text and goes away', async () => {
+    const full = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'validationMessage')!;
+    vi.spyOn(HTMLInputElement.prototype, 'validationMessage', 'get').mockImplementation(function (this: HTMLInputElement) {
+      return (full.get!.call(this) as string).slice(0, 10);
+    });
+    render(inForm(picker({ max: '2026-03-31' })));
+    await commit('99/99/2026');
+    expectBlocked('Enter a da');
+    await commit('04/15/2026');
+    expectBlocked('Enter a da');
+    expect(box().validity.customError).toBe(true);
+    await commit('03/15/2026');
+    expectFree();
+    expect(box().validationMessage).toBe('');
+  });
+
   it('outside the form, with the `form` attribute: blocks that form', async () => {
     render(
       <>
@@ -396,6 +413,26 @@ describe('DatePicker: a validity the consumer sets on the input (#1094)', () => 
     expectBlocked('Enter a date.');
   });
 
+  it('set before a refusal that comes with a disabled fieldset, in the same step: it stays', async () => {
+    function Page() {
+      const [disabled, setDisabled] = useState(false);
+      return inForm(
+        <>
+          <fieldset disabled={disabled}>{picker({ onBlur: () => setDisabled(true) })}</fieldset>
+          <button type="button" onClick={() => setDisabled(false)}>
+            Enable
+          </button>
+        </>,
+      );
+    }
+    render(<Page />);
+    box().setCustomValidity(OWN);
+    await commit('99/99/2026');
+    expect(box()).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Enable' }));
+    expectBlocked(OWN);
+  });
+
   it.each([{ readOnly: true }, { disabled: true }])('unless the field becomes %o in the same step: then it goes with ours', async (props) => {
     const { rerender } = render(inForm(picker()));
     await commit('99/99/2026');
@@ -459,6 +496,15 @@ describe('DatePicker: native reset (#1094, the DatePicker part of #328)', () => 
     expect(onValueChange).toHaveBeenCalledTimes(1);
   });
 
+  it('native reset: controlled, emptying the text afterwards is a change from the value it shows', async () => {
+    const onValueChange = vi.fn();
+    render(inForm(picker({ value: '2026-03-01', onValueChange })));
+    await commit('99/99/2026');
+    await reset();
+    await commit('');
+    expect(onValueChange.mock.calls).toEqual([[null], [null]]);
+  });
+
   it('native reset: the latest defaultValue', async () => {
     const { rerender } = render(inForm(picker({ defaultValue: '2026-03-01' })));
     rerender(inForm(picker({ defaultValue: '2026-03-20' })));
@@ -481,6 +527,8 @@ describe('DatePicker: native reset (#1094, the DatePicker part of #328)', () => 
       form().requestSubmit();
     });
     expect(sent).toBeNull();
+    // Not even once the reset event is over: the field follows on the next task.
+    expect(box()).toHaveValue('99/99/2026');
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     expectFree();
     act(() => form().requestSubmit());
@@ -499,6 +547,26 @@ describe('DatePicker: native reset (#1094, the DatePicker part of #328)', () => 
     await reset();
     expect(box()).toHaveValue('03/01/2026');
     expect(due()).toEqual(['2026-03-01']);
+  });
+
+  it('form attribute changed after mount: the reset of the new form reaches the field, the old one no longer', async () => {
+    const page = (id: string) => (
+      <>
+        <form id="a" />
+        <form id="b" />
+        {picker({ form: id, defaultValue: '2026-03-01' })}
+      </>
+    );
+    const { rerender } = render(page('a'));
+    rerender(page('b'));
+    const [a, b] = document.querySelectorAll('form');
+    await commit('03/15/2026');
+    act(() => a!.reset());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(box()).toHaveValue('03/15/2026');
+    act(() => b!.reset());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(box()).toHaveValue('03/01/2026');
   });
 
   it('the listener follows the form and is removed on unmount', async () => {
