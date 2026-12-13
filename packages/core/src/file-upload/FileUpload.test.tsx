@@ -133,6 +133,22 @@ describe('FileUpload: Field wiring', () => {
     }
   });
 
+  // #1099: `style` follows `className`. A public API change: it used to reach the button.
+  it('style goes to the root', () => {
+    const plain = render(<FileUpload />);
+    const plainButton = screen.getByRole('button', { name: 'Choose files' }).className;
+    plain.unmount();
+    const { container } = render(<FileUpload className="custom-root" style={{ margin: 8, color: 'rgb(1, 2, 3)' }} />);
+    const root = container.firstElementChild as HTMLElement;
+    expect(root).toHaveClass('custom-root');
+    expect(root.style.margin).toBe('8px');
+    expect(root.style.color).toBe('rgb(1, 2, 3)');
+    // The button keeps its own look: no inline style, the same classes as without `style`.
+    const button = screen.getByRole('button', { name: 'Choose files' });
+    expect(button).not.toHaveAttribute('style');
+    expect(button.className).toBe(plainButton);
+  });
+
   it('outside a Field, aria-required / aria-readonly never reach the button (axe aria-allowed-attr)', () => {
     const { container } = render(<FileUpload aria-required="true" aria-readonly="true" />);
     const button = screen.getByRole('button', { name: 'Choose files' });

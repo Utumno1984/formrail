@@ -14,6 +14,7 @@ import { FieldContext } from '../field/FieldContext';
 import { useFieldControlProps } from '../field/useFieldControlProps';
 import { Icon } from '../icon/Icon';
 import { CONTROL_INVALID } from '../internal/field-control-styles';
+import { splitHostClasses } from '../internal/margin-classes';
 import {
   COMBOBOX_ANCHOR,
   COMBOBOX_INPUT,
@@ -86,6 +87,14 @@ export interface ComboboxProps extends Omit<
    * @default 'md'
    */
   size?: ComboboxSize;
+  /**
+   * Classes for the input, merged with its own: a conflicting class wins. Margin, width and placement utilities go on
+   * the root instead, the `<div>` around the input that the list is anchored to, so the margin is around the whole
+   * control, the width and the place in the parent are the control's, and the list starts at the input's edge and is
+   * as wide. A margin set in another way (`style`, a class of your own) has no effect. A variant that reads the state
+   * of the input (`focus:`, `disabled:`) reads the root instead, so it never matches and its negation always does.
+   */
+  className?: string;
 }
 
 // Keys that would open the list (the others only act on an open one): swallowed while the Field
@@ -189,6 +198,7 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
   }, [activeValue, listEl]);
 
   const fieldProps = useFieldControlProps(rest);
+  const { host, rest: inputClasses } = splitHostClasses(className, ['margin', 'width', 'placement']);
   const inputProps = combobox.getInputProps({
     ...rest,
     ref,
@@ -219,12 +229,12 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
       }}
     >
       <Popover.Anchor asChild>
-        <div ref={anchorRef} className={COMBOBOX_ANCHOR}>
+        <div ref={anchorRef} className={cn(COMBOBOX_ANCHOR, host)}>
           <input
             {...inputProps}
             {...fieldProps}
             ref={inputProps.ref}
-            className={cn(COMBOBOX_INPUT, CONTROL_INVALID, COMBOBOX_SIZE[size], className)}
+            className={cn(COMBOBOX_INPUT, CONTROL_INVALID, COMBOBOX_SIZE[size], inputClasses)}
           />
           {/* Always mounted and outside the portal: a live region inserted already filled is not
               announced. Out of the flex flow (absolute), so the anchor keeps the input's box. */}

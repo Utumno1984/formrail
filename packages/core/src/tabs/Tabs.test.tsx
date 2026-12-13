@@ -865,6 +865,34 @@ describe('Tabs: overflow edge indicators (horizontal)', () => {
     expect(edge('end')).toBeNull();
   });
 
+  const listWith = (orientation: 'horizontal' | 'vertical', className: string) =>
+    render(
+      <Tabs defaultValue="a" orientation={orientation}>
+        <TabsList aria-label="Sections" className={className}>
+          <TabsTrigger value="a">A</TabsTrigger>
+        </TabsList>
+      </Tabs>,
+    );
+
+  it('horizontal: margin classes go on the scroll box, the list cancels any other margin (#1099)', () => {
+    listWith('horizontal', 'ms-4 mt-2 px-8 rtl:me-1');
+    const list = screen.getByRole('tablist');
+    const box = list.parentElement!;
+    expect(box).toHaveClass('ms-4', 'mt-2', 'rtl:me-1');
+    expect(box).not.toHaveClass('px-8');
+    expect(list).toHaveClass('m-0!', 'px-8');
+    expect(list).not.toHaveClass('ms-4');
+    expect(list).not.toHaveClass('mt-2');
+  });
+
+  it('vertical: the box stays `contents`, margin classes stay on the list, no cancelling margin (#1099)', () => {
+    listWith('vertical', 'ms-4 mt-2');
+    const list = screen.getByRole('tablist');
+    expect(list.parentElement?.className).toBe('contents');
+    expect(list).toHaveClass('ms-4', 'mt-2');
+    expect(list).not.toHaveClass('m-0!');
+  });
+
   it('switching orientation keeps the same tablist node and the focus on the tab', () => {
     const { rerender } = render(<Demo />);
     const list = screen.getByRole('tablist');

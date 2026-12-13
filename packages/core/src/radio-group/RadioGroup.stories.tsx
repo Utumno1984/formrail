@@ -381,6 +381,56 @@ export const LongHorizontal: Story = {
   ),
 };
 
+const LONG_LABEL = 'Send me a weekly digest with every item that changed status, grouped by team';
+
+/**
+ * Margin utilities of `className` (here `mx-4 my-2`) go around the whole item, selected or not, with and without an
+ * inline label: circle, dot and text stay together, and a long label still wraps in a narrow column.
+ */
+export const Margin: StoryObj<{ className?: string; onValueChange: (value: string) => void }> = {
+  args: { className: 'mx-4 my-2', onValueChange: fn() },
+  parameters: NO_CONTROLS,
+  render: ({ className, onValueChange }) => (
+    <div style={{ display: 'grid', gap: 16, maxWidth: 360 }}>
+      {[undefined, 'Basic'].map((label) => (
+        <RadioGroup
+          key={label ?? 'bare'}
+          aria-label={label ? 'Plan' : 'Plan, no label'}
+          defaultValue="selected"
+          onValueChange={onValueChange}
+          style={{ display: 'grid', gap: 8 }}
+        >
+          {(['unselected', 'selected'] as const).map((state) => (
+            <div key={state} data-testid={`${state}-${label ? 'labelled' : 'bare'}`} style={{ display: 'flex', alignItems: 'start' }}>
+              <span>Before</span>
+              <RadioGroupItem value={state} className={className} aria-label={label ? undefined : `No label (${state})`}>
+                {label && `${label} (${state})`}
+              </RadioGroupItem>
+              <span>After</span>
+            </div>
+          ))}
+        </RadioGroup>
+      ))}
+      <RadioGroup aria-label="Digest" data-testid="narrow" onValueChange={onValueChange} style={{ width: 160 }}>
+        <RadioGroupItem value="weekly" className={className}>
+          {LONG_LABEL}
+        </RadioGroupItem>
+      </RadioGroup>
+    </div>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const radio = canvas.getByRole('radio', { name: 'Basic (unselected)' });
+    // The margin classes are on the root around circle and dot, the circle cancels any margin of its own.
+    await expect(radio.closest('label')).toHaveClass('mx-4', 'my-2');
+    await expect(radio).not.toHaveClass('mx-4');
+    await expect(radio).toHaveClass('m-0!');
+    await userEvent.click(radio);
+    await expect(radio).toBeChecked();
+    await expect(args.onValueChange).toHaveBeenLastCalledWith('unselected');
+  },
+};
+
 /** Uncontrolled inside a native form: `name`/`value` are submitted, and Reset restores `defaultValue` without reporting. */
 export const InForm: Story = {
   parameters: NO_CONTROLS,

@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useId, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
+import { splitHostClasses } from '../internal/margin-classes';
 import { cn } from '../utils/cn';
 
 export type ProgressBarTone = 'primary' | 'success' | 'error';
@@ -29,10 +30,19 @@ export interface ProgressBarProps extends Omit<HTMLAttributes<HTMLDivElement>, '
   tone?: ProgressBarTone;
   /**
    * Optional visible label, linked to the bar with `aria-labelledby`. When present the bar is wrapped
-   * in a block with the label above it; `className`, `ref` and every other attribute still go to the
-   * `progressbar` element itself.
+   * in a block with the label above it; `className` (but its margin utilities, see `className`), `style`,
+   * `ref` and every other attribute still go to the `progressbar` element itself.
    */
   label?: ReactNode;
+  /**
+   * Classes for the bar (the `progressbar` element), merged with its own: a conflicting class wins. With a `label`,
+   * margin utilities go on the root instead, the block around the label and the bar, so the margin is around the
+   * whole control and the label keeps its distance from the bar. A margin set in another way (`style`, a class of
+   * your own) then has no effect. A margin variant that reads an attribute of the bar (`aria-[valuenow]:`) reads the
+   * root instead, so it never matches and its negation always does. Without a `label` the bar is the root: every
+   * class stays on it.
+   */
+  className?: string;
 }
 
 const defaultValueLabel = (value: number, max: number, min: number): string =>
@@ -66,6 +76,9 @@ export const ProgressBar = /* @__PURE__ */ forwardRef<HTMLDivElement, ProgressBa
   const clamped = determinate ? Math.min(max, Math.max(min, value)) : null;
   const hasLabel = label !== undefined && label !== null && label !== false;
   const hasName = ariaLabel !== undefined || ariaLabelledby !== undefined || hasLabel;
+  // With a label the bar sits under it in a column: the consumer's margins go around the column, any other margin is
+  // cancelled on the bar, which would move away from its label (#1099).
+  const { host: margin, rest: barClasses } = hasLabel ? splitHostClasses(className, ['margin']) : { host: '', rest: className };
 
   useEffect(() => {
     if (process.env.NODE_ENV !== 'production' && !hasName) {
@@ -97,7 +110,8 @@ export const ProgressBar = /* @__PURE__ */ forwardRef<HTMLDivElement, ProgressBa
       className={cn(
         // Fixed height in every state; the contour keeps the track visible in forced-colors mode.
         'relative block h-2 w-full min-w-0 overflow-hidden rounded-full bg-rop-border-subtle forced-colors:[outline-style:solid] forced-colors:[outline-width:1px] forced-colors:[outline-color:CanvasText]',
-        className,
+        hasLabel && 'm-0!',
+        barClasses,
       )}
     >
       {clamped === null ? (
@@ -136,7 +150,7 @@ export const ProgressBar = /* @__PURE__ */ forwardRef<HTMLDivElement, ProgressBa
 
   if (!hasLabel) return bar;
   return (
-    <div className="flex min-w-0 flex-col gap-1 font-rop-sans text-rop-body text-rop-text">
+    <div className={cn('flex min-w-0 flex-col gap-1 font-rop-sans text-rop-body text-rop-text', margin)}>
       <span id={labelId}>{label}</span>
       {bar}
     </div>

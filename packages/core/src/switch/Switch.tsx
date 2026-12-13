@@ -16,7 +16,7 @@ import { useFieldControlProps } from '../field/useFieldControlProps';
 import { CapIconSlot } from '../internal/CapIconSlot';
 import { CONTROL_INVALID } from '../internal/field-control-styles';
 import { useFormResetSync } from '../internal/form-reset-sync';
-import { splitMarginClasses } from '../internal/margin-classes';
+import { splitHostClasses } from '../internal/margin-classes';
 import { hasContent } from '../internal/react-nodes';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
@@ -55,7 +55,7 @@ export interface SwitchProps
 // flex item (`flex-1 self-stretch`: growth and stretch size the OUTER box, border included). The thumb is a
 // sibling shown through `peer-checked:` so it follows the real DOM state whether the Switch is controlled or not. The state is readable without colour:
 // the thumb sits at the start when off and at the end when on (mirrored in RTL). The consumer's margin classes go on the row
-// (`splitMarginClasses`); any other margin is cancelled on the track, which would leave its box and the thumb (#1082).
+// (`splitHostClasses`); any other margin is cancelled on the track, which would leave its box and the thumb (#1082).
 // The track fills its 24px cell, so its focus line is drawn 2px outside it and is 2px wide: the row keeps those 4px above
 // and below (`py-1`), so the line stays inside the row, as on Checkbox and Radio, and a message under it, 4px from the
 // row in a Field (#1040), keeps its distance from the line too.
@@ -144,7 +144,7 @@ export const Switch = /* @__PURE__ */ forwardRef<HTMLInputElement, SwitchProps>(
   // A cancelled click or a form reset changes `checked` behind React's back: see `useFormResetSync`.
   const realign = useFormResetSync(input, { controlled, rerender });
 
-  const { margin, rest: trackClasses } = splitMarginClasses(className);
+  const { host: margin, rest: trackClasses } = splitHostClasses(className, ['margin']);
   const hasInline = hasContent(children);
   const labelledBy = [fieldProps['aria-labelledby'], hasInline ? inlineId : undefined].filter(Boolean).join(' ');
 

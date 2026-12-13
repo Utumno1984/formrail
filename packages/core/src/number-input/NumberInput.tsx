@@ -17,6 +17,7 @@ import { useFieldControlProps } from '../field/useFieldControlProps';
 import { Icon } from '../icon/Icon';
 import { CONTROL_INVALID } from '../internal/field-control-styles';
 import { stepperIcons } from '../internal/icons';
+import { splitHostClasses } from '../internal/margin-classes';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
 import {
@@ -127,6 +128,15 @@ export interface NumberInputProps extends Omit<
    * @default 'md'
    */
   size?: NumberInputSize;
+  /**
+   * Classes for the input, merged with its own: a conflicting class wins. Margin and placement utilities go on the root
+   * instead, the row around the input and its steppers, so the margin is around the whole control and the place in the
+   * parent is the control's. Width utilities (`w-*`, `min-w-*`, `max-w-*`) stay on the input, and the steppers stay on
+   * its end edge. A margin set in another way (`style`, a class of your own) has no effect. A variant that reads the
+   * state of the input (`focus:`, `disabled:`) reads the root instead, so it never matches and its negation always
+   * does.
+   */
+  className?: string;
 }
 
 // Same box as Input (32px / 36px), with the end padding reserving the two 24px stepper buttons. Width cap: the
@@ -134,10 +144,11 @@ export interface NumberInputProps extends Omit<
 // Keyboard focus as on Input (#1047): a 2px line on the border, inside the box, in the error colour when invalid.
 // Full width by default (#1076): in the row below nothing stretches it, so the width is that same stretch size (not
 // `100%`, which would let a table cell squeeze it to its padding); a consumer width class replaces it in `cn()`. The end
-// padding is at least 60px, as the steppers are at least 24px wide whatever the root font size.
+// padding is at least 60px, as the steppers are at least 24px wide whatever the root font size. `m-0!`: a margin set in
+// another way than a class (#1099) would move the input away from its steppers.
 const INPUT = /* @__PURE__ */ (() =>
   'block w-[var(--rop-fill-max-w,100%)] max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
-  'min-w-0 rounded-rop-md border border-rop-border bg-rop-surface ps-3 pe-[max(3.75rem,60px)] font-rop-sans text-rop-control-responsive text-rop-text ' +
+  'm-0! min-w-0 rounded-rop-md border border-rop-border bg-rop-surface ps-3 pe-[max(3.75rem,60px)] font-rop-sans text-rop-control-responsive text-rop-text ' +
   'placeholder:text-rop-text-muted ' + FOCUS_RING_INSET + ' ' + FOCUS_RING_INVALID + ' ' +
   'read-only:bg-rop-readonly-surface read-only:not-disabled:border-dashed ' +
   'disabled:cursor-not-allowed disabled:border-rop-disabled-content disabled:bg-rop-disabled-surface disabled:text-rop-disabled-content disabled:placeholder:text-rop-disabled-content forced-colors:disabled:text-[GrayText] forced-colors:disabled:border-[GrayText]')();
@@ -146,9 +157,10 @@ const SIZE_CLASS: Record<NumberInputSize, string> = {
   md: 'py-[7px]',
 };
 // The input and, at its end, the zero-width box the steppers are positioned against: `className` and `style` are the
-// input's, so only its sibling in a row follows the width they give it (#1076). As tall as the input, also in a taller
-// stretched cell. Positioned, so the whole field paints after the in-flow content next to it (a help text under it), not
-// only its steppers.
+// input's, so only its sibling in a row follows the width they give it (#1076). The consumer's margin and placement
+// classes go on this row instead (#1099): on the input a margin would move it away from the steppers. As tall as the
+// input, also in a taller stretched cell. Positioned, so the whole field paints after the in-flow content next to it (a
+// help text under it), not only its steppers.
 const ROOT = 'relative flex h-fit min-w-0 max-w-full';
 // Never shorter than a 24px stepper and its 3px above and below, which makes the row, and so the input, as tall (#1076):
 // only a root font size under 16px gets there (the smaller field, `sm`, is 32px tall at 16px).
@@ -408,9 +420,10 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
   const atMax = from !== undefined && max !== undefined && from >= max;
   const atMin = from !== undefined && min !== undefined && from <= min;
   const integerKeypad = Number.isInteger(step) && min !== undefined && min >= 0;
+  const { host, rest: inputClasses } = splitHostClasses(className, ['margin', 'placement']);
 
   return (
-    <div className={ROOT}>
+    <div className={cn(ROOT, host)}>
       <input
         {...rest}
         {...fieldProps}
@@ -441,7 +454,7 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
           composing.current = false;
           onCompositionEnd?.(event);
         }}
-        className={cn(INPUT, CONTROL_INVALID, SIZE_CLASS[size], className)}
+        className={cn(INPUT, CONTROL_INVALID, SIZE_CLASS[size], inputClasses)}
       />
       <div className={STEPPERS_EDGE}>
         {/* No focus on press, so the focus stays where it is (on the input while typing). A disabled

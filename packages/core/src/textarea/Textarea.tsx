@@ -18,7 +18,8 @@ import { computeAutoHeight, readLineHeight } from './auto-height';
 export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   /**
    * The height follows the content: never below `rows`, never above `maxRows` (then the content
-   * scrolls inside the control). The manual resize handle is off.
+   * scrolls inside the control). The manual resize handle is off. The component sets the height inline, so a
+   * height in `style` or a height class in `className` has no effect: size it with `rows` and `maxRows`.
    * @default false
    */
   autoResize?: boolean;

@@ -9,7 +9,7 @@ import type { FieldState } from '../field/FieldContext';
 import { Input } from '../input/Input';
 import { CHOICE_FOCUS_ARG_TYPES, CHOICE_FOCUS_ARGS, tabToChoiceFocus } from '../internal/field-focus-story';
 import { storyControl, withoutControls } from '../internal/story-docs';
-import { Checkbox, type CheckedState } from './Checkbox';
+import { Checkbox, type CheckboxProps, type CheckedState } from './Checkbox';
 
 const STATES: FieldState[] = ['default', 'disabled', 'forced', 'locked'];
 const CHECKED_OPTIONS: CheckedState[] = [true, false, 'indeterminate'];
@@ -418,6 +418,68 @@ export const SelectAll: Story = {
     await expect(canvas.getByRole('checkbox', { name: 'Invoices' })).toBeChecked();
     await userEvent.click(parent);
     await expect(parent).not.toBeChecked();
+  },
+};
+
+const LONG_LABEL = 'Send me a weekly digest with every item that changed status, grouped by team';
+
+/** A Checkbox with local state seeded from `initial` (indeterminate included), its other props passed through. */
+function MarginBox({ initial, onCheckedChange, ...props }: Omit<CheckboxProps, 'checked' | 'defaultChecked'> & { initial: CheckedState }) {
+  const [value, setValue] = useState<CheckedState>(initial);
+  return (
+    <Checkbox
+      {...props}
+      checked={value}
+      onCheckedChange={(next) => {
+        setValue(next);
+        onCheckedChange?.(next);
+      }}
+    />
+  );
+}
+
+/**
+ * Margin utilities of `className` (here `mx-4 my-2`) go around the whole control, unticked, ticked and indeterminate,
+ * with and without an inline label: box, mark and text stay together, and a long label still wraps in a narrow column.
+ */
+export const Margin: StoryObj<{ className?: string; onCheckedChange: (checked: boolean) => void }> = {
+  args: { className: 'mx-4 my-2', onCheckedChange: fn() },
+  parameters: NO_CONTROLS,
+  render: ({ className, onCheckedChange }) => (
+    <div style={column}>
+      {(['unticked', 'ticked', 'indeterminate'] as const).flatMap((state) =>
+        [undefined, 'Email me'].map((label) => (
+          <div key={`${state}-${label}`} data-testid={`${state}-${label ? 'labelled' : 'bare'}`} style={{ display: 'flex', alignItems: 'start' }}>
+            <span>Before</span>
+            <MarginBox
+              initial={state === 'unticked' ? false : state === 'ticked' ? true : 'indeterminate'}
+              className={className}
+              onCheckedChange={onCheckedChange}
+              aria-label={label ? undefined : `Email me (${state})`}
+            >
+              {label}
+            </MarginBox>
+            <span>After</span>
+          </div>
+        )),
+      )}
+      <div data-testid="narrow" style={{ width: 160 }}>
+        <Checkbox className={className} onCheckedChange={onCheckedChange}>
+          {LONG_LABEL}
+        </Checkbox>
+      </div>
+    </div>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const box = canvas.getByRole('checkbox', { name: 'Email me (unticked)' });
+    // The margin classes are on the root around box and mark, the box cancels any margin of its own.
+    await expect(box.closest('label')).toHaveClass('mx-4', 'my-2');
+    await expect(box).not.toHaveClass('mx-4');
+    await expect(box).toHaveClass('m-0!');
+    await userEvent.click(box);
+    await expect(box).toBeChecked();
+    await expect(args.onCheckedChange).toHaveBeenLastCalledWith(true);
   },
 };
 

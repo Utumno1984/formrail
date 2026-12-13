@@ -7,6 +7,7 @@ import {
   useReducer,
   useRef,
   useState,
+  type CSSProperties,
   type InputHTMLAttributes,
   type KeyboardEvent,
   type MouseEvent,
@@ -15,6 +16,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { FieldContext } from '../field/FieldContext';
 import { useFieldControlProps } from '../field/useFieldControlProps';
 import { Icon } from '../icon/Icon';
+import { splitHostClasses } from '../internal/margin-classes';
 import { COMBOBOX_ANCHOR, COMBOBOX_LIST, COMBOBOX_OPTION } from '../internal/combobox-styles';
 import { CapIconSlot } from '../internal/CapIconSlot';
 import { internalIcons } from '../internal/icons';
@@ -96,6 +98,17 @@ export interface MultiSelectProps extends Omit<
   size?: MultiSelectSize;
   /** Texts of the chips, the list and the announcements (partial: the rest keeps the English defaults). */
   labels?: Partial<MultiSelectLabels>;
+  /**
+   * Classes for the field box (the border around the chips and the text input), merged with its own: a conflicting
+   * class wins. Margin, width and placement utilities go on the root instead, the `<div>` around the box that the list
+   * is anchored to, so the margin is around the whole control, the width and the place in the parent are the
+   * control's, and the list starts at the box's edge and is as wide. A margin set in another way (`style`, a class of
+   * your own) has no effect. A variant that reads the state of the input (`focus:`, `disabled:`) reads the root
+   * instead, so it never matches and its negation always does.
+   */
+  className?: string;
+  /** Inline style of the field box, the element `className` goes on. */
+  style?: CSSProperties;
 }
 
 // Keys that would open or change the value: swallowed while the Field blocks interaction. Enter and
@@ -132,7 +145,8 @@ function uniqueValues(values: readonly string[] | null | undefined): readonly st
  *   order (`FormData.getAll(name)`); the text input has no name. A native form reset puts an
  *   uncontrolled MultiSelect back to `defaultValue` with no `onValueChange`.
  *
- * `className` goes on the field box (the border); the other props and `ref` on the text input.
+ * `className` and `style` go on the field box (the border), margin, width and placement classes on the root around
+ * it; the other props and `ref` on the text input.
  * `onValueChange` is called only for a user gesture: a `value` (or `options`) that changes from
  * outside is just a render. A polite live region, mounted from the start, announces `emptyLabel`
  * once each time the open list enters that state, and the selection size after each user change.
@@ -151,6 +165,7 @@ export const MultiSelect = /* @__PURE__ */ forwardRef<HTMLInputElement, MultiSel
     size = 'md',
     labels: labelsProp,
     className,
+    style,
     placeholder,
     ...rest
   } = props;
@@ -292,6 +307,7 @@ export const MultiSelect = /* @__PURE__ */ forwardRef<HTMLInputElement, MultiSel
       ? labels.selectedCount(state.announcedCount)
       : '';
   const removable = !blocked;
+  const { host, rest: boxClasses } = splitHostClasses(className, ['margin', 'width', 'placement']);
   const describedBy =
     [inputFieldProps['aria-describedby'], values.length > 0 ? descriptionId : undefined].filter(Boolean).join(' ') ||
     undefined;
@@ -305,11 +321,12 @@ export const MultiSelect = /* @__PURE__ */ forwardRef<HTMLInputElement, MultiSel
       }}
     >
       <Popover.Anchor asChild>
-        <div ref={anchorRef} className={COMBOBOX_ANCHOR}>
+        <div ref={anchorRef} className={cn(COMBOBOX_ANCHOR, host)}>
           {/* Pointer convenience only: the input inside is the keyboard target. */}
           {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
           <div
-            className={cn(MULTI_SELECT_BOX, MULTI_SELECT_SIZE[size], className)}
+            className={cn(MULTI_SELECT_BOX, MULTI_SELECT_SIZE[size], boxClasses)}
+            style={style}
             data-rop-multi-select=""
             data-disabled={disabled ? '' : undefined}
             // The chips of a disabled field are inactive text (exempt from the contrast minimum, like

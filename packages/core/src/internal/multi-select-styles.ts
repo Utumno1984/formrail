@@ -10,9 +10,11 @@ import { FOCUS_RING_INSET_WITHIN, FOCUS_RING_INVALID_WITHIN } from './focus-ring
  * resolved state. Same paddings, border and line height as the Combobox's input, so an empty
  * MultiSelect is exactly as tall as a Combobox of the same size.
  */
-// Width cap: the container's stretch size, so the border box stays inside it (see TEXT_CONTROL_BOX, #909).
+// Width cap: the container's stretch size, so the border box stays inside it (see TEXT_CONTROL_BOX, #909). `m-0!`: the
+// consumer's margin goes on the popover anchor around the box (#1099); a margin set in another way would move the box
+// inside it, away from the list's edge.
 export const MULTI_SELECT_BOX = /* @__PURE__ */ (() =>
-  'group/multi-select flex min-w-0 max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
+  'group/multi-select m-0! flex min-w-0 max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
   'cursor-text flex-wrap items-center gap-1 rounded-rop-md border border-rop-border bg-rop-surface px-3 ' +
   'font-rop-sans text-rop-control-responsive text-rop-text ' + FOCUS_RING_INSET_WITHIN + ' ' + FOCUS_RING_INVALID_WITHIN + ' ' +
   'data-[readonly]:bg-rop-readonly-surface data-[readonly]:not-data-[disabled]:border-dashed data-[disabled]:cursor-not-allowed ' +

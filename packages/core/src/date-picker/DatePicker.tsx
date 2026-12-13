@@ -24,6 +24,7 @@ import { Icon } from '../icon/Icon';
 import { Input, type InputSize } from '../input/Input';
 import { overlayLayer } from '../overlay/layers';
 import { useReturnFocus } from '../overlay/use-return-focus';
+import { splitHostClasses } from '../internal/margin-classes';
 import { cn } from '../utils/cn';
 import { formatDateText, getDateTextFormat, parseDateText } from './date-format';
 
@@ -106,6 +107,15 @@ export interface DatePickerProps
    * @default 'md'
    */
   size?: DatePickerSize | undefined;
+  /**
+   * Classes for the input, merged with its own: a conflicting class wins. Margin, width and placement utilities go on
+   * the root instead, the row around the input and the calendar button that the calendar is anchored to, so the margin
+   * is around the whole control, the width and the place in the parent are the control's (the input takes the room the
+   * button leaves), and the calendar starts at the input's edge. A margin set in another way (`style`, a class of your
+   * own) has no effect. A variant that reads the state of the input (`focus:`, `disabled:`) reads the root instead, so
+   * it never matches and its negation always does.
+   */
+  className?: string | undefined;
 }
 
 // Full literals (Tailwind scan). Logical properties only (spec §1.13.4).
@@ -113,7 +123,9 @@ export interface DatePickerProps
 // calendar button each draw their focus line inside their own box (#1032, #1031), so the row has none and
 // the gap only separates the two boxes.
 const ROW = 'flex min-w-0 max-w-full items-center gap-2';
-const INPUT = 'min-w-0 flex-1';
+// `m-0!`: the consumer's margin goes on the row (#1099); a margin set in another way would change the gap to the button
+// and move the input away from the calendar's edge.
+const INPUT = 'm-0! min-w-0 flex-1';
 // The popover holds the Calendar (which draws its own surface and frame): a drop effect and the room
 // the viewport leaves, scrolling inside when there is not enough. Enter fade only under `motion-safe:`;
 // the content unmounts on close at once (no exit animation, so the focus returns on the next frame).
@@ -161,7 +173,7 @@ function longDateFormatter(locale: string | undefined): (date: IsoDate) => strin
  *   carries the Field's description (the reason); an open popover closes. The button is named by its
  *   text followed by the Field's label, so two DatePickers on a page have distinct names.
  * - The calendar inside the popover is not wired to the Field (no duplicated id).
- * - `className` goes to the input; `ref` is the input.
+ * - `className` goes to the input, its margin, width and placement classes to the row; `ref` is the input.
  */
 export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePickerProps>(function DatePicker(props, ref) {
   const {
@@ -316,6 +328,7 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
   const buttonId = `${useId()}-button`;
   const buttonName = selected ? text.chooseDateSelected(longDate(selected)) : text.chooseDate;
   const fieldLabel = control?.['aria-labelledby'];
+  const { host, rest: inputClasses } = splitHostClasses(className, ['margin', 'width', 'placement']);
 
   return (
     <Popover.Root
@@ -325,7 +338,7 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
       }}
     >
       <Popover.Anchor asChild>
-        <div className={ROW}>
+        <div className={cn(ROW, host)}>
           <Input
             {...rest}
             ref={ref}
@@ -336,7 +349,7 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
             disabled={ownDisabled}
             readOnly={ownReadOnly}
             value={textValue}
-            className={cn(INPUT, className)}
+            className={cn(INPUT, inputClasses)}
             onChange={(event: ChangeEvent<HTMLInputElement>) => {
               if (locked) return;
               setTextValue(event.target.value);

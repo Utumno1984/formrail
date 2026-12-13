@@ -218,6 +218,12 @@ export interface BreadcrumbLinkProps extends AnchorHTMLAttributes<HTMLAnchorElem
    * the classes, `aria-*` and ref. The child must forward its ref and spread unknown props.
    */
   asChild?: boolean;
+  /**
+   * Classes for the link (the `<a>`, or the `asChild` element), merged with its own: a conflicting class wins. The
+   * link sits in the `<li>` of its `BreadcrumbItem`, after the separator: for the room around an item, put the class
+   * on the `BreadcrumbItem`. A margin here moves the link away from the separator, not the whole item.
+   */
+  className?: string;
 }
 
 /** Link to an ancestor. The text is truncated inside the link, so the focus indicator is never clipped. */

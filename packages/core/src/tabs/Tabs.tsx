@@ -20,6 +20,7 @@ import {
 import * as RadixTabs from '@radix-ui/react-tabs';
 import { controlText, designWarn } from '../internal/design-warn';
 import { joinIds, presentReason, ReasonDescription } from '../internal/disabled-reason';
+import { splitHostClasses } from '../internal/margin-classes';
 import { ReasonHint } from '../internal/reason-hint';
 import { scrollFromStart, towardsEndSign } from '../internal/rtl-scroll';
 import { cn } from '../utils/cn';
@@ -73,6 +74,15 @@ export interface TabsListProps extends ComponentPropsWithoutRef<'div'> {
   'aria-label'?: string;
   /** Id of the element that names the tab list (e.g. a visible heading). Required: this or `aria-label`. */
   'aria-labelledby'?: string;
+  /**
+   * Classes for the list (the `tablist` element), merged with its own: a conflicting class wins. Horizontal: margin
+   * utilities go on the root instead, the scroll box around the list and the indicators of hidden tabs at its edges,
+   * so the margin is around the whole control and the indicators stay on the list. A margin set in another way
+   * (`style`, a class of your own) then has no effect. A variant that reads the state of the list
+   * (`data-[orientation=horizontal]:`) reads the root instead, so it never matches and its negation always does.
+   * Vertical: the list is the root, every class stays on it.
+   */
+  className?: string;
 }
 
 export interface TabsTriggerProps extends Omit<ComponentPropsWithoutRef<'button'>, 'value' | 'type'> {
@@ -365,6 +375,10 @@ export const TabsList = /* @__PURE__ */ forwardRef<HTMLDivElement, TabsListProps
     if (process.env.NODE_ENV !== 'production' && !named) console.error('[formrail] <TabsList> has no accessible name: pass `aria-label` or `aria-labelledby`.');
   }, [named]);
   const horizontal = orientation === 'horizontal';
+  // Horizontal: the scroll box holds the list and the edge indicators, so the consumer's margins go around the box and
+  // any other margin is cancelled on the list, which would move away from the indicators (#1099). Vertical: the box is
+  // `contents`, the list is the box.
+  const { host: margin, rest: listClasses } = horizontal ? splitHostClasses(className, ['margin']) : { host: '', rest: className };
   const listEl = useRef<HTMLDivElement>(null);
   const mergedRef = useMemo(() => composeRefs(ref, listEl), [ref]);
   const [edges, refreshEdges] = useScrollEdges(listEl, horizontal, dir);
@@ -426,8 +440,8 @@ export const TabsList = /* @__PURE__ */ forwardRef<HTMLDivElement, TabsListProps
   return (
     // Always rendered, so switching orientation never remounts the tablist (which would drop the
     // focus); vertical: `contents`, the list stays the flex item of the root as before.
-    <div className={horizontal ? SCROLL_BOX : 'contents'} data-rop-tabs-scroll="">
-      <RadixTabs.List {...rest} ref={mergedRef} data-orientation={orientation} className={cn(LIST, className)} />
+    <div className={horizontal ? cn(SCROLL_BOX, margin) : 'contents'} data-rop-tabs-scroll="">
+      <RadixTabs.List {...rest} ref={mergedRef} data-orientation={orientation} className={cn(LIST, horizontal && 'm-0!', listClasses)} />
       {edges.start ? edge('start') : null}
       {edges.end ? edge('end') : null}
     </div>
