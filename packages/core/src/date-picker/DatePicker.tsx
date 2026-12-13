@@ -112,8 +112,8 @@ export interface DatePickerProps
    * the root instead, the row around the input and the calendar button that the calendar is anchored to, so the margin
    * is around the whole control, the width and the place in the parent are the control's (the input takes the room the
    * button leaves), and the calendar starts at the input's edge. A margin set in another way (`style`, a class of your
-   * own) has no effect. A variant that reads the state of the input (`focus:`, `disabled:`) reads the root instead, so it never matches and
-   * its negation always does.
+   * own) has no effect. A variant that reads the state of the input (`focus:`, `disabled:`) reads the root instead, so
+   * it never matches and its negation always does.
    */
   className?: string | undefined;
 }

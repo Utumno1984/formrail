@@ -132,8 +132,9 @@ export interface NumberInputProps extends Omit<
    * Classes for the input, merged with its own: a conflicting class wins. Margin and placement utilities go on the root
    * instead, the row around the input and its steppers, so the margin is around the whole control and the place in the
    * parent is the control's. Width utilities (`w-*`, `min-w-*`, `max-w-*`) stay on the input, and the steppers stay on
-   * its end edge. A margin set in another way (`style`, a class of your own) has no effect. A variant that reads the state of the input (`focus:`, `disabled:`) reads the root instead, so it never matches and
-   * its negation always does.
+   * its end edge. A margin set in another way (`style`, a class of your own) has no effect. A variant that reads the
+   * state of the input (`focus:`, `disabled:`) reads the root instead, so it never matches and its negation always
+   * does.
    */
   className?: string;
 }
@@ -157,9 +158,9 @@ const SIZE_CLASS: Record<NumberInputSize, string> = {
 };
 // The input and, at its end, the zero-width box the steppers are positioned against: `className` and `style` are the
 // input's, so only its sibling in a row follows the width they give it (#1076). The consumer's margin and placement
-// classes go on this row instead (#1099): on the input a margin would move it away from the steppers. As tall as the input, also in a taller
-// stretched cell. Positioned, so the whole field paints after the in-flow content next to it (a help text under it), not
-// only its steppers.
+// classes go on this row instead (#1099): on the input a margin would move it away from the steppers. As tall as the
+// input, also in a taller stretched cell. Positioned, so the whole field paints after the in-flow content next to it (a
+// help text under it), not only its steppers.
 const ROOT = 'relative flex h-fit min-w-0 max-w-full';
 // Never shorter than a 24px stepper and its 3px above and below, which makes the row, and so the input, as tall (#1076):
 // only a root font size under 16px gets there (the smaller field, `sm`, is 32px tall at 16px).

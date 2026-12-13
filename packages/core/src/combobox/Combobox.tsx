@@ -91,8 +91,8 @@ export interface ComboboxProps extends Omit<
    * Classes for the input, merged with its own: a conflicting class wins. Margin, width and placement utilities go on
    * the root instead, the `<div>` around the input that the list is anchored to, so the margin is around the whole
    * control, the width and the place in the parent are the control's, and the list starts at the input's edge and is
-   * as wide. A margin set in another way (`style`, a class of your own) has no effect. A variant that reads the state of the input (`focus:`, `disabled:`) reads the root instead, so it never matches and
-   * its negation always does.
+   * as wide. A margin set in another way (`style`, a class of your own) has no effect. A variant that reads the state
+   * of the input (`focus:`, `disabled:`) reads the root instead, so it never matches and its negation always does.
    */
   className?: string;
 }
