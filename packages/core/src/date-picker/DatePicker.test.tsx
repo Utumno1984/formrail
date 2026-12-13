@@ -487,6 +487,19 @@ describe('DatePicker: no echo (rule of absent values)', () => {
     expect(onInvalidInput).toHaveBeenCalledTimes(1);
   });
 
+  it.each(EMPTY_VALUES)('a kept text over a value the parent kept, then the value %s from outside: the empty value, the text stays (#1085)', async (_name, absent) => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const props = { ...BASE, 'aria-label': 'Due date', onValueChange, onInvalidInput };
+    const { rerender } = render(<DatePicker {...props} value="2026-03-10" />);
+    await typeAndLeave(user, '99/99/2026');
+    rerender(<DatePicker {...props} {...absent} />);
+    expect(input()).toHaveValue('99/99/2026');
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+  });
+
   it.each(EMPTY_VALUES)('dropping a kept text or a draft calls nothing (#1085), value %s', async (_name, absent) => {
     const user = userEvent.setup();
     const onValueChange = vi.fn();
@@ -1163,5 +1176,46 @@ describe('DatePicker: limits that change under a kept text (#1085, decision 3)',
     expect(onValueChange).not.toHaveBeenCalled();
     expect(onInvalidInput).not.toHaveBeenCalled();
     expect(input()).toHaveValue('04/15/2026');
+  });
+});
+
+describe('DatePicker: what a commit compares with, and what else drops a kept text (#1085)', () => {
+  it('a value from outside after a refused text: emptying the field then is reported', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const props = { ...BASE, 'aria-label': 'Due date', onValueChange };
+    // A parent that applies nothing by itself: the value changes only from outside.
+    const { rerender } = render(<DatePicker {...props} value="2026-03-10" />);
+    await typeAndLeave(user, '99/99/2026');
+    expect(onValueChange.mock.calls).toEqual([[null]]);
+    rerender(<DatePicker {...props} value="2026-05-01" />);
+    expect(input()).toHaveValue('05/01/2026');
+    await user.clear(input());
+    await user.tab();
+    expect(onValueChange.mock.calls).toEqual([[null], [null]]);
+  });
+
+  it('a locale with another format rewrites a kept text with the value, and calls nothing', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const props = { ...BASE, 'aria-label': 'Due date', value: null, onValueChange, onInvalidInput };
+    const { rerender } = render(<DatePicker {...props} />);
+    await typeAndLeave(user, '99/99/2026');
+    rerender(<DatePicker {...props} locale="de-DE" />);
+    expect(input()).toHaveValue('');
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+  });
+
+  it('a date picked over a kept text, with a parent that keeps its value: the field shows the value', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(<DatePicker {...BASE} aria-label="Due date" value="2026-03-10" onValueChange={onValueChange} />);
+    await typeAndLeave(user, '99/99/2026');
+    await user.click(button());
+    await user.click(day('Thursday, March 12, 2026'));
+    expect(onValueChange.mock.calls).toEqual([[null], ['2026-03-12']]);
+    expect(input()).toHaveValue('03/10/2026');
   });
 });

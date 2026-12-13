@@ -410,9 +410,8 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
   // locale may accept it by now; still refused, it is not reported again.
   const commit = () => {
     const typed = draft ?? kept;
-    if (typed === null) return;
+    if (typed === null) return; // Nothing typed and nothing kept: always so on a blocked field (decision 2).
     setDraft(null);
-    if (blocked) return;
     const parsed = numberLocale.parse(typed);
     const reason = reasonOf(parsed);
     if (reason) {

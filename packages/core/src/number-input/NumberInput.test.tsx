@@ -1014,6 +1014,21 @@ describe('NumberInput: no echo and absent values (§1.13.1)', () => {
     expect(onInvalidInput).toHaveBeenCalledTimes(1);
   });
 
+  it.each(EMPTY_VALUES)('a kept text over a value the parent kept, then the value %s from outside: the empty value, the text stays (#1085)', async (_name, absent) => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const props = { 'aria-label': 'Quantity', max: 100, onValueChange, onInvalidInput };
+    const { rerender } = render(<NumberInput {...props} value={10} />);
+    await user.clear(spin());
+    await user.type(spin(), '150');
+    await user.tab();
+    rerender(<NumberInput {...props} {...absent} />);
+    expect(spin()).toHaveValue('150');
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+  });
+
   it.each(EMPTY_VALUES)('dropping a kept text or a draft calls nothing (#1085), value %s', async (_name, absent) => {
     const user = userEvent.setup();
     const onValueChange = vi.fn();
@@ -1552,5 +1567,46 @@ describe('NumberInput: limits that change under a kept text (#1085, decision 3)'
     fireEvent.change(box, { target: { value: '13' } });
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(onValueChange.mock.calls).toEqual([[12], [13]]);
+  });
+});
+
+describe('NumberInput: what a commit compares with (#1085)', () => {
+  it('a value from outside after a refused text: emptying the field then is reported', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const props = { 'aria-label': 'Quantity', max: 100, onValueChange };
+    // A parent that applies nothing by itself: the value changes only from outside.
+    const { rerender } = render(<NumberInput {...props} value={10} />);
+    await user.clear(spin());
+    await user.type(spin(), '150');
+    await user.tab();
+    expect(onValueChange.mock.calls).toEqual([[undefined]]);
+    rerender(<NumberInput {...props} value={8} />);
+    expect(spin()).toHaveValue('8');
+    await user.clear(spin());
+    await user.tab();
+    expect(onValueChange.mock.calls).toEqual([[undefined], [undefined]]);
+  });
+
+  it('a form reset forgets the last value emitted: the same commit is reported again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const onValueChange = vi.fn();
+    const { container } = render(
+      <form>
+        <NumberInput aria-label="Quantity" value={5} onValueChange={onValueChange} />
+      </form>,
+    );
+    await user.clear(spin());
+    await user.type(spin(), '7{Enter}');
+    expect(onValueChange.mock.calls).toEqual([[7]]);
+    act(() => {
+      container.querySelector('form')!.reset();
+      vi.runAllTimers();
+    });
+    await user.clear(spin());
+    await user.type(spin(), '7{Enter}');
+    expect(onValueChange.mock.calls).toEqual([[7], [7]]);
+    vi.useRealTimers();
   });
 });

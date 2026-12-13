@@ -347,9 +347,8 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
   // accept it by now; still refused, it is not reported again.
   const commit = () => {
     const typed = draft ?? kept;
-    if (typed === null) return;
+    if (typed === null) return; // Nothing typed and nothing kept: always so on a blocked field (decision 2).
     setDraft(null);
-    if (locked) return;
     const parsed = parseDateText(typed, format);
     const reason = reasonOf(parsed);
     if (reason) {
