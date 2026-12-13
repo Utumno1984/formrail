@@ -234,7 +234,8 @@ function longDateFormatter(locale: string | undefined): (date: IsoDate) => strin
  *   `reportDraft` (see `DraftEvent`), which forwards it to `onDraft` of a `ValidationProvider`: `'start'` when the
  *   user changes the text or starts an IME composition, `'commit'` just before `onValueChange` (a picked date, or the
  *   empty value of a text that was not accepted), `'cancel'` when the draft ends without it (an equal value, a block,
- *   a native reset, an unmount, a composition cancelled with no change). Never for a value or a `locale` from outside.
+ *   a native reset, an unmount, a composition cancelled with no change, the date already selected picked in the
+ *   calendar, which drops the text). Never for a value or a `locale` from outside.
  * - With a `name` (own or the Field's), a hidden native input carries the value (`"2026-03-15"`, `""` when empty)
  *   for `FormData`, the same in every locale; the visible input has no `name`. A `disabled` field sends nothing. A
  *   native form reset restores `defaultValue` without calling `onValueChange` (a controlled field keeps its value),
@@ -494,10 +495,12 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
     emit(date);
     setOpen(false);
   };
-  // `Calendar` reports only a change: picking the date already selected closes the popover too.
-  const reselected = (target: EventTarget | null) => {
+  // `Calendar` reports only a change: picking the date already selected is a pick too. It drops a text being typed (or
+  // kept) and closes the popover; the value compares with the last one emitted, so the draft ends with `'cancel'` and
+  // nothing is called, unless the field emitted another date the parent has not applied yet.
+  const reselect = (target: EventTarget | null) => {
     const cell = (target as HTMLElement | null)?.closest?.('[role="gridcell"]');
-    return !!cell && cell.getAttribute('aria-selected') === 'true' && cell.getAttribute('aria-disabled') !== 'true';
+    if (cell?.getAttribute('aria-selected') === 'true' && cell.getAttribute('aria-disabled') !== 'true') pick(cell.getAttribute('data-iso') as IsoDate);
   };
 
   // --- rendering --------------------------------------------------------------------------------
@@ -627,11 +630,9 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
                 locale={locale}
                 weekStartsOn={weekStartsOn}
                 labels={{ previousMonth: text.previousMonth, nextMonth: text.nextMonth }}
-                onClick={(event) => {
-                  if (reselected(event.target)) setOpen(false);
-                }}
+                onClick={(event) => reselect(event.target)}
                 onKeyDown={(event) => {
-                  if ((event.key === 'Enter' || event.key === ' ') && reselected(event.target)) setOpen(false);
+                  if (event.key === 'Enter' || event.key === ' ') reselect(event.target);
                 }}
               />
             </FieldContext.Provider>
