@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useRef } from 'react';
 import { FieldContext } from './FieldContext';
 
-/** Internal: the draft reports of a control that commits on blur (see `DraftEvent`). */
+/** Internal: the draft reports of a control that commits when the focus leaves it (see `DraftEvent`). */
 export interface DraftReport {
   /** The user changed the text: reports `'start'` when no draft is open, else nothing. */
   start: () => void;

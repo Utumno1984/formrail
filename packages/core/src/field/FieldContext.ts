@@ -3,7 +3,7 @@ import { createContext } from 'react';
 export type FieldState = 'default' | 'disabled' | 'forced' | 'locked';
 
 /**
- * How a draft of a control that commits on blur (a text being typed that the form does not hold yet) opens and ends,
+ * How a draft of a control that commits when the focus leaves it (a text being typed that the form does not hold yet) opens and ends,
  * as reported through `FieldControlProps.reportDraft`:
  *
  * - `'start'`: the user changes the text (typing, paste, cut, the start of an IME composition). A `'start'` while a
@@ -68,7 +68,7 @@ export interface FieldControlProps {
    * Not enumerable: a spread (`<Custom {...control} />`) drops it, so pass it by name
    * (`<Custom {...control} reportDraft={control.reportDraft} />`). Always a function.
    *
-   * For a control that commits on blur: it reports when a draft opens and how it ends (`DraftEvent`). The Field
+   * For a control that commits when the focus leaves it: it reports when a draft opens and how it ends (`DraftEvent`). The Field
    * forwards the report, with its `name`, to `onDraft` of the nearest `ValidationProvider`; with no `name`, or no
    * `onDraft`, it does nothing. Call it from event handlers and effect clean-ups, never while rendering. Core's
    * `NumberInput` and `DatePicker` report their own drafts. A report never writes the form.

@@ -20,7 +20,7 @@ export interface ValidationProviderProps {
   fieldErrors: FieldErrors;
   /**
    * Called when the control of a `Field` below with a `name` reports a draft (`FieldControlProps.reportDraft`): a text
-   * being typed that the form does not hold yet, in a control that commits on blur (`NumberInput`, `DatePicker`).
+   * being typed that the form does not hold yet, in a control that commits when the focus leaves it (`NumberInput`, `DatePicker`).
    * `name` is the Field's `name`. Pass `useFormRebase().reportDraft` here, so an update of a field the user is typing
    * in becomes a conflict instead of a silent overwrite. A new function on every render is fine: the latest one is
    * called, and no Field renders again because of it. Nothing writes the form.
