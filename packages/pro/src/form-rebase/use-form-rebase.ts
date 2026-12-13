@@ -19,7 +19,6 @@ import {
   isDraftEvent,
   isIdSegment,
   nodeAt,
-  overlaps,
   resolveDraftPath,
   sameSegments,
   valueAt,
@@ -326,7 +325,7 @@ export function useFormRebase<Values extends object>(
       entry.pending = false;
       const { watch } = entry;
       entry.watch = null;
-      if (!watch || next.records.some((record) => overlaps(record.segments, entry.segments))) continue;
+      if (!watch) continue;
       const differ = decisionDiffer(optionsRef.current);
       const node = nodeAt(differ, form.values, entry.segments);
       if (!node || !differ.differs(watch.theirs, mine, node)) continue;
@@ -388,8 +387,6 @@ export function useFormRebase<Values extends object>(
     const found = segments ? drafts.find((entry) => sameSegments(entry.segments, segments)) : undefined;
     if (event === 'start') {
       if (!segments) return;
-      // A control that reported from this path before is now about another item (rows keyed by index).
-      draftsRef.current = drafts.filter((entry) => entry === found || entry.reported !== path || entry.pending);
       if (found) {
         found.open = true;
         found.reported = path;
@@ -398,17 +395,18 @@ export function useFormRebase<Values extends object>(
     }
     // A Field whose `name` moved with its row reports from the new path; one keyed by index reports from the path
     // it started from, now another item: that draft ends there, and its commit goes to an item no draft was about.
-    const entry = found ? (found.open ? found : undefined) : drafts.find((other) => other.open && other.reported === path);
-    if (!entry) return;
+    const entry = found ?? drafts.find((other) => other.open && other.reported === path);
+    if (!entry?.open) return;
     entry.open = false;
-    if (entry !== found) {
-      entry.watch = null;
-      entry.pending = false;
-    } else if (event === 'commit') {
-      if (!entry.pending) entry.expected = valueAt(formRef.current.values, entry.segments);
+    if (event === 'commit' && entry === found) {
+      // Until the value at the field differs from this one, the committed value has not reached the form.
+      entry.expected = valueAt(formRef.current.values, entry.segments);
       entry.pending = true;
-    } else if (!entry.pending) entry.watch = null;
-    if (!entry.pending) draftsRef.current = drafts.filter((other) => other !== entry);
+    } else if (!entry.pending || entry !== found) {
+      // Ended with no committed value left to compare (with it its watch): a `'start'` before the next render must
+      // not find it again.
+      draftsRef.current = drafts.filter((other) => other !== entry);
+    }
   }, []);
 
   /** Open records, all of them or those on `path`. */

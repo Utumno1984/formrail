@@ -593,6 +593,104 @@ describe('useFormRebase: reportDraft called directly', () => {
   });
 });
 
+describe('useFormRebase: reportDraft, edges', () => {
+  it('an unknown event does not end an open draft', () => {
+    mount();
+    report('qty', 'start');
+    expect(() => act(() => rebase.reportDraft('qty', 'end' as 'cancel'))).not.toThrow();
+    update({ ...SAVED, qty: 20 });
+    commit(42);
+    expect(conflicts()).toEqual(['qty']);
+  });
+
+  it('a cancel, then a new draft before any render: the old watch does not come back', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    act(() => {
+      rebase.reportDraft('qty', 'cancel');
+      rebase.reportDraft('qty', 'start');
+      rebase.reportDraft('qty', 'commit');
+      form.setValue('qty', 42);
+    });
+    expect(conflicts()).toEqual([]);
+  });
+
+  it('a successful save after an update that changed nothing still ends the watch', async () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    // A new object with the same content: nothing applied, nothing to resolve.
+    update({ ...form.baseline });
+    expect(applied()).toEqual([]);
+    const save = startSave();
+    await save.settle(true);
+    commit(42);
+    expect(conflicts()).toEqual([]);
+  });
+
+  it('a watched row the user removes before the value lands: no conflict, nothing throws', () => {
+    mount();
+    report('lines.1.qty', 'start');
+    update({ ...SAVED, lines: withLine(1, { qty: 5 }, LINES) });
+    report('lines.1.qty', 'commit');
+    expect(() => act(() => form.setValue('lines', [form.values.lines[0]!]))).not.toThrow();
+    expect(conflicts()).toEqual([]);
+  });
+
+  it('a block watch leaves no applied entry under the array', () => {
+    const lines = [LINES[0]!, { name: 'Lamp', qty: 3 }];
+    const saved = { ...SAVED, lines };
+    mount(saved);
+    report('lines.1.qty', 'start');
+    update({ ...saved, lines: [LINES[0]!, { name: 'Lamp', qty: 4 }] });
+    expect(applied().length).toBeGreaterThan(0);
+    act(() => {
+      rebase.reportDraft('lines.1.qty', 'commit');
+      form.setValue('lines', withLine(1, { qty: 9 }));
+    });
+    expect(conflicts()).toEqual(['lines']);
+    expect(applied()).toEqual([]);
+  });
+
+  it('a field the record did not have, added by the server: baseMissing', () => {
+    const saved = without(SAVED, 'code');
+    mount(saved);
+    report('code', 'start');
+    update({ ...saved, code: 'S' });
+    act(() => {
+      rebase.reportDraft('code', 'commit');
+      form.setValue('code', 'mine');
+    });
+    expect(rebase.conflicts[0]).toMatchObject({ path: 'code', base: undefined, baseMissing: true, mine: 'mine', theirs: 'S', theirsMissing: false });
+  });
+
+  it('a field the server removed: theirsMissing', () => {
+    const saved = { ...SAVED, code: 'C-1' };
+    mount(saved);
+    report('code', 'start');
+    update(without(saved, 'code'));
+    act(() => {
+      rebase.reportDraft('code', 'commit');
+      form.setValue('code', 'mine');
+    });
+    expect(rebase.conflicts[0]).toMatchObject({ path: 'code', base: 'C-1', baseMissing: false, theirs: undefined, theirsMissing: true });
+  });
+
+  it('a committed value that removes the key: mineMissing', () => {
+    mount();
+    report('lines.1.name', 'start');
+    update({ ...SAVED, lines: withLine(1, { name: 'Standing desk' }, LINES) });
+    act(() => {
+      rebase.reportDraft('lines.1.name', 'commit');
+      const nameless: Partial<Line> = { ...form.values.lines[1]! };
+      delete nameless.name;
+      form.setValue('lines', [form.values.lines[0]!, nameless as Line]);
+    });
+    expect(rebase.conflicts[0]).toMatchObject({ path: 'lines.1.name', base: 'Desk', mine: undefined, mineMissing: true, theirs: 'Standing desk' });
+  });
+});
+
 describe('resolveDraftPath', () => {
   const values = {
     qty: 1,
