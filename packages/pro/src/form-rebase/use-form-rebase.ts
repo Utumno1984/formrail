@@ -442,7 +442,11 @@ export function useFormRebase<Values extends object>(
   const takeTheirs = useCallback(
     (records: readonly ConflictRecord[]) => {
       const f = formRef.current;
-      let values: PlainObject = f.values as PlainObject;
+      // The patch is built on the form's latest state, as the merge (#1092): a change still queued in a transition (a
+      // sibling under the same top-level key, a hydration) is not overwritten by values read from the last render.
+      const latest = f.getLatest ? f.getLatest() : f;
+      const latestValues = latest.values as PlainObject;
+      let values: PlainObject = latestValues;
       let removesTopKey = false;
       let wholeValues = false;
       const done: ConflictRecord[] = [];
@@ -465,25 +469,25 @@ export function useFormRebase<Values extends object>(
           if (f.isSaving) continue;
           removesTopKey = true;
         }
-        const updated = setAt(values, record.segments, target, f.baseline);
+        const updated = setAt(values, record.segments, target, latest.baseline);
         if (updated !== UNREACHABLE) values = updated as PlainObject;
         done.push(record);
       }
       if (wholeValues) {
         if (f.isSaving) return;
-        ownBaselineRef.current = { baseline: f.baseline };
+        ownBaselineRef.current = { baseline: latest.baseline };
         f.reset(); // the whole draft goes: a discard, counted as one (no `KEEP_RESET_COUNT`)
       } else if (removesTopKey) {
-        ownBaselineRef.current = { baseline: f.baseline };
+        ownBaselineRef.current = { baseline: latest.baseline };
         const merged = values as Values;
         unstable_batchedUpdates(() => {
-          f.reset(f.baseline, KEEP_RESET_COUNT);
+          f.reset(latest.baseline, KEEP_RESET_COUNT);
           f.setValues(merged);
         });
-      } else if (values !== f.values) {
+      } else if (values !== latestValues) {
         const patch: PlainObject = {};
         for (const key of Object.keys(values)) {
-          if (values[key] !== (f.values as PlainObject)[key]) patch[key] = values[key];
+          if (values[key] !== latestValues[key]) patch[key] = values[key];
         }
         f.setValues(patch as Partial<Values>);
       }

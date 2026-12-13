@@ -220,6 +220,77 @@ describe('useFormRebase: a value queued in a transition when an update comes', (
   });
 });
 
+// `acceptTheirs` and `acceptAllTheirs` write a patch: it is built on the form's latest state, so a change still queued in
+// a transition under the same top-level key (a sibling of the accepted field), or a hydration still queued, is kept.
+describe('useFormRebase: acceptTheirs with a change still in its transition', () => {
+  type Tagged = Order & { tag?: string };
+  const TAGGED: Tagged = { ...SAVED, tag: 'x' };
+
+  /** A conflict on `meta.ref`: base R1, mine R-mine, theirs R2. */
+  function conflictOnRef() {
+    mount();
+    act(() => form.setValue('meta', { ...form.values.meta, ref: 'R-mine' }));
+    act(() => rebase.rebase({ ...SAVED, meta: { owner: 'Ada', ref: 'R2' } }));
+    expect(conflicts()).toEqual([{ path: 'meta.ref', base: 'R1', mine: 'R-mine', theirs: 'R2' }]);
+  }
+
+  it.each([
+    ['acceptTheirs', () => rebase.acceptTheirs('meta.ref')],
+    ['acceptAllTheirs', () => rebase.acceptAllTheirs()],
+  ])('%s, with a sibling of the field still in its transition: the server value taken, the sibling kept', (_, accept) => {
+    conflictOnRef();
+    act(() => {
+      startTransition(() => form.setValue('meta', { ...form.getLatest().values.meta, owner: 'Grace' }));
+      accept();
+    });
+    expect(form.values.meta).toEqual({ owner: 'Grace', ref: 'R2' });
+    expect(conflicts()).toEqual([]);
+  });
+
+  it('acceptTheirs, with another field still in its transition: both kept', () => {
+    conflictOnRef();
+    act(() => {
+      startTransition(() => form.setValue('notes', 'typed'));
+      rebase.acceptTheirs('meta.ref');
+    });
+    expect(form.values).toEqual({ ...SAVED, notes: 'typed', meta: { owner: 'Ada', ref: 'R2' } });
+    expect(conflicts()).toEqual([]);
+  });
+
+  /** A conflict on a top-level key the server removed: base x, mine y, theirs missing. */
+  function conflictOnRemovedKey() {
+    mount();
+    act(() => form.reset(TAGGED));
+    act(() => form.setValues({ tag: 'y' } as Partial<Order>));
+    act(() => rebase.rebase(SAVED));
+    expect(conflicts().map((c) => c?.path)).toEqual(['tag']);
+  }
+
+  it('acceptTheirs of a key the server removed, with another field still in its transition: the key goes, the field kept', () => {
+    conflictOnRemovedKey();
+    act(() => {
+      startTransition(() => form.setValue('notes', 'typed'));
+      rebase.acceptTheirs('tag');
+    });
+    expect(form.values).toEqual({ ...SAVED, notes: 'typed' });
+    expect('tag' in form.values).toBe(false);
+    expect(conflicts()).toEqual([]);
+  });
+
+  it('acceptTheirs of a key the server removed, with a hydration still in its transition: the hydration kept', () => {
+    conflictOnRemovedKey();
+    const hydrated: Order = { ...SAVED, notes: 'hydrated' };
+    act(() => {
+      startTransition(() => form.reset(hydrated));
+      rebase.acceptTheirs('tag');
+    });
+    expect(form.baseline).toBe(hydrated);
+    expect(form.values).toEqual(hydrated);
+    expect(form.isDirty).toBe(false);
+    expect(conflicts()).toEqual([]);
+  });
+});
+
 describe('useFormRebase: NumberInput in a Field, onValueChange applied in a transition', () => {
   it.each([
     ['with onDraft', true],

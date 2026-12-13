@@ -193,7 +193,9 @@ export interface RebaseResult<Values> {
  *   A form that keeps its values in React state needs it: a change made in `startTransition` (a control whose change
  *   callback the app applies in a transition) can still be queued when the hook applies an update. Without
  *   `getLatest` the merge reads `baseline` and `values` as rendered, and the `reset` that applies the update comes
- *   after that change in React's queue, so the server value replaces it with no conflict. Core's form provides it. A
+ *   after that change in React's queue, so the server value replaces it with no conflict. `acceptTheirs` and
+ *   `acceptAllTheirs` build their patch on it too: without it, a change still queued under the same top-level key (a
+ *   sibling of the accepted field) is overwritten. Core's form provides it. A
  *   binding over a synchronous external store (React Hook Form, TanStack Form) can leave it out: its `values` is
  *   never behind the store when the hook reads it.
  */
