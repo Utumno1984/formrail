@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createRef, useState, type ReactNode } from 'react';
+import { StrictMode, Suspense, createRef, startTransition, useLayoutEffect, useState, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dayOfWeek, type IsoDate } from '../calendar/date-math';
@@ -464,6 +464,54 @@ describe('DatePicker: no echo (rule of absent values)', () => {
     expect(onValueChange).not.toHaveBeenCalled();
   });
 
+  const EMPTY_VALUES: [string, Partial<DatePickerProps>][] = [
+    ['undefined', { value: undefined }],
+    ['null', { value: null }],
+    ['missing', {}],
+  ];
+  const PAIRS = EMPTY_VALUES.flatMap((from) => EMPTY_VALUES.filter((to) => to !== from).map((to) => [from[0], to[0], from[1], to[1]] as const));
+
+  it.each(PAIRS)('a kept text (#1085), the value from %s to %s: both are the empty value, the text stays, no callback', async (_from, _to, from, to) => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const props = { ...BASE, 'aria-label': 'Due date', onValueChange, onInvalidInput };
+    const { rerender } = render(<DatePicker {...props} {...from} />);
+    await user.type(input(), '99/99/2026');
+    await user.tab();
+    rerender(<DatePicker {...props} {...to} />);
+    expect(input()).toHaveValue('99/99/2026');
+    rerender(<DatePicker {...props} {...from} />);
+    expect(input()).toHaveValue('99/99/2026');
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(EMPTY_VALUES)('dropping a kept text or a draft calls nothing (#1085), value %s', async (_name, absent) => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const props = { ...BASE, 'aria-label': 'Due date', onValueChange, onInvalidInput, ...absent };
+    const { rerender } = render(<DatePicker {...props} max="2026-03-31" />);
+    await user.type(input(), '04/15/2026');
+    await user.tab();
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+    // Decision 3: new limits commit nothing.
+    rerender(<DatePicker {...props} max="2026-04-30" />);
+    rerender(<DatePicker {...props} max="2026-05-31" min="2026-01-01" />);
+    // Decision 2: a block drops the kept text, then a draft.
+    rerender(<DatePicker {...props} max="2026-05-31" readOnly />);
+    expect(input()).toHaveValue('');
+    rerender(<DatePicker {...props} max="2026-05-31" />);
+    await user.type(input(), '04/0');
+    rerender(<DatePicker {...props} max="2026-05-31" disabled />);
+    expect(input()).toHaveValue('');
+    rerender(<DatePicker {...props} max="2026-05-31" />);
+    fireEvent.blur(input());
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+  });
+
   it('opening and closing the popover never calls onValueChange', async () => {
     const user = userEvent.setup();
     const onValueChange = vi.fn();
@@ -847,5 +895,273 @@ describe('DatePicker: SSR', () => {
     expect(host.querySelector('input')).toHaveValue('17/03/2026');
     act(() => root?.unmount());
     host.remove();
+  });
+});
+
+// --- #1085: a text that was not accepted, under a transition, a block, or new limits ------------------------------------
+
+/**
+ * A parent that applies `onValueChange` inside `startTransition`. `gate.hold()` keeps the next transitions from
+ * landing (a sibling suspends in them, so React keeps the committed screen) until `gate.release()`: the render with the
+ * old value can be looked at. `setFromOutside` changes the value from outside, at once.
+ */
+function makeTransitionParent() {
+  const gate = { held: false, promise: Promise.resolve(), resolve: () => {} };
+  const outside: { set: (value: IsoDate | null) => void } = { set: () => {} };
+  function Gate({ value }: { value: IsoDate | null }) {
+    if (gate.held) throw gate.promise;
+    return <output data-testid="value">{value ?? 'none'}</output>;
+  }
+  function Parent(props: Partial<DatePickerProps> & { initial?: IsoDate | null }) {
+    const { initial = null, onValueChange, ...rest } = props;
+    const [value, setValue] = useState<IsoDate | null>(initial);
+    outside.set = setValue;
+    return (
+      <>
+        <InField>
+          <DatePicker
+            {...BASE}
+            {...rest}
+            value={value}
+            onValueChange={(next) => {
+              onValueChange?.(next);
+              startTransition(() => setValue(next));
+            }}
+          />
+        </InField>
+        <Suspense fallback={null}>
+          <Gate value={value} />
+        </Suspense>
+      </>
+    );
+  }
+  return {
+    Parent,
+    gate: {
+      hold: () => {
+        gate.held = true;
+        gate.promise = new Promise<void>((resolve) => (gate.resolve = resolve));
+      },
+      release: async () => {
+        gate.held = false;
+        await act(async () => gate.resolve());
+      },
+    },
+    setFromOutside: (value: IsoDate | null) => act(() => outside.set(value)),
+    applied: () => screen.getByTestId('value').textContent,
+  };
+}
+
+async function typeAndLeave(user: ReturnType<typeof userEvent.setup>, text: string) {
+  await user.clear(input());
+  await user.type(input(), text);
+  await user.tab();
+}
+
+describe('DatePicker: a text that was not accepted and the value that follows (#1085, decision 1)', () => {
+  it('a parent that applies the value in startTransition: the text that was not accepted stays', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const { Parent, gate, applied } = makeTransitionParent();
+    render(<Parent initial="2026-03-10" onValueChange={onValueChange} onInvalidInput={onInvalidInput} />);
+    gate.hold();
+    await typeAndLeave(user, '99/99/2026');
+    // The render with the old value: the parent has not applied `null` yet.
+    expect(applied()).toBe('2026-03-10');
+    expect(input()).toHaveValue('99/99/2026');
+    await gate.release();
+    expect(applied()).toBe('none');
+    expect(input()).toHaveValue('99/99/2026');
+    expect(onValueChange.mock.calls).toEqual([[null]]);
+    expect(onInvalidInput).toHaveBeenCalledExactlyOnceWith('99/99/2026', 'unparsable');
+  });
+
+  it('after the transition, a value from outside replaces the kept text', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const { Parent, gate, setFromOutside } = makeTransitionParent();
+    render(<Parent initial="2026-03-10" onValueChange={onValueChange} onInvalidInput={onInvalidInput} />);
+    gate.hold();
+    await typeAndLeave(user, '99/99/2026');
+    await gate.release();
+    setFromOutside('2026-05-01');
+    expect(input()).toHaveValue('05/01/2026');
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+  });
+
+  it('a kept text, the value applied, then the value from before the commit comes back: the text goes', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const { Parent, gate, setFromOutside, applied } = makeTransitionParent();
+    render(<Parent initial="2026-03-10" onValueChange={onValueChange} onInvalidInput={onInvalidInput} />);
+    gate.hold();
+    await typeAndLeave(user, '99/99/2026');
+    await gate.release();
+    expect(applied()).toBe('none');
+    setFromOutside('2026-03-10');
+    expect(input()).toHaveValue('03/10/2026');
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+  });
+
+  it('two commits before the transition lands: the last one wins', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const { Parent, gate, applied } = makeTransitionParent();
+    render(<Parent initial="2026-03-10" onValueChange={onValueChange} />);
+    gate.hold();
+    await typeAndLeave(user, '99/99/2026');
+    await user.click(input());
+    await typeAndLeave(user, '03/10/2026');
+    expect(onValueChange.mock.calls).toEqual([[null], ['2026-03-10']]);
+    expect(input()).toHaveValue('03/10/2026');
+    await gate.release();
+    expect(applied()).toBe('2026-03-10');
+    expect(input()).toHaveValue('03/10/2026');
+  });
+
+  it('a valid text applied in startTransition: the documented text in the render with the old value', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const { Parent, gate } = makeTransitionParent();
+    render(<Parent initial="2026-03-10" onValueChange={onValueChange} />);
+    gate.hold();
+    await typeAndLeave(user, '4/2/2026');
+    // A valid text is never kept: the old value, until the transition lands (documented).
+    expect(input()).toHaveValue('03/10/2026');
+    await gate.release();
+    expect(input()).toHaveValue('04/02/2026');
+    expect(onValueChange.mock.calls).toEqual([['2026-04-02']]);
+  });
+});
+
+type Block = 'forced' | 'locked' | 'disabled (Field)' | 'readOnly' | 'disabled';
+const BLOCKS: Block[] = ['forced', 'locked', 'disabled (Field)', 'readOnly', 'disabled'];
+const fieldStateOf = (block: Block | null): FieldStateProps =>
+  block === 'forced' || block === 'locked'
+    ? { state: block, stateReason: 'Set by contract.' }
+    : block === 'disabled (Field)'
+      ? { state: 'disabled' }
+      : {};
+const ownStateOf = (block: Block | null) => (block === 'readOnly' ? { readOnly: true } : block === 'disabled' ? { disabled: true } : {});
+
+describe('DatePicker: a field that becomes blocked (#1085, decision 2)', () => {
+  const TEXT_STATES: [string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>][] = [
+    ['a kept text', (user) => typeAndLeave(user, '99/99/2026')],
+    [
+      'a draft',
+      async (user) => {
+        await user.clear(input());
+        await user.type(input(), '04/0');
+      },
+    ],
+    [
+      'a kept text emptied and not committed',
+      async (user) => {
+        await typeAndLeave(user, '99/99/2026');
+        await user.clear(input());
+      },
+    ],
+  ];
+  const CASES = [false, true].flatMap((strict) =>
+    BLOCKS.flatMap((block) => TEXT_STATES.map(([name, reach]) => [block, name, strict, reach] as const)),
+  );
+
+  it.each(CASES)('the field becomes %s with %s (StrictMode: %s): the text goes, the value shows, no callback', async (block, _name, strict, reach) => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    // What the DOM shows when a commit is done, before any effect of that commit runs.
+    const atLayout: string[] = [];
+    function Probe({ block: current }: { block: Block | null }) {
+      useLayoutEffect(() => {
+        atLayout.push(`${current ?? 'editable'}:${(document.querySelector('input[type="text"]') as HTMLInputElement).value}`);
+      });
+      return null;
+    }
+    function Harness({ block: current }: { block: Block | null }) {
+      const tree = (
+        <>
+          <InField {...fieldStateOf(current)}>
+            <DatePicker {...BASE} value="2026-03-10" {...ownStateOf(current)} onValueChange={onValueChange} onInvalidInput={onInvalidInput} />
+          </InField>
+          <Probe block={current} />
+        </>
+      );
+      return strict ? <StrictMode>{tree}</StrictMode> : tree;
+    }
+    const { rerender } = render(<Harness block={null} />);
+    await reach(user);
+    // The text the user left, not the value.
+    expect(input()).not.toHaveValue('03/10/2026');
+    const reported = onInvalidInput.mock.calls.length;
+    const changed = onValueChange.mock.calls.length;
+    rerender(<Harness block={block} />);
+    // The first commit of the blocked field already shows the value: no frame with the text.
+    expect(atLayout.filter((entry) => entry.startsWith(`${block}:`))[0]).toBe(`${block}:03/10/2026`);
+    expect(input()).toHaveValue('03/10/2026');
+    fireEvent.blur(input());
+    rerender(<Harness block={null} />);
+    expect(input()).toHaveValue('03/10/2026');
+    await user.click(input());
+    await user.tab();
+    expect(input()).toHaveValue('03/10/2026');
+    expect(onInvalidInput).toHaveBeenCalledTimes(reported);
+    expect(onValueChange).toHaveBeenCalledTimes(changed);
+  });
+});
+
+describe('DatePicker: limits that change under a kept text (#1085, decision 3)', () => {
+  it.each([
+    ['focus loss', async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(input());
+      await user.tab();
+    }],
+    ['Enter', async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(input());
+      await user.keyboard('{Enter}');
+    }],
+  ])('max moves past a kept text: no commit until the next focus loss or Enter (%s)', async (_way, gesture) => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const props = { ...BASE, 'aria-label': 'Due date', onValueChange, onInvalidInput };
+    const { rerender } = render(<DatePicker {...props} max="2026-03-31" />);
+    await typeAndLeave(user, '04/15/2026');
+    expect(onInvalidInput).toHaveBeenCalledExactlyOnceWith('04/15/2026', 'out-of-range');
+    // Still refused: nothing is reported again.
+    rerender(<DatePicker {...props} max="2026-04-10" />);
+    await gesture(user);
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+    rerender(<DatePicker {...props} max="2026-04-30" />);
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(input()).toHaveValue('04/15/2026');
+    await gesture(user);
+    expect(onValueChange.mock.calls).toEqual([['2026-04-15']]);
+    await gesture(user);
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+    expect(input()).toHaveValue('04/15/2026');
+  });
+
+  it('limits that change on every render: nothing is called', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const props = { ...BASE, 'aria-label': 'Due date', onValueChange, onInvalidInput };
+    const { rerender } = render(<DatePicker {...props} max="2026-03-31" />);
+    await typeAndLeave(user, '04/15/2026');
+    onInvalidInput.mockClear();
+    for (let i = 0; i < 10; i += 1) {
+      rerender(<DatePicker {...props} min={i % 2 ? '2026-01-01' : undefined} max={i % 2 ? '2026-12-31' : '2026-03-31'} isDateDisabled={(d) => d === '2026-01-02'} />);
+    }
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(onInvalidInput).not.toHaveBeenCalled();
+    expect(input()).toHaveValue('04/15/2026');
   });
 });

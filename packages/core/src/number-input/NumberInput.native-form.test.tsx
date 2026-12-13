@@ -169,6 +169,31 @@ describe('NumberInput: what frees a blocked form (#1084)', () => {
   });
 });
 
+describe('NumberInput: a kept text and the native form (#1085)', () => {
+  it('a parent that keeps its value: the kept text blocks the submit', async () => {
+    const onValueChange = vi.fn();
+    render(inForm(input({ value: 40, onValueChange: () => onValueChange() })));
+    await commit('150');
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    // The parent did not apply `undefined`: the text stays, and the old number is never sent in silence.
+    expect(spin()).toHaveValue('150');
+    expect(qty()).toBe('40');
+    expectBlocked();
+  });
+
+  it('a kept text dropped by a blocked field does not block the form afterwards', async () => {
+    const field = (props: FieldStateProps) => inForm(<Field label="Quantity" {...props}>{input({ value: 40, onValueChange: () => {} })}</Field>);
+    const { rerender } = render(field({}));
+    await commit('150');
+    expectBlocked();
+    rerender(field({ state: 'locked', stateReason: 'Set by contract.' }));
+    rerender(field({}));
+    expect(spin()).toHaveValue('40');
+    expectFree();
+    expect(qty()).toBe('40');
+  });
+});
+
 describe('NumberInput: the message (#1084)', () => {
   it.each<[Partial<NumberInputProps>, string, string]>([
     [{ min: 0, max: undefined }, '-1', 'Enter a number that is 0 or more.'],
