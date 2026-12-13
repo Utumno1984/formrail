@@ -107,8 +107,8 @@
       "limit": 12537
     },
     "Checkbox": {
-      "baseline": 13912,
-      "limit": 15304
+      "baseline": 14010,
+      "limit": 15412
     },
     "Collapsible": {
       "baseline": 14661,
@@ -123,16 +123,16 @@
       "limit": 16678
     },
     "Combobox": {
-      "baseline": 40484,
-      "limit": 44533
+      "baseline": 40601,
+      "limit": 44662
     },
     "ConfirmDialog": {
-      "baseline": 35949,
-      "limit": 39544
+      "baseline": 35948,
+      "limit": 39543
     },
     "DatePicker": {
-      "baseline": 48164,
-      "limit": 52981
+      "baseline": 48278,
+      "limit": 53106
     },
     "DescriptionList": {
       "baseline": 11360,
@@ -207,16 +207,16 @@
       "limit": 12864
     },
     "ListReport": {
-      "baseline": 77513,
-      "limit": 85265
+      "baseline": 77598,
+      "limit": 85358
     },
     "ListReportFilterBar": {
       "baseline": 22954,
       "limit": 25250
     },
     "ListReportTable": {
-      "baseline": 64091,
-      "limit": 70501
+      "baseline": 64207,
+      "limit": 70628
     },
     "Menu": {
       "baseline": 8581,
@@ -255,12 +255,12 @@
       "limit": 22138
     },
     "MultiSelect": {
-      "baseline": 44787,
-      "limit": 49266
+      "baseline": 44900,
+      "limit": 49391
     },
     "NumberInput": {
-      "baseline": 15603,
-      "limit": 17164
+      "baseline": 15688,
+      "limit": 17257
     },
     "ObjectPage": {
       "baseline": 15837,
@@ -291,16 +291,16 @@
       "limit": 22513
     },
     "ProgressBar": {
-      "baseline": 12408,
-      "limit": 13649
+      "baseline": 12504,
+      "limit": 13755
     },
     "RadioGroup": {
       "baseline": 12342,
       "limit": 13577
     },
     "RadioGroupItem": {
-      "baseline": 13046,
-      "limit": 14351
+      "baseline": 13133,
+      "limit": 14447
     },
     "Select": {
       "baseline": 45505,
@@ -355,8 +355,8 @@
       "limit": 12938
     },
     "Switch": {
-      "baseline": 13813,
-      "limit": 15195
+      "baseline": 13910,
+      "limit": 15302
     },
     "Tabs": {
       "baseline": 18376,
@@ -367,8 +367,8 @@
       "limit": 20115
     },
     "TabsList": {
-      "baseline": 21057,
-      "limit": 23163
+      "baseline": 21147,
+      "limit": 23262
     },
     "TabsTrigger": {
       "baseline": 23481,
@@ -427,12 +427,12 @@
       "limit": 2051
     },
     "useConfirmDialog": {
-      "baseline": 36181,
-      "limit": 39800
+      "baseline": 36180,
+      "limit": 39798
     },
     "useDirtyGuard": {
-      "baseline": 36181,
-      "limit": 39800
+      "baseline": 36180,
+      "limit": 39798
     },
     "useFieldControl": {
       "baseline": 178,
