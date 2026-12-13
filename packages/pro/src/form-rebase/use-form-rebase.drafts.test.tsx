@@ -19,6 +19,7 @@ interface Order {
   notes: string;
   lines: Line[];
   code?: string;
+  range?: { from: string; to: string };
 }
 
 const LINES: Line[] = [
@@ -159,6 +160,8 @@ describe('useFormRebase: reportDraft called directly', () => {
     commit('20');
     expect(form.values.qty).toBe('20');
     expect(conflicts()).toEqual([]);
+    // No conflict was opened at all: the update stays an applied change.
+    expect(applied()).toEqual(['qty']);
     // The watch is over: a later change by code is not compared.
     set(55);
     expect(conflicts()).toEqual([]);
@@ -196,6 +199,10 @@ describe('useFormRebase: reportDraft called directly', () => {
     report('qty', 'start');
     set(42);
     expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+    // The landing ended the watch: the draft still open commits with nothing to compare.
+    act(() => rebase.acceptTheirs('qty'));
+    commit(43);
+    expect(conflicts()).toEqual([]);
   });
 
   it('a stray cancel after a commit that has not landed: the commit is still compared', () => {
@@ -376,6 +383,31 @@ describe('useFormRebase: reportDraft called directly', () => {
       expect(conflicts()).toEqual([]);
       act(() => form.setValue('lines', withLine(0, { qty: 7 })));
       expect(conflicts()).toEqual([]);
+      // No draft is left on `b`: a commit reported from its path does nothing.
+      act(() => {
+        rebase.reportDraft('lines.0.qty', 'commit');
+        form.setValue('lines', withLine(0, { qty: 8 }));
+      });
+      expect(conflicts()).toEqual([]);
+    });
+
+    it('a draft ended on another item keeps an earlier commit of its own item', () => {
+      mount();
+      report('lines.1.qty', 'start');
+      update({ ...SAVED, lines: withLine(1, { qty: 5 }, LINES) });
+      // A commit whose value has not landed, then the user types again.
+      report('lines.1.qty', 'commit');
+      report('lines.1.qty', 'start');
+      // An update moves the row; the control keyed by index now shows `a` and commits there.
+      update({ ...SAVED, lines: [{ ...LINES[1]!, qty: 5 }, LINES[0]!] });
+      act(() => {
+        rebase.reportDraft('lines.1.qty', 'commit');
+        form.setValue('lines', withLine(1, { qty: 3 }));
+      });
+      expect(conflicts()).toEqual([]);
+      // The earlier commit on `b` lands: compared with the server value.
+      act(() => form.setValue('lines', withLine(0, { qty: 9 })));
+      expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.0.qty', base: 2, mine: 9, theirs: 5 }]);
     });
 
     it('an item with no id: the array is one value, as in the merge', () => {
@@ -594,6 +626,69 @@ describe('useFormRebase: reportDraft called directly', () => {
 });
 
 describe('useFormRebase: reportDraft, edges', () => {
+  it('a landed commit leaves nothing watching: a later update and a change by code', () => {
+    mount();
+    report('qty', 'start');
+    commit(42);
+    set(10);
+    update({ ...SAVED, qty: 20 });
+    set(55);
+    expect(conflicts()).toEqual([]);
+  });
+
+  it('a watched field whose value is an object: its applied entries go with the conflict', () => {
+    const saved = { ...SAVED, range: { from: 'a', to: 'b' } };
+    mount(saved);
+    report('range', 'start');
+    update({ ...saved, range: { from: 'c', to: 'b' } });
+    expect(applied()).toEqual(['range.from']);
+    act(() => {
+      rebase.reportDraft('range', 'commit');
+      form.setValue('range', { from: 'x', to: 'y' });
+    });
+    expect(conflicts()).toEqual(['range']);
+    expect(applied()).toEqual([]);
+  });
+
+  it('a watch conflict on a row the user then removes: the labels of the item, as for a merge conflict', () => {
+    const options: UseFormRebaseOptions<Order> = { ...BY_ID, itemLabel: (_path, item) => (item as Line).name };
+    const removed = (watch: boolean) => {
+      mount(SAVED, options);
+      if (watch) {
+        report('lines.1.qty', 'start');
+        update({ ...SAVED, lines: withLine(1, { qty: 5 }, LINES) });
+        act(() => {
+          rebase.reportDraft('lines.1.qty', 'commit');
+          form.setValue('lines', withLine(1, { qty: 9 }));
+        });
+      } else {
+        act(() => form.setValue('lines', withLine(1, { qty: 9 })));
+        update({ ...SAVED, lines: withLine(1, { qty: 5 }, LINES) });
+      }
+      act(() => form.setValue('lines', [form.values.lines[0]!]));
+      return rebase.conflicts;
+    };
+    const fromMerge = removed(false);
+    const fromWatch = removed(true);
+    expect(fromWatch).toEqual(fromMerge);
+    expect(fromWatch[0]).toMatchObject({ currentPath: 'lines.1.qty', label: 'Lines > Desk > Qty' });
+  });
+
+  it('a watch conflict before a conflict on a key the user removed from the same row', () => {
+    mount();
+    report('lines.1.qty', 'start');
+    const nameless: Partial<Line> = { ...LINES[1]! };
+    delete nameless.name;
+    act(() => form.setValue('lines', [LINES[0]!, nameless as Line]));
+    update({ ...SAVED, lines: withLine(1, { name: 'Standing desk', qty: 5 }, LINES) });
+    expect(conflicts()).toEqual(['lines.1.name']);
+    act(() => {
+      rebase.reportDraft('lines.1.qty', 'commit');
+      form.setValue('lines', withLine(1, { qty: 9 }));
+    });
+    expect(conflicts()).toEqual(['lines.1.qty', 'lines.1.name']);
+  });
+
   it('an unknown event does not end an open draft', () => {
     mount();
     report('qty', 'start');
@@ -713,6 +808,7 @@ describe('resolveDraftPath', () => {
     ['twice.1', [{ key: 'twice' }]],
     ['tags.0', [{ key: 'tags' }]],
     ['lines.2.qty', null],
+    ['lines.2', null],
     ['lines.01', null],
     ['lines.-1', null],
     ['qty.x', null],

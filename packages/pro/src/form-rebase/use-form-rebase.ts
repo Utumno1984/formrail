@@ -402,9 +402,9 @@ export function useFormRebase<Values extends object>(
       // Until the value at the field differs from this one, the committed value has not reached the form.
       entry.expected = valueAt(formRef.current.values, entry.segments);
       entry.pending = true;
-    } else if (!entry.pending || entry !== found) {
+    } else if (!entry.pending) {
       // Ended with no committed value left to compare (with it its watch): a `'start'` before the next render must
-      // not find it again.
+      // not find it again. An earlier commit still on its way keeps the entry, and is compared when it lands.
       draftsRef.current = drafts.filter((other) => other !== entry);
     }
   }, []);

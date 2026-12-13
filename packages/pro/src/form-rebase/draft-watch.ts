@@ -210,9 +210,11 @@ function placeOf(values: unknown, segments: readonly Segment[]): number[] {
   return place;
 }
 
+// No tie-break on length: a conflict on a field and one on its ancestor are never both open (a merge conflict that
+// overlaps a watched field ends its watch, see `watchDrafts`).
 const before = (a: readonly number[], b: readonly number[]): boolean => {
   for (let i = 0; i < Math.min(a.length, b.length); i += 1) if (a[i] !== b[i]) return a[i]! < b[i]!;
-  return a.length < b.length;
+  return false;
 };
 
 /** `records` with `record` inserted in the order of the form (`values`), as the merge orders its conflicts. */
