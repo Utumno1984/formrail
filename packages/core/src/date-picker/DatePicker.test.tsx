@@ -1247,4 +1247,44 @@ describe('DatePicker: what a commit compares with, and what else drops a kept te
     expect(onValueChange.mock.calls).toEqual([[null], ['2026-03-12']]);
     expect(input()).toHaveValue('03/10/2026');
   });
+
+  it('the selected date picked over a kept text, with a parent that keeps its value: the text goes, the date is sent as typing it would', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(<DatePicker {...BASE} aria-label="Due date" value="2026-03-10" onValueChange={onValueChange} />);
+    await typeAndLeave(user, '99/99/2026');
+    await user.click(button());
+    await user.click(day('Tuesday, March 10, 2026'));
+    expect(popover()).toBeNull();
+    expect(input()).toHaveValue('03/10/2026');
+    // The field last sent `null`: the date is a change against it, as the same text typed and committed is.
+    expect(onValueChange.mock.calls).toEqual([[null], ['2026-03-10']]);
+  });
+
+  it('the selected date picked while the parent has not applied another one: the date is sent, as typing it would', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(<DatePicker {...BASE} aria-label="Due date" value="2026-03-10" onValueChange={onValueChange} />);
+    await user.click(button());
+    await user.click(day('Thursday, March 12, 2026'));
+    await user.click(button());
+    await user.click(day('Tuesday, March 10, 2026'));
+    expect(onValueChange.mock.calls).toEqual([['2026-03-12'], ['2026-03-10']]);
+    expect(input()).toHaveValue('03/10/2026');
+  });
+
+  it('the selected date picked while typing: the text goes, nothing is called, and a focus loss commits nothing', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    render(<DatePicker {...BASE} aria-label="Due date" value="2026-03-10" onValueChange={onValueChange} />);
+    fireEvent.change(input(), { target: { value: '03/1' } });
+    await user.click(button());
+    await user.click(day('Tuesday, March 10, 2026'));
+    expect(popover()).toBeNull();
+    expect(input()).toHaveValue('03/10/2026');
+    await user.click(input());
+    await user.tab();
+    expect(input()).toHaveValue('03/10/2026');
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
 });

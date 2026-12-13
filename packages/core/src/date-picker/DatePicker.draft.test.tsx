@@ -142,6 +142,34 @@ const CASES: Case[] = [
     ['due:start', 'due:commit', 'change:2026-03-20'],
   ],
   [
+    'picking the selected date during a draft drops the draft: a cancel, no call, and a focus loss commits nothing',
+    async () => {
+      const { log } = setup({ external: SAVED });
+      fireEvent.change(input(), { target: { value: '03/1' } });
+      fireEvent.click(screen.getByRole('button', { name: /^Choose date/ }));
+      fireEvent.click(screen.getByRole('gridcell', { name: 'Tuesday, March 10, 2026' }));
+      log.push(`text:${(input() as HTMLInputElement).value}`, `open:${String(screen.queryByRole('dialog') !== null)}`);
+      act(() => input().focus());
+      act(() => input().blur());
+      return log;
+    },
+    ['due:start', 'due:cancel', 'text:03/10/2026', 'open:false'],
+  ],
+  [
+    'Enter on the selected date during a draft drops the draft: a cancel, no call',
+    async () => {
+      const { log, user } = setup({ external: SAVED });
+      fireEvent.change(input(), { target: { value: '03/1' } });
+      await user.click(screen.getByRole('button', { name: /^Choose date/ }));
+      await user.keyboard('{Enter}');
+      log.push(`text:${(input() as HTMLInputElement).value}`, `open:${String(screen.queryByRole('dialog') !== null)}`);
+      await user.click(input());
+      await user.tab();
+      return log;
+    },
+    ['due:start', 'due:cancel', 'text:03/10/2026', 'open:false'],
+  ],
+  [
     'a text giving the value the field holds is a cancel',
     async () => {
       const { log, user } = setup({ external: SAVED });
