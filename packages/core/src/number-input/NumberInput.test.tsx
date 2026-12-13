@@ -1609,4 +1609,100 @@ describe('NumberInput: what a commit compares with (#1085)', () => {
     expect(onValueChange.mock.calls).toEqual([[7], [7]]);
     vi.useRealTimers();
   });
+
+  it('a form reset forgets the last value emitted: typing the value shown then calls nothing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const onValueChange = vi.fn();
+    // A parent that applies nothing: after the reset the field shows 5 again, and 5 is what the parent holds.
+    const { container } = render(
+      <form>
+        <NumberInput aria-label="Quantity" value={5} onValueChange={onValueChange} />
+      </form>,
+    );
+    await user.clear(spin());
+    await user.type(spin(), '7{Enter}');
+    act(() => {
+      container.querySelector('form')!.reset();
+      vi.runAllTimers();
+    });
+    await user.clear(spin());
+    await user.type(spin(), '5{Enter}');
+    expect(onValueChange.mock.calls).toEqual([[7]]);
+    vi.useRealTimers();
+  });
+
+  it('a value from outside after a commit: typing that value then calls nothing', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const props = { 'aria-label': 'Quantity', onValueChange };
+    const { rerender } = render(<NumberInput {...props} value={10} />);
+    await user.clear(spin());
+    await user.type(spin(), '42');
+    await user.tab();
+    expect(onValueChange.mock.calls).toEqual([[42]]);
+    rerender(<NumberInput {...props} value={8} />);
+    await user.click(spin());
+    await user.clear(spin());
+    await user.type(spin(), '8');
+    await user.tab();
+    expect(onValueChange.mock.calls).toEqual([[42]]);
+  });
+
+  /** A parent that ignores `onValueChange` while `gate.locked` (a cross-field rule, an edit lock, a save in flight). */
+  function makeRefusingParent(initial: number) {
+    const gate = { locked: true };
+    function Parent({ onValueChange }: { onValueChange: (value: number | undefined) => void }) {
+      const [value, setValue] = useState<number | undefined>(initial);
+      return (
+        <NumberInput
+          aria-label="Quantity"
+          value={value}
+          onValueChange={(next) => {
+            onValueChange(next);
+            if (!gate.locked) setValue(next);
+          }}
+        />
+      );
+    }
+    return { Parent, gate };
+  }
+
+  it('a value the parent refused, typed again once the parent accepts it: reported again and shown', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const { Parent, gate } = makeRefusingParent(10);
+    render(<Parent onValueChange={onValueChange} />);
+    await user.clear(spin());
+    await user.type(spin(), '42');
+    await user.tab();
+    expect(onValueChange.mock.calls).toEqual([[42]]);
+    expect(spin()).toHaveValue('10');
+    gate.locked = false;
+    await user.click(spin());
+    await user.clear(spin());
+    await user.type(spin(), '42');
+    await user.tab();
+    expect(onValueChange.mock.calls).toEqual([[42], [42]]);
+    expect(spin()).toHaveValue('42');
+  });
+
+  it('a value the parent refused, then the value shown typed: calls nothing again once it was reported', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const { Parent } = makeRefusingParent(10);
+    render(<Parent onValueChange={onValueChange} />);
+    await user.clear(spin());
+    await user.type(spin(), '42');
+    await user.tab();
+    // The parent may still be applying 42: the value shown is reported, once.
+    for (let i = 0; i < 2; i += 1) {
+      await user.click(spin());
+      await user.clear(spin());
+      await user.type(spin(), '10');
+      await user.tab();
+    }
+    expect(onValueChange.mock.calls).toEqual([[42], [10]]);
+    expect(spin()).toHaveValue('10');
+  });
 });

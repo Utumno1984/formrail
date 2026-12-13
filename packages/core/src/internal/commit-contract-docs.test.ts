@@ -34,6 +34,8 @@ const SHARED = [
   'A value from outside replaces it and calls nothing.',
   'A parent that keeps its value and refuses the empty one leaves the text on screen, as `onInvalidInput` reported it.',
   'A valid text is never kept: until the parent applies its value, the field shows the value it has (for one render under `startTransition`), and a parent that refuses it brings its own value back.',
+  // A commit compares with the value shown, not with the last value emitted alone: a value the parent refused is reported again.
+  'A commit is compared with the value shown: the same text committed again calls `onValueChange` again (a parent that refused it may accept it now), and a commit of the value shown calls it only when the field emitted another value since then.',
   "When the field becomes blocked (a Field `forced`, `locked` or `disabled`, or the control's own `readOnly` or `disabled`), the text that was not accepted and any text being typed are dropped in the same render, and the field shows its value.",
   'Nothing is called, and the dropped text does not come back when the field is editable again.',
   'When `min` or `max` change, nothing is committed and the text stays as it is.',

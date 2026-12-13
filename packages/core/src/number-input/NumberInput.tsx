@@ -255,7 +255,9 @@ const warn = (message: string) => {
  * - A parent that keeps its value and refuses the empty one leaves the text on screen, as `onInvalidInput`
  *   reported it.
  * - A valid text is never kept: until the parent applies its value, the field shows the value it has (for one
- *   render under `startTransition`), and a parent that refuses it brings its own value back.
+ *   render under `startTransition`), and a parent that refuses it brings its own value back. A commit is compared
+ *   with the value shown: the same text committed again calls `onValueChange` again (a parent that refused it may
+ *   accept it now), and a commit of the value shown calls it only when the field emitted another value since then.
  * - When the field becomes blocked (a Field `forced`, `locked` or `disabled`, or the control's own `readOnly` or
  *   `disabled`), the text that was not accepted and any text being typed are dropped in the same render, and the
  *   field shows its value. Nothing is called, and the dropped text does not come back when the field is editable
@@ -299,7 +301,7 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
   const [draft, setDraft] = useState<string | null>(null);
   // A committed text that was not accepted (it emitted `undefined`), shown as typed.
   const [kept, setKept] = useState<string | null>(null);
-  // The value of the last render, and the last value emitted since that value came: what a commit compares with. A
+  // The value of the last render, and the last value emitted since that value came: a commit compares with both. A
   // parent may apply a value later (`startTransition`) or never: the render after a commit may still carry the old one.
   const [seen, setSeen] = useState(value);
   const [sent, setSent] = useState<{ value: number | undefined } | null>(null);
@@ -315,8 +317,6 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
     setDraft(null);
     setKept(null);
   }
-  /** The value the field holds for a commit: the last one it emitted, until a value comes. */
-  const current = sent === null ? value : sent.value;
   // The draft as the Field hears it (#1092): opened by the user's text, ended here by `emit`, `commit`, a block, a reset.
   const draftReport = useDraftReport(blocked);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
@@ -410,9 +410,10 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
   }, [rest.form, draftReport]);
 
   const emit = (next: number | undefined) => {
-    // Against the last value emitted, not the rendered one: a second commit before the parent applied the first one is
-    // a change too. Equal: a draft ends with no callback.
-    if (Object.is(next, current)) return draftReport.end('cancel');
+    // Equal to the rendered value: nothing to report, unless the field emitted another value since that value came (a
+    // second commit before the parent applied the first one is a change too). Any other value is reported, also one
+    // emitted before: a parent that refused it may accept it now, and one still applying it gets the same value again.
+    if (Object.is(next, value) && (sent === null || Object.is(sent.value, value))) return draftReport.end('cancel');
     setSent({ value: next });
     if (!controlled) setInner(next);
     // Just before the callback, also for the empty value of a text that was not accepted.

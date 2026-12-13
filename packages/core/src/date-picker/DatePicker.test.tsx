@@ -1300,4 +1300,93 @@ describe('DatePicker: what a commit compares with, and what else drops a kept te
     expect(input()).toHaveValue('03/10/2026');
     expect(onValueChange).not.toHaveBeenCalled();
   });
+  it('a value from outside after a commit: typing that value then calls nothing', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const props = { ...BASE, 'aria-label': 'Due date', onValueChange };
+    const { rerender } = render(<DatePicker {...props} value="2026-03-10" />);
+    await typeAndLeave(user, '03/15/2026');
+    expect(onValueChange.mock.calls).toEqual([['2026-03-15']]);
+    rerender(<DatePicker {...props} value="2026-05-01" />);
+    await typeAndLeave(user, '05/01/2026');
+    expect(onValueChange.mock.calls).toEqual([['2026-03-15']]);
+  });
+
+  it('a locale change keeps what the field last emitted: the value shown, typed in the new format, is reported', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    // A parent that keeps 2026-01-10: it refused `null`, or has not applied it yet.
+    const props = { ...BASE, 'aria-label': 'Due date', value: '2026-01-10' as IsoDate, onValueChange };
+    const { rerender } = render(<DatePicker {...props} />);
+    await typeAndLeave(user, '99/99/2026');
+    expect(onValueChange.mock.calls).toEqual([[null]]);
+    rerender(<DatePicker {...props} locale="en-GB" />);
+    expect(input()).toHaveValue('10/01/2026');
+    // The field last emitted `null`, which the parent may still apply: the date shown is a change against it.
+    await typeAndLeave(user, '10/01/2026');
+    expect(onValueChange.mock.calls).toEqual([[null], ['2026-01-10']]);
+  });
+
+  /** A parent that ignores `onValueChange` while `gate.locked` (a cross-field rule, an edit lock, a save in flight). */
+  function makeRefusingParent(initial: IsoDate) {
+    const gate = { locked: true };
+    function Parent({ onValueChange }: { onValueChange: (value: IsoDate | null) => void }) {
+      const [value, setValue] = useState<IsoDate | null>(initial);
+      return (
+        <DatePicker
+          {...BASE}
+          aria-label="Due date"
+          value={value}
+          onValueChange={(next) => {
+            onValueChange(next);
+            if (!gate.locked) setValue(next);
+          }}
+        />
+      );
+    }
+    return { Parent, gate };
+  }
+
+  it('a date the parent refused, typed again once the parent accepts it: reported again and shown', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const { Parent, gate } = makeRefusingParent('2026-01-10');
+    render(<Parent onValueChange={onValueChange} />);
+    await typeAndLeave(user, '03/15/2026');
+    expect(onValueChange.mock.calls).toEqual([['2026-03-15']]);
+    expect(input()).toHaveValue('01/10/2026');
+    gate.locked = false;
+    await typeAndLeave(user, '03/15/2026');
+    expect(onValueChange.mock.calls).toEqual([['2026-03-15'], ['2026-03-15']]);
+    expect(input()).toHaveValue('03/15/2026');
+  });
+
+  it('a date the parent refused, picked again from the calendar once the parent accepts it: reported again and shown', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const { Parent, gate } = makeRefusingParent('2026-03-10');
+    render(<Parent onValueChange={onValueChange} />);
+    await user.click(button());
+    await user.click(day('Sunday, March 15, 2026'));
+    expect(onValueChange.mock.calls).toEqual([['2026-03-15']]);
+    expect(input()).toHaveValue('03/10/2026');
+    gate.locked = false;
+    await user.click(button());
+    await user.click(day('Sunday, March 15, 2026'));
+    expect(onValueChange.mock.calls).toEqual([['2026-03-15'], ['2026-03-15']]);
+    expect(input()).toHaveValue('03/15/2026');
+  });
+
+  it('a date the parent refused, then the date shown typed: calls nothing again once it was reported', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const { Parent } = makeRefusingParent('2026-01-10');
+    render(<Parent onValueChange={onValueChange} />);
+    await typeAndLeave(user, '03/15/2026');
+    // The parent may still be applying 2026-03-15: the date shown is reported, once.
+    await typeAndLeave(user, '01/10/2026');
+    await typeAndLeave(user, '01/10/2026');
+    expect(onValueChange.mock.calls).toEqual([['2026-03-15'], ['2026-01-10']]);
+    expect(input()).toHaveValue('01/10/2026');
+  });
 });

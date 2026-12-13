@@ -261,7 +261,9 @@ function longDateFormatter(locale: string | undefined): (date: IsoDate) => strin
  * - A parent that keeps its value and refuses the empty one leaves the text on screen, as `onInvalidInput`
  *   reported it.
  * - A valid text is never kept: until the parent applies its value, the field shows the value it has (for one
- *   render under `startTransition`), and a parent that refuses it brings its own value back.
+ *   render under `startTransition`), and a parent that refuses it brings its own value back. A commit is compared
+ *   with the value shown: the same text committed again calls `onValueChange` again (a parent that refused it may
+ *   accept it now), and a commit of the value shown calls it only when the field emitted another value since then.
  * - When the field becomes blocked (a Field `forced`, `locked` or `disabled`, or the control's own `readOnly` or
  *   `disabled`), the text that was not accepted and any text being typed are dropped in the same render, and the
  *   field shows its value. Nothing is called, and the dropped text does not come back when the field is editable
@@ -351,8 +353,8 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
   const [draft, setDraft] = useState<string | null>(null);
   // A committed text that was not accepted (it emitted `null`), shown as typed.
   const [kept, setKept] = useState<string | null>(null);
-  // The value and format of the last render, and the last value emitted since that value came: what a commit compares
-  // with. A parent may apply a value later (`startTransition`) or never: the render after a commit may still carry the
+  // The value and format of the last render, and the last value emitted since that value came: a commit compares with
+  // both. A parent may apply a value later (`startTransition`) or never: the render after a commit may still carry the
   // old one.
   const [seen, setSeen] = useState({ value: selected, pattern: format.pattern });
   const [sent, setSent] = useState<{ value: IsoDate | null } | null>(null);
@@ -370,16 +372,15 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
     setDraft(null);
     setKept(null);
   }
-  /** The value the field holds for a commit: the last one it emitted, until a value comes. */
-  const current = sent === null ? selected : sent.value;
   const textValue = draft ?? kept ?? toText(selected);
   // The draft as the Field hears it (#1092): opened by the user's text, ended here by `emit`, `commit`, a block, a reset.
   const draftReport = useDraftReport(locked);
 
   const emit = (next: IsoDate | null) => {
-    // Against the last value emitted, not the rendered one: a second commit before the parent applied the first one is
-    // a change too. Equal: a draft ends with no callback.
-    if (next === current) return draftReport.end('cancel');
+    // Equal to the rendered value: nothing to report, unless the field emitted another value since that value came (a
+    // second commit before the parent applied the first one is a change too). Any other value is reported, also one
+    // emitted before: a parent that refused it may accept it now, and one still applying it gets the same value again.
+    if (next === selected && (sent === null || sent.value === selected)) return draftReport.end('cancel');
     setSent({ value: next });
     if (!controlled) setInner(next);
     // Just before the callback, also for the empty value of a text that was not accepted.
@@ -496,8 +497,8 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
     setOpen(false);
   };
   // `Calendar` reports only a change: picking the date already selected is a pick too. It drops a text being typed (or
-  // kept) and closes the popover; the value compares with the last one emitted, so the draft ends with `'cancel'` and
-  // nothing is called, unless the field emitted another date the parent has not applied yet.
+  // kept) and closes the popover; as for a typed text, the draft ends with `'cancel'` and nothing is called, unless the
+  // field emitted another date since the value came (the parent may not have applied it yet).
   const reselect = (target: EventTarget | null) => {
     const cell = (target as HTMLElement | null)?.closest?.('[role="gridcell"]');
     if (cell?.getAttribute('aria-selected') === 'true' && cell.getAttribute('aria-disabled') !== 'true') pick(cell.getAttribute('data-iso') as IsoDate);
