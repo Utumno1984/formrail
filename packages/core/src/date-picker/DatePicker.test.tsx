@@ -58,7 +58,9 @@ describe('DatePicker: inside a Field', () => {
     );
     const box = input();
     expect(box).toHaveAttribute('type', 'text');
-    expect(box).toHaveAttribute('name', 'dueDate');
+    // #1094: the Field's name goes to the hidden input, which sends the ISO value; the visible input has none.
+    expect(box).not.toHaveAttribute('name');
+    expect(document.querySelector('input[type="hidden"]')).toHaveAttribute('name', 'dueDate');
     expect(box).toHaveAttribute('data-rop-name', 'dueDate');
     expect(box).toHaveAttribute('aria-invalid', 'true');
     expect(box).toHaveAttribute('aria-required', 'true');
