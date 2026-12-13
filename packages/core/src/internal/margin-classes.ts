@@ -1,3 +1,7 @@
+// A whole number as Tailwind writes it (no leading zero), and an arbitrary value: `[...]` or `(...)`.
+const INT = '(?:0|[1-9]\\d*)';
+const ARBITRARY = '(?:\\[.+\\]|\\(.+\\))';
+
 // The utility families a control can send to its root instead of its inner element. Each matches the utility without
 // its variants; a leading `!` (Tailwind 3 important) is allowed, a trailing one needs nothing.
 const FAMILIES = {
@@ -5,18 +9,29 @@ const FAMILIES = {
   margin: /^!?(?:-?m(?:[xytrblse]|b[se])?-|\[margin(?:-(?!trim)[a-z-]+)?:)/,
   // The width of the control: `w-*`, `min-w-*`, `max-w-*`.
   width: /^!?(?:min-|max-)?w-/,
-  // Its place in the parent: flex item (not `flex-row`, `flex-col`, `flex-wrap`, `flex-nowrap`: those lay out the
-  // element's own children), grid item (span, start and end line), self alignment and order. An arbitrary property
-  // (`[width:4px]`, `[order:2]`) is not read: it stays on the inner element.
-  placement:
-    /^!?(?:flex-(?!(?:row|col|wrap|nowrap)(?:-|!?$))|basis-|(?:grow|shrink)(?:-|!?$)|(?:place-|justify-)?self-|(?:col|row)-span-|-?(?:col|row)-(?:start|end)-|-?order-)/,
+  // Its place in the parent: flex item, grid item, self alignment and order. Where a short name could be a class of the
+  // app's own (`flex-center`, `flex-column`, `grow-animation`, `order-summary`, `col-main`), only the values Tailwind
+  // v4 accepts count: a whole number (`flex-1`, `grow-0`, `order-2`, `col-3`; with a `-` for `order`, `col` and `row`),
+  // a fraction for `flex` (`flex-1/2`), a keyword (`flex-auto`, `flex-initial`, `flex-none`, `order-first`,
+  // `order-last`, `order-none`, `col-auto`, `row-auto`), an arbitrary value (`flex-[2_2_0%]`, `col-(--x)`), `grow`,
+  // `shrink`, `flex-grow` and `flex-shrink` alone. So `flex-row`, `flex-col`, `flex-wrap`, which lay out the element's
+  // own children, stay on the element. A value from the app's theme (`order-<name>` from `--order-<name>`) is not
+  // read. `basis-*` (theme sizes such as `basis-xs`), `*-self-*`, the grid spans and lines keep any value. An
+  // arbitrary property (`[width:4px]`, `[order:2]`) is not read: it stays on the inner element.
+  placement: new RegExp(
+    `^!?(?:(?:flex-(?:${INT}(?:/${INT})?|auto|initial|none|${ARBITRARY}|(?:grow|shrink)(?:-(?:${INT}|${ARBITRARY}))?)` +
+      `|(?:grow|shrink)(?:-(?:${INT}|${ARBITRARY}))?|-?order-(?:${INT}|${ARBITRARY})|order-(?:first|last|none)` +
+      `|-?(?:col|row)-(?:${INT}|${ARBITRARY})|(?:col|row)-auto)!?$` +
+      '|basis-|(?:place-|justify-)?self-|(?:col|row)-span-|-?(?:col|row)-(?:start|end)-)',
+  ),
 } as const;
 
 /** A family of utilities that goes on a control's root: its margin, its width, its place in the parent. */
 export type HostClassFamily = keyof typeof FAMILIES;
 
 // Variants for a pseudo-element of the element: another box than the element itself.
-const PSEUDO_ELEMENT = /^(?:before|after|placeholder|file|marker|selection|first-letter|first-line|backdrop|\*\*?)$/;
+const PSEUDO_ELEMENT =
+  /^(?:before|after|placeholder|file|marker|selection|first-letter|first-line|backdrop|details-content|\*\*?)$/;
 
 /**
  * Whether an arbitrary variant (`[...]`, brackets included) selects another box than the element with the class. The

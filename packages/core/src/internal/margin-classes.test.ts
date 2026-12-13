@@ -27,6 +27,7 @@ const OTHERS = [
   '[:where(&)_p]:m-2', '[:is(&)>p]:m-2', '[:is(.a,&)~p]:m-2', // after an `&` inside parentheses
   // Every pseudo-element variant.
   'placeholder:m-2', 'file:m-2', 'marker:m-2', 'selection:m-2', 'first-letter:m-2', 'first-line:m-2', 'backdrop:m-2',
+  'details-content:m-2', 'open:details-content:mt-2',
 ];
 
 const WIDTHS = [
@@ -39,24 +40,34 @@ const NOT_WIDTHS = [
   'before:w-4', '[&>span]:w-4', 'scroll-w-4', '[width:4px]',
 ];
 
+// Checked against Tailwind v4 (`candidatesToCss` of its design system): every placement below is a utility it emits.
 const PLACEMENTS = [
-  'flex-1', 'flex-auto', 'flex-none', 'flex-initial', 'flex-[2_2_0%]', 'flex-(--x)', 'flex-1/2', 'flex-grow', // flex
-  'basis-64', 'basis-1/2', 'basis-full', 'basis-[10rem]', // flex-basis
-  'grow', 'grow-0', 'grow-[2]', 'shrink', 'shrink-0', 'grow!', '!shrink', // grow and shrink
+  'flex-1', 'flex-0', 'flex-12', 'flex-auto', 'flex-none', 'flex-initial', 'flex-[2_2_0%]', 'flex-(--x)', 'flex-1/2', // flex
+  'flex-grow', 'flex-grow-0', 'flex-grow-[2]', 'flex-shrink', 'flex-shrink-0', 'flex-shrink-(--x)', // flex-grow, flex-shrink
+  'basis-64', 'basis-1/2', 'basis-full', 'basis-[10rem]', 'basis-xs', // flex-basis
+  'grow', 'grow-0', 'grow-2', 'grow-[2]', 'grow-(--x)', 'shrink', 'shrink-0', 'shrink-[2]', 'grow!', '!shrink', // grow and shrink
   'self-end', 'self-auto', 'self-stretch', 'justify-self-end', 'justify-self-center', // self alignment
   'place-self-end', 'place-self-center', // self alignment on both axes
   'col-span-2', 'col-span-full', 'row-span-2', 'row-span-full', // grid spans
   'col-start-2', 'col-start-auto', 'col-end-3', 'col-end-[span_2]', 'row-start-1', 'row-end-auto', '-col-start-1', // grid lines
-  'order-2', 'order-first', 'order-last', 'order-none', '-order-1', '!-order-1', // order
-  'md:flex-1', 'hover:self-end', 'rtl:md:order-2', 'flex-1!', '[&:hover]:col-span-2', // variants, important
+  'col-2', 'col-10', 'col-auto', 'col-[span_2]', 'col-[2]', 'col-(--x)', '-col-2', '-col-[2]', // grid-column
+  'row-2', 'row-auto', 'row-[span_2/span_2]', 'row-(--x)', '-row-1', 'row-2!', // grid-row
+  'order-2', 'order-0', 'order-first', 'order-last', 'order-none', 'order-[2]', 'order-(--x)', '-order-1', '-order-[2]', // order
+  '!-order-1', // order
+  'md:flex-1', 'hover:self-end', 'rtl:md:order-2', 'flex-1!', '[&:hover]:col-span-2', 'md:col-3', 'flex-[2]!', // variants, important
 ];
 
 const NOT_PLACEMENTS = [
   'flex', 'flex-row', 'flex-col', 'flex-wrap', 'flex-nowrap', 'flex-row-reverse', 'flex-col-reverse', 'flex-wrap-reverse',
   'flex-row!', 'inline-flex', 'grid', 'growx', 'shrinkx', 'place-items-end', 'place-content-center', 'justify-items-end',
   'justify-between', 'items-center', 'self', 'order', 'grid-cols-2', 'grid-rows-2', 'grid-flow-col', 'gap-2', 'w-4',
-  '-col-span-2', 'col-auto', 'row-auto', 'col-[2]', 'columns-2', 'col-start', 'place-self', '[order:2]', '[width:4px]', '[flex:1]',
-  'after:flex-1', '[&>span]:order-2', '*:grow',
+  '-col-span-2', 'columns-2', 'col-start', 'col', 'row', 'place-self', '[order:2]', '[width:4px]', '[flex:1]',
+  'after:flex-1', '[&>span]:order-2', '*:grow', 'details-content:col-2',
+  // A class of the app's own with a name like a utility: only the values Tailwind accepts are placements.
+  'flex-center', 'flex-column', 'order-summary', 'grow-animation', 'shrink-wrap', 'col-main', 'row-header', 'flex-grow-x',
+  // Not a value Tailwind accepts: a leading zero, a fraction off `flex`, a negative keyword, a modifier, a negative flex.
+  'flex-01', 'order-02', 'col-2/3', 'flex-1/x', '-order-first', '-col-auto', '-flex-1', '-grow', 'flex-[2]/50', 'col-[2]x',
+  'flex--1', 'order-', 'col-', 'grow-', 'flex-[]', 'order-()',
 ];
 
 const split = (name: string, families: readonly HostClassFamily[]) => splitHostClasses(name, families);

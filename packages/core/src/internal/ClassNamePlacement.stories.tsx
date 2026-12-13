@@ -50,6 +50,8 @@ const CONSUMER_CSS = `
   .self-end { align-self: flex-end }
   .col-span-2 { grid-column: span 2 / span 2 }
   .order-2 { order: 2 }
+  .col-3 { grid-column: 3 }
+  .row-2 { grid-row: 2 }
   @media (width >= 48rem) { .md\\:w-64 { width: 16rem } }
 }
 .app-margin { margin: 8px }
@@ -399,7 +401,7 @@ export const Measured: Story = {
 // part B: width and placement classes, and the anchored panels near the viewport's edge.
 
 /** The width and placement classes of the matrix below: the first is the reference, with nothing. */
-const PLACEMENT_CLASSES = ['none', 'w-64', 'max-w-xs', 'flex-1', 'self-end', 'col-span-2', 'order-2', 'md:w-64'];
+const PLACEMENT_CLASSES = ['none', 'w-64', 'max-w-xs', 'flex-1', 'self-end', 'col-span-2', 'col-3', 'row-2', 'order-2', 'md:w-64'];
 /** A flex row and a grid of three 360px columns, both aligned at the start, so a stretch or a move shows. */
 const LAYOUTS: Record<string, CSSProperties> = {
   flex: { display: 'flex', alignItems: 'start', gap: 8, width: 720 },
@@ -408,7 +410,8 @@ const LAYOUTS: Record<string, CSSProperties> = {
 
 /**
  * Each text control, in a flex row and in a grid, once per width or placement class (`data-case="<control>/<layout>/<class>"`),
- * between "First" (80px tall, so `self-end` shows) and "Last" (`order: 1`, so `order-2` moves the control after it). The
+ * between "First" (80px tall, so `self-end` shows) and "Last" (`order: 1`, so `order-2` moves the control after it); in
+ * the grid `col-3` puts the control in the third column and `row-2` in the second row, under "First". The
  * classes go on the control's root, so the whole control takes the width and the place, and the field fills it; on
  * NumberInput the width classes stay on the input, its steppers on the input's end edge.
  */

@@ -611,6 +611,15 @@ for (const dir of ['ltr', 'rtl'] as const) {
               case 'col-span-2':
                 expectNear(m.host.width, span ?? plain.host.width, `${what}: the control's width`);
                 break;
+              // The grid shorthands (`grid-column`, `grid-row`): in the third column, or in the second row under First.
+              case 'col-3':
+                expectNear(m.host.start, layout === 'grid' ? m.first.start + 2 * (360 + 8) : plain.host.start, `${what}: start`);
+                expectNear(m.host.top, m.first.top, `${what}: top, in the first row`);
+                break;
+              case 'row-2':
+                expectNear(m.host.start, layout === 'grid' ? m.first.start : plain.host.start, `${what}: start`);
+                expectNear(m.host.top, layout === 'grid' ? m.first.bottom + 8 : m.first.top, `${what}: top`);
+                break;
               case 'order-2':
                 expect(m.host.start, `${what}: after Last`).toBeGreaterThanOrEqual(m.last.end + 8 - 0.5);
                 break;
@@ -636,7 +645,7 @@ for (const dir of ['ltr', 'rtl'] as const) {
 
 const WIDTH_STORY = 'internal-classnameplacement--width-and-placement';
 /** The fixture's classes, in its order: one of each family, one with a variant. */
-const WIDTH_CLASSES = ['none', 'w-64', 'max-w-xs', 'flex-1', 'self-end', 'col-span-2', 'order-2', 'md:w-64'];
+const WIDTH_CLASSES = ['none', 'w-64', 'max-w-xs', 'flex-1', 'self-end', 'col-span-2', 'col-3', 'row-2', 'order-2', 'md:w-64'];
 const WIDTH_FAMILY = ['w-64', 'max-w-xs', 'md:w-64'];
 
 /** Of one case of the width story: the boxes of First, Last, the control's root, its field and its end button. */
