@@ -107,6 +107,7 @@ export interface NumberInputProps extends Omit<
    *   message there too.
    *
    * @example
+   * ```tsx
    * // The message is the consumer's: set it for a refused text, clear it for an accepted value or an emptied
    * // text, and where the field is blocked or its value is set from outside (no callback tells those).
    * const lock = () => {
@@ -127,6 +128,7 @@ export interface NumberInputProps extends Omit<
    *     }}
    *   />
    * </Field>
+   * ```
    */
   onInvalidInput?: ((text: string, reason: NumberInputInvalidReason) => void) | undefined;
   /** Lower limit. When `min > max`, `min` wins (development warning). */

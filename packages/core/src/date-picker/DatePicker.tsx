@@ -94,6 +94,7 @@ export interface DatePickerProps
    *   message there too.
    *
    * @example
+   * ```tsx
    * // The message is the consumer's: set it for a refused text, clear it for an accepted value or an emptied
    * // text, and where the field is blocked or its value is set from outside (no callback tells those).
    * const lock = () => {
@@ -114,6 +115,7 @@ export interface DatePickerProps
    *     }}
    *   />
    * </Field>
+   * ```
    */
   onInvalidInput?: ((text: string, reason: DatePickerInvalidReason) => void) | undefined;
   /** First selectable date (inclusive), also for typed text. */
