@@ -50,7 +50,8 @@ export function valueAt(root: unknown, segments: readonly Segment[]): unknown {
 /** The events of `reportDraft` (declared on `UseFormRebaseReturn`, not imported from core). */
 export type DraftEvent = Parameters<UseFormRebaseReturn<object>['reportDraft']>[1];
 
-export const isDraftEvent = (event: unknown): event is DraftEvent => event === 'start' || event === 'commit' || event === 'cancel';
+export const isDraftEvent = (event: unknown): event is DraftEvent =>
+  event === 'start' || event === 'resume' || event === 'commit' || event === 'cancel';
 
 /** What the server did to a field while its draft was open: the merge applied it, and the hook watches the field. */
 export interface DraftWatch {
@@ -60,6 +61,12 @@ export interface DraftWatch {
   theirs: unknown;
   /** Path of the field in the `applied` entries of the last update that changed it. */
   appliedPath: string;
+  /**
+   * Every update that changed the field came with no text in the field (no draft open or kept), only a committed value
+   * that had not reached the form: the field showed the server value. A new draft committed while that commit is still
+   * on its way ends the watch (`useFormRebase` › `reportDraft`).
+   */
+  afterCommit: boolean;
 }
 
 /** One field with a draft, found by its segments (the id of every id-keyed item on the way). */
@@ -67,8 +74,14 @@ export interface DraftEntry {
   segments: readonly Segment[];
   /** The path of the last report, as the control gave it (its Field's `name`). */
   reported: string;
-  /** Between `'start'` and the `'commit'` or `'cancel'` that ends it. */
+  /** Between `'start'` (or `'resume'`) and the `'commit'` or `'cancel'` that ends it. */
   open: boolean;
+  /**
+   * Ended by a `'cancel'`, with its watch kept: a control hidden by `<Activity>` keeps its text, and reports `'resume'`
+   * when shown again, which opens the same draft with that watch. A `'start'` opens a new draft instead, typed from the
+   * value the field shows, without it. Watched like an open draft meanwhile.
+   */
+  dormant: boolean;
   /** After a `'commit'`, until the value at `segments` changes: the committed value has not reached the form yet. */
   pending: boolean;
   /** The value at `segments` that the committed value has not replaced yet (meaningful while `pending`). */
@@ -225,8 +238,9 @@ export function insertInOrder(records: readonly ConflictRecord[], record: Confli
 }
 
 /**
- * After a merge: every field with a draft open, or with a committed value that has not reached the form, whose value
- * the server changed and the merge applied (no conflict of the merge on it, in it or above it) is watched. A field
+ * After a merge: every field with a draft open (or dormant: hidden by `<Activity>` with its text, see
+ * `DraftEntry.dormant`), or with a committed value that has not reached the form, whose value the server changed and
+ * the merge applied (no conflict of the merge on it, in it or above it) is watched. A field
  * already watched keeps its `base` and takes the latest server value. A merge conflict there ends the watch: the field
  * held an edit, and the merge decided. `expected` follows the value the merge leaves, so that it is not taken for the
  * committed value.
@@ -239,7 +253,7 @@ export function watchDrafts(
   const { baseline, incoming, merged, records } = update;
   let differ: Differ | undefined;
   for (const entry of drafts) {
-    if (!entry.open && !entry.pending) continue;
+    if (!entry.open && !entry.pending && !entry.dormant) continue;
     const { segments } = entry;
     if (entry.pending) entry.expected = valueAt(merged, segments);
     if (records.some((record) => overlaps(record.segments, segments))) {
@@ -256,6 +270,7 @@ export function watchDrafts(
     const base = valueAt(baseline, segments);
     const theirs = valueAt(incoming, segments);
     if (!differ.differs(base, theirs, node)) continue;
-    entry.watch = { base: entry.watch ? entry.watch.base : base, theirs, appliedPath: node.path };
+    const afterCommit = (entry.watch ? entry.watch.afterCommit : true) && !entry.open && !entry.dormant;
+    entry.watch = { base: entry.watch ? entry.watch.base : base, theirs, appliedPath: node.path, afterCommit };
   }
 }

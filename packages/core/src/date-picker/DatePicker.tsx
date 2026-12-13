@@ -234,8 +234,9 @@ function longDateFormatter(locale: string | undefined): (date: IsoDate) => strin
  *   `reportDraft` (see `DraftEvent`), which forwards it to `onDraft` of a `ValidationProvider`: `'start'` when the
  *   user changes the text or starts an IME composition, `'commit'` just before `onValueChange` (a picked date, or the
  *   empty value of a text that was not accepted), `'cancel'` when the draft ends without it (an equal value, a block,
- *   a native reset, an unmount, a composition cancelled with no change, the date already selected picked in the
- *   calendar, which drops the text). Never for a value or a `locale` from outside.
+ *   a native reset, an unmount or a hiding by `<Activity>`, a composition cancelled with no change, the date already
+ *   selected picked in the calendar, which drops the text), `'resume'` when `<Activity>` shows it again with the text
+ *   it kept. Never for a value or a `locale` from outside.
  * - With a `name` (own or the Field's), a hidden native input carries the value (`"2026-03-15"`, `""` when empty)
  *   for `FormData`, the same in every locale; the visible input has no `name`. A `disabled` field sends nothing. A
  *   native form reset restores `defaultValue` without calling `onValueChange` (a controlled field keeps its value),

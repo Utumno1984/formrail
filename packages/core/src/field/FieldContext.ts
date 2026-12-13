@@ -15,10 +15,14 @@ export type FieldState = 'default' | 'disabled' | 'forced' | 'locked';
  * - `'cancel'`: the draft ends and the change callback is not called: the text gives the value the control already
  *   holds, the field becomes blocked, a native form reset, an IME composition cancelled with no change, or the control
  *   unmounts (or is hidden by `<Activity>`) with a draft open.
+ * - `'resume'`: the control is shown again by `<Activity>` with the text it kept while hidden, after the `'cancel'` of
+ *   its hiding: the draft opens again with that text, typed before the user could see what changed meanwhile. A
+ *   receiver that ended something on that `'cancel'` takes it up again; a `'start'` is a new draft, typed from what the
+ *   field shows.
  *
  * A `'commit'` or `'cancel'` with no draft open does nothing.
  */
-export type DraftEvent = 'start' | 'commit' | 'cancel';
+export type DraftEvent = 'start' | 'resume' | 'commit' | 'cancel';
 
 /**
  * What a form control receives from its `Field`. Spread it on a native `<input>` or on a control

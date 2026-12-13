@@ -276,11 +276,14 @@ export interface UseFormRebaseReturn<Values extends object> {
    * committed value reaches the form and differs from the server's, the field becomes a conflict instead of a silent
    * overwrite (see "Text the form does not hold yet" on `useFormRebase`).
    *
-   * - `'start'`: the user changes the text. Idempotent while a draft is open.
+   * - `'start'`: the user changes the text. Idempotent while a draft is open. After a `'cancel'`, a new draft: the watch
+   *   of the one that ended is over.
    * - `'commit'`: the draft ends and the control calls its change callback (just before it), also with the empty value
    *   of a text it did not accept.
    * - `'cancel'`: the draft ends and the change callback is not called (an equal value, a blocked field, a native
-   *   reset, an unmount).
+   *   reset, an unmount, a hiding by `<Activity>`).
+   * - `'resume'`: the control is shown again by `<Activity>` with the text it kept: the draft that the `'cancel'` of
+   *   its hiding ended opens again, still watched, and an update that came while it was hidden is watched too.
    *
    * A `'commit'` or `'cancel'` with no draft open, a path that cannot be followed in `form.values`, or another event,
    * does nothing. A report alone never renders the host and never changes `values`, `applied` or `conflicts`. Stable
@@ -295,4 +298,4 @@ export interface UseFormRebaseReturn<Values extends object> {
  * The events of `UseFormRebaseReturn.reportDraft`: the same strings as core's `DraftEvent`, declared here because
  * `@formrail/pro/engine` works with no core package installed.
  */
-type RebaseDraftEvent = 'start' | 'commit' | 'cancel';
+type RebaseDraftEvent = 'start' | 'resume' | 'commit' | 'cancel';

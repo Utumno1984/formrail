@@ -364,7 +364,7 @@ const CASES: Case[] = [
       await user.tab();
       return log;
     },
-    ['due:start', 'due:cancel', 'due:start', 'due:commit', 'change:2026-03-15'],
+    ['due:start', 'due:cancel', 'due:resume', 'due:commit', 'change:2026-03-15'],
   ],
   [
     'a blocked field: typing and a composition report nothing',

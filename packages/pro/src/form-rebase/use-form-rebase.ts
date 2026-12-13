@@ -184,9 +184,13 @@ function reorderedAs(current: readonly unknown[], theirs: readonly unknown[], id
  *   that applies it in a transition), and an update between the two is watched too. A value the form holds but React
  *   has not rendered yet when the update comes is merged as an edit of the user (`getLatest` of the form, see
  *   `RebaseFormBinding`): a conflict when it differs. The watch ends with no conflict
- *   when the draft is cancelled, on a successful save, and on a reset or a rehydration. A commit that the parent does
- *   not apply leaves the field watched until then: the next change of the field, by code too, is compared, since a
- *   save would overwrite the server value with it;
+ *   when the draft is cancelled and a new one starts, on a successful save, and on a reset or a rehydration. A panel
+ *   hidden by `<Activity>` keeps the text, and its control reports `'resume'` when shown again: the field is still
+ *   watched, and an update that comes while it is hidden is watched too (an unmount loses the text, and the next
+ *   draft is a new one). A commit that the parent does not apply leaves the field watched until then: the next change
+ *   of the field, by code too, is compared, since a save would overwrite the server value with it. Except a new draft
+ *   committed after an update that came with no text in the field, only that commit on its way: the field showed the
+ *   server value before the user typed it;
  * - the same with no reports (no `onDraft`, or a control that does not report): the text stays, and when the user
  *   leaves the field, the value of that text (empty, when it is not accepted) replaces the server's **with no
  *   conflict**. This holds for `DatePicker` as for `NumberInput`, since both keep a draft until the user leaves the
@@ -340,7 +344,7 @@ export function useFormRebase<Values extends object>(
       }
     };
     land(form.values);
-    draftsRef.current = drafts.filter((entry) => entry.open || entry.pending);
+    draftsRef.current = drafts.filter((entry) => entry.open || entry.pending || entry.dormant);
     if (next.records.length > 0) {
       const open = next.records.filter((record) => !isResolved(record, form.values));
       if (open.length !== next.records.length) next = { applied: next.applied, records: open };
@@ -397,12 +401,19 @@ export function useFormRebase<Values extends object>(
     const segments = resolveDraftPath(formRef.current.values, path, optionsRef.current.arrayIdKeys);
     const drafts = draftsRef.current;
     const found = segments ? drafts.find((entry) => sameSegments(entry.segments, segments)) : undefined;
-    if (event === 'start') {
+    if (event === 'start' || event === 'resume') {
       if (!segments) return;
-      if (found) {
-        found.open = true;
-        found.reported = path;
-      } else draftsRef.current.push({ segments, reported: path, open: true, pending: false, expected: undefined, watch: null });
+      if (!found) {
+        draftsRef.current.push({ segments, reported: path, open: true, dormant: false, pending: false, expected: undefined, watch: null });
+        return;
+      }
+      // After a `'cancel'`, a `'start'` is a new draft, typed from the value the field shows: the watch of the text
+      // that was dropped ends (a commit still on its way keeps it). A `'resume'` is the same draft, shown again by
+      // `<Activity>` with its text, and keeps it.
+      if (event === 'start' && found.dormant && !found.pending) found.watch = null;
+      found.open = true;
+      found.dormant = false;
+      found.reported = path;
       return;
     }
     // A Field whose `name` moved with its row reports from the new path; one keyed by index reports from the path
@@ -411,12 +422,19 @@ export function useFormRebase<Values extends object>(
     if (!entry?.open) return;
     entry.open = false;
     if (event === 'commit' && entry === found) {
+      // An earlier commit that has not reached the form, and a watch armed after it with no draft open: the update
+      // showed in the field before this draft was typed, so the earlier commit is one the parent did not apply, and
+      // this one is no overwrite in silence.
+      if (entry.pending && entry.watch?.afterCommit) entry.watch = null;
       // Until the value at the field differs from this one, the committed value has not reached the form.
       entry.expected = valueAt(formRef.current.values, entry.segments);
       entry.pending = true;
+    } else if (entry === found) {
+      // A `'cancel'`: the control may be hidden by `<Activity>` with its text (an unmount reports the same). The entry
+      // stays, with its watch, until a `'resume'` or a `'start'` tells which (see `DraftEntry.dormant`).
+      entry.dormant = true;
     } else if (!entry.pending) {
-      // Ended with no committed value left to compare (with it its watch): a `'start'` before the next render must
-      // not find it again. An earlier commit still on its way keeps the entry, and is compared when it lands.
+      // Ended from a path that is now another item: no committed value left to compare, and no text kept for it.
       draftsRef.current = drafts.filter((other) => other !== entry);
     }
   }, []);

@@ -46,9 +46,13 @@ import { useFormRebase as useBindingRebase } from '../engine';
  *   that applies it in a transition), and an update between the two is watched too. A value the form holds but React
  *   has not rendered yet when the update comes is merged as an edit of the user (`getLatest` of the form, see
  *   `RebaseFormBinding`): a conflict when it differs. The watch ends with no conflict
- *   when the draft is cancelled, on a successful save, and on a reset or a rehydration. A commit that the parent does
- *   not apply leaves the field watched until then: the next change of the field, by code too, is compared, since a
- *   save would overwrite the server value with it;
+ *   when the draft is cancelled and a new one starts, on a successful save, and on a reset or a rehydration. A panel
+ *   hidden by `<Activity>` keeps the text, and its control reports `'resume'` when shown again: the field is still
+ *   watched, and an update that comes while it is hidden is watched too (an unmount loses the text, and the next
+ *   draft is a new one). A commit that the parent does not apply leaves the field watched until then: the next change
+ *   of the field, by code too, is compared, since a save would overwrite the server value with it. Except a new draft
+ *   committed after an update that came with no text in the field, only that commit on its way: the field showed the
+ *   server value before the user typed it;
  * - the same with no reports (no `onDraft`, or a control that does not report): the text stays, and when the user
  *   leaves the field, the value of that text (empty, when it is not accepted) replaces the server's **with no
  *   conflict**. This holds for `DatePicker` as for `NumberInput`, since both keep a draft until the user leaves the

@@ -116,7 +116,7 @@ describe('public types', () => {
       keepMine: (path: string) => void;
       acceptAllTheirs: () => void;
       // #1092: the drafts of the controls that commit on blur (the engine's own union, not core's type).
-      reportDraft: (path: string, event: 'start' | 'commit' | 'cancel') => void;
+      reportDraft: (path: string, event: 'start' | 'resume' | 'commit' | 'cancel') => void;
       isPending: boolean;
     }>();
     // @ts-expect-error -- incoming must have the same type as values

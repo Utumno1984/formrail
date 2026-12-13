@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef } from 'react';
+import { useContext, useEffect, useInsertionEffect, useMemo, useRef } from 'react';
 import { FieldContext } from './FieldContext';
 
 /** Internal: the draft reports of a control that commits when the focus leaves it (see `DraftEvent`). */
@@ -24,13 +24,17 @@ export interface DraftReport {
  *
  * - `blocked` becoming true ends an open draft as a `'cancel'` (the control dropped it in that render);
  * - an unmount, or `<Activity>` hiding the control, ends it as a `'cancel'`; shown again with the draft it kept, the
- *   control reports `'start'` again.
+ *   control reports `'resume'`.
  */
 export function useDraftReport(blocked: boolean): DraftReport {
   const control = useContext(FieldContext);
-  // The latest Field's function (its `name` may follow a row that moved), also for the clean-up below.
+  // The latest Field's function (its `name` may follow a row that moved), also for the clean-up below. Set in an
+  // insertion effect, before any other effect of this commit: a render React discards never reaches it.
   const report = useRef(control?.reportDraft);
-  report.current = control?.reportDraft;
+  const reportDraft = control?.reportDraft;
+  useInsertionEffect(() => {
+    report.current = reportDraft;
+  });
   const open = useRef(false);
   // The text before the composition that opened the draft; `null` when the draft was open before it.
   const composition = useRef<string | null>(null);
@@ -66,8 +70,8 @@ export function useDraftReport(blocked: boolean): DraftReport {
   }, []);
 
   useEffect(() => {
-    // Shown again by `<Activity>` with the draft it kept: the clean-up ended it, so it opens again.
-    if (open.current) report.current?.('start');
+    // Shown again by `<Activity>` with the draft it kept: the clean-up ended it, so it opens again, as the same draft.
+    if (open.current) report.current?.('resume');
     return () => {
       // Unmounted or hidden with a draft open: the change callback will not be called for it.
       if (open.current) report.current?.('cancel');

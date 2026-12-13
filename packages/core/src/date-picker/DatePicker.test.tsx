@@ -444,7 +444,7 @@ describe('DatePicker: no echo (rule of absent values)', () => {
     expect(onValueChange).not.toHaveBeenCalled();
   });
 
-  it('an external value while the user is typing rewrites the text (documented default), no callback', async () => {
+  it('an external value while the user is typing keeps the text and calls nothing; the focus loss commits it against the new value', async () => {
     const user = userEvent.setup();
     const onValueChange = vi.fn();
     const { rerender } = render(<DatePicker {...BASE} aria-label="Due date" value={null} onValueChange={onValueChange} />);

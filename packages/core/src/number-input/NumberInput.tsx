@@ -218,8 +218,8 @@ const warn = (message: string) => {
  *   `reportDraft` (see `DraftEvent`), which forwards it to `onDraft` of a `ValidationProvider`: `'start'` when the
  *   user changes the text or starts an IME composition, `'commit'` just before `onValueChange` (a step included, and
  *   the empty value of a text that was not accepted), `'cancel'` when the draft ends without it (an equal value, a
- *   block, a native reset, an unmount, a composition cancelled with no change). Never for a value or a `locale` from
- *   outside.
+ *   block, a native reset, an unmount or a hiding by `<Activity>`, a composition cancelled with no change), `'resume'`
+ *   when `<Activity>` shows it again with the text it kept. Never for a value or a `locale` from outside.
  * - Focus loss and Enter check a text that was not accepted again, on every field, with a `name` or without:
  *   if `min`, `max` or `locale` changed so that it is acceptable, it is committed (see below).
  * - ArrowUp/ArrowDown ± `step`, PageUp/PageDown ± `step × 10`, Home/End → `min`/`max` (only when

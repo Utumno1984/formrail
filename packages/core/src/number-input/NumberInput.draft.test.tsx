@@ -371,11 +371,11 @@ const CASES: Case[] = [
       await user.tab();
       return log;
     },
-    ['qty:start', 'qty:cancel', 'qty:start', 'qty:commit', 'change:104'],
+    ['qty:start', 'qty:cancel', 'qty:resume', 'qty:commit', 'change:104'],
   ],
   [
-    // StrictMode runs the effects of a subtree shown again twice (development only): one more cancel and start, in
-    // the same commit, before anything else can happen. Every commit still follows a start.
+    // StrictMode runs the effects of a subtree shown again twice (development only): one more cancel and resume, in
+    // the same commit, before anything else can happen. Every commit still follows a start or a resume.
     'hidden and shown with Activity under StrictMode, then commit',
     async () => {
       const { log, rerender, user } = setup({ external: 10 });
@@ -386,7 +386,7 @@ const CASES: Case[] = [
       await user.tab();
       return log;
     },
-    ['qty:start', 'qty:cancel', 'qty:start', 'qty:cancel', 'qty:start', 'qty:commit', 'change:104'],
+    ['qty:start', 'qty:cancel', 'qty:resume', 'qty:cancel', 'qty:resume', 'qty:commit', 'change:104'],
   ],
   [
     'a blocked field: typing and a composition report nothing',

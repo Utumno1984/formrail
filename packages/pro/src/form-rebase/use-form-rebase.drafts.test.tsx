@@ -52,7 +52,7 @@ function mount(baseline: Order = SAVED, options: UseFormRebaseOptions<Order> = B
   );
 }
 
-const report = (path: string, event: 'start' | 'commit' | 'cancel') => act(() => rebase.reportDraft(path, event));
+const report = (path: string, event: 'start' | 'resume' | 'commit' | 'cancel') => act(() => rebase.reportDraft(path, event));
 const update = (incoming: Order) => act(() => rebase.rebase(incoming));
 const set = (value: Order['qty']) => act(() => form.setValue('qty', value));
 /** The control commits `value`: `'commit'` just before its change callback, in the same event. */
@@ -650,6 +650,34 @@ describe('useFormRebase: reportDraft, edges', () => {
     expect(applied()).toEqual([]);
   });
 
+  it('a merge conflict inside a watched object field: that conflict only, never one on the field too', () => {
+    const saved = { ...SAVED, range: { from: 'a', to: 'b' } };
+    mount(saved);
+    act(() => form.setValue('range', { from: 'a', to: 'z' }));
+    report('range', 'start');
+    update({ ...saved, range: { from: 'a', to: 'q' } });
+    expect(conflicts()).toEqual(['range.to']);
+    act(() => {
+      rebase.reportDraft('range', 'commit');
+      form.setValue('range', { from: 'x', to: 'z' });
+    });
+    expect(conflicts()).toEqual(['range.to']);
+  });
+
+  it('a merge conflict above a watched field: that conflict only, never one on the field too', () => {
+    const saved = { ...SAVED, range: { from: 'a', to: 'b' } };
+    mount(saved);
+    act(() => form.setValue('range', { from: 'x', to: 'b' }));
+    report('range.to', 'start');
+    update(without(saved, 'range'));
+    expect(conflicts()).toEqual(['range']);
+    act(() => {
+      rebase.reportDraft('range.to', 'commit');
+      form.setValue('range', { from: 'x', to: 'y' });
+    });
+    expect(conflicts()).toEqual(['range']);
+  });
+
   it('a watch conflict on a row the user then removes: the labels of the item, as for a merge conflict', () => {
     const options: UseFormRebaseOptions<Order> = { ...BY_ID, itemLabel: (_path, item) => (item as Line).name };
     const removed = (watch: boolean) => {
@@ -709,6 +737,81 @@ describe('useFormRebase: reportDraft, edges', () => {
       form.setValue('qty', 42);
     });
     expect(conflicts()).toEqual([]);
+  });
+
+  it('a cancel and a resume (Activity): the same draft, still watched', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    report('qty', 'cancel');
+    report('qty', 'resume');
+    commit(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+  });
+
+  it('an update between a cancel and a resume: watched', () => {
+    mount();
+    report('qty', 'start');
+    report('qty', 'cancel');
+    update({ ...SAVED, qty: 20 });
+    expect(applied()).toEqual(['qty']);
+    report('qty', 'resume');
+    commit(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+    expect(applied()).toEqual([]);
+  });
+
+  it('a cancel, a render, then a new draft: the old watch does not come back', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    report('qty', 'cancel');
+    act(() => form.setValue('notes', 'other'));
+    report('qty', 'start');
+    commit(42);
+    expect(conflicts()).toEqual([]);
+  });
+
+  it('a cancel, then a commit with no new draft: nothing is compared', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    report('qty', 'cancel');
+    commit(42);
+    expect(conflicts()).toEqual([]);
+  });
+
+  it('a commit the parent never applies, an update, a new draft committed: no conflict', () => {
+    mount();
+    report('qty', 'start');
+    // The parent refuses the commit: nothing reaches the form.
+    report('qty', 'commit');
+    update({ ...SAVED, qty: 20 });
+    report('qty', 'start');
+    commit(42);
+    expect(conflicts()).toEqual([]);
+    expect(form.values.qty).toBe(42);
+  });
+
+  it('a draft open when the update came, committed, the parent never applies it, a new draft committed: a conflict', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    report('qty', 'commit');
+    report('qty', 'start');
+    commit(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+  });
+
+  it('an update that comes with a commit on its way and another during the next draft: a conflict', () => {
+    mount();
+    report('qty', 'start');
+    report('qty', 'commit');
+    update({ ...SAVED, qty: 20 });
+    report('qty', 'start');
+    update({ ...SAVED, qty: 30 });
+    commit(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 30 }]);
   });
 
   it('a successful save after an update that changed nothing still ends the watch', async () => {

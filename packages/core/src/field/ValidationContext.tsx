@@ -1,4 +1,4 @@
-import { createContext, useCallback, useRef, type ReactNode } from 'react';
+import { createContext, useCallback, useInsertionEffect, useRef, type ReactNode } from 'react';
 import type { FieldErrors } from '../object-page/field-errors';
 import type { DraftEvent } from './FieldContext';
 
@@ -51,9 +51,12 @@ export interface ValidationProviderProps {
  * Renders no DOM of its own and does not depend on `useObjectPageForm`.
  */
 export function ValidationProvider({ fieldErrors, onDraft, children }: ValidationProviderProps) {
-  // The latest `onDraft`, read when a report comes (from an event handler or a clean-up, never while rendering).
+  // The latest `onDraft`, read when a report comes (from an event handler or a clean-up, never while rendering). Set in
+  // an insertion effect, before any effect that may report: a render React discards never reaches it.
   const latest = useRef(onDraft);
-  latest.current = onDraft;
+  useInsertionEffect(() => {
+    latest.current = onDraft;
+  });
   const report = useCallback((name: string, event: DraftEvent) => latest.current?.(name, event), []);
   return (
     <DraftContext.Provider value={report}>

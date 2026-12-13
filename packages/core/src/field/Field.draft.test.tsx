@@ -8,7 +8,7 @@ import { ValidationProvider } from './ValidationContext';
 
 // #1092: the draft channel of a Field. A module constant: the same `fieldErrors` on every render.
 const NO_ERRORS = {};
-const EVENTS: DraftEvent[] = ['start', 'commit', 'cancel'];
+const EVENTS: DraftEvent[] = ['start', 'resume', 'commit', 'cancel'];
 
 /** Captures the control of every render of the Field it sits in. */
 function capture(into: FieldControlProps[]) {

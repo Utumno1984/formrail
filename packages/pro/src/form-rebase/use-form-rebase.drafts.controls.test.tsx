@@ -1,6 +1,7 @@
 // The draft reports of real controls (#1092): `NumberInput` and `DatePicker` in a `Field` with a `name`, under
 // `ValidationProvider onDraft={rebase.reportDraft}`. The same cases as the direct calls of
 // `use-form-rebase.drafts.test.tsx`, driven by typing, a composition and a focus loss.
+import { Activity } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
@@ -27,17 +28,31 @@ const NO_ERRORS = {};
 let form!: UseObjectPageFormReturn<Order>;
 let rebase!: UseFormRebaseReturn<Order>;
 
-function Host({ withDraft }: { withDraft: boolean }) {
+/** `panel`: the Fields inside an `<Activity>` (`'hidden'` keeps their state) or not rendered at all (`'unmounted'`). */
+/** `refuseEmpty`: the parent ignores the empty value of a text that was not accepted (`(v) => v != null && set(v)`). */
+function Host({
+  withDraft,
+  panel = 'visible',
+  refuseEmpty = false,
+}: {
+  withDraft: boolean;
+  panel?: 'visible' | 'hidden' | 'unmounted';
+  refuseEmpty?: boolean;
+}) {
   form = useObjectPageForm<Order>({ baseline: SAVED });
   rebase = useFormRebase(form);
   return (
     <ValidationProvider fieldErrors={NO_ERRORS} onDraft={withDraft ? rebase.reportDraft : undefined}>
-      <Field label="Quantity" name="qty">
-        <NumberInput locale="en-US" max={100} value={form.values.qty} onValueChange={(qty) => form.setValue('qty', qty)} />
-      </Field>
-      <Field label="Due date" name="due">
-        <DatePicker locale="en-US" value={form.values.due} onValueChange={(due) => form.setValue('due', due)} />
-      </Field>
+      {panel !== 'unmounted' && (
+        <Activity mode={panel}>
+          <Field label="Quantity" name="qty">
+            <NumberInput locale="en-US" max={100} value={form.values.qty} onValueChange={(qty) => (qty !== undefined || !refuseEmpty) && form.setValue('qty', qty)} />
+          </Field>
+          <Field label="Due date" name="due">
+            <DatePicker locale="en-US" value={form.values.due} onValueChange={(due) => (due !== null || !refuseEmpty) && form.setValue('due', due)} />
+          </Field>
+        </Activity>
+      )}
     </ValidationProvider>
   );
 }
@@ -147,6 +162,77 @@ describe.each([NUMBER, DATE])('$control in a Field under ValidationProvider onDr
     leave();
     expect(form.values[name]).toBe(value);
     expect(conflicts()).toEqual([{ path: name, base: SAVED[name], mine: value, theirs }]);
+  });
+
+  it('an update, then the panel hidden and shown with Activity: the kept draft is still watched, a conflict', async () => {
+    const { rerender } = render(<Host withDraft />);
+    await type(typed);
+    update(incoming);
+    rerender(<Host withDraft panel="hidden" />);
+    rerender(<Host withDraft panel="visible" />);
+    expect(input()).toHaveValue(typed);
+    act(() => input().focus());
+    leave();
+    expect(form.values[name]).toBe(value);
+    expect(conflicts()).toEqual([{ path: name, base: SAVED[name], mine: value, theirs }]);
+    expect(applied()).toEqual([]);
+  });
+
+  it('an update while the panel is hidden by Activity, with a draft kept: a conflict when shown and left', async () => {
+    const { rerender } = render(<Host withDraft />);
+    await type(typed);
+    rerender(<Host withDraft panel="hidden" />);
+    update(incoming);
+    expect(applied()).toEqual([name]);
+    rerender(<Host withDraft panel="visible" />);
+    expect(input()).toHaveValue(typed);
+    act(() => input().focus());
+    leave();
+    expect(form.values[name]).toBe(value);
+    expect(conflicts()).toEqual([{ path: name, base: SAVED[name], mine: value, theirs }]);
+    expect(applied()).toEqual([]);
+  });
+
+  it('hidden and shown twice, an update each time: one conflict, base the value before the first one', async () => {
+    const { rerender } = render(<Host withDraft />);
+    await type(typed);
+    update(incoming);
+    rerender(<Host withDraft panel="hidden" />);
+    rerender(<Host withDraft panel="visible" />);
+    rerender(<Host withDraft panel="hidden" />);
+    const later = name === 'qty' ? 30 : '2026-02-25';
+    update({ ...SAVED, [name]: later });
+    rerender(<Host withDraft panel="visible" />);
+    act(() => input().focus());
+    leave();
+    expect(conflicts()).toEqual([{ path: name, base: SAVED[name], mine: value, theirs: later }]);
+  });
+
+  it('a draft lost by an unmount: the field mounted again shows the server value, and a new edit is no conflict', async () => {
+    const { rerender } = render(<Host withDraft />);
+    await type(typed);
+    update(incoming);
+    rerender(<Host withDraft panel="unmounted" />);
+    rerender(<Host withDraft panel="visible" />);
+    expect(input()).toHaveValue(theirsText);
+    await type(typed);
+    leave();
+    expect(form.values[name]).toBe(value);
+    expect(conflicts()).toEqual([]);
+  });
+
+  it('a commit the parent never applies, an update that the field then shows, a new edit: no conflict', async () => {
+    render(<Host withDraft refuseEmpty />);
+    await type(rejected);
+    leave();
+    expect(form.values[name]).toBe(SAVED[name]);
+    update(incoming);
+    // The value changed to something other than the empty one: the kept text goes, the user sees the server value.
+    expect(input()).toHaveValue(theirsText);
+    await type(typed);
+    leave();
+    expect(form.values[name]).toBe(value);
+    expect(conflicts()).toEqual([]);
   });
 
   it('no draft reports: today’s behaviour, the commit replaces the server value with no conflict', async () => {
