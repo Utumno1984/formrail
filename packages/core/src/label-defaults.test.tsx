@@ -329,7 +329,16 @@ async function labelSources(): Promise<LabelSource[]> {
       inherits: ['CalendarLabels'],
       from: 'DEFAULT_LABELS of date-picker/DatePicker.tsx',
       values: DATE_PICKER_DEFAULT_LABELS,
-      examples: { chooseDateSelected: { args: ['March 3, 2026'] } },
+      examples: {
+        chooseDateSelected: { args: ['March 3, 2026'] },
+        // #1094: both limits, only the lower, only the upper, both the same.
+        outOfRange: [
+          { args: ['03/01/2026', '03/31/2026'] },
+          { args: ['03/01/2026', undefined] },
+          { args: [undefined, '03/31/2026'] },
+          { args: ['03/01/2026', '03/01/2026'] },
+        ],
+      },
     },
     {
       iface: 'DirtyGuardLabels',

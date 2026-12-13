@@ -47,6 +47,19 @@ const SHARED = [
   'if (!event.currentTarget.value.trim()) setError(undefined);',
 ];
 
+/** #1094: what a native form receives from both controls, and when it is blocked, in the same words. */
+const NATIVE_FORM = [
+  "With a `name` (own or the Field's), a hidden native input carries",
+  'the visible input has no `name`.',
+  'A native form reset restores `defaultValue` without calling `onValueChange`',
+  'With a `name`, a committed text that was not accepted blocks the submit of a native form, which would otherwise send an empty value in silence: the browser moves the focus to the field and shows `labels.unparsable`',
+  'until the user types an acceptable text.',
+  'Not when the field is `disabled` or read-only, nor in a form with `noValidate` (the way out of one that shows its own errors).',
+  'a field out of sight blocks too, with nothing shown: in a hidden panel that stays mounted or a closed `<details>`, show it before the submit, or use `noValidate`.',
+  'A message set with `setCustomValidity` through the `ref` is kept, unless the field becomes disabled or read-only in the same step.',
+  'Typed text not committed yet does not block: a submit from code while the user types sends the last committed value.',
+];
+
 /** What only one of the two says, because only it has the behaviour. */
 const OWN = {
   NumberInput: [
@@ -57,6 +70,10 @@ const OWN = {
     'a draft pending when the Field becomes blocked is dropped at once',
   ],
   DatePicker: [
+    // #1094: the message of a kept text the new limits accept, as `DatePicker.native-form.test.tsx` measures it.
+    'After a change of `min`, `max` or `isDateDisabled` that makes the text acceptable, a submit is blocked with `labels.outOfRange` and the limits of now (`labels.disabledDate` when the field has no limit), never with a message saying the text is not a date, until the text is committed again.',
+    'The reset applies on the next task, as the browser resets the controls after the `reset` event: a submit in the same task as `form.reset()` still finds the field as it was.',
+    '`""` when empty) for `FormData`, the same in every locale',
     'Focus loss and Enter check a text that was not accepted again: if `min`, `max` or `isDateDisabled` changed so that it is acceptable, it is committed (see below).',
     'An accepted date clears it from `onValueChange`, but emptying a text that was not accepted calls nothing (the value already is `null`)',
   ],
@@ -65,6 +82,7 @@ const OWN = {
 describe('commit contract docs (#1085)', () => {
   it.each(Object.keys(DOCS) as (keyof typeof DOCS)[])('NumberInput and DatePicker state the same kept-text rules: %s', (control) => {
     for (const sentence of SHARED) expect(DOCS[control], sentence).toContain(sentence);
+    for (const sentence of NATIVE_FORM) expect(DOCS[control], sentence).toContain(sentence);
     for (const sentence of OWN[control]) expect(DOCS[control], sentence).toContain(sentence);
   });
 

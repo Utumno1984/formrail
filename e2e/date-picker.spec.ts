@@ -407,3 +407,64 @@ test.describe('virtual keyboard', () => {
     expect(i.y).toBeGreaterThanOrEqual(0);
   });
 });
+
+// #1094: a named DatePicker in a native form sends YYYY-MM-DD, and a text it did not accept blocks the submit (its hidden
+// input would send an empty value). The fixture is in `it-IT`. The clicks run in the three engines; Enter does not run in
+// Firefox (see `e2e/number-input-native-form.spec.ts`: Playwright sends keydown and keypress from one script there).
+test.describe('native form (#1094)', () => {
+  const FORM = 'internal-datepickerformfixture--manual';
+  const sent = (page: Page) => page.getByRole('status', { name: 'Sent' });
+  const message = (page: Page) => input(page).evaluate((el) => (el as HTMLInputElement).validationMessage);
+  // Beside the field: neither the calendar nor the browser's message (below the field) lies over it.
+  const send = (page: Page) => page.getByRole('button', { name: 'Send' }).click();
+
+  /** The submit was blocked: the focus is on the visible input, with its ring, and the browser says the label. */
+  async function expectBlocked(page: Page) {
+    await expect(input(page)).toBeFocused();
+    await expectFocusRingVisible(input(page));
+    expect(await message(page)).toBe('Enter a date.');
+  }
+
+  test('native form: the ISO value is sent; a refused text blocks the submit', { tag: '@engines' }, async ({ page }) => {
+    await gotoStory(page, FORM);
+    await button(page).click();
+    await popover(page).locator('[data-iso="2026-03-15"]').click();
+    await expect(input(page)).toHaveValue('15/03/2026');
+    await send(page);
+    await expect(sent(page)).toHaveText('["2026-03-15"]');
+
+    await input(page).fill('99/99/2026');
+    await page.keyboard.press('Tab');
+    await send(page);
+    await expectBlocked(page);
+    await expect(sent(page)).toHaveText('["2026-03-15"]');
+
+    // The calendar open over a refused text: the press on the button closes it, and the submit is blocked the same way.
+    await button(page).click();
+    await expect(popover(page)).toBeVisible();
+    await send(page);
+    await expect(popover(page)).toHaveCount(0);
+    await expectBlocked(page);
+    await expect(sent(page)).toHaveText('["2026-03-15"]');
+
+    await input(page).fill('16/03/2026');
+    await send(page);
+    await expect(sent(page)).toHaveText('["2026-03-15"] ["2026-03-16"]');
+  });
+
+  test('native form: Enter in the input, also with the calendar open, is blocked the same way', async ({ page }) => {
+    await gotoStory(page, FORM);
+    await input(page).fill('99/99/2026');
+    await input(page).press('Enter');
+    await expectBlocked(page);
+    await button(page).click();
+    await expect(popover(page)).toBeVisible();
+    await input(page).press('Enter');
+    await expect(popover(page)).toHaveCount(0);
+    await expectBlocked(page);
+    await expect(sent(page)).toHaveText('');
+    await input(page).fill('15/03/2026');
+    await input(page).press('Enter');
+    await expect(sent(page)).toHaveText('["2026-03-15"]');
+  });
+});
