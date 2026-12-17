@@ -87,7 +87,7 @@ export interface DraftEntry {
    * an open draft meanwhile.
    */
   dormant: boolean;
-  /** The path that ended the dormant draft (`''` once another draft started from it). */
+  /** The path that ended the dormant draft (`''` once another draft has ended from it). */
   from: string;
   /**
    * Meaningful while dormant: the field may not show the server value: an update emptied it during the draft

@@ -228,7 +228,8 @@ function reorderedAs(current: readonly unknown[], theirs: readonly unknown[], id
  * row. With rows keyed by index and several drafts open at once (a hidden panel keeps them), rows that change places
  * may leave a watch on an item whose draft has ended, and its next edit is then a conflict: key the rows by id. In an
  * array that the merge takes as one value (no `arrayIdKeys` entry, an item without id, a duplicate id), the watch and
- * its conflict are on the whole array.
+ * its conflict are on the whole array, and so is the wait for a commit: one that lands in a row ends the wait for that of
+ * another row which the parent did not apply.
  *
  * One exception: when the form holds an empty value and the server's is empty too (`undefined`, `null`, or a field the
  * server removed), the control sees no change. The text stays, with or without a conflict, also after `acceptTheirs`
@@ -450,10 +451,6 @@ export function useFormRebase<Values extends object>(
     const found = segments ? drafts.find((entry) => !entry.gone && sameSegments(entry.segments, segments)) : undefined;
     /** The dormant draft that ended from this path, on the item it has now (or had when the rows moved: `away`). */
     const endedAt = (away: boolean) => drafts.find((other) => other.dormant && other.away === away && other.from === path);
-    /** A control has one draft: an earlier one from this path is over (by its item it is still found, in case its row moved from here). */
-    const releasePath = () => {
-      for (const other of drafts) if (other.from === path) other.from = '';
-    };
     if (!ends) {
       if (!segments) return;
       let entry = found;
@@ -462,8 +459,6 @@ export function useFormRebase<Values extends object>(
         // rows moved under a control keyed by index, the one it started from this path.
         const own = found?.away ? undefined : found;
         entry = endedAt(true) ?? (own?.dormant ? own : (endedAt(false) ?? own));
-      } else {
-        releasePath();
       }
       if (!entry) {
         draftsRef.current.push({
@@ -522,7 +517,9 @@ export function useFormRebase<Values extends object>(
       // The control may be hidden by `<Activity>` with its text (an unmount reports the same). The entry stays, with its
       // watch, until a `'resume'` or a `'start'` tells which (see `DraftEntry.dormant`).
       entry.dormant = true;
-      releasePath();
+      // A control has one draft: an earlier one that ended from this path is over (by its item it is still found, in case
+      // its row moved there from here).
+      for (const other of drafts) if (other.from === path) other.from = '';
       entry.from = path;
       entry.hiding = entry.watch !== null && !surelyShown(entry.watch.theirs);
       entry.away = entry !== found;

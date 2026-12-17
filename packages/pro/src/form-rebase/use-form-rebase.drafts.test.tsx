@@ -846,6 +846,20 @@ describe('useFormRebase: reportDraft, edges', () => {
     expect(conflicts()).toEqual(['qty']);
   });
 
+  it('a commit after a cancel over an update that emptied the field: once it has landed, nothing is left watching', async () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: undefined });
+    report('qty', 'cancel');
+    commit(42);
+    expect(conflicts()).toEqual(['qty']);
+    act(() => rebase.keepMine('qty'));
+    await startSave().settle();
+    update({ ...SAVED, qty: undefined });
+    set(50);
+    expect(conflicts()).toEqual([]);
+  });
+
   it('a commit with no draft at all: nothing', () => {
     mount();
     report('qty', 'commit');
@@ -915,6 +929,23 @@ describe('useFormRebase: reportDraft, edges', () => {
       expect(conflicts()).toEqual([]);
       commit(42);
       expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+    });
+
+    it('a commit equal by isEqual in a field whose value is an object ends the watch: the next edit is no conflict', () => {
+      const saved = { ...SAVED, range: { from: '1', to: '2' } };
+      const commitRange = (to: string) =>
+        act(() => {
+          rebase.reportDraft('range', 'commit');
+          form.setValue('range', { from: '1', to });
+        });
+      mount(saved, { isEqual: (a, b) => (typeof a === 'string' && typeof b === 'string' ? a.trim() === b.trim() : undefined) });
+      report('range', 'start');
+      update({ ...saved, range: { from: '1', to: '3' } });
+      commitRange('3 ');
+      expect(applied()).toEqual(['range.to']);
+      report('range', 'start');
+      commitRange('9');
+      expect(conflicts()).toEqual([]);
     });
 
     it('a commit equal by isEqual ends the watch: the next edit is no conflict', () => {
@@ -1678,6 +1709,24 @@ describe('useFormRebase: reportDraft, edges', () => {
         commitRow(0, 9);
         act(() => form.setValue('lines', withLine(1, { qty: 42 })));
         expect(conflicts()).toEqual(['lines.1.qty']);
+      });
+
+      it('the same over an update that emptied the first item: once that commit has landed, nothing is left watching', async () => {
+        const emptied = { ...SAVED, lines: [B, { ...A, qty: undefined as unknown as number }] };
+        mount();
+        report('lines.0.qty', 'start');
+        report('lines.0.qty', 'commit');
+        report('lines.0.qty', 'start');
+        update(emptied);
+        report('lines.0.qty', 'cancel');
+        commitRow(0, 9);
+        act(() => form.setValue('lines', withLine(1, { qty: 42 })));
+        expect(conflicts()).toEqual(['lines.1.qty']);
+        act(() => rebase.keepMine('lines.1.qty'));
+        await startSave().settle();
+        update(emptied);
+        act(() => form.setValue('lines', withLine(1, { qty: 50 })));
+        expect(conflicts()).toEqual([]);
       });
 
       it.each<[string, () => void]>([
