@@ -619,12 +619,16 @@ describe('renderArticles', () => {
     expect(page).toContain('<h1 id="article-title">{{BODY}} {{FEED_URL}}</h1>');
   });
 
-  it('the index announces the feed; no page has a script or a third-party URL', () => {
+  it('the index announces the feed; no page has a script but the visit counter, or a third-party URL', () => {
     const files = renderArticles([tricky], templates);
     expect(files['articles/index.html']).toContain('<link rel="alternate" type="application/atom+xml" title="Formrail articles" href="https://formrail.dev/formrail/articles/feed.xml" />');
     for (const [file, html] of Object.entries(files)) {
       if (!file.endsWith('.html')) continue;
-      expect(html, file).not.toMatch(/<script|<iframe/);
+      const depth = file === 'articles/index.html' ? '../' : '../../';
+      expect(html.match(/<script[^>]*>/g), file).toEqual([`<script src="${depth}count.js" defer>`]);
+      expect(html, file).not.toMatch(/<iframe/);
+      // Scripts only from the site itself, connections only to the counter (ticket #1028); nothing inline.
+      expect(html, file).toContain("script-src 'self'; connect-src https://formrail.goatcounter.com; img-src 'self' data:;");
       const external = [...html.matchAll(/(?:href|src)="(https?:\/\/[^"]+)"/g)].map((m) => m[1]).filter((u) => !u.startsWith(ORIGIN));
       expect([...new Set(external)], file).toEqual(['https://github.com/Utumno1984/formrail']);
     }
@@ -675,7 +679,7 @@ describe('assembleSite with articles', () => {
     dirs.push(tmp);
     const storybookDir = path.join(tmp, 'storybook-static');
     mkdirSync(storybookDir, { recursive: true });
-    writeFileSync(path.join(storybookDir, 'index.html'), '<!-- manager -->');
+    writeFileSync(path.join(storybookDir, 'index.html'), '<head><!-- manager --></head>');
     const siteRootDir = path.join(tmp, 'site-root');
     cpSync(SITE_ROOT, siteRootDir, { recursive: true });
     // The repository publishes real articles now (#699): these tests start from a site-root with only their own.

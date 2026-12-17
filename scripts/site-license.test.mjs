@@ -20,7 +20,7 @@ function build(options) {
   dirs.push(tmp);
   const storybookDir = path.join(tmp, 'storybook-static');
   mkdirSync(storybookDir);
-  writeFileSync(path.join(storybookDir, 'index.html'), '<!-- manager -->');
+  writeFileSync(path.join(storybookDir, 'index.html'), '<head><!-- manager --></head>');
   const outDir = path.join(tmp, 'site');
   assembleSite({ storybookDir, outDir, ...options });
   const read = (file) => readFileSync(path.join(outDir, file), 'utf8');
@@ -282,7 +282,7 @@ describe('the licensor guard', () => {
     dirs.push(tmp);
     const storybookDir = path.join(tmp, 'storybook-static');
     mkdirSync(storybookDir);
-    writeFileSync(path.join(storybookDir, 'index.html'), '<!-- manager -->');
+    writeFileSync(path.join(storybookDir, 'index.html'), '<head><!-- manager --></head>');
     expect(() => assembleSite({ storybookDir, outDir: path.join(tmp, 'a'), licensor, strict: true })).toThrow(/LICENSOR\.name/);
     expect(() => assembleSite({ storybookDir, outDir: path.join(tmp, 'b'), licensor })).not.toThrow();
   });

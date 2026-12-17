@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +21,7 @@ function build(options) {
   dirs.push(tmp);
   const storybookDir = path.join(tmp, 'storybook-static');
   mkdirSync(storybookDir);
-  writeFileSync(path.join(storybookDir, 'index.html'), '<!-- manager -->');
+  writeFileSync(path.join(storybookDir, 'index.html'), '<head><!-- manager --></head>');
   const outDir = path.join(tmp, 'site');
   assembleSite({ storybookDir, outDir, ...options });
   const read = (file) => readFileSync(path.join(outDir, file), 'utf8');
@@ -216,11 +216,14 @@ describe('/refund/ is one click away from every page', () => {
 });
 
 describe('dates', () => {
-  it('"Last updated" is the same on /license/, /refund/ and /privacy/', () => {
+  // Changed with ticket #1028: the license says that its date is the day its terms changed, so it does not move with the
+  // privacy notice.
+  it('"Last updated" is the same on /license/ and /refund/, and later on /privacy/', () => {
     const { license, refund, privacy } = build();
     const dates = [license, refund, privacy].map(lastUpdated);
     expect(dates.every(Boolean)).toBe(true);
-    expect(new Set(dates).size).toBe(1);
+    expect(dates.slice(0, 2)).toEqual(['2026-11-27', '2026-11-27']);
+    expect(dates[2] > '2026-11-27').toBe(true);
   });
 });
 
@@ -242,7 +245,10 @@ describe('the Purchases section of the privacy notice', () => {
       // on the emails holds for everyone who writes, not only for buyers, so it has its own section.
       'Emails you send us',
       'Your rights',
-      'No cookies, no analytics',
+      // ticket #1028: the first heading changed with the visit counter, the last two sections are new
+      'No cookies, no tracking',
+      'How we count visits',
+      'What the component documentation keeps in your browser',
     ]);
     const h3 = [...purchases(privacy).matchAll(/<h3 [^>]*>([^<]+)<\/h3>/g)].map((m) => m[1]);
     expect(h3).toEqual([
@@ -540,11 +546,11 @@ describe('the Purchases section of the privacy notice', () => {
     );
   });
 
-  it('keeps the promise: no cookies, no analytics, no exception announced (sale on standby)', () => {
+  it('keeps the promise: no cookies, no tracking, no exception announced (sale on standby)', () => {
     const { privacy } = build();
     const cookies = text(privacy.slice(privacy.indexOf('id="cookies-title"'), privacy.indexOf('</main>')));
     expect(cookies).toContain(
-      'This site sets no cookies and runs no analytics or tracking. It loads no fonts, scripts or content from other sites.',
+      'This site sets no cookies and does not track you. It loads no fonts, scripts or content from other sites.',
     );
     // the expected text changed with the sale standby decision: no purchase page is announced any more
     expect(cookies).toContain(
@@ -557,6 +563,157 @@ describe('the Purchases section of the privacy notice', () => {
     // the paragraph says nothing about Paddle at all: no promise about what a Paddle page would set (note 7)
     expect(cookies).not.toMatch(/Paddle/);
     for (const page of Object.values(build())) expect(page).not.toMatch(/<script[^>]*src=["']?https?:/);
+  });
+});
+
+// Ticket #1028: the visit counter and the browser storage of the documentation.
+describe('the visits and storage sections of the privacy notice', () => {
+  const section = (privacy, id) => {
+    const start = privacy.indexOf(`id="${id}"`);
+    expect(start, id).toBeGreaterThan(-1);
+    return text(privacy.slice(privacy.indexOf('>', start) + 1, privacy.indexOf('</section>', start)));
+  };
+  const visits = () => section(build().privacy, 'visits-title');
+  const storage = () => section(build().privacy, 'storage-title');
+
+  it('the visits section says what, who, where, how long, why and how to object', () => {
+    const body = visits();
+    for (const statement of [
+      // what is sent
+      'The request carries the address of the page and, if your browser gives it, the address of the external page that linked to it, both without anything after the "?" or "#".',
+      'It does not say which component you read in the documentation.',
+      // to whom, and where
+      'GoatCounter, a counting service operated from Ireland with servers in Finland and Germany',
+      // what the service receives and for how long
+      'the service also receives your IP address and the name of your browser. It keeps them in memory for up to 8 hours, to count you once per page, and does not store them.',
+      // what it keeps
+      'It keeps totals only: visits per page, referring sites, browsers, operating systems and countries. These totals do not identify anyone.',
+      // why
+      'The legal basis is our legitimate interest in knowing how the site is used, art. 6(1)(f) GDPR.',
+      'Nothing is stored on your device for this, so we ask for no consent.',
+      // how to object
+      'To object (art. 21 GDPR), turn on Global Privacy Control or Do Not Track in your browser and the script sends nothing, or write to the address above.',
+    ]) {
+      expect(body).toContain(statement);
+    }
+  });
+
+  it('the lead names the visits among the subjects of the notice', () => {
+    const { privacy } = build();
+    expect(text(privacy.slice(privacy.indexOf('id="hero-title"'), privacy.indexOf('Last updated')))).toContain(
+      'in its own section, for the visits to this site',
+    );
+  });
+
+  it('the request parameters are the ones the notice names, sent to the address the articles allow', () => {
+    const script = readFileSync(path.join(ROOT, 'site-root', 'count.js'), 'utf8');
+    const named = { p: 'the address of the page', r: 'the address of the external page that linked to it' };
+    expect([...script.matchAll(/[?&](\w+)=/g)].map((m) => m[1])).toEqual(Object.keys(named));
+    for (const words of Object.values(named)) expect(visits()).toContain(words);
+    expect([...script.matchAll(/https?:\/\/[^/']+/g)].map((m) => m[0])).toEqual(['https://formrail.goatcounter.com']);
+    expect(script.split('\n').length).toBeLessThanOrEqual(40);
+  });
+
+  it('the counted pages are the ones the notice names', () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'assemble-visits-'));
+    dirs.push(tmp);
+    for (const dir of ['storybook-static', 'storybook-static-pro']) {
+      mkdirSync(path.join(tmp, dir));
+      for (const file of ['index.html', 'iframe.html']) writeFileSync(path.join(tmp, dir, file), '<head></head>');
+    }
+    const outDir = path.join(tmp, 'site');
+    assembleSite({
+      storybookDir: path.join(tmp, 'storybook-static'),
+      proStorybookDir: path.join(tmp, 'storybook-static-pro'),
+      articlesDir: path.join(ROOT, 'e2e', 'site', 'fixtures', 'articles'),
+      outDir,
+    });
+    // Every page of the site, by the words the notice uses for it. A new page has no words here, and fails.
+    const words = (file) =>
+      ({
+        'index.html': 'the home page',
+        'teams/index.html': 'the teams page',
+        'articles/index.html': 'the list of articles',
+        'storybook/index.html': 'the component documentation',
+        'pro/index.html': 'the component documentation',
+        'privacy/index.html': 'This page',
+        'license/index.html': 'the license terms',
+        'refund/index.html': 'the refund policy',
+        '404.html': 'the "page not found" page',
+        // Not pages a visitor reads: the redirect of old links, and the frame inside the documentation.
+        'iframe.html': null,
+        'storybook/iframe.html': null,
+        'pro/iframe.html': null,
+      })[file] ?? (/^articles\/[^/]+\/index\.html$/.test(file) ? 'an article' : file.endsWith('iframe.html') ? null : `unknown page ${file}`);
+    const counted = new Set();
+    const notCounted = new Set();
+    for (const entry of readdirSync(outDir, { recursive: true })) {
+      const file = entry.split(path.sep).join('/');
+      if (!file.endsWith('.html')) continue;
+      const has = /<script src="[./]*count\.js" defer>/.test(readFileSync(path.join(outDir, file), 'utf8'));
+      if (words(file) === null) expect(has, file).toBe(false);
+      else (has ? counted : notCounted).add(words(file));
+    }
+    const body = visits();
+    const list = (sentence) => sentence.split(/, | or | and /).sort();
+    expect([...counted].sort()).toEqual(list(body.match(/When you open (.*?), a small script/)[1]));
+    expect([...notCounted].sort()).toEqual(list(body.match(/sends nothing, or write to the address above\. (This page.*?) are not counted\./)[1]));
+  });
+
+  it('the browser storage section says what, when, where, how to delete and why', () => {
+    const body = storage();
+    for (const statement of [
+      // (a) the other pages
+      'The pages of this site outside the component documentation keep nothing in your browser.',
+      // (b) where
+      'uses two areas of your browser, local storage and session storage, which are not cookies',
+      'the pages under /storybook/ and /pro/',
+      'Both sets of pages share them.',
+      // (c) the interface state, written before any action
+      'the layout of the panels and the keyboard shortcuts. They are written when a documentation page opens, before you do anything.',
+      'the documentation pages you opened last, which its search box lists. They are written when a documentation page opens or, on a small screen, when you open the navigation menu.',
+      'It is written when you scroll, and by the automatic demonstration of some examples.',
+      // (d) the Theme Builder
+      'this tool is not in the documentation yet. When it is, it will keep a draft of the theme, written automatically while you edit, and the themes you save with the Save button, in entries whose names start with formrail.theme-builder.',
+      // (e) never sent
+      'All this stays in your browser: the documentation reads it there, and this site does not send it to its server or to anyone else.',
+      // (f) how to delete
+      'To delete everything, clear the data of this site in the settings of your browser.',
+      // (g) why
+      'this storage is strictly necessary for the functions of the documentation that you use',
+      'If we ever need it for another purpose, this notice will say so before that page is published.',
+    ]) {
+      expect(body).toContain(statement);
+    }
+  });
+
+  it('the storage section says the list key includes the filters and search text', () => {
+    expect(storage()).toContain('The name of the entry includes the filters, the sort order and the search text of the list.');
+  });
+
+  it('the storage section states duration and basis without overclaiming', () => {
+    const body = storage();
+    expect(body).toContain('What is in local storage has no end date: it stays until you delete it.');
+    expect(body).toContain('What is in session storage is normally removed when you close the tab.');
+    expect(body).toContain('Article 5(3) of Directive 2002/58/EC and Article 122 of the Italian Personal Data Protection Code (Legislative Decree 196/2003), which implements it');
+    for (const claim of [/6\(1\)/, /legitimate interest/i, /consent is given/i, /always (deleted|removed)/i, /nothing is stored/i]) {
+      expect(body).not.toMatch(claim);
+    }
+  });
+
+  it('the storage section makes no blanket no-storage claim', () => {
+    const { privacy } = build();
+    const body = storage();
+    expect(body).not.toMatch(/(no|without) (browser )?storage/i);
+    // the only "keep nothing" sentence of the notice is the one that leaves the documentation out
+    expect(text(privacy).match(/[^.]*keeps? nothing[^.]*\./g)?.map((s) => s.trim().replace(/^.*browser The pages/, 'The pages'))).toEqual([
+      'The pages of this site outside the component documentation keep nothing in your browser.',
+    ]);
+  });
+
+  it('the description mentions browser storage, the visits and no cookies', () => {
+    const description = build().privacy.match(/<meta\s+name="description"\s+content="([^"]*)"/)[1];
+    for (const words of ['early access request', 'no cookies', 'counts visits', 'browser storage']) expect(description).toContain(words);
   });
 });
 
@@ -617,7 +774,7 @@ describe('the retention guard (decision D8)', () => {
     dirs.push(tmp);
     const storybookDir = path.join(tmp, 'storybook-static');
     mkdirSync(storybookDir);
-    writeFileSync(path.join(storybookDir, 'index.html'), '<!-- manager -->');
+    writeFileSync(path.join(storybookDir, 'index.html'), '<head><!-- manager --></head>');
     const options = { storybookDir, purchaseRetentionYears: 'TBD' };
     expect(() => assembleSite({ ...options, outDir: path.join(tmp, 'a'), strict: true })).toThrow(/PURCHASE_RETENTION_YEARS/);
     expect(() => assembleSite({ ...options, outDir: path.join(tmp, 'b') })).not.toThrow();

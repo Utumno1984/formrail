@@ -42,10 +42,11 @@ test.beforeAll(async () => {
     mkdirSync(path.dirname(path.join(tmp, file)), { recursive: true });
     writeFileSync(path.join(tmp, file), renderArticlesLinks(content, true));
   }
-  for (const asset of ['tokens.css', 'landing.css', 'favicon.svg']) copyFileSync(`${SITE_DIR}${asset}`, path.join(tmp, asset));
+  for (const asset of ['tokens.css', 'landing.css', 'favicon.svg', 'count.js']) copyFileSync(`${SITE_DIR}${asset}`, path.join(tmp, asset));
   const types: Record<string, string> = {
     '.html': 'text/html; charset=utf-8',
     '.css': 'text/css; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
     '.svg': 'image/svg+xml',
     '.xml': 'application/atom+xml; charset=utf-8',
   };
@@ -70,6 +71,19 @@ test.afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
   rmSync(tmp, { recursive: true, force: true });
 });
+
+/**
+ * Ticket #1028: the one script of an article page is the visit counter of the site (it sends nothing from this host),
+ * and the policy of the page lets nothing else run or connect.
+ */
+async function expectOnlyTheCounter(page: Page, url: string) {
+  const scripts = await page.locator('script').evaluateAll((els) => els.map((s) => s.getAttribute('src')));
+  expect(scripts, url).toEqual([url === 'articles/' ? '../count.js' : '../../count.js']);
+  await expect(page.locator('meta[http-equiv="Content-Security-Policy"]'), url).toHaveAttribute(
+    'content',
+    "default-src 'self'; script-src 'self'; connect-src https://formrail.goatcounter.com; img-src 'self' data:; form-action 'none'; base-uri 'none'; object-src 'none'",
+  );
+}
 
 test.describe('index', () => {
   test('lists the articles newest first, announces the feed and the canonical URL', async ({ page }) => {
@@ -260,7 +274,7 @@ test.describe('feed', () => {
 });
 
 test.describe('network and cookies', () => {
-  test('every page requests nothing outside its origin, sets no cookie and runs no script', async ({ page, context }) => {
+  test('every page requests nothing outside its origin, sets no cookie and runs no script but the visit counter', async ({ page, context }) => {
     const foreign: string[] = [];
     let pageOrigin = '';
     page.on('request', (req) => {
@@ -271,7 +285,8 @@ test.describe('network and cookies', () => {
     for (const url of ['articles/', ...SLUGS.map((s) => `articles/${s}/`)]) {
       await page.goto(`${root}${url}`);
       await page.waitForLoadState('networkidle');
-      await expect(page.locator('script, iframe, embed, object'), url).toHaveCount(0);
+      await expect(page.locator('iframe, embed, object'), url).toHaveCount(0);
+      await expectOnlyTheCounter(page, url);
     }
     expect(foreign).toEqual([]);
     expect(await context.cookies()).toEqual([]);
@@ -326,7 +341,7 @@ test.describe('story links', () => {
 });
 
 test.describe('the assembled site', () => {
-  test('the articles published in site/ (if any) request nothing outside their origin, set no cookie and run no script', async ({ page, context, baseURL }) => {
+  test('the articles published in site/ (if any) request nothing outside their origin, set no cookie and run no script but the visit counter', async ({ page, context, baseURL }) => {
     const pages = htmlFilesUnder(`${SITE_DIR}articles`).map((f) => path.relative(SITE_DIR, f).split(path.sep).join('/').replace(/index\.html$/, ''));
     const foreign: string[] = [];
     page.on('request', (req) => {
@@ -336,7 +351,8 @@ test.describe('the assembled site', () => {
     for (const url of pages) {
       await page.goto(url);
       await page.waitForLoadState('networkidle');
-      await expect(page.locator('script, iframe, embed, object'), url).toHaveCount(0);
+      await expect(page.locator('iframe, embed, object'), url).toHaveCount(0);
+      await expectOnlyTheCounter(page, url);
     }
     expect(foreign).toEqual([]);
     expect(await context.cookies()).toEqual([]);
