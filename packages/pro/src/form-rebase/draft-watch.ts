@@ -91,9 +91,9 @@ export interface DraftEntry {
   from: string;
   /**
    * Meaningful while dormant: the field may not show the server value: an update emptied it during the draft
-   * (`surelyShown`), and the `'cancel'` of a refused text that gives the same empty value leaves that text on screen. The next change of the
-   * field is compared, also one that comes with no draft (a step, a calendar pick). Until an update that the field
-   * surely shows.
+   * (`surelyShown`), and the `'cancel'` of a refused text that gives the same empty value leaves that text on screen. The
+   * next change of the field is compared, also one that comes with no draft (a step, a calendar pick). Until an update
+   * that the field surely shows.
    */
   hiding: boolean;
   /**
