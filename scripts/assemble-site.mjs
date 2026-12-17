@@ -4,9 +4,11 @@
 //   site/
 //     index.html                the landing page (ticket #382); it also forwards old Storybook links to storybook/
 //     landing.css, copy.js, favicon.svg   the landing's own assets (copy.js: optional "Copy command" button)
+//     count.js                  the visit counter (ticket #1028): no cookie, nothing stored; on the landing, teams/,
+//                               articles/ and the two Storybooks, never on privacy/, license/, refund/ and 404.html
 //     tokens.css                the design tokens of the published theme, as plain :root variables
 //     teams/index.html          Pro for teams: license, price, early access CTA (ticket #490)
-//     privacy/index.html        privacy notice (GDPR art. 13), no cookies / no analytics
+//     privacy/index.html        privacy notice (GDPR art. 13), no cookies / no tracking, visit counter, browser storage
 //     refund/index.html         the refund policy (ticket #692): 14 days, no reason, whoever you are
 //     license/index.html        the Formrail Pro license terms (ticket #691); same text as packages/pro/LICENSE
 //     articles/                 index, <slug>/ pages and feed.xml (Atom) built from site-root/articles/*.html
@@ -174,6 +176,15 @@ export function renderPurchaseTerms(html, { refundDays, retentionYears }) {
     .replaceAll('{{RETENTION_YEARS}}', () => String(retentionYears).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`));
 }
 
+/**
+ * A built Storybook's manager page with the visit counter added at the end of its head (ticket #1028). Only
+ * `index.html` gets it: one visit per opening, and the preview (`iframe.html`) is not a page of its own.
+ */
+export function withVisitCounter(html, file) {
+  if (html.split('</head>').length !== 2) throw new Error(`${file}: expected one </head> to add count.js before.`);
+  return html.replace('</head>', () => '<script src="../count.js" defer></script></head>');
+}
+
 /** Whether the command line asks for the deploy's strict mode (placeholder guard), see `assembleSite`. */
 export function isStrictRun(argv) {
   return argv.slice(2).includes('--strict');
@@ -245,6 +256,10 @@ export function assembleSite({
   // rmSync below nothing may throw for a missing/malformed source, or a failed run would leave
   // neither the previous (working) site nor a new one.
   const tokens = themeTokensToRoot(readFileSync(themeCssPath, 'utf8'));
+  const managers = {};
+  for (const [dir, source] of [['storybook', storybookDir], ['pro', proStorybookDir]]) {
+    if (source !== null) managers[dir] = withVisitCounter(readFileSync(path.join(source, 'index.html'), 'utf8'), `${dir}/index.html`);
+  }
   const landing = renderEarlyAccess(readFileSync(path.join(siteRootDir, 'index.html'), 'utf8'), earlyAccessUrl);
   const redirect = redirectScriptSource(siteRootDir);
   const pages = {};
@@ -284,7 +299,7 @@ export function assembleSite({
       })
     : {};
   for (const file of Object.keys(pages)) pages[file] = renderArticlesLinks(pages[file], hasArticles);
-  const assets = ['landing.css', 'copy.js'].map((file) => path.join(siteRootDir, file));
+  const assets = ['landing.css', 'copy.js', 'count.js'].map((file) => path.join(siteRootDir, file));
   for (const asset of [...assets, faviconPath]) {
     if (!existsSync(asset)) throw new Error(`Missing site asset (favicon/landing file): ${asset}`);
   }
@@ -295,6 +310,7 @@ export function assembleSite({
   cpSync(storybookDir, path.join(outDir, 'storybook'), { recursive: true });
   if (proStorybookDir === null) mkdirSync(path.join(outDir, 'pro'));
   else cpSync(proStorybookDir, path.join(outDir, 'pro'), { recursive: true });
+  for (const [dir, html] of Object.entries(managers)) writeFileSync(path.join(outDir, dir, 'index.html'), html);
   writeFileSync(path.join(outDir, '.nojekyll'), '');
   writeFileSync(path.join(outDir, 'CNAME'), `${SITE_DOMAIN}\n`);
   writeFileSync(path.join(outDir, 'tokens.css'), tokens);
