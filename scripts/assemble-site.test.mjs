@@ -10,6 +10,8 @@ import { EARLY_ACCESS_URL } from './site-config.mjs';
 const O = 'https://utumno1984.github.io';
 const B = `${O}/formrail/`;
 const D = 'https://formrail.dev';
+// What the assembler adds to the manager page of each Storybook (ticket #1028).
+const COUNTER = '<script src="../count.js" defer></script>';
 
 describe('resolveRedirect', () => {
   const cases = [
@@ -94,7 +96,7 @@ describe('assembleSite', () => {
     dirs.push(tmp);
     const storybookDir = path.join(tmp, 'storybook-static');
     mkdirSync(path.join(storybookDir, 'assets'), { recursive: true });
-    writeFileSync(path.join(storybookDir, 'index.html'), '<!-- manager -->');
+    writeFileSync(path.join(storybookDir, 'index.html'), '<head><!-- manager --></head>');
     writeFileSync(path.join(storybookDir, 'iframe.html'), '<!-- preview -->');
     writeFileSync(path.join(storybookDir, 'assets', '_x.js'), 'x');
     return { tmp, storybookDir, outDir: path.join(tmp, 'site') };
@@ -109,6 +111,7 @@ describe('assembleSite', () => {
       'CNAME',
       'articles',
       'copy.js',
+      'count.js',
       'favicon.svg',
       'iframe.html',
       'index.html',
@@ -121,7 +124,7 @@ describe('assembleSite', () => {
       'teams',
       'tokens.css',
     ]);
-    expect(readFileSync(path.join(outDir, 'storybook', 'index.html'), 'utf8')).toBe('<!-- manager -->');
+    expect(readFileSync(path.join(outDir, 'storybook', 'index.html'), 'utf8')).toBe(`<head><!-- manager -->${COUNTER}</head>`);
     expect(existsSync(path.join(outDir, 'storybook', 'assets', '_x.js'))).toBe(true);
     expect(readdirSync(path.join(outDir, 'pro'))).toEqual([]);
     expect(readFileSync(path.join(outDir, '.nojekyll'), 'utf8')).toBe('');
@@ -144,8 +147,8 @@ describe('assembleSite', () => {
     expect(iframe).not.toMatch(/<script[^>]*\ssrc=/);
     const landing = readFileSync(path.join(outDir, 'index.html'), 'utf8');
     expect(landing).toContain('<h1');
-    // The only external script of the landing is its own optional copy button.
-    expect([...landing.matchAll(/<script[^>]*\ssrc="([^"]*)"/g)].map((m) => m[1])).toEqual(['copy.js']);
+    // The only external scripts of the landing are its own: the optional copy button and the visit counter.
+    expect([...landing.matchAll(/<script[^>]*\ssrc="([^"]*)"/g)].map((m) => m[1])).toEqual(['copy.js', 'count.js']);
   });
 
   it('the inlined script behaves like the tested function (runs it with a fake location)', () => {
@@ -168,7 +171,7 @@ describe('assembleSite', () => {
   });
 
   // The invariant: everything that can fail is read/validated before the previous output is touched.
-  describe.each([['redirect.mjs'], ['landing.css'], ['copy.js'], ['404.html'], ['iframe.html'], ['teams.html'], ['privacy.html'], ['license.html'], ['refund.html']])(
+  describe.each([['redirect.mjs'], ['landing.css'], ['copy.js'], ['count.js'], ['404.html'], ['iframe.html'], ['teams.html'], ['privacy.html'], ['license.html'], ['refund.html']])(
     'missing site-root/%s',
     (missing) => {
       it('fails before outDir is touched (the previous site stays intact)', () => {
@@ -267,13 +270,48 @@ describe('assembleSite', () => {
     const { tmp, storybookDir, outDir } = setup();
     const proDir = path.join(tmp, 'storybook-static-pro');
     mkdirSync(path.join(proDir, 'assets'), { recursive: true });
-    writeFileSync(path.join(proDir, 'index.html'), '<!-- pro manager -->');
+    writeFileSync(path.join(proDir, 'index.html'), '<head><!-- pro manager --></head>');
     writeFileSync(path.join(proDir, 'assets', '_p.js'), 'p');
     assembleSite({ storybookDir, proStorybookDir: proDir, outDir });
-    expect(readFileSync(path.join(outDir, 'pro', 'index.html'), 'utf8')).toBe('<!-- pro manager -->');
+    expect(readFileSync(path.join(outDir, 'pro', 'index.html'), 'utf8')).toBe(`<head><!-- pro manager -->${COUNTER}</head>`);
     expect(existsSync(path.join(outDir, 'pro', 'assets', '_p.js'))).toBe(true);
-    expect(readFileSync(path.join(outDir, 'storybook', 'index.html'), 'utf8')).toBe('<!-- manager -->');
+    expect(readFileSync(path.join(outDir, 'storybook', 'index.html'), 'utf8')).toBe(`<head><!-- manager -->${COUNTER}</head>`);
     expect(existsSync(path.join(outDir, 'storybook', 'assets', '_p.js'))).toBe(false);
+  });
+
+  // Ticket #1028: one visit per opening of a Storybook, so the manager page gets the counter and the preview does not.
+  describe('the visit counter in the two Storybooks', () => {
+    function setupBoth() {
+      const { tmp, storybookDir, outDir } = setup();
+      const proStorybookDir = path.join(tmp, 'storybook-static-pro');
+      cpSync(storybookDir, proStorybookDir, { recursive: true });
+      return { storybookDir, proStorybookDir, outDir };
+    }
+
+    it('is added to index.html only: iframe.html stays as it was built, and so do the build folders', () => {
+      const { storybookDir, proStorybookDir, outDir } = setupBoth();
+      assembleSite({ storybookDir, proStorybookDir, outDir });
+      for (const [dir, source] of [['storybook', storybookDir], ['pro', proStorybookDir]]) {
+        const read = (file) => readFileSync(path.join(outDir, dir, file), 'utf8');
+        expect(read('index.html'), dir).toBe(`<head><!-- manager -->${COUNTER}</head>`);
+        expect(read('iframe.html'), dir).toBe('<!-- preview -->');
+        expect(readFileSync(path.join(source, 'index.html'), 'utf8'), dir).not.toContain('count.js');
+      }
+    });
+
+    it.each([
+      ['storybook', 'no </head>', '<!-- manager -->'],
+      ['storybook', 'two </head>', '<head></head><script>"</head>"</script>'],
+      ['pro', 'no </head>', '<!-- manager -->'],
+      ['pro', 'two </head>', '<head></head><script>"</head>"</script>'],
+    ])('%s/index.html with %s: the assembly fails before outDir is touched', (dir, _name, html) => {
+      const { storybookDir, proStorybookDir, outDir } = setupBoth();
+      writeFileSync(path.join(dir === 'pro' ? proStorybookDir : storybookDir, 'index.html'), html);
+      mkdirSync(outDir);
+      writeFileSync(path.join(outDir, 'previous.txt'), 'published');
+      expect(() => assembleSite({ storybookDir, proStorybookDir, outDir })).toThrow(`${dir}/index.html: expected one </head>`);
+      expect(readFileSync(path.join(outDir, 'previous.txt'), 'utf8')).toBe('published');
+    });
   });
 
   it('fails loudly when the Pro demo build was requested but not built', () => {
@@ -306,7 +344,7 @@ describe('landing: early access call-to-action (ticket #382)', () => {
     dirs.push(tmp);
     const storybookDir = path.join(tmp, 'storybook-static');
     mkdirSync(storybookDir);
-    writeFileSync(path.join(storybookDir, 'index.html'), '<!-- manager -->');
+    writeFileSync(path.join(storybookDir, 'index.html'), '<head><!-- manager --></head>');
     const outDir = path.join(tmp, 'site');
     assembleSite({ storybookDir, outDir, ...options });
     return readFileSync(path.join(outDir, 'index.html'), 'utf8');

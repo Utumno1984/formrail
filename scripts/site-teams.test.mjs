@@ -26,7 +26,7 @@ function storybook() {
   dirs.push(tmp);
   const storybookDir = path.join(tmp, 'storybook-static');
   mkdirSync(storybookDir);
-  writeFileSync(path.join(storybookDir, 'index.html'), '<!-- manager -->');
+  writeFileSync(path.join(storybookDir, 'index.html'), '<head><!-- manager --></head>');
   return { storybookDir, outDir: path.join(tmp, 'site') };
 }
 
@@ -136,9 +136,10 @@ describe('assembled pages', () => {
     }
   });
 
-  it('the new pages carry no script at all', () => {
+  it('the privacy page carries no script at all; the teams page only the visit counter (ticket #1028)', () => {
     const { teams, privacy } = build();
-    for (const html of [teams, privacy]) expect(html).not.toContain('<script');
+    expect(privacy).not.toContain('<script');
+    expect(teams.match(/<script[^>]*>/g)).toEqual(['<script src="../count.js" defer>']);
   });
 });
 
@@ -190,7 +191,7 @@ describe('design partner section (#697)', () => {
     expect(teams).toMatch(/design-partners-title[\s\S]*href="\.\.\/privacy\/"/);
     expect(teams).not.toMatch(/DESIGN_PARTNER|DP_(OPEN|FULL)|\{\{/);
     expect(teams).not.toContain('All design partner seats are taken');
-    expect(teams).not.toContain('<script');
+    expect(teams.slice(teams.indexOf('<body>'))).not.toContain('<script');
   });
 
   it('the discount is a percentage, and no sentence promises a date, an amount or an obligation to buy', () => {

@@ -87,7 +87,7 @@ function assemble(options) {
   const storybookDir = path.join(tmp, 'storybook-static');
   mkdirSync(storybookDir);
   // a Storybook page full of payment links must be ignored by the scan
-  writeFileSync(path.join(storybookDir, 'index.html'), '<a href="https://buy.paddle.com/x">Buy now</a>');
+  writeFileSync(path.join(storybookDir, 'index.html'), '<head></head><a href="https://buy.paddle.com/x">Buy now</a>');
   const outDir = path.join(tmp, 'site');
   assembleSite({ storybookDir, outDir, log: () => {}, ...options });
   return outDir;

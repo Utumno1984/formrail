@@ -313,14 +313,14 @@ test.describe('privacy notice: purchases', () => {
     const object = page.locator('#rights-title ~ p#right-to-object');
     await expect(object).toBeVisible();
     await expect(object).toHaveText(
-      'Right to object. Where we keep data on the basis of our legitimate interest (the records of the sale described in the Purchases section), you can object to this keeping (art. 21 GDPR); we will then stop, unless we need the data to establish, exercise or defend legal claims or have compelling legitimate grounds that override your interests.',
+      'Right to object. Where we keep data on the basis of our legitimate interest (the records of the sale described in the Purchases section), you can object to this keeping (art. 21 GDPR); we will then stop, unless we need the data to establish, exercise or defend legal claims or have compelling legitimate grounds that override your interests. To object to the counting of visits, see "How we count visits" below.',
       { useInnerText: true },
     );
     await expect(object.locator('strong')).toHaveText('Right to object.');
     await expect(page.locator('main')).not.toContainText(/weigh/i);
   });
 
-  test('the early access request description follows #716 and the Last updated date matches license and refund', async ({ page }) => {
+  test('the early access request description follows #716; license and refund share one Last updated date, the privacy one is later', async ({ page }) => {
     await page.goto('privacy/');
     const main = page.locator('main');
     await expect(main).toContainText('no later than 24 months after you send the request, or earlier if you withdraw your consent');
@@ -330,11 +330,17 @@ test.describe('privacy notice: purchases', () => {
       await page.goto(url);
       dates.push((await page.locator('main time').getAttribute('datetime')) ?? '');
     }
-    expect(new Set(dates).size).toBe(1);
+    // ticket #1028: the privacy notice changed, the license and the refund terms did not, so their date stays
+    expect(dates.slice(1)).toEqual(['2026-11-27', '2026-11-27']);
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
     expect(dates[0]).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(dates[0]! > '2026-11-27' && dates[0]! <= tomorrow, dates[0]).toBe(true);
+    await page.goto('privacy/');
+    const written = new Date(`${dates[0]}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+    await expect(page.locator('main time')).toHaveText(written);
   });
 
-  test('"No cookies, no analytics" stays true: nothing is loaded or stored, no exception is announced', async ({
+  test('"No cookies, no tracking" stays true: nothing is loaded or stored, no exception is announced', async ({
     page,
     context,
   }) => {
@@ -348,9 +354,10 @@ test.describe('privacy notice: purchases', () => {
     await page.waitForLoadState('networkidle');
     expect(foreign).toEqual([]);
     expect(await context.cookies()).toEqual([]);
+    expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
     await expect(page.locator('script')).toHaveCount(0);
     const cookies = page.locator('#cookies-title ~ p');
-    await expect(cookies.nth(0)).toContainText('sets no cookies and runs no analytics or tracking');
+    await expect(cookies.nth(0)).toContainText('This site sets no cookies and does not track you.');
     await expect(cookies.nth(0)).toContainText('It loads no fonts, scripts or content from other sites.');
     await expect(cookies).toHaveCount(2);
     // the expected text changed with the sale standby decision: no purchase page is announced any more
@@ -366,6 +373,23 @@ test.describe('privacy notice: purchases', () => {
     for (const url of ['', 'teams/', 'license/', 'refund/']) {
       await page.goto(url);
       expect(await page.content(), url).not.toMatch(/paddle\.js|cdn\.paddle\.com/i);
+    }
+  });
+
+  test('the visits and browser storage sections are present and readable', async ({ page }) => {
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('privacy/');
+      for (const [name, words] of [
+        ['How we count visits', 'sends one request to GoatCounter'],
+        ['What the component documentation keeps in your browser', 'clear the data of this site in the settings of your browser'],
+      ] as const) {
+        const region = page.getByRole('region', { name });
+        await expect(region.getByRole('heading', { level: 2, name })).toBeVisible();
+        await expect(region).toContainText(words);
+      }
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, `${width}px`).toBe(0);
     }
   });
 

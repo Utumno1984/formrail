@@ -341,7 +341,10 @@ test.describe('design partners (#697)', () => {
   test('the link is the only way to the form: nothing is embedded in the page', async ({ page }) => {
     test.skip(!designPartnerUrl || designPartnerSeats === 0, 'no form link in this configuration');
     await page.goto('teams/');
-    await expect(page.locator('iframe, embed, object, script')).toHaveCount(0);
+    // ticket #1028: the only script of the page is the visit counter of the site, outside the page text
+    await expect(page.locator('iframe, embed, object, body script')).toHaveCount(0);
+    await expect(page.locator('script')).toHaveCount(1);
+    await expect(page.locator('script[src="../count.js"]')).toHaveCount(1);
     await expect(page.locator(`a[href="${designPartnerUrl}"]`)).toHaveCount(1);
   });
 
@@ -411,7 +414,7 @@ test.describe('design partners (#697)', () => {
 });
 
 test.describe('privacy page', () => {
-  test('has the decided items, as headings, with the controller and the no cookies / no analytics statement', async ({ page }) => {
+  test('has the decided items, as headings, with the controller and the no cookies / no tracking statement', async ({ page }) => {
     await page.goto('privacy/');
     await expect(page.getByRole('heading', { level: 1, name: 'Privacy notice' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2 })).toHaveText([
@@ -426,7 +429,10 @@ test.describe('privacy page', () => {
       // a general section on the emails, for everyone (maintainer decision of 2026-11-27, PR #713)
       'Emails you send us',
       'Your rights',
-      'No cookies, no analytics',
+      // the visit counter and the browser storage (ticket #1028)
+      'No cookies, no tracking',
+      'How we count visits',
+      'What the component documentation keeps in your browser',
     ]);
     const main = page.locator('main');
     await expect(main).toContainText('Daniele Ingusci');
@@ -493,7 +499,7 @@ test.describe('privacy page', () => {
     await expect(main).not.toContainText('12 months after');
     await expect(main).toContainText('not checked');
     await expect(main).toContainText('servers in the European Union');
-    await expect(main).toContainText('sets no cookies and runs no analytics');
+    await expect(main).toContainText('sets no cookies and does not track you');
     await expect(main.getByRole('link', { name: privacyEmail })).toHaveAttribute('href', `mailto:${privacyEmail}`);
   });
 
@@ -560,7 +566,10 @@ test.describe('network and weight', () => {
       await page.goto(url);
       await page.waitForLoadState('networkidle');
       expect(foreign).toEqual([]);
-      await expect(page.locator('iframe, embed, object, script')).toHaveCount(0);
+      await expect(page.locator('iframe, embed, object')).toHaveCount(0);
+      // ticket #1028: teams/ has the visit counter, which sends nothing from this host; the privacy page has no script
+      const scripts = await page.locator('script').evaluateAll((els) => els.map((s) => s.getAttribute('src')));
+      expect(scripts).toEqual(url === 'teams/' ? ['../count.js'] : []);
       expect(await context.cookies()).toEqual([]);
       expect(await page.evaluate(() => document.cookie)).toBe('');
     });
@@ -846,7 +855,7 @@ test.describe('JavaScript disabled', () => {
     }
     await page.getByRole('link', { name: 'privacy page' }).first().click();
     await page.waitForURL(`**${base}privacy/`);
-    await expect(page.getByRole('heading', { level: 2, name: 'No cookies, no analytics' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'No cookies, no tracking' })).toBeVisible();
   });
 });
 

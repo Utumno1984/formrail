@@ -6,7 +6,7 @@
     <title>Privacy notice · Formrail</title>
     <meta
       name="description"
-      content="How personal data from the Formrail Pro early access request and from purchases is used (GDPR art. 13 and 14), and why this site has no cookies and no analytics."
+      content="How personal data from the Formrail Pro early access request and from purchases is used (GDPR art. 13 and 14), how this site counts visits with no cookies, and what the component documentation keeps in browser storage."
     />
     <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
     <link rel="stylesheet" href="../tokens.css" />
@@ -35,11 +35,11 @@
           <p class="lead">
             Information under art. 13 of the GDPR for people who send a Formrail Pro early access request<!--DESIGN_PARTNERS_START-->,
             and, in its own section further down, for teams that send a design partner application, which is a
-            different form<!--DESIGN_PARTNERS_END-->, and, in its own section, for people who buy a Formrail Pro license, and, in its own section, for the emails that anyone sends us; for
+            different form<!--DESIGN_PARTNERS_END-->, and, in its own section, for people who buy a Formrail Pro license, and, in its own section, for the visits to this site, and, in its own section, for the emails that anyone sends us; for
             the purchase data that we receive from Paddle, it is also the information under art. 14 of the GDPR. It is
             plain information, not a contract.
           </p>
-          <p>Last updated: <time datetime="2026-11-27">27 November 2026</time></p>
+          <p>Last updated: <time datetime="2026-12-17">17 December 2026</time></p>
         </div>
       </section>
 
@@ -316,18 +316,88 @@
             <strong>Right to object.</strong> Where we keep data on the basis of our legitimate interest (the records of
             the sale described in the Purchases section), you can object to this keeping (art. 21 GDPR); we will then stop, unless we need the data to
             establish, exercise or defend legal claims or have compelling legitimate grounds that override your
-            interests.
+            interests. To object to the counting of visits, see &quot;How we count visits&quot; below.
           </p>
 
-          <h2 id="cookies-title">No cookies, no analytics</h2>
+          <h2 id="cookies-title">No cookies, no tracking</h2>
           <p>
-            This site sets no cookies and runs no analytics or tracking. It loads no fonts, scripts or content from
-            other sites.
+            This site sets no cookies and does not track you. It loads no fonts, scripts or content from other sites.
           </p>
           <p>
             Every page of this site keeps this promise. If a page ever needs to load a script or content from another
             site, this notice will say so before that page is published.
           </p>
+
+          <section aria-labelledby="visits-title">
+            <h2 id="visits-title">How we count visits</h2>
+            <p>
+              We count visits to learn how many people use this site and which pages they read. When you open the home
+              page, the teams page, the list of articles, an article or the component documentation, a small script of
+              this site sends one request to GoatCounter, a counting service operated from Ireland with servers in Finland
+              and Germany. The request carries the address of the page and, if your browser gives it, the address of the
+              external page that linked to it, both without anything after the &quot;?&quot; or &quot;#&quot;. It does not
+              say which component you read in the documentation.
+            </p>
+            <p>
+              As with any request, the service also receives your IP address and the name of your browser. It keeps them
+              in memory for up to 8 hours, to count you once per page, and does not store them. It keeps totals only:
+              visits per page, the addresses of the external pages that linked to this site, browsers, operating systems and
+              countries (for a few large countries, also the region). These totals do not identify anyone.
+            </p>
+            <p>
+              The legal basis is our legitimate interest in knowing how the site is used, art. 6(1)(f) GDPR. Nothing is
+              stored on your device for this, so we ask for no consent. To object (art. 21 GDPR), turn on Global Privacy
+              Control or Do Not Track in your browser and the script sends nothing, or write to the address above. This
+              page, the license terms, the refund policy and the &quot;page not found&quot; page are not counted.
+            </p>
+          </section>
+
+          <section aria-labelledby="storage-title">
+            <h2 id="storage-title">What the component documentation keeps in your browser</h2>
+            <p>
+              The pages of this site outside the component documentation keep nothing in your browser. The documentation
+              (the pages under <code>/storybook/</code> and <code>/pro/</code>) uses two areas of your browser, local
+              storage and session storage, which are not cookies. Both sets of pages share them. They keep:
+            </p>
+            <ul>
+              <li>
+                <strong>Interface settings</strong>: the keyboard shortcuts and the position of the Controls panel, in local storage;
+                which parts of the window are open and their size, in session storage. The shortcuts are written when a
+                documentation page opens, before you do anything; the rest, when you change it.
+              </li>
+              <li>
+                <strong>Pages viewed</strong> (local storage): the documentation pages you opened last, which its search
+                box lists. They are written when a documentation page opens or, on a small screen, when you open the
+                navigation menu.
+              </li>
+              <li>
+                <strong>List position</strong> (session storage): how far you scrolled some of the example lists, to show
+                them at the same point when you come back. It is written when you scroll, and by the automatic
+                demonstration of some examples. The name of the entry includes the filters, the sort order and the search
+                text of the list.
+              </li>
+              <li>
+                <strong>Theme Builder</strong> (local storage): this tool is not in the documentation yet. When it is, it
+                will keep a draft of the theme, written automatically while you edit, and the themes you save with the
+                Save button, in entries whose names start with <code>formrail.theme-builder.</code>
+              </li>
+            </ul>
+            <p>
+              All this stays in your browser: the documentation reads it there, and this site does not send it to its
+              server or to anyone else.
+            </p>
+            <p>
+              What is in local storage has no end date: it stays until you delete it. What is in session storage is
+              normally removed when you close the tab. To delete everything, clear the data of this site in the settings
+              of your browser.
+            </p>
+            <p>
+              We ask for no consent because this storage is strictly necessary for the functions of the documentation
+              that you use: Article 5(3) of Directive 2002/58/EC and Article 122 of the Italian Personal Data Protection
+              Code (Legislative Decree 196/2003), which implements it. If we ever need it for another purpose,
+              this notice will say so first.
+            </p>
+          </section>
         </div>
       </section>
     </main>

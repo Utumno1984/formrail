@@ -153,6 +153,9 @@ test.describe('A draft in a panel hidden with the focus in the field', { tag: '@
       await type(page);
       await page.keyboard.press('F10');
       await expect(field(page)).toBeHidden();
+      // The browser takes the focus from the hidden field in a later frame. Shown again before that, Firefox ignores the Tab
+      // below: the focus stays in the field, with the text still a draft.
+      await page.waitForFunction(() => document.activeElement === document.body);
       // (In the row, Chromium may keep the draft: it can take the focus from a row that moves with no event.)
       await expectConflict(page);
     });

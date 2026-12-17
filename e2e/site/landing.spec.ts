@@ -121,14 +121,14 @@ test.describe('network and weight', () => {
   });
 
   test('HTML + CSS + JS of the landing stay under 50 kB uncompressed, tokens excluded', () => {
-    const size = ['index.html', 'landing.css', 'copy.js'].reduce((sum, f) => sum + statSync(`${SITE_DIR}${f}`).size, 0);
+    const size = ['index.html', 'landing.css', 'copy.js', 'count.js'].reduce((sum, f) => sum + statSync(`${SITE_DIR}${f}`).size, 0);
     expect(size).toBeLessThan(50_000);
   });
 
-  test('the only scripts are the redirect (inline) and the optional copy button', async ({ page }) => {
+  test('the only scripts are the redirect (inline), the optional copy button and the visit counter', async ({ page }) => {
     await page.goto('');
     const scripts = await page.locator('script').evaluateAll((els) => els.map((s) => s.getAttribute('src') ?? 'inline'));
-    expect(scripts.sort()).toEqual(['copy.js', 'inline']);
+    expect(scripts.sort()).toEqual(['copy.js', 'count.js', 'inline']);
     // The only absolute URLs are GitHub and, when set, the early-access form (the CTA).
     const html = readFileSync(`${SITE_DIR}index.html`, 'utf8').replace(earlyAccessUrl || '\0', '');
     expect(html).not.toMatch(/https?:\/\/(?!github\.com\/Utumno1984\/formrail)/);

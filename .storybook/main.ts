@@ -80,7 +80,9 @@ const config: StorybookConfig = {
   core: { disableTelemetry: true, disableProjectJson: true },
   // Unused here, and not free: on every DOM change under the story it re-runs `getComputedStyle` on
   // every element of the page, a cost the performance e2e would charge to the component.
-  features: { highlight: false },
+  // `experimentalReview`: not used here, and its manager code writes a session storage key
+  // (`storybook/review/pre-review-return`) on every opening; the privacy notice lists what is kept (#1028).
+  features: { highlight: false, experimentalReview: false },
   // Same Tailwind pipeline as the published `styles.css` (packages/core/src/styles/index.css).
   // Pro stories import `@formrail/core`, whose package entry points at `dist/` (not built in
   // the e2e/visual jobs): resolve it to the sources instead, like the Free stories do.

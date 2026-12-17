@@ -300,6 +300,11 @@ section {
 .prose h2:first-child {
   margin-top: 0;
 }
+/* A section among the headings of the page: as far from the text above as an h2. */
+.prose .wrap > section {
+  margin-top: 1.5rem;
+  padding: 0;
+}
 
 .site-footer {
   padding: 1.5rem 0 2.5rem;
