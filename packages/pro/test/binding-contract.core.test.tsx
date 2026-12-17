@@ -1,7 +1,13 @@
 // The shared `RebaseFormBinding` suite (binding-contract.ts, ticket #507) against its reference: core's
 // `useObjectPageForm`, whose return value is a binding as is.
 import { useEffect, useRef } from 'react';
-import { useObjectPageForm } from '@formrail/core';
+import {
+  useObjectPageForm,
+  type DraftEvent,
+  type UseObjectPageFormReturn,
+  type ValidationProviderProps,
+} from '@formrail/core';
+import type { RebaseFormBinding, UseFormRebaseReturn } from '../src/form-rebase/types';
 import { CONTRACT_CHECKS, deferred, type ContractForm, type ContractInvoice, type UseContractForm } from './binding-contract';
 
 function useCoreContractForm(initial: ContractInvoice): ContractForm {
@@ -94,5 +100,23 @@ describe('the shared contract suite is not blind on core (#545)', () => {
     expect(failed).toEqual([
       'a field the server normalized and the user did not touch while saving takes the server value (clean); the edit made meanwhile stays',
     ]);
+  });
+});
+
+// Checked by the type check of the tests (`tsconfig.test.json`), as the other `expectTypeOf` of this package.
+describe('the types of the draft channel and of getLatest (#1092)', () => {
+  type Rebase = UseFormRebaseReturn<ContractInvoice>;
+  type Binding = RebaseFormBinding<ContractInvoice>;
+
+  it('reportDraft is a ValidationProvider onDraft as is', () => {
+    expectTypeOf<Rebase['reportDraft']>().toMatchTypeOf<NonNullable<ValidationProviderProps['onDraft']>>();
+    expectTypeOf<Rebase['reportDraft']>().parameters.toEqualTypeOf<[path: string, event: DraftEvent]>();
+    expectTypeOf<Rebase['reportDraft']>().returns.toBeVoid();
+  });
+
+  it('getLatest is optional on the binding, and the one of core fits it', () => {
+    expectTypeOf<Binding['getLatest']>().toEqualTypeOf<(() => { baseline: ContractInvoice; values: ContractInvoice }) | undefined>();
+    expectTypeOf<Omit<Binding, 'getLatest'>>().toMatchTypeOf<Binding>();
+    expectTypeOf<UseObjectPageFormReturn<ContractInvoice>['getLatest']>().toEqualTypeOf<NonNullable<Binding['getLatest']>>();
   });
 });

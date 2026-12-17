@@ -1,0 +1,160 @@
+import { expect, test, type Page } from '@playwright/test';
+import { expectPlayToPass, gotoStory } from './helpers/story';
+
+// `Pro/Patterns/Form rebase` › "Typing during an update" (#1092): drafts of a NumberInput and a DatePicker reported to
+// `useFormRebase`, a server update that arrives while the user types. The update and the save are timers: `page.clock`
+// drives them. The server update raises the quantity by 10. In the default mode a test starts where the play function
+// ends (Quantity and the server at 20, nothing to resolve), so the update brings 30; with `slowTransition` the play does
+// nothing, and the update brings 20 over the saved 10.
+const STORY = 'pro-patterns-form-rebase--typing-during-an-update';
+
+const quantity = (page: Page) => page.getByRole('spinbutton', { name: 'Quantity' });
+const serverValueButton = (page: Page) => page.getByRole('button', { name: 'Use server value for Quantity' });
+const conflictItems = (page: Page) => page.getByRole('list', { name: 'Conflicts' }).getByRole('listitem');
+
+/** After the play: a frozen clock, `42` typed in Quantity, the update scheduled (it arrives 2 s after the press). */
+async function typeAndScheduleUpdate(page: Page, { args, start = '20' }: { args?: string; start?: string } = {}) {
+  await gotoStory(page, STORY, args);
+  await expect(quantity(page)).toHaveValue(start);
+  await expect(serverValueButton(page)).toHaveCount(0);
+  // Frozen: time moves only with `runFor`, however long the typing takes.
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
+  await quantity(page).click();
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.type('42');
+  // The press does not take the focus from the field.
+  await page.getByRole('group', { name: 'Demo' }).getByRole('button', { name: 'Server update in 2 s' }).click();
+  await expect(quantity(page)).toBeFocused();
+}
+
+test.describe('Pro/Patterns/Form rebase: Typing during an update', () => {
+  test('the play function passes (type 42, the update arrives, Tab: a conflict, then the server value)', async ({ page }) => {
+    await expectPlayToPass(page, STORY);
+  });
+
+  test('typing during an update: a conflict on leaving the field', async ({ page }) => {
+    await typeAndScheduleUpdate(page);
+    await page.clock.runFor(1999);
+    await expect(page.getByText('Quantity was updated.', { exact: true })).toHaveCount(0);
+    await page.clock.runFor(1);
+
+    // The update is applied under the text being typed: the notice says so, the text and the focus stay.
+    await expect(page.getByText('Quantity was updated.', { exact: true })).toBeVisible();
+    await expect(quantity(page)).toHaveValue('42');
+    await expect(quantity(page)).toBeFocused();
+    await expect(serverValueButton(page)).toHaveCount(0);
+
+    // Leaving the field with 42 over the server's 30: a conflict, not a silent overwrite.
+    await page.keyboard.press('Tab');
+    await expect(serverValueButton(page)).toBeVisible();
+    await expect(conflictItems(page)).toHaveCount(1);
+    await expect(conflictItems(page)).toContainText('42');
+    await expect(conflictItems(page)).toContainText('30');
+    await expect(quantity(page)).toHaveValue('42');
+
+    await serverValueButton(page).click();
+    await expect(quantity(page)).toHaveValue('30');
+    await expect(serverValueButton(page)).toHaveCount(0);
+  });
+
+  test('Save pressed with the pointer while typing: the conflict shows during the save, which keeps the typed value', async ({ page }) => {
+    await typeAndScheduleUpdate(page);
+    await page.clock.runFor(2000);
+    await expect(page.getByText('Quantity was updated.', { exact: true })).toBeVisible();
+    await expect(quantity(page)).toHaveValue('42');
+
+    // The press blurs the field (the commit opens the conflict), then the click saves.
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    await expect(serverValueButton(page)).toBeVisible();
+    await expect(conflictItems(page)).toHaveCount(1);
+    await expect(quantity(page)).toHaveValue('42');
+
+    // The save (1 s) succeeds with the user's value and closes the conflict.
+    await page.clock.runFor(1000);
+    await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
+    await expect(serverValueButton(page)).toHaveCount(0);
+    await expect(quantity(page)).toHaveValue('42');
+  });
+
+  test('a value still in its transition when the update arrives: kept, and a conflict', async ({ page }) => {
+    await typeAndScheduleUpdate(page, { args: 'slowTransition:!true', start: '10' });
+    await page.clock.runFor(1500);
+    // Leaving the field commits 42 in a transition that React renders 1 s later, after the update (at 2 s).
+    await page.keyboard.press('Tab');
+    await expect(page.getByText('Applying the change…')).toBeVisible();
+    await page.clock.runFor(500);
+
+    // The update arrived with 42 still in the transition: kept as the user's value, a conflict.
+    await expect(page.getByText('Applying the change…')).toBeVisible();
+    await expect(serverValueButton(page)).toBeVisible();
+    await expect(conflictItems(page)).toHaveCount(1);
+    await expect(conflictItems(page)).toContainText('42');
+    await expect(conflictItems(page)).toContainText('20');
+    await expect(quantity(page)).toHaveValue('42');
+
+    // The transition lands: nothing changes.
+    await page.clock.runFor(500);
+    await expect(page.getByText('Applying the change…')).toHaveCount(0);
+    await expect(quantity(page)).toHaveValue('42');
+    await expect(conflictItems(page)).toHaveCount(1);
+  });
+});
+
+// The internal story `HiddenPanelFixture`: a panel hidden by `<Activity>` from the keyboard, with the focus in the field.
+// The browser fires `blur` after the hiding, so the field commits its text then, when its draft may have been reported as
+// ended already. The order of the reports depends on the engine: these run in the three of them.
+test.describe('A draft in a panel hidden with the focus in the field', { tag: '@engines' }, () => {
+  const FIXTURE = 'pro-patterns-form-rebase--hidden-panel-fixture';
+  const CONTROLS = [
+    { control: 'NumberInput', role: 'spinbutton', label: 'Quantity', typed: '42', theirs: '20' },
+    { control: 'DatePicker', role: 'textbox', label: 'Due date', typed: '03/15/2026', theirs: '02/20/2026' },
+    // In a row the update also moves.
+    { control: 'NumberInput in a row', role: 'spinbutton', label: 'Quantity of row a', typed: '42', theirs: '5' },
+  ] as const;
+
+  for (const { control, role, label, typed, theirs } of CONTROLS) {
+    const field = (page: Page) => page.getByRole(role, { name: label, exact: true });
+    const type = async (page: Page) => {
+      await gotoStory(page, FIXTURE);
+      await field(page).click();
+      await page.keyboard.press('ControlOrMeta+A');
+      await page.keyboard.type(typed);
+    };
+    /** The panel shown again: the typed text, and once the field is left for good one conflict, with the server's value. */
+    const expectConflict = async (page: Page) => {
+      await page.keyboard.press('F8');
+      await expect(field(page)).toHaveValue(typed);
+      await field(page).focus();
+      await page.keyboard.press('Tab');
+      await expect(conflictItems(page)).toHaveCount(1);
+      await page.getByRole('button', { name: /^Use server value for / }).click();
+      await expect(field(page)).toHaveValue(theirs);
+      await expect(conflictItems(page)).toHaveCount(0);
+    };
+
+    test(`${control}: typed, updated, then hidden: a conflict`, async ({ page }) => {
+      await type(page);
+      await page.keyboard.press('F9');
+      // The update is applied (row b now comes first), the text stays.
+      await expect(page.getByRole('spinbutton', { name: /^Quantity of row/ }).first()).toHaveAccessibleName('Quantity of row b');
+      await expect(field(page)).toHaveValue(typed);
+      // (Back in the field, if the move of its row took the focus from it.)
+      await field(page).focus();
+      await page.keyboard.press('F8');
+      await expect(field(page)).toBeHidden();
+      // At once, with the panel still hidden.
+      await expect(conflictItems(page)).toHaveCount(1);
+      await expectConflict(page);
+    });
+
+    test(`${control}: hidden in the same moment as the update: a conflict`, async ({ page }) => {
+      await type(page);
+      await page.keyboard.press('F10');
+      await expect(field(page)).toBeHidden();
+      // (In the row, Chromium may keep the draft: it can take the focus from a row that moves with no event.)
+      await expectConflict(page);
+    });
+  }
+});

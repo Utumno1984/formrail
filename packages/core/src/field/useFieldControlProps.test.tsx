@@ -4,7 +4,7 @@ import { FieldContext, type FieldControlProps } from './FieldContext';
 import { useFieldControlProps } from './useFieldControlProps';
 
 function control(extra: Partial<FieldControlProps> = {}): FieldControlProps {
-  return { id: 'field-id', 'aria-labelledby': 'field-label', state: 'default', interactionBlocked: false, ...extra };
+  return { id: 'field-id', 'aria-labelledby': 'field-label', state: 'default', interactionBlocked: false, reportDraft: () => {}, ...extra };
 }
 
 function run(own: Parameters<typeof useFieldControlProps>[0], field: FieldControlProps | null) {

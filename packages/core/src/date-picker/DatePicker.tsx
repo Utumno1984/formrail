@@ -19,6 +19,7 @@ import { Calendar, type CalendarLabels } from '../calendar/Calendar';
 import { isIsoDate, limitsConflict, type IsoDate, type Weekday } from '../calendar/date-math';
 import { resolveLocale, toUtcDate } from '../calendar/locale';
 import { FieldContext } from '../field/FieldContext';
+import { useDraftReport } from '../field/use-draft-report';
 import { useFieldControlProps } from '../field/useFieldControlProps';
 import { Icon } from '../icon/Icon';
 import { Input, type InputSize } from '../input/Input';
@@ -26,7 +27,8 @@ import { overlayLayer } from '../overlay/layers';
 import { useReturnFocus } from '../overlay/use-return-focus';
 import { splitHostClasses } from '../internal/margin-classes';
 import { cn } from '../utils/cn';
-import { formatDateText, getDateTextFormat, parseDateText } from './date-format';
+import { composeRefs } from '../utils/compose-refs';
+import { formatDateText, getDateTextFormat, parseDateText, type ParsedDateText } from './date-format';
 
 export type DatePickerSize = InputSize;
 
@@ -42,14 +44,31 @@ export interface DatePickerLabels extends CalendarLabels {
    * ("March 3, 2026"). Default `Choose date, selected March 3, 2026`.
    */
   chooseDateSelected: (date: string) => string;
+  /** What the browser says when it blocks a form on a text that is not a date. Default `Enter a date.` */
+  unparsable?: string;
+  /**
+   * What the browser says when it blocks a form on a date outside the limits, which come as the field writes them
+   * (`undefined`: no such limit; both the same: the only date accepted). Default
+   * `Enter a date from 03/01/2026 to 03/31/2026.`, `Enter a date on or after 03/01/2026.`,
+   * `Enter a date on or before 03/31/2026.`, `Enter 03/01/2026.`
+   */
+  outOfRange?: (min: string | undefined, max: string | undefined) => string;
+  /** What the browser says when it blocks a form on a date that `isDateDisabled` refuses. Default `This date is not available.` */
+  disabledDate?: string;
 }
 
 /** @internal Not public API: exported only for the test of the documented defaults (label-defaults.test.tsx, #549). */
-export const DEFAULT_LABELS: DatePickerLabels = {
+export const DEFAULT_LABELS: Required<DatePickerLabels> = {
   chooseDate: 'Choose date',
   chooseDateSelected: (date) => `Choose date, selected ${date}`,
   previousMonth: 'Previous month',
   nextMonth: 'Next month',
+  unparsable: 'Enter a date.',
+  outOfRange: (min, max) =>
+    min === max
+      ? `Enter ${min}.`
+      : `Enter a date ${min === undefined ? `on or before ${max}` : max === undefined ? `on or after ${min}` : `from ${min} to ${max}`}.`,
+  disabledDate: 'This date is not available.',
 };
 
 export interface DatePickerProps
@@ -61,28 +80,61 @@ export interface DatePickerProps
    * Controlled value, a calendar date `YYYY-MM-DD`. `null` (or `undefined` passed explicitly:
    * `'value' in props` makes it controlled, as for `Calendar`) = no date, an empty text. An invalid
    * string is shown as no date, with a `console.error` in development. Changing it from outside
-   * (async hydration included) rewrites the text, even while the user is typing, and never calls
-   * `onValueChange`.
+   * (async hydration included) never calls `onValueChange`. While the user is typing, the text stays until the
+   * focus leaves the input or Enter (as on `NumberInput`); without a text being typed it follows at once. A committed
+   * text that was not accepted stays when the value becomes empty (see the component).
    */
   value?: IsoDate | null | undefined;
-  /** Initial value when uncontrolled. */
+  /** Initial value when uncontrolled, and the value a native form reset restores. */
   defaultValue?: IsoDate | undefined;
   /**
    * Called **only** for a user gesture that changes the value: a date picked in the calendar, or a
    * typed text committed (focus leaving the input, Enter) that differs from the value. The empty value is `null`
    * (emptying the text). A committed text that is not an acceptable date also gives `null` (the form
    * never keeps a valid date different from the one the user sees) followed by `onInvalidInput`;
-   * the text stays as typed, to be corrected. Never called when `value` or `locale` change from
-   * outside, when the popover opens or closes, or when the focus leaves an unedited input.
+   * the text stays as typed, to be corrected. Never called when `value`, `locale`, `min`, `max` or
+   * `isDateDisabled` change from outside, nor when the popover opens or closes. Focus loss and Enter on
+   * an unedited input call it only for a text that was not accepted and that the limits accept by now.
    */
   onValueChange?: ((value: IsoDate | null) => void) | undefined;
   /**
    * Called when a committed text is not accepted: `'unparsable'` (not a date in the locale's
    * numeric order with a 4-digit year, nor an ISO date), `'out-of-range'` (before `min`, after
    * `max`, or `min > max`), `'disabled-date'` (`isDateDisabled`). Showing a message is the
-   * consumer's (e.g. a Field `error` from its validation). With an empty saved value, discarding a
-   * form changes no prop and the text stays: with `useObjectPageForm`, pass `key={form.resetCount}`
-   * (see `resetCount`).
+   * consumer's (e.g. a Field `error` from its validation). Three cases are the consumer's as well:
+   *
+   * - Clearing that message. An accepted date clears it from `onValueChange`, but emptying a text
+   *   that was not accepted calls nothing (the value already is `null`): clear it in `onBlur`, and in
+   *   `onKeyDown` on Enter, when `event.currentTarget.value` is blank. Not whenever the focus leaves:
+   *   a text left as it was is not reported again.
+   * - Discarding a form. With an empty saved value, a reset changes no prop and the text stays: with
+   *   `useObjectPageForm`, pass `key={form.resetCount}` (see `resetCount`).
+   * - Blocking the field, or setting its value from outside. The text goes and nothing is called: clear the
+   *   message there too.
+   *
+   * @example
+   * ```tsx
+   * // The message is the consumer's: set it for a refused text, clear it for an accepted value or an emptied
+   * // text, and where the field is blocked or its value is set from outside (no callback tells those).
+   * const lock = () => {
+   *   setLocked(true);
+   *   setError(undefined);
+   * };
+   * <Field label="Due date" error={error} {...(locked ? { state: 'locked', stateReason: 'Approved.' } : {})}>
+   *   <DatePicker
+   *     value={dueDate}
+   *     locale="en-US"
+   *     onValueChange={(next) => {
+   *       setDueDate(next);
+   *       if (next !== null) setError(undefined);
+   *     }}
+   *     onInvalidInput={() => setError('Enter a date as MM/DD/YYYY.')}
+   *     onBlur={(event) => {
+   *       if (!event.currentTarget.value.trim()) setError(undefined);
+   *     }}
+   *   />
+   * </Field>
+   * ```
    */
   onInvalidInput?: ((text: string, reason: DatePickerInvalidReason) => void) | undefined;
   /** First selectable date (inclusive), also for typed text. */
@@ -167,13 +219,62 @@ function longDateFormatter(locale: string | undefined): (date: IsoDate) => strin
  *   already put it on another element. It is a `role="dialog"` on the `popover` level, above a
  *   Dialog or Sheet, whose Escape closes only the popover.
  * - Inside a `Field`: the input takes `id`, `aria-describedby`, `aria-invalid`, `aria-required`,
- *   `disabled`, `readOnly`, `name`, `data-rop-name` (as `Input`). `disabled`: input and button out of
+ *   `disabled`, `readOnly`, `data-rop-name` (as `Input`), but not `name` (see below). `disabled`: input and button out of
  *   the tab order. `forced`/`locked` (or `readOnly`): the input is read-only, the button stays
  *   focusable but never opens the calendar (click, Enter, Space; Alt+ArrowDown in the input), and
  *   carries the Field's description (the reason); an open popover closes. The button is named by its
  *   text followed by the Field's label, so two DatePickers on a page have distinct names.
  * - The calendar inside the popover is not wired to the Field (no duplicated id).
  * - `className` goes to the input, its margin, width and placement classes to the row; `ref` is the input.
+ * - Focus loss and Enter check a text that was not accepted again: if `min`, `max` or `isDateDisabled` changed
+ *   so that it is acceptable, it is committed (see below). A `locale` with another format rewrites the text with
+ *   the value, a text that was not accepted included; a text being typed stays, and is read with the format that
+ *   applies when it is committed.
+ * - Drafts (#1092): inside a `Field` with a `name`, the input reports the text being typed through the Field's
+ *   `reportDraft` (see `DraftEvent`), which forwards it to `onDraft` of a `ValidationProvider`: `'start'` when the
+ *   user changes the text or starts an IME composition, `'commit'` just before `onValueChange` (a picked date, or the
+ *   empty value of a text that was not accepted), `'cancel'` when the draft ends without it (an equal value, a block,
+ *   a native reset, an unmount or a hiding by `<Activity>`, a composition cancelled with no change, the date already
+ *   selected picked in the calendar, which drops the text), `'resume'` when `<Activity>` shows it again with the text
+ *   it kept. Never for a value or a `locale` from outside.
+ * - With a `name` (own or the Field's), a hidden native input carries the value (`"2026-03-15"`, `""` when empty)
+ *   for `FormData`, the same in every locale; the visible input has no `name`. A `disabled` field sends nothing. A
+ *   native form reset restores `defaultValue` without calling `onValueChange` (a controlled field keeps its value),
+ *   and drops a text being typed or not accepted. The reset applies on the next task, as the browser resets the
+ *   controls after the `reset` event: a submit in the same task as `form.reset()` still finds the field as it was.
+ * - With a `name`, a committed text that was not accepted blocks the submit of a native form, which would otherwise
+ *   send an empty value in silence: the browser moves the focus to the field and shows `labels.unparsable`,
+ *   `labels.outOfRange` or `labels.disabledDate`, until the user types an acceptable text. After a change of `min`,
+ *   `max` or `isDateDisabled` that makes the text acceptable, a submit is blocked with `labels.outOfRange` and the
+ *   limits of now (`labels.disabledDate` when the field has no limit), never with a message saying the text is not a
+ *   date, until the text is committed again. Not when the field is `disabled` or read-only, nor in a form with
+ *   `noValidate` (the way out of one that shows its own errors). As with a native `type="date"`, a field out of sight
+ *   blocks too, with nothing shown: in a hidden panel that stays mounted or a closed `<details>`, show it before the
+ *   submit, or use `noValidate`. A message set with `setCustomValidity` through the `ref` is kept, unless the field
+ *   becomes disabled or read-only in the same step. Typed text not committed yet does not block: a submit from code
+ *   while the user types sends the last committed value.
+ *
+ * A committed text that was not accepted (the same rules on `NumberInput` and `DatePicker`):
+ *
+ * - It stays on screen until the value changes to something other than the empty value it gave. A render that
+ *   still carries the value from before the commit keeps it: a parent may apply `onValueChange` in
+ *   `startTransition`, or not apply it at all. A value from outside replaces it and calls nothing.
+ * - A parent that keeps its value and refuses the empty one leaves the text on screen, as `onInvalidInput`
+ *   reported it.
+ * - A valid text is never kept: until the parent applies its value, the field shows the value it has (for one
+ *   render under `startTransition`), and a parent that refuses it brings its own value back. A commit is compared
+ *   with the value shown: the same text committed again calls `onValueChange` again (a parent that refused it may
+ *   accept it now), and a commit of the value shown calls it only when the field emitted another value since then.
+ * - When the field becomes blocked (a Field `forced`, `locked` or `disabled`, or the control's own `readOnly` or
+ *   `disabled`), the text that was not accepted and any text being typed are dropped in the same render, and the
+ *   field shows its value. Nothing is called, and the dropped text does not come back when the field is editable
+ *   again.
+ * - When `min` or `max` change, nothing is committed and the text stays as it is. The next focus loss or Enter
+ *   checks it again against the new limits: if it is accepted, `onValueChange` is called with its value; if it is
+ *   still refused, nothing is reported again.
+ * - No callback tells that a kept text was dropped (a value from outside, a block, a reset): a message set from
+ *   `onInvalidInput` is cleared by the consumer where it sets the value or blocks the field (see the example of
+ *   `onInvalidInput`).
  */
 export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePickerProps>(function DatePicker(props, ref) {
   const {
@@ -203,12 +304,17 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
   const controlled = 'value' in props;
 
   const control = useContext(FieldContext);
-  const fieldProps = useFieldControlProps({ disabled: ownDisabled, readOnly: ownReadOnly });
+  // Resolved here and given to the input outside the Field's context: its `name` goes to the hidden input (#1094).
+  const fieldProps = useFieldControlProps({ ...rest, disabled: ownDisabled, readOnly: ownReadOnly });
   const disabled = fieldProps.disabled === true;
   const blocked = !disabled && (fieldProps.readOnly === true || control?.interactionBlocked === true);
   const locked = disabled || blocked;
 
-  const text: DatePickerLabels = {
+  const text: Required<DatePickerLabels> = {
+    // A blank message gives its own default: never a blank one, which would let the empty value go.
+    unparsable: labels?.unparsable || DEFAULT_LABELS.unparsable,
+    outOfRange: (from, to) => labels?.outOfRange?.(from, to) || DEFAULT_LABELS.outOfRange(from, to),
+    disabledDate: labels?.disabledDate || DEFAULT_LABELS.disabledDate,
     chooseDate: labels?.chooseDate ?? DEFAULT_LABELS.chooseDate,
     chooseDateSelected: labels?.chooseDateSelected ?? DEFAULT_LABELS.chooseDateSelected,
     previousMonth: labels?.previousMonth ?? DEFAULT_LABELS.previousMonth,
@@ -243,57 +349,130 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
     }
   }, [defaultValue, minProp, maxProp]);
 
-  // --- text -------------------------------------------------------------------------------------
-  // The text follows the value and the format: whenever either changes (from outside, or from a
-  // commit the parent did not accept) it is rewritten, during render (no frame with the old text)
-  // and without any callback. A commit records the value it emitted, so the parent applying it
-  // does not rewrite the text the user is looking at (an invalid text emitting `null`).
-  const [textValue, setTextValue] = useState(() => toText(selected));
-  const [edited, setEdited] = useState(false);
-  const syncKey = `${selected ?? ''}|${format.pattern}`;
-  const [synced, setSynced] = useState(syncKey);
-  if (synced !== syncKey) {
-    setSynced(syncKey);
-    setTextValue(toText(selected));
-    setEdited(false);
+  // --- the text and its commit contract (#1085): the rules that keep or drop a text live here and in `commit` --------
+  // What the user typed; `null` = not typing, the text derives from the value and the format.
+  const [draft, setDraft] = useState<string | null>(null);
+  // A committed text that was not accepted (it emitted `null`), shown as typed.
+  const [kept, setKept] = useState<string | null>(null);
+  // The value and format of the last render, and the last value emitted since that value came: a commit compares with
+  // both. A parent may apply a value later (`startTransition`) or never: the render after a commit may still carry the
+  // old one.
+  const [seen, setSeen] = useState({ value: selected, pattern: format.pattern });
+  const [sent, setSent] = useState<{ value: IsoDate | null } | null>(null);
+  if (seen.value !== selected || seen.pattern !== format.pattern) {
+    setSeen({ value: selected, pattern: format.pattern });
+    // A value or a format from outside never replaces a text being typed (#1092, as on NumberInput and Combobox): the
+    // draft is parsed with the format of the commit. Without a draft the text follows at once.
+    if (seen.value !== selected) setSent(null);
+    // Decision 1: only a value that changes to something other than the empty one drops a kept text (a new format
+    // rewrites it too). A render that still carries the value from before the commit keeps it.
+    if (selected !== null || seen.pattern !== format.pattern) setKept(null);
   }
-  // A Field that becomes disabled/forced/locked while the user is typing: the uncommitted text is
-  // dropped (it could never be committed), the value is shown.
-  if (locked && edited) {
-    setEdited(false);
-    setTextValue(toText(selected));
+  // Decision 2: a blocked field shows its value, in this render (no frame with the text), and calls nothing.
+  if (locked && (draft !== null || kept !== null)) {
+    setDraft(null);
+    setKept(null);
   }
+  const textValue = draft ?? kept ?? toText(selected);
+  // The draft as the Field hears it (#1092): opened by the user's text, ended here by `emit`, `commit`, a block, a reset.
+  const draftReport = useDraftReport(locked);
 
   const emit = (next: IsoDate | null) => {
-    setSynced(`${next ?? ''}|${format.pattern}`);
-    if (next === selected) return;
+    // Equal to the rendered value: nothing to report, unless the field emitted another value since that value came (a
+    // second commit before the parent applied the first one is a change too). Any other value is reported, also one
+    // emitted before: a parent that refused it may accept it now, and one still applying it gets the same value again.
+    if (next === selected && (sent === null || sent.value === selected)) return draftReport.end('cancel');
+    setSent({ value: next });
     if (!controlled) setInner(next);
+    // Just before the callback, also for the empty value of a text that was not accepted.
+    draftReport.end('commit');
     onValueChange?.(next);
   };
 
-  const commit = () => {
-    if (!edited || locked) return;
-    setEdited(false);
-    const typed = textValue;
-    const parsed = parseDateText(typed, format);
-    if (parsed.kind === 'empty') {
-      setTextValue('');
-      emit(null);
-      return;
+  const reasonOf = (parsed: ParsedDateText): DatePickerInvalidReason | null => {
+    if (parsed.kind === 'invalid') return 'unparsable';
+    if (parsed.kind === 'empty') return null;
+    if (limitsConflict({ min, max }) || (min !== undefined && parsed.date < min) || (max !== undefined && parsed.date > max)) {
+      return 'out-of-range';
     }
-    let reason: DatePickerInvalidReason | null = null;
-    if (parsed.kind === 'invalid') reason = 'unparsable';
-    else if (limitsConflict({ min, max }) || (min !== undefined && parsed.date < min) || (max !== undefined && parsed.date > max)) {
-      reason = 'out-of-range';
-    } else if (isDateDisabled?.(parsed.date)) reason = 'disabled-date';
-    if (parsed.kind === 'invalid' || reason) {
-      emit(null);
-      onInvalidInput?.(typed, reason ?? 'unparsable');
-      return;
-    }
-    setTextValue(formatDateText(parsed.date, format));
-    emit(parsed.date);
+    return isDateDisabled?.(parsed.date) ? 'disabled-date' : null;
   };
+
+  // Focus loss and Enter. Without a draft, a text that was not accepted is read again (decision 3): the limits may
+  // accept it by now; still refused, it is not reported again.
+  const commit = () => {
+    const typed = draft ?? kept;
+    // Nothing typed and nothing kept: always so on a blocked field (decision 2). A composition with no text yet ends here.
+    if (typed === null) return draftReport.end('cancel');
+    setDraft(null);
+    const parsed = parseDateText(typed, format);
+    const reason = reasonOf(parsed);
+    if (reason) {
+      if (draft === null) return draftReport.end('cancel'); // Already reported.
+      setKept(typed);
+      emit(null);
+      onInvalidInput?.(typed, reason);
+      return;
+    }
+    setKept(null);
+    emit(parsed.kind === 'date' ? parsed.date : null);
+  };
+
+  // --- the native form (#1094) ---------------------------------------------------------------------
+  const name = fieldProps.name;
+  const inputRef = useRef<HTMLInputElement>(null);
+  const composedRef = useMemo(() => composeRefs(inputRef, ref), [ref]);
+
+  // The visible text is not what the hidden input sends (an empty value): the browser's validation is told, as on
+  // NumberInput (#1084). From the commit that refused a text until the user types an acceptable one.
+  let message = '';
+  const refused = kept === null ? null : reasonOf(parseDateText(draft ?? kept, format));
+  if (kept !== null && name && !locked && (draft === null || refused)) {
+    const limit = (date: IsoDate | undefined) => (date === undefined ? date : formatDateText(date, format));
+    if (refused === 'unparsable') message = text.unparsable;
+    // A kept text the limits accept by now (not committed again yet): never "not a date", which it is.
+    else if (refused === 'out-of-range' || (refused === null && (min !== undefined || max !== undefined))) {
+      message = text.outOfRange(limit(min), limit(max));
+    } else message = text.disabledDate;
+  }
+  const ownMessage = useRef('');
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input || (!message && !ownMessage.current)) return;
+    // A message that is not ours (the consumer's, through the ref) stays. A disabled or read-only field does not
+    // tell which one it has.
+    if (input.validity.customError && (!ownMessage.current || (input.willValidate && input.validationMessage !== ownMessage.current))) {
+      ownMessage.current = '';
+      return;
+    }
+    input.setCustomValidity(message);
+    // Read back: a browser may shorten it.
+    ownMessage.current = message && (input.validationMessage || message);
+  });
+
+  const latest = useRef({ controlled, defaultValue });
+  latest.current = { controlled, defaultValue };
+  useEffect(() => {
+    const form = inputRef.current?.form;
+    if (!form) return undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // `reset` fires before the browser resets the controls: act on the next task. Nothing is called.
+    const onReset = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!latest.current.controlled) setInner(isIsoDate(latest.current.defaultValue) ? latest.current.defaultValue : null);
+        setDraft(null);
+        setKept(null);
+        setSent(null);
+        draftReport.end('cancel');
+      }, 0);
+    };
+    form.addEventListener('reset', onReset);
+    return () => {
+      form.removeEventListener('reset', onReset);
+      clearTimeout(timer);
+    };
+  }, [rest.form, draftReport]);
 
   // --- popover ----------------------------------------------------------------------------------
   const composing = useRef(false);
@@ -313,15 +492,17 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
   });
 
   const pick = (date: IsoDate) => {
-    setEdited(false);
-    setTextValue(formatDateText(date, format));
+    setDraft(null);
+    setKept(null);
     emit(date);
     setOpen(false);
   };
-  // `Calendar` reports only a change: picking the date already selected closes the popover too.
-  const reselected = (target: EventTarget | null) => {
+  // `Calendar` reports only a change: picking the date already selected is a pick too. It drops a text being typed (or
+  // kept) and closes the popover; as for a typed text, the draft ends with `'cancel'` and nothing is called, unless the
+  // field emitted another date since the value came (the parent may not have applied it yet).
+  const reselect = (target: EventTarget | null) => {
     const cell = (target as HTMLElement | null)?.closest?.('[role="gridcell"]');
-    return !!cell && cell.getAttribute('aria-selected') === 'true' && cell.getAttribute('aria-disabled') !== 'true';
+    if (cell?.getAttribute('aria-selected') === 'true' && cell.getAttribute('aria-disabled') !== 'true') pick(cell.getAttribute('data-iso') as IsoDate);
   };
 
   // --- rendering --------------------------------------------------------------------------------
@@ -339,50 +520,57 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
     >
       <Popover.Anchor asChild>
         <div className={cn(ROW, host)}>
-          <Input
-            {...rest}
-            ref={ref}
-            type="text"
-            size={size}
-            autoComplete={autoComplete ?? 'off'}
-            placeholder={placeholder ?? format.pattern}
-            disabled={ownDisabled}
-            readOnly={ownReadOnly}
-            value={textValue}
-            className={cn(INPUT, inputClasses)}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => {
-              if (locked) return;
-              setTextValue(event.target.value);
-              setEdited(true);
-            }}
-            onCompositionStart={(event: CompositionEvent<HTMLInputElement>) => {
-              composing.current = true;
-              onCompositionStart?.(event);
-            }}
-            onCompositionEnd={(event: CompositionEvent<HTMLInputElement>) => {
-              composing.current = false;
-              onCompositionEnd?.(event);
-            }}
-            // Committed first: the consumer's onBlur already sees the committed value (validation on blur).
-            onBlur={(event: FocusEvent<HTMLInputElement>) => {
-              composing.current = false;
-              commit();
-              onBlur?.(event);
-            }}
-            onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
-              onKeyDown?.(event);
-              // IME (spec §1.13.5): keys belong to the composition; keyCode 229 covers the keydown
-              // some engines (Safari) fire right after `compositionend`.
-              if (event.defaultPrevented || composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
-              if (event.key === 'Enter') commit();
-              else if (event.key === 'ArrowDown' && event.altKey) {
-                event.preventDefault();
+          {/* Out of the Field's context: it takes the props resolved above, without the `name`. */}
+          <FieldContext.Provider value={null}>
+            <Input
+              {...rest}
+              {...fieldProps}
+              name={undefined}
+              ref={composedRef}
+              type="text"
+              size={size}
+              autoComplete={autoComplete ?? 'off'}
+              placeholder={placeholder ?? format.pattern}
+              value={textValue}
+              className={cn(INPUT, inputClasses)}
+              onChange={(event: ChangeEvent<HTMLInputElement>) => {
                 if (locked) return;
+                setDraft(event.target.value);
+                draftReport.start();
+              }}
+              onCompositionStart={(event: CompositionEvent<HTMLInputElement>) => {
+                composing.current = true;
+                // The draft opens with the composition, before any text: an update during it is a draft's.
+                if (!locked) draftReport.composeStart(event.currentTarget.value);
+                onCompositionStart?.(event);
+              }}
+              onCompositionEnd={(event: CompositionEvent<HTMLInputElement>) => {
+                composing.current = false;
+                // Cancelled with no change: the text follows the value again.
+                if (draftReport.composeEnd(event.currentTarget.value)) setDraft(null);
+                onCompositionEnd?.(event);
+              }}
+              // Committed first: the consumer's onBlur already sees the committed value (validation on blur).
+              onBlur={(event: FocusEvent<HTMLInputElement>) => {
+                composing.current = false;
                 commit();
-                setOpen(true);
-              }
-            }}
-          />
+                onBlur?.(event);
+              }}
+              onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
+                onKeyDown?.(event);
+                // IME (spec §1.13.5): keys belong to the composition; keyCode 229 covers the keydown
+                // some engines (Safari) fire right after `compositionend`.
+                if (event.defaultPrevented || composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key === 'Enter') commit();
+                else if (event.key === 'ArrowDown' && event.altKey) {
+                  event.preventDefault();
+                  if (locked) return;
+                  commit();
+                  setOpen(true);
+                }
+              }}
+            />
+          </FieldContext.Provider>
           <Button
             ref={buttonRef}
             id={buttonId}
@@ -406,6 +594,7 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
           >
             <Icon size={size === 'sm' ? 'sm' : 'md'}>{CALENDAR_ICON}</Icon>
           </Button>
+          {name === undefined ? null : <input type="hidden" name={name} value={selected ?? ''} disabled={disabled} form={rest.form} />}
         </div>
       </Popover.Anchor>
       {open ? (
@@ -443,11 +632,9 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
                 locale={locale}
                 weekStartsOn={weekStartsOn}
                 labels={{ previousMonth: text.previousMonth, nextMonth: text.nextMonth }}
-                onClick={(event) => {
-                  if (reselected(event.target)) setOpen(false);
-                }}
+                onClick={(event) => reselect(event.target)}
                 onKeyDown={(event) => {
-                  if ((event.key === 'Enter' || event.key === ' ') && reselected(event.target)) setOpen(false);
+                  if (event.key === 'Enter' || event.key === ' ') reselect(event.target);
                 }}
               />
             </FieldContext.Provider>

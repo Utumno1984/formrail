@@ -307,9 +307,10 @@ describe.each([NUMBER, DATE])('$control with key={form.resetCount} and a server 
       const incoming = { ...baseline, ...theirs };
       update(incoming);
       act(() => input().blur());
-      // NumberInput only: in a DatePicker the server value has rewritten the text.
-      expect(input()).toHaveValue(field === NUMBER ? rejected : theirsText);
-      expect(form.values).toEqual(field === NUMBER ? { ...incoming, qty: undefined } : incoming);
+      // Both controls keep the text being typed (#1092: DatePicker as NumberInput); with no draft reports, its empty
+      // value replaces the server value.
+      expect(input()).toHaveValue(rejected);
+      expect(form.values).toEqual(field === NUMBER ? { ...incoming, qty: undefined } : { ...incoming, due: null });
       expect(conflicts()).toEqual([]);
     });
 
@@ -325,12 +326,11 @@ describe.each([NUMBER, DATE])('$control with key={form.resetCount} and a server 
       expect(applied()).toEqual([name]);
       expect(input()).toBe(node);
       expect(node).toHaveFocus();
-      // NumberInput: the typing wins over the server value. DatePicker: the server value rewrites the text.
-      const typingStays = field === NUMBER;
-      expect(node).toHaveValue(typingStays ? typed : theirsText);
+      // Both controls: the typing wins over the server value (#1092: DatePicker as NumberInput), with no draft reports.
+      expect(node).toHaveValue(typed);
       await userEvent.tab();
-      expect(form.values).toEqual(typingStays ? { ...incoming, [name]: value } : incoming);
-      expect(form.isDirty).toBe(typingStays);
+      expect(form.values).toEqual({ ...incoming, [name]: value });
+      expect(form.isDirty).toBe(true);
       expect(conflicts()).toEqual([]);
     });
   });

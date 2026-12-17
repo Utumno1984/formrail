@@ -3,16 +3,16 @@
   "version": 1,
   "exports": {
     "computeChangeSummary": {
-      "baseline": 2309,
-      "limit": 2540
+      "baseline": 2306,
+      "limit": 2537
     },
     "computeChangeSummaryResult": {
-      "baseline": 2296,
-      "limit": 2526
+      "baseline": 2293,
+      "limit": 2523
     },
     "computeRebase": {
-      "baseline": 3800,
-      "limit": 4180
+      "baseline": 3795,
+      "limit": 4175
     },
     "formatChangeValue": {
       "baseline": 1278,
@@ -23,12 +23,12 @@
       "limit": 271
     },
     "useChangeSummary": {
-      "baseline": 2484,
-      "limit": 2733
+      "baseline": 2480,
+      "limit": 2728
     },
     "useFormRebase": {
-      "baseline": 6120,
-      "limit": 6733
+      "baseline": 7951,
+      "limit": 8747
     }
   }
 }

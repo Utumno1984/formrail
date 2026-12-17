@@ -189,6 +189,15 @@ export interface RebaseResult<Values> {
  *   Called right after `reset(newBaseline)` in the same batch, it applies on top of that reset, and no
  *   render shows the values of the reset alone.
  * - `isSaving` is `true` while a save is in flight; `saveError` is `null` when the last save did not fail.
+ * - `getLatest()` (optional) returns the latest `baseline` and `values`, including changes React has not rendered yet.
+ *   A form that keeps its values in React state needs it: a change made in `startTransition` (a control whose change
+ *   callback the app applies in a transition) can still be queued when the hook applies an update. Without
+ *   `getLatest` the merge reads `baseline` and `values` as rendered, and the `reset` that applies the update comes
+ *   after that change in React's queue, so the server value replaces it with no conflict. `acceptTheirs` and
+ *   `acceptAllTheirs` build their patch on it too: without it, a change still queued under the same top-level key (a
+ *   sibling of the accepted field) is overwritten. Core's form provides it. A
+ *   binding over a synchronous external store (React Hook Form, TanStack Form) can leave it out: its `values` is
+ *   never behind the store when the hook reads it.
  */
 export interface RebaseFormBinding<Values extends object> {
   /** Last saved or hydrated version (the base of the merge). */
@@ -206,6 +215,11 @@ export interface RebaseFormBinding<Values extends object> {
   reset: (newBaseline?: Values, options?: { keepResetCount?: boolean }) => void;
   /** Shallow merge of top-level fields into `values`. */
   setValues: (patch: Partial<Values>) => void;
+  /**
+   * The latest `baseline` and `values`, changes not rendered yet included (see the contract above). Optional: without
+   * it the merge reads `baseline` and `values` as rendered.
+   */
+  getLatest?: () => { baseline: Values; values: Values };
 }
 
 /** Options of `useFormRebase` (the merge options of {@link RebaseOptions}). */
@@ -254,6 +268,38 @@ export interface UseFormRebaseReturn<Values extends object> {
   keepMine: (path: string) => void;
   /** `acceptTheirs` on every open conflict, in one update. Stable identity. */
   acceptAllTheirs: () => void;
+  /**
+   * Tells the hook that a control which commits on blur has a draft: a text being typed that the form does not hold
+   * yet. `path` is the field's path in the notation of `RebaseConflict.path` (the `name` of its Field). Pass it as
+   * `onDraft` of core's `ValidationProvider`, whose Fields forward the reports of their controls, or call it from a
+   * control outside a Field. An update of a field with a draft is applied as usual (listed in `applied`), and when the
+   * committed value reaches the form and differs from the server's, the field becomes a conflict instead of a silent
+   * overwrite (see "Text the form does not hold yet" on `useFormRebase`).
+   *
+   * - `'start'`: the user changes the text. Report it once per draft, at the first change: one more from the same path
+   *   does nothing, but when an update has moved the row meanwhile, one from the new path reads as the draft of a second
+   *   control, which no `'commit'` would end (a later edit may then be a conflict too many). After a `'cancel'`, a new
+   *   draft: the watch of the one that ended is over, unless an update emptied the field during it (the field may still
+   *   show a text that was not accepted, instead of the server value).
+   * - `'commit'`: the draft ends and the control calls its change callback (just before it), also with the empty value
+   *   of a text it did not accept. After the `'cancel'` of a hiding by `<Activity>`, the commit of the draft it ended: the
+   *   browser fires `blur` when the focused field is hidden already.
+   * - `'cancel'`: the draft ends and the change callback is not called (an equal value, a blocked field, a native
+   *   reset, an unmount, a hiding by `<Activity>`).
+   * - `'resume'`: the control is shown again by `<Activity>` with the text it kept: the draft that the `'cancel'` of
+   *   its hiding ended opens again, still watched, and an update that came while it was hidden is watched too.
+   *
+   * A `'cancel'` with no draft open, a `'commit'` with none open and none ended by a `'cancel'`, a path that cannot be
+   * followed in `form.values`, or another event, does nothing. A report alone never renders the host and never changes
+   * `values`, `applied` or `conflicts`. Stable identity.
+   */
+  reportDraft: (path: string, event: RebaseDraftEvent) => void;
   /** `true` while a rebase is queued because a save is in flight. */
   isPending: boolean;
 }
+
+/**
+ * The events of `UseFormRebaseReturn.reportDraft`: the same strings as core's `DraftEvent`, declared here because
+ * `@formrail/pro/engine` works with no core package installed.
+ */
+type RebaseDraftEvent = 'start' | 'resume' | 'commit' | 'cancel';

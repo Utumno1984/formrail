@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { StrictMode, Suspense, startTransition, useLayoutEffect, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Field, type FieldStateProps } from '../field/Field';
 import { FOCUS_RING_INSET, FOCUS_RING_INVALID, FOCUS_RING_OUTSET } from '../internal/focus-ring';
@@ -537,7 +537,7 @@ describe('NumberInput: a committed text that is not accepted (#1078)', () => {
     expect(new FormData(container.querySelector('form')!).get('qty')).toBe('');
   });
 
-  it('a parent that keeps its value refuses the undefined: the text follows the value', async () => {
+  it('a parent that keeps its value refuses the undefined: the text stays (#1085)', async () => {
     const user = userEvent.setup();
     const onInvalidInput = vi.fn();
     render(<NumberInput aria-label="Quantity" value={40} max={100} onValueChange={() => {}} onInvalidInput={onInvalidInput} />);
@@ -545,7 +545,7 @@ describe('NumberInput: a committed text that is not accepted (#1078)', () => {
     await user.type(spin(), '150');
     await user.tab();
     expect(onInvalidInput).toHaveBeenCalledExactlyOnceWith('150', 'out-of-range');
-    expect(spin()).toHaveValue('40');
+    expect(spin()).toHaveValue('150');
   });
 
   it('a value set from outside replaces the kept text, and a later undefined from outside shows an empty field', () => {
@@ -991,6 +991,69 @@ describe('NumberInput: no echo and absent values (§1.13.1)', () => {
     expect(onValueChange).not.toHaveBeenCalled();
   });
 
+  const EMPTY_VALUES: [string, Partial<NumberInputProps>][] = [
+    ['undefined', { value: undefined }],
+    ['null', { value: null as unknown as undefined }],
+    ['missing', {}],
+  ];
+  const PAIRS = EMPTY_VALUES.flatMap((from) => EMPTY_VALUES.filter((to) => to !== from).map((to) => [from[0], to[0], from[1], to[1]] as const));
+
+  it.each(PAIRS)('a kept text (#1085), the value from %s to %s: both are the empty value, the text stays, no callback', async (_from, _to, from, to) => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const props = { 'aria-label': 'Quantity', max: 100, onValueChange, onInvalidInput };
+    const { rerender } = render(<NumberInput {...props} {...from} />);
+    await user.type(spin(), '150');
+    await user.tab();
+    rerender(<NumberInput {...props} {...to} />);
+    expect(spin()).toHaveValue('150');
+    rerender(<NumberInput {...props} {...from} />);
+    expect(spin()).toHaveValue('150');
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(EMPTY_VALUES)('a kept text over a value the parent kept, then the value %s from outside: the empty value, the text stays (#1085)', async (_name, absent) => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const props = { 'aria-label': 'Quantity', max: 100, onValueChange, onInvalidInput };
+    const { rerender } = render(<NumberInput {...props} value={10} />);
+    await user.clear(spin());
+    await user.type(spin(), '150');
+    await user.tab();
+    rerender(<NumberInput {...props} {...absent} />);
+    expect(spin()).toHaveValue('150');
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(EMPTY_VALUES)('dropping a kept text or a draft calls nothing (#1085), value %s', async (_name, absent) => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const props = { 'aria-label': 'Quantity', onValueChange, onInvalidInput, ...absent };
+    const { rerender } = render(<NumberInput {...props} max={100} />);
+    await user.type(spin(), '150');
+    await user.tab();
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+    // Decision 3: new limits commit nothing.
+    rerender(<NumberInput {...props} max={200} />);
+    rerender(<NumberInput {...props} max={300} min={-5} />);
+    // Decision 2: a block drops the kept text, then a draft.
+    rerender(<NumberInput {...props} max={300} readOnly />);
+    expect(spin()).toHaveValue('');
+    rerender(<NumberInput {...props} max={300} />);
+    await user.type(spin(), '42');
+    rerender(<NumberInput {...props} max={300} disabled />);
+    expect(spin()).toHaveValue('');
+    rerender(<NumberInput {...props} max={300} />);
+    fireEvent.blur(spin());
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+  });
+
   it('an invalid locale falls back to the runtime default without throwing', () => {
     render(<NumberInput aria-label="Quantity" locale="en_US!!" defaultValue={2} />);
     expect(spin()).toHaveValue(new Intl.NumberFormat().format(2));
@@ -1200,5 +1263,446 @@ describe('NumberInput: the wheel, refs, classes and leaks', () => {
       expect(attributes, leaked).not.toContain(leaked);
     }
     expect(spin()).not.toHaveAttribute('name');
+  });
+});
+
+// --- #1085: a text that was not accepted, under a transition, a block, or new limits ------------------------------------
+
+/**
+ * A parent that applies `onValueChange` inside `startTransition`. `gate.hold()` keeps the next transitions from
+ * landing (a sibling suspends in them, so React keeps the committed screen) until `gate.release()`: the render with the
+ * old value can be looked at. `outside.set` changes the value from outside, at once.
+ */
+function makeTransitionParent() {
+  const gate = { held: false, promise: Promise.resolve(), resolve: () => {} };
+  const outside: { set: (value: number | undefined) => void } = { set: () => {} };
+  function Gate({ value }: { value: number | undefined }) {
+    if (gate.held) throw gate.promise;
+    return <output data-testid="value">{String(value)}</output>;
+  }
+  function Parent(props: Omit<NumberInputProps, 'value'> & { initial?: number | undefined }) {
+    const { initial, onValueChange, ...rest } = props;
+    const [value, setValue] = useState<number | undefined>(initial);
+    outside.set = setValue;
+    return (
+      <>
+        <NumberInput
+          aria-label="Quantity"
+          {...rest}
+          value={value}
+          onValueChange={(next) => {
+            onValueChange?.(next);
+            startTransition(() => setValue(next));
+          }}
+        />
+        <Suspense fallback={null}>
+          <Gate value={value} />
+        </Suspense>
+      </>
+    );
+  }
+  return {
+    Parent,
+    gate: {
+      hold: () => {
+        gate.held = true;
+        gate.promise = new Promise<void>((resolve) => (gate.resolve = resolve));
+      },
+      release: async () => {
+        gate.held = false;
+        await act(async () => gate.resolve());
+      },
+    },
+    setFromOutside: (value: number | undefined) => act(() => outside.set(value)),
+    applied: () => screen.getByTestId('value').textContent,
+  };
+}
+
+describe('NumberInput: a text that was not accepted and the value that follows (#1085, decision 1)', () => {
+  it('a parent that applies the value in startTransition: the text that was not accepted stays', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const { Parent, gate, applied } = makeTransitionParent();
+    render(<Parent initial={10} max={100} onValueChange={onValueChange} onInvalidInput={onInvalidInput} />);
+    gate.hold();
+    await user.clear(spin());
+    await user.type(spin(), '150');
+    await user.tab();
+    // The render with the old value: the parent has not applied `undefined` yet.
+    expect(applied()).toBe('10');
+    expect(spin()).toHaveValue('150');
+    await gate.release();
+    expect(applied()).toBe('undefined');
+    expect(spin()).toHaveValue('150');
+    expect(onValueChange.mock.calls).toEqual([[undefined]]);
+    expect(onInvalidInput).toHaveBeenCalledExactlyOnceWith('150', 'out-of-range');
+  });
+
+  it('after the transition, a value from outside replaces the kept text', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const { Parent, gate, setFromOutside } = makeTransitionParent();
+    render(<Parent initial={10} max={100} onValueChange={onValueChange} onInvalidInput={onInvalidInput} />);
+    gate.hold();
+    await user.clear(spin());
+    await user.type(spin(), '150');
+    await user.tab();
+    await gate.release();
+    setFromOutside(8);
+    expect(spin()).toHaveValue('8');
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+  });
+
+  it('a kept text, the value applied, then the value from before the commit comes back: the text goes', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const { Parent, gate, setFromOutside, applied } = makeTransitionParent();
+    render(<Parent initial={10} max={100} onValueChange={onValueChange} onInvalidInput={onInvalidInput} />);
+    gate.hold();
+    await user.clear(spin());
+    await user.type(spin(), '150');
+    await user.tab();
+    await gate.release();
+    expect(applied()).toBe('undefined');
+    // `acceptTheirs`, a reset to the baseline, a rebase: the value from before the commit, from outside.
+    setFromOutside(10);
+    expect(spin()).toHaveValue('10');
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onInvalidInput).toHaveBeenCalledTimes(1);
+  });
+
+  it('two commits before the transition lands: the last one wins', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const { Parent, gate, applied } = makeTransitionParent();
+    render(<Parent initial={10} max={100} onValueChange={onValueChange} />);
+    gate.hold();
+    await user.clear(spin());
+    await user.type(spin(), '150');
+    await user.tab();
+    await user.click(spin());
+    await user.clear(spin());
+    await user.type(spin(), '10');
+    await user.tab();
+    expect(onValueChange.mock.calls).toEqual([[undefined], [10]]);
+    expect(spin()).toHaveValue('10');
+    await gate.release();
+    expect(applied()).toBe('10');
+    expect(spin()).toHaveValue('10');
+  });
+
+  it('a valid text applied in startTransition: the documented text in the render with the old value', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const { Parent, gate } = makeTransitionParent();
+    render(<Parent initial={10} max={100} onValueChange={onValueChange} />);
+    gate.hold();
+    await user.clear(spin());
+    await user.type(spin(), '42');
+    await user.tab();
+    // A valid text is never kept: the old value, until the transition lands (documented).
+    expect(spin()).toHaveValue('10');
+    await gate.release();
+    expect(spin()).toHaveValue('42');
+    expect(onValueChange.mock.calls).toEqual([[42]]);
+  });
+});
+
+type Block = 'forced' | 'locked' | 'disabled (Field)' | 'readOnly' | 'disabled';
+const BLOCKS: Block[] = ['forced', 'locked', 'disabled (Field)', 'readOnly', 'disabled'];
+const fieldStateOf = (block: Block | null): FieldStateProps =>
+  block === 'forced' || block === 'locked'
+    ? { state: block, stateReason: 'Set by contract.' }
+    : block === 'disabled (Field)'
+      ? { state: 'disabled' }
+      : {};
+const ownStateOf = (block: Block | null) => (block === 'readOnly' ? { readOnly: true } : block === 'disabled' ? { disabled: true } : {});
+
+describe('NumberInput: a field that becomes blocked (#1085, decision 2)', () => {
+  /** Gets the field to the text state, as the user would. */
+  const TEXT_STATES: [string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>][] = [
+    [
+      'a kept text',
+      async (user) => {
+        await user.clear(spin());
+        await user.type(spin(), '150');
+        await user.tab();
+      },
+    ],
+    [
+      'a draft',
+      async (user) => {
+        await user.clear(spin());
+        await user.type(spin(), '42');
+      },
+    ],
+    [
+      'a kept text emptied and not committed',
+      async (user) => {
+        await user.clear(spin());
+        await user.type(spin(), '150');
+        await user.tab();
+        await user.clear(spin());
+      },
+    ],
+  ];
+  const CASES = [false, true].flatMap((strict) =>
+    BLOCKS.flatMap((block) => TEXT_STATES.map(([name, reach]) => [block, name, strict, reach] as const)),
+  );
+
+  it.each(CASES)('the field becomes %s with %s (StrictMode: %s): the text goes, the value shows, no callback', async (block, _name, strict, reach) => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    // What the DOM shows when a commit is done, before any effect of that commit runs.
+    const atLayout: string[] = [];
+    function Probe({ block: current }: { block: Block | null }) {
+      useLayoutEffect(() => {
+        atLayout.push(`${current ?? 'editable'}:${(document.querySelector('[role="spinbutton"]') as HTMLInputElement).value}`);
+      });
+      return null;
+    }
+    function Harness({ block: current }: { block: Block | null }) {
+      const tree = (
+        <>
+          <Field label="Quantity" {...fieldStateOf(current)}>
+            <NumberInput value={7} max={100} {...ownStateOf(current)} onValueChange={onValueChange} onInvalidInput={onInvalidInput} />
+          </Field>
+          <Probe block={current} />
+        </>
+      );
+      return strict ? <StrictMode>{tree}</StrictMode> : tree;
+    }
+    const { rerender } = render(<Harness block={null} />);
+    await reach(user);
+    // The text the user left, not the value.
+    expect(spin()).not.toHaveValue('7');
+    const reported = onInvalidInput.mock.calls.length;
+    const changed = onValueChange.mock.calls.length;
+    rerender(<Harness block={block} />);
+    // The first commit of the blocked field already shows the value: no frame with the text.
+    expect(atLayout.filter((entry) => entry.startsWith(`${block}:`))[0]).toBe(`${block}:7`);
+    expect(spin()).toHaveValue('7');
+    fireEvent.blur(spin());
+    rerender(<Harness block={null} />);
+    expect(spin()).toHaveValue('7');
+    await user.click(spin());
+    await user.tab();
+    expect(spin()).toHaveValue('7');
+    expect(onInvalidInput).toHaveBeenCalledTimes(reported);
+    expect(onValueChange).toHaveBeenCalledTimes(changed);
+  });
+});
+
+describe('NumberInput: limits that change under a kept text (#1085, decision 3)', () => {
+  const inc = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Increase' });
+  const dec = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Decrease' });
+
+  it('max grows under a kept text: no commit until the next focus loss or Enter; the steppers follow the text', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const props = { 'aria-label': 'Quantity', defaultValue: 10, min: 0, onValueChange, onInvalidInput };
+    const { rerender } = render(<NumberInput {...props} max={100} />);
+    await user.clear(spin());
+    await user.type(spin(), '150');
+    await user.tab();
+    expect(inc()).toBeDisabled();
+    onValueChange.mockClear();
+    rerender(<NumberInput {...props} max={200} />);
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(spin()).toHaveValue('150');
+    expect(inc()).toBeEnabled();
+    expect(dec()).toBeEnabled();
+    await user.click(spin());
+    await user.tab();
+    expect(onValueChange.mock.calls).toEqual([[150]]);
+    // Still refused by a lower max: nothing is reported again.
+    const second = render(<NumberInput {...props} aria-label="Other" max={100} />);
+    const other = screen.getByRole('spinbutton', { name: 'Other' });
+    await user.clear(other);
+    await user.type(other, '150');
+    await user.tab();
+    onValueChange.mockClear();
+    second.rerender(<NumberInput {...props} aria-label="Other" max={120} />);
+    await user.click(other);
+    await user.tab();
+    await user.click(other);
+    await user.keyboard('{Enter}');
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(onInvalidInput).toHaveBeenCalledTimes(2);
+    expect(other).toHaveValue('150');
+  });
+
+  it('limits that change on every render: nothing is called', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const onInvalidInput = vi.fn();
+    const { rerender } = render(<NumberInput aria-label="Quantity" max={100} onValueChange={onValueChange} onInvalidInput={onInvalidInput} />);
+    await user.type(spin(), '150');
+    await user.tab();
+    onInvalidInput.mockClear();
+    for (let i = 0; i < 10; i += 1) {
+      rerender(<NumberInput aria-label="Quantity" min={i % 2 ? -i : undefined} max={i % 2 ? 200 + i : 100 - i} onValueChange={onValueChange} onInvalidInput={onInvalidInput} />);
+    }
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(onInvalidInput).not.toHaveBeenCalled();
+    expect(spin()).toHaveValue('150');
+  });
+
+  it('focus lost during a composition: the next Enter commits', () => {
+    const onValueChange = vi.fn();
+    render(<NumberInput aria-label="Quantity" onValueChange={onValueChange} />);
+    const box = spin();
+    fireEvent.compositionStart(box);
+    fireEvent.change(box, { target: { value: '12' } });
+    // The composition is cut by the focus loss: no compositionend comes.
+    fireEvent.blur(box);
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith(12);
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: '13' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onValueChange.mock.calls).toEqual([[12], [13]]);
+  });
+});
+
+describe('NumberInput: what a commit compares with (#1085)', () => {
+  it('a value from outside after a refused text: emptying the field then is reported', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const props = { 'aria-label': 'Quantity', max: 100, onValueChange };
+    // A parent that applies nothing by itself: the value changes only from outside.
+    const { rerender } = render(<NumberInput {...props} value={10} />);
+    await user.clear(spin());
+    await user.type(spin(), '150');
+    await user.tab();
+    expect(onValueChange.mock.calls).toEqual([[undefined]]);
+    rerender(<NumberInput {...props} value={8} />);
+    expect(spin()).toHaveValue('8');
+    await user.clear(spin());
+    await user.tab();
+    expect(onValueChange.mock.calls).toEqual([[undefined], [undefined]]);
+  });
+
+  it('a form reset forgets the last value emitted: the same commit is reported again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const onValueChange = vi.fn();
+    const { container } = render(
+      <form>
+        <NumberInput aria-label="Quantity" value={5} onValueChange={onValueChange} />
+      </form>,
+    );
+    await user.clear(spin());
+    await user.type(spin(), '7{Enter}');
+    expect(onValueChange.mock.calls).toEqual([[7]]);
+    act(() => {
+      container.querySelector('form')!.reset();
+      vi.runAllTimers();
+    });
+    await user.clear(spin());
+    await user.type(spin(), '7{Enter}');
+    expect(onValueChange.mock.calls).toEqual([[7], [7]]);
+    vi.useRealTimers();
+  });
+
+  it('a form reset forgets the last value emitted: typing the value shown then calls nothing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const onValueChange = vi.fn();
+    // A parent that applies nothing: after the reset the field shows 5 again, and 5 is what the parent holds.
+    const { container } = render(
+      <form>
+        <NumberInput aria-label="Quantity" value={5} onValueChange={onValueChange} />
+      </form>,
+    );
+    await user.clear(spin());
+    await user.type(spin(), '7{Enter}');
+    act(() => {
+      container.querySelector('form')!.reset();
+      vi.runAllTimers();
+    });
+    await user.clear(spin());
+    await user.type(spin(), '5{Enter}');
+    expect(onValueChange.mock.calls).toEqual([[7]]);
+    vi.useRealTimers();
+  });
+
+  it('a value from outside after a commit: typing that value then calls nothing', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const props = { 'aria-label': 'Quantity', onValueChange };
+    const { rerender } = render(<NumberInput {...props} value={10} />);
+    await user.clear(spin());
+    await user.type(spin(), '42');
+    await user.tab();
+    expect(onValueChange.mock.calls).toEqual([[42]]);
+    rerender(<NumberInput {...props} value={8} />);
+    await user.click(spin());
+    await user.clear(spin());
+    await user.type(spin(), '8');
+    await user.tab();
+    expect(onValueChange.mock.calls).toEqual([[42]]);
+  });
+
+  /** A parent that ignores `onValueChange` while `gate.locked` (a cross-field rule, an edit lock, a save in flight). */
+  function makeRefusingParent(initial: number) {
+    const gate = { locked: true };
+    function Parent({ onValueChange }: { onValueChange: (value: number | undefined) => void }) {
+      const [value, setValue] = useState<number | undefined>(initial);
+      return (
+        <NumberInput
+          aria-label="Quantity"
+          value={value}
+          onValueChange={(next) => {
+            onValueChange(next);
+            if (!gate.locked) setValue(next);
+          }}
+        />
+      );
+    }
+    return { Parent, gate };
+  }
+
+  it('a value the parent refused, typed again once the parent accepts it: reported again and shown', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const { Parent, gate } = makeRefusingParent(10);
+    render(<Parent onValueChange={onValueChange} />);
+    await user.clear(spin());
+    await user.type(spin(), '42');
+    await user.tab();
+    expect(onValueChange.mock.calls).toEqual([[42]]);
+    expect(spin()).toHaveValue('10');
+    gate.locked = false;
+    await user.click(spin());
+    await user.clear(spin());
+    await user.type(spin(), '42');
+    await user.tab();
+    expect(onValueChange.mock.calls).toEqual([[42], [42]]);
+    expect(spin()).toHaveValue('42');
+  });
+
+  it('a value the parent refused, then the value shown typed: calls nothing again once it was reported', async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    const { Parent } = makeRefusingParent(10);
+    render(<Parent onValueChange={onValueChange} />);
+    await user.clear(spin());
+    await user.type(spin(), '42');
+    await user.tab();
+    // The parent may still be applying 42: the value shown is reported, once.
+    for (let i = 0; i < 2; i += 1) {
+      await user.click(spin());
+      await user.clear(spin());
+      await user.type(spin(), '10');
+      await user.tab();
+    }
+    expect(onValueChange.mock.calls).toEqual([[42], [10]]);
+    expect(spin()).toHaveValue('10');
   });
 });

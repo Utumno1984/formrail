@@ -112,6 +112,15 @@ export interface UseObjectPageFormReturn<Values extends object> {
    */
   reset: (newBaseline?: Values, options?: { keepResetCount?: boolean }) => void;
   /**
+   * The latest `baseline` and `values`: what the next render will show once React has applied every change made so
+   * far, including one it has not rendered yet (a `setValue` called in `startTransition`). `values` and `baseline`
+   * of the return value are those of the current render. For code that rewrites the whole form from outside the
+   * render, such as `useFormRebase` of `@formrail/pro` applying a server update: computed from the rendered values,
+   * its `reset` would replace a change still queued. The object keeps its identity while nothing changes, and is
+   * never mutated. Stable identity.
+   */
+  getLatest: () => { baseline: Values; values: Values };
+  /**
    * Runs `handler(values)` once. On success the new baseline is the value returned by the handler
    * (when it is an object: what the server stored, normalization included) or else the values that
    * were sent. The values are then decided **field by field**, because the user may keep typing
@@ -392,6 +401,8 @@ export function useObjectPageForm<Values extends object>(
     [commit, setErrors, clearSaveError],
   );
 
+  const getLatest = useCallback(() => stateRef.current, []);
+
   const save = useCallback(
     async (handler: (values: Values) => Promise<Values | void> | Values | void): Promise<boolean> => {
       if (savingRef.current) return false;
@@ -494,6 +505,7 @@ export function useObjectPageForm<Values extends object>(
     setValue,
     setValues,
     reset,
+    getLatest,
     save,
     isSaving,
     saveError: saveError ? saveError.error : null,

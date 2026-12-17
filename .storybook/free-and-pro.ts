@@ -281,6 +281,7 @@ export const SSR_MODULES: readonly SsrModule[] = [
   core('Combobox', 'combobox/Combobox.ssr.test.tsx'),
   core('useCombobox', 'combobox/use-combobox.ssr.test.tsx'),
   core('ConfirmDialog', 'confirm-dialog/ConfirmDialog.ssr.test.tsx'),
+  core('DatePicker', 'date-picker/DatePicker.ssr.test.tsx'),
   core('ValidationProvider', 'field/ValidationProvider.ssr.test.tsx'),
   core('useListReport', 'list-report/use-list-report.ssr.test.tsx'),
   core('useListReportScrollRestoration', 'list-report/use-list-report-scroll-restoration.ssr.test.tsx'),

@@ -3,32 +3,32 @@
   "version": 1,
   "exports": {
     "ChangeSummary": {
-      "baseline": 2237,
-      "limit": 2461
+      "baseline": 2236,
+      "limit": 2460
     },
     "RebaseNotice": {
-      "baseline": 5488,
-      "limit": 6037
+      "baseline": 5478,
+      "limit": 6026
     },
     "VirtualListReport": {
-      "baseline": 4764,
-      "limit": 5241
+      "baseline": 4752,
+      "limit": 5228
     },
     "VirtualListReportTable": {
       "baseline": 3757,
       "limit": 4133
     },
     "computeChangeSummary": {
-      "baseline": 2307,
-      "limit": 2538
+      "baseline": 2308,
+      "limit": 2539
     },
     "computeChangeSummaryResult": {
       "baseline": 2295,
       "limit": 2525
     },
     "computeRebase": {
-      "baseline": 3799,
-      "limit": 4179
+      "baseline": 3798,
+      "limit": 4178
     },
     "formatChangeValue": {
       "baseline": 1278,
@@ -39,12 +39,12 @@
       "limit": 271
     },
     "useChangeSummary": {
-      "baseline": 2482,
-      "limit": 2731
+      "baseline": 2483,
+      "limit": 2732
     },
     "useFormRebase": {
-      "baseline": 6131,
-      "limit": 6745
+      "baseline": 7966,
+      "limit": 8763
     }
   }
 }

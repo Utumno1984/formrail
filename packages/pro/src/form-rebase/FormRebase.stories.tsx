@@ -1,12 +1,24 @@
-import { useRef } from 'react';
+import { Suspense, use, useEffect, useRef, useState, useTransition } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-import { Button, Field, Input, Text, useObjectPageForm } from '@formrail/core';
+import {
+  Button,
+  DatePicker,
+  Field,
+  Input,
+  NumberInput,
+  Text,
+  ValidationProvider,
+  useObjectPageForm,
+  type IsoDate,
+} from '@formrail/core';
 import { exampleStory } from '../../../core/src/internal/example-story';
 import { storyControl, storyControls } from '../../../core/src/internal/story-docs';
 import { BESIDE_INPUT } from '../internal/story-layout';
 import type { ChangeSummaryOptions } from '../change-summary/types';
 import { computeRebase } from './compute-rebase';
+import { DraftPanel } from './DraftPanelFixture';
+import { RebaseNotice } from './RebaseNotice';
 import { useFormRebase } from './use-form-rebase';
 
 type RowLabels = 'position' | 'name';
@@ -20,6 +32,10 @@ interface DemoArgs {
   onServerUpdate: (incoming: unknown) => void;
   /** Story-only, `RowConflicts` and `MovedRowConflict`: `name` passes an `itemLabel`, `position` passes none. */
   rowLabels?: RowLabels;
+  /** Story-only, `TypingDuringAnUpdate`: how long after the press the simulated server update arrives (ms). */
+  updateDelay?: number;
+  /** Story-only, `TypingDuringAnUpdate`: the change of a field is applied in a transition that renders 1 s later. */
+  slowTransition?: boolean;
 }
 
 const meta: Meta<DemoArgs> = {
@@ -512,4 +528,175 @@ export const MovedRowConflict: Story = {
     await waitFor(() => expect(conflictTexts()).toEqual([]));
     await expect(quantity(1)).toHaveValue('7');
   },
+};
+
+interface DueOrder {
+  qty: number | undefined;
+  due: IsoDate | null;
+}
+
+const DUE_ORDER: DueOrder = { qty: 10, due: '2026-03-10' };
+const ORDER_LABELS = { qty: 'Quantity', due: 'Due date' };
+const NO_FIELD_ERRORS = {};
+
+/** How long a slow transition of `TypingDuringAnUpdate` keeps a change waiting before React renders it. */
+const SLOW_TRANSITION_MS = 1000;
+
+/** Suspends until `wait` settles: inside a transition, React keeps it pending and shows the previous render. */
+function SlowRender({ wait }: { wait: Promise<void> | null }) {
+  if (wait) use(wait);
+  return null;
+}
+
+/** The form of `TypingDuringAnUpdate`: two blur-commit controls whose drafts are reported to `useFormRebase`. */
+function TypingDuringAnUpdateDemo({ updateDelay = 2000, slowTransition = false, saveDelay, onSave, onServerUpdate }: DemoArgs) {
+  const form = useObjectPageForm<DueOrder>({ baseline: DUE_ORDER });
+  const [applying, startApplying] = useTransition();
+  const [slowRender, setSlowRender] = useState<Promise<void> | null>(null);
+  /** The change of a control: at once, or in a transition React renders `SLOW_TRANSITION_MS` later. */
+  const apply = (change: () => void) => {
+    if (!slowTransition) return change();
+    startApplying(() => {
+      change();
+      setSlowRender(new Promise((resolve) => setTimeout(resolve, SLOW_TRANSITION_MS)));
+    });
+  };
+  const { rebase, applied, conflicts, acceptTheirs, keepMine, acceptAllTheirs, isPending, reportDraft } = useFormRebase(form, {
+    labels: ORDER_LABELS,
+  });
+  const server = useRef<DueOrder>(DUE_ORDER);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  // Another user raises the quantity by 10 and moves the due date, `updateDelay` ms after the press.
+  const scheduleServerUpdate = () => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      const incoming: DueOrder = { qty: (server.current.qty ?? 0) + 10, due: '2026-04-20' };
+      server.current = incoming;
+      onServerUpdate(incoming);
+      rebase(incoming);
+    }, updateDelay);
+  };
+
+  return (
+    <div style={{ display: 'grid', maxWidth: 520 }}>
+      {/* The drafts of the named Fields reach the hook: a draft overwritten on leaving the field becomes a conflict. */}
+      <ValidationProvider fieldErrors={NO_FIELD_ERRORS} onDraft={reportDraft}>
+        <Field label="Quantity" name="qty">
+          <NumberInput locale="en-US" value={form.values.qty} onValueChange={(qty) => apply(() => form.setValue('qty', qty))} />
+        </Field>
+        <Field label="Due date" name="due">
+          <DatePicker locale="en-US" value={form.values.due} onValueChange={(due) => apply(() => form.setValue('due', due))} />
+        </Field>
+      </ValidationProvider>
+      <Suspense fallback={null}>
+        <SlowRender wait={slowRender} />
+      </Suspense>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
+        <Button
+          variant="primary"
+          disabled={form.isSaving}
+          onClick={() =>
+            void form.save(async (values) => {
+              server.current = values;
+              await wait(saveDelay);
+              onSave(values);
+              return values;
+            })
+          }
+        >
+          {form.isSaving ? 'Saving…' : 'Save'}
+        </Button>
+      </div>
+      {/* Below the actions, always mounted (its live region exists before the first update): when a commit on leaving
+          the field opens a conflict, the notice grows without moving Save between the press and the release. */}
+      <RebaseNotice
+        applied={applied}
+        conflicts={conflicts}
+        pending={isPending}
+        onAcceptTheirs={acceptTheirs}
+        onKeepMine={keepMine}
+        onAcceptAllTheirs={acceptAllTheirs}
+        style={{ marginBottom: 16 }}
+      />
+      <div
+        role="group"
+        aria-label="Demo"
+        style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: 8, border: '1px dashed #a7b4c2' }}
+      >
+        <Text as="span">Demo</Text>
+        {/* A press keeps the focus where it is: the update arrives while the user is still typing. */}
+        <Button variant="secondary" onMouseDown={(event) => event.preventDefault()} onClick={scheduleServerUpdate}>
+          {`Server update in ${updateDelay / 1000} s`}
+        </Button>
+        {applying ? <Text as="span">Applying the change…</Text> : null}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A server update that arrives while the user is typing, with the drafts of a `NumberInput` and a `DatePicker` reported
+ * to the hook (`<ValidationProvider onDraft={rebase.reportDraft}>`, Fields with a `name`). Focus "Quantity", press
+ * "Server update in 2 s" in the Demo bar (the focus stays in the field) and type: the update is applied under the text
+ * being typed, which stays, and the notice lists it. Leaving the field with a value other than the server's opens a
+ * conflict (yours, the server's), instead of overwriting the server value in silence. The play function types `42`,
+ * waits for the update (`20`), presses Tab and checks the conflict, then takes the server value.
+ *
+ * With `slowTransition`, the change of a field is applied in a transition (`startTransition`) that React renders 1 s
+ * later ("Applying the change…" in the Demo bar): leave the field just before the update arrives, and the value still
+ * in the transition is kept as yours, with the same conflict.
+ */
+export const TypingDuringAnUpdate: Story = {
+  name: 'Typing during an update',
+  tags: ['!visual'],
+  args: { updateDelay: 2000, slowTransition: false },
+  argTypes: {
+    updateDelay: storyControl({
+      control: { type: 'range', min: 500, max: 5000, step: 500 },
+      description: 'How long after "Server update in … s" the simulated server update arrives (ms).',
+    }),
+    slowTransition: storyControl({
+      control: 'boolean',
+      description: 'The change of a field is applied in `startTransition`, and React renders it 1 s later.',
+    }),
+  },
+  render: (args) => <TypingDuringAnUpdateDemo {...args} />,
+  play: async ({ args, canvasElement }) => {
+    // The play drives the default mode. Inside the `act` of the Interactions panel, a transition that suspends does not
+    // render until that `act` ends: `slowTransition` is driven by `e2e/pro-form-rebase-drafts.spec.ts`.
+    if (args.slowTransition) return;
+    const canvas = within(canvasElement);
+    const quantity = canvas.getByRole('spinbutton', { name: 'Quantity' });
+    const delay = args.updateDelay ?? 2000;
+
+    await userEvent.click(quantity);
+    await userEvent.click(canvas.getByRole('button', { name: `Server update in ${delay / 1000} s` }));
+    await expect(quantity).toHaveFocus();
+    await userEvent.clear(quantity);
+    await userEvent.type(quantity, '42');
+
+    // The update comes while the field is focused: the text stays, the due date is applied.
+    await waitFor(() => expect(args.onServerUpdate).toHaveBeenCalledTimes(1), { timeout: delay + 2000 });
+    await waitFor(() => expect(canvas.getByRole('textbox', { name: 'Due date' })).toHaveValue('04/20/2026'));
+    await expect(quantity).toHaveFocus();
+    await expect(quantity).toHaveValue('42');
+
+    // Leaving the field commits 42 over the server's 20: a conflict, not a silent overwrite.
+    await userEvent.tab();
+    const useServer = await canvas.findByRole('button', { name: 'Use server value for Quantity' });
+    await expect(quantity).toHaveValue('42');
+    await expect(args.onSave).not.toHaveBeenCalled();
+
+    await userEvent.click(useServer);
+    await expect(quantity).toHaveValue('20');
+    await waitFor(() => expect(canvas.queryByRole('button', { name: 'Use server value for Quantity' })).toBeNull());
+  },
+};
+
+/** Internal fixture: a panel hidden by `<Activity>` with the focus in a field. No play: the e2e tests press the keys. */
+export const HiddenPanelFixture: Story = {
+  tags: ['!autodocs', 'internal', '!visual'],
+  render: () => <DraftPanel />,
 };

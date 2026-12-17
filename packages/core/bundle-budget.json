@@ -15,12 +15,12 @@
       "limit": 19736
     },
     "AccordionTrigger": {
-      "baseline": 22804,
-      "limit": 25085
+      "baseline": 22806,
+      "limit": 25087
     },
     "ActionBar": {
-      "baseline": 53623,
-      "limit": 58986
+      "baseline": 53704,
+      "limit": 59075
     },
     "AppLauncher": {
       "baseline": 36194,
@@ -47,28 +47,28 @@
       "limit": 36740
     },
     "AppShellNavTrigger": {
-      "baseline": 36637,
-      "limit": 40301
+      "baseline": 36677,
+      "limit": 40345
     },
     "AppSwitcher": {
-      "baseline": 57547,
-      "limit": 63302
+      "baseline": 57621,
+      "limit": 63384
     },
     "Avatar": {
       "baseline": 12173,
       "limit": 13391
     },
     "Breadcrumb": {
-      "baseline": 48152,
-      "limit": 52968
+      "baseline": 48219,
+      "limit": 53041
     },
     "BreadcrumbItem": {
       "baseline": 11699,
       "limit": 12869
     },
     "BreadcrumbLink": {
-      "baseline": 39680,
-      "limit": 43648
+      "baseline": 39679,
+      "limit": 43647
     },
     "BreadcrumbPage": {
       "baseline": 32385,
@@ -119,20 +119,20 @@
       "limit": 16555
     },
     "CollapsibleTrigger": {
-      "baseline": 15161,
-      "limit": 16678
+      "baseline": 15160,
+      "limit": 16676
     },
     "Combobox": {
       "baseline": 40601,
       "limit": 44662
     },
     "ConfirmDialog": {
-      "baseline": 35948,
-      "limit": 39543
+      "baseline": 35982,
+      "limit": 39581
     },
     "DatePicker": {
-      "baseline": 48278,
-      "limit": 53106
+      "baseline": 49159,
+      "limit": 54075
     },
     "DescriptionList": {
       "baseline": 11360,
@@ -147,8 +147,8 @@
       "limit": 35753
     },
     "Dialog": {
-      "baseline": 5084,
-      "limit": 5593
+      "baseline": 5140,
+      "limit": 5655
     },
     "DialogBody": {
       "baseline": 11607,
@@ -159,8 +159,8 @@
       "limit": 23520
     },
     "DialogContent": {
-      "baseline": 25793,
-      "limit": 28373
+      "baseline": 25794,
+      "limit": 28374
     },
     "DialogDescription": {
       "baseline": 13624,
@@ -179,16 +179,16 @@
       "limit": 15040
     },
     "DialogTrigger": {
-      "baseline": 3156,
-      "limit": 3472
+      "baseline": 3154,
+      "limit": 3470
     },
     "Divider": {
       "baseline": 11356,
       "limit": 12492
     },
     "Field": {
-      "baseline": 13634,
-      "limit": 14998
+      "baseline": 13686,
+      "limit": 15055
     },
     "FieldMessage": {
       "baseline": 12232,
@@ -207,20 +207,20 @@
       "limit": 12864
     },
     "ListReport": {
-      "baseline": 77598,
-      "limit": 85358
+      "baseline": 77714,
+      "limit": 85486
     },
     "ListReportFilterBar": {
-      "baseline": 22954,
-      "limit": 25250
+      "baseline": 23014,
+      "limit": 25316
     },
     "ListReportTable": {
-      "baseline": 64207,
-      "limit": 70628
+      "baseline": 64289,
+      "limit": 70718
     },
     "Menu": {
-      "baseline": 8581,
-      "limit": 9440
+      "baseline": 8651,
+      "limit": 9517
     },
     "MenuContent": {
       "baseline": 43817,
@@ -259,16 +259,16 @@
       "limit": 49391
     },
     "NumberInput": {
-      "baseline": 15688,
-      "limit": 17257
+      "baseline": 16026,
+      "limit": 17629
     },
     "ObjectPage": {
       "baseline": 15837,
       "limit": 17421
     },
     "ObjectPageFooter": {
-      "baseline": 51068,
-      "limit": 56175
+      "baseline": 51109,
+      "limit": 56220
     },
     "ObjectPageHeader": {
       "baseline": 12024,
@@ -307,16 +307,16 @@
       "limit": 50056
     },
     "Sheet": {
-      "baseline": 5085,
-      "limit": 5594
+      "baseline": 5140,
+      "limit": 5655
     },
     "SheetBody": {
       "baseline": 11606,
       "limit": 12767
     },
     "SheetClose": {
-      "baseline": 21374,
-      "limit": 23512
+      "baseline": 21376,
+      "limit": 23514
     },
     "SheetContent": {
       "baseline": 27295,
@@ -339,8 +339,8 @@
       "limit": 15038
     },
     "SheetTrigger": {
-      "baseline": 3159,
-      "limit": 3475
+      "baseline": 3157,
+      "limit": 3473
     },
     "Skeleton": {
       "baseline": 11739,
@@ -403,8 +403,8 @@
       "limit": 35489
     },
     "ValidationProvider": {
-      "baseline": 164,
-      "limit": 184
+      "baseline": 262,
+      "limit": 289
     },
     "cn": {
       "baseline": 11046,
@@ -427,12 +427,12 @@
       "limit": 2051
     },
     "useConfirmDialog": {
-      "baseline": 36180,
-      "limit": 39798
+      "baseline": 36211,
+      "limit": 39833
     },
     "useDirtyGuard": {
-      "baseline": 36180,
-      "limit": 39798
+      "baseline": 36218,
+      "limit": 39840
     },
     "useFieldControl": {
       "baseline": 178,
@@ -455,8 +455,8 @@
       "limit": 1610
     },
     "useObjectPageForm": {
-      "baseline": 1867,
-      "limit": 2054
+      "baseline": 1883,
+      "limit": 2072
     },
     "useToast": {
       "baseline": 171,

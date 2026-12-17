@@ -4,7 +4,6 @@ import type { ChangeEntry } from '../change-summary/types';
 import { useIsomorphicLayoutEffect } from '../internal/use-isomorphic-layout-effect';
 import {
   MISSING,
-  idMapKey,
   isPlainObject,
   itemId,
   own,
@@ -14,6 +13,23 @@ import {
   type PlainObject,
 } from '../internal/structural-diff';
 import { SOURCE, arrange, decisionDiffer, keysOf, type ConflictRecord, type Segment } from './compute-rebase';
+import {
+  findById,
+  insertInOrder,
+  isDraftEvent,
+  isIdSegment,
+  nodeAt,
+  pathIn,
+  resolveDraftPath,
+  sameSegments,
+  surelyShown,
+  valueAt,
+  endDraft,
+  watchRecord,
+  watchDrafts,
+  type DraftEntry,
+  type DraftEvent,
+} from './draft-watch';
 import { rebaseCarrying, sameOrder } from './rebase-carry';
 import type { OpenRebaseConflict, RebaseFormBinding, UseFormRebaseOptions, UseFormRebaseReturn } from './types';
 import { itemLabel as defaultItemLabel } from '../change-summary/infer-label';
@@ -28,34 +44,10 @@ const EMPTY: RebaseState = { applied: NO_APPLIED, records: [] };
 /** An update of the server is not a discard: the controls keyed by core's `resetCount` stay mounted (#1083). */
 const KEEP_RESET_COUNT = { keepResetCount: true };
 
+const NO_OPTIONS = {};
+
 /** Returned by `setAt` when the path cannot be followed in the current values. */
 const UNREACHABLE = Symbol('unreachable');
-
-type IdSegment = Extract<Segment, { idKey: string }>;
-
-const isIdSegment = (segment: Segment): segment is IdSegment => 'idKey' in segment;
-
-const findById = (items: readonly unknown[], segment: IdSegment): number => {
-  const key = idMapKey(segment.id);
-  return items.findIndex((item) => idMapKey(itemId(item, segment.idKey)) === key);
-};
-
-/** Value at `segments` under `root` (`MISSING` when a step is absent). */
-function valueAt(root: unknown, segments: readonly Segment[]): unknown {
-  let current = root;
-  for (const segment of segments) {
-    if (isIdSegment(segment)) {
-      if (!Array.isArray(current)) return MISSING;
-      const index = findById(current, segment);
-      if (index < 0) return MISSING;
-      current = current[index];
-    } else {
-      if (!isPlainObject(current)) return MISSING;
-      current = own(current, segment.key);
-    }
-  }
-  return current;
-}
 
 /**
  * Copy of `current` with `value` at `segments` (`MISSING` removes the key or the item). An item
@@ -174,19 +166,70 @@ function reorderedAs(current: readonly unknown[], theirs: readonly unknown[], id
  * save. A top-level key cannot be removed through `setValues`; the core API never removes one
  * either, so a merge never needs to.
  *
- * **Text the form does not hold yet** (core's `NumberInput` and `DatePicker`: a text being typed, or one that was
- * committed and not accepted): the merge does not see it. Applying a rebase does not change `resetCount`, so a control
- * with `key={form.resetCount}` stays mounted, and an update of another field leaves its focus and its text alone.
+ * **Text the form does not hold yet** (a control that commits on blur, such as core's `NumberInput` and `DatePicker`:
+ * a text being typed, or one that was committed and not accepted): the merge does not see it. Applying a rebase does
+ * not change `resetCount`, so a control with `key={form.resetCount}` stays mounted, and an update of another field
+ * leaves its focus and its text alone. Pass `reportDraft` as `onDraft` of core's `ValidationProvider`: every Field
+ * below it with a `name` forwards the drafts of its control (core's `NumberInput` and `DatePicker` report theirs, a
+ * control of your own reports through the Field's `reportDraft`). A form that shows its errors by other means passes a
+ * stable empty `fieldErrors`, never an inline `{}`, which would render every Field again:
+ *
+ * ```tsx
+ * const NO_ERRORS = {}; // module scope
+ * <ValidationProvider fieldErrors={NO_ERRORS} onDraft={rebase.reportDraft}>…</ValidationProvider>
+ * ```
+ *
  * An update of the same field, with the key or without it:
- * - a text being typed, and no edit of that field in the form: the server value becomes the form's (listed in
- *   `applied`). A `DatePicker` shows it, and the text goes. A `NumberInput` keeps the text: when the user leaves the
- *   field, the value of that text (empty, when it is not accepted) replaces the server's **with no conflict**;
+ * - a text being typed, with its drafts reported, and no edit of that field in the form: the server value becomes the
+ *   form's, listed in `applied` at once (a `RebaseNotice` shows it while the user types), and the text stays. The field
+ *   is watched: when the committed value reaches the form and differs from the server's (`isEqual` applies), the field
+ *   leaves `applied` and becomes a conflict, with `base` the value before the first update during the draft, `mine`
+ *   the committed value (the empty value, for a text that is not accepted) and `theirs` the latest server value. A
+ *   commit equal to the server value gives none. The committed value may reach the form after the commit (a parent
+ *   that applies it in a transition), and an update between the two is watched too. A value the form holds but React
+ *   has not rendered yet when the update comes is merged as an edit of the user (`getLatest` of the form, see
+ *   `RebaseFormBinding`): a conflict when it differs. The watch ends with no conflict
+ *   when the draft is cancelled and a new one starts, on a successful save, and on a reset or a rehydration. Not at that
+ *   new draft when an update emptied the field during the cancelled one (or changed a field whose value is an object):
+ *   a refused text may still be on screen, where nothing tells what the server did, so the next change is compared,
+ *   also a step or a calendar pick. A value with the same content, written by the app (an array or an object computed
+ *   again), does not end it. A panel hidden by `<Activity>` keeps the text, and its control reports `'resume'`
+ *   when shown again: the field is still watched, and an update that comes while it is hidden is watched too (an
+ *   unmount loses the text, and the next draft is a new one). Hidden with the focus in the field, the browser fires
+ *   `blur` after the hiding: the control, whose draft has ended with a `'cancel'`, commits its text, which is compared
+ *   as any commit (`'commit'` after `'cancel'`). A commit that the parent does not apply leaves the
+ *   field watched until then: the next change of the field, by code too, is compared, since a save would overwrite
+ *   the server value with it. That holds for a new draft also when the field showed the server value before the user
+ *   typed it: the reports do not tell whether it did, and in doubt the hook opens a conflict (one click too many,
+ *   never an overwrite in silence). Of two commits both on their way, the first value that reaches the form ends the
+ *   wait: apply them in order;
+ * - the same with no reports (no `onDraft`, or a control that does not report): the text stays, and when the user
+ *   leaves the field, the value of that text (empty, when it is not accepted) replaces the server's **with no
+ *   conflict**. This holds for `DatePicker` as for `NumberInput`, since both keep a draft until the user leaves the
+ *   field: pass `onDraft`;
  * - a text being typed, and an edit of that field in the form: the server value is merged with the edit (a conflict,
  *   unless the two are equal), and the text stays;
- * - a text that was not accepted, on a field saved empty: the form holds no edit, and the field shows the server value
- *   (listed in `applied`);
+ * - a text that was not accepted, on a field saved with the empty value of the control (`undefined` for a
+ *   `NumberInput`, `null` for a `DatePicker`): the form holds no edit, and the field shows the server value (listed in
+ *   `applied`). Another empty value (a `NumberInput` saved as `null`, a field the record does not have) differs from
+ *   the one the control gives: the form holds an edit, as in the next case;
  * - a text that was not accepted, on a field saved with a value: the empty value the form holds is an edit, so a
- *   conflict. The text stays, and `acceptTheirs` shows the server value.
+ *   conflict. The text stays, and `acceptTheirs` shows the server value;
+ * - the same, and the update empties the field too: the form and the server agree on the empty value, so there is no
+ *   conflict and nothing to watch, also for the next value the user commits. The text stays, and nothing on screen tells
+ *   that the server's value is empty too (the same update before the user leaves the field is watched, as above).
+ *
+ * Save pressed while the user types in a watched field: the blur commits first, so the field becomes a conflict, and
+ * the save keeps the user's value as for any open conflict (it is never blocked, and its success closes the
+ * conflicts); Enter in a `<form onSubmit>` does the same. The update was in `applied` while the user typed. In an
+ * array with an `arrayIdKeys` entry the watch follows the item by id, so an update that moves the row keeps it on that
+ * row (a Field whose `name` follows the row reports from its new path); a commit reported from the path where the draft
+ * started, now another item (rows keyed by index), ends the watch with no conflict, and so does the removal of the
+ * row. With rows keyed by index and several drafts open at once (a hidden panel keeps them), rows that change places
+ * may leave a watch on an item whose draft has ended, and its next edit is then a conflict: key the rows by id. In an
+ * array that the merge takes as one value (no `arrayIdKeys` entry, an item without id, a duplicate id), the watch and
+ * its conflict are on the whole array, and so is the wait for a commit: one that lands in a row ends the wait for that of
+ * another row which the parent did not apply.
  *
  * One exception: when the form holds an empty value and the server's is empty too (`undefined`, `null`, or a field the
  * server removed), the control sees no change. The text stays, with or without a conflict, also after `acceptTheirs`
@@ -262,6 +305,8 @@ export function useFormRebase<Values extends object>(
   const observedRef = useRef<{ baseline: Values; values: Values; isSaving: boolean } | null>(null);
   /** Baseline set by this hook's own `reset`, not yet observed. */
   const ownBaselineRef = useRef<{ baseline: Values } | null>(null);
+  /** The fields with a draft reported through `reportDraft` (#1092). Never state: a report renders nothing. */
+  const draftsRef = useRef<DraftEntry[]>([]);
 
   const commitState = useCallback((next: RebaseState) => {
     if (stateRef.current === next) return;
@@ -284,13 +329,60 @@ export function useFormRebase<Values extends object>(
     ownBaselineRef.current = null;
     let next = stateRef.current;
 
-    if (prev && next !== EMPTY) {
+    const drafts = draftsRef.current;
+    if (prev) {
       const saved = prev.isSaving && !form.isSaving && form.saveError === null;
       const byOwnReset = own !== null && own.baseline === form.baseline;
       const rehydrated = form.baseline !== prev.baseline && !byOwnReset;
       const discarded = !byOwnReset && form.values === form.baseline && prev.values !== prev.baseline;
-      if (saved || rehydrated || discarded) next = EMPTY;
+      if (saved || rehydrated || discarded) {
+        next = EMPTY;
+        // The same events end the watches: the server value they were about is saved over, or replaced.
+        // A commit still on its way is not among these values: the wait for it goes on.
+        for (const entry of drafts) {
+          entry.watch = null;
+          entry.expected = valueAt(form.values, entry.segments);
+        }
+      }
     }
+    // A value of the user that has reached `values`, over a server value the field may not have shown (a committed value,
+    // an earlier one that lands during a new draft, a step or a pick over a refused text): compared with it.
+    const land = (values: Values) => {
+      for (const entry of drafts) {
+        if (!entry.pending && entry.open.length === 0 && !entry.hiding) continue;
+        const mine = valueAt(values, entry.segments);
+        if (Object.is(mine, entry.expected)) continue;
+        const { watch } = entry;
+        const differ = decisionDiffer(optionsRef.current);
+        const node = nodeAt(differ, values, entry.segments);
+        const agrees = watch !== null && node !== null && !differ.differs(watch.theirs, mine, node);
+        // Not the user's value, which is still to come: a copy with the same content (an array or an object the app
+        // computed again) or, with no commit on its way, a value that is the server's by `isEqual`.
+        if (!decisionDiffer(NO_OPTIONS).differs(entry.expected, mine) || (agrees && !entry.pending)) {
+          entry.expected = mine;
+          continue;
+        }
+        entry.pending = false;
+        entry.watch = null;
+        if (!watch || !node || agrees) continue;
+        const record = watchRecord(watch, mine, node, entry.segments, optionsRef.current.itemLabel);
+        // As in a merge, a field is a conflict or an applied change, never both.
+        const { appliedPath } = watch;
+        const applied = next.applied.filter((entry) => entry.path !== appliedPath && !entry.path.startsWith(`${appliedPath}.`));
+        next = { applied: applied.length === next.applied.length ? next.applied : applied, records: insertInOrder(next.records, record, values) };
+      }
+    };
+    land(form.values);
+    for (const entry of drafts) {
+      if (entry.gone) continue;
+      const path = pathIn(form.values, entry.segments);
+      if (path !== null) entry.path = path;
+      else {
+        entry.gone = entry.open.length > 0;
+        entry.dormant = false; // Its control is unmounted, or shows another item.
+      }
+    }
+    draftsRef.current = drafts.filter((entry) => entry.open.length > 0 || entry.pending || entry.dormant);
     if (next.records.length > 0) {
       const open = next.records.filter((record) => !isResolved(record, form.values));
       if (open.length !== next.records.length) next = { applied: next.applied, records: open };
@@ -302,15 +394,23 @@ export function useFormRebase<Values extends object>(
     if (apply) {
       queuedRef.current = null;
       const { incoming } = pending;
-      if (incoming !== form.baseline) {
+      // The merge reads the form's latest state, not the one of this render: a change the form has queued and React
+      // has not rendered yet (a `setValue` in `startTransition`) is merged as the user's, so the `reset` below never
+      // replaces it with the server value in silence. A committed value among those changes lands first, and the merge
+      // emits its conflict again in the order of the result.
+      const latest = form.getLatest ? form.getLatest() : form;
+      if (incoming !== latest.baseline) {
+        land(latest.values);
         const { arrayIdKeys, labels, isEqual, itemLabel } = optionsRef.current;
-        // The conflicts still open (`next.records`, checked above against these values) go into the merge (#584).
+        // The conflicts still open (`next.records`) go into the merge (#584), which emits again only those the user's
+        // value still has.
         const { result, records } = rebaseCarrying(
-          { baseline: form.baseline, values: form.values, incoming, arrayIdKeys, labels, isEqual, itemLabel },
+          { baseline: latest.baseline, values: latest.values, incoming, arrayIdKeys, labels, isEqual, itemLabel },
           next.records,
         );
         ownBaselineRef.current = { baseline: incoming };
         merged = { incoming, values: result.values };
+        watchDrafts(draftsRef.current, { baseline: latest.baseline, incoming, merged: result.values, records }, optionsRef.current);
         next = records.length === 0 && result.applied.length === 0 ? EMPTY : { applied: result.applied, records };
       }
     }
@@ -331,6 +431,102 @@ export function useFormRebase<Values extends object>(
     const next = { incoming };
     queuedRef.current = next;
     setQueued(next);
+  }, []);
+
+  // Refs only: a report never renders the host, and never changes `values`, `isDirty`, `applied` or `conflicts`.
+  const reportDraft = useCallback((path: string, event: DraftEvent) => {
+    if (typeof path !== 'string' || !isDraftEvent(event)) return;
+    const { values } = formRef.current;
+    const drafts = draftsRef.current;
+    const ends = event === 'commit' || event === 'cancel';
+    // First the draft of a row that left the form: the clean-up of its control reports from a path that is now the next
+    // row's, whose own draft goes on.
+    const gone = drafts.find((entry) => entry.gone && entry.path === path) ?? drafts.find((entry) => entry.gone && entry.open.includes(path));
+    if (gone && ends) {
+      endDraft(gone, path);
+      if (gone.open.length === 0) draftsRef.current = drafts.filter((entry) => entry !== gone);
+      return;
+    }
+    const segments = resolveDraftPath(values, path, optionsRef.current.arrayIdKeys);
+    const found = segments ? drafts.find((entry) => !entry.gone && sameSegments(entry.segments, segments)) : undefined;
+    /** The dormant draft that ended from this path, on the item it has now (or had when the rows moved: `away`). */
+    const endedAt = (away: boolean) => drafts.find((other) => other.dormant && other.away === away && other.from === path);
+    if (!ends) {
+      if (!segments) return;
+      let entry = found;
+      if (event === 'resume') {
+        // The same draft, shown again by `<Activity>` with its text, so with its watch: the one of the item, or, when the
+        // rows moved under a control keyed by index, the one it started from this path.
+        const own = found?.away ? undefined : found;
+        entry = endedAt(true) ?? (own?.dormant ? own : (endedAt(false) ?? own));
+      }
+      if (!entry) {
+        draftsRef.current.push({
+          segments,
+          path,
+          open: [path],
+          dormant: false,
+          from: path,
+          hiding: false,
+          away: false,
+          gone: false,
+          pending: false,
+          expected: undefined,
+          watch: null,
+        });
+        return;
+      }
+      // After a `'cancel'`, a `'start'` is a new draft, typed from the value the field shows: the watch of the text that
+      // was dropped ends, unless a commit is still on its way or that value may not be the server's.
+      if (event === 'start' && entry.dormant && !entry.pending && !entry.hiding) entry.watch = null;
+      // A second start from the same path is the same draft (a control may report every change). From another one, the
+      // row moved and this may be the draft of a second control.
+      if (!entry.open.includes(path)) entry.open.push(path);
+      entry.dormant = false;
+      return;
+    }
+    // A Field whose `name` moved with its row reports from the new path; one keyed by index reports from the path
+    // it started from, now another item: that draft ends there, and its commit goes to an item no draft was about. An
+    // entry of that item that is not open is not the draft that ends.
+    const entry = found && found.open.length > 0 ? found : drafts.find((other) => other.open.includes(path));
+    /** Until the content at the field differs from this one, the committed value has not reached the form. */
+    const committed = (one: DraftEntry) => {
+      one.dormant = false;
+      one.expected = valueAt(values, one.segments);
+      one.pending = true;
+    };
+    /** Committed to another item: no committed value left to compare, and no text kept for it. */
+    const drop = (one: DraftEntry) => {
+      one.dormant = false;
+      if (one.open.length === 0 && !one.pending) draftsRef.current = drafts.filter((other) => other !== one);
+    };
+    if (!entry) {
+      if (event === 'cancel') return;
+      // A panel hidden with the focus in the field: `<Activity>` has ended its draft (`'cancel'`), then the browser takes
+      // the focus out of it and the control commits. When the rows have moved between the two, its Field may not be
+      // rendered yet and report from the old path: the item that had it and the one that has it are both compared. (A
+      // control keyed by index reports the same, and its value goes to the second one.)
+      const away = endedAt(true);
+      if (away) (away === found ? committed : drop)(away);
+      else for (const one of new Set([found, endedAt(false)])) if (one && !one.away) committed(one);
+      return;
+    }
+    endDraft(entry, path);
+    if (event === 'cancel') {
+      if (entry.open.length > 0) return;
+      // The control may be hidden by `<Activity>` with its text (an unmount reports the same). The entry stays, with its
+      // watch, until a `'resume'` or a `'start'` tells which (see `DraftEntry.dormant`).
+      entry.dormant = true;
+      // A control has one draft: an earlier one that ended from this path is over (by its item it is still found, in case
+      // its row moved there from here).
+      for (const other of drafts) if (other.from === path) other.from = '';
+      entry.from = path;
+      entry.hiding = entry.watch !== null && !surelyShown(entry.watch.theirs);
+      entry.away = entry !== found;
+      return;
+    }
+    if (entry === found) committed(entry);
+    else drop(entry);
   }, []);
 
   /** Open records, all of them or those on `path`. */
@@ -354,7 +550,11 @@ export function useFormRebase<Values extends object>(
   const takeTheirs = useCallback(
     (records: readonly ConflictRecord[]) => {
       const f = formRef.current;
-      let values: PlainObject = f.values as PlainObject;
+      // The patch is built on the form's latest state, as the merge (#1092): a change still queued in a transition (a
+      // sibling under the same top-level key, a hydration) is not overwritten by values read from the last render.
+      const latest = f.getLatest ? f.getLatest() : f;
+      const latestValues = latest.values as PlainObject;
+      let values: PlainObject = latestValues;
       let removesTopKey = false;
       let wholeValues = false;
       const done: ConflictRecord[] = [];
@@ -377,25 +577,32 @@ export function useFormRebase<Values extends object>(
           if (f.isSaving) continue;
           removesTopKey = true;
         }
-        const updated = setAt(values, record.segments, target, f.baseline);
+        const updated = setAt(values, record.segments, target, latest.baseline);
         if (updated !== UNREACHABLE) values = updated as PlainObject;
         done.push(record);
+      }
+      // This write is not the commit still on its way to a field: the wait for it goes on from the new value.
+      for (const entry of draftsRef.current) {
+        const value = valueAt(values, entry.segments);
+        if (!Object.is(value, valueAt(latestValues, entry.segments))) entry.expected = value;
       }
       if (wholeValues) {
         if (f.isSaving) return;
         ownBaselineRef.current = { baseline: f.baseline };
         f.reset(); // the whole draft goes: a discard, counted as one (no `KEEP_RESET_COUNT`)
       } else if (removesTopKey) {
+        // The rendered baseline: a hydration still queued (`latest.baseline` is then another record) is seen as one
+        // when it renders, and ends the update's `applied` and the watches.
         ownBaselineRef.current = { baseline: f.baseline };
         const merged = values as Values;
         unstable_batchedUpdates(() => {
-          f.reset(f.baseline, KEEP_RESET_COUNT);
+          f.reset(latest.baseline, KEEP_RESET_COUNT);
           f.setValues(merged);
         });
-      } else if (values !== f.values) {
+      } else if (values !== latestValues) {
         const patch: PlainObject = {};
         for (const key of Object.keys(values)) {
-          if (values[key] !== (f.values as PlainObject)[key]) patch[key] = values[key];
+          if (values[key] !== latestValues[key]) patch[key] = values[key];
         }
         f.setValues(patch as Partial<Values>);
       }
@@ -426,6 +633,7 @@ export function useFormRebase<Values extends object>(
     acceptTheirs,
     keepMine,
     acceptAllTheirs,
+    reportDraft,
     isPending: queued !== null && form.isSaving,
   };
 }
