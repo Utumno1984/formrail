@@ -49,9 +49,12 @@ import { useFormRebase as useBindingRebase } from '../engine';
  *   when the draft is cancelled and a new one starts, on a successful save, and on a reset or a rehydration. Not at that
  *   new draft when an update emptied the field during the cancelled one (or changed a field whose value is an object):
  *   a refused text may still be on screen, where nothing tells what the server did, so the next change is compared,
- *   also a step or a calendar pick. A panel hidden by `<Activity>` keeps the text, and its control reports `'resume'`
+ *   also a step or a calendar pick. A value with the same content, written by the app (an array or an object computed
+ *   again), does not end it. A panel hidden by `<Activity>` keeps the text, and its control reports `'resume'`
  *   when shown again: the field is still watched, and an update that comes while it is hidden is watched too (an
- *   unmount loses the text, and the next draft is a new one). A commit that the parent does not apply leaves the
+ *   unmount loses the text, and the next draft is a new one). Hidden with the focus in the field, the browser fires
+ *   `blur` after the hiding: the control, whose draft has ended with a `'cancel'`, commits its text, which is compared
+ *   as any commit (`'commit'` after `'cancel'`). A commit that the parent does not apply leaves the
  *   field watched until then: the next change of the field, by code too, is compared, since a save would overwrite
  *   the server value with it. That holds for a new draft also when the field showed the server value before the user
  *   typed it: the reports do not tell whether it did, and in doubt the hook opens a conflict (one click too many,
@@ -68,7 +71,10 @@ import { useFormRebase as useBindingRebase } from '../engine';
  *   `applied`). Another empty value (a `NumberInput` saved as `null`, a field the record does not have) differs from
  *   the one the control gives: the form holds an edit, as in the next case;
  * - a text that was not accepted, on a field saved with a value: the empty value the form holds is an edit, so a
- *   conflict. The text stays, and `acceptTheirs` shows the server value.
+ *   conflict. The text stays, and `acceptTheirs` shows the server value;
+ * - the same, and the update empties the field too: the form and the server agree on the empty value, so there is no
+ *   conflict and nothing to watch, also for the next value the user commits. The text stays, and nothing on screen tells
+ *   that the server's value is empty too (the same update before the user leaves the field is watched, as above).
  *
  * Save pressed while the user types in a watched field: the blur commits first, so the field becomes a conflict, and
  * the save keeps the user's value as for any open conflict (it is never blocked, and its success closes the
@@ -79,7 +85,8 @@ import { useFormRebase as useBindingRebase } from '../engine';
  * row. With rows keyed by index and several drafts open at once (a hidden panel keeps them), rows that change places
  * may leave a watch on an item whose draft has ended, and its next edit is then a conflict: key the rows by id. In an
  * array that the merge takes as one value (no `arrayIdKeys` entry, an item without id, a duplicate id), the watch and
- * its conflict are on the whole array.
+ * its conflict are on the whole array, and so is the wait for a commit: one that lands in a row ends the wait for that of
+ * another row which the parent did not apply.
  *
  * One exception: when the form holds an empty value and the server's is empty too (`undefined`, `null`, or a field the
  * server removed), the control sees no change. The text stays, with or without a conflict, also after `acceptTheirs`
