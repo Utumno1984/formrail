@@ -26,7 +26,7 @@ const MEASURED_MAX_MINUTES = {
   e2e: 1.2,
   visual: 10.5,
   "deploy-pages": DEPLOY_PAGES_PRE_DEPLOY_MINUTES + 1.5, // measured maximum + the two retry waits (30 s + 60 s): third attempt succeeds quickly
-  site: 3.7, // 3m38s (3.64) on the run of #1055, the first one in the Playwright image; rounded up
+  site: 4.6, // 4m36s on run 50123051025 (#1028), with the visit counter and browser storage specs
 };
 
 /** Required status checks of the `main` ruleset, by job key. */
