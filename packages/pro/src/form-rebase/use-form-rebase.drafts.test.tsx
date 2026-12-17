@@ -1264,6 +1264,19 @@ describe('useFormRebase: reportDraft, edges', () => {
         expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.1.qty', base: 3, mine: 9, theirs: 7 }]);
       });
 
+      it('a hidden draft whose row is removed, with a refused commit before it: shown on the next row, it is watched there', () => {
+        mount(ROWS);
+        report('lines.1.qty', 'start');
+        report('lines.1.qty', 'commit');
+        report('lines.1.qty', 'start');
+        report('lines.1.qty', 'cancel');
+        update(rows(A, C));
+        report('lines.1.qty', 'resume');
+        update(rows(A, { ...C, qty: 7 }));
+        commitRow(1, 9);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.1.qty', base: 3, mine: 9, theirs: 7 }]);
+      });
+
       it('two drafts on a row that is removed: neither end is taken for that of another draft', () => {
         mount(rows(A, B, C, D));
         report('lines.1.qty', 'start');
