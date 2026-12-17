@@ -270,7 +270,13 @@ describe('useFormRebase: reportDraft called directly', () => {
   });
 
   it.each([
-    ['cancel', () => report('qty', 'cancel')],
+    [
+      'a cancel and a new draft',
+      () => {
+        report('qty', 'cancel');
+        report('qty', 'start');
+      },
+    ],
     [
       'a successful save',
       async () => {
@@ -773,13 +779,142 @@ describe('useFormRebase: reportDraft, edges', () => {
     expect(conflicts()).toEqual([]);
   });
 
-  it('a cancel, then a commit with no new draft: nothing is compared', () => {
+  it('a cancel, then a commit with no new draft (a panel hidden with the focus in the field, which the browser then blurs): a conflict', () => {
     mount();
     report('qty', 'start');
     update({ ...SAVED, qty: 20 });
     report('qty', 'cancel');
     commit(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+    expect(applied()).toEqual([]);
+    // The draft is over: shown again, the control reports nothing, and a new one is not compared with the old update.
+    act(() => rebase.keepMine('qty'));
+    report('qty', 'start');
+    commit(43);
     expect(conflicts()).toEqual([]);
+  });
+
+  it('a cancel, then a commit, with the update between the two: a conflict', () => {
+    mount();
+    report('qty', 'start');
+    report('qty', 'cancel');
+    update({ ...SAVED, qty: 20 });
+    commit(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+  });
+
+  it('a cancel, then a commit the parent applies after an update: a conflict', () => {
+    mount();
+    report('qty', 'start');
+    report('qty', 'cancel');
+    report('qty', 'commit');
+    update({ ...SAVED, qty: 20 });
+    set(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+  });
+
+  it('a cancel, then a commit that lands, with no update: nothing is left watching', () => {
+    mount();
+    report('qty', 'start');
+    report('qty', 'cancel');
+    commit(42);
+    update({ ...SAVED, qty: 42 });
+    set(43);
+    expect(conflicts()).toEqual([]);
+  });
+
+  it('a cancel, then a commit the parent refuses: no draft is hidden any more, and a new one that is cancelled starts afresh', () => {
+    mount();
+    report('qty', 'start');
+    report('qty', 'cancel');
+    report('qty', 'commit');
+    // Shown again and typed in: the draft of a control that has just started.
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    commit(42);
+    expect(conflicts()).toEqual(['qty']);
+  });
+
+  it('a commit with no draft at all: nothing', () => {
+    mount();
+    report('qty', 'commit');
+    update({ ...SAVED, qty: 20 });
+    set(42);
+    expect(conflicts()).toEqual([]);
+  });
+
+  describe('a write by the app with the same content during a draft', () => {
+    const copy = () => act(() => form.setValue('lines', form.values.lines.map((line) => ({ ...line }))));
+    const commitRow = (qty: number) =>
+      act(() => {
+        rebase.reportDraft('lines.0.qty', 'commit');
+        form.setValue('lines', withLine(0, { qty }));
+      });
+    const theirs = withLine(0, { qty: 5 }, LINES);
+
+    it('in rows with no arrayIdKeys: the array is still watched, a conflict', () => {
+      mount(SAVED, {});
+      report('lines.0.qty', 'start');
+      update({ ...SAVED, lines: theirs });
+      copy();
+      expect(conflicts()).toEqual([]);
+      commitRow(42);
+      expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines', base: LINES, mine: withLine(0, { qty: 42 }, LINES), theirs }]);
+    });
+
+    it('in a field whose value is an object: still watched, a conflict', () => {
+      const saved = { ...SAVED, range: { from: '1', to: '2' } };
+      mount(saved);
+      report('range', 'start');
+      update({ ...saved, range: { from: '1', to: '3' } });
+      act(() => form.setValue('range', { from: '1', to: '3' }));
+      act(() => {
+        rebase.reportDraft('range', 'commit');
+        form.setValue('range', { from: '1', to: '9' });
+      });
+      expect(conflicts()).toEqual(['range']);
+    });
+
+    it('with a commit still on its way: it is compared when it lands', () => {
+      mount(SAVED, {});
+      report('lines.0.qty', 'start');
+      report('lines.0.qty', 'commit');
+      update({ ...SAVED, lines: theirs });
+      copy();
+      expect(conflicts()).toEqual([]);
+      act(() => form.setValue('lines', withLine(0, { qty: 42 })));
+      expect(conflicts()).toEqual(['lines']);
+    });
+
+    it('with a commit on its way and the update after the copy: the same', () => {
+      mount(SAVED, {});
+      report('lines.0.qty', 'start');
+      report('lines.0.qty', 'commit');
+      copy();
+      update({ ...SAVED, lines: theirs });
+      act(() => form.setValue('lines', withLine(0, { qty: 42 })));
+      expect(conflicts()).toEqual(['lines']);
+    });
+
+    it('equal by isEqual only: still watched, a conflict', () => {
+      mount(SAVED, { isEqual: (a, b) => String(a) === String(b) });
+      report('qty', 'start');
+      update({ ...SAVED, qty: 20 });
+      set('20');
+      expect(conflicts()).toEqual([]);
+      commit(42);
+      expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+    });
+
+    it('a commit equal by isEqual ends the watch: the next edit is no conflict', () => {
+      mount(SAVED, { isEqual: (a, b) => String(a) === String(b) });
+      report('qty', 'start');
+      update({ ...SAVED, qty: 20 });
+      commit('20');
+      report('qty', 'start');
+      commit(43);
+      expect(conflicts()).toEqual([]);
+    });
   });
 
   it('a commit the parent never applies, an update, a new draft committed: a conflict (the field may still show the refused text)', () => {

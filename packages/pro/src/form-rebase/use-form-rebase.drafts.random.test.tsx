@@ -70,11 +70,13 @@ type Change = 'value' | 'empty' | 'saved value' | 'move row' | 'move and change 
 /**
  * `pick`: a step button or a calendar: a value with no text typed, so with no draft reported. `hide`: an `<Activity>` hides
  * the panel with the focus elsewhere; `hide the focused field`: with the focus in the field, whose `blur` the browsers
- * fire AFTER the hiding (jsdom fires none), so the control reports `'cancel'` and then commits.
+ * fire AFTER the hiding (jsdom fires none), so the control reports `'cancel'` and then commits. `update`: one between the
+ * two; React has not rendered the hidden panel again yet (Firefox, WebKit), so the `'commit'` comes with the old `name`.
  */
 type Step =
   | { do: 'type'; field: FieldId; typed: Typed }
-  | { do: 'leave' | 'hide the focused field'; parent: Parent }
+  | { do: 'leave'; parent: Parent }
+  | { do: 'hide the focused field'; parent: Parent; update?: { change: Change; field: FieldId } }
   | { do: 'pick'; field: FieldId; parent: Parent }
   | { do: 'server'; change: Change; field: FieldId }
   | { do: 'parent applies a late commit' | 'app writes a copy' | 'hide' | 'show' | 'save' | 'save succeeds' | 'save fails' | 'reset' | 'rehydrate' }
@@ -138,9 +140,11 @@ function sequenceOf(seed: number): Step[] {
   const hideFocused = (): Step => {
     typing = false;
     hidden = true;
-    return { do: 'hide the focused field', parent: parent() };
+    const answer = parent();
+    return random() < 0.3 ? { do: 'hide the focused field', parent: answer, update: change() } : { do: 'hide the focused field', parent: answer };
   };
-  const update = (): Step => ({ do: 'server', change: oneOf(changes), field: field() });
+  const change = () => ({ change: oneOf(changes), field: field() });
+  const update = (): Step => ({ do: 'server', ...change() });
   const steps: Step[] = [type()];
   const length = 8 + below(8);
   while (steps.length < length) {
@@ -193,6 +197,8 @@ interface Draft {
   shownOn?: FieldId | null;
   /** Committed, and a later value reached the form first. */
   overtaken?: boolean;
+  /** Refused and kept, and another row of an array taken as one value was committed after it. */
+  forgotten?: boolean;
 }
 
 let form!: UseObjectPageFormReturn<Order>;
@@ -307,6 +313,12 @@ class Control {
     return this.draft === null && this.kept === null;
   }
 
+  /** The rows have changed, and React has not rendered this hidden control yet: one that keeps its place is on another row. */
+  moved() {
+    const place = this.at(form.values);
+    if (place?.path === this.path) this.field = place.field;
+  }
+
   /** The text on screen. */
   get text(): string {
     return (this.draft ?? this.kept)?.text ?? String(this.value ?? '');
@@ -391,6 +403,7 @@ async function run(steps: readonly Step[], rowKey: RowKey, page: Page = 'simulat
   const doubtful = new Set<FieldId>();
   const emptied = new Set<FieldId>();
   const crossed = new Set<FieldId>(); // "a draft open elsewhere", ended
+  const covered = new Set<FieldId>(); // "a value over a hidden draft"
   const unit = (field: FieldId) => (rowKey === 'none' && ROWS.includes(field) ? 'lines' : field);
   const fieldsOf = (one: string) => (one === 'lines' ? ROWS : [one]);
   /** The value the merge compares for `one` unit, as text. */
@@ -402,6 +415,11 @@ async function run(steps: readonly Step[], rowKey: RowKey, page: Page = 'simulat
   const isObject = (one: string) => one === 'lines' || one === 'size';
   const versionOf = (field: FieldId) => version.get(unit(field)) ?? 0;
 
+  /** In the order of the page, in which React runs their effects. */
+  const onPage = () => {
+    const places = ['qty', 'size', 'lines.0.qty', 'lines.1.qty', 'lines.2.qty'];
+    return [...controls].sort((a, b) => places.indexOf(a.path) - places.indexOf(b.path));
+  };
   const tell = (control: Control, event: 'start' | 'resume' | 'cancel') => control.report(control.path, event);
   const renderControls = () => {
     for (const control of controls) control.render(hidden);
@@ -431,24 +449,27 @@ async function run(steps: readonly Step[], rowKey: RowKey, page: Page = 'simulat
   for (const [at, step] of steps.entries()) {
     const before = { values: form.values, baseline: form.baseline };
     const conflictsBefore = new Set(FIELDS.filter((field) => conflictOn(field)));
-    const changed = (field: FieldId) => !Object.is(valueOf(before.values, field), valueOf(form.values, field));
+    const conflictsMeanwhile = new Set(conflictsBefore);
     /** The fields on which this step may open a conflict (property B). */
-    let mayOpen: (field: FieldId) => boolean = () => false;
+    const mayOpen: ((field: FieldId) => boolean)[] = [];
 
-    /** A value of the user has reached the form. */
-    const landed = (draft: Draft) => {
+    /** A value of the user has reached the form, whose values were `values`. */
+    const landed = (draft: Draft, values: Order) => {
+      const after = form.values;
+      const changed = (field: FieldId) => !Object.is(valueOf(values, field), valueOf(after, field));
+      const versionNow = versionOf(draft.field);
       const doubts = new Set([...doubtful, ...emptied, ...crossed]);
-      mayOpen = (field) =>
-        changed(field) &&
-        (field !== draft.field ||
-          !draft.informed ||
-          versionOf(field) !== draft.version ||
-          doubts.has(unit(field)) ||
-          openOn(field)); // "a draft open elsewhere"
+      mayOpen.push(
+        (field) =>
+          changed(field) &&
+          (field !== draft.field || !draft.informed || versionNow !== draft.version || doubts.has(unit(field)) || openOn(field)), // "a draft open elsewhere"
+      );
       for (const field of FIELDS.filter(changed)) {
         if (draft.overtaken && !openOn(field)) unseen.delete(field);
         for (const { draft: older } of late) if (older.field === field) older.overtaken = true;
-        for (const set of [waiting, doubtful, emptied, crossed]) set.delete(unit(field));
+        for (const set of [waiting, doubtful, emptied, crossed, covered]) set.delete(unit(field));
+        if (hidden && field !== draft.field && openOn(field)) covered.add(unit(field));
+        for (const { kept } of controls) if (kept && unit(field) === 'lines' && unit(kept.field) === 'lines') kept.forgotten = true;
         if (field !== draft.field) unseen.delete(field); // "the rows moved under the draft"
       }
     };
@@ -472,6 +493,7 @@ async function run(steps: readonly Step[], rowKey: RowKey, page: Page = 'simulat
         else form.setValue('lines', withQty(lines, (line, index) => (rowKey === 'id' ? line.id === field : path === `lines.${index}.qty`), next));
       };
       const applied = parent === 'applies' || (parent === 'ignores the empty value' && value !== undefined);
+      const { values } = form;
       if (real) {
         said.values.push(value);
         answer = applied ? apply : null;
@@ -479,7 +501,7 @@ async function run(steps: readonly Step[], rowKey: RowKey, page: Page = 'simulat
         answer = null;
       } else if (applied) act(() => apply());
       if (applied) {
-        landed(draft);
+        landed(draft, values);
         return;
       }
       if (parent === 'applies later') late.push({ draft, apply: () => apply() });
@@ -491,9 +513,10 @@ async function run(steps: readonly Step[], rowKey: RowKey, page: Page = 'simulat
       const differ = (one: string, left: Order, right: Order) => contentOf(left, one) !== contentOf(right, one);
       const units = new Set(FIELDS.map(unit));
       const edited = new Set([...units].filter((one) => differ(one, values, baseline)));
-      mayOpen = (field) => edited.has(unit(field)) && differ(unit(field), baseline, form.baseline);
+      const changed = new Set([...units].filter((one) => differ(one, baseline, form.baseline)));
+      mayOpen.push((field) => edited.has(unit(field)) && changed.has(unit(field)));
       for (const one of units) {
-        if (!differ(one, baseline, form.baseline)) continue;
+        if (!changed.has(one)) continue;
         version.set(one, (version.get(one) ?? 0) + 1);
         if (waiting.has(one)) doubtful.add(one);
         if (!isObject(one)) emptied.delete(one);
@@ -502,13 +525,22 @@ async function run(steps: readonly Step[], rowKey: RowKey, page: Page = 'simulat
         for (const field of fieldsOf(one)) {
           const now = valueOf(form.baseline, field);
           if (Object.is(valueOf(baseline, field), now)) continue;
-          if (edited.has(one) && Object.is(valueOf(values, field), now)) unseen.delete(field); // "the server agrees"
+          const forgotten = controls.some((control) => control.field === field && control.kept?.forgotten); // "a refused text in one value"
+          if ((edited.has(one) && Object.is(valueOf(values, field), now)) || forgotten) unseen.delete(field); // "the server agrees"
           else unseen.add(field);
         }
       }
     };
+    const receive = ({ change, field }: { change: Change; field: FieldId }) => {
+      const { baseline, values } = form;
+      server = serverChange(server, change, field, (number += 10));
+      act(() => rebase.rebase(server));
+      if (save) save.queued = true;
+      else updated(baseline, values);
+      for (const field of FIELDS) if (conflictOn(field)) conflictsMeanwhile.add(field);
+    };
     const settled = () => {
-      for (const set of [unseen, doubtful, emptied, crossed]) set.clear(); // "save, reset, rehydration"
+      for (const set of [unseen, doubtful, crossed, covered]) set.clear(); // "save, reset, rehydration"
     };
 
     switch (step.do) {
@@ -521,7 +553,8 @@ async function run(steps: readonly Step[], rowKey: RowKey, page: Page = 'simulat
         const { field } = control;
         if (field === null) break;
         focused = control;
-        const shown = { same: control.value, server: valueOf(form.baseline, field) as Qty, nothing: undefined, new: (number += 10), refused: REFUSED };
+        const theirs = valueOf(form.baseline, field);
+        const shown = { same: control.value, server: theirs === ABSENT ? undefined : theirs, nothing: undefined, new: (number += 10), refused: REFUSED };
         const text = String(shown[step.typed] ?? '');
         if (real) {
           // Another text first: a change to the text already there fires nothing.
@@ -555,7 +588,7 @@ async function run(steps: readonly Step[], rowKey: RowKey, page: Page = 'simulat
         const commit = late.shift();
         if (!commit) break;
         act(commit.apply);
-        landed(commit.draft);
+        landed(commit.draft, before.values);
         break;
       }
       case 'app writes a copy':
@@ -569,10 +602,23 @@ async function run(steps: readonly Step[], rowKey: RowKey, page: Page = 'simulat
       case 'hide the focused field': {
         if (hidden) break;
         hidden = true;
+        const movedOn: FieldId[] = [];
         if (real) rerender(<RealHost rowKey={rowKey} page={page} hidden />);
-        for (const control of controls) if (control.draft) tell(control, 'cancel');
+        for (const control of onPage()) if (control.draft) tell(control, 'cancel');
         // The controls have reported before the browser moves the focus out of what it does not show any more.
-        if (step.do === 'hide the focused field' && focused) leave(focused, step.parent);
+        if (step.do === 'hide the focused field' && focused) {
+          // (With real controls `act` renders the hidden panel at once: the update comes after, as any other.)
+          if (step.update && !real) {
+            const { field } = focused;
+            receive(step.update);
+            focused.moved();
+            // The item it was typed on, and the one its old `name` is now.
+            const at = form.values.lines.find((_, index) => focused!.path === `lines.${index}.qty`)?.id ?? focused.field;
+            if (focused.draft && at !== null && at !== field) movedOn.push(focused.draft.field, at);
+          }
+          leave(focused, step.parent);
+          for (const field of movedOn) crossed.add(unit(field)); // "the rows moved during the hiding"
+        }
         focused = null;
         break;
       }
@@ -580,19 +626,15 @@ async function run(steps: readonly Step[], rowKey: RowKey, page: Page = 'simulat
         if (!hidden) break;
         hidden = false;
         if (real) rerender(<RealHost rowKey={rowKey} page={page} hidden={false} />);
-        for (const control of controls) {
+        for (const control of onPage()) {
           if (!control.draft) continue;
           control.draft.shownOn = control.field;
           tell(control, 'resume');
         }
         break;
-      case 'server': {
-        server = serverChange(server, step.change, step.field, (number += 10));
-        act(() => rebase.rebase(server));
-        if (save) save.queued = true;
-        else updated(before.baseline, before.values);
+      case 'server':
+        receive(step);
         break;
-      }
       case 'save': {
         if (save) break;
         const sent = form.values;
@@ -651,14 +693,14 @@ async function run(steps: readonly Step[], rowKey: RowKey, page: Page = 'simulat
         continue;
       }
       if (!conflict && !Object.is(mine, theirs) && unseen.has(field)) broken = `A: ${field} is ${String(mine)} over ${String(theirs)}, never on screen, with no conflict ${when}`;
-      if (conflict && !conflictsBefore.has(field) && !fieldsOf(unit(field)).some(mayOpen)) broken = `B: a conflict on ${field} (${String(mine)} over ${String(theirs)}) that nothing explains ${when}`;
+      if (conflict && !conflictsBefore.has(field) && !covered.has(unit(field)) && !fieldsOf(unit(field)).some((one) => mayOpen.some((may) => may(one)))) broken = `B: a conflict on ${field} (${String(mine)} over ${String(theirs)}) that nothing explains ${when}`;
       // (The conflict of a removed row has no value to compare.)
       const latest = conflict?.currentPath.endsWith('qty') ? (theirs === ABSENT ? undefined : theirs) : conflict?.currentPath === 'size' ? form.baseline.size : form.baseline.lines;
       if (conflict && (conflict.currentPath.endsWith('qty') || isObject(conflict.currentPath)) && JSON.stringify(conflict.theirs) !== JSON.stringify(latest)) {
         broken = `A: the conflict on ${field} shows ${JSON.stringify(conflict.theirs)}, the server has ${JSON.stringify(latest)} ${when}`;
       }
       // Both sides agree again, by the user's hand, after a conflict that showed the server value.
-      if (conflictsBefore.has(field) && Object.is(mine, theirs)) unseen.delete(field);
+      if (conflictsMeanwhile.has(field) && Object.is(mine, theirs)) unseen.delete(field);
     }
     if (real) {
       // `Control` is what the real ones do: the same reports and values, and the same text on screen.

@@ -17,6 +17,7 @@ import { storyControl, storyControls } from '../../../core/src/internal/story-do
 import { BESIDE_INPUT } from '../internal/story-layout';
 import type { ChangeSummaryOptions } from '../change-summary/types';
 import { computeRebase } from './compute-rebase';
+import { DraftPanel } from './DraftPanelFixture';
 import { RebaseNotice } from './RebaseNotice';
 import { useFormRebase } from './use-form-rebase';
 
@@ -692,4 +693,10 @@ export const TypingDuringAnUpdate: Story = {
     await expect(quantity).toHaveValue('20');
     await waitFor(() => expect(canvas.queryByRole('button', { name: 'Use server value for Quantity' })).toBeNull());
   },
+};
+
+/** Internal fixture: a panel hidden by `<Activity>` with the focus in a field. No play: the e2e tests press the keys. */
+export const HiddenPanelFixture: Story = {
+  tags: ['!autodocs', 'internal', '!visual'],
+  render: () => <DraftPanel />,
 };

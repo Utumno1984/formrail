@@ -82,15 +82,16 @@ export interface DraftEntry {
   open: string[];
   /**
    * Ended by a `'cancel'`, with its watch kept: a control hidden by `<Activity>` keeps its text, and reports `'resume'`
-   * when shown again, which opens the same draft with that watch. A `'start'` opens a new draft instead, and ends the
-   * watch unless `hiding`. Watched like an open draft meanwhile.
+   * when shown again, which opens the same draft with that watch; or, hidden with the focus in it, a `'commit'` when the
+   * browser then fires `blur`. A `'start'` opens a new draft instead, and ends the watch unless `hiding`. Watched like
+   * an open draft meanwhile.
    */
   dormant: boolean;
-  /** The path that had opened the dormant draft (`''` once another draft started from it). */
+  /** The path that ended the dormant draft (`''` once another draft started from it). */
   from: string;
   /**
-   * Meaningful while dormant: the field may not show the server value: an update emptied it during the draft (`surelyShown`), and
-   * the `'cancel'` of a refused text that gives the same empty value leaves that text on screen. The next change of the
+   * Meaningful while dormant: the field may not show the server value: an update emptied it during the draft
+   * (`surelyShown`), and the `'cancel'` of a refused text that gives the same empty value leaves that text on screen. The next change of the
    * field is compared, also one that comes with no draft (a step, a calendar pick). Until an update that the field
    * surely shows.
    */
@@ -106,7 +107,7 @@ export interface DraftEntry {
    * the item that took the place.
    */
   gone: boolean;
-  /** After a `'commit'`, until the value at `segments` changes: the committed value has not reached the form yet. */
+  /** After a `'commit'`, until the content at `segments` changes: the committed value has not reached the form yet. */
   pending: boolean;
   /** The value at `segments` that the user's has not replaced yet (meaningful while `pending` or watched). */
   expected: unknown;
@@ -116,8 +117,10 @@ export interface DraftEntry {
 /** A control with no draft shows `theirs`: not an empty value, which keeps a refused text on screen, nor an object, which may hold one. */
 export const surelyShown = (theirs: unknown): boolean => theirs !== undefined && theirs !== '' && theirs !== MISSING && typeof theirs !== 'object';
 
-/** Ends the open draft that `path` reports: the one opened from it, or the last (a Field whose row moved). Returns where it was opened. */
-export const endDraft = (entry: DraftEntry, path: string): string => entry.open.splice(entry.open.indexOf(path), 1)[0]!;
+/** Ends the open draft that `path` reports: the one opened from it, or the last (a Field whose row moved). */
+export const endDraft = (entry: DraftEntry, path: string): void => {
+  entry.open.splice(entry.open.indexOf(path), 1);
+};
 
 const INDEX = /^(?:0|[1-9]\d*)$/;
 

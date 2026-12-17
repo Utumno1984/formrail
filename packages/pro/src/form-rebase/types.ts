@@ -276,17 +276,20 @@ export interface UseFormRebaseReturn<Values extends object> {
    * committed value reaches the form and differs from the server's, the field becomes a conflict instead of a silent
    * overwrite (see "Text the form does not hold yet" on `useFormRebase`).
    *
-   * - `'start'`: the user changes the text. Idempotent while a draft is open. After a `'cancel'`, a new draft: the watch
+   * - `'start'`: the user changes the text. Report it once per draft, at the first change: one more from the same path
+   *   does nothing, but when an update has moved the row meanwhile, one from the new path reads as the draft of a second
+   *   control, which no `'commit'` would end (a later edit may then be a conflict too many). After a `'cancel'`, a new draft: the watch
    *   of the one that ended is over, unless an update emptied the field during it (the field may still show a text that
    *   was not accepted, instead of the server value).
    * - `'commit'`: the draft ends and the control calls its change callback (just before it), also with the empty value
-   *   of a text it did not accept.
+   *   of a text it did not accept. After the `'cancel'` of a hiding by `<Activity>`, the commit of the draft it ended: the
+   *   browser fires `blur` when the focused field is hidden already.
    * - `'cancel'`: the draft ends and the change callback is not called (an equal value, a blocked field, a native
    *   reset, an unmount, a hiding by `<Activity>`).
    * - `'resume'`: the control is shown again by `<Activity>` with the text it kept: the draft that the `'cancel'` of
    *   its hiding ended opens again, still watched, and an update that came while it was hidden is watched too.
    *
-   * A `'commit'` or `'cancel'` with no draft open, a path that cannot be followed in `form.values`, or another event,
+   * A `'cancel'` with no draft open, a `'commit'` on a field that has had none, a path that cannot be followed in `form.values`, or another event,
    * does nothing. A report alone never renders the host and never changes `values`, `applied` or `conflicts`. Stable
    * identity.
    */
