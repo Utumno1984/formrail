@@ -271,8 +271,9 @@ function placeOf(values: unknown, segments: readonly Segment[]): number[] {
   return place;
 }
 
-// No tie-break on length: a conflict on a field and one on its ancestor are never both open (a merge conflict that
-// overlaps a watched field ends its watch, see `watchDrafts`).
+// No tie-break on length: a conflict on a field and one on the value of its ancestor are never both open (a merge
+// conflict that overlaps a watched field ends its watch, see `watchDrafts`). One on the order of its rows may be, and
+// comes first, as in a merge.
 const before = (a: readonly number[], b: readonly number[]): boolean => {
   for (let i = 0; i < Math.min(a.length, b.length); i += 1) if (a[i] !== b[i]) return a[i]! < b[i]!;
   return false;
@@ -288,9 +289,9 @@ export function insertInOrder(records: readonly ConflictRecord[], record: Confli
 /**
  * After a merge: every field with a draft open (or dormant: hidden by `<Activity>` with its text, see
  * `DraftEntry.dormant`), or with a committed value that has not reached the form, whose value the server changed and
- * the merge applied (no conflict of the merge on it, in it or above it) is watched. A field
- * already watched keeps its `base` and takes the latest server value, whatever the field showed in between. A merge conflict there ends the watch: the field
- * held an edit, and the merge decided. `expected` follows the value the merge leaves, so that it is not taken for the
+ * the merge applied (no conflict of the merge on it, in it or above it; one on the order of its rows says nothing of its
+ * value) is watched. A field already watched keeps its `base` and takes the latest server value, whatever the field
+ * showed in between. A merge conflict there ends the watch: the field held an edit, and the merge decided. `expected` follows the value the merge leaves, so that it is not taken for the
  * committed value.
  */
 export function watchDrafts(
