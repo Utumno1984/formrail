@@ -374,7 +374,7 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
         emptied.delete(field);
         if (edited.has(field) && Object.is(valueOf(values, field), now)) unseen.delete(field); // "the server agrees"
         else unseen.add(field);
-        if (now === undefined && openOn(field)) emptied.add(field);
+        if (now === undefined && (openOn(field) || controls.some((control) => control.draft && control.field === field))) emptied.add(field);
         if (now === ABSENT) for (const { draft } of controls) if (draft?.field === field) draft.field = MOVED;
       }
     };

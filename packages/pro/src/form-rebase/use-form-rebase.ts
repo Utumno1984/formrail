@@ -458,7 +458,7 @@ export function useFormRebase<Values extends object>(
       // A second start from the same path is the same draft (a control may report every change). From another one, the
       // row moved and this may be the draft of a second control.
       if (!entry.open.includes(path)) entry.open.push(path);
-      entry.dormant = entry.hiding = false;
+      entry.dormant = false;
       return;
     }
     // A Field whose `name` moved with its row reports from the new path; one keyed by index reports from the path
@@ -536,6 +536,11 @@ export function useFormRebase<Values extends object>(
         const updated = setAt(values, record.segments, target, latest.baseline);
         if (updated !== UNREACHABLE) values = updated as PlainObject;
         done.push(record);
+      }
+      // This write is not the commit still on its way to a field: the wait for it goes on from the new value.
+      for (const entry of draftsRef.current) {
+        const value = valueAt(values, entry.segments);
+        if (!Object.is(value, valueAt(latestValues, entry.segments))) entry.expected = value;
       }
       if (wholeValues) {
         if (f.isSaving) return;

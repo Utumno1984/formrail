@@ -934,6 +934,34 @@ describe('useFormRebase: reportDraft, edges', () => {
     expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 41, theirs: 20 }]);
   });
 
+  it('a commit still on its way when the user takes the server value of an earlier conflict: compared when it lands', () => {
+    mount();
+    set(11);
+    report('qty', 'start');
+    report('qty', 'commit'); // 42, applied late
+    update({ ...SAVED, qty: 20 });
+    act(() => rebase.acceptTheirs('qty'));
+    expect(form.values.qty).toBe(20);
+    update({ ...SAVED, qty: 30 });
+    set(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 20, mine: 42, theirs: 30 }]);
+  });
+
+  it('acceptTheirs of one field with the commit of another still rendering: that one is compared', () => {
+    mount();
+    act(() => form.setValue('notes', 'mine'));
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20, notes: 'theirs' });
+    expect(conflicts()).toEqual(['notes']);
+    act(() => {
+      rebase.reportDraft('qty', 'commit');
+      form.setValue('qty', 42);
+      rebase.acceptTheirs('notes');
+    });
+    expect(form.values.notes).toBe('theirs');
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+  });
+
   describe('an update that empties the field', () => {
     const EMPTIED: Order = { ...SAVED, qty: undefined };
 
@@ -1010,6 +1038,9 @@ describe('useFormRebase: reportDraft, edges', () => {
         else form.setValue('lines', withLine(1, { qty }));
       });
     mount(saved);
+    report(path, 'start');
+    report(path, 'cancel');
+    act(() => form.setValue('notes', 'a render'));
     for (let change = 0; change < 3; change += 1) report(path, 'start');
     commitAt(42);
     // Saved, and changed by the server while nothing is typed: the next draft starts from it.
@@ -1123,6 +1154,54 @@ describe('useFormRebase: reportDraft, edges', () => {
         report('lines.0.qty', 'start');
         commitRow(0, 9);
         expect(conflicts()).toEqual([]);
+      });
+
+      it('a row removed during its draft and added elsewhere: a new draft on it is watched', () => {
+        mount(ROWS);
+        report('lines.1.qty', 'start');
+        update(rows(A, C));
+        update(rows({ ...B, qty: 8 }, A, C));
+        report('lines.0.qty', 'start');
+        update(rows({ ...B, qty: 5 }, A, C));
+        commitRow(0, 9);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.0.qty', base: 8, mine: 9, theirs: 5 }]);
+      });
+
+      it('a row removed during its draft and added elsewhere: the end of a new draft on it is its own', () => {
+        mount(ROWS);
+        report('lines.1.qty', 'start');
+        update(rows(A, C));
+        update(rows({ ...B, qty: 8 }, A, C));
+        report('lines.0.qty', 'start');
+        report('lines.0.qty', 'cancel');
+        update(rows({ ...B, qty: 5 }, A, C));
+        report('lines.0.qty', 'start');
+        commitRow(0, 9);
+        expect(conflicts()).toEqual([]);
+      });
+
+      it('rows that change places while a panel is hidden: a draft is shown again as the one of its row, not of the place', () => {
+        mount();
+        // Row 0: a draft that ended with the same value. Row 1: one that the hiding ends.
+        report('lines.0.qty', 'start');
+        report('lines.0.qty', 'cancel');
+        report('lines.1.qty', 'start');
+        report('lines.1.qty', 'cancel');
+        update({ ...SAVED, lines: [{ ...B, qty: 7 }, A] });
+        report('lines.0.qty', 'resume');
+        commitRow(0, 9);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.0.qty', base: 2, mine: 9, theirs: 7 }]);
+      });
+
+      it('a new draft at the place where another row’s draft had ended: watched as its own', () => {
+        mount();
+        report('lines.1.qty', 'start');
+        report('lines.1.qty', 'cancel');
+        update({ ...SAVED, lines: [B, A] });
+        report('lines.1.qty', 'start');
+        update({ ...SAVED, lines: [B, { ...A, qty: 7 }] });
+        commitRow(1, 9);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.1.qty', base: 1, mine: 9, theirs: 7 }]);
       });
 
       it('a row removed while its draft is hidden by Activity and added again: shown, a new draft is no conflict', () => {

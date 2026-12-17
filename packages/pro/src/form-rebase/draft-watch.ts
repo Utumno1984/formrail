@@ -89,7 +89,7 @@ export interface DraftEntry {
   /** The path that had opened the dormant draft. */
   from: string;
   /**
-   * Dormant, and the field may not show the server value: an update emptied it during the draft (`surelyShown`), and
+   * Meaningful while dormant: the field may not show the server value: an update emptied it during the draft (`surelyShown`), and
    * the `'cancel'` of a refused text that gives the same empty value leaves that text on screen. The next change of the
    * field is compared, also one that comes with no draft (a step, a calendar pick). Until an update that the field
    * surely shows.
