@@ -67,11 +67,11 @@ test.describe('what is sent', () => {
 
   test('never sends a query or a hash', async ({ page, context }) => {
     const site = await serveProductionSite(context, baseURL());
+    // Browsers usually shorten a referrer from another site; the script is given the longest one it could get.
+    await page.addInitScript(() => Object.defineProperty(document, 'referrer', { get: () => 'https://news.example/posts/1?marker=secret#marker' }));
     for (const path of ['', 'teams/', 'storybook/', 'pro/']) {
       const story = path === 'pro/' ? 'pro-changesummary--docs' : 'primitives-button--docs';
       const query = /storybook|pro/.test(path) ? `path=/docs/${story}&marker=secret` : 'marker=secret';
-      // The browser cuts a cross-site referrer to its origin, or the hash only: the script gets the worst case.
-      await page.addInitScript(() => Object.defineProperty(document, 'referrer', { get: () => 'https://news.example/posts/1?marker=secret#marker' }));
       site.visits.length = 0;
       await open(page, `${SITE}${path}?${query}#marker`);
       await expect.poll(() => site.visits.length).toBe(1);
