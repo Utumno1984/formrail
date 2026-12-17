@@ -435,10 +435,16 @@ export function useFormRebase<Values extends object>(
     if (!ends) {
       if (!segments) return;
       let entry = found;
-      // The same draft, shown again by `<Activity>` with its text, so with its watch: the one of the item, or, when the
-      // rows moved under a control keyed by index, the one it started from this path.
-      if (event === 'resume' && (!found?.dormant || found.away)) {
-        entry = drafts.find((other) => other.dormant && other.from === path) ?? (found?.away ? undefined : found);
+      if (event === 'resume') {
+        // The same draft, shown again by `<Activity>` with its text, so with its watch: the one of the item, or, when the
+        // rows moved under a control keyed by index, the one it started from this path.
+        const started = (away: boolean) => drafts.find((other) => other.dormant && other.away === away && other.from === path);
+        const own = found?.away ? undefined : found;
+        entry = started(true) ?? (own?.dormant ? own : (started(false) ?? own));
+      } else {
+        // A control has one draft: an earlier one from this path is over (by its item it is still found, in case its row
+        // moved there from here).
+        for (const other of drafts) if (other.from === path) other.from = '';
       }
       if (!entry) {
         draftsRef.current.push({

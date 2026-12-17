@@ -1408,6 +1408,33 @@ describe('useFormRebase: reportDraft, edges', () => {
         expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.1.qty', base: 2, mine: 9, theirs: 5 }]);
       });
 
+      it('a draft hidden on an item with a draft of its own that had ended: shown, it is the hidden one', () => {
+        mount();
+        report('lines.1.qty', 'start');
+        report('lines.0.qty', 'start');
+        report('lines.0.qty', 'cancel');
+        update({ ...SAVED, lines: [B, A] });
+        report('lines.1.qty', 'cancel');
+        report('lines.1.qty', 'resume');
+        update({ ...SAVED, lines: [A, { ...B, qty: 5 }] });
+        commitRow(1, 9);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.1.qty', base: 2, mine: 9, theirs: 5 }]);
+      });
+
+      it('a draft that ended on another item, then a new one from the same control, hidden and shown: the new one', () => {
+        mount();
+        report('lines.1.qty', 'start');
+        update({ ...SAVED, lines: [B, A] });
+        report('lines.1.qty', 'cancel');
+        // The control of row 1 is on `a` now.
+        report('lines.1.qty', 'start');
+        update({ ...SAVED, lines: [B, { ...A, qty: 7 }] });
+        report('lines.1.qty', 'cancel');
+        report('lines.1.qty', 'resume');
+        commitRow(1, 9);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.1.qty', base: 1, mine: 9, theirs: 7 }]);
+      });
+
       it('two controls with a draft on the same item: the end of one does not end the other', () => {
         mount();
         report('lines.1.qty', 'start');

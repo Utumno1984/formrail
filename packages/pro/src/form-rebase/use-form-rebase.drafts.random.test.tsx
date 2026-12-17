@@ -251,7 +251,7 @@ class Control {
   }
 }
 const REFUSED = 'not a number';
-/** The `field` of a draft typed on a row that the server then removed, or over a text typed on another row. */
+/** The `field` of a draft typed on a row then removed, or over a text typed on another row. */
 const MOVED = 'another row';
 
 const simpleControl = () => new Control(() => ({ field: 'qty', path: 'qty' }));
@@ -307,7 +307,8 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
   /** The open conflict on the field, or on its row. */
   const conflictOn = (field: FieldId) => {
     const path = field === 'qty' ? 'qty' : `lines.${form.values.lines.findIndex(({ id }) => id === field)}`;
-    return rebase.conflicts.find(({ currentPath }) => currentPath === path || (field !== 'qty' && currentPath === `${path}.qty`));
+    // (Not the conflict of a row that is only on the server, whose index is the one it has there.)
+    return rebase.conflicts.find(({ currentPath, mineMissing }) => (currentPath === path && !mineMissing) || (field !== 'qty' && currentPath === `${path}.qty`));
   };
   renderControls();
 
@@ -377,7 +378,6 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
         if (edited.has(field) && Object.is(valueOf(values, field), now)) unseen.delete(field); // "the server agrees"
         else unseen.add(field);
         if (now === undefined && (openOn(field) || controls.some((control) => control.draft && control.field === field))) emptied.add(field);
-        if (now === ABSENT) for (const { draft } of controls) if (draft?.field === field) draft.field = MOVED;
       }
     };
     const settled = () => {
@@ -499,7 +499,10 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
       const mine = valueOf(form.values, field);
       const theirs = valueOf(form.baseline, field);
       const conflict = conflictOn(field);
-      if (mine === ABSENT) continue;
+      if (mine === ABSENT) {
+        for (const { draft } of controls) if (draft?.field === field) draft.field = MOVED;
+        continue;
+      }
       if (!conflict && !Object.is(mine, theirs) && unseen.has(field)) broken = `A: ${field} is ${String(mine)} over ${String(theirs)}, never on screen, with no conflict ${when}`;
       if (conflict && !conflictsBefore.has(field) && !mayOpen(field)) broken = `B: a conflict on ${field} (${String(mine)} over ${String(theirs)}) that nothing explains ${when}`;
       if (conflict?.currentPath.endsWith('qty') && !Object.is(conflict.theirs, theirs === ABSENT ? undefined : theirs)) {
