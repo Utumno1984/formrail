@@ -317,7 +317,7 @@ describe('the Purchases section of the privacy notice', () => {
     const { privacy } = build();
     const rights = privacy.slice(privacy.indexOf('id="rights-title"'), privacy.indexOf('id="cookies-title"'));
     const OBJECT =
-      'Right to object. Where we keep data on the basis of our legitimate interest (the records of the sale described in the Purchases section), you can object to this keeping (art. 21 GDPR); we will then stop, unless we need the data to establish, exercise or defend legal claims or have compelling legitimate grounds that override your interests.';
+      'Right to object. Where we keep data on the basis of our legitimate interest (the records of the sale described in the Purchases section), you can object to this keeping (art. 21 GDPR); we will then stop, unless we need the data to establish, exercise or defend legal claims or have compelling legitimate grounds that override your interests. To object to the counting of visits, see "How we count visits" below.';
     // its own paragraph (art. 21(4): clearly and separately from any other information), with a visible title
     const paragraph = rights.match(/<p id="right-to-object">([\s\S]*?)<\/p>/);
     expect(paragraph).not.toBeNull();
@@ -587,7 +587,7 @@ describe('the visits and storage sections of the privacy notice', () => {
       // what the service receives and for how long
       'the service also receives your IP address and the name of your browser. It keeps them in memory for up to 8 hours, to count you once per page, and does not store them.',
       // what it keeps
-      'It keeps totals only: visits per page, referring sites, browsers, operating systems and countries (for a few large countries, also the region). These totals do not identify anyone.',
+      'It keeps totals only: visits per page, the addresses of the external pages that linked to this site, browsers, operating systems and countries (for a few large countries, also the region). These totals do not identify anyone.',
       // why
       'The legal basis is our legitimate interest in knowing how the site is used, art. 6(1)(f) GDPR.',
       'Nothing is stored on your device for this, so we ask for no consent.',

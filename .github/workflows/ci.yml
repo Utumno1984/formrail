@@ -318,13 +318,13 @@ jobs:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     needs: [lint, typecheck, build, unit-test, bundle, e2e, visual]
     runs-on: ubuntu-24.04
-    # Budget (minutes): everything before the deploy takes at most 4.6 (measured, scripts/ci-measured.mjs). The action checks its
+    # Budget (minutes): everything before the deploy takes at most 4.7 (measured, scripts/ci-measured.mjs). The action checks its
     # `timeout` only after a poll, so an attempt that runs to its 2 minute `timeout` lasts up to 36 s more (one maximum jittered
     # poll interval) plus about 15 s for create and cancel: ~2.85 each, 8.55 for three. The two waits are 30 s + 60 s (1.5):
-    # 4.6 + 8.55 + 1.5 = 14.65 <= 16, so even when every attempt runs to its timeout the last step still prints "Storybook was
-    # NOT published" before the job limit. The worst SUCCESSFUL path (third attempt succeeds quickly) is 4.6 + 1.5 = 6.1, and
-    # 2 x 6.1 = 12.2 <= 16 keeps the 2x rule. That path covers the observed failure, attempts that fail in a few seconds; a
-    # success after two timeouts lasts about 11.8 minutes (4.6 + 2 x 2.85 + 1.5 = 11.8, the quick third attempt adds only
+    # 4.7 + 8.55 + 1.5 = 14.75 <= 16, so even when every attempt runs to its timeout the last step still prints "Storybook was
+    # NOT published" before the job limit. The worst SUCCESSFUL path (third attempt succeeds quickly) is 4.7 + 1.5 = 6.2, and
+    # 2 x 6.2 = 12.4 <= 16 keeps the 2x rule. That path covers the observed failure, attempts that fail in a few seconds; a
+    # success after two timeouts lasts about 11.9 minutes (4.7 + 2 x 2.85 + 1.5 = 11.9, the quick third attempt adds only
     # seconds) and is covered by the budget above, not by the 2x rule.
     timeout-minutes: 16
     container:

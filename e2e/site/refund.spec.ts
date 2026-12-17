@@ -313,7 +313,7 @@ test.describe('privacy notice: purchases', () => {
     const object = page.locator('#rights-title ~ p#right-to-object');
     await expect(object).toBeVisible();
     await expect(object).toHaveText(
-      'Right to object. Where we keep data on the basis of our legitimate interest (the records of the sale described in the Purchases section), you can object to this keeping (art. 21 GDPR); we will then stop, unless we need the data to establish, exercise or defend legal claims or have compelling legitimate grounds that override your interests.',
+      'Right to object. Where we keep data on the basis of our legitimate interest (the records of the sale described in the Purchases section), you can object to this keeping (art. 21 GDPR); we will then stop, unless we need the data to establish, exercise or defend legal claims or have compelling legitimate grounds that override your interests. To object to the counting of visits, see "How we count visits" below.',
       { useInnerText: true },
     );
     await expect(object.locator('strong')).toHaveText('Right to object.');

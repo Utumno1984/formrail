@@ -65,6 +65,18 @@ test.describe('what is sent', () => {
     expect(params(site)).toEqual([[['p', '/teams/'], ['r', 'https://formrail.dev.example/']]]);
   });
 
+  for (const [name, referrer] of [
+    ['with the address of this site further on is external', 'https://web.archive.org/web/2026/https://formrail.dev/'],
+    ['with "&" and "=" in its path adds no parameter', 'https://news.example/a&p=/fake&t=title'],
+  ] as const) {
+    test(`a referrer ${name}`, async ({ page, context }) => {
+      const site = await serveProductionSite(context, baseURL());
+      await page.addInitScript((value) => Object.defineProperty(document, 'referrer', { get: () => value }), referrer);
+      await open(page, `${SITE}teams/`);
+      expect(params(site)).toEqual([[['p', '/teams/'], ['r', referrer]]]);
+    });
+  }
+
   test('never sends a query or a hash', async ({ page, context }) => {
     const site = await serveProductionSite(context, baseURL());
     // Browsers usually shorten a referrer from another site; the script is given the longest one it could get.
