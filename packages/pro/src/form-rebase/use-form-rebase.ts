@@ -327,7 +327,11 @@ export function useFormRebase<Values extends object>(
       if (saved || rehydrated || discarded) {
         next = EMPTY;
         // The same events end the watches: the server value they were about is saved over, or replaced.
-        for (const entry of drafts) entry.watch = null;
+        // A commit still on its way is not among these values: the wait for it goes on.
+        for (const entry of drafts) {
+          entry.watch = null;
+          entry.expected = valueAt(form.values, entry.segments);
+        }
       }
     }
     // A value of the user that has reached `values`, over a server value the field may not have shown (a committed value,

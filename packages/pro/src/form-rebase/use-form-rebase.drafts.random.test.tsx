@@ -169,6 +169,8 @@ interface Draft {
   version: number;
   /** The field's latest server value had been on screen. */
   informed: boolean;
+  /** The item under it when a panel was last shown again: the control then reports its draft from there. */
+  shownOn?: FieldId | null;
   /** Committed, and a later value reached the form first. */
   overtaken?: boolean;
 }
@@ -301,7 +303,7 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
     version: versionOf(field),
     informed: !unseen.has(field),
   });
-  const openOn = (field: FieldId) => controls.some(({ draft }) => draft?.field === field);
+  const openOn = (field: FieldId) => controls.some(({ draft }) => draft && (draft.field === field || draft.shownOn === field));
   /** The open conflict on the field, or on its row. */
   const conflictOn = (field: FieldId) => {
     const path = field === 'qty' ? 'qty' : `lines.${form.values.lines.findIndex(({ id }) => id === field)}`;
@@ -431,7 +433,11 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
       case 'show':
         if (!hidden) break;
         hidden = false;
-        for (const { draft, path } of controls) if (draft) rebase.reportDraft(path, 'resume');
+        for (const { draft, path, field } of controls) {
+          if (!draft) continue;
+          draft.shownOn = field;
+          rebase.reportDraft(path, 'resume');
+        }
         break;
       case 'server': {
         server = serverChange(server, step.change, step.field, (number += 1));

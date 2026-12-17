@@ -947,6 +947,20 @@ describe('useFormRebase: reportDraft, edges', () => {
     expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 20, mine: 42, theirs: 30 }]);
   });
 
+  it.each<[string, Order | undefined, number]>([
+    ['a rehydration', { ...SAVED, qty: 15 }, 15],
+    ['a discard', undefined, 10],
+  ])('a commit still on its way over %s: compared with a later update when it lands', (_case, hydrated, base) => {
+    mount();
+    set(11);
+    report('qty', 'start');
+    report('qty', 'commit'); // 42, applied late
+    act(() => form.reset(hydrated));
+    update({ ...SAVED, qty: 20 });
+    set(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base, mine: 42, theirs: 20 }]);
+  });
+
   it('acceptTheirs of one field with the commit of another still rendering: that one is compared', () => {
     mount();
     act(() => form.setValue('notes', 'mine'));
