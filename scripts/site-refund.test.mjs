@@ -670,7 +670,7 @@ describe('the visits and storage sections of the privacy notice', () => {
       'the pages under /storybook/ and /pro/',
       'Both sets of pages share them.',
       // (c) the interface state, written before any action
-      'the keyboard shortcuts and where you put the panel, in local storage; which parts of the window are open and their size, in session storage. The shortcuts are written when a documentation page opens, before you do anything; the rest, when you change it.',
+      'the keyboard shortcuts and the position of the Controls panel, in local storage; which parts of the window are open and their size, in session storage. The shortcuts are written when a documentation page opens, before you do anything; the rest, when you change it.',
       'the documentation pages you opened last, which its search box lists. They are written when a documentation page opens or, on a small screen, when you open the navigation menu.',
       'It is written when you scroll, and by the automatic demonstration of some examples.',
       // (d) the Theme Builder
@@ -681,7 +681,7 @@ describe('the visits and storage sections of the privacy notice', () => {
       'To delete everything, clear the data of this site in the settings of your browser.',
       // (g) why
       'this storage is strictly necessary for the functions of the documentation that you use',
-      'If we ever need it for another purpose, this notice will say so before that page is published.',
+      'If we ever need it for another purpose, this notice will say so first.',
     ]) {
       expect(body).toContain(statement);
     }

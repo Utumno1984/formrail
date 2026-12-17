@@ -21,11 +21,10 @@
       /*REDIRECT_FN*/
       // Old Storybook links (…/?path=…) used to land on the Storybook at the root: forward them. The
       // bare root, `#pro` and foreign parameters stay here: this page is the landing.
-      // `storybookTarget` is also read by count.js, which then leaves the visit to the documentation.
-      var storybookTarget = resolveRedirect(location.href, 'index');
+      var target = resolveRedirect(location.href, 'index');
       // replace(), not assign(): the intermediate page must not stay in the history, or Back from
       // the Storybook would land here and redirect again.
-      if (storybookTarget) location.replace(storybookTarget);
+      if (target) location.replace(target);
     </script>
   </head>
   <body>

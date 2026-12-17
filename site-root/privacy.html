@@ -327,81 +327,77 @@
             Every page of this site keeps this promise. If a page ever needs to load a script or content from another
             site, this notice will say so before that page is published.
           </p>
-        </div>
-      </section>
 
-      <section class="prose" aria-labelledby="visits-title">
-        <div class="wrap">
-          <h2 id="visits-title">How we count visits</h2>
-          <p>
-            We count visits to learn how many people use this site and which pages they read. When you open the home
-            page, the teams page, the list of articles, an article or the component documentation, a small script of
-            this site sends one request to GoatCounter, a counting service operated from Ireland with servers in Finland
-            and Germany. The request carries the address of the page and, if your browser gives it, the address of the
-            external page that linked to it, both without anything after the &quot;?&quot; or &quot;#&quot;. It does not
-            say which component you read in the documentation.
-          </p>
-          <p>
-            As with any request, the service also receives your IP address and the name of your browser. It keeps them
-            in memory for up to 8 hours, to count you once per page, and does not store them. It keeps totals only:
-            visits per page, referring sites, browsers, operating systems and countries. These totals do not identify
-            anyone.
-          </p>
-          <p>
-            The legal basis is our legitimate interest in knowing how the site is used, art. 6(1)(f) GDPR. Nothing is
-            stored on your device for this, so we ask for no consent. To object (art. 21 GDPR), turn on Global Privacy
-            Control or Do Not Track in your browser and the script sends nothing, or write to the address above. This
-            page, the license terms, the refund policy and the &quot;page not found&quot; page are not counted.
-          </p>
-        </div>
-      </section>
+          <section aria-labelledby="visits-title">
+            <h2 id="visits-title">How we count visits</h2>
+            <p>
+              We count visits to learn how many people use this site and which pages they read. When you open the home
+              page, the teams page, the list of articles, an article or the component documentation, a small script of
+              this site sends one request to GoatCounter, a counting service operated from Ireland with servers in Finland
+              and Germany. The request carries the address of the page and, if your browser gives it, the address of the
+              external page that linked to it, both without anything after the &quot;?&quot; or &quot;#&quot;. It does not
+              say which component you read in the documentation.
+            </p>
+            <p>
+              As with any request, the service also receives your IP address and the name of your browser. It keeps them
+              in memory for up to 8 hours, to count you once per page, and does not store them. It keeps totals only:
+              visits per page, referring sites, browsers, operating systems and countries. These totals do not identify
+              anyone.
+            </p>
+            <p>
+              The legal basis is our legitimate interest in knowing how the site is used, art. 6(1)(f) GDPR. Nothing is
+              stored on your device for this, so we ask for no consent. To object (art. 21 GDPR), turn on Global Privacy
+              Control or Do Not Track in your browser and the script sends nothing, or write to the address above. This
+              page, the license terms, the refund policy and the &quot;page not found&quot; page are not counted.
+            </p>
+          </section>
 
-      <section class="prose" aria-labelledby="storage-title">
-        <div class="wrap">
-          <h2 id="storage-title">What the component documentation keeps in your browser</h2>
-          <p>
-            The pages of this site outside the component documentation keep nothing in your browser. The documentation
-            (the pages under <code>/storybook/</code> and <code>/pro/</code>) uses two areas of your browser, local
-            storage and session storage, which are not cookies. Both sets of pages share them. They keep:
-          </p>
-          <ul>
-            <li>
-              <strong>Interface settings</strong>: the keyboard shortcuts and where you put the panel, in local storage;
-              which parts of the window are open and their size, in session storage. The shortcuts are written when a
-              documentation page opens, before you do anything; the rest, when you change it.
-            </li>
-            <li>
-              <strong>Pages viewed</strong> (local storage): the documentation pages you opened last, which its search
-              box lists. They are written when a documentation page opens or, on a small screen, when you open the
-              navigation menu.
-            </li>
-            <li>
-              <strong>List position</strong> (session storage): how far you scrolled some of the example lists, to show
-              them at the same point when you come back. It is written when you scroll, and by the automatic
-              demonstration of some examples. The name of the entry includes the filters, the sort order and the search
-              text of the list.
-            </li>
-            <li>
-              <strong>Theme Builder</strong> (local storage): this tool is not in the documentation yet. When it is, it
-              will keep a draft of the theme, written automatically while you edit, and the themes you save with the
-              Save button, in entries whose names start with <code>formrail.theme-builder.</code>
-            </li>
-          </ul>
-          <p>
-            All this stays in your browser: the documentation reads it there, and this site does not send it to its
-            server or to anyone else.
-          </p>
-          <p>
-            What is in local storage has no end date: it stays until you delete it. What is in session storage is
-            normally removed when you close the tab. To delete everything, clear the data of this site in the settings
-            of your browser.
-          </p>
-          <p>
-            We ask for no consent because this storage is strictly necessary for the functions of the documentation
-            that you use: Article 5(3) of Directive 2002/58/EC and Article 122 of the Italian Personal Data Protection
-            Code (Legislative Decree 196/2003), which implements it. If we ever need it for another purpose, this
-            notice will say so before that page is published.
-          </p>
+          <section aria-labelledby="storage-title">
+            <h2 id="storage-title">What the component documentation keeps in your browser</h2>
+            <p>
+              The pages of this site outside the component documentation keep nothing in your browser. The documentation
+              (the pages under <code>/storybook/</code> and <code>/pro/</code>) uses two areas of your browser, local
+              storage and session storage, which are not cookies. Both sets of pages share them. They keep:
+            </p>
+            <ul>
+              <li>
+                <strong>Interface settings</strong>: the keyboard shortcuts and the position of the Controls panel, in local storage;
+                which parts of the window are open and their size, in session storage. The shortcuts are written when a
+                documentation page opens, before you do anything; the rest, when you change it.
+              </li>
+              <li>
+                <strong>Pages viewed</strong> (local storage): the documentation pages you opened last, which its search
+                box lists. They are written when a documentation page opens or, on a small screen, when you open the
+                navigation menu.
+              </li>
+              <li>
+                <strong>List position</strong> (session storage): how far you scrolled some of the example lists, to show
+                them at the same point when you come back. It is written when you scroll, and by the automatic
+                demonstration of some examples. The name of the entry includes the filters, the sort order and the search
+                text of the list.
+              </li>
+              <li>
+                <strong>Theme Builder</strong> (local storage): this tool is not in the documentation yet. When it is, it
+                will keep a draft of the theme, written automatically while you edit, and the themes you save with the
+                Save button, in entries whose names start with <code>formrail.theme-builder.</code>
+              </li>
+            </ul>
+            <p>
+              All this stays in your browser: the documentation reads it there, and this site does not send it to its
+              server or to anyone else.
+            </p>
+            <p>
+              What is in local storage has no end date: it stays until you delete it. What is in session storage is
+              normally removed when you close the tab. To delete everything, clear the data of this site in the settings
+              of your browser.
+            </p>
+            <p>
+              We ask for no consent because this storage is strictly necessary for the functions of the documentation
+              that you use: Article 5(3) of Directive 2002/58/EC and Article 122 of the Italian Personal Data Protection
+              Code (Legislative Decree 196/2003), which implements it. If we ever need it for another purpose,
+              this notice will say so first.
+            </p>
+          </section>
         </div>
       </section>
     </main>
