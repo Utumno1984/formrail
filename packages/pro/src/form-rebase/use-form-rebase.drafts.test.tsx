@@ -794,6 +794,17 @@ describe('useFormRebase: reportDraft, edges', () => {
     expect(conflicts()).toEqual([]);
   });
 
+  it('a cancel, then another one (a panel hidden with the focus in a field whose text gives the value it has): a new draft is no conflict', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    report('qty', 'cancel');
+    report('qty', 'cancel');
+    report('qty', 'start');
+    commit(42);
+    expect(conflicts()).toEqual([]);
+  });
+
   it('a cancel, then a commit, with the update between the two: a conflict', () => {
     mount();
     report('qty', 'start');
@@ -1374,6 +1385,90 @@ describe('useFormRebase: reportDraft, edges', () => {
         expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.0.qty', base: 2, mine: 9, theirs: 8 }]);
       });
 
+      /** The commit of a hidden control whose Field React has not rendered again yet: the old path, and the row by id. */
+      const commitHidden = (path: string, id: string, qty: number) =>
+        act(() => {
+          rebase.reportDraft(path, 'commit');
+          form.setValue('lines', form.values.lines.map((line) => (line.id === id ? { ...line, qty } : line)));
+        });
+
+      it('a row that moves between the hiding and the commit of its focused field, reported from its old path: a conflict', () => {
+        mount(ROWS);
+        report('lines.0.qty', 'start');
+        report('lines.0.qty', 'cancel');
+        update(rows(B, { ...A, qty: 5 }, C));
+        commitHidden('lines.0.qty', 'a', 42);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.1.qty', base: 1, mine: 42, theirs: 5 }]);
+      });
+
+      it('the same after a first move during the draft: its last path counts, not the one it started from', () => {
+        mount(ROWS);
+        report('lines.0.qty', 'start');
+        update(rows(B, A, C));
+        report('lines.1.qty', 'cancel');
+        update(rows({ ...A, qty: 5 }, B, C));
+        commitHidden('lines.1.qty', 'a', 42);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.0.qty', base: 1, mine: 42, theirs: 5 }]);
+      });
+
+      it('the same with a hidden draft on each of the two rows that change places: a conflict on the one committed', () => {
+        mount(ROWS);
+        for (const event of ['start', 'cancel'] as const) for (const path of ['lines.0.qty', 'lines.1.qty']) report(path, event);
+        update(rows({ ...B, qty: 8 }, { ...A, qty: 5 }, C));
+        commitHidden('lines.0.qty', 'a', 42);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.1.qty', base: 1, mine: 42, theirs: 5 }]);
+        // The other draft is shown again, still watched.
+        report('lines.0.qty', 'resume');
+        commitRow(0, 43);
+        expect(conflicts()).toEqual(['lines.0.qty', 'lines.1.qty']);
+      });
+
+      it('the same at the place where the draft of another row had ended: that row is not compared', () => {
+        mount(ROWS);
+        // The draft of b is cancelled, then a takes its place during its own draft.
+        report('lines.1.qty', 'start');
+        report('lines.1.qty', 'cancel');
+        report('lines.0.qty', 'start');
+        update(rows({ ...B, qty: 8 }, { ...A, qty: 5 }, C));
+        report('lines.1.qty', 'cancel');
+        report('lines.1.qty', 'commit');
+        // The parent refuses it. b shows the server value: an edit of it is no conflict.
+        report('lines.0.qty', 'start');
+        commitRow(0, 9);
+        expect(conflicts()).toEqual([]);
+      });
+
+      it('the same, and the rows change places again before the commit: a conflict on the row of the draft', () => {
+        mount(ROWS);
+        report('lines.1.qty', 'start');
+        report('lines.1.qty', 'cancel');
+        report('lines.0.qty', 'start');
+        update(rows(B, { ...A, qty: 5 }, C));
+        report('lines.1.qty', 'cancel');
+        update(rows({ ...A, qty: 5 }, { ...B, qty: 8 }, C));
+        commitHidden('lines.1.qty', 'a', 42);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.0.qty', base: 1, mine: 42, theirs: 5 }]);
+      });
+
+      it('the same with the Field rendered before the commit, reported from the new path: a conflict', () => {
+        mount(ROWS);
+        report('lines.0.qty', 'start');
+        report('lines.0.qty', 'cancel');
+        update(rows(B, { ...A, qty: 5 }, C));
+        commitRow(1, 42);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.1.qty', base: 1, mine: 42, theirs: 5 }]);
+      });
+
+      it('a commit after the hiding on one row: the hidden draft of another row is still watched', () => {
+        mount(ROWS);
+        for (const event of ['start', 'cancel'] as const) for (const path of ['lines.0.qty', 'lines.1.qty']) report(path, event);
+        commitRow(0, 42);
+        update(rows({ ...A, qty: 42 }, { ...B, qty: 8 }, C));
+        report('lines.1.qty', 'resume');
+        commitRow(1, 43);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.1.qty', base: 2, mine: 43, theirs: 8 }]);
+      });
+
       it('an update that also gives a conflict on the order of the rows: the draft is still watched', () => {
         mount(ROWS);
         // The user's own order, then a server order that differs from both.
@@ -1539,6 +1634,50 @@ describe('useFormRebase: reportDraft, edges', () => {
         report('lines.1.qty', 'resume');
         commitRow(1, 9);
         expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.1.qty', base: 2, mine: 9, theirs: 5 }]);
+      });
+
+      it('a draft hidden with the focus while on another item: its commit goes there, and a new draft on its first item is no conflict', () => {
+        mount();
+        report('lines.0.qty', 'start');
+        update({ ...SAVED, lines: [B, { ...A, qty: 5 }] });
+        report('lines.0.qty', 'cancel');
+        commitRow(0, 9);
+        expect(conflicts()).toEqual([]);
+        report('lines.1.qty', 'start');
+        commitRow(1, 42);
+        expect(conflicts()).toEqual([]);
+      });
+
+      it('the same with the rows back before the commit: the draft is on its item again, a conflict', () => {
+        mount();
+        report('lines.0.qty', 'start');
+        update({ ...SAVED, lines: [B, { ...A, qty: 5 }] });
+        report('lines.0.qty', 'cancel');
+        update({ ...SAVED, lines: [{ ...A, qty: 5 }, B] });
+        commitRow(0, 9);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.0.qty', base: 1, mine: 9, theirs: 5 }]);
+      });
+
+      it('a hidden draft that is on another item, then a commit there by the control of that item: not compared', () => {
+        mount();
+        report('lines.0.qty', 'start');
+        update({ ...SAVED, lines: [B, { ...A, qty: 5 }] });
+        report('lines.0.qty', 'cancel');
+        // The control at 1, now on a, commits a text it had no draft for.
+        commitRow(1, 42);
+        expect(conflicts()).toEqual([]);
+      });
+
+      it('the same with an earlier commit of the first item still on its way: that one is compared', () => {
+        mount();
+        report('lines.0.qty', 'start');
+        report('lines.0.qty', 'commit');
+        report('lines.0.qty', 'start');
+        update({ ...SAVED, lines: [B, { ...A, qty: 5 }] });
+        report('lines.0.qty', 'cancel');
+        commitRow(0, 9);
+        act(() => form.setValue('lines', withLine(1, { qty: 42 })));
+        expect(conflicts()).toEqual(['lines.1.qty']);
       });
 
       it.each<[string, () => void]>([

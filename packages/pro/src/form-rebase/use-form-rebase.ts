@@ -450,6 +450,10 @@ export function useFormRebase<Values extends object>(
     const found = segments ? drafts.find((entry) => !entry.gone && sameSegments(entry.segments, segments)) : undefined;
     /** The dormant draft that ended from this path, on the item it has now (or had when the rows moved: `away`). */
     const endedAt = (away: boolean) => drafts.find((other) => other.dormant && other.away === away && other.from === path);
+    /** A control has one draft: an earlier one from this path is over (by its item it is still found, in case its row moved from here). */
+    const releasePath = () => {
+      for (const other of drafts) if (other.from === path) other.from = '';
+    };
     if (!ends) {
       if (!segments) return;
       let entry = found;
@@ -459,9 +463,7 @@ export function useFormRebase<Values extends object>(
         const own = found?.away ? undefined : found;
         entry = endedAt(true) ?? (own?.dormant ? own : (endedAt(false) ?? own));
       } else {
-        // A control has one draft: an earlier one from this path is over (by its item it is still found, in case its row
-        // moved there from here).
-        for (const other of drafts) if (other.from === path) other.from = '';
+        releasePath();
       }
       if (!entry) {
         draftsRef.current.push({
@@ -510,8 +512,8 @@ export function useFormRebase<Values extends object>(
       // rendered yet and report from the old path: the item that had it and the one that has it are both compared. (A
       // control keyed by index reports the same, and its value goes to the second one.)
       const away = endedAt(true);
-      if (away) drop(away);
-      else for (const one of new Set([found, endedAt(false)])) if (one?.dormant && !one.away) committed(one);
+      if (away) (away === found ? committed : drop)(away);
+      else for (const one of new Set([found, endedAt(false)])) if (one && !one.away) committed(one);
       return;
     }
     endDraft(entry, path);
@@ -520,6 +522,7 @@ export function useFormRebase<Values extends object>(
       // The control may be hidden by `<Activity>` with its text (an unmount reports the same). The entry stays, with its
       // watch, until a `'resume'` or a `'start'` tells which (see `DraftEntry.dormant`).
       entry.dormant = true;
+      releasePath();
       entry.from = path;
       entry.hiding = entry.watch !== null && !surelyShown(entry.watch.theirs);
       entry.away = entry !== found;

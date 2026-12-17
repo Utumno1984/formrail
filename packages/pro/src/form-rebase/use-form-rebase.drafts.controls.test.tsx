@@ -193,6 +193,40 @@ describe.each([NUMBER, DATE])('$control in a Field under ValidationProvider onDr
     expect(applied()).toEqual([]);
   });
 
+  it.each(['before', 'after'])('the panel hidden by Activity with the focus in the field, an update %s the hiding: a conflict as the browser blurs it', async (when) => {
+    const { rerender } = render(<Host withDraft />);
+    await type(typed);
+    if (when === 'before') update(incoming);
+    const element = input();
+    rerender(<Host withDraft panel="hidden" />);
+    if (when === 'after') update(incoming);
+    // The browsers fire it after the hiding; jsdom fires nothing.
+    fireEvent.blur(element);
+    expect(form.values[name]).toBe(value);
+    expect(conflicts()).toEqual([{ path: name, base: SAVED[name], mine: value, theirs }]);
+    expect(applied()).toEqual([]);
+    // Shown again: no draft any more, and once the user has decided a new one is not compared with that update.
+    act(() => rebase.keepMine(name));
+    rerender(<Host withDraft panel="visible" />);
+    expect(input()).toHaveValue(typed);
+    await type(name === 'qty' ? '43' : '03/16/2026');
+    leave();
+    expect(conflicts()).toEqual([]);
+  });
+
+  it('a refused text whose empty value the form holds, then the server empties the field too: both agree, the text stays, the next commit is no conflict', async () => {
+    render(<Host withDraft />);
+    await type(rejected);
+    leave();
+    update({ ...SAVED, [name]: empty });
+    expect(conflicts()).toEqual([]);
+    expect(input()).toHaveValue(rejected);
+    await type(typed);
+    leave();
+    expect(form.values[name]).toBe(value);
+    expect(conflicts()).toEqual([]);
+  });
+
   it('hidden and shown twice, an update each time: one conflict, base the value before the first one', async () => {
     const { rerender } = render(<Host withDraft />);
     await type(typed);
