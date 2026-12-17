@@ -587,7 +587,7 @@ describe('the visits and storage sections of the privacy notice', () => {
       // what the service receives and for how long
       'the service also receives your IP address and the name of your browser. It keeps them in memory for up to 8 hours, to count you once per page, and does not store them.',
       // what it keeps
-      'It keeps totals only: visits per page, referring sites, browsers, operating systems and countries. These totals do not identify anyone.',
+      'It keeps totals only: visits per page, referring sites, browsers, operating systems and countries (for a few large countries, also the region). These totals do not identify anyone.',
       // why
       'The legal basis is our legitimate interest in knowing how the site is used, art. 6(1)(f) GDPR.',
       'Nothing is stored on your device for this, so we ask for no consent.',
