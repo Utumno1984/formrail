@@ -104,8 +104,7 @@ test.describe('what is sent', () => {
   test('one visit per opening of the documentation', async ({ page, context }) => {
     const site = await serveProductionSite(context, baseURL());
     await page.goto(`${SITE}storybook/`);
-    const preview = page.locator('#storybook-preview-iframe');
-    await expect(preview).toHaveAttribute('src', /id=introduction--docs/, { timeout: 30_000 });
+    await expect(page).toHaveURL(/path=\/docs\/introduction--docs/, { timeout: 30_000 });
     await page.locator('[data-item-id="primitives-button"]').click();
     await expect(page).toHaveURL(/path=\/docs\/primitives-button--docs/);
     await expect(page.frameLocator('#storybook-preview-iframe').getByRole('heading', { level: 1, name: 'Button' })).toBeVisible({ timeout: 30_000 });

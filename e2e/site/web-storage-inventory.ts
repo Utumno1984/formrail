@@ -10,7 +10,7 @@ export interface InventoryEntry {
   /** An exact key, or the fixed beginning of the keys with a variable part (see `matches`). */
   key?: string;
   prefix?: string;
-  /** The words of the notice for it: the <strong> of its list item. */
+  /** The words of the notice for it: the <strong> of its list item. One item can cover two entries. */
   category: string;
   /** `load`: when a documentation page opens, with no action. `action`: after an action, or by a story's play function. */
   writtenOn: 'load' | 'action';
@@ -22,6 +22,7 @@ export interface InventoryEntry {
 
 export const INVENTORY: InventoryEntry[] = [
   { area: 'local', key: '@storybook/manager/store', category: 'Interface settings', writtenOn: 'load', builds: ['storybook', 'pro'], observed: true },
+  { area: 'session', key: '@storybook/manager/store', category: 'Interface settings', writtenOn: 'action', builds: ['storybook', 'pro'], observed: true },
   { area: 'local', key: 'lastViewedStoryIds', category: 'Pages viewed', writtenOn: 'load', builds: ['storybook', 'pro'], observed: true },
   { area: 'session', prefix: 'rop:list-report-scroll:', category: 'List position', writtenOn: 'action', builds: ['storybook', 'pro'], observed: true },
   { area: 'local', prefix: 'formrail.theme-builder.', category: 'Theme Builder', writtenOn: 'action', builds: ['storybook'], observed: false, ticket: 1025 },

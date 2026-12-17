@@ -341,7 +341,10 @@ test.describe('design partners (#697)', () => {
   test('the link is the only way to the form: nothing is embedded in the page', async ({ page }) => {
     test.skip(!designPartnerUrl || designPartnerSeats === 0, 'no form link in this configuration');
     await page.goto('teams/');
-    await expect(page.locator('iframe, embed, object, script')).toHaveCount(0);
+    // ticket #1028: the only script of the page is the visit counter of the site, outside the page text
+    await expect(page.locator('iframe, embed, object, body script')).toHaveCount(0);
+    await expect(page.locator('script')).toHaveCount(1);
+    await expect(page.locator('script[src="../count.js"]')).toHaveCount(1);
     await expect(page.locator(`a[href="${designPartnerUrl}"]`)).toHaveCount(1);
   });
 

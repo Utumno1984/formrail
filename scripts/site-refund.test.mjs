@@ -670,7 +670,7 @@ describe('the visits and storage sections of the privacy notice', () => {
       'the pages under /storybook/ and /pro/',
       'Both sets of pages share them.',
       // (c) the interface state, written before any action
-      'the layout of the panels and the keyboard shortcuts. They are written when a documentation page opens, before you do anything.',
+      'the keyboard shortcuts and where you put the panel, in local storage; which parts of the window are open and their size, in session storage. The shortcuts are written when a documentation page opens, before you do anything; the rest, when you change it.',
       'the documentation pages you opened last, which its search box lists. They are written when a documentation page opens or, on a small screen, when you open the navigation menu.',
       'It is written when you scroll, and by the automatic demonstration of some examples.',
       // (d) the Theme Builder

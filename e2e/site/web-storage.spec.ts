@@ -77,7 +77,8 @@ for (const build of ['storybook', 'pro'] as const) {
     let beforeScroll: Key[];
     let afterScroll: Key[];
     let kept: Key[];
-    let layout: string;
+    let panelPosition: string;
+    let panelHidden: string;
     let cookies: unknown[];
     const requests: Request[] = [];
 
@@ -101,13 +102,17 @@ for (const build of ['storybook', 'pro'] as const) {
       await expect(page).toHaveURL(new RegExp(`path=/story/${steps.story}`));
       await waitForHistory(page, steps.story);
 
-      // Hide the addon panel.
+      // Move the addon panel (kept in local storage), then hide it (kept in session storage).
       const hide = page.getByRole('button', { name: 'Hide addon panel' });
       await expect(hide).toBeVisible({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Move addon panel to right' }).click();
+      await expect(page.getByRole('button', { name: 'Move addon panel to bottom' })).toBeVisible();
+      await page.waitForFunction(() => localStorage.getItem('@storybook/manager/store')?.includes('"panelPosition":"right"'));
+      panelPosition = await page.evaluate(() => localStorage.getItem('@storybook/manager/store') ?? '');
       await hide.click();
       await expect(hide).toBeHidden();
-      await expect.poll(() => page.evaluate(() => localStorage.getItem('@storybook/manager/store') ?? '')).toContain('"layout"');
-      layout = await page.evaluate(() => localStorage.getItem('@storybook/manager/store') ?? '');
+      await page.waitForFunction(() => sessionStorage.getItem('@storybook/manager/store')?.includes('"rightPanelWidth":0'));
+      panelHidden = await page.evaluate(() => sessionStorage.getItem('@storybook/manager/store') ?? '');
 
       // Scroll a list that has no automatic demonstration.
       await page.goto(`${root}?path=/story/${steps.scroll}`);
@@ -131,7 +136,8 @@ for (const build of ['storybook', 'pro'] as const) {
     test('the tour really writes storage', () => {
       expect(beforeScroll).toEqual([]);
       expect(afterScroll.length).toBeGreaterThan(0);
-      expect(layout).toContain('"layout"');
+      expect(panelPosition).toContain('"panelPosition":"right"');
+      expect(panelHidden).toContain('"rightPanelWidth":0');
     });
 
     test('the component documentation writes only the keys the notice declares', () => {
@@ -214,11 +220,11 @@ test('every inventory category is described in the notice', async ({ page }) => 
   await page.goto('privacy/');
   const section = page.getByRole('region', { name: 'What the component documentation keeps in your browser' });
   const items = section.getByRole('listitem');
-  await expect(items).toHaveCount(INVENTORY.length);
+  await expect(items).toHaveCount(new Set(INVENTORY.map((e) => e.category)).size);
   for (const entry of INVENTORY) {
     const item = items.filter({ has: page.locator('strong', { hasText: new RegExp(`^${entry.category}$`) }) });
     await expect(item, entry.category).toHaveCount(1);
-    await expect(item).toContainText(`(${entry.area} storage)`);
+    await expect(item).toContainText(`${entry.area} storage`);
     if (!entry.observed) {
       await expect(item).toContainText('not in the documentation yet');
       await expect(item).toContainText(entry.prefix!);
