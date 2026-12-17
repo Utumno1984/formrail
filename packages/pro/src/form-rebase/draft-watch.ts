@@ -61,33 +61,58 @@ export interface DraftWatch {
   theirs: unknown;
   /** Path of the field in the `applied` entries of the last update that changed it. */
   appliedPath: string;
-  /**
-   * Every update that changed the field came with no text in the field (no draft open or kept), only a committed value
-   * that had not reached the form: the field showed the server value. A new draft committed while that commit is still
-   * on its way ends the watch (`useFormRebase` › `reportDraft`).
-   */
-  afterCommit: boolean;
 }
 
-/** One field with a draft, found by its segments (the id of every id-keyed item on the way). */
+/**
+ * One field with a draft, found by its segments (the id of every id-keyed item on the way).
+ *
+ * The rule of every decision taken from it: **in doubt, the watch stays**. The reports say neither what the field shows
+ * (a text that was not accepted may hide the server value) nor which control sends them. A conflict too many costs a
+ * click, an overwrite with no conflict loses the server value.
+ */
 export interface DraftEntry {
   segments: readonly Segment[];
-  /** The path of the last report, as the control gave it (its Field's `name`). */
+  /** The path of the last report that opened the draft, as the control gave it (its Field's `name`). */
   reported: string;
-  /** Between `'start'` (or `'resume'`) and the `'commit'` or `'cancel'` that ends it. */
-  open: boolean;
+  /** The path of the field in the last render that had it: the `name` of a Field that follows its row. */
+  path: string;
+  /**
+   * Drafts open on the field, each between its `'start'` (or `'resume'`) and the `'commit'` or `'cancel'` that ends it.
+   * One, or more when the rows move under controls keyed by index and the one now on this item opens its own.
+   */
+  open: number;
   /**
    * Ended by a `'cancel'`, with its watch kept: a control hidden by `<Activity>` keeps its text, and reports `'resume'`
-   * when shown again, which opens the same draft with that watch. A `'start'` opens a new draft instead, typed from the
-   * value the field shows, without it. Watched like an open draft meanwhile.
+   * when shown again, which opens the same draft with that watch. A `'start'` opens a new draft instead, and ends the
+   * watch unless `hiding`. Watched like an open draft meanwhile.
    */
   dormant: boolean;
+  /**
+   * Dormant, and the field may not show the server value: an update emptied it during the draft (`surelyShown`), and
+   * the `'cancel'` of a refused text that gives the same empty value leaves that text on screen. Until an update that
+   * the field surely shows.
+   */
+  hiding: boolean;
+  /**
+   * Dormant, and the `'cancel'` came from a path that is now another item: the control is keyed by index and the rows
+   * moved under its draft. Only a `'resume'` from that path is this draft again.
+   */
+  away: boolean;
+  /**
+   * Open when its item left the form: no field any more, only the one event still to come from its control (the
+   * `'cancel'` of its unmount, or what ends the draft of a control keyed by index), which must not end the draft of
+   * the item that took the place.
+   */
+  gone: boolean;
   /** After a `'commit'`, until the value at `segments` changes: the committed value has not reached the form yet. */
   pending: boolean;
-  /** The value at `segments` that the committed value has not replaced yet (meaningful while `pending`). */
+  /** The value at `segments` that the user's has not replaced yet (meaningful while `pending` or watched). */
   expected: unknown;
   watch: DraftWatch | null;
 }
+
+/** A control with no draft shows `theirs`: not an empty value, which keeps a refused text on screen, nor an object, which may hold one. */
+export const surelyShown = (theirs: unknown): boolean => theirs !== undefined && theirs !== MISSING && typeof theirs !== 'object';
 
 const INDEX = /^(?:0|[1-9]\d*)$/;
 
@@ -140,6 +165,24 @@ export function resolveDraftPath(
 
 const sameSegment = (a: Segment, b: Segment): boolean =>
   isIdSegment(a) ? isIdSegment(b) && a.idKey === b.idKey && idMapKey(a.id) === idMapKey(b.id) : !isIdSegment(b) && a.key === b.key;
+
+/** The path of the field at `segments` in `values`, or `null` when an id-keyed item on the way is not there. */
+export function pathIn(values: unknown, segments: readonly Segment[]): string | null {
+  const parts: string[] = [];
+  let current = values;
+  for (const segment of segments) {
+    if (isIdSegment(segment)) {
+      const index = Array.isArray(current) ? findById(current, segment) : -1;
+      if (index < 0) return null;
+      parts.push(String(index));
+      current = (current as unknown[])[index];
+    } else {
+      parts.push(segment.key);
+      current = isPlainObject(current) ? own(current, segment.key) : MISSING;
+    }
+  }
+  return parts.join('.');
+}
 
 /** The same field. */
 export const sameSegments = (a: readonly Segment[], b: readonly Segment[]): boolean =>
@@ -241,7 +284,7 @@ export function insertInOrder(records: readonly ConflictRecord[], record: Confli
  * After a merge: every field with a draft open (or dormant: hidden by `<Activity>` with its text, see
  * `DraftEntry.dormant`), or with a committed value that has not reached the form, whose value the server changed and
  * the merge applied (no conflict of the merge on it, in it or above it) is watched. A field
- * already watched keeps its `base` and takes the latest server value. A merge conflict there ends the watch: the field
+ * already watched keeps its `base` and takes the latest server value, whatever the field showed in between. A merge conflict there ends the watch: the field
  * held an edit, and the merge decided. `expected` follows the value the merge leaves, so that it is not taken for the
  * committed value.
  */
@@ -253,10 +296,9 @@ export function watchDrafts(
   const { baseline, incoming, merged, records } = update;
   let differ: Differ | undefined;
   for (const entry of drafts) {
-    if (!entry.open && !entry.pending && !entry.dormant) continue;
     const { segments } = entry;
-    if (entry.pending) entry.expected = valueAt(merged, segments);
-    if (records.some((record) => overlaps(record.segments, segments))) {
+    entry.expected = valueAt(merged, segments);
+    if (records.some((record) => record.orderIdKey === undefined && overlaps(record.segments, segments))) {
       entry.watch = null;
       continue;
     }
@@ -270,7 +312,7 @@ export function watchDrafts(
     const base = valueAt(baseline, segments);
     const theirs = valueAt(incoming, segments);
     if (!differ.differs(base, theirs, node)) continue;
-    const afterCommit = (entry.watch ? entry.watch.afterCommit : true) && !entry.open && !entry.dormant;
-    entry.watch = { base: entry.watch ? entry.watch.base : base, theirs, appliedPath: node.path, afterCommit };
+    entry.watch = { base: entry.watch ? entry.watch.base : base, theirs, appliedPath: node.path };
+    if (surelyShown(theirs)) entry.hiding = false;
   }
 }

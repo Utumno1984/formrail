@@ -21,7 +21,8 @@
 // - "emptied during a draft": the server emptied the field during a draft that ended with no change callback. The field
 //   shows either nothing or the refused text, and the `'cancel'` is the same.
 // - "a draft open elsewhere": with controls keyed by index, the rows moved and the control of another row still holds an
-//   open draft typed on this item, with its watch. The reports do not say which control they come from.
+//   open draft typed on this item, with its watch; or that draft ended while a third one was open on the item under it.
+//   The reports do not say which control they come from.
 // In all of them the hook cannot know what is on screen: a conflict too many costs a click, a missing one loses the update.
 import { act, render } from '@testing-library/react';
 import { useObjectPageForm, type UseObjectPageFormReturn } from '@formrail/core';
@@ -232,6 +233,8 @@ class Control {
   }
 }
 const REFUSED = 'not a number';
+/** The `field` of a draft typed on a row that the server then removed, or over a text typed on another row. */
+const MOVED = 'another row';
 
 const simpleControl = () => new Control(() => ({ field: 'qty', path: 'qty' }));
 const rowControl = (rowKey: RowKey, row: number) =>
@@ -255,13 +258,15 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
   const late: (() => Draft)[] = [];
   let save: { sent: Order; queued: boolean; settle: (ok: boolean) => Promise<void> } | null = null;
 
-  // Per field: the server changes so far, whether its latest server value is still unseen, a commit not applied, and
-  // whether the server changed the field around it ("unapplied commit").
+  // Per field: the server changes so far; the fields whose latest server value has not been on screen; those with a
+  // commit not applied, and among them those the server changed around it ("unapplied commit"); those the server emptied
+  // during a draft ("emptied during a draft").
   const version = new Map<FieldId, number>();
   const unseen = new Set<FieldId>();
   const waiting = new Set<FieldId>();
   const doubtful = new Set<FieldId>();
   const emptied = new Set<FieldId>();
+  const crossed = new Set<FieldId>(); // "a draft open elsewhere", ended
   const versionOf = (field: FieldId) => version.get(field) ?? 0;
 
   const render_ = () => {
@@ -289,7 +294,7 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
 
     /** A value of the user has reached the form. */
     const landed = (draft: Draft) => {
-      const doubts = new Set(doubtful);
+      const doubts = new Set([...doubtful, ...emptied, ...crossed]);
       mayOpen = (field) =>
         changed(field) &&
         (field !== draft.field ||
@@ -301,12 +306,15 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
         waiting.delete(field);
         doubtful.delete(field);
         emptied.delete(field);
+        crossed.delete(field);
         if (field !== draft.field) unseen.delete(field); // "the rows moved under the draft"
       }
     };
     const leave = (control: Control, parent: Parent) => {
       const { field, path } = control;
+      const typedOn = control.draft?.field;
       const commit = control.leave();
+      if (typedOn !== undefined && typedOn !== field && controls.some(({ draft }) => draft?.field === field)) crossed.add(typedOn);
       if (!commit || field === null) return;
       const { value, draft } = commit;
       const apply = () => {
@@ -337,11 +345,11 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
         if (edited.has(field) && Object.is(valueOf(values, field), now)) unseen.delete(field); // "the server agrees"
         else unseen.add(field);
         if (now === undefined && controls.some((control) => control.draft?.field === field)) emptied.add(field);
-        if (now === ABSENT) for (const { draft } of controls) if (draft?.field === field) draft.field = 'a removed row';
+        if (now === ABSENT) for (const { draft } of controls) if (draft?.field === field) draft.field = MOVED;
       }
     };
     const settled = () => {
-      for (const set of [unseen, doubtful, emptied]) set.clear(); // "save, reset, rehydration"
+      for (const set of [unseen, doubtful, emptied, crossed]) set.clear(); // "save, reset, rehydration"
     };
 
     switch (step.do) {
@@ -359,7 +367,7 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
         if (control.draft) control.draft.text = text;
         else {
           // Typed over a refused text: if the rows moved under that one, they moved under this one too.
-          control.draft = { text, field: control.kept?.field ?? field, version: versionOf(field), informed: !unseen.has(field) };
+          control.draft = { text, field: control.kept && control.kept.field !== field ? MOVED : field, version: versionOf(field), informed: !unseen.has(field) };
           rebase.reportDraft(control.path, 'start');
         }
         break;
