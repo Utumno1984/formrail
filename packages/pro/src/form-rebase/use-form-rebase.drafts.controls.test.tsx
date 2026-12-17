@@ -221,7 +221,23 @@ describe.each([NUMBER, DATE])('$control in a Field under ValidationProvider onDr
     expect(conflicts()).toEqual([]);
   });
 
-  it('a commit the parent never applies, an update that the field then shows, a new edit: no conflict', async () => {
+  it.each(['before', 'after'])('the server empties the field %s a refused text is left, which stays on screen: the next commit is a conflict', async (when) => {
+    render(<Host withDraft refuseEmpty />);
+    await type(rejected);
+    if (when === 'after') leave();
+    update({ ...SAVED, [name]: empty });
+    if (when === 'before') leave();
+    // Nothing on screen tells that the server emptied the field.
+    expect(form.values[name]).toBe(empty);
+    expect(input()).toHaveValue(rejected);
+    await type(typed);
+    leave();
+    expect(form.values[name]).toBe(value);
+    expect(conflicts()).toEqual([{ path: name, base: SAVED[name], mine: value, theirs: empty }]);
+    expect(applied()).toEqual([]);
+  });
+
+  it('a commit the parent never applies, an update that the field then shows, a new edit: a conflict (the reports do not tell)', async () => {
     render(<Host withDraft refuseEmpty />);
     await type(rejected);
     leave();
@@ -232,7 +248,7 @@ describe.each([NUMBER, DATE])('$control in a Field under ValidationProvider onDr
     await type(typed);
     leave();
     expect(form.values[name]).toBe(value);
-    expect(conflicts()).toEqual([]);
+    expect(conflicts()).toEqual([{ path: name, base: SAVED[name], mine: value, theirs }]);
   });
 
   it('no draft reports: today’s behaviour, the commit replaces the server value with no conflict', async () => {

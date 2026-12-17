@@ -277,7 +277,8 @@ export interface UseFormRebaseReturn<Values extends object> {
    * overwrite (see "Text the form does not hold yet" on `useFormRebase`).
    *
    * - `'start'`: the user changes the text. Idempotent while a draft is open. After a `'cancel'`, a new draft: the watch
-   *   of the one that ended is over.
+   *   of the one that ended is over, unless an update emptied the field during it (the field may still show a text that
+   *   was not accepted, instead of the server value).
    * - `'commit'`: the draft ends and the control calls its change callback (just before it), also with the empty value
    *   of a text it did not accept.
    * - `'cancel'`: the draft ends and the change callback is not called (an equal value, a blocked field, a native

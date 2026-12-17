@@ -46,13 +46,15 @@ import { useFormRebase as useBindingRebase } from '../engine';
  *   that applies it in a transition), and an update between the two is watched too. A value the form holds but React
  *   has not rendered yet when the update comes is merged as an edit of the user (`getLatest` of the form, see
  *   `RebaseFormBinding`): a conflict when it differs. The watch ends with no conflict
- *   when the draft is cancelled and a new one starts, on a successful save, and on a reset or a rehydration. A panel
+ *   when the draft is cancelled and a new one starts, on a successful save, and on a reset or a rehydration. Not at that
+ *   new draft when an update emptied the field during the cancelled one (or changed a field whose value is an object):
+ *   a refused text may still be on screen, where nothing tells what the server did. A panel
  *   hidden by `<Activity>` keeps the text, and its control reports `'resume'` when shown again: the field is still
  *   watched, and an update that comes while it is hidden is watched too (an unmount loses the text, and the next
  *   draft is a new one). A commit that the parent does not apply leaves the field watched until then: the next change
- *   of the field, by code too, is compared, since a save would overwrite the server value with it. Except a new draft
- *   committed after an update that came with no text in the field, only that commit on its way: the field showed the
- *   server value before the user typed it;
+ *   of the field, by code too, is compared, since a save would overwrite the server value with it. That holds for a new
+ *   draft also when the field showed the server value before the user typed it: the reports do not tell whether it did,
+ *   and in doubt the hook opens a conflict (one click too many, never an overwrite in silence);
  * - the same with no reports (no `onDraft`, or a control that does not report): the text stays, and when the user
  *   leaves the field, the value of that text (empty, when it is not accepted) replaces the server's **with no
  *   conflict**. This holds for `DatePicker` as for `NumberInput`, since both keep a draft until the user leaves the
@@ -71,8 +73,9 @@ import { useFormRebase as useBindingRebase } from '../engine';
  * conflicts); Enter in a `<form onSubmit>` does the same. The update was in `applied` while the user typed. In an
  * array with an `arrayIdKeys` entry the watch follows the item by id, so an update that moves the row keeps it on that
  * row (a Field whose `name` follows the row reports from its new path); a commit reported from the path where the draft
- * started, now another item (rows keyed by index), ends the watch with no conflict, and so does an update that removes
- * the row. In an array that the merge takes as one value (no `arrayIdKeys` entry, an item without id, a duplicate id),
+ * started, now another item (rows keyed by index), ends the watch with no conflict, and so does the removal of the
+ * row. With rows keyed by index and several drafts open at once (a hidden panel keeps them), rows that change places
+ * may leave a watch on an item whose draft has ended, and its next edit is then a conflict: key the rows by id. In an array that the merge takes as one value (no `arrayIdKeys` entry, an item without id, a duplicate id),
  * the watch and its conflict are on the whole array.
  *
  * One exception: when the form holds an empty value and the server's is empty too (`undefined`, `null`, or a field the

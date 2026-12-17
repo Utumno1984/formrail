@@ -72,25 +72,27 @@ export interface DraftWatch {
  */
 export interface DraftEntry {
   segments: readonly Segment[];
-  /** The path of the last report that opened the draft, as the control gave it (its Field's `name`). */
-  reported: string;
   /** The path of the field in the last render that had it: the `name` of a Field that follows its row. */
   path: string;
   /**
-   * Drafts open on the field, each between its `'start'` (or `'resume'`) and the `'commit'` or `'cancel'` that ends it.
-   * One, or more when the rows move under controls keyed by index and the one now on this item opens its own.
+   * The drafts open on the field, each between its `'start'` (or `'resume'`) and the `'commit'` or `'cancel'` that ends
+   * it, as the path that opened it (the `name` of its Field then). More than one when the rows move under controls keyed
+   * by index and the one now on this item opens its own.
    */
-  open: number;
+  open: string[];
   /**
    * Ended by a `'cancel'`, with its watch kept: a control hidden by `<Activity>` keeps its text, and reports `'resume'`
    * when shown again, which opens the same draft with that watch. A `'start'` opens a new draft instead, and ends the
    * watch unless `hiding`. Watched like an open draft meanwhile.
    */
   dormant: boolean;
+  /** The path that had opened the dormant draft. */
+  from: string;
   /**
    * Dormant, and the field may not show the server value: an update emptied it during the draft (`surelyShown`), and
-   * the `'cancel'` of a refused text that gives the same empty value leaves that text on screen. Until an update that
-   * the field surely shows.
+   * the `'cancel'` of a refused text that gives the same empty value leaves that text on screen. The next change of the
+   * field is compared, also one that comes with no draft (a step, a calendar pick). Until an update that the field
+   * surely shows.
    */
   hiding: boolean;
   /**
@@ -113,6 +115,9 @@ export interface DraftEntry {
 
 /** A control with no draft shows `theirs`: not an empty value, which keeps a refused text on screen, nor an object, which may hold one. */
 export const surelyShown = (theirs: unknown): boolean => theirs !== undefined && theirs !== MISSING && typeof theirs !== 'object';
+
+/** Ends the open draft that `path` reports: the one opened from it, or the oldest (a Field whose row moved). Returns where it was opened. */
+export const endDraft = (entry: DraftEntry, path: string): string => entry.open.splice(Math.max(entry.open.indexOf(path), 0), 1)[0]!;
 
 const INDEX = /^(?:0|[1-9]\d*)$/;
 
@@ -296,6 +301,7 @@ export function watchDrafts(
   const { baseline, incoming, merged, records } = update;
   let differ: Differ | undefined;
   for (const entry of drafts) {
+    if (entry.gone) continue;
     const { segments } = entry;
     entry.expected = valueAt(merged, segments);
     if (records.some((record) => record.orderIdKey === undefined && overlaps(record.segments, segments))) {

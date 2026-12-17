@@ -24,6 +24,7 @@ import {
   sameSegments,
   surelyShown,
   valueAt,
+  endDraft,
   watchRecord,
   watchDrafts,
   type DraftEntry,
@@ -186,13 +187,15 @@ function reorderedAs(current: readonly unknown[], theirs: readonly unknown[], id
  *   that applies it in a transition), and an update between the two is watched too. A value the form holds but React
  *   has not rendered yet when the update comes is merged as an edit of the user (`getLatest` of the form, see
  *   `RebaseFormBinding`): a conflict when it differs. The watch ends with no conflict
- *   when the draft is cancelled and a new one starts, on a successful save, and on a reset or a rehydration. A panel
+ *   when the draft is cancelled and a new one starts, on a successful save, and on a reset or a rehydration. Not at that
+ *   new draft when an update emptied the field during the cancelled one (or changed a field whose value is an object):
+ *   a refused text may still be on screen, where nothing tells what the server did. A panel
  *   hidden by `<Activity>` keeps the text, and its control reports `'resume'` when shown again: the field is still
  *   watched, and an update that comes while it is hidden is watched too (an unmount loses the text, and the next
  *   draft is a new one). A commit that the parent does not apply leaves the field watched until then: the next change
- *   of the field, by code too, is compared, since a save would overwrite the server value with it. Except a new draft
- *   committed after an update that came with no text in the field, only that commit on its way: the field showed the
- *   server value before the user typed it;
+ *   of the field, by code too, is compared, since a save would overwrite the server value with it. That holds for a new
+ *   draft also when the field showed the server value before the user typed it: the reports do not tell whether it did,
+ *   and in doubt the hook opens a conflict (one click too many, never an overwrite in silence);
  * - the same with no reports (no `onDraft`, or a control that does not report): the text stays, and when the user
  *   leaves the field, the value of that text (empty, when it is not accepted) replaces the server's **with no
  *   conflict**. This holds for `DatePicker` as for `NumberInput`, since both keep a draft until the user leaves the
@@ -211,8 +214,9 @@ function reorderedAs(current: readonly unknown[], theirs: readonly unknown[], id
  * conflicts); Enter in a `<form onSubmit>` does the same. The update was in `applied` while the user typed. In an
  * array with an `arrayIdKeys` entry the watch follows the item by id, so an update that moves the row keeps it on that
  * row (a Field whose `name` follows the row reports from its new path); a commit reported from the path where the draft
- * started, now another item (rows keyed by index), ends the watch with no conflict, and so does an update that removes
- * the row. In an array that the merge takes as one value (no `arrayIdKeys` entry, an item without id, a duplicate id),
+ * started, now another item (rows keyed by index), ends the watch with no conflict, and so does the removal of the
+ * row. With rows keyed by index and several drafts open at once (a hidden panel keeps them), rows that change places
+ * may leave a watch on an item whose draft has ended, and its next edit is then a conflict: key the rows by id. In an array that the merge takes as one value (no `arrayIdKeys` entry, an item without id, a duplicate id),
  * the watch and its conflict are on the whole array.
  *
  * One exception: when the form holds an empty value and the server's is empty too (`undefined`, `null`, or a field the
@@ -325,11 +329,11 @@ export function useFormRebase<Values extends object>(
         for (const entry of drafts) entry.watch = null;
       }
     }
-    // A value of the user that has reached `values` (a committed one, or an earlier one that lands during a new draft):
-    // compared with the server value of a watched field.
+    // A value of the user that has reached `values`, over a server value the field may not have shown (a committed value,
+    // an earlier one that lands during a new draft, a step or a pick over a refused text): compared with it.
     const land = (values: Values) => {
       for (const entry of drafts) {
-        if (!entry.pending && !(entry.open > 0 && entry.watch)) continue;
+        if (!entry.pending && !(entry.watch && (entry.open.length > 0 || (entry.dormant && entry.hiding)))) continue;
         const mine = valueAt(values, entry.segments);
         if (Object.is(mine, entry.expected)) continue;
         entry.pending = false;
@@ -351,11 +355,11 @@ export function useFormRebase<Values extends object>(
       const path = pathIn(form.values, entry.segments);
       if (path !== null) entry.path = path;
       else {
-        entry.gone = entry.open > 0;
+        entry.gone = entry.open.length > 0;
         entry.dormant = false; // Its control is unmounted, or shows another item.
       }
     }
-    draftsRef.current = drafts.filter((entry) => entry.open > 0 || entry.pending || entry.dormant);
+    draftsRef.current = drafts.filter((entry) => entry.open.length > 0 || entry.pending || entry.dormant);
     if (next.records.length > 0) {
       const open = next.records.filter((record) => !isResolved(record, form.values));
       if (open.length !== next.records.length) next = { applied: next.applied, records: open };
@@ -411,15 +415,13 @@ export function useFormRebase<Values extends object>(
     if (typeof path !== 'string' || !isDraftEvent(event)) return;
     const { values } = formRef.current;
     const drafts = draftsRef.current;
-    if (event === 'commit' || event === 'cancel') {
-      // First the draft of a row that left the form: the clean-up of its control reports from a path that is now the
-      // next row's, whose own draft goes on.
-      const gone = drafts.find((entry) => entry.gone && entry.path === path) ?? drafts.find((entry) => entry.gone && entry.reported === path);
-      if (gone) {
-        gone.open -= 1;
-        if (gone.open === 0) draftsRef.current = drafts.filter((entry) => entry !== gone);
-        return;
-      }
+    // First the draft of a row that left the form: the clean-up of its control reports from a path that is now the next
+    // row's, whose own draft goes on.
+    const gone = drafts.find((entry) => entry.gone && entry.path === path) ?? drafts.find((entry) => entry.gone && entry.open.includes(path));
+    if (gone && event !== 'start' && event !== 'resume') {
+      endDraft(gone, path);
+      if (gone.open.length === 0) draftsRef.current = drafts.filter((entry) => entry !== gone);
+      return;
     }
     const segments = resolveDraftPath(values, path, optionsRef.current.arrayIdKeys);
     const found = segments ? drafts.find((entry) => !entry.gone && sameSegments(entry.segments, segments)) : undefined;
@@ -428,17 +430,17 @@ export function useFormRebase<Values extends object>(
       let entry = found;
       // The same draft, shown again by `<Activity>` with its text, so with its watch: the one of the item, or, when the
       // rows moved under a control keyed by index, the one it started from this path.
-      if (event === 'resume' && !(found?.dormant && (!found.away || found.reported === path))) {
-        entry = drafts.find((other) => other.dormant && other.reported === path) ?? (found?.away ? undefined : found);
+      if (event === 'resume' && !(found?.dormant && (!found.away || found.from === path))) {
+        entry = drafts.find((other) => other.dormant && other.from === path) ?? (found?.away ? undefined : found);
       }
       if (!entry) {
         if (found) return; // Away: a draft of another item, shown on this one.
         draftsRef.current.push({
           segments,
-          reported: path,
           path,
-          open: 1,
+          open: [path],
           dormant: false,
+          from: path,
           hiding: false,
           away: false,
           gone: false,
@@ -451,32 +453,32 @@ export function useFormRebase<Values extends object>(
       // After a `'cancel'`, a `'start'` is a new draft, typed from the value the field shows: the watch of the text that
       // was dropped ends, unless a commit is still on its way or that value may not be the server's.
       if (event === 'start' && entry.dormant && !entry.pending && !entry.hiding) entry.watch = null;
-      // Again from the same path: the same draft (a control may report every change). From another one, the row moved and
-      // this may be the draft of a second control.
-      if (entry.open === 0 || entry.reported !== path) entry.open += 1;
+      // A second start from the same path: the same draft (a control may report every change). From another one, the row
+      // moved and this may be the draft of a second control.
+      if (event === 'resume' || !entry.open.includes(path)) entry.open.push(path);
       entry.dormant = false;
       entry.away = false;
-      entry.reported = path;
       return;
     }
     // A Field whose `name` moved with its row reports from the new path; one keyed by index reports from the path
     // it started from, now another item: that draft ends there, and its commit goes to an item no draft was about. An
     // entry of that item that is not open is not the draft that ends.
-    const entry = found && found.open > 0 ? found : drafts.find((other) => other.open > 0 && other.reported === path);
+    const entry = found && found.open.length > 0 ? found : drafts.find((other) => other.open.includes(path));
     if (!entry) return;
-    entry.open -= 1;
+    const from = endDraft(entry, path);
     if (event === 'cancel') {
-      if (entry.open > 0) return;
+      if (entry.open.length > 0) return;
       // The control may be hidden by `<Activity>` with its text (an unmount reports the same). The entry stays, with its
       // watch, until a `'resume'` or a `'start'` tells which (see `DraftEntry.dormant`).
       entry.dormant = true;
+      entry.from = from;
       entry.hiding = entry.watch !== null && !surelyShown(entry.watch.theirs);
       entry.away = entry !== found;
     } else if (entry === found) {
       // Until the value at the field differs from this one, the committed value has not reached the form.
       entry.expected = valueAt(values, entry.segments);
       entry.pending = true;
-    } else if (entry.open === 0 && !entry.pending) {
+    } else if (entry.open.length === 0 && !entry.pending) {
       // Committed to another item: no committed value left to compare, and no text kept for it.
       draftsRef.current = drafts.filter((other) => other !== entry);
     }

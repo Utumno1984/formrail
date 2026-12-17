@@ -60,9 +60,11 @@ type Typed = 'new' | 'same' | 'server' | 'nothing' | 'refused';
 type Parent = 'applies' | 'applies later' | 'refuses' | 'ignores the empty value';
 /** `field` takes a new value, none or the one it was loaded with; its row changes place, or goes (and comes back). */
 type Change = 'value' | 'empty' | 'saved value' | 'move row' | 'move and change row' | 'remove or add row';
+/** `pick`: a step button or a calendar: a value with no text typed, so with no draft reported. */
 type Step =
   | { do: 'type'; field: FieldId; typed: Typed }
   | { do: 'leave'; parent: Parent }
+  | { do: 'pick'; field: FieldId; parent: Parent }
   | { do: 'server'; change: Change; field: FieldId }
   | { do: 'parent applies a late commit' | 'hide' | 'show' | 'save' | 'save succeeds' | 'save fails' | 'reset' | 'rehydrate' }
   | { do: 'keep mine' | 'accept theirs' };
@@ -102,7 +104,7 @@ function sequenceOf(seed: number): Step[] {
   const parents = few<Parent>(['applies later', 'refuses', 'ignores the empty value', 'ignores the empty value'], 2);
   const changes = few<Change>(['value', 'empty', 'empty', 'saved value', 'move row', 'move and change row', 'move and change row', 'remove or add row'], 2);
   const extra = () => (random() < 0.3 ? 2 : 0);
-  const weights = { panel: extra(), save: extra() / 2, reset: extra() / 2, conflict: extra() };
+  const weights = { panel: extra(), save: extra() / 2, reset: extra() / 2, conflict: extra(), pick: extra() };
 
   // A step that would do nothing at its turn is not drawn (as far as this can tell without running the sequence).
   let typing = false;
@@ -113,15 +115,18 @@ function sequenceOf(seed: number): Step[] {
     typing = true;
     return { do: 'type', field: field(), typed: random() < 0.5 ? 'new' : oneOf(typings) };
   };
+  const parent = (): Parent => {
+    const answer = random() < 0.5 ? 'applies' : oneOf(parents);
+    if (answer === 'applies later') late += 1;
+    return answer;
+  };
   const leave = (): Step => {
     typing = false;
-    const step: Step = { do: 'leave', parent: random() < 0.5 ? 'applies' : oneOf(parents) };
-    if (step.parent === 'applies later') late += 1;
-    return step;
+    return { do: 'leave', parent: parent() };
   };
   const update = (): Step => ({ do: 'server', change: oneOf(changes), field: field() });
   const steps: Step[] = [type()];
-  const length = LENGTH + below(LENGTH);
+  const length = 8 + below(8);
   while (steps.length < length) {
     const next = pick<() => Step[]>([
       [hidden ? 0 : 1, () => [type()]],
@@ -129,6 +134,7 @@ function sequenceOf(seed: number): Step[] {
       [hidden ? 0 : 3, () => [type(), update(), leave()]],
       [typing ? 8 : 0, () => [leave()]],
       [4, () => [update()]],
+      [hidden ? 0 : weights.pick, () => [{ do: 'pick', field: field(), parent: parent() }]],
       [late > 0 ? 2 : 0, () => ((late -= 1), [{ do: 'parent applies a late commit' }])],
       [hidden ? 6 : weights.panel, () => ((hidden = !hidden), (typing = false), [{ do: hidden ? 'hide' : 'show' }])],
       [saving ? 3 : weights.save, () => ((saving = !saving), [{ do: saving ? 'save' : random() < 0.6 ? 'save succeeds' : 'save fails' }])],
@@ -139,7 +145,6 @@ function sequenceOf(seed: number): Step[] {
   }
   return steps;
 }
-const LENGTH = 8;
 
 // --- the screen --------------------------------------------------------------------------------------------------------
 
@@ -231,6 +236,13 @@ class Control {
     rebase.reportDraft(this.path, 'commit');
     return { value, draft };
   }
+
+  /** A step or a calendar pick: any text goes, and a draft ends with it. */
+  pick(value: Qty) {
+    if (this.draft) rebase.reportDraft(this.path, 'commit');
+    this.draft = this.kept = null;
+    this.sent = { value };
+  }
 }
 const REFUSED = 'not a number';
 /** The `field` of a draft typed on a row that the server then removed, or over a text typed on another row. */
@@ -254,6 +266,7 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
   let hidden = false;
   /** The record on the server. */
   let server = SAVED;
+  /** The last new number, typed or from the server: none is ever used twice. */
   let number = 100;
   const late: (() => Draft)[] = [];
   let save: { sent: Order; queued: boolean; settle: (ok: boolean) => Promise<void> } | null = null;
@@ -269,7 +282,7 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
   const crossed = new Set<FieldId>(); // "a draft open elsewhere", ended
   const versionOf = (field: FieldId) => version.get(field) ?? 0;
 
-  const render_ = () => {
+  const renderControls = () => {
     for (const control of controls) control.render(hidden);
   };
   const seeing = () => {
@@ -277,12 +290,19 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
       if (field !== null && showsValue && Object.is(valueOf(form.values, field), valueOf(form.baseline, field))) unseen.delete(field);
     }
   };
+  const newDraft = ({ kept }: Control, field: FieldId, text: string): Draft => ({
+    text,
+    // Over a refused text: if the rows moved under that one, they moved under this one too.
+    field: kept && kept.field !== field ? MOVED : field,
+    version: versionOf(field),
+    informed: !unseen.has(field),
+  });
   /** The open conflict on the field, or on its row. */
   const conflictOn = (field: FieldId) => {
     const path = field === 'qty' ? 'qty' : `lines.${form.values.lines.findIndex(({ id }) => id === field)}`;
     return rebase.conflicts.find(({ currentPath }) => currentPath === path || (field !== 'qty' && currentPath === `${path}.qty`));
   };
-  render_();
+  renderControls();
 
   let broken: string | null = null;
   for (const [at, step] of steps.entries()) {
@@ -290,7 +310,7 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
     const conflictsBefore = new Set(FIELDS.filter((field) => conflictOn(field)));
     const changed = (field: FieldId) => !Object.is(valueOf(before.values, field), valueOf(form.values, field));
     /** The fields on which this step may open a conflict (property B). */
-    let mayOpen = (_field: FieldId) => false;
+    let mayOpen: (field: FieldId) => boolean = () => false;
 
     /** A value of the user has reached the form. */
     const landed = (draft: Draft) => {
@@ -311,12 +331,16 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
       }
     };
     const leave = (control: Control, parent: Parent) => {
-      const { field, path } = control;
+      const { field } = control;
       const typedOn = control.draft?.field;
       const commit = control.leave();
       if (typedOn !== undefined && typedOn !== field && controls.some(({ draft }) => draft?.field === field)) crossed.add(typedOn);
-      if (!commit || field === null) return;
-      const { value, draft } = commit;
+      if (commit) give(control, commit.value, commit.draft, parent);
+    };
+    /** The change callback of `control`. */
+    const give = ({ field, path }: Control, value: Qty, draft: Draft, parent: Parent) => {
+      if (field === null) return;
+      if (draft.field !== field) draft.field = MOVED; // Reported on another item, wherever the parent applies it.
       const apply = () => {
         const { lines } = form.getLatest().values;
         if (field === 'qty') form.setValue('qty', value);
@@ -357,7 +381,7 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
         const control = controls.find((one) => one.field === step.field);
         if (hidden || !control) break;
         if (focused && focused !== control) leave(focused, 'applies');
-        render_();
+        renderControls();
         seeing();
         const { field } = control;
         if (field === null) break;
@@ -366,10 +390,19 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
         const text = String(shown[step.typed] ?? '');
         if (control.draft) control.draft.text = text;
         else {
-          // Typed over a refused text: if the rows moved under that one, they moved under this one too.
-          control.draft = { text, field: control.kept && control.kept.field !== field ? MOVED : field, version: versionOf(field), informed: !unseen.has(field) };
+          control.draft = newDraft(control, field, text);
           rebase.reportDraft(control.path, 'start');
         }
+        break;
+      }
+      case 'pick': {
+        const control = controls.find((one) => one.field === step.field);
+        if (hidden || !control) break;
+        if (focused && focused !== control) break;
+        focused = null;
+        const draft = control.draft ?? newDraft(control, step.field, '');
+        control.pick((number += 1));
+        give(control, number, draft, step.parent);
         break;
       }
       case 'leave':
@@ -449,19 +482,19 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
         break;
       }
     }
-    render_();
+    renderControls();
     seeing();
 
-    const number_ = `after step ${at + 1} (${JSON.stringify(step)})`;
+    const when = `after step ${at + 1} (${JSON.stringify(step)})`;
     for (const field of FIELDS) {
       const mine = valueOf(form.values, field);
       const theirs = valueOf(form.baseline, field);
       const conflict = conflictOn(field);
       if (mine === ABSENT) continue;
-      if (!conflict && !Object.is(mine, theirs) && unseen.has(field)) broken = `A: ${field} is ${String(mine)} over ${String(theirs)}, never on screen, with no conflict ${number_}`;
-      if (conflict && !conflictsBefore.has(field) && !mayOpen(field)) broken = `B: a conflict on ${field} (${String(mine)} over ${String(theirs)}) that nothing explains ${number_}`;
+      if (!conflict && !Object.is(mine, theirs) && unseen.has(field)) broken = `A: ${field} is ${String(mine)} over ${String(theirs)}, never on screen, with no conflict ${when}`;
+      if (conflict && !conflictsBefore.has(field) && !mayOpen(field)) broken = `B: a conflict on ${field} (${String(mine)} over ${String(theirs)}) that nothing explains ${when}`;
       if (conflict?.currentPath.endsWith('qty') && !Object.is(conflict.theirs, theirs === ABSENT ? undefined : theirs)) {
-        broken = `A: the conflict on ${field} shows ${String(conflict.theirs)}, the server has ${String(theirs)} ${number_}`;
+        broken = `A: the conflict on ${field} shows ${String(conflict.theirs)}, the server has ${String(theirs)} ${when}`;
       }
       // Both sides agree again, by the user's hand, after a conflict that showed the server value.
       if (conflictsBefore.has(field) && Object.is(mine, theirs)) unseen.delete(field);
@@ -512,11 +545,13 @@ async function shortest(steps: readonly Step[], rowKey: RowKey): Promise<Step[]>
   return best;
 }
 
-const SEQUENCES = 1500;
+// In parts, so that each stays far from the time limit of a test on a busy machine.
+const PART = 250;
+const PARTS = [0, 1, 2, 3, 4, 5].map((part) => ({ from: part * PART + 1, to: (part + 1) * PART }));
 
 describe.each<{ rowKey: RowKey }>([{ rowKey: 'id' }, { rowKey: 'index' }])('random drafts and updates, row controls keyed by $rowKey', ({ rowKey }) => {
-  it(`${SEQUENCES} sequences: no silent overwrite, no false conflict`, async () => {
-    for (let seed = 1; seed <= SEQUENCES; seed += 1) {
+  it.each(PARTS)('seeds $from to $to: no silent overwrite, no false conflict', async ({ from, to }) => {
+    for (let seed = from; seed <= to; seed += 1) {
       const steps = sequenceOf(seed);
       if (!(await run(steps, rowKey))) continue;
       const least = await shortest(steps, rowKey);

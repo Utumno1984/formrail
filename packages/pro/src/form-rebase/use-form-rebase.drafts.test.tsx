@@ -557,7 +557,7 @@ describe('useFormRebase: reportDraft called directly', () => {
     ['null', { ...SAVED, qty: null }],
     ['undefined', { ...SAVED, qty: undefined }],
     ['a key the server removed', without(SAVED, 'qty')],
-  ])('a refused text and a server that empties the field: %s', (_case, incoming) => {
+  ])('a refused text and a server that empties the field, then a change with no draft (a step, a pick): a conflict (%s)', (_case, incoming) => {
     mount();
     report('qty', 'start');
     update(incoming);
@@ -565,8 +565,9 @@ describe('useFormRebase: reportDraft called directly', () => {
     report('qty', 'cancel');
     expect(conflicts()).toEqual([]);
     expect(form.values.qty).toBe(incoming.qty);
+    // The refused text is still on screen: nothing told the user that the server emptied the field.
     set(55);
-    expect(conflicts()).toEqual([]);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 55, theirs: incoming.qty }]);
   });
 
   it('a field saved as null and a text not accepted: as documented', () => {
@@ -781,7 +782,7 @@ describe('useFormRebase: reportDraft, edges', () => {
     expect(conflicts()).toEqual([]);
   });
 
-  it('a commit the parent never applies, an update, a new draft committed: no conflict', () => {
+  it('a commit the parent never applies, an update, a new draft committed: a conflict (the field may still show the refused text)', () => {
     mount();
     report('qty', 'start');
     // The parent refuses the commit: nothing reaches the form.
@@ -789,7 +790,7 @@ describe('useFormRebase: reportDraft, edges', () => {
     update({ ...SAVED, qty: 20 });
     report('qty', 'start');
     commit(42);
-    expect(conflicts()).toEqual([]);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
     expect(form.values.qty).toBe(42);
   });
 
@@ -869,7 +870,7 @@ describe('useFormRebase: reportDraft, edges', () => {
     expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
   });
 
-  it('a draft shown again by Activity is a draft like any other: a commit after it, then a new draft, drops the stale watch', () => {
+  it('a draft shown again by Activity is a draft like any other: a commit never applied after it, an update, a new draft: a conflict', () => {
     mount();
     report('qty', 'start');
     report('qty', 'cancel');
@@ -878,7 +879,307 @@ describe('useFormRebase: reportDraft, edges', () => {
     update({ ...SAVED, qty: 20 });
     report('qty', 'start');
     commit(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+  });
+
+  it('a draft shown again by Activity, an update, then more typing (a second start): still watched', () => {
+    mount();
+    report('qty', 'start');
+    report('qty', 'cancel');
+    report('qty', 'resume');
+    update({ ...SAVED, qty: 20 });
+    report('qty', 'start');
+    commit(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+  });
+
+  it.each<[string, () => void | Promise<void>]>([
+    [
+      'a successful save',
+      async () => {
+        const save = startSave();
+        await save.settle(true);
+      },
+    ],
+    ['a rehydration', () => act(() => form.reset({ ...SAVED, qty: 20, notes: 'hydrated' }))],
+    [
+      'a discard',
+      () => {
+        act(() => form.setValue('notes', 'mine'));
+        act(() => form.reset());
+      },
+    ],
+  ])('%s while the draft is hidden by Activity ends its watch: shown and committed, no conflict', async (_end, end) => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    report('qty', 'cancel');
+    await end();
+    report('qty', 'resume');
+    commit(42);
+    expect(form.values.qty).toBe(42);
     expect(conflicts()).toEqual([]);
+  });
+
+  it('an earlier commit that lands during a new draft, over an update the draft hides: a conflict', () => {
+    mount();
+    report('qty', 'start');
+    report('qty', 'commit'); // 41, applied late
+    report('qty', 'start');
+    commit(42);
+    report('qty', 'start');
+    act(() => form.reset());
+    update({ ...SAVED, qty: 20 });
+    set(41);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 41, theirs: 20 }]);
+  });
+
+  describe('an update that empties the field', () => {
+    const EMPTIED: Order = { ...SAVED, qty: undefined };
+
+    it.each([
+      ['undefined', EMPTIED, undefined],
+      ['null', { ...SAVED, qty: null }, null],
+      ['a key the server removed', without(SAVED, 'qty'), undefined],
+    ])('during a draft that ends with no callback (a refused text stays on screen): the next draft is a conflict (%s)', (_case, incoming, theirs) => {
+      mount();
+      report('qty', 'start');
+      update(incoming);
+      report('qty', 'cancel');
+      report('qty', 'start');
+      commit(42);
+      expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs }]);
+    });
+
+    it('after the draft ended: the field shows it, the next draft is no conflict', () => {
+      mount();
+      report('qty', 'start');
+      report('qty', 'cancel');
+      update(EMPTIED);
+      report('qty', 'start');
+      commit(42);
+      expect(conflicts()).toEqual([]);
+    });
+
+    it('during a draft, then a value that replaces any refused text: the next draft is no conflict', () => {
+      mount();
+      report('qty', 'start');
+      update(EMPTIED);
+      report('qty', 'cancel');
+      update({ ...SAVED, qty: 20 });
+      report('qty', 'start');
+      commit(42);
+      expect(conflicts()).toEqual([]);
+    });
+
+    it('in a part of a field whose value is an object: the next draft is a conflict', () => {
+      const saved = { ...SAVED, range: { from: '1', to: '2' } };
+      mount(saved);
+      report('range', 'start');
+      update({ ...saved, range: { from: '1', to: '' } });
+      report('range', 'cancel');
+      report('range', 'start');
+      act(() => {
+        rebase.reportDraft('range', 'commit');
+        form.setValue('range', { from: '1', to: '9' });
+      });
+      expect(conflicts()).toEqual(['range']);
+    });
+  });
+
+  // Two drafts at once: a draft kept by `<Activity>` stays open with no focus, while the user types in another row.
+  describe('rows with more than one draft', () => {
+    const C: Line = { id: 'c', name: 'Lamp', qty: 3 };
+    const [A, B] = LINES as [Line, Line];
+    const ROWS: Order = { ...SAVED, lines: [A, B, C] };
+    const rows = (...lines: Line[]): Order => ({ ...SAVED, lines });
+    /** The control at `path` commits `qty`, and the parent sets it there. */
+    const commitRow = (index: number, qty: number) =>
+      act(() => {
+        rebase.reportDraft(`lines.${index}.qty`, 'commit');
+        form.setValue('lines', withLine(index, { qty }));
+      });
+
+    describe('controls keyed by id', () => {
+      it.each<[string, () => void]>([
+        ['an update', () => update(rows(A, { ...C, qty: 7 }))],
+        [
+          'the user',
+          () => {
+            update(rows(A, B, { ...C, qty: 7 }));
+            act(() => form.setValue('lines', [form.values.lines[0]!, form.values.lines[2]!]));
+          },
+        ],
+      ])('a row with a draft removed by %s: its unmount does not end the draft of the row that takes its place', (_who, remove) => {
+        mount(ROWS);
+        report('lines.1.qty', 'start');
+        report('lines.2.qty', 'start');
+        remove();
+        // The clean-up of the control of `b`, from the last `name` it had, where `c` is now.
+        report('lines.1.qty', 'cancel');
+        commitRow(1, 9);
+        expect(rebase.conflicts.filter(({ path }) => path === 'lines.1.qty').map(sides)).toEqual([{ path: 'lines.1.qty', base: 3, mine: 9, theirs: 7 }]);
+      });
+
+      it('the same when the row had moved since its draft started', () => {
+        mount(ROWS);
+        report('lines.2.qty', 'start');
+        report('lines.0.qty', 'start');
+        update(rows(C, A, B));
+        update(rows({ ...A, qty: 7 }, B));
+        report('lines.0.qty', 'cancel');
+        commitRow(0, 9);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.0.qty', base: 1, mine: 9, theirs: 7 }]);
+      });
+
+      it('a row removed during its draft and added again: a new draft on it is no conflict', () => {
+        mount(ROWS);
+        report('lines.1.qty', 'start');
+        update(rows(A, C));
+        report('lines.1.qty', 'cancel');
+        update(rows(A, { ...B, qty: 8 }, C));
+        report('lines.1.qty', 'start');
+        commitRow(1, 9);
+        expect(conflicts()).toEqual([]);
+      });
+
+      it('a row removed during its draft and added elsewhere before the draft ends: an edit of the new row is no conflict', () => {
+        mount(ROWS);
+        report('lines.1.qty', 'start');
+        update(rows(A, C));
+        update(rows({ ...B, qty: 8 }, A, C));
+        report('lines.0.qty', 'start');
+        commitRow(0, 9);
+        expect(conflicts()).toEqual([]);
+      });
+
+      it('a row removed while its draft is hidden by Activity and added again: shown, a new draft is no conflict', () => {
+        mount(ROWS);
+        report('lines.1.qty', 'start');
+        report('lines.1.qty', 'cancel');
+        update(rows(A, C));
+        update(rows(A, { ...B, qty: 8 }, C));
+        report('lines.1.qty', 'resume');
+        commitRow(1, 9);
+        expect(conflicts()).toEqual([]);
+      });
+
+      it('a row that moves while its draft is hidden by Activity: shown at its new place, still watched', () => {
+        mount(ROWS);
+        report('lines.1.qty', 'start');
+        report('lines.1.qty', 'cancel');
+        update(rows({ ...B, qty: 8 }, A, C));
+        report('lines.0.qty', 'resume');
+        commitRow(0, 9);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.0.qty', base: 2, mine: 9, theirs: 8 }]);
+      });
+
+      it('an update that also gives a conflict on the order of the rows: the draft is still watched', () => {
+        mount(ROWS);
+        // The user's own order, then a server order that differs from both.
+        act(() => form.setValue('lines', [B, A, C]));
+        report('lines.0.qty', 'start');
+        update(rows(A, C, { ...B, qty: 8 }));
+        expect(conflicts()).toEqual(['lines']);
+        const index = form.values.lines.findIndex(({ id }) => id === 'b');
+        commitRow(index, 9);
+        expect(rebase.conflicts.map(sides)[1]).toEqual({ path: `lines.${index}.qty`, base: 2, mine: 9, theirs: 8 });
+      });
+    });
+
+    describe('controls keyed by index', () => {
+      it('a draft committed to an item whose own draft had ended: it is over, and a new draft on its first item is no conflict', () => {
+        mount();
+        // Row 0: the same value typed, so nothing to commit. Row 1: a draft, during which the rows change places.
+        report('lines.0.qty', 'start');
+        report('lines.0.qty', 'cancel');
+        report('lines.1.qty', 'start');
+        update({ ...SAVED, lines: [{ ...B, qty: 5 }, A] });
+        commitRow(1, 7);
+        // Row 0 shows `b` with 5.
+        report('lines.0.qty', 'start');
+        commitRow(0, 9);
+        expect(conflicts()).toEqual([]);
+        expect(form.values.lines.map(({ qty }) => qty)).toEqual([9, 7]);
+      });
+
+      it('a new draft is known by the path it started from, not by that of an earlier one', () => {
+        mount();
+        report('lines.1.qty', 'start');
+        report('lines.1.qty', 'cancel');
+        update({ ...SAVED, lines: [B, A] });
+        report('lines.0.qty', 'start');
+        update({ ...SAVED, lines: [A, { ...B, qty: 5 }] });
+        // The draft of `b` ends here, on `a`.
+        commitRow(0, 7);
+        report('lines.1.qty', 'start');
+        commitRow(1, 9);
+        expect(conflicts()).toEqual([]);
+      });
+
+      it('a draft hidden by Activity while on another item, shown by the control of its first item: the old watch does not come back', () => {
+        mount();
+        report('lines.1.qty', 'start');
+        update({ ...SAVED, lines: [{ ...B, qty: 5 }, A] });
+        report('lines.1.qty', 'cancel');
+        // Row 0 shows `b` and was given no draft of `b`.
+        report('lines.0.qty', 'resume');
+        commitRow(0, 9);
+        expect(conflicts()).toEqual([]);
+      });
+
+      it('a draft hidden by Activity while on another item, shown when the rows are back: the same draft, a conflict', () => {
+        mount();
+        report('lines.1.qty', 'start');
+        update({ ...SAVED, lines: [{ ...B, qty: 5 }, A] });
+        report('lines.1.qty', 'cancel');
+        update({ ...SAVED, lines: [A, { ...B, qty: 5 }] });
+        report('lines.1.qty', 'resume');
+        commitRow(1, 9);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.1.qty', base: 2, mine: 9, theirs: 5 }]);
+      });
+
+      it.each<[string, () => void]>([
+        ['hidden and shown on another item', () => update({ ...SAVED, lines: [{ ...B, qty: 5 }, A] })],
+        ['hidden, then moved to another item', () => undefined],
+      ])('a draft %s, then the rows are back before the commit: a conflict', (_case, before) => {
+        mount();
+        report('lines.1.qty', 'start');
+        before();
+        report('lines.1.qty', 'cancel');
+        if (form.values.lines[0] === A) update({ ...SAVED, lines: [{ ...B, qty: 5 }, A] });
+        report('lines.1.qty', 'resume');
+        update({ ...SAVED, lines: [A, { ...B, qty: 5 }] });
+        commitRow(1, 9);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.1.qty', base: 2, mine: 9, theirs: 5 }]);
+      });
+
+      it('two controls with a draft on the same item: the end of one does not end the other', () => {
+        mount();
+        report('lines.1.qty', 'start');
+        update({ ...SAVED, lines: [B, A] });
+        // Row 0 shows `b` now: its own draft, ended with the same value.
+        report('lines.0.qty', 'start');
+        report('lines.0.qty', 'cancel');
+        update({ ...SAVED, lines: [A, { ...B, qty: 5 }] });
+        commitRow(1, 9);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.1.qty', base: 2, mine: 9, theirs: 5 }]);
+      });
+
+      it('two controls with a draft on the same item, one hidden and shown: each still has its own', () => {
+        mount();
+        report('lines.1.qty', 'start');
+        update({ ...SAVED, lines: [B, A] });
+        report('lines.0.qty', 'start');
+        report('lines.0.qty', 'cancel');
+        report('lines.0.qty', 'resume');
+        // The draft of row 0 ends with the same value; the one of row 1 goes on.
+        report('lines.0.qty', 'cancel');
+        update({ ...SAVED, lines: [A, { ...B, qty: 5 }] });
+        commitRow(1, 9);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.1.qty', base: 2, mine: 9, theirs: 5 }]);
+      });
+    });
   });
 
   it('a successful save after an update that changed nothing still ends the watch', async () => {
