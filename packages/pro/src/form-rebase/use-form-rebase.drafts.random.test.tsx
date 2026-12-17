@@ -26,8 +26,9 @@
 //   open draft typed on this item, with its watch; or that draft ended while a third one was open on the item under it.
 //   The reports do not say which control they come from.
 // In all of them the hook cannot know what is on screen: a conflict too many costs a click, a missing one loses the update.
-import { act, render } from '@testing-library/react';
-import { useObjectPageForm, type UseObjectPageFormReturn } from '@formrail/core';
+import { Activity } from 'react';
+import { act, fireEvent, render } from '@testing-library/react';
+import { DatePicker, Field, NumberInput, ValidationProvider, useObjectPageForm, type IsoDate, type UseObjectPageFormReturn } from '@formrail/core';
 import { useFormRebase } from './use-form-rebase';
 import type { UseFormRebaseReturn } from './types';
 
@@ -38,21 +39,25 @@ interface Line {
 }
 interface Order {
   qty: Qty;
+  size: { qty: Qty };
   lines: Line[];
 }
-type RowKey = 'id' | 'index';
-/** A field: `'qty'`, or the quantity of the row with this id. */
+/** The row controls follow the id of their row or keep their place; `'none'`: their place, and no `arrayIdKeys`, so the merge takes the array as one value. */
+type RowKey = 'id' | 'index' | 'none';
+/** A field: `'qty'`, `'size'` (a field whose value is an object), or the quantity of the row with this id. */
 type FieldId = string;
 
 const SAVED: Order = {
   qty: 10,
+  size: { qty: 20 },
   lines: [
     { id: 'a', qty: 1 },
     { id: 'b', qty: 2 },
     { id: 'c', qty: 3 },
   ],
 };
-const OPTIONS = { arrayIdKeys: { lines: 'id' } };
+const BY_ID = { arrayIdKeys: { lines: 'id' } };
+const NO_IDS = {};
 
 // --- the steps ---------------------------------------------------------------------------------------------------------
 
@@ -62,13 +67,17 @@ type Typed = 'new' | 'same' | 'server' | 'nothing' | 'refused';
 type Parent = 'applies' | 'applies later' | 'refuses' | 'ignores the empty value';
 /** `field` takes a new value, none or the one it was loaded with; its row changes place, or goes (and comes back). */
 type Change = 'value' | 'empty' | 'saved value' | 'move row' | 'move and change row' | 'remove or add row';
-/** `pick`: a step button or a calendar: a value with no text typed, so with no draft reported. */
+/**
+ * `pick`: a step button or a calendar: a value with no text typed, so with no draft reported. `hide`: an `<Activity>` hides
+ * the panel with the focus elsewhere; `hide the focused field`: with the focus in the field, whose `blur` the browsers
+ * fire AFTER the hiding (jsdom fires none), so the control reports `'cancel'` and then commits.
+ */
 type Step =
   | { do: 'type'; field: FieldId; typed: Typed }
-  | { do: 'leave'; parent: Parent }
+  | { do: 'leave' | 'hide the focused field'; parent: Parent }
   | { do: 'pick'; field: FieldId; parent: Parent }
   | { do: 'server'; change: Change; field: FieldId }
-  | { do: 'parent applies a late commit' | 'hide' | 'show' | 'save' | 'save succeeds' | 'save fails' | 'reset' | 'rehydrate' }
+  | { do: 'parent applies a late commit' | 'app writes a copy' | 'hide' | 'show' | 'save' | 'save succeeds' | 'save fails' | 'reset' | 'rehydrate' }
   | { do: 'keep mine' | 'accept theirs' };
 
 /** Mulberry32: the same seed gives the same sequence everywhere. */
@@ -100,13 +109,13 @@ function sequenceOf(seed: number): Step[] {
   };
   // Each sequence draws from a few kinds of step only, chosen for it, on two fields: steps that meet on the same field
   // are found far more often than with every kind on every field.
-  const fields = oneOf<FieldId[]>([['qty', 'qty'], ['a', 'b'], ['b', 'a'], ['b', 'c'], ['c', 'b'], ['a', 'qty']]);
+  const fields = oneOf<FieldId[]>([['qty', 'qty'], ['size', 'size'], ['size', 'a'], ['a', 'b'], ['b', 'a'], ['b', 'c'], ['c', 'b'], ['a', 'qty']]);
   const field = () => fields[random() < 0.65 ? 0 : 1]!;
   const typings = few<Typed>(['same', 'server', 'nothing', 'refused', 'refused'], 2);
   const parents = few<Parent>(['applies later', 'refuses', 'ignores the empty value', 'ignores the empty value'], 2);
   const changes = few<Change>(['value', 'empty', 'empty', 'saved value', 'move row', 'move and change row', 'move and change row', 'remove or add row'], 2);
   const extra = () => (random() < 0.3 ? 2 : 0);
-  const weights = { panel: extra(), save: extra() / 2, reset: extra() / 2, conflict: extra(), pick: extra() };
+  const weights = { panel: extra(), save: extra() / 2, reset: extra() / 2, conflict: extra(), pick: extra(), copy: extra() };
 
   // A step that would do nothing at its turn is not drawn (as far as this can tell without running the sequence).
   let typing = false;
@@ -126,6 +135,11 @@ function sequenceOf(seed: number): Step[] {
     typing = false;
     return { do: 'leave', parent: parent() };
   };
+  const hideFocused = (): Step => {
+    typing = false;
+    hidden = true;
+    return { do: 'hide the focused field', parent: parent() };
+  };
   const update = (): Step => ({ do: 'server', change: oneOf(changes), field: field() });
   const steps: Step[] = [type()];
   const length = 8 + below(8);
@@ -138,7 +152,11 @@ function sequenceOf(seed: number): Step[] {
       [4, () => [update()]],
       [hidden ? 0 : weights.pick, () => [{ do: 'pick', field: field(), parent: parent() }]],
       [late > 0 ? 2 : 0, () => ((late -= 1), [{ do: 'parent applies a late commit' }])],
+      [weights.copy, () => [{ do: 'app writes a copy' }]],
+      [hidden ? 0 : weights.copy, () => [type(), update(), { do: 'app writes a copy' }, leave()]],
       [hidden ? 6 : weights.panel, () => ((hidden = !hidden), (typing = false), [{ do: hidden ? 'hide' : 'show' }])],
+      [hidden ? 0 : weights.panel, () => [type(), update(), hideFocused()]],
+      [hidden || !typing ? 0 : weights.panel, () => [hideFocused()]],
       [saving ? 3 : weights.save, () => ((saving = !saving), [{ do: saving ? 'save' : random() < 0.6 ? 'save succeeds' : 'save fails' }])],
       [weights.reset, () => [{ do: random() < 0.5 ? 'reset' : 'rehydrate' }]],
       [weights.conflict, () => [{ do: random() < 0.5 ? 'keep mine' : 'accept theirs' }]],
@@ -150,11 +168,13 @@ function sequenceOf(seed: number): Step[] {
 
 // --- the screen --------------------------------------------------------------------------------------------------------
 
-const FIELDS = ['qty', 'a', 'b', 'c'];
+const FIELDS = ['qty', 'size', 'a', 'b', 'c'];
+const ROWS = ['a', 'b', 'c'];
 /** No such row. */
 const ABSENT = Symbol('absent');
 const valueOf = (record: Order, field: FieldId): Qty | typeof ABSENT => {
   if (field === 'qty') return record.qty;
+  if (field === 'size') return record.size.qty;
   const line = record.lines.find(({ id }) => id === field);
   return line ? line.qty : ABSENT;
 };
@@ -177,11 +197,69 @@ interface Draft {
 
 let form!: UseObjectPageFormReturn<Order>;
 let rebase!: UseFormRebaseReturn<Order>;
-function Host() {
+function useOrder(rowKey: RowKey) {
   form = useObjectPageForm<Order>({ baseline: SAVED });
-  rebase = useFormRebase(form, OPTIONS);
+  rebase = useFormRebase(form, rowKey === 'none' ? NO_IDS : BY_ID);
+}
+function Host({ rowKey }: { rowKey: RowKey }) {
+  useOrder(rowKey);
   return null;
 }
+
+// --- the page with real controls ---------------------------------------------------------------------------------------
+
+/** The page of the second run: real controls in Fields, in a panel that `<Activity>` hides. `simulated`: `Control` alone. */
+type Page = 'simulated' | 'NumberInput' | 'DatePicker';
+/** What the real controls did in this step, to be what `Control` says: the reports (`path event`) and the values emitted. */
+const did = { reports: [] as string[], values: [] as Qty[] };
+/** What the parent does with a value emitted in this step. */
+let answer: ((value: Qty) => void) | null = null;
+
+const NO_ERRORS = {};
+const DAY = 86_400_000;
+const FIRST_DAY = Date.UTC(2026, 0, 1);
+/** The numbers of the model as days, so that the same sequences drive a `DatePicker`. */
+const isoOf = (value: number) => new Date(FIRST_DAY + value * DAY).toISOString().slice(0, 10) as IsoDate;
+const numberOf = (date: IsoDate) => (Date.parse(date) - FIRST_DAY) / DAY;
+
+function RealControl({ page, name, value }: { page: Page; name: string; value: Qty }) {
+  const emit = (next: Qty) => {
+    did.values.push(next);
+    answer?.(next);
+  };
+  return (
+    <Field label={name} name={name}>
+      {page === 'DatePicker' ? (
+        <DatePicker locale="en-US" data-at={name} value={value === undefined ? null : isoOf(value)} onValueChange={(next) => emit(next === null ? undefined : numberOf(next))} />
+      ) : (
+        <NumberInput locale="en-US" data-at={name} value={value} onValueChange={emit} />
+      )}
+    </Field>
+  );
+}
+
+function RealHost({ rowKey, page, hidden }: { rowKey: RowKey; page: Page; hidden: boolean }) {
+  useOrder(rowKey);
+  const { qty, size, lines } = form.values;
+  return (
+    <ValidationProvider
+      fieldErrors={NO_ERRORS}
+      onDraft={(path, event) => {
+        did.reports.push(`${path} ${event}`);
+        rebase.reportDraft(path, event);
+      }}
+    >
+      <Activity mode={hidden ? 'hidden' : 'visible'}>
+        <RealControl page={page} name="qty" value={qty} />
+        <RealControl page={page} name="size" value={size.qty} />
+        {lines.map((line, index) => (
+          <RealControl key={rowKey === 'id' ? line.id : index} page={page} name={`lines.${index}.qty`} value={line.qty} />
+        ))}
+      </Activity>
+    </ValidationProvider>
+  );
+}
+const inputAt = (path: string) => document.querySelector<HTMLInputElement>(`input[data-at="${path}"]`)!;
 
 /**
  * A control that commits on blur, as `NumberInput` documents itself: what is typed is a draft; a refused text stays
@@ -199,14 +277,17 @@ class Control {
   field: FieldId | null = null;
   value: Qty;
 
-  constructor(private readonly at: (values: Order) => { field: FieldId; path: string } | null) {}
+  constructor(
+    private readonly at: (values: Order) => { field: FieldId; path: string } | null,
+    readonly report: UseFormRebaseReturn<Order>['reportDraft'],
+  ) {}
 
   /** The render after a change of the form. `hidden`: inside a hidden `<Activity>`, where the effects are off. */
   render(hidden: boolean) {
     const place = this.at(form.values);
     if (!place) {
       // Unmounted: the clean-up ends an open draft, from the last `name` it had.
-      if (this.draft && !hidden) rebase.reportDraft(this.path, 'cancel');
+      if (this.draft && !hidden) this.report(this.path, 'cancel');
       this.draft = this.kept = this.sent = this.field = null;
       return;
     }
@@ -226,48 +307,71 @@ class Control {
     return this.draft === null && this.kept === null;
   }
 
+  /** The text on screen. */
+  get text(): string {
+    return (this.draft ?? this.kept)?.text ?? String(this.value ?? '');
+  }
+
+  /** Ends the draft: `true` when the change callback is called with `value`. */
+  private emit(value: Qty): boolean {
+    const called = !Object.is(value, this.value) || (this.sent !== null && !Object.is(this.sent.value, value));
+    if (this.draft) this.report(this.path, called ? 'commit' : 'cancel');
+    this.draft = null;
+    if (called) this.sent = { value };
+    return called;
+  }
+
   /** Enter or a focus loss: the value to give to the parent, or `null` when the change callback is not called. */
   leave(): { value: Qty; draft: Draft } | null {
     const { draft } = this;
     if (!draft) return null;
-    this.draft = null;
     const refused = draft.text === REFUSED;
     this.kept = refused ? draft : null;
     const value = refused || draft.text === '' ? undefined : Number(draft.text);
-    if (Object.is(value, this.value) && (this.sent === null || Object.is(this.sent.value, value))) {
-      rebase.reportDraft(this.path, 'cancel');
-      return null;
-    }
-    this.sent = { value };
-    rebase.reportDraft(this.path, 'commit');
-    return { value, draft };
+    return this.emit(value) ? { value, draft } : null;
   }
 
-  /** A step or a calendar pick: any text goes, and a draft ends with it. */
-  pick(value: Qty) {
-    if (this.draft) rebase.reportDraft(this.path, 'commit');
-    this.draft = this.kept = null;
-    this.sent = { value };
+  /** The value one step up (`NumberInput`): from the number on screen, or from the value under a text that is none. */
+  get next(): number {
+    const { text } = this;
+    const from = text === REFUSED ? this.value : text === '' ? undefined : Number(text);
+    return from === undefined ? 0 : from + 1;
+  }
+
+  /** A step or a calendar pick: any text goes, and a draft ends with it. Returns as `emit`. */
+  pick(value: Qty): boolean {
+    const called = this.emit(value);
+    this.kept = null;
+    return called;
   }
 }
 const REFUSED = 'not a number';
 /** The `field` of a draft typed on a row then removed, or over a text typed on another row. */
 const MOVED = 'another row';
+const toUS = (date: IsoDate) => `${date.slice(5, 7)}/${date.slice(8)}/${date.slice(0, 4)}`;
 
-const simpleControl = () => new Control(() => ({ field: 'qty', path: 'qty' }));
-const rowControl = (rowKey: RowKey, row: number) =>
-  new Control(({ lines }) => {
-    const index = rowKey === 'index' ? row : lines.findIndex(({ id }) => id === FIELDS[row + 1]);
-    const line = lines[index];
-    return line ? { field: line.id, path: `lines.${index}.qty` } : null;
-  });
+const placeOfField = (field: FieldId) => () => ({ field, path: field });
+const placeOfRow = (rowKey: RowKey, row: number) => ({ lines }: Order) => {
+  const index = rowKey === 'id' ? lines.findIndex(({ id }) => id === ROWS[row]) : row;
+  const line = lines[index];
+  return line ? { field: line.id, path: `lines.${index}.qty` } : null;
+};
 
 // --- the run -----------------------------------------------------------------------------------------------------------
 
 /** Runs `steps` and returns the first broken property, or `null`. A step that has no meaning at its turn does nothing. */
-async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | null> {
-  const { unmount } = render(<Host />);
-  const controls = [simpleControl(), rowControl(rowKey, 0), rowControl(rowKey, 1), rowControl(rowKey, 2)];
+async function run(steps: readonly Step[], rowKey: RowKey, page: Page = 'simulated'): Promise<string | null> {
+  const real = page !== 'simulated';
+  const { unmount, rerender } = render(real ? <RealHost rowKey={rowKey} page={page} hidden={false} /> : <Host rowKey={rowKey} />);
+  /** What `Control` says of a step, when the reports are those of real controls. */
+  const said = { reports: [] as string[], values: [] as Qty[] };
+  did.reports = [];
+  did.values = [];
+  const controls = [placeOfField('qty'), placeOfField('size'), placeOfRow(rowKey, 0), placeOfRow(rowKey, 1), placeOfRow(rowKey, 2)].map(
+    (at) => new Control(at, (path, event) => (real ? said.reports.push(`${path} ${event}`) : rebase.reportDraft(path, event))),
+  );
+  /** The text on the page for a text of the model. */
+  const written = (text: string) => (page !== 'DatePicker' || text === REFUSED || text === '' ? text : toUS(isoOf(Number(text))));
   let focused: Control | null = null;
   let hidden = false;
   /** The record on the server. */
@@ -277,8 +381,9 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
   const late: { draft: Draft; apply: () => void }[] = [];
   let save: { sent: Order; queued: boolean; settle: (ok: boolean) => Promise<void> } | null = null;
 
-  // Per field: the server changes so far; the fields whose latest server value has not been on screen; those with a
-  // commit not applied, and among them those the server changed around it ("unapplied commit"); those the server emptied
+  // Per field (the rows as one with no `arrayIdKeys`: the merge takes the array as one value, and so do the watch and its
+  // conflict): the server changes so far; the fields whose latest server value has not been on screen (always one by
+  // one); those with a commit not applied, and among them those the server changed around it ("unapplied commit"); those the server emptied
   // during a draft ("emptied during a draft").
   const version = new Map<FieldId, number>();
   const unseen = new Set<FieldId>();
@@ -286,8 +391,18 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
   const doubtful = new Set<FieldId>();
   const emptied = new Set<FieldId>();
   const crossed = new Set<FieldId>(); // "a draft open elsewhere", ended
-  const versionOf = (field: FieldId) => version.get(field) ?? 0;
+  const unit = (field: FieldId) => (rowKey === 'none' && ROWS.includes(field) ? 'lines' : field);
+  const fieldsOf = (one: string) => (one === 'lines' ? ROWS : [one]);
+  /** The value the merge compares for `one` unit, as text. */
+  const contentOf = (record: Order, one: string) => {
+    const value = one === 'lines' ? record.lines : valueOf(record, one);
+    return value === ABSENT ? 'absent' : JSON.stringify(value);
+  };
+  /** The value is an object: the hook cannot tell whether a control shows it. */
+  const isObject = (one: string) => one === 'lines' || one === 'size';
+  const versionOf = (field: FieldId) => version.get(unit(field)) ?? 0;
 
+  const tell = (control: Control, event: 'start' | 'resume' | 'cancel') => control.report(control.path, event);
   const renderControls = () => {
     for (const control of controls) control.render(hidden);
   };
@@ -301,14 +416,14 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
     // Over a refused text: if the rows moved under that one, they moved under this one too.
     field: kept && kept.field !== field ? MOVED : field,
     version: versionOf(field),
-    informed: !unseen.has(field),
+    informed: !fieldsOf(unit(field)).some((one) => unseen.has(one)),
   });
-  const openOn = (field: FieldId) => controls.some(({ draft }) => draft && (draft.field === field || draft.shownOn === field));
+  const openOn = (field: FieldId) => controls.some(({ draft }) => draft && [draft.field, draft.shownOn].some((at) => at && unit(at) === unit(field)));
   /** The open conflict on the field, or on its row. */
   const conflictOn = (field: FieldId) => {
-    const path = field === 'qty' ? 'qty' : `lines.${form.values.lines.findIndex(({ id }) => id === field)}`;
+    const path = !ROWS.includes(field) || unit(field) === 'lines' ? unit(field) : `lines.${form.values.lines.findIndex(({ id }) => id === field)}`;
     // (Not the conflict of a row that is only on the server, whose index is the one it has there.)
-    return rebase.conflicts.find(({ currentPath, mineMissing }) => (currentPath === path && !mineMissing) || (field !== 'qty' && currentPath === `${path}.qty`));
+    return rebase.conflicts.find(({ currentPath, mineMissing }) => (currentPath === path && !mineMissing) || currentPath === `${path}.qty`);
   };
   renderControls();
 
@@ -328,56 +443,68 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
         (field !== draft.field ||
           !draft.informed ||
           versionOf(field) !== draft.version ||
-          doubts.has(field) ||
+          doubts.has(unit(field)) ||
           openOn(field)); // "a draft open elsewhere"
       for (const field of FIELDS.filter(changed)) {
         if (draft.overtaken && !openOn(field)) unseen.delete(field);
         for (const { draft: older } of late) if (older.field === field) older.overtaken = true;
-        waiting.delete(field);
-        doubtful.delete(field);
-        emptied.delete(field);
-        crossed.delete(field);
+        for (const set of [waiting, doubtful, emptied, crossed]) set.delete(unit(field));
         if (field !== draft.field) unseen.delete(field); // "the rows moved under the draft"
       }
     };
     const leave = (control: Control, parent: Parent) => {
-      const { field } = control;
+      const { field, path } = control;
       const typedOn = control.draft?.field;
       const commit = control.leave();
-      if (typedOn !== undefined && field !== null && typedOn !== field && openOn(field)) crossed.add(typedOn);
-      if (commit) give(control, commit.value, commit.draft, parent);
+      if (typedOn !== undefined && field !== null && typedOn !== field && openOn(field)) crossed.add(unit(typedOn));
+      const blur = () => fireEvent.blur(inputAt(path));
+      if (commit) give(control, commit.value, commit.draft, parent, blur);
+      else if (real && field !== null) act(blur);
     };
-    /** The change callback of `control`. */
-    const give = ({ field, path }: Control, value: Qty, draft: Draft, parent: Parent) => {
+    /** The change callback of `control`, called by `gesture` on a real one. */
+    const give = ({ field, path }: Control, value: Qty, draft: Draft, parent: Parent, gesture: () => void) => {
       if (field === null) return;
       if (draft.field !== field) draft.field = MOVED; // Reported on another item, wherever the parent applies it.
-      const apply = () => {
+      const apply = (next: Qty = value) => {
         const { lines } = form.getLatest().values;
-        if (field === 'qty') form.setValue('qty', value);
-        else form.setValue('lines', withQty(lines, (line, index) => (rowKey === 'id' ? line.id === field : path === `lines.${index}.qty`), value));
+        if (field === 'qty') form.setValue('qty', next);
+        else if (field === 'size') form.setValue('size', { qty: next });
+        else form.setValue('lines', withQty(lines, (line, index) => (rowKey === 'id' ? line.id === field : path === `lines.${index}.qty`), next));
       };
-      if (parent === 'applies' || (parent === 'ignores the empty value' && value !== undefined)) {
-        act(apply);
+      const applied = parent === 'applies' || (parent === 'ignores the empty value' && value !== undefined);
+      if (real) {
+        said.values.push(value);
+        answer = applied ? apply : null;
+        act(gesture);
+        answer = null;
+      } else if (applied) act(() => apply());
+      if (applied) {
         landed(draft);
         return;
       }
-      if (parent === 'applies later') late.push({ draft, apply });
-      waiting.add(field);
-      if (versionOf(field) !== draft.version || emptied.has(field) || openOn(field)) doubtful.add(field);
+      if (parent === 'applies later') late.push({ draft, apply: () => apply() });
+      waiting.add(unit(field));
+      if (versionOf(field) !== draft.version || emptied.has(unit(field)) || openOn(field)) doubtful.add(unit(field));
     };
     /** The server's changes have reached the form, whose values were `values` over the record `baseline`. */
     const updated = (baseline: Order, values: Order) => {
-      const edited = new Set(FIELDS.filter((field) => !Object.is(valueOf(values, field), valueOf(baseline, field))));
-      mayOpen = (field) => edited.has(field) && !Object.is(valueOf(baseline, field), valueOf(form.baseline, field));
-      for (const field of FIELDS) {
-        const now = valueOf(form.baseline, field);
-        if (Object.is(valueOf(baseline, field), now)) continue;
-        version.set(field, versionOf(field) + 1);
-        if (waiting.has(field)) doubtful.add(field);
-        emptied.delete(field);
-        if (edited.has(field) && Object.is(valueOf(values, field), now)) unseen.delete(field); // "the server agrees"
-        else unseen.add(field);
-        if (now === undefined && (openOn(field) || controls.some((control) => control.draft && control.field === field))) emptied.add(field);
+      const differ = (one: string, left: Order, right: Order) => contentOf(left, one) !== contentOf(right, one);
+      const units = new Set(FIELDS.map(unit));
+      const edited = new Set([...units].filter((one) => differ(one, values, baseline)));
+      mayOpen = (field) => edited.has(unit(field)) && differ(unit(field), baseline, form.baseline);
+      for (const one of units) {
+        if (!differ(one, baseline, form.baseline)) continue;
+        version.set(one, (version.get(one) ?? 0) + 1);
+        if (waiting.has(one)) doubtful.add(one);
+        if (!isObject(one)) emptied.delete(one);
+        const typedOn = fieldsOf(one).some((field) => openOn(field) || controls.some((control) => control.draft && control.field === field));
+        if (typedOn && (isObject(one) || valueOf(form.baseline, one) === undefined)) emptied.add(one);
+        for (const field of fieldsOf(one)) {
+          const now = valueOf(form.baseline, field);
+          if (Object.is(valueOf(baseline, field), now)) continue;
+          if (edited.has(one) && Object.is(valueOf(values, field), now)) unseen.delete(field); // "the server agrees"
+          else unseen.add(field);
+        }
       }
     };
     const settled = () => {
@@ -394,23 +521,30 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
         const { field } = control;
         if (field === null) break;
         focused = control;
-        const shown = { same: control.value, server: valueOf(form.baseline, field) as Qty, nothing: undefined, new: (number += 1), refused: REFUSED };
+        const shown = { same: control.value, server: valueOf(form.baseline, field) as Qty, nothing: undefined, new: (number += 10), refused: REFUSED };
         const text = String(shown[step.typed] ?? '');
+        if (real) {
+          // Another text first: a change to the text already there fires nothing.
+          act(() => fireEvent.change(inputAt(control.path), { target: { value: `${written(text)}0` } }));
+          act(() => fireEvent.change(inputAt(control.path), { target: { value: written(text) } }));
+        }
         if (control.draft) control.draft.text = text;
         else {
           control.draft = newDraft(control, field, text);
-          rebase.reportDraft(control.path, 'start');
+          tell(control, 'start');
         }
         break;
       }
       case 'pick': {
         const control = controls.find((one) => one.field === step.field);
-        if (hidden || !control) break;
+        if (hidden || !control || page === 'DatePicker') break; // (A calendar to open: not worth it here.)
         if (focused && focused !== control) break;
         focused = null;
         const draft = control.draft ?? newDraft(control, step.field, '');
-        control.pick((number += 1));
-        give(control, number, draft, step.parent);
+        const value = real ? control.next : (number += 10);
+        const stepUp = () => fireEvent.keyDown(inputAt(control.path), { key: 'ArrowUp' });
+        if (control.pick(value)) give(control, value, draft, step.parent, stepUp);
+        else if (real) act(stepUp);
         break;
       }
       case 'leave':
@@ -424,23 +558,36 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
         landed(commit.draft);
         break;
       }
+      case 'app writes a copy':
+        // An effect of the app that computes the same content again.
+        act(() => {
+          const { size, lines } = form.getLatest().values;
+          form.setValues({ size: { ...size }, lines: lines.map((line) => ({ ...line })) });
+        });
+        break;
       case 'hide':
+      case 'hide the focused field': {
         if (hidden) break;
         hidden = true;
+        if (real) rerender(<RealHost rowKey={rowKey} page={page} hidden />);
+        for (const control of controls) if (control.draft) tell(control, 'cancel');
+        // The controls have reported before the browser moves the focus out of what it does not show any more.
+        if (step.do === 'hide the focused field' && focused) leave(focused, step.parent);
         focused = null;
-        for (const { draft, path } of controls) if (draft) rebase.reportDraft(path, 'cancel');
         break;
+      }
       case 'show':
         if (!hidden) break;
         hidden = false;
-        for (const { draft, path, field } of controls) {
-          if (!draft) continue;
-          draft.shownOn = field;
-          rebase.reportDraft(path, 'resume');
+        if (real) rerender(<RealHost rowKey={rowKey} page={page} hidden={false} />);
+        for (const control of controls) {
+          if (!control.draft) continue;
+          control.draft.shownOn = control.field;
+          tell(control, 'resume');
         }
         break;
       case 'server': {
-        server = serverChange(server, step.change, step.field, (number += 1));
+        server = serverChange(server, step.change, step.field, (number += 10));
         act(() => rebase.rebase(server));
         if (save) save.queued = true;
         else updated(before.baseline, before.values);
@@ -476,7 +623,7 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
       case 'reset':
       case 'rehydrate':
         if (save) break;
-        if (step.do === 'rehydrate') server = serverChange(server, 'value', 'qty', (number += 1));
+        if (step.do === 'rehydrate') server = serverChange(server, 'value', 'qty', (number += 10));
         else if (form.values === form.baseline) break; // Nothing to discard: nothing ends.
         act(() => (step.do === 'reset' ? form.reset() : form.reset(server)));
         settled();
@@ -485,9 +632,9 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
       case 'accept theirs': {
         const conflict = rebase.conflicts[0];
         if (!conflict) break;
-        const field = FIELDS.find((id) => conflictOn(id) === conflict);
+        const shown = FIELDS.filter((id) => conflictOn(id) === conflict);
         act(() => (step.do === 'keep mine' ? rebase.keepMine(conflict.path) : rebase.acceptTheirs(conflict.path)));
-        if (field) unseen.delete(field); // The notice showed it.
+        for (const field of shown) unseen.delete(field); // The notice showed it.
         break;
       }
     }
@@ -504,12 +651,22 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
         continue;
       }
       if (!conflict && !Object.is(mine, theirs) && unseen.has(field)) broken = `A: ${field} is ${String(mine)} over ${String(theirs)}, never on screen, with no conflict ${when}`;
-      if (conflict && !conflictsBefore.has(field) && !mayOpen(field)) broken = `B: a conflict on ${field} (${String(mine)} over ${String(theirs)}) that nothing explains ${when}`;
-      if (conflict?.currentPath.endsWith('qty') && !Object.is(conflict.theirs, theirs === ABSENT ? undefined : theirs)) {
-        broken = `A: the conflict on ${field} shows ${String(conflict.theirs)}, the server has ${String(theirs)} ${when}`;
+      if (conflict && !conflictsBefore.has(field) && !fieldsOf(unit(field)).some(mayOpen)) broken = `B: a conflict on ${field} (${String(mine)} over ${String(theirs)}) that nothing explains ${when}`;
+      // (The conflict of a removed row has no value to compare.)
+      const latest = conflict?.currentPath.endsWith('qty') ? (theirs === ABSENT ? undefined : theirs) : conflict?.currentPath === 'size' ? form.baseline.size : form.baseline.lines;
+      if (conflict && (conflict.currentPath.endsWith('qty') || isObject(conflict.currentPath)) && JSON.stringify(conflict.theirs) !== JSON.stringify(latest)) {
+        broken = `A: the conflict on ${field} shows ${JSON.stringify(conflict.theirs)}, the server has ${JSON.stringify(latest)} ${when}`;
       }
       // Both sides agree again, by the user's hand, after a conflict that showed the server value.
       if (conflictsBefore.has(field) && Object.is(mine, theirs)) unseen.delete(field);
+    }
+    if (real) {
+      // `Control` is what the real ones do: the same reports and values, and the same text on screen.
+      if (JSON.stringify(did) !== JSON.stringify(said)) broken = `C: the controls did ${JSON.stringify(did)}, the model ${JSON.stringify(said)} ${when}`;
+      for (const { path, field, text } of controls) {
+        if (field !== null && inputAt(path).value !== written(text)) broken = `C: ${path} shows "${inputAt(path).value}", the model "${written(text)}" ${when}`;
+      }
+      for (const list of [did.reports, did.values, said.reports, said.values]) list.length = 0;
     }
     if (broken) break;
   }
@@ -518,9 +675,12 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
 }
 
 /** The record after a change on the server: a new value is never one the form has seen. */
-function serverChange(record: Order, change: Change, field: FieldId, fresh: number): Order {
+function serverChange(latest: Order, change: Change, field: FieldId, fresh: number): Order {
+  // Every record comes with objects of its own, as from a response.
+  const record: Order = { ...latest, size: { ...latest.size }, lines: latest.lines.map((line) => ({ ...line })) };
   const { lines } = record;
-  const set = (qty: Qty): Order => (field === 'qty' ? { ...record, qty } : { ...record, lines: withQty(lines, ({ id }) => id === field, qty) });
+  const set = (qty: Qty): Order =>
+    field === 'qty' ? { ...record, qty } : field === 'size' ? { ...record, size: { qty } } : ({ ...record, lines: withQty(lines, ({ id }) => id === field, qty) });
   const at = lines.findIndex(({ id }) => id === field);
   const moved = (): Line[] => {
     // With the row before it (the first one, or the simple field: the first two rows).
@@ -539,17 +699,17 @@ function serverChange(record: Order, change: Change, field: FieldId, fresh: numb
     case 'move and change row':
       return { ...set(fresh), lines: withQty(moved(), ({ id }) => id === field, fresh) };
     case 'remove or add row':
-      if (field === 'qty') return record;
+      if (!ROWS.includes(field)) return record;
       return { ...record, lines: at >= 0 ? lines.filter(({ id }) => id !== field) : [{ id: field, qty: fresh }, ...lines] };
   }
 }
 
 /** `steps` without every step the failure does not need, taken away one at a time. */
-async function shortest(steps: readonly Step[], rowKey: RowKey): Promise<Step[]> {
+async function shortest(steps: readonly Step[], rowKey: RowKey, page: Page): Promise<Step[]> {
   let best = [...steps];
   for (let at = 0; at < best.length; ) {
     const shorter = best.filter((_, index) => index !== at);
-    if (await run(shorter, rowKey)) {
+    if (await run(shorter, rowKey, page)) {
       best = shorter;
       at = 0;
     } else at += 1;
@@ -557,18 +717,27 @@ async function shortest(steps: readonly Step[], rowKey: RowKey): Promise<Step[]>
   return best;
 }
 
+/** Runs the sequences of these seeds, and fails on the first that breaks a property, at its shortest. */
+async function check(from: number, to: number, rowKey: RowKey, page: Page) {
+  for (let seed = from; seed <= to; seed += 1) {
+    const steps = sequenceOf(seed);
+    if (!(await run(steps, rowKey, page))) continue;
+    const least = await shortest(steps, rowKey, page);
+    const lines = least.map((step, index) => `  ${index + 1}. ${JSON.stringify(step)}`);
+    expect.fail(`seed ${seed}, row controls: ${rowKey}, ${page}\n${await run(least, rowKey, page)}\n${lines.join('\n')}`);
+  }
+}
+
 // In parts, so that each stays far from the time limit of a test on a busy machine.
 const PART = 250;
 const PARTS = [0, 1, 2, 3, 4, 5].map((part) => ({ from: part * PART + 1, to: (part + 1) * PART }));
+const ROW_KEYS = [{ rowKey: 'id' }, { rowKey: 'index' }, { rowKey: 'none' }] as const;
 
-describe.each<{ rowKey: RowKey }>([{ rowKey: 'id' }, { rowKey: 'index' }])('random drafts and updates, row controls keyed by $rowKey', ({ rowKey }) => {
-  it.each(PARTS)('seeds $from to $to: no silent overwrite, no false conflict', async ({ from, to }) => {
-    for (let seed = from; seed <= to; seed += 1) {
-      const steps = sequenceOf(seed);
-      if (!(await run(steps, rowKey))) continue;
-      const least = await shortest(steps, rowKey);
-      const lines = least.map((step, index) => `  ${index + 1}. ${JSON.stringify(step)}`);
-      expect.fail(`seed ${seed}, rows keyed by ${rowKey}\n${await run(least, rowKey)}\n${lines.join('\n')}`);
-    }
-  });
+describe.each<{ rowKey: RowKey }>(ROW_KEYS)('random drafts and updates, row controls keyed by $rowKey', ({ rowKey }) => {
+  it.each(PARTS)('seeds $from to $to: no silent overwrite, no false conflict', ({ from, to }) => check(from, to, rowKey, 'simulated'));
+});
+
+// The same sequences, fewer: `Control` must not drift from the real controls.
+describe.each<{ page: Page }>([{ page: 'NumberInput' }, { page: 'DatePicker' }])('the same with a real $page in Fields under Activity', ({ page }) => {
+  it.each(ROW_KEYS)('row controls keyed by $rowKey: the model is right, no silent overwrite, no false conflict', ({ rowKey }) => check(1, 30, rowKey, page));
 });
