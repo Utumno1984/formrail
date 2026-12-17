@@ -195,7 +195,8 @@ function reorderedAs(current: readonly unknown[], theirs: readonly unknown[], id
  *   draft is a new one). A commit that the parent does not apply leaves the field watched until then: the next change
  *   of the field, by code too, is compared, since a save would overwrite the server value with it. That holds for a new
  *   draft also when the field showed the server value before the user typed it: the reports do not tell whether it did,
- *   and in doubt the hook opens a conflict (one click too many, never an overwrite in silence);
+ *   and in doubt the hook opens a conflict (one click too many, never an overwrite in silence). Of two commits both on
+ *   their way, the first value that reaches the form ends the wait: apply them in order;
  * - the same with no reports (no `onDraft`, or a control that does not report): the text stays, and when the user
  *   leaves the field, the value of that text (empty, when it is not accepted) replaces the server's **with no
  *   conflict**. This holds for `DatePicker` as for `NumberInput`, since both keep a draft until the user leaves the

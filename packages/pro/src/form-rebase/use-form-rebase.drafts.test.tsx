@@ -940,6 +940,7 @@ describe('useFormRebase: reportDraft, edges', () => {
     it.each([
       ['undefined', EMPTIED, undefined],
       ['null', { ...SAVED, qty: null }, null],
+      ['an empty text', { ...SAVED, qty: '' }, ''],
       ['a key the server removed', without(SAVED, 'qty'), undefined],
     ])('during a draft that ends with no callback (a refused text stays on screen): the next draft is a conflict (%s)', (_case, incoming, theirs) => {
       mount();

@@ -14,6 +14,8 @@
 // - "save, reset, rehydration": the user saved over the update, or asked for the new record;
 // - "the rows moved under the draft": with controls keyed by index, the commit goes to another item than the one the
 //   draft was typed on; that item had no draft, so nothing watched it. Also when the server removed the row meanwhile;
+// - "an older commit applied after a newer one": the first value that reaches the form ends the wait for both, as the
+//   reports carry no value (a wait for each would never end after a refused commit, the common case);
 // - "the server agrees": an update that brings the server to the value the user's edit already gave the form.
 // Where B allows a conflict that a better informed hook would not open:
 // - "unapplied commit": the parent did not apply a commit and the server changed the field before the next one. The
@@ -167,6 +169,8 @@ interface Draft {
   version: number;
   /** The field's latest server value had been on screen. */
   informed: boolean;
+  /** Committed, and a later value reached the form first. */
+  overtaken?: boolean;
 }
 
 let form!: UseObjectPageFormReturn<Order>;
@@ -268,7 +272,7 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
   let server = SAVED;
   /** The last new number, typed or from the server: none is ever used twice. */
   let number = 100;
-  const late: (() => Draft)[] = [];
+  const late: { draft: Draft; apply: () => void }[] = [];
   let save: { sent: Order; queued: boolean; settle: (ok: boolean) => Promise<void> } | null = null;
 
   // Per field: the server changes so far; the fields whose latest server value has not been on screen; those with a
@@ -297,6 +301,7 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
     version: versionOf(field),
     informed: !unseen.has(field),
   });
+  const openOn = (field: FieldId) => controls.some(({ draft }) => draft?.field === field);
   /** The open conflict on the field, or on its row. */
   const conflictOn = (field: FieldId) => {
     const path = field === 'qty' ? 'qty' : `lines.${form.values.lines.findIndex(({ id }) => id === field)}`;
@@ -321,8 +326,10 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
           !draft.informed ||
           versionOf(field) !== draft.version ||
           doubts.has(field) ||
-          controls.some((control) => control.draft?.field === field)); // "a draft open elsewhere"
+          openOn(field)); // "a draft open elsewhere"
       for (const field of FIELDS.filter(changed)) {
+        if (draft.overtaken && !openOn(field)) unseen.delete(field);
+        for (const { draft: older } of late) if (older.field === field) older.overtaken = true;
         waiting.delete(field);
         doubtful.delete(field);
         emptied.delete(field);
@@ -334,7 +341,7 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
       const { field } = control;
       const typedOn = control.draft?.field;
       const commit = control.leave();
-      if (typedOn !== undefined && typedOn !== field && controls.some(({ draft }) => draft?.field === field)) crossed.add(typedOn);
+      if (typedOn !== undefined && field !== null && typedOn !== field && openOn(field)) crossed.add(typedOn);
       if (commit) give(control, commit.value, commit.draft, parent);
     };
     /** The change callback of `control`. */
@@ -345,16 +352,15 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
         const { lines } = form.getLatest().values;
         if (field === 'qty') form.setValue('qty', value);
         else form.setValue('lines', withQty(lines, (line, index) => (rowKey === 'id' ? line.id === field : path === `lines.${index}.qty`), value));
-        return draft;
       };
       if (parent === 'applies' || (parent === 'ignores the empty value' && value !== undefined)) {
-        act(() => void apply());
+        act(apply);
         landed(draft);
         return;
       }
-      if (parent === 'applies later') late.push(apply);
+      if (parent === 'applies later') late.push({ draft, apply });
       waiting.add(field);
-      if (versionOf(field) !== draft.version || emptied.has(field)) doubtful.add(field);
+      if (versionOf(field) !== draft.version || emptied.has(field) || openOn(field)) doubtful.add(field);
     };
     /** The server's changes have reached the form, whose values were `values` over the record `baseline`. */
     const updated = (baseline: Order, values: Order) => {
@@ -368,7 +374,7 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
         emptied.delete(field);
         if (edited.has(field) && Object.is(valueOf(values, field), now)) unseen.delete(field); // "the server agrees"
         else unseen.add(field);
-        if (now === undefined && controls.some((control) => control.draft?.field === field)) emptied.add(field);
+        if (now === undefined && openOn(field)) emptied.add(field);
         if (now === ABSENT) for (const { draft } of controls) if (draft?.field === field) draft.field = MOVED;
       }
     };
@@ -410,13 +416,10 @@ async function run(steps: readonly Step[], rowKey: RowKey): Promise<string | nul
         focused = null;
         break;
       case 'parent applies a late commit': {
-        const apply = late.shift();
-        if (!apply) break;
-        let draft!: Draft;
-        act(() => {
-          draft = apply();
-        });
-        landed(draft);
+        const commit = late.shift();
+        if (!commit) break;
+        act(commit.apply);
+        landed(commit.draft);
         break;
       }
       case 'hide':
