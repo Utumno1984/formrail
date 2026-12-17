@@ -1798,6 +1798,21 @@ describe('useFormRebase: reportDraft, edges', () => {
         commitRow(1, 9);
         expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.1.qty', base: 2, mine: 9, theirs: 5 }]);
       });
+
+      it('two drafts on one item: each commit ends the one opened from its own path', () => {
+        const a5 = { ...A, qty: 5 };
+        mount();
+        report('lines.0.qty', 'start');
+        update({ ...SAVED, lines: [B, a5] });
+        report('lines.1.qty', 'start');
+        commitRow(0, 7); // The first control, now on b.
+        update({ ...SAVED, lines: [a5, { ...B, qty: 7 }] });
+        commitRow(1, 8); // The second one, now on b.
+        expect(conflicts()).toEqual([]);
+        report('lines.0.qty', 'start'); // A new draft on a, which shows 5.
+        commitRow(0, 9);
+        expect(conflicts()).toEqual([]);
+      });
     });
   });
 
