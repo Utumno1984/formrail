@@ -140,7 +140,7 @@ test.describe('A draft in a panel hidden with the focus in the field', { tag: '@
       // The update is applied (row b now comes first), the text stays.
       await expect(page.getByRole('spinbutton', { name: /^Quantity of row/ }).first()).toHaveAccessibleName('Quantity of row b');
       await expect(field(page)).toHaveValue(typed);
-      // (Chromium takes the focus from a row that moves, with no event.)
+      // (Back in the field, if the move of its row took the focus from it.)
       await field(page).focus();
       await page.keyboard.press('F8');
       await expect(field(page)).toBeHidden();
@@ -153,7 +153,7 @@ test.describe('A draft in a panel hidden with the focus in the field', { tag: '@
       await type(page);
       await page.keyboard.press('F10');
       await expect(field(page)).toBeHidden();
-      // (In the row, Chromium keeps the draft: it takes the focus from a row that moves, with no event.)
+      // (In the row, Chromium may keep the draft: it can take the focus from a row that moves with no event.)
       await expectConflict(page);
     });
   }

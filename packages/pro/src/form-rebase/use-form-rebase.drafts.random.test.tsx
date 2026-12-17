@@ -27,12 +27,13 @@
 // - "the server agrees": an update that brings the server to the value the user's edit already gave the form.
 // Where B allows a conflict that a better informed hook would not open:
 // - "unapplied commit": the parent did not apply a commit and the server changed the field before the next one. The
-//   reports do not say whether the field then showed the server value or a text it had refused;
+//   reports do not say whether the field then showed the server value or a text it had refused. Also a commit that changes
+//   nothing, as an update between the hiding of the control and its `blur` had brought the same value;
 // - "emptied during a draft": the server emptied the field during a draft that ended with no change callback. The field
 //   shows either nothing or the refused text, and the `'cancel'` is the same. Also any change of a value that is an object
 //   (or the whole array, with no `arrayIdKeys`): the hook does not know what its control shows;
 // - "a draft open elsewhere": with controls keyed by index, the rows moved and the control of another row still holds an
-//   open draft typed on this item, with its watch; or that draft ended while a third one was open on the item under it.
+//   open draft typed on this item (or shown again on it), with its watch; or that draft ended while a third one was open on the item under it.
 //   The reports do not say which control they come from.
 // - "a value over a hidden draft": with controls keyed by index, a commit went to an item that has a hidden draft of its
 //   own. It replaced a server value: the conflict opens, late, when that draft is shown again;
@@ -206,8 +207,8 @@ interface Draft {
   version: number;
   /** The field's latest server value had been on screen. */
   informed: boolean;
-  /** The item under it when a panel was last shown again: the control then reports its draft from there. */
-  shownOn?: FieldId | null;
+  /** The items under it each time a panel was shown again: the control then reports its draft from there. */
+  shownOn: FieldId[];
   /** Committed, and a later value reached the form first. */
   overtaken?: boolean;
   /** Refused and kept, and another row of an array taken as one value was committed after it. */
@@ -446,10 +447,11 @@ async function run(steps: readonly Step[], rowKey: RowKey, page: Page = 'simulat
     text,
     // Over a refused text: if the rows moved under that one, they moved under this one too.
     field: kept && kept.field !== field ? MOVED : field,
+    shownOn: [],
     version: versionOf(field),
     informed: !fieldsOf(unit(field)).some((one) => unseen.has(one)),
   });
-  const openOn = (field: FieldId) => controls.some(({ draft }) => draft && [draft.field, draft.shownOn].some((at) => at && unit(at) === unit(field)));
+  const openOn = (field: FieldId) => controls.some(({ draft }) => draft && [draft.field, ...draft.shownOn].some((at) => unit(at) === unit(field)));
   /** The open conflict on the field, or on its row. */
   const conflictOn = (field: FieldId) => {
     const path = !ROWS.includes(field) || unit(field) === 'lines' ? unit(field) : `lines.${form.values.lines.findIndex(({ id }) => id === field)}`;
@@ -515,6 +517,7 @@ async function run(steps: readonly Step[], rowKey: RowKey, page: Page = 'simulat
       } else if (applied) act(() => apply());
       if (applied) {
         landed(draft, values);
+        if (valueOf(values, field) === valueOf(form.values, field)) doubtful.add(unit(field)); // "unapplied commit"
         return;
       }
       if (parent === 'applies later') late.push({ draft, apply: () => apply() });
@@ -641,7 +644,7 @@ async function run(steps: readonly Step[], rowKey: RowKey, page: Page = 'simulat
         if (real) rerender(<RealHost rowKey={rowKey} page={page} hidden={false} />);
         for (const control of onPage()) {
           if (!control.draft) continue;
-          control.draft.shownOn = control.field;
+          if (control.field) control.draft.shownOn.push(control.field);
           tell(control, 'resume');
         }
         break;
@@ -794,8 +797,8 @@ describe.each<{ rowKey: RowKey }>(ROW_KEYS)('random drafts and updates, row cont
 
 // The same sequences, fewer (a real page is slow): `Control` must not drift from the real controls.
 const REAL_PARTS = [
-  { from: 15, to: 20 },
-  { from: 21, to: 26 },
+  { from: 117, to: 122 },
+  { from: 345, to: 350 },
 ];
 describe.each<{ page: Page }>([{ page: 'NumberInput' }, { page: 'DatePicker' }])('the same with a real $page in Fields under Activity', ({ page }) => {
   describe.each<{ rowKey: RowKey }>(ROW_KEYS)('row controls keyed by $rowKey', ({ rowKey }) => {
