@@ -422,10 +422,10 @@ export function useFormRebase<Values extends object>(
     if (!entry?.open) return;
     entry.open = false;
     if (event === 'commit' && entry === found) {
-      // An earlier commit that has not reached the form, and a watch armed after it with no draft open: the update
-      // showed in the field before this draft was typed, so the earlier commit is one the parent did not apply, and
-      // this one is no overwrite in silence.
-      if (entry.pending && entry.watch?.afterCommit) entry.watch = null;
+      // A watch armed after an earlier commit, with no draft open (so that commit has not reached the form: a watch
+      // never outlives `pending`): the update showed in the field before this draft was typed, so that commit is one
+      // the parent did not apply, and this one is no overwrite in silence.
+      if (entry.watch?.afterCommit) entry.watch = null;
       // Until the value at the field differs from this one, the committed value has not reached the form.
       entry.expected = valueAt(formRef.current.values, entry.segments);
       entry.pending = true;

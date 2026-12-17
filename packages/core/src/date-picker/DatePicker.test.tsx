@@ -1312,6 +1312,27 @@ describe('DatePicker: what a commit compares with, and what else drops a kept te
     expect(onValueChange.mock.calls).toEqual([['2026-03-15']]);
   });
 
+  it('a form reset forgets the last value emitted: typing the value shown then calls nothing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const onValueChange = vi.fn();
+    // A parent that applies nothing: after the reset the field shows 2026-03-10, which the parent holds.
+    const { container } = render(
+      <form>
+        <DatePicker {...BASE} aria-label="Due date" value="2026-03-10" onValueChange={onValueChange} />
+      </form>,
+    );
+    await typeAndLeave(user, '03/15/2026');
+    act(() => {
+      container.querySelector('form')!.reset();
+      vi.runAllTimers();
+    });
+    expect(input()).toHaveValue('03/10/2026');
+    await typeAndLeave(user, '03/10/2026');
+    expect(onValueChange.mock.calls).toEqual([['2026-03-15']]);
+    vi.useRealTimers();
+  });
+
   it('a locale change keeps what the field last emitted: the value shown, typed in the new format, is reported', async () => {
     const user = userEvent.setup();
     const onValueChange = vi.fn();

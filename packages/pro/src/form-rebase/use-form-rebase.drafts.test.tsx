@@ -814,6 +814,73 @@ describe('useFormRebase: reportDraft, edges', () => {
     expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 30 }]);
   });
 
+  it('a start while the draft is open keeps the watch', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    report('qty', 'start');
+    commit(42);
+    expect(conflicts()).toEqual(['qty']);
+  });
+
+  it('a commit on its way, a stray cancel, a new draft: the commit is still compared when it lands', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    report('qty', 'commit');
+    report('qty', 'cancel');
+    report('qty', 'start');
+    set(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+  });
+
+  it('an update during a draft, a commit never applied, another update, a new draft committed: a conflict', () => {
+    mount();
+    report('qty', 'start');
+    update({ ...SAVED, qty: 20 });
+    report('qty', 'commit');
+    update({ ...SAVED, qty: 30 });
+    report('qty', 'start');
+    commit(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 30 }]);
+  });
+
+  it('a commit never applied, a new draft hidden by Activity, an update while hidden, shown and committed: a conflict', () => {
+    mount();
+    report('qty', 'start');
+    report('qty', 'commit');
+    report('qty', 'start');
+    report('qty', 'cancel');
+    update({ ...SAVED, qty: 20 });
+    report('qty', 'resume');
+    commit(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+  });
+
+  it('a commit on its way, a new draft hidden by Activity, shown again: the watch of the commit is kept', () => {
+    mount();
+    report('qty', 'start');
+    report('qty', 'commit');
+    update({ ...SAVED, qty: 20 });
+    report('qty', 'start');
+    report('qty', 'cancel');
+    report('qty', 'start');
+    set(42);
+    expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: 20 }]);
+  });
+
+  it('a draft shown again by Activity is a draft like any other: a commit after it, then a new draft, drops the stale watch', () => {
+    mount();
+    report('qty', 'start');
+    report('qty', 'cancel');
+    report('qty', 'resume');
+    report('qty', 'commit');
+    update({ ...SAVED, qty: 20 });
+    report('qty', 'start');
+    commit(42);
+    expect(conflicts()).toEqual([]);
+  });
+
   it('a successful save after an update that changed nothing still ends the watch', async () => {
     mount();
     report('qty', 'start');
