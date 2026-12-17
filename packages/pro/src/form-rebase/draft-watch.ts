@@ -72,7 +72,7 @@ export interface DraftWatch {
  */
 export interface DraftEntry {
   segments: readonly Segment[];
-  /** The path of the field in the last render that had it: the `name` of a Field that follows its row. */
+  /** The path of the field in the last render that had it, before it was `gone`: the `name` of a Field that follows its row. */
   path: string;
   /**
    * The drafts open on the field, each between its `'start'` (or `'resume'`) and the `'commit'` or `'cancel'` that ends
@@ -116,8 +116,8 @@ export interface DraftEntry {
 /** A control with no draft shows `theirs`: not an empty value, which keeps a refused text on screen, nor an object, which may hold one. */
 export const surelyShown = (theirs: unknown): boolean => theirs !== undefined && theirs !== '' && theirs !== MISSING && typeof theirs !== 'object';
 
-/** Ends the open draft that `path` reports: the one opened from it, or the oldest (a Field whose row moved). Returns where it was opened. */
-export const endDraft = (entry: DraftEntry, path: string): string => entry.open.splice(Math.max(entry.open.indexOf(path), 0), 1)[0]!;
+/** Ends the open draft that `path` reports: the one opened from it, or the last (a Field whose row moved). Returns where it was opened. */
+export const endDraft = (entry: DraftEntry, path: string): string => entry.open.splice(entry.open.indexOf(path), 1)[0]!;
 
 const INDEX = /^(?:0|[1-9]\d*)$/;
 

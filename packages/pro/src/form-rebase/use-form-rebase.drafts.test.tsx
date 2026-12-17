@@ -952,6 +952,17 @@ describe('useFormRebase: reportDraft, edges', () => {
       expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs }]);
     });
 
+    it('again during the pause after that draft, with another empty value: the next draft is still a conflict', () => {
+      mount();
+      report('qty', 'start');
+      update(EMPTIED);
+      report('qty', 'cancel');
+      update({ ...SAVED, qty: null });
+      report('qty', 'start');
+      commit(42);
+      expect(rebase.conflicts.map(sides)).toEqual([{ path: 'qty', base: 10, mine: 42, theirs: null }]);
+    });
+
     it('after the draft ended: the field shows it, the next draft is no conflict', () => {
       mount();
       report('qty', 'start');
@@ -988,9 +999,31 @@ describe('useFormRebase: reportDraft, edges', () => {
     });
   });
 
+  it.each<[string, string, Order]>([
+    ['a field', 'qty', SAVED],
+    ['a row of an array the merge takes as one value', 'lines.1.qty', { ...SAVED, lines: [LINES[0]!, { name: 'Lamp', qty: 3 }] }],
+  ])('a control that reports every change is still one draft: %s', (_case, path, saved) => {
+    const commitAt = (qty: number) =>
+      act(() => {
+        rebase.reportDraft(path, 'commit');
+        if (path === 'qty') form.setValue('qty', qty);
+        else form.setValue('lines', withLine(1, { qty }));
+      });
+    mount(saved);
+    for (let change = 0; change < 3; change += 1) report(path, 'start');
+    commitAt(42);
+    // Saved, and changed by the server while nothing is typed: the next draft starts from it.
+    act(() => form.reset(form.values));
+    update(path === 'qty' ? { ...form.values, qty: 20 } : { ...form.values, lines: withLine(1, { qty: 20 }) });
+    report(path, 'start');
+    commitAt(43);
+    expect(conflicts()).toEqual([]);
+  });
+
   // Two drafts at once: a draft kept by `<Activity>` stays open with no focus, while the user types in another row.
   describe('rows with more than one draft', () => {
     const C: Line = { id: 'c', name: 'Lamp', qty: 3 };
+    const D: Line = { id: 'd', name: 'Shelf', qty: 4 };
     const [A, B] = LINES as [Line, Line];
     const ROWS: Order = { ...SAVED, lines: [A, B, C] };
     const rows = (...lines: Line[]): Order => ({ ...SAVED, lines });
@@ -1031,6 +1064,44 @@ describe('useFormRebase: reportDraft, edges', () => {
         report('lines.0.qty', 'cancel');
         commitRow(0, 9);
         expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.0.qty', base: 1, mine: 9, theirs: 7 }]);
+      });
+
+      it('two rows with a draft removed at once, each having moved to the place of another: the third draft goes on', () => {
+        mount(rows(A, B, C, D));
+        for (const index of [0, 1, 2]) report(`lines.${index}.qty`, 'start');
+        update(rows(C, A, D, B));
+        update(rows(D, { ...B, qty: 7 }));
+        // The clean-ups, in the order of the page.
+        report('lines.0.qty', 'cancel');
+        report('lines.1.qty', 'cancel');
+        commitRow(1, 9);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.1.qty', base: 2, mine: 9, theirs: 7 }]);
+      });
+
+      it('a row removed with a commit the parent refused, no draft: the end of the next row’s draft is its own', () => {
+        mount(ROWS);
+        report('lines.1.qty', 'start');
+        report('lines.1.qty', 'commit');
+        report('lines.2.qty', 'start');
+        update(rows(A, C));
+        report('lines.1.qty', 'cancel');
+        update(rows(A, { ...C, qty: 8 }));
+        report('lines.1.qty', 'start');
+        commitRow(1, 9);
+        expect(conflicts()).toEqual([]);
+      });
+
+      it('the place of a removed row: its next draft ends like any other', () => {
+        mount(ROWS);
+        report('lines.1.qty', 'start');
+        update(rows(A, C));
+        report('lines.1.qty', 'cancel');
+        report('lines.1.qty', 'start');
+        report('lines.1.qty', 'cancel');
+        update(rows(A, { ...C, qty: 8 }));
+        report('lines.1.qty', 'start');
+        commitRow(1, 9);
+        expect(conflicts()).toEqual([]);
       });
 
       it('a row removed during its draft and added again: a new draft on it is no conflict', () => {
@@ -1089,6 +1160,95 @@ describe('useFormRebase: reportDraft, edges', () => {
     });
 
     describe('controls keyed by index', () => {
+      it('the row of a draft removed, more typing on the next one, which the server then changes: a conflict', () => {
+        mount(ROWS);
+        report('lines.1.qty', 'start');
+        update(rows(A, C));
+        // The control reports every change: from now on the draft is on `c`.
+        report('lines.1.qty', 'start');
+        update(rows(A, { ...C, qty: 7 }));
+        commitRow(1, 9);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.1.qty', base: 3, mine: 9, theirs: 7 }]);
+      });
+
+      it('two drafts on a row that is removed: neither end is taken for that of another draft', () => {
+        mount(rows(A, B, C, D));
+        report('lines.1.qty', 'start');
+        report('lines.2.qty', 'start');
+        update(rows(B, A, C, D));
+        report('lines.0.qty', 'start');
+        update(rows(A, { ...C, qty: 7 }, D));
+        report('lines.0.qty', 'cancel');
+        report('lines.1.qty', 'cancel');
+        // A new row brings `c` back under the control where its draft is.
+        update(rows(A, { id: 'e', name: 'Stool', qty: 5 }, { ...C, qty: 7 }, D));
+        commitRow(2, 9);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.2.qty', base: 3, mine: 9, theirs: 7 }]);
+      });
+
+      it('a commit to another item that the parent refuses: the draft is over all the same', () => {
+        mount();
+        report('lines.1.qty', 'start');
+        update({ ...SAVED, lines: [{ ...B, qty: 5 }, A] });
+        report('lines.1.qty', 'commit');
+        report('lines.0.qty', 'start');
+        commitRow(0, 9);
+        expect(conflicts()).toEqual([]);
+      });
+
+      it('two controls with a draft on the same item: each end is that of its own', () => {
+        mount();
+        report('lines.1.qty', 'start');
+        update({ ...SAVED, lines: [B, A] });
+        report('lines.0.qty', 'start');
+        report('lines.0.qty', 'cancel');
+        // The other one ends too, on `a`.
+        commitRow(1, 7);
+        update({ ...SAVED, lines: [{ ...B, qty: 5 }, A] });
+        report('lines.0.qty', 'start');
+        commitRow(0, 9);
+        expect(conflicts()).toEqual([]);
+      });
+
+      it('two controls with a draft on the same item, one committed to another item: the other is still watched', () => {
+        mount();
+        report('lines.1.qty', 'start');
+        update({ ...SAVED, lines: [B, A] });
+        report('lines.0.qty', 'start');
+        commitRow(1, 7);
+        update({ ...SAVED, lines: [{ ...B, qty: 5 }, A] });
+        commitRow(0, 9);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.0.qty', base: 2, mine: 9, theirs: 5 }]);
+      });
+
+      it('a second draft of the item from another path, hidden on another item, shown when the rows are back: a conflict', () => {
+        mount();
+        report('lines.1.qty', 'start');
+        report('lines.1.qty', 'cancel');
+        update({ ...SAVED, lines: [B, A] });
+        report('lines.0.qty', 'start');
+        update({ ...SAVED, lines: [A, { ...B, qty: 5 }] });
+        report('lines.0.qty', 'cancel');
+        update({ ...SAVED, lines: [{ ...B, qty: 5 }, A] });
+        report('lines.0.qty', 'resume');
+        commitRow(0, 9);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.0.qty', base: 2, mine: 9, theirs: 5 }]);
+      });
+
+      it('a draft hidden on an item with a refused commit from the same control: shown, it is that draft, not the commit', () => {
+        mount(ROWS);
+        report('lines.1.qty', 'start');
+        report('lines.1.qty', 'commit');
+        update(rows(A, C, B));
+        report('lines.1.qty', 'start');
+        update(rows(A, B, { ...C, qty: 7 }));
+        report('lines.1.qty', 'cancel');
+        update(rows(A, { ...C, qty: 7 }, B));
+        report('lines.1.qty', 'resume');
+        commitRow(1, 9);
+        expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.1.qty', base: 3, mine: 9, theirs: 7 }]);
+      });
+
       it('a draft committed to an item whose own draft had ended: it is over, and a new draft on its first item is no conflict', () => {
         mount();
         // Row 0: the same value typed, so nothing to commit. Row 1: a draft, during which the rows change places.
@@ -1163,6 +1323,8 @@ describe('useFormRebase: reportDraft, edges', () => {
         report('lines.0.qty', 'start');
         report('lines.0.qty', 'cancel');
         update({ ...SAVED, lines: [A, { ...B, qty: 5 }] });
+        // More typing, from a control that reports every change.
+        report('lines.1.qty', 'start');
         commitRow(1, 9);
         expect(rebase.conflicts.map(sides)).toEqual([{ path: 'lines.1.qty', base: 2, mine: 9, theirs: 5 }]);
       });

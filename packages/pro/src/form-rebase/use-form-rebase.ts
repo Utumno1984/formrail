@@ -334,7 +334,7 @@ export function useFormRebase<Values extends object>(
     // an earlier one that lands during a new draft, a step or a pick over a refused text): compared with it.
     const land = (values: Values) => {
       for (const entry of drafts) {
-        if (!entry.pending && !(entry.watch && (entry.open.length > 0 || (entry.dormant && entry.hiding)))) continue;
+        if (!entry.pending && entry.open.length === 0 && !entry.hiding) continue;
         const mine = valueAt(values, entry.segments);
         if (Object.is(mine, entry.expected)) continue;
         entry.pending = false;
@@ -353,6 +353,7 @@ export function useFormRebase<Values extends object>(
     };
     land(form.values);
     for (const entry of drafts) {
+      if (entry.gone) continue;
       const path = pathIn(form.values, entry.segments);
       if (path !== null) entry.path = path;
       else {
@@ -416,26 +417,26 @@ export function useFormRebase<Values extends object>(
     if (typeof path !== 'string' || !isDraftEvent(event)) return;
     const { values } = formRef.current;
     const drafts = draftsRef.current;
+    const ends = event === 'commit' || event === 'cancel';
     // First the draft of a row that left the form: the clean-up of its control reports from a path that is now the next
     // row's, whose own draft goes on.
     const gone = drafts.find((entry) => entry.gone && entry.path === path) ?? drafts.find((entry) => entry.gone && entry.open.includes(path));
-    if (gone && event !== 'start' && event !== 'resume') {
+    if (gone && ends) {
       endDraft(gone, path);
       if (gone.open.length === 0) draftsRef.current = drafts.filter((entry) => entry !== gone);
       return;
     }
     const segments = resolveDraftPath(values, path, optionsRef.current.arrayIdKeys);
     const found = segments ? drafts.find((entry) => !entry.gone && sameSegments(entry.segments, segments)) : undefined;
-    if (event === 'start' || event === 'resume') {
+    if (!ends) {
       if (!segments) return;
       let entry = found;
       // The same draft, shown again by `<Activity>` with its text, so with its watch: the one of the item, or, when the
       // rows moved under a control keyed by index, the one it started from this path.
-      if (event === 'resume' && !(found?.dormant && (!found.away || found.from === path))) {
+      if (event === 'resume' && (!found?.dormant || found.away)) {
         entry = drafts.find((other) => other.dormant && other.from === path) ?? (found?.away ? undefined : found);
       }
       if (!entry) {
-        if (found) return; // Away: a draft of another item, shown on this one.
         draftsRef.current.push({
           segments,
           path,
@@ -454,11 +455,10 @@ export function useFormRebase<Values extends object>(
       // After a `'cancel'`, a `'start'` is a new draft, typed from the value the field shows: the watch of the text that
       // was dropped ends, unless a commit is still on its way or that value may not be the server's.
       if (event === 'start' && entry.dormant && !entry.pending && !entry.hiding) entry.watch = null;
-      // A second start from the same path: the same draft (a control may report every change). From another one, the row
-      // moved and this may be the draft of a second control.
-      if (event === 'resume' || !entry.open.includes(path)) entry.open.push(path);
-      entry.dormant = false;
-      entry.away = false;
+      // A second start from the same path is the same draft (a control may report every change). From another one, the
+      // row moved and this may be the draft of a second control.
+      if (!entry.open.includes(path)) entry.open.push(path);
+      entry.dormant = entry.hiding = false;
       return;
     }
     // A Field whose `name` moved with its row reports from the new path; one keyed by index reports from the path
