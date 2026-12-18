@@ -340,7 +340,7 @@ describe('command line', () => {
   });
 });
 
-describe('review round: removals, edge inputs and the command line', () => {
+describe('budget removals, prototype-named gestures, propose round trip and --base/--out handling', () => {
   it('a counter, a whole line or `fixed` removed from the budget is reported as raised', () => {
     const base = budgetOf({ g: line(100, 100, 200, true), h: line() });
     const withoutLine = budgetOf({ g: line(100, 100, 200, true) });
@@ -362,6 +362,20 @@ describe('review round: removals, edge inputs and the command line', () => {
     const changes = compareBudgets(null, budgetOf({ g: line() }));
     expect(changes).toMatchObject({ raised: [], lowered: [], added: ['g'], noBase: true });
     expect(renderSummary(checkResults({ gestures: {} }, budgetOf({})), changes)).toContain('No base budget');
+  });
+
+  it('prototype-named gestures in compareBudgets and proposeBudget are looked up as own properties', () => {
+    const raised = compareBudgets(budgetOf({ toString: line() }), budgetOf({}));
+    expect(raised.raised).toEqual([{ label: 'toString (whole line)', before: 'present', after: null }]);
+    expect(compareBudgets(budgetOf({}), budgetOf({ toString: line() })).added).toEqual(['toString']);
+    const { proposed } = proposeBudget({ gestures: { constructor: result(5, [5, 5], [100, 100, 100, 100, 100]) } }, budgetOf({}));
+    expect(proposed.gestures.constructor.counters).toEqual({ components: 5, nodes: 5 });
+    expect(proposeBudget({ gestures: {} }, budgetOf({ constructor: line() })).proposed.gestures.constructor).toEqual(line());
+  });
+
+  it('a threshold under 200 ms that is not fixed is refused', () => {
+    expect(() => validateBudget(budgetOf({ g: line(1, 1, 150, false) }))).toThrow(/under 200 ms must be fixed/);
+    expect(() => validateBudget(budgetOf({ g: line(1, 1, 200, false) }))).not.toThrow();
   });
 
   it('a time sample of 0 is a valid sample', () => {
@@ -431,11 +445,40 @@ describe('review round: removals, edge inputs and the command line', () => {
       const link = join(dir, 'link.json');
       symlinkSync(budget, link);
       expect(() => run(['propose', '--results', results, '--budget', budget, '--out', link])).toThrow(/must not be a budget file/);
-      const committed = resolve(dirname(SCRIPT), '..', 'perf-budget.json');
-      const other0 = write('other0.json', budgetOf({ g: line() }));
-      expect(() => run(['propose', '--results', results, '--budget', other0, '--out', committed])).toThrow(/must not be a budget file/);
       const other = write('other.json', budgetOf({ g: line() }));
       expect(() => run(['propose', '--results', results, '--budget', other, '--out', budget])).not.toThrow();
+      // The real committed budget: whatever happens, the file is put back as it was.
+      const committed = resolve(dirname(SCRIPT), '..', 'perf-budget.json');
+      const saved = existsSync(committed) ? readFileSync(committed) : null;
+      try {
+        expect(() => run(['propose', '--results', results, '--budget', other, '--out', committed])).toThrow(/must not be a budget file/);
+      } finally {
+        if (saved) writeFileSync(committed, saved);
+        else rmSync(committed, { force: true });
+      }
+    });
+
+    it('propose followed by check on the proposed file passes, and a new gesture missing a counter is refused', () => {
+      const budget = write('budget.json', budgetOf({}));
+      const results = write('results.json', { gestures: { n: result(5, [7, 7], [100, 100, 100, 100, 100]) } });
+      const out = join(dir, 'proposed.json');
+      expect(run(['propose', '--results', results, '--budget', budget, '--out', out]).code).toBe(0);
+      const checked = run(['check', '--results', results, '--budget', out], {});
+      expect(checked.err).toEqual([]);
+      expect(checked.code).toBe(0);
+      const partial = write('partial.json', { gestures: { n: { counters: { components: [5, 5] }, samples: [100, 100, 100, 100, 100] } } });
+      expect(() => run(['propose', '--results', partial, '--budget', budget, '--out', join(dir, 'p2.json')])).toThrow(/counter "nodes" is missing/);
+      expect(existsSync(join(dir, 'p2.json'))).toBe(false);
+    });
+
+    it('a --base path that does not exist gives a warning of its own, not only "No base budget"', () => {
+      const budget = write('budget.json', budgetOf({ g: line() }));
+      const results = write('results.json', { gestures: { g: result(100) } });
+      const step = join(dir, 'step.md');
+      const out = run(['check', '--results', results, '--budget', budget, '--base', join(dir, 'nope.json')], { GITHUB_STEP_SUMMARY: step });
+      expect(out.code).toBe(0);
+      expect(out.err.join('\n')).toContain('WARN the base budget file was not found');
+      expect(readFileSync(step, 'utf8')).toContain('Warning: the base budget file was not found');
     });
   });
 });

@@ -68,6 +68,7 @@ export function validateBudget(budget) {
     const { threshold, fixed } = line.time;
     if (typeof threshold !== 'number' || !Number.isFinite(threshold) || threshold <= 0) fail(`gesture "${name}": time needs a positive "threshold"`);
     if (fixed !== undefined && typeof fixed !== 'boolean') fail(`gesture "${name}": "fixed" must be a boolean`);
+    if (fixed !== true && threshold < FIXED_THRESHOLD_MS) fail(`gesture "${name}": a threshold under ${FIXED_THRESHOLD_MS} ms must be fixed`);
     if (fixed === true && threshold !== FIXED_THRESHOLD_MS) fail(`gesture "${name}": a fixed threshold is ${FIXED_THRESHOLD_MS} ms, got ${threshold}`);
   }
   return budget;
@@ -259,6 +260,12 @@ export function proposeBudget(results, budget) {
     proposed.gestures[name] = { counters, time };
   }
   for (const [name, line] of Object.entries(budget.gestures)) if (!Object.hasOwn(proposed.gestures, name)) proposed.gestures[name] = line;
+  // A proposal that `check` would refuse is never written: a new gesture must measure every counter.
+  try {
+    validateBudget(proposed);
+  } catch (error) {
+    throw new PerfInputError(`cannot propose a budget line: ${error.message}`);
+  }
   return { proposed, wouldRaise };
 }
 
@@ -273,6 +280,7 @@ export function renderSummary(report, changes) {
   }
   if (changes) {
     if (changes.noBase) lines.push('', 'No base budget: every line is considered new.');
+    if (changes.warning) lines.push('', `Warning: ${changes.warning}`);
     lines.push('', '### Raised budget lines', '');
     lines.push(...(changes.raised.length ? changes.raised.map((c) => `- ${c.label}: ${c.before} -> ${c.after ?? 'removed'}`) : ['None.']));
     lines.push('', '### Lowered budget lines', '');
@@ -326,12 +334,14 @@ export function run(argv, env = process.env) {
     return { code: 0, out, err: [] };
   }
   const report = checkResults(results, budget);
-  const changes = opts.base ? compareBudgets(existsSync(opts.base) ? readJson(opts.base, 'base budget') : null, budget) : undefined;
+  const baseMissing = opts.base && !existsSync(opts.base);
+  const changes = opts.base ? compareBudgets(baseMissing ? null : readJson(opts.base, 'base budget'), budget) : undefined;
+  if (baseMissing) changes.warning = `the base budget file was not found (${opts.base}): check the --base path`;
   const summary = renderSummary(report, changes);
   if (command === 'summary') return { code: 0, out: [summary], err: [] };
   if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, summary);
   for (const row of report.rows) if (row.verdict === 'pass') out.push(`ok   ${row.name}`);
-  return { code: report.ok ? 0 : 1, out, err: report.failures.map((f) => `FAIL ${f}`) };
+  return { code: report.ok ? 0 : 1, out, err: [...(changes?.warning ? [`WARN ${changes.warning}`] : []), ...report.failures.map((f) => `FAIL ${f}`)] };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
