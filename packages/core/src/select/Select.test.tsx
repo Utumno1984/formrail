@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../dialog/Dialog';
 import { Field, type FieldStateProps } from '../field/Field';
@@ -856,6 +857,67 @@ describe('Select', () => {
       expect(onValueChange.mock.calls).toEqual([['sek'], ['chf']]);
       expect(screen.getByRole('combobox')).toHaveTextContent('Swiss franc');
       expect(errors).not.toHaveBeenCalled();
+    });
+
+    // A consumer's click handler focuses the Select and replays a key, and its onValueChange renders
+    // synchronously: the options mount in the middle of that keydown, between this component's search
+    // and Radix's, which then runs with the new value and its items. The key still picks once.
+    describe.each(['untouched', 'mounted'] as const)('a synchronous render during the key: %s', (before) => {
+      it('a key replayed from a click handler, with flushSync in onValueChange, picks once; the next key and a click still pick', async () => {
+        const user = userEvent.setup();
+        const errors = vi.spyOn(console, 'error');
+        const calls: string[] = [];
+        const options: SelectOption[] = [
+          { value: 'se', label: 'Sweden' },
+          { value: 'ch', label: 'Swiss franc' },
+          { value: 'es', label: 'Spain' },
+        ];
+        function Replay() {
+          const [value, setValue] = useState<string | undefined>(undefined);
+          const trigger = useRef<HTMLButtonElement>(null);
+          return (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  trigger.current!.focus();
+                  trigger.current!.dispatchEvent(keydown('s'));
+                }}
+              >
+                Edit
+              </button>
+              <Select
+                ref={trigger}
+                aria-label="Pick"
+                options={options}
+                value={value}
+                onValueChange={(next) => {
+                  calls.push(next);
+                  flushSync(() => setValue(next));
+                }}
+              />
+            </>
+          );
+        }
+        render(<Replay />);
+        const trigger = screen.getByRole('combobox');
+        if (before === 'mounted') {
+          act(() => trigger.focus());
+          act(() => trigger.blur());
+        }
+        fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+        expect(calls).toEqual(['se']);
+        expect(trigger).toHaveTextContent('Sweden');
+        // Neither a click on an option nor the next key (Radix's, "ss" searching as "s" from Spain:
+        // Sweden) is dropped.
+        await user.click(trigger);
+        await user.click(screen.getByRole('option', { name: 'Spain' }));
+        expect(calls).toEqual(['se', 'es']);
+        act(() => void trigger.dispatchEvent(keydown('s')));
+        expect(calls).toEqual(['se', 'es', 'se']);
+        expect(trigger).toHaveTextContent('Sweden');
+        expect(errors).not.toHaveBeenCalled();
+      });
     });
 
     it('a space inside the search does not open the list before the options are registered either', () => {

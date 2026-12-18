@@ -153,10 +153,14 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
   // the stale `true` would reopen it, with the focus jumping in, when the Field is unblocked.
   if (blocked && open) setOpen(false);
   const gesture = useRef(false);
+  // Set once `searchBeforeItems` has searched the current key (see there): Radix's search of the same key
+  // is then dropped. Cleared by every new gesture event, so it only ever spans the rest of that key.
+  const keySearched = useRef(false);
   // Disarmed by a timer, not a microtask: in a browser a microtask checkpoint runs between React's
   // capture and bubble listeners (two separate native listeners), i.e. before the option's handler.
   const arm = () => {
     gesture.current = true;
+    keySearched.current = false;
     setTimeout(() => {
       gesture.current = false;
     }, 0);
@@ -224,7 +228,7 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
   // The single path to the consumer: only while a user gesture is being handled (see `arm`), and
   // only for an enabled option. Anything else Radix reports (form reset, native select) is dropped.
   const handleValueChange = (next: string) => {
-    if (blocked || !gesture.current) return;
+    if (blocked || !gesture.current || keySearched.current) return;
     const option = byValue.get(next);
     if (!option || option.disabled) return;
     if (!controlled) setInner(next);
@@ -250,6 +254,13 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
       .map((option) => ({ value: option.value, textValue: option.textValue ?? textOf(option.label) }));
     const match = findTypeaheadMatch(items, search.current, current ?? '');
     if (match) handleValueChange(match.value);
+    // This key has been searched: Radix's handler, right after this one, must not pick for it as well.
+    // It searches nothing while it has no items, but a synchronous render in between (the consumer's
+    // `onValueChange` calling `flushSync`) can mount and register them, and Radix would then pick the
+    // next match from the new value. Set after the pick: a key the consumer sends from inside
+    // `onValueChange` arms, and clears this, before it is handled. No timer needed to clear it: a
+    // change only passes with the gesture armed, and every `arm` clears it first.
+    keySearched.current = true;
   };
 
   return (
