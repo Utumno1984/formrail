@@ -679,12 +679,15 @@ describe('the perf gate wiring', () => {
     const spec = readFileSync(join(ROOT, 'docs/planning/design-system-spec.md'), 'utf8');
     const gate = spec.slice(spec.indexOf('**Performance gate on real gestures**'), spec.indexOf('### 1.12'));
     const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
-    for (const [name, text] of [['spec §1.11', gate], ['README', readme]]) {
+    const guide = readFileSync(join(ROOT, 'CLAUDE.md'), 'utf8');
+    const governance = guide.slice(guide.indexOf('- **Governance**'), guide.indexOf('**Design principles'));
+    for (const [name, text] of [['spec §1.11', gate], ['README', readme], ['CLAUDE.md Governance', governance]]) {
       expect(text, name).toMatch(/\+1% \(at least \+10\)/);
       expect(text, name).toContain(pct);
       expect(text, name).toContain(`${FIXED_THRESHOLD_MS} ms`);
       expect(text, name).toMatch(new RegExp(`second series(?: of (?:five|${SERIES_SIZE}))?`));
     }
     expect(gate).toMatch(/never raised without a written reason/);
+    expect(governance).toMatch(/never\s+raised without a written reason/);
   });
 });

@@ -261,7 +261,10 @@ to ask the maintainer.
 - **Governance**: a per-import bundle size budget compared against a versioned baseline (not
   rewritten on every run); a changeset is mandatory on every PR that touches `packages/*`; a
   primitive that introduces a behaviour change and the companion fix in a coupled consumer are
-  released in the same release.
+  released in the same release. Performance gate (the `perf` CI job, `perf-budget.json`): counters
+  at +1% (at least +10), time thresholds at the slowest runner median +30% or a fixed 200 ms, a
+  second series of five before red; budgets are lowered in the PR that improves them and never
+  raised without a written reason.
 
 **Design principles (maintainer decision, 2026-11-28)**: [`docs/design-principles.md`](docs/design-principles.md)
 is the UX/UI standard of the project. Every ticket lists the applicable principles (number and name) in its
