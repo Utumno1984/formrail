@@ -42,7 +42,8 @@ const TRIGGER_EVENTS = ['onPointerMove', 'onPointerLeave', 'onPointerDown', 'onF
 type TriggerEvent = (typeof TRIGGER_EVENTS)[number];
 type GestureHandler = (event: SyntheticEvent<HTMLElement>) => void;
 type TriggerHandlers = Partial<Record<TriggerEvent, GestureHandler>>;
-type Queued = [TriggerEvent, SyntheticEvent<HTMLElement>];
+/** A queued event; a queued press also carries the function that stops watching for its release. */
+type Queued = [TriggerEvent, SyntheticEvent<HTMLElement>, (() => void)?];
 
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -83,7 +84,10 @@ const TriggerStandIn = /* @__PURE__ */ forwardRef<HTMLElement, TriggerStandInPro
     sink.current = handlers;
     if (!ownState && state) target.current?.setAttribute('data-state', state);
     // The gesture that mounted the machinery (and whatever followed it before the mount) reaches it now, in order.
-    for (const [name, event] of queue.current.splice(0)) handlers[name]?.(event);
+    for (const [name, event, unwatch] of queue.current.splice(0)) {
+      unwatch?.();
+      handlers[name]?.(event);
+    }
     return () => {
       sink.current = null;
     };
@@ -129,11 +133,10 @@ export const TruncatedText = /* @__PURE__ */ forwardRef<HTMLElement, TruncatedTe
   // A focus counts as the user's when its key is down and went down after the text existed (see
   // `isKeyboardNavigating`): the text's own mount, not the tooltip's, which the focus mounts. Each focus is judged
   // when it happens (`userFocus`), so the one that mounts the tooltip, replayed to it afterwards, keeps its verdict
-  // even if the key is up by then. The keys are tracked from the commit of the text's mount on (a layout effect: a
-  // passive one may run a frame later, after a key pressed right after the mount, e.g. by a test).
+  // even if the key is up by then. The keys are tracked from the commit of the text's mount on (the layout effect below:
+  // a passive one may run a frame later, after a key pressed right after the mount, e.g. by a test).
   const mountedAt = useRef<number | null>(null);
   mountedAt.current ??= now();
-  useIsomorphicLayoutEffect(() => trackKeyboardNavigation(), []);
   const userFocus = useRef<SyntheticEvent<HTMLElement> | null>(null);
   const isUserFocus = (event: SyntheticEvent<HTMLElement>) => event === userFocus.current;
 
@@ -141,6 +144,15 @@ export const TruncatedText = /* @__PURE__ */ forwardRef<HTMLElement, TruncatedTe
   const [open, setOpen] = useState(false);
   const sink = useRef<TriggerHandlers | null>(null);
   const queue = useRef<Queued[]>([]);
+  useIsomorphicLayoutEffect(() => {
+    const stop = trackKeyboardNavigation();
+    const pending = queue.current;
+    return () => {
+      stop();
+      // Unmounted before the machinery mounted: no release watch is left on the document.
+      for (const [, , unwatch] of pending) unwatch?.();
+    };
+  }, []);
 
   // Asked by the tooltip at the gesture, before it starts opening (a refusal never reaches the
   // shared provider), and while open after every render: text that changes under an open tooltip so
@@ -172,7 +184,18 @@ export const TruncatedText = /* @__PURE__ */ forwardRef<HTMLElement, TruncatedTe
         return;
       }
       if (queue.current.length === 0 && !opens?.(event)) return;
-      queue.current.push([name, event]);
+      const entry: Queued = [name, event];
+      queue.current.push(entry);
+      if (name === 'onPointerDown') {
+        // A press released before the mount leaves the queue: replayed after its release, it would leave Radix's
+        // trigger pressed until the next release anywhere, and the next keyboard focus on the text would open nothing.
+        const released = () => {
+          const at = queue.current.indexOf(entry);
+          if (at >= 0) queue.current.splice(at, 1);
+        };
+        document.addEventListener('pointerup', released, { once: true });
+        entry[2] = () => document.removeEventListener('pointerup', released);
+      }
       setArmed(true);
     };
   const opensOnPointer = (event: SyntheticEvent<HTMLElement>) =>

@@ -625,6 +625,7 @@ describe('TruncatedText: the tooltip machinery mounts at the first gesture', () 
       const [keys, setKeys] = useState(0);
       return (
         // A page that keeps the keyboard mode in its state: its handler runs before the browser moves the focus.
+        // eslint-disable-next-line jsx-a11y/no-static-element-interactions
         <div onKeyDown={() => flushSync(() => setKeys((n) => n + 1))}>
           <span data-testid="keys">{keys}</span>
           <button>before</button>
@@ -679,6 +680,58 @@ describe('TruncatedText: the tooltip machinery mounts at the first gesture', () 
     await user.tab();
     expect(el).toHaveFocus();
     expect(await screen.findByRole('tooltip')).toHaveTextContent('A long quickly clicked text');
+  });
+
+  it('a press queued before the mount: its release watch on the document goes at the mount, or at an unmount before it', async () => {
+    const add = vi.spyOn(document, 'addEventListener');
+    const remove = vi.spyOn(document, 'removeEventListener');
+    const pointer = (type: string) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'pointerType', { value: 'mouse' });
+      return event;
+    };
+    /** Dispatches the first move and a press in one task; returns the `pointerup` listeners added meanwhile. */
+    const press = (el: HTMLElement) => {
+      const from = add.mock.calls.length;
+      el.dispatchEvent(pointer('pointermove'));
+      el.dispatchEvent(pointer('pointerdown'));
+      return add.mock.calls.slice(from).filter(([type]) => type === 'pointerup').map(([, listener]) => listener);
+    };
+    const removed = (listener: unknown) => remove.mock.calls.some(([type, l]) => type === 'pointerup' && l === listener);
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const previous = env.IS_REACT_ACT_ENVIRONMENT;
+
+    const mounted = render(
+      <TooltipProvider delayDuration={0}>
+        <TruncatedText data-testid="t">A long pressed text</TruncatedText>
+      </TooltipProvider>,
+    );
+    fakeWidths(screen.getByTestId('t'), 500, 100);
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    let watches: unknown[];
+    try {
+      watches = press(screen.getByTestId('t'));
+      expect(watches).toHaveLength(1);
+      expect(removed(watches[0])).toBe(false);
+      // The machinery mounts with the pointer still pressed: the press reaches it, and the watch goes.
+      await waitFor(() => expect(removed(watches[0])).toBe(true));
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = previous;
+    }
+    mounted.unmount();
+
+    const unmounted = render(<TruncatedText data-testid="u">A long text unmounted at once</TruncatedText>);
+    fakeWidths(screen.getByTestId('u'), 500, 100);
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      watches = press(screen.getByTestId('u'));
+      expect(watches).toHaveLength(1);
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = previous;
+    }
+    // Unmounted in the same task, before the machinery mounts.
+    unmounted.unmount();
+    expect(removed(watches[0])).toBe(true);
   });
 
   it('after `as` changes, the tooltip is anchored to the new element and still closes when the text stops overflowing', async () => {
