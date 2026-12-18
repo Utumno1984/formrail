@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import { flushSync } from 'react-dom';
 import * as RadixSelect from '@radix-ui/react-select';
 import { FieldContext } from '../field/FieldContext';
 import { useFieldControlProps } from '../field/useFieldControlProps';
@@ -155,6 +156,15 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
     onKeyDownCapture: arm,
     onClickCapture: arm,
   };
+  // The list (Radix's content, its items and their native options) is mounted at the first need: the
+  // trigger's first focus or pointer. Closed, Radix renders every item into a detached fragment (for
+  // its typeahead and its hidden native select) and renders them again on every render of the page, so
+  // an untouched Select would cost a component per option on every keystroke elsewhere in the form.
+  // Once mounted the list stays mounted. A focus always comes before a key, so the typeahead finds its
+  // items; a key that arrives in the same task as a scripted `focus()`, before React has rendered the
+  // focus, mounts them itself, synchronously.
+  const [listNeeded, setListNeeded] = useState(false);
+  const needList = () => setListNeeded(true);
   const content = useRef<HTMLDivElement>(null);
   const duplicatesWarned = useRef(false);
   if (
@@ -209,7 +219,10 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
       onValueChange={handleValueChange}
       open={shown}
       onOpenChange={(next) => {
-        if (!blocked) setOpen(next);
+        if (blocked) return;
+        setOpen(next);
+        // Whatever opens the list mounts it, even with no focus or pointer before (same render).
+        if (next) needList();
       }}
       disabled={fieldProps.disabled}
     >
@@ -229,6 +242,19 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
         tabIndex={shown ? -1 : rest.tabIndex}
         className={cn(TRIGGER, CONTROL_INVALID, SIZE_CLASS[size], className)}
         {...gestureProps}
+        onKeyDownCapture={() => {
+          gestureProps.onKeyDownCapture();
+          // Before Radix's own key handler (bubble phase), which searches the items for the typeahead.
+          if (!listNeeded) flushSync(() => setListNeeded(true));
+        }}
+        onPointerEnter={(event) => {
+          rest.onPointerEnter?.(event);
+          needList();
+        }}
+        onFocus={(event) => {
+          rest.onFocus?.(event);
+          needList();
+        }}
         // Blocked (forced/locked): the events never reach Radix's trigger, which would otherwise
         // run its typeahead (and fire a native `change` from its hidden select) on a refused value.
         onKeyDown={(event) => {
@@ -254,52 +280,54 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
           <Icon size="sm">{internalIcons['chevron-down']}</Icon>
         </RadixSelect.Icon>
       </RadixSelect.Trigger>
-      <RadixSelect.Portal>
-        <RadixSelect.Content
-          ref={content}
-          {...gestureProps}
-          {...itemFocusProps}
-          onKeyDownCapture={(event) => {
-            gestureProps.onKeyDownCapture();
-            itemFocusProps.onKeyDownCapture(event);
-          }}
-          position="popper"
-          sideOffset={4}
-          collisionPadding={8}
-          className={cn(LISTBOX_CONTENT, overlayLayer.popover)}
-        >
-          <RadixSelect.Viewport className={LISTBOX_VIEWPORT}>
-            {options.length === 0 ? (
-              // A listbox may own only options. A plain node, not a `RadixSelect.Item`: it stays out of
-              // Radix's collection (focus, typeahead, the hidden native select) and can never be picked;
-              // `data-disabled` keeps it out of the refocus on an options change above.
-              <div role="option" aria-disabled="true" aria-selected="false" data-disabled="" className={LISTBOX_EMPTY}>
-                {emptyLabel}
-              </div>
-            ) : null}
-            {options.map((option) =>
-              byValue.get(option.value) === option ? (
-                <RadixSelect.Item
-                  key={option.value}
-                  value={option.value}
-                  disabled={option.disabled}
-                  textValue={option.textValue ?? textOf(option.label)}
-                  // Radix sets this only on the highlighted option; a listbox shows the selection.
-                  aria-selected={option.value === current}
-                  className={cn(LISTBOX_ITEM, '[overflow-wrap:anywhere]')}
-                >
-                  <RadixSelect.ItemIndicator className={LISTBOX_ITEM_INDICATOR}>
-                    <CapIconSlot>
-                      <Icon size="sm">{internalIcons.check}</Icon>
-                    </CapIconSlot>
-                  </RadixSelect.ItemIndicator>
-                  <RadixSelect.ItemText>{option.label}</RadixSelect.ItemText>
-                </RadixSelect.Item>
-              ) : null,
-            )}
-          </RadixSelect.Viewport>
-        </RadixSelect.Content>
-      </RadixSelect.Portal>
+      {listNeeded ? (
+        <RadixSelect.Portal>
+          <RadixSelect.Content
+            ref={content}
+            {...gestureProps}
+            {...itemFocusProps}
+            onKeyDownCapture={(event) => {
+              gestureProps.onKeyDownCapture();
+              itemFocusProps.onKeyDownCapture(event);
+            }}
+            position="popper"
+            sideOffset={4}
+            collisionPadding={8}
+            className={cn(LISTBOX_CONTENT, overlayLayer.popover)}
+          >
+            <RadixSelect.Viewport className={LISTBOX_VIEWPORT}>
+              {options.length === 0 ? (
+                // A listbox may own only options. A plain node, not a `RadixSelect.Item`: it stays out of
+                // Radix's collection (focus, typeahead, the hidden native select) and can never be picked;
+                // `data-disabled` keeps it out of the refocus on an options change above.
+                <div role="option" aria-disabled="true" aria-selected="false" data-disabled="" className={LISTBOX_EMPTY}>
+                  {emptyLabel}
+                </div>
+              ) : null}
+              {options.map((option) =>
+                byValue.get(option.value) === option ? (
+                  <RadixSelect.Item
+                    key={option.value}
+                    value={option.value}
+                    disabled={option.disabled}
+                    textValue={option.textValue ?? textOf(option.label)}
+                    // Radix sets this only on the highlighted option; a listbox shows the selection.
+                    aria-selected={option.value === current}
+                    className={cn(LISTBOX_ITEM, '[overflow-wrap:anywhere]')}
+                  >
+                    <RadixSelect.ItemIndicator className={LISTBOX_ITEM_INDICATOR}>
+                      <CapIconSlot>
+                        <Icon size="sm">{internalIcons.check}</Icon>
+                      </CapIconSlot>
+                    </RadixSelect.ItemIndicator>
+                    <RadixSelect.ItemText>{option.label}</RadixSelect.ItemText>
+                  </RadixSelect.Item>
+                ) : null,
+              )}
+            </RadixSelect.Viewport>
+          </RadixSelect.Content>
+        </RadixSelect.Portal>
+      ) : null}
     </RadixSelect.Root>
   );
 });
