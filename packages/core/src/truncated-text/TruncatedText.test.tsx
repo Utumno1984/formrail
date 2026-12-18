@@ -585,6 +585,102 @@ describe('TruncatedText: the tooltip machinery mounts at the first gesture', () 
     expect(queryTooltip()).toBeNull();
   });
 
+  it('dismissed with Escape, then moves, a click and a leave on the text: Tab away and back opens the tooltip again', async () => {
+    const user = userEvent.setup();
+    render(
+      <TooltipProvider delayDuration={0}>
+        <button>before</button>
+        <TruncatedText data-testid="t" tabIndex={0}>
+          A long dismissed text
+        </TruncatedText>
+        <button>after</button>
+      </TooltipProvider>,
+    );
+    const el = screen.getByTestId('t');
+    fakeWidths(el, 500, 100);
+    await user.hover(el);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('A long dismissed text');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(queryTooltip()).toBeNull());
+    // The pointer stays on the text: it moves on it (the tooltip stays dismissed), presses it and leaves.
+    await user.pointer([
+      { target: el, coords: { clientX: 12, clientY: 6 } },
+      { target: el, coords: { clientX: 24, clientY: 7 } },
+    ]);
+    expect(queryTooltip()).toBeNull();
+    await user.click(el);
+    await user.unhover(el);
+    await user.pointer({ target: document.body, coords: { clientX: 900, clientY: 900 } });
+    expect(queryTooltip()).toBeNull();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'after' })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(el).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('A long dismissed text');
+  });
+
+  it("a page that renders synchronously in its own keydown handler (flushSync): the user's first Tab onto the text opens it", async () => {
+    const user = userEvent.setup();
+    function Page() {
+      const [keys, setKeys] = useState(0);
+      return (
+        // A page that keeps the keyboard mode in its state: its handler runs before the browser moves the focus.
+        <div onKeyDown={() => flushSync(() => setKeys((n) => n + 1))}>
+          <span data-testid="keys">{keys}</span>
+          <button>before</button>
+          <TruncatedText data-testid="t" tabIndex={0}>
+            A long text
+          </TruncatedText>
+        </div>
+      );
+    }
+    render(<Page />);
+    fakeWidths(screen.getByTestId('t'), 500, 100);
+    screen.getByRole('button', { name: 'before' }).focus();
+    await user.tab();
+    expect(screen.getByTestId('t')).toHaveFocus();
+    expect(screen.getByTestId('keys')).toHaveTextContent('1');
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('A long text');
+  });
+
+  it('a quick click and a leave before the machinery has mounted: the next keyboard focus on the text still opens it', async () => {
+    render(
+      <TooltipProvider delayDuration={0}>
+        <button>before</button>
+        <TruncatedText data-testid="t" tabIndex={0}>
+          A long quickly clicked text
+        </TruncatedText>
+      </TooltipProvider>,
+    );
+    const el = screen.getByTestId('t');
+    fakeWidths(el, 500, 100);
+    const pointer = (type: string) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'pointerType', { value: 'mouse' });
+      return event;
+    };
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const previous = env.IS_REACT_ACT_ENVIRONMENT;
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      // In one task, before React renders (a busy main thread): the first move, a quick press and release, the leave.
+      el.dispatchEvent(pointer('pointermove'));
+      el.dispatchEvent(pointer('pointerdown'));
+      el.dispatchEvent(pointer('pointerup'));
+      el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      el.dispatchEvent(new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(queryTooltip()).toBeNull();
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = previous;
+    }
+    const user = userEvent.setup();
+    screen.getByRole('button', { name: 'before' }).focus();
+    await user.tab();
+    expect(el).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('A long quickly clicked text');
+  });
+
   it('after `as` changes, the tooltip is anchored to the new element and still closes when the text stops overflowing', async () => {
     const user = userEvent.setup();
     const { rerender } = render(
