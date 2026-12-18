@@ -17,7 +17,7 @@
 //                                            "samples": [5 ms values], "samplesSecond": [5 more, optional],
 //                                            "cpu4x": [ms values, optional] } } }
 // A counter has one reading per run of the gesture; readings of the same counter must be equal.
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -58,6 +58,7 @@ export function validateBudget(budget) {
     if (!isObject(line)) fail(`gesture "${name}" is not an object`);
     for (const key of Object.keys(line)) if (key !== 'counters' && key !== 'time') fail(`gesture "${name}": unknown key "${key}"`);
     if (!isObject(line.counters)) fail(`gesture "${name}": missing "counters"`);
+    for (const counter of COUNTERS) if (!Object.hasOwn(line.counters, counter)) fail(`gesture "${name}": counter "${counter}" is missing`);
     for (const [counter, value] of Object.entries(line.counters)) {
       if (!COUNTERS.includes(counter)) fail(`gesture "${name}": unknown counter "${counter}"`);
       if (!isCount(value)) fail(`gesture "${name}": counter "${counter}" must be a non-negative integer, got ${JSON.stringify(value)}`);
@@ -67,6 +68,7 @@ export function validateBudget(budget) {
     const { threshold, fixed } = line.time;
     if (typeof threshold !== 'number' || !Number.isFinite(threshold) || threshold <= 0) fail(`gesture "${name}": time needs a positive "threshold"`);
     if (fixed !== undefined && typeof fixed !== 'boolean') fail(`gesture "${name}": "fixed" must be a boolean`);
+    if (fixed === true && threshold !== FIXED_THRESHOLD_MS) fail(`gesture "${name}": a fixed threshold is ${FIXED_THRESHOLD_MS} ms, got ${threshold}`);
   }
   return budget;
 }
@@ -85,8 +87,8 @@ export function validateResults(results) {
     if (gesture.counters !== undefined) {
       if (!isObject(gesture.counters)) fail(`gesture "${name}": "counters" must be an object`);
       for (const [counter, readings] of Object.entries(gesture.counters)) {
-        if (!Array.isArray(readings) || readings.length === 0 || !readings.every(isCount)) {
-          fail(`gesture "${name}": counter "${counter}" needs a non-empty array of non-negative integer readings`);
+        if (!Array.isArray(readings) || readings.length < 2 || !readings.every(isCount)) {
+          fail(`gesture "${name}": counter "${counter}" needs at least 2 non-negative integer readings`);
         }
       }
     }
@@ -136,10 +138,13 @@ export function checkResults(results, budget) {
   const failures = [];
   const needsSecondSeries = [];
   for (const name of Object.keys(results.gestures)) {
-    if (!budget.gestures[name]) failures.push(`${name}: gesture without a budget line (add it to perf-budget.json)`);
+    if (!Object.hasOwn(budget.gestures, name)) {
+      failures.push(`${name}: gesture without a budget line (add it to perf-budget.json)`);
+      rows.push({ name, counters: {}, median: null, threshold: '-', verdict: 'no budget line', cpu4x: null });
+    }
   }
   for (const [name, line] of Object.entries(budget.gestures)) {
-    const gesture = results.gestures[name];
+    const gesture = Object.hasOwn(results.gestures, name) ? results.gestures[name] : undefined;
     if (!gesture) {
       failures.push(`${name}: budgeted gesture not measured`);
       rows.push({ name, counters: {}, median: null, threshold: line.time.threshold, verdict: 'not measured', cpu4x: null });
@@ -184,25 +189,37 @@ export function checkResults(results, budget) {
   return { ok: failures.length === 0, failures, rows, needsSecondSeries };
 }
 
-/** Lines of `current` above (raised) or below (lowered) the same line of `base`; new lines are neither. */
+/**
+ * Lines of `current` above (raised) or below (lowered) the same line of `base`. Removing a counter, a whole line
+ * or `fixed` raises it (`after` is null for a removal). New gestures are `added`. Without a base (`null`: the base
+ * branch has no budget yet) every line is new.
+ */
 export function compareBudgets(base, current) {
-  validateBudget(base);
   validateBudget(current);
+  if (base === null) return { raised: [], lowered: [], added: Object.keys(current.gestures), noBase: true };
+  validateBudget(base);
   const raised = [];
   const lowered = [];
+  const added = [];
   const note = (label, before, after) => {
     if (after > before) raised.push({ label, before, after });
     else if (after < before) lowered.push({ label, before, after });
   };
-  for (const [name, line] of Object.entries(current.gestures)) {
-    const old = base.gestures[name];
-    if (!old) continue;
-    for (const [counter, value] of Object.entries(line.counters)) {
-      if (old.counters[counter] !== undefined) note(`${name} ${counter}`, old.counters[counter], value);
+  for (const [name, old] of Object.entries(base.gestures)) {
+    const line = Object.hasOwn(current.gestures, name) ? current.gestures[name] : undefined;
+    if (!line) {
+      raised.push({ label: `${name} (whole line)`, before: 'present', after: null });
+      continue;
+    }
+    for (const counter of Object.keys(old.counters)) {
+      // Every counter is required in a valid line, so a removed counter is refused by validateBudget above.
+      note(`${name} ${counter}`, old.counters[counter], line.counters[counter]);
     }
     note(`${name} time (ms)`, old.time.threshold, line.time.threshold);
+    if (old.time.fixed && !line.time.fixed) raised.push({ label: `${name} fixed`, before: true, after: false });
   }
-  return { raised, lowered };
+  for (const name of Object.keys(current.gestures)) if (!Object.hasOwn(base.gestures, name)) added.push(name);
+  return { raised, lowered, added };
 }
 
 /**
@@ -215,7 +232,7 @@ export function proposeBudget(results, budget) {
   const proposed = { version: 1, gestures: {} };
   const wouldRaise = [];
   for (const [name, gesture] of Object.entries(results.gestures)) {
-    const current = budget.gestures[name];
+    const current = Object.hasOwn(budget.gestures, name) ? budget.gestures[name] : undefined;
     const counters = {};
     for (const [counter, readings] of Object.entries(gesture.counters ?? {})) {
       if (!COUNTERS.includes(counter)) continue;
@@ -230,10 +247,10 @@ export function proposeBudget(results, budget) {
     for (const [counter, value] of Object.entries(current?.counters ?? {})) if (counters[counter] === undefined) counters[counter] = value;
     let time = current?.time;
     if (gesture.samples) {
+      // A fixed line holds 200 ms, so a slower measure always lands in the "raise" branch and keeps the line.
       const m = median([...gesture.samples, ...(gesture.samplesSecond ?? [])]);
       const candidate = m < FIXED_THRESHOLD_MS ? { threshold: FIXED_THRESHOLD_MS, fixed: true } : { threshold: Math.ceil(m * TIME_MARGIN) };
-      if (current?.time.fixed) time = current.time;
-      else if (current && candidate.threshold > current.time.threshold) {
+      if (current && candidate.threshold > current.time.threshold) {
         time = current.time;
         wouldRaise.push({ label: `${name} time (ms)`, current: current.time.threshold, proposed: candidate.threshold });
       } else time = candidate;
@@ -241,7 +258,7 @@ export function proposeBudget(results, budget) {
     if (!time) throw new PerfInputError(`${name}: no time samples and no current budget line to propose from`);
     proposed.gestures[name] = { counters, time };
   }
-  for (const [name, line] of Object.entries(budget.gestures)) if (!proposed.gestures[name]) proposed.gestures[name] = line;
+  for (const [name, line] of Object.entries(budget.gestures)) if (!Object.hasOwn(proposed.gestures, name)) proposed.gestures[name] = line;
   return { proposed, wouldRaise };
 }
 
@@ -255,8 +272,9 @@ export function renderSummary(report, changes) {
     lines.push(`| ${cell(row.name)} | ${counters} | ${row.median ?? '-'} | ${row.threshold} | ${row.verdict} | ${row.cpu4x ?? '-'} |`);
   }
   if (changes) {
+    if (changes.noBase) lines.push('', 'No base budget: every line is considered new.');
     lines.push('', '### Raised budget lines', '');
-    lines.push(...(changes.raised.length ? changes.raised.map((c) => `- ${c.label}: ${c.before} -> ${c.after}`) : ['None.']));
+    lines.push(...(changes.raised.length ? changes.raised.map((c) => `- ${c.label}: ${c.before} -> ${c.after ?? 'removed'}`) : ['None.']));
     lines.push('', '### Lowered budget lines', '');
     lines.push(...(changes.lowered.length ? changes.lowered.map((c) => `- ${c.label}: ${c.before} -> ${c.after}`) : ['None.']));
   }
@@ -297,7 +315,8 @@ export function run(argv, env = process.env) {
   if (command === 'propose') {
     const { proposed, wouldRaise } = proposeBudget(results, budget);
     const target = opts.out ?? resolve('perf-budget.proposed.json');
-    if (target === budgetPath) throw new PerfInputError('--out must not be the budget file: raising a line is a manual, explained edit');
+    const same = (a, b) => a === b || (existsSync(a) && existsSync(b) && realpathSync(a) === realpathSync(b));
+    if (same(target, budgetPath) || same(target, DEFAULT_BUDGET)) throw new PerfInputError('--out must not be a budget file: raising a line is a manual, explained edit');
     writeFileSync(target, `${JSON.stringify(proposed, null, 2)}\n`);
     out.push(`Proposed budget written to ${target}`);
     if (wouldRaise.length) {
@@ -307,7 +326,7 @@ export function run(argv, env = process.env) {
     return { code: 0, out, err: [] };
   }
   const report = checkResults(results, budget);
-  const changes = opts.base ? compareBudgets(readJson(opts.base, 'base budget'), budget) : undefined;
+  const changes = opts.base ? compareBudgets(existsSync(opts.base) ? readJson(opts.base, 'base budget') : null, budget) : undefined;
   const summary = renderSummary(report, changes);
   if (command === 'summary') return { code: 0, out: [summary], err: [] };
   if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, summary);

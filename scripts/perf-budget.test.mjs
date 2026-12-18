@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync, utimesSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync, utimesSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -132,10 +132,11 @@ describe('propose', () => {
     // A median of exactly 200 is not "below 200": 1.3 x 200 = 260, not fixed.
     const at200 = proposeBudget({ gestures: { g: result(100, [100, 100], samples(200)) } }, budgetOf({ g: line(100, 100, 500, false) }));
     expect(at200.proposed.gestures.g.time).toEqual({ threshold: 260 });
-    // Above 200 and a fixed current line: the fixed threshold stays and the line is not reported as raised.
+    // Above 200 and a fixed current line: the fixed threshold stays, and the slower measure is listed under "would
+    // raise" (the line is reported, not silently kept).
     const fixed = proposeBudget({ gestures: { g: result(100, [100, 100], samples(500)) } }, budgetOf({ g: line(100, 100, 200, true) }));
     expect(fixed.proposed.gestures.g.time).toEqual({ threshold: 200, fixed: true });
-    expect(fixed.wouldRaise).toEqual([]);
+    expect(fixed.wouldRaise).toEqual([{ label: 'g time (ms)', current: 200, proposed: 650 }]);
     // New gesture: median x 1.3 rounded up.
     const fresh = proposeBudget({ gestures: { n: result(5, [5, 5], samples(301)) } }, budgetOf({}));
     expect(fresh.proposed.gestures.n.time).toEqual({ threshold: 392 });
@@ -191,13 +192,19 @@ describe('inputs that do not match', () => {
     const cases = [
       [{ version: 1, gestures: {}, extra: 1 }, /unknown key "extra"/],
       [budgetOf({ g: { ...line(), extra: 1 } }), /gesture "g": unknown key "extra"/],
-      [budgetOf({ g: { counters: { widgets: 1 }, time: { threshold: 1 } } }), /unknown counter "widgets"/],
-      [budgetOf({ g: { counters: { components: -1 }, time: { threshold: 1 } } }), /counter "components" must be a non-negative integer/],
-      [budgetOf({ g: { counters: { components: 1.5 }, time: { threshold: 1 } } }), /counter "components" must be a non-negative integer/],
-      [budgetOf({ g: { counters: { components: 1 }, time: {} } }), /needs a positive "threshold"/],
-      [budgetOf({ g: { counters: { components: 1 } } }), /missing "time"/],
+      [budgetOf({ g: { counters: { components: 1, nodes: 1, widgets: 1 }, time: { threshold: 1 } } }), /unknown counter "widgets"/],
+      [budgetOf({ g: { counters: { components: -1, nodes: 1 }, time: { threshold: 1 } } }), /counter "components" must be a non-negative integer/],
+      [budgetOf({ g: { counters: { components: 1.5, nodes: 1 }, time: { threshold: 1 } } }), /counter "components" must be a non-negative integer/],
+      [budgetOf({ g: { counters: { components: 1, nodes: 1 }, time: {} } }), /needs a positive "threshold"/],
+      [budgetOf({ g: { counters: { components: 1, nodes: 1 } } }), /missing "time"/],
       [budgetOf({ g: { time: { threshold: 1 } } }), /missing "counters"/],
       [{ version: 2, gestures: {} }, /version must be 1/],
+      [budgetOf({ g: { counters: {}, time: { threshold: 1 } } }), /counter "components" is missing/],
+      [budgetOf({ g: { counters: { components: 1 }, time: { threshold: 1 } } }), /counter "nodes" is missing/],
+      [budgetOf({ g: { ...line(), time: { threshold: 5, extra: 1 } } }), /unknown time key "extra"/],
+      [budgetOf({ g: { ...line(), time: { threshold: 0 } } }), /positive "threshold"/],
+      [budgetOf({ g: { ...line(), time: { threshold: 5, fixed: 'yes' } } }), /"fixed" must be a boolean/],
+      [budgetOf({ g: { ...line(), time: { threshold: 100, fixed: true } } }), /a fixed threshold is 200 ms/],
     ];
     for (const [bad, pattern] of cases) {
       expect(() => validateBudget(bad)).toThrow(PerfInputError);
@@ -208,13 +215,13 @@ describe('inputs that do not match', () => {
   it('a gesture whose counter or time is missing fails, unknown fields in the results are ignored', () => {
     const r = checkResults({ gestures: { g: { counters: { components: [100, 100] }, samples: [1, 1, 1, 1, 1], future: 1 } } }, budgetOf({ g: line() }));
     expect(r.failures).toEqual(['g: nodes: counter not measured']);
-    const noTime = checkResults({ gestures: { g: { counters: { components: [100], nodes: [100] } } } }, budgetOf({ g: line() }));
+    const noTime = checkResults({ gestures: { g: { counters: { components: [100, 100], nodes: [100, 100] } } } }, budgetOf({ g: line() }));
     expect(noTime.failures).toEqual(['g: time: not measured']);
     expect(checkOne({ ...result(100), future: { x: 1 } }).ok).toBe(true);
   });
 
   it('malformed results are invalid input', () => {
-    for (const bad of [{}, { gestures: { g: { samples: [1, 2] } } }, { gestures: { g: { counters: { components: [] } } } }, { gestures: { g: { counters: { components: [1.5] } } } }, { gestures: { g: { cpu4x: ['x'] } } }]) {
+    for (const bad of [{}, { gestures: { g: { samples: [1, 2] } } }, { gestures: { g: { counters: { components: [] } } } }, { gestures: { g: { counters: { components: [100] } } } }, { gestures: { g: { samples: [1, 1, 1, 1, 1], samplesSecond: [1, 1, 1] } } }, { gestures: { g: { counters: { components: [1.5] } } } }, { gestures: { g: { cpu4x: ['x'] } } }]) {
       expect(() => checkResults(bad, budgetOf({}))).toThrow(PerfInputError);
     }
   });
@@ -330,5 +337,105 @@ describe('command line', () => {
     expect(outcome.code).toBe(0);
     expect(existsSync(stepSummary)).toBe(true);
     expect(readFileSync(stepSummary, 'utf8')).toContain('| g |');
+  });
+});
+
+describe('review round: removals, edge inputs and the command line', () => {
+  it('a counter, a whole line or `fixed` removed from the budget is reported as raised', () => {
+    const base = budgetOf({ g: line(100, 100, 200, true), h: line() });
+    const withoutLine = budgetOf({ g: line(100, 100, 200, true) });
+    expect(compareBudgets(base, withoutLine).raised).toEqual([{ label: 'h (whole line)', before: 'present', after: null }]);
+    const notFixed = budgetOf({ g: line(100, 100, 200, false), h: line() });
+    expect(compareBudgets(base, notFixed).raised).toEqual([{ label: 'g fixed', before: true, after: false }]);
+    // A counter missing from a line is refused outright, so it cannot slip through as a cheaper line.
+    expect(() => compareBudgets(base, budgetOf({ g: { counters: { components: 100 }, time: { threshold: 200, fixed: true } }, h: line() }))).toThrow(/counter "nodes" is missing/);
+    // Dropping a counter on the base side only (an older, partial base) reports the removal.
+    const partialBase = { version: 1, gestures: { g: line() } };
+    delete partialBase.gestures.g.counters.nodes;
+    expect(() => compareBudgets(partialBase, budgetOf({ g: line() }))).toThrow(PerfInputError);
+    const text = renderSummary(checkResults({ gestures: {} }, budgetOf({})), compareBudgets(base, withoutLine));
+    expect(text).toContain('h (whole line): present -> removed');
+    expect(compareBudgets(base, budgetOf({ ...base.gestures, n: line() })).added).toEqual(['n']);
+  });
+
+  it('a base budget that does not exist yet makes every line new', () => {
+    const changes = compareBudgets(null, budgetOf({ g: line() }));
+    expect(changes).toMatchObject({ raised: [], lowered: [], added: ['g'], noBase: true });
+    expect(renderSummary(checkResults({ gestures: {} }, budgetOf({})), changes)).toContain('No base budget');
+  });
+
+  it('a time sample of 0 is a valid sample', () => {
+    expect(checkOne(result(100, [100, 100], [0, 0, 0, 0, 0])).ok).toBe(true);
+  });
+
+  it('gesture names that exist on Object.prototype are checked like any other', () => {
+    for (const name of ['constructor', 'toString', 'hasOwnProperty']) {
+      const r = checkResults({ gestures: { [name]: result(999) } }, budgetOf({ [name]: line() }));
+      expect(r.failures.join('\n')).toContain(`${name}: components`);
+    }
+    expect(checkResults({ gestures: {} }, budgetOf({ toString: line() })).failures).toEqual(['toString: budgeted gesture not measured']);
+    expect(checkResults({ gestures: {} }, budgetOf({})).failures).toEqual([]);
+    expect(checkResults({ gestures: { toString: result(100) } }, budgetOf({})).failures).toHaveLength(1);
+  });
+
+  it('a gesture without a budget line has its own row, and a counter failure shows FAIL even when a second series is also asked', () => {
+    const r = checkResults({ gestures: { fresh: result(100), g: result(999, [100, 100], [300, 300, 300, 300, 300]) } }, budgetOf({ g: line() }));
+    const fresh = r.rows.find((row) => row.name === 'fresh');
+    expect(fresh.verdict).toBe('no budget line');
+    expect(r.rows.find((row) => row.name === 'g').verdict).toBe('FAIL');
+    expect(renderSummary(r)).toContain('| fresh |');
+  });
+
+  it('propose keeps budget counters missing from the results and refuses a new gesture without samples', () => {
+    const current = budgetOf({ g: line(100, 77, 400, false) });
+    const { proposed } = proposeBudget({ gestures: { g: { counters: { components: [90, 90] }, samples: [1, 1, 1, 1, 1] } } }, current);
+    expect(proposed.gestures.g.counters).toEqual({ components: 90, nodes: 77 });
+    expect(() => proposeBudget({ gestures: { n: { counters: { components: [5, 5], nodes: [5, 5] } } } }, current)).toThrow(/no time samples/);
+    // Without samples the current line keeps its time.
+    expect(proposeBudget({ gestures: { g: { counters: { components: [90, 90] } } } }, current).proposed.gestures.g.time).toEqual({ threshold: 400 });
+  });
+
+  describe('command line', () => {
+    let dir;
+    beforeEach(() => {
+      dir = mkdtempSync(join(tmpdir(), 'perf-budget-r-'));
+    });
+    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+    const write = (name, value) => {
+      const path = join(dir, name);
+      writeFileSync(path, JSON.stringify(value));
+      return path;
+    };
+
+    it('--base reaches the step summary: raised lines in their own section, a missing base file is "no base budget"', () => {
+      const base = write('base.json', budgetOf({ g: line(100, 100, 200, true), h: line() }));
+      const budget = write('budget.json', budgetOf({ g: line(150, 90, 200, true) }));
+      const results = write('results.json', { gestures: { g: result(150, [90, 90]) } });
+      const step = join(dir, 'step.md');
+      const out = run(['check', '--results', results, '--budget', budget, '--base', base], { GITHUB_STEP_SUMMARY: step });
+      expect(out.code).toBe(0);
+      const md = readFileSync(step, 'utf8');
+      const raised = md.split('### Raised budget lines')[1].split('### Lowered budget lines')[0];
+      expect(raised).toContain('g components: 100 -> 150');
+      expect(raised).toContain('h (whole line): present -> removed');
+      expect(md.split('### Lowered budget lines')[1]).toContain('g nodes: 100 -> 90');
+      const step2 = join(dir, 'step2.md');
+      run(['check', '--results', results, '--budget', budget, '--base', join(dir, 'absent.json')], { GITHUB_STEP_SUMMARY: step2 });
+      expect(readFileSync(step2, 'utf8')).toContain('No base budget');
+    });
+
+    it('propose refuses --out that is the committed budget, also through another path or a link', () => {
+      const budget = write('budget.json', budgetOf({ g: line() }));
+      const results = write('results.json', { gestures: { g: result(100) } });
+      expect(() => run(['propose', '--results', results, '--budget', budget, '--out', budget])).toThrow(/must not be a budget file/);
+      const link = join(dir, 'link.json');
+      symlinkSync(budget, link);
+      expect(() => run(['propose', '--results', results, '--budget', budget, '--out', link])).toThrow(/must not be a budget file/);
+      const committed = resolve(dirname(SCRIPT), '..', 'perf-budget.json');
+      const other0 = write('other0.json', budgetOf({ g: line() }));
+      expect(() => run(['propose', '--results', results, '--budget', other0, '--out', committed])).toThrow(/must not be a budget file/);
+      const other = write('other.json', budgetOf({ g: line() }));
+      expect(() => run(['propose', '--results', results, '--budget', other, '--out', budget])).not.toThrow();
+    });
   });
 });
