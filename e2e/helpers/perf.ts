@@ -10,7 +10,10 @@
 //     still false (a gesture that did nothing cannot pass); after it: the end state true, then quiet again, so a late
 //     commit (an effect, a timer) is inside the window;
 //   - time = main-thread CPU time (`TaskDuration` in thread ticks), not wall time; the gesture is raw input
-//     (`page.mouse`, `page.keyboard`), so no Playwright script runs in the page between the two readings;
+//     (`page.mouse`, `page.keyboard`). The window between the two readings also holds the harness's own work in the
+//     page: `waitFor` runs a locator query of the end state every 50 ms, and `waitQuiet` a 25 ms timer loop for at
+//     least QUIET_MS. That floor is small, the same on every run of a gesture, and grows with its duration; it is
+//     inside every sample and every threshold alike;
 //   - CPU 4x samples run after the x1 series; every page sets its rate before the gesture (1 for the x1 samples) and
 //     sets it back to 1 in a `finally`, so a 4x rate never reaches a x1 sample (harness.spec.ts proves it on a fixed
 //     loop).
@@ -337,20 +340,22 @@ const round = (ms: number) => Math.round(ms * 10) / 10;
 /** The rule of the gate (scripts/perf-budget.mjs `judgeTime`): a second series when the first median is above. */
 export const needsSecondSeries = (samples: number[], threshold: number): boolean => median(samples) > threshold;
 
+type Env = Record<string, string | undefined>;
+
 /** Where the results go: `PERF_OUT` (the CI job), else test-results/perf (ignored by git, never a budget file). */
-export const resultsFile = (): string => resolve(process.env.PERF_OUT ?? 'test-results/perf', 'results.json');
+export const resultsFile = (env: Env = process.env): string => resolve(env.PERF_OUT ?? 'test-results/perf', 'results.json');
 
 /** Adds one gesture to the results file (one worker: no concurrent writer). */
-export function recordResult(name: string, result: GestureResult): void {
-  const file = resultsFile();
+export function recordResult(name: string, result: GestureResult, env: Env = process.env): void {
+  const file = resultsFile(env);
   mkdirSync(dirname(file), { recursive: true });
-  const all = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { environment: environment(), gestures: {} };
+  const all = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { environment: environment(env), gestures: {} };
   all.gestures[name] = result;
   writeFileSync(file, `${JSON.stringify(all, null, 2)}\n`);
 }
 
 /** `ci`: the run is the CI job (only CI times may become thresholds, see `propose`). */
-const environment = () => ({ ci: process.env.GITHUB_ACTIONS === 'true' });
+export const environment = (env: Env = process.env) => ({ ci: env.GITHUB_ACTIONS === 'true' });
 
 /** The budget line's threshold of a gesture, if the committed budget has one. */
 export function budgetThreshold(name: string): number | undefined {
