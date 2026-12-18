@@ -27,7 +27,7 @@ const MEASURED_MAX_MINUTES = {
   visual: 10.5,
   "deploy-pages": DEPLOY_PAGES_PRE_DEPLOY_MINUTES + 1.5, // measured maximum + the two retry waits (30 s + 60 s): third attempt succeeds quickly
   site: 4.7, // 4m39s (4.65) on run 50126573327 (#1028), rounded up, with the visit counter and browser storage specs
-  perf: 10, // #1112: placeholder until the first runs of the job are measured
+  perf: 7.3, // #1112: 7m15s (7.25) on run 50231150758, the slowest of the first four runs (6.1 to 7.25), rounded up
 };
 
 /** Required status checks of the `main` ruleset, by job key. */

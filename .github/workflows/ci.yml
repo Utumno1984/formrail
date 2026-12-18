@@ -318,11 +318,11 @@ jobs:
   # so a red run still writes its summary and uploads its results and the proposed budget (one artefact per attempt).
   # The base budget comes from git: the base branch of a pull request, the previous head on a push. When that commit
   # has a perf-budget.json, the check compares with it (raised lines in their own section); an unknown ref fails.
-  # Worst path (minutes): npm ci 1 + build 1.5 + every gesture with its second series and the 4x samples 9 = 11.5.
+  # Worst path (minutes): the slowest measured run 7.3 + a second series of five for every gesture 2 = 9.3.
   perf:
     name: perf
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
     env:
