@@ -132,6 +132,12 @@ export interface TooltipInternalProps extends TooltipProps {
    * again after every render and the tooltip closes through Radix as soon as it returns `false`.
    */
   canOpen?: () => boolean;
+  /**
+   * When the trigger was first rendered (`now()`), for a trigger rendered before this tooltip (one whose tooltip
+   * mounts at its first gesture, `TruncatedText`): a keyboard focus counts as the user's only when its key went
+   * down after that moment, not after this tooltip mounted (the focus that mounts it came from that very key).
+   */
+  triggerMountedAt?: number;
 }
 
 /**
@@ -156,6 +162,7 @@ export function Tooltip(props: TooltipProps) {
 
 export function TooltipInternal({
   canOpen,
+  triggerMountedAt,
   content,
   side = 'top',
   align = 'center',
@@ -210,7 +217,7 @@ export function TooltipInternal({
   // handler is skipped by Radix's composed one, which also keeps a blocked tooltip from touching the
   // provider's shared "a tooltip is open" state (it would skip the delay of the next tooltip).
   const gateFocus = (event: FocusEvent<HTMLElement>) => {
-    if (blocked || !isKeyboardNavigating(mountedAt.current ?? 0) || (canOpen && !canOpen())) event.preventDefault();
+    if (blocked || !isKeyboardNavigating(triggerMountedAt ?? mountedAt.current ?? 0) || (canOpen && !canOpen())) event.preventDefault();
   };
   const gatePointer = (event: PointerEvent<HTMLElement>) => {
     if (blocked || (canOpen && !canOpen())) {
