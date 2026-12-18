@@ -775,6 +775,23 @@ describe('Select', () => {
       expect(onValueChange).toHaveBeenCalledExactlyOnceWith('es');
       expect(screen.getByRole('combobox', { name: 'Country' })).toHaveTextContent('Spain');
     });
+    it("forwards the consumer's onFocus and onPointerEnter, once each", async () => {
+      const user = userEvent.setup();
+      const onFocus = vi.fn();
+      const onPointerEnter = vi.fn();
+      render(<Select aria-label="Country" options={COUNTRIES} onFocus={onFocus} onPointerEnter={onPointerEnter} />);
+      const trigger = screen.getByRole('combobox');
+      await user.hover(trigger);
+      expect(onPointerEnter).toHaveBeenCalledOnce();
+      expect(onFocus).not.toHaveBeenCalled();
+      act(() => trigger.focus());
+      expect(onFocus).toHaveBeenCalledOnce();
+      // The consumer gets the event itself (compared by property: a React event is too deep to diff).
+      expect((onFocus.mock.calls[0]![0] as FocusEvent).target).toBe(trigger);
+      expect((onPointerEnter.mock.calls[0]![0] as PointerEvent).target).toBe(trigger);
+      expect(onPointerEnter).toHaveBeenCalledOnce();
+    });
+
     // Focus and keys sent from inside an effect, as a grid does with the key that opened a cell
     // editor: no render happens between the focus and the keys, and React cannot flush one there.
     type EffectKind = 'useEffect' | 'useLayoutEffect';
