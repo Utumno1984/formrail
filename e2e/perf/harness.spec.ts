@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import {
   BELOW,
   CDP_RATES,
@@ -22,6 +22,7 @@ import {
   setCpuRate,
   threadTimeMs,
   waitQuiet,
+  inDomain,
   type Gesture,
   type GestureResult,
   type LoopTime,
@@ -35,6 +36,8 @@ import { CALIBRATION, DATA_ROWS, LIST_FULL, LIST_SIMPLE, calibration, openList }
 const ratioIn = (cal: { x1: LoopTime; x4: LoopTime }, domain: 'thread' | 'wall') =>
   domain === 'thread' ? cal.x4.threadMs / cal.x1.threadMs : cal.x4.wallMs / cal.x1.wallMs;
 const noRate = async () => {};
+/** The median of an odd count (the series here are five or three samples). */
+const middle = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1] ?? 0;
 
 test('every gesture result carries counters and times', async ({ context }) => {
   const r = await measureGesture(context, calibration(), undefined);
@@ -140,9 +143,12 @@ test('throttling never leaks into the normal-CPU series', async ({ context }) =>
   // The real reset: every 4x page reads the fixed loop back within ±20% of x1 (the gesture would throw otherwise).
   const ok = await measureGesture(context, calibration(), undefined);
   expect(ok.cpu4x).toHaveLength(CPU4X_SAMPLES);
-  // A reset that never happens is caught on the 4x calibration page, before any later x1 sample.
+  // A reset that never happens is caught on the 4x calibration page (the first 4x page), before any later x1 sample.
   const leaked = /CPU throttling leaked into the x1 series: fixed loop [\d.]+ ms \((thread|wall)\) against [\d.]+ ms at x1, outside ±20%/;
-  await expect(measureGesture(context, calibration(), undefined, { ...CDP_RATES, reset: noRate })).rejects.toThrow(leaked);
+  let applied = 0;
+  const counted: Rates = { apply: (cdp, rate) => (applied++, setCpuRate(cdp, rate)), reset: noRate };
+  await expect(measureGesture(context, calibration(), undefined, counted)).rejects.toThrow(leaked);
+  expect(applied).toBe(1);
   // And on each 4x sample of the gesture: here only the calibration page's reset happens.
   let resets = 0;
   const onlyFirst: Rates = { ...CDP_RATES, reset: (cdp, rate) => (resets++ === 0 ? setCpuRate(cdp, rate) : Promise.resolve()) };
@@ -164,10 +170,13 @@ test('the 4x column measures a 4x slowdown', async ({ context }) => {
   expect(ratioIn(cal, domain)).toBeLessThanOrEqual(SCALE_RANGE[1]);
   if (domain === 'wall') expect(ratioIn(cal, 'thread') >= SCALE_RANGE[0] && ratioIn(cal, 'thread') <= SCALE_RANGE[1]).toBe(false);
   expect(r.cpu4x).toHaveLength(CPU4X_SAMPLES);
+  // The gesture's own 4x samples are slower than its x1 time in the same domain (3x to 5x on the loop; 2x is the floor
+  // that tells a 4x page from a x1 one through the harness's own fixed costs).
+  const x1 = domain === 'thread' ? middle(r.samples) : inDomain(await measureOnce(context, calibration(), 'time'), 'wall');
+  expect(middle(r.cpu4x)).toBeGreaterThanOrEqual(2 * x1);
   // The summary labels the column with the domain.
   const row = summaryRow(r);
-  const median = [...r.cpu4x].sort((a, b) => a - b)[1];
-  expect(row).toContain(`| ${median} | ${domain} |`);
+  expect(row).toContain(`| ${middle(r.cpu4x)} | ${domain} |`);
 });
 
 test('a 4x rate that was never applied is caught', async ({ context }) => {
@@ -193,10 +202,32 @@ function summaryRow(result: GestureResult): string {
   return out.split('\n').find((l) => l.startsWith('| probe |')) ?? '';
 }
 
-/** A gesture on the calibration story with no input event and no slow task: below both observers' thresholds. */
+/** A click handler that keeps the main thread busy for `ms`, then marks the body with `data-perf-<mark>`. */
+const slowClick = (page: Page, ms: number, mark: string) =>
+  page.evaluate(
+    ([ms, mark]) =>
+      document.addEventListener('click', () => {
+        const t = performance.now();
+        while (performance.now() - t < ms);
+        document.body.setAttribute(`data-perf-${mark}`, '');
+      }),
+    [ms, mark] as const,
+  );
+
+/**
+ * A gesture on the calibration story with no input event and no slow task: below both observers' thresholds. Its
+ * `prepare` makes a slow click first, whose Event Timing entry the buffered observer hands over: it must not count.
+ */
 const quick = (): Gesture => ({
   ...calibration(),
   name: 'quick',
+  prepare: async (page) => {
+    await page.getByRole('button', { name: 'Open', exact: true }).waitFor();
+    await slowClick(page, 60, 'before');
+    await page.mouse.click(5, 5);
+    await page.locator('body[data-perf-before]').waitFor({ state: 'attached' });
+    return {};
+  },
   act: async (page) => {
     await page.evaluate(() => document.body.setAttribute('data-perf-quick', ''));
   },
@@ -214,13 +245,7 @@ test('a gesture faster than the observer thresholds is reported as below thresho
     name: 'slow',
     prepare: async (page) => {
       await page.getByRole('button', { name: 'Open', exact: true }).waitFor();
-      await page.evaluate(() =>
-        document.addEventListener('click', () => {
-          const t = performance.now();
-          while (performance.now() - t < 60);
-          document.body.setAttribute('data-perf-slow', '');
-        }),
-      );
+      await slowClick(page, 60, 'slow');
       return { x: 5, y: 5 };
     },
     act: (page, ctx) => page.mouse.click(ctx.x ?? 0, ctx.y ?? 0),
