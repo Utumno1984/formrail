@@ -312,7 +312,7 @@ test.describe('touch @touch', () => {
 // first hover or Tab of a test is the first gesture the texts receive.
 const FIXTURE = (name: string) => `internal-truncatedtextgesturefixture--${name}`;
 const TEXTS = [
-  'Northwind Traders - order 2026/0042 waiting for the warehouse',
+  'Harbourline Traders - order 2026/0042 waiting for the warehouse',
   'Contoso Pharmaceuticals - invoice 2026/0173 approved by finance',
   'Fabrikam Logistics - delivery note 2026/0311 signed at the gate',
 ] as const;
@@ -539,7 +539,7 @@ test.describe('tooltip mounted at the first gesture', () => {
     await expectAnchoredTo(page, linkText);
 
     await pageText.hover();
-    await expect(tooltips(page)).toHaveText('Order 2026/0042 for Northwind Traders, second delivery', { timeout: 3000 });
+    await expect(tooltips(page)).toHaveText('Order 2026/0042 for Harbourline Traders, second delivery', { timeout: 3000 });
 
     await badgeText.hover();
     await expect(tooltips(page)).toHaveText('Waiting for approval from the purchasing department', { timeout: 3000 });

@@ -18,8 +18,8 @@ const TESTS = 10; // the sequences are spread over several tests, so the shards 
 // so a tooltip names its text by its content.
 const VARIANTS = [
   [
-    'Northwind Traders - order 2026/0042 waiting for the warehouse',
-    'Northwind Traders - order 2026/0043 shipped to the regional hub',
+    'Harbourline Traders - order 2026/0042 waiting for the warehouse',
+    'Harbourline Traders - order 2026/0043 shipped to the regional hub',
     'Order 42',
   ],
   [

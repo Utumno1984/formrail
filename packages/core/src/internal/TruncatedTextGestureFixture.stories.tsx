@@ -15,7 +15,7 @@ const BOX: CSSProperties = { border: '1px dashed var(--color-rop-border)', width
 
 /** Distinct texts: a tooltip tells by its content which text it belongs to. */
 const GESTURE_TEXTS = [
-  'Northwind Traders - order 2026/0042 waiting for the warehouse',
+  'Harbourline Traders - order 2026/0042 waiting for the warehouse',
   'Contoso Pharmaceuticals - invoice 2026/0173 approved by finance',
   'Fabrikam Logistics - delivery note 2026/0311 signed at the gate',
 ];
@@ -128,7 +128,7 @@ function InsideInteractive() {
             <BreadcrumbLink href="#orders">Orders of the northern warehouse and its suppliers</BreadcrumbLink>
           </BreadcrumbItem>
           <BreadcrumbItem>
-            <BreadcrumbPage>Order 2026/0042 for Northwind Traders, second delivery</BreadcrumbPage>
+            <BreadcrumbPage>Order 2026/0042 for Harbourline Traders, second delivery</BreadcrumbPage>
           </BreadcrumbItem>
         </Breadcrumb>
       </div>
