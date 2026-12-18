@@ -23,9 +23,10 @@
 //                                                       "longestTaskMs": (same), "calibration": { "x1": …, "x4": … } } } } }
 // A counter has one reading per run of the gesture; readings of the same counter must be equal. A time series whose
 // samples are all zero is a broken measurement (refused). 4x samples need the domain they were read in (thread or
-// wall time, the one a fixed loop proved to scale); "not scaled" carries no 4x number. `environment` is optional (a
-// file without it is a local run for `propose`); when present every field is required. The harness writes all of it
-// (e2e/helpers/perf.ts).
+// wall time, the one a fixed loop proved to scale); "not scaled" carries no 4x number. With a calibration, the
+// declared domain's x4 / x1 ratio is within SCALE_RANGE, and "not scaled" means it is in neither domain. `environment`
+// is optional (a file without it is a local run for `propose`); when present every field is required. The harness
+// writes all of it (e2e/helpers/perf.ts).
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -40,6 +41,8 @@ export const BELOW = 'below threshold';
 export const NOT_MEASURED = 'not measured';
 export const NOT_SCALED = 'not scaled';
 export const DOMAINS = ['thread', 'wall'];
+/** The calibration loop scales in a domain when its x4 / x1 ratio is within this range, inclusive (e2e/helpers/perf.ts). */
+export const SCALE_RANGE = [3, 5];
 export const NOT_IN_CONTAINER = 'not in a container';
 /** A container image as the CI job and scripts/perf-run.mjs give it: a reference pinned by digest. */
 const PINNED_IMAGE = /@sha256:[0-9a-f]{64}$/;
@@ -132,6 +135,17 @@ export function validateResults(results) {
       const cal = gesture.extra.calibration;
       if (cal !== undefined && !(isObject(cal) && [cal.x1, cal.x4].every((t) => isObject(t) && isTime(t.threadMs) && isTime(t.wallMs)))) {
         fail(`gesture "${name}": "calibration" needs x1 and x4, each with threadMs and wallMs`);
+      }
+      // The declared domain must be one the recorded calibration scales in; "not scaled" only when neither does.
+      if (cal !== undefined && domain !== undefined) {
+        const scales = (d) => {
+          const r = cal.x4[`${d}Ms`] / cal.x1[`${d}Ms`];
+          return r >= SCALE_RANGE[0] && r <= SCALE_RANGE[1];
+        };
+        if (DOMAINS.includes(domain) && !scales(domain)) {
+          fail(`gesture "${name}": "cpu4xDomain" is "${domain}" but the calibration's ${domain} ratio is outside [${SCALE_RANGE.join(', ')}]`);
+        }
+        if (domain === NOT_SCALED && DOMAINS.some(scales)) fail(`gesture "${name}": "cpu4xDomain" is "${NOT_SCALED}" but the calibration scales in ${DOMAINS.filter(scales).join(' and ')} time`);
       }
     }
   }

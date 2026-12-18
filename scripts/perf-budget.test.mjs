@@ -12,6 +12,7 @@ import {
   NOT_MEASURED,
   PerfInputError,
   SERIES_SIZE,
+  SCALE_RANGE as SCRIPT_SCALE_RANGE,
   TIME_MARGIN,
   checkResults,
   compareBudgets,
@@ -987,5 +988,121 @@ describe('measurement hardening', () => {
     expect(renderSummary(checkOne(withExtra({ calibration: { x1: loop(0, 41), x4: loop(42, 164) } })))).toContain('- g: thread 0 -> 42 (-), wall 41 -> 164 (4.00)');
     expect(() => checkOne(withExtra({ calibration: { x1: loop(1, 1) } }))).toThrow(/"calibration" needs x1 and x4/);
     expect(() => checkOne(withExtra({ calibration: { x1: loop(1, 1), x4: loop(-1, 1) } }))).toThrow(/"calibration" needs x1 and x4/);
+  });
+
+  it('the declared 4x domain agrees with the recorded calibration', () => {
+    // The same range as the harness.
+    expect(SCRIPT_SCALE_RANGE).toEqual([...SCALE_RANGE]);
+    const declared = (domain, x1, x4, more = {}) => () => checkOne(withExtra({ calibration: { x1, x4 } }, { cpu4xDomain: domain, ...more }));
+    const thread4x = { cpu4x: [40, 40, 40] };
+    // x1 thread 10, wall 30: each domain is divided by its own x1 value.
+    for (const [domain, x4, more] of [
+      ['thread', loop(40, 30), thread4x],
+      ['thread', loop(30, 30), thread4x],
+      ['thread', loop(50, 30), thread4x],
+      ['thread', loop(40, 120), thread4x],
+      ['wall', loop(10, 120), thread4x],
+      ['wall', loop(10, 90), thread4x],
+      ['wall', loop(10, 150), thread4x],
+      ['not scaled', loop(10, 30), {}],
+      ['not scaled', loop(29.9, 150.1), {}],
+      ['not scaled', loop(120, 40), {}],
+    ]) {
+      expect(declared(domain, loop(10, 30), x4, more), `${domain} ${JSON.stringify(x4)}`).not.toThrow();
+    }
+    for (const [domain, x4, more, pattern] of [
+      ['thread', loop(29.9, 30), thread4x, /"cpu4xDomain" is "thread" but the calibration's thread ratio is outside \[3, 5\]/],
+      ['thread', loop(50.1, 30), thread4x, /"cpu4xDomain" is "thread" but the calibration's thread ratio is outside/],
+      // The wall ratio is 4, the thread ratio is 1: the label must be the domain that scaled.
+      ['thread', loop(10, 120), thread4x, /"cpu4xDomain" is "thread" but the calibration's thread ratio is outside/],
+      ['thread', loop(120, 40), thread4x, /"cpu4xDomain" is "thread" but the calibration's thread ratio is outside/],
+      ['wall', loop(40, 30), thread4x, /"cpu4xDomain" is "wall" but the calibration's wall ratio is outside/],
+      ['wall', loop(10, 89.9), thread4x, /"cpu4xDomain" is "wall" but the calibration's wall ratio is outside/],
+      ['wall', loop(10, 150.1), thread4x, /"cpu4xDomain" is "wall" but the calibration's wall ratio is outside/],
+      ['not scaled', loop(40, 30), {}, /"cpu4xDomain" is "not scaled" but the calibration scales in thread time/],
+      ['not scaled', loop(10, 120), {}, /"cpu4xDomain" is "not scaled" but the calibration scales in wall time/],
+      ['not scaled', loop(40, 120), {}, /"cpu4xDomain" is "not scaled" but the calibration scales in thread and wall time/],
+    ]) {
+      expect(declared(domain, loop(10, 30), x4, more), `${domain} ${JSON.stringify(x4)}`).toThrow(pattern);
+    }
+    // A loop that read 0 at x1 scales in no domain.
+    expect(declared('not scaled', loop(0, 0), loop(40, 120))).not.toThrow();
+    expect(declared('thread', loop(0, 30), loop(40, 120), thread4x)).toThrow(/"cpu4xDomain" is "thread" but/);
+    // Without a calibration, or without a domain, there is nothing to compare.
+    expect(() => checkOne(withExtra({}, { cpu4xDomain: 'wall', ...thread4x }))).not.toThrow();
+    expect(() => checkOne(withExtra({ calibration: { x1: loop(10, 30), x4: loop(10, 30) } }))).not.toThrow();
+    // The command line refuses it as invalid input, in check and in propose.
+    const dir = mkdtempSync(join(tmpdir(), 'perf-domain-'));
+    try {
+      const budget = join(dir, 'b.json');
+      writeFileSync(budget, JSON.stringify(budgetOf({ g: line() })));
+      const file = join(dir, 'r.json');
+      writeFileSync(file, JSON.stringify({ environment: runEnv(true), gestures: { g: withExtra({ calibration: { x1: loop(10, 30), x4: loop(10, 30) } }, { cpu4xDomain: 'thread', ...thread4x }) } }));
+      for (const args of [['check', '--results', file, '--budget', budget], ['propose', '--results', file, '--budget', budget, '--out', join(dir, 'p.json')]]) {
+        const r = spawnSync('node', [SCRIPT, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '' } });
+        expect(r.status, args[0]).toBe(2);
+        expect(r.stderr, args[0]).toContain('"cpu4xDomain" is "thread" but the calibration\'s thread ratio is outside [3, 5]');
+      }
+      expect(existsSync(join(dir, 'p.json'))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('an empty PERF_IMAGE, a digest followed by more text and a blank CPU or Chromium are not a run environment', () => {
+    const machine = (inContainer) => ({ cpuinfo: () => 'model name\t: Test CPU\n', cores: () => 4, inContainer: () => inContainer });
+    // An empty PERF_IMAGE is not given: "unknown" inside a container, "not in a container" outside, and the file is valid.
+    expect(environment({ PERF_IMAGE: '' }, '140', machine(true)).image).toBe('unknown');
+    expect(environment({ PERF_IMAGE: '' }, '140', machine(false)).image).toBe(NOT_IN_CONTAINER);
+    expect(() => validateResults({ environment: environment({ PERF_IMAGE: '' }, '140', machine(true)), gestures: {} })).not.toThrow();
+    // A CPU model line made only of blanks is not a model.
+    expect(environment({}, '140', { ...machine(false), cpuinfo: () => 'model name\t:   \n' }).cpu).toBe('unknown');
+    const good = runEnv(true);
+    const digest = `mcr.microsoft.com/playwright:v1.64.1-noble@sha256:${'a'.repeat(64)}`;
+    expect(() => validateResults({ environment: { ...good, image: digest }, gestures: {} })).not.toThrow();
+    for (const [change, pattern] of [
+      [{ image: `${digest}a` }, /"image" must be an image pinned by digest/],
+      [{ image: `${digest} (local)` }, /"image" must be an image pinned by digest/],
+      [{ image: `${digest}\n` }, /"image" must be an image pinned by digest/],
+      [{ cpu: '   ' }, /"cpu" must be the CPU model/],
+      [{ chromium: ' \t' }, /"chromium" must be the browser version/],
+    ]) {
+      expect(() => validateResults({ environment: { ...good, ...change }, gestures: {} }), JSON.stringify(change)).toThrow(pattern);
+    }
+  });
+
+  it('results stamped as the CI job without a complete environment are refused by check and propose', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'perf-ci-env-'));
+    try {
+      const budget = join(dir, 'b.json');
+      writeFileSync(budget, JSON.stringify(budgetOf({ g: line(100, 100, 900, false) })));
+      const full = runEnv(true);
+      const partial = [
+        [{ ci: true }, /environment: "cpu" must be the CPU model/],
+        [{ ci: true, cpu: full.cpu, cores: full.cores, chromium: full.chromium }, /environment: "image" must be an image pinned by digest/],
+        [{ ci: true, cpu: full.cpu, cores: full.cores, image: full.image }, /environment: "chromium" must be the browser version/],
+        [{ ci: true, cpu: full.cpu, image: full.image, chromium: full.chromium }, /environment: "cores" must be a positive integer/],
+      ];
+      const out = join(dir, 'p.json');
+      for (const [environment, pattern] of partial) {
+        const file = join(dir, 'r.json');
+        writeFileSync(file, JSON.stringify({ environment, gestures: { g: result(90, [90, 90], [500, 500, 500, 500, 500]) } }));
+        for (const args of [['check', '--results', file, '--budget', budget], ['propose', '--results', file, '--budget', budget, '--out', out]]) {
+          const r = spawnSync('node', [SCRIPT, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '' } });
+          expect(r.status, `${args[0]} ${JSON.stringify(environment)}`).toBe(2);
+          expect(r.stderr, `${args[0]} ${JSON.stringify(environment)}`).toMatch(pattern);
+        }
+        // The times of a half-known machine never become a threshold.
+        expect(existsSync(out)).toBe(false);
+      }
+      // The complete stamp passes both.
+      const file = join(dir, 'ok.json');
+      writeFileSync(file, JSON.stringify({ environment: full, gestures: { g: result(90, [90, 90], [500, 500, 500, 500, 500]) } }));
+      expect(run(['check', '--results', file, '--budget', budget], {}).code).toBe(0);
+      expect(run(['propose', '--results', file, '--budget', budget, '--out', out]).code).toBe(0);
+      expect(JSON.parse(readFileSync(out, 'utf8')).gestures.g.time).toEqual({ threshold: 650 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

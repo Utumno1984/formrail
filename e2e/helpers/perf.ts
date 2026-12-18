@@ -148,7 +148,13 @@ export interface LoopTime {
   wallMs: number;
 }
 
-/** The fixed loop, fastest of three runs in each domain (one `evaluate` per run, read between two thread readings). */
+const round = (ms: number) => Math.round(ms * 10) / 10;
+const roundLoop = (t: LoopTime): LoopTime => ({ threadMs: round(t.threadMs), wallMs: round(t.wallMs) });
+
+/**
+ * The fixed loop, fastest of three runs in each domain (one `evaluate` per run, read between two thread readings),
+ * rounded to 0.1 ms as the results record it: the domain is decided on the numbers scripts/perf-budget.mjs checks again.
+ */
 export async function fixedLoop(page: Page, cdp: CDPSession): Promise<LoopTime> {
   const runs: LoopTime[] = [];
   for (let r = 0; r < 3; r++) {
@@ -161,7 +167,7 @@ export async function fixedLoop(page: Page, cdp: CDPSession): Promise<LoopTime> 
     }, LOOP_ITERATIONS);
     runs.push({ threadMs: (await threadTimeMs(cdp)) - before, wallMs });
   }
-  return { threadMs: Math.min(...runs.map((r) => r.threadMs)), wallMs: Math.min(...runs.map((r) => r.wallMs)) };
+  return roundLoop({ threadMs: Math.min(...runs.map((r) => r.threadMs)), wallMs: Math.min(...runs.map((r) => r.wallMs)) });
 }
 
 /** The domain the 4x rate shows in: thread time when it scales, else wall time, else "not scaled". */
@@ -484,7 +490,7 @@ export async function measureGesture(
     cpu4x,
     cpu4xDomain,
     extra: {
-      calibration: { x1: roundLoop(x1), x4: roundLoop(x4) },
+      calibration: { x1, x4 },
       mounted: counts.map((c) => c.mounted),
       commits: counts.map((c) => c.commits),
       rowCount: one.rowCount,
@@ -495,9 +501,6 @@ export async function measureGesture(
     },
   };
 }
-
-const round = (ms: number) => Math.round(ms * 10) / 10;
-const roundLoop = (t: LoopTime): LoopTime => ({ threadMs: round(t.threadMs), wallMs: round(t.wallMs) });
 
 /** The rule of the gate (scripts/perf-budget.mjs `judgeTime`): a second series when the first median is above. */
 export const needsSecondSeries = (samples: number[], threshold: number): boolean => median(samples) > threshold;
