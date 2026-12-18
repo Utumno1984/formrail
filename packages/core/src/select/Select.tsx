@@ -9,7 +9,6 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { flushSync } from 'react-dom';
 import * as RadixSelect from '@radix-ui/react-select';
 import { FieldContext } from '../field/FieldContext';
 import { useFieldControlProps } from '../field/useFieldControlProps';
@@ -29,6 +28,7 @@ import { overlayLayer } from '../overlay/layers';
 import { cn } from '../utils/cn';
 import { FOCUS_RING_INSET, FOCUS_RING_INVALID } from '../internal/focus-ring';
 import { itemFocusProps } from '../internal/item-focus';
+import { findTypeaheadMatch } from './typeahead';
 
 export type SelectSize = 'sm' | 'md';
 
@@ -97,6 +97,17 @@ const SIZE_CLASS: Record<SelectSize, string> = {
   md: 'py-[7px]',
 };
 const VALUE = 'block min-w-0 flex-1 truncate';
+// Radix's typeahead buffer on the trigger is emptied this long after the last key.
+const TYPEAHEAD_RESET_MS = 1000;
+
+// Rendered after the items, inside the list: its effect runs after theirs (siblings in order, in the
+// same commit), i.e. once Radix's collection has every item and its own typeahead can find them.
+function ItemsRegistered({ flag }: { flag: { current: boolean } }): null {
+  useEffect(() => {
+    flag.current = true;
+  }, [flag]);
+  return null;
+}
 
 // Keys Radix's trigger reacts to while closed: the opening keys and the typeahead characters.
 function opensOrSearches(event: KeyboardEvent<HTMLElement>): boolean {
@@ -160,11 +171,18 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
   // trigger's first focus or pointer. Closed, Radix renders every item into a detached fragment (for
   // its typeahead and its hidden native select) and renders them again on every render of the page, so
   // an untouched Select would cost a component per option on every keystroke elsewhere in the form.
-  // Once mounted the list stays mounted. A focus always comes before a key, so the typeahead finds its
-  // items; a key that arrives in the same task as a scripted `focus()`, before React has rendered the
-  // focus, mounts them itself, synchronously.
+  // Once mounted the list stays mounted. A focus always comes before a key, but a key can arrive before
+  // React has rendered that focus (a scripted `focus()` and a key in the same task, also from inside an
+  // effect, as a grid that replays the key which opened its editor): Radix's typeahead then has no
+  // items. Until they are registered, this component runs the same search on `options` itself (see
+  // `searchBeforeItems`), with a copy of Radix's search buffer, so the first keys pick what they would
+  // pick with the items mounted.
   const [listNeeded, setListNeeded] = useState(false);
   const needList = () => setListNeeded(true);
+  const itemsRegistered = useRef(false);
+  const search = useRef('');
+  const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(searchTimer.current), []);
   const content = useRef<HTMLDivElement>(null);
   const duplicatesWarned = useRef(false);
   if (
@@ -213,12 +231,38 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
     onValueChange?.(next);
   };
 
+  // Radix's trigger typeahead, run on `options` while Radix has no items yet: the key reaches Radix
+  // too (its own buffer grows the same way and its search finds nothing), so exactly one of the two
+  // picks. Same keys (one character, no Ctrl/Alt/Meta, not prevented), same buffer (reset by an
+  // opening and a second after the last key), same rule (`findTypeaheadMatch`). One difference: an
+  // option with no `textValue` and no plain text in its label (a component) matches here by nothing,
+  // where Radix would read its rendered text once mounted.
+  const searchBeforeItems = (event: KeyboardEvent<HTMLElement>) => {
+    if (itemsRegistered.current) return;
+    if (event.key.length !== 1 || event.ctrlKey || event.altKey || event.metaKey) return;
+    search.current += event.key;
+    clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => {
+      search.current = '';
+    }, TYPEAHEAD_RESET_MS);
+    const items = options
+      .filter((option) => byValue.get(option.value) === option && !option.disabled)
+      .map((option) => ({ value: option.value, textValue: option.textValue ?? textOf(option.label) }));
+    const match = findTypeaheadMatch(items, search.current, current ?? '');
+    if (match) handleValueChange(match.value);
+  };
+
   return (
     <RadixSelect.Root
       value={current ?? ''}
       onValueChange={handleValueChange}
       open={shown}
       onOpenChange={(next) => {
+        // Radix empties its search buffer on every opening request, blocked or not.
+        if (next) {
+          search.current = '';
+          clearTimeout(searchTimer.current);
+        }
         if (blocked) return;
         setOpen(next);
         // Whatever opens the list mounts it, even with no focus or pointer before (same render).
@@ -242,11 +286,6 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
         tabIndex={shown ? -1 : rest.tabIndex}
         className={cn(TRIGGER, CONTROL_INVALID, SIZE_CLASS[size], className)}
         {...gestureProps}
-        onKeyDownCapture={() => {
-          gestureProps.onKeyDownCapture();
-          // Before Radix's own key handler (bubble phase), which searches the items for the typeahead.
-          if (!listNeeded) flushSync(() => setListNeeded(true));
-        }}
         onPointerEnter={(event) => {
           rest.onPointerEnter?.(event);
           needList();
@@ -260,6 +299,8 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
         onKeyDown={(event) => {
           rest.onKeyDown?.(event);
           if (blocked && opensOrSearches(event)) event.preventDefault();
+          // Radix's handler runs right after this one, only if the key is not prevented.
+          if (!event.defaultPrevented) searchBeforeItems(event);
         }}
         onPointerDown={(event) => {
           rest.onPointerDown?.(event);
@@ -324,6 +365,7 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
                   </RadixSelect.Item>
                 ) : null,
               )}
+              <ItemsRegistered flag={itemsRegistered} />
             </RadixSelect.Viewport>
           </RadixSelect.Content>
         </RadixSelect.Portal>

@@ -351,6 +351,34 @@ test.describe('options mounted when first needed (#1112)', () => {
     await expect(changes(page)).toHaveText('at');
   });
 
+  // A grid that opens a cell editor replays the key from inside an effect: no render (and no
+  // possible flush) between the focus and the key.
+  for (const kind of ['useEffect', 'useLayoutEffect'] as const) {
+    test(`a focus and a key sent from inside a ${kind} pick at once, before and after the options mount`, async ({ page }) => {
+      const logged: string[] = [];
+      page.on('console', (m) => {
+        if (m.type() === 'error') logged.push(m.text());
+      });
+      page.on('pageerror', (e) => logged.push(String(e)));
+      await openFixture(page);
+      await page.getByRole('textbox', { name: 'Effect key' }).fill('a');
+      await page.getByRole('button', { name: `Focus and key from ${kind}` }).click();
+      await expect(country(page)).toBeFocused();
+      await expect(country(page)).toHaveText('Austria');
+      await expect(changes(page)).toHaveText('at');
+      await expect(listbox(page)).toHaveCount(0);
+      expect(await mountedOptions(page, 'country')).toBe(OPTIONS.length);
+      expect(await mountedOptions(page, 'currency')).toBe(0);
+      // Once mounted, Radix's own typeahead (after its one-second search buffer).
+      await page.waitForTimeout(1100);
+      await page.getByRole('textbox', { name: 'Effect key' }).fill('f');
+      await page.getByRole('button', { name: `Focus and key from ${kind}` }).click();
+      await expect(country(page)).toHaveText('France');
+      await expect(changes(page)).toHaveText('at fr');
+      expect(logged).toEqual([]);
+    });
+  }
+
   for (const gesture of ['click', 'Enter', 'Space', 'ArrowDown'] as const) {
     test(`an untouched Select opens its full list at the first ${gesture}`, async ({ page }) => {
       await openFixture(page);
@@ -415,6 +443,7 @@ test.describe('options mounted when first needed (#1112)', () => {
       'reset',
       'lock',
       'type-elsewhere',
+      'effect-key',
     ] as const;
 
     function random(seed: number): () => number {
@@ -466,12 +495,22 @@ test.describe('options mounted when first needed (#1112)', () => {
               await trigger.hover();
               model.mounted = true;
               break;
-            case 'letter': {
+            case 'letter':
+            case 'effect-key': {
               const letter = pick(['i', 'f', 'g', 's', 'p', 'a', 'z']);
-              detail = `letter ${letter}`;
-              await ensureFocus();
+              if (gesture === 'letter') {
+                detail = `letter ${letter}`;
+                await ensureFocus();
+                await page.keyboard.press(letter);
+              } else {
+                // Focus and key sent from inside a React effect (no render between the two).
+                const kind = pick(['useEffect', 'useLayoutEffect'] as const);
+                detail = `effect-key ${letter} (${kind})`;
+                await page.getByRole('textbox', { name: 'Effect key' }).fill(letter);
+                await page.getByRole('button', { name: `Focus and key from ${kind}` }).click();
+                await expect(trigger).toBeFocused();
+              }
               model.mounted = true;
-              await page.keyboard.press(letter);
               const match = OPTIONS.find((o) => !o.disabled && o.label.toLowerCase().startsWith(letter));
               if (!model.locked && match && match.value !== model.value) {
                 model.value = match.value;
