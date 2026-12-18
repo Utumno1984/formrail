@@ -1050,6 +1050,15 @@ describe('Select', () => {
         expect(onValueChange.mock.calls).toEqual([['gr'], ['nl']]);
       });
 
+      it('an element label is searched by its plain text', () => {
+        const { press, onValueChange } = setup([
+          { value: 'se', label: <b>Sweden</b> },
+          { value: 'fr', label: <>F<i>rance</i></> },
+        ]);
+        press('f');
+        expect(onValueChange.mock.calls).toEqual([['fr']]);
+      });
+
       it('the search starts after the current option', () => {
         const { press, onValueChange } = setup(
           [
