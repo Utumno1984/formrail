@@ -115,6 +115,12 @@ function Leaf({ index }: { index: number }) {
   );
 }
 
+/** Five components rendered at mount and never again: the counter must not count them in a later commit. */
+function Still({ depth }: { depth: number }) {
+  return <span>{depth > 1 ? <Still depth={depth - 1} /> : null}</span>;
+}
+const STILL = <Still depth={5} />;
+
 function Late() {
   return <span data-perf-late="" />;
 }
@@ -126,8 +132,9 @@ interface CalibrationArgs {
 
 /**
  * Calibration of the counters: "Open" renders exactly 101 components (this one and 100 leaves) and mounts 100 rows
- * of 3 elements with 6 bytes of `class` each, one of them on an SVG element. With `lateMs`, 10 more leaves mount
- * that long after the gesture, in a later commit.
+ * of 3 elements with 6 bytes of `class` each, one of them on an SVG element. The five `Still` components rendered at
+ * mount are the same element on every render, so they bail out and are not counted. With `lateMs`, 10 more leaves
+ * mount that long after the gesture, in a later commit.
  */
 function Calibration({ lateMs }: CalibrationArgs) {
   const [open, setOpen] = useState(false);
@@ -139,6 +146,7 @@ function Calibration({ lateMs }: CalibrationArgs) {
   }, [open, lateMs]);
   return (
     <div>
+      {STILL}
       <button type="button" onClick={() => setOpen(true)}>
         Open
       </button>
