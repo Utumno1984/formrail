@@ -71,17 +71,10 @@ export const TruncatedText = /* @__PURE__ */ forwardRef<HTMLElement, TruncatedTe
   const content = tooltipContent !== undefined ? tooltipContent : textOf(children);
 
   return (
-    <PerfProbeWrapper>
     <TooltipInternal content={content} open={open} onOpenChange={setOpen} canOpen={isTruncated}>
       <Tag {...(rest as HTMLAttributes<HTMLElement>)} ref={composedRef as Ref<HTMLSpanElement>} className={cn(BASE, className)}>
         {children}
       </Tag>
     </TooltipInternal>
-    </PerfProbeWrapper>
   );
 });
-
-// Proof of the perf gate (#1112): one extra component per TruncatedText. Reverted in the next commit.
-function PerfProbeWrapper({ children }: { children: ReactNode }) {
-  return <>{children}</>;
-}
