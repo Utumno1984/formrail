@@ -379,6 +379,25 @@ test.describe('options mounted when first needed (#1112)', () => {
     });
   }
 
+  // The consumer's onValueChange renders synchronously (flushSync): the options mount in the middle of the
+  // key, between this component's search and Radix's, and the key must still pick once.
+  test('a key sent from a click handler, with a synchronous render in onValueChange, picks once', async ({ page }) => {
+    const logged: string[] = [];
+    page.on('console', (m) => {
+      if (m.type() === 'error') logged.push(m.text());
+    });
+    page.on('pageerror', (e) => logged.push(String(e)));
+    await openFixture(page);
+    const destination = page.getByTestId('destination').locator('[role="combobox"]');
+    const destinationChanges = page.locator('output[aria-label="Destination changes"]');
+    await page.getByRole('button', { name: 'Focus and key from a click' }).click();
+    await expect(destination).toBeFocused();
+    await expect(destination).toHaveText('Sweden');
+    await expect(destinationChanges).toHaveText('se');
+    await expect(listbox(page)).toHaveCount(0);
+    expect(logged).toEqual([]);
+  });
+
   for (const gesture of ['click', 'Enter', 'Space', 'ArrowDown'] as const) {
     test(`an untouched Select opens its full list at the first ${gesture}`, async ({ page }) => {
       await openFixture(page);

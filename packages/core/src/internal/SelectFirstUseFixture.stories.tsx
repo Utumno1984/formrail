@@ -1,10 +1,12 @@
 // Internal fixture for the Select whose options mount at the first need (#1112): an untouched Select,
 // a Select driven by random gesture sequences (Tab, scripted focus, pointer, tap, letters, the opening
 // gestures, a focus and a key sent from inside a React effect), a value changed from outside, a native
-// form reset and a locked Field. Driven by
+// form reset and a locked Field; a third Select whose `onValueChange` renders synchronously (`flushSync`),
+// focused and sent a key from a click handler. Driven by
 // `e2e/select.spec.ts`. Both Selects are inside a `<form>`, so Radix renders its hidden native `<select>`:
 // its option count tells from the page whether the options are mounted.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Field, type FieldStateProps } from '../field/Field';
 import { Input } from '../input/Input';
@@ -22,6 +24,13 @@ const COUNTRIES: SelectOption[] = [
 const CURRENCIES: SelectOption[] = [
   { value: 'eur', label: 'Euro' },
   { value: 'chf', label: 'Swiss franc' },
+];
+
+// Three options starting with "s": a second pick for the same key would move to the Swiss franc.
+const DESTINATIONS: SelectOption[] = [
+  { value: 'se', label: 'Sweden' },
+  { value: 'ch', label: 'Swiss franc' },
+  { value: 'es', label: 'Spain' },
 ];
 
 type EffectKind = 'useEffect' | 'useLayoutEffect';
@@ -47,6 +56,9 @@ function FirstUseForm() {
   const [changes, setChanges] = useState<string[]>([]);
   const [note, setNote] = useState('');
   const [locked, setLocked] = useState(false);
+  const [destination, setDestination] = useState<string | undefined>(undefined);
+  const destinationTrigger = useRef<HTMLButtonElement>(null);
+  const [destinationChanges, setDestinationChanges] = useState<string[]>([]);
   return (
     <form style={{ display: 'grid', maxWidth: 320 }} onSubmit={(event) => event.preventDefault()}>
       <div data-testid="currency">
@@ -99,6 +111,24 @@ function FirstUseForm() {
         ))}
       </div>
       <output aria-label="Changes">{changes.join(' ')}</output>
+      <div data-testid="destination">
+        <Field label="Destination">
+          <Select
+            ref={destinationTrigger}
+            options={DESTINATIONS}
+            value={destination}
+            placeholder="Select a destination"
+            onValueChange={(next) => {
+              setDestinationChanges((all) => [...all, next]);
+              flushSync(() => setDestination(next));
+            }}
+          />
+        </Field>
+      </div>
+      <button type="button" onClick={() => sendFocusAndKey(destinationTrigger.current!, 's')}>
+        Focus and key from a click
+      </button>
+      <output aria-label="Destination changes">{destinationChanges.join(' ')}</output>
     </form>
   );
 }
