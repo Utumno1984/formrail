@@ -175,6 +175,9 @@ export function scalingDomain(x1: LoopTime, x4: LoopTime): Cpu4xDomain {
   return 'not scaled';
 }
 
+/** A reading's time in a domain (the 4x samples). */
+export const inDomain = (r: { threadMs: number; wallMs: number }, domain: Domain): number => (domain === 'thread' ? r.threadMs : r.wallMs);
+
 /** The domain a leaked rate is read in: the one that scales (wall when none does: the observers are wall time). */
 const leakDomain = (domain: Cpu4xDomain): Domain => (domain === 'thread' ? 'thread' : 'wall');
 
@@ -328,8 +331,11 @@ export async function measureOnce(
       w.__perfObserved = PerformanceObserver.supportedEntryTypes.filter((t) => t === 'longtask' || t === 'event');
       w.__perfLastMutation = 0;
       const keep = (list: PerformanceObserverEntryList) => w.__perfEntries.push(...list.getEntries());
-      new PerformanceObserver(keep).observe({ type: 'longtask' });
-      new PerformanceObserver(keep).observe({ type: 'event', durationThreshold: 16, buffered: true } as PerformanceObserverInit);
+      const longTasks = new PerformanceObserver(keep);
+      const events = new PerformanceObserver(keep);
+      longTasks.observe({ type: 'longtask' });
+      events.observe({ type: 'event', durationThreshold: 16, buffered: true } as PerformanceObserverInit);
+      w.__perfObservers = [longTasks, events];
       new MutationObserver(() => (w.__perfLastMutation = performance.now())).observe(document, {
         subtree: true,
         childList: true,
@@ -339,7 +345,14 @@ export async function measureOnce(
       w.__perfHook.reset();
     });
     if (rate !== 1) await rates.apply(cdp, rate);
-    const start = await page.evaluate(() => performance.now());
+    // `buffered` hands over the entries from before the gesture (the load, `prepare`): drop them, delivered or not.
+    // (No time filter: the page clock is Playwright's, while the entries carry the browser's own timestamps.)
+    const start = await page.evaluate(() => {
+      const w = window as unknown as PageWindow;
+      for (const o of w.__perfObservers) o.takeRecords();
+      w.__perfEntries = [];
+      return performance.now();
+    });
     const before = await threadTimeMs(cdp);
     await gesture.act(page, ctx);
     await waitFor(page, gesture, ctx);
@@ -363,7 +376,12 @@ async function waitFor(page: Page, gesture: Gesture, ctx: Ctx): Promise<void> {
   }
 }
 
-type PageWindow = HookWindow & { __perfEntries: PerformanceEntry[]; __perfObserved: string[]; __perfLastMutation: number };
+type PageWindow = HookWindow & {
+  __perfEntries: PerformanceEntry[];
+  __perfObservers: PerformanceObserver[];
+  __perfObserved: string[];
+  __perfLastMutation: number;
+};
 
 function readPage({ rowSelector, start }: { rowSelector: string | null; start: number }): Omit<Reading, 'mode' | 'threadMs'> {
   const w = window as unknown as PageWindow;
@@ -375,8 +393,7 @@ function readPage({ rowSelector, start }: { rowSelector: string | null; start: n
   // The values are named inline: this function runs in the page, where the module's constants do not exist.
   const longest = (type: string): ObserverValue => {
     if (!w.__perfObserved.includes(type)) return 'not measured';
-    // `buffered` hands over entries from before the gesture (the load, `prepare`): only the gesture's count.
-    const d = w.__perfEntries.filter((e) => e.entryType === type && e.startTime >= start).map((e) => e.duration);
+    const d = w.__perfEntries.filter((e) => e.entryType === type).map((e) => e.duration);
     return d.length ? Math.max(...d) : 'below threshold';
   };
   return {
@@ -457,7 +474,7 @@ export async function measureGesture(
   const cpu4x: number[] = [];
   for (let i = 0; i < CPU4X_SAMPLES && cpu4xDomain !== 'not scaled'; i++) {
     const r = await measureOnce(context, gesture, 'time', 4, FIXED_DATE, rates, { x1, domain: cpu4xDomain });
-    cpu4x.push(round(cpu4xDomain === 'thread' ? r.threadMs : r.wallMs));
+    cpu4x.push(round(inDomain(r, cpu4xDomain)));
   }
   const timed = [...first];
   return {

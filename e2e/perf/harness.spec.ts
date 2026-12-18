@@ -229,6 +229,8 @@ test('a gesture faster than the observer thresholds is reported as below thresho
   const reading = await measureOnce(context, slow, 'time');
   expect(reading.eventMs).toBeGreaterThanOrEqual(60);
   expect(reading.longestTaskMs).toBeGreaterThanOrEqual(50);
+  // Its wall time runs from the gesture to the mutation the handler makes after 60 ms.
+  expect(reading.wallMs).toBeGreaterThanOrEqual(60);
   // A browser without the observers: "not measured", a value of its own.
   await context.addInitScript(() => Object.defineProperty(PerformanceObserver, 'supportedEntryTypes', { get: () => [] }));
   const none = await measureOnce(context, quick(), 'time');

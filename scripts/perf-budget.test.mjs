@@ -33,6 +33,7 @@ import {
   RESET_TOLERANCE,
   SCALE_RANGE,
   environment,
+  inDomain,
   observerMedian,
   recordResult,
   resultsFile,
@@ -814,6 +815,11 @@ describe('measurement hardening', () => {
     expect(scalingDomain(loop(0, 0), loop(40, 40))).toBe('not scaled');
   });
 
+  it('a 4x sample is read in the domain that scaled', () => {
+    expect(inDomain({ threadMs: 12, wallMs: 30 }, 'thread')).toBe(12);
+    expect(inDomain({ threadMs: 12, wallMs: 30 }, 'wall')).toBe(30);
+  });
+
   it('the reset window is ±20% of the x1 loop, both ways', () => {
     expect(RESET_TOLERANCE).toBe(0.2);
     for (const [ms, ok] of [[100, true], [120, true], [120.1, false], [80, true], [79.9, false], [400, false], [25, false]]) {
@@ -977,6 +983,8 @@ describe('measurement hardening', () => {
     const calibration = { x1: loop(40, 41), x4: loop(42, 164) };
     const summary = renderSummary(checkOne(withExtra({ calibration }, { cpu4x: [90, 100, 110], cpu4xDomain: 'wall' })));
     expect(summary).toContain('- g: thread 40 -> 42 (1.05), wall 41 -> 164 (4.00)');
+    // A loop that read 0 at x1 has no ratio.
+    expect(renderSummary(checkOne(withExtra({ calibration: { x1: loop(0, 41), x4: loop(42, 164) } })))).toContain('- g: thread 0 -> 42 (-), wall 41 -> 164 (4.00)');
     expect(() => checkOne(withExtra({ calibration: { x1: loop(1, 1) } }))).toThrow(/"calibration" needs x1 and x4/);
     expect(() => checkOne(withExtra({ calibration: { x1: loop(1, 1), x4: loop(-1, 1) } }))).toThrow(/"calibration" needs x1 and x4/);
   });
