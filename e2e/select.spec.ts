@@ -285,3 +285,282 @@ test.describe('accessibility', () => {
     await expect(trigger).toHaveText('Select a country');
   });
 });
+
+// #1112: the options of a Select mount at its first focus or pointer, not before. The fixture puts
+// two Selects in a native form: the option count of Radix's hidden native `<select>` tells whether
+// the options are mounted.
+test.describe('options mounted when first needed (#1112)', () => {
+  const FIXTURE = 'internal-selectfirstusefixture--manual';
+  const OPTIONS = [
+    { value: 'it', label: 'Italy' },
+    { value: 'fr', label: 'France' },
+    { value: 'de', label: 'Germany', disabled: true },
+    { value: 'es', label: 'Spain' },
+    { value: 'pt', label: 'Portugal' },
+    { value: 'at', label: 'Austria' },
+  ];
+  const country = (page: Page): Locator => page.getByTestId('country').locator('[role="combobox"]');
+  const mountedOptions = (page: Page, testId: 'country' | 'currency') =>
+    page.getByTestId(testId).locator('select option[value]:not([value=""])').count();
+  const changes = (page: Page): Locator => page.locator('output[aria-label="Changes"]');
+  const note = (page: Page) => page.getByRole('textbox', { name: 'Note' });
+
+  async function openFixture(page: Page): Promise<void> {
+    await gotoStory(page, FIXTURE);
+    await expect(country(page)).toHaveText('Select a country');
+    expect(await mountedOptions(page, 'country')).toBe(0);
+    expect(await mountedOptions(page, 'currency')).toBe(0);
+  }
+
+  /** The list is open with every option, the selected one marked and focused. */
+  async function expectFullList(page: Page, selected: string): Promise<void> {
+    await expect(listbox(page)).toBeVisible();
+    await expect(page.getByRole('option')).toHaveCount(OPTIONS.length);
+    const option = page.getByRole('option', { name: selected });
+    await expect(option).toHaveAttribute('aria-selected', 'true');
+    await expect(option).toBeFocused();
+  }
+
+  test('typeahead on an untouched closed Select right after Tab', async ({ page }) => {
+    await openFixture(page);
+    await note(page).focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('f');
+    await expect(country(page)).toBeFocused();
+    await expect(country(page)).toHaveText('France');
+    await expect(changes(page)).toHaveText('fr');
+    await expect(listbox(page)).toHaveCount(0);
+  });
+
+  test('typeahead right after a scripted focus()', async ({ page }) => {
+    await openFixture(page);
+    await country(page).focus();
+    await page.keyboard.press('s');
+    await expect(country(page)).toHaveText('Spain');
+    await expect(changes(page)).toHaveText('es');
+  });
+
+  test('a key in the same task as the very first scripted focus() picks at once', async ({ page }) => {
+    await openFixture(page);
+    await page.evaluate(() => {
+      const trigger = document.querySelector<HTMLElement>('[data-testid="country"] [role="combobox"]')!;
+      trigger.focus();
+      trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true }));
+    });
+    await expect(country(page)).toHaveText('Austria');
+    await expect(changes(page)).toHaveText('at');
+  });
+
+  for (const gesture of ['click', 'Enter', 'Space', 'ArrowDown'] as const) {
+    test(`an untouched Select opens its full list at the first ${gesture}`, async ({ page }) => {
+      await openFixture(page);
+      await page.getByRole('button', { name: 'Outside: Spain' }).click();
+      await expect(country(page)).toHaveText('Spain');
+      expect(await mountedOptions(page, 'country')).toBe(0);
+      if (gesture === 'click') {
+        await country(page).click();
+      } else {
+        await country(page).focus();
+        await page.keyboard.press(gesture);
+      }
+      await expectFullList(page, 'Spain');
+      await expect(changes(page)).toHaveText('');
+      expect(await mountedOptions(page, 'currency')).toBe(0);
+    });
+  }
+
+  test('a tap on an untouched Select opens the full list @touch', async ({ page }) => {
+    await openFixture(page);
+    await page.getByRole('button', { name: 'Outside: Spain' }).tap();
+    await expect(country(page)).toHaveText('Spain');
+    expect(await mountedOptions(page, 'country')).toBe(0);
+    await country(page).tap();
+    await expectFullList(page, 'Spain');
+    await page.getByRole('option', { name: 'Austria' }).tap();
+    await expect(country(page)).toHaveText('Austria');
+    await expect(changes(page)).toHaveText('at');
+  });
+
+  test('the trigger box does not change when the options mount', async ({ page }) => {
+    await openFixture(page);
+    const before = await country(page).boundingBox();
+    await country(page).hover();
+    await expect.poll(() => mountedOptions(page, 'country')).toBe(OPTIONS.length);
+    expect(await country(page).boundingBox()).toEqual(before);
+    await country(page).focus();
+    expect(await country(page).boundingBox()).toEqual(before);
+  });
+
+  // Random gesture sequences on the real fixture, checked after every step against a model of the
+  // value, of the `onValueChange` calls and of whether the options are mounted. A failing seed is
+  // replayed with SELECT_SEQUENCE_SEED=<seed>.
+  test.describe('random gesture sequences', () => {
+    test.use({ hasTouch: true });
+    const STEPS = 30;
+    const seeds = process.env.SELECT_SEQUENCE_SEED ? [Number(process.env.SELECT_SEQUENCE_SEED)] : [1112, 2024, 77];
+    const GESTURES = [
+      'tab-onto',
+      'tab-away',
+      'scripted-focus',
+      'hover',
+      'letter',
+      'open-click',
+      'open-tap',
+      'open-Enter',
+      'open-Space',
+      'open-ArrowDown',
+      'outside-spain',
+      'outside-unknown',
+      'outside-clear',
+      'reset',
+      'lock',
+      'type-elsewhere',
+    ] as const;
+
+    function random(seed: number): () => number {
+      let a = seed >>> 0;
+      return () => {
+        a = (a + 0x6d2b79f5) >>> 0;
+        let t = a;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    for (const seed of seeds) {
+      test(`seed ${seed}: value, onValueChange and mounting follow the model`, async ({ page }) => {
+        test.setTimeout(120_000);
+        const next = random(seed);
+        const pick = <T,>(items: readonly T[]): T => items[Math.floor(next() * items.length)]!;
+        const model = { value: undefined as string | undefined, changes: [] as string[], mounted: false, locked: false };
+        const history: string[] = [];
+        const shownText = () =>
+          model.value === undefined
+            ? 'Select a country'
+            : (OPTIONS.find((o) => o.value === model.value)?.label ?? '(no longer available)');
+        const trigger = country(page);
+        const ensureFocus = async () => {
+          if (!(await trigger.evaluate((el) => el === document.activeElement))) await trigger.focus();
+        };
+
+        await openFixture(page);
+        for (let step = 0; step < STEPS; step += 1) {
+          const gesture = pick(GESTURES);
+          let detail: string = gesture;
+          switch (gesture) {
+            case 'tab-onto':
+              await note(page).focus();
+              await page.keyboard.press('Tab');
+              await expect(trigger).toBeFocused();
+              model.mounted = true;
+              break;
+            case 'tab-away':
+              if (await trigger.evaluate((el) => el === document.activeElement)) await page.keyboard.press('Tab');
+              break;
+            case 'scripted-focus':
+              await trigger.focus();
+              model.mounted = true;
+              break;
+            case 'hover':
+              await trigger.hover();
+              model.mounted = true;
+              break;
+            case 'letter': {
+              const letter = pick(['i', 'f', 'g', 's', 'p', 'a', 'z']);
+              detail = `letter ${letter}`;
+              await ensureFocus();
+              model.mounted = true;
+              await page.keyboard.press(letter);
+              const match = OPTIONS.find((o) => !o.disabled && o.label.toLowerCase().startsWith(letter));
+              if (!model.locked && match && match.value !== model.value) {
+                model.value = match.value;
+                model.changes.push(match.value);
+              }
+              await page.waitForTimeout(1100); // Radix's typeahead buffer
+              break;
+            }
+            case 'open-click':
+            case 'open-tap':
+            case 'open-Enter':
+            case 'open-Space':
+            case 'open-ArrowDown': {
+              const how = gesture.slice('open-'.length);
+              if (how === 'click') await trigger.click();
+              else if (how === 'tap') await trigger.tap();
+              else {
+                await ensureFocus();
+                await page.keyboard.press(how);
+              }
+              model.mounted = true;
+              if (model.locked) {
+                await page.waitForTimeout(150);
+                await expect(listbox(page), `seed ${seed} step ${step}: a locked Select opened`).toHaveCount(0);
+                break;
+              }
+              const known = OPTIONS.find((o) => o.value === model.value);
+              await expect(listbox(page)).toBeVisible();
+              await expect(page.getByRole('option')).toHaveCount(OPTIONS.length);
+              await expect(page.getByRole('option', { name: known?.label ?? 'Italy' })).toBeFocused();
+              for (const option of OPTIONS) {
+                await expect(page.getByRole('option', { name: option.label })).toHaveAttribute(
+                  'aria-selected',
+                  String(option.value === model.value),
+                );
+              }
+              const target = next() < 0.3 ? undefined : pick(OPTIONS);
+              detail = `${gesture} -> ${target?.label ?? 'Escape'}`;
+              if (target) {
+                const option = page.getByRole('option', { name: target.label });
+                if (how === 'tap') await option.tap({ force: !!target.disabled });
+                else await option.click({ force: !!target.disabled });
+                if (target.disabled) {
+                  await expect(listbox(page)).toBeVisible();
+                  await page.keyboard.press('Escape');
+                } else if (target.value !== model.value) {
+                  model.value = target.value;
+                  model.changes.push(target.value);
+                }
+              } else {
+                await page.keyboard.press('Escape');
+              }
+              await expect(listbox(page)).toHaveCount(0);
+              await expect(trigger).toBeFocused();
+              break;
+            }
+            case 'outside-spain':
+              await page.getByRole('button', { name: 'Outside: Spain' }).click();
+              model.value = 'es';
+              break;
+            case 'outside-unknown':
+              await page.getByRole('button', { name: 'Outside: unknown' }).click();
+              model.value = 'zz';
+              break;
+            case 'outside-clear':
+              await page.getByRole('button', { name: 'Outside: clear' }).click();
+              model.value = undefined;
+              break;
+            case 'reset':
+              await page.getByRole('button', { name: 'Reset the form' }).click();
+              break;
+            case 'lock':
+              await page.getByRole('button', { name: model.locked ? 'Unlock' : 'Lock' }).click();
+              model.locked = !model.locked;
+              break;
+            case 'type-elsewhere':
+              await note(page).click();
+              await page.keyboard.type('x');
+              break;
+          }
+          history.push(detail);
+          const where = `seed ${seed} step ${step} (${history.join(', ')})`;
+          await expect(trigger, where).toHaveText(shownText());
+          await expect(changes(page), where).toHaveText(model.changes.join(' '));
+          await expect(listbox(page), where).toHaveCount(0);
+          expect(await mountedOptions(page, 'country'), where).toBe(model.mounted ? OPTIONS.length : 0);
+          expect(await mountedOptions(page, 'currency'), where).toBe(0);
+        }
+      });
+    }
+  });
+});

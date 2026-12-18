@@ -1,9 +1,10 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../dialog/Dialog';
 import { Field } from '../field/Field';
+import { Input } from '../input/Input';
 import { FOCUS_RING_INSET, FOCUS_RING_INVALID } from '../internal/focus-ring';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '../sheet/Sheet';
 import { Select, type SelectOption } from './Select';
@@ -345,12 +346,19 @@ describe('Select', () => {
           <Select aria-label="Country" options={COUNTRIES} value="it" onValueChange={onValueChange} />
         </form>,
       );
+      // The options mount at the first focus (#1112): mount them, so the stray change below really
+      // selects an existing native option instead of passing because the option is missing.
+      act(() => screen.getByRole('combobox').focus());
       const native = container.querySelector('select');
-      if (native) {
-        native.value = 'fr';
-        native.dispatchEvent(new Event('change', { bubbles: true }));
-      }
+      expect(native).not.toBeNull();
+      expect(native!.querySelector('option[value="fr"]')).not.toBeNull();
+      native!.value = 'fr';
+      expect(native!.value).toBe('fr');
+      act(() => {
+        native!.dispatchEvent(new Event('change', { bubbles: true }));
+      });
       expect(onValueChange).not.toHaveBeenCalled();
+      expect(screen.getByRole('combobox')).toHaveTextContent('Italy');
     });
   });
 
@@ -499,5 +507,273 @@ describe('Select', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  describe('options mounted when first needed (#1112)', () => {
+    // Every option label is a component that logs its renders: a log entry is an option (or the
+    // selected label in the trigger) that rendered.
+    function Probe({ log, children }: { log: string[]; children: string }): ReactNode {
+      log.push(children);
+      return children;
+    }
+    const probed = (log: string[], source: SelectOption[] = COUNTRIES): SelectOption[] =>
+      source.map((o) => ({ ...o, label: <Probe log={log}>{String(o.label)}</Probe> }));
+    const nativeOptions = (form: HTMLElement) =>
+      [...form.querySelectorAll('select option')].map((o) => (o as HTMLOptionElement).value).filter(Boolean);
+
+    it('a closed, untouched Select mounts no option', () => {
+      const log: string[] = [];
+      const { container } = render(
+        <form>
+          <Select aria-label="Country" options={probed(log)} placeholder="Select" />
+        </form>,
+      );
+      expect(log).toEqual([]);
+      expect(nativeOptions(container)).toEqual([]);
+      expect(screen.getByRole('combobox')).toHaveTextContent('Select');
+    });
+
+    it('typing in another field does not render the options of an untouched Select', async () => {
+      const user = userEvent.setup();
+      const untouched: string[] = [];
+      const touched: string[] = [];
+      function Form() {
+        const [text, setText] = useState('');
+        // Options built in the render, as a page usually does: new label elements on every render.
+        return (
+          <>
+            <Input aria-label="Name" value={text} onChange={(event) => setText(event.target.value)} />
+            <Select aria-label="Untouched" options={probed(untouched)} />
+            <Select aria-label="Touched" options={probed(touched)} />
+          </>
+        );
+      }
+      render(<Form />);
+      act(() => screen.getByRole('combobox', { name: 'Touched' }).focus());
+      touched.length = 0;
+      await user.click(screen.getByRole('textbox', { name: 'Name' }));
+      await user.keyboard('abc');
+      expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('abc');
+      expect(untouched).toEqual([]);
+      // The probe does see renders: the options of the Select focused once render on every keystroke.
+      expect(touched.length).toBeGreaterThan(0);
+    });
+
+    it.each([
+      ['Tab', async (user: ReturnType<typeof userEvent.setup>) => user.tab()],
+      ['a label click', async (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByText('Country'))],
+      ['a scripted focus()', async () => act(() => screen.getByRole('combobox', { name: 'Country' }).focus())],
+      ['a pointer entering it', async (user: ReturnType<typeof userEvent.setup>) => user.hover(screen.getByRole('combobox', { name: 'Country' }))],
+    ] as const)('the first focus or pointer mounts the options, which stay mounted: %s', async (_, gesture) => {
+      const user = userEvent.setup();
+      const log: string[] = [];
+      function Host() {
+        const [, setTick] = useState(0);
+        return (
+          <form>
+            <Field label="Country">
+              <Select options={probed(log)} />
+            </Field>
+            <button type="button" onClick={() => setTick((t) => t + 1)}>
+              Render again
+            </button>
+          </form>
+        );
+      }
+      const { container } = render(<Host />);
+      expect(log).toEqual([]);
+      await gesture(user);
+      expect(log).toEqual(expect.arrayContaining(['Italy', 'France', 'Germany', 'Spain']));
+      expect(nativeOptions(container)).toEqual(['it', 'fr', 'de', 'es']);
+      // Away from the Select (pointer and focus), then a render of the page: still mounted.
+      await user.keyboard('{Escape}');
+      await user.unhover(screen.getByRole('combobox', { name: 'Country' }));
+      act(() => screen.getByRole('button', { name: 'Render again' }).focus());
+      log.length = 0;
+      await user.click(screen.getByRole('button', { name: 'Render again' }));
+      expect(log).toEqual(expect.arrayContaining(['Italy', 'France', 'Germany', 'Spain']));
+      expect(nativeOptions(container)).toEqual(['it', 'fr', 'de', 'es']);
+    });
+
+    it('focusing one of two Selects mounts only its own options', () => {
+      const first: string[] = [];
+      const second: string[] = [];
+      render(
+        <>
+          <Select aria-label="First" options={probed(first)} />
+          <Select aria-label="Second" options={probed(second)} />
+        </>,
+      );
+      act(() => screen.getByRole('combobox', { name: 'Second' }).focus());
+      expect(first).toEqual([]);
+      expect(second.length).toBeGreaterThan(0);
+    });
+
+    it('a key in the same task as a scripted focus() still finds the options (typeahead)', () => {
+      const onValueChange = vi.fn();
+      render(<Select aria-label="Country" options={COUNTRIES} defaultValue="it" onValueChange={onValueChange} />);
+      const trigger = screen.getByRole('combobox');
+      // No render between the two: the focus has not been rendered when the key arrives.
+      act(() => {
+        trigger.focus();
+        trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true, cancelable: true }));
+      });
+      expect(onValueChange).toHaveBeenCalledExactlyOnceWith('fr');
+      expect(trigger).toHaveTextContent('France');
+      expect(screen.queryByRole('listbox')).toBeNull();
+    });
+
+    it('typeahead right after Tab on an untouched closed Select picks the first matching enabled option', async () => {
+      const user = userEvent.setup();
+      const first = vi.fn();
+      const second = vi.fn();
+      render(
+        <>
+          <Select aria-label="First" options={COUNTRIES} onValueChange={first} />
+          <Select aria-label="Second" options={COUNTRIES} onValueChange={second} />
+        </>,
+      );
+      await user.tab();
+      // Germany is disabled: no enabled option starts with "g".
+      await user.keyboard('g');
+      expect(first).not.toHaveBeenCalled();
+      await user.tab();
+      await user.keyboard('s');
+      expect(second).toHaveBeenCalledExactlyOnceWith('es');
+      expect(screen.getByRole('combobox', { name: 'Second' })).toHaveTextContent('Spain');
+    });
+
+    it('an outside value change before the options mount shows its label and calls nothing', () => {
+      const log: string[] = [];
+      const options = probed(log);
+      const onValueChange = vi.fn();
+      const { rerender } = render(
+        <form>
+          <Select aria-label="Country" options={options} value="it" onValueChange={onValueChange} />
+        </form>,
+      );
+      expect(screen.getByRole('combobox')).toHaveTextContent('Italy');
+      rerender(
+        <form>
+          <Select aria-label="Country" options={options} value="es" onValueChange={onValueChange} />
+        </form>,
+      );
+      expect(screen.getByRole('combobox')).toHaveTextContent('Spain');
+      rerender(
+        <form>
+          <Select aria-label="Country" options={options} value={undefined} placeholder="Select" onValueChange={onValueChange} />
+        </form>,
+      );
+      expect(screen.getByRole('combobox')).toHaveTextContent('Select');
+      expect(onValueChange).not.toHaveBeenCalled();
+      // Only the trigger rendered a label: the options are still not mounted.
+      expect(new Set(log)).toEqual(new Set(['Italy', 'Spain']));
+    });
+
+    it('an unknown value before the options mount shows the unknown label', () => {
+      const onValueChange = vi.fn();
+      const { rerender } = render(<Select aria-label="Country" options={COUNTRIES} value="it" onValueChange={onValueChange} />);
+      rerender(<Select aria-label="Country" options={COUNTRIES} value="zz" onValueChange={onValueChange} />);
+      expect(screen.getByRole('combobox')).toHaveTextContent('zz');
+      rerender(
+        <Select aria-label="Country" options={COUNTRIES} value="zz" unknownValueLabel="(no longer available)" onValueChange={onValueChange} />,
+      );
+      expect(screen.getByRole('combobox')).toHaveTextContent('(no longer available)');
+      expect(onValueChange).not.toHaveBeenCalled();
+    });
+
+    it('options changed from outside while untouched: the trigger follows, and the first open lists the new options', async () => {
+      const user = userEvent.setup();
+      const onValueChange = vi.fn();
+      const { rerender } = render(<Select aria-label="Country" options={COUNTRIES} value="it" onValueChange={onValueChange} />);
+      const others: SelectOption[] = [
+        { value: 'pt', label: 'Portugal' },
+        { value: 'at', label: 'Austria' },
+      ];
+      rerender(<Select aria-label="Country" options={others} value="it" unknownValueLabel="(gone)" onValueChange={onValueChange} />);
+      expect(screen.getByRole('combobox')).toHaveTextContent('(gone)');
+      await user.click(screen.getByRole('combobox'));
+      expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Portugal', 'Austria']);
+      expect(onValueChange).not.toHaveBeenCalled();
+    });
+
+    it('empty options on an untouched Select: the first click opens the list with the empty label', async () => {
+      const user = userEvent.setup();
+      render(<Select aria-label="Country" options={[]} emptyLabel="Nothing here" placeholder="Select" />);
+      await user.click(screen.getByRole('combobox'));
+      expect(within(screen.getByRole('listbox')).getByRole('option', { name: 'Nothing here' })).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it.each([
+      ['controlled', { value: 'it' }],
+      ['uncontrolled', { defaultValue: 'it' }],
+    ] as const)('form.reset() on an untouched Select changes nothing (%s)', (_, valueProps) => {
+      const onValueChange = vi.fn();
+      const { rerender } = render(
+        <form data-testid="form">
+          <Select aria-label="Country" options={COUNTRIES} {...valueProps} onValueChange={onValueChange} />
+        </form>,
+      );
+      if ('value' in valueProps) {
+        rerender(
+          <form data-testid="form">
+            <Select aria-label="Country" options={COUNTRIES} value="es" onValueChange={onValueChange} />
+          </form>,
+        );
+      }
+      const shown = screen.getByRole('combobox').textContent;
+      act(() => (screen.getByTestId('form') as HTMLFormElement).reset());
+      expect(screen.getByRole('combobox').textContent).toBe(shown);
+      expect(onValueChange).not.toHaveBeenCalled();
+    });
+
+    it("the trigger's name and ARIA attributes do not change when the options mount", async () => {
+      const user = userEvent.setup();
+      const log: string[] = [];
+      render(
+        <Field label="Country" help="Registered office" error="Required" required>
+          <Select options={probed(log)} value="it" />
+        </Field>,
+      );
+      const trigger = screen.getByRole('combobox', { name: 'Country' });
+      const attributes = () => Object.fromEntries([...trigger.attributes].map((a) => [a.name, a.value]));
+      const before = attributes();
+      expect(trigger).toHaveAccessibleName('Country');
+      expect(trigger).toHaveAccessibleDescription('Registered office Required');
+      expect(log.filter((l) => l !== 'Italy')).toEqual([]);
+      // A pointer mounts the options without moving the focus (which would itself change nothing).
+      await user.hover(trigger);
+      expect(log).toEqual(expect.arrayContaining(['France', 'Spain']));
+      expect(attributes()).toEqual(before);
+      expect(trigger).toHaveAccessibleName('Country');
+      expect(trigger).toHaveAccessibleDescription('Registered office Required');
+      expect(trigger).toHaveTextContent('Italy');
+    });
+
+    it('a synthetic pointerdown with no pointer or focus before still opens the full list', () => {
+      render(<Select aria-label="Country" options={COUNTRIES} value="es" />);
+      // What a consumer's test does with `fireEvent`: no pointerenter, no focus before the press.
+      fireEvent.pointerDown(screen.getByRole('combobox'), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+      expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Italy', 'France', 'Germany', 'Spain']);
+      expect(screen.getByRole('option', { name: 'Spain' })).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it('inside a Dialog, the initial focus mounts the options and a key picks at once', async () => {
+      const user = userEvent.setup();
+      const onValueChange = vi.fn();
+      render(
+        <Dialog>
+          <DialogTrigger>Open</DialogTrigger>
+          <DialogContent>
+            <DialogTitle>Edit</DialogTitle>
+            <Select aria-label="Country" options={COUNTRIES} onValueChange={onValueChange} />
+          </DialogContent>
+        </Dialog>,
+      );
+      await user.click(screen.getByRole('button', { name: 'Open' }));
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Country' })).toHaveFocus());
+      await user.keyboard('s');
+      expect(onValueChange).toHaveBeenCalledExactlyOnceWith('es');
+      expect(screen.getByRole('combobox', { name: 'Country' })).toHaveTextContent('Spain');
+    });
   });
 });
