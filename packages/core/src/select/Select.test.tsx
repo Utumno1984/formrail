@@ -1,12 +1,14 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../dialog/Dialog';
-import { Field } from '../field/Field';
+import { Field, type FieldStateProps } from '../field/Field';
+import { Input } from '../input/Input';
 import { FOCUS_RING_INSET, FOCUS_RING_INVALID } from '../internal/focus-ring';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '../sheet/Sheet';
-import { Select, type SelectOption } from './Select';
+import { Select, type SelectOption, type SelectProps } from './Select';
 
 // jsdom lacks what Radix Select measures and scrolls with.
 beforeAll(() => {
@@ -345,12 +347,19 @@ describe('Select', () => {
           <Select aria-label="Country" options={COUNTRIES} value="it" onValueChange={onValueChange} />
         </form>,
       );
+      // The options mount at the first focus (#1112): mount them, so the stray change below really
+      // selects an existing native option instead of passing because the option is missing.
+      act(() => screen.getByRole('combobox').focus());
       const native = container.querySelector('select');
-      if (native) {
-        native.value = 'fr';
-        native.dispatchEvent(new Event('change', { bubbles: true }));
-      }
+      expect(native).not.toBeNull();
+      expect(native!.querySelector('option[value="fr"]')).not.toBeNull();
+      native!.value = 'fr';
+      expect(native!.value).toBe('fr');
+      act(() => {
+        native!.dispatchEvent(new Event('change', { bubbles: true }));
+      });
       expect(onValueChange).not.toHaveBeenCalled();
+      expect(screen.getByRole('combobox')).toHaveTextContent('Italy');
     });
   });
 
@@ -499,5 +508,635 @@ describe('Select', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  describe('options mounted when first needed (#1112)', () => {
+    // Every option label is a component that logs its renders: a log entry is an option (or the
+    // selected label in the trigger) that rendered.
+    function Probe({ log, children }: { log: string[]; children: string }): ReactNode {
+      log.push(children);
+      return children;
+    }
+    const probed = (log: string[], source: SelectOption[] = COUNTRIES): SelectOption[] =>
+      source.map((o) => ({ ...o, label: <Probe log={log}>{String(o.label)}</Probe> }));
+    const nativeOptions = (form: HTMLElement) =>
+      [...form.querySelectorAll('select option')].map((o) => (o as HTMLOptionElement).value).filter(Boolean);
+
+    it('a closed, untouched Select mounts no option', () => {
+      const log: string[] = [];
+      const { container } = render(
+        <form>
+          <Select aria-label="Country" options={probed(log)} placeholder="Select" />
+        </form>,
+      );
+      expect(log).toEqual([]);
+      expect(nativeOptions(container)).toEqual([]);
+      expect(screen.getByRole('combobox')).toHaveTextContent('Select');
+    });
+
+    it('typing in another field does not render the options of an untouched Select', async () => {
+      const user = userEvent.setup();
+      const untouched: string[] = [];
+      const touched: string[] = [];
+      function Form() {
+        const [text, setText] = useState('');
+        // Options built in the render, as a page usually does: new label elements on every render.
+        return (
+          <>
+            <Input aria-label="Name" value={text} onChange={(event) => setText(event.target.value)} />
+            <Select aria-label="Untouched" options={probed(untouched)} />
+            <Select aria-label="Touched" options={probed(touched)} />
+          </>
+        );
+      }
+      render(<Form />);
+      act(() => screen.getByRole('combobox', { name: 'Touched' }).focus());
+      touched.length = 0;
+      await user.click(screen.getByRole('textbox', { name: 'Name' }));
+      await user.keyboard('abc');
+      expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('abc');
+      expect(untouched).toEqual([]);
+      // The probe does see renders: the options of the Select focused once render on every keystroke.
+      expect(touched.length).toBeGreaterThan(0);
+    });
+
+    it.each([
+      ['Tab', async (user: ReturnType<typeof userEvent.setup>) => user.tab()],
+      ['a label click', async (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByText('Country'))],
+      ['a scripted focus()', async () => act(() => screen.getByRole('combobox', { name: 'Country' }).focus())],
+      ['a pointer entering it', async (user: ReturnType<typeof userEvent.setup>) => user.hover(screen.getByRole('combobox', { name: 'Country' }))],
+    ] as const)('the first focus or pointer mounts the options, which stay mounted: %s', async (_, gesture) => {
+      const user = userEvent.setup();
+      const log: string[] = [];
+      function Host() {
+        const [, setTick] = useState(0);
+        return (
+          <form>
+            <Field label="Country">
+              <Select options={probed(log)} />
+            </Field>
+            <button type="button" onClick={() => setTick((t) => t + 1)}>
+              Render again
+            </button>
+          </form>
+        );
+      }
+      const { container } = render(<Host />);
+      expect(log).toEqual([]);
+      await gesture(user);
+      expect(log).toEqual(expect.arrayContaining(['Italy', 'France', 'Germany', 'Spain']));
+      expect(nativeOptions(container)).toEqual(['it', 'fr', 'de', 'es']);
+      // Away from the Select (pointer and focus), then a render of the page: still mounted.
+      await user.keyboard('{Escape}');
+      await user.unhover(screen.getByRole('combobox', { name: 'Country' }));
+      act(() => screen.getByRole('button', { name: 'Render again' }).focus());
+      log.length = 0;
+      await user.click(screen.getByRole('button', { name: 'Render again' }));
+      expect(log).toEqual(expect.arrayContaining(['Italy', 'France', 'Germany', 'Spain']));
+      expect(nativeOptions(container)).toEqual(['it', 'fr', 'de', 'es']);
+    });
+
+    it('focusing one of two Selects mounts only its own options', () => {
+      const first: string[] = [];
+      const second: string[] = [];
+      render(
+        <>
+          <Select aria-label="First" options={probed(first)} />
+          <Select aria-label="Second" options={probed(second)} />
+        </>,
+      );
+      act(() => screen.getByRole('combobox', { name: 'Second' }).focus());
+      expect(first).toEqual([]);
+      expect(second.length).toBeGreaterThan(0);
+    });
+
+    it('a key in the same task as a scripted focus() still finds the options (typeahead)', () => {
+      const onValueChange = vi.fn();
+      render(<Select aria-label="Country" options={COUNTRIES} defaultValue="it" onValueChange={onValueChange} />);
+      const trigger = screen.getByRole('combobox');
+      // No render between the two: the focus has not been rendered when the key arrives.
+      act(() => {
+        trigger.focus();
+        trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true, cancelable: true }));
+      });
+      expect(onValueChange).toHaveBeenCalledExactlyOnceWith('fr');
+      expect(trigger).toHaveTextContent('France');
+      expect(screen.queryByRole('listbox')).toBeNull();
+    });
+
+    it('typeahead right after Tab on an untouched closed Select picks the first matching enabled option', async () => {
+      const user = userEvent.setup();
+      const first = vi.fn();
+      const second = vi.fn();
+      render(
+        <>
+          <Select aria-label="First" options={COUNTRIES} onValueChange={first} />
+          <Select aria-label="Second" options={COUNTRIES} onValueChange={second} />
+        </>,
+      );
+      await user.tab();
+      // Germany is disabled: no enabled option starts with "g".
+      await user.keyboard('g');
+      expect(first).not.toHaveBeenCalled();
+      await user.tab();
+      await user.keyboard('s');
+      expect(second).toHaveBeenCalledExactlyOnceWith('es');
+      expect(screen.getByRole('combobox', { name: 'Second' })).toHaveTextContent('Spain');
+    });
+
+    it('an outside value change before the options mount shows its label and calls nothing', () => {
+      const log: string[] = [];
+      const options = probed(log);
+      const onValueChange = vi.fn();
+      const { rerender } = render(
+        <form>
+          <Select aria-label="Country" options={options} value="it" onValueChange={onValueChange} />
+        </form>,
+      );
+      expect(screen.getByRole('combobox')).toHaveTextContent('Italy');
+      rerender(
+        <form>
+          <Select aria-label="Country" options={options} value="es" onValueChange={onValueChange} />
+        </form>,
+      );
+      expect(screen.getByRole('combobox')).toHaveTextContent('Spain');
+      rerender(
+        <form>
+          <Select aria-label="Country" options={options} value={undefined} placeholder="Select" onValueChange={onValueChange} />
+        </form>,
+      );
+      expect(screen.getByRole('combobox')).toHaveTextContent('Select');
+      expect(onValueChange).not.toHaveBeenCalled();
+      // Only the trigger rendered a label: the options are still not mounted.
+      expect(new Set(log)).toEqual(new Set(['Italy', 'Spain']));
+    });
+
+    it('an unknown value before the options mount shows the unknown label', () => {
+      const onValueChange = vi.fn();
+      const { rerender } = render(<Select aria-label="Country" options={COUNTRIES} value="it" onValueChange={onValueChange} />);
+      rerender(<Select aria-label="Country" options={COUNTRIES} value="zz" onValueChange={onValueChange} />);
+      expect(screen.getByRole('combobox')).toHaveTextContent('zz');
+      rerender(
+        <Select aria-label="Country" options={COUNTRIES} value="zz" unknownValueLabel="(no longer available)" onValueChange={onValueChange} />,
+      );
+      expect(screen.getByRole('combobox')).toHaveTextContent('(no longer available)');
+      expect(onValueChange).not.toHaveBeenCalled();
+    });
+
+    it('options changed from outside while untouched: the trigger follows, and the first open lists the new options', async () => {
+      const user = userEvent.setup();
+      const onValueChange = vi.fn();
+      const { rerender } = render(<Select aria-label="Country" options={COUNTRIES} value="it" onValueChange={onValueChange} />);
+      const others: SelectOption[] = [
+        { value: 'pt', label: 'Portugal' },
+        { value: 'at', label: 'Austria' },
+      ];
+      rerender(<Select aria-label="Country" options={others} value="it" unknownValueLabel="(gone)" onValueChange={onValueChange} />);
+      expect(screen.getByRole('combobox')).toHaveTextContent('(gone)');
+      await user.click(screen.getByRole('combobox'));
+      expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Portugal', 'Austria']);
+      expect(onValueChange).not.toHaveBeenCalled();
+    });
+
+    it('empty options on an untouched Select: the first click opens the list with the empty label', async () => {
+      const user = userEvent.setup();
+      render(<Select aria-label="Country" options={[]} emptyLabel="Nothing here" placeholder="Select" />);
+      await user.click(screen.getByRole('combobox'));
+      expect(within(screen.getByRole('listbox')).getByRole('option', { name: 'Nothing here' })).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it.each([
+      ['controlled', { value: 'it' }],
+      ['uncontrolled', { defaultValue: 'it' }],
+    ] as const)('form.reset() on an untouched Select changes nothing (%s)', (_, valueProps) => {
+      const onValueChange = vi.fn();
+      const { rerender } = render(
+        <form data-testid="form">
+          <Select aria-label="Country" options={COUNTRIES} {...valueProps} onValueChange={onValueChange} />
+        </form>,
+      );
+      if ('value' in valueProps) {
+        rerender(
+          <form data-testid="form">
+            <Select aria-label="Country" options={COUNTRIES} value="es" onValueChange={onValueChange} />
+          </form>,
+        );
+      }
+      const shown = screen.getByRole('combobox').textContent;
+      act(() => (screen.getByTestId('form') as HTMLFormElement).reset());
+      expect(screen.getByRole('combobox').textContent).toBe(shown);
+      expect(onValueChange).not.toHaveBeenCalled();
+    });
+
+    it("the trigger's name and ARIA attributes do not change when the options mount", async () => {
+      const user = userEvent.setup();
+      const log: string[] = [];
+      render(
+        <Field label="Country" help="Registered office" error="Required" required>
+          <Select options={probed(log)} value="it" />
+        </Field>,
+      );
+      const trigger = screen.getByRole('combobox', { name: 'Country' });
+      const attributes = () => Object.fromEntries([...trigger.attributes].map((a) => [a.name, a.value]));
+      const before = attributes();
+      expect(trigger).toHaveAccessibleName('Country');
+      expect(trigger).toHaveAccessibleDescription('Registered office Required');
+      expect(log.filter((l) => l !== 'Italy')).toEqual([]);
+      // A pointer mounts the options without moving the focus (which would itself change nothing).
+      await user.hover(trigger);
+      expect(log).toEqual(expect.arrayContaining(['France', 'Spain']));
+      expect(attributes()).toEqual(before);
+      expect(trigger).toHaveAccessibleName('Country');
+      expect(trigger).toHaveAccessibleDescription('Registered office Required');
+      expect(trigger).toHaveTextContent('Italy');
+    });
+
+    it('a synthetic pointerdown with no pointer or focus before still opens the full list', () => {
+      render(<Select aria-label="Country" options={COUNTRIES} value="es" />);
+      // What a consumer's test does with `fireEvent`: no pointerenter, no focus before the press.
+      fireEvent.pointerDown(screen.getByRole('combobox'), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+      expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Italy', 'France', 'Germany', 'Spain']);
+      expect(screen.getByRole('option', { name: 'Spain' })).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it('inside a Dialog, the initial focus mounts the options and a key picks at once', async () => {
+      const user = userEvent.setup();
+      const onValueChange = vi.fn();
+      render(
+        <Dialog>
+          <DialogTrigger>Open</DialogTrigger>
+          <DialogContent>
+            <DialogTitle>Edit</DialogTitle>
+            <Select aria-label="Country" options={COUNTRIES} onValueChange={onValueChange} />
+          </DialogContent>
+        </Dialog>,
+      );
+      await user.click(screen.getByRole('button', { name: 'Open' }));
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Country' })).toHaveFocus());
+      await user.keyboard('s');
+      expect(onValueChange).toHaveBeenCalledExactlyOnceWith('es');
+      expect(screen.getByRole('combobox', { name: 'Country' })).toHaveTextContent('Spain');
+    });
+    it("forwards the consumer's onFocus and onPointerEnter, once each", async () => {
+      const user = userEvent.setup();
+      const onFocus = vi.fn();
+      const onPointerEnter = vi.fn();
+      render(<Select aria-label="Country" options={COUNTRIES} onFocus={onFocus} onPointerEnter={onPointerEnter} />);
+      const trigger = screen.getByRole('combobox');
+      await user.hover(trigger);
+      expect(onPointerEnter).toHaveBeenCalledOnce();
+      expect(onFocus).not.toHaveBeenCalled();
+      act(() => trigger.focus());
+      expect(onFocus).toHaveBeenCalledOnce();
+      // The consumer gets the event itself (compared by property: a React event is too deep to diff).
+      expect((onFocus.mock.calls[0]![0] as FocusEvent).target).toBe(trigger);
+      expect((onPointerEnter.mock.calls[0]![0] as PointerEvent).target).toBe(trigger);
+      expect(onPointerEnter).toHaveBeenCalledOnce();
+    });
+
+    // Focus and keys sent from inside an effect, as a grid does with the key that opened a cell
+    // editor: no render happens between the focus and the keys, and React cannot flush one there.
+    type EffectKind = 'useEffect' | 'useLayoutEffect';
+    // A key as `Ctrl+s`, `Alt+f`, `Meta+i` or a plain key name.
+    const keydown = (spec: string) => {
+      const [, modifier, key] = /^(?:(Ctrl|Alt|Meta)\+)?(.+)$/.exec(spec)!;
+      return new KeyboardEvent('keydown', {
+        key,
+        ctrlKey: modifier === 'Ctrl',
+        altKey: modifier === 'Alt',
+        metaKey: modifier === 'Meta',
+        bubbles: true,
+        cancelable: true,
+      });
+    };
+    function KeysFromEffect({ effect, keys, ...props }: SelectProps & { effect: EffectKind; keys: readonly string[] | null }) {
+      const trigger = useRef<HTMLButtonElement>(null);
+      const useKind = effect === 'useEffect' ? useEffect : useLayoutEffect;
+      useKind(() => {
+        if (!keys) return;
+        trigger.current!.focus();
+        for (const key of keys) {
+          trigger.current!.dispatchEvent(keydown(key));
+        }
+      }, [keys]);
+      return <Select ref={trigger} {...props} />;
+    }
+
+    it.each(['useEffect', 'useLayoutEffect'] as const)(
+      'a focus and a key sent from inside a %s on an untouched Select pick once, with no console error',
+      (effect) => {
+        const errors = vi.spyOn(console, 'error');
+        const onValueChange = vi.fn();
+        const props = { effect, 'aria-label': 'Country', options: COUNTRIES, defaultValue: 'it', onValueChange } as const;
+        const { rerender } = render(<KeysFromEffect {...props} keys={null} />);
+        rerender(<KeysFromEffect {...props} keys={['f']} />);
+        expect(onValueChange).toHaveBeenCalledExactlyOnceWith('fr');
+        expect(screen.getByRole('combobox')).toHaveTextContent('France');
+        expect(screen.queryByRole('listbox')).toBeNull();
+        expect(errors).not.toHaveBeenCalled();
+      },
+    );
+
+    it('keys from effects: the search buffer carries over once the options are registered ("s", then "w", then "i")', () => {
+      const errors = vi.spyOn(console, 'error');
+      const onValueChange = vi.fn();
+      const currencies: SelectOption[] = [
+        { value: 'eur', label: 'Euro' },
+        { value: 'sek', label: 'Swedish krona' },
+        { value: 'chf', label: 'Swiss franc' },
+      ];
+      const props = { effect: 'useEffect', 'aria-label': 'Currency', options: currencies, onValueChange } as const;
+      const { rerender } = render(<KeysFromEffect {...props} keys={null} />);
+      // Before the options are registered: this component's own search.
+      rerender(<KeysFromEffect {...props} keys={['s']} />);
+      expect(onValueChange.mock.calls).toEqual([['sek']]);
+      // After: Radix's search, whose buffer already holds the "s" ("sw" keeps the Swedish krona,
+      // "swi" moves to the Swiss franc; without the "s", "w" and "wi" would match nothing).
+      rerender(<KeysFromEffect {...props} keys={['w']} />);
+      expect(onValueChange.mock.calls).toEqual([['sek']]);
+      rerender(<KeysFromEffect {...props} keys={['i']} />);
+      expect(onValueChange.mock.calls).toEqual([['sek'], ['chf']]);
+      expect(screen.getByRole('combobox')).toHaveTextContent('Swiss franc');
+      expect(errors).not.toHaveBeenCalled();
+    });
+
+    // A consumer's click handler focuses the Select and replays a key, and its onValueChange renders
+    // synchronously: the options mount in the middle of that keydown, between this component's search
+    // and Radix's, which then runs with the new value and its items. The key still picks once.
+    describe.each(['untouched', 'mounted'] as const)('a synchronous render during the key: %s', (before) => {
+      it('a key replayed from a click handler, with flushSync in onValueChange, picks once; the next key and a click still pick', async () => {
+        const user = userEvent.setup();
+        const errors = vi.spyOn(console, 'error');
+        const calls: string[] = [];
+        const options: SelectOption[] = [
+          { value: 'se', label: 'Sweden' },
+          { value: 'ch', label: 'Swiss franc' },
+          { value: 'es', label: 'Spain' },
+        ];
+        function Replay() {
+          const [value, setValue] = useState<string | undefined>(undefined);
+          const trigger = useRef<HTMLButtonElement>(null);
+          return (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  trigger.current!.focus();
+                  trigger.current!.dispatchEvent(keydown('s'));
+                }}
+              >
+                Edit
+              </button>
+              <Select
+                ref={trigger}
+                aria-label="Pick"
+                options={options}
+                value={value}
+                onValueChange={(next) => {
+                  calls.push(next);
+                  flushSync(() => setValue(next));
+                }}
+              />
+            </>
+          );
+        }
+        render(<Replay />);
+        const trigger = screen.getByRole('combobox');
+        if (before === 'mounted') {
+          act(() => trigger.focus());
+          act(() => trigger.blur());
+        }
+        fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+        expect(calls).toEqual(['se']);
+        expect(trigger).toHaveTextContent('Sweden');
+        // Neither a click on an option nor the next key (Radix's, "ss" searching as "s" from Spain:
+        // Sweden) is dropped.
+        await user.click(trigger);
+        await user.click(screen.getByRole('option', { name: 'Spain' }));
+        expect(calls).toEqual(['se', 'es']);
+        act(() => void trigger.dispatchEvent(keydown('s')));
+        expect(calls).toEqual(['se', 'es', 'se']);
+        expect(trigger).toHaveTextContent('Sweden');
+        expect(errors).not.toHaveBeenCalled();
+      });
+    });
+
+    it('a space inside the search does not open the list before the options are registered either', () => {
+      const onValueChange = vi.fn();
+      const options: SelectOption[] = [
+        { value: 'sp', label: 'Spain' },
+        { value: 'sb', label: 'Space bar' },
+        { value: 'sc', label: 'Space capsule' },
+      ];
+      const props = { effect: 'useEffect', 'aria-label': 'Thing', options, onValueChange } as const;
+      const { rerender } = render(<KeysFromEffect {...props} keys={null} />);
+      rerender(<KeysFromEffect {...props} keys={['s', 'p', 'a', 'c', 'e', ' ', 'c']} />);
+      expect(onValueChange.mock.calls.at(-1)).toEqual(['sc']);
+      expect(screen.queryByRole('listbox')).toBeNull();
+    });
+
+    // Keys sent to the trigger without a focus never mount the options: this component's search runs
+    // for every one of them, next to Radix's (which has no items). The same keys on a Select whose
+    // options are mounted give the reference (Radix's own typeahead).
+    describe.each(['untouched', 'mounted'] as const)('keys before and after the options mount: %s', (before) => {
+      function setup(options: SelectOption[], props: Partial<SelectProps> = {}) {
+        const onValueChange = vi.fn();
+        const view = render(<Select aria-label="Pick" options={options} onValueChange={onValueChange} {...props} />);
+        const trigger = screen.getByRole('combobox');
+        if (before === 'mounted') {
+          act(() => trigger.focus());
+          act(() => trigger.blur());
+        }
+        const press = (spec: string) => act(() => void trigger.dispatchEvent(keydown(spec)));
+        return { ...view, trigger, press, onValueChange };
+      }
+
+      it('the search buffer empties one second after the last key, not before and not after', () => {
+        vi.useFakeTimers();
+        try {
+          const { press, onValueChange } = setup([
+            { value: 'se', label: 'Sweden' },
+            { value: 'es', label: 'Spain' },
+            { value: 'pt', label: 'Portugal' },
+            { value: 'at', label: 'Austria' },
+            { value: 'fr', label: 'France' },
+          ]);
+          press('s');
+          act(() => vi.advanceTimersByTime(999));
+          press('p'); // "sp" (a shorter delay: "p", Portugal)
+          act(() => vi.advanceTimersByTime(999));
+          press('a'); // "spa" stays on Spain (a delay counted from the first key: "a", Austria)
+          act(() => vi.advanceTimersByTime(1000));
+          press('f'); // "f" (a longer delay, or no reset: "spaf", nothing)
+          expect(onValueChange.mock.calls).toEqual([['se'], ['es'], ['fr']]);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('a space that opens the list empties the search', () => {
+        const { press, onValueChange } = setup([
+          { value: 'se', label: 'Sweden' },
+          { value: 'fr', label: 'France' },
+        ]);
+        press(' ');
+        press('f');
+        expect(onValueChange.mock.calls).toEqual([['fr']]);
+      });
+
+      it('keys on a locked Select, Ctrl+Space included, pick nothing and do not enter the search', () => {
+        const options: SelectOption[] = [
+          { value: 'se', label: 'Sweden' },
+          { value: 'wa', label: 'Wales' },
+        ];
+        const onValueChange = vi.fn();
+        const field = (state: 'locked' | undefined) => (
+          <Field label="Pick" {...((state ? { state, stateReason: 'Saving.' } : {}) as FieldStateProps)}>
+            <Select options={options} onValueChange={onValueChange} />
+          </Field>
+        );
+        const { rerender } = render(field('locked'));
+        const trigger = screen.getByRole('combobox');
+        if (before === 'mounted') {
+          act(() => trigger.focus());
+          act(() => trigger.blur());
+        }
+        const press = (spec: string) => act(() => void trigger.dispatchEvent(keydown(spec)));
+        press('s');
+        press('Ctrl+ ');
+        expect(onValueChange).not.toHaveBeenCalled();
+        expect(screen.queryByRole('listbox')).toBeNull();
+        rerender(field(undefined));
+        press('w'); // "w" (had the "s" entered the search: "sw", Sweden)
+        expect(onValueChange.mock.calls).toEqual([['wa']]);
+      });
+
+      it('a key the consumer prevents is not searched', () => {
+        const { press, onValueChange } = setup([{ value: 'se', label: 'Sweden' }], {
+          onKeyDown: (event) => event.preventDefault(),
+        });
+        press('s');
+        expect(onValueChange).not.toHaveBeenCalled();
+      });
+
+      it('modified keys and named keys are not searched', () => {
+        const { press, onValueChange } = setup([
+          { value: 'se', label: 'Sweden' },
+          { value: 'sh', label: 'Shetland' },
+        ]);
+        for (const spec of ['Ctrl+s', 'Alt+s', 'Meta+s', 'Shift', 'Escape']) press(spec);
+        expect(onValueChange).not.toHaveBeenCalled();
+        press('s'); // "s" (had any of them entered the search, nothing would match)
+        expect(onValueChange.mock.calls).toEqual([['se']]);
+      });
+
+      it('disabled options are skipped, the first option of a duplicate value wins, and textValue is what matches', () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        const { press, onValueChange } = setup([
+          { value: 'de', label: 'Germany', disabled: true },
+          { value: 'gr', label: 'Greece' },
+          { value: 'x', label: 'Ireland' },
+          { value: 'x', label: 'Belgium' },
+          { value: 'nl', label: 'Netherlands', textValue: 'Holland' },
+        ]);
+        vi.useFakeTimers();
+        try {
+          for (const key of ['g', 'b', 'n', 'h']) {
+            press(key);
+            act(() => vi.advanceTimersByTime(1000));
+          }
+        } finally {
+          vi.useRealTimers();
+        }
+        expect(onValueChange.mock.calls).toEqual([['gr'], ['nl']]);
+      });
+
+      it('an element label is searched by its plain text', () => {
+        const { press, onValueChange } = setup([
+          { value: 'se', label: <b>Sweden</b> },
+          { value: 'fr', label: <>F<i>rance</i></> },
+        ]);
+        press('f');
+        expect(onValueChange.mock.calls).toEqual([['fr']]);
+      });
+
+      it('the search starts after the current option', () => {
+        const { press, onValueChange } = setup(
+          [
+            { value: 'se', label: 'Sweden' },
+            { value: 'ch', label: 'Swiss franc' },
+          ],
+          { value: 'se' },
+        );
+        press('s');
+        expect(onValueChange.mock.calls).toEqual([['ch']]);
+      });
+    });
+
+    // The same keys, sent from an effect, give the same picks whether the options were mounted before
+    // (Radix's own typeahead) or not (this component's search on `options`): random option lists
+    // (disabled options, `textValue`, a duplicate value, labels with spaces), current values and keys.
+    it('keys sent from an effect pick the same before and after the options mount (random cases)', () => {
+      const errors = vi.spyOn(console, 'error');
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      let seed = 1112;
+      const next = () => {
+        seed = (seed + 0x6d2b79f5) >>> 0;
+        let t = seed;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+      const pickOne = <T,>(items: readonly T[]): T => items[Math.floor(next() * items.length)]!;
+      const LABELS = ['Sweden', 'Swiss franc', 'Spain', 'Space bar', ' Space', 'France', 'finland', 'Euro', 'SS', 'Ice'];
+      const KEYS = ['s', 'S', 's', 'w', 'i', 'f', ' ', 'e', 'Shift', 'Ctrl+s', 'Alt+f', 'Meta+i'];
+      let picked = 0;
+      let opened = 0;
+      for (let trial = 0; trial < 50; trial += 1) {
+        const options: SelectOption[] = [];
+        const count = 2 + Math.floor(next() * 5);
+        for (let i = 0; i < count; i += 1) {
+          const duplicate = options.length > 0 && next() < 0.1;
+          options.push({
+            value: duplicate ? pickOne(options).value : `o${i}`,
+            label: pickOne(LABELS),
+            ...(next() < 0.25 ? { disabled: true } : {}),
+            ...(next() < 0.15 ? { textValue: pickOne(['swe', 'Sp', 'zed']) } : {}),
+          });
+        }
+        const current = pickOne([undefined, 'zz', ...options.map((o) => o.value)]);
+        const valueProps = next() < 0.5 ? { value: current } : current === undefined ? {} : { defaultValue: current };
+        const keys: string[] = [];
+        const length = 1 + Math.floor(next() * 4);
+        // Mostly first characters of the options (so most cases pick), sometimes any other key.
+        const initials = options.map((o) => (o.textValue ?? String(o.label))[0]!);
+        for (let i = 0; i < length; i += 1) {
+          keys.push(i > 0 && next() < 0.3 ? keys[i - 1]! : next() < 0.5 ? pickOne(initials) : pickOne(KEYS));
+        }
+        const runs = (['mounted', 'untouched'] as const).map((before) => {
+          const onValueChange = vi.fn();
+          const props = { effect: 'useEffect', 'aria-label': 'Pick', options, ...valueProps, onValueChange } as const;
+          const { rerender, unmount } = render(<KeysFromEffect {...props} keys={null} />);
+          if (before === 'mounted') {
+            act(() => screen.getByRole('combobox').focus());
+            act(() => screen.getByRole('combobox').blur());
+          }
+          rerender(<KeysFromEffect {...props} keys={keys} />);
+          // Hidden from the accessibility tree while a space has opened the list.
+          const trigger = screen.getByRole('combobox', { hidden: true });
+          const result = { calls: onValueChange.mock.calls, text: trigger.textContent, open: trigger.getAttribute('aria-expanded') };
+          unmount();
+          return result;
+        });
+        const where = JSON.stringify({ trial, options, current, valueProps, keys });
+        expect(runs[1], where).toEqual(runs[0]);
+        if (runs[0]!.calls.length > 0) picked += 1;
+        if (runs[0]!.open === 'true') opened += 1;
+      }
+      // The cases do exercise the typeahead, and a space that opens the list (fixed seed: 29 and 8 of 50).
+      expect(picked).toBeGreaterThanOrEqual(20);
+      expect(opened).toBeGreaterThanOrEqual(4);
+      expect(errors).not.toHaveBeenCalled();
+      // Two renders of a Radix Select per case: longer than the default timeout on a loaded machine.
+    }, 30_000);
   });
 });
