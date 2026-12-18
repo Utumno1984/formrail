@@ -79,7 +79,7 @@
     },
     "showcase-open-order": {
       "counters": {
-        "components": 4046,
+        "components": 322,
         "nodes": 432
       },
       "time": {
@@ -98,7 +98,7 @@
     },
     "showcase-keystroke-so-15": {
       "counters": {
-        "components": 1093,
+        "components": 194,
         "nodes": 390
       },
       "time": {
@@ -108,7 +108,7 @@
     },
     "showcase-keystroke-so-27": {
       "counters": {
-        "components": 8490,
+        "components": 802,
         "nodes": 1062
       },
       "time": {
