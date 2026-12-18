@@ -11,7 +11,7 @@ for (const gesture of GESTURES) {
     const result = await measureGesture(context, gesture, budgetThreshold(gesture.name));
     expect(result.counters.components.every((n) => n > 0)).toBe(true);
     if (gesture.rows) expect(result.extra.rowCount).toBeGreaterThan(0);
-    recordResult(gesture.name, result);
+    recordResult(gesture.name, result, process.env, context.browser()?.version());
   });
 }
 

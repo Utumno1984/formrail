@@ -15,10 +15,17 @@
 //
 // Budget file:  { "version": 1, "gestures": { "<name>": { "counters": { "components": 100, "nodes": 50 },
 //                                                         "time": { "threshold": 200, "fixed": true } } } }
-// Results file: { "environment": { "ci": true }, "gestures": { "<name>": { "counters": { "components": [100, 100], "nodes": [50, 50] },
+// Results file: { "environment": { "ci": true, "cpu": "<model>", "cores": 4, "image": "<ref@sha256:…>", "chromium": "<version>" },
+//                 "gestures": { "<name>": { "counters": { "components": [100, 100], "nodes": [50, 50] },
 //                                            "samples": [5 ms values], "samplesSecond": [5 more, optional],
-//                                            "cpu4x": [ms values, optional] } } }
-// A counter has one reading per run of the gesture; readings of the same counter must be equal.
+//                                            "cpu4x": [ms values, optional], "cpu4xDomain": "thread" | "wall" | "not scaled",
+//                                            "extra": { "eventMs": 24 | "below threshold" | "not measured",
+//                                                       "longestTaskMs": (same), "calibration": { "x1": …, "x4": … } } } } }
+// A counter has one reading per run of the gesture; readings of the same counter must be equal. A time series whose
+// samples are all zero is a broken measurement (refused). 4x samples need the domain they were read in (thread or
+// wall time, the one a fixed loop proved to scale); "not scaled" carries no 4x number. `environment` is optional (a
+// file without it is a local run for `propose`); when present every field is required. The harness writes all of it
+// (e2e/helpers/perf.ts).
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -28,6 +35,14 @@ export const COUNTERS = ['components', 'nodes'];
 export const SERIES_SIZE = 5;
 export const FIXED_THRESHOLD_MS = 200;
 export const TIME_MARGIN = 1.3;
+/** Event Timing / Long Tasks: no entry above the observer's threshold, or no such observer in the browser. */
+export const BELOW = 'below threshold';
+export const NOT_MEASURED = 'not measured';
+export const NOT_SCALED = 'not scaled';
+export const DOMAINS = ['thread', 'wall'];
+export const NOT_IN_CONTAINER = 'not in a container';
+/** A container image as the CI job and scripts/perf-run.mjs give it: a reference pinned by digest. */
+const PINNED_IMAGE = /@sha256:[0-9a-f]{64}$/;
 
 /** Invalid input or usage (exit code 2), as opposed to a failed budget (exit code 1). */
 export class PerfInputError extends Error {}
@@ -35,6 +50,7 @@ export class PerfInputError extends Error {}
 const isCount = (n) => Number.isInteger(n) && n >= 0;
 const isTime = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0;
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isText = (v) => typeof v === 'string' && v.trim() !== '';
 
 /** Median; for an even count the mean of the two middle values. */
 export function median(values) {
@@ -82,9 +98,15 @@ export function validateResults(results) {
     throw new PerfInputError(`invalid results: ${msg}`);
   };
   if (!isObject(results) || !isObject(results.gestures)) fail('"gestures" must be an object');
+  if (results.environment !== undefined) validateEnvironment(results.environment, fail);
   const series = (name, key, value, size) => {
     if (!Array.isArray(value) || !value.every(isTime)) fail(`gesture "${name}": "${key}" must be an array of non-negative numbers`);
     if (size !== undefined && value.length !== size) fail(`gesture "${name}": "${key}" needs ${size} samples, got ${value.length}`);
+    if (value.length > 0 && value.every((v) => v === 0)) fail(`gesture "${name}": "${key}" samples are all zero: a broken measurement`);
+  };
+  const observer = (name, key, value) => {
+    if (value === BELOW || value === NOT_MEASURED) return;
+    if (!isTime(value) || value === 0) fail(`gesture "${name}": "${key}" must be a positive number, "${BELOW}" or "${NOT_MEASURED}", got ${JSON.stringify(value)}`);
   };
   for (const [name, gesture] of Object.entries(results.gestures)) {
     if (!isObject(gesture)) fail(`gesture "${name}" is not an object`);
@@ -99,8 +121,33 @@ export function validateResults(results) {
     if (gesture.samples !== undefined) series(name, 'samples', gesture.samples, SERIES_SIZE);
     if (gesture.samplesSecond !== undefined) series(name, 'samplesSecond', gesture.samplesSecond, SERIES_SIZE);
     if (gesture.cpu4x !== undefined) series(name, 'cpu4x', gesture.cpu4x);
+    const domain = gesture.cpu4xDomain;
+    if (domain !== undefined && domain !== NOT_SCALED && !DOMAINS.includes(domain)) {
+      fail(`gesture "${name}": "cpu4xDomain" must be "thread", "wall" or "${NOT_SCALED}", got ${JSON.stringify(domain)}`);
+    }
+    if (gesture.cpu4x?.length && !DOMAINS.includes(domain)) fail(`gesture "${name}": 4x samples need the domain that scaled ("thread" or "wall"), got ${JSON.stringify(domain)}`);
+    if (gesture.extra !== undefined) {
+      if (!isObject(gesture.extra)) fail(`gesture "${name}": "extra" must be an object`);
+      for (const key of ['eventMs', 'longestTaskMs']) if (gesture.extra[key] !== undefined) observer(name, key, gesture.extra[key]);
+      const cal = gesture.extra.calibration;
+      if (cal !== undefined && !(isObject(cal) && [cal.x1, cal.x4].every((t) => isObject(t) && isTime(t.threadMs) && isTime(t.wallMs)))) {
+        fail(`gesture "${name}": "calibration" needs x1 and x4, each with threadMs and wallMs`);
+      }
+    }
   }
   return results;
+}
+
+/** The environment of the run: every field required, so a summary never shows a half-known machine. */
+function validateEnvironment(env, fail) {
+  if (!isObject(env)) fail('"environment" must be an object');
+  if (typeof env.ci !== 'boolean') fail('environment: "ci" must be a boolean');
+  if (!isText(env.cpu)) fail('environment: "cpu" must be the CPU model');
+  if (!Number.isInteger(env.cores) || env.cores < 1) fail(`environment: "cores" must be a positive integer, got ${JSON.stringify(env.cores)}`);
+  if (!(env.image === NOT_IN_CONTAINER || env.image === 'unknown' || (typeof env.image === 'string' && PINNED_IMAGE.test(env.image)))) {
+    fail(`environment: "image" must be an image pinned by digest, "unknown" or "${NOT_IN_CONTAINER}", got ${JSON.stringify(env.image)}`);
+  }
+  if (!isText(env.chromium)) fail('environment: "chromium" must be the browser version');
 }
 
 /** Verdict of one counter: ok, or the message that explains the failure. */
@@ -144,14 +191,14 @@ export function checkResults(results, budget) {
   for (const name of Object.keys(results.gestures)) {
     if (!Object.hasOwn(budget.gestures, name)) {
       failures.push(`${name}: gesture without a budget line (add it to perf-budget.json)`);
-      rows.push({ name, counters: {}, median: null, threshold: '-', verdict: 'no budget line', cpu4x: null });
+      rows.push({ name, counters: {}, median: null, threshold: '-', verdict: 'no budget line', ...reported(results.gestures[name]) });
     }
   }
   for (const [name, line] of Object.entries(budget.gestures)) {
     const gesture = Object.hasOwn(results.gestures, name) ? results.gestures[name] : undefined;
     if (!gesture) {
       failures.push(`${name}: budgeted gesture not measured`);
-      rows.push({ name, counters: {}, median: null, threshold: line.time.threshold, verdict: 'not measured', cpu4x: null });
+      rows.push({ name, counters: {}, median: null, threshold: line.time.threshold, verdict: 'not measured', ...reported(undefined) });
       continue;
     }
     const problems = [];
@@ -186,11 +233,21 @@ export function checkResults(results, budget) {
       median: medianMs,
       threshold: line.time.threshold,
       verdict: problems.length === 0 ? 'pass' : secondSeries && problems.length === 1 ? 'second series' : 'FAIL',
-      // The 4x samples are only reported: they never reach a verdict.
-      cpu4x: gesture.cpu4x?.length ? median(gesture.cpu4x) : null,
+      ...reported(gesture),
     });
   }
-  return { ok: failures.length === 0, failures, rows, needsSecondSeries };
+  return { ok: failures.length === 0, failures, rows, needsSecondSeries, environment: results.environment ?? null };
+}
+
+/** What a row only reports (never part of a verdict): the 4x median and its domain, the observers, the calibration. */
+function reported(gesture) {
+  return {
+    cpu4x: gesture?.cpu4x?.length ? median(gesture.cpu4x) : null,
+    cpu4xDomain: gesture?.cpu4xDomain ?? null,
+    eventMs: gesture?.extra?.eventMs ?? NOT_MEASURED,
+    longestTaskMs: gesture?.extra?.longestTaskMs ?? NOT_MEASURED,
+    calibration: gesture?.extra?.calibration ?? null,
+  };
 }
 
 /**
@@ -274,12 +331,39 @@ export function proposeBudget(results, budget) {
 
 const cell = (s) => String(s).replace(/\|/g, '\\|');
 
-/** Markdown summary: one row per gesture, then the raised and the lowered budget lines in their own sections. */
+/** The run environment, above the table. */
+function environmentLines(env) {
+  if (!env) return ['Environment: not recorded.'];
+  return [
+    `- Run: ${env.ci ? 'CI job' : 'local'}`,
+    `- CPU: ${cell(env.cpu)} (${env.cores} cores)`,
+    `- Container image: ${cell(env.image)}`,
+    `- Chromium: ${cell(env.chromium)}`,
+  ];
+}
+
+/** x4 / x1 of the calibration loop in one domain. */
+const ratio = (cal, d) => (cal.x1[d] > 0 ? (cal.x4[d] / cal.x1[d]).toFixed(2) : '-');
+
+/** Markdown summary: the environment, one row per gesture, then the raised and the lowered budget lines in their own sections. */
 export function renderSummary(report, changes) {
-  const lines = ['## Performance budget', '', '| Gesture | Counters | x1 median (ms) | Threshold (ms) | Verdict | x4 median (ms) |', '| --- | --- | --- | --- | --- | --- |'];
+  const lines = ['## Performance budget', '', ...environmentLines(report.environment), ''];
+  lines.push(
+    '| Gesture | Counters | x1 median (ms) | Threshold (ms) | Verdict | x4 median (ms) | x4 domain | Event (ms) | Longest task (ms) |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+  );
   for (const row of report.rows) {
     const counters = Object.entries(row.counters).map(([k, c]) => `${k} ${c.value}/${c.budget} (limit ${c.limit})`).join(', ') || '-';
-    lines.push(`| ${cell(row.name)} | ${counters} | ${row.median ?? '-'} | ${row.threshold} | ${row.verdict} | ${row.cpu4x ?? '-'} |`);
+    // "not scaled": the 4x rate showed in neither domain, so there is no number to report.
+    const x4 = row.cpu4xDomain === NOT_SCALED ? NOT_SCALED : (row.cpu4x ?? '-');
+    lines.push(`| ${cell(row.name)} | ${counters} | ${row.median ?? '-'} | ${row.threshold} | ${row.verdict} | ${x4} | ${row.cpu4xDomain ?? '-'} | ${row.eventMs} | ${row.longestTaskMs} |`);
+  }
+  const calibrated = report.rows.filter((row) => row.calibration);
+  if (calibrated.length) {
+    lines.push('', '### CPU 4x calibration (fixed loop, ms: x1 -> x4, ratio)', '');
+    for (const { name, calibration: c } of calibrated) {
+      lines.push(`- ${cell(name)}: thread ${c.x1.threadMs} -> ${c.x4.threadMs} (${ratio(c, 'threadMs')}), wall ${c.x1.wallMs} -> ${c.x4.wallMs} (${ratio(c, 'wallMs')})`);
+    }
   }
   if (changes) {
     if (changes.noBase) lines.push('', 'No base budget: every line is considered new.');

@@ -1,4 +1,4 @@
-// Measurement harness of the `perf` CI gate (#1112, part 0b). Read by e2e/perf/*.spec.ts; the budget and its verdict
+// Measurement harness of the `perf` CI gate (#1112, parts 0b and 0c). Read by e2e/perf/*.spec.ts; the budget and its verdict
 // are scripts/perf-budget.mjs. Rules of a measure, in the order they run:
 //   - every counter reading and every time sample is a FRESH page and navigation (no state left by a previous
 //     gesture, no overlay left open); the first time sample of a gesture is a warm-up (HTTP and code cache) and is
@@ -14,30 +14,43 @@
 //     page: `waitFor` runs a locator query of the end state every 50 ms, and `waitQuiet` a 25 ms timer loop for at
 //     least QUIET_MS. That floor is small, the same on every run of a gesture, and grows with its duration; it is
 //     inside every sample and every threshold alike;
-//   - CPU 4x samples run after the x1 series; every page sets its rate before the gesture (1 for the x1 samples) and
-//     sets it back to 1 in a `finally`, so a 4x rate never reaches a x1 sample (harness.spec.ts proves it on a fixed
-//     loop).
-// Not here yet (part 0c): proof that the 4x domain scales, explicit "below threshold" for Event Timing and Long
-// Tasks (`longestTaskMs` and `eventMs` are null when no entry exists), the runner identity in the results.
+//   - CPU 4x: a fixed loop (the calibration) is timed in thread time and in wall time on a blank page at x1, before
+//     the x1 series, and at 4x after it. The 4x samples use the domain whose 4x / x1 ratio is within SCALE_RANGE
+//     (thread first, then wall) and the results say which (`cpu4xDomain`); when neither scales, the gesture has no
+//     4x number and reads "not scaled". Every page sets its rate before the gesture (1 for the x1 samples) and sets
+//     it back to 1 in a `finally`; every 4x page (calibration and samples), after its reset, reads the loop back on the
+//     same page within RESET_TOLERANCE of its x1 value (no CDP command reads the rate), so a reset that did not happen
+//     fails before the next x1 sample;
+//   - Event Timing (`durationThreshold: 16`, `buffered: true`) and Long Tasks (50 ms) report only slow entries: a
+//     sample without an entry is BELOW, a browser without the observer NOT_MEASURED, never 0; the gesture's value is
+//     the median of the samples that have an entry, BELOW when fewer than half have one;
+//   - the results carry the run environment: CPU model, cores, container image (PERF_IMAGE, given by the CI job and
+//     by scripts/perf-run.mjs) or NOT_IN_CONTAINER, Chromium version, and whether the run is the CI job.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import type { BrowserContext, CDPSession, Page } from '@playwright/test';
 
 export const QUIET_MS = 300;
 export const SERIES = 5;
 export const CPU4X_SAMPLES = 3;
-/**
- * A page whose fixed loop runs slower than this factor of the x1 calibration is throttled. A leaked 4x rate reads
- * about 4x even on the fastest of three runs; machine noise slows one run, rarely the fastest of three by 2.5x.
- */
-export const LEAK_FACTOR = 2.5;
+/** A fixed loop at 4x scales in a domain when its 4x / x1 ratio is within this range (inclusive). */
+export const SCALE_RANGE = [3, 5] as const;
+/** A 4x page set back to x1 reads the fixed loop within this fraction of its x1 value, both ways. */
+export const RESET_TOLERANCE = 0.2;
+export const LOOP_ITERATIONS = 10_000_000;
+/** No Event Timing or Long Tasks entry: the gesture was faster than the observer's threshold. */
+export const BELOW = 'below threshold';
+/** The browser has no such observer. */
+export const NOT_MEASURED = 'not measured';
+export const NOT_IN_CONTAINER = 'not in a container';
 /** A fixed date for every page (`page.clock.setFixedTime`): no counter depends on the day of the run. */
 export const FIXED_DATE = new Date('2026-06-15T09:00:00Z');
 
 export type HookMode = 'count' | 'time';
 type HookWindow = Window & {
-  __perfHook: { mode: HookMode; renderers: { bundleType: number }[]; rendered: number; mounted: number; commits: number; reset: () => void };
+  __perfHook: { mode: HookMode; renderers: { bundleType: number }[]; rendered: number; mounted: number; commits: number; lastCommit: number; reset: () => void };
 };
 
 /** The DevTools hook, as an init script: counts rendered and mounted components per commit (`count` mode only). */
@@ -52,6 +65,7 @@ export function installHook(mode: HookMode): void {
     rendered: 0,
     mounted: 0,
     commits: 0,
+    lastCommit: 0,
     reset() {
       state.rendered = state.mounted = state.commits = 0;
     },
@@ -91,6 +105,7 @@ export function installHook(mode: HookMode): void {
     },
     onCommitFiberRoot(_id: number, root: { current: Fiber }) {
       state.commits++;
+      state.lastCommit = performance.now();
       if (state.mode !== 'count') return;
       const current = root.current;
       if (current.alternate) update(current, current.alternate);
@@ -126,25 +141,101 @@ export async function waitQuiet(page: Page, quietMs = QUIET_MS): Promise<void> {
   }, quietMs);
 }
 
-/** Wall time (ms) of a fixed loop, the fastest of three: the probe of a leaked CPU throttling rate. */
-export const fixedLoopMs = (page: Page): Promise<number> =>
-  page.evaluate(() => {
-    const runs: number[] = [];
-    for (let r = 0; r < 3; r++) {
+export type Domain = 'thread' | 'wall';
+export type Cpu4xDomain = Domain | 'not scaled';
+export interface LoopTime {
+  threadMs: number;
+  wallMs: number;
+}
+
+/** The fixed loop, fastest of three runs in each domain (one `evaluate` per run, read between two thread readings). */
+export async function fixedLoop(page: Page, cdp: CDPSession): Promise<LoopTime> {
+  const runs: LoopTime[] = [];
+  for (let r = 0; r < 3; r++) {
+    const before = await threadTimeMs(cdp);
+    const wallMs = await page.evaluate((n) => {
       const t = performance.now();
       let x = 0;
-      for (let i = 0; i < 3_000_000; i++) x = (x + i * 7) % 1_000_003;
-      runs.push(performance.now() - t + (x < 0 ? 1 : 0));
-    }
-    return Math.min(...runs);
-  });
-
-/** Fails when the page runs the fixed loop more than LEAK_FACTOR slower than `x1Ms`, the same loop at x1. */
-export async function assertNotThrottled(page: Page, x1Ms: number): Promise<void> {
-  const ms = await fixedLoopMs(page);
-  if (ms > x1Ms * LEAK_FACTOR) {
-    throw new Error(`CPU throttling leaked into a x1 page: fixed loop ${ms.toFixed(1)} ms against ${x1Ms.toFixed(1)} ms at x1`);
+      for (let i = 0; i < n; i++) x = (x + i * 7) % 1_000_003;
+      return performance.now() - t + (x < 0 ? 1 : 0);
+    }, LOOP_ITERATIONS);
+    runs.push({ threadMs: (await threadTimeMs(cdp)) - before, wallMs });
   }
+  return { threadMs: Math.min(...runs.map((r) => r.threadMs)), wallMs: Math.min(...runs.map((r) => r.wallMs)) };
+}
+
+/** The domain the 4x rate shows in: thread time when it scales, else wall time, else "not scaled". */
+export function scalingDomain(x1: LoopTime, x4: LoopTime): Cpu4xDomain {
+  const scales = (d: Domain) => {
+    const ratio = d === 'thread' ? x4.threadMs / x1.threadMs : x4.wallMs / x1.wallMs;
+    return ratio >= SCALE_RANGE[0] && ratio <= SCALE_RANGE[1];
+  };
+  if (scales('thread')) return 'thread';
+  if (scales('wall')) return 'wall';
+  return 'not scaled';
+}
+
+/** The domain a leaked rate is read in: the one that scales (wall when none does: the observers are wall time). */
+const leakDomain = (domain: Cpu4xDomain): Domain => (domain === 'thread' ? 'thread' : 'wall');
+
+/** True when `ms` is within RESET_TOLERANCE of `x1Ms`, both ways. */
+export const withinReset = (ms: number, x1Ms: number): boolean => Math.abs(ms - x1Ms) <= x1Ms * RESET_TOLERANCE;
+
+export type RateSetter = (cdp: CDPSession, rate: number) => Promise<void>;
+/** How a 4x page applies its rate and goes back to x1 (the CDP call; the tests give one that does nothing). */
+export interface Rates {
+  apply: RateSetter;
+  reset: RateSetter;
+}
+export const CDP_RATES: Rates = { apply: (cdp, rate) => setCpuRate(cdp, rate), reset: (cdp, rate) => setCpuRate(cdp, rate) };
+/** What a 4x page reads back after its reset: the x1 fixed loop and the domain the rate shows in. */
+export interface ResetCheck {
+  x1: LoopTime;
+  domain: Cpu4xDomain;
+}
+
+/**
+ * After a 4x page: back to x1 with `rates.reset`, then the fixed loop on the same page must read within
+ * RESET_TOLERANCE of its x1 value. No CDP command reads the rate back, so this is the proof the reset happened.
+ */
+export async function resetAndCheck(page: Page, cdp: CDPSession, rates: Rates, check: ResetCheck): Promise<void> {
+  await rates.reset(cdp, 1);
+  const d = leakDomain(check.domain);
+  const ms = (await fixedLoop(page, cdp))[`${d}Ms`];
+  const ref = check.x1[`${d}Ms`];
+  if (!withinReset(ms, ref)) {
+    throw new Error(`CPU throttling leaked into the x1 series: fixed loop ${ms.toFixed(1)} ms (${d}) against ${ref.toFixed(1)} ms at x1, outside ±${RESET_TOLERANCE * 100}%`);
+  }
+}
+
+/** Opens a fresh page at x1 with thread-time metrics on; `run` runs on it, the page is always set back to x1 and closed. */
+async function onPage<T>(context: BrowserContext, run: (page: Page, cdp: CDPSession) => Promise<T>): Promise<T> {
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  try {
+    // Every page states its rate: no CDP command reads the current one back.
+    await setCpuRate(cdp, 1);
+    await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
+    return await run(page, cdp);
+  } finally {
+    // Back to x1 also when the page failed (a no-op on a x1 page): the next page must never inherit a rate.
+    await setCpuRate(cdp, 1);
+    await page.close();
+  }
+}
+
+/** The x1 calibration: the fixed loop on a fresh blank page. */
+export const calibrateX1 = (context: BrowserContext): Promise<LoopTime> => onPage(context, fixedLoop);
+
+/** The 4x calibration: the fixed loop at 4x on a fresh blank page, the domain it scales in, then the reset check. */
+export async function calibrateX4(context: BrowserContext, x1: LoopTime, rates: Rates = CDP_RATES): Promise<{ x4: LoopTime; domain: Cpu4xDomain }> {
+  return onPage(context, async (page, cdp) => {
+    await rates.apply(cdp, 4);
+    const x4 = await fixedLoop(page, cdp);
+    const domain = scalingDomain(x1, x4);
+    await resetAndCheck(page, cdp, rates, { x1, domain });
+    return { x4, domain };
+  });
 }
 
 export async function setCpuRate(cdp: CDPSession, rate: number): Promise<void> {
@@ -196,12 +287,25 @@ export interface Reading {
   nodesPerRow: number | null;
   classBytesPerRow: number | null;
   threadMs: number;
-  longestTaskMs: number | null;
-  eventMs: number | null;
+  /** Wall time from the gesture to the last commit or DOM mutation it caused (the 4x samples in the wall domain). */
+  wallMs: number;
+  longestTaskMs: ObserverValue;
+  eventMs: ObserverValue;
 }
 
+/** An Event Timing or Long Tasks reading: the longest entry (ms), BELOW without an entry, NOT_MEASURED without observer. */
+export type ObserverValue = number | typeof BELOW | typeof NOT_MEASURED;
+
 /** One fresh page and navigation, one gesture, one reading. */
-export async function measureOnce(context: BrowserContext, gesture: Gesture, mode: HookMode, rate = 1, date = FIXED_DATE): Promise<Reading> {
+export async function measureOnce(
+  context: BrowserContext,
+  gesture: Gesture,
+  mode: HookMode,
+  rate = 1,
+  date = FIXED_DATE,
+  rates: Rates = CDP_RATES,
+  reset?: ResetCheck,
+): Promise<Reading> {
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   try {
@@ -219,20 +323,31 @@ export async function measureOnce(context: BrowserContext, gesture: Gesture, mod
     await waitQuiet(page);
     if (await gesture.done(page, ctx)) throw new Error(`${gesture.name}: the end state is already true before the gesture`);
     await page.evaluate(() => {
-      const w = window as unknown as HookWindow & { __perfEntries: PerformanceEntry[] };
+      const w = window as unknown as PageWindow;
       w.__perfEntries = [];
+      w.__perfObserved = PerformanceObserver.supportedEntryTypes.filter((t) => t === 'longtask' || t === 'event');
+      w.__perfLastMutation = 0;
       const keep = (list: PerformanceObserverEntryList) => w.__perfEntries.push(...list.getEntries());
       new PerformanceObserver(keep).observe({ type: 'longtask' });
-      new PerformanceObserver(keep).observe({ type: 'event', durationThreshold: 16 } as PerformanceObserverInit);
+      new PerformanceObserver(keep).observe({ type: 'event', durationThreshold: 16, buffered: true } as PerformanceObserverInit);
+      new MutationObserver(() => (w.__perfLastMutation = performance.now())).observe(document, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        characterData: true,
+      });
       w.__perfHook.reset();
     });
-    if (rate !== 1) await setCpuRate(cdp, rate);
+    if (rate !== 1) await rates.apply(cdp, rate);
+    const start = await page.evaluate(() => performance.now());
     const before = await threadTimeMs(cdp);
     await gesture.act(page, ctx);
     await waitFor(page, gesture, ctx);
     await waitQuiet(page);
     const threadMs = (await threadTimeMs(cdp)) - before;
-    return { mode, threadMs, ...(await page.evaluate(readPage, gesture.rows ?? null)) };
+    const reading = { mode, threadMs, ...(await page.evaluate(readPage, { rowSelector: gesture.rows ?? null, start })) };
+    if (rate !== 1 && reset) await resetAndCheck(page, cdp, rates, reset);
+    return reading;
   } finally {
     // Back to x1 also when the gesture failed: the next page must never inherit the rate.
     if (rate !== 1) await setCpuRate(cdp, 1);
@@ -248,16 +363,21 @@ async function waitFor(page: Page, gesture: Gesture, ctx: Ctx): Promise<void> {
   }
 }
 
-function readPage(rowSelector: string | null): Omit<Reading, 'mode' | 'threadMs'> {
-  const w = window as unknown as HookWindow & { __perfEntries: PerformanceEntry[] };
+type PageWindow = HookWindow & { __perfEntries: PerformanceEntry[]; __perfObserved: string[]; __perfLastMutation: number };
+
+function readPage({ rowSelector, start }: { rowSelector: string | null; start: number }): Omit<Reading, 'mode' | 'threadMs'> {
+  const w = window as unknown as PageWindow;
   const rows = rowSelector ? [...document.querySelectorAll(rowSelector)] : [];
   const all = rows.flatMap((r) => [r, ...r.querySelectorAll('*')]);
   // `getAttribute`, never `className`: on an SVG element it is an SVGAnimatedString.
   const classBytes = all.reduce((sum, el) => sum + (el.getAttribute('class')?.length ?? 0), 0);
   const per = (n: number) => (rows.length ? Math.round((n / rows.length) * 10) / 10 : null);
-  const longest = (type: string) => {
-    const d = w.__perfEntries.filter((e) => e.entryType === type).map((e) => e.duration);
-    return d.length ? Math.max(...d) : null;
+  // The values are named inline: this function runs in the page, where the module's constants do not exist.
+  const longest = (type: string): ObserverValue => {
+    if (!w.__perfObserved.includes(type)) return 'not measured';
+    // `buffered` hands over entries from before the gesture (the load, `prepare`): only the gesture's count.
+    const d = w.__perfEntries.filter((e) => e.entryType === type && e.startTime >= start).map((e) => e.duration);
+    return d.length ? Math.max(...d) : 'below threshold';
   };
   return {
     rendered: w.__perfHook.rendered,
@@ -267,6 +387,7 @@ function readPage(rowSelector: string | null): Omit<Reading, 'mode' | 'threadMs'
     rowCount: rows.length,
     nodesPerRow: per(all.length),
     classBytesPerRow: per(classBytes),
+    wallMs: Math.max(0, Math.max(w.__perfHook.lastCommit, w.__perfLastMutation) - start),
     longestTaskMs: longest('longtask'),
     eventMs: longest('event'),
   };
@@ -295,17 +416,34 @@ export interface GestureResult {
   counters: { components: number[]; nodes: number[] };
   samples: number[];
   samplesSecond?: number[];
+  /** In the domain of `cpu4xDomain`; empty when it is "not scaled". */
   cpu4x: number[];
+  cpu4xDomain: Cpu4xDomain;
   extra: Record<string, unknown>;
 }
 
+/** The value of a gesture from its samples: the median of those with an entry, BELOW when fewer than half have one. */
+export function observerMedian(values: ObserverValue[]): ObserverValue {
+  if (values.length === 0 || values.includes(NOT_MEASURED)) return NOT_MEASURED;
+  const entries = values.filter((v): v is number => typeof v === 'number');
+  if (entries.length * 2 < values.length) return BELOW;
+  return round(median(entries));
+}
+
 /**
- * The whole measure of a gesture: two counter readings, a warm-up and five x1 samples (five more when their median is
- * above `threshold`, the budget's), then the CPU 4x samples. Never retried.
+ * The whole measure of a gesture: two counter readings, the x1 calibration, a warm-up and five x1 samples (five more
+ * when their median is above `threshold`, the budget's), the 4x calibration, the CPU 4x samples in the domain that
+ * scales (none when neither does), each 4x page read back at x1 after its reset. Never retried. `rates`: tests only.
  */
-export async function measureGesture(context: BrowserContext, gesture: Gesture, threshold: number | undefined): Promise<GestureResult> {
+export async function measureGesture(
+  context: BrowserContext,
+  gesture: Gesture,
+  threshold: number | undefined,
+  rates: Rates = CDP_RATES,
+): Promise<GestureResult> {
   const one = await measureOnce(context, gesture, 'count');
   const counts = [one, await measureOnce(context, gesture, 'count')];
+  const x1 = await calibrateX1(context);
   await measureOnce(context, gesture, 'time');
   const series = async () => {
     const out: Reading[] = [];
@@ -315,27 +453,34 @@ export async function measureGesture(context: BrowserContext, gesture: Gesture, 
   const first = await series();
   const samples = first.map((r) => round(r.threadMs));
   const second = threshold !== undefined && needsSecondSeries(samples, threshold) ? (await series()).map((r) => round(r.threadMs)) : undefined;
+  const { x4, domain: cpu4xDomain } = await calibrateX4(context, x1, rates);
   const cpu4x: number[] = [];
-  for (let i = 0; i < CPU4X_SAMPLES; i++) cpu4x.push(round((await measureOnce(context, gesture, 'time', 4)).threadMs));
+  for (let i = 0; i < CPU4X_SAMPLES && cpu4xDomain !== 'not scaled'; i++) {
+    const r = await measureOnce(context, gesture, 'time', 4, FIXED_DATE, rates, { x1, domain: cpu4xDomain });
+    cpu4x.push(round(cpu4xDomain === 'thread' ? r.threadMs : r.wallMs));
+  }
   const timed = [...first];
   return {
     counters: { components: counts.map((c) => c.rendered), nodes: counts.map((c) => c.nodes) },
     samples,
     ...(second ? { samplesSecond: second } : {}),
     cpu4x,
+    cpu4xDomain,
     extra: {
+      calibration: { x1: roundLoop(x1), x4: roundLoop(x4) },
       mounted: counts.map((c) => c.mounted),
       commits: counts.map((c) => c.commits),
       rowCount: one.rowCount,
       nodesPerRow: one.nodesPerRow,
       classBytesPerRow: one.classBytesPerRow,
-      longestTaskMs: median(timed.map((r) => r.longestTaskMs ?? 0)) || null,
-      eventMs: median(timed.map((r) => r.eventMs ?? 0)) || null,
+      longestTaskMs: observerMedian(timed.map((r) => r.longestTaskMs)),
+      eventMs: observerMedian(timed.map((r) => r.eventMs)),
     },
   };
 }
 
 const round = (ms: number) => Math.round(ms * 10) / 10;
+const roundLoop = (t: LoopTime): LoopTime => ({ threadMs: round(t.threadMs), wallMs: round(t.wallMs) });
 
 /** The rule of the gate (scripts/perf-budget.mjs `judgeTime`): a second series when the first median is above. */
 export const needsSecondSeries = (samples: number[], threshold: number): boolean => median(samples) > threshold;
@@ -345,17 +490,41 @@ type Env = Record<string, string | undefined>;
 /** Where the results go: `PERF_OUT` (the CI job), else test-results/perf (ignored by git, never a budget file). */
 export const resultsFile = (env: Env = process.env): string => resolve(env.PERF_OUT ?? 'test-results/perf', 'results.json');
 
-/** Adds one gesture to the results file (one worker: no concurrent writer). */
-export function recordResult(name: string, result: GestureResult, env: Env = process.env): void {
+/** Adds one gesture to the results file (one worker: no concurrent writer); `chromium` is the browser version. */
+export function recordResult(name: string, result: GestureResult, env: Env = process.env, chromium = 'unknown'): void {
   const file = resultsFile(env);
   mkdirSync(dirname(file), { recursive: true });
-  const all = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { environment: environment(env), gestures: {} };
+  const all = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { environment: environment(env, chromium), gestures: {} };
   all.gestures[name] = result;
   writeFileSync(file, `${JSON.stringify(all, null, 2)}\n`);
 }
 
-/** `ci`: the run is the CI job (only CI times may become thresholds, see `propose`). */
-export const environment = (env: Env = process.env) => ({ ci: env.GITHUB_ACTIONS === 'true' });
+/** What the run environment is read from (a parameter, so the tests can give another machine). */
+export interface SystemProbe {
+  cpuinfo: () => string | null;
+  cores: () => number;
+  inContainer: () => boolean;
+}
+const SYSTEM: SystemProbe = {
+  cpuinfo: () => (existsSync('/proc/cpuinfo') ? readFileSync('/proc/cpuinfo', 'utf8') : null),
+  cores: () => availableParallelism(),
+  inContainer: () => existsSync('/.dockerenv'),
+};
+
+/**
+ * The run environment (scripts/perf-budget.mjs validates it and prints it above the summary table). `ci`: the run is
+ * the CI job (only CI times may become thresholds, see `propose`). `image`: PERF_IMAGE, the pinned image reference with
+ * its digest; inside a container that was not given it, "unknown"; outside a container, NOT_IN_CONTAINER.
+ */
+export function environment(env: Env = process.env, chromium = 'unknown', system: SystemProbe = SYSTEM) {
+  return {
+    ci: env.GITHUB_ACTIONS === 'true',
+    cpu: system.cpuinfo()?.match(/^model name\s*:\s*(.+)$/m)?.[1]?.trim() || 'unknown',
+    cores: system.cores(),
+    image: env.PERF_IMAGE || (system.inContainer() ? 'unknown' : NOT_IN_CONTAINER),
+    chromium,
+  };
+}
 
 /** The budget line's threshold of a gesture, if the committed budget has one. */
 export function budgetThreshold(name: string): number | undefined {

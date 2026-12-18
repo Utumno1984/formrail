@@ -36,6 +36,8 @@ export function perfDockerArgs({ image, cwd, uid, gid, commit, name }) {
     name,
     ...(uid !== undefined && gid !== undefined ? ['--user', `${uid}:${gid}`] : []),
     ...['-e', 'HOME=/tmp', '-e', 'VISUAL_PREBUILT=1', '-e', `PLAYWRIGHT_PORT=${PERF_PORT}`, '-e', `PERF_EXPECTED_COMMIT=${commit}`],
+    // The results' environment names the image (a container cannot read its own digest).
+    ...['-e', `PERF_IMAGE=${image}`],
     ...['-v', `${cwd}:/work`, '-w', '/work', image],
     ...['npx', 'playwright', 'test', '--project=perf', '--workers=1'],
   ];
