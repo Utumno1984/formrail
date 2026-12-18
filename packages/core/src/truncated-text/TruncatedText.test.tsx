@@ -229,7 +229,7 @@ function nameOf(type: unknown): string {
 /** The components React rendered under `container` (the same tags the perf harness counts), by name. */
 function componentsIn(container: HTMLElement): string[] {
   const key = Object.keys(container).find((k) => k.startsWith('__reactContainer$'));
-  const root = (container as unknown as Record<string, Fiber>)[key!];
+  const root = (container as unknown as Record<string, Fiber>)[key!]!;
   const names: string[] = [];
   const walk = (fiber: Fiber | null) => {
     for (let f = fiber; f; f = f.sibling) {
@@ -527,7 +527,9 @@ describe('TruncatedText: the tooltip machinery mounts at the first gesture', () 
         <>
           <button onKeyDown={(event) => event.key === 'Tab' && flushSync(() => setShown(true))}>before</button>
           {shown ? (
-            <TruncatedText data-testid="t" tabIndex={0} ref={(el) => el && fakeWidths(el, 500, 100)}>
+            <TruncatedText data-testid="t" tabIndex={0} ref={(el) => {
+                if (el) fakeWidths(el, 500, 100);
+              }}>
               A long late text
             </TruncatedText>
           ) : null}
@@ -598,7 +600,7 @@ describe('TruncatedText: a resize while open', () => {
     await user.tab();
     expect(await screen.findByRole('tooltip')).toBeInTheDocument();
     expect(ours()).toHaveLength(1);
-    const first = ours()[0];
+    const first = ours()[0]!;
 
     // Still overflowing: stays open.
     act(() => first.callback([], {} as ResizeObserver));
@@ -617,7 +619,7 @@ describe('TruncatedText: a resize while open', () => {
     await user.tab({ shift: true });
     expect(await screen.findByRole('tooltip')).toBeInTheDocument();
     expect(ours().filter((o) => !o.disconnected)).toHaveLength(1);
-    const second = ours()[ours().length - 1];
+    const second = ours()[ours().length - 1]!;
     expect(second.disconnected).toBe(false);
     unmount();
     expect(second.disconnected).toBe(true);

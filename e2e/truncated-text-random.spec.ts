@@ -48,7 +48,7 @@ interface Model {
 }
 
 const isLong = (text: string) => text.length > 30;
-const truncated = (m: Model, i: number) => isLong(m.texts[i]) && !m.wide[i];
+const truncated = (m: Model, i: number) => isLong(m.texts[i] ?? '') && !m.wide[i];
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -72,7 +72,7 @@ function violations(page: Page, m: Model) {
         if (el !== w.__nodes[i]) found.push(`text ${i} is not the node it was at mount`);
         if (el.textContent !== texts[i]) found.push(`text ${i} reads "${el.textContent}"`);
         const isTruncated = el.scrollWidth > el.clientWidth;
-        const expected = texts[i].length > 30 && !wide[i];
+        const expected = (texts[i] ?? '').length > 30 && !wide[i];
         if (isTruncated !== expected) found.push(`text ${i} truncated: ${isTruncated}, the model says ${expected}`);
       });
       const tips = Array.from(document.querySelectorAll('[role="tooltip"]'));
@@ -83,7 +83,7 @@ function violations(page: Page, m: Model) {
           found.push(`a tooltip reads "${tip.textContent}", the full text of no text`);
           continue;
         }
-        const el = els[owner];
+        const el = els[owner]!;
         if (!(el.scrollWidth > el.clientWidth)) found.push(`the tooltip of text ${owner} is open, but the text fits`);
         const hovered = el.matches(':hover') || (tip.parentElement ?? tip).matches(':hover');
         if (!hovered && document.activeElement !== el) found.push(`the tooltip of text ${owner} is open with no hover and no focus`);
@@ -112,7 +112,7 @@ const inView = (page: Page, i: number) =>
 
 async function runSequence(page: Page, seed: number) {
   const random = mulberry32(seed);
-  const pick = <T,>(list: readonly T[]): T => list[Math.floor(random() * list.length)];
+  const pick = <T,>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
   await expectPlayToPass(page, STORY);
   await page.evaluate(() => {
     const w = window as unknown as { __nodes: Element[] };
@@ -120,7 +120,7 @@ async function runSequence(page: Page, seed: number) {
   });
   await page.mouse.move(AWAY.x, AWAY.y);
   await page.getByRole('button', { name: 'Start' }).focus();
-  const m: Model = { texts: VARIANTS.map((v) => v[0]), wide: [false, false, false], focus: 0 };
+  const m: Model = { texts: VARIANTS.map((v) => v[0]!), wide: [false, false, false], focus: 0 };
   const log: string[] = [];
 
   for (let step = 0; step < STEPS; step++) {
@@ -140,7 +140,7 @@ async function runSequence(page: Page, seed: number) {
         await page.mouse.move(AWAY.x, AWAY.y, { steps: 3 });
         const b = (await page.getByTestId(`text-${i}`).boundingBox())!;
         await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 3 });
-        if (truncated(m, i)) expectOpen = m.texts[i];
+        if (truncated(m, i)) expectOpen = m.texts[i]!;
         break;
       }
       case 'leave':
@@ -160,7 +160,7 @@ async function runSequence(page: Page, seed: number) {
         await page.keyboard.press(kind === 'tab' ? 'Tab' : 'Shift+Tab');
         m.focus = next;
         // A text scrolled into view by the focus closes its tooltip at once (an ancestor scrolled): exact only in view.
-        if (typeof target === 'number' && visible && truncated(m, target)) expectOpen = m.texts[target];
+        if (typeof target === 'number' && visible && truncated(m, target)) expectOpen = m.texts[target]!;
         break;
       }
       case 'escape':
@@ -185,7 +185,7 @@ async function runSequence(page: Page, seed: number) {
         await page.getByTestId(`box-${i}`).evaluate((el, px) => ((el as HTMLElement).style.width = `${px}px`), m.wide[i] ? WIDE : NARROW);
         break;
       case 'retext': {
-        const text = pick(VARIANTS[i].filter((t) => t !== m.texts[i]));
+        const text = pick(VARIANTS[i]!.filter((t) => t !== m.texts[i]));
         m.texts[i] = text;
         log.push(`retext ${i} to "${text}"`);
         await page.evaluate(

@@ -315,7 +315,7 @@ const TEXTS = [
   'Northwind Traders - order 2026/0042 waiting for the warehouse',
   'Contoso Pharmaceuticals - invoice 2026/0173 approved by finance',
   'Fabrikam Logistics - delivery note 2026/0311 signed at the gate',
-];
+] as const;
 
 /** Keeps the element of each test id on `window`, to compare the node found later with it (reference identity). */
 const rememberNodes = (page: Page, ids: string[]) =>
