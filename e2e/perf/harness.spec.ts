@@ -216,14 +216,15 @@ const slowClick = (page: Page, ms: number, mark: string) =>
 
 /**
  * A gesture on the calibration story with no input event and no slow task: below both observers' thresholds. Its
- * `prepare` makes a slow click first, whose Event Timing entry the buffered observer hands over: it must not count.
+ * `prepare` makes a slow click first, whose Event Timing entry the buffered observer hands over (the browser buffers
+ * only entries of 104 ms or more, hence 150 ms): it must not count.
  */
 const quick = (): Gesture => ({
   ...calibration(),
   name: 'quick',
   prepare: async (page) => {
     await page.getByRole('button', { name: 'Open', exact: true }).waitFor();
-    await slowClick(page, 60, 'before');
+    await slowClick(page, 150, 'before');
     await page.mouse.click(5, 5);
     await page.locator('body[data-perf-before]').waitFor({ state: 'attached' });
     return {};
@@ -251,9 +252,10 @@ test('a gesture faster than the observer thresholds is reported as below thresho
     act: (page, ctx) => page.mouse.click(ctx.x ?? 0, ctx.y ?? 0),
     done: async (page) => (await page.locator('body[data-perf-slow]').count()) === 1,
   };
+  const measured = await measureGesture(context, slow, undefined);
+  expect(measured.extra.eventMs).toBeGreaterThanOrEqual(60);
+  expect(measured.extra.longestTaskMs).toBeGreaterThanOrEqual(50);
   const reading = await measureOnce(context, slow, 'time');
-  expect(reading.eventMs).toBeGreaterThanOrEqual(60);
-  expect(reading.longestTaskMs).toBeGreaterThanOrEqual(50);
   // Its wall time runs from the gesture to the mutation the handler makes after 60 ms.
   expect(reading.wallMs).toBeGreaterThanOrEqual(60);
   // A browser without the observers: "not measured", a value of its own.
