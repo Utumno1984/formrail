@@ -133,11 +133,11 @@ export interface TooltipInternalProps extends TooltipProps {
    */
   canOpen?: () => boolean;
   /**
-   * When the trigger was first rendered (`now()`), for a trigger rendered before this tooltip (one whose tooltip
-   * mounts at its first gesture, `TruncatedText`): a keyboard focus counts as the user's only when its key went
-   * down after that moment, not after this tooltip mounted (the focus that mounts it came from that very key).
+   * Whether a focus of the trigger is the user's (default: a focus-moving key held down, see `isKeyboardNavigating`).
+   * For a trigger whose tooltip mounts at its first gesture (`TruncatedText`), which judges each focus when it
+   * happens: the focus that mounted the tooltip reaches it afterwards, when the key may be up already.
    */
-  triggerMountedAt?: number;
+  isUserFocus?: (event: FocusEvent<HTMLElement>) => boolean;
 }
 
 /**
@@ -162,7 +162,7 @@ export function Tooltip(props: TooltipProps) {
 
 export function TooltipInternal({
   canOpen,
-  triggerMountedAt,
+  isUserFocus,
   content,
   side = 'top',
   align = 'center',
@@ -217,7 +217,8 @@ export function TooltipInternal({
   // handler is skipped by Radix's composed one, which also keeps a blocked tooltip from touching the
   // provider's shared "a tooltip is open" state (it would skip the delay of the next tooltip).
   const gateFocus = (event: FocusEvent<HTMLElement>) => {
-    if (blocked || !isKeyboardNavigating(triggerMountedAt ?? mountedAt.current ?? 0) || (canOpen && !canOpen())) event.preventDefault();
+    const fromUser = isUserFocus ? isUserFocus(event) : isKeyboardNavigating(mountedAt.current ?? 0);
+    if (blocked || !fromUser || (canOpen && !canOpen())) event.preventDefault();
   };
   const gatePointer = (event: PointerEvent<HTMLElement>) => {
     if (blocked || (canOpen && !canOpen())) {
