@@ -146,12 +146,16 @@ export const GESTURES: Gesture[] = [
   },
 ];
 
-/** The calibration fixture: "Open" renders 101 components and mounts 100 rows (10 more leaves `lateMs` later). */
-export function calibration(lateMs = 0): Gesture {
+/**
+ * The calibration fixture: "Open" renders 101 components and mounts 100 rows (10 more leaves `lateMs` later;
+ * `silentCommits` commits without a DOM change, 200 ms apart).
+ */
+export function calibration(lateMs = 0, silentCommits = 0): Gesture {
+  const args = [lateMs ? `lateMs:${lateMs}` : '', silentCommits ? `silentCommits:${silentCommits}` : ''].filter(Boolean).join(';');
   return {
     name: 'calibration',
     story: CALIBRATION,
-    ...(lateMs ? { args: `lateMs:${lateMs}` } : {}),
+    ...(args ? { args } : {}),
     rows: '[data-perf-row]',
     prepare: (page) => centre(page.getByRole('button', { name: 'Open', exact: true })),
     act: click,

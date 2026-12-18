@@ -125,18 +125,35 @@ function Late() {
   return <span data-perf-late="" />;
 }
 
+/**
+ * Re-renders itself `count` times, one commit every 200 ms from its mount, and renders nothing: commits that change
+ * no DOM node, so only the commit count (not a MutationObserver) shows the page is still busy.
+ */
+function Silent({ count }: { count: number }) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (n >= count) return;
+    const timer = setTimeout(() => setN(n + 1), 200);
+    return () => clearTimeout(timer);
+  }, [n, count]);
+  return null;
+}
+
 interface CalibrationArgs {
   /** Extra leaves committed this many ms after the gesture (0: none). */
   lateMs: number;
+  /** Commits without any DOM change after the gesture, one every 200 ms (0: none). */
+  silentCommits?: number;
 }
 
 /**
  * Calibration of the counters: "Open" renders exactly 101 components (this one and 100 leaves) and mounts 100 rows
  * of 3 elements with 6 bytes of `class` each, one of them on an SVG element. The five `Still` components rendered at
  * mount are the same element on every render, so they bail out and are not counted. With `lateMs`, 10 more leaves
- * mount that long after the gesture, in a later commit.
+ * mount that long after the gesture, in a later commit. With `silentCommits`, one more component mounts with the rows
+ * and then commits that many times, 200 ms apart, without changing the DOM.
  */
-function Calibration({ lateMs }: CalibrationArgs) {
+function Calibration({ lateMs, silentCommits = 0 }: CalibrationArgs) {
   const [open, setOpen] = useState(false);
   const [late, setLate] = useState(false);
   useEffect(() => {
@@ -160,11 +177,12 @@ function Calibration({ lateMs }: CalibrationArgs) {
         </table>
       )}
       {late && Array.from({ length: 10 }, (_, i) => <Late key={i} />)}
+      {open && silentCommits > 0 && <Silent count={silentCommits} />}
     </div>
   );
 }
 
-export const CalibrationHundred: StoryObj<CalibrationArgs> = { args: { lateMs: 0 }, render: (args) => <Calibration {...args} /> };
+export const CalibrationHundred: StoryObj<CalibrationArgs> = { args: { lateMs: 0, silentCommits: 0 }, render: (args) => <Calibration {...args} /> };
 
 /** The record-editing showcase with every simulated delay at 0 and no action spy; the props are on the wrapper. */
 const SHOWCASE: RecordAppProps = {

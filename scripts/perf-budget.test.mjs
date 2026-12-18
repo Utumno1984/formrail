@@ -22,6 +22,7 @@ import {
   validateBudget,
 } from './perf-budget.mjs';
 
+import { environment, recordResult, resultsFile } from '../e2e/helpers/perf.ts';
 import { collectTests } from './e2e-shard.mjs';
 import { PERF_PORT, localDockerArgs, perfDockerArgs } from './perf-run.mjs';
 import { installedPlaywrightVersion, playwrightImage } from './visual-docker.mjs';
@@ -624,6 +625,81 @@ describe('the perf gate wiring', () => {
       expect(() => run(['check', '--results', results, '--budget', budget, '--base-git', 'HEAD', '--base', budget], {})).toThrow(/exclusive/);
     } finally {
       process.chdir(cwd);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a base budget on git that is not valid JSON fails the check, it never passes as "no base budget"', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'perf-git-bad-'));
+    const git = (...a) => spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd: dir, encoding: 'utf8' });
+    const cwd = process.cwd();
+    try {
+      git('init', '-q');
+      writeFileSync(join(dir, 'perf-budget.json'), '{ "version": 1, "gestures": {');
+      git('add', '.');
+      git('commit', '-qm', 'broken budget');
+      expect(() => readBaseFromGit('HEAD', dir)).toThrow(/base budget of HEAD is not valid JSON/);
+      const budget = join(dir, 'b.json');
+      writeFileSync(budget, JSON.stringify(budgetOf({ g: line(120, 100, 300, false) })));
+      const results = join(dir, 'r.json');
+      writeFileSync(results, JSON.stringify({ gestures: { g: result(120, [100, 100], [10, 10, 10, 10, 10]) } }));
+      process.chdir(dir);
+      expect(() => run(['check', '--results', results, '--budget', budget, '--base-git', 'HEAD'], {})).toThrow(PerfInputError);
+      const cli = spawnSync(process.execPath, [SCRIPT, 'check', '--results', results, '--budget', budget, '--base-git', 'HEAD'], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, GITHUB_STEP_SUMMARY: '' },
+      });
+      expect(cli.status).toBe(2);
+      expect(cli.stderr).toContain('not valid JSON');
+      expect(cli.stderr).not.toContain('no perf-budget.json yet');
+    } finally {
+      process.chdir(cwd);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('--allow-local-times takes no value: it may come before the other arguments', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'perf-flag-'));
+    try {
+      const budget = join(dir, 'b.json');
+      writeFileSync(budget, JSON.stringify(budgetOf({ g: line(100, 100, 900, false) })));
+      const results = join(dir, 'r.json');
+      writeFileSync(results, JSON.stringify({ gestures: { g: result(90, [90, 90], [500, 500, 500, 500, 500]) } }));
+      const out = join(dir, 'p.json');
+      for (const args of [
+        ['--allow-local-times', '--results', results, '--budget', budget, '--out', out],
+        ['--results', results, '--allow-local-times', '--budget', budget, '--out', out],
+      ]) {
+        rmSync(out, { force: true });
+        expect(run(['propose', ...args]).code).toBe(0);
+        expect(JSON.parse(readFileSync(out, 'utf8')).gestures.g.time).toEqual({ threshold: 650 });
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('the harness stamps its results as CI only in the CI job, so propose keeps local times out', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'perf-stamp-'));
+    try {
+      expect(environment({})).toEqual({ ci: false });
+      expect(environment({ GITHUB_ACTIONS: 'false' })).toEqual({ ci: false });
+      expect(environment({ GITHUB_ACTIONS: 'true' })).toEqual({ ci: true });
+      const budget = join(dir, 'b.json');
+      writeFileSync(budget, JSON.stringify(budgetOf({ g: line(100, 100, 900, false) })));
+      const measured = { counters: { components: [90, 90], nodes: [90, 90] }, samples: [500, 500, 500, 500, 500], cpu4x: [], extra: {} };
+      const stamped = (env) => {
+        recordResult('g', measured, env);
+        const file = resultsFile(env);
+        const out = join(dir, `p-${env.GITHUB_ACTIONS ?? 'local'}.json`);
+        run(['propose', '--results', file, '--budget', budget, '--out', out]);
+        return { environment: JSON.parse(readFileSync(file, 'utf8')).environment, time: JSON.parse(readFileSync(out, 'utf8')).gestures.g.time };
+      };
+      // A local run (no GITHUB_ACTIONS): stamped as not CI, so its times never become a threshold.
+      expect(stamped({ PERF_OUT: join(dir, 'local') })).toEqual({ environment: { ci: false }, time: { threshold: 900 } });
+      expect(stamped({ PERF_OUT: join(dir, 'ci'), GITHUB_ACTIONS: 'true' })).toEqual({ environment: { ci: true }, time: { threshold: 650 } });
+    } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });

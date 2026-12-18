@@ -191,6 +191,13 @@ test('a commit scheduled 100 ms after the gesture is counted', async ({ context 
   expect(reading.commits).toBe(2);
 });
 
+test('commits that change no DOM node keep the page busy after the gesture', async ({ context }) => {
+  // One component mounts with the rows and commits four times, 200 ms apart, rendering nothing: the quiet wait must
+  // run past the last of them (a wait that watched only the DOM would stop after about 300 ms, missing the last).
+  const reading = await measureOnce(context, calibration(0, 4), 'count');
+  expect({ rendered: reading.rendered, mounted: reading.mounted, commits: reading.commits }).toEqual({ rendered: 106, mounted: 101, commits: 5 });
+});
+
 test('an end state already true before the gesture fails', async ({ context }) => {
   const always = { ...calibration(), done: async () => true };
   await expect(measureOnce(context, always, 'count')).rejects.toThrow('the end state is already true before the gesture');
