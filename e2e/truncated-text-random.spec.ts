@@ -6,6 +6,8 @@ import { expectPlayToPass } from './helpers/story';
 // - at most one tooltip, only on a text that is truncated now and hovered or focused now, with its current full text;
 // - a pointer arriving on a truncated text opens its tooltip, and so does a Tab onto one already in view;
 // - Escape leaves no tooltip and the focus where it was;
+// - a click on a text (a press and a release, also one so quick that the page has not rendered in between) leaves no
+//   tooltip on it, and moves the focus to it when it is a real click; the next Tab onto a truncated text still opens it;
 // - every text keeps its DOM node; the focus is where the keys put it; truncation is what the widths and texts say.
 // Fixed seeds; a failure names the seed and the steps that led to it.
 
@@ -45,6 +47,7 @@ interface Model {
   texts: string[];
   wide: boolean[];
   focus: number; // index in ORDER
+  pointer: number | null; // the text the pointer rests on, as far as the steps tell (null: away, or not known)
 }
 
 const isLong = (text: string) => text.length > 30;
@@ -102,6 +105,21 @@ function violations(page: Page, m: Model) {
 const tooltipText = (page: Page) =>
   page.evaluate(() => Array.from(document.querySelectorAll('[role="tooltip"]')).map((t) => t.textContent));
 
+/**
+ * A press and a release on text `i`, a click and the pointer leaving, all dispatched in one task: what a busy main thread
+ * hands to the page at once, before it renders (untrusted events: the real pointer does not move, the focus stays).
+ */
+const quickClick = (page: Page, i: number) =>
+  page.evaluate((index) => {
+    const el = document.querySelector(`[data-testid="text-${index}"]`)!;
+    const init = { bubbles: true, cancelable: true, pointerType: 'mouse', pointerId: 1, isPrimary: true };
+    el.dispatchEvent(new PointerEvent('pointermove', init));
+    el.dispatchEvent(new PointerEvent('pointerdown', { ...init, buttons: 1 }));
+    el.dispatchEvent(new PointerEvent('pointerup', init));
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    el.dispatchEvent(new PointerEvent('pointerout', { ...init, relatedTarget: document.body }));
+  }, i);
+
 /** Whether text `i` is entirely inside the visible part of the scroller (a pointer or a Tab reaches it with no scroll). */
 const inView = (page: Page, i: number) =>
   page.evaluate((index) => {
@@ -118,34 +136,128 @@ async function runSequence(page: Page, seed: number) {
     const w = window as unknown as { __nodes: Element[] };
     w.__nodes = [0, 1, 2].map((i) => document.querySelector(`[data-testid="text-${i}"]`)!);
   });
-  await page.mouse.move(AWAY.x, AWAY.y);
+  let at = { ...AWAY };
+  const moveTo = async (x: number, y: number, steps: number) => {
+    await page.mouse.move(x, y, { steps });
+    at = { x, y };
+  };
+  await moveTo(AWAY.x, AWAY.y, 1);
   await page.getByRole('button', { name: 'Start' }).focus();
-  const m: Model = { texts: VARIANTS.map((v) => v[0]!), wide: [false, false, false], focus: 0 };
+  const m: Model = { texts: VARIANTS.map((v) => v[0]!), wide: [false, false, false], focus: 0, pointer: null };
+  /**
+   * An arrival on text `i` from just outside its right edge (8 px out, then 12 px in). The way there runs along the
+   * column of AWAY, right of every narrow text and its tooltip: a way across another text, or the grace area of an open
+   * tooltip, would be a gesture of its own.
+   */
+  const approach = async (i: number) => {
+    await moveTo(AWAY.x, at.y, 2);
+    const b = (await page.getByTestId(`text-${i}`).boundingBox())!;
+    const scroller = (await page.getByTestId('scroller').boundingBox())!;
+    const right = Math.min(b.x + b.width, scroller.x + scroller.width - 4); // a wide text is clipped by the scroller
+    const y = b.y + b.height / 2;
+    await moveTo(AWAY.x, y, 3);
+    await moveTo(right + 8, y, 2);
+    await moveTo(right - 12, y, 2);
+    m.pointer = i;
+  };
   const log: string[] = [];
 
   for (let step = 0; step < STEPS; step++) {
-    const kind = pick(['hover', 'hover', 'leave', 'tab', 'tab', 'shiftTab', 'escape', 'blur', 'scroll', 'resize', 'retext'] as const);
+    const kind = pick([
+      'hover',
+      'hover',
+      'hoverNear',
+      'wiggle',
+      'click',
+      'click',
+      'quickClick',
+      'leave',
+      'tab',
+      'tab',
+      'shiftTab',
+      'escape',
+      'blur',
+      'scroll',
+      'resize',
+      'retext',
+    ] as const);
     const i = Math.floor(random() * 3);
     let expectOpen: string | null = null;
     let expectNone = false;
+    let expectNotOn: string | null = null;
     switch (kind) {
       case 'hover': {
         if (!(await inView(page, i))) {
           log.push(`hover ${i} (out of view: leave)`);
-          await page.mouse.move(AWAY.x, AWAY.y, { steps: 3 });
+          await moveTo(AWAY.x, AWAY.y, 3);
+          m.pointer = null;
           break;
         }
         log.push(`hover ${i}`);
-        // Always from away: every hover is a new arrival on the text.
-        await page.mouse.move(AWAY.x, AWAY.y, { steps: 3 });
+        // From away: a new arrival on the text.
+        await moveTo(AWAY.x, AWAY.y, 3);
         const b = (await page.getByTestId(`text-${i}`).boundingBox())!;
-        await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 3 });
+        await moveTo(b.x + b.width / 2, b.y + b.height / 2, 3);
+        m.pointer = i;
         if (truncated(m, i)) expectOpen = m.texts[i]!;
+        break;
+      }
+      case 'hoverNear': {
+        if (!(await inView(page, i))) {
+          log.push(`hover ${i} from near (out of view: skipped)`);
+          break;
+        }
+        log.push(`hover ${i} from near`);
+        await approach(i);
+        if (truncated(m, i)) expectOpen = m.texts[i]!;
+        break;
+      }
+      case 'wiggle': {
+        const on = m.pointer;
+        if (on === null || !(await inView(page, on))) {
+          log.push('wiggle (the pointer is on no text: skipped)');
+          break;
+        }
+        // Moves that stay on the text: no arrival, so nothing the model can tell (a dismissed tooltip stays dismissed).
+        log.push(`wiggle on ${on}`);
+        const b = (await page.getByTestId(`text-${on}`).boundingBox())!;
+        const x = b.x + 10 + random() * Math.min(b.width - 20, 120);
+        await moveTo(x, b.y + b.height / 2 - 2, 2);
+        await moveTo(x + 3, b.y + b.height / 2 + 1, 2);
+        break;
+      }
+      case 'click': {
+        if (!(await inView(page, i))) {
+          log.push(`click ${i} (out of view: skipped)`);
+          break;
+        }
+        log.push(`click ${i}${m.pointer === i ? '' : ' (arriving from near)'}`);
+        if (m.pointer !== i) await approach(i);
+        await page.mouse.down();
+        await page.mouse.up();
+        // The text is a tab stop: the click focuses it (a pointer focus, which opens nothing), and closes its tooltip.
+        m.focus = ORDER.indexOf(i as Stop);
+        expectNone = true;
+        break;
+      }
+      case 'quickClick': {
+        // With no tooltip shown in the last 300 ms (the provider's instant reopening window, `skipDelayDuration`): a quick
+        // click inside it opens the tooltip at once and the close in the same task is lost, on `main` as well (the
+        // tooltip's open state is controlled, and Radix compares the close with the state of the last render).
+        if ((await tooltipText(page)).length > 0) {
+          log.push(`quick click ${i} (a tooltip is open: skipped)`);
+          break;
+        }
+        await page.waitForTimeout(400);
+        log.push(`quick click ${i} (press, release, click and leave before a render)`);
+        await quickClick(page, i);
+        expectNotOn = m.texts[i]!;
         break;
       }
       case 'leave':
         log.push('leave');
-        await page.mouse.move(AWAY.x, AWAY.y, { steps: 3 });
+        await moveTo(AWAY.x, AWAY.y, 3);
+        m.pointer = null;
         break;
       case 'tab':
       case 'shiftTab': {
@@ -177,10 +289,12 @@ async function runSequence(page: Page, seed: number) {
         const top = pick([0, 120, 260, 400]);
         log.push(`scroll to ${top}`);
         await page.getByTestId('scroller').evaluate((el, t) => (el.scrollTop = t), top);
+        m.pointer = null;
         break;
       }
       case 'resize':
         m.wide[i] = !m.wide[i];
+        m.pointer = null;
         log.push(`resize ${i} to ${m.wide[i] ? 'wide' : 'narrow'}`);
         await page.getByTestId(`box-${i}`).evaluate((el, px) => ((el as HTMLElement).style.width = `${px}px`), m.wide[i] ? WIDE : NARROW);
         break;
@@ -202,6 +316,7 @@ async function runSequence(page: Page, seed: number) {
     try {
       if (expectOpen !== null) await expect.poll(() => tooltipText(page), { timeout: 3000 }).toEqual([expectOpen]);
       if (expectNone) await expect.poll(() => tooltipText(page), { timeout: 2000 }).toEqual([]);
+      if (expectNotOn !== null) await expect.poll(() => tooltipText(page), { timeout: 2000 }).not.toContain(expectNotOn);
       await expect.poll(() => violations(page, m), { timeout: 2000 }).toEqual([]);
     } catch (error) {
       throw new Error(

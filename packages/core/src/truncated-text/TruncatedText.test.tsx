@@ -682,7 +682,7 @@ describe('TruncatedText: the tooltip machinery mounts at the first gesture', () 
     expect(await screen.findByRole('tooltip')).toHaveTextContent('A long quickly clicked text');
   });
 
-  it('a press queued before the mount: its release watch on the document goes at the mount, or at an unmount before it', async () => {
+  it('a press queued before the mount: its release watch on the document goes at the release, at the mount, or at an unmount before it', async () => {
     const add = vi.spyOn(document, 'addEventListener');
     const remove = vi.spyOn(document, 'removeEventListener');
     const pointer = (type: string) => {
@@ -695,7 +695,10 @@ describe('TruncatedText: the tooltip machinery mounts at the first gesture', () 
       const from = add.mock.calls.length;
       el.dispatchEvent(pointer('pointermove'));
       el.dispatchEvent(pointer('pointerdown'));
-      return add.mock.calls.slice(from).filter(([type]) => type === 'pointerup').map(([, listener]) => listener);
+      const added = add.mock.calls.slice(from).filter(([type]) => type === 'pointerup');
+      // Removed by the browser at the release (jsdom has no way to list the listeners of a node).
+      for (const [, , options] of added) expect(options).toEqual({ once: true });
+      return added.map(([, listener]) => listener);
     };
     const removed = (listener: unknown) => remove.mock.calls.some(([type, l]) => type === 'pointerup' && l === listener);
     const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
@@ -732,6 +735,8 @@ describe('TruncatedText: the tooltip machinery mounts at the first gesture', () 
     // Unmounted in the same task, before the machinery mounts.
     unmounted.unmount();
     expect(removed(watches[0])).toBe(true);
+    // The last text gone, the keyboard tracking stops too.
+    expect(remove.mock.calls.some(([type]) => type === 'keydown')).toBe(true);
   });
 
   it('after `as` changes, the tooltip is anchored to the new element and still closes when the text stops overflowing', async () => {
