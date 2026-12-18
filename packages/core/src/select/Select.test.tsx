@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../dialog/Dialog';
-import { Field } from '../field/Field';
+import { Field, type FieldStateProps } from '../field/Field';
 import { Input } from '../input/Input';
 import { FOCUS_RING_INSET, FOCUS_RING_INVALID } from '../internal/focus-ring';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '../sheet/Sheet';
@@ -928,7 +928,7 @@ describe('Select', () => {
         ];
         const onValueChange = vi.fn();
         const field = (state: 'locked' | undefined) => (
-          <Field label="Pick" {...(state ? { state, stateReason: 'Saving.' } : {})}>
+          <Field label="Pick" {...((state ? { state, stateReason: 'Saving.' } : {}) as FieldStateProps)}>
             <Select options={options} onValueChange={onValueChange} />
           </Field>
         );
