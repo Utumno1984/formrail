@@ -9,6 +9,7 @@ export const SHOWCASE = 'internal-perf-fixtures--showcase';
 export const MEASURED_STORIES = [LIST_SIMPLE, LIST_FULL, SHOWCASE];
 
 // Scoped to the story: the preview iframe also holds the (hidden) tables of the Docs root.
+const SEARCH_TEXT = 'SO-2026';
 export const DATA_ROWS = '#storybook-root table tbody tr';
 
 /** The centre of a locator, read before the measured window. */
@@ -129,21 +130,19 @@ export const GESTURES: Gesture[] = [
     story: SHOWCASE,
     query: 'module=sales-orders',
     rows: DATA_ROWS,
-    // The number of the first order, typed at once and applied with Enter: the list narrows to the orders it matches.
+    // A text almost every order number contains (197 of 200), typed at once and applied with Enter: the search is
+    // applied (it is in the URL) and nearly every row stays, so the gesture measures what an applied search re-renders.
     prepare: async (page) => {
       await listReady(page);
       await page.getByRole('searchbox', { name: 'Search' }).focus();
-      return { text: (await firstOrder(page).textContent()) ?? '' };
+      return { text: SEARCH_TEXT };
     },
     act: async (page, ctx) => {
       await page.keyboard.insertText(ctx.text ?? '');
       await page.keyboard.press('Enter');
     },
-    // Narrowed: fewer rows than the 200 orders, every one of them matching the number typed.
-    done: async (page, ctx) => {
-      const numbers = await page.locator(`${DATA_ROWS} a[data-record-id]`).allTextContents();
-      return numbers.length > 0 && numbers.length < 200 && numbers.every((n) => n.includes(ctx.text ?? '\u0000'));
-    },
+    done: async (page, ctx) =>
+      new URL(page.url()).searchParams.get('sales-orders.q') === ctx.text && (await page.locator(`${DATA_ROWS} a[data-record-id]`).count()) === 197,
   },
 ];
 
