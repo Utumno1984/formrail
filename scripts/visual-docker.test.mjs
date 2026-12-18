@@ -62,7 +62,7 @@ describe('ci.yml: every Playwright job runs in the pinned image', () => {
 
   it('every job that runs Playwright uses the pinned image', () => {
     // The versioned list: a job that starts browsers and is not detected here would escape the check.
-    expect(browserJobs(ci)).toEqual(['e2e-shard', 'visual', 'deploy-pages', 'site']);
+    expect(browserJobs(ci)).toEqual(['e2e-shard', 'visual', 'perf', 'deploy-pages', 'site']);
     for (const key of browserJobs(ci)) {
       expect(jobs[key], key).toContain(`    container:\n      image: ${image}\n`);
       expect(jobs[key], key).not.toMatch(PLAYWRIGHT_INSTALL);
@@ -73,7 +73,7 @@ describe('ci.yml: every Playwright job runs in the pinned image', () => {
 
   it('all image lines of ci.yml equal playwrightImage(version)', () => {
     const lines = ci.split('\n').filter((l) => /^\s*image:/.test(l));
-    expect(lines).toHaveLength(4);
+    expect(lines).toHaveLength(5);
     for (const line of lines) expect(line.trim()).toBe(`image: ${image}`);
   });
 

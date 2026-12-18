@@ -1,0 +1,233 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { expect, test } from '@playwright/test';
+import {
+  CPU4X_SAMPLES,
+  SERIES,
+  assertNotThrottled,
+  assertProductionHook,
+  expectedCommit,
+  fixedLoopMs,
+  installHook,
+  measureGesture,
+  measureOnce,
+  needsSecondSeries,
+  setCpuRate,
+  threadTimeMs,
+  waitQuiet,
+} from '../helpers/perf';
+import { CALIBRATION, DATA_ROWS, LIST_FULL, LIST_SIMPLE, calibration, openList } from './gestures';
+
+// #1112, part 0b: the measuring instrument itself. Each test proves that a measure means what the gate takes it for.
+
+test('every gesture result carries counters and times', async ({ context }) => {
+  const r = await measureGesture(context, calibration(), undefined);
+  expect(r.counters.components).toEqual([101, 101]);
+  expect(r.counters.nodes).toHaveLength(2);
+  expect(r.counters.nodes[0]).toBeGreaterThan(300);
+  expect(r.samples).toHaveLength(SERIES);
+  expect(r.samples.every((ms) => ms > 0)).toBe(true);
+  expect(r.cpu4x).toHaveLength(CPU4X_SAMPLES);
+  expect(r.extra).toMatchObject({ mounted: [100, 100], commits: [1, 1], rowCount: 100, nodesPerRow: 3, classBytesPerRow: 6 });
+  expect(Object.keys(r.extra)).toEqual(expect.arrayContaining(['longestTaskMs', 'eventMs']));
+});
+
+test('thread time counts work, not waiting', async ({ page, context }) => {
+  await page.addInitScript(installHook, 'time' as const);
+  await page.goto(`/iframe.html?id=${CALIBRATION}&viewMode=story`);
+  await page.getByRole('button', { name: 'Open', exact: true }).waitFor();
+  await waitQuiet(page);
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
+  const span = async (fn: () => Promise<unknown>) => {
+    const before = await threadTimeMs(cdp);
+    await fn();
+    return (await threadTimeMs(cdp)) - before;
+  };
+  const busy = await span(() => page.evaluate(() => {
+    const t = performance.now();
+    while (performance.now() - t < 300);
+  }));
+  const idle = await span(() => page.evaluate(() => new Promise((r) => setTimeout(r, 300))));
+  expect(busy).toBeGreaterThanOrEqual(250);
+  expect(idle).toBeLessThan(50);
+});
+
+test('the counters come from the production renderer', async ({ page }) => {
+  await page.goto(`/iframe.html?id=${CALIBRATION}&viewMode=story`);
+  await expect(assertProductionHook(page, 'count')).rejects.toThrow('not attached');
+  const reading = await measureOnce(page.context(), calibration(), 'count');
+  expect(reading.rendered).toBe(101);
+  // The same check refuses a development renderer and a second renderer.
+  const dev = await page.context().newPage();
+  await dev.addInitScript(() => {
+    const w = window as unknown as { __perfHook: { mode: string; renderers: { bundleType: number }[] } };
+    w.__perfHook = { mode: 'count', renderers: [{ bundleType: 1 }] };
+  });
+  await dev.goto(`/iframe.html?id=${CALIBRATION}&viewMode=story`);
+  await expect(assertProductionHook(dev, 'count')).rejects.toThrow('not a production build');
+  await dev.evaluate(() => (window as unknown as { __perfHook: { renderers: unknown[] } }).__perfHook.renderers.push({ bundleType: 0 }));
+  await expect(assertProductionHook(dev, 'count')).rejects.toThrow('exactly one React renderer');
+  await dev.close();
+  // And a hook in the wrong mode (a time sample with the counting walk on).
+  const counting = await page.context().newPage();
+  await counting.addInitScript(() => {
+    (window as unknown as { __perfHook: unknown }).__perfHook = { mode: 'count', renderers: [{ bundleType: 0 }] };
+  });
+  await counting.goto(`/iframe.html?id=${CALIBRATION}&viewMode=story`);
+  await assertProductionHook(counting, 'count');
+  await expect(assertProductionHook(counting, 'time')).rejects.toThrow('the hook is in count mode, expected time');
+  await counting.close();
+});
+
+/** Runs scripts/perf-budget.mjs check on a budget built from `base` and results from `measured`. */
+function check(name: string, base: { rendered: number; nodes: number }, measured: { rendered: number; nodes: number }) {
+  const dir = mkdtempSync(join(tmpdir(), 'perf-probe-'));
+  const line = { counters: { components: base.rendered, nodes: base.nodes }, time: { threshold: 200, fixed: true } };
+  writeFileSync(join(dir, 'budget.json'), JSON.stringify({ version: 1, gestures: { [name]: line } }));
+  const counters = { components: [measured.rendered, measured.rendered], nodes: [measured.nodes, measured.nodes] };
+  writeFileSync(join(dir, 'results.json'), JSON.stringify({ gestures: { [name]: { counters, samples: [1, 1, 1, 1, 1] } } }));
+  try {
+    execFileSync('node', [resolve('scripts/perf-budget.mjs'), 'check', '--results', join(dir, 'results.json'), '--budget', join(dir, 'budget.json')], {
+      encoding: 'utf8',
+      stdio: 'pipe',
+      env: { ...process.env, GITHUB_STEP_SUMMARY: '' },
+    });
+    return { code: 0, err: '' };
+  } catch (error) {
+    const e = error as { status: number; stderr: string };
+    return { code: e.status, err: e.stderr };
+  }
+}
+
+test('one extra component per cell turns the counter red', async ({ context }) => {
+  const plain = await measureOnce(context, openList(200, false), 'count');
+  const probed = await measureOnce(context, openList(200, false, ';probe:!true'), 'count');
+  expect(check('list-200-simple', plain, plain).code).toBe(0);
+  // The counter sees the probe exactly: one more component per cell (200 rows x 4 columns).
+  expect(probed.rendered - plain.rendered).toBe(800);
+  // Red as soon as one component per cell is more than the +5% margin: the budget of a list whose cells cost at most
+  // 19 components each. Today a cell costs about 25 (the tooltip machinery of TruncatedText, part 2), so on
+  // List 200 simple the probe stays inside the margin; the check is run on that budget to prove the verdict.
+  const perCell = plain.rendered / 800;
+  const red = check('list-200-simple', { ...plain, rendered: perCell < 20 ? plain.rendered : 800 * 19 }, { ...probed, rendered: perCell < 20 ? probed.rendered : 800 * 20 });
+  expect(red.code).toBe(1);
+  expect(red.err).toMatch(/list-200-simple: components: measured \d+ is above the limit/);
+});
+
+test('throttling never leaks into the normal-CPU series', async ({ context }) => {
+  const page = await context.newPage();
+  await page.goto(`/iframe.html?id=${CALIBRATION}&viewMode=story`);
+  const x1 = await fixedLoopMs(page);
+  const cdp = await context.newCDPSession(page);
+  await setCpuRate(cdp, 4);
+  await expect(assertNotThrottled(page, x1)).rejects.toThrow('CPU throttling leaked');
+  await setCpuRate(cdp, 1);
+  await assertNotThrottled(page, x1);
+  await page.close();
+  // A 4x sample, then the next x1 sample's page: it runs the fixed loop at x1.
+  await measureOnce(context, calibration(), 'time', 4);
+  const next = { ...calibration(), done: async (p: import('@playwright/test').Page) => {
+    await assertNotThrottled(p, x1);
+    return (await p.locator('[data-perf-end]').count()) === 1;
+  } };
+  await measureOnce(context, next, 'time');
+});
+
+test('the perf fixtures are internal, out of Docs and out of the visual tests', async ({ request, page }) => {
+  const index = (await (await request.get('/index.json')).json()) as { entries: Record<string, { type: string; tags: string[] }> };
+  const fixtures = Object.entries(index.entries).filter(([id]) => id.startsWith('internal-perf-fixtures--'));
+  expect(fixtures.length).toBe(4);
+  for (const [id, entry] of fixtures) {
+    expect(entry.type, id).toBe('story');
+    expect(entry.tags, id).toContain('internal');
+    expect(entry.tags, id).not.toContain('visual');
+    expect(entry.tags, id).not.toContain('autodocs');
+  }
+  // Deterministic data: every row is built from its index.
+  await page.goto(`/iframe.html?id=${LIST_SIMPLE}&viewMode=story&args=rows:20`);
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.locator(DATA_ROWS).first()).toContainText('R-0001');
+  await expect(page.locator(DATA_ROWS).nth(19)).toContainText('R-0020');
+});
+
+test('time samples run with the counting walk off', async ({ context }) => {
+  const timed = await measureOnce(context, calibration(), 'time');
+  expect(timed.mode).toBe('time');
+  expect(timed.rendered).toBe(0);
+  expect(timed.commits).toBe(1);
+  const counted = await measureOnce(context, calibration(), 'count');
+  expect(counted.rendered).toBe(101);
+});
+
+test('the measured build is the build of this checkout', async ({ request }) => {
+  const response = await request.get('/perf-stamp.json');
+  expect(response.ok(), 'storybook-static/perf-stamp.json (node scripts/perf-run.mjs stamp)').toBe(true);
+  expect(((await response.json()) as { commit: string }).commit).toBe(expectedCommit());
+});
+
+test('the truncated-cell count of each list fixture is the declared one', async ({ page }) => {
+  for (const story of [LIST_SIMPLE, LIST_FULL]) {
+    for (const rows of [20, 50, 200]) {
+      await page.goto(`/iframe.html?id=${story}&viewMode=story&args=rows:${rows}`);
+      await page.getByRole('button', { name: 'Open', exact: true }).click();
+      await expect(page.locator(DATA_ROWS)).toHaveCount(rows);
+      const declared = Number(await page.locator('[data-perf-truncated]').getAttribute('data-perf-truncated'));
+      const truncated = await page.evaluate(
+        () =>
+          [...document.querySelectorAll('#storybook-root tbody td *')].filter((el) => getComputedStyle(el).textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth)
+            .length,
+      );
+      expect(truncated, `${story} rows ${rows}`).toBe(declared);
+    }
+  }
+});
+
+test('a commit scheduled 100 ms after the gesture is counted', async ({ context }) => {
+  const reading = await measureOnce(context, calibration(100), 'count');
+  expect(reading.mounted).toBe(110);
+  expect(reading.commits).toBe(2);
+});
+
+test('an end state already true before the gesture fails', async ({ context }) => {
+  const always = { ...calibration(), done: async () => true };
+  await expect(measureOnce(context, always, 'count')).rejects.toThrow('the end state is already true before the gesture');
+});
+
+test('every counter reading and every time sample starts from a fresh navigation', async ({ context }) => {
+  const navigations: string[] = [];
+  const listener = (page: import('@playwright/test').Page) =>
+    page.on('request', (request) => {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) navigations.push(request.url());
+    });
+  context.on('page', listener);
+  await measureGesture(context, calibration(), undefined);
+  context.off('page', listener);
+  // Two counter readings, the warm-up, five x1 samples and the 4x samples: one page and one navigation each.
+  expect(navigations).toHaveLength(2 + 1 + SERIES + CPU4X_SAMPLES);
+  expect(navigations.every((url) => url.includes(`id=${CALIBRATION}`))).toBe(true);
+});
+
+test('the counter reads exactly the components of the calibration fixture', async ({ context }) => {
+  const reading = await measureOnce(context, calibration(), 'count');
+  expect({ rendered: reading.rendered, mounted: reading.mounted, commits: reading.commits }).toEqual({ rendered: 101, mounted: 100, commits: 1 });
+});
+
+test('class bytes include SVG elements', async ({ context }) => {
+  const reading = await measureOnce(context, calibration(), 'count');
+  // Per row: `r` on the tr, `cc` on the td, `sss` on the svg (6 bytes; 3 without the SVG).
+  expect(reading.classBytesPerRow).toBe(6);
+  expect(reading.nodesPerRow).toBe(3);
+});
+
+
+test('a time above the threshold asks for a second series of five, never at or below it', async ({ context }) => {
+  expect(needsSecondSeries([10, 20, 30, 40, 50], 30)).toBe(false);
+  expect(needsSecondSeries([10, 20, 30, 40, 50], 29.9)).toBe(true);
+  const slow = await measureGesture(context, calibration(), 0.001);
+  expect(slow.samplesSecond).toHaveLength(SERIES);
+  const fast = await measureGesture(context, calibration(), 100_000);
+  expect(fast.samplesSecond).toBeUndefined();
+});

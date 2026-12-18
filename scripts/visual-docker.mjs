@@ -23,7 +23,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // To update (e.g. bumping @playwright/test): 1) set the new exact version in package.json and
 // `npm install`; 2) `docker pull mcr.microsoft.com/playwright:v<new>-noble` and read the digest
 // with `docker inspect --format '{{index .RepoDigests 0}}' <image>`; 3) put it in
-// PLAYWRIGHT_IMAGE_DIGEST below AND in EVERY `image:` line of ci.yml (jobs e2e-shard, visual,
+// PLAYWRIGHT_IMAGE_DIGEST below AND in EVERY `image:` line of ci.yml (jobs e2e-shard, visual, perf,
 // deploy-pages and site; a unit test fails if one of them differs, see ciImageProblems);
 // 4) `npm run test:visual:update` and commit the regenerated baselines together with all of the
 // above.

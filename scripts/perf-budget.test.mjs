@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync, utimesSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,17 +6,25 @@ import { spawnSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  FIXED_THRESHOLD_MS,
   PerfInputError,
+  SERIES_SIZE,
+  TIME_MARGIN,
   checkResults,
   compareBudgets,
   judgeTime,
   limitFor,
   median,
   proposeBudget,
+  readBaseFromGit,
   renderSummary,
   run,
   validateBudget,
 } from './perf-budget.mjs';
+
+import { collectTests } from './e2e-shard.mjs';
+import { PERF_PORT, localDockerArgs, perfDockerArgs } from './perf-run.mjs';
+import { installedPlaywrightVersion, playwrightImage } from './visual-docker.mjs';
 
 const SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), 'perf-budget.mjs');
 
@@ -301,7 +309,7 @@ describe('command line', () => {
       over: line(2000, 1000, 400, false),
       slow: line(1000, 1000, 400, false),
     }));
-    const resultsPath = write('results.json', { gestures: {
+    const resultsPath = write('results.json', { environment: { ci: true }, gestures: {
       ok: result(1000, [1000, 1000], [100, 100, 100, 100, 100]),
       over: result(2120, [1000, 1000], [100, 100, 100, 100, 100]),
       slow: result(1000, [1000, 1000], [560, 560, 560, 100, 100], { samplesSecond: [100, 100, 100, 100, 100] }),
@@ -460,13 +468,13 @@ describe('budget removals, prototype-named gestures, propose round trip and --ba
 
     it('propose followed by check on the proposed file passes, and a new gesture missing a counter is refused', () => {
       const budget = write('budget.json', budgetOf({}));
-      const results = write('results.json', { gestures: { n: result(5, [7, 7], [100, 100, 100, 100, 100]) } });
+      const results = write('results.json', { environment: { ci: true }, gestures: { n: result(5, [7, 7], [100, 100, 100, 100, 100]) } });
       const out = join(dir, 'proposed.json');
       expect(run(['propose', '--results', results, '--budget', budget, '--out', out]).code).toBe(0);
       const checked = run(['check', '--results', results, '--budget', out], {});
       expect(checked.err).toEqual([]);
       expect(checked.code).toBe(0);
-      const partial = write('partial.json', { gestures: { n: { counters: { components: [5, 5] }, samples: [100, 100, 100, 100, 100] } } });
+      const partial = write('partial.json', { environment: { ci: true }, gestures: { n: { counters: { components: [5, 5] }, samples: [100, 100, 100, 100, 100] } } });
       expect(() => run(['propose', '--results', partial, '--budget', budget, '--out', join(dir, 'p2.json')])).toThrow(/counter "nodes" is missing/);
       expect(existsSync(join(dir, 'p2.json'))).toBe(false);
     });
@@ -480,5 +488,203 @@ describe('budget removals, prototype-named gestures, propose round trip and --ba
       expect(out.err.join('\n')).toContain('WARN the base budget file was not found');
       expect(readFileSync(step, 'utf8')).toContain('Warning: the base budget file was not found');
     });
+  });
+});
+
+// #1112, part 0b: how the gate is wired (Playwright project, CI job, local run, documentation).
+describe('the perf gate wiring', () => {
+  const ROOT = resolve(dirname(SCRIPT), '..');
+  const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+  const perfJob = () => {
+    const lines = ci.split('\n');
+    const at = lines.indexOf('  perf:');
+    const end = lines.findIndex((l, i) => i > at && /^ {2}\S/.test(l) && !/^ {2}#/.test(l));
+    return lines.slice(at, end).filter((l) => !/^\s*#/.test(l)).join('\n');
+  };
+  const stepOf = (job, pattern) => job.split(/\n(?= {6}- )/).find((s) => pattern.test(s)) ?? '';
+  const loadConfig = async (env) => {
+    const saved = { ...process.env };
+    Object.assign(process.env, env);
+    try {
+      vi.resetModules();
+      return (await import('../playwright.config.ts')).default;
+    } finally {
+      for (const key of Object.keys(env)) if (saved[key] === undefined) delete process.env[key];
+      Object.assign(process.env, saved);
+    }
+  };
+  const listTests = (env, extra = []) => {
+    const r = spawnSync('npx', ['playwright', 'test', '--list', '--reporter=json', ...extra], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, E2E_BLOB: '', ...env },
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    if (r.status !== 0) throw new Error(r.stderr);
+    return collectTests(JSON.parse(r.stdout));
+  };
+
+  it('the perf specs run only in the perf project, without retries', async () => {
+    const config = await loadConfig({ E2E_EXCLUDE_VISUAL: '' });
+    const perf = config.projects.find((p) => p.name === 'perf');
+    expect(perf).toMatchObject({ testDir: './e2e/perf', retries: 0, workers: 1, fullyParallel: false });
+    for (const p of config.projects.filter((x) => x.name !== 'perf')) {
+      const ignored = p.testDir === './e2e/visual' || (p.testIgnore instanceof RegExp && p.testIgnore.test('perf/gestures.spec.ts'));
+      expect(ignored, p.name).toBe(true);
+    }
+    expect((await loadConfig({ E2E_EXCLUDE_VISUAL: '1' })).projects.map((p) => p.name)).not.toContain('perf');
+    expect(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts['test:e2e']).toMatch(/^E2E_EXCLUDE_VISUAL=1 /);
+  });
+
+  it('the perf project disables trace, video and screenshots and fixes viewport, locale and timezone', async () => {
+    const perf = (await loadConfig({})).projects.find((p) => p.name === 'perf');
+    expect(perf.use).toMatchObject({
+      trace: 'off',
+      video: 'off',
+      screenshot: 'off',
+      viewport: { width: 1280, height: 800 },
+      deviceScaleFactor: 1,
+      locale: 'en-US',
+      timezoneId: 'UTC',
+    });
+  });
+
+  it('the e2e list of the aggregate job and of the shard plan contain no perf test', () => {
+    // The env of scripts/e2e-shard.mjs and of the aggregate `e2e` job (E2E_EXCLUDE_VISUAL=1).
+    const listed = listTests({ E2E_EXCLUDE_VISUAL: '1' });
+    expect(listed.length).toBeGreaterThan(100);
+    expect(listed.filter((t) => t.project === 'perf' || t.file.startsWith('perf/'))).toEqual([]);
+    expect(ci).toContain('listed=$(E2E_EXCLUDE_VISUAL=1 npx playwright test --list');
+    // Not vacuous: the perf project does list its specs.
+    const perf = listTests({}, ['--project=perf']);
+    expect(perf.length).toBeGreaterThan(10);
+    expect(perf.every((t) => t.project === 'perf' && t.file.startsWith('perf/'))).toBe(true);
+  }, 120_000);
+
+  it('the perf job builds Storybook once', async () => {
+    const job = perfJob();
+    expect(job.match(/build-storybook/g)).toHaveLength(1);
+    expect(stepOf(job, /playwright test --project=perf/)).toMatch(/VISUAL_PREBUILT: '1'/);
+    const config = await loadConfig({ VISUAL_PREBUILT: '1' });
+    expect(config.webServer.command).not.toContain('build-storybook');
+  });
+
+  it('the perf job stops its server in an always step', () => {
+    // One owner of the server: the perf project's webServer, which Playwright stops at the end of the run, also on a
+    // failure. The job itself starts no server (nothing in the background), so it has nothing left to stop.
+    const job = perfJob();
+    expect(job).not.toMatch(/http-server|serve-site|&\s*$|nohup|run_in_background/m);
+    expect(job).toMatch(/npx playwright test --project=perf/);
+    // The local run: the container goes with --rm --init, and a `finally` removes it when the run was interrupted.
+    const source = readFileSync(join(ROOT, 'scripts/perf-run.mjs'), 'utf8');
+    expect(source).toMatch(/finally \{\n\s+\/\/[^\n]*\n\s+spawnSync\('docker', \['rm', '-f', name\]/);
+    expect(perfDockerArgs({ image: 'i', cwd: '/c', commit: 'c', name: 'n' }).slice(0, 3)).toEqual(['run', '--rm', '--init']);
+  });
+
+  it('the perf job uploads results and proposal also when the check fails, once per attempt', () => {
+    const job = perfJob();
+    const propose = stepOf(job, /perf-budget\.mjs propose/);
+    const check = stepOf(job, /perf-budget\.mjs check/);
+    const upload = stepOf(job, /upload-artifact/);
+    for (const step of [propose, check, upload]) expect(step).toMatch(/if: \$\{\{ !cancelled\(\) \}\}/);
+    expect(propose).toContain('--out perf-out/perf-budget.proposed.json');
+    expect(check).toContain('--results perf-out/results.json');
+    expect(upload).toMatch(/name: perf-results-\$\{\{ github\.run_attempt \}\}/);
+    expect(upload).toMatch(/path: perf-out\//);
+    expect(job).toMatch(/PERF_OUT: perf-out/);
+  });
+
+  it('the check compares with the base budget from git: none on the base is a warning, an unknown base fails', () => {
+    expect(stepOf(perfJob(), /perf-budget\.mjs check/)).toContain('--base-git FETCH_HEAD');
+    const dir = mkdtempSync(join(tmpdir(), 'perf-git-'));
+    const git = (...a) => spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd: dir, encoding: 'utf8' });
+    const cwd = process.cwd();
+    try {
+      git('init', '-q');
+      writeFileSync(join(dir, 'x'), '1');
+      git('add', '.');
+      git('commit', '-qm', 'no budget');
+      git('tag', 'empty');
+      writeFileSync(join(dir, 'perf-budget.json'), JSON.stringify(budgetOf({ g: line(100, 100, 300, false) })));
+      git('add', '.');
+      git('commit', '-qm', 'budget');
+      expect(readBaseFromGit('HEAD', dir)).toEqual(budgetOf({ g: line(100, 100, 300, false) }));
+      expect(readBaseFromGit('empty', dir)).toBeNull();
+      expect(() => readBaseFromGit('no-such-ref', dir)).toThrow(/base ref not found/);
+      const budget = join(dir, 'b.json');
+      writeFileSync(budget, JSON.stringify(budgetOf({ g: line(120, 100, 300, false) })));
+      const results = join(dir, 'r.json');
+      writeFileSync(results, JSON.stringify({ gestures: { g: result(120, [100, 100], [10, 10, 10, 10, 10]) } }));
+      process.chdir(dir);
+      const raised = run(['check', '--results', results, '--budget', budget, '--base-git', 'HEAD'], {});
+      expect(raised.code).toBe(0);
+      expect(run(['summary', '--results', results, '--budget', budget, '--base-git', 'HEAD'], {}).out[0]).toContain('- g components: 100 -> 120');
+      expect(run(['check', '--results', results, '--budget', budget, '--base-git', 'empty'], {}).err.join('\n')).toContain('empty has no perf-budget.json yet');
+      expect(() => run(['check', '--results', results, '--budget', budget, '--base-git', 'nope'], {})).toThrow(PerfInputError);
+      expect(() => run(['check', '--results', results, '--budget', budget, '--base-git', 'HEAD', '--base', budget], {})).toThrow(/exclusive/);
+    } finally {
+      process.chdir(cwd);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('propose refuses local time results', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'perf-local-'));
+    try {
+      const budget = join(dir, 'b.json');
+      writeFileSync(budget, JSON.stringify(budgetOf({ g: line(100, 100, 900, false) })));
+      const res = (environment) => {
+        const path = join(dir, `r-${JSON.stringify(environment)}.json`);
+        writeFileSync(path, JSON.stringify({ ...(environment ? { environment } : {}), gestures: { g: result(90, [90, 90], [500, 500, 500, 500, 500]) } }));
+        return path;
+      };
+      const proposed = (results, ...flags) => {
+        const out = join(dir, 'p.json');
+        const r = run(['propose', '--results', results, '--budget', budget, '--out', out, ...flags]);
+        return { ...JSON.parse(readFileSync(out, 'utf8')).gestures.g, out: r.out.join('\n') };
+      };
+      // Local (or unstamped) results: counters are taken, the time threshold stays the current one.
+      for (const env of [undefined, { ci: false }]) {
+        const p = proposed(res(env));
+        expect(p.counters).toEqual({ components: 90, nodes: 90 });
+        expect(p.time).toEqual({ threshold: 900 });
+        expect(p.out).toContain('Local results');
+      }
+      expect(proposed(res({ ci: true })).time).toEqual({ threshold: 650 });
+      expect(proposed(res(undefined), '--allow-local-times').time).toEqual({ threshold: 650 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('test:perf goes through the machine queue', () => {
+    const scripts = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts;
+    expect(scripts['test:perf']).toBe('scripts/heavy.sh --class e2e node scripts/perf-run.mjs');
+    const args = perfDockerArgs({ image: 'img', cwd: '/w', uid: 1, gid: 2, commit: 'abc', name: 'n' });
+    expect(args).toEqual(expect.arrayContaining([`PLAYWRIGHT_PORT=${PERF_PORT}`, 'VISUAL_PREBUILT=1', 'PERF_EXPECTED_COMMIT=abc', '--project=perf', '--workers=1']));
+    // Its own port, never the 6007 every worktree shares.
+    expect(PERF_PORT).not.toBe('6007');
+  });
+
+  it('test:perf runs in the pinned Playwright image', () => {
+    const image = playwrightImage(installedPlaywrightVersion());
+    expect(localDockerArgs('c', 'n')).toContain(image);
+    expect(perfJob()).toContain(`image: ${image}`);
+  });
+
+  it("the documented margins match the script's constants", () => {
+    // limitFor: +5%, at least +10. Time: median x TIME_MARGIN, fixed FIXED_THRESHOLD_MS under it, second series of SERIES_SIZE.
+    expect([limitFor(1000) - 1000, limitFor(100) - 100]).toEqual([50, 10]);
+    const pct = `+${Math.round((TIME_MARGIN - 1) * 100)}%`;
+    const spec = readFileSync(join(ROOT, 'docs/planning/design-system-spec.md'), 'utf8');
+    const gate = spec.slice(spec.indexOf('**Performance gate on real gestures**'), spec.indexOf('### 1.12'));
+    const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+    for (const [name, text] of [['spec §1.11', gate], ['README', readme]]) {
+      expect(text, name).toMatch(/\+5% \(at least \+10\)/);
+      expect(text, name).toContain(pct);
+      expect(text, name).toContain(`${FIXED_THRESHOLD_MS} ms`);
+      expect(text, name).toMatch(new RegExp(`second series(?: of (?:five|${SERIES_SIZE}))?`));
+    }
+    expect(gate).toMatch(/never raised without a written reason/);
   });
 });

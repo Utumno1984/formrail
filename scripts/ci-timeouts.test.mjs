@@ -27,6 +27,7 @@ const MEASURED_MAX_MINUTES = {
   visual: 10.5,
   "deploy-pages": DEPLOY_PAGES_PRE_DEPLOY_MINUTES + 1.5, // measured maximum + the two retry waits (30 s + 60 s): third attempt succeeds quickly
   site: 4.7, // 4m39s (4.65) on run 50126573327 (#1028), rounded up, with the visit counter and browser storage specs
+  perf: 10, // #1112: placeholder until the first runs of the job are measured
 };
 
 /** Required status checks of the `main` ruleset, by job key. */
@@ -41,6 +42,7 @@ const REQUIRED_NAMES = {
   visual: "visual",
   site: "site smoke",
   "default-column": "default column",
+  perf: "perf",
 };
 
 /** Splits the `jobs:` section into { key: block text }. Throws on a 2-space line it cannot read as a plain job key. */
@@ -183,7 +185,29 @@ describe("ci.yml required check names", () => {
       visual: "visual",
       "deploy-pages": "deploy storybook",
       site: "site smoke",
+      perf: "perf",
     });
+  });
+
+  // #1112: a skipped required check counts as passing, so the perf gate has no `if:`; it runs on main too (the value
+  // every later pull request quotes), and the deploy waits for it.
+  it("the perf job has no if:, and deploy-pages needs it", () => {
+    expect(jobs.perf).not.toMatch(/^ {4}if:/m);
+    expect(/^ {4}needs: \[(.*)\]\s*$/m.exec(jobs["deploy-pages"])?.[1].split(/,\s*/)).toContain("perf");
+  });
+
+  it("the perf worst path stated in ci.yml fits its timeout, and the measured maximum is below it", () => {
+    const lines = ci.split("\n");
+    const at = lines.findIndex((l) => l === "  perf:");
+    const comment = [];
+    for (let i = at - 1; /^\s+#/.test(lines[i]); i--) comment.unshift(lines[i].replace(/^\s+#\s?/, ""));
+    const m = /Worst path \(minutes\): (.*) = (\d+(?:\.\d+)?)\./.exec(comment.join(" "));
+    expect(m, "worst path line of the perf comment").not.toBeNull();
+    const parts = [...m[1].matchAll(/(\d+(?:\.\d+)?)(?=\s*(?:\+|$))/g)].map((x) => Number(x[1]));
+    const worst = Number(m[2]);
+    expect(parts.reduce((a, b) => a + b, 0)).toBeCloseTo(worst, 5);
+    expect(MEASURED_MAX_MINUTES.perf).toBeLessThanOrEqual(worst);
+    expect(timeoutOf(jobs.perf)).toBeGreaterThanOrEqual(worst);
   });
 
   it("the e2e job still requires the plan and every shard to be exactly success", () => {
