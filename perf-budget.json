@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "gestures": {
+    "list-20-simple": {
+      "counters": {
+        "components": 2264,
+        "nodes": 427
+      },
+      "time": {
+        "threshold": 200,
+        "fixed": true
+      }
+    },
+    "list-50-simple": {
+      "counters": {
+        "components": 5294,
+        "nodes": 697
+      },
+      "time": {
+        "threshold": 200,
+        "fixed": true
+      }
+    },
+    "list-200-simple": {
+      "counters": {
+        "components": 20444,
+        "nodes": 2047
+      },
+      "time": {
+        "threshold": 262
+      }
+    },
+    "list-20-full": {
+      "counters": {
+        "components": 4310,
+        "nodes": 1062
+      },
+      "time": {
+        "threshold": 200,
+        "fixed": true
+      }
+    },
+    "list-50-full": {
+      "counters": {
+        "components": 10400,
+        "nodes": 2262
+      },
+      "time": {
+        "threshold": 200,
+        "fixed": true
+      }
+    },
+    "list-200-full": {
+      "counters": {
+        "components": 40850,
+        "nodes": 8262
+      },
+      "time": {
+        "threshold": 612
+      }
+    },
+    "showcase-tab-orders-to-customers": {
+      "counters": {
+        "components": 35299,
+        "nodes": 5662
+      },
+      "time": {
+        "threshold": 421
+      }
+    },
+    "showcase-tab-customers-to-orders": {
+      "counters": {
+        "components": 28728,
+        "nodes": 7111
+      },
+      "time": {
+        "threshold": 450
+      }
+    },
+    "showcase-open-order": {
+      "counters": {
+        "components": 322,
+        "nodes": 432
+      },
+      "time": {
+        "threshold": 200,
+        "fixed": true
+      }
+    },
+    "showcase-back-to-list": {
+      "counters": {
+        "components": 28722,
+        "nodes": 7111
+      },
+      "time": {
+        "threshold": 425
+      }
+    },
+    "showcase-keystroke-so-15": {
+      "counters": {
+        "components": 194,
+        "nodes": 390
+      },
+      "time": {
+        "threshold": 200,
+        "fixed": true
+      }
+    },
+    "showcase-keystroke-so-27": {
+      "counters": {
+        "components": 802,
+        "nodes": 1062
+      },
+      "time": {
+        "threshold": 200,
+        "fixed": true
+      }
+    },
+    "showcase-sort": {
+      "counters": {
+        "components": 18342,
+        "nodes": 7111
+      },
+      "time": {
+        "threshold": 200,
+        "fixed": true
+      }
+    },
+    "showcase-search": {
+      "counters": {
+        "components": 18357,
+        "nodes": 7013
+      },
+      "time": {
+        "threshold": 200,
+        "fixed": true
+      }
+    }
+  }
+}

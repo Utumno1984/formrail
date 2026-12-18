@@ -20,7 +20,7 @@ concurrency:
 # a new image on a date GitHub picks, silently changing the toolchain under every job (and the
 # host of the e2e job, which installs browsers and system deps). A pinned image turns the
 # migration into a reviewed PR. Revisit when ubuntu-24.04 nears end of support. Every job that starts a
-# browser (e2e-shard, visual, deploy-pages, site) runs in the same pinned Playwright container (#1055): the
+# browser (e2e-shard, visual, perf, deploy-pages, site) runs in the same pinned Playwright container (#1055): the
 # browsers and their system libraries come with the image, so no job runs `playwright install` or apt, and
 # the host image affects neither the screenshots nor the browser builds. A registry outage fails these jobs
 # at container start, with no fallback to apt on purpose.
@@ -308,6 +308,57 @@ jobs:
             test-results/
           retention-days: 7
 
+  # The performance gate (#1112): the cost of real gestures (React components rendered, DOM nodes, main-thread CPU time)
+  # on the production Storybook, against the versioned perf-budget.json (scripts/perf-budget.mjs; the harness is
+  # e2e/helpers/perf.ts). No `if:`: it runs on pull requests and on main, so every pull request can quote the value of
+  # main, and deploy-pages waits for it. Same pinned image as the other browser jobs (the fonts decide which cells are
+  # truncated, so the counters are those of `npm run test:perf`, which runs in this image too). Storybook is built ONCE
+  # here; the perf project's webServer only serves it (VISUAL_PREBUILT=1) and Playwright stops it at the end, also on a
+  # failure: the job starts no server of its own. The steps after the measure run also when it failed (`!cancelled()`),
+  # so a red run still writes its summary and uploads its results and the proposed budget (one artefact per attempt).
+  # The base budget comes from git: the base branch of a pull request, the previous head on a push. When that commit
+  # has a perf-budget.json, the check compares with it (raised lines in their own section); an unknown ref fails.
+  # Worst path (minutes): the slowest measured run 7.3 + a second series of five for every gesture 2 = 9.3.
+  perf:
+    name: perf
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
+    env:
+      PERF_OUT: perf-out
+      PERF_EXPECTED_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build-storybook && node scripts/perf-run.mjs stamp
+      - run: npx playwright test --project=perf --workers=1
+        env:
+          VISUAL_PREBUILT: '1'
+      - name: Fetch the base budget
+        if: ${{ !cancelled() }}
+        env:
+          BASE: ${{ github.event_name == 'push' && github.event.before || format('refs/heads/{0}', github.base_ref || 'main') }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git fetch --no-tags --depth=1 origin "$BASE"
+      - name: Proposed budget
+        if: ${{ !cancelled() }}
+        run: node scripts/perf-budget.mjs propose --results perf-out/results.json --out perf-out/perf-budget.proposed.json
+      - name: Check the budget
+        if: ${{ !cancelled() }}
+        run: node scripts/perf-budget.mjs check --results perf-out/results.json --base-git FETCH_HEAD
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: perf-results-${{ github.run_attempt }}
+          path: perf-out/
+          retention-days: 14
+
   # Publishes the site (Storybook under /storybook/) to GitHub Pages. Runs only after every gate above is green, and
   # only on push to main (or a manual dispatch) - never on pull requests. The workflow-level token
   # stays read-only; this job alone gets the Pages permissions. Only the Free core stories are built
@@ -316,7 +367,7 @@ jobs:
   deploy-pages:
     name: deploy storybook
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    needs: [lint, typecheck, build, unit-test, bundle, e2e, visual]
+    needs: [lint, typecheck, build, unit-test, bundle, e2e, visual, perf]
     runs-on: ubuntu-24.04
     # Budget (minutes): everything before the deploy takes at most 4.7 (measured, scripts/ci-measured.mjs). The action checks its
     # `timeout` only after a poll, so an attempt that runs to its 2 minute `timeout` lasts up to 36 s more (one maximum jittered

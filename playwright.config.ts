@@ -46,7 +46,7 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      testIgnore: /(visual|site)\//,
+      testIgnore: /(visual|site|perf)\//,
       grepInvert: /@touch/,
       use: { ...devices['Desktop Chrome'] },
     },
@@ -54,7 +54,7 @@ export default defineConfig({
     // duplicate every test: tag tests with `@touch` to run them in this project.
     {
       name: 'chromium-touch',
-      testIgnore: /(visual|site)\//,
+      testIgnore: /(visual|site|perf)\//,
       grep: /@touch/,
       use: { ...devices['Desktop Chrome'], hasTouch: true },
     },
@@ -63,13 +63,13 @@ export default defineConfig({
     // test `@engines` to run it here too (it also runs in `chromium`).
     {
       name: 'firefox',
-      testIgnore: /(visual|site)\//,
+      testIgnore: /(visual|site|perf)\//,
       grep: /@engines/,
       use: { ...devices['Desktop Firefox'] },
     },
     {
       name: 'webkit',
-      testIgnore: /(visual|site)\//,
+      testIgnore: /(visual|site|perf)\//,
       grep: /@engines/,
       use: { ...devices['Desktop Safari'] },
     },
@@ -87,5 +87,27 @@ export default defineConfig({
         deviceScaleFactor: 1,
       },
     })),
-  ].filter((p) => !(process.env.E2E_EXCLUDE_VISUAL && p.name.startsWith('visual-'))),
+    // The performance gate (#1112, e2e/helpers/perf.ts): its own CI job, never part of test:e2e or of the shard plan
+    // (E2E_EXCLUDE_VISUAL drops it with the visual projects). No retries (a time is judged on a second series, never
+    // re-run), one worker, nothing that runs JavaScript in the page while a gesture is measured (trace, video,
+    // screenshot), and a fixed viewport, locale and time zone.
+    {
+      name: 'perf',
+      testDir: './e2e/perf',
+      retries: 0,
+      workers: 1,
+      fullyParallel: false,
+      timeout: 300_000,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1280, height: 800 },
+        deviceScaleFactor: 1,
+        locale: 'en-US',
+        timezoneId: 'UTC',
+        trace: 'off' as const,
+        video: 'off' as const,
+        screenshot: 'off' as const,
+      },
+    },
+  ].filter((p) => !(process.env.E2E_EXCLUDE_VISUAL && (p.name.startsWith('visual-') || p.name === 'perf'))),
 });

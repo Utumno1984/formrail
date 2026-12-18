@@ -2,21 +2,24 @@
 // Budget of the `perf` CI gate (ticket #1112, part 0a): compares the cost of real gestures measured by the harness
 // (counters of rendered components / DOM nodes, main-thread time) with the versioned `perf-budget.json`.
 //
-//   node scripts/perf-budget.mjs check   --results <file> [--budget <file>] [--base <file>]
-//   node scripts/perf-budget.mjs propose --results <file> [--budget <file>] [--out <file>]
+//   node scripts/perf-budget.mjs check   --results <file> [--budget <file>] [--base <file> | --base-git <ref>]
+//   node scripts/perf-budget.mjs propose --results <file> [--budget <file>] [--out <file>] [--allow-local-times]
 //   node scripts/perf-budget.mjs summary --results <file> [--budget <file>] [--base <file>]
 //
 // `check` NEVER writes the budget; `propose` writes only `--out` (default perf-budget.proposed.json) and never raises
 // a line by itself. Exit codes: 0 ok, 1 failed budget (or a time that still needs a second series), 2 invalid input
 // or usage. `check` appends its summary to $GITHUB_STEP_SUMMARY when set. `--base` is the budget of the base branch:
-// lines that differ from it are reported as raised or lowered.
+// lines that differ from it are reported as raised or lowered; `--base-git <ref>` reads it from a git ref (the CI job).
+// `propose` takes time thresholds only from results whose `environment.ci` is true (the CI job, part 0b); the times
+// of a local run are dropped unless `--allow-local-times` is given.
 //
 // Budget file:  { "version": 1, "gestures": { "<name>": { "counters": { "components": 100, "nodes": 50 },
 //                                                         "time": { "threshold": 200, "fixed": true } } } }
-// Results file: { "gestures": { "<name>": { "counters": { "components": [100, 100], "nodes": [50, 50] },
+// Results file: { "environment": { "ci": true }, "gestures": { "<name>": { "counters": { "components": [100, 100], "nodes": [50, 50] },
 //                                            "samples": [5 ms values], "samplesSecond": [5 more, optional],
 //                                            "cpu4x": [ms values, optional] } } }
 // A counter has one reading per run of the gesture; readings of the same counter must be equal.
+import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +27,7 @@ import { fileURLToPath } from 'node:url';
 export const COUNTERS = ['components', 'nodes'];
 export const SERIES_SIZE = 5;
 export const FIXED_THRESHOLD_MS = 200;
-const TIME_MARGIN = 1.3;
+export const TIME_MARGIN = 1.3;
 
 /** Invalid input or usage (exit code 2), as opposed to a failed budget (exit code 1). */
 export class PerfInputError extends Error {}
@@ -41,9 +44,9 @@ export function median(values) {
   return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-/** Highest counter value that passes: budget + 5% (integer arithmetic), and at least budget + 10. */
+/** Highest counter value that passes: budget + 1% (integer arithmetic), and at least budget + 10. */
 export function limitFor(budget) {
-  return Math.max(Math.floor((budget * 105) / 100), budget + 10);
+  return Math.max(Math.floor((budget * 101) / 100), budget + 10);
 }
 
 export function validateBudget(budget) {
@@ -305,15 +308,52 @@ function parseArgs(args) {
   const opts = {};
   for (let i = 0; i < args.length; i += 2) {
     const key = args[i];
-    if (!['--results', '--budget', '--base', '--out'].includes(key) || !args[i + 1]) throw new PerfInputError(`bad argument ${key}`);
-    opts[key.slice(2)] = resolve(args[i + 1]);
+    if (key === '--allow-local-times') {
+      opts.allowLocalTimes = true;
+      i--;
+      continue;
+    }
+    if (!['--results', '--budget', '--base', '--base-git', '--out'].includes(key) || !args[i + 1]) throw new PerfInputError(`bad argument ${key}`);
+    opts[key.slice(2)] = key === '--base-git' ? args[i + 1] : resolve(args[i + 1]);
   }
+  if (opts.base && opts['base-git']) throw new PerfInputError('--base and --base-git are exclusive');
   return opts;
 }
 
+/**
+ * The budget of a git ref (`--base-git`, the CI job: the base branch, fetched): `null` when the ref has no
+ * perf-budget.json yet (the first budget), an error when the ref itself is unknown (a base that was not fetched must
+ * not pass as "no base budget": once the base has a budget, raised lines are always reported).
+ */
+export function readBaseFromGit(ref, cwd = process.cwd()) {
+  const shown = spawnSync('git', ['show', `${ref}:perf-budget.json`], { cwd, encoding: 'utf8' });
+  if (shown.status === 0) {
+    try {
+      return JSON.parse(shown.stdout);
+    } catch (error) {
+      throw new PerfInputError(`base budget of ${ref} is not valid JSON (${error.message})`);
+    }
+  }
+  const known = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd, encoding: 'utf8' });
+  if (known.status !== 0) throw new PerfInputError(`base ref not found: ${ref} (fetch it before the check)`);
+  return null;
+}
+
+/** Results with every time removed: the times of a run that is not the CI job never become thresholds. */
+const withoutTimes = (results) => ({
+  ...results,
+  gestures: Object.fromEntries(
+    Object.entries(results.gestures).map(([name, gesture]) => {
+      const rest = { ...gesture };
+      for (const key of ['samples', 'samplesSecond', 'cpu4x']) delete rest[key];
+      return [name, rest];
+    }),
+  ),
+});
+
 export function run(argv, env = process.env) {
   const [command, ...rest] = argv;
-  if (!['check', 'propose', 'summary'].includes(command)) throw new PerfInputError('Usage: perf-budget.mjs <check|propose|summary> --results <file> [--budget <file>] [--base <file>] [--out <file>]');
+  if (!['check', 'propose', 'summary'].includes(command)) throw new PerfInputError('Usage: perf-budget.mjs <check|propose|summary> --results <file> [--budget <file>] [--base <file> | --base-git <ref>] [--out <file>] [--allow-local-times]');
   const opts = parseArgs(rest);
   if (!opts.results) throw new PerfInputError('--results <file> is required');
   const budgetPath = opts.budget ?? DEFAULT_BUDGET;
@@ -321,12 +361,14 @@ export function run(argv, env = process.env) {
   const budget = readJson(budgetPath, 'budget');
   const out = [];
   if (command === 'propose') {
-    const { proposed, wouldRaise } = proposeBudget(results, budget);
+    const ciTimes = results.environment?.ci === true || opts.allowLocalTimes === true;
+    const { proposed, wouldRaise } = proposeBudget(ciTimes ? results : withoutTimes(validateResults(results)), budget);
     const target = opts.out ?? resolve('perf-budget.proposed.json');
     const same = (a, b) => a === b || (existsSync(a) && existsSync(b) && realpathSync(a) === realpathSync(b));
     if (same(target, budgetPath) || same(target, DEFAULT_BUDGET)) throw new PerfInputError('--out must not be a budget file: raising a line is a manual, explained edit');
     writeFileSync(target, `${JSON.stringify(proposed, null, 2)}\n`);
     out.push(`Proposed budget written to ${target}`);
+    if (!ciTimes) out.push('Local results: every time threshold is kept from the current budget (--allow-local-times overrides it; say so in the PR).');
     if (wouldRaise.length) {
       out.push('Would raise (kept at the current value):');
       for (const w of wouldRaise) out.push(`  ${w.label}: ${w.current} -> ${w.proposed}`);
@@ -335,8 +377,14 @@ export function run(argv, env = process.env) {
   }
   const report = checkResults(results, budget);
   const baseMissing = opts.base && !existsSync(opts.base);
-  const changes = opts.base ? compareBudgets(baseMissing ? null : readJson(opts.base, 'base budget'), budget) : undefined;
+  const gitBase = opts['base-git'] ? readBaseFromGit(opts['base-git']) : undefined;
+  const changes = opts.base
+    ? compareBudgets(baseMissing ? null : readJson(opts.base, 'base budget'), budget)
+    : gitBase !== undefined
+      ? compareBudgets(gitBase, budget)
+      : undefined;
   if (baseMissing) changes.warning = `the base budget file was not found (${opts.base}): check the --base path`;
+  if (gitBase === null) changes.warning = `${opts['base-git']} has no perf-budget.json yet: every line is new`;
   const summary = renderSummary(report, changes);
   if (command === 'summary') return { code: 0, out: [summary], err: [] };
   if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, summary);
