@@ -400,24 +400,65 @@ describe('TruncatedText: the tooltip machinery mounts at the first gesture', () 
     expect(await screen.findByRole('tooltip')).toHaveTextContent('A long text');
   });
 
-  it('the pointer leaving before the machinery has mounted: nothing opens', async () => {
+  it('the pointer leaving before the machinery has mounted: nothing opens (and a pointer that stays opens it)', async () => {
     render(
       <TooltipProvider delayDuration={30}>
-        <TruncatedText data-testid="t">A long text</TruncatedText>
+        <TruncatedText data-testid="left">A long text the pointer leaves</TruncatedText>
+        <TruncatedText data-testid="stayed">A long text the pointer stays on</TruncatedText>
+      </TooltipProvider>,
+    );
+    const left = screen.getByTestId('left');
+    const stayed = screen.getByTestId('stayed');
+    fakeWidths(left, 500, 100);
+    fakeWidths(stayed, 500, 100);
+    const move = () => {
+      const event = new MouseEvent('pointermove', { bubbles: true });
+      Object.defineProperty(event, 'pointerType', { value: 'mouse' });
+      return event;
+    };
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const previous = env.IS_REACT_ACT_ENVIRONMENT;
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      // In one task, before React renders: the move mounts the machinery, the leave waits for it with the move.
+      left.dispatchEvent(move());
+      left.dispatchEvent(new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
+      await wait(150);
+      expect(queryTooltip()).toBeNull();
+      // The control: the same move with no leave opens the tooltip after the delay.
+      stayed.dispatchEvent(move());
+      await wait(150);
+      expect(queryTooltip()).toHaveTextContent('A long text the pointer stays on');
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = previous;
+    }
+  });
+
+  it('after a click on the text, Tab away and back opens the tooltip again (events after the mount are delivered once, never replayed)', async () => {
+    const user = userEvent.setup();
+    render(
+      <TooltipProvider delayDuration={0}>
+        <button>before</button>
+        <TruncatedText data-testid="t" tabIndex={0}>
+          A long clicked text
+        </TruncatedText>
+        <button>after</button>
       </TooltipProvider>,
     );
     const el = screen.getByTestId('t');
     fakeWidths(el, 500, 100);
-    // Outside `act`: React has not rendered yet when the leave arrives, so both wait for the mount.
-    const move = new MouseEvent('pointermove', { bubbles: true });
-    Object.defineProperty(move, 'pointerType', { value: 'mouse' });
-    el.dispatchEvent(move);
-    el.dispatchEvent(new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
-    el.dispatchEvent(new MouseEvent('pointerleave', { bubbles: false, relatedTarget: document.body }));
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 150));
-    });
-    expect(queryTooltip()).toBeNull();
+    await user.hover(el);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('A long clicked text');
+    await user.click(el);
+    await waitFor(() => expect(queryTooltip()).toBeNull());
+    await user.unhover(el);
+    await user.pointer({ target: document.body, coords: { clientX: 900, clientY: 900 } });
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'after' })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(el).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('A long clicked text');
   });
 
   it("the consumer's handlers run once per event, before the tooltip's, also for the event that mounts it", async () => {
