@@ -41,8 +41,8 @@ const result = (components, nodes = [100, 100], samples = [10, 10, 10, 10, 10], 
 const checkOne = (res, bud = line()) => checkResults({ gestures: { g: res } }, budgetOf({ g: bud }));
 
 describe('limitFor and the counter comparison', () => {
-  it('a counter above budget + 5% (at least +10) fails and names the gesture', () => {
-    for (const [budget, pass, fail] of [[100, 110, 111], [1000, 1050, 1051]]) {
+  it('a counter above budget + 1% (at least +10) fails and names the gesture', () => {
+    for (const [budget, pass, fail] of [[100, 110, 111], [10000, 10100, 10101]]) {
       expect(limitFor(budget)).toBe(pass);
       expect(checkOne(result(pass), line(budget, 100)).ok).toBe(true);
       const r = checkOne(result(fail), line(budget, 100));
@@ -66,7 +66,7 @@ describe('limitFor and the counter comparison', () => {
     for (let i = 0; i < 400; i++) {
       const budget = 1 + rnd(5000);
       const value = 1 + rnd(6000);
-      const model = value <= Math.max(Math.floor(budget * 1.05 + 1e-9), budget + 10);
+      const model = value <= Math.max(Math.floor(budget * 1.01 + 1e-9), budget + 10);
       expect(checkOne(result(value), line(budget, 100)).ok, `budget ${budget} value ${value}`).toBe(model);
     }
   });
@@ -673,14 +673,14 @@ describe('the perf gate wiring', () => {
   });
 
   it("the documented margins match the script's constants", () => {
-    // limitFor: +5%, at least +10. Time: median x TIME_MARGIN, fixed FIXED_THRESHOLD_MS under it, second series of SERIES_SIZE.
-    expect([limitFor(1000) - 1000, limitFor(100) - 100]).toEqual([50, 10]);
+    // limitFor: +1%, at least +10. Time: median x TIME_MARGIN, fixed FIXED_THRESHOLD_MS under it, second series of SERIES_SIZE.
+    expect([limitFor(10000) - 10000, limitFor(100) - 100]).toEqual([100, 10]);
     const pct = `+${Math.round((TIME_MARGIN - 1) * 100)}%`;
     const spec = readFileSync(join(ROOT, 'docs/planning/design-system-spec.md'), 'utf8');
     const gate = spec.slice(spec.indexOf('**Performance gate on real gestures**'), spec.indexOf('### 1.12'));
     const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
     for (const [name, text] of [['spec §1.11', gate], ['README', readme]]) {
-      expect(text, name).toMatch(/\+5% \(at least \+10\)/);
+      expect(text, name).toMatch(/\+1% \(at least \+10\)/);
       expect(text, name).toContain(pct);
       expect(text, name).toContain(`${FIXED_THRESHOLD_MS} ms`);
       expect(text, name).toMatch(new RegExp(`second series(?: of (?:five|${SERIES_SIZE}))?`));

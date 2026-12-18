@@ -44,9 +44,9 @@ export function median(values) {
   return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-/** Highest counter value that passes: budget + 5% (integer arithmetic), and at least budget + 10. */
+/** Highest counter value that passes: budget + 1% (integer arithmetic), and at least budget + 10. */
 export function limitFor(budget) {
-  return Math.max(Math.floor((budget * 105) / 100), budget + 10);
+  return Math.max(Math.floor((budget * 101) / 100), budget + 10);
 }
 
 export function validateBudget(budget) {

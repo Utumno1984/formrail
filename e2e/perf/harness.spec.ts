@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -108,11 +108,11 @@ test('one extra component per cell turns the counter red', async ({ context }) =
   expect(check('list-200-simple', plain, plain).code).toBe(0);
   // The counter sees the probe exactly: one more component per cell (200 rows x 4 columns).
   expect(probed.rendered - plain.rendered).toBe(800);
-  // Red as soon as one component per cell is more than the +5% margin: the budget of a list whose cells cost at most
-  // 19 components each. Today a cell costs about 25 (the tooltip machinery of TruncatedText, part 2), so on
-  // List 200 simple the probe stays inside the margin; the check is run on that budget to prove the verdict.
-  const perCell = plain.rendered / 800;
-  const red = check('list-200-simple', { ...plain, rendered: perCell < 20 ? plain.rendered : 800 * 19 }, { ...probed, rendered: perCell < 20 ? probed.rendered : 800 * 20 });
+  // The real budget of List 200 simple (perf-budget.json): one extra component per cell is red on it, the plain run is green.
+  const real = JSON.parse(readFileSync(resolve('perf-budget.json'), 'utf8')).gestures['list-200-simple'].counters as { components: number; nodes: number };
+  const realBase = { rendered: real.components, nodes: real.nodes };
+  expect(check('list-200-simple', realBase, { rendered: plain.rendered, nodes: plain.nodes }).code).toBe(0);
+  const red = check('list-200-simple', realBase, { rendered: probed.rendered, nodes: probed.nodes });
   expect(red.code).toBe(1);
   expect(red.err).toMatch(/list-200-simple: components: measured \d+ is above the limit/);
 });

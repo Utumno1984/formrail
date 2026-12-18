@@ -263,8 +263,8 @@ contextual keyboard, touch targets with scroll isolation, immediate feedback), s
 - **Performance gate on real gestures** (CI job `perf`, #1112): the production Storybook, gestures performed with
   real input (open a List Report, switch a tab, type, sort, search), measured against the versioned
   `perf-budget.json` (`scripts/perf-budget.mjs`). Counters (React components rendered, DOM nodes) are exact and
-  pass up to the budget **+5% (at least +10)**; two readings that differ fail as non-deterministic. Times are
-  main-thread CPU time at normal CPU on the runner: the threshold is the runner median **+30%**, and a gesture
+  pass up to the budget **+1% (at least +10)**; two readings that differ fail as non-deterministic. Times are
+  main-thread CPU time at normal CPU on the runner: the threshold is the median of the slowest runner run **+30%**, and a gesture
   under **200 ms** gets a fixed 200 ms threshold that is never raised; a median above the threshold asks for a
   **second series** of five and the verdict is the median of ten, never a retry. CPU 4× is reported only. A pull
   request that makes a gesture cheaper lowers its lines; a line is never raised without a written reason in the
