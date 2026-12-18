@@ -2,14 +2,19 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import {
+  BELOW,
+  CDP_RATES,
   CPU4X_SAMPLES,
+  FIXED_DATE,
+  NOT_MEASURED,
+  SCALE_RANGE,
   SERIES,
-  assertNotThrottled,
   assertProductionHook,
+  calibrateX1,
+  calibrateX4,
   expectedCommit,
-  fixedLoopMs,
   installHook,
   measureGesture,
   measureOnce,
@@ -17,10 +22,22 @@ import {
   setCpuRate,
   threadTimeMs,
   waitQuiet,
+  inDomain,
+  type Gesture,
+  type GestureResult,
+  type LoopTime,
+  type Rates,
 } from '../helpers/perf';
 import { CALIBRATION, DATA_ROWS, LIST_FULL, LIST_SIMPLE, calibration, openList } from './gestures';
 
-// #1112, part 0b: the measuring instrument itself. Each test proves that a measure means what the gate takes it for.
+// #1112, parts 0b and 0c: the measuring instrument itself. Each test proves that a measure means what the gate takes it
+// for.
+
+const ratioIn = (cal: { x1: LoopTime; x4: LoopTime }, domain: 'thread' | 'wall') =>
+  domain === 'thread' ? cal.x4.threadMs / cal.x1.threadMs : cal.x4.wallMs / cal.x1.wallMs;
+const noRate = async () => {};
+/** The median of an odd count (the series here are five or three samples). */
+const middle = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1] ?? 0;
 
 test('every gesture result carries counters and times', async ({ context }) => {
   const r = await measureGesture(context, calibration(), undefined);
@@ -30,8 +47,13 @@ test('every gesture result carries counters and times', async ({ context }) => {
   expect(r.samples).toHaveLength(SERIES);
   expect(r.samples.every((ms) => ms > 0)).toBe(true);
   expect(r.cpu4x).toHaveLength(CPU4X_SAMPLES);
+  expect(['thread', 'wall']).toContain(r.cpu4xDomain);
   expect(r.extra).toMatchObject({ mounted: [100, 100], commits: [1, 1], rowCount: 100, nodesPerRow: 3, classBytesPerRow: 6 });
-  expect(Object.keys(r.extra)).toEqual(expect.arrayContaining(['longestTaskMs', 'eventMs']));
+  expect(Object.keys(r.extra)).toEqual(expect.arrayContaining(['longestTaskMs', 'eventMs', 'calibration']));
+  for (const key of ['longestTaskMs', 'eventMs']) {
+    const v = r.extra[key];
+    expect(v === BELOW || (typeof v === 'number' && v > 0), `${key}: ${String(v)}`).toBe(true);
+  }
 });
 
 test('thread time counts work, not waiting', async ({ page, context }) => {
@@ -118,22 +140,128 @@ test('one extra component per cell turns the counter red', async ({ context }) =
 });
 
 test('throttling never leaks into the normal-CPU series', async ({ context }) => {
-  const page = await context.newPage();
-  await page.goto(`/iframe.html?id=${CALIBRATION}&viewMode=story`);
-  const x1 = await fixedLoopMs(page);
-  const cdp = await context.newCDPSession(page);
-  await setCpuRate(cdp, 4);
-  await expect(assertNotThrottled(page, x1)).rejects.toThrow('CPU throttling leaked');
-  await setCpuRate(cdp, 1);
-  await assertNotThrottled(page, x1);
-  await page.close();
-  // A 4x sample, then the next x1 sample's page: it runs the fixed loop at x1.
-  await measureOnce(context, calibration(), 'time', 4);
-  const next = { ...calibration(), done: async (p: import('@playwright/test').Page) => {
-    await assertNotThrottled(p, x1);
-    return (await p.locator('[data-perf-end]').count()) === 1;
-  } };
-  await measureOnce(context, next, 'time');
+  // The real reset: every 4x page reads the fixed loop back within ±20% of x1 (the gesture would throw otherwise).
+  const ok = await measureGesture(context, calibration(), undefined);
+  expect(ok.cpu4x).toHaveLength(CPU4X_SAMPLES);
+  // A reset that never happens is caught on the 4x calibration page (the first 4x page), before any later x1 sample.
+  const leaked = /CPU throttling leaked into the x1 series: fixed loop [\d.]+ ms \((thread|wall)\) against [\d.]+ ms at x1, outside ±20%/;
+  let applied = 0;
+  const counted: Rates = { apply: (cdp, rate) => (applied++, setCpuRate(cdp, rate)), reset: noRate };
+  await expect(measureGesture(context, calibration(), undefined, counted)).rejects.toThrow(leaked);
+  expect(applied).toBe(1);
+  // And on each 4x sample of the gesture: here only the calibration page's reset happens.
+  let resets = 0;
+  const onlyFirst: Rates = { ...CDP_RATES, reset: (cdp, rate) => (resets++ === 0 ? setCpuRate(cdp, rate) : Promise.resolve()) };
+  await expect(measureGesture(context, calibration(), undefined, onlyFirst)).rejects.toThrow(leaked);
+  expect(resets).toBe(2);
+  // A reading faster than x1 by more than 20% is outside the window too (it is not a one-sided check).
+  const x1 = await calibrateX1(context);
+  const slowX1 = { threadMs: x1.threadMs * 2, wallMs: x1.wallMs * 2 };
+  await expect(measureOnce(context, calibration(), 'time', 4, FIXED_DATE, CDP_RATES, { x1: slowX1, domain: 'wall' })).rejects.toThrow(leaked);
+});
+
+test('the 4x column measures a 4x slowdown', async ({ context }) => {
+  const r = await measureGesture(context, calibration(), undefined);
+  const cal = r.extra.calibration as { x1: LoopTime; x4: LoopTime };
+  // The rate shows on this runner, in the domain the column is labelled with (thread first, then wall).
+  expect(r.cpu4xDomain).not.toBe('not scaled');
+  const domain = r.cpu4xDomain as 'thread' | 'wall';
+  expect(ratioIn(cal, domain)).toBeGreaterThanOrEqual(SCALE_RANGE[0]);
+  expect(ratioIn(cal, domain)).toBeLessThanOrEqual(SCALE_RANGE[1]);
+  if (domain === 'wall') expect(ratioIn(cal, 'thread') >= SCALE_RANGE[0] && ratioIn(cal, 'thread') <= SCALE_RANGE[1]).toBe(false);
+  expect(r.cpu4x).toHaveLength(CPU4X_SAMPLES);
+  // The gesture's own 4x samples are slower than its x1 time in the same domain (3x to 5x on the loop; 2x is the floor
+  // that tells a 4x page from a x1 one through the harness's own fixed costs).
+  const x1 = domain === 'thread' ? middle(r.samples) : inDomain(await measureOnce(context, calibration(), 'time'), 'wall');
+  expect(middle(r.cpu4x)).toBeGreaterThanOrEqual(2 * x1);
+  // The summary labels the column with the domain.
+  const row = summaryRow(r);
+  expect(row).toContain(`| ${middle(r.cpu4x)} | ${domain} |`);
+});
+
+test('a 4x rate that was never applied is caught', async ({ context }) => {
+  // The same loop, with a 4x rate that does nothing: neither domain scales.
+  const x1 = await calibrateX1(context);
+  expect((await calibrateX4(context, x1, { ...CDP_RATES, apply: noRate })).domain).toBe('not scaled');
+  expect((await calibrateX4(context, x1)).domain).not.toBe('not scaled');
+  // A gesture whose 4x rate is never applied reports no 4x number: the column reads "not scaled", never a x1 value.
+  const r = await measureGesture(context, calibration(), undefined, { ...CDP_RATES, apply: noRate });
+  expect(r.cpu4xDomain).toBe('not scaled');
+  expect(r.cpu4x).toEqual([]);
+  expect(summaryRow(r)).toMatch(/\| not scaled \| not scaled \|/);
+});
+
+/** The gesture's row in the summary of scripts/perf-budget.mjs (an empty budget: the row says "no budget line"). */
+function summaryRow(result: GestureResult): string {
+  const dir = mkdtempSync(join(tmpdir(), 'perf-summary-'));
+  writeFileSync(join(dir, 'budget.json'), JSON.stringify({ version: 1, gestures: {} }));
+  writeFileSync(join(dir, 'results.json'), JSON.stringify({ gestures: { probe: result } }));
+  const out = execFileSync('node', [resolve('scripts/perf-budget.mjs'), 'summary', '--results', join(dir, 'results.json'), '--budget', join(dir, 'budget.json')], {
+    encoding: 'utf8',
+  });
+  return out.split('\n').find((l) => l.startsWith('| probe |')) ?? '';
+}
+
+/** A click handler that keeps the main thread busy for `ms`, then marks the body with `data-perf-<mark>`. */
+const slowClick = (page: Page, ms: number, mark: string) =>
+  page.evaluate(
+    ([ms, mark]) =>
+      document.addEventListener('click', () => {
+        const t = performance.now();
+        while (performance.now() - t < ms);
+        document.body.setAttribute(`data-perf-${mark}`, '');
+      }),
+    [ms, mark] as const,
+  );
+
+/**
+ * A gesture on the calibration story with no input event and no slow task: below both observers' thresholds. Its
+ * `prepare` makes a slow click first, whose Event Timing entry the buffered observer hands over (the browser buffers
+ * only entries of 104 ms or more, hence 150 ms): it must not count.
+ */
+const quick = (): Gesture => ({
+  ...calibration(),
+  name: 'quick',
+  prepare: async (page) => {
+    await page.getByRole('button', { name: 'Open', exact: true }).waitFor();
+    await slowClick(page, 150, 'before');
+    await page.mouse.click(5, 5);
+    await page.locator('body[data-perf-before]').waitFor({ state: 'attached' });
+    return {};
+  },
+  act: async (page) => {
+    await page.evaluate(() => document.body.setAttribute('data-perf-quick', ''));
+  },
+  done: async (page) => (await page.locator('body[data-perf-quick]').count()) === 1,
+});
+
+test('a gesture faster than the observer thresholds is reported as below threshold', async ({ context }) => {
+  const r = await measureGesture(context, quick(), undefined);
+  expect(r.extra.eventMs).toBe(BELOW);
+  expect(r.extra.longestTaskMs).toBe(BELOW);
+  expect(summaryRow(r)).toMatch(/\| below threshold \| below threshold \|$/);
+  // A slow click (a 60 ms handler) has an entry in both: a number, the longest entry.
+  const slow: Gesture = {
+    ...calibration(),
+    name: 'slow',
+    prepare: async (page) => {
+      await page.getByRole('button', { name: 'Open', exact: true }).waitFor();
+      await slowClick(page, 60, 'slow');
+      return { x: 5, y: 5 };
+    },
+    act: (page, ctx) => page.mouse.click(ctx.x ?? 0, ctx.y ?? 0),
+    done: async (page) => (await page.locator('body[data-perf-slow]').count()) === 1,
+  };
+  const measured = await measureGesture(context, slow, undefined);
+  expect(measured.extra.eventMs).toBeGreaterThanOrEqual(60);
+  expect(measured.extra.longestTaskMs).toBeGreaterThanOrEqual(50);
+  const reading = await measureOnce(context, slow, 'time');
+  // Its wall time runs from the gesture to the mutation the handler makes after 60 ms.
+  expect(reading.wallMs).toBeGreaterThanOrEqual(60);
+  // A browser without the observers: "not measured", a value of its own.
+  await context.addInitScript(() => Object.defineProperty(PerformanceObserver, 'supportedEntryTypes', { get: () => [] }));
+  const none = await measureOnce(context, quick(), 'time');
+  expect([none.eventMs, none.longestTaskMs]).toEqual([NOT_MEASURED, NOT_MEASURED]);
 });
 
 test('the perf fixtures are internal, out of Docs and out of the visual tests', async ({ request, page }) => {

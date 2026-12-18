@@ -6,9 +6,13 @@ import { spawnSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  BELOW,
   FIXED_THRESHOLD_MS,
+  NOT_IN_CONTAINER,
+  NOT_MEASURED,
   PerfInputError,
   SERIES_SIZE,
+  SCALE_RANGE as SCRIPT_SCALE_RANGE,
   TIME_MARGIN,
   checkResults,
   compareBudgets,
@@ -20,9 +24,23 @@ import {
   renderSummary,
   run,
   validateBudget,
+  validateResults,
 } from './perf-budget.mjs';
 
-import { environment, recordResult, resultsFile } from '../e2e/helpers/perf.ts';
+import {
+  BELOW as HARNESS_BELOW,
+  NOT_IN_CONTAINER as HARNESS_NOT_IN_CONTAINER,
+  NOT_MEASURED as HARNESS_NOT_MEASURED,
+  RESET_TOLERANCE,
+  SCALE_RANGE,
+  environment,
+  inDomain,
+  observerMedian,
+  recordResult,
+  resultsFile,
+  scalingDomain,
+  withinReset,
+} from '../e2e/helpers/perf.ts';
 import { collectTests } from './e2e-shard.mjs';
 import { PERF_PORT, localDockerArgs, perfDockerArgs } from './perf-run.mjs';
 import { installedPlaywrightVersion, playwrightImage } from './visual-docker.mjs';
@@ -40,6 +58,8 @@ const result = (components, nodes = [100, 100], samples = [10, 10, 10, 10, 10], 
   ...extra,
 });
 const checkOne = (res, bud = line()) => checkResults({ gestures: { g: res } }, budgetOf({ g: bud }));
+/** A complete run environment (every field is required once `environment` is present). */
+const runEnv = (ci) => ({ ci, cpu: 'Test CPU @ 2.0GHz', cores: 4, image: NOT_IN_CONTAINER, chromium: '140.0.0.0' });
 
 describe('limitFor and the counter comparison', () => {
   it('a counter above budget + 1% (at least +10) fails and names the gesture', () => {
@@ -181,12 +201,12 @@ describe('propose', () => {
 
 describe('CPU 4x samples', () => {
   it('CPU 4x samples are reported and never block', () => {
-    const r = checkOne(result(100, [100, 100], [10, 10, 10, 10, 10], { cpu4x: [5000, 6000, 7000] }));
+    const r = checkOne(result(100, [100, 100], [10, 10, 10, 10, 10], { cpu4x: [5000, 6000, 7000], cpu4xDomain: 'thread' }));
     expect(r.ok).toBe(true);
     expect(r.rows[0].cpu4x).toBe(6000);
     expect(renderSummary(r)).toContain('6000');
     // Samples that fail the time threshold only through 4x samples must not change a failing verdict either.
-    const bad = checkOne(result(100, [100, 100], [900, 900, 900, 900, 900], { samplesSecond: [900, 900, 900, 900, 900], cpu4x: [1, 1, 1] }));
+    const bad = checkOne(result(100, [100, 100], [900, 900, 900, 900, 900], { samplesSecond: [900, 900, 900, 900, 900], cpu4x: [1, 1, 1], cpu4xDomain: 'thread' }));
     expect(bad.ok).toBe(false);
   });
 });
@@ -258,7 +278,7 @@ describe('raised and lowered lines, summary', () => {
   it('the summary table has one row per gesture with its verdict', () => {
     const budget = budgetOf({ a: line(), b: line(), c: line() });
     const report = checkResults(
-      { gestures: { a: result(100), b: result(500), c: result(100, [100, 100], [300, 300, 300, 300, 300], { cpu4x: [800] }) } },
+      { gestures: { a: result(100), b: result(500), c: result(100, [100, 100], [300, 300, 300, 300, 300], { cpu4x: [800], cpu4xDomain: 'wall' }) } },
       budget,
     );
     const rows = renderSummary(report).split('\n').filter((l) => /^\| [abc] /.test(l));
@@ -310,7 +330,7 @@ describe('command line', () => {
       over: line(2000, 1000, 400, false),
       slow: line(1000, 1000, 400, false),
     }));
-    const resultsPath = write('results.json', { environment: { ci: true }, gestures: {
+    const resultsPath = write('results.json', { environment: runEnv(true), gestures: {
       ok: result(1000, [1000, 1000], [100, 100, 100, 100, 100]),
       over: result(2120, [1000, 1000], [100, 100, 100, 100, 100]),
       slow: result(1000, [1000, 1000], [560, 560, 560, 100, 100], { samplesSecond: [100, 100, 100, 100, 100] }),
@@ -388,7 +408,8 @@ describe('budget removals, prototype-named gestures, propose round trip and --ba
   });
 
   it('a time sample of 0 is a valid sample', () => {
-    expect(checkOne(result(100, [100, 100], [0, 0, 0, 0, 0])).ok).toBe(true);
+    // One zero among real samples (a series that is all zero is a broken measurement, see part 0c below).
+    expect(checkOne(result(100, [100, 100], [0, 10, 10, 10, 10])).ok).toBe(true);
   });
 
   it('gesture names that exist on Object.prototype are checked like any other', () => {
@@ -469,13 +490,13 @@ describe('budget removals, prototype-named gestures, propose round trip and --ba
 
     it('propose followed by check on the proposed file passes, and a new gesture missing a counter is refused', () => {
       const budget = write('budget.json', budgetOf({}));
-      const results = write('results.json', { environment: { ci: true }, gestures: { n: result(5, [7, 7], [100, 100, 100, 100, 100]) } });
+      const results = write('results.json', { environment: runEnv(true), gestures: { n: result(5, [7, 7], [100, 100, 100, 100, 100]) } });
       const out = join(dir, 'proposed.json');
       expect(run(['propose', '--results', results, '--budget', budget, '--out', out]).code).toBe(0);
       const checked = run(['check', '--results', results, '--budget', out], {});
       expect(checked.err).toEqual([]);
       expect(checked.code).toBe(0);
-      const partial = write('partial.json', { environment: { ci: true }, gestures: { n: { counters: { components: [5, 5] }, samples: [100, 100, 100, 100, 100] } } });
+      const partial = write('partial.json', { environment: runEnv(true), gestures: { n: { counters: { components: [5, 5] }, samples: [100, 100, 100, 100, 100] } } });
       expect(() => run(['propose', '--results', partial, '--budget', budget, '--out', join(dir, 'p2.json')])).toThrow(/counter "nodes" is missing/);
       expect(existsSync(join(dir, 'p2.json'))).toBe(false);
     });
@@ -683,9 +704,9 @@ describe('the perf gate wiring', () => {
   it('the harness stamps its results as CI only in the CI job, so propose keeps local times out', () => {
     const dir = mkdtempSync(join(tmpdir(), 'perf-stamp-'));
     try {
-      expect(environment({})).toEqual({ ci: false });
-      expect(environment({ GITHUB_ACTIONS: 'false' })).toEqual({ ci: false });
-      expect(environment({ GITHUB_ACTIONS: 'true' })).toEqual({ ci: true });
+      expect(environment({}).ci).toBe(false);
+      expect(environment({ GITHUB_ACTIONS: 'false' }).ci).toBe(false);
+      expect(environment({ GITHUB_ACTIONS: 'true' }).ci).toBe(true);
       const budget = join(dir, 'b.json');
       writeFileSync(budget, JSON.stringify(budgetOf({ g: line(100, 100, 900, false) })));
       const measured = { counters: { components: [90, 90], nodes: [90, 90] }, samples: [500, 500, 500, 500, 500], cpu4x: [], extra: {} };
@@ -697,8 +718,10 @@ describe('the perf gate wiring', () => {
         return { environment: JSON.parse(readFileSync(file, 'utf8')).environment, time: JSON.parse(readFileSync(out, 'utf8')).gestures.g.time };
       };
       // A local run (no GITHUB_ACTIONS): stamped as not CI, so its times never become a threshold.
-      expect(stamped({ PERF_OUT: join(dir, 'local') })).toEqual({ environment: { ci: false }, time: { threshold: 900 } });
-      expect(stamped({ PERF_OUT: join(dir, 'ci'), GITHUB_ACTIONS: 'true' })).toEqual({ environment: { ci: true }, time: { threshold: 650 } });
+      const local = { PERF_OUT: join(dir, 'local') };
+      expect(stamped(local)).toEqual({ environment: { ...environment(local), ci: false }, time: { threshold: 900 } });
+      const ci = { PERF_OUT: join(dir, 'ci'), GITHUB_ACTIONS: 'true' };
+      expect(stamped(ci)).toEqual({ environment: { ...environment(ci), ci: true }, time: { threshold: 650 } });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -720,13 +743,13 @@ describe('the perf gate wiring', () => {
         return { ...JSON.parse(readFileSync(out, 'utf8')).gestures.g, out: r.out.join('\n') };
       };
       // Local (or unstamped) results: counters are taken, the time threshold stays the current one.
-      for (const env of [undefined, { ci: false }]) {
+      for (const env of [undefined, runEnv(false)]) {
         const p = proposed(res(env));
         expect(p.counters).toEqual({ components: 90, nodes: 90 });
         expect(p.time).toEqual({ threshold: 900 });
         expect(p.out).toContain('Local results');
       }
-      expect(proposed(res({ ci: true })).time).toEqual({ threshold: 650 });
+      expect(proposed(res(runEnv(true))).time).toEqual({ threshold: 650 });
       expect(proposed(res(undefined), '--allow-local-times').time).toEqual({ threshold: 650 });
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -765,5 +788,321 @@ describe('the perf gate wiring', () => {
     }
     expect(gate).toMatch(/never raised without a written reason/);
     expect(governance).toMatch(/never\s+raised without a written reason/);
+  });
+});
+
+// #1112, part 0c: measurement hardening (the 4x domain, values below the observers' thresholds, the run environment).
+describe('measurement hardening', () => {
+  const ROOT = resolve(dirname(SCRIPT), '..');
+  const loop = (threadMs, wallMs) => ({ threadMs, wallMs });
+  const withExtra = (extra, more = {}) => ({ ...result(100), extra, ...more });
+  const rowOf = (res) => renderSummary(checkOne(res)).split('\n').find((l) => l.startsWith('| g |'));
+
+  it('the 4x domain is the one whose fixed loop scales between 3 and 5 times, thread time first', () => {
+    expect(SCALE_RANGE).toEqual([3, 5]);
+    const x1 = loop(10, 10);
+    expect(scalingDomain(x1, loop(40, 40))).toBe('thread');
+    expect(scalingDomain(x1, loop(10, 40))).toBe('wall');
+    expect(scalingDomain(x1, loop(40, 10))).toBe('thread');
+    // A rate that was never applied (x1 read as 4x), or a slowdown far from 4x, is not scaled in either domain.
+    expect(scalingDomain(x1, loop(10, 10))).toBe('not scaled');
+    expect(scalingDomain(x1, loop(60, 60))).toBe('not scaled');
+    // Inclusive bounds, in each domain.
+    for (const [x4, domain] of [[30, 'thread'], [50, 'thread'], [29.9, 'not scaled'], [50.1, 'not scaled']]) {
+      expect(scalingDomain(x1, loop(x4, 10)), `thread ${x4}`).toBe(domain);
+      expect(scalingDomain(x1, loop(10, x4)), `wall ${x4}`).toBe(domain === 'thread' ? 'wall' : domain);
+    }
+    // A loop that read 0 at x1 proves nothing.
+    expect(scalingDomain(loop(0, 0), loop(40, 40))).toBe('not scaled');
+  });
+
+  it('a 4x sample is read in the domain that scaled', () => {
+    expect(inDomain({ threadMs: 12, wallMs: 30 }, 'thread')).toBe(12);
+    expect(inDomain({ threadMs: 12, wallMs: 30 }, 'wall')).toBe(30);
+  });
+
+  it('the reset window is ±20% of the x1 loop, both ways', () => {
+    expect(RESET_TOLERANCE).toBe(0.2);
+    for (const [ms, ok] of [[100, true], [120, true], [120.1, false], [80, true], [79.9, false], [400, false], [25, false]]) {
+      expect(withinReset(ms, 100), `${ms}`).toBe(ok);
+    }
+  });
+
+  it('4x samples carry the domain they were read in; "not scaled" carries no number', () => {
+    const r = checkOne(withExtra({}, { cpu4x: [40, 50, 60], cpu4xDomain: 'wall' }));
+    expect(r.rows[0]).toMatchObject({ cpu4x: 50, cpu4xDomain: 'wall' });
+    expect(rowOf(withExtra({}, { cpu4x: [40, 50, 60], cpu4xDomain: 'wall' }))).toContain('| 50 | wall |');
+    expect(rowOf(withExtra({}, { cpu4x: [], cpu4xDomain: 'not scaled' }))).toContain('| not scaled | not scaled |');
+    expect(rowOf(result(100))).toContain('| - | - |');
+    const invalid = [
+      [{ cpu4x: [40, 50, 60] }, /4x samples need the domain that scaled/],
+      [{ cpu4x: [40, 50, 60], cpu4xDomain: 'not scaled' }, /4x samples need the domain that scaled/],
+      [{ cpu4xDomain: 'cpu' }, /"cpu4xDomain" must be "thread", "wall" or "not scaled"/],
+    ];
+    for (const [more, pattern] of invalid) expect(() => checkOne({ ...result(100), ...more }), JSON.stringify(more)).toThrow(pattern);
+  });
+
+  it('below threshold and not measured are distinct in the results and the summary', () => {
+    // The two words are the same in the harness and in the script.
+    expect([HARNESS_BELOW, HARNESS_NOT_MEASURED]).toEqual([BELOW, NOT_MEASURED]);
+    expect(BELOW).not.toBe(NOT_MEASURED);
+    // The harness: the median of the samples that have an entry; below threshold when fewer than half have one.
+    expect(observerMedian([BELOW, 30, BELOW, 40, 50])).toBe(40);
+    expect(observerMedian([BELOW, BELOW, BELOW, 30, 40])).toBe(BELOW);
+    expect(observerMedian([BELOW, BELOW, 30, 40])).toBe(35);
+    expect(observerMedian([BELOW, BELOW, BELOW, 40])).toBe(BELOW);
+    expect(observerMedian([BELOW, BELOW, BELOW, BELOW, BELOW])).toBe(BELOW);
+    expect(observerMedian([24, 24, 32, 24, 600])).toBe(24);
+    expect(observerMedian([NOT_MEASURED, NOT_MEASURED])).toBe(NOT_MEASURED);
+    expect(observerMedian([30, NOT_MEASURED, 30])).toBe(NOT_MEASURED);
+    expect(observerMedian([])).toBe(NOT_MEASURED);
+    // The script: both words and positive numbers pass; 0, null, NaN, a negative or another word are refused.
+    for (const v of [BELOW, NOT_MEASURED, 16, 0.5]) {
+      expect(() => checkOne(withExtra({ eventMs: v, longestTaskMs: v })), String(v)).not.toThrow();
+    }
+    for (const v of [0, null, Number.NaN, -1, 'below', '']) {
+      for (const key of ['eventMs', 'longestTaskMs']) {
+        expect(() => checkOne(withExtra({ [key]: v })), `${key} ${String(v)}`).toThrow(new RegExp(`"${key}" must be a positive number, "below threshold" or "not measured"`));
+      }
+    }
+    expect(() => checkOne(withExtra([]))).toThrow(/"extra" must be an object/);
+    // The summary prints them as text, in their own columns (Event, then Longest task); a missing value is "not measured".
+    expect(renderSummary(checkOne(result(100)))).toContain('| x4 median (ms) | x4 domain | Event (ms) | Longest task (ms) |');
+    expect(rowOf(withExtra({ eventMs: BELOW, longestTaskMs: 72 }))).toMatch(/\| below threshold \| 72 \|$/);
+    expect(rowOf(withExtra({ eventMs: 24, longestTaskMs: NOT_MEASURED }))).toMatch(/\| 24 \| not measured \|$/);
+    expect(rowOf(withExtra({}))).toMatch(/\| not measured \| not measured \|$/);
+    // A budgeted gesture that is not measured, and a gesture without a budget line, still have both cells.
+    const missing = checkResults({ gestures: { fresh: withExtra({ eventMs: BELOW }) } }, budgetOf({ old: line() }));
+    const summary = renderSummary(missing);
+    expect(summary).toMatch(/\| fresh \|.*\| below threshold \| not measured \|$/m);
+    expect(summary).toMatch(/\| old \|.*\| not measured \| not measured \|$/m);
+  });
+
+  it('time samples that are all zero are refused', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'perf-zero-'));
+    try {
+      const budget = join(dir, 'b.json');
+      writeFileSync(budget, JSON.stringify(budgetOf({ slow: line(100, 100, 900, false) })));
+      const zero = [0, 0, 0, 0, 0];
+      const cases = {
+        samples: result(100, [100, 100], zero),
+        samplesSecond: result(100, [100, 100], [950, 950, 950, 950, 950], { samplesSecond: zero }),
+        cpu4x: result(100, [100, 100], [10, 10, 10, 10, 10], { cpu4x: [0, 0, 0], cpu4xDomain: 'thread' }),
+      };
+      for (const [key, measured] of Object.entries(cases)) {
+        const message = `gesture "slow": "${key}" samples are all zero: a broken measurement`;
+        expect(() => checkResults({ gestures: { slow: measured } }, budgetOf({ slow: line(100, 100, 900, false) })), key).toThrow(message);
+        expect(() => proposeBudget({ gestures: { slow: measured } }, budgetOf({})), key).toThrow(message);
+        // Through the command line: invalid input (exit code 2), with the gesture name, for check and for propose.
+        const file = join(dir, `${key}.json`);
+        writeFileSync(file, JSON.stringify({ environment: runEnv(true), gestures: { slow: measured } }));
+        for (const command of ['check', 'propose']) {
+          const r = spawnSync('node', [SCRIPT, command, '--results', file, '--budget', budget, '--out', join(dir, 'p.json')].slice(0, command === 'check' ? 6 : 8), {
+            encoding: 'utf8',
+            env: { ...process.env, GITHUB_STEP_SUMMARY: '' },
+          });
+          expect(r.status, `${command} ${key}`).toBe(2);
+          expect(r.stderr, `${command} ${key}`).toContain(message);
+        }
+      }
+      expect(existsSync(join(dir, 'p.json'))).toBe(false);
+      // One zero among real samples, and an empty 4x series ("not scaled"), are not a broken measurement.
+      expect(checkOne(result(100, [100, 100], [0, 10, 10, 10, 10], { cpu4x: [0, 40, 40], cpu4xDomain: 'wall' })).ok).toBe(true);
+      expect(checkOne(result(100, [100, 100], [10, 10, 10, 10, 10], { cpu4x: [], cpu4xDomain: 'not scaled' })).ok).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('the results carry the environment of the run', () => {
+    const machine = (inContainer, cpuinfo = 'processor\t: 0\nvendor_id\t: X\nmodel name\t: Test CPU @ 2.0GHz\nprocessor\t: 1\nmodel name\t: Test CPU @ 2.0GHz\n') => ({
+      cpuinfo: () => cpuinfo,
+      cores: () => 4,
+      inContainer: () => inContainer,
+    });
+    const pinned = `mcr.microsoft.com/playwright:v1.64.1-noble@sha256:${'a'.repeat(64)}`;
+    // CPU model from /proc/cpuinfo, the core count, the image given by PERF_IMAGE (or none outside a container), Chromium.
+    expect(environment({ GITHUB_ACTIONS: 'true', PERF_IMAGE: pinned }, '140.0.7339.16', machine(true))).toEqual({
+      ci: true,
+      cpu: 'Test CPU @ 2.0GHz',
+      cores: 4,
+      image: pinned,
+      chromium: '140.0.7339.16',
+    });
+    expect(environment({}, '140', machine(false))).toMatchObject({ ci: false, image: HARNESS_NOT_IN_CONTAINER });
+    expect(HARNESS_NOT_IN_CONTAINER).toBe(NOT_IN_CONTAINER);
+    expect(environment({}, '140', machine(true)).image).toBe('unknown');
+    expect(environment({}, '140', machine(false, null)).cpu).toBe('unknown');
+    expect(environment({}, '140', machine(false, 'processor\t: 0\n')).cpu).toBe('unknown');
+    // This machine's environment is a valid one.
+    expect(() => validateResults({ environment: environment({}, '140'), gestures: {} })).not.toThrow();
+    // The schema: every field required and typed.
+    const good = environment({ PERF_IMAGE: pinned }, '140', machine(true));
+    expect(() => validateResults({ environment: good, gestures: {} })).not.toThrow();
+    const bad = [
+      [{ ci: 'yes' }, /"ci" must be a boolean/],
+      [{ cpu: '' }, /"cpu" must be the CPU model/],
+      [{ cpu: undefined }, /"cpu" must be the CPU model/],
+      [{ cores: 0 }, /"cores" must be a positive integer/],
+      [{ cores: 2.5 }, /"cores" must be a positive integer/],
+      [{ image: 'mcr.microsoft.com/playwright:v1.64.1-noble' }, /"image" must be an image pinned by digest/],
+      [{ image: `x@sha256:${'a'.repeat(63)}` }, /"image" must be an image pinned by digest/],
+      [{ image: undefined }, /"image" must be an image pinned by digest/],
+      [{ chromium: '' }, /"chromium" must be the browser version/],
+    ];
+    for (const [change, pattern] of bad) expect(() => validateResults({ environment: { ...good, ...change }, gestures: {} }), JSON.stringify(change)).toThrow(pattern);
+    expect(() => validateResults({ environment: 'ci', gestures: {} })).toThrow(/"environment" must be an object/);
+    for (const image of [NOT_IN_CONTAINER, 'unknown']) expect(() => validateResults({ environment: { ...good, image }, gestures: {} })).not.toThrow();
+    // The summary prints it above the table; a file without it says so.
+    const summary = renderSummary(checkResults({ environment: good, gestures: { g: result(100) } }, budgetOf({ g: line() })));
+    const env = ['- Run: local', '- CPU: Test CPU @ 2.0GHz (4 cores)', `- Container image: ${pinned}`, '- Chromium: 140'];
+    for (const l of env) expect(summary.indexOf(l), l).toBeGreaterThan(-1);
+    expect(Math.max(...env.map((l) => summary.indexOf(l)))).toBeLessThan(summary.indexOf('| Gesture |'));
+    expect(renderSummary(checkResults({ environment: { ...good, ci: true }, gestures: {} }, budgetOf({})))).toContain('- Run: CI job');
+    expect(renderSummary(checkOne(result(100)))).toContain('Environment: not recorded.');
+    // The harness writes it into the results file, with the browser version it is given.
+    const dir = mkdtempSync(join(tmpdir(), 'perf-env-'));
+    try {
+      const measured = { counters: { components: [90, 90], nodes: [90, 90] }, samples: [5, 5, 5, 5, 5], cpu4x: [], cpu4xDomain: 'not scaled', extra: {} };
+      recordResult('g', measured, { PERF_OUT: dir }, '140.0.7339.16');
+      const written = JSON.parse(readFileSync(resultsFile({ PERF_OUT: dir }), 'utf8'));
+      expect(written.environment).toEqual(environment({ PERF_OUT: dir }, '140.0.7339.16'));
+      expect(() => validateResults(written)).not.toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    // The CI job and the local run give the pinned image (the one the job runs in) to the harness.
+    const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+    const job = ci.slice(ci.indexOf('\n  perf:\n'), ci.indexOf('\n  deploy-pages:\n'));
+    const image = playwrightImage(installedPlaywrightVersion());
+    expect(job).toContain(`      image: ${image}\n`);
+    expect(job).toContain(`      PERF_IMAGE: ${image}\n`);
+    expect(perfDockerArgs({ image: 'img@sha256:1', cwd: '/w', commit: 'c', name: 'n' })).toEqual(expect.arrayContaining(['-e', 'PERF_IMAGE=img@sha256:1']));
+  });
+
+  it('the calibration of the 4x column is printed under the table, with both domains', () => {
+    const calibration = { x1: loop(40, 41), x4: loop(42, 164) };
+    const summary = renderSummary(checkOne(withExtra({ calibration }, { cpu4x: [90, 100, 110], cpu4xDomain: 'wall' })));
+    expect(summary).toContain('- g: thread 40 -> 42 (1.05), wall 41 -> 164 (4.00)');
+    // A loop that read 0 at x1 has no ratio.
+    expect(renderSummary(checkOne(withExtra({ calibration: { x1: loop(0, 41), x4: loop(42, 164) } })))).toContain('- g: thread 0 -> 42 (-), wall 41 -> 164 (4.00)');
+    expect(() => checkOne(withExtra({ calibration: { x1: loop(1, 1) } }))).toThrow(/"calibration" needs x1 and x4/);
+    expect(() => checkOne(withExtra({ calibration: { x1: loop(1, 1), x4: loop(-1, 1) } }))).toThrow(/"calibration" needs x1 and x4/);
+  });
+
+  it('the declared 4x domain agrees with the recorded calibration', () => {
+    // The same range as the harness.
+    expect(SCRIPT_SCALE_RANGE).toEqual([...SCALE_RANGE]);
+    const declared = (domain, x1, x4, more = {}) => () => checkOne(withExtra({ calibration: { x1, x4 } }, { cpu4xDomain: domain, ...more }));
+    const thread4x = { cpu4x: [40, 40, 40] };
+    // x1 thread 10, wall 30: each domain is divided by its own x1 value.
+    for (const [domain, x4, more] of [
+      ['thread', loop(40, 30), thread4x],
+      ['thread', loop(30, 30), thread4x],
+      ['thread', loop(50, 30), thread4x],
+      ['thread', loop(40, 120), thread4x],
+      ['wall', loop(10, 120), thread4x],
+      ['wall', loop(10, 90), thread4x],
+      ['wall', loop(10, 150), thread4x],
+      ['not scaled', loop(10, 30), {}],
+      ['not scaled', loop(29.9, 150.1), {}],
+      ['not scaled', loop(120, 40), {}],
+    ]) {
+      expect(declared(domain, loop(10, 30), x4, more), `${domain} ${JSON.stringify(x4)}`).not.toThrow();
+    }
+    for (const [domain, x4, more, pattern] of [
+      ['thread', loop(29.9, 30), thread4x, /"cpu4xDomain" is "thread" but the calibration's thread ratio is outside \[3, 5\]/],
+      ['thread', loop(50.1, 30), thread4x, /"cpu4xDomain" is "thread" but the calibration's thread ratio is outside/],
+      // The wall ratio is 4, the thread ratio is 1: the label must be the domain that scaled.
+      ['thread', loop(10, 120), thread4x, /"cpu4xDomain" is "thread" but the calibration's thread ratio is outside/],
+      ['thread', loop(120, 40), thread4x, /"cpu4xDomain" is "thread" but the calibration's thread ratio is outside/],
+      ['wall', loop(40, 30), thread4x, /"cpu4xDomain" is "wall" but the calibration's wall ratio is outside/],
+      ['wall', loop(10, 89.9), thread4x, /"cpu4xDomain" is "wall" but the calibration's wall ratio is outside/],
+      ['wall', loop(10, 150.1), thread4x, /"cpu4xDomain" is "wall" but the calibration's wall ratio is outside/],
+      ['not scaled', loop(40, 30), {}, /"cpu4xDomain" is "not scaled" but the calibration scales in thread time/],
+      ['not scaled', loop(10, 120), {}, /"cpu4xDomain" is "not scaled" but the calibration scales in wall time/],
+      ['not scaled', loop(40, 120), {}, /"cpu4xDomain" is "not scaled" but the calibration scales in thread and wall time/],
+    ]) {
+      expect(declared(domain, loop(10, 30), x4, more), `${domain} ${JSON.stringify(x4)}`).toThrow(pattern);
+    }
+    // A loop that read 0 at x1 scales in no domain.
+    expect(declared('not scaled', loop(0, 0), loop(40, 120))).not.toThrow();
+    expect(declared('thread', loop(0, 30), loop(40, 120), thread4x)).toThrow(/"cpu4xDomain" is "thread" but/);
+    // Without a calibration, or without a domain, there is nothing to compare.
+    expect(() => checkOne(withExtra({}, { cpu4xDomain: 'wall', ...thread4x }))).not.toThrow();
+    expect(() => checkOne(withExtra({ calibration: { x1: loop(10, 30), x4: loop(10, 30) } }))).not.toThrow();
+    // The command line refuses it as invalid input, in check and in propose.
+    const dir = mkdtempSync(join(tmpdir(), 'perf-domain-'));
+    try {
+      const budget = join(dir, 'b.json');
+      writeFileSync(budget, JSON.stringify(budgetOf({ g: line() })));
+      const file = join(dir, 'r.json');
+      writeFileSync(file, JSON.stringify({ environment: runEnv(true), gestures: { g: withExtra({ calibration: { x1: loop(10, 30), x4: loop(10, 30) } }, { cpu4xDomain: 'thread', ...thread4x }) } }));
+      for (const args of [['check', '--results', file, '--budget', budget], ['propose', '--results', file, '--budget', budget, '--out', join(dir, 'p.json')]]) {
+        const r = spawnSync('node', [SCRIPT, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '' } });
+        expect(r.status, args[0]).toBe(2);
+        expect(r.stderr, args[0]).toContain('"cpu4xDomain" is "thread" but the calibration\'s thread ratio is outside [3, 5]');
+      }
+      expect(existsSync(join(dir, 'p.json'))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('an empty PERF_IMAGE, a digest followed by more text and a blank CPU or Chromium are not a run environment', () => {
+    const machine = (inContainer) => ({ cpuinfo: () => 'model name\t: Test CPU\n', cores: () => 4, inContainer: () => inContainer });
+    // An empty PERF_IMAGE is not given: "unknown" inside a container, "not in a container" outside, and the file is valid.
+    expect(environment({ PERF_IMAGE: '' }, '140', machine(true)).image).toBe('unknown');
+    expect(environment({ PERF_IMAGE: '' }, '140', machine(false)).image).toBe(NOT_IN_CONTAINER);
+    expect(() => validateResults({ environment: environment({ PERF_IMAGE: '' }, '140', machine(true)), gestures: {} })).not.toThrow();
+    // A CPU model line made only of blanks is not a model.
+    expect(environment({}, '140', { ...machine(false), cpuinfo: () => 'model name\t:   \n' }).cpu).toBe('unknown');
+    const good = runEnv(true);
+    const digest = `mcr.microsoft.com/playwright:v1.64.1-noble@sha256:${'a'.repeat(64)}`;
+    expect(() => validateResults({ environment: { ...good, image: digest }, gestures: {} })).not.toThrow();
+    for (const [change, pattern] of [
+      [{ image: `${digest}a` }, /"image" must be an image pinned by digest/],
+      [{ image: `${digest} (local)` }, /"image" must be an image pinned by digest/],
+      [{ image: `${digest}\n` }, /"image" must be an image pinned by digest/],
+      [{ cpu: '   ' }, /"cpu" must be the CPU model/],
+      [{ chromium: ' \t' }, /"chromium" must be the browser version/],
+    ]) {
+      expect(() => validateResults({ environment: { ...good, ...change }, gestures: {} }), JSON.stringify(change)).toThrow(pattern);
+    }
+  });
+
+  it('results stamped as the CI job without a complete environment are refused by check and propose', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'perf-ci-env-'));
+    try {
+      const budget = join(dir, 'b.json');
+      writeFileSync(budget, JSON.stringify(budgetOf({ g: line(100, 100, 900, false) })));
+      const full = runEnv(true);
+      const partial = [
+        [{ ci: true }, /environment: "cpu" must be the CPU model/],
+        [{ ci: true, cpu: full.cpu, cores: full.cores, chromium: full.chromium }, /environment: "image" must be an image pinned by digest/],
+        [{ ci: true, cpu: full.cpu, cores: full.cores, image: full.image }, /environment: "chromium" must be the browser version/],
+        [{ ci: true, cpu: full.cpu, image: full.image, chromium: full.chromium }, /environment: "cores" must be a positive integer/],
+      ];
+      const out = join(dir, 'p.json');
+      for (const [environment, pattern] of partial) {
+        const file = join(dir, 'r.json');
+        writeFileSync(file, JSON.stringify({ environment, gestures: { g: result(90, [90, 90], [500, 500, 500, 500, 500]) } }));
+        for (const args of [['check', '--results', file, '--budget', budget], ['propose', '--results', file, '--budget', budget, '--out', out]]) {
+          const r = spawnSync('node', [SCRIPT, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '' } });
+          expect(r.status, `${args[0]} ${JSON.stringify(environment)}`).toBe(2);
+          expect(r.stderr, `${args[0]} ${JSON.stringify(environment)}`).toMatch(pattern);
+        }
+        // The times of a half-known machine never become a threshold.
+        expect(existsSync(out)).toBe(false);
+      }
+      // The complete stamp passes both.
+      const file = join(dir, 'ok.json');
+      writeFileSync(file, JSON.stringify({ environment: full, gestures: { g: result(90, [90, 90], [500, 500, 500, 500, 500]) } }));
+      expect(run(['check', '--results', file, '--budget', budget], {}).code).toBe(0);
+      expect(run(['propose', '--results', file, '--budget', budget, '--out', out]).code).toBe(0);
+      expect(JSON.parse(readFileSync(out, 'utf8')).gestures.g.time).toEqual({ threshold: 650 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
