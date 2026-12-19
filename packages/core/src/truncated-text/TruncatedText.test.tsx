@@ -683,6 +683,50 @@ describe('TruncatedText: the tooltip machinery mounts at the first gesture', () 
     expect(await screen.findByRole('tooltip')).toHaveTextContent('A long quickly clicked text');
   });
 
+  it('a press on one text released on another before the machinery has mounted: no tooltip stays open, and the next Tab onto the first text opens it', async () => {
+    render(
+      <TooltipProvider delayDuration={0}>
+        <button>before</button>
+        <TruncatedText data-testid="a" tabIndex={0}>
+          A long text pressed first
+        </TruncatedText>
+        <TruncatedText data-testid="b" tabIndex={0}>
+          Another long text released on
+        </TruncatedText>
+      </TooltipProvider>,
+    );
+    const a = screen.getByTestId('a');
+    const b = screen.getByTestId('b');
+    fakeWidths(a, 500, 100);
+    fakeWidths(b, 600, 100);
+    const pointer = (type: string, init: MouseEventInit = {}) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, ...init });
+      Object.defineProperty(event, 'pointerType', { value: 'mouse' });
+      return event;
+    };
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const previous = env.IS_REACT_ACT_ENVIRONMENT;
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      // In one task, before React renders: arrive, press and leave on A; move and release on B; leave B.
+      a.dispatchEvent(pointer('pointermove'));
+      a.dispatchEvent(pointer('pointerdown'));
+      a.dispatchEvent(pointer('pointerout', { relatedTarget: b }));
+      b.dispatchEvent(pointer('pointermove'));
+      b.dispatchEvent(pointer('pointerup'));
+      b.dispatchEvent(pointer('pointerout', { relatedTarget: document.body }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(queryTooltip()).toBeNull();
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = previous;
+    }
+    const user = userEvent.setup();
+    screen.getByRole('button', { name: 'before' }).focus();
+    await user.tab();
+    expect(a).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('A long text pressed first');
+  });
+
   it('a press queued before the mount: its release watch on the document goes at the release, at the mount, or at an unmount before it', async () => {
     const add = vi.spyOn(document, 'addEventListener');
     const remove = vi.spyOn(document, 'removeEventListener');
