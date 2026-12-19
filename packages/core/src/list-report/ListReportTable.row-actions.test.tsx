@@ -863,6 +863,43 @@ describe('ListReportTable rowActions — machinery mounted when the row is first
     });
   });
 
+  it('a pointer move that reaches an untouched inline action with no entry before it (a script) opens its label', async () => {
+    render(
+      <TooltipProvider delayDuration={0}>
+        <InlineHost />
+      </TooltipProvider>,
+    );
+    const edit = inlineOf('REC-0003', 'Edit');
+    await outsideAct(() => {
+      edit.dispatchEvent(pointer('pointermove'));
+    });
+    expect(machineryIn(rowOf('REC-0003'))).not.toEqual([]);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/^Edit$/);
+  });
+
+  it('a press and its release on a used inline action are delivered once: a later render does not replay the press', async () => {
+    const user = userEvent.setup();
+    render(
+      <TooltipProvider delayDuration={0}>
+        <InlineHost />
+      </TooltipProvider>,
+    );
+    await user.hover(actionsCell('REC-0001'));
+    await user.unhover(actionsCell('REC-0001'));
+    const edit = inlineOf('REC-0001', 'Edit');
+    act(() => edit.focus());
+    // A press and its release on the focused button (no focus change, no render in between).
+    await outsideAct(() => {
+      edit.dispatchEvent(pointer('pointerdown'));
+      edit.dispatchEvent(pointer('pointerup'));
+    });
+    // The focus leaves (the button renders again), then comes back from the keyboard: its label opens.
+    act(() => inlineOf('REC-0001', 'Delete').focus());
+    await user.tab({ shift: true });
+    expect(edit).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/^Edit$/);
+  });
+
   it('events after the mount reach the menu once: it stays open, then closed, across later renders', async () => {
     const user = userEvent.setup();
     let bump: () => void = () => {};
