@@ -1,19 +1,18 @@
 import {
   forwardRef,
   useEffect,
-  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
   useState,
   type HTMLAttributes,
-  type MutableRefObject,
   type PointerEvent,
   type ReactNode,
   type Ref,
   type SyntheticEvent,
 } from 'react';
+import { TriggerStandIn, useDeferredTrigger, type GestureHandler } from '../internal/deferred-trigger';
 import { isKeyboardNavigating, now, trackKeyboardNavigation } from '../internal/keyboard-navigation';
 import { textOf } from '../internal/react-nodes';
 import { TooltipInternal } from '../tooltip/Tooltip';
@@ -39,61 +38,17 @@ const BASE = 'block min-w-0 max-w-full overflow-hidden text-ellipsis whitespace-
 
 /** The trigger handlers of Radix's tooltip (`TooltipTrigger`): the only events its machinery hears on the text. */
 const TRIGGER_EVENTS = ['onPointerMove', 'onPointerLeave', 'onPointerDown', 'onFocus', 'onBlur', 'onClick'] as const;
-type TriggerEvent = (typeof TRIGGER_EVENTS)[number];
-type GestureHandler = (event: SyntheticEvent<HTMLElement>) => void;
-type TriggerHandlers = Partial<Record<TriggerEvent, GestureHandler>>;
-/** A queued event; a queued press also carries the function that stops watching for its release. */
-type Queued = [TriggerEvent, SyntheticEvent<HTMLElement>, (() => void)?];
+/**
+ * Radix's trigger attributes the text takes once the tooltip has mounted: `data-state`, so its attributes are those of a
+ * Radix trigger before the mount (`closed`, rendered by the text) and after. Radix's `aria-describedby` stays off: the
+ * full content is the element's own text, and a description would make a screen reader read it twice.
+ */
+const REFLECTED = ['data-state'] as const;
+const NOTHING_REFLECTED: readonly string[] = [];
 
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
 const overflows = (node: HTMLElement | null): boolean => !!node && node.scrollWidth > node.clientWidth;
-
-interface TriggerStandInProps extends TriggerHandlers {
-  /** The text element: the trigger and the anchor of the tooltip. */
-  target: MutableRefObject<HTMLElement | null>;
-  /** Where the handlers Radix gives its trigger are kept for the text element to call. */
-  sink: MutableRefObject<TriggerHandlers | null>;
-  /** The events heard before the machinery mounted, replayed to it in order once it has. */
-  queue: MutableRefObject<Queued[]>;
-  /** The element type of the text: a new element (`as` changed) is handed to the tooltip again. */
-  tag: string;
-  /** The consumer set its own `data-state` on the text: it wins over the tooltip's, as on Radix's own trigger. */
-  ownState: boolean;
-}
-
-/**
- * The trigger element of the tooltip, rendering nothing: Radix's trigger (`asChild`) gives it its handlers and
- * its `ref`, and it hands over the text element, which the tooltip mounted at the first gesture never re-creates
- * (its parent in the tree is the same before and after). Radix's `data-state` is written on the text, so its
- * attributes are those of a Radix trigger before the mount (`closed`, rendered by the text) and after; Radix's
- * `aria-describedby` stays off: the full content is the element's own text, and a description would make a
- * screen reader read it twice.
- */
-const TriggerStandIn = /* @__PURE__ */ forwardRef<HTMLElement, TriggerStandInProps>(function TruncatedTextTrigger(
-  { target, sink, queue, tag, ownState, ...props },
-  ref,
-) {
-  const state = (props as { 'data-state'?: string })['data-state'];
-  // `tag`: a new element type is a new DOM node behind the same ref object (the linter cannot see that).
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useImperativeHandle(ref, () => target.current as HTMLElement, [target, tag]);
-  useLayoutEffect(() => {
-    const handlers: TriggerHandlers = {};
-    for (const name of TRIGGER_EVENTS) handlers[name] = props[name];
-    sink.current = handlers;
-    if (!ownState && state) target.current?.setAttribute('data-state', state);
-    // The gesture that mounted the machinery (and whatever followed it before the mount) reaches it now, in order.
-    for (const [name, event, unwatch] of queue.current.splice(0)) {
-      unwatch?.();
-      handlers[name]?.(event);
-    }
-    return () => {
-      sink.current = null;
-    };
-  });
-  return null;
-});
 
 /**
  * Single-line text truncated with an ellipsis within the width of its parent, with the full text in
@@ -142,17 +97,11 @@ export const TruncatedText = /* @__PURE__ */ forwardRef<HTMLElement, TruncatedTe
 
   const [armed, setArmed] = useState(false);
   const [open, setOpen] = useState(false);
-  const sink = useRef<TriggerHandlers | null>(null);
-  const queue = useRef<Queued[]>([]);
-  useIsomorphicLayoutEffect(() => {
-    const stop = trackKeyboardNavigation();
-    const pending = queue.current;
-    return () => {
-      stop();
-      // Unmounted before the machinery mounted: no release watch is left on the document.
-      for (const [, , unwatch] of pending) unwatch?.();
-    };
-  }, []);
+  // The consumer's handler first, then the tooltip's, as when the text was Radix's own trigger. Before the
+  // tooltip exists, only an opening gesture (`opens`) mounts it; that event, and every one after it until the
+  // mount, wait in the queue (`internal/deferred-trigger`).
+  const { sink, queue, relay } = useDeferredTrigger(() => setArmed(true));
+  useIsomorphicLayoutEffect(() => trackKeyboardNavigation(), []);
 
   // Asked by the tooltip at the gesture, before it starts opening (a refusal never reaches the
   // shared provider), and while open after every render: text that changes under an open tooltip so
@@ -172,32 +121,6 @@ export const TruncatedText = /* @__PURE__ */ forwardRef<HTMLElement, TruncatedTe
     return () => observer.disconnect();
   }, [open]);
 
-  // The consumer's handler first, then the tooltip's, as when the text was Radix's own trigger. Before the
-  // tooltip exists, only an opening gesture (`opens`) mounts it; that event, and every one after it until the
-  // mount, wait in the queue.
-  const relay =
-    (name: TriggerEvent, own: GestureHandler | undefined, opens?: (event: SyntheticEvent<HTMLElement>) => boolean) =>
-    (event: SyntheticEvent<HTMLElement>) => {
-      own?.(event);
-      if (sink.current) {
-        sink.current[name]?.(event);
-        return;
-      }
-      if (queue.current.length === 0 && !opens?.(event)) return;
-      const entry: Queued = [name, event];
-      queue.current.push(entry);
-      if (name === 'onPointerDown') {
-        // A press released before the mount leaves the queue: replayed after its release, it would leave Radix's
-        // trigger pressed until the next release anywhere, and the next keyboard focus on the text would open nothing.
-        const released = () => {
-          const at = queue.current.indexOf(entry);
-          if (at >= 0) queue.current.splice(at, 1);
-        };
-        document.addEventListener('pointerup', released, { once: true });
-        entry[2] = () => document.removeEventListener('pointerup', released);
-      }
-      setArmed(true);
-    };
   const opensOnPointer = (event: SyntheticEvent<HTMLElement>) =>
     (event as PointerEvent<HTMLElement>).pointerType !== 'touch' && isTruncated();
   const opensOnFocus = (event: SyntheticEvent<HTMLElement>) => isUserFocus(event) && isTruncated();
@@ -212,7 +135,7 @@ export const TruncatedText = /* @__PURE__ */ forwardRef<HTMLElement, TruncatedTe
         {...(rest as HTMLAttributes<HTMLElement>)}
         ref={composedRef as Ref<HTMLSpanElement>}
         className={cn(BASE, className)}
-        // Radix's trigger attribute, the one a text whose tooltip has not mounted yet shows (see `TriggerStandIn`); a
+        // Radix's trigger attribute, the one a text whose tooltip has not mounted yet shows (`REFLECTED` after it); a
         // consumer's own `data-state` wins, as it did on Radix's trigger.
         data-state={(rest as Record<string, unknown>)['data-state'] ?? 'closed'}
         onPointerMove={relay('onPointerMove', onPointerMove as GestureHandler | undefined, opensOnPointer)}
@@ -236,8 +159,10 @@ export const TruncatedText = /* @__PURE__ */ forwardRef<HTMLElement, TruncatedTe
             target={element}
             sink={sink}
             queue={queue}
-            tag={as}
-            ownState={(rest as Record<string, unknown>)['data-state'] !== undefined}
+            events={TRIGGER_EVENTS}
+            // A consumer's own `data-state` wins over the tooltip's, as on Radix's own trigger.
+            reflect={(rest as Record<string, unknown>)['data-state'] !== undefined ? NOTHING_REFLECTED : REFLECTED}
+            node={as}
           />
         </TooltipInternal>
       ) : null}
