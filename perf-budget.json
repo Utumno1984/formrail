@@ -33,7 +33,7 @@
     },
     "list-20-full": {
       "counters": {
-        "components": 2222,
+        "components": 422,
         "nodes": 1062
       },
       "time": {
@@ -43,7 +43,7 @@
     },
     "list-50-full": {
       "counters": {
-        "components": 5432,
+        "components": 932,
         "nodes": 2262
       },
       "time": {
@@ -53,11 +53,12 @@
     },
     "list-200-full": {
       "counters": {
-        "components": 21482,
+        "components": 3482,
         "nodes": 8262
       },
       "time": {
-        "threshold": 389
+        "threshold": 200,
+        "fixed": true
       }
     },
     "showcase-tab-orders-to-customers": {
@@ -72,11 +73,12 @@
     },
     "showcase-tab-customers-to-orders": {
       "counters": {
-        "components": 9108,
+        "components": 3108,
         "nodes": 7111
       },
       "time": {
-        "threshold": 261
+        "threshold": 200,
+        "fixed": true
       }
     },
     "showcase-open-order": {
@@ -91,7 +93,7 @@
     },
     "showcase-back-to-list": {
       "counters": {
-        "components": 9102,
+        "components": 3102,
         "nodes": 7111
       },
       "time": {
