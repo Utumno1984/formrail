@@ -370,11 +370,18 @@ export const useShowcaseRouter = (): ShowcaseRouter => useContext(ShowcaseRouter
 /**
  * The URL a link of a Docs copy opens in a new tab (Ctrl+click, middle click): the copy's story on its own page, with
  * the copy's route and list parameters, so the new tab shows the same record and the same list.
+ *
+ * `embed=true`: Storybook does not run the story's `play` function on that page. Most showcase stories start their
+ * `play` by resetting the route (`resetApp`, `resetSalesOrders`, ...), which would drop `record` and then play the
+ * story's script in the new tab. In Storybook 10 `embed=true` only turns autoplay off and lets the page report its
+ * size to an embedding parent, which a top-level tab does not have: the page looks the same (no bar, same decorators
+ * and theme). One rule for every copy, Free or Pro, with or without a `play` function.
  */
 export function storyUrl(storyId: string, search: string, pathname: string): string {
   const params = new URLSearchParams(search);
   params.set('id', storyId);
   params.set('viewMode', 'story');
+  params.set('embed', 'true');
   return `${pathname}?${params.toString()}`;
 }
 

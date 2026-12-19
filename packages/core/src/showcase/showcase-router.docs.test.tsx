@@ -8,10 +8,12 @@ import { showcaseDocsRouter, storyUrl, useShowcaseRouter, windowRouter, type Sho
 describe('storyUrl', () => {
   it("is the story on its own page, with the copy's route and list parameters", () => {
     expect(storyUrl('showcase-app--manual', '?module=sales-orders&record=so-3&sales-orders.q=x', '/iframe.html')).toBe(
-      '/iframe.html?module=sales-orders&record=so-3&sales-orders.q=x&id=showcase-app--manual&viewMode=story',
+      '/iframe.html?module=sales-orders&record=so-3&sales-orders.q=x&id=showcase-app--manual&viewMode=story&embed=true',
     );
     // The page's own `id`/`viewMode` (a Docs page carries `viewMode=docs`) never win over the story's.
-    expect(storyUrl('a--b', '?viewMode=docs&id=a--docs', '/iframe.html')).toBe('/iframe.html?viewMode=story&id=a--b');
+    expect(storyUrl('a--b', '?viewMode=docs&id=a--docs', '/iframe.html')).toBe('/iframe.html?viewMode=story&id=a--b&embed=true');
+    // `embed=true` (the story's `play` function does not run in the new tab, #1112) is set once, whatever the page had.
+    expect(storyUrl('a--b', '?embed=false&embed=x', '/iframe.html')).toBe('/iframe.html?embed=true&id=a--b&viewMode=story');
   });
 });
 
@@ -39,7 +41,13 @@ describe('showcaseDocsRouter', () => {
     expect(seen.slice(-2)).toEqual([first, second]);
     const href = new URL(first!.href({ module: 'sales-orders', kind: 'record', id: 'so-3' }), 'http://localhost');
     expect(href.pathname).toBe(window.location.pathname);
-    expect(Object.fromEntries(href.searchParams)).toEqual({ module: 'sales-orders', record: 'so-3', id: 'showcase-app--first', viewMode: 'story' });
+    expect(Object.fromEntries(href.searchParams)).toEqual({
+      module: 'sales-orders',
+      record: 'so-3',
+      id: 'showcase-app--first',
+      viewMode: 'story',
+      embed: 'true',
+    });
     expect(new URL(second!.href({ module: 'customers', kind: 'list' }), 'http://localhost').searchParams.get('id')).toBe('showcase-app--second');
   });
 
