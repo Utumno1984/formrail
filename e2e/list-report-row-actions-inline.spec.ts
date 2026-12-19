@@ -369,3 +369,100 @@ for (const [height, row, button] of [
     expect(await heights('#storybook-root tbody td:last-child button')).toEqual([button]);
   });
 }
+
+// The label tooltips and the reasons' hints of a row mount when the row is first used (#1112, part 3). A row whose
+// "…" trigger has no `id` (written when its menu mounts, together with the tooltips and hints) is untouched.
+const REASON = 'Archived records cannot be deleted';
+const WITH_REASON = `disabledReason:${REASON}`;
+const ARCHIVED_ROWS = ROWS.filter((r) => r.status === 'archived');
+const rowUntouched = (page: Page, number: string): Promise<boolean> =>
+  trigger(page, number).evaluate((el) => !el.hasAttribute('id'));
+const tooltipText = (page: Page) => page.evaluate(() => [...document.querySelectorAll('[role="tooltip"]')].map((t) => t.textContent));
+
+test.describe('List Report inline row actions: tooltips and hints mounted when the row is first used', () => {
+  test('the first hover or focus on an untouched inline action shows its label', async ({ page }) => {
+    await gotoStory(page, STORY);
+    // Hover, straight onto the button.
+    const hovered = inline(page, PENDING.code);
+    expect(await rowUntouched(page, PENDING.code)).toBe(true);
+    await hovered.hover();
+    await expect.poll(() => tooltipText(page)).toEqual(['Delete…']);
+    await page.mouse.move(5, 5, { steps: 5 });
+    await page.mouse.move(10, 10);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    // Focus: Tab from the row above (a script focus, which opens nothing), onto the untouched row below it.
+    const focused = inline(page, ROWS[1]!.code);
+    expect(await rowUntouched(page, ROWS[1]!.code)).toBe(true);
+    await inline(page, ROWS[0]!.code).evaluate((el) => (el as HTMLElement).focus());
+    await page.waitForTimeout(300);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    for (let i = 0; i < 4 && !(await isFocused(focused)); i += 1) await page.keyboard.press('Tab');
+    await expect(focused).toBeFocused();
+    await expect.poll(() => tooltipText(page)).toEqual(['Delete…']);
+    // Escape closes it, the focus stays.
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await expect(focused).toBeFocused();
+  });
+
+  test('the first hover or focus on an untouched disabled inline action shows its reason', async ({ page }) => {
+    await gotoStory(page, STORY, WITH_REASON);
+    const [first, second] = ARCHIVED_ROWS;
+    const hovered = inline(page, first!.code);
+    expect(await rowUntouched(page, first!.code)).toBe(true);
+    await expect(hovered).toHaveAccessibleDescription(REASON);
+    await hovered.hover();
+    await expect.poll(() => tooltipText(page)).toEqual([`Delete: ${REASON}`]);
+    await page.mouse.move(5, 5, { steps: 5 });
+    await page.mouse.move(10, 10);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    const focused = inline(page, second!.code);
+    expect(await rowUntouched(page, second!.code)).toBe(true);
+    await expect(focused).toHaveAccessibleDescription(REASON);
+    // From the "…" of the row above, Tab onto it.
+    await trigger(page, ROWS[ROWS.indexOf(second!) - 1]!.code).evaluate((el) => (el as HTMLElement).focus());
+    for (let i = 0; i < 4 && !(await isFocused(focused)); i += 1) await page.keyboard.press('Tab');
+    await expect(focused).toBeFocused();
+    await expect.poll(() => tooltipText(page)).toEqual([`Delete: ${REASON}`]);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('the inline buttons and the trigger keep their node and box when the row is first used', async ({ page }) => {
+    await gotoStory(page, STORY);
+    const controls = [inline(page, ON_HOLD.code), trigger(page, ON_HOLD.code)];
+    expect(await rowUntouched(page, ON_HOLD.code)).toBe(true);
+    const nodes = await Promise.all(controls.map((c) => c.elementHandle()));
+    const boxes = await Promise.all(controls.map((c) => c.boundingBox()));
+    const cell = (await rowOf(page, ON_HOLD.code).getByRole('cell').first().boundingBox())!;
+    await page.mouse.move(cell.x + 4, cell.y + cell.height / 2);
+    await expect.poll(() => rowUntouched(page, ON_HOLD.code)).toBe(false);
+    for (const [i, control] of controls.entries()) {
+      expect(await control.evaluate((el, node) => el === node, nodes[i]!)).toBe(true);
+      expect(await control.boundingBox()).toEqual(boxes[i]);
+    }
+  });
+});
+
+test.describe('List Report inline row actions: first use on touch @touch', () => {
+  test('narrow layout: a tap on the "…" of an untouched row opens its menu with every action', async ({ page }) => {
+    await gotoStory(page, STORY, NARROW);
+    const target = trigger(page, PENDING.code);
+    expect(await rowUntouched(page, PENDING.code)).toBe(true);
+    await target.tap();
+    await expect(menu(page)).toBeVisible();
+    await expect(item(page, 'Duplicate')).toBeVisible();
+    await expect(item(page, 'Delete…')).toBeVisible();
+  });
+
+  test('wide layout: a tap on an untouched disabled inline action shows its reason and runs nothing', async ({ page }) => {
+    const read = await recordActions(page);
+    await gotoStory(page, STORY, WITH_REASON);
+    const [first] = ARCHIVED_ROWS;
+    expect(await rowUntouched(page, first!.code)).toBe(true);
+    await inline(page, first!.code).tap();
+    await expect.poll(() => tooltipText(page)).toEqual([`Delete: ${REASON}`]);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await callsOf(read, 'onDelete')).toEqual([]);
+  });
+});

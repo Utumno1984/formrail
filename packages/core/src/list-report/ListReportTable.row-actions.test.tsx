@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useCallback, useState } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { useConfirmDialog } from '../confirm-dialog/use-confirm-dialog';
+import { TooltipProvider } from '../tooltip/Tooltip';
 import { ListReport } from './ListReport';
 import { ListReportTable, type ListReportTableStatus } from './ListReportTable';
 import type { ListReportColumn, ListReportFilter, ListReportRowAction, ListReportRowActionContext, ListReportRowActions } from './types';
@@ -506,5 +507,342 @@ describe('ListReport rowActions', () => {
     expect(duplicate).toHaveBeenCalledTimes(1);
     expect((container.firstElementChild as HTMLElement).getAttributeNames()).toEqual(['class']);
     expect(container.innerHTML).not.toMatch(/rowactions/i);
+  });
+});
+
+// --- The machinery of the actions cell mounted when the row is first used (#1112, part 3) ---
+
+interface Fiber {
+  tag: number;
+  type: unknown;
+  child: Fiber | null;
+  sibling: Fiber | null;
+}
+
+// React's fiber tags of the components the perf harness counts: function, class, forwardRef, memo, simple memo.
+const COMPONENT_TAGS = new Set([0, 1, 11, 14, 15]);
+
+function nameOf(type: unknown): string {
+  if (typeof type === 'function') return (type as { displayName?: string; name?: string }).displayName ?? type.name;
+  if (type && typeof type === 'object') {
+    const t = type as { displayName?: string; render?: { displayName?: string; name?: string }; type?: unknown };
+    return t.displayName ?? t.render?.displayName ?? t.render?.name ?? nameOf(t.type);
+  }
+  return String(type);
+}
+
+/** The components React rendered inside a DOM element (its subtree only), by name. */
+function componentsIn(element: Element): string[] {
+  const key = Object.keys(element).find((k) => k.startsWith('__reactFiber$'))!;
+  const fiber = (element as unknown as Record<string, Fiber>)[key]!;
+  const names: string[] = [];
+  const walk = (start: Fiber | null) => {
+    for (let f = start; f; f = f.sibling) {
+      if (COMPONENT_TAGS.has(f.tag)) names.push(nameOf(f.type));
+      walk(f.child);
+    }
+  };
+  walk(fiber.child);
+  return names;
+}
+
+/** The menu, tooltip, presence and hint components (the row's own `RowActionsMenu` is the plain trigger's wrapper). */
+const machineryIn = (element: Element): string[] =>
+  componentsIn(element).filter((n) => n !== 'RowActionsMenu' && /Menu|Tooltip|Presence|Popper|Portal|Hint|Dismissable|StandIn/.test(n));
+
+const pencil = <svg data-testid="pencil" />;
+const trash = <svg data-testid="trash" />;
+
+/** Two inline actions with distinct labels and spies, one with a reason on the locked row, and one in the menu only. */
+function lightActions(spies: { edit?: ListReportRowAction['onSelect']; remove?: ListReportRowAction['onSelect']; duplicate?: ListReportRowAction['onSelect'] } = {}) {
+  return (row: Row): readonly ListReportRowAction[] => [
+    { id: 'edit', label: 'Edit', icon: pencil, onSelect: spies.edit ?? (() => {}) },
+    {
+      id: 'delete',
+      label: 'Delete',
+      icon: trash,
+      tone: 'danger',
+      disabledReason: row.locked ? `Record ${row.code} is archived` : undefined,
+      onSelect: spies.remove ?? (() => {}),
+    },
+    { id: 'duplicate', label: 'Duplicate', onSelect: spies.duplicate ?? (() => {}) },
+  ];
+}
+
+function InlineHost({ rowActions = lightActions(), rows = ROWS }: { rowActions?: ListReportRowActions<Row>; rows?: Row[] }) {
+  const table = useListReport<Row>({ rows, columns: COLUMNS, getRowId: (r) => r.id });
+  return <ListReportTable table={table} aria-label="Records" rowActions={rowActions} rowActionsInline={2} />;
+}
+
+const formOf = (code: string, which: 'wide' | 'narrow') =>
+  rowOf(code).lastElementChild!.querySelector(`[data-rop-row-actions-form="${which}"]`) as HTMLElement;
+const inlineOf = (code: string, label: string) => within(formOf(code, 'wide')).getByRole('button', { name: `${label} ${code}` });
+const wideTriggerOf = (code: string) => within(formOf(code, 'wide')).getByRole('button', { name: `Actions for ${code}` });
+const narrowTriggerOf = (code: string) => within(formOf(code, 'narrow')).getByRole('button', { name: `Actions for ${code}` });
+const controlsOf = (code: string) => [inlineOf(code, 'Edit'), inlineOf(code, 'Delete'), wideTriggerOf(code), narrowTriggerOf(code)];
+
+/** Runs `script` with React's act environment off: its events reach React as a browser hands them over, before a render. */
+async function outsideAct(script: () => void) {
+  const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const previous = env.IS_REACT_ACT_ENVIRONMENT;
+  env.IS_REACT_ACT_ENVIRONMENT = false;
+  try {
+    script();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  } finally {
+    env.IS_REACT_ACT_ENVIRONMENT = previous;
+  }
+}
+
+const pointer = (type: string, init: MouseEventInit & { pointerType?: string } = {}) => {
+  const { pointerType = 'mouse', ...rest } = init;
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, ...rest });
+  Object.defineProperty(event, 'pointerType', { value: pointerType });
+  return event;
+};
+
+describe('ListReportTable rowActions — machinery mounted when the row is first used', () => {
+  it('an untouched row mounts no menu, tooltip or hint machinery', async () => {
+    const user = userEvent.setup();
+    render(<InlineHost />);
+    for (const code of ['REC-0001', 'REC-0002', 'REC-0003']) expect(machineryIn(rowOf(code))).toEqual([]);
+    // Plain buttons, all of them.
+    expect(controlsOf('REC-0002')).toHaveLength(4);
+    // The pointer entering a row mounts that row's machinery, and only that row's.
+    await user.hover(screen.getByRole('cell', { name: 'Birch' }));
+    const mounted = machineryIn(rowOf('REC-0002'));
+    const count = (name: string) => mounted.filter((n) => n === name).length;
+    // Two menus (wide and narrow form), two label tooltips and two hints (the inline actions), a stand-in per control.
+    expect([count('DropdownMenu'), count('TooltipInternal'), count('ReasonHint'), count('TriggerStandIn')]).toEqual([2, 2, 2, 4]);
+    expect(machineryIn(rowOf('REC-0001'))).toEqual([]);
+    expect(machineryIn(rowOf('REC-0003'))).toEqual([]);
+    // Kept once mounted.
+    await user.unhover(screen.getByRole('cell', { name: 'Birch' }));
+    expect(machineryIn(rowOf('REC-0002')).filter((n) => n === 'DropdownMenu')).toHaveLength(2);
+  });
+
+  it('the trigger and inline buttons keep their nodes when the machinery mounts', async () => {
+    const user = userEvent.setup();
+    render(<InlineHost />);
+    const before = controlsOf('REC-0003');
+    const attributes = before.map((el) => el.getAttributeNames().filter((n) => n !== 'id').sort());
+    await user.hover(screen.getByRole('cell', { name: 'Cedar' }));
+    expect(machineryIn(rowOf('REC-0003'))).not.toEqual([]);
+    const after = controlsOf('REC-0003');
+    after.forEach((el, i) => expect(el).toBe(before[i]));
+    expect(after.map((el) => el.getAttributeNames().filter((n) => n !== 'id').sort())).toEqual(attributes);
+    // The focus mounts it too, with the same nodes.
+    const focusBefore = controlsOf('REC-0001');
+    act(() => focusBefore[0]!.focus());
+    expect(machineryIn(rowOf('REC-0001'))).not.toEqual([]);
+    controlsOf('REC-0001').forEach((el, i) => expect(el).toBe(focusBefore[i]));
+  });
+
+  it("the trigger's ARIA is the same before and after the menu mounts", async () => {
+    const user = userEvent.setup();
+    render(<InlineHost />);
+    const triggers = [wideTriggerOf('REC-0001'), narrowTriggerOf('REC-0001')];
+    const aria = (el: HTMLElement) => ({
+      role: el.tagName === 'BUTTON' && !el.getAttribute('role') ? 'button' : el.getAttribute('role'),
+      name: el.getAttribute('aria-label'),
+      haspopup: el.getAttribute('aria-haspopup'),
+      expanded: el.getAttribute('aria-expanded'),
+      state: el.getAttribute('data-state'),
+    });
+    const expected = { role: 'button', name: 'Actions for REC-0001', haspopup: 'menu', expanded: 'false', state: 'closed' };
+    for (const el of triggers) expect(aria(el)).toEqual(expected);
+    await user.hover(screen.getByRole('cell', { name: 'Amber' }));
+    expect(machineryIn(rowOf('REC-0001'))).not.toEqual([]);
+    for (const el of triggers) {
+      expect(aria(el)).toEqual(expected);
+      expect(el).toHaveAccessibleName('Actions for REC-0001');
+    }
+    // Open: the trigger controls the menu, which takes its name from the trigger.
+    await user.click(narrowTriggerOf('REC-0001'));
+    const menu = await screen.findByRole('menu');
+    const narrow = narrowTriggerOf('REC-0001');
+    expect(narrow).toHaveAttribute('aria-expanded', 'true');
+    expect(narrow).toHaveAttribute('data-state', 'open');
+    expect(narrow).toHaveAttribute('aria-controls', menu.id);
+    expect(menu).toHaveAccessibleName('Actions for REC-0001');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    expect(narrow).toHaveAttribute('aria-expanded', 'false');
+    expect(narrow).not.toHaveAttribute('aria-controls');
+    await waitFor(() => expect(narrow).toHaveFocus());
+  });
+
+  it('a disabled inline action is described by its reason before any gesture', () => {
+    render(<InlineHost />);
+    expect(machineryIn(rowOf('REC-0002'))).toEqual([]);
+    const remove = inlineOf('REC-0002', 'Delete');
+    expect(remove).toHaveAttribute('aria-disabled', 'true');
+    expect(remove).toHaveAccessibleDescription('Record REC-0002 is archived');
+    // The enabled ones have no description; the same action on another row is enabled.
+    expect(inlineOf('REC-0002', 'Edit')).not.toHaveAttribute('aria-describedby');
+    expect(inlineOf('REC-0001', 'Delete')).not.toHaveAttribute('aria-describedby');
+    expect(inlineOf('REC-0001', 'Delete')).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('the pointer entering a row mounts its machinery within that event: a tap dispatched at once opens the menu', async () => {
+    render(<InlineHost />);
+    const narrow = narrowTriggerOf('REC-0003');
+    let idAfterEntry: string | null = null;
+    await outsideAct(() => {
+      // A tap: the entry, the press, the release and the click, handed over together before React renders.
+      narrow.dispatchEvent(pointer('pointerover', { relatedTarget: document.body, pointerType: 'touch' }));
+      idAfterEntry = narrow.getAttribute('id');
+      narrow.dispatchEvent(pointer('pointerdown', { pointerType: 'touch' }));
+      narrow.dispatchEvent(pointer('pointerup', { pointerType: 'touch' }));
+      narrow.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    expect(idAfterEntry).not.toBeNull();
+    const menu = await screen.findByRole('menu');
+    expect(menu).toHaveAccessibleName('Actions for REC-0003');
+    expect(narrow).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('a press on an untouched trigger released elsewhere before the mount opens nothing; the next click opens the menu', async () => {
+    const user = userEvent.setup();
+    render(<InlineHost />);
+    const narrow = narrowTriggerOf('REC-0001');
+    await outsideAct(() => {
+      // No entry first (a script): the press waits for the mount, and is released on another row before it.
+      narrow.dispatchEvent(pointer('pointerdown'));
+      inlineOf('REC-0003', 'Edit').dispatchEvent(pointer('pointerup'));
+    });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(narrow).toHaveAttribute('aria-expanded', 'false');
+    await user.click(narrow);
+    expect(await screen.findByRole('menu')).toHaveAccessibleName('Actions for REC-0001');
+  });
+
+  it('a key pressed on an untouched trigger before the mount (focus and Enter at once) opens the menu on its first item', async () => {
+    render(<InlineHost />);
+    const narrow = narrowTriggerOf('REC-0002');
+    await outsideAct(() => {
+      narrow.focus();
+      narrow.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Edit' })).toHaveFocus());
+    await act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    await waitFor(() => expect(narrow).toHaveFocus());
+  });
+
+  it('a focus moved by a script into an untouched row (returnFocusRef, keep-focus) mounts its menu: Enter opens it, no tooltip opens', async () => {
+    const user = userEvent.setup();
+    render(
+      <TooltipProvider delayDuration={0}>
+        <InlineHost />
+      </TooltipProvider>,
+    );
+    const edit = inlineOf('REC-0003', 'Edit');
+    act(() => edit.focus());
+    expect(machineryIn(rowOf('REC-0003'))).not.toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    const wide = wideTriggerOf('REC-0003');
+    act(() => wide.focus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Duplicate' })).toHaveFocus());
+  });
+
+  it('the first Tab onto an untouched inline action opens its label, or its reason when it has one', async () => {
+    const user = userEvent.setup();
+    render(
+      <TooltipProvider delayDuration={0}>
+        <InlineHost />
+      </TooltipProvider>,
+    );
+    // From the last control of the first row: the next Tab enters the second row, untouched.
+    act(() => narrowTriggerOf('REC-0001').focus());
+    expect(machineryIn(rowOf('REC-0002'))).toEqual([]);
+    await user.tab();
+    expect(inlineOf('REC-0002', 'Edit')).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/^Edit$/);
+    expect(inlineOf('REC-0002', 'Edit')).toHaveAttribute('data-state', 'instant-open');
+    await user.tab();
+    expect(inlineOf('REC-0002', 'Delete')).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(/^Delete: Record REC-0002 is archived$/));
+    expect(inlineOf('REC-0002', 'Edit')).toHaveAttribute('data-state', 'closed');
+  });
+
+  it('the first hover on an untouched inline action opens its label', async () => {
+    const user = userEvent.setup();
+    render(
+      <TooltipProvider delayDuration={0}>
+        <InlineHost />
+      </TooltipProvider>,
+    );
+    await user.hover(inlineOf('REC-0001', 'Edit'));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/^Edit$/);
+    await user.hover(inlineOf('REC-0002', 'Delete'));
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(/^Delete: Record REC-0002 is archived$/), { timeout: 1500 });
+  });
+
+  it('an inline click before the mount calls the action once; a disabled one never', async () => {
+    const edit = vi.fn();
+    const remove = vi.fn();
+    render(<InlineHost rowActions={lightActions({ edit, remove })} />);
+    await outsideAct(() => {
+      inlineOf('REC-0001', 'Edit').click();
+      inlineOf('REC-0002', 'Delete').click();
+    });
+    expect(edit).toHaveBeenCalledTimes(1);
+    expect(edit.mock.calls[0]![0].returnFocusRef.current).toBe(inlineOf('REC-0001', 'Edit'));
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('mounting a row renders none of the cells of any row, and no other actions cell', async () => {
+    const user = userEvent.setup();
+    const cells: string[] = [];
+    const columns: ListReportColumn<Row>[] = [
+      { id: 'code', header: 'Code', accessor: (r) => r.code },
+      {
+        id: 'name',
+        header: 'Name',
+        accessor: (r) => r.name,
+        cell: (r) => {
+          cells.push(r.id);
+          return r.name;
+        },
+      },
+    ];
+    const labels: string[] = [];
+    const rowActions: ListReportRowActions<Row> = (row) => {
+      labels.push(row.id);
+      return lightActions()(row);
+    };
+    function Counted() {
+      const table = useListReport<Row>({ rows: ROWS, columns, getRowId: (r) => r.id });
+      return <ListReportTable table={table} aria-label="Records" rowActions={rowActions} rowActionsInline={2} />;
+    }
+    render(<Counted />);
+    cells.length = 0;
+    labels.length = 0;
+    await user.hover(screen.getByRole('cell', { name: 'Amber' }));
+    expect(machineryIn(rowOf('REC-0001'))).not.toEqual([]);
+    expect(cells).toEqual([]);
+    expect(labels).toEqual([]);
+  });
+
+  it('a row re-rendered with other actions while mounted keeps the menu working with the new ones', async () => {
+    const user = userEvent.setup();
+    const archive = vi.fn();
+    let setActions: (next: ListReportRowActions<Row>) => void = () => {};
+    function Switching() {
+      const [rowActions, set] = useState<ListReportRowActions<Row>>(() => lightActions());
+      setActions = (next) => set(() => next);
+      return <InlineHost rowActions={rowActions} />;
+    }
+    render(<Switching />);
+    await user.hover(screen.getByRole('cell', { name: 'Amber' }));
+    act(() => setActions(() => [{ id: 'archive', label: 'Archive', onSelect: archive }]));
+    await user.click(narrowTriggerOf('REC-0001'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Archive' }));
+    expect(archive).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Edit REC-0001' })).toBeNull();
   });
 });
