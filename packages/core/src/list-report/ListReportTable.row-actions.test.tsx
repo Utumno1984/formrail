@@ -858,6 +858,32 @@ describe('ListReportTable rowActions — machinery mounted when the row is first
     expect(labels).toEqual([]);
   });
 
+  it('a row whose actions are all disabled with reasons: described before any gesture, the first click opens the menu, nothing runs', async () => {
+    const user = userEvent.setup();
+    const edit = vi.fn();
+    const remove = vi.fn();
+    const duplicate = vi.fn();
+    const allDisabled: ListReportRowActions<Row> = (row) => [
+      { id: 'edit', label: 'Edit', icon: pencil, disabledReason: `${row.code} is being reviewed`, onSelect: edit },
+      { id: 'delete', label: 'Delete', icon: trash, tone: 'danger', disabledReason: `${row.code} has open invoices`, onSelect: remove },
+      { id: 'duplicate', label: 'Duplicate', disabledReason: 'The daily quota is reached', onSelect: duplicate },
+    ];
+    render(<InlineHost rowActions={allDisabled} />);
+    expect(machineryIn(rowOf('REC-0003'))).toEqual([]);
+    expect(inlineOf('REC-0003', 'Edit')).toHaveAccessibleDescription('REC-0003 is being reviewed');
+    expect(inlineOf('REC-0003', 'Delete')).toHaveAccessibleDescription('REC-0003 has open invoices');
+    for (const label of ['Edit', 'Delete']) expect(inlineOf('REC-0003', label)).toHaveAttribute('aria-disabled', 'true');
+    await user.click(inlineOf('REC-0003', 'Edit'));
+    await user.click(inlineOf('REC-0003', 'Delete'));
+    await user.click(narrowTriggerOf('REC-0003'));
+    const menu = await screen.findByRole('menu');
+    expect(menu).toHaveAccessibleName('Actions for REC-0003');
+    const items = within(menu).getAllByRole('menuitem');
+    expect(items.map((i) => i.getAttribute('aria-disabled'))).toEqual(['true', 'true', 'true']);
+    await user.click(within(menu).getByRole('menuitem', { name: /Duplicate/ }));
+    expect([edit, remove, duplicate].map((f) => f.mock.calls.length)).toEqual([0, 0, 0]);
+  });
+
   it('a row re-rendered with other actions while mounted keeps the menu working with the new ones', async () => {
     const user = userEvent.setup();
     const archive = vi.fn();
