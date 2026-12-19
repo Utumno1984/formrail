@@ -424,8 +424,13 @@ describe('the creation page: a Create that overlaps a navigation (#527)', () => 
     renderCrud();
     await userEvent.click(await screen.findByRole('button', { name: 'New sales order' }));
     await fillValid();
+    // The toasts' polite region (the one beside their assertive region): it outlives the pages.
+    const toasts = screen.getAllByRole('status').find((region) => region.nextElementSibling?.getAttribute('role') === 'alert')!;
     await userEvent.click(createButton());
-    expect(await screen.findByText('Not shown with the current filters.')).toBeTruthy();
+    // Looked for in the toasts' region, not the whole page: the list announces the Create from its effects, which React
+    // may run in a task after the list's commit, and a whole-page search of the 44 rows meanwhile, failing and printing
+    // the page each time, would take the wait's time from the very effects it is waiting for.
+    expect(await within(toasts).findByText('Not shown with the current filters.')).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'SO-NEW-0201' })).toBeNull();
     await waitFor(() => expect(document.activeElement?.tagName).toBe('H2'));
   }, 40_000);
