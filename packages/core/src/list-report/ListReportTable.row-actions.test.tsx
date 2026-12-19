@@ -1026,6 +1026,9 @@ describe('ListReportTable rowActions — machinery mounted when the row is first
     const edit = inlineOf('REC-0003', 'Edit');
     act(() => edit.focus());
     const wide = wideTriggerOf('REC-0001');
+    // The press itself focuses the "…" (the menu then moves the focus into itself): counted on the "…" as it happens.
+    let focused = 0;
+    wide.addEventListener('focus', () => (focused += 1));
     await outsideAct(() => {
       wide.dispatchEvent(pointer('pointerdown', { button: 2, buttons: 2 }));
       wide.dispatchEvent(pointer('pointerup', { button: 2 }));
@@ -1037,11 +1040,13 @@ describe('ListReportTable rowActions — machinery mounted when the row is first
     });
     expect(edit).toHaveFocus();
     expect(screen.queryByRole('menu')).toBeNull();
+    expect(focused).toBe(0);
     await outsideAct(() => {
       wide.dispatchEvent(pointer('pointerdown', { button: 0, buttons: 1 }));
       wide.dispatchEvent(pointer('pointerup', { button: 0 }));
     });
     expect(await screen.findByRole('menu')).toHaveAccessibleName('Actions for REC-0001');
+    expect(focused).toBe(1);
     await act(async () => {
       document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     });
@@ -1060,13 +1065,16 @@ describe('ListReportTable rowActions — machinery mounted when the row is first
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
       document.body.dispatchEvent(new KeyboardEvent('keyup', { key: 'Tab', bubbles: true, cancelable: true }));
     };
+    // Found first: the focus follows the key's release at once (a query can take longer than the moment it is given).
+    const edit = inlineOf('REC-0003', 'Edit');
+    const remove = inlineOf('REC-0002', 'Delete');
     releasedTab();
-    act(() => inlineOf('REC-0003', 'Edit').focus());
+    act(() => edit.focus());
     expect(machineryIn(rowOf('REC-0003'))).not.toEqual([]);
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(screen.queryByRole('tooltip')).toBeNull();
     releasedTab();
-    act(() => inlineOf('REC-0002', 'Delete').focus());
+    act(() => remove.focus());
     await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(/^Delete: Record REC-0002 is archived$/));
   });
 
