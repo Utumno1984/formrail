@@ -13,7 +13,8 @@ import { gotoStory } from './helpers/story';
 // - every control keeps its DOM node, also when the machinery of its row mounts;
 // - a press and its release on two different rows (on text or on a control, the first gesture of a row or not) leave
 //   no menu open that the model does not open, and the next gesture works.
-// Fixed seeds; a failure names the seed and the steps that led to it.
+// Fixed seeds; a failure names the seed, the steps that led to it and the whole history of the focus and of the presses
+// (attached to the test too, beside the trace of the failure). `ROW_ACTIONS_SEED=<seed>` replays one sequence alone.
 
 const STORY = 'internal-rowactionsgesturefixture--random';
 const SEQUENCES = 50;
@@ -96,6 +97,8 @@ function installProbe(page: Page) {
     };
     const name = (el: Element | null): string => {
       if (!el || el === document.body) return 'body';
+      const layer = el.closest('[role="tooltip"], [data-radix-popper-content-wrapper]:not(:has([role="menu"]))');
+      if (layer) return `tooltip:${(layer.textContent ?? '').trim()}`;
       if (el.matches('[role="menu"]')) return 'menu';
       if (el.matches('[role="menuitem"]')) {
         const label = Object.keys(labelToAction).find((l) => (el.textContent ?? '').startsWith(l));
@@ -125,10 +128,14 @@ function installProbe(page: Page) {
     };
     w.__nodes = Object.fromEntries(orders.map((o) => [o.id, controls(o.id)]));
     w.__probe = { name, tabbables, controls, rowIdOf };
-    // Where the focus went, for the failure message.
+    // Where the focus went and where each press landed, in order, for the failure message.
     const focusLog: string[] = [];
     (window as unknown as { __focusLog: string[] }).__focusLog = focusLog;
     document.addEventListener('focusin', (event) => focusLog.push(name(event.target as Element)), true);
+    document.addEventListener('focusout', (event) => {
+      if (!(event as FocusEvent).relatedTarget) focusLog.push(`(${name(event.target as Element)} lost the focus to nothing)`);
+    }, true);
+    window.addEventListener('pointerdown', (event) => focusLog.push(`[press on ${name(event.target as Element)}]`), true);
     // The labels and hints open when each Escape goes down, read before any layer hears the key (the first capture
     // listener of `window`, the earliest target of the key). A label started by a hover opens after the provider's
     // delay, whenever that ends: read before the key, it can open in between and take the Escape for itself.
@@ -260,20 +267,53 @@ async function runSequence(page: Page, seed: number) {
       : [triggerName(row, 'narrow')];
   /**
    * The centre of a target, only when the pointer there would reach it: a control by its name, a row's text cell
-   * (`text:<row>`) or its actions cell (`actions:<row>`). `null` when it is not shown, or when something else is on top
-   * of it there (an open menu, a hint): the step is then skipped, as a user would not aim at what they cannot see.
+   * (`text:<row>`), its actions cell (`actions:<row>`) or an item of the open menu (`menuitem:<label>`). `null` when it
+   * is not shown, or when something else is on top of it there (an open menu, a label, a hint): the step is then
+   * skipped, as a user would not aim at what they cannot see.
+   *
+   * Read on a still layout: a floating layer follows its anchor a frame or more after the anchor moved (a row removed
+   * above it, a re-render, a resize), and a layer that opens animates its box. The target and every floating layer are
+   * measured once per frame until three frames in a row agree, so a menu still on its way to its trigger's new place is
+   * never taken for where it ends (seed 1112326: the "…" of the row that moved up read free, the click landed on the
+   * item of the menu that followed it a frame later).
    */
   const pointOf = (target: string) =>
-    page.evaluate((t) => {
+    page.evaluate(async (t) => {
       const w = window as unknown as { __probe: Probe };
-      const [kind, rowId] = t.split(':');
-      const row = [...document.querySelectorAll('tbody tr')].find((r) => w.__probe.rowIdOf(r.querySelector('td') ?? r) === rowId);
-      const el =
-        kind === 'text'
+      const find = (): Element | null => {
+        const [kind, rest] = t.split(':');
+        if (kind === 'menuitem') {
+          return [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].find((e) => (e.textContent ?? '').startsWith(rest!)) ?? null;
+        }
+        const row = [...document.querySelectorAll('tbody tr')].find((r) => w.__probe.rowIdOf(r.querySelector('td') ?? r) === rest);
+        return kind === 'text'
           ? (row?.querySelector('td') ?? null)
           : kind === 'actions'
             ? (row?.querySelector('td:last-child') ?? null)
             : (w.__probe.tabbables().find((e) => w.__probe.name(e) === t) ?? null);
+      };
+      const layers = '[role="menu"], [role="tooltip"], [data-radix-popper-content-wrapper]';
+      const snapshot = () => {
+        const el = find();
+        const boxes = [el, ...document.querySelectorAll(layers)].map((e) => {
+          if (!e) return 'none';
+          const r = e.getBoundingClientRect();
+          return `${r.x},${r.y},${r.width},${r.height}`;
+        });
+        return boxes.join(';');
+      };
+      const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      // Still = three frames that agree (an observer of the anchor reports its move in the frame after it, and the
+      // layer's new place is drawn in the next). A bound on the frames, not on the time: a layout that still moves after
+      // 120 frames is measured as it is, and the hit test below decides.
+      let last = snapshot();
+      for (let n = 0, still = 0; n < 120 && still < 2; n++) {
+        await frame();
+        const now = snapshot();
+        still = now === last ? still + 1 : 0;
+        last = now;
+      }
+      const el = find();
       if (!el) return null;
       const r = el.getBoundingClientRect();
       const at = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
@@ -282,6 +322,19 @@ async function runSequence(page: Page, seed: number) {
     }, target);
   /** Moves the pointer onto a target in one move (no path across an open menu, whose items take the focus on hover). */
   const moveTo = async (at: { x: number; y: number }) => page.mouse.move(at.x, at.y);
+  /**
+   * Moves the pointer onto a target and gives the point to press it, or `null` when it is not reachable. Read twice:
+   * before the move, and again once the pointer is there. Leaving the previous place cancels the delay of a label
+   * that place would open, but a label that opened before the move and sits over the target stays open under the
+   * pointer (labels and hints are hoverable): the second read sees it, and the press is not made.
+   */
+  const aim = async (target: string) => {
+    const at = await pointOf(target);
+    if (!at) return null;
+    await moveTo(at);
+    const still = await pointOf(target);
+    return still && still.x === at.x && still.y === at.y ? at : null;
+  };
 
   for (let step = 0; step < STEPS; step++) {
     const kind = pick([
@@ -401,7 +454,7 @@ async function runSequence(page: Page, seed: number) {
       }
       case 'clickTrigger': {
         const name = triggerName(row, form());
-        const at = await pointOf(name);
+        const at = await aim(name);
         if (!at) {
           log.push(`click ${name} (not shown or covered: skipped)`);
           break;
@@ -422,7 +475,7 @@ async function runSequence(page: Page, seed: number) {
         }
         const action = pick(inlineOf(m.variant, row));
         const name = `inline:${row}:${action.id}`;
-        const at = await pointOf(name);
+        const at = await aim(name);
         if (!at) {
           log.push(`click ${name} (not shown or covered: skipped)`);
           break;
@@ -449,10 +502,15 @@ async function runSequence(page: Page, seed: number) {
         }
         const items = menuOf(m.variant, m.menu.row, m.menu.form);
         const action = pick(items);
-        log.push(`click the item ${action.label} of ${m.menu.row}${action.available ? '' : ' (unavailable)'}`);
         // By its position: Playwright's `click()` waits for an enabled element, and an unavailable item is `aria-disabled`.
-        const box = (await page.getByRole('menuitem', { name: action.label }).boundingBox())!;
-        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        // One move and the press (no second read: the pointer on an item highlights it, which moves the focus).
+        const at = await pointOf(`menuitem:${action.label}`);
+        if (!at) {
+          log.push(`click the item ${action.label} of ${m.menu.row} (covered: skipped)`);
+          break;
+        }
+        log.push(`click the item ${action.label} of ${m.menu.row}${action.available ? '' : ' (unavailable)'}`);
+        await page.mouse.click(at.x, at.y);
         if (action.available) {
           const { row: r, form: f } = m.menu;
           m.menu = null;
@@ -469,16 +527,16 @@ async function runSequence(page: Page, seed: number) {
         // press was not on it).
         const other = pick(m.rows.filter((r) => r !== row));
         const release = other ? (random() < 0.5 ? pick(shownControls(other)) : `text:${other}`) : null;
-        const from = await pointOf(`text:${row}`);
         const to = release ? await pointOf(release) : null;
+        const from = to ? await aim(`text:${row}`) : null;
         if (!from || !to) {
           log.push(`press on ${row}, release on ${release ?? 'another row'} (one row, or covered: skipped)`);
           break;
         }
         log.push(`press on ${row}, release on ${release}`);
-        await moveTo(from);
         await page.mouse.down();
-        await moveTo(to);
+        // Read again once the press has acted (the menu it closed may have covered the release's target).
+        await moveTo((await pointOf(release!)) ?? to);
         await page.mouse.up();
         // A drag across rows selects their text; a later press on a control inside that selection would start a drag
         // of it and leave the focus where it is (the browser's rule, not the row actions'). The user clicks it away.
@@ -495,13 +553,12 @@ async function runSequence(page: Page, seed: number) {
         // the release runs nothing.
         const other = pick(m.rows.filter((r) => r !== row));
         const name = pick(shownControls(row));
-        const from = await pointOf(name);
+        const from = other ? await aim(name) : null;
         if (!other || !from) {
           log.push(`press ${name}, release elsewhere (one row, not shown or covered: skipped)`);
           break;
         }
         log.push(`press ${name}, release on ${other}`);
-        await moveTo(from);
         await page.mouse.down();
         // Where the release goes is read once the press has acted (a menu it opened may cover a row).
         const to = (await pointOf(`text:${other}`)) ?? { x: 5, y: 5 };
@@ -571,11 +628,14 @@ async function runSequence(page: Page, seed: number) {
         m.focusOr = [];
       }
     } catch (error) {
-      const focusLog = await page.evaluate(() => (window as unknown as { __focusLog: string[] }).__focusLog.slice(-8));
-      throw new Error(
+      // The whole history of the focus and of the presses, also attached to the test with the steps (the trace of the
+      // failure is kept beside it, `trace: 'retain-on-failure'`).
+      const focusLog = await page.evaluate(() => (window as unknown as { __focusLog: string[] }).__focusLog);
+      const story =
         `seed ${seed}, step ${step + 1} (${log[log.length - 1]}): ${(error as Error).message}\nsteps:\n${log.map((s, n) => `${n + 1}. ${s}`).join('\n')}` +
-          `\nlast focus moves: ${focusLog.join(' -> ')}`,
-      );
+        `\nfocus moves and presses: ${focusLog.join(' -> ')}`;
+      await test.info().attach(`seed ${seed}`, { body: story, contentType: 'text/plain' });
+      throw new Error(story);
     }
   }
 }
