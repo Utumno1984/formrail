@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { updateSearch } from '../list-report/use-list-report-url-state';
 import {
+  creatingOf,
   FIRST_MODULE,
   isLeaving,
   isShowcaseModule,
@@ -13,6 +14,7 @@ import {
   readRecord,
   readRoute,
   recordHref,
+  recordOf,
   routeKey,
   routeSearch,
   SHOWCASE_MODULES,
@@ -71,6 +73,17 @@ describe('parseRoute (#518, #527)', () => {
     ];
     expect(new Set(routes.map(routeKey)).size).toBe(routes.length);
     expect(routeKey({ module: 'beta', kind: 'record', id: 'a' })).toBe(routeKey(parseRoute('?module=beta&record=a', TWO_MODULES)));
+  });
+});
+
+describe('recordOf and creatingOf: the route of ONE module (#1112)', () => {
+  it('a record or a creation of another module (or of the default one, a URL with no `module`) is not this module\'s', () => {
+    expect(recordOf('?module=alpha&record=a-1', 'alpha')).toBe('a-1');
+    expect(recordOf('?module=alpha&record=a-1', 'beta')).toBeNull();
+    expect(recordOf('?record=a-1', 'beta')).toBeNull();
+    expect(creatingOf('?module=beta&create=1', 'beta')).toBe(true);
+    expect(creatingOf('?module=alpha&create=1', 'beta')).toBe(false);
+    expect(creatingOf('?create=1', 'beta')).toBe(false);
   });
 });
 

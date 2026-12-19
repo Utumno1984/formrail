@@ -101,6 +101,22 @@ describe('the modules bar (#525)', () => {
     expect(bar().getByRole('link', { name: 'Sales orders' })).toHaveAttribute('aria-current', 'page');
   });
 
+  it('a record or a creation of another module in the URL (no `module`) is not the prop module\'s: its list shows', { timeout: BUDGET }, async () => {
+    // With no `module` the URL means the first registered module (sales orders): `record=so-15` and `create=1` are not
+    // customers' routes, so the app that was given `module="customers"` shows the Customers list for both.
+    window.history.replaceState(null, '', '/?record=so-15');
+    const first = render(
+      <RecordApp module="customers" history="replace" listLoadDelayMs={0} recordLoadDelayMs={0} saveDelayMs={0} saveOutcome="success" onNavigate={vi.fn()} />,
+    );
+    await listReady('Customers');
+    first.unmount();
+    window.history.replaceState(null, '', '/?create=1');
+    render(
+      <RecordApp module="customers" history="replace" listLoadDelayMs={0} recordLoadDelayMs={0} saveDelayMs={0} saveOutcome="success" onNavigate={vi.fn()} />,
+    );
+    await listReady('Customers');
+  });
+
   it('a URL that names a module of the app shows it, whatever the prop says (a deep link to a customer, no list first)', { timeout: BUDGET }, async () => {
     window.history.replaceState(null, '', '/?module=customers&record=cus-4');
     renderApp();

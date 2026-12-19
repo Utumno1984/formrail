@@ -315,6 +315,23 @@ describe('RecordCrud (#519): a minimal module (two fields, no lines, no creation
     await waitFor(() => expect(screen.getByRole('link', { name: 'Book the room 4B' })).toBe(document.activeElement));
   }, 20_000);
 
+  it('two synchronous clicks on "Back to list" (history.back is asynchronous): one report, one entry back', async () => {
+    const onNavigate = vi.fn();
+    render(<RecordCrud {...props(TASKS, { onNavigate })} />);
+    await listTitle('Tasks');
+    await userEvent.click(await screen.findByRole('link', { name: 'Book the room' }));
+    await screen.findByRole('heading', { level: 1, name: /Book the room/ });
+    onNavigate.mockClear();
+    const back = vi.spyOn(window.history, 'back');
+    const button = screen.getByRole('button', { name: 'Back to list' });
+    act(() => {
+      button.click();
+      button.click();
+    });
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(onNavigate.mock.calls).toEqual([[{ to: 'list' }]]);
+  }, 20_000);
+
   it('a module without bulk deletion has no selection: no checkbox, no selection bar', async () => {
     render(<RecordCrud {...props(TASKS)} />);
     await screen.findByRole('link', { name: 'Write the brief' });

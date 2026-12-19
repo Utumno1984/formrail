@@ -43,6 +43,13 @@ describe('showcaseDocsRouter', () => {
     expect(new URL(second!.href({ module: 'customers', kind: 'list' }), 'http://localhost').searchParams.get('id')).toBe('showcase-app--second');
   });
 
+  it('a link to a module that is not registered throws, on the page URL and in a copy', () => {
+    expect(() => windowRouter.href({ module: 'gamma', kind: 'list' })).toThrow(/unknown module "gamma"/);
+    seen.length = 0;
+    render(<>{showcaseDocsRouter(Probe, { id: 'showcase-app--first', viewMode: 'docs' })}</>);
+    expect(() => seen[0]!.href({ module: 'gamma', kind: 'list' })).toThrow(/unknown module "gamma"/);
+  });
+
   it('in the story view the copy is on the page URL (windowRouter)', () => {
     seen.length = 0;
     render(<>{showcaseDocsRouter(Probe, { id: 'showcase-app--first', viewMode: 'story' })}</>);
