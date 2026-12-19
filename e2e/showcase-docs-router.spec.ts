@@ -17,6 +17,8 @@ interface DocsPage {
   other: string;
   /** The link of the "Modules" bar of `other` (an app copy) that switches it to the other module first, or `null`. */
   otherVia: string | null;
+  /** A copy (`first` or `second`) whose story's `play` function resets the route before its script (`reset*`). */
+  playReset: string;
   /** The list headings of the two modules. */
   ordersTitle: RegExp;
   otherTitle: RegExp;
@@ -32,6 +34,8 @@ const PAGES: DocsPage[] = [
     second: 'showcase-record-editing--app-order-customer-link',
     other: 'showcase-record-editing--record-editing-manual',
     otherVia: 'Customers',
+    // `resetApp`, then waits for the list.
+    playReset: 'showcase-record-editing--app-navigation-orders',
     ordersTitle: /Sales orders/,
     otherTitle: /Customers/,
   },
@@ -42,6 +46,8 @@ const PAGES: DocsPage[] = [
     second: 'pro-showcase-record-editing-integrity--sales-order-review-lines',
     other: 'pro-showcase-record-editing-integrity--customer-review-changes',
     otherVia: null,
+    // `resetSalesOrders`, then opens another order (SO-2026-161000013) and edits its lines.
+    playReset: 'pro-showcase-record-editing-integrity--sales-order-review-lines',
     ordersTitle: /Sales orders/,
     otherTitle: /Customers/,
   },
@@ -82,6 +88,20 @@ async function settled(block: Locator) {
     )
     .toBe(true);
   return JSON.parse(last) as Awaited<ReturnType<typeof snapshot>>;
+}
+
+/**
+ * The story in a tab has settled: Storybook's render of it is over (`finished`, after the `play` function when one
+ * runs), read from the preview, not after a fixed time.
+ */
+async function storySettled(tab: Page) {
+  const phase = () =>
+    tab.evaluate(
+      () =>
+        (window as unknown as { __STORYBOOK_PREVIEW__?: { currentRender?: { phase?: string } } }).__STORYBOOK_PREVIEW__
+          ?.currentRender?.phase ?? null,
+    );
+  await expect.poll(phase, { timeout: 60_000 }).toBe('finished');
 }
 
 const pageState = (page: Page) => page.evaluate(() => ({ href: location.href, entries: history.length }));
@@ -210,6 +230,37 @@ for (const docs of PAGES) {
       // Back to the default pill, for the next group.
       await first.getByRole('radio', { name: 'All' }).click();
       await expect(first.getByRole('radio', { name: 'All' })).toBeChecked();
+    });
+
+    // The new tab opens the copy's story on its own page. Its `play` function must not run there: it resets the route
+    // (`record` gone, the list shown) and then plays its own script.
+    test('Ctrl+click and middle click on a row link open that record in a new tab, still shown once the story has settled', async () => {
+      test.setTimeout(180_000);
+      const block = copy(page, docs.playReset);
+      await expect(listTitle(block, docs.ordersTitle)).toBeVisible();
+      await expect(links(block).nth(5)).toBeAttached();
+      for (const how of ['ControlOrMeta', 'middle'] as const) {
+        const link = links(block).nth(how === 'middle' ? 2 : 0);
+        const href = new URL((await link.getAttribute('href')) ?? '', page.url()).href;
+        const number = (await link.textContent()) ?? '';
+        const id = await link.getAttribute('data-record-id');
+        const opened = page.context().waitForEvent('page');
+        if (how === 'middle') await link.click({ button: 'middle' });
+        else await link.click({ modifiers: ['ControlOrMeta'] });
+        const tab = await opened;
+        try {
+          await tab.waitForLoadState();
+          expect(tab.url(), how).toBe(href);
+          await storySettled(tab);
+          await expect(tab.getByRole('heading', { level: 1 }), how).toHaveText(number);
+          expect(new URL(tab.url()).searchParams.get('record'), how).toBe(id);
+        } finally {
+          await tab.close();
+        }
+        // Nothing happened in the Docs page.
+        await expect(recordTitle(block)).toHaveCount(0);
+        expect(await pageState(page)).toEqual(start);
+      }
     });
   });
 }
