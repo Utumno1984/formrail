@@ -57,16 +57,7 @@ import { createRecordApi } from './record-api';
 import { RecordNotFoundError, type DeleteOutcome, type RecordStore, type SaveOutcome } from './record-store';
 import { RecordListView, type RecordListViewProps } from './RecordListView';
 import { RecordEditor, RecordPage, type RecordAddons } from './RecordPageShell';
-import {
-  assertShowcaseModule,
-  isLeaving,
-  leaveRoute,
-  openCreate,
-  openRecord,
-  readCreate,
-  readRecord,
-  subscribeRoute,
-} from './showcase-router';
+import { assertShowcaseModule, creatingOf, recordOf, useShowcaseRouter } from './showcase-router';
 
 export type CrudNavigateEvent = { to: 'record'; id: string } | { to: 'create' } | { to: 'list' };
 
@@ -195,11 +186,14 @@ function CrudFlow<T extends { id: string }, V extends object, D>({
     };
   }, [store]);
 
+  // The router of this copy (#1112): the page URL in a story, an in-memory one per copy on a Docs page. The same
+  // object for the life of the copy (the callbacks below are created once).
+  const router = useShowcaseRouter();
   // The snapshots answer for THIS module only (an `?module=` of another one is not this module's page).
-  const readOwnRecord = useCallback(() => readRecord(name), [name]);
-  const readOwnCreate = useCallback(() => readCreate(name), [name]);
-  const record = useSyncExternalStore(subscribeRoute, readOwnRecord, () => null);
-  const creating = useSyncExternalStore(subscribeRoute, readOwnCreate, () => false);
+  const readOwnRecord = useCallback(() => recordOf(router.search(), name), [router, name]);
+  const readOwnCreate = useCallback(() => creatingOf(router.search(), name), [router, name]);
+  const record = useSyncExternalStore(router.subscribe, readOwnRecord, () => null);
+  const creating = useSyncExternalStore(router.subscribe, readOwnCreate, () => false);
   const create = creating && !!module.create;
   // Written in an effect (after the page committed), read at the list's mount: a list that appears after a
   // page is a return. `lastRecord`: the row the focus goes back to.
@@ -219,19 +213,19 @@ function CrudFlow<T extends { id: string }, V extends object, D>({
 
   const open = useRef((id: string) => {
     callbacks.current.onNavigate({ to: 'record', id });
-    openRecord(id, name);
+    router.open({ module: name, kind: 'record', id }, true);
   }).current;
   const openNew = useRef(() => {
-    if (readCreate(name)) return; // a double click: one entry, one report
+    if (creatingOf(router.search(), name)) return; // a double click: one entry, one report
     callbacks.current.onNavigate({ to: 'create' });
     lastRecord.current = null;
-    openCreate(name);
+    router.open({ module: name, kind: 'create' }, true);
   }).current;
   const saved = useRef((stored: T) => callbacks.current.onSaved?.(stored)).current;
   const back = useRef(() => {
-    if (isLeaving()) return; // already on its way back: no second navigation, no second report
+    if (router.isLeaving()) return; // already on its way back: no second navigation, no second report
     callbacks.current.onNavigate({ to: 'list' });
-    leaveRoute();
+    router.leave();
   }).current;
   // The store accepted the record (also when the page was left meanwhile with "Leave anyway"): it is the one
   // to announce and the row to focus. This is not the navigation: that starts from the editor, once clean.
@@ -241,8 +235,8 @@ function CrudFlow<T extends { id: string }, V extends object, D>({
     callbacks.current.onCreated?.(made);
   }).current;
   const createDone = useRef(() => {
-    if (isLeaving()) return;
-    leaveRoute(); // not reported as a user navigation: it is the consequence of the Create
+    if (router.isLeaving()) return;
+    router.leave(); // not reported as a user navigation: it is the consequence of the Create
   }).current;
   const announce = useRef((made: T, visible: boolean) => {
     const title = `${capitalize(noun.one)} ${recordName(made)} created`;
@@ -343,8 +337,8 @@ function CrudFlow<T extends { id: string }, V extends object, D>({
 
   const deleteFromPage = useRef((target: T) => deleteOnServer(target)).current;
   const deleteDone = useRef(() => {
-    if (isLeaving()) return;
-    leaveRoute(); // not reported as a user navigation: it is the consequence of the Delete
+    if (router.isLeaving()) return;
+    router.leave(); // not reported as a user navigation: it is the consequence of the Delete
   }).current;
 
   const own = addons?.[name];

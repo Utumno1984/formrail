@@ -17,6 +17,7 @@ import {
 import { createCustomerStore } from './customer-store';
 import { APP_ARGS, APP_ARGTYPES, APP_LIST_PARAMS, APP_VISUAL_ARGS, type AppStoryArgs } from './app-story-args';
 import { RecordApp, resetApp } from './RecordApp';
+import { showcaseDocsRouter } from './showcase-router';
 import {
   CUSTOMER_LIST_ARGS,
   CUSTOMER_LIST_ARGTYPES,
@@ -109,6 +110,8 @@ const ORDER_OPTIONS = ['so-15', 'so-1', 'so-30', 'so-25', 'so-14', 'so-12', 'so-
 
 const meta: Meta<RecordPageArgs> = {
   title: 'Showcase/Record editing',
+  // #1112: on the Docs page every copy has its own in-memory URL; in the story view, the page URL as before.
+  decorators: [showcaseDocsRouter],
   parameters: {
     layout: 'fullscreen',
     docs: {

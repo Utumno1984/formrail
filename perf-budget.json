@@ -123,7 +123,7 @@
     },
     "showcase-sort": {
       "counters": {
-        "components": 2858,
+        "components": 58,
         "nodes": 7111
       },
       "time": {
@@ -133,7 +133,7 @@
     },
     "showcase-search": {
       "counters": {
-        "components": 2936,
+        "components": 178,
         "nodes": 7013
       },
       "time": {
