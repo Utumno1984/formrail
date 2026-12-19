@@ -1209,7 +1209,7 @@ describe('the clean-up of the process groups this file starts', () => {
 
     test('a threshold that is not a whole number: 64, the command did NOT run (decimal, text, overflow, negative)', () => {
       const dir = lockDir();
-      for (const value of ['999999.5', 'abc', '99999999999', '-1', '']) {
+      for (const value of ['999999.5', '1.5', 'abc', '99999999999', '-1', '']) {
         const marker = join(dir, `ran-${value.length}`);
         const result = spawnSync('bash', [script, 'touch', marker], { env: env(dir, { HEAVY_WSL_FILE: fakeWsl(dir), HEAVY_MIN_FREE_GB: value }), encoding: 'utf8' });
         if (value === '') {
