@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { createRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { isKeyboardNavigating } from '../internal/keyboard-navigation';
 import { TooltipProvider } from '../tooltip/Tooltip';
 import { TruncatedText } from './TruncatedText';
 
@@ -735,8 +736,10 @@ describe('TruncatedText: the tooltip machinery mounts at the first gesture', () 
     // Unmounted in the same task, before the machinery mounts.
     unmounted.unmount();
     expect(removed(watches[0])).toBe(true);
-    // The last text gone, the keyboard tracking stops too.
-    expect(remove.mock.calls.some(([type]) => type === 'keydown')).toBe(true);
+    // The last text gone, the keyboard tracking stops too: a key pressed now is not seen.
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    expect(isKeyboardNavigating(Number.NEGATIVE_INFINITY)).toBe(false);
+    document.dispatchEvent(new KeyboardEvent('keyup', { key: 'Tab', bubbles: true }));
   });
 
   it('after `as` changes, the tooltip is anchored to the new element and still closes when the text stops overflowing', async () => {
