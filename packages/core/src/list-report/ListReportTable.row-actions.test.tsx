@@ -1021,6 +1021,55 @@ describe('ListReportTable rowActions — machinery mounted when the row is first
     await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(/^Delete: Record REC-0002 is archived$/), { timeout: 1500 });
   });
 
+  it("only a plain primary press gives the '…' the focus (the menu returns it there); a secondary or Ctrl press leaves it", async () => {
+    render(<InlineHost />);
+    const edit = inlineOf('REC-0003', 'Edit');
+    act(() => edit.focus());
+    const wide = wideTriggerOf('REC-0001');
+    await outsideAct(() => {
+      wide.dispatchEvent(pointer('pointerdown', { button: 2, buttons: 2 }));
+      wide.dispatchEvent(pointer('pointerup', { button: 2 }));
+    });
+    expect(edit).toHaveFocus();
+    await outsideAct(() => {
+      wide.dispatchEvent(pointer('pointerdown', { button: 0, buttons: 1, ctrlKey: true }));
+      wide.dispatchEvent(pointer('pointerup', { button: 0, ctrlKey: true }));
+    });
+    expect(edit).toHaveFocus();
+    expect(screen.queryByRole('menu')).toBeNull();
+    await outsideAct(() => {
+      wide.dispatchEvent(pointer('pointerdown', { button: 0, buttons: 1 }));
+      wide.dispatchEvent(pointer('pointerup', { button: 0 }));
+    });
+    expect(await screen.findByRole('menu')).toHaveAccessibleName('Actions for REC-0001');
+    await act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    await waitFor(() => expect(wide).toHaveFocus());
+  });
+
+  it('a focus just after a released Tab opens the reason of an untouched unavailable action, never the label of an available one', async () => {
+    // The two rules of `Tooltip` and `ReasonHint`, kept per control: the label only while the key is down, the reason
+    // also within a moment after its release (a focus moved in a timeout after the key, as a roving-focus group does).
+    render(
+      <TooltipProvider delayDuration={0}>
+        <InlineHost />
+      </TooltipProvider>,
+    );
+    const releasedTab = () => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+      document.body.dispatchEvent(new KeyboardEvent('keyup', { key: 'Tab', bubbles: true, cancelable: true }));
+    };
+    releasedTab();
+    act(() => inlineOf('REC-0003', 'Edit').focus());
+    expect(machineryIn(rowOf('REC-0003'))).not.toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    releasedTab();
+    act(() => inlineOf('REC-0002', 'Delete').focus());
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(/^Delete: Record REC-0002 is archived$/));
+  });
+
   it('an inline click before the mount calls the action once; a disabled one never', async () => {
     const edit = vi.fn();
     const remove = vi.fn();
