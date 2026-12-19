@@ -95,6 +95,77 @@ test.describe('Showcase/Record editing, orders: ListToRecord (migrated from Show
     await expect(table(page)).toBeVisible();
   });
 
+  // #1112: the columns no longer change with the list parameters (the rows do not re-render); the links get them in place.
+  test("a row link's href follows the current list parameters", async ({ page }) => {
+    await openList(page);
+    await page.getByRole('searchbox', { name: 'Search' }).fill('SO-2026');
+    await page.getByRole('searchbox', { name: 'Search' }).press('Enter');
+    await page.getByRole('radio', { name: 'Confirmed' }).click();
+    await page.getByRole('button', { name: 'Total', exact: true }).click();
+    await expect.poll(() => params(page).get(LIST_PARAMS.sort)).not.toBeNull();
+    const expected = [params(page).get(LIST_PARAMS.filter), params(page).get(LIST_PARAMS.q), params(page).get(LIST_PARAMS.sort)];
+    expect(expected.slice(0, 2)).toEqual(['confirmed', 'SO-2026']);
+    // Every link on screen, not only the rows that rendered again.
+    const hrefs = await page.locator('a[data-record-id]').evaluateAll((as) => as.map((a) => [a.getAttribute('href'), (a as HTMLElement).dataset.recordId]));
+    expect(hrefs.length).toBeGreaterThan(5);
+    for (const [href, id] of hrefs) {
+      const p = new URL(href ?? '', page.url()).searchParams;
+      expect([p.get(LIST_PARAMS.filter), p.get(LIST_PARAMS.q), p.get(LIST_PARAMS.sort), p.get('record')]).toEqual([...expected, id]);
+    }
+    // The URL a click opens is the href, and Back brings the list back with the same parameters.
+    const link = firstLink(page);
+    await link.hover();
+    const href = new URL((await link.getAttribute('href')) ?? '', page.url()).href;
+    const number = (await link.textContent()) ?? '';
+    await link.click();
+    await expect(page.getByRole('heading', { level: 1, name: number })).toBeVisible();
+    expect(page.url()).toBe(href);
+    await page.goBack();
+    await expect(table(page)).toBeVisible();
+    expect([params(page).get(LIST_PARAMS.filter), params(page).get(LIST_PARAMS.q), params(page).get(LIST_PARAMS.sort), params(page).get('record')]).toEqual([
+      ...expected,
+      null,
+    ]);
+    await expect(page.getByRole('radio', { name: 'Confirmed' })).toBeChecked();
+    await expect(page.getByRole('searchbox', { name: 'Search' })).toHaveValue('SO-2026');
+  });
+
+  test('Ctrl+click and middle click open the record in a new tab', async ({ page, context }) => {
+    await openList(page, LIST_QUERY);
+    for (const how of ['ControlOrMeta', 'middle'] as const) {
+      const link = page.locator('a[data-record-id]').nth(how === 'middle' ? 2 : 1);
+      const href = new URL((await link.getAttribute('href')) ?? '', page.url()).href;
+      const number = (await link.textContent()) ?? '';
+      const opened = context.waitForEvent('page');
+      if (how === 'middle') await link.click({ button: 'middle' });
+      else await link.click({ modifiers: ['ControlOrMeta'] });
+      const tab = await opened;
+      await tab.waitForLoadState();
+      expect(tab.url(), how).toBe(href);
+      // The standalone story opens that record, with the list parameters kept for Back to list.
+      await expect(tab.getByRole('heading', { level: 1, name: number })).toBeVisible();
+      await tab.getByRole('button', { name: 'Back to list' }).click();
+      await expect(tab.getByRole('searchbox', { name: 'Search' })).toHaveValue('SO-2026');
+      await tab.close();
+      // Nothing happened in this tab.
+      expect(params(page).get('record'), how).toBeNull();
+      await expect(table(page)).toBeVisible();
+    }
+  });
+
+  test('a direct link to a record, then browser Back: the page before; Forward: the record again', async ({ page }) => {
+    await page.goto('/index.json');
+    await page.goto(url('module=sales-orders&record=so-150'));
+    await expect(page.getByRole('heading', { level: 1, name: /SO-2026-229000150/ })).toBeVisible();
+    await page.goBack();
+    expect(new URL(page.url()).pathname).toBe('/index.json');
+    await page.goForward();
+    await expect(page.getByRole('heading', { level: 1, name: /SO-2026-229000150/ })).toBeVisible();
+    await back(page).click();
+    await expect(table(page)).toBeVisible();
+    expect(params(page).get('record')).toBeNull();
+  });
+
   test('a double click leaves ONE history entry', async ({ page }) => {
     await openList(page, LIST_QUERY);
     const number = (await firstLink(page).textContent()) ?? '';
