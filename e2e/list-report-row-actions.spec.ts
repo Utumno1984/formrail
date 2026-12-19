@@ -259,3 +259,119 @@ test.describe('List Report row actions: sticky column (375px)', () => {
     expect(hitIsHeader).toBe(true);
   });
 });
+
+// The menu machinery of a row mounts when the row is first used (#1112, part 3). Until then the trigger is a plain
+// button; the `id` that names the menu is written on it when the menu mounts, so a trigger without one is untouched.
+const untouched = (l: Locator): Promise<boolean> => l.evaluate((el) => !el.hasAttribute('id'));
+
+test.describe('List Report row actions: the menu mounted when the row is first used', () => {
+  test('trigger and row keep their box when the menu mounts', async ({ page }) => {
+    await gotoStory(page, STORY);
+    const target = trigger(page, THIRD.code);
+    const row = table(page).getByRole('row').filter({ has: target });
+    expect(await untouched(target)).toBe(true);
+    await target.evaluate((el) => {
+      (window as unknown as { __trigger: Element }).__trigger = el;
+    });
+    const triggerBox = await target.boundingBox();
+    const rowBox = await row.boundingBox();
+    // The pointer crossing the row's text mounts nothing (opening the record from the row costs no menu)...
+    const cell = (await row.getByRole('cell').first().boundingBox())!;
+    await page.mouse.move(cell.x + 4, cell.y + cell.height / 2);
+    await page.waitForTimeout(100);
+    expect(await untouched(target)).toBe(true);
+    // ...the pointer entering the actions cell, at its edge, mounts the menu.
+    const actionsCell = (await row.getByRole('cell').last().boundingBox())!;
+    await page.mouse.move(actionsCell.x + 1, actionsCell.y + 1, { steps: 4 });
+    await expect.poll(() => untouched(target)).toBe(false);
+    expect(await target.evaluate((el) => el === (window as unknown as { __trigger: Element }).__trigger)).toBe(true);
+    expect(await target.boundingBox()).toEqual(triggerBox);
+    expect(await row.boundingBox()).toEqual(rowBox);
+    await expect(target).toHaveAttribute('aria-haspopup', 'menu');
+    await expect(target).toHaveAttribute('aria-expanded', 'false');
+    // And it opens at the first click, still the same node and box.
+    await target.click();
+    await expect(menu(page)).toBeVisible();
+    expect(await target.evaluate((el) => el === (window as unknown as { __trigger: Element }).__trigger)).toBe(true);
+    expect(await target.boundingBox()).toEqual(triggerBox);
+  });
+
+  for (const key of ['Enter', 'Space', 'ArrowDown'] as const) {
+    test(`Tab then Enter, Space or ArrowDown opens an untouched row's menu at the first press (${key})`, async ({ page }) => {
+      await gotoStory(page, STORY);
+      const target = trigger(page, THIRD.code);
+      expect(await untouched(target)).toBe(true);
+      await tabTo(page, target);
+      await page.keyboard.press(key);
+      await expect(item(page, 'Duplicate')).toBeFocused();
+      await expect(target).toHaveAttribute('aria-expanded', 'true');
+      await page.keyboard.press('Escape');
+      await expect(menu(page)).toHaveCount(0);
+      await expect(target).toBeFocused();
+    });
+  }
+
+  test('a click on an untouched trigger, the pointer arriving on it directly, opens the menu at the first click', async ({ page }) => {
+    await gotoStory(page, STORY);
+    const target = trigger(page, ROWS[5]!.code);
+    expect(await untouched(target)).toBe(true);
+    const box = (await target.boundingBox())!;
+    // One move from outside the table straight onto the trigger, then the press: no hover of the row before it.
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(menu(page)).toBeVisible();
+    await expect(page.getByRole('menu')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(target).toBeFocused();
+  });
+
+  test('a press on an untouched trigger released on another row opens its menu, which stays usable', async ({ page }) => {
+    await gotoStory(page, STORY);
+    const target = trigger(page, ROWS[1]!.code);
+    expect(await untouched(target)).toBe(true);
+    const box = (await target.boundingBox())!;
+    const other = (await trigger(page, ROWS[4]!.code).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(other.x + other.width / 2, other.y + other.height / 2, { steps: 3 });
+    await page.mouse.up();
+    // As with a mounted menu: it opens on the press, and a release outside it does not close it.
+    await expect(menu(page)).toHaveCount(1);
+    await expect(target).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
+    await expect(menu(page)).toHaveCount(0);
+    await trigger(page, ROWS[4]!.code).click();
+    await expect(trigger(page, ROWS[4]!.code)).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  test('a focus moved by a script to an untouched trigger (as returnFocusRef does): Enter opens the menu', async ({ page }) => {
+    await gotoStory(page, STORY);
+    const target = trigger(page, ROWS[6]!.code);
+    expect(await untouched(target)).toBe(true);
+    await target.evaluate((el) => (el as HTMLElement).focus());
+    await page.keyboard.press('Enter');
+    await expect(item(page, 'Duplicate')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(target).toBeFocused();
+  });
+});
+
+test.describe('List Report row actions: the menu mounted when the row is first used, touch @touch', () => {
+  test("a tap opens an untouched row's menu", async ({ page }) => {
+    await gotoStory(page, STORY);
+    const target = trigger(page, THIRD.code);
+    expect(await untouched(target)).toBe(true);
+    await target.tap();
+    await expect(menu(page)).toBeVisible();
+    await expect(target).toHaveAttribute('aria-expanded', 'true');
+    await item(page, 'Duplicate').tap();
+    await expect(menu(page)).toHaveCount(0);
+    // Another untouched row: the first tap again.
+    const next = trigger(page, ROWS[7]!.code);
+    expect(await untouched(next)).toBe(true);
+    await next.tap();
+    await expect(menu(page)).toBeVisible();
+    await expect(next).toHaveAttribute('aria-expanded', 'true');
+  });
+});

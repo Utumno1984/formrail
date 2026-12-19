@@ -181,6 +181,12 @@ export interface ReasonHintProps extends HTMLAttributes<HTMLElement> {
   preferredSide?: 'block' | 'inline-start';
   /** With `inline-start`: the box the hint goes beside, from the control (default: the control itself). */
   sideAnchor?: (control: HTMLElement) => Element | null;
+  /**
+   * Whether a focus of the control is the user's (default: it follows a focus-moving key, see
+   * `followsKeyboardNavigation`). For a control whose hint mounts at its first gesture (an inline List Report row action),
+   * which judges each focus when it happens: the focus that mounted the hint reaches it afterwards.
+   */
+  isUserFocus?: (event: FocusEvent<HTMLElement>) => boolean;
 }
 
 /**
@@ -193,6 +199,7 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
     children,
     preferredSide = 'block',
     sideAnchor,
+    isUserFocus,
     onPointerEnter,
     onPointerLeave,
     onPointerDown,
@@ -386,7 +393,7 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
         }}
         onFocus={(event: FocusEvent<HTMLElement>) => {
           onFocus?.(event);
-          if (hasReason && followsKeyboardNavigation(mountedAt.current ?? 0)) {
+          if (hasReason && (isUserFocus ? isUserFocus(event) : followsKeyboardNavigation(mountedAt.current ?? 0))) {
             clearTimeout(timer.current);
             setOpenedBy('focus');
           }

@@ -1,12 +1,26 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+  type RefObject,
+  type SyntheticEvent,
+} from 'react';
+import { flushSync } from 'react-dom';
 import { Button } from '../button/Button';
+import { TriggerStandIn, useDeferredTrigger } from '../internal/deferred-trigger';
 import { designWarn, DisabledReasonReported } from '../internal/design-warn';
 import { presentReason, ReasonDescription } from '../internal/disabled-reason';
 import { isLaidOut } from '../internal/focus';
 import { moreIcon } from '../internal/icons';
+import { followsKeyboardNavigation, isKeyboardNavigating, now, trackKeyboardNavigation } from '../internal/keyboard-navigation';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../menu/Menu';
 import { ReasonHint } from '../internal/reason-hint';
-import { Tooltip } from '../tooltip/Tooltip';
+import { TooltipInternal } from '../tooltip/Tooltip';
 import { cn } from '../utils/cn';
 import { useResizeAndMutationEffect } from '../utils/use-resize-and-mutation-effect';
 import { useKeepFocusInTable } from './keep-focus-in-table';
@@ -40,6 +54,24 @@ export interface ListReportRowActionsCellProps {
   /** The row's name (`selection.getRowLabel(row)`), for `rowActionLabel`. */
   rowLabel?: string;
 }
+
+const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
+
+// The machinery of the cell (the menus, the label tooltips and the reasons' hints) mounts when the row's actions are
+// first used: the pointer enters the actions cell, the focus enters it, or an event reaches one of its controls. Until
+// then each control is a plain button with the attributes it has once the machinery is there, and the same DOM node
+// after it (`internal/deferred-trigger`): every event reaches the machinery, the one that mounted it included. A pointer
+// crossing the row, or a click on its other cells (opening the record), mounts nothing.
+/** Every event before the mount is queued: the cell mounts its machinery at the first one. */
+const always = () => true;
+/** The handlers Radix's menu trigger gives its element. */
+const MENU_TRIGGER_EVENTS = ['onPointerDown', 'onKeyDown'] as const;
+/** The menu's id for its trigger (its name) and the menu it controls while open: the rest is rendered by the button. */
+const MENU_TRIGGER_REFLECTED = ['id', 'aria-controls'] as const;
+/** The handlers Radix's tooltip trigger and the reason's hint give their element. */
+const INLINE_EVENTS = ['onPointerEnter', 'onPointerMove', 'onPointerLeave', 'onPointerDown', 'onFocus', 'onBlur', 'onClick'] as const;
+/** The tooltip's state on its trigger (no `aria-describedby`: the button sets its own, see `InlineRowAction`). */
+const INLINE_REFLECTED = ['data-state'] as const;
 
 /** The first control of the cell in the form that is laid out: the first inline button, or the trigger. */
 const firstRenderedControl = (cell: Element | null | undefined): HTMLElement | null =>
@@ -82,11 +114,17 @@ function RowActionsMenu({
   actions,
   triggerLabel,
   watchForm = false,
+  armed,
+  arm,
 }: {
   actions: readonly ListReportRowAction[];
   triggerLabel: string;
   /** One of the two forms of an inline cell: close the menu when its trigger is hidden by a change of form. */
   watchForm?: boolean;
+  /** The machinery of the cell is mounted. */
+  armed: boolean;
+  /** Mounts it. */
+  arm: () => void;
 }) {
   const contentRef = useRef<HTMLDivElement | null>(null);
   // The trigger or the (portalled, so outside the row) menu going away with the focus (the row deleted
@@ -94,6 +132,7 @@ function RowActionsMenu({
   // focus goes to the table's scroll container instead of `body` (`useKeepFocusInTable`).
   const { nodeRef: triggerRef, containerRef, setNode: setTrigger, context } = useControlReturnFocus(() => [contentRef.current]);
   const [open, setOpen] = useState(false);
+  const { sink, queue, relay } = useDeferredTrigger(arm);
 
   // A change of form while the menu is open (a tablet rotated, a panel resized across the threshold):
   // the trigger goes under `display: none`, and the menu would stay anchored to nothing, with the focus
@@ -119,51 +158,66 @@ function RowActionsMenu({
 
   return (
     <div className={selectBoxClass}>
-      <Menu
-        open={open}
-        onOpenChange={setOpen}
-        // Not modal: a modal menu hides the rest of the page with `aria-hidden`, and a report is full of
-        // focusable controls (search, pills, links, the other rows' triggers): an accessibility tree with
-        // hidden focusable content. Non-modal, the page stays as it is; a click outside closes the menu
-        // and reaches its target (e.g. another row's trigger opens that menu).
-        modal={false}
+      <Button
+        ref={setTrigger}
+        variant="ghost"
+        size="icon-sm"
+        aria-label={triggerLabel}
+        className={rowActionsButtonClass}
+        // The menu trigger's attributes, rendered here from the controlled state: the same before the menu mounts.
+        aria-haspopup="menu"
+        aria-expanded={open}
+        data-state={open ? 'open' : 'closed'}
+        // A press does not focus the trigger (the menu keeps the focus off it while it opens), so the
+        // menu would give the focus back, on close, to whatever had it before: e.g. another row's
+        // inline button, clicked a moment ago. The trigger takes it first: the focus comes back here.
+        onPointerDown={relay('onPointerDown', focusOnPress, always)}
+        onKeyDown={relay('onKeyDown', undefined, always)}
       >
-        <MenuTrigger
-          asChild
-          // A press does not focus the trigger (the menu keeps the focus off it while it opens), so the
-          // menu would give the focus back, on close, to whatever had it before: e.g. another row's
-          // inline button, clicked a moment ago. The trigger takes it first: the focus comes back here.
-          onPointerDown={(event) => {
-            if (event.button === 0 && !event.ctrlKey) event.currentTarget.focus({ preventScroll: true });
-          }}
+        {moreIcon}
+      </Button>
+      {armed ? (
+        <Menu
+          open={open}
+          onOpenChange={setOpen}
+          // Not modal: a modal menu hides the rest of the page with `aria-hidden`, and a report is full of
+          // focusable controls (search, pills, links, the other rows' triggers): an accessibility tree with
+          // hidden focusable content. Non-modal, the page stays as it is; a click outside closes the menu
+          // and reaches its target (e.g. another row's trigger opens that menu).
+          modal={false}
         >
-          <Button ref={setTrigger} variant="ghost" size="icon-sm" aria-label={triggerLabel} className={rowActionsButtonClass}>
-            {moreIcon}
-          </Button>
-        </MenuTrigger>
-        <MenuContent ref={contentRef} align="end">
-          {actions.map((action) => (
-            <MenuItem
-              key={action.id}
-              disabled={action.disabled}
-              // Read here as in the inline button: the same reason in both forms.
-              disabledReason={action.disabledReason}
-              tone={action.tone}
-              // Direct assignment from the descriptor; `MenuItem` never calls it while `disabled`.
-              onSelect={() => action.onSelect(context)}
-            >
-              {action.icon ? (
-                <span aria-hidden="true" className={rowActionsItemIconClass}>
-                  {action.icon}
-                </span>
-              ) : null}
-              <span className={rowActionsItemLabelClass}>{action.label}</span>
-            </MenuItem>
-          ))}
-        </MenuContent>
-      </Menu>
+          <MenuTrigger asChild>
+            <TriggerStandIn target={triggerRef} sink={sink} queue={queue} events={MENU_TRIGGER_EVENTS} reflect={MENU_TRIGGER_REFLECTED} />
+          </MenuTrigger>
+          <MenuContent ref={contentRef} align="end">
+            {actions.map((action) => (
+              <MenuItem
+                key={action.id}
+                disabled={action.disabled}
+                // Read here as in the inline button: the same reason in both forms.
+                disabledReason={action.disabledReason}
+                tone={action.tone}
+                // Direct assignment from the descriptor; `MenuItem` never calls it while `disabled`.
+                onSelect={() => action.onSelect(context)}
+              >
+                {action.icon ? (
+                  <span aria-hidden="true" className={rowActionsItemIconClass}>
+                    {action.icon}
+                  </span>
+                ) : null}
+                <span className={rowActionsItemLabelClass}>{action.label}</span>
+              </MenuItem>
+            ))}
+          </MenuContent>
+        </Menu>
+      ) : null}
     </div>
   );
+}
+
+function focusOnPress(event: SyntheticEvent<HTMLElement>) {
+  const press = event as PointerEvent<HTMLElement>;
+  if (press.button === 0 && !press.ctrlKey) press.currentTarget.focus({ preventScroll: true });
 }
 
 /**
@@ -186,8 +240,32 @@ const actionsCellOf = (control: HTMLElement): Element | null => control.closest(
  * shows on a tap, and the reason is the button's description. The hint opens beside the cell, on its inline-start
  * side, so it never covers the controls of the rows above and below.
  */
-function InlineRowAction({ action, label }: { action: ListReportRowAction; label: string }) {
+function InlineRowAction({
+  action,
+  label,
+  armed,
+  arm,
+}: {
+  action: ListReportRowAction;
+  label: string;
+  armed: boolean;
+  arm: () => void;
+}) {
   const { nodeRef, containerRef, setNode, context } = useControlReturnFocus();
+  const { sink, queue, relay } = useDeferredTrigger(arm);
+  // A focus is the user's when its key went down after the button existed: the button's mount, not the machinery's,
+  // which the focus mounts (see `isKeyboardNavigating`). Each focus is judged when it happens, so the one that mounts
+  // the machinery, replayed to it afterwards, keeps its verdict. The keys are tracked from the button's mount on.
+  const mountedAt = useRef<number | null>(null);
+  mountedAt.current ??= now();
+  const lastFocus = useRef<{ event: SyntheticEvent<HTMLElement>; tooltip: boolean; hint: boolean } | null>(null);
+  useIsomorphicLayoutEffect(() => trackKeyboardNavigation(), []);
+  const judgeFocus = (event: SyntheticEvent<HTMLElement>) => {
+    const at = mountedAt.current ?? 0;
+    // The tooltip's rule and the hint's rule (`Tooltip`, `ReasonHint`), each on the button's mount.
+    lastFocus.current = { event, tooltip: isKeyboardNavigating(at), hint: followsKeyboardNavigation(at) };
+    setFocused(true);
+  };
   // A change of form while this button has the focus (a panel resized across the threshold): the wide
   // form goes under `display: none` and the browser drops the focus to `body`. As for a menu left open
   // (`RowActionsMenu`), an observer, only while the button has the focus, hands the focus to the visible
@@ -215,42 +293,65 @@ function InlineRowAction({ action, label }: { action: ListReportRowAction; label
   const disabled = !!action.disabled || reason !== undefined;
   const reasonId = useId();
   return (
-    // The same tree with or without a reason (no remount when one appears while the button has the focus): the
-    // label's tooltip, empty while there is a reason, around the reason's hint, empty while there is none. With a
-    // reason, the button carries it as its description itself.
-    <Tooltip content={reason === undefined ? action.label : undefined}>
-      <ReasonHint
-        reason={reason === undefined ? undefined : labelWithReason(action.label, reason)}
-        // Beside the actions cell, over the row's own text: above or below the button it would cover the controls of
-        // the rows around it (and, hoverable, take their pointer). Above or below only without room on that side.
-        preferredSide="inline-start"
-        sideAnchor={actionsCellOf}
-      >
-        <Button
-          ref={setNode}
-          onFocus={() => setFocused(true)}
-          onBlur={(event) => {
+    <>
+      <Button
+        ref={setNode}
+        variant="ghost"
+        size="icon-sm"
+        aria-label={label}
+        aria-disabled={disabled ? true : undefined}
+        // The button describes itself with the reason (the tooltip's own `aria-describedby` never reaches it).
+        aria-describedby={reason === undefined ? undefined : reasonId}
+        // The tooltip trigger's state before the tooltip mounts (`INLINE_REFLECTED` after it).
+        data-state="closed"
+        // Unavailable, the button draws its icon and its focus line in the disabled grey (#876), a danger one too.
+        className={cn(rowActionsButtonClass, action.tone === 'danger' && rowActionsInlineDangerClass)}
+        onPointerEnter={relay('onPointerEnter', undefined, always)}
+        onPointerMove={relay('onPointerMove', undefined, always)}
+        onPointerLeave={relay('onPointerLeave', undefined, always)}
+        onPointerDown={relay('onPointerDown', undefined, always)}
+        onFocus={relay('onFocus', judgeFocus, always)}
+        onBlur={relay(
+          'onBlur',
+          (event) => {
             if (isLaidOut(event.currentTarget)) setFocused(false);
-          }}
-          variant="ghost"
-          size="icon-sm"
-          aria-label={label}
-          aria-disabled={disabled ? true : undefined}
-          aria-describedby={reason === undefined ? undefined : reasonId}
-          // Unavailable, the button draws its icon and its focus line in the disabled grey (#876), a danger one too.
-          className={cn(rowActionsButtonClass, action.tone === 'danger' && rowActionsInlineDangerClass)}
-          // Enter and Space on a `<button>` are a click: one path for pointer and keyboard.
-          onClick={() => {
+          },
+          always,
+        )}
+        // Enter and Space on a `<button>` are a click: one path for pointer and keyboard.
+        onClick={relay(
+          'onClick',
+          () => {
             if (!disabled) onSelect(context);
-          }}
+          },
+          always,
+        )}
+      >
+        <span aria-hidden="true" className={rowActionsInlineIconClass}>
+          {action.icon}
+        </span>
+        {reason === undefined ? null : <ReasonDescription id={reasonId}>{reason}</ReasonDescription>}
+      </Button>
+      {armed ? (
+        // The same tree with or without a reason (no remount when one appears while the button has the focus): the
+        // label's tooltip, empty while there is a reason, around the reason's hint, empty while there is none.
+        <TooltipInternal
+          content={reason === undefined ? action.label : undefined}
+          isUserFocus={(event) => lastFocus.current?.event === event && lastFocus.current.tooltip}
         >
-          <span aria-hidden="true" className={rowActionsInlineIconClass}>
-            {action.icon}
-          </span>
-          {reason === undefined ? null : <ReasonDescription id={reasonId}>{reason}</ReasonDescription>}
-        </Button>
-      </ReasonHint>
-    </Tooltip>
+          <ReasonHint
+            reason={reason === undefined ? undefined : labelWithReason(action.label, reason)}
+            // Beside the actions cell, over the row's own text: above or below the button it would cover the controls of
+            // the rows around it (and, hoverable, take their pointer). Above or below only without room on that side.
+            preferredSide="inline-start"
+            sideAnchor={actionsCellOf}
+            isUserFocus={(event) => lastFocus.current?.event === event && lastFocus.current.hint}
+          >
+            <TriggerStandIn target={nodeRef} sink={sink} queue={queue} events={INLINE_EVENTS} reflect={INLINE_REFLECTED} />
+          </ReasonHint>
+        </TooltipInternal>
+      ) : null}
+    </>
   );
 }
 
@@ -300,15 +401,36 @@ export function ListReportRowActionsCell({ actions, triggerLabel, inline = 0, ro
 
   return (
     <DisabledReasonReported.Provider value>
-      <RowActionsCellContent actions={actions} triggerLabel={triggerLabel} inline={inline} rowActionLabel={rowActionLabel} rowLabel={rowLabel} />
+      <RowActionsCellContent
+        actions={actions}
+        triggerLabel={triggerLabel}
+        inline={inline}
+        rowActionLabel={rowActionLabel}
+        rowLabel={rowLabel}
+      />
     </DisabledReasonReported.Provider>
   );
 }
 
 function RowActionsCellContent({ actions, triggerLabel, inline = 0, rowActionLabel, rowLabel = '' }: ListReportRowActionsCellProps) {
+  // Mounted once, and kept: a row used once keeps its menus, tooltips and hints (one state for the whole cell, held
+  // by the cell: neither its row nor the other rows render for it).
+  const [armed, setArmed] = useState(false);
+  const arm = useCallback(() => setArmed(true), []);
+  const waiting = !armed && actions.length > 0;
+  // The pointer entering the cell mounts the machinery at once, within that event: the press that follows (a tap
+  // dispatches the entry and the press together) reaches the menu itself, which keeps the focus where it belongs as it
+  // opens. The focus entering the cell mounts it with the focus event (the control's own focus reaches the machinery
+  // once mounted), never synchronously: a focus moved by a script can come while React renders.
+  const armOnPointer = waiting ? () => flushSync(arm) : undefined;
+  const armOnFocus = waiting ? arm : undefined;
 
   if (inline <= 0) {
-    return <td className={rowActionsBodyCellClass}>{actions.length > 0 ? <RowActionsMenu actions={actions} triggerLabel={triggerLabel} /> : null}</td>;
+    return (
+      <td className={rowActionsBodyCellClass} onPointerEnter={armOnPointer} onFocusCapture={armOnFocus}>
+        {actions.length > 0 ? <RowActionsMenu actions={actions} triggerLabel={triggerLabel} armed={armed} arm={arm} /> : null}
+      </td>
+    );
   }
 
   const inlineActions: ListReportRowAction[] = [];
@@ -318,17 +440,25 @@ function RowActionsCellContent({ actions, triggerLabel, inline = 0, rowActionLab
     else menuActions.push(action);
   }
   return (
-    <td className={rowActionsBodyCellClass}>
+    <td className={rowActionsBodyCellClass} onPointerEnter={armOnPointer} onFocusCapture={armOnFocus}>
       <div data-rop-row-actions-form="wide" className={rowActionsWideClass}>
         {inlineActions.map((action) => (
-          <InlineRowAction key={action.id} action={action} label={rowActionLabel ? rowActionLabel(action.label, rowLabel) : action.label} />
+          <InlineRowAction
+            key={action.id}
+            action={action}
+            label={rowActionLabel ? rowActionLabel(action.label, rowLabel) : action.label}
+            armed={armed}
+            arm={arm}
+          />
         ))}
         <div className={rowActionsTriggerSlotClass}>
-          {menuActions.length > 0 ? <RowActionsMenu actions={menuActions} triggerLabel={triggerLabel} watchForm /> : null}
+          {menuActions.length > 0 ? (
+            <RowActionsMenu actions={menuActions} triggerLabel={triggerLabel} watchForm armed={armed} arm={arm} />
+          ) : null}
         </div>
       </div>
       <div data-rop-row-actions-form="narrow" className={rowActionsNarrowClass}>
-        {actions.length > 0 ? <RowActionsMenu actions={actions} triggerLabel={triggerLabel} watchForm /> : null}
+        {actions.length > 0 ? <RowActionsMenu actions={actions} triggerLabel={triggerLabel} watchForm armed={armed} arm={arm} /> : null}
       </div>
     </td>
   );
