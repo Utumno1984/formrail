@@ -275,9 +275,14 @@ test.describe('List Report row actions: the menu mounted when the row is first u
     });
     const triggerBox = await target.boundingBox();
     const rowBox = await row.boundingBox();
-    // The pointer enters the row on its first cell, away from the trigger.
+    // The pointer crossing the row's text mounts nothing (opening the record from the row costs no menu)...
     const cell = (await row.getByRole('cell').first().boundingBox())!;
     await page.mouse.move(cell.x + 4, cell.y + cell.height / 2);
+    await page.waitForTimeout(100);
+    expect(await untouched(target)).toBe(true);
+    // ...the pointer entering the actions cell, at its edge, mounts the menu.
+    const actionsCell = (await row.getByRole('cell').last().boundingBox())!;
+    await page.mouse.move(actionsCell.x + 1, actionsCell.y + 1, { steps: 4 });
     await expect.poll(() => untouched(target)).toBe(false);
     expect(await target.evaluate((el) => el === (window as unknown as { __trigger: Element }).__trigger)).toBe(true);
     expect(await target.boundingBox()).toEqual(triggerBox);

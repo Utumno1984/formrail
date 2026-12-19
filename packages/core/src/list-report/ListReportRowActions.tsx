@@ -6,11 +6,11 @@ import {
   useMemo,
   useRef,
   useState,
-  type MutableRefObject,
   type PointerEvent,
   type RefObject,
   type SyntheticEvent,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { Button } from '../button/Button';
 import { TriggerStandIn, useDeferredTrigger } from '../internal/deferred-trigger';
 import { designWarn, DisabledReasonReported } from '../internal/design-warn';
@@ -53,19 +53,15 @@ export interface ListReportRowActionsCellProps {
   rowActionLabel?: (actionLabel: string, rowLabel: string) => string;
   /** The row's name (`selection.getRowLabel(row)`), for `rowActionLabel`. */
   rowLabel?: string;
-  /**
-   * Filled by the cell while its machinery is not mounted: the function that mounts it, for the row to call when the
-   * pointer enters it or the focus enters it. `null` once mounted.
-   */
-  armRef?: MutableRefObject<(() => void) | null>;
 }
 
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
-// The machinery of the cell (the menus, the label tooltips and the reasons' hints) mounts when the row is first used:
-// the pointer enters it, the focus enters it, or an event reaches one of its controls. Until then each control is a
-// plain button with the attributes it has once the machinery is there, and the same DOM node after it
-// (`internal/deferred-trigger`): every event reaches the machinery, the one that mounted it included.
+// The machinery of the cell (the menus, the label tooltips and the reasons' hints) mounts when the row's actions are
+// first used: the pointer enters the actions cell, the focus enters it, or an event reaches one of its controls. Until
+// then each control is a plain button with the attributes it has once the machinery is there, and the same DOM node
+// after it (`internal/deferred-trigger`): every event reaches the machinery, the one that mounted it included. A pointer
+// crossing the row, or a click on its other cells (opening the record), mounts nothing.
 /** Every event before the mount is queued: the cell mounts its machinery at the first one. */
 const always = () => true;
 /** The handlers Radix's menu trigger gives its element. */
@@ -383,7 +379,7 @@ function InlineRowAction({
  * `returnFocusRef` is the control that was used. A menu open when its form is hidden closes without
  * running anything, and the focus goes to the visible control of the row.
  */
-export function ListReportRowActionsCell({ actions, triggerLabel, inline = 0, rowActionLabel, rowLabel = '', armRef }: ListReportRowActionsCellProps) {
+export function ListReportRowActionsCell({ actions, triggerLabel, inline = 0, rowActionLabel, rowLabel = '' }: ListReportRowActionsCellProps) {
   useEffect(() => {
     if (process.env.NODE_ENV === 'production') return;
     const seen = new Set<string>();
@@ -411,29 +407,27 @@ export function ListReportRowActionsCell({ actions, triggerLabel, inline = 0, ro
         inline={inline}
         rowActionLabel={rowActionLabel}
         rowLabel={rowLabel}
-        armRef={armRef}
       />
     </DisabledReasonReported.Provider>
   );
 }
 
-function RowActionsCellContent({ actions, triggerLabel, inline = 0, rowActionLabel, rowLabel = '', armRef }: ListReportRowActionsCellProps) {
+function RowActionsCellContent({ actions, triggerLabel, inline = 0, rowActionLabel, rowLabel = '' }: ListReportRowActionsCellProps) {
   // Mounted once, and kept: a row used once keeps its menus, tooltips and hints (one state for the whole cell, held
   // by the cell: neither its row nor the other rows render for it).
   const [armed, setArmed] = useState(false);
   const arm = useCallback(() => setArmed(true), []);
   const waiting = !armed && actions.length > 0;
-  useIsomorphicLayoutEffect(() => {
-    if (!armRef || !waiting) return undefined;
-    armRef.current = arm;
-    return () => {
-      armRef.current = null;
-    };
-  }, [armRef, waiting, arm]);
+  // The pointer entering the cell mounts the machinery at once, within that event: the press that follows (a tap
+  // dispatches the entry and the press together) reaches the menu itself, which keeps the focus where it belongs as it
+  // opens. The focus entering the cell mounts it with the focus event (the control's own focus reaches the machinery
+  // once mounted), never synchronously: a focus moved by a script can come while React renders.
+  const armOnPointer = waiting ? () => flushSync(arm) : undefined;
+  const armOnFocus = waiting ? arm : undefined;
 
   if (inline <= 0) {
     return (
-      <td className={rowActionsBodyCellClass}>
+      <td className={rowActionsBodyCellClass} onPointerEnter={armOnPointer} onFocusCapture={armOnFocus}>
         {actions.length > 0 ? <RowActionsMenu actions={actions} triggerLabel={triggerLabel} armed={armed} arm={arm} /> : null}
       </td>
     );
@@ -446,7 +440,7 @@ function RowActionsCellContent({ actions, triggerLabel, inline = 0, rowActionLab
     else menuActions.push(action);
   }
   return (
-    <td className={rowActionsBodyCellClass}>
+    <td className={rowActionsBodyCellClass} onPointerEnter={armOnPointer} onFocusCapture={armOnFocus}>
       <div data-rop-row-actions-form="wide" className={rowActionsWideClass}>
         {inlineActions.map((action) => (
           <InlineRowAction

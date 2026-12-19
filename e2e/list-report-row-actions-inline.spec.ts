@@ -434,8 +434,13 @@ test.describe('List Report inline row actions: tooltips and hints mounted when t
     expect(await rowUntouched(page, ON_HOLD.code)).toBe(true);
     const nodes = await Promise.all(controls.map((c) => c.elementHandle()));
     const boxes = await Promise.all(controls.map((c) => c.boundingBox()));
+    // The pointer crossing the row's text mounts nothing; entering the actions cell, at its edge, does.
     const cell = (await rowOf(page, ON_HOLD.code).getByRole('cell').first().boundingBox())!;
     await page.mouse.move(cell.x + 4, cell.y + cell.height / 2);
+    await page.waitForTimeout(100);
+    expect(await rowUntouched(page, ON_HOLD.code)).toBe(true);
+    const actionsCell = (await rowOf(page, ON_HOLD.code).getByRole('cell').last().boundingBox())!;
+    await page.mouse.move(actionsCell.x + 1, actionsCell.y + 1, { steps: 4 });
     await expect.poll(() => rowUntouched(page, ON_HOLD.code)).toBe(false);
     for (const [i, control] of controls.entries()) {
       expect(await control.evaluate((el, node) => el === node, nodes[i]!)).toBe(true);

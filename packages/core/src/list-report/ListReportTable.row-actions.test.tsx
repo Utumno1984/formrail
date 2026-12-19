@@ -574,8 +574,10 @@ function InlineHost({ rowActions = lightActions(), rows = ROWS }: { rowActions?:
   return <ListReportTable table={table} aria-label="Records" rowActions={rowActions} rowActionsInline={2} />;
 }
 
+/** The actions cell of a row (its last cell). */
+const actionsCell = (code: string) => rowOf(code).lastElementChild as HTMLElement;
 const formOf = (code: string, which: 'wide' | 'narrow') =>
-  rowOf(code).lastElementChild!.querySelector(`[data-rop-row-actions-form="${which}"]`) as HTMLElement;
+  actionsCell(code).querySelector(`[data-rop-row-actions-form="${which}"]`) as HTMLElement;
 const inlineOf = (code: string, label: string) => within(formOf(code, 'wide')).getByRole('button', { name: `${label} ${code}` });
 const wideTriggerOf = (code: string) => within(formOf(code, 'wide')).getByRole('button', { name: `Actions for ${code}` });
 const narrowTriggerOf = (code: string) => within(formOf(code, 'narrow')).getByRole('button', { name: `Actions for ${code}` });
@@ -608,8 +610,8 @@ describe('ListReportTable rowActions — machinery mounted when the row is first
     for (const code of ['REC-0001', 'REC-0002', 'REC-0003']) expect(machineryIn(rowOf(code))).toEqual([]);
     // Plain buttons, all of them.
     expect(controlsOf('REC-0002')).toHaveLength(4);
-    // The pointer entering a row mounts that row's machinery, and only that row's.
-    await user.hover(screen.getByRole('cell', { name: 'Birch' }));
+    // The pointer entering a row's actions cell mounts that row's machinery, and only that row's.
+    await user.hover(actionsCell('REC-0002'));
     const mounted = machineryIn(rowOf('REC-0002'));
     const count = (name: string) => mounted.filter((n) => n === name).length;
     // Two menus (wide and narrow form), two label tooltips and two hints (the inline actions), a stand-in per control.
@@ -617,8 +619,36 @@ describe('ListReportTable rowActions — machinery mounted when the row is first
     expect(machineryIn(rowOf('REC-0001'))).toEqual([]);
     expect(machineryIn(rowOf('REC-0003'))).toEqual([]);
     // Kept once mounted.
-    await user.unhover(screen.getByRole('cell', { name: 'Birch' }));
+    await user.unhover(actionsCell('REC-0002'));
     expect(machineryIn(rowOf('REC-0002')).filter((n) => n === 'DropdownMenu')).toHaveLength(2);
+  });
+
+  it("a pointer crossing a row's other cells, or a click or focus there, mounts nothing", async () => {
+    const user = userEvent.setup();
+    const open = vi.fn();
+    const columns: ListReportColumn<Row>[] = [
+      ...COLUMNS,
+      { id: 'open', header: 'Open', accessor: (r) => r.code, cell: (r) => <button onClick={open}>{`Open ${r.code}`}</button> },
+    ];
+    function Linked() {
+      const table = useListReport<Row>({ rows: ROWS, columns, getRowId: (r) => r.id, selectable: true });
+      return <ListReportTable table={table} aria-label="Records" rowActions={lightActions()} rowActionsInline={2} />;
+    }
+    render(<Linked />);
+    // Opening the record from the row (the pointer crosses the row and clicks one of its cells) mounts no machinery.
+    await user.hover(screen.getByRole('cell', { name: 'Birch' }));
+    await user.click(screen.getByRole('button', { name: 'Open REC-0002' }));
+    expect(open).toHaveBeenCalledTimes(1);
+    // The keyboard in the row's other cells (the selection box, the open button) does not either.
+    act(() => within(rowOf('REC-0003')).getByRole('checkbox').focus());
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Open REC-0003' })).toHaveFocus();
+    for (const code of ['REC-0001', 'REC-0002', 'REC-0003']) expect(machineryIn(rowOf(code))).toEqual([]);
+    // The next Tab enters the actions cell: that row, and only that one, mounts its machinery.
+    await user.tab();
+    expect(inlineOf('REC-0003', 'Edit')).toHaveFocus();
+    expect(machineryIn(rowOf('REC-0003'))).not.toEqual([]);
+    expect(machineryIn(rowOf('REC-0002'))).toEqual([]);
   });
 
   it('the trigger and inline buttons keep their nodes when the machinery mounts', async () => {
@@ -626,7 +656,7 @@ describe('ListReportTable rowActions — machinery mounted when the row is first
     render(<InlineHost />);
     const before = controlsOf('REC-0003');
     const attributes = before.map((el) => el.getAttributeNames().filter((n) => n !== 'id').sort());
-    await user.hover(screen.getByRole('cell', { name: 'Cedar' }));
+    await user.hover(actionsCell('REC-0003'));
     expect(machineryIn(rowOf('REC-0003'))).not.toEqual([]);
     const after = controlsOf('REC-0003');
     after.forEach((el, i) => expect(el).toBe(before[i]));
@@ -651,7 +681,7 @@ describe('ListReportTable rowActions — machinery mounted when the row is first
     });
     const expected = { role: 'button', name: 'Actions for REC-0001', haspopup: 'menu', expanded: 'false', state: 'closed' };
     for (const el of triggers) expect(aria(el)).toEqual(expected);
-    await user.hover(screen.getByRole('cell', { name: 'Amber' }));
+    await user.hover(actionsCell('REC-0001'));
     expect(machineryIn(rowOf('REC-0001'))).not.toEqual([]);
     for (const el of triggers) {
       expect(aria(el)).toEqual(expected);
@@ -822,7 +852,7 @@ describe('ListReportTable rowActions — machinery mounted when the row is first
     render(<Counted />);
     cells.length = 0;
     labels.length = 0;
-    await user.hover(screen.getByRole('cell', { name: 'Amber' }));
+    await user.hover(actionsCell('REC-0001'));
     expect(machineryIn(rowOf('REC-0001'))).not.toEqual([]);
     expect(cells).toEqual([]);
     expect(labels).toEqual([]);
@@ -838,7 +868,7 @@ describe('ListReportTable rowActions — machinery mounted when the row is first
       return <InlineHost rowActions={rowActions} />;
     }
     render(<Switching />);
-    await user.hover(screen.getByRole('cell', { name: 'Amber' }));
+    await user.hover(actionsCell('REC-0001'));
     act(() => setActions(() => [{ id: 'archive', label: 'Archive', onSelect: archive }]));
     await user.click(narrowTriggerOf('REC-0001'));
     await user.click(await screen.findByRole('menuitem', { name: 'Archive' }));

@@ -1,14 +1,4 @@
-import {
-  memo,
-  useCallback,
-  useRef,
-  type FocusEvent,
-  type HTMLAttributes,
-  type MouseEvent,
-  type PointerEvent,
-  type ReactElement,
-} from 'react';
-import { flushSync } from 'react-dom';
+import { memo, useCallback, useRef, type HTMLAttributes, type MouseEvent, type ReactElement } from 'react';
 import { Checkbox } from '../checkbox/Checkbox';
 import { cn } from '../utils/cn';
 import { renderCell, type RenderCellOptions } from './list-report-cell';
@@ -92,22 +82,6 @@ function ListReportTableRowImpl<Row>({
   const id = table.getRowId(row);
   const selected = selectable && selection.isSelected(id);
   const { className: extraClassName, ...restRowProps } = rowProps ?? {};
-  // The row actions' machinery (menus, tooltips, hints) mounts when the row is first used (`ListReportRowActionsCell`):
-  // the cell fills `armActions` until then. The pointer entering the row mounts it at once, in that event: the press
-  // that follows (a tap dispatches the entry and the press together) reaches the menu itself, which keeps the focus
-  // where it belongs as it opens. The focus entering the row mounts it with the focus event (the control's own focus
-  // reaches the machinery once mounted): never synchronously, a focus moved by a script can come while React renders.
-  const armActions = useRef<(() => void) | null>(null);
-  const { onPointerEnter, onFocusCapture } = restRowProps;
-  const armOnPointer = (event: PointerEvent<HTMLTableRowElement>) => {
-    onPointerEnter?.(event);
-    const arm = armActions.current;
-    if (arm) flushSync(arm);
-  };
-  const armOnFocus = (event: FocusEvent<HTMLTableRowElement>) => {
-    onFocusCapture?.(event);
-    armActions.current?.();
-  };
   // `cn()` always returns a string (possibly ''), which would render an empty `class=""` attribute
   // where the original markup had none at all: only merge through `cn` when there is a selection
   // class to merge with, so a plain, non-selectable row (no `rowProps`) keeps no `class` attribute.
@@ -118,14 +92,7 @@ function ListReportTableRowImpl<Row>({
       ? cn(rowActions && rowActionsRowClass, selectable && selectableRowClass, extraClassName)
       : extraClassName;
   return (
-    <tr
-      {...restRowProps}
-      ref={setTr}
-      data-selected={selected ? '' : undefined}
-      className={className}
-      onPointerEnter={rowActions ? armOnPointer : onPointerEnter}
-      onFocusCapture={rowActions ? armOnFocus : onFocusCapture}
-    >
+    <tr {...restRowProps} ref={setTr} data-selected={selected ? '' : undefined} className={className}>
       {selectable ? (
         <td className={selectBodyCellClass}>
           <div className={selectBoxClass}>
@@ -161,7 +128,6 @@ function ListReportTableRowImpl<Row>({
           inline={rowActionsInline}
           rowActionLabel={labels.rowAction}
           rowLabel={selection.getRowLabel(row)}
-          armRef={armActions}
         />
       ) : null}
     </tr>

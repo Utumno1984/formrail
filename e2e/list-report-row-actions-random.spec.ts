@@ -10,7 +10,9 @@ import { gotoStory } from './helpers/story';
 //   on a "…" opens it with the focus on the menu; Escape and a chosen item give the focus back to the "…"; a removed
 //   row gives it to the table; a change of form under an open menu gives it to the visible control of the row;
 // - every action is called exactly as often as the model counts, an unavailable one never;
-// - every control keeps its DOM node, also when the machinery of its row mounts.
+// - every control keeps its DOM node, also when the machinery of its row mounts;
+// - a press and its release on two different rows (on text or on a control, the first gesture of a row or not) leave
+//   no menu open that the model does not open, and the next gesture works.
 // Fixed seeds; a failure names the seed and the steps that led to it.
 
 const STORY = 'internal-rowactionsgesturefixture--random';
@@ -233,6 +235,12 @@ async function runSequence(page: Page, seed: number) {
     return parts[0] === 'inline' || parts[0] === 'trigger' ? parts[1]! : null;
   };
   const rowCell = (row: string) => page.getByRole('cell', { name: codeOf(row), exact: true });
+  const actionsCell = (row: string) => page.getByRole('row').filter({ has: rowCell(row) }).getByRole('cell').last();
+  /** The controls of a row in the form shown: the inline buttons and the "…" (wide), or the "…" alone (narrow). */
+  const shownControls = (row: string): Focus[] =>
+    m.wide
+      ? [...inlineOf(m.variant, row).map((a) => `inline:${row}:${a.id}`), triggerName(row, 'wide')]
+      : [triggerName(row, 'narrow')];
   const buttonOf = (name: Focus) =>
     page.evaluate((n) => {
       const w = window as unknown as { __probe: Probe };
@@ -245,6 +253,7 @@ async function runSequence(page: Page, seed: number) {
   for (let step = 0; step < STEPS; step++) {
     const kind = pick([
       'hover',
+      'hoverActions',
       'leave',
       'tab',
       'tab',
@@ -260,6 +269,9 @@ async function runSequence(page: Page, seed: number) {
       'clickInline',
       'chooseClick',
       'pressElsewhere',
+      'pressElsewhere',
+      'pressControlElsewhere',
+      'pressControlElsewhere',
       'resize',
       'removeRow',
       'variant',
@@ -269,6 +281,12 @@ async function runSequence(page: Page, seed: number) {
       case 'hover':
         log.push(`hover ${row}`);
         await rowCell(row).hover();
+        break;
+      case 'hoverActions':
+        // The pointer entering the actions cell (it mounts the row's machinery the first time): nothing opens but a
+        // label, nothing moves.
+        log.push(`hover the actions of ${row}`);
+        await actionsCell(row).hover();
         break;
       case 'leave':
         log.push('leave');
@@ -397,15 +415,46 @@ async function runSequence(page: Page, seed: number) {
           log.push('press elsewhere (one row: skipped)');
           break;
         }
-        log.push(`press on ${row}, release on ${other}`);
+        // Released on the other row's text or on one of its controls (no click: the press was not on it).
+        const onControl = random() < 0.5 ? pick(shownControls(other)) : null;
+        const at = onControl ? await buttonOf(onControl) : null;
+        log.push(`press on ${row}, release on ${onControl ?? other}`);
         await rowCell(row).hover();
         await page.mouse.down();
-        await rowCell(other).hover();
+        if (at) await page.mouse.move(at.x, at.y);
+        else await rowCell(other).hover();
         await page.mouse.up();
         // A press outside an open menu closes it; on text, the focus leaves the control it was on (the table's cells
         // are not focusable: it goes to the table's scroll container, which contains them).
         m.menu = null;
         m.focus = 'table';
+        break;
+      }
+      case 'pressControlElsewhere': {
+        // A press on a control of a row (the first gesture of that row, when untouched) and its release on another
+        // row's text: the press acts as at a click (a "…" opens or closes its menu, an inline button takes the focus),
+        // the release runs nothing.
+        const other = pick(m.rows.filter((r) => r !== row));
+        const name = pick(shownControls(row));
+        const at = await buttonOf(name);
+        if (!other || !at) {
+          log.push(`press ${name} elsewhere (one row, or not shown: skipped)`);
+          break;
+        }
+        log.push(`press ${name}, release on ${other}`);
+        await page.mouse.move(at.x, at.y);
+        await page.mouse.down();
+        await rowCell(other).hover();
+        await page.mouse.up();
+        if (name.startsWith('trigger:')) {
+          if (m.menu && m.menu.row === row && m.menu.form === form()) {
+            m.menu = null;
+            m.focus = name;
+          } else openMenu(row, form(), 'pointer');
+        } else {
+          m.menu = null;
+          m.focus = name;
+        }
         break;
       }
       case 'resize': {
