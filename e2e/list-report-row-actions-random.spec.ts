@@ -129,6 +129,18 @@ function installProbe(page: Page) {
     const focusLog: string[] = [];
     (window as unknown as { __focusLog: string[] }).__focusLog = focusLog;
     document.addEventListener('focusin', (event) => focusLog.push(name(event.target as Element)), true);
+    // The labels and hints open when each Escape goes down, read before any layer hears the key (the first capture
+    // listener of `window`, the earliest target of the key). A label started by a hover opens after the provider's
+    // delay, whenever that ends: read before the key, it can open in between and take the Escape for itself.
+    const tooltipsAtEscape: number[] = [];
+    (window as unknown as { __tooltipsAtEscape: number[] }).__tooltipsAtEscape = tooltipsAtEscape;
+    window.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key === 'Escape') tooltipsAtEscape.push(document.querySelectorAll('[role="tooltip"]').length);
+      },
+      true,
+    );
   }, ORDERS as unknown as { id: string; code: string }[]);
 }
 
@@ -371,11 +383,16 @@ async function runSequence(page: Page, seed: number) {
         break;
       }
       case 'escape': {
-        // One Escape per layer: a label or a hint open on top (a hover after the menu opened) closes first, alone.
-        const tooltipOpen = (await readState(page)).tooltips > 0;
-        log.push(tooltipOpen ? 'escape (closes the open label first)' : 'escape');
+        // One Escape per layer: a label or a hint open on top (a hover after the menu opened) closes first, alone. Which
+        // one is on top is read when the key goes down, not before: a label whose hover delay is still running (the
+        // pointer left on an inline action) may open between a read and the key.
+        const escapes = () => page.evaluate(() => (window as unknown as { __tooltipsAtEscape: number[] }).__tooltipsAtEscape.length);
+        const before = await escapes();
         await page.keyboard.press('Escape');
-        if (tooltipOpen) break;
+        const tooltipOpen = await page.evaluate((at) => (window as unknown as { __tooltipsAtEscape: number[] }).__tooltipsAtEscape[at], before);
+        if (tooltipOpen === undefined) throw new Error(`seed ${seed}, step ${step + 1}: the page never heard the Escape`);
+        log.push(tooltipOpen > 0 ? 'escape (closes the open label first)' : 'escape');
+        if (tooltipOpen > 0) break;
         if (m.menu) {
           m.focus = triggerName(m.menu.row, m.menu.form);
           m.menu = null;
