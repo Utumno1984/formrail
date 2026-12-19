@@ -84,7 +84,7 @@ describe('deferred-trigger: events replayed after the mount', () => {
           <button ref={target} type="button" onKeyDown={relay('onKeyDown', undefined, always)}>
             More
           </button>
-          {armed ? <TriggerStandIn target={target} sink={sink} queue={queue} events={['onKeyDown']} onKeyDown={onKeyDown} /> : null}
+          {armed ? <TriggerStandIn target={target} sink={sink} queue={queue} events={['onKeyDown']} {...{ onKeyDown }} /> : null}
         </>
       );
     }
