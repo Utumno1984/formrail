@@ -4,7 +4,7 @@
 // overrides, so the outcome never depends on the real load of the machine.
 import { spawn, spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test, vi } from 'vitest';
@@ -37,6 +37,9 @@ function env(dir, extra = {}) {
     HEAVY_MAX_LOAD: '100000',
     HEAVY_MAX_CPU_PRESSURE: '1000',
     HEAVY_POLL_SECONDS: '0.05',
+    // Never the real /mnt/c: the free space of the machine must not decide these tests.
+    HEAVY_WSL_FILE: join(dir, 'not-wsl'),
+    HEAVY_DISK_PATH: dir,
   };
   delete base['HEAVY_LOCK_HELD'];
   return { ...base, ...extra };
@@ -1173,5 +1176,98 @@ describe('the clean-up of the process groups this file starts', () => {
       },
       20_000,
     );
+  });
+
+  describe('core dumps and disk space', () => {
+    const prlimitPresent = spawnSync('prlimit', ['--version']).status === 0;
+    const fakeWsl = (dir) => {
+      const file = join(dir, 'proc-version');
+      writeFileSync(file, 'Linux version 6.0.0-microsoft-standard-WSL2\n');
+      return file;
+    };
+    // Starts the script with a higher soft core limit (when the hard limit allows it), so that a limit already set on the session does not hide a script that sets none.
+    const raised = (args) => ['-c', 'prlimit --core=4096: --pid $$ 2>/dev/null; exec "$@"', 'raise', 'bash', script, ...args];
+
+    test('the command runs with the soft RLIMIT_CORE at 1, also a grandchild; the hard limit is not lowered', () => {
+      expect(prlimitPresent, 'prlimit (util-linux) must exist where the tests run').toBe(true);
+      const soft = 'prlimit --core --noheadings --raw --output=SOFT --pid $$';
+      const hard = 'prlimit --core --noheadings --raw --output=HARD --pid $$';
+      const result = spawnSync('bash', raised(['bash', '-c', `${soft}; bash -c '${soft}'; ${hard}`]), { env: env(lockDir()), encoding: 'utf8' });
+      expect(result.status).toBe(0);
+      const [child, grandchild, hardLimit] = result.stdout.trim().split('\n');
+      expect(child).toBe('1');
+      expect(grandchild).toBe('1');
+      expect(hardLimit).not.toBe('0');
+    });
+
+    test('inside another heavy step the limit is set too', () => {
+      expect(prlimitPresent, 'prlimit (util-linux) must exist where the tests run').toBe(true);
+      const inner = `bash ${script} prlimit --core --noheadings --raw --output=SOFT --pid $$`;
+      const result = spawnSync('bash', raised(['bash', '-c', inner]), { env: env(lockDir()), encoding: 'utf8' });
+      expect(result.stdout.trim()).toBe('1');
+    });
+
+    test('a threshold that is not a whole number: 64, the command did NOT run (decimal, text, overflow, negative)', () => {
+      const dir = lockDir();
+      for (const value of ['999999.5', 'abc', '99999999999', '-1', '']) {
+        const marker = join(dir, `ran-${value.length}`);
+        const result = spawnSync('bash', [script, 'touch', marker], { env: env(dir, { HEAVY_WSL_FILE: fakeWsl(dir), HEAVY_MIN_FREE_GB: value }), encoding: 'utf8' });
+        if (value === '') {
+          // Empty counts as unset: the default of 10 GB applies and the command runs.
+          expect(result.status, 'empty').toBe(0);
+          continue;
+        }
+        expect(result.status, value).toBe(64);
+        expect(result.stderr).toContain('HEAVY_MIN_FREE_GB must be a whole number');
+        expect(existsSync(marker), value).toBe(false);
+      }
+    });
+
+    test('without prlimit it says so and goes on', () => {
+      const dir = lockDir();
+      // A PATH with the commands the script needs but without prlimit.
+      const bin = join(dir, 'bin');
+      mkdirSync(bin);
+      for (const name of ['bash', 'cut', 'awk', 'seq', 'sleep', 'date', 'nproc', 'id', 'flock', 'mkdir', 'grep', 'df', 'true', 'env']) {
+        const found = spawnSync('bash', ['-c', `command -v ${name}`], { encoding: 'utf8' }).stdout.trim();
+        if (found !== '') symlinkSync(found, join(bin, name));
+      }
+      const result = spawnSync(join(bin, 'bash'), [script, 'true'], { env: env(dir, { PATH: bin }), encoding: 'utf8' });
+      expect(result.status).toBe(0);
+      expect(result.stderr).toContain("'prlimit' is missing");
+    });
+
+    // Smoke test run by hand (HEAVY_CRASH_SMOKE=1): a regression in the limit would leave a copy of about 4.7 GB on the Windows disk, so it never runs by default.
+    test('a node that aborts leaves no copy of its memory: the folder of the crashes of WSL gets no new file', () => {
+      if (process.env['HEAVY_CRASH_SMOKE'] !== '1' || !prlimitPresent || !existsSync('/proc/sys/kernel/core_pattern')) return;
+      const crashes = process.env['WSL_CRASH_DIR'] ?? '/mnt/c/Users/shado/AppData/Local/Temp/wsl-crashes';
+      const before = existsSync(crashes) ? readdirSync(crashes).sort() : undefined;
+      const result = spawnSync('bash', [script, process.execPath, '-e', 'process.abort()'], { env: env(lockDir()), encoding: 'utf8' });
+      // SIGABRT: 134 from the shell.
+      expect(result.status).toBe(134);
+      if (before !== undefined) expect(readdirSync(crashes).sort()).toEqual(before);
+    });
+
+    test('in WSL, with less free space than the threshold: 75, the command did NOT run', () => {
+      const dir = lockDir();
+      const marker = join(dir, 'ran');
+      const result = spawnSync('bash', [script, 'touch', marker], { env: env(dir, { HEAVY_WSL_FILE: fakeWsl(dir), HEAVY_MIN_FREE_GB: '999999' }), encoding: 'utf8' });
+      expect(result.status).toBe(75);
+      expect(result.stderr).toMatch(/only \d+ GB free on .*below the threshold of 999999 GB.*did NOT run \(exit 75\)/);
+      expect(existsSync(marker)).toBe(false);
+    });
+
+    test('in WSL, with enough free space (threshold 0): it runs; the default threshold is 10 GB', () => {
+      const dir = lockDir();
+      const ok = spawnSync('bash', [script, 'true'], { env: env(dir, { HEAVY_WSL_FILE: fakeWsl(dir), HEAVY_MIN_FREE_GB: '0' }) });
+      expect(ok.status).toBe(0);
+      expect(readFileSync(script, 'utf8')).toContain('${HEAVY_MIN_FREE_GB:-10}');
+    });
+
+    test('outside WSL the check is skipped', () => {
+      const dir = lockDir();
+      const result = spawnSync('bash', [script, 'true'], { env: env(dir, { HEAVY_MIN_FREE_GB: '999999' }) });
+      expect(result.status).toBe(0);
+    });
   });
 });

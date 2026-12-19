@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# heavy.sh v2.5: heavy steps of the agents queue on this machine, shared by every project that uses it.
+# heavy.sh v2.6: heavy steps of the agents queue on this machine, shared by every project that uses it.
 # Reference implementation: change it here first, then copy it identical into the other projects (same lock
 # directory, same classes, same tests).
 #
@@ -20,6 +20,14 @@
 # while the load goes on. Put start, tests and stop in one command, keeping the exit code of the tests:
 #   bash -c 'npm run db:up && <tests>; rc=$?; npm run db:down; exit $rc'
 # (without rc the exit code would be the one of the stop, and a red test would look green).
+# Two guards against a crash that fills the disk (added 17/12/2026):
+#   - the soft limit RLIMIT_CORE is set to 1 (`prlimit --core=1:`) on this script, so every child inherits it. `ulimit -c 0`
+#     is not enough: with a `core_pattern` that is a program (WSL: `|/wsl-capture-crash`) the kernel still runs it and a
+#     node that aborts for memory leaves a copy of about 4.7 GB in the temporary folder of Windows; with 1 the kernel skips
+#     the copy. Without `prlimit` it says so and goes on;
+#   - inside WSL it stops before starting (exit 75: the step did NOT run) when the free space of the Windows disk
+#     (HEAVY_DISK_PATH, default /mnt/c) is below HEAVY_MIN_FREE_GB (default 10). Outside WSL (no "microsoft" in
+#     /proc/version, HEAVY_WSL_FILE) the check is skipped.
 # The slot is released when this script ends, also on a crash. After HEAVY_WAIT_MAX_SECONDS (default 1800) it gives up
 # with exit code 75: the step did NOT run. That is never a pass, and it is reported, not retried in a loop.
 set -euo pipefail
@@ -40,6 +48,20 @@ case "$class" in
   *) usage "unknown class '$class'" ;;
 esac
 [ "$#" -gt 0 ] || usage "missing command"
+
+# A threshold that is not a whole number would switch the disk check off (a decimal breaks the arithmetic, a huge value
+# overflows it) and the command would run anyway: stop before anything runs.
+if ! [[ "${HEAVY_MIN_FREE_GB:-10}" =~ ^[0-9]{1,6}$ ]]; then
+  echo "heavy.sh: HEAVY_MIN_FREE_GB must be a whole number of GB (0 to 999999), not '${HEAVY_MIN_FREE_GB}'; the step did NOT run." >&2
+  exit 64
+fi
+
+# No copy of the memory on disk when a child crashes. Also inside another heavy step: the limit is per process.
+if command -v prlimit >/dev/null 2>&1; then
+  prlimit --core=1: --pid "$$" 2>/dev/null || log "warning: cannot set RLIMIT_CORE=1 (the hard limit is 0?): a crash may leave a copy of the memory on disk"
+else
+  log "warning: 'prlimit' is missing, RLIMIT_CORE is not set: a crash may leave a copy of the memory on disk"
+fi
 
 # Inside another heavy step: its slot already counts for this work.
 if [ -n "${HEAVY_LOCK_HELD-}" ]; then exec "$@"; fi
@@ -102,6 +124,19 @@ until has_room; do
   [ "$said" -eq 0 ] && { log "no room yet ($(machine); limits: load $max_load, pressure $max_pressure%), waiting..."; said=1; }
   sleep "$poll"
 done
+
+# Inside WSL a crash or a full database can fill the Windows disk and spoil the virtual disks of Docker: not below the threshold.
+if grep -qi microsoft "${HEAVY_WSL_FILE:-/proc/version}" 2>/dev/null; then
+  disk_path="${HEAVY_DISK_PATH:-/mnt/c}"
+  min_free_gb="${HEAVY_MIN_FREE_GB:-10}"
+  if [ -d "$disk_path" ]; then
+    free_kb=$(df -Pk "$disk_path" 2>/dev/null | awk 'NR == 2 { print $4 }')
+    if [[ "$free_kb" =~ ^[0-9]+$ ]] && [ "$free_kb" -lt $((min_free_gb * 1024 * 1024)) ]; then
+      log "only $((free_kb / 1024 / 1024)) GB free on $disk_path, below the threshold of $min_free_gb GB (HEAVY_MIN_FREE_GB); the step did NOT run (exit 75). Free some space first."
+      exit 75
+    fi
+  fi
+fi
 
 [ $((SECONDS - started)) -gt 0 ] && log "slot '$class' taken after $((SECONDS - started))s, starting."
 # The command runs as a child that this script waits for, so a SIGINT or SIGTERM sent to this script alone (not to the
