@@ -3,7 +3,7 @@
   "gestures": {
     "list-20-simple": {
       "counters": {
-        "components": 2264,
+        "components": 176,
         "nodes": 427
       },
       "time": {
@@ -13,7 +13,7 @@
     },
     "list-50-simple": {
       "counters": {
-        "components": 5294,
+        "components": 326,
         "nodes": 697
       },
       "time": {
@@ -23,16 +23,17 @@
     },
     "list-200-simple": {
       "counters": {
-        "components": 20444,
+        "components": 1076,
         "nodes": 2047
       },
       "time": {
-        "threshold": 262
+        "threshold": 200,
+        "fixed": true
       }
     },
     "list-20-full": {
       "counters": {
-        "components": 4310,
+        "components": 2222,
         "nodes": 1062
       },
       "time": {
@@ -42,7 +43,7 @@
     },
     "list-50-full": {
       "counters": {
-        "components": 10400,
+        "components": 5432,
         "nodes": 2262
       },
       "time": {
@@ -52,29 +53,30 @@
     },
     "list-200-full": {
       "counters": {
-        "components": 40850,
+        "components": 21482,
         "nodes": 8262
       },
       "time": {
-        "threshold": 612
+        "threshold": 389
       }
     },
     "showcase-tab-orders-to-customers": {
       "counters": {
-        "components": 35299,
+        "components": 2623,
         "nodes": 5662
       },
       "time": {
-        "threshold": 421
+        "threshold": 200,
+        "fixed": true
       }
     },
     "showcase-tab-customers-to-orders": {
       "counters": {
-        "components": 28728,
+        "components": 9108,
         "nodes": 7111
       },
       "time": {
-        "threshold": 450
+        "threshold": 261
       }
     },
     "showcase-open-order": {
@@ -89,11 +91,12 @@
     },
     "showcase-back-to-list": {
       "counters": {
-        "components": 28722,
+        "components": 9102,
         "nodes": 7111
       },
       "time": {
-        "threshold": 425
+        "threshold": 200,
+        "fixed": true
       }
     },
     "showcase-keystroke-so-15": {
@@ -118,7 +121,7 @@
     },
     "showcase-sort": {
       "counters": {
-        "components": 18342,
+        "components": 7058,
         "nodes": 7111
       },
       "time": {
@@ -128,7 +131,7 @@
     },
     "showcase-search": {
       "counters": {
-        "components": 18357,
+        "components": 7073,
         "nodes": 7013
       },
       "time": {
