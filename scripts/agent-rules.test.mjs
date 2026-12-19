@@ -214,10 +214,10 @@ describe('rule files', () => {
 });
 
 describe('scripts', () => {
-  test('heavy.sh is the reference v2.5 implementation, executable', () => {
+  test('heavy.sh is the reference v2.6 implementation, executable', () => {
     const file = join(root, 'scripts', 'heavy.sh');
     const hash = spawnSync('git', ['hash-object', file], { encoding: 'utf8' }).stdout.trim();
-    expect(hash).toBe('99698b3c7b2f55cfbe2613f1c6cd2cceff206975');
+    expect(hash).toBe('99864ac4f7599c7df3596846e99c242f76ac30a4');
     expect(statSync(file).mode & 0o111).not.toBe(0);
   });
 
