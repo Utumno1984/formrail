@@ -71,7 +71,7 @@ outcome.
 
 - Heavy steps (Storybook build, full unit suite, `npm run check`, e2e, visual, Docker) run through
   the machine queue `scripts/heavy.sh` (`--class build` or `--class e2e`): it starts a step only
-  with CPU pressure below 40% and a load at most the number of cores; exit code 75 means the step
+  with CPU pressure below 40% and a load at most the number of cores (in WSL also with at least 10 GB free on the Windows disk); exit code 75 means the step
   did not run, so report it instead of retrying. Locally run only the tests touched by the change
   (CI is authoritative for the full e2e and visual suites). Every agent stops the servers and
   containers it started.
