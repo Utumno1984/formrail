@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useCallback, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -764,6 +764,36 @@ describe('ListReportTable rowActions — machinery mounted when the row is first
       document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     });
     await waitFor(() => expect(narrow).toHaveFocus());
+  });
+
+  it("ArrowUp on an untouched '…' with focus and key in the same task opens the menu on the last item, with no error", async () => {
+    // The trigger's ArrowUp reads the event's `currentTarget`, which React clears once its own dispatch is over: the
+    // replayed key must still see the trigger there. A thrown handler would unmount the whole tree.
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { container } = render(<InlineHost />);
+    const narrow = narrowTriggerOf('REC-0001');
+    // As a consumer's test usually writes it: both in the same task, before the machinery mounts.
+    act(() => {
+      narrow.focus();
+      fireEvent.keyDown(narrow, { key: 'ArrowUp' });
+    });
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Duplicate' })).toHaveFocus());
+    expect(screen.getByRole('menu')).toHaveAccessibleName('Actions for REC-0001');
+    expect(container).toContainElement(narrow);
+    expect(errors).not.toHaveBeenCalled();
+    // The same in the browser's way: the events reach React before any render.
+    await act(async () => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    await waitFor(() => expect(narrow).toHaveFocus());
+    const other = narrowTriggerOf('REC-0003');
+    await outsideAct(() => {
+      other.focus();
+      other.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+    });
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Duplicate' })).toHaveFocus());
+    expect(screen.getByRole('menu')).toHaveAccessibleName('Actions for REC-0003');
+    expect(errors).not.toHaveBeenCalled();
   });
 
   it('a focus moved by a script into an untouched row (returnFocusRef, keep-focus) mounts its menu: Enter opens it, no tooltip opens', async () => {

@@ -75,6 +75,26 @@ export function useDeferredTrigger(arm: () => void): DeferredTrigger {
   return { sink, queue, relay };
 }
 
+/**
+ * Hands a queued event to the machinery's handler as during React's own dispatch. React sets `currentTarget` only while
+ * it dispatches, and clears it when that is over, before the machinery has mounted: a handler reading it (the menu
+ * trigger's ArrowUp reads `currentTarget.disabled`) would throw inside a layout effect and unmount the whole tree. The
+ * element is set for the handler's run, then the cleared value comes back. The same event object, never a copy: the
+ * handlers compare it with the one their element's own handler saw (a focus judged when it happened), and read what
+ * that handler did to it (`defaultPrevented`).
+ */
+function replay(event: SyntheticEvent<HTMLElement>, element: HTMLElement | null, handler: GestureHandler | undefined) {
+  if (!handler) return;
+  const live = event as { currentTarget: EventTarget | null };
+  const cleared = live.currentTarget;
+  live.currentTarget = element;
+  try {
+    handler(event);
+  } finally {
+    live.currentTarget = cleared;
+  }
+}
+
 export interface TriggerStandInProps {
   /** The element: the trigger and the anchor of the machinery. */
   target: MutableRefObject<HTMLElement | null>;
@@ -116,7 +136,7 @@ export const TriggerStandIn = /* @__PURE__ */ forwardRef<HTMLElement, TriggerSta
     // The gesture that mounted the machinery (and whatever followed it before the mount) reaches it now, in order.
     for (const [name, event, unwatch] of queue.current.splice(0)) {
       unwatch?.();
-      handlers[name]?.(event);
+      replay(event, element, handlers[name]);
     }
     return () => {
       sink.current = null;
