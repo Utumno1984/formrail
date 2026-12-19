@@ -1,9 +1,26 @@
 import { defineConfig, devices } from '@playwright/test';
 import { VIEWPORTS } from './e2e/helpers/viewports';
+import { GESTURE_CAP_MS, TRACE_LIMIT } from './scripts/perf-trace.mjs';
 
 // Overridable so parallel git worktrees can each serve their own build (default 6007).
 const PORT = Number(process.env.PLAYWRIGHT_PORT) || 6007;
 const isCI = !!process.env.CI;
+
+// The page of the performance gate (#1112), ONE object shared by the `perf` and `perf-trace` projects: a trace is
+// recorded on the page a measure sees. Nothing that runs JavaScript in the page while a gesture is measured (trace,
+// video, screenshot), and a fixed viewport, locale and time zone.
+const PERF_USE = {
+  ...devices['Desktop Chrome'],
+  viewport: { width: 1280, height: 800 },
+  deviceScaleFactor: 1,
+  locale: 'en-US',
+  timezoneId: 'UTC',
+  trace: 'off' as const,
+  video: 'off' as const,
+  screenshot: 'off' as const,
+};
+/** The folders of the projects that run in their own CI job, never in the browser projects of test:e2e. */
+const OWN_JOB = /(visual|site|perf|perf-trace)\//;
 
 export default defineConfig({
   testDir: './e2e',
@@ -46,7 +63,7 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      testIgnore: /(visual|site|perf)\//,
+      testIgnore: OWN_JOB,
       grepInvert: /@touch/,
       use: { ...devices['Desktop Chrome'] },
     },
@@ -54,7 +71,7 @@ export default defineConfig({
     // duplicate every test: tag tests with `@touch` to run them in this project.
     {
       name: 'chromium-touch',
-      testIgnore: /(visual|site|perf)\//,
+      testIgnore: OWN_JOB,
       grep: /@touch/,
       use: { ...devices['Desktop Chrome'], hasTouch: true },
     },
@@ -63,13 +80,13 @@ export default defineConfig({
     // test `@engines` to run it here too (it also runs in `chromium`).
     {
       name: 'firefox',
-      testIgnore: /(visual|site|perf)\//,
+      testIgnore: OWN_JOB,
       grep: /@engines/,
       use: { ...devices['Desktop Firefox'] },
     },
     {
       name: 'webkit',
-      testIgnore: /(visual|site|perf)\//,
+      testIgnore: OWN_JOB,
       grep: /@engines/,
       use: { ...devices['Desktop Safari'] },
     },
@@ -89,8 +106,7 @@ export default defineConfig({
     })),
     // The performance gate (#1112, e2e/helpers/perf.ts): its own CI job, never part of test:e2e or of the shard plan
     // (E2E_EXCLUDE_VISUAL drops it with the visual projects). No retries (a time is judged on a second series, never
-    // re-run), one worker, nothing that runs JavaScript in the page while a gesture is measured (trace, video,
-    // screenshot), and a fixed viewport, locale and time zone.
+    // re-run), one worker, and the page of PERF_USE.
     {
       name: 'perf',
       testDir: './e2e/perf',
@@ -98,16 +114,19 @@ export default defineConfig({
       workers: 1,
       fullyParallel: false,
       timeout: 300_000,
-      use: {
-        ...devices['Desktop Chrome'],
-        viewport: { width: 1280, height: 800 },
-        deviceScaleFactor: 1,
-        locale: 'en-US',
-        timezoneId: 'UTC',
-        trace: 'off' as const,
-        video: 'off' as const,
-        screenshot: 'off' as const,
-      },
+      use: PERF_USE,
     },
-  ].filter((p) => !(process.env.E2E_EXCLUDE_VISUAL && (p.name.startsWith('visual-') || p.name === 'perf'))),
+    // The diagnosis of a red gate (#1112, part 0d): Chromium traces of the gestures over budget, AFTER the budget check,
+    // in the same job and on the same page (PERF_USE). No retries (a self-test that passes on a retry would hide a
+    // broken diagnosis), one worker (one recording per browser), and a timeout that covers five capped gestures.
+    {
+      name: 'perf-trace',
+      testDir: './e2e/perf-trace',
+      retries: 0,
+      workers: 1,
+      fullyParallel: false,
+      timeout: TRACE_LIMIT * GESTURE_CAP_MS + 20_000,
+      use: PERF_USE,
+    },
+  ].filter((p) => !(process.env.E2E_EXCLUDE_VISUAL && (p.name.startsWith('visual-') || p.name === 'perf' || p.name === 'perf-trace'))),
 });

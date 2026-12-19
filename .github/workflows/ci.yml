@@ -318,7 +318,10 @@ jobs:
   # so a red run still writes its summary and uploads its results and the proposed budget (one artefact per attempt).
   # The base budget comes from git: the base branch of a pull request, the previous head on a push. When that commit
   # has a perf-budget.json, the check compares with it (raised lines in their own section); an unknown ref fails.
-  # Worst path (minutes): the slowest measured run 7.3 + a second series of five for every gesture 2 = 9.3.
+  # Diagnosis (part 0d): after the check, the perf-trace project records a Chromium trace of each gesture over budget
+  # (at most five, PERF_TRACE only after a red check) and always runs its self-test; the traces go to their own
+  # artefact, and the check stays the verdict of the job (the diagnosis can only add a red, never remove one).
+  # Worst path (minutes): the slowest measured run 7.3 + a second series of five for every gesture 2 + diagnosis with five traces 4 = 13.3.
   perf:
     name: perf
     runs-on: ubuntu-24.04
@@ -337,7 +340,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npm run build-storybook && node scripts/perf-run.mjs stamp
+      - id: build
+        run: npm run build-storybook && node scripts/perf-run.mjs stamp
       - run: npx playwright test --project=perf --workers=1
         env:
           VISUAL_PREBUILT: '1'
@@ -352,13 +356,32 @@ jobs:
         if: ${{ !cancelled() }}
         run: node scripts/perf-budget.mjs propose --results perf-out/results.json --out perf-out/perf-budget.proposed.json
       - name: Check the budget
+        id: check
         if: ${{ !cancelled() }}
-        run: node scripts/perf-budget.mjs check --results perf-out/results.json --base-git FETCH_HEAD
+        run: node scripts/perf-budget.mjs check --results perf-out/results.json --base-git FETCH_HEAD --verdict perf-out/verdict.json
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: perf-results-${{ github.run_attempt }}
-          path: perf-out/
+          # The traces have their own artefact below.
+          path: |
+            perf-out/
+            !perf-out/traces/
+          retention-days: 14
+      # Only on a build that exists: without it the web server never starts and the step would only wait for its limit.
+      - name: Diagnosis
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 4
+        env:
+          VISUAL_PREBUILT: '1'
+          PERF_TRACE: ${{ steps.check.outcome == 'failure' && 'perf-out/verdict.json' || '' }}
+        run: npx playwright test --project=perf-trace --workers=1
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: perf-traces-${{ github.run_attempt }}
+          path: perf-out/traces/
+          if-no-files-found: ignore
           retention-days: 14
 
   # Publishes the site (Storybook under /storybook/) to GitHub Pages. Runs only after every gate above is green, and
