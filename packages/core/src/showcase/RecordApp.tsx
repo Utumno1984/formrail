@@ -22,7 +22,7 @@ import { SALES_ORDERS_CRUD } from './modules/sales-orders/sales-orders-module';
 import { RecordAppContext, type PageGuard, type RecordAppContextValue } from './record-app-context';
 import { RecordCrud, type RecordCrudProps } from './RecordCrud';
 import type { SaveOutcome } from './record-store';
-import { moduleHref, openModule, openRelated, recordHref, replaceRoute, subscribeRoute } from './showcase-router';
+import { useShowcaseRouter } from './showcase-router';
 
 /** The modules of the app, in the order of the bar: the router name and the text of the link. */
 export const APP_MODULES = [
@@ -77,11 +77,11 @@ const linkStyle = (active: boolean): CSSProperties => ({
   outlineOffset: -2,
 });
 
-/** The module the URL names when it is one of the app's, `null` otherwise (no `module`, or another record type). */
-const readAppModule = (): AppModuleName | null => {
-  // The raw parameter, not `readRoute()`: a URL with no `module` parses to the router's first module, but here it
+/** The module a query string names when it is one of the app's, `null` otherwise (no `module`, or another record type). */
+const appModuleOf = (search: string): AppModuleName | null => {
+  // The raw parameter, not `parseRoute()`: a URL with no `module` parses to the router's first module, but here it
   // means "the URL names none", so the `module` prop decides (#527).
-  const module = new URLSearchParams(window.location.search).get('module');
+  const module = new URLSearchParams(search).get('module');
   return module !== null && isAppModule(module) ? module : null;
 };
 const readNoModule = (): null => null;
@@ -93,15 +93,16 @@ const forgetListScroll = (win: Window): void => {
   }
 };
 
-/** The URL of the list of `module` with no route parameter and no list parameter of the app's modules (the others stay). */
-const startUrl = (win: Window, module: AppModuleName): string => {
-  const params = new URLSearchParams(win.location.search);
+/** The query of the list of `module` with no route parameter and no list parameter of the app's modules (the others stay). */
+const startSearch = (search: string, module: AppModuleName): string => {
+  const params = new URLSearchParams(search);
   for (const key of [...params.keys()]) {
     if (key === 'module' || key === 'record' || key === 'create' || APP_MODULES.some((m) => key.startsWith(`${m.name}.`))) params.delete(key);
   }
   params.set('module', module);
-  return `${win.location.pathname}?${params.toString()}`;
+  return `?${params.toString()}`;
 };
+const startUrl = (win: Window, module: AppModuleName): string => `${win.location.pathname}${startSearch(win.location.search, module)}`;
 
 /**
  * For the START of a `play` function only, on a story just mounted (as the `reset*` helpers of the other showcase
@@ -133,7 +134,10 @@ export function RecordApp({ module: initial, history, listLoadDelayMs, recordLoa
     };
   }, [stores]);
 
-  const routed = useSyncExternalStore(subscribeRoute, readAppModule, readNoModule);
+  // The router of this copy (#1112): the page URL in a story, an in-memory one per copy on a Docs page.
+  const router = useShowcaseRouter();
+  const readAppModule = useCallback(() => appModuleOf(router.search()), [router]);
+  const routed = useSyncExternalStore(router.subscribe, readAppModule, readNoModule);
   const active = routed ?? initial;
 
   // The guard of the page on screen (none on a list, none on the not-found page).
@@ -152,13 +156,13 @@ export function RecordApp({ module: initial, history, listLoadDelayMs, recordLoa
     shownInitial.current = initial;
     const reset = () => {
       forgetListScroll(window);
-      replaceRoute(startUrl(window, shownInitial.current));
+      router.replace(startSearch(router.search(), shownInitial.current));
       setGeneration((g) => g + 1);
     };
     const guard = guardRef.current;
     if (guard) guard(reset);
     else reset();
-  }, [initial]);
+  }, [initial, router]);
 
   const callbacks = useRef({ onNavigate });
   useEffect(() => {
@@ -167,10 +171,10 @@ export function RecordApp({ module: initial, history, listLoadDelayMs, recordLoa
 
   const context = useMemo<RecordAppContextValue>(
     () => ({
-      hrefRelated: (module, id) => recordHref(id, module),
+      hrefRelated: (module, id) => router.href({ module, kind: 'record', id }),
       openRelated: (module, id) => {
         callbacks.current.onNavigate({ to: 'related', module, id });
-        openRelated(id, module);
+        router.open({ module, kind: 'record', id }, false);
       },
       registerGuard: (guard) => {
         guardRef.current = guard;
@@ -179,13 +183,16 @@ export function RecordApp({ module: initial, history, listLoadDelayMs, recordLoa
         };
       },
     }),
-    [],
+    [router],
   );
 
-  const go = useCallback((module: AppModuleName) => {
-    callbacks.current.onNavigate({ to: 'module', module });
-    openModule(module);
-  }, []);
+  const go = useCallback(
+    (module: AppModuleName) => {
+      callbacks.current.onNavigate({ to: 'module', module });
+      router.open({ module, kind: 'list' }, false);
+    },
+    [router],
+  );
   const click = (module: AppModuleName) => (e: MouseEvent<HTMLAnchorElement>) => {
     // Ctrl/Cmd/Shift/Alt/middle click: the browser opens the real href (new tab/window), untouched.
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -217,7 +224,7 @@ export function RecordApp({ module: initial, history, listLoadDelayMs, recordLoa
             {APP_MODULES.map((m) => (
               <li key={m.name} style={{ display: 'flex' }}>
                 <a
-                  href={moduleHref(m.name)}
+                  href={router.href({ module: m.name, kind: 'list' })}
                   aria-current={m.name === active ? 'page' : undefined}
                   onClick={click(m.name)}
                   style={linkStyle(m.name === active)}
