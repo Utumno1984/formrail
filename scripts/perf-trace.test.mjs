@@ -312,18 +312,21 @@ describe('the run goes on and reports as it goes', () => {
 });
 
 /** A minimal DevTools recording: what the Performance panel needs to show the gesture on the main thread. */
-function devtoolsTrace({ chunks = true, profile = true, input = 'click', load = false, frame = true } = {}) {
+function devtoolsTrace({ chunks = true, profile = true, input = 'click', inputTs = 110, load = false, frame = true } = {}) {
   const main = { pid: 7, tid: 1 };
   return {
     traceEvents: [
       { name: 'TracingStartedInBrowser', ph: 'I', ts: 100, pid: 1, tid: 1, args: { data: { frames: frame ? [{ url: 'http://localhost:6007/iframe.html?id=internal-perf-fixtures--list-simple', processId: 7 }] : [] } } },
       { name: 'thread_name', ph: 'M', ...main, args: { name: 'CrRendererMain' } },
       { name: 'thread_name', ph: 'M', pid: 7, tid: 2, args: { name: 'Compositor' } },
-      ...(profile ? [{ name: 'Profile', ph: 'P', ts: 101, ...main, args: { data: { startTime: 101 } } }] : []),
-      ...(chunks ? [{ name: 'ProfileChunk', ph: 'P', ts: 102, ...main, args: { data: { cpuProfile: { nodes: [] } } } }] : []),
-      // A Profile on another thread does not count.
-      { name: 'ProfileChunk', ph: 'P', ts: 102, pid: 7, tid: 2, args: {} },
-      ...(input ? [{ name: 'EventDispatch', ph: 'X', ts: 110, ...main, args: { data: { type: input } } }] : []),
+      ...(profile ? [{ name: 'Profile', ph: 'P', id: '0x1', ts: 101, ...main, args: { data: { startTime: 101 } } }] : []),
+      // The samples come from V8's profiler thread, with the id of the main thread's profile (as Chromium writes them).
+      ...(chunks ? [{ name: 'ProfileChunk', ph: 'P', id: '0x1', ts: 102, pid: 7, tid: 3, args: { data: { cpuProfile: { nodes: [] } } } }] : []),
+      // The samples of another profile (another thread's), or of another process, do not count.
+      { name: 'Profile', ph: 'P', id: '0x2', ts: 101, pid: 7, tid: 2, args: {} },
+      { name: 'ProfileChunk', ph: 'P', id: '0x2', ts: 102, pid: 7, tid: 3, args: {} },
+      { name: 'ProfileChunk', ph: 'P', id: '0x1', ts: 102, pid: 8, tid: 3, args: {} },
+      ...(input ? [{ name: 'EventDispatch', ph: 'X', ts: inputTs, ...main, args: { data: { type: input } } }] : []),
       ...(load ? [{ name: 'MarkLoad', ph: 'I', ts: 120, ...main, args: {} }] : []),
     ],
   };
@@ -338,8 +341,14 @@ describe('a usable trace', () => {
   it('each missing part is named', () => {
     expect(analyseTrace({}).problems).toEqual(['no "traceEvents" array']);
     expect(analyseTrace(devtoolsTrace({ chunks: false })).problems).toEqual(['no ProfileChunk event on the renderer main thread (no JS samples)']);
-    expect(analyseTrace(devtoolsTrace({ profile: false })).problems).toEqual(['no Profile event on the renderer main thread']);
+    // Without the main thread's profile, the samples of the profiler thread belong to no one.
+    expect(analyseTrace(devtoolsTrace({ profile: false })).problems).toEqual([
+      'no Profile event on the renderer main thread',
+      'no ProfileChunk event on the renderer main thread (no JS samples)',
+    ]);
     expect(analyseTrace(devtoolsTrace({ input: 'mousemove' })).problems).toEqual(['no click or keydown EventDispatch in the recorded window']);
+    // An input event from before the recording started is not the gesture's.
+    expect(analyseTrace(devtoolsTrace({ inputTs: 99 })).problems).toEqual(['no click or keydown EventDispatch in the recorded window']);
     expect(analyseTrace(devtoolsTrace({ load: true })).problems).toEqual(['page load events in the window: MarkLoad']);
     expect(analyseTrace(devtoolsTrace({ frame: false })).problems[0]).toBe('TracingStartedInBrowser names no story frame');
   });

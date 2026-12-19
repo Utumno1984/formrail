@@ -179,8 +179,11 @@ export function analyseTrace(trace) {
   const mainThread = events.find((e) => e.ph === 'M' && e.name === 'thread_name' && e.args?.name === 'CrRendererMain' && e.pid === frame?.processId);
   if (frame && !mainThread) problems.push(`no renderer main thread for process ${frame.processId}`);
   const onMain = (e) => mainThread && e.pid === mainThread.pid && e.tid === mainThread.tid;
-  const profiles = events.filter((e) => e.name === 'Profile' && onMain(e)).length;
-  const chunks = events.filter((e) => e.name === 'ProfileChunk' && onMain(e)).length;
+  // The JS samples (ProfileChunk) are written by V8's profiler thread; they belong to the profile of the main thread
+  // that has their id, in the same process.
+  const profileIds = new Set(events.filter((e) => e.name === 'Profile' && onMain(e)).map((e) => e.id));
+  const profiles = profileIds.size;
+  const chunks = events.filter((e) => e.name === 'ProfileChunk' && e.pid === mainThread?.pid && profileIds.has(e.id)).length;
   if (mainThread && profiles === 0) problems.push('no Profile event on the renderer main thread');
   if (mainThread && chunks === 0) problems.push('no ProfileChunk event on the renderer main thread (no JS samples)');
   const inputs = events.filter((e) => e.name === 'EventDispatch' && ['click', 'keydown'].includes(e.args?.data?.type) && (!started || e.ts >= started.ts));
