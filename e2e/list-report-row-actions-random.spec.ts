@@ -68,6 +68,8 @@ interface Model {
   /** In an open menu, the index of the highlighted item. */
   item: number;
   focus: Focus;
+  /** Where else the focus may be after the last step, when the contract leaves a race open (see `clickInline`). */
+  focusOr: Focus[];
   calls: Record<string, number>;
 }
 
@@ -106,7 +108,8 @@ function installProbe(page: Page) {
       const label = el.getAttribute('aria-label') ?? '';
       if (label.startsWith('Actions for ')) return `trigger:${rowIdOf(el)}:${form}`;
       if (form === 'wide') return `inline:${rowIdOf(el)}:${labelToAction[label.split(' ')[0] ?? ''] ?? '?'}`;
-      return `other:${el.tagName}`;
+      // Another control (the column headers' sort buttons): named by its text, so that two of them never share a name.
+      return `other:${el.tagName}:${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim()}`;
     };
     const tabbables = () =>
       [...document.querySelectorAll<HTMLElement>('button, [tabindex], a[href], input')].filter(
@@ -122,6 +125,10 @@ function installProbe(page: Page) {
     };
     w.__nodes = Object.fromEntries(orders.map((o) => [o.id, controls(o.id)]));
     w.__probe = { name, tabbables, controls, rowIdOf };
+    // Where the focus went, for the failure message.
+    const focusLog: string[] = [];
+    (window as unknown as { __focusLog: string[] }).__focusLog = focusLog;
+    document.addEventListener('focusin', (event) => focusLog.push(name(event.target as Element)), true);
   }, ORDERS as unknown as { id: string; code: string }[]);
 }
 
@@ -189,7 +196,9 @@ function expectedViolations(m: Model, s: PageState): string[] {
   if (s.menus.length > 1) found.push(`${s.menus.length} menus open`);
   const expectedMenus = m.menu ? [`trigger:${m.menu.row}:${m.menu.form}`] : [];
   if (JSON.stringify(s.menus) !== JSON.stringify(expectedMenus)) found.push(`menus ${JSON.stringify(s.menus)}, the model says ${JSON.stringify(expectedMenus)}`);
-  if (s.focus !== m.focus) found.push(`the focus is on ${s.focus}, the model says ${m.focus}`);
+  if (s.focus !== m.focus && !m.focusOr.includes(s.focus)) {
+    found.push(`the focus is on ${s.focus}, the model says ${[m.focus, ...m.focusOr].join(' or ')}`);
+  }
   if (s.tooltips > 1) found.push(`${s.tooltips} tooltips`);
   const keys = new Set([...Object.keys(s.calls), ...Object.keys(m.calls)]);
   for (const key of keys) if ((s.calls[key] ?? 0) !== (m.calls[key] ?? 0)) found.push(`${key} called ${s.calls[key] ?? 0} times, the model says ${m.calls[key] ?? 0}`);
@@ -198,8 +207,6 @@ function expectedViolations(m: Model, s: PageState): string[] {
   return found;
 }
 
-const codeOf = (rowId: string) => ORDERS.find((o) => o.id === rowId)!.code;
-
 async function runSequence(page: Page, seed: number) {
   const random = mulberry32(seed);
   const pick = <T,>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
@@ -207,7 +214,7 @@ async function runSequence(page: Page, seed: number) {
   await page.mouse.move(5, 5);
   await installProbe(page);
   await page.getByRole('button', { name: 'Start' }).focus();
-  const m: Model = { variant: 'a', wide: true, rows: ORDERS.map((o) => o.id), menu: null, item: 0, focus: 'start', calls: {} };
+  const m: Model = { variant: 'a', wide: true, rows: ORDERS.map((o) => o.id), menu: null, item: 0, focus: 'start', focusOr: [], calls: {} };
   const log: string[] = [];
   const form = (): Form => (m.wide ? 'wide' : 'narrow');
   const call = (row: string, action: ActionId) => {
@@ -234,21 +241,35 @@ async function runSequence(page: Page, seed: number) {
     const parts = m.focus.split(':');
     return parts[0] === 'inline' || parts[0] === 'trigger' ? parts[1]! : null;
   };
-  const rowCell = (row: string) => page.getByRole('cell', { name: codeOf(row), exact: true });
-  const actionsCell = (row: string) => page.getByRole('row').filter({ has: rowCell(row) }).getByRole('cell').last();
   /** The controls of a row in the form shown: the inline buttons and the "…" (wide), or the "…" alone (narrow). */
   const shownControls = (row: string): Focus[] =>
     m.wide
       ? [...inlineOf(m.variant, row).map((a) => `inline:${row}:${a.id}`), triggerName(row, 'wide')]
       : [triggerName(row, 'narrow')];
-  const buttonOf = (name: Focus) =>
-    page.evaluate((n) => {
+  /**
+   * The centre of a target, only when the pointer there would reach it: a control by its name, a row's text cell
+   * (`text:<row>`) or its actions cell (`actions:<row>`). `null` when it is not shown, or when something else is on top
+   * of it there (an open menu, a hint): the step is then skipped, as a user would not aim at what they cannot see.
+   */
+  const pointOf = (target: string) =>
+    page.evaluate((t) => {
       const w = window as unknown as { __probe: Probe };
-      const el = w.__probe.tabbables().find((e) => w.__probe.name(e) === n);
+      const [kind, rowId] = t.split(':');
+      const row = [...document.querySelectorAll('tbody tr')].find((r) => w.__probe.rowIdOf(r.querySelector('td') ?? r) === rowId);
+      const el =
+        kind === 'text'
+          ? (row?.querySelector('td') ?? null)
+          : kind === 'actions'
+            ? (row?.querySelector('td:last-child') ?? null)
+            : (w.__probe.tabbables().find((e) => w.__probe.name(e) === t) ?? null);
       if (!el) return null;
       const r = el.getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-    }, name);
+      const at = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      const hit = document.elementFromPoint(at.x, at.y);
+      return hit && el.contains(hit) ? at : null;
+    }, target);
+  /** Moves the pointer onto a target in one move (no path across an open menu, whose items take the focus on hover). */
+  const moveTo = async (at: { x: number; y: number }) => page.mouse.move(at.x, at.y);
 
   for (let step = 0; step < STEPS; step++) {
     const kind = pick([
@@ -278,19 +299,24 @@ async function runSequence(page: Page, seed: number) {
     ] as const);
     const row = pick(m.rows);
     switch (kind) {
-      case 'hover':
-        log.push(`hover ${row}`);
-        await rowCell(row).hover();
+      case 'hover': {
+        const at = await pointOf(`text:${row}`);
+        log.push(`hover ${row}${at ? '' : ' (covered: skipped)'}`);
+        if (at) await moveTo(at);
         break;
+      }
       case 'hoverActions':
         // The pointer entering the actions cell (it mounts the row's machinery the first time): nothing opens but a
         // label, nothing moves.
-        log.push(`hover the actions of ${row}`);
-        await actionsCell(row).hover();
+        {
+          const at = await pointOf(`actions:${row}`);
+          log.push(`hover the actions of ${row}${at ? '' : ' (covered: skipped)'}`);
+          if (at) await moveTo(at);
+        }
         break;
       case 'leave':
         log.push('leave');
-        await page.mouse.move(5, 5, { steps: 3 });
+        await page.mouse.move(5, 5);
         break;
       case 'tab':
       case 'shiftTab': {
@@ -344,19 +370,23 @@ async function runSequence(page: Page, seed: number) {
         }
         break;
       }
-      case 'escape':
-        log.push('escape');
+      case 'escape': {
+        // One Escape per layer: a label or a hint open on top (a hover after the menu opened) closes first, alone.
+        const tooltipOpen = (await readState(page)).tooltips > 0;
+        log.push(tooltipOpen ? 'escape (closes the open label first)' : 'escape');
         await page.keyboard.press('Escape');
+        if (tooltipOpen) break;
         if (m.menu) {
           m.focus = triggerName(m.menu.row, m.menu.form);
           m.menu = null;
         }
         break;
+      }
       case 'clickTrigger': {
         const name = triggerName(row, form());
-        const at = await buttonOf(name);
+        const at = await pointOf(name);
         if (!at) {
-          log.push(`click ${name} (not shown: skipped)`);
+          log.push(`click ${name} (not shown or covered: skipped)`);
           break;
         }
         log.push(`click ${name}`);
@@ -375,17 +405,24 @@ async function runSequence(page: Page, seed: number) {
         }
         const action = pick(inlineOf(m.variant, row));
         const name = `inline:${row}:${action.id}`;
-        const at = await buttonOf(name);
+        const at = await pointOf(name);
         if (!at) {
-          log.push(`click ${name} (not shown: skipped)`);
+          log.push(`click ${name} (not shown or covered: skipped)`);
           break;
         }
         log.push(`click ${name}${action.available ? '' : ' (unavailable)'}`);
         await page.mouse.click(at.x, at.y);
+        const menuOpen = m.menu;
         // A press outside an open menu closes it and reaches its target.
         m.menu = null;
         m.focus = name;
         if (action.available) choose(row, action, name);
+        // "Remove" with another row's menu open: the press closes the menu, whose return of the focus (a frame later)
+        // and the removal of the focused row race. The focus ends in the table or on that menu's "…", both in the table
+        // (the menu's rule: a focus lost to `body` goes back to its trigger).
+        if (action.available && action.id === 'remove' && menuOpen && menuOpen.row !== row) {
+          m.focusOr = [triggerName(menuOpen.row, menuOpen.form)];
+        }
         break;
       }
       case 'chooseClick': {
@@ -396,7 +433,9 @@ async function runSequence(page: Page, seed: number) {
         const items = menuOf(m.variant, m.menu.row, m.menu.form);
         const action = pick(items);
         log.push(`click the item ${action.label} of ${m.menu.row}${action.available ? '' : ' (unavailable)'}`);
-        await page.getByRole('menuitem', { name: action.label }).click();
+        // By its position: Playwright's `click()` waits for an enabled element, and an unavailable item is `aria-disabled`.
+        const box = (await page.getByRole('menuitem', { name: action.label }).boundingBox())!;
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
         if (action.available) {
           const { row: r, form: f } = m.menu;
           m.menu = null;
@@ -409,21 +448,24 @@ async function runSequence(page: Page, seed: number) {
         break;
       }
       case 'pressElsewhere': {
-        // A press and its release on two different rows (on their text, not on a control).
+        // A press on a row's text and its release on another row: on its text or on one of its controls (no click: the
+        // press was not on it).
         const other = pick(m.rows.filter((r) => r !== row));
-        if (!other) {
-          log.push('press elsewhere (one row: skipped)');
+        const release = other ? (random() < 0.5 ? pick(shownControls(other)) : `text:${other}`) : null;
+        const from = await pointOf(`text:${row}`);
+        const to = release ? await pointOf(release) : null;
+        if (!from || !to) {
+          log.push(`press on ${row}, release on ${release ?? 'another row'} (one row, or covered: skipped)`);
           break;
         }
-        // Released on the other row's text or on one of its controls (no click: the press was not on it).
-        const onControl = random() < 0.5 ? pick(shownControls(other)) : null;
-        const at = onControl ? await buttonOf(onControl) : null;
-        log.push(`press on ${row}, release on ${onControl ?? other}`);
-        await rowCell(row).hover();
+        log.push(`press on ${row}, release on ${release}`);
+        await moveTo(from);
         await page.mouse.down();
-        if (at) await page.mouse.move(at.x, at.y);
-        else await rowCell(other).hover();
+        await moveTo(to);
         await page.mouse.up();
+        // A drag across rows selects their text; a later press on a control inside that selection would start a drag
+        // of it and leave the focus where it is (the browser's rule, not the row actions'). The user clicks it away.
+        await page.evaluate(() => getSelection()?.removeAllRanges());
         // A press outside an open menu closes it; on text, the focus leaves the control it was on (the table's cells
         // are not focusable: it goes to the table's scroll container, which contains them).
         m.menu = null;
@@ -436,16 +478,21 @@ async function runSequence(page: Page, seed: number) {
         // the release runs nothing.
         const other = pick(m.rows.filter((r) => r !== row));
         const name = pick(shownControls(row));
-        const at = await buttonOf(name);
-        if (!other || !at) {
-          log.push(`press ${name} elsewhere (one row, or not shown: skipped)`);
+        const from = await pointOf(name);
+        if (!other || !from) {
+          log.push(`press ${name}, release elsewhere (one row, not shown or covered: skipped)`);
           break;
         }
         log.push(`press ${name}, release on ${other}`);
-        await page.mouse.move(at.x, at.y);
+        await moveTo(from);
         await page.mouse.down();
-        await rowCell(other).hover();
+        // Where the release goes is read once the press has acted (a menu it opened may cover a row).
+        const to = (await pointOf(`text:${other}`)) ?? { x: 5, y: 5 };
+        await moveTo(to);
         await page.mouse.up();
+        // A drag across rows selects their text; a later press on a control inside that selection would start a drag
+        // of it and leave the focus where it is (the browser's rule, not the row actions'). The user clicks it away.
+        await page.evaluate(() => getSelection()?.removeAllRanges());
         if (name.startsWith('trigger:')) {
           if (m.menu && m.menu.row === row && m.menu.form === form()) {
             m.menu = null;
@@ -501,9 +548,16 @@ async function runSequence(page: Page, seed: number) {
     }
     try {
       await expect.poll(async () => expectedViolations(m, await readState(page)), { timeout: 3000 }).toEqual([]);
+      if (m.focusOr.length > 0) {
+        // The race is settled: the model goes on from where the focus is.
+        m.focus = (await readState(page)).focus;
+        m.focusOr = [];
+      }
     } catch (error) {
+      const focusLog = await page.evaluate(() => (window as unknown as { __focusLog: string[] }).__focusLog.slice(-8));
       throw new Error(
-        `seed ${seed}, step ${step + 1} (${log[log.length - 1]}): ${(error as Error).message}\nsteps:\n${log.map((s, n) => `${n + 1}. ${s}`).join('\n')}`,
+        `seed ${seed}, step ${step + 1} (${log[log.length - 1]}): ${(error as Error).message}\nsteps:\n${log.map((s, n) => `${n + 1}. ${s}`).join('\n')}` +
+          `\nlast focus moves: ${focusLog.join(' -> ')}`,
       );
     }
   }
@@ -511,6 +565,12 @@ async function runSequence(page: Page, seed: number) {
 
 test.describe('List Report row actions: random gesture sequences', () => {
   const perTest = SEQUENCES / TESTS;
+  // `ROW_ACTIONS_SEED=<seed>` replays one sequence alone (the seed of a failure message).
+  const only = Number(process.env.ROW_ACTIONS_SEED);
+  if (Number.isInteger(only) && only > 0) {
+    test(`random sequences on row actions match the model (seed ${only})`, async ({ page }) => runSequence(page, only));
+    return;
+  }
   for (let t = 0; t < TESTS; t++) {
     const seeds = Array.from({ length: perTest }, (_, n) => 1112_300 + t * perTest + n);
     test(`random sequences on row actions match the model (seeds ${seeds[0]}-${seeds[seeds.length - 1]})`, async ({ page }) => {

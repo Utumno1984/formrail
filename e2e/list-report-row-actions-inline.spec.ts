@@ -465,7 +465,9 @@ test.describe('List Report inline row actions: first use on touch @touch', () =>
     await gotoStory(page, STORY, WITH_REASON);
     const [first] = ARCHIVED_ROWS;
     expect(await rowUntouched(page, first!.code)).toBe(true);
-    await inline(page, first!.code).tap();
+    // `aria-disabled`: Playwright's `tap()` waits for an enabled element; a finger does not.
+    const box = (await inline(page, first!.code).boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
     await expect.poll(() => tooltipText(page)).toEqual([`Delete: ${REASON}`]);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(await callsOf(read, 'onDelete')).toEqual([]);

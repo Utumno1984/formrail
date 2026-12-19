@@ -19,7 +19,7 @@ const ORDERS: readonly Order[] = [
   { id: 'o1', code: 'ORD-101', customer: 'Harbourline Traders' },
   { id: 'o2', code: 'ORD-102', customer: 'Contoso Pharmaceuticals' },
   { id: 'o3', code: 'ORD-103', customer: 'Fabrikam Logistics' },
-  { id: 'o4', code: 'ORD-104', customer: 'Northwind Foods' },
+  { id: 'o4', code: 'ORD-104', customer: 'Bluewater Grocers' },
   { id: 'o5', code: 'ORD-105', customer: 'Tailspin Toys' },
 ];
 
