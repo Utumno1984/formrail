@@ -108,6 +108,54 @@ describe('RecordListView: stable columns (#1112)', () => {
     });
   }
 
+  // One gesture at a time, from a fresh list: the rows that stay do not render, so only the in-place rewrite can put the
+  // new parameter in their href (each parameter must trigger it on its own, not only after a later sort).
+  const GESTURES = [
+    {
+      name: 'a search alone',
+      run: () => userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'Pear{Enter}'),
+      rows: 8,
+      sorts: false,
+      expected: (sort: string | null) => [null, 'Pear', sort],
+    },
+    {
+      name: 'a pill alone',
+      run: () => userEvent.click(screen.getByRole('radio', { name: 'Even' })),
+      rows: 6,
+      sorts: false,
+      expected: (sort: string | null) => ['even', null, sort],
+    },
+    {
+      name: 'a sort alone',
+      run: () => userEvent.click(screen.getByRole('button', { name: 'Amount' })),
+      rows: 12,
+      sorts: true,
+      expected: (sort: string | null) => [null, null, sort],
+    },
+  ] as const;
+  for (const kind of ['window', 'memory'] as const) {
+    for (const gesture of GESTURES) {
+      it(`${gesture.name} writes the new parameters into every row's href, no row rendered (${kind} router)`, async () => {
+        window.history.replaceState(null, '', '/');
+        const router = kind === 'memory' ? createMemoryRouter() : undefined;
+        renderList(router);
+        await waitFor(() => expect(links()).toHaveLength(12));
+        for (const a of links()) expect(hrefParams(a)).toEqual([null, null, null, 'alpha', a.dataset.recordId]);
+        const before = ids();
+        rendered = [];
+        await gesture.run();
+        await waitFor(() => expect(links()).toHaveLength(gesture.rows));
+        // A sort moves the rows: wait for the new order.
+        if (gesture.sorts) await waitFor(() => expect(ids()).not.toEqual(before));
+        expect(rendered).toEqual([]);
+        const sort = new URLSearchParams(router ? router.search() : window.location.search).get('alpha.sort');
+        if (gesture.sorts) expect(sort).toMatch(/^amount\.(asc|desc)$/);
+        else expect(sort).toBeNull();
+        for (const a of links()) expect(hrefParams(a)).toEqual([...gesture.expected(sort), 'alpha', a.dataset.recordId]);
+      });
+    }
+  }
+
   it('a row that comes back after a filter is rendered with the current parameters in its href', async () => {
     window.history.replaceState(null, '', '/');
     renderList();
