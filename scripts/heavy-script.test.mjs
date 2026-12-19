@@ -1209,7 +1209,7 @@ describe('the clean-up of the process groups this file starts', () => {
 
     test('a threshold that is not a whole number: 64, the command did NOT run (decimal, text, overflow, negative)', () => {
       const dir = lockDir();
-      for (const value of ['999999.5', '1.5', 'abc', '99999999999', '-1', '']) {
+      for (const value of ['999999.5', '1.5', '08', '010', 'abc', '99999999999', '-1', '']) {
         const marker = join(dir, `ran-${value.length}`);
         const result = spawnSync('bash', [script, 'touch', marker], { env: env(dir, { HEAVY_WSL_FILE: fakeWsl(dir), HEAVY_MIN_FREE_GB: value }), encoding: 'utf8' });
         if (value === '') {
@@ -1237,10 +1237,10 @@ describe('the clean-up of the process groups this file starts', () => {
       expect(result.stderr).toContain("'prlimit' is missing");
     });
 
-    // Smoke test run by hand (HEAVY_CRASH_SMOKE=1): a regression in the limit would leave a copy of about 4.7 GB on the Windows disk, so it never runs by default.
+    // Smoke test run by hand (HEAVY_CRASH_SMOKE=1 and WSL_CRASH_DIR set to the folder of the crashes of WSL, no default): a regression in the limit would leave a copy of about 4.7 GB on the Windows disk, so it never runs by default.
     test('a node that aborts leaves no copy of its memory: the folder of the crashes of WSL gets no new file', () => {
-      if (process.env['HEAVY_CRASH_SMOKE'] !== '1' || !prlimitPresent || !existsSync('/proc/sys/kernel/core_pattern')) return;
-      const crashes = process.env['WSL_CRASH_DIR'] ?? '/mnt/c/Users/shado/AppData/Local/Temp/wsl-crashes';
+      if (process.env['HEAVY_CRASH_SMOKE'] !== '1' || !process.env['WSL_CRASH_DIR'] || !prlimitPresent || !existsSync('/proc/sys/kernel/core_pattern')) return;
+      const crashes = process.env['WSL_CRASH_DIR'];
       const before = existsSync(crashes) ? readdirSync(crashes).sort() : undefined;
       const result = spawnSync('bash', [script, process.execPath, '-e', 'process.abort()'], { env: env(lockDir()), encoding: 'utf8' });
       // SIGABRT: 134 from the shell.
@@ -1262,6 +1262,50 @@ describe('the clean-up of the process groups this file starts', () => {
       const ok = spawnSync('bash', [script, 'true'], { env: env(dir, { HEAVY_WSL_FILE: fakeWsl(dir), HEAVY_MIN_FREE_GB: '0' }) });
       expect(ok.status).toBe(0);
       expect(readFileSync(script, 'utf8')).toContain('${HEAVY_MIN_FREE_GB:-10}');
+    });
+
+    /** A `df` in the PATH that reports `availableKb` free and `usedKb` used (or fails), so the free space is under the test's control. */
+    function fakeDf(dir, { availableKb, usedKb = 1, fail = false }) {
+      const bin = join(dir, 'fakebin');
+      mkdirSync(bin, { recursive: true });
+      const body = fail
+        ? 'echo "df: I/O error" >&2; exit 1'
+        : `echo "Filesystem 1024-blocks Used Available Capacity Mounted on"; echo "fake 99999999999 ${String(usedKb)} ${String(availableKb)} 1% ${dir}"`;
+      writeFileSync(join(bin, 'df'), `#!/bin/bash\n${body}\n`);
+      chmodSync(join(bin, 'df'), 0o755);
+      return `${bin}:${process.env['PATH']}`;
+    }
+    const GIB = 1024 * 1024;
+
+    /** Runs `touch` in a fake WSL with the free space given (and the threshold, when set): the exit code and whether it ran. */
+    function withFreeSpace(df, extra = {}) {
+      const dir = lockDir();
+      const marker = join(dir, 'ran');
+      const result = spawnSync('bash', [script, 'touch', marker], { env: env(dir, { HEAVY_WSL_FILE: fakeWsl(dir), PATH: fakeDf(dir, df), ...extra }), encoding: 'utf8' });
+      return { status: result.status, ran: existsSync(marker), stderr: result.stderr };
+    }
+
+    test('the default threshold is 10 GiB: 9 does not start, exactly 10 and 11 start', () => {
+      expect(withFreeSpace({ availableKb: 9 * GIB })).toMatchObject({ status: 75, ran: false });
+      expect(withFreeSpace({ availableKb: 10 * GIB })).toMatchObject({ status: 0, ran: true });
+      expect(withFreeSpace({ availableKb: 11 * GIB })).toMatchObject({ status: 0, ran: true });
+    });
+
+    test('the free space is the Available column, not the Used one', () => {
+      expect(withFreeSpace({ availableKb: 1 * GIB, usedKb: 500 * GIB })).toMatchObject({ status: 75, ran: false });
+      expect(withFreeSpace({ availableKb: 500 * GIB, usedKb: 1 * GIB })).toMatchObject({ status: 0, ran: true });
+    });
+
+    test('a threshold set by the environment is in GiB', () => {
+      expect(withFreeSpace({ availableKb: 100 * GIB }, { HEAVY_MIN_FREE_GB: '101' })).toMatchObject({ status: 75, ran: false });
+      expect(withFreeSpace({ availableKb: 100 * GIB }, { HEAVY_MIN_FREE_GB: '100' })).toMatchObject({ status: 0, ran: true });
+    });
+
+    test('a `df` that fails: 75 with a clear line, the command did NOT run', () => {
+      const result = withFreeSpace({ fail: true });
+      expect(result.status).toBe(75);
+      expect(result.ran).toBe(false);
+      expect(result.stderr).toMatch(/cannot read the free space of .*the step did NOT run \(exit 75\)/);
     });
 
     test('outside WSL the check is skipped', () => {

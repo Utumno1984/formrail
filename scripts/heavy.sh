@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# heavy.sh v2.6: heavy steps of the agents queue on this machine, shared by every project that uses it.
+# heavy.sh v2.7: heavy steps of the agents queue on this machine, shared by every project that uses it.
 # Reference implementation: change it here first, then copy it identical into the other projects (same lock
 # directory, same classes, same tests).
 #
@@ -50,8 +50,8 @@ esac
 [ "$#" -gt 0 ] || usage "missing command"
 
 # A threshold that is not a whole number would switch the disk check off (a decimal breaks the arithmetic, a huge value
-# overflows it) and the command would run anyway: stop before anything runs.
-if ! [[ "${HEAVY_MIN_FREE_GB:-10}" =~ ^[0-9]{1,6}$ ]]; then
+# overflows it, a leading zero is read as octal) and the command would run anyway: stop before anything runs.
+if ! [[ "${HEAVY_MIN_FREE_GB:-10}" =~ ^(0|[1-9][0-9]{0,5})$ ]]; then
   echo "heavy.sh: HEAVY_MIN_FREE_GB must be a whole number of GB (0 to 999999), not '${HEAVY_MIN_FREE_GB}'; the step did NOT run." >&2
   exit 64
 fi
@@ -130,8 +130,12 @@ if grep -qi microsoft "${HEAVY_WSL_FILE:-/proc/version}" 2>/dev/null; then
   disk_path="${HEAVY_DISK_PATH:-/mnt/c}"
   min_free_gb="${HEAVY_MIN_FREE_GB:-10}"
   if [ -d "$disk_path" ]; then
-    free_kb=$(df -Pk "$disk_path" 2>/dev/null | awk 'NR == 2 { print $4 }')
-    if [[ "$free_kb" =~ ^[0-9]+$ ]] && [ "$free_kb" -lt $((min_free_gb * 1024 * 1024)) ]; then
+    free_kb=$(df -Pk "$disk_path" 2>/dev/null | awk 'NR == 2 { print $4 }') || free_kb=
+    if ! [[ "$free_kb" =~ ^[0-9]+$ ]]; then
+      log "cannot read the free space of $disk_path; the step did NOT run (exit 75). With an unreadable disk it is safer not to start."
+      exit 75
+    fi
+    if [ "$free_kb" -lt $((min_free_gb * 1024 * 1024)) ]; then
       log "only $((free_kb / 1024 / 1024)) GB free on $disk_path, below the threshold of $min_free_gb GB (HEAVY_MIN_FREE_GB); the step did NOT run (exit 75). Free some space first."
       exit 75
     fi
