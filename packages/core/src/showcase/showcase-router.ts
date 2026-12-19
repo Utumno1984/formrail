@@ -19,7 +19,13 @@
 //     iframe each come back to their own list;
 //   - since #519 the modules are ONE static list (`showcase-modules.ts`) read by the parsing AND by the writing:
 //     opening a page of a module that is not there throws, it never writes a URL read back as another list.
-import { updateSearch } from '../list-report/use-list-report-url-state';
+//   - since #1112 the router is an OBJECT (`ShowcaseRouter`) the shell takes from `ShowcaseRouterContext`: by default
+//     `windowRouter`, the functions below on the real page URL (a story, as before); on a Docs page every copy of the
+//     showcase gets its own `createMemoryRouter` (an in-memory URL and history, see `showcaseDocsRouter` at the end), so
+//     a copy never reacts to another and the page URL never changes.
+import { createContext, createElement, useContext, useState, type ReactElement, type ReactNode } from 'react';
+import { createMemoryUrlAdapter } from '../internal/memory-url-adapter';
+import { updateSearch, type ListReportUrlAdapter } from '../list-report/use-list-report-url-state';
 import { SHOWCASE_MODULES } from './showcase-modules';
 
 export { SHOWCASE_MODULES };
@@ -192,3 +198,206 @@ export function leaveRoute(): void {
   window.history.replaceState(stateObject(), '', routeUrl({ module: readRoute().module, kind: 'list' }));
   notifyRoute();
 }
+
+/* ------------------------------------------------------------------------------------------ */
+/* #1112: the router as an object, one per copy of the showcase.                               */
+/* ------------------------------------------------------------------------------------------ */
+
+/** What the shell (`RecordApp`, `RecordCrud`, `RecordListView`) asks of a router. */
+export interface ShowcaseRouter {
+  /** The current query string (`''` or `?a=1&b=2`): the route and every list parameter. */
+  search(): string;
+  /** Called after every change of the query string. Stable identity (it goes to `useSyncExternalStore`). */
+  subscribe(listener: () => void): () => void;
+  /** The `href` of a route, from the CURRENT query string. Throws for a module that is not registered. */
+  href(route: Route): string;
+  /** Shows `route` with a new history entry (`fromList`: see `open` above). One entry for a double click. */
+  open(route: Route, fromList: boolean): void;
+  /** Replaces the current entry's query string (`replaceRoute`): not a traversal, the `fromList` marker goes. */
+  replace(search: string): void;
+  /** Leaves the current page for the list of its module (`leaveRoute`). */
+  leave(): void;
+  /** `true` while a `leave` that goes back is on its way (`history.back()` is asynchronous). */
+  isLeaving(): boolean;
+  /** For `useListReportUrlState`: where the list parameters live. `undefined`: the browser URL. */
+  listAdapter: ListReportUrlAdapter | undefined;
+  /** For `useListReportScrollRestoration`: the key of a list's saved scroll. `undefined`: its default (the page URL). */
+  scrollKey(prefix: string): string | undefined;
+  /** For `useListReportScrollRestoration`: where this router's lists keep their saved scroll. `undefined`: `sessionStorage`. */
+  scrollStorage: ScrollStorage | undefined;
+  /** Forgets the saved scroll of every list of THIS router (as at the start of a story): another copy keeps its own. */
+  forgetScroll(): void;
+}
+
+/** What `useListReportScrollRestoration` reads and writes a saved scroll with (its `storage` option). */
+export type ScrollStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+/** The prefix of every saved list scroll (`useListReportScrollRestoration`). */
+const SCROLL_KEY_PREFIX = 'rop:list-report-scroll:';
+
+/** Forgets every saved list scroll of `storage` (the page's `sessionStorage` for a story); other keys stay. */
+export function forgetSavedScroll(storage: Storage): void {
+  for (const key of Object.keys(storage)) {
+    if (key.startsWith(SCROLL_KEY_PREFIX)) storage.removeItem(key);
+  }
+}
+
+/** The route the query string shows, for one module: its record id, or `null`. */
+export const recordOf = (search: string, module: string): string | null => {
+  const route = parseRoute(search);
+  return route.module === module && route.kind === 'record' ? route.id : null;
+};
+/** Whether the query string shows the creation page of `module`. */
+export const creatingOf = (search: string, module: string): boolean => {
+  const route = parseRoute(search);
+  return route.module === module && route.kind === 'create';
+};
+
+/** The router of a story: the real page URL and the browser history (the functions above). */
+export const windowRouter: ShowcaseRouter = {
+  search: () => window.location.search,
+  subscribe: subscribeRoute,
+  href: (route) => {
+    assertShowcaseModule(route.module);
+    return routeUrl(route);
+  },
+  open,
+  replace: (search) => replaceRoute(`${window.location.pathname}${search}`),
+  leave: leaveRoute,
+  isLeaving,
+  listAdapter: undefined,
+  scrollKey: () => undefined,
+  scrollStorage: undefined,
+  forgetScroll: () => forgetSavedScroll(window.sessionStorage),
+};
+
+export interface MemoryShowcaseRouter extends ShowcaseRouter {
+  /** The simulated Back and Forward of this copy (a traversal: no `fromList` marker changes). */
+  go(delta: -1 | 1): void;
+  /** The history entries (query strings without `?`) and the current index, for tests. */
+  readonly entries: readonly string[];
+  readonly index: number;
+}
+
+export interface MemoryShowcaseRouterOptions {
+  /** The query string the copy starts on (a route and list parameters). Default `''`: the first module's list. */
+  initial?: string;
+  /** The `href` of a query string of this copy. Default: the query string itself (relative to the page). */
+  hrefFor?: (search: string) => string;
+}
+
+/**
+ * A router with its own URL and history in memory (`createMemoryUrlAdapter`), for one copy of the showcase on a page
+ * that shows several: what it opens, leaves and filters never touches the page URL nor another copy. The same rules as
+ * `windowRouter`, entry by entry: a list gesture keeps the entry's `fromList` marker (with `push`, the new entry
+ * copies it, as `history.pushState(history.state)` does), `leave` goes back one entry only when the list pushed this
+ * one, and a traversal is synchronous (nothing is "on its way"). The saved scroll of its lists lives in the router too
+ * (`scrollStorage`, in memory): forgetting it (`forgetScroll`) never touches another copy's, nor `sessionStorage`.
+ */
+export function createMemoryRouter(options: MemoryShowcaseRouterOptions = {}): MemoryShowcaseRouter {
+  const { initial = '', hrefFor = (search) => search } = options;
+  // The `fromList` marker of every entry, aligned with the adapter's entries.
+  const fromList: boolean[] = [false];
+  let marker: boolean | undefined; // the marker of the entry `write` is about to store (`undefined`: keep / copy it)
+  const memory = createMemoryUrlAdapter({
+    initial: new URLSearchParams(initial).toString(),
+    // Before the entry is stored and the listeners are told: they never see an entry without its marker.
+    onWrite: (_search, mode) => {
+      const at = memory.index;
+      const next = marker ?? fromList[at] ?? false;
+      if (mode === 'push') fromList.splice(at + 1, fromList.length, next);
+      else fromList[at] = next;
+      marker = undefined;
+    },
+  });
+  const search = (): string => {
+    const query = memory.read().toString();
+    return query === '' ? '' : `?${query}`;
+  };
+  const write = (next: string, mode: 'replace' | 'push', entryMarker?: boolean): void => {
+    marker = entryMarker;
+    memory.write(new URLSearchParams(next), mode);
+  };
+  const saved = new Map<string, string>();
+  const scrollStorage: ScrollStorage = {
+    getItem: (key) => saved.get(key) ?? null,
+    setItem: (key, value) => void saved.set(key, value),
+    removeItem: (key) => void saved.delete(key),
+  };
+  const listOfCurrent = (): string => routeSearch(search(), { module: parseRoute(search()).module, kind: 'list' });
+  return {
+    get entries() {
+      return memory.entries;
+    },
+    get index() {
+      return memory.index;
+    },
+    search,
+    subscribe: memory.subscribe,
+    href: (route) => {
+      assertShowcaseModule(route.module);
+      return hrefFor(routeSearch(search(), route));
+    },
+    open: (route, list) => {
+      assertShowcaseModule(route.module);
+      const next = new URLSearchParams(routeSearch(search(), route)).toString();
+      if (next === memory.read().toString()) return; // a double click: one entry
+      write(next, 'push', list);
+    },
+    replace: (next) => write(next, 'replace', false),
+    // `fromList`: the entry before is the list, go back to it. Otherwise (a deep link, another module's page) the
+    // list of the module replaces the page, keeping the entry's marker (as `leaveRoute` keeps `history.state`).
+    leave: () => (fromList[memory.index] ? memory.go(-1) : write(listOfCurrent(), 'replace')),
+    isLeaving: () => false,
+    listAdapter: memory,
+    scrollKey: (prefix) => {
+      const own = new URLSearchParams();
+      const query = memory.read();
+      for (const [key, value] of query) if (key.startsWith(`${prefix}.`)) own.append(key, value);
+      own.sort();
+      return `${prefix}?${own.toString()}`; // the storage is the copy's own: no copy id needed
+    },
+    scrollStorage,
+    forgetScroll: () => saved.clear(),
+    go: (delta) => memory.go(delta),
+  };
+}
+
+/** The router of the showcase on screen: `windowRouter` unless a copy provides its own (`createMemoryRouter`). */
+export const ShowcaseRouterContext = createContext<ShowcaseRouter>(windowRouter);
+export const useShowcaseRouter = (): ShowcaseRouter => useContext(ShowcaseRouterContext);
+
+/**
+ * The URL a link of a Docs copy opens in a new tab (Ctrl+click, middle click): the copy's story on its own page, with
+ * the copy's route and list parameters, so the new tab shows the same record and the same list.
+ *
+ * `embed=true`: Storybook does not run the story's `play` function on that page. Most showcase stories start their
+ * `play` by resetting the route (`resetApp`, `resetSalesOrders`, ...), which would drop `record` and then play the
+ * story's script in the new tab. In Storybook 10 `embed=true` only turns autoplay off and lets the page report its
+ * size to an embedding parent, which a top-level tab does not have: the page looks the same (no bar, same decorators
+ * and theme). One rule for every copy, Free or Pro, with or without a `play` function.
+ */
+export function storyUrl(storyId: string, search: string, pathname: string): string {
+  const params = new URLSearchParams(search);
+  params.set('id', storyId);
+  params.set('viewMode', 'story');
+  params.set('embed', 'true');
+  return `${pathname}?${params.toString()}`;
+}
+
+/** Gives the showcase inside it its own in-memory router, created once for the life of the copy. */
+export function ShowcaseCopyRouter({ storyId, initial, children }: { storyId: string; initial?: string; children?: ReactNode }) {
+  const [router] = useState(() =>
+    createMemoryRouter({ initial, hrefFor: (search) => storyUrl(storyId, search, window.location.pathname) }),
+  );
+  return createElement(ShowcaseRouterContext.Provider, { value: router }, children);
+}
+
+/**
+ * The Storybook decorator of the showcase stories (#1112). A Docs page renders every story of a file in ONE document:
+ * with the page URL as their router, about twenty copies of the app would all react to a link opened in one of them
+ * (and re-render their lists on every gesture). In the Docs view each copy gets its own in-memory URL and history; in
+ * the story view (one story per page) nothing changes: the real page URL, so direct links and Back/Forward work.
+ */
+export const showcaseDocsRouter = (Story: () => ReactNode, context: { id: string; viewMode: string }): ReactElement =>
+  context.viewMode === 'docs' ? createElement(ShowcaseCopyRouter, { storyId: context.id }, createElement(Story)) : createElement(Story);

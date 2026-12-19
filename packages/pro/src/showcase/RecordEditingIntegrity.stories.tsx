@@ -9,6 +9,7 @@ import { storyControls } from '../../../core/src/internal/story-docs';
 import { githubSource, showcaseFiles, showcaseSource } from '../../../core/src/internal/story-example';
 import { SALES_ORDERS_CRUD } from '../../../core/src/showcase/modules/sales-orders/sales-orders-module';
 import { RecordCrud } from '../../../core/src/showcase/RecordCrud';
+import { showcaseDocsRouter } from '../../../core/src/showcase/showcase-router';
 import {
   CRUD_ARGS,
   CRUD_ARGTYPES,
@@ -77,6 +78,8 @@ function ProSalesOrders({ serverChange, serverUpdateDelayMs, simulateServerUpdat
 
 const meta: Meta<Args> = {
   title: 'Pro/Showcase/Record editing integrity',
+  // #1112: on the Docs page every copy has its own in-memory URL; in the story view, the page URL as before.
+  decorators: [showcaseDocsRouter],
   parameters: {
     layout: 'fullscreen',
     docs: {

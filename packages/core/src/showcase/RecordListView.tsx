@@ -8,7 +8,15 @@
 // and the shell shows the page INSTEAD of the list (the list is unmounted); Back brings the list back with pill,
 // search, sort, scroll and focus restored. The list parameters and the saved scroll are the module's own
 // (`listParamPrefix`): two modules in one iframe never share them.
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+//
+// STABLE COLUMNS (#1112), the pattern to copy: a link in a cell needs the list parameters (its `href` keeps the
+// pill, search and sort, so a new tab or Back restores them), but `columns` must NOT depend on them. The List Report
+// memoises its rows on `columns`: columns rebuilt on every filter, search or sort re-render EVERY row (a sort that
+// should only move them renders all of them). So the cell reads the parameters when it renders (`router.href`),
+// `columns` depends only on what never changes for the list, and after a change of the parameters ONE layout effect
+// writes the new `href` into the links of the rows that did not re-render (no React render, before the paint). A
+// link focused meanwhile is updated in place too: its status-bar URL, Ctrl+click and middle click use the new one.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { ListReport } from '../list-report/ListReport';
 import { EMPTY_IDS, useListReport } from '../list-report/use-list-report';
 import { useListReportScrollRestoration } from '../list-report/use-list-report-scroll-restoration';
@@ -17,11 +25,25 @@ import type { ListReportColumn, ListReportRowActions, ListReportSelection } from
 import { LIST_PAGE } from './list-page';
 import { capitalize, type RecordModule } from './record-module';
 import type { RecordStore } from './record-store';
-import { listParamPrefix, recordHref } from './showcase-router';
+import { listParamPrefix, useShowcaseRouter, type ShowcaseRouter } from './showcase-router';
+
+const LINK = 'a[data-record-id]';
 
 // A negative offset on the focus indicator: the cell wraps its content in a clipping box that starts at the
 // link's edge, so an indicator drawn outside the link would be cut off; it is drawn inside instead (#152).
-function RecordLink({ id, module, text, onOpen }: { id: string; module: string; text: string; onOpen: (id: string) => void }) {
+function RecordLink({
+  id,
+  module,
+  text,
+  router,
+  onOpen,
+}: {
+  id: string;
+  module: string;
+  text: string;
+  router: ShowcaseRouter;
+  onOpen: (id: string) => void;
+}) {
   const click = (e: MouseEvent<HTMLAnchorElement>) => {
     // Ctrl/Cmd/Shift/Alt/middle click: the browser opens the real href (new tab/window), untouched.
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -29,7 +51,12 @@ function RecordLink({ id, module, text, onOpen }: { id: string; module: string; 
     onOpen(id);
   };
   return (
-    <a href={recordHref(id, module)} data-record-id={id} onClick={click} style={{ color: 'inherit', outlineOffset: -2 }}>
+    <a
+      href={router.href({ module, kind: 'record', id })}
+      data-record-id={id}
+      onClick={click}
+      style={{ color: 'inherit', outlineOffset: -2 }}
+    >
       {text}
     </a>
   );
@@ -110,18 +137,25 @@ export function RecordListView<T extends { id: string }>({
   const prefix = listParamPrefix(name);
   const filters = list.filters;
   const sortable = useMemo(() => list.columns.map((c) => c.id), [list.columns]);
-  const url = useListReportUrlState({ filters, sortableColumnIds: sortable, history, prefix });
-  const scroll = useListReportScrollRestoration({ ready: status === 'ready', prefix });
-  // The cell is re-created when the list parameters change, so every href keeps the current ones.
+  // The router of this copy (#1112): the page URL in a story, an in-memory one per copy on a Docs page, where the
+  // list parameters and the saved scroll are the copy's own too.
+  const router = useShowcaseRouter();
+  const url = useListReportUrlState({ filters, sortableColumnIds: sortable, history, prefix, adapter: router.listAdapter });
+  const scroll = useListReportScrollRestoration({
+    ready: status === 'ready',
+    prefix,
+    key: router.scrollKey(prefix),
+    storage: router.scrollStorage,
+  });
+  // Stable: none of the list parameters is a dependency (see STABLE COLUMNS at the top of the file).
   const columns = useMemo(
     (): ListReportColumn<T>[] =>
       list.columns.map((c) =>
         c.id === list.linkColumn
-          ? { ...c, cell: (r: T) => <RecordLink id={r.id} module={name} text={recordName(r)} onOpen={onOpen} /> }
+          ? { ...c, cell: (r: T) => <RecordLink id={r.id} module={name} text={recordName(r)} router={router} onOpen={onOpen} /> }
           : c,
       ),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the URL values are the cache key of the hrefs
-    [list, name, recordName, onOpen, url.filter, url.searchQuery, url.sort],
+    [list, name, recordName, router, onOpen],
   );
   const table = useListReport<T>({
     rows,
@@ -150,6 +184,13 @@ export function RecordListView<T extends { id: string }>({
   }, [createdId, status, visibleRows]);
 
   const root = useRef<HTMLDivElement>(null);
+  // The `href` of the rows that did not re-render, after a change of the list parameters (STABLE COLUMNS above).
+  useLayoutEffect(() => {
+    for (const link of root.current?.querySelectorAll<HTMLAnchorElement>(LINK) ?? []) {
+      link.setAttribute('href', router.href({ module: name, kind: 'record', id: link.dataset.recordId ?? '' }));
+    }
+  }, [router, name, url.filter, url.searchQuery, url.sort]);
+
   useEffect(() => {
     if (!returning || status !== 'ready') return;
     // After the scroll restoration (layout effect) and the rows' first paint.
@@ -161,7 +202,7 @@ export function RecordListView<T extends { id: string }>({
         const container = root.current;
         if (!container) return;
         const link = returnedFrom
-          ? container.querySelector<HTMLElement>(`a[data-record-id="${CSS.escape(returnedFrom)}"]`)
+          ? container.querySelector<HTMLElement>(`${LINK}[data-record-id="${CSS.escape(returnedFrom)}"]`)
           : null;
         const tableEl = container.querySelector('table');
         const scroller = tableEl?.parentElement;
