@@ -4,8 +4,9 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 // going back or filtering in one copy changes no other copy, and the page URL and history never move. The same checks
 // on the Free showcase page and on the Pro one, which renders the same shell (`RecordCrud`).
 //
-// One page load per Docs page (a heavy page: about twenty copies mount at once), shared by the tests of its group;
-// every test leaves the copies it used as it found them.
+// One page load per Docs page (a heavy page: its copies mount one after the other, the last ones minutes later on a
+// busy machine), shared by the tests of its group; every test leaves the copies it used as it found them. The copies
+// used are among the first ones of the page. A page's primary story has only an `anchor--primary--` block: not used.
 
 interface DocsPage {
   name: string;
@@ -14,6 +15,8 @@ interface DocsPage {
   first: string;
   second: string;
   other: string;
+  /** The link of the "Modules" bar of `other` (an app copy) that switches it to the other module first, or `null`. */
+  otherVia: string | null;
   /** The list headings of the two modules. */
   ordersTitle: RegExp;
   otherTitle: RegExp;
@@ -23,9 +26,12 @@ const PAGES: DocsPage[] = [
   {
     name: 'Free showcase',
     docs: 'showcase-record-editing--docs',
-    first: 'showcase-record-editing--sales-order-list-to-record-manual',
-    second: 'showcase-record-editing--sales-order-edit-flow-manual',
-    other: 'showcase-record-editing--customer-list-to-record-manual',
+    // The app copies are the first ones of the page; the customer copies are at its bottom, so the other module is an
+    // app copy switched to Customers by its own "Modules" link (the first test of the group).
+    first: 'showcase-record-editing--app-navigation-orders',
+    second: 'showcase-record-editing--app-order-customer-link',
+    other: 'showcase-record-editing--record-editing-manual',
+    otherVia: 'Customers',
     ordersTitle: /Sales orders/,
     otherTitle: /Customers/,
   },
@@ -33,8 +39,9 @@ const PAGES: DocsPage[] = [
     name: 'Pro showcase',
     docs: 'pro-showcase-record-editing-integrity--docs',
     first: 'pro-showcase-record-editing-integrity--sales-order-manual',
-    second: 'pro-showcase-record-editing-integrity--sales-order-review-changes',
-    other: 'pro-showcase-record-editing-integrity--customer-manual',
+    second: 'pro-showcase-record-editing-integrity--sales-order-review-lines',
+    other: 'pro-showcase-record-editing-integrity--customer-review-changes',
+    otherVia: null,
     ordersTitle: /Sales orders/,
     otherTitle: /Customers/,
   },
@@ -57,16 +64,22 @@ async function snapshot(block: Locator) {
   }));
 }
 
-/** Two equal readings in a row (no fixed sleep): the copy has settled. */
+/**
+ * Two equal readings in a row (no fixed sleep): the copy has settled. A long bound: while the copies further down the
+ * page are still mounting, the main thread answers a reading only between two of them.
+ */
 async function settled(block: Locator) {
   let last = JSON.stringify(await snapshot(block));
   await expect
-    .poll(async () => {
-      const now = JSON.stringify(await snapshot(block));
-      const same = now === last;
-      last = now;
-      return same;
-    })
+    .poll(
+      async () => {
+        const now = JSON.stringify(await snapshot(block));
+        const same = now === last;
+        last = now;
+        return same;
+      },
+      { timeout: 60_000 },
+    )
     .toBe(true);
   return JSON.parse(last) as Awaited<ReturnType<typeof snapshot>>;
 }
@@ -89,11 +102,37 @@ for (const docs of PAGES) {
       // A first gesture of the reader: the Docs scroll guard (preview-head.html) stops holding the top.
       await page.mouse.wheel(0, 10);
       start = await pageState(page);
+      if (!docs.otherVia) await expect(listTitle(copy(page, docs.other), docs.otherTitle)).toBeVisible();
     });
 
     test.afterAll(async () => {
       await page.close();
     });
+
+    const via = docs.otherVia;
+    if (via) {
+      test('a module link in the app copy switches that copy only', async () => {
+        test.setTimeout(120_000);
+        const first = copy(page, docs.first);
+        const second = copy(page, docs.second);
+        const other = copy(page, docs.other);
+        const before = { first: await settled(first), second: await settled(second) };
+        const link = other.getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: via, exact: true });
+        await link.click();
+        await expect(link).toHaveAttribute('aria-current', 'page');
+        await expect(listTitle(other, docs.otherTitle)).toBeVisible();
+        await expect(links(other).nth(5)).toBeAttached();
+        expect(await settled(first)).toEqual(before.first);
+        expect(await settled(second)).toEqual(before.second);
+        expect(await pageState(page)).toEqual(start);
+        // Every other app copy still shows the orders, the block of the page's primary story (an app too) included.
+        for (const id of [docs.first, docs.second, 'primary--showcase-record-editing--record-editing']) {
+          await expect(
+            copy(page, id).getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: 'Sales orders', exact: true }),
+          ).toHaveAttribute('aria-current', 'page');
+        }
+      });
+    }
 
     test('opening a record in one copy leaves the other copies and the page URL unchanged', async () => {
       test.setTimeout(120_000);
@@ -174,30 +213,3 @@ for (const docs of PAGES) {
     });
   });
 }
-
-test.describe('Free showcase Docs page: the app copy (#1112)', () => {
-  test('a module link in the app copy switches that copy only', async ({ page }) => {
-    test.setTimeout(240_000);
-    await page.goto('/iframe.html?id=showcase-record-editing--docs&viewMode=docs');
-    const app = copy(page, 'showcase-record-editing--record-editing-manual');
-    const orders = copy(page, 'showcase-record-editing--sales-order-list-to-record-manual');
-    await expect(links(app).nth(5)).toBeAttached({ timeout: 120_000 });
-    await expect(links(orders).nth(5)).toBeAttached({ timeout: 120_000 });
-    await page.mouse.wheel(0, 10);
-    const start = await pageState(page);
-    const before = await settled(orders);
-    const customers = app.getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: 'Customers', exact: true });
-    await customers.click();
-    await expect(customers).toHaveAttribute('aria-current', 'page');
-    await expect(listTitle(app, /Customers/)).toBeVisible();
-    expect(await settled(orders)).toEqual(before);
-    expect(await pageState(page)).toEqual(start);
-    // Every other app copy still shows the orders.
-    for (const id of ['showcase-record-editing--app-navigation-orders', 'showcase-record-editing--record-editing']) {
-      await expect(copy(page, id).getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: 'Sales orders', exact: true })).toHaveAttribute(
-        'aria-current',
-        'page',
-      );
-    }
-  });
-});
