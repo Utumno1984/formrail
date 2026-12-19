@@ -36,18 +36,20 @@ function Deferred({ seen, events }: { seen: Seen[]; events: SyntheticEvent<HTMLE
         type="button"
         onFocus={relay('onFocus', undefined, always)}
         onKeyDown={relay('onKeyDown', (event) => event.preventDefault(), always)}
+        // An event the machinery has no handler for: queued like the others, then left out of the replay.
+        onClick={relay('onClick', undefined, always)}
       >
         More
       </button>
       {armed ? (
-        <TriggerStandIn target={target} sink={sink} queue={queue} events={['onFocus', 'onKeyDown']} {...machinery} />
+        <TriggerStandIn target={target} sink={sink} queue={queue} events={['onFocus', 'onKeyDown', 'onClick']} {...machinery} />
       ) : null}
     </>
   );
 }
 
 describe('deferred-trigger: events replayed after the mount', () => {
-  it('each replayed handler sees the element as currentTarget, then the event is left as React left it', () => {
+  it('each replayed handler sees the element as currentTarget, then the event is left as React left it; one with no handler is skipped', () => {
     const seen: Seen[] = [];
     const events: SyntheticEvent<HTMLElement>[] = [];
     const { getByRole } = render(<Deferred seen={seen} events={events} />);
@@ -56,6 +58,7 @@ describe('deferred-trigger: events replayed after the mount', () => {
     act(() => {
       button.focus();
       button.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+      button.click();
     });
     expect(seen).toEqual([
       { name: 'onFocus', currentTarget: button, defaultPrevented: false, type: 'focus' },
