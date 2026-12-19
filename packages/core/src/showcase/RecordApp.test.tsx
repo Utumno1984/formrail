@@ -6,6 +6,7 @@ import { setupCrudTests } from './modules/sales-orders/crud-test-kit';
 import { RecordApp, type RecordAppProps } from './RecordApp';
 import type { CustomerStore } from './customer-store';
 import type { SalesOrderStore } from './sales-order-store';
+import { createMemoryRouter, ShowcaseRouterContext } from './showcase-router';
 
 // #525: the app around the shell: the "Modules" bar, the module that comes from the URL (or from the prop), the stores
 // that outlive a module, the order's customer as a link behind the dirty-guard, a customer that is not there, a save
@@ -453,6 +454,35 @@ describe('the Control `module` changed while the app runs (#525, round 2)', () =
     expect(screen.getByRole('columnheader', { name: /Total/ })).not.toHaveAttribute('aria-sort', 'descending');
     // A list mounted again (the `key` of the orders carries the generation, as the customers' does), not the same one re-read.
     expect(screen.getByRole('table')).not.toBe(table);
+  });
+
+  it("on a Docs copy (its own router) the control forgets that copy's saved scroll only, never another copy's nor sessionStorage", { timeout: BUDGET }, async () => {
+    window.sessionStorage.clear();
+    window.sessionStorage.setItem('rop:list-report-scroll:sales-orders#/?', JSON.stringify({ top: 300, left: 0 }));
+    const own = createMemoryRouter({ initial: '?module=sales-orders' });
+    const other = createMemoryRouter({ initial: '?module=sales-orders' });
+    const read = vi.spyOn(own.scrollStorage!, 'getItem');
+    own.scrollStorage!.setItem('rop:list-report-scroll:sales-orders?', JSON.stringify({ top: 200, left: 0 }));
+    other.scrollStorage!.setItem('rop:list-report-scroll:sales-orders?', JSON.stringify({ top: 100, left: 0 }));
+    const tree = (module: RecordAppProps['module']) => (
+      <StrictMode>
+        <ShowcaseRouterContext.Provider value={own}>
+          <RecordApp history="replace" listLoadDelayMs={0} recordLoadDelayMs={0} saveDelayMs={0} saveOutcome="success" onNavigate={vi.fn()} module={module} />
+        </ShowcaseRouterContext.Provider>
+      </StrictMode>
+    );
+    const view = render(tree('sales-orders'));
+    await listReady('Sales orders');
+    // The list reads its saved scroll from its copy's storage, under the copy's key (not the page URL's).
+    expect(read).toHaveBeenCalledWith('rop:list-report-scroll:sales-orders?');
+    view.rerender(tree('customers'));
+    await listReady('Customers');
+    expect(own.scrollStorage!.getItem('rop:list-report-scroll:sales-orders?')).toBeNull();
+    expect(other.scrollStorage!.getItem('rop:list-report-scroll:sales-orders?')).toBe(JSON.stringify({ top: 100, left: 0 }));
+    expect(window.sessionStorage.getItem('rop:list-report-scroll:sales-orders#/?')).toBe(JSON.stringify({ top: 300, left: 0 }));
+    expect(new URLSearchParams(own.search()).get('module')).toBe('customers');
+    expect(params().get('module')).toBeNull();
+    window.sessionStorage.clear();
   });
 
   it('the control changed on a "New ..." page (create=1) shows the list of the module chosen, not a creation page', { timeout: BUDGET }, async () => {

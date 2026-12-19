@@ -208,12 +208,30 @@ describe('createMemoryRouter: one router per copy, against a model (#1112)', () 
     expect(router.entries).toHaveLength(1);
   });
 
-  it('each copy has its own scroll key, which follows its own list parameters only', () => {
+  it('the scroll key follows the list parameters of its own prefix only', () => {
     const a = createMemoryRouter({ initial: '?alpha.q=x&beta.q=y&module=alpha' });
-    const b = createMemoryRouter({ initial: '?alpha.q=x' });
-    expect(a.scrollKey('alpha')).not.toBe(b.scrollKey('alpha'));
-    expect(a.scrollKey('alpha')).toMatch(/:alpha\?alpha\.q=x$/);
+    expect(a.scrollKey('alpha')).toBe('alpha?alpha.q=x');
     a.listAdapter!.write(new URLSearchParams('alpha.q=x&beta.q=z&module=alpha'), 'replace');
-    expect(a.scrollKey('alpha')).toMatch(/:alpha\?alpha\.q=x$/);
+    expect(a.scrollKey('alpha')).toBe('alpha?alpha.q=x');
+    a.listAdapter!.write(new URLSearchParams('alpha.sort=amount.desc&alpha.q=y'), 'replace');
+    expect(a.scrollKey('alpha')).toBe('alpha?alpha.q=y&alpha.sort=amount.desc');
+  });
+
+  it("each copy keeps its saved scroll in its own storage: forgetting one copy's leaves the others and sessionStorage", () => {
+    window.sessionStorage.setItem('rop:list-report-scroll:alpha#/?', '{"top":5,"left":0}');
+    const a = createMemoryRouter({ initial: '?alpha.q=x' });
+    const b = createMemoryRouter({ initial: '?alpha.q=x' });
+    expect(a.scrollStorage).not.toBe(b.scrollStorage);
+    a.scrollStorage!.setItem('k', '{"top":1,"left":0}');
+    b.scrollStorage!.setItem('k', '{"top":2,"left":0}');
+    a.scrollStorage!.setItem('j', '{"top":3,"left":0}');
+    expect(a.scrollStorage!.getItem('k')).toBe('{"top":1,"left":0}');
+    a.scrollStorage!.removeItem('j');
+    expect(a.scrollStorage!.getItem('j')).toBeNull();
+    a.forgetScroll();
+    expect(a.scrollStorage!.getItem('k')).toBeNull();
+    expect(b.scrollStorage!.getItem('k')).toBe('{"top":2,"left":0}');
+    expect(window.sessionStorage.getItem('rop:list-report-scroll:alpha#/?')).toBe('{"top":5,"left":0}');
+    window.sessionStorage.clear();
   });
 });

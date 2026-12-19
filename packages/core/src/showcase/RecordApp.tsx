@@ -22,7 +22,7 @@ import { SALES_ORDERS_CRUD } from './modules/sales-orders/sales-orders-module';
 import { RecordAppContext, type PageGuard, type RecordAppContextValue } from './record-app-context';
 import { RecordCrud, type RecordCrudProps } from './RecordCrud';
 import type { SaveOutcome } from './record-store';
-import { useShowcaseRouter } from './showcase-router';
+import { forgetSavedScroll, useShowcaseRouter } from './showcase-router';
 
 /** The modules of the app, in the order of the bar: the router name and the text of the link. */
 export const APP_MODULES = [
@@ -86,13 +86,6 @@ const appModuleOf = (search: string): AppModuleName | null => {
 };
 const readNoModule = (): null => null;
 
-/** Forgets the saved scroll of every list (`useListReportScrollRestoration`), as at the start of a story. */
-const forgetListScroll = (win: Window): void => {
-  for (const key of Object.keys(win.sessionStorage)) {
-    if (key.startsWith('rop:list-report-scroll:')) win.sessionStorage.removeItem(key);
-  }
-};
-
 /** The query of the list of `module` with no route parameter and no list parameter of the app's modules (the others stay). */
 const startSearch = (search: string, module: AppModuleName): string => {
   const params = new URLSearchParams(search);
@@ -112,7 +105,7 @@ const startUrl = (win: Window, module: AppModuleName): string => `${win.location
  * goes through `RecordApp` itself, behind the page's guard and with no `popstate`).
  */
 export function resetApp(win: Window, module: AppModuleName): void {
-  forgetListScroll(win);
+  forgetSavedScroll(win.sessionStorage);
   win.history.replaceState(null, '', startUrl(win, module));
   win.dispatchEvent(new PopStateEvent('popstate', { state: null }));
 }
@@ -155,7 +148,7 @@ export function RecordApp({ module: initial, history, listLoadDelayMs, recordLoa
     if (shownInitial.current === initial) return;
     shownInitial.current = initial;
     const reset = () => {
-      forgetListScroll(window);
+      router.forgetScroll(); // this copy's saved scroll only (a Docs page shows other copies)
       router.replace(startSearch(router.search(), shownInitial.current));
       setGeneration((g) => g + 1);
     };

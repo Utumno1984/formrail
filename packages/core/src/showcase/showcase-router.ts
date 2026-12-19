@@ -223,6 +223,23 @@ export interface ShowcaseRouter {
   listAdapter: ListReportUrlAdapter | undefined;
   /** For `useListReportScrollRestoration`: the key of a list's saved scroll. `undefined`: its default (the page URL). */
   scrollKey(prefix: string): string | undefined;
+  /** For `useListReportScrollRestoration`: where this router's lists keep their saved scroll. `undefined`: `sessionStorage`. */
+  scrollStorage: ScrollStorage | undefined;
+  /** Forgets the saved scroll of every list of THIS router (as at the start of a story): another copy keeps its own. */
+  forgetScroll(): void;
+}
+
+/** What `useListReportScrollRestoration` reads and writes a saved scroll with (its `storage` option). */
+export type ScrollStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+/** The prefix of every saved list scroll (`useListReportScrollRestoration`). */
+const SCROLL_KEY_PREFIX = 'rop:list-report-scroll:';
+
+/** Forgets every saved list scroll of `storage` (the page's `sessionStorage` for a story); other keys stay. */
+export function forgetSavedScroll(storage: Storage): void {
+  for (const key of Object.keys(storage)) {
+    if (key.startsWith(SCROLL_KEY_PREFIX)) storage.removeItem(key);
+  }
 }
 
 /** The route the query string shows, for one module: its record id, or `null`. */
@@ -250,6 +267,8 @@ export const windowRouter: ShowcaseRouter = {
   isLeaving,
   listAdapter: undefined,
   scrollKey: () => undefined,
+  scrollStorage: undefined,
+  forgetScroll: () => forgetSavedScroll(window.sessionStorage),
 };
 
 export interface MemoryShowcaseRouter extends ShowcaseRouter {
@@ -267,18 +286,16 @@ export interface MemoryShowcaseRouterOptions {
   hrefFor?: (search: string) => string;
 }
 
-let memoryRouters = 0;
-
 /**
  * A router with its own URL and history in memory (`createMemoryUrlAdapter`), for one copy of the showcase on a page
  * that shows several: what it opens, leaves and filters never touches the page URL nor another copy. The same rules as
  * `windowRouter`, entry by entry: a list gesture keeps the entry's `fromList` marker (with `push`, the new entry
  * copies it, as `history.pushState(history.state)` does), `leave` goes back one entry only when the list pushed this
- * one, and a traversal is synchronous (nothing is "on its way").
+ * one, and a traversal is synchronous (nothing is "on its way"). The saved scroll of its lists lives in the router too
+ * (`scrollStorage`, in memory): forgetting it (`forgetScroll`) never touches another copy's, nor `sessionStorage`.
  */
 export function createMemoryRouter(options: MemoryShowcaseRouterOptions = {}): MemoryShowcaseRouter {
-  const { initial = '', hrefFor = (search) => search || '?' } = options;
-  const id = (memoryRouters += 1);
+  const { initial = '', hrefFor = (search) => search } = options;
   // The `fromList` marker of every entry, aligned with the adapter's entries.
   const fromList: boolean[] = [false];
   let marker: boolean | undefined; // the marker of the entry `write` is about to store (`undefined`: keep / copy it)
@@ -300,6 +317,12 @@ export function createMemoryRouter(options: MemoryShowcaseRouterOptions = {}): M
   const write = (next: string, mode: 'replace' | 'push', entryMarker?: boolean): void => {
     marker = entryMarker;
     memory.write(new URLSearchParams(next), mode);
+  };
+  const saved = new Map<string, string>();
+  const scrollStorage: ScrollStorage = {
+    getItem: (key) => saved.get(key) ?? null,
+    setItem: (key, value) => void saved.set(key, value),
+    removeItem: (key) => void saved.delete(key),
   };
   const listOfCurrent = (): string => routeSearch(search(), { module: parseRoute(search()).module, kind: 'list' });
   return {
@@ -332,8 +355,10 @@ export function createMemoryRouter(options: MemoryShowcaseRouterOptions = {}): M
       const query = memory.read();
       for (const [key, value] of query) if (key.startsWith(`${prefix}.`)) own.append(key, value);
       own.sort();
-      return `copy-${id}:${prefix}?${own.toString()}`;
+      return `${prefix}?${own.toString()}`; // the storage is the copy's own: no copy id needed
     },
+    scrollStorage,
+    forgetScroll: () => saved.clear(),
     go: (delta) => memory.go(delta),
   };
 }

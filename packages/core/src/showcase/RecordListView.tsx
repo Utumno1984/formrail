@@ -141,7 +141,12 @@ export function RecordListView<T extends { id: string }>({
   // list parameters and the saved scroll are the copy's own too.
   const router = useShowcaseRouter();
   const url = useListReportUrlState({ filters, sortableColumnIds: sortable, history, prefix, adapter: router.listAdapter });
-  const scroll = useListReportScrollRestoration({ ready: status === 'ready', prefix, key: router.scrollKey(prefix) });
+  const scroll = useListReportScrollRestoration({
+    ready: status === 'ready',
+    prefix,
+    key: router.scrollKey(prefix),
+    storage: router.scrollStorage,
+  });
   // Stable: none of the list parameters is a dependency (see STABLE COLUMNS at the top of the file).
   const columns = useMemo(
     (): ListReportColumn<T>[] =>
