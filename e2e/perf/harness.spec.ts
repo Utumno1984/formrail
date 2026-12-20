@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { expect, test, type ConsoleMessage, type Page, type WebError } from '@playwright/test';
+import { expect, test, type ConsoleMessage, type Page, type Request, type Response, type WebError } from '@playwright/test';
 import {
   BELOW,
   CDP_RATES,
@@ -291,6 +291,39 @@ test('time samples run with the counting walk off', async ({ context }) => {
   expect(timed.commits).toBe(1);
   const counted = await measureOnce(context, calibration(), 'count');
   expect(counted.rendered).toBe(101);
+});
+
+test('the measured page loads no source map', async ({ context, request }) => {
+  // Part 0f: the perf build writes hidden source maps (PERF_SOURCEMAPS=1) that only the diagnosis reads from disk. The
+  // measured page must neither ask for one nor be told where one is: the code measured is the code without maps.
+  const requested: string[] = [];
+  const scripts = new Set<string>();
+  const onRequest = (r: Request) => {
+    requested.push(r.url());
+    if (r.resourceType() === 'script') scripts.add(r.url());
+  };
+  const headers: string[] = [];
+  const onResponse = (r: Response) => {
+    const h = r.headers();
+    if (h.sourcemap || h['x-sourcemap']) headers.push(r.url());
+  };
+  context.on('request', onRequest);
+  context.on('response', onResponse);
+  try {
+    await measureOnce(context, openList(20, false), 'time');
+  } finally {
+    context.off('request', onRequest);
+    context.off('response', onResponse);
+  }
+  expect(scripts.size).toBeGreaterThan(10);
+  expect(requested.filter((url) => new URL(url).pathname.endsWith('.map'))).toEqual([]);
+  expect(headers).toEqual([]);
+  const withUrl: string[] = [];
+  for (const url of scripts) {
+    const body = await (await request.get(url)).text();
+    if (body.includes('sourceMappingURL')) withUrl.push(url);
+  }
+  expect(withUrl).toEqual([]);
 });
 
 test('the measured build is the build of this checkout', async ({ request }) => {

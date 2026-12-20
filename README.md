@@ -68,7 +68,12 @@ red on a gesture over budget, it also records a Chromium trace of that gesture (
 first) in the `perf-traces-*` artefact, listed in the "Traces" section of the summary: download it and open the
 `.json` file in Chrome DevTools, Performance panel, "Load profile". The times inside a trace are inflated by the
 recording; the verdict is always the measure. `npm run perf:trace -- <gesture>[,<gesture>]` records the same traces
-locally in `test-results/perf/traces/`. The "Browser console" section of the summary lists what the browser reported on
+locally in `test-results/perf/traces/`. Under each traced gesture the summary lists the 10 functions and the 5 source
+files or packages with the most sampled self time (the JS samples between two marks around the gesture, each given to
+the function on top of its stack, with its share of the non-idle time), with their original names read from hidden
+source maps that only the `perf` build writes and no served script points to. It is a sample, not a measure: a function
+that V8 inlined shows its time under its caller, and no list is printed with fewer than 20 samples or with less than
+half of the time on named functions (the line says why). The "Browser console" section of the summary lists what the browser reported on
 the measured pages of each gesture (types `error`, `warning` and `pageerror`, phase `load` or `gesture`, grouped with a
 count, text cut at 500 characters, at most 20 groups per gesture): a `pageerror` (except a "ResizeObserver loop"
 notification) or an `error` that carries "Minified React error #" fails the gesture in either phase, because a render
