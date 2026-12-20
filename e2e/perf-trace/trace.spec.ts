@@ -88,7 +88,7 @@ test('the marks of the window reach the trace of every gesture of a context, not
       const events = JSON.parse(readFileSync(file, 'utf8')).traceEvents;
       const thread = measuredThread(events);
       expect(thread, `${name}: the measured thread`).not.toBeNull();
-      expect(markWindow(events, thread), `${name}: the marks of the window`).not.toBeNull();
+      expect(markWindow(events, thread!), `${name}: the marks of the window`).not.toBeNull();
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
