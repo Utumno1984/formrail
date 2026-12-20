@@ -1441,6 +1441,8 @@ describe('browser console', () => {
     expect(section(summary)).toContain(`| g | pageerror | gesture | 1 | yes | ${PAGE_ERROR.replace(/\|/g, '\\|')} |`);
     expect(section(summary)).toContain('| g | warning | load | 5 | no | w |');
     expect(summary.split('### Failures')[1]).toContain('- g: time: not measured');
+    // The section sits between the budget lines and the failures.
+    expect(summary.indexOf('### Browser console')).toBeLessThan(summary.indexOf('### Failures'));
   });
 
   it('console entries are grouped by type, phase and text, bounded, the blocking ones first', () => {
