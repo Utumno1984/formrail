@@ -146,9 +146,11 @@ export const summaryAppender = (env = process.env) => (line) => {
 /**
  * Runs the plan: the header first, then one line per gesture as soon as it is traced (a step stopped by its time limit
  * still explains what it did), then the skipped ones. `trace(name, file)` writes the trace of one gesture; whatever it
- * throws is that gesture's line, the next gesture is still traced, and a partial file is never kept.
+ * throws is that gesture's line, the next gesture is still traced, and a partial file is never kept. `profile(file)`
+ * (part 0f, scripts/perf-profile.mjs) gives the lines of its function list, read before a trace over the size limit
+ * is deleted and printed under the gesture's line.
  */
-export async function runDiagnosis(plan, { dir, trace, append }) {
+export async function runDiagnosis(plan, { dir, trace, append, profile = () => [] }) {
   for (const line of SUMMARY_HEADER) append(line);
   if (plan.kind === 'clean') return append(summaryLine.clean);
   if (plan.kind === 'no-verdict') return append(summaryLine.noVerdict);
@@ -157,8 +159,10 @@ export async function runDiagnosis(plan, { dir, trace, append }) {
     const file = join(dir, 'traces', `${entry.gesture}.json`);
     try {
       await trace(entry.gesture, file);
+      const list = profile(file);
       const { bytes, kept } = settleTrace(file);
       append(kept ? summaryLine.kept(entry, bytes) : summaryLine.dropped(entry, bytes));
+      for (const line of list) append(line);
     } catch (error) {
       rmSync(file, { force: true });
       append(summaryLine.failed(entry, error));

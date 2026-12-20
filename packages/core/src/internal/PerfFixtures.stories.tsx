@@ -9,6 +9,7 @@ import type { ListReportColumn, ListReportRowAction } from '../list-report/types
 import { useListReport } from '../list-report/use-list-report';
 import { RecordApp, type RecordAppProps } from '../showcase/RecordApp';
 import { TruncatedText } from '../truncated-text/TruncatedText';
+import { perfProbeBusy } from './perf-probe';
 
 const meta = {
   title: 'Internal/Perf fixtures',
@@ -150,6 +151,8 @@ interface CalibrationArgs {
   consoleErrorOnOpen?: number;
   /** What a timer scheduled by "Open" does (the clock's delivery of a timer exception, part 0e); `none`: no timer. */
   timerOnOpen?: TimerOnOpen;
+  /** Main-thread time "Open" burns in `perfProbeBusy` before it renders, in ms (the function list's self-test, part 0f). */
+  busyMs?: number;
 }
 
 /**
@@ -198,9 +201,9 @@ const TIMERS: Record<Exclude<TimerOnOpen, 'none'>, () => void> = {
  * mount that long after the gesture, in a later commit. With `silentCommits`, one more component mounts with the rows
  * and then commits that many times, 200 ms apart, without changing the DOM. `consoleErrorOnLoad` and
  * `consoleErrorOnOpen` write console errors at mount and on "Open", `timerOnOpen` schedules a timer on "Open" that
- * throws or logs; they change nothing else.
+ * throws or logs, `busyMs` burns that much time in `perfProbeBusy` on "Open"; they change nothing else.
  */
-function Calibration({ lateMs, silentCommits = 0, consoleErrorOnLoad = false, consoleErrorOnOpen = 0, timerOnOpen = 'none' }: CalibrationArgs) {
+function Calibration({ lateMs, silentCommits = 0, consoleErrorOnLoad = false, consoleErrorOnOpen = 0, timerOnOpen = 'none', busyMs = 0 }: CalibrationArgs) {
   const [open, setOpen] = useState(false);
   const [late, setLate] = useState(false);
   useEffect(() => {
@@ -209,6 +212,7 @@ function Calibration({ lateMs, silentCommits = 0, consoleErrorOnLoad = false, co
   const onOpen = () => {
     for (let i = 1; i <= Number(consoleErrorOnOpen); i++) console.error(`Perf fixture: error ${i} on open`);
     if (timerOnOpen !== 'none') TIMERS[timerOnOpen]();
+    if (busyMs > 0) perfProbeBusy(Number(busyMs));
     setOpen(true);
   };
   useEffect(() => {
@@ -238,7 +242,7 @@ function Calibration({ lateMs, silentCommits = 0, consoleErrorOnLoad = false, co
 }
 
 export const CalibrationHundred: StoryObj<CalibrationArgs> = {
-  args: { lateMs: 0, silentCommits: 0, consoleErrorOnLoad: false, consoleErrorOnOpen: 0, timerOnOpen: 'none' },
+  args: { lateMs: 0, silentCommits: 0, consoleErrorOnLoad: false, consoleErrorOnOpen: 0, timerOnOpen: 'none', busyMs: 0 },
   render: (args) => <Calibration {...args} />,
 };
 

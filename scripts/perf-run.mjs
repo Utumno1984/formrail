@@ -76,7 +76,8 @@ function main() {
     }
   }
   const commit = commitOf();
-  execFileSync('npm', ['run', 'build-storybook'], { cwd: root, stdio: 'inherit' });
+  // Hidden source maps, as in the CI job: the function list of a trace (scripts/perf-profile.mjs) reads them.
+  execFileSync('npm', ['run', 'build-storybook'], { cwd: root, stdio: 'inherit', env: { ...process.env, PERF_SOURCEMAPS: '1' } });
   writeStamp(undefined, commit);
   const name = `formrail-perf-${process.pid}`;
   const args = localDockerArgs(commit, name, trace ? traceRun(names) : {});
