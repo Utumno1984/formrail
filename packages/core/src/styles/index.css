@@ -9,6 +9,8 @@
 @import 'tailwindcss/theme.css' layer(rop.theme) theme(inline);
 @import 'tailwindcss/utilities.css' layer(rop.utilities) source(none);
 @import './tokens.css';
+/* The focus line of the table cells, as component classes (internal/focus-ring.ts, FOCUS_RING_CELL*). */
+@import './focus-ring-cells.css';
 
 /* Only the utilities the library sources really use (no safelist). Stories, tests and CSS are not
    part of the published package, so they must not contribute utilities. */

@@ -166,27 +166,20 @@ export const FOCUS_RING_INSET_CHILD =
  * For a positioned table cell whose only control (a sort button) has the focus: the line is the cell's, with corners, on its
  * `::after` (corners of the cell itself would bend its rule), 1px inside it so that it clears the edge of the scroll area,
  * and the control draws none, again through `:has()`. With forced colours it is 2px inside: the edge of the scroll area
- * that hides columns is then an opaque 2px line over the cells.
+ * that hides columns is then an opaque 2px line over the cells. A component class (#1112): its declarations are in
+ * styles/focus-ring-cells.css, which is part of this module; a cell carries a few bytes instead of some 1.8 KB.
  */
-export const FOCUS_RING_CELL =
-  'has-[:focus-visible]:after:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] has-[:focus-visible]:after:-outline-offset-(--focus-rop-width) forced-colors:has-[:focus-visible]:after:[outline-color:Highlight] ' +
-  'has-[:focus-visible]:after:absolute has-[:focus-visible]:after:inset-px forced-colors:has-[:focus-visible]:after:inset-0.5 has-[:focus-visible]:after:rounded-(--focus-rop-radius) has-[:focus-visible]:after:pointer-events-none ' +
-  '[&:has(:focus-visible)_:focus-visible]:[outline-style:none]';
+export const FOCUS_RING_CELL = 'rop-focus-cell';
 
 /**
  * As CELL, for a cell whose content is the consumer's: only when the control is a link or a focusable text, the only
  * element of the cell. Any other content (a button, a field, two controls) keeps the line of its own, and a link that is
- * filled while focused (an `inline` Button, marked `data-rop-focus-fill`) keeps its fill alone.
+ * filled while focused (an `inline` Button, marked `data-rop-focus-fill`) keeps its fill alone. A component class, as CELL.
  */
-export const FOCUS_RING_CELL_LINK =
-  'has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:after:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:after:-outline-offset-(--focus-rop-width) forced-colors:has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:after:[outline-color:Highlight] ' +
-  'has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:after:absolute has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:after:inset-px forced-colors:has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:after:inset-0.5 has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:after:rounded-(--focus-rop-radius) has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:after:pointer-events-none ' +
-  'has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]:relative ' +
-  '[&:has(>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible)>div>:focus-visible]:[outline-style:none]';
+export const FOCUS_RING_CELL_LINK = 'rop-focus-cell-link';
 
 /**
  * For a table cell: a checkbox or a radio without a label in it draws its OUTSET line as a 28px box around it, smaller in
- * a row too low for it.
+ * a row too low for it. A component class, as CELL.
  */
-export const FOCUS_RING_CELL_CHOICE =
-  '[&_label>:only-child_input:not([role=switch]):focus-visible]:[outline-offset:calc((min(28px,var(--rop-list-report-row-height)_-_4px)_-_14px)_/_2_-_var(--focus-rop-width))]';
+export const FOCUS_RING_CELL_CHOICE = 'rop-focus-cell-choice';

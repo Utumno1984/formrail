@@ -33,8 +33,8 @@
     },
     "list-20-full": {
       "counters": {
-        "components": 422,
-        "nodes": 1062
+        "components": 382,
+        "nodes": 1025
       },
       "time": {
         "threshold": 200,
@@ -43,8 +43,8 @@
     },
     "list-50-full": {
       "counters": {
-        "components": 932,
-        "nodes": 2262
+        "components": 832,
+        "nodes": 2165
       },
       "time": {
         "threshold": 200,
@@ -53,8 +53,8 @@
     },
     "list-200-full": {
       "counters": {
-        "components": 3482,
-        "nodes": 8262
+        "components": 3082,
+        "nodes": 7865
       },
       "time": {
         "threshold": 200,
@@ -73,8 +73,8 @@
     },
     "showcase-tab-customers-to-orders": {
       "counters": {
-        "components": 3108,
-        "nodes": 7111
+        "components": 2708,
+        "nodes": 6714
       },
       "time": {
         "threshold": 200,
@@ -93,8 +93,8 @@
     },
     "showcase-back-to-list": {
       "counters": {
-        "components": 3102,
-        "nodes": 7111
+        "components": 2702,
+        "nodes": 6714
       },
       "time": {
         "threshold": 200,
@@ -124,7 +124,7 @@
     "showcase-sort": {
       "counters": {
         "components": 58,
-        "nodes": 7111
+        "nodes": 6714
       },
       "time": {
         "threshold": 200,
@@ -134,7 +134,7 @@
     "showcase-search": {
       "counters": {
         "components": 178,
-        "nodes": 7013
+        "nodes": 6622
       },
       "time": {
         "threshold": 200,

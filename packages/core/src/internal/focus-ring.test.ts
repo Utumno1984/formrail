@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as ring from './focus-ring';
 import tokensCss from '../styles/tokens.css?raw';
+import cellsCss from '../styles/focus-ring-cells.css?raw';
 
 // Pins the declarations of each variant (#863): a geometry or colour change is a decision, not a side effect.
 const HIGHLIGHT = 'forced-colors:focus-visible:[outline-color:Highlight]';
@@ -11,11 +12,6 @@ const INSIDE = '-outline-offset-(--focus-rop-width)';
 const ITEM = '[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]';
 // The same item when it is unavailable but reachable (#876): grey line and bar, neutral fill, `Highlight` in forced colours.
 const ITEM_OFF = '[&:is([aria-disabled=true],[data-disabled]):is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]';
-const CELL_LINK = 'has-[>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible]';
-const cellLine = (gate: string) =>
-  `${gate}:after:${LINE} ${gate}:after:${INSIDE} forced-colors:${gate}:after:[outline-color:Highlight] ` +
-  `${gate}:after:absolute ${gate}:after:inset-px forced-colors:${gate}:after:inset-0.5 ${gate}:after:rounded-(--focus-rop-radius) ${gate}:after:pointer-events-none`;
-
 const expected: Record<string, string> = {
   FOCUS_RING_INSET: `[:where(&:focus-visible)]:rounded-(--focus-rop-radius) focus-visible:${LINE} focus-visible:${INSIDE} ${HIGHLIGHT}`,
   FOCUS_RING_INSET_ERROR: `focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-error)] focus-visible:${INSIDE} ${HIGHLIGHT}`,
@@ -56,12 +52,11 @@ const expected: Record<string, string> = {
     `focus-visible:${LINE} focus-visible:outline-offset-2 ${HIGHLIGHT} ` +
     'group-has-[:focus-visible]/row:focus-visible:[outline-style:none]',
   FOCUS_RING_INSET_CHILD: `focus-visible:${LINE} focus-visible:${INSIDE} ${HIGHLIGHT} [&:is(:has(>:focus-visible)>*)]:focus-visible:[outline-style:none]`,
-  FOCUS_RING_CELL: `${cellLine('has-[:focus-visible]')} [&:has(:focus-visible)_:focus-visible]:[outline-style:none]`,
-  FOCUS_RING_CELL_LINK:
-    `${cellLine(CELL_LINK)} ${CELL_LINK}:relative ` +
-    '[&:has(>div>:is(a,span):only-child:not([data-rop-focus-fill]):focus-visible)>div>:focus-visible]:[outline-style:none]',
-  FOCUS_RING_CELL_CHOICE:
-    '[&_label>:only-child_input:not([role=switch]):focus-visible]:[outline-offset:calc((min(28px,var(--rop-list-report-row-height)_-_4px)_-_14px)_/_2_-_var(--focus-rop-width))]',
+  // Component classes (#1112): the declarations are in styles/focus-ring-cells.css, pinned below with the same values the
+  // utilities of these three constants had.
+  FOCUS_RING_CELL: 'rop-focus-cell',
+  FOCUS_RING_CELL_LINK: 'rop-focus-cell-link',
+  FOCUS_RING_CELL_CHOICE: 'rop-focus-cell-choice',
   FOCUS_RING_INSET_OVER_CHILD:
     `has-[>[data-rop-focus-child]:focus-visible]:after:${LINE} has-[>[data-rop-focus-child]:focus-visible]:after:${INSIDE} has-[>[data-rop-focus-child]:focus-visible]:after:rounded-(--focus-rop-radius) ` +
     'forced-colors:has-[>[data-rop-focus-child]:focus-visible]:after:[outline-color:Highlight]',
@@ -82,11 +77,9 @@ describe('focus ring constants', () => {
     expect((ring as Record<string, string>)[name]).toBe(value);
   });
 
-  // The INVALID, DISABLED, SELECTED, INSET_CLEAR and CELL_CHOICE constants are joined to another, not a ring of their own, and
-  // FOCUS_FILL_LINK is a background.
-  const rings = Object.entries(ring).filter(
-    ([name]) => !/^FOCUS_RING_(?:INVALID|DISABLED|SELECTED|INSET_CLEAR|CELL_CHOICE)|^FOCUS_FILL/.test(name),
-  );
+  // The INVALID, DISABLED, SELECTED and INSET_CLEAR constants are joined to another, not a ring of their own,
+  // FOCUS_FILL_LINK is a background, and the CELL constants name component classes (their rules are pinned below).
+  const rings = Object.entries(ring).filter(([name]) => !/^FOCUS_RING_(?:INVALID|DISABLED|SELECTED|INSET_CLEAR|CELL)|^FOCUS_FILL/.test(name));
 
   it.each(rings)('%s is outline only, gated on the focus state, with Highlight in forced-colors', (_name, value) => {
     expect(value).toMatch(new RegExp(String.raw`(?:^|\s)${GATE}:\[outline:var\(--focus-rop-(?:width|item-line)\)_solid_(?:var\(--color-rop-[a-z-]+\)|currentColor)\](?:\s|$)`));
@@ -196,5 +189,40 @@ describe('focus ring and consumer classes', () => {
       expect(merged).toContain('[outline-color:Highlight]');
       expect(merged).toContain('focus-visible:outline-red-500');
     }
+  });
+});
+
+// The component classes of the cells (#1112): the declarations the utilities of FOCUS_RING_CELL, FOCUS_RING_CELL_LINK and
+// FOCUS_RING_CELL_CHOICE had, one rule each, with the same selectors (so the same specificity). Comments and white space aside.
+describe('the component classes of the cell focus line', () => {
+  const css = cellsCss.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ');
+  const LINK = '&:has(> div > :is(a, span):only-child:not([data-rop-focus-fill]):focus-visible)';
+  const AFTER =
+    "{ content: ''; position: absolute; inset: 1px; outline: var(--focus-rop-width) solid var(--color-rop-focus); " +
+    'outline-offset: calc(var(--focus-rop-width) * -1); @apply rounded-(--focus-rop-radius); pointer-events: none; }';
+  const FORCED = '{ inset: calc(0.25rem * 0.5); outline-color: Highlight; }';
+
+  it.each([
+    ['rop-focus-cell', `&:has(:is(:focus-visible))::after ${AFTER}`],
+    ['rop-focus-cell', '&:has(:focus-visible) :focus-visible { outline-style: none; }'],
+    ['rop-focus-cell', `@media (forced-colors: active) { &:has(:is(:focus-visible))::after ${FORCED} }`],
+    ['rop-focus-cell-link', `${LINK} { position: relative; }`],
+    ['rop-focus-cell-link', `${LINK}::after ${AFTER}`],
+    ['rop-focus-cell-link', `${LINK} > div > :focus-visible { outline-style: none; }`],
+    ['rop-focus-cell-link', `@media (forced-colors: active) { ${LINK}::after ${FORCED} }`],
+    [
+      'rop-focus-cell-choice',
+      "& label > :only-child input:not([role='switch']):focus-visible { outline-offset: calc((min(28px, var(--rop-list-report-row-height) - 4px) - 14px) / 2 - var(--focus-rop-width)); }",
+    ],
+  ])('%s: %s', (name, rule) => {
+    const body = css.match(new RegExp(String.raw`@utility ${name} \{(.*?)\} (?:@utility|$)`))?.[1] ?? '';
+    expect(body).toContain(rule);
+  });
+
+  it('each class is named by its constant, and every token it reads is declared by tokens.css', () => {
+    expect(new Set([...css.matchAll(/@utility ([\w-]+)/g)].map((m) => m[1]))).toEqual(
+      new Set([ring.FOCUS_RING_CELL, ring.FOCUS_RING_CELL_LINK, ring.FOCUS_RING_CELL_CHOICE]),
+    );
+    for (const [, name] of css.matchAll(/var\((--(?:color|focus)-rop-[a-z-]+)\)/g)) expect(tokensCss, name).toContain(`${name}:`);
   });
 });

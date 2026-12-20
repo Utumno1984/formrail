@@ -1,4 +1,4 @@
-import { resolveLocales } from './number-format';
+import { perLocales, resolveLocales } from './number-format';
 
 type Kind = 'number' | 'date' | 'boolean' | 'string';
 
@@ -34,7 +34,12 @@ export function compareKeys(a: SortKey, b: SortKey, collator: Intl.Collator): nu
   return collator.compare(a.text, b.text);
 }
 
-/** An invalid tag (`en_US`, `''`) degrades to the runtime default, never an exception (spec §1.13.3). */
+const collators = new Map<string, Intl.Collator>();
+
+/**
+ * An invalid tag (`en_US`, `''`) degrades to the runtime default, never an exception (spec §1.13.3). One collator per
+ * resolved locale list, shared by every List Report (see `perLocales`).
+ */
 export function createCollator(locale?: string | string[]): Intl.Collator {
-  return new Intl.Collator(resolveLocales(locale), { numeric: true, sensitivity: 'base' });
+  return perLocales(collators, resolveLocales(locale), (locales) => new Intl.Collator(locales, { numeric: true, sensitivity: 'base' }));
 }

@@ -80,7 +80,9 @@ describe('number formatting of the default texts', () => {
     const spy = vi.spyOn(Intl, 'NumberFormat');
     try {
       render(<Host locale={locale as Locale} />);
-      expect(spy).toHaveBeenCalled();
+      // In a browser the default format is cached (#1112): the List Report uses the default's entry, which was built
+      // with `undefined` (number-format.test.ts "the default format is cached in the browser" pins its construction).
+      expect(getNumberFormat(locale as Locale)).toBe(getNumberFormat(undefined));
       for (const call of spy.mock.calls) expect(call[0]).toBeUndefined();
     } finally {
       spy.mockRestore();

@@ -1,6 +1,11 @@
 import type { HTMLAttributes } from 'react';
 import { cn } from '../utils/cn';
 
+/** The three boxes of {@link CapIconSlot}, for a markup that draws the same slot without the component (#1112). */
+export const CAP_ICON_SLOT = 'block shrink-0';
+export const CAP_ICON_SLOT_POINT = 'relative top-[-0.1em] supports-[top:1cap]:top-[calc(0.5ex-0.5cap)] inline-block h-0 align-middle';
+export const CAP_ICON_SLOT_CONTENT = 'relative flex [translate:0_-50%]';
+
 /**
  * Vertical position shared by every icon (or control drawn like one) that sits next to a line of
  * text: its centre is on the middle of the CAPITAL letters of that line (baseline - 0.5cap),
@@ -30,9 +35,9 @@ import { cn } from '../utils/cn';
  */
 export function CapIconSlot({ className, children, ...rest }: HTMLAttributes<HTMLSpanElement>) {
   return (
-    <span {...rest} className={cn('block shrink-0', className)}>
-      <span className="relative top-[-0.1em] supports-[top:1cap]:top-[calc(0.5ex-0.5cap)] inline-block h-0 align-middle">
-        <span className="relative flex [translate:0_-50%]">{children}</span>
+    <span {...rest} className={cn(CAP_ICON_SLOT, className)}>
+      <span className={CAP_ICON_SLOT_POINT}>
+        <span className={CAP_ICON_SLOT_CONTENT}>{children}</span>
       </span>
     </span>
   );

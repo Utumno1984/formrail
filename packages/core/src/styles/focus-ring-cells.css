@@ -1,0 +1,74 @@
+/*
+ * The focus line of a table cell over its only control (#1112, part 6): the declarations of FOCUS_RING_CELL,
+ * FOCUS_RING_CELL_LINK and FOCUS_RING_CELL_CHOICE (internal/focus-ring.ts), as three component classes instead of some
+ * 1.8 KB of utilities on every cell. Part of the ring module: the same tokens (`--focus-rop-width`, `--color-rop-focus`,
+ * `--focus-rop-radius`), `Highlight` in forced colours, gated on `:focus-visible` (keyboard only). They are utilities of
+ * the utilities layer, so the rule that removes the control's own line competes with the control's focus utilities on
+ * specificity alone, as the utilities it replaces did; every selector keeps the specificity of the utility it replaces.
+ * The radius is the utility the class lists used (`@apply`), the focus token of the ring module.
+ */
+
+/*
+ * A positioned cell whose only control (a sort button) has the focus: the line is the cell's, with corners, on its
+ * `::after`, 1px inside it so that it clears the edge of the scroll area (2px in forced colours, where that edge is an
+ * opaque 2px line), and the control draws none.
+ */
+@utility rop-focus-cell {
+  &:has(:is(:focus-visible))::after {
+    content: '';
+    position: absolute;
+    inset: 1px;
+    outline: var(--focus-rop-width) solid var(--color-rop-focus);
+    outline-offset: calc(var(--focus-rop-width) * -1);
+    @apply rounded-(--focus-rop-radius);
+    pointer-events: none;
+  }
+  &:has(:focus-visible) :focus-visible {
+    outline-style: none;
+  }
+  @media (forced-colors: active) {
+    &:has(:is(:focus-visible))::after {
+      inset: calc(0.25rem * 0.5);
+      outline-color: Highlight;
+    }
+  }
+}
+
+/*
+ * As above, for a cell whose content is the consumer's: only when the control is a link or a focusable text, the only
+ * element of the cell, and not filled while focused (`data-rop-focus-fill`). Any other content (a button, a field, two
+ * controls) keeps the line of its own. The cell is positioned only while it draws the line.
+ */
+@utility rop-focus-cell-link {
+  &:has(> div > :is(a, span):only-child:not([data-rop-focus-fill]):focus-visible) {
+    position: relative;
+  }
+  &:has(> div > :is(a, span):only-child:not([data-rop-focus-fill]):focus-visible)::after {
+    content: '';
+    position: absolute;
+    inset: 1px;
+    outline: var(--focus-rop-width) solid var(--color-rop-focus);
+    outline-offset: calc(var(--focus-rop-width) * -1);
+    @apply rounded-(--focus-rop-radius);
+    pointer-events: none;
+  }
+  &:has(> div > :is(a, span):only-child:not([data-rop-focus-fill]):focus-visible) > div > :focus-visible {
+    outline-style: none;
+  }
+  @media (forced-colors: active) {
+    &:has(> div > :is(a, span):only-child:not([data-rop-focus-fill]):focus-visible)::after {
+      inset: calc(0.25rem * 0.5);
+      outline-color: Highlight;
+    }
+  }
+}
+
+/*
+ * A checkbox or a radio without a label in a cell: its own outset line as a 28px box around it, smaller in a row too low
+ * for it (row height less 4px).
+ */
+@utility rop-focus-cell-choice {
+  & label > :only-child input:not([role='switch']):focus-visible {
+    outline-offset: calc((min(28px, var(--rop-list-report-row-height) - 4px) - 14px) / 2 - var(--focus-rop-width));
+  }
+}

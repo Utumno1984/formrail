@@ -14,7 +14,7 @@ import {
 } from 'react';
 import { FieldContext } from '../field/FieldContext';
 import { useFieldControlProps } from '../field/useFieldControlProps';
-import { CapIconSlot } from '../internal/CapIconSlot';
+import { CAP_ICON_SLOT, CapIconSlot } from '../internal/CapIconSlot';
 import { CONTROL_INVALID } from '../internal/field-control-styles';
 import { splitHostClasses } from '../internal/margin-classes';
 import { useFormResetSync } from '../internal/form-reset-sync';
@@ -102,11 +102,34 @@ const box = (focusClasses: string) =>
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] ' +
   'forced-colors:border-[ButtonText] forced-colors:not-disabled:checked:bg-[Highlight] forced-colors:not-disabled:indeterminate:bg-[Highlight] ' +
   'forced-colors:disabled:border-[GrayText]';
+// The check is shown on a ticked box, the dash on an indeterminate one.
+const CHECK_SHOWN = 'peer-[:checked:not(:indeterminate)]:block';
 const MARK =
   'pointer-events-none absolute inset-0 m-auto hidden h-3 w-3 text-rop-primary-contrast ' +
   'not-forced-colors:peer-aria-readonly:text-rop-readonly-indicator not-forced-colors:peer-disabled:text-rop-disabled-content ' +
   'forced-colors:text-[HighlightText] forced-colors:peer-disabled:text-[GrayText]';
 const TEXT = 'min-w-0 py-0.5 pe-1 [overflow-wrap:anywhere]';
+
+/** @internal The class names of an unlabelled Checkbox, computed as its render computes them. */
+export interface BareCheckboxClasses {
+  row: string;
+  cell: string;
+  box: string;
+  check: string;
+}
+let bare: BareCheckboxClasses | undefined;
+/**
+ * @internal The classes of a Checkbox without an inline label, a Field or classes of the consumer, computed once: the row
+ * checkbox of the List Report table draws the same markup without the hooks of this component (#1112). Not exported from
+ * the package.
+ */
+export const bareCheckboxClasses = (): BareCheckboxClasses =>
+  (bare ??= {
+    row: cn(ROW),
+    cell: cn(CAP_ICON_SLOT, CELL),
+    box: cn(box(FOCUS_RING_OUTSET), CONTROL_INVALID),
+    check: cn(MARK, CHECK_SHOWN),
+  });
 
 /**
  * Checkbox: a styled native `<input type="checkbox">` with an optional inline label. Inside a
@@ -210,7 +233,7 @@ export const Checkbox = /* @__PURE__ */ forwardRef<HTMLInputElement, CheckboxPro
           strokeLinejoin="round"
           aria-hidden="true"
           focusable="false"
-          className={cn(MARK, 'peer-[:checked:not(:indeterminate)]:block')}
+          className={cn(MARK, CHECK_SHOWN)}
         >
           <path d="m5 12.5 5 5L19 7" />
         </svg>
