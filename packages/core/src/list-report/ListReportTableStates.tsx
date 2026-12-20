@@ -1,10 +1,8 @@
 import type { ReactNode } from 'react';
 import { Button } from '../button/Button';
 import { MessageStrip } from '../message-strip/MessageStrip';
-import { cn } from '../utils/cn';
 import {
-  ALIGN_TEXT,
-  bodyCellClass,
+  bodyCellAlignClass,
   fillerCellClass,
   ROW_PITCH_EXTRA_PX,
   rowActionsSkeletonCellClass,
@@ -103,7 +101,7 @@ export function SkeletonRows<Row>({
     <tr key={index} aria-hidden="true" data-rop-skeleton="">
       {selectable ? <td className={selectBodyCellClass} /> : null}
       {columns.map((column) => (
-        <td key={column.id} className={cn(bodyCellClass, ALIGN_TEXT[column.align ?? 'start'])}>
+        <td key={column.id} className={bodyCellAlignClass(column.align)}>
           <span className={skeletonBarClass} />
         </td>
       ))}

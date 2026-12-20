@@ -1,10 +1,10 @@
-import { createRef } from 'react';
+import { createRef, useState } from 'react';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { stickyLayer } from '../overlay/layers';
 import { ListReportTable } from './ListReportTable';
-import { bodyCellClass, headerCellClass, ROW_HEIGHT_CLASS } from './list-report-table-styles';
+import { bodyCellAlignClass, bodyCellClass, headerCellClass, ROW_HEIGHT_CLASS } from './list-report-table-styles';
 import type { ListReportColumn, ListReportSort } from './types';
 import { useListReport } from './use-list-report';
 
@@ -329,5 +329,113 @@ describe('ListReportTable DOM props', () => {
     }
     const { container } = render(<WithRef />);
     expect(ref.current).toBe(container.firstElementChild);
+  });
+});
+
+// #1112, part 6: the class weight of the cells and the row checkbox without the hooks of a Checkbox.
+describe('ListReportTable cell classes and row checkbox', () => {
+  it('a body cell carries the focus line as component classes', () => {
+    render(<Host />);
+    for (const cell of screen.getAllByRole('cell')) {
+      const classes = cell.className.split(' ');
+      expect(classes).toEqual(expect.arrayContaining(['rop-focus-cell-link', 'rop-focus-cell-choice']));
+      // No utility of the line left on the cell: the stylesheet holds it.
+      expect(cell.className).not.toMatch(/focus-visible|has-\[|outline/);
+      expect(cell.getAttribute('class')!.length).toBeLessThan(140);
+    }
+    const th = screen.getByRole('columnheader', { name: 'Cliente' });
+    expect(th.className.split(' ')).toContain('rop-focus-cell');
+    expect(th.className).not.toMatch(/focus-visible|outline/);
+  });
+
+  it('the class of a body cell is merged once per alignment, start without one', () => {
+    render(<Host />);
+    const [id, customer, amount] = screen.getAllByRole('cell');
+    expect(id!.className).toBe(bodyCellAlignClass('start'));
+    expect(customer!.className).toBe(bodyCellAlignClass());
+    expect(amount!.className).toBe(bodyCellAlignClass('end'));
+    expect(bodyCellAlignClass()).toBe(`${bodyCellClass} text-start`);
+    expect(bodyCellAlignClass('center')).toBe(`${bodyCellClass} text-center`);
+    expect(bodyCellAlignClass('end')).toBe(`${bodyCellClass} text-end`);
+    // The same string every time: computed once, not per cell.
+    expect(bodyCellAlignClass('end')).toBe(amount!.className);
+  });
+
+  function SelectableHost({ initial = [] as string[], onSelected }: { initial?: string[]; onSelected?: (ids: string[]) => void }) {
+    const [ids, setIds] = useState<ReadonlySet<string>>(new Set(initial));
+    const table = useListReport<Invoice>({
+      rows: ROWS,
+      columns: COLUMNS,
+      getRowId: (r) => r.id,
+      selectable: true,
+      selectedIds: ids,
+      onSelectedIdsChange: (next) => {
+        setIds(next);
+        onSelected?.([...next]);
+      },
+    });
+    return (
+      <form aria-label="Around">
+        <ListReportTable table={table} aria-label="Fatture" />
+      </form>
+    );
+  }
+
+  const box = (label: string) => screen.getByRole('checkbox', { name: `Select ${label}` }) as HTMLInputElement;
+  const resetForm = async () => {
+    (screen.getByRole('form', { name: 'Around' }) as HTMLFormElement).reset();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+
+  it('form.reset() does not change the row selection', async () => {
+    const user = userEvent.setup();
+    const onSelected = vi.fn();
+    // Row a starts selected and is cleared, row b starts clear and is selected: a reset must keep both as they are now.
+    render(<SelectableHost initial={['a']} onSelected={onSelected} />);
+    await user.click(box('a'));
+    await user.click(box('b'));
+    expect(onSelected).toHaveBeenLastCalledWith(['b']);
+    await resetForm();
+    expect(box('a').checked).toBe(false);
+    expect(box('b').checked).toBe(true);
+    expect(box('c').checked).toBe(false);
+    expect(onSelected).toHaveBeenCalledTimes(2);
+    // The next click still toggles (React's tracker was not left behind by the reset).
+    await user.click(box('a'));
+    expect(onSelected).toHaveBeenLastCalledWith(['b', 'a']);
+    expect(box('a').checked).toBe(true);
+  });
+
+  it('the row checkbox toggles with a click and with Space, and is the markup of an unlabelled Checkbox', async () => {
+    const user = userEvent.setup();
+    const onSelected = vi.fn();
+    render(<SelectableHost onSelected={onSelected} />);
+    await user.click(box('a'));
+    expect(onSelected).toHaveBeenLastCalledWith(['a']);
+    box('b').focus();
+    await user.keyboard(' ');
+    expect(onSelected).toHaveBeenLastCalledWith(['a', 'b']);
+    expect([box('a').checked, box('b').checked, box('c').checked]).toEqual([true, true, false]);
+    // A label around the box (the cell's focus rule reads `label > :only-child input`), one check mark, no id.
+    const input = box('c');
+    const label = input.closest('label')!;
+    expect(label.children).toHaveLength(1);
+    expect(label.querySelectorAll('svg')).toHaveLength(1);
+    expect(input.id).toBe('');
+    expect(label.textContent).toBe('');
+  });
+
+  it('a click cancelled by a handler around the table neither toggles nor reports', async () => {
+    const user = userEvent.setup();
+    const onSelected = vi.fn();
+    const { container } = render(<SelectableHost onSelected={onSelected} />);
+    const cancel = (event: Event) => event.preventDefault();
+    container.addEventListener('click', cancel);
+    await user.click(box('a'));
+    expect(onSelected).not.toHaveBeenCalled();
+    expect(box('a').checked).toBe(false);
+    container.removeEventListener('click', cancel);
+    await user.click(box('a'));
+    expect(onSelected).toHaveBeenLastCalledWith(['a']);
   });
 });

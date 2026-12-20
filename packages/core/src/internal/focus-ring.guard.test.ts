@@ -55,7 +55,8 @@ function scan(source: string, options: { ringModule?: boolean } = {}): Finding[]
 
 // File (relative to src) -> number of `outline-none` it may hold, and the element that draws the indicator instead.
 const OUTLINE_NONE_ALLOWLIST: Record<string, { count: number; reason: string }> = {
-  'internal/focus-ring.ts': { count: 5, reason: 'FOCUS_RING_INSET_DEEP, a tab: its own ::after draws the ring; FOCUS_RING_LABELLED_BOX, the box of a labelled Checkbox, Radio or Switch: its label draws the ring through :has() (FOCUS_RING_LABEL, FOCUS_RING_LABEL_AFTER); FOCUS_RING_INSET_CHILD, the child of a box with FOCUS_RING_INSET_OVER_CHILD; FOCUS_RING_CELL and FOCUS_RING_CELL_LINK, the control of a cell that draws the ring' },
+  'internal/focus-ring.ts': { count: 3, reason: 'FOCUS_RING_INSET_DEEP, a tab: its own ::after draws the ring; FOCUS_RING_LABELLED_BOX, the box of a labelled Checkbox, Radio or Switch: its label draws the ring through :has() (FOCUS_RING_LABEL, FOCUS_RING_LABEL_AFTER); FOCUS_RING_INSET_CHILD, the child of a box with FOCUS_RING_INSET_OVER_CHILD' },
+  'styles/focus-ring-cells.css': { count: 2, reason: 'FOCUS_RING_CELL and FOCUS_RING_CELL_LINK (component classes of the ring module, #1112): the control of a cell whose ::after draws the ring' },
   'internal/listbox-styles.ts': { count: 1, reason: 'listbox option under the pointer: its highlighted background; from the keyboard the option has its fill and its bar (FOCUS_RING_ITEM)' },
   'internal/multi-select-styles.ts': { count: 1, reason: 'MultiSelect inner input: the wrapper draws the ring through :has(input:focus-visible)' },
   'tabs/Tabs.tsx': { count: 1, reason: 'a tab focused by a click (data-rop-pointer): a pointer leaves no line' },
@@ -99,10 +100,13 @@ function contractFiles(source: string): string[] {
 
 const USES_RING = /from\s+'[^']*\/focus-ring'/;
 
-/** Rule (a) over a set of files: only internal/focus-ring.ts may hold the literal ring. */
+/** The ring module: the constants, and the stylesheet of the component classes some of them name (#1112). */
+const RING_MODULE = ['internal/focus-ring.ts', 'styles/focus-ring-cells.css'];
+
+/** Rule (a) over a set of files: only the ring module may hold the literal ring. */
 function literalRingOffenders(list: { path: string; text: string }[]): string[] {
   return list.flatMap((f) =>
-    scan(f.text, { ringModule: f.path === 'internal/focus-ring.ts' })
+    scan(f.text, { ringModule: RING_MODULE.includes(f.path) })
       .filter((x) => x.rule === 'literal-ring')
       .map((x) => `${f.path}: ${x.text}`),
   );
@@ -124,17 +128,24 @@ describe('focus ring guard: the shipped sources', () => {
 
   it('the exemption of rule (a) is limited to the ring module: without it every exported constant is a literal ring', () => {
     const ring = files.find((f) => f.path === 'internal/focus-ring.ts')!;
-    // Every constant but the ones joined to another (no `outline: 2px solid` of their own; DISABLED is colour only, #876).
-    const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_(?:RING|FILL)_(?!INVALID(?:_WITHIN)?\b|DISABLED(?:_DEEP)?\b|INSET_CLEAR\b|CELL_CHOICE\b)\w+/g)].length;
+    // Every constant but the ones joined to another (no `outline: 2px solid` of their own; DISABLED is colour only, #876)
+    // and the component classes of the cells, whose rings are in the stylesheet (below).
+    const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_(?:RING|FILL)_(?!INVALID(?:_WITHIN)?\b|DISABLED(?:_DEEP)?\b|INSET_CLEAR\b|CELL(?:_LINK|_CHOICE)?\b)\w+/g)].length;
     expect(constants).toBeGreaterThan(5);
     expect(scan(ring.text).filter((x) => x.rule === 'literal-ring')).toHaveLength(constants);
     // The findings left are the entries of the rule (c) allowlist.
     expect(scan(ring.text, { ringModule: true })).toEqual(
       Array.from({ length: OUTLINE_NONE_ALLOWLIST['internal/focus-ring.ts']!.count }, () => ({ rule: 'outline-none', text: 'outline-style:none' })),
     );
+    // The stylesheet: one literal ring per class that draws a line (CELL, CELL_LINK), and its rule (c) entries.
+    const sheet = files.find((f) => f.path === 'styles/focus-ring-cells.css')!;
+    expect(scan(sheet.text).filter((x) => x.rule === 'literal-ring')).toHaveLength(2);
+    expect(scan(sheet.text, { ringModule: true })).toEqual(
+      Array.from({ length: OUTLINE_NONE_ALLOWLIST['styles/focus-ring-cells.css']!.count }, () => ({ rule: 'outline-none', text: 'outline-style: none' })),
+    );
   });
 
-  it('(a) no literal outline: 2px solid outside internal/focus-ring.ts', () => {
+  it('(a) no literal outline: 2px solid outside the ring module', () => {
     expect(literalRingOffenders(files)).toEqual([]);
   });
 

@@ -1,4 +1,5 @@
 import { FOCUS_RING_CELL, FOCUS_RING_CELL_CHOICE, FOCUS_RING_CELL_LINK, FOCUS_RING_INSET } from '../internal/focus-ring';
+import { cn } from '../utils/cn';
 // Class names of ListReportTable, kept apart from its logic. Full literals on purpose: the CSS build
 // scans the sources (comments included) for utilities, so no bare utility name appears in a comment.
 // Logical properties (`text-start`, `justify-start`) so that `dir="rtl"` mirrors the layout.
@@ -40,6 +41,11 @@ export const headerCellClass = /* @__PURE__ */ (() =>
 // (ROW_PITCH_EXTRA), and the state/filler cells of the loading, empty and error body are sized with it.
 export const bodyCellClass = /* @__PURE__ */ (() =>
   'h-(--rop-list-report-row-height) overflow-hidden border-b border-rop-border-subtle px-3 py-px align-middle ' + FOCUS_RING_CELL_LINK + ' ' + FOCUS_RING_CELL_CHOICE)();
+// The class of a body cell for each alignment, merged once per alignment (not one `cn()` per cell of every row): the
+// alignment is merged into the cell's own classes, so a conflict between the two still resolves as a merge.
+const bodyCellByAlign: Partial<Record<keyof typeof ALIGN_TEXT, string>> = {};
+export const bodyCellAlignClass = (align: keyof typeof ALIGN_TEXT = 'start'): string =>
+  (bodyCellByAlign[align] ??= cn(bodyCellClass, ALIGN_TEXT[align]));
 export const ROW_PITCH_EXTRA_PX = 3;
 
 // Content that is not plain text: its layout is up to the consumer, the cell only contains it. A checkbox or a radio without

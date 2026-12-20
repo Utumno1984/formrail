@@ -1,13 +1,13 @@
 import { memo, useCallback, useRef, type HTMLAttributes, type MouseEvent, type ReactElement } from 'react';
-import { Checkbox } from '../checkbox/Checkbox';
+import { bareCheckboxClasses } from '../checkbox/Checkbox';
+import { CAP_ICON_SLOT_CONTENT, CAP_ICON_SLOT_POINT } from '../internal/CapIconSlot';
 import { cn } from '../utils/cn';
 import { renderCell, type RenderCellOptions } from './list-report-cell';
 import type { ListReportTableLabels } from './ListReportTableStates';
 import { useKeepFocusInTable } from './keep-focus-in-table';
 import { ListReportRowActionsCell } from './ListReportRowActions';
 import {
-  ALIGN_TEXT,
-  bodyCellClass,
+  bodyCellAlignClass,
   rowActionsRowClass,
   selectableRowClass,
   selectBodyCellClass,
@@ -64,7 +64,7 @@ function ListReportTableRowImpl<Row>({
   rowActionsInline = 0,
 }: ListReportTableRowProps<Row>) {
   const { columns, selection } = table;
-  // The checkbox calls `onClick` before `onCheckedChange` within the same click: keep the event for `onToggle`.
+  // The checkbox's `click` comes before its `change` within the same click: keep the event for `onToggle`.
   const lastClick = useRef<MouseEvent<HTMLInputElement> | null>(null);
   // A row removed while one of its controls has the focus (its checkbox, a link in a cell, its actions
   // trigger; deleted, filtered out): the focus goes to the table's scroll container, never `body`.
@@ -81,6 +81,7 @@ function ListReportTableRowImpl<Row>({
   );
   const id = table.getRowId(row);
   const selected = selectable && selection.isSelected(id);
+  const boxClasses = bareCheckboxClasses();
   const { className: extraClassName, ...restRowProps } = rowProps ?? {};
   // `cn()` always returns a string (possibly ''), which would render an empty `class=""` attribute
   // where the original markup had none at all: only merge through `cn` when there is a selection
@@ -96,28 +97,55 @@ function ListReportTableRowImpl<Row>({
       {selectable ? (
         <td className={selectBodyCellClass}>
           <div className={selectBoxClass}>
-            <Checkbox
-              checked={selected}
-              aria-label={labels.selectRow(selection.getRowLabel(row))}
-              onClick={
-                onToggle
-                  ? (event) => {
-                      lastClick.current = event;
-                    }
-                  : undefined
-              }
-              onCheckedChange={() => {
-                const event = lastClick.current;
-                lastClick.current = null;
-                if (onToggle && event) onToggle(id, event);
-                else selection.toggle(id);
-              }}
-            />
+            {/* The markup of an unlabelled Checkbox, without its hooks (a Field, an id, the indeterminate state, the
+                realignment after a form reset): one per row, never in a Field, never indeterminate. A reset of a form
+                around the table restores the `checked` attribute, kept equal to the selection, so it changes nothing. */}
+            {/* eslint-disable-next-line jsx-a11y/label-has-associated-control -- the input inside is named by its aria-label, as in a Checkbox without a label */}
+            <label className={boxClasses.row}>
+              <span className={boxClasses.cell}>
+                <span className={CAP_ICON_SLOT_POINT}>
+                  <span className={CAP_ICON_SLOT_CONTENT}>
+                    <input
+                      type="checkbox"
+                      ref={(input) => {
+                        if (input) input.defaultChecked = selected;
+                      }}
+                      checked={selected}
+                      aria-label={labels.selectRow(selection.getRowLabel(row))}
+                      onClick={(event) => {
+                        lastClick.current = event;
+                      }}
+                      onChange={(event) => {
+                        const click = lastClick.current;
+                        lastClick.current = null;
+                        if (event.nativeEvent.defaultPrevented) return;
+                        if (onToggle && click) onToggle(id, click);
+                        else selection.toggle(id);
+                      }}
+                      className={boxClasses.box}
+                    />
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={3.5}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                      focusable="false"
+                      className={boxClasses.check}
+                    >
+                      <path d="m5 12.5 5 5L19 7" />
+                    </svg>
+                  </span>
+                </span>
+              </span>
+            </label>
           </div>
         </td>
       ) : null}
       {columns.map((column) => (
-        <td key={column.id} className={cn(bodyCellClass, ALIGN_TEXT[column.align ?? 'start'])}>
+        <td key={column.id} className={bodyCellAlignClass(column.align)}>
           {renderCell(column, row, renderCellOptions)}
         </td>
       ))}
