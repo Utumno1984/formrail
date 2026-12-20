@@ -87,6 +87,14 @@ function Report({ rows, full, probe }: ListArgs) {
 /** A List Report mounted by "Open": the gesture measures the whole first mount. */
 function OpenList(args: ListArgs) {
   const [open, setOpen] = useState(false);
+  // Proof of the console rule (reverted next): "Open" throws in a timer after the rows render.
+  useEffect(() => {
+    if (!open) return;
+    const timer = setTimeout(() => {
+      throw new Error('Perf proof: thrown after the rows render');
+    });
+    return () => clearTimeout(timer);
+  }, [open]);
   return (
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }} data-perf-truncated={Math.ceil(args.rows / 4)}>
       <button type="button" onClick={() => setOpen(true)}>
