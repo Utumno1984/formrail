@@ -148,6 +148,14 @@ describe('Button', () => {
       expect(expandClasses(ghostIconXsButtonClass())).toContain('rop-pressed:bg-current');
     });
 
+    it('inline: only the ghost keeps its own pressed look, as a component class', () => {
+      expect(classOf('ghost', 'inline').split(' ')).toContain('rop-btn-ghost-inline-pressed');
+      for (const variant of ['primary', 'secondary', 'danger'] as const) {
+        expect(classOf(variant, 'inline').split(' '), variant).not.toContain('rop-btn-ghost-inline-pressed');
+      }
+      expect(classOf('ghost', 'md').split(' ')).not.toContain('rop-btn-ghost-inline-pressed');
+    });
+
     it('an asChild link takes the rule of its variant; the own close of the panels the ghost icon-xs line', () => {
       render(
         <Button asChild variant="primary">

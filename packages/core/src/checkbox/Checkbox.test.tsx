@@ -406,6 +406,11 @@ describe('Checkbox: props hygiene', () => {
     expect(box.getAttribute('checked')).toBeNull();
   });
 
+  it('the forced-colours border is a plain utility on the box, not part of the component class (a bare selector loses to the muted border)', () => {
+    const { container } = render(<Checkbox />);
+    expect(container.querySelector('input')!.className.split(' ')).toContain('forced-colors:border-[ButtonText]');
+  });
+
   it('className wins over the base classes (real merge)', () => {
     render(<Checkbox className="rounded-full border-rop-error" />);
     const cls = screen.getByRole('checkbox').className;
