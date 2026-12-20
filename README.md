@@ -63,4 +63,9 @@ passes under its threshold (the median of the slowest runner run +30%, or a fixe
 second series of five before it is red. To lower a budget after a change that makes a gesture cheaper, copy the
 lines of `perf-budget.proposed.json` from the job's `perf-results-*` artefact into `perf-budget.json` in the same
 pull request; never raise a line without saying why in the pull request. `npm run test:perf` runs the same
-measure locally in the CI image (counters equal the CI ones; local times never become thresholds).
+measure locally in the CI image (counters equal the CI ones; local times never become thresholds). When the job is
+red on a gesture over budget, it also records a Chromium trace of that gesture (at most five, the largest overruns
+first) in the `perf-traces-*` artefact, listed in the "Traces" section of the summary: download it and open the
+`.json` file in Chrome DevTools, Performance panel, "Load profile". The times inside a trace are inflated by the
+recording; the verdict is always the measure. `npm run perf:trace -- <gesture>[,<gesture>]` records the same traces
+locally in `test-results/perf/traces/`.

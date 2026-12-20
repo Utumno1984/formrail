@@ -37,6 +37,7 @@
     "default-column:check": "node scripts/default-column-measure.mjs --check",
     "bundle:check": "node scripts/bundle-budget.mjs check",
     "test:perf": "scripts/heavy.sh --class e2e node scripts/perf-run.mjs",
+    "perf:trace": "scripts/heavy.sh --class e2e node scripts/perf-run.mjs trace",
     "perf:check": "node scripts/perf-budget.mjs check --results test-results/perf/results.json",
     "release:pro": "node scripts/release-pro.mjs",
     "bundle:update-baseline": "node scripts/bundle-budget.mjs update-baseline",

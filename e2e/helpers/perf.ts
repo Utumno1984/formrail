@@ -305,6 +305,28 @@ export interface Reading {
 /** An Event Timing or Long Tasks reading: the longest entry (ms), BELOW without an entry, NOT_MEASURED without observer. */
 export type ObserverValue = number | typeof BELOW | typeof NOT_MEASURED;
 
+/**
+ * The set-up of a fresh gesture page, shared by every measure and by the trace run (e2e/perf-trace/): rate 1, the fixed
+ * date, the hook in `mode`, thread-time metrics, the story, the gesture's `prepare`, a production renderer, a quiet page
+ * and the end state still false. Returns what `prepare` gave. The caller owns the page (and closes it).
+ */
+export async function setUpGesturePage(page: Page, cdp: CDPSession, gesture: Gesture, mode: HookMode, date = FIXED_DATE): Promise<Ctx> {
+  // Every page states its rate: no CDP command reads the current one back, so a x1 page never relies on the rate
+  // a previous 4x page left (measureOnce also sets it back to 1 in its `finally`).
+  await setCpuRate(cdp, 1);
+  await page.clock.setFixedTime(date);
+  await page.addInitScript(installHook, mode);
+  await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
+  const args = gesture.args ? `&args=${encodeURIComponent(gesture.args)}` : '';
+  await page.goto(`/iframe.html?id=${gesture.story}&viewMode=story${args}${gesture.query ? `&${gesture.query}` : ''}`);
+  // `prepare` waits for the story's elements, so React is loaded (and injected into the hook) when it returns.
+  const ctx = await gesture.prepare(page);
+  await assertProductionHook(page, mode);
+  await waitQuiet(page);
+  if (await gesture.done(page, ctx)) throw new Error(`${gesture.name}: the end state is already true before the gesture`);
+  return ctx;
+}
+
 /** One fresh page and navigation, one gesture, one reading. */
 export async function measureOnce(
   context: BrowserContext,
@@ -318,19 +340,7 @@ export async function measureOnce(
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   try {
-    // Every page states its rate: no CDP command reads the current one back, so a x1 page never relies on the rate
-    // a previous 4x page left (it is also set back to 1 in the `finally`).
-    await setCpuRate(cdp, 1);
-    await page.clock.setFixedTime(date);
-    await page.addInitScript(installHook, mode);
-    await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
-    const args = gesture.args ? `&args=${encodeURIComponent(gesture.args)}` : '';
-    await page.goto(`/iframe.html?id=${gesture.story}&viewMode=story${args}${gesture.query ? `&${gesture.query}` : ''}`);
-    // `prepare` waits for the story's elements, so React is loaded (and injected into the hook) when it returns.
-    const ctx = await gesture.prepare(page);
-    await assertProductionHook(page, mode);
-    await waitQuiet(page);
-    if (await gesture.done(page, ctx)) throw new Error(`${gesture.name}: the end state is already true before the gesture`);
+    const ctx = await setUpGesturePage(page, cdp, gesture, mode, date);
     await page.evaluate(() => {
       const w = window as unknown as PageWindow;
       w.__perfEntries = [];
@@ -374,7 +384,8 @@ export async function measureOnce(
   }
 }
 
-async function waitFor(page: Page, gesture: Gesture, ctx: Ctx): Promise<void> {
+/** Polls the gesture's end state every 50 ms, for at most 15 s. */
+export async function waitFor(page: Page, gesture: Gesture, ctx: Ctx): Promise<void> {
   const deadline = Date.now() + 15_000;
   while (!(await gesture.done(page, ctx))) {
     if (Date.now() > deadline) throw new Error(`${gesture.name}: the end state was not reached`);
@@ -509,6 +520,8 @@ type Env = Record<string, string | undefined>;
 
 /** Where the results go: `PERF_OUT` (the CI job), else test-results/perf (ignored by git, never a budget file). */
 export const resultsFile = (env: Env = process.env): string => resolve(env.PERF_OUT ?? 'test-results/perf', 'results.json');
+/** The directory the trace run writes `traces/<gesture>.json` into: the results' directory. */
+export const resultsDir = (env: Env = process.env): string => dirname(resultsFile(env));
 
 /** Adds one gesture to the results file (one worker: no concurrent writer); `chromium` is the browser version. */
 export function recordResult(name: string, result: GestureResult, env: Env = process.env, chromium = 'unknown'): void {

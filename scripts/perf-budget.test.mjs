@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync, utimesSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,7 +42,8 @@ import {
   withinReset,
 } from '../e2e/helpers/perf.ts';
 import { collectTests } from './e2e-shard.mjs';
-import { PERF_PORT, localDockerArgs, perfDockerArgs } from './perf-run.mjs';
+import { PERF_PORT, localDockerArgs, perfDockerArgs, traceGestures, traceRun } from './perf-run.mjs';
+import { GESTURE_CAP_MS, TRACE_LIMIT } from './perf-trace.mjs';
 import { installedPlaywrightVersion, playwrightImage } from './visual-docker.mjs';
 
 const SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), 'perf-budget.mjs');
@@ -551,9 +552,12 @@ describe('the perf gate wiring', () => {
     const perf = config.projects.find((p) => p.name === 'perf');
     expect(perf).toMatchObject({ testDir: './e2e/perf', retries: 0, workers: 1, fullyParallel: false });
     for (const p of config.projects.filter((x) => x.name !== 'perf')) {
-      const ignored = p.testDir === './e2e/visual' || (p.testIgnore instanceof RegExp && p.testIgnore.test('perf/gestures.spec.ts'));
+      // A project whose directory holds e2e/perf must ignore it; the visual and trace projects have a directory of their own.
+      const reachesPerf = !relative(p.testDir ?? './e2e', 'e2e/perf/gestures.spec.ts').startsWith('..');
+      const ignored = !reachesPerf || (p.testIgnore instanceof RegExp && p.testIgnore.test('perf/gestures.spec.ts'));
       expect(ignored, p.name).toBe(true);
     }
+    expect(config.projects.filter((p) => !relative(p.testDir ?? './e2e', 'e2e/perf/gestures.spec.ts').startsWith('..')).length).toBeGreaterThan(1);
     expect((await loadConfig({ E2E_EXCLUDE_VISUAL: '1' })).projects.map((p) => p.name)).not.toContain('perf');
     expect(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts['test:e2e']).toMatch(/^E2E_EXCLUDE_VISUAL=1 /);
   });
@@ -612,7 +616,8 @@ describe('the perf gate wiring', () => {
     expect(propose).toContain('--out perf-out/perf-budget.proposed.json');
     expect(check).toContain('--results perf-out/results.json');
     expect(upload).toMatch(/name: perf-results-\$\{\{ github\.run_attempt \}\}/);
-    expect(upload).toMatch(/path: perf-out\//);
+    // The whole output directory, the traces excepted (they have an artefact of their own).
+    expect(upload).toMatch(/path: \|\n\s+perf-out\/\n\s+!perf-out\/traces\/\n/);
     expect(job).toMatch(/PERF_OUT: perf-out/);
   });
 
@@ -1104,5 +1109,190 @@ describe('measurement hardening', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+// #1112, part 0d: the verdict file of `check` and the trace run that reads it.
+describe('the verdict file and the trace run', () => {
+  const ROOT = resolve(dirname(SCRIPT), '..');
+  let dir;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'perf-verdict-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  const write = (name, value) => {
+    const path = join(dir, name);
+    writeFileSync(path, typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+    return path;
+  };
+  const ten = (ms) => ({ samples: [ms, ms, ms, ms, ms], samplesSecond: [ms, ms, ms, ms, ms] });
+
+  // Every kind of outcome, in budget order. Only `counter-only` and `both` are over budget.
+  const BUDGET = budgetOf({
+    fine: line(100, 100),
+    'at-limit': line(100, 100),
+    'counter-only': line(100, 100),
+    both: line(100, 500),
+    'non-deterministic': line(100, 100),
+    'not-attached': line(100, 100),
+    'second-series': line(100, 100),
+    'time-passes-on-ten': line(100, 100),
+    'not-measured': line(100, 100),
+  });
+  const RESULTS = {
+    gestures: {
+      fine: result(100),
+      'at-limit': result(110, [110, 110]),
+      // A counter over budget with a time well under its threshold: traced (the trace shows what renders).
+      'counter-only': result(150, [100, 100], [10, 10, 10, 10, 10]),
+      // A counter and a time over: the overrun is the larger ratio (nodes 1000 / 510, time 300 / 200).
+      both: result(100, [1000, 1000], undefined, ten(300)),
+      'non-deterministic': result([300, 301]),
+      'not-attached': result(0, [0, 0]),
+      'second-series': result(100, [100, 100], [300, 300, 300, 300, 300]),
+      'time-passes-on-ten': result(100, [100, 100], [300, 300, 300, 10, 10], { samplesSecond: [10, 10, 10, 10, 10] }),
+      'no-budget-line': result(900),
+    },
+  };
+
+  it('the verdict file lists the gestures over budget and only those', () => {
+    const verdict = join(dir, 'verdict.json');
+    const outcome = run(['check', '--results', write('results.json', RESULTS), '--budget', write('budget.json', BUDGET), '--verdict', verdict], {});
+    expect(outcome.code).toBe(1);
+    expect(JSON.parse(readFileSync(verdict, 'utf8'))).toEqual({
+      version: 1,
+      ok: false,
+      overBudget: [
+        { gesture: 'counter-only', lines: ['components'], overrun: 150 / 110 },
+        { gesture: 'both', lines: ['nodes', 'time'], overrun: 1000 / 510 },
+      ],
+    });
+    // A time over its threshold on the median of ten, alone, enters the list with its ratio.
+    const timeOnly = join(dir, 'time.json');
+    run(['check', '--results', write('r-time.json', { gestures: { t: result(100, [100, 100], undefined, ten(250)) } }), '--budget', write('b-time.json', budgetOf({ t: line() })), '--verdict', timeOnly], {});
+    expect(JSON.parse(readFileSync(timeOnly, 'utf8')).overBudget).toEqual([{ gesture: 't', lines: ['time'], overrun: 250 / 200 }]);
+    // Nothing over budget: the file is written, with an empty list (and a failed check still says so).
+    const green = join(dir, 'green.json');
+    expect(run(['check', '--results', write('r-ok.json', { gestures: { fine: result(100) } }), '--budget', write('b-ok.json', budgetOf({ fine: line() })), '--verdict', green], {}).code).toBe(0);
+    expect(JSON.parse(readFileSync(green, 'utf8'))).toEqual({ version: 1, ok: true, overBudget: [] });
+    const redNotOver = join(dir, 'red.json');
+    run(['check', '--results', write('r-nd.json', { gestures: { g: result([1, 2]) } }), '--budget', write('b-nd.json', budgetOf({ g: line() })), '--verdict', redNotOver], {});
+    expect(JSON.parse(readFileSync(redNotOver, 'utf8'))).toEqual({ version: 1, ok: false, overBudget: [] });
+    // Invalid input (exit code 2): no verdict file.
+    const invalid = join(dir, 'invalid.json');
+    const cli = spawnSync(process.execPath, [SCRIPT, 'check', '--results', write('bad.json', '{nope'), '--budget', write('b-bad.json', BUDGET), '--verdict', invalid], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '' } });
+    expect(cli.status).toBe(2);
+    expect(existsSync(invalid)).toBe(false);
+    // An option of check only.
+    expect(() => run(['summary', '--results', write('r2.json', RESULTS), '--budget', write('b2.json', BUDGET), '--verdict', join(dir, 'v.json')], {})).toThrow(PerfInputError);
+    expect(existsSync(join(dir, 'v.json'))).toBe(false);
+  });
+
+  it('the verdict option changes neither the exit code nor the summary', () => {
+    const cases = [
+      [RESULTS, BUDGET],
+      [{ gestures: { fine: result(100) } }, budgetOf({ fine: line() })],
+      [{ gestures: { g: result([1, 2]) } }, budgetOf({ g: line() })],
+    ];
+    for (const [i, [results, budget]] of cases.entries()) {
+      const args = ['check', '--results', write(`r${i}.json`, results), '--budget', write(`b${i}.json`, budget), '--base', write(`base${i}.json`, budget)];
+      const plain = join(dir, `plain${i}.md`);
+      const withVerdict = join(dir, `verdict${i}.md`);
+      const a = run(args, { GITHUB_STEP_SUMMARY: plain });
+      const b = run([...args, '--verdict', join(dir, `v${i}.json`)], { GITHUB_STEP_SUMMARY: withVerdict });
+      expect(b).toEqual(a);
+      expect(readFileSync(withVerdict, 'utf8')).toBe(readFileSync(plain, 'utf8'));
+      // The CLI too: same exit code, same console output.
+      const cli = (extra) => spawnSync(process.execPath, [SCRIPT, ...args, ...extra], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '' } });
+      const [c, d] = [cli([]), cli(['--verdict', join(dir, `cli${i}.json`)])];
+      expect([d.status, d.stdout, d.stderr]).toEqual([c.status, c.stdout, c.stderr]);
+    }
+  });
+
+  const loadConfig = async (env) => {
+    const saved = { ...process.env };
+    Object.assign(process.env, env);
+    try {
+      vi.resetModules();
+      return (await import('../playwright.config.ts')).default;
+    } finally {
+      for (const key of Object.keys(env)) if (saved[key] === undefined) delete process.env[key];
+      Object.assign(process.env, saved);
+    }
+  };
+  const listTests = (env, extra = []) => {
+    const r = spawnSync('npx', ['playwright', 'test', '--list', '--reporter=json', ...extra], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, E2E_BLOB: '', ...env },
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    if (r.status !== 0) throw new Error(r.stderr);
+    return collectTests(JSON.parse(r.stdout));
+  };
+
+  it('the measuring run never traces and the trace project is in no other run', async () => {
+    const config = await loadConfig({ E2E_EXCLUDE_VISUAL: '' });
+    const perf = config.projects.find((p) => p.name === 'perf');
+    const trace = config.projects.find((p) => p.name === 'perf-trace');
+    // Its own project: no retries (a self-test passing on a retry would hide a broken diagnosis), one worker (one
+    // recording per browser), nothing of Playwright's own in the page, a timeout for five capped gestures.
+    expect(trace).toMatchObject({ testDir: './e2e/perf-trace', retries: 0, workers: 1, fullyParallel: false });
+    expect(trace.timeout).toBeGreaterThanOrEqual(TRACE_LIMIT * GESTURE_CAP_MS);
+    // The page of the measure: the same object, not a copy.
+    expect(trace.use).toBe(perf.use);
+    expect(trace.use).toMatchObject({ trace: 'off', video: 'off', screenshot: 'off' });
+    // No other project reaches e2e/perf-trace/, by its file path.
+    for (const p of config.projects.filter((x) => x.name !== 'perf-trace')) {
+      const ignored = (p.testDir !== undefined && p.testDir !== './e2e') || (p.testIgnore instanceof RegExp && p.testIgnore.test('perf-trace/trace.spec.ts'));
+      expect(ignored, p.name).toBe(true);
+    }
+    expect((await loadConfig({ E2E_EXCLUDE_VISUAL: '1' })).projects.map((p) => p.name)).not.toContain('perf-trace');
+    // No file of the measure calls the tracing API.
+    for (const file of ['e2e/perf/gestures.spec.ts', 'e2e/perf/gestures.ts', 'e2e/perf/harness.spec.ts', 'e2e/helpers/perf.ts']) {
+      expect(readFileSync(join(ROOT, file), 'utf8'), file).not.toMatch(/startTracing|stopTracing/);
+    }
+    // The list of test:e2e and of the shard plan (the env of scripts/e2e-shard.mjs): no test whose file is under
+    // e2e/perf-trace/, whatever its project.
+    const listed = listTests({ E2E_EXCLUDE_VISUAL: '1' });
+    expect(listed.length).toBeGreaterThan(100);
+    expect(listed.filter((t) => t.file.startsWith('perf-trace/') || t.project === 'perf-trace')).toEqual([]);
+    // Not vacuous: the trace project lists its specs, and only them.
+    const traced = listTests({}, ['--project=perf-trace']);
+    expect(traced.length).toBeGreaterThanOrEqual(5);
+    expect(traced.every((t) => t.project === 'perf-trace' && t.file.startsWith('perf-trace/'))).toBe(true);
+  }, 120_000);
+
+  it('perf:trace goes through the machine queue and runs the trace project in the pinned image', () => {
+    const scripts = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts;
+    expect(scripts['perf:trace']).toBe('scripts/heavy.sh --class e2e node scripts/perf-run.mjs trace');
+    const args = perfDockerArgs({ image: 'img', cwd: '/w', uid: 1, gid: 2, commit: 'abc', name: 'n', ...traceRun(['list-200-full', 'list-20-simple']) });
+    expect(args).toEqual(expect.arrayContaining([`PLAYWRIGHT_PORT=${PERF_PORT}`, 'VISUAL_PREBUILT=1', 'PERF_TRACE_GESTURES=list-200-full,list-20-simple', '--project=perf-trace', '--workers=1']));
+    expect(args).not.toContain('--project=perf');
+    expect(args.slice(0, 3)).toEqual(['run', '--rm', '--init']);
+    expect(localDockerArgs('c', 'n', traceRun(['g']))).toContain(playwrightImage(installedPlaywrightVersion()));
+    // The measure is unchanged.
+    expect(perfDockerArgs({ image: 'img', cwd: '/w', commit: 'abc', name: 'n' })).toContain('--project=perf');
+    // The gesture names are the budget lines; an unknown one fails with the list of known names, before any build.
+    const known = Object.keys(JSON.parse(readFileSync(join(ROOT, 'perf-budget.json'), 'utf8')).gestures);
+    expect(traceGestures('list-200-full, list-20-simple')).toEqual(['list-200-full', 'list-20-simple']);
+    expect(() => traceGestures('list-200-full,nope')).toThrow(`unknown gesture nope. Known gestures: ${known.join(', ')}`);
+    expect(() => traceGestures('')).toThrow(/Usage: npm run perf:trace/);
+    const r = spawnSync(process.execPath, [join(ROOT, 'scripts/perf-run.mjs'), 'trace', 'nope'], { encoding: 'utf8' });
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('Known gestures: list-20-simple');
+    // Built and stamped like test:perf: the same code path, only the docker arguments differ.
+    const source = readFileSync(join(ROOT, 'scripts/perf-run.mjs'), 'utf8');
+    expect(source.match(/'build-storybook'/g)).toHaveLength(1);
+    expect(source).toMatch(/localDockerArgs\(commit, name, trace \? traceRun\(names\) : \{\}\)/);
+  });
+
+  it('the README names the trace artefact and how to open it', () => {
+    const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+    const perf = readme.slice(readme.indexOf('Performance: the `perf` CI job'));
+    expect(perf).toMatch(/`perf-traces-\*` artefact/);
+    expect(perf).toMatch(/Chrome DevTools, Performance panel, "Load profile"/);
+    expect(perf).toMatch(/inflated by the\s+recording/);
+    expect(perf).toMatch(/npm run perf:trace -- <gesture>/);
   });
 });

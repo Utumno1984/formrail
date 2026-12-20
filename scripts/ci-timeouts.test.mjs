@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DEPLOY_PAGES_PRE_DEPLOY_MINUTES } from "./ci-measured.mjs";
+import { FIXED_GESTURES, GESTURE_CAP_MS, STEP_START_ALLOWANCE_MS, TRACE_LIMIT } from "./perf-trace.mjs";
 
 const ci = readFileSync(
   new URL("../.github/workflows/ci.yml", import.meta.url),
@@ -27,7 +28,7 @@ const MEASURED_MAX_MINUTES = {
   visual: 10.5,
   "deploy-pages": DEPLOY_PAGES_PRE_DEPLOY_MINUTES + 1.5, // measured maximum + the two retry waits (30 s + 60 s): third attempt succeeds quickly
   site: 4.7, // 4m39s (4.65) on run 50126573327 (#1028), rounded up, with the visit counter and browser storage specs
-  perf: 7.3, // #1112: 7m15s (7.25) on run 50231150758, the slowest of the first four runs (6.1 to 7.25), rounded up
+  perf: 8.9, // #1112: 8m49s (8.82) on run 50563900609 (part 0d, after the revert of its proof), the slowest of its three runs (7.03 to 8.82), rounded up; main took 7.45 to 8.8 on its last three
 };
 
 /** Required status checks of the `main` ruleset, by job key. */
@@ -72,9 +73,13 @@ const timeoutOf = (block) => {
   return m ? Number(m[1]) : null;
 };
 
-/** Counts `timeout-minutes:` keys outside comments. */
+/** Counts job-level `timeout-minutes:` keys (4-space indent) outside comments. */
 const timeoutKeyCount = (text) =>
-  text.split("\n").filter((l) => /^\s*timeout-minutes:/.test(l)).length;
+  text.split("\n").filter((l) => /^ {4}timeout-minutes:/.test(l)).length;
+
+/** `timeout-minutes:` keys that are neither job-level nor the key of a step (8-space indent), outside comments. */
+const strayTimeoutKeys = (text) =>
+  text.split("\n").filter((l) => /^\s*timeout-minutes:/.test(l) && !/^ {4}timeout-minutes:/.test(l) && !/^ {8}timeout-minutes:/.test(l));
 
 /** Every reason the timeouts in `text` are not acceptable. */
 function violations(text) {
@@ -97,6 +102,8 @@ function violations(text) {
     if (!(key in jobs)) out.push(`stale measurement for ${key}`);
   if (timeoutKeyCount(text) !== Object.keys(jobs).length)
     out.push("timeout-minutes is not set exactly once per job");
+  // #1112 part 0d: a step may have its own limit (the perf Diagnosis step); any other placement is a mistake.
+  for (const line of strayTimeoutKeys(text)) out.push(`timeout-minutes neither on a job nor on a step: ${line.trim()}`);
   return out;
 }
 
@@ -208,6 +215,64 @@ describe("ci.yml required check names", () => {
     expect(parts.reduce((a, b) => a + b, 0)).toBeCloseTo(worst, 5);
     expect(MEASURED_MAX_MINUTES.perf).toBeLessThanOrEqual(worst);
     expect(timeoutOf(jobs.perf)).toBeGreaterThanOrEqual(worst);
+  });
+
+  // #1112, part 0d: the diagnosis of a red perf gate. The steps of the perf job, without comments, one per `- ` item.
+  const perfSteps = () =>
+    jobs.perf
+      .split("\n")
+      .filter((l) => !/^\s*#/.test(l))
+      .join("\n")
+      .split(/\n(?= {6}- )/)
+      .slice(1);
+  const stepIndex = (steps, pattern) => steps.findIndex((s) => pattern.test(s));
+
+  it("the diagnosis step follows the check, traces only after a red check and uploads once per attempt", () => {
+    const steps = perfSteps();
+    const build = stepIndex(steps, /build-storybook/);
+    const check = stepIndex(steps, /perf-budget\.mjs check/);
+    const results = stepIndex(steps, /name: perf-results-/);
+    const diagnosis = stepIndex(steps, /name: Diagnosis/);
+    const traces = stepIndex(steps, /name: perf-traces-/);
+    expect([build, check, results, diagnosis, traces].every((i) => i >= 0)).toBe(true);
+    expect(build < check && check < results && results < diagnosis && diagnosis < traces).toBe(true);
+    expect(steps[build]).toMatch(/^ {6}- id: build$/m);
+
+    // The check is still the verdict of the job: it has an id, writes the verdict, and nothing lets it fail quietly.
+    expect(steps[check]).toMatch(/^ {8}id: check$/m);
+    expect(steps[check]).toMatch(/perf-budget\.mjs check --results perf-out\/results\.json --base-git FETCH_HEAD --verdict perf-out\/verdict\.json$/m);
+    for (const i of [check, diagnosis]) {
+      expect(steps[i]).not.toMatch(/continue-on-error/);
+      expect(steps[i]).not.toMatch(/\|\|\s*true|;\s*true|set \+e|exit 0/);
+    }
+
+    // The diagnosis: after the check on any outcome but a cancellation, only on a build that exists, with its own limit,
+    // on the prebuilt Storybook (the project's webServer serves it and Playwright stops it), tracing only after a red check.
+    const d = steps[diagnosis];
+    expect(d).toMatch(/^ {8}if: \$\{\{ !cancelled\(\) && steps\.build\.outcome == 'success' \}\}$/m);
+    expect(d).toMatch(/^ {8}timeout-minutes: 4$/m);
+    expect(d).toMatch(/^ {10}VISUAL_PREBUILT: '1'$/m);
+    expect(d).toMatch(/^ {10}PERF_TRACE: \$\{\{ steps\.check\.outcome == 'failure' && 'perf-out\/verdict\.json' \|\| '' \}\}$/m);
+    expect(d).toMatch(/^ {8}run: npx playwright test --project=perf-trace --workers=1$/m);
+    expect(d).not.toMatch(/http-server|&\s*$|nohup/m);
+
+    // The traces: their own artefact per attempt, kept like the results, nothing when no trace was kept; never in the results.
+    const t = steps[traces];
+    expect(t).toMatch(/^ {8}if: \$\{\{ !cancelled\(\) \}\}$/m);
+    expect(t).toMatch(/^ {10}name: perf-traces-\$\{\{ github\.run_attempt \}\}$/m);
+    expect(t).toMatch(/^ {10}path: perf-out\/traces\/$/m);
+    expect(t).toMatch(/^ {10}if-no-files-found: ignore$/m);
+    expect(t).toMatch(/^ {10}retention-days: 14$/m);
+    expect(steps[results]).toMatch(/^ {12}!perf-out\/traces\/$/m);
+  });
+
+  it("five capped traces, the fixed ones and the start fit the diagnosis step's limit", () => {
+    const d = perfSteps().find((s) => /name: Diagnosis/.test(s));
+    const minutes = Number(/^ {8}timeout-minutes: (\d+)$/m.exec(d)?.[1]);
+    expect(minutes).toBe(4);
+    expect((TRACE_LIMIT + FIXED_GESTURES) * GESTURE_CAP_MS + STEP_START_ALLOWANCE_MS).toBeLessThanOrEqual(minutes * 60_000);
+    // The worst path of the job counts the step's limit.
+    expect(ci).toMatch(/Worst path \(minutes\): .* \+ diagnosis with five traces 4 = /);
   });
 
   it("the e2e job still requires the plan and every shard to be exactly success", () => {

@@ -2,7 +2,7 @@
 // Budget of the `perf` CI gate (ticket #1112, part 0a): compares the cost of real gestures measured by the harness
 // (counters of rendered components / DOM nodes, main-thread time) with the versioned `perf-budget.json`.
 //
-//   node scripts/perf-budget.mjs check   --results <file> [--budget <file>] [--base <file> | --base-git <ref>]
+//   node scripts/perf-budget.mjs check   --results <file> [--budget <file>] [--base <file> | --base-git <ref>] [--verdict <file>]
 //   node scripts/perf-budget.mjs propose --results <file> [--budget <file>] [--out <file>] [--allow-local-times]
 //   node scripts/perf-budget.mjs summary --results <file> [--budget <file>] [--base <file>]
 //
@@ -10,6 +10,8 @@
 // a line by itself. Exit codes: 0 ok, 1 failed budget (or a time that still needs a second series), 2 invalid input
 // or usage. `check` appends its summary to $GITHUB_STEP_SUMMARY when set. `--base` is the budget of the base branch:
 // lines that differ from it are reported as raised or lowered; `--base-git <ref>` reads it from a git ref (the CI job).
+// `--verdict <file>` (part 0d) also writes the gestures over budget, for the trace run (scripts/perf-trace.mjs), on
+// every outcome of `check` (exit code 0 or 1) and never on invalid input; it changes nothing else.
 // `propose` takes time thresholds only from results whose `environment.ci` is true (the CI job, part 0b); the times
 // of a local run are dropped unless `--allow-local-times` is given.
 //
@@ -202,6 +204,7 @@ export function checkResults(results, budget) {
   const rows = [];
   const failures = [];
   const needsSecondSeries = [];
+  const overBudget = [];
   for (const name of Object.keys(results.gestures)) {
     if (!Object.hasOwn(budget.gestures, name)) {
       failures.push(`${name}: gesture without a budget line (add it to perf-budget.json)`);
@@ -217,6 +220,8 @@ export function checkResults(results, budget) {
     }
     const problems = [];
     const counters = {};
+    // The lines over their limit (`overBudget`): a counter above its limit, a time that fails on the median of ten.
+    const over = [];
     for (const [counter, budgetValue] of Object.entries(line.counters)) {
       const readings = gesture.counters?.[counter];
       if (!readings) {
@@ -226,6 +231,8 @@ export function checkResults(results, budget) {
       const verdict = judgeCounter(name, counter, readings, budgetValue);
       counters[counter] = { value: verdict.value, budget: budgetValue, limit: limitFor(budgetValue) };
       if (!verdict.ok) problems.push(verdict.message);
+      // Only a failure that carries its limit is an overrun (non-deterministic and not attached have none).
+      if (!verdict.ok && verdict.limit !== undefined) over.push({ line: counter, ratio: verdict.value / verdict.limit });
     }
     let medianMs = null;
     let secondSeries = false;
@@ -238,8 +245,12 @@ export function checkResults(results, budget) {
         needsSecondSeries.push(name);
         secondSeries = true;
         problems.push(time.message);
-      } else if (time.status === 'fail') problems.push(time.message);
+      } else if (time.status === 'fail') {
+        problems.push(time.message);
+        over.push({ line: 'time', ratio: time.median / line.time.threshold });
+      }
     }
+    if (over.length) overBudget.push({ gesture: name, lines: over.map((o) => o.line), overrun: Math.max(...over.map((o) => o.ratio)) });
     failures.push(...problems);
     rows.push({
       name,
@@ -250,7 +261,7 @@ export function checkResults(results, budget) {
       ...reported(gesture),
     });
   }
-  return { ok: failures.length === 0, failures, rows, needsSecondSeries, environment: results.environment ?? null };
+  return { ok: failures.length === 0, failures, rows, needsSecondSeries, overBudget, environment: results.environment ?? null };
 }
 
 /** What a row only reports (never part of a verdict): the 4x median and its domain, the observers, the calibration. */
@@ -343,6 +354,13 @@ export function proposeBudget(results, budget) {
   return { proposed, wouldRaise };
 }
 
+/**
+ * The verdict file of `--verdict` (read by scripts/perf-trace.mjs): whether the check passed, and the gestures over
+ * budget in budget order, each with its failed lines (counter names or `time`) and its overrun, the largest
+ * measured / limit ratio of those lines.
+ */
+export const verdictOf = (report) => ({ version: 1, ok: report.ok, overBudget: report.overBudget });
+
 const cell = (s) => String(s).replace(/\|/g, '\\|');
 
 /** The run environment, above the table. */
@@ -411,7 +429,7 @@ function parseArgs(args) {
       i--;
       continue;
     }
-    if (!['--results', '--budget', '--base', '--base-git', '--out'].includes(key) || !args[i + 1]) throw new PerfInputError(`bad argument ${key}`);
+    if (!['--results', '--budget', '--base', '--base-git', '--out', '--verdict'].includes(key) || !args[i + 1]) throw new PerfInputError(`bad argument ${key}`);
     opts[key.slice(2)] = key === '--base-git' ? args[i + 1] : resolve(args[i + 1]);
   }
   if (opts.base && opts['base-git']) throw new PerfInputError('--base and --base-git are exclusive');
@@ -453,6 +471,7 @@ export function run(argv, env = process.env) {
   const [command, ...rest] = argv;
   if (!['check', 'propose', 'summary'].includes(command)) throw new PerfInputError('Usage: perf-budget.mjs <check|propose|summary> --results <file> [--budget <file>] [--base <file> | --base-git <ref>] [--out <file>] [--allow-local-times]');
   const opts = parseArgs(rest);
+  if (opts.verdict && command !== 'check') throw new PerfInputError('--verdict is an option of check only');
   if (!opts.results) throw new PerfInputError('--results <file> is required');
   const budgetPath = opts.budget ?? DEFAULT_BUDGET;
   const results = readJson(opts.results, 'results');
@@ -486,6 +505,7 @@ export function run(argv, env = process.env) {
   const summary = renderSummary(report, changes);
   if (command === 'summary') return { code: 0, out: [summary], err: [] };
   if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, summary);
+  if (opts.verdict) writeFileSync(opts.verdict, `${JSON.stringify(verdictOf(report), null, 2)}\n`);
   for (const row of report.rows) if (row.verdict === 'pass') out.push(`ok   ${row.name}`);
   return { code: report.ok ? 0 : 1, out, err: [...(changes?.warning ? [`WARN ${changes.warning}`] : []), ...report.failures.map((f) => `FAIL ${f}`)] };
 }
