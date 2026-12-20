@@ -587,7 +587,11 @@ async function runSequence(page: Page, seed: number) {
           break;
         }
         log.push(`resize to ${m.wide ? 'narrow' : 'wide'}`);
-        await page.evaluate((wide) => (window as unknown as { __rowActionsFixture: { setWide: (w: boolean) => void } }).__rowActionsFixture.setWide(wide), !m.wide);
+        // The step ends when the re-render is on the page (two frames), not when the state is queued.
+        await page.evaluate(async (wide) => {
+          (window as unknown as { __rowActionsFixture: { setWide: (w: boolean) => void } }).__rowActionsFixture.setWide(wide);
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        }, !m.wide);
         m.wide = !m.wide;
         if (m.menu && m.menu.form === hidden) {
           // The menu of the hidden form closes; the focus goes to the first control of the form shown in that row.
@@ -605,7 +609,10 @@ async function runSequence(page: Page, seed: number) {
           break;
         }
         log.push(`remove ${row} from outside`);
-        await page.evaluate((id) => (window as unknown as { __rowActionsFixture: { removeRow: (id: string) => void } }).__rowActionsFixture.removeRow(id), row);
+        await page.evaluate(async (id) => {
+          (window as unknown as { __rowActionsFixture: { removeRow: (id: string) => void } }).__rowActionsFixture.removeRow(id);
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        }, row);
         m.rows = m.rows.filter((r) => r !== row);
         const inMenu = m.menu?.row === row;
         if (inMenu) m.menu = null;
@@ -615,7 +622,10 @@ async function runSequence(page: Page, seed: number) {
       case 'variant': {
         const next: Variant = m.variant === 'a' ? 'b' : 'a';
         log.push(`re-render with the actions of variant ${next}`);
-        await page.evaluate((v) => (window as unknown as { __rowActionsFixture: { setVariant: (v: string) => void } }).__rowActionsFixture.setVariant(v), next);
+        await page.evaluate(async (v) => {
+          (window as unknown as { __rowActionsFixture: { setVariant: (v: string) => void } }).__rowActionsFixture.setVariant(v);
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        }, next);
         m.variant = next;
         break;
       }
