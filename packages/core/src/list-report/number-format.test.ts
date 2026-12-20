@@ -35,6 +35,11 @@ describe('getNumberFormat cache', () => {
     expect(de.format(1234.5)).toBe('1.234,5');
     expect(get('en-US')).not.toBe(de);
     expect(built).toEqual([[undefined], [['de-DE']], [['en-US']]]);
+    // The whole list is the key, not its first tag: after a tag the runtime does not support, the fallbacks differ.
+    const zzDe = get(['zz', 'de-DE']);
+    const zzEn = get(['zz', 'en-US']);
+    expect(zzDe).not.toBe(zzEn);
+    expect([zzDe.format(1234.5), zzEn.format(1234.5)]).toEqual(['1.234,5', '1,234.5']);
   });
 
   it('with no locale on the server nothing is cached', async () => {
