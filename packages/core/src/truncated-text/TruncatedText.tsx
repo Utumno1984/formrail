@@ -130,7 +130,7 @@ export const TruncatedText = /* @__PURE__ */ forwardRef<HTMLElement, TruncatedTe
   };
 
   return (
-    <>
+    <PerfProbeWrapper>
       <Tag
         {...(rest as HTMLAttributes<HTMLElement>)}
         ref={composedRef as Ref<HTMLSpanElement>}
@@ -166,6 +166,11 @@ export const TruncatedText = /* @__PURE__ */ forwardRef<HTMLElement, TruncatedTe
           />
         </TooltipInternal>
       ) : null}
-    </>
+    </PerfProbeWrapper>
   );
 });
+
+// Proof of the perf diagnosis (#1112): one extra component per TruncatedText. Reverted in the next commit.
+function PerfProbeWrapper({ children }: { children: ReactNode }) {
+  return <>{children}</>;
+}
