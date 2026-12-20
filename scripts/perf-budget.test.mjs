@@ -1477,6 +1477,8 @@ describe('browser console', () => {
       [entry('error', 'gesture', stack(thrown, clockFrames)), { url: '', lineNumber: 0, columnNumber: 8 }],
       [entry('error', 'gesture', stack(thrown, clockFrames)), { url: '', lineNumber: 1, columnNumber: 82 }],
       [entry('error', 'gesture', stack(thrown, clockFrames)), { url: '', lineNumber: 167, columnNumber: 54 }],
+      [entry('error', 'gesture', stack(thrown, clockFrames)), { url: '', lineNumber: 168, columnNumber: 82 }],
+      [entry('error', 'gesture', stack(thrown, clockFrames)), { url: '', lineNumber: 167, columnNumber: 83 }],
       [entry('error', 'gesture', stack(thrown, clockFrames)), { ...bundle, lineNumber: 167, columnNumber: 82 }],
       [entry('error', 'gesture', 'Perf proof: a logged string'), bundle],
       [entry('warning', 'gesture', stack(thrown, clockFrames)), clock],
