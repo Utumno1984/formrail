@@ -26,12 +26,14 @@ const PID = 10;
 const MAIN = 1;
 const PROFILER = 7;
 const STORY = 'http://localhost:6107/iframe.html?id=x--y&viewMode=story';
-const frame = (functionName, url = '', lineNumber = 0, columnNumber = 0) => ({ functionName, url, lineNumber, columnNumber, scriptId: '1' });
+// A frame with no URL has script id 0 (the VM, native code), as in a real trace, unless the test gives one (an injected script).
+const frame = (functionName, url = '', lineNumber = 0, columnNumber = 0, scriptId = url ? 1 : 0) => ({ functionName, url, lineNumber, columnNumber, scriptId });
 const tmp = () => mkdtempSync(join(tmpdir(), 'perf-profile-test-'));
 
 /**
  * A trace of the measured frame's main thread. `nodes`: { id: [callFrame, parentId] }; `samples`: [nodeId, delta µs]
- * in order, split into two chunks (a profile goes on across chunks). The profile starts at ts 1000.
+ * in order, split into two chunks (a profile goes on across chunks). The profile starts at ts 1000. A sample owns the
+ * time until the next one, so the delta of a sample is the time of the sample BEFORE it.
  */
 function traceOf({ nodes, samples, marks = [], extra = [], pid = PID, tid = MAIN, chunks = true }) {
   const cpuNodes = Object.entries(nodes).map(([id, [callFrame, parent]]) => ({ id: Number(id), callFrame, ...(parent ? { parent } : {}) }));
@@ -58,14 +60,18 @@ function traceOf({ nodes, samples, marks = [], extra = [], pid = PID, tid = MAIN
   };
 }
 
-/** A resolver for traces whose frames are already named: a URL that holds "nomap" is unmapped. */
+/** A resolver for traces whose frames are already named: no URL is no script, a URL that holds "nomap" is unmapped. */
 const named = (f) =>
-  !f.url ? { name: f.functionName, file: '(native)', line: 0, mapped: true } : { name: f.functionName, file: f.url, line: f.lineNumber + 1, mapped: !f.url.includes('nomap') };
+  !f.url
+    ? { name: f.functionName, file: '(native)', line: 0, script: false, mapped: false }
+    : { name: f.functionName, file: f.url, line: f.lineNumber + 1, script: true, mapped: !f.url.includes('nomap') };
 const repeat = (n, sample) => Array.from({ length: n }, () => sample);
+/** The ts `tail` µs after the last of `samples` (traceOf): an end mark that gives the last sample `tail` µs. */
+const endAfter = (samples, tail) => 1000 + samples.reduce((ts, [, delta]) => ts + delta, 0) + tail;
 const ms = (entries) => Object.fromEntries(entries.map((e) => [e.name ?? e.file, Number(e.ms.toFixed(3))]));
 
 describe('the window and the self time', () => {
-  it('self time is the sum of the deltas of the samples on top of the stack, inside the marks only', () => {
+  it('self time is the time from each sample on top of the stack to the next one, inside the marks only', () => {
     const nodes = {
       1: [frame('(root)')],
       2: [frame('outer', 'a.js', 4, 0), 1],
@@ -76,11 +82,11 @@ describe('the window and the self time', () => {
       7: [frame('(program)'), 1],
     };
     const samples = [
-      ...repeat(3, [4, 300]), // ts 1300 1600 1900: before the start mark
-      ...repeat(15, [3, 130]), // inner on top of outer: 1950 µs, ts 2030 .. 3850
-      ...repeat(6, [2, 70]), // outer on top: 420 µs, ts 3920 .. 4270
+      ...repeat(3, [4, 300]), // ts 1300 1600 1900: before the start mark (the one at 1900 owns 1900 .. 2030, not counted)
+      ...repeat(15, [3, 130]), // inner on top of outer, ts 2030 .. 3850: 14 × 130 + 70 (to the first outer) = 1890 µs
+      ...repeat(6, [2, 70]), // outer on top, ts 3920 .. 4270: 5 × 70 + 50 (to the first idle) = 400 µs
       ...repeat(5, [6, 50]), // idle: left out, ts .. 4520
-      ...repeat(2, [7, 11]), // (program): 22 µs, ts 4531 4542
+      ...repeat(2, [7, 11]), // (program), ts 4531 4542: 11 + 458 (the last sample of the window stops at the end mark) = 469 µs
       ...repeat(4, [5, 1000]), // ts 5542 ..: after the end mark
     ];
     const marks = [
@@ -101,10 +107,16 @@ describe('the window and the self time', () => {
     const profile = selfTimeProfile(traceOf({ nodes, samples, marks, extra: worker }), named);
     expect(profile.reason).toBeUndefined();
     expect(profile.samples).toBe(23);
-    expect(profile.totalMs).toBeCloseTo(2.392, 6);
-    expect(ms(profile.functions)).toEqual({ inner: 1.95, outer: 0.42, '(program)': 0.022 });
-    expect(profile.functions.map((f) => f.samples)).toEqual([15, 6, 2]);
-    expect(ms(profile.files)).toEqual({ 'a.js': 2.37 });
+    expect(profile.totalMs).toBeCloseTo(2.759, 6);
+    expect(ms(profile.functions)).toEqual({ inner: 1.89, '(program)': 0.469, outer: 0.4 });
+    expect(profile.functions.map((f) => [f.name, f.samples])).toEqual([
+      ['inner', 15],
+      ['(program)', 2],
+      ['outer', 6],
+    ]);
+    // (program) has no script: no file, and on neither side of the mapped share.
+    expect(ms(profile.files)).toEqual({ 'a.js': 2.29 });
+    expect(profile.mappedShare).toBe(1);
   });
 
   it('the window is the first start mark and the first end mark after it, bounds included', () => {
@@ -253,20 +265,29 @@ describe('the mapping of a frame', () => {
     }
   });
 
-  it('VM and native frames with a name of their own count as mapped, a script without a map does not', () => {
+  it('VM and native frames keep their names and are no script, a script with no URL is injected, a script without a map is unmapped', () => {
     const resolve = frameResolver(join(tmpdir(), 'perf-profile-no-build'));
     // (idle) is left out of the list before any resolution (see the window test).
-    for (const name of ['(program)', '(garbage collector)']) expect(resolve(frame(name))).toEqual({ name, file: '(native)', line: 0, mapped: true });
-    expect(resolve(frame('sqrt'))).toEqual({ name: 'sqrt', file: '(native)', line: 0, mapped: true });
+    for (const name of ['(program)', '(garbage collector)']) expect(resolve(frame(name))).toEqual({ name, file: '(native)', line: 0, script: false, mapped: false });
+    // A VM frame is known by its name, whatever its script id.
+    expect(resolve(frame('(program)', '', 0, 0, 5))).toMatchObject({ file: '(native)', script: false });
+    // Native code: no URL and script id 0, a number in a trace (a string in the DevTools protocol).
+    expect(resolve(frame('sqrt'))).toEqual({ name: 'sqrt', file: '(native)', line: 0, script: false, mapped: false });
+    expect(resolve(frame('sqrt', '', 0, 0, '0'))).toMatchObject({ file: '(native)', script: false });
+    // No URL and a script id: a script the page or the test tool evaluated (an init script, `evaluate`), unmapped.
+    expect(resolve(frame('query', '', 6, 3, 47))).toEqual({ name: 'query', file: '(injected script)', line: 7, script: true, mapped: false });
+    expect(resolve(frame('', '', 0, 0, '8'))).toEqual({ name: '(anonymous)', file: '(injected script)', line: 1, script: true, mapped: false });
+    // Each frame is resolved once: a native function and an injected one of the same name and place are two frames.
+    expect(resolve(frame('sqrt', '', 0, 0, 9))).toMatchObject({ file: '(injected script)', script: true });
     // A script with no map (an inline script of the page) and a URL that cannot be read: unmapped.
-    expect(resolve(frame('i', 'http://localhost:6107/iframe.html?id=x', 3, 2))).toEqual({ name: 'i', file: 'http://localhost:6107/iframe.html?id=x (unmapped)', line: 4, mapped: false });
-    expect(resolve(frame('', 'not a url', 0, 0))).toMatchObject({ name: '(anonymous)', mapped: false });
+    expect(resolve(frame('i', 'http://localhost:6107/iframe.html?id=x', 3, 2))).toEqual({ name: 'i', file: 'http://localhost:6107/iframe.html?id=x (unmapped)', line: 4, script: true, mapped: false });
+    expect(resolve(frame('', 'not a url', 0, 0))).toMatchObject({ name: '(anonymous)', script: true, mapped: false });
   });
 
   it('two functions with the same name in different files are two entries', () => {
     const nodes = { 1: [frame('(root)')], 2: [frame('render', 'a.js', 1, 0), 1], 3: [frame('render', 'b.js', 1, 0), 1] };
     const samples = [...repeat(12, [2, 100]), ...repeat(10, [3, 90])];
-    const profile = selfTimeProfile(traceOf({ nodes, samples, marks: [[MARK_START, 1000], [MARK_END, 9000]] }), named);
+    const profile = selfTimeProfile(traceOf({ nodes, samples, marks: [[MARK_START, 1000], [MARK_END, endAfter(samples, 90)]] }), named);
     expect(profile.functions.map((f) => [f.name, f.file, f.samples])).toEqual([
       ['render', 'a.js', 12],
       ['render', 'b.js', 10],
@@ -318,22 +339,25 @@ describe('the summary of a profile', () => {
       nodes[i + 2] = [frame(`fn${i}`, `f${i % 6}.js`, i, 0), 1];
       samples.push(...repeat(i + 1, [i + 2, 100 * (i + 1)]));
     }
-    const profile = selfTimeProfile(traceOf({ nodes, samples, marks: [[MARK_START, 1000], [MARK_END, 1e9]] }), named);
-    // Total: sum over i of (i+1)^2 * 100 µs = 650 * 100 µs = 65 ms.
-    expect(profile.totalMs).toBeCloseTo(65, 6);
+    // The last sample (of fn11) owns 1200 µs up to the end mark.
+    const profile = selfTimeProfile(traceOf({ nodes, samples, marks: [[MARK_START, 1000], [MARK_END, endAfter(samples, 1200)]] }), named);
+    // fn_i: i samples of 100 (i+1) µs, and its last one owns the first delta of fn_(i+1), 100 (i+2): 100 ((i+1)^2 + 1) µs;
+    // fn11: 12 × 1200 µs. Total: 650 × 100 + 11 × 100 = 66.1 ms.
+    expect(profile.totalMs).toBeCloseTo(66.1, 6);
     const lines = profileLines(profile);
-    expect(lines[0]).toBe('  - self time, sampled (78 samples, 65.0 ms not idle, 100% mapped):');
+    expect(lines[0]).toBe('  - self time, sampled (78 samples, 66.1 ms not idle, 100% mapped):');
     expect(lines.slice(1, 11)).toHaveLength(10);
-    expect(lines[1]).toBe('    1. `fn11` f5.js:12: 14.4 ms (22.2%), 12 samples');
-    expect(lines[2]).toBe('    2. `fn10` f4.js:11: 12.1 ms (18.6%), 11 samples');
-    expect(lines[10]).toBe('    10. `fn2` f2.js:3: 0.9 ms (1.4%), 3 samples');
-    // Files: f5 = fn5 + fn11 = 36 + 144 = 18 ms, f4 = 25 + 121 = 14.6 ms, f3 = 16 + 100, f2 = 9 + 81, f1 = 4 + 64; f0 left out.
+    expect(lines[1]).toBe('    1. `fn11` f5.js:12: 14.4 ms (21.8%), 12 samples');
+    expect(lines[2]).toBe('    2. `fn10` f4.js:11: 12.2 ms (18.5%), 11 samples');
+    expect(lines[10]).toBe('    10. `fn2` f2.js:3: 1.0 ms (1.5%), 3 samples');
+    // Files: f5 = fn5 + fn11 = 3.7 + 14.4 = 18.1 ms, f4 = 2.6 + 12.2, f3 = 1.7 + 10.1, f2 = 1.0 + 8.2, f1 = 0.5 + 6.5; f0 left out.
     expect(lines[11]).toBe(
-      '  - files: f5.js 18.0 ms (27.7%, 18 samples); f4.js 14.6 ms (22.5%, 16 samples); f3.js 11.6 ms (17.8%, 14 samples); f2.js 9.0 ms (13.8%, 12 samples); f1.js 6.8 ms (10.5%, 10 samples)',
+      '  - files: f5.js 18.1 ms (27.4%, 18 samples); f4.js 14.8 ms (22.4%, 16 samples); f3.js 11.8 ms (17.9%, 14 samples); f2.js 9.2 ms (13.9%, 12 samples); f1.js 7.0 ms (10.6%, 10 samples)',
     );
     expect(lines).toHaveLength(12);
     // Native frames are named in the list with no line, and are no file.
-    const native = selfTimeProfile(traceOf({ nodes: { 1: [frame('(garbage collector)')], 2: [frame('w', 'a.js', 0, 0)] }, samples: [...repeat(20, [1, 10]), [2, 10]], marks: [[MARK_START, 0], [MARK_END, 1e9]] }), named);
+    const gcSamples = [...repeat(20, [1, 10]), [2, 10]];
+    const native = selfTimeProfile(traceOf({ nodes: { 1: [frame('(garbage collector)')], 2: [frame('w', 'a.js', 0, 0)] }, samples: gcSamples, marks: [[MARK_START, 0], [MARK_END, endAfter(gcSamples, 10)]] }), named);
     expect(profileLines(native).slice(1)).toEqual(['    1. `(garbage collector)` (native): 0.2 ms (95.2%), 20 samples', '    2. `w` a.js:1: 0.0 ms (4.8%), 1 samples', '  - files: a.js 0.0 ms (4.8%, 1 samples)']);
   });
 
@@ -342,19 +366,16 @@ describe('the summary of a profile', () => {
     expect(profileLines(profile)[0]).toBe('  - self time, sampled (30 samples, 10.0 ms not idle, 99% mapped):');
   });
 
-  it('an unreliable profile prints no list and says why: under 20 non-idle samples, or under half of the non-idle time mapped', () => {
+  it('an unreliable profile prints no list and says why: under 20 non-idle samples, or under half of the time in scripts mapped', () => {
     const nodes = { 1: [frame('(root)')], 2: [frame('named', 'a.js', 1, 0), 1], 3: [frame('x', 'nomap.js', 1, 0), 1], 4: [frame('(idle)'), 1] };
-    const marks = [
-      [MARK_START, 1000],
-      [MARK_END, 1e9],
-    ];
-    const run = (samples) => selfTimeProfile(traceOf({ nodes, samples, marks }), named);
-    // Exactly 50% of the non-idle time mapped (idle samples do not count): a list.
-    const half = run([...repeat(10, [2, 100]), ...repeat(10, [3, 100]), ...repeat(30, [4, 500])]);
+    // The last sample owns `tail` µs, up to the end mark.
+    const run = (samples, tail = 100) => selfTimeProfile(traceOf({ nodes, samples, marks: [[MARK_START, 1000], [MARK_END, endAfter(samples, tail)]] }), named);
+    // Exactly 50% of the time mapped (idle samples do not count): a list.
+    const half = run([...repeat(30, [4, 500]), ...repeat(10, [2, 100]), ...repeat(10, [3, 100])]);
     expect(half.reason).toBeUndefined();
     expect(half.mappedShare).toBe(0.5);
-    // 49.5%: no list, and the share rounded down.
-    const below = run([...repeat(10, [2, 99]), ...repeat(10, [3, 101])]);
+    // 49.55% (named: 9 × 99 + 101, x: 10 × 101): no list, and the share rounded down.
+    const below = run([...repeat(10, [2, 99]), ...repeat(10, [3, 101])], 101);
     expect(below).toEqual({ reason: 'not reliable: 49% mapped' });
     expect(profileLines(below)).toEqual(['  - functions: not reliable: 49% mapped']);
     // The sample floor: 20 non-idle samples give a list, 19 do not (the idle ones never count).
@@ -387,7 +408,8 @@ describe('the summary of a profile', () => {
     const dir = tmp();
     const lines = [];
     try {
-      const busy = traceOf({ nodes: { 1: [frame('(root)')], 2: [frame('heavy', 'a.js', 1, 0), 1] }, samples: repeat(25, [2, 400]), marks: [[MARK_START, 1000], [MARK_END, 1e9]] });
+      const busySamples = repeat(25, [2, 400]);
+      const busy = traceOf({ nodes: { 1: [frame('(root)')], 2: [frame('heavy', 'a.js', 1, 0), 1] }, samples: busySamples, marks: [[MARK_START, 1000], [MARK_END, endAfter(busySamples, 400)]] });
       busy.traceEvents.push({ name: 'Padding', ph: 'I', pid: 1, tid: 1, ts: 0, args: { pad: 'x'.repeat(TRACE_MAX_BYTES) } });
       const seen = [];
       await runDiagnosis(
@@ -408,6 +430,135 @@ describe('the summary of a profile', () => {
         '    1. `heavy` a.js:2: 10.0 ms (100.0%), 25 samples',
         '  - files: a.js 10.0 ms (100.0%, 25 samples)',
       ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the mapped share and the time of a sample', () => {
+  const window = (samples, tail) => [
+    [MARK_START, 1000],
+    [MARK_END, endAfter(samples, tail)],
+  ];
+
+  it('the mapped share is that of the time in scripts: (program) and native code count on neither side', () => {
+    // A build with no map at all: every script frame is unmapped, whatever the share of (program) and native code.
+    const resolve = frameResolver(join(tmpdir(), 'perf-profile-no-build'));
+    const nodes = { 1: [frame('(root)')], 2: [frame('(program)'), 1], 3: [frame('sqrt'), 1], 4: [frame('work', 'http://localhost:6107/assets/chunk-x1.js', 0, 9), 1] };
+    // (program) 70%, native 10%, script 20% of the time: nothing of the script mapped.
+    const samples = [...repeat(70, [2, 100]), ...repeat(10, [3, 100]), ...repeat(20, [4, 100])];
+    const profile = selfTimeProfile(traceOf({ nodes, samples, marks: window(samples, 100) }), resolve);
+    expect(profile).toEqual({ reason: 'not reliable: 0% mapped' });
+
+    // Over and under the threshold, with 80% of the time in (program) and native code (which used to count as mapped).
+    const mixed = { 1: [frame('(root)')], 2: [frame('(program)'), 1], 3: [frame('sqrt'), 1], 4: [frame('named', 'a.js', 1, 0), 1], 5: [frame('x', 'nomap.js', 1, 0), 1] };
+    const run = (scriptSamples) => {
+      const all = [...repeat(60, [2, 100]), ...repeat(20, [3, 100]), ...scriptSamples];
+      return selfTimeProfile(traceOf({ nodes: mixed, samples: all, marks: window(all, scriptSamples.at(-1)[1]) }), named);
+    };
+    // named 10 × 100 (the first owns the 100 µs after it: same delta), x 10 × 100: 50% of the script time.
+    const at = run([...repeat(10, [4, 100]), ...repeat(10, [5, 100])]);
+    expect(at.reason).toBeUndefined();
+    expect(at.mappedShare).toBe(0.5);
+    // The total and the list still hold (program) and native code, with their time.
+    expect(at.totalMs).toBeCloseTo(10, 6);
+    expect(ms(at.functions)).toEqual({ '(program)': 6, sqrt: 2, named: 1, x: 1 });
+    expect(ms(at.files)).toEqual({ 'a.js': 1, 'nomap.js': 1 });
+    // named 9 × 99 + 101, x 10 × 101: 49.55% of the script time (89.9% of all the time, counted the old way).
+    const under = run([...repeat(10, [4, 99]), ...repeat(10, [5, 101])]);
+    expect(under).toEqual({ reason: 'not reliable: 49% mapped' });
+  });
+
+  it('a script with no URL is listed as an injected script and counts as unmapped', () => {
+    const resolve = frameResolver(join(tmpdir(), 'perf-profile-no-build'));
+    const nodes = { 1: [frame('(root)')], 2: [frame('query', '', 46, 3, 47), 1], 3: [frame('(program)'), 1] };
+    const samples = [...repeat(30, [3, 100]), ...repeat(20, [2, 100])];
+    expect(selfTimeProfile(traceOf({ nodes, samples, marks: window(samples, 100) }), resolve)).toEqual({ reason: 'not reliable: 0% mapped' });
+    // Next to a mapped script of the same time: listed with its line, as a file of its own.
+    const mapped = (f) => (f.url ? { name: f.functionName, file: 'a.js', line: 1, script: true, mapped: true } : resolve(f));
+    const both = { ...nodes, 4: [frame('work', 'a.js', 0, 0), 1] };
+    const half = [...repeat(20, [2, 100]), ...repeat(20, [4, 100])];
+    const lines = profileLines(selfTimeProfile(traceOf({ nodes: both, samples: half, marks: window(half, 100) }), mapped));
+    expect(lines).toEqual([
+      '  - self time, sampled (40 samples, 4.0 ms not idle, 50% mapped):',
+      '    1. `query` (injected script):47: 2.0 ms (50.0%), 20 samples',
+      '    2. `work` a.js:1: 2.0 ms (50.0%), 20 samples',
+      '  - files: (injected script) 2.0 ms (50.0%, 20 samples); a.js 2.0 ms (50.0%, 20 samples)',
+    ]);
+  });
+
+  it('a sample owns the time until the next sample, not the time since the previous one', () => {
+    const nodes = { 1: [frame('(root)')], 2: [frame('before', 'a.js', 1, 0), 1], 3: [frame('after', 'b.js', 1, 0), 1] };
+    // `before` at ts 1100, then a jump of 5000 µs to the first `after`, then 20 × `after` every 100 µs.
+    const samples = [[2, 100], [3, 5000], ...repeat(19, [3, 100])];
+    const profile = selfTimeProfile(traceOf({ nodes, samples, marks: window(samples, 100) }), named);
+    // The jump is `before`'s: the time since the previous sample would give it 100 µs and `after` 6900 µs.
+    expect(ms(profile.functions)).toEqual({ before: 5, after: 2 });
+    expect(profile.totalMs).toBeCloseTo(7, 6);
+  });
+
+  it('samples written out of order are taken in time order', () => {
+    const nodes = { 1: [frame('(root)')], 2: [frame('a', 'a.js', 1, 0), 1], 3: [frame('b', 'b.js', 1, 0), 1], 4: [frame('c', 'c.js', 1, 0), 1], 5: [frame('pad', 'p.js', 1, 0), 1] };
+    // ts: a 1100, b 1300, c 1200 (a negative delta), then pad from 1400 on. In time order: a 1100 → c 1200 → b 1300 → pad.
+    const samples = [[2, 100], [3, 200], [4, -100], [5, 200], ...repeat(19, [5, 100])];
+    const profile = selfTimeProfile(traceOf({ nodes, samples, marks: window(samples, 100) }), named);
+    // In write order, a would own 200, b -100 and c 200.
+    expect(ms(profile.functions.filter((f) => f.name !== 'pad'))).toEqual({ a: 0.1, c: 0.1, b: 0.1 });
+    expect(profile.totalMs).toBeCloseTo(2.3, 6);
+  });
+
+  it('a sample of a node the profile does not hold is skipped, and the rest still makes a list', () => {
+    const nodes = { 1: [frame('(root)')], 2: [frame('work', 'a.js', 1, 0), 1] };
+    const samples = [...repeat(10, [2, 100]), [99, 100], ...repeat(10, [2, 100])];
+    const profile = selfTimeProfile(traceOf({ nodes, samples, marks: window(samples, 100) }), named);
+    expect(profile.samples).toBe(20);
+    // The skipped sample's own interval is nobody's.
+    expect(ms(profile.functions)).toEqual({ work: 2 });
+  });
+
+  it('samples of no time give a share of 0, not a list', () => {
+    // At least 20 samples, all at the same ts as the end mark: no time anywhere.
+    const nodes = { 1: [frame('(root)')], 2: [frame('work', 'a.js', 1, 0), 1] };
+    const samples = repeat(25, [2, 0]);
+    const profile = selfTimeProfile(traceOf({ nodes, samples, marks: window(samples, 0) }), named);
+    expect(profile).toEqual({ reason: 'not reliable: 0% mapped' });
+    expect(profileLines(profile)).toEqual(['  - functions: not reliable: 0% mapped']);
+  });
+});
+
+describe('the files of a frame', () => {
+  it('a map whose script is missing leaves the frame unmapped, without an exception', () => {
+    const dir = tmp();
+    try {
+      const file = join(dir, 'assets', 'chunk-x1.js');
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(`${file}.map`, JSON.stringify({ version: 3, sources: ['../../packages/core/src/w.ts'], names: [], mappings: 'AAAA' }));
+      const url = 'http://localhost:6107/assets/chunk-x1.js';
+      expect(frameResolver(dir)(frame('f', url, 0, 0))).toEqual({ name: 'f', file: `${url} (unmapped)`, line: 1, script: true, mapped: false });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a name is taken from the mapping that starts at its column only, not from one that starts before it', () => {
+    // A hand-made map of `x=foo();n=e=>1`: one mapping at column 0 (a.ts, named `otherThing`), one at column 10 (b.ts).
+    // V8 places `n` at its parameter (column 10), its name is at column 8, where no mapping starts.
+    const dir = tmp();
+    try {
+      const file = join(dir, 'assets', 'chunk-x1.js');
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, 'x=foo();n=e=>1');
+      writeFileSync(`${file}.map`, JSON.stringify({ version: 3, sources: ['../../packages/core/src/a.ts', '../../packages/core/src/b.ts'], names: ['otherThing'], mappings: 'AAAAA,UCAA' }));
+      const url = 'http://localhost:6107/assets/chunk-x1.js';
+      expect(frameResolver(dir)(frame('n', url, 0, 10))).toEqual({
+        name: 'n',
+        file: 'packages/core/src/b.ts',
+        source: '../../packages/core/src/b.ts',
+        line: 1,
+        script: true,
+        mapped: true,
+      });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

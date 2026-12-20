@@ -71,10 +71,14 @@ recording; the verdict is always the measure. `npm run perf:trace -- <gesture>[,
 locally in `test-results/perf/traces/`. Under each traced gesture the summary lists the 10 functions and the 5 source
 files or packages with the most sampled self time (the JS samples between two marks around the gesture, each given to
 the function on top of its stack, with its share of the non-idle time), with their original names read from hidden
-source maps that only the `perf` build writes and no served script points to. It is a sample, not a measure: a function
-that V8 inlined shows its time under its caller, and no list is printed with fewer than 20 non-idle samples or with
-less than half of the non-idle time mapped (the line says why; the VM's own frames, such as `(program)` and
-`(garbage collector)`, and native code count as mapped, a script without a map does not). The line of a function is
+source maps that only the `perf` build writes and no served script points to. Each sample owns the time until the next
+sample, as in the DevTools flame chart; the last one of the window stops at the end mark.
+It is a sample, not a measure: a function that V8 inlined shows its time under its caller, and no list is printed with
+fewer than 20 non-idle samples or with less than half of the time in scripts mapped (the line says why). The VM's own
+frames, such as `(program)` and `(garbage collector)`, and native code are listed with their time but have no script to map: they count
+on neither side of that share. An `(injected script)` is a script with no URL, one that the page or the test tool
+evaluated (Playwright's init scripts and `evaluate` calls): it has no file and no map, so it counts as unmapped, as
+does a script of the build without a map. The line of a function is
 the one the build's map gives: exact for the packages' sources; in a `*.stories.tsx` file, whose map Storybook's story
 transform makes coarser, it can be approximate, or missing (the function then counts as unmapped). The "Browser console" section of the summary lists what the browser reported on
 the measured pages of each gesture (types `error`, `warning` and `pageerror`, phase `load` or `gesture`, grouped with a

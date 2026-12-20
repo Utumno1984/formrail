@@ -1,7 +1,7 @@
 // The most expensive functions of a traced gesture (#1112, part 0f): reads the JS samples of a Chromium trace written by
 // the diagnosis (scripts/perf-trace.mjs), keeps those of the renderer main thread of the measured frame between the
-// user timing marks MARK_START and MARK_END, gives each sample's time delta to the function on top of its stack (self
-// time), and names the minified frames from the hidden source maps of the `perf` build (PERF_SOURCEMAPS=1,
+// user timing marks MARK_START and MARK_END, gives each sample's time to the function on top of its stack (self time),
+// and names the minified frames from the hidden source maps of the `perf` build (PERF_SOURCEMAPS=1,
 // .storybook/main.ts). The list is sampled, not a measure: printed only when it is reliable, otherwise the line says why.
 import { existsSync, readFileSync } from 'node:fs';
 import { SourceMap } from 'node:module';
@@ -12,7 +12,7 @@ export const MARK_START = 'formrail-perf:start';
 export const MARK_END = 'formrail-perf:end';
 /** Below this many non-idle samples in the window, no list. */
 export const MIN_SAMPLES = 20;
-/** Below this share of the non-idle self time on named frames, no list. */
+/** Below this share of the self time in scripts on mapped frames, no list (VM frames and native code count on neither side). */
 export const MIN_MAPPED_SHARE = 0.5;
 export const TOP_FUNCTIONS = 10;
 export const TOP_FILES = 5;
@@ -29,14 +29,16 @@ export function measuredThread(events) {
 }
 
 /**
- * The samples of `thread`: one `{ ts, delta, frame }` per sample, `ts` in the trace clock (µs). A profile starts with its
- * `Profile` event (startTime) and goes on in `ProfileChunk` events of the same id, which add nodes and samples.
+ * The samples of `thread`: one `{ ts, next, frame }` per sample, `ts` in the trace clock (µs), `next` the ts of the next
+ * sample of its profile (Infinity for the last one). A profile starts with its `Profile` event (startTime) and goes on in
+ * `ProfileChunk` events of the same id, which add nodes and samples.
  */
 export function threadSamples(events, thread) {
   const onThread = (e) => e.pid === thread.pid && e.tid === thread.tid;
   const samples = [];
   for (const profile of events.filter((e) => e.name === 'Profile' && onThread(e))) {
     const nodes = new Map();
+    const own = [];
     let ts = profile.args?.data?.startTime ?? profile.ts;
     // The chunks are written by V8's profiler thread: same process and profile id, not the same thread.
     for (const chunk of events.filter((e) => e.name === 'ProfileChunk' && e.pid === thread.pid && e.id === profile.id)) {
@@ -46,9 +48,12 @@ export function threadSamples(events, thread) {
       const deltas = data.timeDeltas ?? [];
       ids.forEach((id, i) => {
         ts += deltas[i] ?? 0;
-        samples.push({ ts, delta: deltas[i] ?? 0, frame: nodes.get(id) });
+        own.push({ ts, frame: nodes.get(id) });
       });
     }
+    // V8 writes some samples out of order (a negative delta): in time order, as the DevTools flame chart (a stable sort).
+    own.sort((a, b) => a.ts - b.ts);
+    own.forEach((sample, i) => samples.push({ ...sample, next: own[i + 1]?.ts ?? Infinity }));
   }
   return samples;
 }
@@ -100,9 +105,14 @@ export function displayFile(source) {
   return source.replace(/^(?:\.\.?\/)+/, '');
 }
 
+/** The label of a frame of a script with no URL (one the page or the test tool evaluated: an init script, `evaluate`). */
+export const INJECTED = '(injected script)';
+
 /**
- * A frame resolver: `resolve(callFrame)` gives `{ name, file, line, mapped }`. A script of the served build is found at
- * `<staticDir><path of its URL>`, its map next to it (`.map`); each map is read once, each frame resolved once.
+ * A frame resolver: `resolve(callFrame)` gives `{ name, file, line, script, mapped }`: `script` false for a frame with no
+ * script (the VM's own frames and native code, never mapped), `mapped` true for a frame of a script named from a map. A
+ * script of the served build is found at `<staticDir><path of its URL>`, its map next to it (`.map`); each map is read
+ * once, each frame resolved once.
  */
 export function frameResolver(staticDir) {
   const maps = new Map();
@@ -122,9 +132,11 @@ export function frameResolver(staticDir) {
   };
   const resolve = (frame) => {
     const minified = frame.functionName || '(anonymous)';
-    // VM frames, and native code (a built-in, a host function): no script to map, they keep their names.
-    if (VM_FRAMES.has(frame.functionName) || !frame.url) return { name: minified, file: '(native)', line: 0, mapped: true };
-    const unmapped = { name: minified, file: `${frame.url} (unmapped)`, line: frame.lineNumber + 1, mapped: false };
+    // VM frames, and native code (a built-in, a host function: no URL, script id 0): no script to map, they keep their names.
+    if (VM_FRAMES.has(frame.functionName) || (!frame.url && String(frame.scriptId ?? 0) === '0')) return { name: minified, file: '(native)', line: 0, script: false, mapped: false };
+    // A script with no URL has no file and no map: its time is script time, unmapped.
+    if (!frame.url) return { name: minified, file: INJECTED, line: frame.lineNumber + 1, script: true, mapped: false };
+    const unmapped = { name: minified, file: `${frame.url} (unmapped)`, line: frame.lineNumber + 1, script: true, mapped: false };
     const entry = mapOf(frame.url);
     if (!entry) return unmapped;
     // The trace's positions and findEntry's are 0-based. findEntry, not findOrigin: findOrigin moves the column by the
@@ -134,22 +146,25 @@ export function frameResolver(staticDir) {
     const origin = entry.map.findEntry(frame.lineNumber, frame.columnNumber);
     if (!origin.originalSource) return unmapped;
     const named = functionName(entry.lines[frame.lineNumber] ?? '', frame.columnNumber);
+    // findEntry gives the mapping that covers a column, which may start before it: only one that starts at the name's
+    // column is the name's (its original name and place), otherwise the name is the generated one at the frame's place.
     const at = named && entry.map.findEntry(frame.lineNumber, named.column);
-    const place = at?.originalSource ? at : origin;
-    const name = named ? at.name || named.name : minified;
-    return { name, file: displayFile(place.originalSource), source: place.originalSource, line: place.originalLine + 1, mapped: true };
+    const own = at && at.generatedColumn === named.column && at.originalSource ? at : null;
+    const place = own ?? origin;
+    const name = named ? own?.name || named.name : minified;
+    return { name, file: displayFile(place.originalSource), source: place.originalSource, line: place.originalLine + 1, script: true, mapped: true };
   };
   return (frame) => {
-    const key = `${frame.functionName}\0${frame.url}\0${frame.lineNumber}\0${frame.columnNumber}`;
+    const key = `${frame.functionName}\0${frame.url}\0${frame.scriptId}\0${frame.lineNumber}\0${frame.columnNumber}`;
     if (!resolved.has(key)) resolved.set(key, resolve(frame));
     return resolved.get(key);
   };
 }
 
-/** Adds `delta` and one sample to the entry of `key`. */
-function add(table, key, entry, delta) {
+/** Adds `time` (µs) and one sample to the entry of `key`. */
+function add(table, key, entry, time) {
   const row = table.get(key) ?? { ...entry, ms: 0, samples: 0 };
-  row.ms += delta / 1000;
+  row.ms += time / 1000;
   row.samples += 1;
   table.set(key, row);
 }
@@ -158,7 +173,9 @@ const byTime = (a, b) => b.ms - a.ms || b.samples - a.samples;
 
 /**
  * The self-time profile of a parsed trace: `{ reason }` when there is no list to print, otherwise the top functions and
- * files with the totals. `resolve` names a call frame (frameResolver).
+ * files with the totals. `resolve` names a call frame (frameResolver). A sample owns the time until the next sample, as in
+ * the DevTools flame chart; the last one of the window stops at the end mark. The mapped share is that of the time in
+ * scripts: the VM's frames and native code have no script to map, and count on neither side.
  */
 export function selfTimeProfile(trace, resolve) {
   const events = Array.isArray(trace?.traceEvents) ? trace.traceEvents : [];
@@ -170,19 +187,23 @@ export function selfTimeProfile(trace, resolve) {
   const functions = new Map();
   const files = new Map();
   let total = 0;
+  let scriptTime = 0;
   let mappedTime = 0;
   let samples = 0;
-  for (const { ts, delta, frame } of all) {
+  for (const { ts, next, frame } of all) {
     if (ts < window.start || ts > window.end || !frame || frame.functionName === IDLE) continue;
     const r = resolve(frame);
-    total += delta;
+    const time = Math.min(next, window.end) - ts;
+    total += time;
     samples += 1;
-    if (r.mapped) mappedTime += delta;
-    add(functions, `${r.name}\0${r.source ?? r.file}\0${r.line}`, { name: r.name, file: r.file, line: r.line }, delta);
-    if (r.file !== '(native)') add(files, r.file, { file: r.file }, delta);
+    add(functions, `${r.name}\0${r.source ?? r.file}\0${r.line}`, { name: r.name, file: r.file, line: r.line }, time);
+    if (!r.script) continue;
+    scriptTime += time;
+    if (r.mapped) mappedTime += time;
+    add(files, r.file, { file: r.file }, time);
   }
   if (samples < MIN_SAMPLES) return { reason: `too few samples (${samples})` };
-  const share = total > 0 ? mappedTime / total : 0;
+  const share = scriptTime > 0 ? mappedTime / scriptTime : 0;
   if (share < MIN_MAPPED_SHARE) return { reason: `not reliable: ${Math.floor(share * 100)}% mapped` };
   return {
     samples,

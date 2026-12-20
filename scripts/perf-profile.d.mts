@@ -4,11 +4,14 @@ export interface CallFrame {
   url: string;
   lineNumber: number;
   columnNumber: number;
+  scriptId?: string | number;
 }
 export interface ResolvedFrame {
   name: string;
   file: string;
   line: number;
+  /** False for a frame with no script (the VM's own frames, native code): on neither side of the mapped share. */
+  script: boolean;
   mapped: boolean;
   source?: string;
 }
@@ -29,6 +32,7 @@ export interface SelfTimeProfile {
 export const MARK_START: string;
 export const MARK_END: string;
 export const MIN_SAMPLES: number;
+export const INJECTED: string;
 export const MIN_MAPPED_SHARE: number;
 export const TOP_FUNCTIONS: number;
 export const TOP_FILES: number;

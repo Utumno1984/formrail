@@ -1605,8 +1605,10 @@ describe('the function list of a trace', () => {
     expect(perf).toMatch(/inlined shows its time under its caller/);
     expect(perf).toContain(`fewer than ${MIN_SAMPLES} non-idle samples`);
     expect(MIN_MAPPED_SHARE).toBe(0.5);
-    expect(perf).toMatch(/less than half of the non-idle time mapped/);
-    expect(perf).toMatch(/native code count as mapped, a script without a map does not/);
+    expect(perf).toMatch(/less than half of the time in scripts mapped/);
+    expect(perf).toMatch(/and native code are listed with their time but have no script to map: they count\s+on neither side of that share/);
+    expect(perf).toMatch(/An `\(injected script\)` is a script with no URL[^.]*: it has no file and no map, so it counts as unmapped, as\s+does a script of the build without a map/);
+    expect(perf).toMatch(/Each sample owns the time until the next\s+sample, as in the DevTools flame chart; the last one of the window stops at the end mark/);
     expect(perf).toMatch(/in a `\*\.stories\.tsx` file, whose map Storybook's story\s+transform makes coarser, it can be approximate, or missing \(the function then counts as unmapped\)/);
   });
 });
