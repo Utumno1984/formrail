@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { FIXED_DATE, budgetThreshold, measureGesture, measureOnce, recordResult } from '../helpers/perf';
+import { CDP_RATES, ConsoleLog, FIXED_DATE, budgetThreshold, measureGesture, measureOnce, recordResult } from '../helpers/perf';
 import { DATA_ROWS, GESTURES, MEASURED_STORIES, SHOWCASE } from './gestures';
 
 // #1112, part 0b: one test per gesture of the gate. Every measure asserts the gesture's end state (false before it,
@@ -8,10 +8,16 @@ import { DATA_ROWS, GESTURES, MEASURED_STORIES, SHOWCASE } from './gestures';
 
 for (const gesture of GESTURES) {
   test(gesture.name, async ({ context }) => {
-    const result = await measureGesture(context, gesture, budgetThreshold(gesture.name));
+    const log = new ConsoleLog();
+    const chromium = context.browser()?.version();
+    const result = await measureGesture(context, gesture, budgetThreshold(gesture.name), CDP_RATES, log).catch((error: unknown) => {
+      // A measure that failed keeps what the browser reported (part 0e): the check lists it next to "not measured".
+      recordResult(gesture.name, { console: log.grouped() }, process.env, chromium);
+      throw error;
+    });
     expect(result.counters.components.every((n) => n > 0)).toBe(true);
     if (gesture.rows) expect(result.extra.rowCount).toBeGreaterThan(0);
-    recordResult(gesture.name, result, process.env, context.browser()?.version());
+    recordResult(gesture.name, result, process.env, chromium);
   });
 }
 

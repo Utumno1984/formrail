@@ -25,12 +25,17 @@
 //     sample without an entry is BELOW, a browser without the observer NOT_MEASURED, never 0; the gesture's value is
 //     the median of the samples that have an entry, BELOW when fewer than half have one;
 //   - the results carry the run environment: CPU model, cores, container image (PERF_IMAGE, given by the CI job and
-//     by scripts/perf-run.mjs) or NOT_IN_CONTAINER, Chromium version, and whether the run is the CI job.
+//     by scripts/perf-run.mjs) or NOT_IN_CONTAINER, Chromium version, and whether the run is the CI job;
+//   - every measured page (`measureOnce`) records the console errors, the console warnings and the uncaught exceptions
+//     of the page (part 0e) from protocol events, so nothing runs in the page: listeners on before `page.goto`, each
+//     entry in the phase the harness is in when it arrives, `load` until the first thread-time reading and `gesture`
+//     from it (never a timestamp). A gesture's entries are grouped (`groupConsole`) and kept also when its measure fails.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import type { BrowserContext, CDPSession, Page } from '@playwright/test';
+import { CONSOLE_GROUP_LIMIT, CONSOLE_TEXT_LIMIT, blocksGesture } from '../../scripts/perf-budget.mjs';
 
 export const QUIET_MS = 300;
 export const SERIES = 5;
@@ -327,7 +332,57 @@ export async function setUpGesturePage(page: Page, cdp: CDPSession, gesture: Ges
   return ctx;
 }
 
-/** One fresh page and navigation, one gesture, one reading. */
+export type ConsoleType = 'error' | 'warning' | 'pageerror';
+export type ConsolePhase = 'load' | 'gesture';
+export interface ConsoleEntry {
+  type: ConsoleType;
+  phase: ConsolePhase;
+  text: string;
+  count: number;
+}
+/** The console of a gesture in the results: at most CONSOLE_GROUP_LIMIT groups, and how many were left out. */
+export interface ConsoleGroups {
+  entries: ConsoleEntry[];
+  omitted: number;
+}
+
+/**
+ * Groups entries by type, phase and text (cut at CONSOLE_TEXT_LIMIT characters) with their count, in the order they
+ * first came, the blocking ones (scripts/perf-budget.mjs `blocksGesture`) first: the bound never leaves out the entry
+ * that fails the gesture while it keeps one that does not.
+ */
+export function groupConsole(raw: Omit<ConsoleEntry, 'count'>[]): ConsoleGroups {
+  const groups = new Map<string, ConsoleEntry>();
+  for (const { type, phase, text } of raw) {
+    const cut = [...text].slice(0, CONSOLE_TEXT_LIMIT).join('');
+    const key = JSON.stringify([type, phase, cut]);
+    const group = groups.get(key);
+    if (group) group.count++;
+    else groups.set(key, { type, phase, text: cut, count: 1 });
+  }
+  const all = [...groups.values()].sort((a, b) => Number(blocksGesture(b)) - Number(blocksGesture(a)));
+  return { entries: all.slice(0, CONSOLE_GROUP_LIMIT), omitted: Math.max(0, all.length - CONSOLE_GROUP_LIMIT) };
+}
+
+/** What the browser reported on the measured pages of one gesture. Protocol events only: no code runs in the page. */
+export class ConsoleLog {
+  private readonly raw: Omit<ConsoleEntry, 'count'>[] = [];
+
+  /** Listens on `page` (before its navigation); `phase` is read when an entry arrives. */
+  attach(page: Page, phase: () => ConsolePhase): void {
+    page.on('console', (message) => {
+      const type = message.type();
+      if (type === 'error' || type === 'warning') this.raw.push({ type, phase: phase(), text: message.text() });
+    });
+    page.on('pageerror', (error) => this.raw.push({ type: 'pageerror', phase: phase(), text: `${error.name}: ${error.message}` }));
+  }
+
+  grouped(): ConsoleGroups {
+    return groupConsole(this.raw);
+  }
+}
+
+/** One fresh page and navigation, one gesture, one reading; with `log`, the page's console entries go into it. */
 export async function measureOnce(
   context: BrowserContext,
   gesture: Gesture,
@@ -336,9 +391,13 @@ export async function measureOnce(
   date = FIXED_DATE,
   rates: Rates = CDP_RATES,
   reset?: ResetCheck,
+  log?: ConsoleLog,
 ): Promise<Reading> {
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
+  // The phase comes from the harness's own steps: `gesture` from the first thread-time reading on.
+  let phase: ConsolePhase = 'load';
+  log?.attach(page, () => phase);
   try {
     const ctx = await setUpGesturePage(page, cdp, gesture, mode, date);
     await page.evaluate(() => {
@@ -369,6 +428,7 @@ export async function measureOnce(
       w.__perfEntries = [];
       return performance.now();
     });
+    phase = 'gesture';
     const before = await threadTimeMs(cdp);
     await gesture.act(page, ctx);
     await waitFor(page, gesture, ctx);
@@ -454,6 +514,7 @@ export interface GestureResult {
   cpu4x: number[];
   cpu4xDomain: Cpu4xDomain;
   extra: Record<string, unknown>;
+  console: ConsoleGroups;
 }
 
 /** The value of a gesture from its samples: the median of those with an entry, BELOW when fewer than half have one. */
@@ -468,20 +529,22 @@ export function observerMedian(values: ObserverValue[]): ObserverValue {
  * The whole measure of a gesture: two counter readings, the x1 calibration, a warm-up and five x1 samples (five more
  * when their median is above `threshold`, the budget's), the 4x calibration, the CPU 4x samples in the domain that
  * scales (none when neither does), each 4x page read back at x1 after its reset. Never retried. `rates`: tests only.
+ * The console entries of every measured page go into `log`, which the caller still reads when the measure throws.
  */
 export async function measureGesture(
   context: BrowserContext,
   gesture: Gesture,
   threshold: number | undefined,
   rates: Rates = CDP_RATES,
+  log = new ConsoleLog(),
 ): Promise<GestureResult> {
-  const one = await measureOnce(context, gesture, 'count');
-  const counts = [one, await measureOnce(context, gesture, 'count')];
+  const one = await measureOnce(context, gesture, 'count', 1, FIXED_DATE, rates, undefined, log);
+  const counts = [one, await measureOnce(context, gesture, 'count', 1, FIXED_DATE, rates, undefined, log)];
   const x1 = await calibrateX1(context);
-  await measureOnce(context, gesture, 'time');
+  await measureOnce(context, gesture, 'time', 1, FIXED_DATE, rates, undefined, log);
   const series = async () => {
     const out: Reading[] = [];
-    for (let i = 0; i < SERIES; i++) out.push(await measureOnce(context, gesture, 'time'));
+    for (let i = 0; i < SERIES; i++) out.push(await measureOnce(context, gesture, 'time', 1, FIXED_DATE, rates, undefined, log));
     return out;
   };
   const first = await series();
@@ -490,7 +553,7 @@ export async function measureGesture(
   const { x4, domain: cpu4xDomain } = await calibrateX4(context, x1, rates);
   const cpu4x: number[] = [];
   for (let i = 0; i < CPU4X_SAMPLES && cpu4xDomain !== 'not scaled'; i++) {
-    const r = await measureOnce(context, gesture, 'time', 4, FIXED_DATE, rates, { x1, domain: cpu4xDomain });
+    const r = await measureOnce(context, gesture, 'time', 4, FIXED_DATE, rates, { x1, domain: cpu4xDomain }, log);
     cpu4x.push(round(inDomain(r, cpu4xDomain)));
   }
   const timed = [...first];
@@ -510,6 +573,7 @@ export async function measureGesture(
       longestTaskMs: observerMedian(timed.map((r) => r.longestTaskMs)),
       eventMs: observerMedian(timed.map((r) => r.eventMs)),
     },
+    console: log.grouped(),
   };
 }
 
@@ -523,8 +587,11 @@ export const resultsFile = (env: Env = process.env): string => resolve(env.PERF_
 /** The directory the trace run writes `traces/<gesture>.json` into: the results' directory. */
 export const resultsDir = (env: Env = process.env): string => dirname(resultsFile(env));
 
-/** Adds one gesture to the results file (one worker: no concurrent writer); `chromium` is the browser version. */
-export function recordResult(name: string, result: GestureResult, env: Env = process.env, chromium = 'unknown'): void {
+/**
+ * Adds one gesture to the results file (one worker: no concurrent writer); `chromium` is the browser version. A gesture
+ * whose measure failed is recorded with its console only.
+ */
+export function recordResult(name: string, result: GestureResult | Pick<GestureResult, 'console'>, env: Env = process.env, chromium = 'unknown'): void {
   const file = resultsFile(env);
   mkdirSync(dirname(file), { recursive: true });
   const all = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { environment: environment(env, chromium), gestures: {} };

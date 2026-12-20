@@ -144,6 +144,10 @@ interface CalibrationArgs {
   lateMs: number;
   /** Commits without any DOM change after the gesture, one every 200 ms (0: none). */
   silentCommits?: number;
+  /** A console error when the story mounts (the console capture of the harness, part 0e). */
+  consoleErrorOnLoad?: boolean;
+  /** This many distinct console errors when "Open" is clicked (0: none). */
+  consoleErrorOnOpen?: number;
 }
 
 /**
@@ -151,11 +155,19 @@ interface CalibrationArgs {
  * of 3 elements with 6 bytes of `class` each, one of them on an SVG element. The five `Still` components rendered at
  * mount are the same element on every render, so they bail out and are not counted. With `lateMs`, 10 more leaves
  * mount that long after the gesture, in a later commit. With `silentCommits`, one more component mounts with the rows
- * and then commits that many times, 200 ms apart, without changing the DOM.
+ * and then commits that many times, 200 ms apart, without changing the DOM. `consoleErrorOnLoad` and
+ * `consoleErrorOnOpen` write console errors at mount and on "Open", and change nothing else.
  */
-function Calibration({ lateMs, silentCommits = 0 }: CalibrationArgs) {
+function Calibration({ lateMs, silentCommits = 0, consoleErrorOnLoad = false, consoleErrorOnOpen = 0 }: CalibrationArgs) {
   const [open, setOpen] = useState(false);
   const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (consoleErrorOnLoad) console.error('Perf fixture: an error on load');
+  }, [consoleErrorOnLoad]);
+  const onOpen = () => {
+    for (let i = 1; i <= Number(consoleErrorOnOpen); i++) console.error(`Perf fixture: error ${i} on open`);
+    setOpen(true);
+  };
   useEffect(() => {
     if (!open || lateMs <= 0) return;
     const timer = setTimeout(() => setLate(true), lateMs);
@@ -164,7 +176,7 @@ function Calibration({ lateMs, silentCommits = 0 }: CalibrationArgs) {
   return (
     <div>
       {STILL}
-      <button type="button" onClick={() => setOpen(true)}>
+      <button type="button" onClick={onOpen}>
         Open
       </button>
       {open && (
@@ -182,7 +194,10 @@ function Calibration({ lateMs, silentCommits = 0 }: CalibrationArgs) {
   );
 }
 
-export const CalibrationHundred: StoryObj<CalibrationArgs> = { args: { lateMs: 0, silentCommits: 0 }, render: (args) => <Calibration {...args} /> };
+export const CalibrationHundred: StoryObj<CalibrationArgs> = {
+  args: { lateMs: 0, silentCommits: 0, consoleErrorOnLoad: false, consoleErrorOnOpen: 0 },
+  render: (args) => <Calibration {...args} />,
+};
 
 /** The record-editing showcase with every simulated delay at 0 and no action spy; the props are on the wrapper. */
 const SHOWCASE: RecordAppProps = {
