@@ -4,6 +4,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { BrowserContext, Page } from '@playwright/test';
+import { MARK_END, MARK_START } from '../../scripts/perf-profile.mjs';
 import { GESTURE_CAP_MS, TRACE_CATEGORIES } from '../../scripts/perf-trace.mjs';
 import { setUpGesturePage, waitFor, waitQuiet, type Gesture } from '../helpers/perf';
 
@@ -31,9 +32,12 @@ export async function traceGesture(context: BrowserContext, gesture: Gesture, fi
     const ctx = await setUpGesturePage(page, cdp, gesture, 'time');
     tracing = browser.startTracing(page, { path: file, categories: TRACE_CATEGORIES }).then(() => true);
     await tracing;
+    // The window of the function list (scripts/perf-profile.mjs): user timing marks around the gesture.
+    await page.evaluate((name) => performance.mark(name), MARK_START);
     await gesture.act(page, ctx);
     await waitFor(page, gesture, ctx);
     await waitQuiet(page);
+    await page.evaluate((name) => performance.mark(name), MARK_END);
   })();
   // A gesture stopped by its cap still runs until its page closes, below: its own failure is not this one.
   work.catch(() => {});

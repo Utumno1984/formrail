@@ -150,6 +150,8 @@ interface CalibrationArgs {
   consoleErrorOnOpen?: number;
   /** What a timer scheduled by "Open" does (the clock's delivery of a timer exception, part 0e); `none`: no timer. */
   timerOnOpen?: TimerOnOpen;
+  /** Main-thread time "Open" burns in `perfProbeBusy` before it renders, in ms (the function list's self-test, part 0f). */
+  busyMs?: number;
 }
 
 /**
@@ -192,15 +194,26 @@ const TIMERS: Record<Exclude<TimerOnOpen, 'none'>, () => void> = {
 };
 
 /**
+ * Burns `ms` of main-thread time. A named function of its own, never inlined by the build: the diagnosis's self-test
+ * (e2e/perf-trace/trace.spec.ts) must find it first in the function list of a trace, with this name and this file.
+ */
+function perfProbeBusy(ms: number): number {
+  const start = performance.now();
+  let turns = 0;
+  while (performance.now() - start < ms) turns++;
+  return turns;
+}
+
+/**
  * Calibration of the counters: "Open" renders exactly 101 components (this one and 100 leaves) and mounts 100 rows
  * of 3 elements with 6 bytes of `class` each, one of them on an SVG element. The five `Still` components rendered at
  * mount are the same element on every render, so they bail out and are not counted. With `lateMs`, 10 more leaves
  * mount that long after the gesture, in a later commit. With `silentCommits`, one more component mounts with the rows
  * and then commits that many times, 200 ms apart, without changing the DOM. `consoleErrorOnLoad` and
  * `consoleErrorOnOpen` write console errors at mount and on "Open", `timerOnOpen` schedules a timer on "Open" that
- * throws or logs; they change nothing else.
+ * throws or logs, `busyMs` burns that much time in `perfProbeBusy` on "Open"; they change nothing else.
  */
-function Calibration({ lateMs, silentCommits = 0, consoleErrorOnLoad = false, consoleErrorOnOpen = 0, timerOnOpen = 'none' }: CalibrationArgs) {
+function Calibration({ lateMs, silentCommits = 0, consoleErrorOnLoad = false, consoleErrorOnOpen = 0, timerOnOpen = 'none', busyMs = 0 }: CalibrationArgs) {
   const [open, setOpen] = useState(false);
   const [late, setLate] = useState(false);
   useEffect(() => {
@@ -209,6 +222,7 @@ function Calibration({ lateMs, silentCommits = 0, consoleErrorOnLoad = false, co
   const onOpen = () => {
     for (let i = 1; i <= Number(consoleErrorOnOpen); i++) console.error(`Perf fixture: error ${i} on open`);
     if (timerOnOpen !== 'none') TIMERS[timerOnOpen]();
+    if (busyMs > 0) perfProbeBusy(Number(busyMs));
     setOpen(true);
   };
   useEffect(() => {
@@ -238,7 +252,7 @@ function Calibration({ lateMs, silentCommits = 0, consoleErrorOnLoad = false, co
 }
 
 export const CalibrationHundred: StoryObj<CalibrationArgs> = {
-  args: { lateMs: 0, silentCommits: 0, consoleErrorOnLoad: false, consoleErrorOnOpen: 0, timerOnOpen: 'none' },
+  args: { lateMs: 0, silentCommits: 0, consoleErrorOnLoad: false, consoleErrorOnOpen: 0, timerOnOpen: 'none', busyMs: 0 },
   render: (args) => <Calibration {...args} />,
 };
 

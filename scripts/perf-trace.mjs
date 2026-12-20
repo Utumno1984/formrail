@@ -25,10 +25,11 @@ export const TRACE_MAX_BYTES = 25 * MB;
  */
 export const GESTURE_CAP_MS = 20_000;
 /**
- * Gestures every trace run opens whatever the verdict (e2e/perf-trace/trace.spec.ts): the self-test's one, and the three
- * of the failing-gesture test that reach a page (the unknown name fails before any page).
+ * Gestures every trace run opens whatever the verdict (e2e/perf-trace/trace.spec.ts): the two self-tests' ones (a usable
+ * trace, part 0d; the function list, part 0f), and the three of the failing-gesture test that reach a page (the unknown
+ * name fails before any page).
  */
-export const FIXED_GESTURES = 4;
+export const FIXED_GESTURES = 5;
 /** Playwright's start and the web server's start (the build is already made: the server only serves it), in ms. */
 export const STEP_START_ALLOWANCE_MS = 40_000;
 /** The categories of a DevTools Performance recording. */
@@ -146,9 +147,11 @@ export const summaryAppender = (env = process.env) => (line) => {
 /**
  * Runs the plan: the header first, then one line per gesture as soon as it is traced (a step stopped by its time limit
  * still explains what it did), then the skipped ones. `trace(name, file)` writes the trace of one gesture; whatever it
- * throws is that gesture's line, the next gesture is still traced, and a partial file is never kept.
+ * throws is that gesture's line, the next gesture is still traced, and a partial file is never kept. `profile(file)`
+ * (part 0f, scripts/perf-profile.mjs) gives the lines of its function list, read before a trace over the size limit
+ * is deleted and printed under the gesture's line.
  */
-export async function runDiagnosis(plan, { dir, trace, append }) {
+export async function runDiagnosis(plan, { dir, trace, append, profile = () => [] }) {
   for (const line of SUMMARY_HEADER) append(line);
   if (plan.kind === 'clean') return append(summaryLine.clean);
   if (plan.kind === 'no-verdict') return append(summaryLine.noVerdict);
@@ -157,8 +160,10 @@ export async function runDiagnosis(plan, { dir, trace, append }) {
     const file = join(dir, 'traces', `${entry.gesture}.json`);
     try {
       await trace(entry.gesture, file);
+      const list = profile(file);
       const { bytes, kept } = settleTrace(file);
       append(kept ? summaryLine.kept(entry, bytes) : summaryLine.dropped(entry, bytes));
+      for (const line of list) append(line);
     } catch (error) {
       rmSync(file, { force: true });
       append(summaryLine.failed(entry, error));

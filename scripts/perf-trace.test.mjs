@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { measureOnce } from '../e2e/helpers/perf.ts';
 import { traceGesture } from '../e2e/perf-trace/trace.ts';
+import { MARK_END, MARK_START } from './perf-profile.mjs';
 import {
   MB,
   SUMMARY_HEADER,
@@ -43,6 +44,7 @@ function fakeContext() {
     if (src.includes('bundleTypes')) return 'hook';
     if (src.includes('supportedEntryTypes')) return 'observers';
     if (src.includes('takeRecords')) return 'start';
+    if (src.includes('performance.mark')) return 'mark';
     return 'other';
   };
   const evaluated = {
@@ -54,9 +56,9 @@ function fakeContext() {
     clock: { setFixedTime: async () => void calls.push('clock.setFixedTime') },
     addInitScript: async (_fn, mode) => (calls.push('addInitScript'), void hookModes.push(mode)),
     goto: async () => void calls.push('goto'),
-    evaluate: async (fn) => {
+    evaluate: async (fn, arg) => {
       const name = evaluateName(fn);
-      calls.push(`evaluate:${name}`);
+      calls.push(name === 'mark' ? `evaluate:mark(${arg})` : `evaluate:${name}`);
       return evaluated[name];
     },
     waitForTimeout: async () => void calls.push('waitForTimeout'),
@@ -132,15 +134,18 @@ describe('the measure is unchanged by the trace run', () => {
 
 describe('the trace run records the same page as a time sample', () => {
   it('uses the hook in time mode and records start, gesture, end state, quiet page, stop, in that order', async () => {
+    // Part 0f: the user timing marks of the function list's window go right around the gesture and its quiet page.
     const { calls, context, gesture, hookModes } = fakeContext();
     await traceGesture(context, gesture, join(tmp(), 'fake.json'));
     expect(hookModes).toEqual(['time']);
     const from = calls.indexOf('browser.startTracing');
     expect(calls.slice(from)).toEqual([
       'browser.startTracing',
+      `evaluate:mark(${MARK_START})`,
       'gesture.act',
       'gesture.done',
       'evaluate:waitQuiet',
+      `evaluate:mark(${MARK_END})`,
       'browser.stopTracing',
       'page.close',
     ]);

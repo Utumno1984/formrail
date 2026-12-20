@@ -88,6 +88,10 @@ const config: StorybookConfig = {
   // the e2e/visual jobs): resolve it to the sources instead, like the Free stories do.
   viteFinal: (viteConfig) => ({
     ...viteConfig,
+    // The `perf` job's build only (PERF_SOURCEMAPS=1, #1112 part 0f): source maps written as separate files that no
+    // script references ('hidden': no `sourceMappingURL`), so the measured code is the same; only the diagnosis reads
+    // them (scripts/perf-profile.mjs) to name the functions of a trace. The deploy build and every other job get none.
+    ...(process.env.PERF_SOURCEMAPS === '1' ? { build: { ...viteConfig.build, sourcemap: 'hidden' as const } } : {}),
     // Where the Introduction's links to a Pro page point (#723): see `proDocsBase` in story-globs.mjs.
     define: { ...viteConfig.define, __FORMRAIL_PRO_DOCS_BASE__: JSON.stringify(proDocsBase()) },
     // `exampleSourcesPlugin`: the copy-paste examples of the packages this build includes (#447).

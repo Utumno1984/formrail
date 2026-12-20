@@ -3,9 +3,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { frameResolver, profileLines, selfTimeProfile, traceProfileLines } from '../../scripts/perf-profile.mjs';
 import { FIXED_GESTURES, diagnosisPlan, runDiagnosis, selfTest, summaryAppender, summaryLine, type TraceAnalysis } from '../../scripts/perf-trace.mjs';
 import { resultsDir, resultsFile, type Gesture } from '../helpers/perf';
-import { GESTURES, LIST_SIMPLE, openList } from '../perf/gestures';
+import { GESTURES, LIST_SIMPLE, calibration, openList } from '../perf/gestures';
 import { gestureNamed, traceGesture } from './trace';
 
 // #1112, part 0d: the diagnosis of a red `perf` gate. Runs in the `perf-trace` project only, AFTER the budget check
@@ -16,6 +17,9 @@ import { gestureNamed, traceGesture } from './trace';
 const hashOf = (file: string) => (existsSync(file) ? createHash('sha256').update(readFileSync(file)).digest('hex') : 'absent');
 const watched = () => [resultsFile(), resolve('perf-budget.json')];
 let before: string[] = [];
+// Part 0f: the frames of a trace are named from the hidden source maps of the served build (PERF_SOURCEMAPS=1), read
+// once for the whole run.
+const resolveFrame = frameResolver(resolve('storybook-static'));
 test.beforeAll(() => {
   before = watched().map(hashOf);
 });
@@ -25,6 +29,7 @@ test('diagnosis: the gestures over budget', async ({ context }) => {
     dir: resultsDir(),
     trace: (name, file) => traceGesture(context, gestureNamed(GESTURES, name), file),
     append: summaryAppender(process.env),
+    profile: (file) => traceProfileLines(file, resolveFrame),
   });
 });
 
@@ -53,6 +58,26 @@ test('the trace holds what the DevTools Performance panel needs', () => {
   expect(self?.analysis.chunks).toBeGreaterThan(0);
 });
 
+test('self-test: a function that burns 100 ms is the first of the list', async ({ context }) => {
+  // The calibration story's "Open" burns 100 ms in `perfProbeBusy` (PerfFixtures.stories.tsx) before it renders: the
+  // list must name it first, with its original name and file, or the function list of the gestures above means nothing.
+  const gesture: Gesture = { ...calibration(), name: 'calibration-busy', args: 'busyMs:100' };
+  const dir = mkdtempSync(join(tmpdir(), 'perf-profile-self-'));
+  try {
+    const file = join(dir, `${gesture.name}.json`);
+    await traceGesture(context, gesture, file);
+    const profile = selfTimeProfile(JSON.parse(readFileSync(file, 'utf8')), resolveFrame);
+    const append = summaryAppender(process.env);
+    append('- self-test, a function that burns 100 ms:');
+    for (const line of profileLines(profile)) append(line);
+    expect(profile.reason).toBeUndefined();
+    expect(profile.functions?.[0]).toMatchObject({ name: 'perfProbeBusy', file: 'packages/core/src/internal/PerfFixtures.stories.tsx' });
+    expect(profile.functions?.[0]?.ms).toBeGreaterThanOrEqual(50);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a gesture that fails does not stop the other traces', async ({ context }) => {
   const base = openList(20, false);
   const fixtures: Gesture[] = [
@@ -72,8 +97,8 @@ test('a gesture that fails does not stop the other traces', async ({ context }) 
     );
     const body = lines.filter((l) => l.startsWith('- '));
     expect(body).toHaveLength(4);
-    // The step's time budget counts these three gestures that open a page, and the self-test's one.
-    expect(entries.length - 1 + 1).toBe(FIXED_GESTURES);
+    // The step's time budget counts these three gestures that open a page, and the two self-tests' ones.
+    expect(entries.length - 1 + 2).toBe(FIXED_GESTURES);
     expect(body[0]).toMatch(/^- unknown-gesture: no trace: unknown gesture "unknown-gesture"/);
     expect(body[1]).toBe(summaryLine.failed(entries[1]!, new Error('the gesture threw')));
     expect(body[2]).toBe(summaryLine.failed(entries[2]!, new Error('the prepare threw')));
