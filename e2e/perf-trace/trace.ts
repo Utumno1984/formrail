@@ -21,10 +21,13 @@ type MarkWindow = Window & { __formrailPerformance?: Performance };
 /**
  * Saves the browser's own `performance` before Playwright's clock (the gestures' fixed date, setUpGesturePage) replaces
  * it with a fake whose `mark` records nothing: the marks of the function list's window must reach the trace. An init
- * script, so it runs before the clock's own when it is added first.
+ * script of the context, added before the clock is installed: the clock is installed once per context, by the first
+ * gesture, and from then on its script runs before every script of a page, so a page-level script would save the fake
+ * `performance` of every gesture but the first. Saved once: a script that runs after the clock must not replace it.
  */
 export function keepPerformance(): void {
-  (window as MarkWindow).__formrailPerformance = window.performance;
+  const w = window as MarkWindow;
+  w.__formrailPerformance ??= window.performance;
 }
 
 /** Places a user timing mark with the browser's own `performance` (the fake one if it was not saved: no mark then). */
@@ -44,7 +47,7 @@ export async function traceGesture(context: BrowserContext, gesture: Gesture, fi
   let tracing: Promise<boolean> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const work = (async () => {
-    await page.addInitScript(keepPerformance);
+    await context.addInitScript(keepPerformance);
     const ctx = await setUpGesturePage(page, cdp, gesture, 'time');
     tracing = browser.startTracing(page, { path: file, categories: TRACE_CATEGORIES }).then(() => true);
     await tracing;

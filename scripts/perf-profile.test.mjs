@@ -11,6 +11,8 @@ import {
   displayFile,
   frameResolver,
   functionName,
+  markWindow,
+  measuredThread,
   profileLines,
   selfTimeProfile,
   traceProfileLines,
@@ -127,6 +129,28 @@ describe('the window and the self time', () => {
   });
 });
 
+describe('the measured thread and the window of marks', () => {
+  it('the thread is the renderer main thread of the story frame, not of another frame or process', () => {
+    // Another frame (and its renderer) listed first: the story's iframe is chosen by its URL, its renderer by its process.
+    const events = [
+      { name: 'TracingStartedInBrowser', ph: 'I', pid: 1, tid: 1, ts: 0, args: { data: { frames: [{ url: 'http://localhost:6107/other.html', processId: 20 }, { url: STORY, processId: PID }] } } },
+      { name: 'thread_name', ph: 'M', pid: 20, tid: 5, args: { name: 'CrRendererMain' } },
+      { name: 'thread_name', ph: 'M', pid: PID, tid: MAIN, args: { name: 'CrRendererMain' } },
+    ];
+    expect(measuredThread(events)).toEqual({ pid: PID, tid: MAIN });
+    // The story's renderer has no main thread record: none, the other process's thread is not taken in its place.
+    expect(measuredThread(events.filter((e) => e.pid !== PID))).toBeNull();
+  });
+
+  it('a start mark and an end mark at the same time are a window of no length', () => {
+    const marks = [
+      { name: MARK_START, pid: PID, tid: MAIN, ts: 1500 },
+      { name: MARK_END, pid: PID, tid: MAIN, ts: 1500 },
+    ];
+    expect(markWindow(marks, { pid: PID, tid: MAIN })).toEqual({ start: 1500, end: 1500 });
+  });
+});
+
 /** A script of the served build and its hidden map, built with esbuild, under `<dir>/assets/`. */
 function servedScript(dir, source, sourcefile) {
   const out = transformSync(source, { minify: true, sourcemap: 'external', sourcefile, sourcesContent: true, loader: 'ts', format: 'esm' });
@@ -204,6 +228,26 @@ describe('the mapping of a frame', () => {
       expect(map.findOrigin(1, gamma + 1).name).toBeUndefined();
       expect(resolve(frame('t', url, 0, beta))).toMatchObject({ name: 'betaWork', line: 1, mapped: true });
       expect(resolve(frame('gammaWork', url, 0, gamma))).toMatchObject({ name: 'gammaWork', line: 3, mapped: true });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a position before the first mapping of its line is unmapped, and a name is read at its own column', () => {
+    // A hand-made map: line 0 has a mapping at column 9 (named `orig`, line 0 of the source) and one at column 10 (line 5).
+    const dir = tmp();
+    try {
+      const file = join(dir, 'assets', 'chunk-x1.js');
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, 'function ab(e){}');
+      writeFileSync(`${file}.map`, JSON.stringify({ version: 3, sources: ['../../packages/core/src/w.ts'], names: ['orig'], mappings: 'SAAAA,CAKA' }));
+      const url = 'http://localhost:6107/assets/chunk-x1.js';
+      const resolve = frameResolver(dir);
+      // Column 8 is before the first mapping: no source, unmapped (column 9 is inside the map).
+      expect(resolve(frame('f', url, 0, 8))).toMatchObject({ file: `${url} (unmapped)`, mapped: false });
+      expect(resolve(frame('f', url, 0, 9))).toMatchObject({ mapped: true });
+      // V8's place is the "(" at column 11; the name `ab` is at column 9, and the map's name and line are that column's.
+      expect(resolve(frame('f', url, 0, 11))).toMatchObject({ name: 'orig', file: 'packages/core/src/w.ts', line: 1, mapped: true });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -291,6 +335,11 @@ describe('the summary of a profile', () => {
     // Native frames are named in the list with no line, and are no file.
     const native = selfTimeProfile(traceOf({ nodes: { 1: [frame('(garbage collector)')], 2: [frame('w', 'a.js', 0, 0)] }, samples: [...repeat(20, [1, 10]), [2, 10]], marks: [[MARK_START, 0], [MARK_END, 1e9]] }), named);
     expect(profileLines(native).slice(1)).toEqual(['    1. `(garbage collector)` (native): 0.2 ms (95.2%), 20 samples', '    2. `w` a.js:1: 0.0 ms (4.8%), 1 samples', '  - files: a.js 0.0 ms (4.8%, 1 samples)']);
+  });
+
+  it('the share of mapped time in the header is rounded down', () => {
+    const profile = { samples: 30, totalMs: 10, mappedShare: 0.996, functions: [], files: [] };
+    expect(profileLines(profile)[0]).toBe('  - self time, sampled (30 samples, 10.0 ms not idle, 99% mapped):');
   });
 
   it('an unreliable profile prints no list and says why: under 20 non-idle samples, or under half of the non-idle time mapped', () => {

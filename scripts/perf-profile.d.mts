@@ -36,3 +36,7 @@ export function frameResolver(staticDir: string): (frame: CallFrame) => Resolved
 export function selfTimeProfile(trace: unknown, resolve: (frame: CallFrame) => ResolvedFrame): SelfTimeProfile;
 export function profileLines(profile: SelfTimeProfile): string[];
 export function traceProfileLines(file: string, resolve: (frame: CallFrame) => ResolvedFrame): string[];
+/** The main thread of the renderer of the story frame, or null. */
+export function measuredThread(events: unknown[]): { pid: number; tid: number } | null;
+/** The ts of the first start mark and of the first end mark after it on `thread`, or null. */
+export function markWindow(events: unknown[], thread: { pid: number; tid: number }): { start: number; end: number } | null;

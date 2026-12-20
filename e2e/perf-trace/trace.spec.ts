@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { frameResolver, profileLines, selfTimeProfile, traceProfileLines, type SelfTimeProfile } from '../../scripts/perf-profile.mjs';
+import { frameResolver, markWindow, measuredThread, profileLines, selfTimeProfile, traceProfileLines, type SelfTimeProfile } from '../../scripts/perf-profile.mjs';
 import { FIXED_GESTURES, diagnosisPlan, runDiagnosis, selfTest, summaryAppender, summaryLine, type TraceAnalysis } from '../../scripts/perf-trace.mjs';
 import { resultsDir, resultsFile, type Gesture } from '../helpers/perf';
 import { CALIBRATION, GESTURES, calibration, openList } from '../perf/gestures';
@@ -76,6 +76,23 @@ test('self-test: a function that burns 100 ms is the first of the list', () => {
   expect(selfProfile?.reason).toBeUndefined();
   expect(selfProfile?.functions?.[0]).toMatchObject({ name: 'perfProbeBusy', file: 'packages/core/src/internal/perf-probe.ts' });
   expect(selfProfile?.functions?.[0]?.ms).toBeGreaterThanOrEqual(50);
+});
+
+test('the marks of the window reach the trace of every gesture of a context, not only the first', async ({ context }) => {
+  // The clock of a context is installed by its first gesture: the page of the next one must still keep the real `performance`.
+  const dir = mkdtempSync(join(tmpdir(), 'perf-trace-marks-'));
+  try {
+    for (const name of ['first', 'second', 'third']) {
+      const file = join(dir, `${name}.json`);
+      await traceGesture(context, { ...SELF_TEST, args: 'busyMs:1' }, file);
+      const events = JSON.parse(readFileSync(file, 'utf8')).traceEvents;
+      const thread = measuredThread(events);
+      expect(thread, `${name}: the measured thread`).not.toBeNull();
+      expect(markWindow(events, thread), `${name}: the marks of the window`).not.toBeNull();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a gesture that fails does not stop the other traces', async ({ context }) => {

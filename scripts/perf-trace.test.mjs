@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -36,6 +36,9 @@ function fakeContext() {
   const calls = [];
   // The mode each init script was installed with (kept apart from `calls`: the measure's call order is pinned there).
   const hookModes = [];
+  // The page functions the harness passed, to be run for real by a test (the calls above only name them).
+  const initScripts = [];
+  const markFns = [];
   let metrics = 0;
   const evaluateName = (fn) => {
     const src = String(fn);
@@ -54,13 +57,12 @@ function fakeContext() {
   };
   const page = {
     clock: { setFixedTime: async () => void calls.push('clock.setFixedTime') },
-    addInitScript: async (fn, mode) =>
-      // Part 0f: the trace page's own init script, which keeps the browser's `performance` for the marks.
-      fn.name === 'keepPerformance' ? void calls.push('addInitScript:keepPerformance') : (calls.push('addInitScript'), void hookModes.push(mode)),
+    addInitScript: async (fn, mode) => void (calls.push('addInitScript'), hookModes.push(mode)),
     goto: async () => void calls.push('goto'),
     evaluate: async (fn, arg) => {
       const name = evaluateName(fn);
       calls.push(name === 'mark' ? `evaluate:mark(${arg})` : `evaluate:${name}`);
+      if (name === 'mark') markFns.push([fn, arg]);
       return evaluated[name];
     },
     waitForTimeout: async () => void calls.push('waitForTimeout'),
@@ -78,6 +80,9 @@ function fakeContext() {
     stopTracing: async () => void calls.push('browser.stopTracing'),
   };
   const context = {
+    // Part 0f: the init script of the context that keeps the browser's `performance` for the marks (the clock, installed
+    // once per context, runs before the scripts of a page: a page-level script would keep the fake one).
+    addInitScript: async (fn) => void (calls.push(`context.addInitScript:${fn.name}`), initScripts.push(fn)),
     newPage: async () => (calls.push('newPage'), page),
     newCDPSession: async () => (calls.push('newCDPSession'), cdp),
     browser: () => browser,
@@ -93,7 +98,7 @@ function fakeContext() {
     },
     done: async () => (calls.push('gesture.done'), done),
   };
-  return { calls, context, gesture, hookModes };
+  return { calls, context, gesture, hookModes, initScripts, markFns };
 }
 
 const MAIN_ORDER = [
@@ -154,8 +159,57 @@ describe('the trace run records the same page as a time sample', () => {
     // Nothing of the page set-up is recorded: tracing starts after the quiet page and the end-state check. The set-up is
     // the measure's, after the init script that keeps the browser's `performance` (before the clock, which fakes it).
     const setUp = MAIN_ORDER.slice(0, MAIN_ORDER.indexOf('evaluate:waitQuiet') + 2);
-    expect(calls.slice(0, from)).toEqual([...setUp.slice(0, 2), 'addInitScript:keepPerformance', ...setUp.slice(2)]);
-    expect(calls.indexOf('addInitScript:keepPerformance')).toBeLessThan(calls.indexOf('clock.setFixedTime'));
+    expect(calls.slice(0, from)).toEqual([...setUp.slice(0, 2), 'context.addInitScript:keepPerformance', ...setUp.slice(2)]);
+    expect(calls.indexOf('context.addInitScript:keepPerformance')).toBeLessThan(calls.indexOf('clock.setFixedTime'));
+  });
+});
+
+describe('the marks reach the browser\'s own performance', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('runs the page functions: the saved performance receives both marks, the clock\'s fake one none', async () => {
+    // The page functions are run for real, in a fake page: `window.performance` is the browser's own when the init script
+    // runs, and the global `performance` the clock's fake (a different object) when the marks are placed.
+    const { context, gesture, initScripts, markFns } = fakeContext();
+    await traceGesture(context, gesture, join(tmp(), 'fake.json'));
+    expect(initScripts).toHaveLength(1);
+    expect(markFns.map(([, arg]) => arg)).toEqual([MARK_START, MARK_END]);
+    const placed = [];
+    const real = { mark: (name) => void placed.push(['real', name]) };
+    const fake = { mark: (name) => void placed.push(['fake', name]) };
+    const win = { performance: real };
+    vi.stubGlobal('window', win);
+    initScripts[0]();
+    // The clock replaces the page's `performance`; the saved one is what the marks must use.
+    win.performance = fake;
+    vi.stubGlobal('performance', fake);
+    for (const [fn, arg] of markFns) fn(arg);
+    expect(win.__formrailPerformance).toBe(real);
+    expect(placed).toEqual([['real', MARK_START], ['real', MARK_END]]);
+  });
+
+  it('keeps the first performance it sees: a run after the clock does not replace it', async () => {
+    // A context's init scripts run for every page; the clock's own (installed once) runs before the next page's, and this
+    // script runs again after it, when `window.performance` is already the fake.
+    const { context, gesture, initScripts } = fakeContext();
+    await traceGesture(context, gesture, join(tmp(), 'fake.json'));
+    const real = { mark() {} };
+    const win = { performance: real };
+    vi.stubGlobal('window', win);
+    initScripts[0]();
+    win.performance = { mark() {} };
+    initScripts[0]();
+    expect(win.__formrailPerformance).toBe(real);
+  });
+
+  it('falls back on the global performance when none was saved', async () => {
+    const { context, gesture, markFns } = fakeContext();
+    await traceGesture(context, gesture, join(tmp(), 'fake.json'));
+    const placed = [];
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('performance', { mark: (name) => void placed.push(name) });
+    markFns[0][0](markFns[0][1]);
+    expect(placed).toEqual([MARK_START]);
   });
 });
 
