@@ -11,6 +11,8 @@
 @import './tokens.css';
 /* The focus line of the table cells, as component classes (internal/focus-ring.ts, FOCUS_RING_CELL*). */
 @import './focus-ring-cells.css';
+/* The state and variant classes of Button and Checkbox (#1112, part 6b). */
+@import './controls.css';
 
 /* Only the utilities the library sources really use (no safelist). Stories, tests and CSS are not
    part of the published package, so they must not contribute utilities. */

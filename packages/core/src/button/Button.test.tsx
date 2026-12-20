@@ -2,6 +2,7 @@ import { createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as rings from '../internal/focus-ring';
+import { expandClasses } from '../../test/helpers/component-classes';
 import { Button, ghostIconXsButtonClass, type ButtonSize, type ButtonVariant } from './Button';
 
 const svg = <svg data-testid="i" viewBox="0 0 10 10" />;
@@ -142,9 +143,9 @@ describe('Button', () => {
     it('pressed or open: the plate on transparent and icon-only buttons, never on a filled one or on inline', () => {
       for (const [variant, size] of cases) {
         const plate = size !== 'inline' && (variant === 'ghost' || (variant === 'secondary' && size.startsWith('icon-')));
-        expect(classOf(variant, size).includes('rop-pressed:bg-current'), `${variant} ${size}`).toBe(plate);
+        expect(expandClasses(classOf(variant, size)).includes('rop-pressed:bg-current'), `${variant} ${size}`).toBe(plate);
       }
-      expect(ghostIconXsButtonClass()).toContain('rop-pressed:bg-current');
+      expect(expandClasses(ghostIconXsButtonClass())).toContain('rop-pressed:bg-current');
     });
 
     it('an asChild link takes the rule of its variant; the own close of the panels the ghost icon-xs line', () => {
@@ -348,7 +349,8 @@ describe('Button', () => {
         </Button>,
       );
       const button = screen.getByRole('button');
-      const result = { list: button.className.split(/\s+/), ariaDisabled: button.getAttribute('aria-disabled') };
+      // The component classes (styles/controls.css) expanded to the utilities they apply.
+      const result = { list: expandClasses(button.className), ariaDisabled: button.getAttribute('aria-disabled') };
       unmount();
       return result;
     };
@@ -575,7 +577,7 @@ describe('Button', () => {
 
   it('the primary variant darkens on :active only for an enabled control', () => {
     render(<Button variant="primary">Ok</Button>);
-    expect(screen.getByRole('button')).toHaveClass('not-disabled:not-aria-disabled:active:bg-rop-primary-active');
+    expect(expandClasses(screen.getByRole('button').className)).toContain('not-disabled:not-aria-disabled:active:bg-rop-primary-active');
   });
 
   describe('a consumer focus class wins over the focus line', () => {

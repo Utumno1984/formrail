@@ -1,7 +1,8 @@
-// Builds styles.css (compiled Tailwind v4, no preflight) and theme.css (the token source as is, followed by the
-// component classes of Button and Checkbox, src/styles/controls.css: a Tailwind v4 consumer generates the classes the
-// sources name only from definitions it reads, #1112 part 6b) into `dist/` or into the directory given as first
-// argument (used by the determinism test).
+// Builds styles.css (compiled Tailwind v4, no preflight) and theme.css into `dist/` or into the directory given as
+// first argument (used by the determinism test). theme.css is the token source as is, followed by the component classes
+// the sources name (#1112, parts 6 and 6b): the focus line of the table cells (focus-ring-cells.css) and the states of
+// Button and Checkbox (controls.css). A Tailwind v4 consumer generates a class the sources name only from a definition
+// it reads, so each of them is shipped there.
 // Deterministic: same inputs -> same bytes.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -21,4 +22,5 @@ execFileSync(bin, ['-i', join(pkgDir, 'src/styles/index.css'), '-o', join(outDir
   stdio: 'inherit',
 });
 const source = (name) => readFileSync(join(pkgDir, 'src/styles', name), 'utf8');
-writeFileSync(join(outDir, 'theme.css'), `${source('tokens.css')}\n${source('controls.css')}`);
+const THEME_PARTS = ['tokens.css', 'focus-ring-cells.css', 'controls.css'];
+writeFileSync(join(outDir, 'theme.css'), THEME_PARTS.map(source).join('\n'));

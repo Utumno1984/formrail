@@ -43,39 +43,32 @@ export type ButtonSize = ButtonTextSize | ButtonIconSize;
 // Width cap: the container's stretch size (see TEXT_CONTROL_BOX in internal/field-control-styles.ts, #909). Same
 // as `100%` on a native `<button>`, which the UA makes border-box; it also holds an `asChild` link or span, which are
 // content-box, so their padding and border no longer pass a narrow container.
-const BASE = /* @__PURE__ */ (() =>
-  'inline-flex max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
-  'shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 ' +
-  'rounded-rop-md border border-transparent text-center no-underline font-rop-sans font-[500] [overflow-wrap:anywhere] ' +
-  'disabled:cursor-not-allowed aria-disabled:cursor-not-allowed')();
+// The state and variant utilities are component classes (#1112, part 6b), in styles/controls.css: `rop-btn` holds the
+// fallbacks of the width cap, the disabled cursor and the disabled content. What a consumer `className` may override
+// stays a plain utility here, so `cn` still drops the default it conflicts with.
+const BASE =
+  'inline-flex max-w-[var(--rop-fill-max-w,100%)] rop-btn shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 ' +
+  'rounded-rop-md border border-transparent text-center no-underline font-rop-sans font-[500] [overflow-wrap:anywhere]';
 // Disabled (#876): the neutral grey of the disabled tokens, by family, never an opacity (it would read as "available,
 // but quieter" and fade the focus line). Filled (primary, danger): a grey fill and grey content; light (secondary): grey
-// content, and so a grey border, which is `currentColor`; transparent (ghost): grey content. Native `disabled`, and
-// `aria-disabled` (a reason, an `asChild` link) unless the button is pending (`aria-busy`, #844), which keeps its look.
-// Forced colours: the system "disabled" colour, which an `aria-disabled` control does not get on its own.
-const DISABLED_FILLED = 'disabled:bg-rop-disabled-surface disabled:text-rop-disabled-content';
-const DISABLED_CONTENT = 'disabled:text-rop-disabled-content forced-colors:disabled:text-[GrayText]';
-const UNAVAILABLE_FILLED = 'aria-disabled:bg-rop-disabled-surface aria-disabled:text-rop-disabled-content';
-// The border too: forced colours repaint the border in a system colour of their own, not in `currentColor`, so a
-// secondary would keep a ButtonText border around its GrayText label (one ink, design principle 8).
-const UNAVAILABLE_CONTENT =
-  'aria-disabled:text-rop-disabled-content forced-colors:aria-disabled:text-[GrayText] forced-colors:aria-disabled:border-[GrayText]';
+// content, and so a grey border, which is `currentColor`; transparent (ghost): grey content. Native `disabled` (in
+// `rop-btn` and the filled variants' classes), and `aria-disabled` (a reason, an `asChild` link) unless the button is
+// pending (`aria-busy`, #844), which keeps its look. Forced colours: the system "disabled" colour, which an
+// `aria-disabled` control does not get on its own, and on the border too: forced colours repaint the border in a system
+// colour of their own, not in `currentColor`, so a secondary would keep a ButtonText border around its GrayText label
+// (one ink, design principle 8).
+const UNAVAILABLE_FILLED = 'rop-btn-unavailable-fill';
+const UNAVAILABLE_CONTENT = 'rop-btn-unavailable';
 
 // The ghost variant and the `icon-xs` size are also read on their own, by `ghostIconXsButtonClass`.
-const GHOST = 'bg-transparent text-rop-primary not-disabled:not-aria-disabled:rop-hover:bg-rop-surface-subtle';
-const GHOST_INLINE_PRESSED =
-  'not-disabled:not-aria-disabled:active:bg-rop-surface-pressed not-disabled:not-aria-disabled:active:text-rop-primary-active';
+const GHOST = 'bg-transparent text-rop-primary rop-btn-ghost';
+const GHOST_INLINE_PRESSED = 'rop-btn-ghost-inline-pressed';
 // Pressed or open, a transparent or icon-only button is a filled plate: the background takes the colour the content has
 // at rest (a danger icon, a consumer colour), so it must stay the element's `color`; what is drawn on it takes the
 // surface colour through the fill of the text and the colour of the icons. The focus line, in the colour of the content,
 // takes the surface colour too. Forced colours would remove the plate: it is the system text colour there, with the
-// focus line still in `Highlight`.
-const PLATE =
-  'rop-pressed:bg-current rop-pressed:[-webkit-text-fill-color:var(--color-rop-surface)] rop-pressed:[&_svg]:text-rop-surface ' +
-  'rop-pressed:focus-visible:[outline-color:var(--color-rop-surface)] ' +
-  'supports-[forced-color-adjust:none]:forced-colors:rop-pressed:forced-color-adjust-none forced-colors:rop-pressed:bg-[ButtonText] forced-colors:rop-pressed:[-webkit-text-fill-color:ButtonFace] ' +
-  'forced-colors:rop-pressed:[&_svg]:text-[ButtonFace] forced-colors:rop-pressed:focus-visible:[outline-color:Highlight] ' +
-  'motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] motion-safe:ease-[var(--motion-rop-feedback-easing)]';
+// focus line still in `Highlight`. A component class (styles/controls.css).
+const PLATE = 'rop-btn-plate';
 const ICON_XS = 'size-6 p-0';
 const ICON_XS_ICON: IconSize = 'sm';
 
@@ -103,16 +96,14 @@ function pressedLook(variant: ButtonVariant, size: ButtonSize): string {
 }
 
 const VARIANT_CLASS: Record<ButtonVariant, string> = {
-  // Hover/active only on an enabled control; primary/danger darken (keeps the white text AA).
-  primary:
-    'bg-rop-primary text-rop-primary-contrast not-disabled:not-aria-disabled:rop-hover:bg-rop-primary-hover not-disabled:not-aria-disabled:active:bg-rop-primary-active',
+  // Hover/active only on an enabled control (the component class of the variant); primary/danger darken (keeps the
+  // white text AA) and take the grey fill when disabled.
+  primary: 'bg-rop-primary text-rop-primary-contrast rop-btn-primary',
   // One ink (#932, design principle 8): the border is the colour of the label and icons, in every state, and the 1px
   // border goes with a 400 label.
-  secondary:
-    'border-current bg-rop-surface text-rop-control-ink font-[400] not-disabled:not-aria-disabled:rop-hover:bg-rop-surface-subtle not-disabled:not-aria-disabled:active:bg-rop-surface-pressed',
+  secondary: 'border-current bg-rop-surface text-rop-control-ink font-[400] rop-btn-secondary',
   ghost: GHOST,
-  danger:
-    'bg-rop-error text-rop-primary-contrast not-disabled:not-aria-disabled:rop-hover:bg-rop-error-hover not-disabled:not-aria-disabled:active:bg-rop-error-active',
+  danger: 'bg-rop-error text-rop-primary-contrast rop-btn-danger',
 };
 
 // Text sizes get their height from line height + vertical padding (+ 2px border), so they grow when
@@ -169,7 +160,7 @@ type IconElement = ReactElement<SVGProps<SVGSVGElement>>;
  * those, so a bundle that needs just this button does not carry every variant and size.
  */
 export function ghostIconXsButtonClass(): string {
-  return `${BASE} ${GHOST} ${ICON_XS} ${FOCUS_RING_CONTENT} ${PLATE} ${DISABLED_CONTENT} ${UNAVAILABLE_CONTENT} ${FOCUS_RING_DISABLED}`;
+  return `${BASE} ${GHOST} ${ICON_XS} ${FOCUS_RING_CONTENT} ${PLATE} ${UNAVAILABLE_CONTENT} ${FOCUS_RING_DISABLED}`;
 }
 
 /** @internal Not public API. The icon size of a `Button` of size `icon-xs` (see `ghostIconXsButtonClass`). */
@@ -393,8 +384,6 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
     labelClass,
     focusRing(variant, size, unavailable),
     pressedLook(variant, size),
-    filled && DISABLED_FILLED,
-    DISABLED_CONTENT,
     !pending && filled && UNAVAILABLE_FILLED,
     !pending && UNAVAILABLE_CONTENT,
     !pending && FOCUS_RING_DISABLED,

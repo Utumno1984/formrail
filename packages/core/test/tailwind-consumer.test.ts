@@ -99,17 +99,24 @@ describe('a Tailwind v4 consumer (theme.css + @source), requires a prior build',
     expect(theme).toContain('--text-rop-control-touch: 1rem;');
   });
 
-  it('generates every component class of Button and Checkbox (theme.css), with the selectors of their utilities', () => {
-    // #1112, part 6b: the classes are defined in theme.css and named by the built sources, so the consumer's build
-    // generates them; without the definitions a Button would lose its hover, pressed and disabled states.
-    const controls = readFileSync(join(packageDir, 'src/styles/controls.css'), 'utf8');
-    const names = [...controls.matchAll(/@utility ([\w-]+)/g)].map((m) => m[1]!);
-    expect(names.length).toBe(13);
+  it('generates every component class the sources name (theme.css), with the selectors of their utilities', () => {
+    // #1112, parts 6 and 6b: the classes are defined in theme.css and named by the built sources, so the consumer's
+    // build generates them; without the definitions a table cell would lose its focus line, and a Button its hover,
+    // pressed and disabled states.
+    const defined = (file: string) =>
+      [...readFileSync(join(packageDir, 'src/styles', file), 'utf8').matchAll(/@utility ([\w-]+)/g)].map((m) => m[1]!);
+    const cells = defined('focus-ring-cells.css');
+    const controls = defined('controls.css');
+    expect(cells).toEqual(['rop-focus-cell', 'rop-focus-cell-link', 'rop-focus-cell-choice']);
+    expect(controls).toHaveLength(15);
     const css = squash(compile('input.css'));
-    for (const name of names) expect(css, name).toMatch(new RegExp(String.raw`\.${name}[\s:.{\[]`));
-    // The guarded hover of a variant, the tripled class of the pressed plate, the box of a ticked Checkbox.
-    expect(css).toMatch(/\.rop-btn-primary \{ &:not\(\*:disabled\) \{ &:not\(\*\[aria-disabled="true"\]\) \{ &:hover:not\(:active\) \{ @media \(hover: hover\) and \(pointer: fine\) \{ background-color: var\(--color-rop-primary-hover/);
-    expect(css).toContain('.rop-btn-plate.rop-btn-plate.rop-btn-plate:is(:active, [aria-haspopup][data-state=\'open\']):not(:disabled, [aria-disabled=\'true\'])');
+    for (const name of [...cells, ...controls]) expect(css, name).toMatch(new RegExp(String.raw`\.${name}[\s:.{\[]`));
+    // The guarded hover of a variant, the tripled class of the pressed plate, the line of a focused cell.
+    expect(css).toContain(
+      '@media (hover: hover) and (pointer: fine) { .rop-btn-primary:not(:disabled):not([aria-disabled="true"]):hover:not(:active) { background-color: var(--color-rop-primary-hover',
+    );
+    expect(css).toContain(".rop-btn-plate.rop-btn-plate.rop-btn-plate:is(:active, [aria-haspopup][data-state='open']):not(:disabled, [aria-disabled='true'])");
+    expect(css).toMatch(/\.rop-focus-cell:has\(:is\(:focus-visible\)\)::after \{ content: ''; position: absolute; inset: 1px; outline: var\(--focus-rop-width\) solid var\(--color-rop-focus\);/);
   });
 
   it('importing styles.css on top of theme.css is unsupported (duplication) but does not crash', () => {

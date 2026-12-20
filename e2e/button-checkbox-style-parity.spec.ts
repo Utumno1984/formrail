@@ -132,3 +132,37 @@ test('the consumer classes of the fixture win where they won before', async ({ p
   expect(await style('c-false-rest-bare', 'width')).toBe('14px');
   expect(await style('b-danger-md-rest', 'cursor')).toBe('pointer');
 });
+
+// The layer order of a consumer stylesheet in mode (a) (packages/core/README.md, "Styles"). A consumer class that
+// overrides a plain utility of the component replaces the default in cn(), so it wins wherever the stylesheet is. A
+// consumer class with a state chain the component also sets (`aria-disabled:cursor-wait`) used to replace that default
+// in cn() too; it is now a declaration of a component class, so it wins through the cascade only: un-layered or in a
+// layer after the library's, and not in a layer before it (`styles.css` imported last), as for any other layered CSS.
+const CONSUMER_RULES = String.raw`
+  .aria-disabled\:cursor-wait[aria-disabled='true'] { cursor: wait; }
+  .px-\[3px\] { padding-inline: 3px; }
+  .cursor-pointer.layer-probe { cursor: wait; }`;
+const PLACEMENTS = [
+  { name: 'un-layered', css: CONSUMER_RULES, first: false, state: 'wait', probe: 'wait' },
+  { name: 'in a layer after the library', css: `@layer consumer {${CONSUMER_RULES}}`, first: false, state: 'wait', probe: 'wait' },
+  { name: 'in a layer before the library', css: `@layer consumer {${CONSUMER_RULES}}`, first: true, state: 'not-allowed', probe: 'pointer' },
+] as const;
+
+for (const placement of PLACEMENTS) {
+  test(`a consumer stylesheet ${placement.name}: the plain override wins, the same state chain ${placement.state === 'wait' ? 'wins' : 'loses'}`, async ({ page }) => {
+    await gotoStory(page, STORY);
+    await page.evaluate(({ css, first }) => {
+      const style = document.createElement('style');
+      style.textContent = css;
+      if (first) document.head.prepend(style);
+      else document.head.append(style);
+    }, placement);
+    const style = (id: string, prop: string) =>
+      page.locator(`[data-layer="${id}"]`).evaluate((el, p) => (getComputedStyle(el) as unknown as Record<string, string>)[p]!, prop);
+    // The probe proves the placement: the same declaration, more specific, loses to the library's layer only before it.
+    expect(await style('probe', 'cursor')).toBe(placement.probe);
+    expect(await style('plain', 'paddingLeft')).toBe('3px');
+    expect(await style('plain', 'paddingRight')).toBe('3px');
+    expect(await style('state', 'cursor')).toBe(placement.state);
+  });
+}

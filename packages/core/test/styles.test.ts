@@ -11,6 +11,7 @@ import { customProperties, findGlobalLeaks, stripComments } from './helpers/css-
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const tokensCss = readFileSync(join(packageDir, 'src/styles/tokens.css'), 'utf8');
 const themeCss = readFileSync(join(packageDir, 'dist/theme.css'), 'utf8');
+const focusCellsCss = readFileSync(join(packageDir, 'src/styles/focus-ring-cells.css'), 'utf8');
 const controlsCss = readFileSync(join(packageDir, 'src/styles/controls.css'), 'utf8');
 const stylesCss = readFileSync(join(packageDir, 'dist/styles.css'), 'utf8');
 
@@ -22,9 +23,15 @@ const namesOf = (group: string): string[] =>
     .map((n) => n.slice(`--${group}-`.length));
 
 describe('design tokens (src/styles/tokens.css, built into dist/theme.css and dist/styles.css)', () => {
-  it('theme.css is the token source as is, followed by the component classes of Button and Checkbox', () => {
-    expect(themeCss).toBe(`${tokensCss}\n${controlsCss}`);
+  it('theme.css is the token source as is, followed by the component classes the sources name', () => {
+    // The focus line of the table cells (#1112, part 6) and the states of Button and Checkbox (part 6b): a Tailwind v4
+    // consumer (mode b) generates a class the sources name only from a definition it reads. Each part is needed.
+    expect(themeCss).toBe(`${tokensCss}\n${focusCellsCss}\n${controlsCss}`);
     expect(themeCss.startsWith(tokensCss)).toBe(true);
+    for (const [part, name] of [[focusCellsCss, 'rop-focus-cell-choice'], [controlsCss, 'rop-checkbox-mark']] as const) {
+      expect(part).toContain(`@utility ${name} `);
+      expect(themeCss).toContain(`@utility ${name} `);
+    }
   });
 
   it('defines semantic colors, the typographic scale, sans + mono families, radii', () => {
@@ -59,7 +66,9 @@ describe('design tokens (src/styles/tokens.css, built into dist/theme.css and di
 
   it('every custom property lives in ONE namespace and none redefines a default Tailwind token', () => {
     const namespaces = new Set<string>();
-    for (const name of customProperties(themeCss).keys()) {
+    // Declarations only: an `@apply` of the component classes names utilities, such as the arbitrary property
+    // `[--rop-fill-max-w:stretch]` of a Button, which the components use in styles.css alike and declare on the element.
+    for (const name of customProperties(themeCss.replace(/@apply [^;]+;/g, '')).keys()) {
       const match = /^--(color|text|font|radius|z-index|icon|container|motion|animate|space|focus)-([a-z]+)-/.exec(name);
       expect(match, `${name} is outside a <group>-<namespace>- prefix`).not.toBeNull();
       namespaces.add(match?.[2] as string);

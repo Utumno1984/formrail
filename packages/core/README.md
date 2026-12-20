@@ -85,6 +85,17 @@ library utilities are not part of your own `utilities` layer, so their precedenc
 layered CSS follows the order in which the layers first appear (import `styles.css` first and
 your layers win; last and the library wins). Un-layered CSS always wins.
 
+`Button` and `Checkbox` draw their states (hover, pressed, open, disabled, unavailable, read-only,
+invalid, forced colours) with a few component classes (`rop-btn*`, `rop-checkbox*`), in the same
+`rop.utilities` layer and with the same selectors as the utilities they replace. A `className`
+that overrides what a component sets as a plain utility (the padding, height, colours, border,
+radius and weight of a `Button`, the box size of a `Checkbox`) replaces the default, in any layer
+order. A `className` with a state variant that the component also sets (for example
+`aria-disabled:cursor-wait` or `disabled:bg-*` on a `Button`) wins through the cascade only:
+un-layered, or in a layer after `rop.utilities` (`styles.css` imported first), it wins; in a layer
+before `rop.utilities` (`styles.css` imported last), the state of the library wins, as for any
+other layered CSS. In mode (b) it wins.
+
 One exception to the namespacing: Tailwind v4 itself always emits a layer called `properties`
 (`@layer properties`) for its internal `--tw-*` custom-property defaults. Its name is not under
 our control, so `rop.*` cannot promise it away; what the library guarantees (and a test enforces)

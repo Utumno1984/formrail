@@ -4,6 +4,7 @@ import { createRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Field } from '../field/Field';
 import { FOCUS_RING_LABEL, FOCUS_RING_LABELLED_BOX, FOCUS_RING_OUTSET } from '../internal/focus-ring';
+import { expandClasses } from '../../test/helpers/component-classes';
 import { Checkbox, type CheckedState } from './Checkbox';
 
 afterEach(() => {
@@ -430,7 +431,8 @@ describe('Checkbox: props hygiene', () => {
 
   it('uses the motion tokens under motion-safe for the transition', () => {
     render(<Checkbox />);
-    const cls = screen.getByRole('checkbox').className;
+    // The component class of the box (styles/controls.css) expanded to the utilities it applies.
+    const cls = expandClasses(screen.getByRole('checkbox').className);
     expect(cls).toContain('motion-safe:duration-[var(--motion-rop-feedback-duration)]');
     expect(cls).toContain('motion-safe:ease-[var(--motion-rop-feedback-easing)]');
   });
@@ -456,13 +458,14 @@ it('focus constant by label presence: the line is on the label, or 2px outside a
     </>,
   );
   const [labelled, bare] = screen.getAllByRole('checkbox');
-  const row = (el?: HTMLElement) => el!.closest('label')!;
+  // The row's classes, its component class (styles/controls.css) expanded to the utilities it applies.
+  const row = (el?: HTMLElement) => expandClasses(el!.closest('label')!.className);
   expect(labelled).toHaveClass(FOCUS_RING_LABELLED_BOX);
   // The room for the line is on the text, inside the width cap of the row, and no margin takes it back.
-  expect(row(labelled)).toHaveClass(FOCUS_RING_LABEL, 'max-w-full', 'rounded-rop-md');
-  expect(row(labelled).lastElementChild).toHaveClass('pe-1');
-  for (const c of ['pe-1', '-me-1']) expect(row(labelled), c).not.toHaveClass(c);
+  for (const c of [...FOCUS_RING_LABEL.split(' '), 'max-w-full', 'rounded-rop-md']) expect(row(labelled), c).toContain(c);
+  expect(labelled.closest('label')!.lastElementChild).toHaveClass('pe-1');
+  for (const c of ['pe-1', '-me-1']) expect(row(labelled), c).not.toContain(c);
   expect(bare).toHaveClass(FOCUS_RING_OUTSET);
   for (const c of FOCUS_RING_LABELLED_BOX.split(' ').filter((part) => part.startsWith('group-has'))) expect(bare).not.toHaveClass(c);
-  for (const c of [...FOCUS_RING_LABEL.split(' '), 'rounded-rop-md']) expect(row(bare), c).not.toHaveClass(c);
+  for (const c of [...FOCUS_RING_LABEL.split(' '), 'rounded-rop-md']) expect(row(bare), c).not.toContain(c);
 });
