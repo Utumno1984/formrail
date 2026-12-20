@@ -22,13 +22,20 @@
 //                                            "samples": [5 ms values], "samplesSecond": [5 more, optional],
 //                                            "cpu4x": [ms values, optional], "cpu4xDomain": "thread" | "wall" | "not scaled",
 //                                            "extra": { "eventMs": 24 | "below threshold" | "not measured",
-//                                                       "longestTaskMs": (same), "calibration": { "x1": …, "x4": … } } } } }
+//                                                       "longestTaskMs": (same), "calibration": { "x1": …, "x4": … } },
+//                                            "console": { "entries": [{ "type": "error" | "warning" | "pageerror",
+//                                                                       "phase": "load" | "gesture", "text": "…", "count": 2 }],
+//                                                         "omitted": 0 } } } }
 // A counter has one reading per run of the gesture; readings of the same counter must be equal. A time series whose
 // samples are all zero is a broken measurement (refused). 4x samples need the domain they were read in (thread or
 // wall time, the one a fixed loop proved to scale); "not scaled" carries no 4x number. With a calibration, the
 // declared domain's x4 / x1 ratio is within SCALE_RANGE, and "not scaled" means it is in neither domain. `environment`
 // is optional (a file without it is a local run for `propose`); when present every field is required. The harness
-// writes all of it (e2e/helpers/perf.ts).
+// writes all of it (e2e/helpers/perf.ts). `console` (part 0e, optional: "console not recorded") holds what the browser
+// reported on the measured pages of a gesture, grouped; a page error or a React production error fails the gesture
+// (`blocksGesture`), every other entry is only listed. An exception thrown in a timer callback is a page error too,
+// although the Playwright clock reports it as a console error (`fromClockTimer`, from the location of the call). A
+// gesture whose measure failed has only its `console`.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -48,6 +55,56 @@ export const SCALE_RANGE = [3, 5];
 export const NOT_IN_CONTAINER = 'not in a container';
 /** A container image as the CI job and scripts/perf-run.mjs give it: a reference pinned by digest. */
 const PINNED_IMAGE = /@sha256:[0-9a-f]{64}$/;
+
+/** Console entries of the measured pages (part 0e). The harness groups them with these bounds (e2e/helpers/perf.ts). */
+export const CONSOLE_TYPES = ['error', 'warning', 'pageerror'];
+export const CONSOLE_PHASES = ['load', 'gesture'];
+export const CONSOLE_TEXT_LIMIT = 500;
+export const CONSOLE_GROUP_LIMIT = 20;
+/** A console error carrying it is a React production error: the render stopped, its counters can be below the real cost. */
+export const REACT_PRODUCTION_ERROR = 'Minified React error #';
+/** Chromium's notification of a layout loop, reported as a page error: not an exception thrown by the code. */
+export const RESIZE_OBSERVER_LOOP = /ResizeObserver loop (completed with undelivered notifications|limit exceeded)/;
+
+/** A line of a V8 stack that is a frame (indented, as V8 writes a stack). */
+const STACK_FRAME = /^\s+at /;
+/**
+ * Where the Playwright clock (Playwright 1.64.1) calls `console.error` to report what a timer callback threw: its
+ * injected script, which has no URL, at this line and column (0-based, as `ConsoleMessage.location()` gives them). The
+ * clock runs setTimeout, setInterval, requestAnimationFrame and requestIdleCallback of a page with `page.clock` (the
+ * fixed date of the measured pages). The URL alone is not enough: code run by `eval` or `new Function` and init scripts
+ * have no URL either, and they are told apart by the line and column of the call.
+ */
+export const CLOCK_CONSOLE_CALL = Object.freeze({ url: '', lineNumber: 167, columnNumber: 82 });
+
+/** Whether a console call comes from the Playwright clock's report of a timer exception (`CLOCK_CONSOLE_CALL`). */
+const isClockCall = (location) =>
+  location.url === CLOCK_CONSOLE_CALL.url && location.lineNumber === CLOCK_CONSOLE_CALL.lineNumber && location.columnNumber === CLOCK_CONSOLE_CALL.columnNumber;
+
+/**
+ * The Playwright clock catches what a timer callback throws and reports it with `console.error(thrown)`, so the browser
+ * delivers an uncaught exception of the page as a console `error`. This returns such an entry as the `pageerror` it is
+ * and any other entry unchanged. The clock is recognised by who calls `console.error`, the location of the call
+ * (`CLOCK_CONSOLE_CALL`), never by the text: a page that logs a caught error from inside a timer calls it from its own
+ * script and stays an `error`, while a thrown string or object, an error created elsewhere and rethrown in a timer, or
+ * one thrown deep below the callback are all reported from the clock's call. The text is the stack's head (`Name:
+ * message`, as the harness writes a page error) when it has a stack, otherwise the text that arrived. If a Playwright
+ * update moves the call or changes the delivery, the harness test "an exception thrown in a timer during the gesture
+ * is a page error of the gesture" (e2e/perf/harness.spec.ts) goes red. Limits of the clock itself: it reports only
+ * the first exception of each advance of its time, and nothing when the thrown value is falsy (`throw null`).
+ */
+export function fromClockTimer(entry, location) {
+  if (entry.type !== 'error' || !isClockCall(location)) return entry;
+  const lines = entry.text.split(/\r?\n/);
+  const head = lines.findIndex((line) => STACK_FRAME.test(line));
+  return { ...entry, type: 'pageerror', text: head < 1 ? entry.text : lines.slice(0, head).join('\n') };
+}
+
+/** Whether a console entry fails its gesture, in any phase: a page error (not a ResizeObserver loop) or a React production error. */
+export function blocksGesture(entry) {
+  if (entry.type === 'pageerror') return !RESIZE_OBSERVER_LOOP.test(entry.text);
+  return entry.type === 'error' && entry.text.includes(REACT_PRODUCTION_ERROR);
+}
 
 /** Invalid input or usage (exit code 2), as opposed to a failed budget (exit code 1). */
 export class PerfInputError extends Error {}
@@ -113,8 +170,19 @@ export function validateResults(results) {
     if (value === BELOW || value === NOT_MEASURED) return;
     if (!isTime(value) || value === 0) fail(`gesture "${name}": "${key}" must be a positive number, "${BELOW}" or "${NOT_MEASURED}", got ${JSON.stringify(value)}`);
   };
+  const consoleLog = (name, log) => {
+    if (!isObject(log) || !Array.isArray(log.entries)) fail(`gesture "${name}": "console" needs an "entries" array`);
+    if (!isCount(log.omitted)) fail(`gesture "${name}": console "omitted" must be a non-negative integer, got ${JSON.stringify(log.omitted)}`);
+    for (const entry of log.entries) {
+      if (!isObject(entry) || !CONSOLE_TYPES.includes(entry.type)) fail(`gesture "${name}": a console entry's "type" must be ${CONSOLE_TYPES.join(', ')}, got ${JSON.stringify(entry?.type)}`);
+      if (!CONSOLE_PHASES.includes(entry.phase)) fail(`gesture "${name}": a console entry's "phase" must be ${CONSOLE_PHASES.join(' or ')}, got ${JSON.stringify(entry.phase)}`);
+      if (typeof entry.text !== 'string') fail(`gesture "${name}": a console entry's "text" must be a string`);
+      if (!Number.isInteger(entry.count) || entry.count < 1) fail(`gesture "${name}": a console entry's "count" must be a positive integer, got ${JSON.stringify(entry.count)}`);
+    }
+  };
   for (const [name, gesture] of Object.entries(results.gestures)) {
     if (!isObject(gesture)) fail(`gesture "${name}" is not an object`);
+    if (gesture.console !== undefined) consoleLog(name, gesture.console);
     if (gesture.counters !== undefined) {
       if (!isObject(gesture.counters)) fail(`gesture "${name}": "counters" must be an object`);
       for (const [counter, readings] of Object.entries(gesture.counters)) {
@@ -207,7 +275,7 @@ export function checkResults(results, budget) {
   const overBudget = [];
   for (const name of Object.keys(results.gestures)) {
     if (!Object.hasOwn(budget.gestures, name)) {
-      failures.push(`${name}: gesture without a budget line (add it to perf-budget.json)`);
+      failures.push(`${name}: gesture without a budget line (add it to perf-budget.json)`, ...pageErrors(name, results.gestures[name]));
       rows.push({ name, counters: {}, median: null, threshold: '-', verdict: 'no budget line', ...reported(results.gestures[name]) });
     }
   }
@@ -250,6 +318,8 @@ export function checkResults(results, budget) {
         over.push({ line: 'time', ratio: time.median / line.time.threshold });
       }
     }
+    // A page error is not a cost: it fails the gesture but does not put it in `overBudget` (no trace of it, part 0d).
+    problems.push(...pageErrors(name, gesture));
     if (over.length) overBudget.push({ gesture: name, lines: over.map((o) => o.line), overrun: Math.max(...over.map((o) => o.ratio)) });
     failures.push(...problems);
     rows.push({
@@ -261,7 +331,15 @@ export function checkResults(results, budget) {
       ...reported(gesture),
     });
   }
-  return { ok: failures.length === 0, failures, rows, needsSecondSeries, overBudget, environment: results.environment ?? null };
+  const consoleLogs = Object.entries(results.gestures).map(([name, gesture]) => ({ gesture: name, log: gesture.console ?? null }));
+  return { ok: failures.length === 0, failures, rows, needsSecondSeries, overBudget, environment: results.environment ?? null, consoleLogs };
+}
+
+/** The failures of the blocking console entries of a gesture (`blocksGesture`), one per group, on one line each. */
+function pageErrors(name, gesture) {
+  return (gesture.console?.entries ?? [])
+    .filter(blocksGesture)
+    .map((entry) => `${name}: page error during the measure (${entry.phase}): ${entry.text.replace(/\s*[\r\n]+\s*/g, ' ')}`);
 }
 
 /** What a row only reports (never part of a verdict): the 4x median and its domain, the observers, the calibration. */
@@ -362,6 +440,22 @@ export function proposeBudget(results, budget) {
 export const verdictOf = (report) => ({ version: 1, ok: report.ok, overBudget: report.overBudget });
 
 const cell = (s) => String(s).replace(/\|/g, '\\|');
+/** A text of the page in a table cell: HTML escaped, `|` escaped, line breaks as `<br>`. */
+const textCell = (s) => cell(String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')).replace(/\r\n|\r|\n/g, '<br>');
+
+/** The "Browser console" section: every recorded group, the groups left out, the gestures without a recorded console. */
+function consoleLines(logs) {
+  if (logs.every((l) => l.log === null)) return ['Console not recorded.'];
+  const rows = logs.flatMap(({ gesture, log }) =>
+    (log?.entries ?? []).map((e) => `| ${cell(gesture)} | ${e.type} | ${e.phase} | ${e.count} | ${blocksGesture(e) ? 'yes' : 'no'} | ${textCell(e.text)} |`),
+  );
+  const lines = rows.length ? ['| Gesture | Type | Phase | Count | Blocking | Text |', '| --- | --- | --- | --- | --- | --- |', ...rows] : ['No console entry.'];
+  const omitted = logs.filter((l) => l.log?.omitted > 0);
+  if (omitted.length) lines.push('', ...omitted.map((l) => `- ${cell(l.gesture)}: ${l.log.omitted} more groups left out (at most ${CONSOLE_GROUP_LIMIT} per gesture)`));
+  const missing = logs.filter((l) => l.log === null).map((l) => cell(l.gesture));
+  if (missing.length) lines.push('', `Console not recorded: ${missing.join(', ')}.`);
+  return lines;
+}
 
 /** The run environment, above the table. */
 function environmentLines(env) {
@@ -405,6 +499,7 @@ export function renderSummary(report, changes) {
     lines.push('', '### Lowered budget lines', '');
     lines.push(...(changes.lowered.length ? changes.lowered.map((c) => `- ${c.label}: ${c.before} -> ${c.after}`) : ['None.']));
   }
+  lines.push('', '### Browser console', '', ...consoleLines(report.consoleLogs ?? []));
   if (report.failures.length) lines.push('', '### Failures', '', ...report.failures.map((f) => `- ${f}`));
   return `${lines.join('\n')}\n`;
 }

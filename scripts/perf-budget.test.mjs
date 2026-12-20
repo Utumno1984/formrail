@@ -7,6 +7,15 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   BELOW,
+  CONSOLE_GROUP_LIMIT,
+  CONSOLE_PHASES,
+  CONSOLE_TEXT_LIMIT,
+  CONSOLE_TYPES,
+  REACT_PRODUCTION_ERROR,
+  RESIZE_OBSERVER_LOOP,
+  CLOCK_CONSOLE_CALL,
+  blocksGesture,
+  fromClockTimer,
   FIXED_THRESHOLD_MS,
   NOT_IN_CONTAINER,
   NOT_MEASURED,
@@ -34,6 +43,7 @@ import {
   RESET_TOLERANCE,
   SCALE_RANGE,
   environment,
+  groupConsole,
   inDomain,
   observerMedian,
   recordResult,
@@ -1294,5 +1304,255 @@ describe('the verdict file and the trace run', () => {
     expect(perf).toMatch(/Chrome DevTools, Performance panel, "Load profile"/);
     expect(perf).toMatch(/inflated by the\s+recording/);
     expect(perf).toMatch(/npm run perf:trace -- <gesture>/);
+  });
+});
+
+// #1112, part 0e: the browser console of the measured pages.
+describe('browser console', () => {
+  const ROOT = resolve(dirname(SCRIPT), '..');
+  const entry = (type, phase, text, count = 1) => ({ type, phase, text, count });
+  const logOf = (entries, omitted = 0) => ({ entries, omitted });
+  const withConsole = (log, res = result(100)) => ({ ...res, console: log });
+  const section = (summary) => summary.split('### Browser console')[1]?.split('### Failures')[0] ?? '';
+  const PAGE_ERROR = 'TypeError: Cannot read properties of undefined (reading \'rows\')';
+  const REACT_ERROR = `${REACT_PRODUCTION_ERROR}418; visit https://react.dev/errors/418 for the full message`;
+  const RO_LOOP = 'Error: ResizeObserver loop completed with undelivered notifications.';
+
+  it('the console entries of the results are validated', () => {
+    const valid = (log) => validateResults({ gestures: { g: withConsole(log) } });
+    const invalid = (log, message) => expect(() => valid(log), message).toThrow(PerfInputError);
+    expect(() => valid(logOf([entry('error', 'load', 'a', 1), entry('warning', 'gesture', '', 7), entry('pageerror', 'gesture', 'b', 2)]))).not.toThrow();
+    expect(() => valid(logOf([], 3))).not.toThrow();
+    // A results file without `console` is valid (a run before part 0e, or a gesture recorded without it).
+    expect(() => validateResults({ gestures: { g: result(100) } })).not.toThrow();
+    for (const type of ['log', 'info', 'Error', undefined]) invalid(logOf([entry(type, 'load', 'a')]), `type ${type}`);
+    for (const phase of ['measure', 'Load', undefined]) invalid(logOf([entry('error', phase, 'a')]), `phase ${phase}`);
+    for (const text of [undefined, 42, null]) invalid(logOf([entry('error', 'load', text)]), `text ${text}`);
+    for (const count of [0, -1, 1.5, '2', undefined]) invalid(logOf([{ type: 'error', phase: 'load', text: 'a', count }]), `count ${count}`);
+    for (const omitted of [-1, 1.5, '0', undefined]) invalid({ entries: [], omitted }, `omitted ${omitted}`);
+    invalid({ omitted: 0 }, 'no entries');
+    // A `console` that is present is an object, whatever its value: null, 0, false or "" is not "not recorded".
+    for (const value of [null, 0, false, '']) invalid(value, `console ${JSON.stringify(value)}`);
+    invalid([], 'an array');
+    invalid(logOf([null]), 'a null entry');
+    expect(() => valid(logOf([entry('error', 'load', 'a', 1)], 0))).not.toThrow();
+    expect(() => valid(logOf([entry('error', 'load', 'a', 1)]))).not.toThrow();
+    expect(() => valid(logOf([entry('error', 'gesture', 'x', 0)]))).toThrow('a console entry\'s "count" must be a positive integer, got 0');
+    expect(() => valid(logOf([entry('log', 'gesture', 'x')]))).toThrow('a console entry\'s "type" must be error, warning, pageerror, got "log"');
+    // The summary of a file without `console` says so.
+    const summary = renderSummary(checkOne(result(100)));
+    expect(section(summary).trim()).toBe('Console not recorded.');
+    // Nor does a results file without any gesture: no console was recorded.
+    expect(section(renderSummary(checkResults({ gestures: {} }, budgetOf({})))).trim()).toBe('Console not recorded.');
+  });
+
+  it('a page error or a React production error fails the gesture', () => {
+    // Counters and times within budget: only the console entry fails the gesture, in either phase.
+    const cases = [
+      [entry('pageerror', 'gesture', PAGE_ERROR, 3), `g: page error during the measure (gesture): ${PAGE_ERROR}`],
+      [entry('pageerror', 'load', PAGE_ERROR), `g: page error during the measure (load): ${PAGE_ERROR}`],
+      [entry('error', 'load', REACT_ERROR), `g: page error during the measure (load): ${REACT_ERROR}`],
+      [entry('error', 'gesture', `Uncaught Error: ${REACT_ERROR}`), `g: page error during the measure (gesture): Uncaught Error: ${REACT_ERROR}`],
+    ];
+    for (const [e, message] of cases) {
+      const report = checkOne(withConsole(logOf([entry('warning', 'load', 'w'), e])));
+      expect(report.ok, message).toBe(false);
+      expect(report.failures).toEqual([message]);
+      expect(report.rows[0].verdict).toBe('FAIL');
+      // A page error is not a cost: the gesture is not over budget, so the diagnosis does not trace it.
+      expect(report.overBudget).toEqual([]);
+    }
+    expect(['pageerror', 'error'].map((type) => blocksGesture(entry(type, 'load', REACT_ERROR)))).toEqual([true, true]);
+    // The React pattern on a warning, or without its "#", does not block.
+    expect(checkOne(withConsole(logOf([entry('warning', 'gesture', REACT_ERROR)]))).ok).toBe(true);
+    expect(checkOne(withConsole(logOf([entry('error', 'gesture', 'Minified React error 418')]))).ok).toBe(true);
+    // A line break in the text stays on one line in the failure.
+    const multi = checkOne(withConsole(logOf([entry('pageerror', 'gesture', 'Error: first\n    at second\r\nthird')])));
+    expect(multi.failures).toEqual(['g: page error during the measure (gesture): Error: first at second third']);
+    // On top of a counter over its limit: both failures, and the gesture is over budget for the counter only.
+    const both = checkOne(withConsole(logOf([entry('pageerror', 'gesture', PAGE_ERROR)]), result(500)));
+    expect(both.failures).toEqual([expect.stringContaining('g: components: measured 500 is above the limit 110'), `g: page error during the measure (gesture): ${PAGE_ERROR}`]);
+    expect(both.overBudget).toEqual([{ gesture: 'g', lines: ['components'], overrun: 500 / 110 }]);
+    // With a time that asks for a second series, the verdict is FAIL (not "second series").
+    const second = checkOne(withConsole(logOf([entry('pageerror', 'load', PAGE_ERROR)]), result(100, [100, 100], [300, 300, 300, 300, 300])));
+    expect(second.rows[0].verdict).toBe('FAIL');
+    // A gesture without a budget line fails on its page error too.
+    const unbudgeted = checkResults({ gestures: { g: withConsole(logOf([entry('pageerror', 'gesture', PAGE_ERROR)])) } }, budgetOf({}));
+    expect(unbudgeted.failures).toContain(`g: page error during the measure (gesture): ${PAGE_ERROR}`);
+    // The command line prints the same failure (npm run perf:check).
+    const dir = mkdtempSync(join(tmpdir(), 'perf-console-'));
+    try {
+      writeFileSync(join(dir, 'r.json'), JSON.stringify({ gestures: { 'list-20-simple': withConsole(logOf([entry('pageerror', 'gesture', PAGE_ERROR)])) } }));
+      writeFileSync(join(dir, 'b.json'), JSON.stringify(budgetOf({ 'list-20-simple': line() })));
+      const out = run(['check', '--results', join(dir, 'r.json'), '--budget', join(dir, 'b.json')], {});
+      expect(out.code).toBe(1);
+      expect(out.err).toEqual([`FAIL list-20-simple: page error during the measure (gesture): ${PAGE_ERROR}`]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('other console errors and warnings are reported, never blocking', () => {
+    const log = logOf([
+      entry('error', 'load', 'Failed to load resource: the server responded with a status of 404 (Not Found)', 11),
+      entry('warning', 'load', 'Storybook preview: a warning', 3),
+      entry('error', 'gesture', 'Some | piped\nerror <b>&</b>', 2),
+    ]);
+    const report = checkResults({ gestures: { a: withConsole(log), b: withConsole(logOf([])) } }, budgetOf({ a: line(), b: line() }));
+    expect(report.ok).toBe(true);
+    expect(report.failures).toEqual([]);
+    const summary = renderSummary(report, compareBudgets(budgetOf({ a: line(), b: line() }), budgetOf({ a: line(), b: line() })));
+    // The section comes after the raised and lowered lines.
+    expect(summary.indexOf('### Browser console')).toBeGreaterThan(summary.indexOf('### Lowered budget lines'));
+    expect(section(summary).trim().split('\n')).toEqual([
+      '| Gesture | Type | Phase | Count | Blocking | Text |',
+      '| --- | --- | --- | --- | --- | --- |',
+      '| a | error | load | 11 | no | Failed to load resource: the server responded with a status of 404 (Not Found) |',
+      '| a | warning | load | 3 | no | Storybook preview: a warning |',
+      '| a | error | gesture | 2 | no | Some \\| piped<br>error &lt;b&gt;&amp;&lt;/b&gt; |',
+    ]);
+    // Every gesture recorded and empty: one line.
+    expect(section(renderSummary(checkOne(withConsole(logOf([]))))).trim()).toBe('No console entry.');
+    // Groups left out and gestures without a recorded console are named.
+    const mixed = checkResults({ gestures: { a: withConsole(logOf([entry('warning', 'gesture', 'w')], 4)), b: result(100) } }, budgetOf({ a: line(), b: line() }));
+    const lines = section(renderSummary(mixed));
+    expect(lines).toContain('| a | warning | gesture | 1 | no | w |');
+    expect(lines).toContain(`- a: 4 more groups left out (at most ${CONSOLE_GROUP_LIMIT} per gesture)`);
+    expect(lines).toContain('Console not recorded: b.');
+    expect(lines).not.toContain('- b:');
+    // Exactly one group left out (21 groups) is named too.
+    expect(section(renderSummary(checkOne(withConsole(logOf([entry('warning', 'gesture', 'w')], 1)))))).toContain(
+      `- g: 1 more groups left out (at most ${CONSOLE_GROUP_LIMIT} per gesture)`,
+    );
+  });
+
+  it('a ResizeObserver loop notification is reported, not blocking', () => {
+    for (const text of [RO_LOOP, 'ResizeObserver loop limit exceeded']) {
+      const report = checkOne(withConsole(logOf([entry('pageerror', 'gesture', text, 2)])));
+      expect(report.ok, text).toBe(true);
+      expect(section(renderSummary(report))).toContain(`| g | pageerror | gesture | 2 | no | ${text} |`);
+    }
+    // Only Chromium's notification: another page error that names a ResizeObserver blocks.
+    expect(blocksGesture(entry('pageerror', 'gesture', 'TypeError: ResizeObserver callback failed'))).toBe(true);
+    expect(blocksGesture(entry('pageerror', 'gesture', 'Error: ResizeObserver loop in my code'))).toBe(true);
+    expect(RESIZE_OBSERVER_LOOP.test(RO_LOOP)).toBe(true);
+  });
+
+  it('an exception the Playwright clock reports from a timer callback is a page error', () => {
+    // Where the clock of the fixed date calls console.error(thrown) when a timer callback throws (Playwright 1.64.1;
+    // pinned by e2e/perf/harness.spec.ts), and the text that call delivers: the stack of an Error, or the value.
+    expect(CLOCK_CONSOLE_CALL).toEqual({ url: '', lineNumber: 167, columnNumber: 82 });
+    const clock = { ...CLOCK_CONSOLE_CALL };
+    const bundle = { url: 'http://localhost:6007/assets/PerfFixtures.stories-x.js', lineNumber: 0, columnNumber: 58 };
+    const stack = (head, frames) => [head, ...frames.map((f) => `    at ${f}`)].join('\n');
+    const clockFrames = ['http://localhost:6007/assets/PerfFixtures.stories-x.js:1:2345', 'ClockController._callFirstTimer (<anonymous>:285:20)', 'ClockController._runTo (<anonymous>:120:33)'];
+    const thrown = 'Error: Perf proof: thrown after the rows render';
+    const recorded = entry('error', 'gesture', stack(thrown, clockFrames), 2);
+    expect(fromClockTimer(recorded, clock)).toEqual(entry('pageerror', 'gesture', thrown, 2));
+    // The reclassification is what fails the gesture: the console error alone is not blocking.
+    expect([blocksGesture(recorded), blocksGesture(fromClockTimer(recorded, clock))]).toEqual([false, true]);
+    const report = checkOne(withConsole(logOf([fromClockTimer(recorded, clock)])));
+    expect(report.failures).toEqual([`g: page error during the measure (gesture): ${thrown}`]);
+    // From the clock's call, whatever the text: an error created outside the timer and rethrown in it, or thrown deep
+    // below the callback (no clock frame in either stack), a thrown string or object (no stack: the text as it came, a
+    // line of it that looks like a frame included), a text of frames only; the head keeps every line of a message,
+    // even a line that starts with "at" but is not indented as a frame; Windows line breaks are line breaks.
+    const deep = Array.from({ length: 10 }, (_, i) => `throwDeep (http://localhost:6007/a.js:1:${i + 1})`);
+    const fromClock = [
+      [stack('Error: rethrown', ['onOpen (http://localhost:6007/a.js:1:1)', 'HTMLButtonElement.dispatch (a.js:2:2)']), 'Error: rethrown'],
+      [stack('Error: deep', deep), 'Error: deep'],
+      ['Perf proof: a thrown string', 'Perf proof: a thrown string'],
+      ['{code: 42}', '{code: 42}'],
+      ['    at only (a.js:1:1)\n    at frames (a.js:2:2)', '    at only (a.js:1:1)\n    at frames (a.js:2:2)'],
+      [stack('TypeError: one\nlooked at two', clockFrames), 'TypeError: one\nlooked at two'],
+      [stack('Error: x\nat home', clockFrames), 'Error: x\nat home'],
+      [stack('Error: crlf', clockFrames).replace(/\n/g, '\r\n'), 'Error: crlf'],
+    ];
+    for (const [text, head] of fromClock) expect(fromClockTimer(entry('error', 'load', text), clock), text).toEqual(entry('pageerror', 'load', head));
+    // Unchanged: a call from anywhere else. The page logging a caught error from inside a timer (its stack runs through
+    // the clock), a script without a URL at another line or column (eval, new Function, an init script), the clock's
+    // line and column in a script with a URL, a warning from the clock's call, and a page error.
+    const elsewhere = [
+      [entry('error', 'gesture', stack(thrown, clockFrames)), bundle],
+      [entry('error', 'gesture', stack(thrown, clockFrames)), { url: '', lineNumber: 0, columnNumber: 8 }],
+      [entry('error', 'gesture', stack(thrown, clockFrames)), { url: '', lineNumber: 1, columnNumber: 82 }],
+      [entry('error', 'gesture', stack(thrown, clockFrames)), { url: '', lineNumber: 167, columnNumber: 54 }],
+      [entry('error', 'gesture', stack(thrown, clockFrames)), { url: '', lineNumber: 168, columnNumber: 82 }],
+      [entry('error', 'gesture', stack(thrown, clockFrames)), { url: '', lineNumber: 167, columnNumber: 83 }],
+      [entry('error', 'gesture', stack(thrown, clockFrames)), { ...bundle, lineNumber: 167, columnNumber: 82 }],
+      [entry('error', 'gesture', 'Perf proof: a logged string'), bundle],
+      [entry('warning', 'gesture', stack(thrown, clockFrames)), clock],
+      [entry('pageerror', 'gesture', thrown), clock],
+    ];
+    for (const [e, at] of elsewhere) expect(fromClockTimer(e, at), `${e.type} at ${JSON.stringify(at)}`).toEqual(e);
+  });
+
+  it('the console of a gesture that was not measured is still in the summary', () => {
+    // The harness records a failed measure with its console only (e2e/perf/gestures.spec.ts).
+    const report = checkOne({ console: logOf([entry('pageerror', 'gesture', PAGE_ERROR), entry('warning', 'load', 'w', 5)]) });
+    expect(report.failures).toEqual([
+      'g: components: counter not measured',
+      'g: nodes: counter not measured',
+      'g: time: not measured',
+      `g: page error during the measure (gesture): ${PAGE_ERROR}`,
+    ]);
+    expect(report.overBudget).toEqual([]);
+    const summary = renderSummary(report);
+    expect(section(summary)).toContain(`| g | pageerror | gesture | 1 | yes | ${PAGE_ERROR.replace(/\|/g, '\\|')} |`);
+    expect(section(summary)).toContain('| g | warning | load | 5 | no | w |');
+    expect(summary.split('### Failures')[1]).toContain('- g: time: not measured');
+    // The section sits between the budget lines and the failures.
+    expect(summary.indexOf('### Browser console')).toBeLessThan(summary.indexOf('### Failures'));
+  });
+
+  it('console entries are grouped by type, phase and text, bounded, the blocking ones first', () => {
+    const raw = (type, phase, text) => ({ type, phase, text });
+    // Distinct counts per group, in the order they first came; type and phase split a text.
+    const grouped = groupConsole([
+      raw('warning', 'load', 'w'),
+      raw('error', 'gesture', 'e'),
+      raw('warning', 'load', 'w'),
+      raw('error', 'load', 'e'),
+      raw('warning', 'load', 'w'),
+      raw('warning', 'gesture', 'e'),
+      raw('error', 'gesture', 'e'),
+    ]);
+    expect(grouped).toEqual({ entries: [entry('warning', 'load', 'w', 3), entry('error', 'gesture', 'e', 2), entry('error', 'load', 'e', 1), entry('warning', 'gesture', 'e', 1)], omitted: 0 });
+    // Text: exactly CONSOLE_TEXT_LIMIT characters kept whole, one more cut; two texts equal up to the limit are one group.
+    expect(CONSOLE_TEXT_LIMIT).toBe(500);
+    const at = 'a'.repeat(499) + 'b';
+    const over = `${at}c`;
+    expect(groupConsole([raw('error', 'load', at)]).entries[0].text).toBe(at);
+    expect(groupConsole([raw('error', 'load', over), raw('error', 'load', `${at}d`)]).entries).toEqual([entry('error', 'load', at, 2)]);
+    // A character outside the BMP is never split in half by the cut.
+    expect(groupConsole([raw('error', 'load', `${'a'.repeat(499)}😀z`)]).entries[0].text).toBe(`${'a'.repeat(499)}😀`);
+    // Groups: exactly CONSOLE_GROUP_LIMIT kept with none left out; one more is counted as left out.
+    expect(CONSOLE_GROUP_LIMIT).toBe(20);
+    const many = (n) => Array.from({ length: n }, (_, i) => raw('warning', 'load', `w${i}`));
+    expect(groupConsole(many(20))).toEqual({ entries: many(20).map((r) => ({ ...r, count: 1 })), omitted: 0 });
+    const capped = groupConsole([...many(21), ...many(21)]);
+    expect(capped.entries.map((e) => [e.text, e.count])).toEqual(many(20).map((r) => [r.text, 2]));
+    expect(capped.omitted).toBe(1);
+    // A blocking entry that came last is kept ahead of the others, so the bound never hides it from the check.
+    const late = groupConsole([...many(25), raw('error', 'gesture', 'not blocking'), raw('pageerror', 'gesture', PAGE_ERROR), raw('error', 'load', REACT_ERROR)]);
+    expect(late.entries.slice(0, 2)).toEqual([entry('pageerror', 'gesture', PAGE_ERROR), entry('error', 'load', REACT_ERROR)]);
+    expect(late.entries.slice(2).map((e) => e.text)).toEqual(many(18).map((r) => r.text));
+    expect(late.omitted).toBe(8);
+    expect(checkOne(withConsole(late)).failures).toHaveLength(2);
+    expect(groupConsole([])).toEqual({ entries: [], omitted: 0 });
+  });
+
+  it("the README states the console rule of the script", () => {
+    const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+    const perf = readme.slice(readme.indexOf('Performance: the `perf` CI job'), readme.indexOf('## ', readme.indexOf('Performance: the `perf` CI job')));
+    expect(perf).toContain('"Browser console" section');
+    expect(perf).toContain(`"${REACT_PRODUCTION_ERROR}"`);
+    expect(perf).toContain('"ResizeObserver loop"');
+    for (const type of CONSOLE_TYPES) expect(perf).toContain(`\`${type}\``);
+    for (const phase of CONSOLE_PHASES) expect(perf).toContain(`\`${phase}\``);
+    expect(perf).toContain(`text cut at ${CONSOLE_TEXT_LIMIT} characters, at most ${CONSOLE_GROUP_LIMIT} groups per gesture`);
+    expect(perf).toMatch(/fails the gesture in either phase/);
+    expect(perf).toMatch(/every other entry is listed and never fails/);
+    expect(perf).toMatch(/An exception thrown in\s+a timer callback is a `pageerror` too/);
   });
 });

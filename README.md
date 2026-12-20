@@ -68,4 +68,11 @@ red on a gesture over budget, it also records a Chromium trace of that gesture (
 first) in the `perf-traces-*` artefact, listed in the "Traces" section of the summary: download it and open the
 `.json` file in Chrome DevTools, Performance panel, "Load profile". The times inside a trace are inflated by the
 recording; the verdict is always the measure. `npm run perf:trace -- <gesture>[,<gesture>]` records the same traces
-locally in `test-results/perf/traces/`.
+locally in `test-results/perf/traces/`. The "Browser console" section of the summary lists what the browser reported on
+the measured pages of each gesture (types `error`, `warning` and `pageerror`, phase `load` or `gesture`, grouped with a
+count, text cut at 500 characters, at most 20 groups per gesture): a `pageerror` (except a "ResizeObserver loop"
+notification) or an `error` that carries "Minified React error #" fails the gesture in either phase, because a render
+that stopped can measure cheaper than the product; every other entry is listed and never fails. An exception thrown in
+a timer callback is a `pageerror` too: the Playwright clock that fixes the date reports it as a console error, which the
+harness recognises by the location of that console call, the clock's own script (an error the page logs itself stays an
+`error`).

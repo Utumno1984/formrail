@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { FIXED_DATE, budgetThreshold, measureGesture, measureOnce, recordResult } from '../helpers/perf';
+import { FIXED_DATE, budgetThreshold, measureKeepingConsole, measureOnce, recordResult } from '../helpers/perf';
 import { DATA_ROWS, GESTURES, MEASURED_STORIES, SHOWCASE } from './gestures';
 
 // #1112, part 0b: one test per gesture of the gate. Every measure asserts the gesture's end state (false before it,
@@ -8,7 +8,8 @@ import { DATA_ROWS, GESTURES, MEASURED_STORIES, SHOWCASE } from './gestures';
 
 for (const gesture of GESTURES) {
   test(gesture.name, async ({ context }) => {
-    const result = await measureGesture(context, gesture, budgetThreshold(gesture.name));
+    // A measure that fails is still recorded with its console entries (part 0e).
+    const result = await measureKeepingConsole(context, gesture, budgetThreshold(gesture.name));
     expect(result.counters.components.every((n) => n > 0)).toBe(true);
     if (gesture.rows) expect(result.extra.rowCount).toBeGreaterThan(0);
     recordResult(gesture.name, result, process.env, context.browser()?.version());
