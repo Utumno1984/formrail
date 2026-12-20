@@ -50,7 +50,7 @@ const expected: Record<string, string> = {
     `${ON}:aria-invalid:checked:group-rop-hover/row:bg-rop-error-hover ${ON}:aria-invalid:indeterminate:group-rop-hover/row:bg-rop-error-hover ` +
     `${ON}:aria-invalid:checked:group-active/row:bg-rop-error-active ${ON}:aria-invalid:indeterminate:group-active/row:bg-rop-error-active ` +
     'motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] motion-safe:ease-[var(--motion-rop-feedback-easing)] ' +
-    'forced-colors:border-[ButtonText] forced-colors:not-disabled:checked:bg-[Highlight] forced-colors:not-disabled:indeterminate:bg-[Highlight] ' +
+    'forced-colors:not-disabled:checked:bg-[Highlight] forced-colors:not-disabled:indeterminate:bg-[Highlight] ' +
     'forced-colors:disabled:border-[GrayText]',
   'rop-checkbox-mark':
     'pointer-events-none absolute inset-0 m-auto hidden h-3 w-3 text-rop-primary-contrast ' +

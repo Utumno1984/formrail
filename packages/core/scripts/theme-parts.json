@@ -1,0 +1,5 @@
+{
+  "dir": "src/styles",
+  "separator": "\n",
+  "parts": ["tokens.css", "focus-ring-cells.css", "controls.css"]
+}

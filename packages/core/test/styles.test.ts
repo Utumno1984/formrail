@@ -239,6 +239,39 @@ describe('styles.css (compiled)', () => {
     expect(stylesCss).not.toMatch(/@layer\s+(theme|base|components|utilities|reset)\b/);
   });
 
+  it('holds every component class of controls.css and focus-ring-cells.css, inside @layer rop.utilities', () => {
+    // The components name these classes and nothing else styles them: a class missing from the bundle leaves a
+    // Button, a Checkbox or a focused cell unstyled, and no Tailwind scan would add it back.
+    const utilities = /@layer rop\.utilities\s*\{([\s\S]*?)\n\}/.exec(stylesCss)?.[1] ?? '';
+    const names = [controlsCss, focusCellsCss].flatMap((css) => [...css.matchAll(/@utility ([\w-]+)\s*\{/g)].map((m) => m[1] as string));
+    expect(names).toEqual(expect.arrayContaining(['rop-btn', 'rop-checkbox', 'rop-checkbox-dash', 'rop-focus-cell', 'rop-focus-cell-choice']));
+    expect(names).toHaveLength(18);
+    const missing = names.filter((name) => !new RegExp(`\\.${name}(?![\\w-])`).test(utilities));
+    expect(missing).toEqual([]);
+  });
+
+  it('a component class next to plain utilities sets no look with its bare selector, which would lose to them on order', () => {
+    // A component class is emitted before the plain utilities, at the same specificity when its selector holds no state:
+    // a bare declaration of a property a plain utility of the element also sets (the Checkbox's forced-colours border
+    // against `border-rop-text-muted`) would lose to it, where the utility it replaced came after it and won. Only the
+    // motion of a state change and custom properties are bare. The row, cell and marks hold no plain utility.
+    const beside = /^\.(rop-btn[\w-]*|rop-checkbox)$/;
+    const bare: string[] = [];
+    const open: string[] = [];
+    for (const raw of stylesCss.split('\n')) {
+      const line = raw.trim();
+      if (line.endsWith('{')) open.push(line.slice(0, -1).trim());
+      else if (line === '}') open.pop();
+      else {
+        const rule = [...open].reverse().find((s) => !s.startsWith('@'));
+        const property = /^([\w-]+)\s*:/.exec(line)?.[1];
+        if (rule && property && beside.test(rule)) bare.push(`${rule} ${property}`);
+      }
+    }
+    expect(bare.length).toBeGreaterThan(0);
+    expect(bare.filter((entry) => !/ (--[\w-]+|transition-(property|duration|timing-function))$/.test(entry))).toEqual([]);
+  });
+
   it('declares no custom property outside the rop namespace (no global --spacing, ...)', () => {
     const outside = [...customProperties(stylesCss).keys()].filter(
       // `--tw-*` are Tailwind's own inert internals (same policy as findGlobalLeaks): any font-weight

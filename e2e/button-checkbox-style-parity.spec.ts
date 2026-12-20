@@ -57,23 +57,47 @@ const ids = (page: Page) => page.locator('[data-p]').evaluateAll((els) => els.ma
 /** The parts of one element in a reading (the element and its `/part` entries). */
 const partsOf = (reading: Reading, id: string) => Object.fromEntries(Object.entries(reading).filter(([k]) => k === id || k.startsWith(`${id}/`)));
 
+/**
+ * Waits until no CSS transition is running (at most 3 s), so a reading never lands midway through the motion-safe
+ * colour transition of a state change: a value read midway depends on the machine's timing, not on the styles.
+ * Only transitions: the spinner of a pending Button is an endless animation and never finishes.
+ */
+const settle = (page: Page) =>
+  page.evaluate(async () => {
+    const deadline = performance.now() + 3000;
+    for (;;) {
+      const running = document.getAnimations().filter((a) => a instanceof CSSTransition && a.playState !== 'finished');
+      if (running.length === 0) return;
+      if (performance.now() > deadline) throw new Error(`${running.length} transitions still running after 3 s`);
+      const left = deadline - performance.now();
+      await Promise.race([
+        Promise.all(running.map((a) => a.finished.catch(() => undefined))),
+        new Promise((resolve) => setTimeout(resolve, left)),
+      ]);
+    }
+  });
+
 async function readStates(page: Page): Promise<Record<string, Reading>> {
   await gotoStory(page, STORY);
   const all = await ids(page);
+  await settle(page);
   const out: Record<string, Reading> = { rest: await read(page), hover: {}, active: {}, focus: {} };
   for (const id of all) {
     const el = page.locator(`[data-p="${id}"]`);
     const box = (await el.boundingBox())!;
     const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     await page.mouse.move(centre.x, centre.y);
+    await settle(page);
     Object.assign(out.hover!, partsOf(await read(page), id));
     await page.mouse.down();
+    await settle(page);
     Object.assign(out.active!, partsOf(await read(page), id));
     // Released away from the element: no click, so nothing toggles or navigates.
     await page.mouse.move(1, 1);
     await page.mouse.up();
     await page.keyboard.press('Shift');
     await el.focus();
+    await settle(page);
     const focused = await el.evaluate((node) => node.matches(':focus-visible'));
     Object.assign(out.focus!, focused ? partsOf(await read(page), id) : { [id]: 'not focusable' });
     await el.evaluate((node) => (node as HTMLElement).blur());
@@ -83,7 +107,7 @@ async function readStates(page: Page): Promise<Record<string, Reading>> {
 
 for (const forced of [false, true]) {
   test(`Button and Checkbox keep the computed styles of every variant and state${forced ? ', forced colours' : ''}`, async ({ page }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(480_000);
     if (forced) await page.emulateMedia({ forcedColors: 'active' });
     const states = await readStates(page);
     const key = forced ? 'forced' : 'normal';

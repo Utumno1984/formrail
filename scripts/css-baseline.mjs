@@ -104,9 +104,22 @@ function walk(dir, keep) {
   return out;
 }
 
+/** The sources a package concatenates into its theme stylesheet, as its build does, or null when it declares none. */
+function concatenatedSources(pkgDir) {
+  const file = join(pkgDir, 'scripts/theme-parts.json');
+  if (!existsSync(file)) return null;
+  const { dir, separator, parts } = JSON.parse(readFileSync(file, 'utf8'));
+  const paths = parts.map((part) => join(pkgDir, dir, part));
+  if (!paths.every((p) => existsSync(p))) return null;
+  return Buffer.from(paths.map((p) => readFileSync(p, 'utf8')).join(separator));
+}
+
 /**
  * The compiled stylesheets of every package under `<root>/packages`. A `dist/` CSS file byte-identical to a source
- * stylesheet is a copy (core's `theme.css` = `src/styles/tokens.css`) and is linted as a source by `npm run lint`.
+ * stylesheet is a copy and is linted as a source by `npm run lint`. So is a file byte-identical to the concatenation of
+ * source stylesheets, joined as the package's build joins them (`scripts/theme-parts.json`: directory, parts in order,
+ * separator; read by `packages/core/scripts/build-css.mjs` too). A file that differs by one byte, or lists the parts in
+ * another order, is compiled CSS and goes through the Baseline check.
  */
 export function compiledStylesheets(root = REPO) {
   const packagesDir = join(root, 'packages');
@@ -122,10 +135,11 @@ export function compiledStylesheets(root = REPO) {
       continue;
     }
     const sources = walk(join(dir, 'src'), (p) => p.endsWith('.css')).map((p) => readFileSync(p));
+    const joined = concatenatedSources(dir);
     const compiled = [];
     for (const file of walk(dist, (p) => p.endsWith('.css'))) {
       const bytes = readFileSync(file);
-      if (sources.some((s) => s.equals(bytes))) notes.push(`${relative(root, file)}: copy of a source stylesheet, checked by \`npm run lint\`.`);
+      if (sources.some((s) => s.equals(bytes)) || (joined && joined.equals(bytes))) notes.push(`${relative(root, file)}: copy of a source stylesheet, checked by \`npm run lint\`.`);
       else compiled.push(file);
     }
     if (!compiled.length) notes.push(`${relative(root, dist)}: no compiled CSS output, nothing to check for this package.`);

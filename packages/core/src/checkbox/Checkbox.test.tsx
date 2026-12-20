@@ -463,7 +463,7 @@ it('focus constant by label presence: the line is on the label, or 2px outside a
   expect(labelled).toHaveClass(FOCUS_RING_LABELLED_BOX);
   // The room for the line is on the text, inside the width cap of the row, and no margin takes it back.
   for (const c of [...FOCUS_RING_LABEL.split(' '), 'max-w-full', 'rounded-rop-md']) expect(row(labelled), c).toContain(c);
-  expect(labelled.closest('label')!.lastElementChild).toHaveClass('pe-1');
+  expect(labelled!.closest('label')!.lastElementChild).toHaveClass('pe-1');
   for (const c of ['pe-1', '-me-1']) expect(row(labelled), c).not.toContain(c);
   expect(bare).toHaveClass(FOCUS_RING_OUTSET);
   for (const c of FOCUS_RING_LABELLED_BOX.split(' ').filter((part) => part.startsWith('group-has'))) expect(bare).not.toHaveClass(c);

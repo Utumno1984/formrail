@@ -84,9 +84,12 @@ const CELL = 'rop-checkbox-cell';
 // The colours live under `not-forced-colors:` so the forced-colors rules (system colours) are left
 // alone; the dashed border stays in forced colours too. Disabled there: the system "disabled" colour, no fill.
 // `focusClasses`: the focus constant, by the presence of an inline label.
-// The states are the component class `rop-checkbox`.
+// The states are the component class `rop-checkbox`. The forced-colours border stays a plain utility: it replaces
+// `border-rop-text-muted` with no state in its selector, so only the order of the rules decides, and a component class is
+// emitted before the plain utilities (as a component class it lost to the muted border in forced colours).
 const box = (focusClasses: string) =>
-  'peer m-0! block h-3.5 w-3.5 cursor-pointer appearance-none rounded-rop-sm border border-rop-text-muted bg-rop-surface rop-checkbox ' +
+  'peer m-0! block h-3.5 w-3.5 cursor-pointer appearance-none rounded-rop-sm border border-rop-text-muted bg-rop-surface ' +
+  'forced-colors:border-[ButtonText] rop-checkbox ' +
   focusClasses;
 // The check is shown on a ticked box, the dash on an indeterminate one.
 const CHECK_SHOWN = 'rop-checkbox-check';

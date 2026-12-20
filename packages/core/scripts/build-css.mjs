@@ -21,6 +21,8 @@ execFileSync(bin, ['-i', join(pkgDir, 'src/styles/index.css'), '-o', join(outDir
   cwd: pkgDir,
   stdio: 'inherit',
 });
-const source = (name) => readFileSync(join(pkgDir, 'src/styles', name), 'utf8');
-const THEME_PARTS = ['tokens.css', 'focus-ring-cells.css', 'controls.css'];
-writeFileSync(join(outDir, 'theme.css'), THEME_PARTS.map(source).join('\n'));
+// The parts and the separator live in theme-parts.json: scripts/css-baseline.mjs reads the same file to tell theme.css
+// (a concatenation of sources, linted as sources) from compiled CSS, so the two cannot drift apart.
+const theme = JSON.parse(readFileSync(join(pkgDir, 'scripts/theme-parts.json'), 'utf8'));
+const source = (name) => readFileSync(join(pkgDir, theme.dir, name), 'utf8');
+writeFileSync(join(outDir, 'theme.css'), theme.parts.map(source).join(theme.separator));
