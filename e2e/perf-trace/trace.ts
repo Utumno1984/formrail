@@ -15,6 +15,21 @@ export function gestureNamed(gestures: Gesture[], name: string): Gesture {
   return gesture;
 }
 
+/** The page global that holds the browser's own `performance` (keepPerformance). */
+type MarkWindow = Window & { __formrailPerformance?: Performance };
+
+/**
+ * Saves the browser's own `performance` before Playwright's clock (the gestures' fixed date, setUpGesturePage) replaces
+ * it with a fake whose `mark` records nothing: the marks of the function list's window must reach the trace. An init
+ * script, so it runs before the clock's own when it is added first.
+ */
+export function keepPerformance(): void {
+  (window as MarkWindow).__formrailPerformance = window.performance;
+}
+
+/** Places a user timing mark with the browser's own `performance` (the fake one if it was not saved: no mark then). */
+const placeMark = (name: string) => ((window as MarkWindow).__formrailPerformance ?? performance).mark(name);
+
 /**
  * Traces one gesture into `file`. Stopped after `capMs`. Tracing is always stopped and the page always closed, also when
  * the gesture fails: the browser allows one recording at a time, and the next gesture must be able to start its own.
@@ -29,15 +44,16 @@ export async function traceGesture(context: BrowserContext, gesture: Gesture, fi
   let tracing: Promise<boolean> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const work = (async () => {
+    await page.addInitScript(keepPerformance);
     const ctx = await setUpGesturePage(page, cdp, gesture, 'time');
     tracing = browser.startTracing(page, { path: file, categories: TRACE_CATEGORIES }).then(() => true);
     await tracing;
     // The window of the function list (scripts/perf-profile.mjs): user timing marks around the gesture.
-    await page.evaluate((name) => performance.mark(name), MARK_START);
+    await page.evaluate(placeMark, MARK_START);
     await gesture.act(page, ctx);
     await waitFor(page, gesture, ctx);
     await waitQuiet(page);
-    await page.evaluate((name) => performance.mark(name), MARK_END);
+    await page.evaluate(placeMark, MARK_END);
   })();
   // A gesture stopped by its cap still runs until its page closes, below: its own failure is not this one.
   work.catch(() => {});

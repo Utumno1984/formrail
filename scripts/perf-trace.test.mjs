@@ -44,7 +44,7 @@ function fakeContext() {
     if (src.includes('bundleTypes')) return 'hook';
     if (src.includes('supportedEntryTypes')) return 'observers';
     if (src.includes('takeRecords')) return 'start';
-    if (src.includes('performance.mark')) return 'mark';
+    if (src.includes('.mark(name)')) return 'mark';
     return 'other';
   };
   const evaluated = {
@@ -54,7 +54,9 @@ function fakeContext() {
   };
   const page = {
     clock: { setFixedTime: async () => void calls.push('clock.setFixedTime') },
-    addInitScript: async (_fn, mode) => (calls.push('addInitScript'), void hookModes.push(mode)),
+    addInitScript: async (fn, mode) =>
+      // Part 0f: the trace page's own init script, which keeps the browser's `performance` for the marks.
+      fn.name === 'keepPerformance' ? void calls.push('addInitScript:keepPerformance') : (calls.push('addInitScript'), void hookModes.push(mode)),
     goto: async () => void calls.push('goto'),
     evaluate: async (fn, arg) => {
       const name = evaluateName(fn);
@@ -149,8 +151,11 @@ describe('the trace run records the same page as a time sample', () => {
       'browser.stopTracing',
       'page.close',
     ]);
-    // Nothing of the page set-up is recorded: tracing starts after the quiet page and the end-state check.
-    expect(calls.slice(0, from)).toEqual(MAIN_ORDER.slice(0, MAIN_ORDER.indexOf('evaluate:waitQuiet') + 2));
+    // Nothing of the page set-up is recorded: tracing starts after the quiet page and the end-state check. The set-up is
+    // the measure's, after the init script that keeps the browser's `performance` (before the clock, which fakes it).
+    const setUp = MAIN_ORDER.slice(0, MAIN_ORDER.indexOf('evaluate:waitQuiet') + 2);
+    expect(calls.slice(0, from)).toEqual([...setUp.slice(0, 2), 'addInitScript:keepPerformance', ...setUp.slice(2)]);
+    expect(calls.indexOf('addInitScript:keepPerformance')).toBeLessThan(calls.indexOf('clock.setFixedTime'));
   });
 });
 

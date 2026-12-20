@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { SourceMap } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { transformSync } from 'esbuild';
@@ -173,15 +174,49 @@ describe('the mapping of a frame', () => {
       // An anonymous function: its original place, and no name (not its parameter's, which the map holds).
       expect(of(at('7004', true), '')).toMatchObject({ name: '(anonymous)', file, line: 11, mapped: true });
       expect(of(at('7005', true), '')).toMatchObject({ name: '(anonymous)', file, line: 12, mapped: true });
-      // VM frames and native code keep their names; (idle) is left out of the list (see the window test).
-      for (const name of ['(program)', '(garbage collector)']) expect(resolve(frame(name))).toEqual({ name, file: '(native)', line: 0, mapped: true });
-      expect(resolve(frame('sqrt'))).toEqual({ name: 'sqrt', file: '(native)', line: 0, mapped: true });
-      // A script with no map (an inline script of the page) and a position the map does not cover: unmapped.
-      expect(resolve(frame('i', 'http://localhost:6107/iframe.html?id=x', 3, 2))).toEqual({ name: 'i', file: 'http://localhost:6107/iframe.html?id=x (unmapped)', line: 4, mapped: false });
-      expect(resolve(frame('', 'not a url', 0, 0))).toMatchObject({ name: '(anonymous)', mapped: false });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('a function is named by findEntry on its name in the generated code, not by findOrigin at the frame', () => {
+    // findOrigin (1-based) at the place V8 gives a function names the identifier there (a parameter, or nothing), and
+    // moves the column by the distance from the start of its mapping: going back to it loses every function name.
+    const dir = tmp();
+    try {
+      const source = [
+        'export const betaWork = (size: number) => size * 7002;',
+        'export const table = {',
+        '  gammaWork(depth: number) {',
+        '    return depth * 7003;',
+        '  },',
+        '};',
+        '',
+      ].join('\n');
+      const code = servedScript(dir, source, '../../packages/core/src/work.ts');
+      const map = new SourceMap(JSON.parse(readFileSync(join(dir, 'assets', 'chunk-x1.js.map'), 'utf8')));
+      const resolve = frameResolver(dir);
+      const url = 'http://localhost:6107/assets/chunk-x1.js';
+      // V8's places: the parameter of `r=>`, the "(" of the method.
+      const beta = code.lastIndexOf('=>', code.indexOf('7002')) - 1;
+      const gamma = code.lastIndexOf('(', code.indexOf('7003'));
+      expect(map.findOrigin(1, beta + 1).name).toBe('size');
+      expect(map.findOrigin(1, gamma + 1).name).toBeUndefined();
+      expect(resolve(frame('t', url, 0, beta))).toMatchObject({ name: 'betaWork', line: 1, mapped: true });
+      expect(resolve(frame('gammaWork', url, 0, gamma))).toMatchObject({ name: 'gammaWork', line: 3, mapped: true });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('VM and native frames with a name of their own count as mapped, a script without a map does not', () => {
+    const resolve = frameResolver(join(tmpdir(), 'perf-profile-no-build'));
+    // (idle) is left out of the list before any resolution (see the window test).
+    for (const name of ['(program)', '(garbage collector)']) expect(resolve(frame(name))).toEqual({ name, file: '(native)', line: 0, mapped: true });
+    expect(resolve(frame('sqrt'))).toEqual({ name: 'sqrt', file: '(native)', line: 0, mapped: true });
+    // A script with no map (an inline script of the page) and a URL that cannot be read: unmapped.
+    expect(resolve(frame('i', 'http://localhost:6107/iframe.html?id=x', 3, 2))).toEqual({ name: 'i', file: 'http://localhost:6107/iframe.html?id=x (unmapped)', line: 4, mapped: false });
+    expect(resolve(frame('', 'not a url', 0, 0))).toMatchObject({ name: '(anonymous)', mapped: false });
   });
 
   it('two functions with the same name in different files are two entries', () => {
@@ -258,7 +293,7 @@ describe('the summary of a profile', () => {
     expect(profileLines(native).slice(1)).toEqual(['    1. `(garbage collector)` (native): 0.2 ms (95.2%), 20 samples', '    2. `w` a.js:1: 0.0 ms (4.8%), 1 samples', '  - files: a.js 0.0 ms (4.8%, 1 samples)']);
   });
 
-  it('an unreliable profile prints no list and says why', () => {
+  it('an unreliable profile prints no list and says why: under 20 non-idle samples, or under half of the non-idle time mapped', () => {
     const nodes = { 1: [frame('(root)')], 2: [frame('named', 'a.js', 1, 0), 1], 3: [frame('x', 'nomap.js', 1, 0), 1], 4: [frame('(idle)'), 1] };
     const marks = [
       [MARK_START, 1000],

@@ -196,6 +196,7 @@ const TIMERS: Record<Exclude<TimerOnOpen, 'none'>, () => void> = {
 /**
  * Burns `ms` of main-thread time. A named function of its own, never inlined by the build: the diagnosis's self-test
  * (e2e/perf-trace/trace.spec.ts) must find it first in the function list of a trace, with this name and this file.
+ * `performance.now()` still advances under the gestures' fixed date (`page.clock.setFixedTime` fixes `Date` only).
  */
 function perfProbeBusy(ms: number): number {
   const start = performance.now();

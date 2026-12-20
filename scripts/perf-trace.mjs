@@ -25,11 +25,10 @@ export const TRACE_MAX_BYTES = 25 * MB;
  */
 export const GESTURE_CAP_MS = 20_000;
 /**
- * Gestures every trace run opens whatever the verdict (e2e/perf-trace/trace.spec.ts): the two self-tests' ones (a usable
- * trace, part 0d; the function list, part 0f), and the three of the failing-gesture test that reach a page (the unknown
- * name fails before any page).
+ * Gestures every trace run opens whatever the verdict (e2e/perf-trace/trace.spec.ts): the self-test's one, and the three
+ * of the failing-gesture test that reach a page (the unknown name fails before any page).
  */
-export const FIXED_GESTURES = 5;
+export const FIXED_GESTURES = 4;
 /** Playwright's start and the web server's start (the build is already made: the server only serves it), in ms. */
 export const STEP_START_ALLOWANCE_MS = 40_000;
 /** The categories of a DevTools Performance recording. */

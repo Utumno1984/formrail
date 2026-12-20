@@ -72,8 +72,11 @@ locally in `test-results/perf/traces/`. Under each traced gesture the summary li
 files or packages with the most sampled self time (the JS samples between two marks around the gesture, each given to
 the function on top of its stack, with its share of the non-idle time), with their original names read from hidden
 source maps that only the `perf` build writes and no served script points to. It is a sample, not a measure: a function
-that V8 inlined shows its time under its caller, and no list is printed with fewer than 20 samples or with less than
-half of the time on named functions (the line says why). The "Browser console" section of the summary lists what the browser reported on
+that V8 inlined shows its time under its caller, and no list is printed with fewer than 20 non-idle samples or with
+less than half of the non-idle time mapped (the line says why; the VM's own frames, such as `(program)` and
+`(garbage collector)`, and native code count as mapped, a script without a map does not). The line of a function is
+the one the build's map gives: exact for the packages' sources, approximate for a `*.stories.tsx` file, whose map
+Storybook's story transform makes coarser. The "Browser console" section of the summary lists what the browser reported on
 the measured pages of each gesture (types `error`, `warning` and `pageerror`, phase `load` or `gesture`, grouped with a
 count, text cut at 500 characters, at most 20 groups per gesture): a `pageerror` (except a "ResizeObserver loop"
 notification) or an `error` that carries "Minified React error #" fails the gesture in either phase, because a render
