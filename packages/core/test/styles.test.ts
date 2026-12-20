@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cn } from '../src/index';
+import { FOCUS_RING_LABEL } from '../src/internal/focus-ring';
 import { paletteOrder, parseDerivedTokens, parseTokenScale } from '../src/utils/token-scale';
 import { customProperties, findGlobalLeaks, stripComments } from './helpers/css-analysis';
 
@@ -254,8 +255,10 @@ describe('styles.css (compiled)', () => {
     // A component class is emitted before the plain utilities, at the same specificity when its selector holds no state:
     // a bare declaration of a property a plain utility of the element also sets (the Checkbox's forced-colours border
     // against `border-rop-text-muted`) would lose to it, where the utility it replaced came after it and won. Only the
-    // motion of a state change and custom properties are bare. The row, cell and marks hold no plain utility.
-    const beside = /^\.(rop-btn[\w-]*|rop-checkbox)$/;
+    // motion of a state change and custom properties are bare. The cell and marks hold no plain utility. The Checkbox
+    // row is checked too: its bare look is allowed only because the plain classes beside it (see below) set none of it.
+    const beside = /^\.(rop-btn[\w-]*|rop-checkbox|rop-checkbox-row)$/;
+    const rowLook = /^\.rop-checkbox-row (display|max-width|min-width|cursor|align-items|gap|font-family|font-size|line-height|color)$/;
     const bare: string[] = [];
     const open: string[] = [];
     for (const raw of stylesCss.split('\n')) {
@@ -269,7 +272,14 @@ describe('styles.css (compiled)', () => {
       }
     }
     expect(bare.length).toBeGreaterThan(0);
-    expect(bare.filter((entry) => !/ (--[\w-]+|transition-(property|duration|timing-function))$/.test(entry))).toEqual([]);
+    expect(bare.filter((entry) => !/ (--[\w-]+|transition-(property|duration|timing-function))$/.test(entry) && !rowLook.test(entry))).toEqual([]);
+    // The row's own look is bare, so no plain class on the same label may set one of those properties: the label gets
+    // `rounded-rop-md`, the focus line (outline) and the consumer's margin, nothing else.
+    expect(bare.some((entry) => rowLook.test(entry))).toBe(true);
+    expect(FOCUS_RING_LABEL).not.toMatch(/(^|[\s:\[])(display|max-w|min-w|cursor|items|gap|font|text|leading)\b/);
+    const checkboxSource = readFileSync(join(packageDir, 'src/checkbox/Checkbox.tsx'), 'utf8');
+    expect(checkboxSource).toMatch(/const ROW_LABELLED = 'rounded-rop-md';/);
+    expect(checkboxSource).toMatch(/cn\(ROW, hasInline && ROW_LABELLED, hasInline && FOCUS_RING_LABEL, margin\)/);
   });
 
   it('declares no custom property outside the rop namespace (no global --spacing, ...)', () => {

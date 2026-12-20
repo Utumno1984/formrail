@@ -15,7 +15,7 @@
 // Exit code 1 on any violation or allowlist problem; also when a `dist/` is missing (the build was not run).
 import { ESLint } from 'eslint';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CSS_BASELINE_ALLOWLIST } from './css-baseline.allowlist.mjs';
 import { cssBaselineConfig } from './css-baseline-config.mjs';
@@ -109,7 +109,18 @@ function concatenatedSources(pkgDir) {
   const file = join(pkgDir, 'scripts/theme-parts.json');
   if (!existsSync(file)) return null;
   const { dir, separator, parts } = JSON.parse(readFileSync(file, 'utf8'));
-  const paths = parts.map((part) => join(pkgDir, dir, part));
+  // The build reads these paths as written, so they stay inside the package sources: no `..` out of `src/`, no absolute path.
+  const srcDir = join(pkgDir, 'src');
+  const inside = (path) => {
+    const rel = relative(srcDir, path);
+    return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+  };
+  if (!inside(join(pkgDir, dir, 'x'))) throw new Error(`scripts/theme-parts.json: dir "${dir}" resolves outside src/`);
+  const paths = parts.map((part) => {
+    const path = resolve(pkgDir, dir, part);
+    if (!inside(path)) throw new Error(`scripts/theme-parts.json: part "${part}" resolves outside src/`);
+    return path;
+  });
   if (!paths.every((p) => existsSync(p))) return null;
   return Buffer.from(paths.map((p) => readFileSync(p, 'utf8')).join(separator));
 }

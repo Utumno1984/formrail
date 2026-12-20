@@ -31,7 +31,7 @@ import {
   type Rates,
 } from '../helpers/perf';
 import { CLOCK_CONSOLE_CALL } from '../../scripts/perf-budget.mjs';
-import { CALIBRATION, DATA_ROWS, LIST_FULL, LIST_SIMPLE, calibration, openList } from './gestures';
+import { CALIBRATION, DATA_ROWS, GESTURES, LIST_FULL, LIST_SIMPLE, calibration, openList } from './gestures';
 
 // #1112, parts 0b and 0c: the measuring instrument itself. Each test proves that a measure means what the gate takes it
 // for.
@@ -78,6 +78,24 @@ test('thread time counts work, not waiting', async ({ page, context }) => {
   const idle = await span(() => page.evaluate(() => new Promise((r) => setTimeout(r, 300))));
   expect(busy).toBeGreaterThanOrEqual(250);
   expect(idle).toBeLessThan(50);
+});
+
+test('every list gesture emits the per-row counters, as whole numbers, and a showcase gesture none', async ({ context }) => {
+  test.setTimeout(240_000);
+  const lists = GESTURES.filter((g) => g.name.startsWith('list-'));
+  expect(lists).toHaveLength(6);
+  for (const gesture of lists) {
+    expect(gesture.rowCounters, gesture.name).toBe(true);
+    const r = await measureGesture(context, gesture, undefined, { ...CDP_RATES, apply: noRate });
+    for (const counter of ['nodesPerRow', 'classBytesPerRow'] as const) {
+      const readings = r.counters[counter];
+      expect(readings, `${gesture.name}: ${counter}`).toHaveLength(2);
+      expect(readings?.every((v) => Number.isInteger(v) && v > 0), `${gesture.name}: ${counter} ${String(readings)}`).toBe(true);
+    }
+  }
+  const showcase = GESTURES.filter((g) => !g.name.startsWith('list-'));
+  expect(showcase.length).toBeGreaterThan(0);
+  expect(showcase.filter((g) => g.rowCounters).map((g) => g.name)).toEqual([]);
 });
 
 test('the counters come from the production renderer', async ({ page }) => {

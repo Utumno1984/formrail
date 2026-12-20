@@ -1613,6 +1613,10 @@ describe('per-row counters', () => {
     const r = checkRows(rowResult(38, 2931), { ...line(), counters: { components: 100, nodes: 100, nodesPerRow: 38 } });
     expect(r.ok).toBe(false);
     expect(r.failures).toEqual(['list-200-full: classBytesPerRow: measured counter without a budget line (add it to perf-budget.json)']);
+    // The symmetric case: a line with the class bytes but no node count.
+    const noNodes = checkRows(rowResult(38, 2931), { ...line(), counters: { components: 100, nodes: 100, classBytesPerRow: 2931 } });
+    expect(noNodes.ok).toBe(false);
+    expect(noNodes.failures).toEqual(['list-200-full: nodesPerRow: measured counter without a budget line (add it to perf-budget.json)']);
     // A gesture without rows (a showcase gesture, say) reports no per-row counter and needs no line for one.
     expect(checkRows(result(100), line()).ok).toBe(true);
     // An unknown counter in the results is still ignored, as before.
@@ -1637,6 +1641,12 @@ describe('per-row counters', () => {
     const raise = proposeBudget({ gestures: { g: rowResult(38, 3000) } }, budgetOf({ g: rowLine(38, 2931) }));
     expect(raise.proposed.gestures.g.counters.classBytesPerRow).toBe(2931);
     expect(raise.wouldRaise).toEqual([{ label: 'g classBytesPerRow', current: 2931, proposed: 3000 }]);
+  });
+
+  it('propose gives a new gesture its per-row counters, class bytes and nodes both', () => {
+    const { proposed, wouldRaise } = proposeBudget({ gestures: { fresh: rowResult(38, 2931) } }, budgetOf({}));
+    expect(proposed.gestures.fresh.counters).toEqual({ components: 100, nodes: 100, nodesPerRow: 38, classBytesPerRow: 2931 });
+    expect(wouldRaise).toEqual([]);
   });
 
   it('the harness gives whole per-row values as counters and refuses a fraction', () => {

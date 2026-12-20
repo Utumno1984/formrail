@@ -517,6 +517,28 @@ describe('scripts/css-baseline.mjs on compiled CSS', { timeout: 30_000 }, () => 
     expect(result.violations.some((v) => v.file === 'packages/fixture/dist/theme.css')).toBe(true);
   });
 
+  it('treats theme.css as compiled CSS when theme-parts.json names a part that does not exist', async () => {
+    const root = concatFixture('@theme { --color-a: red; }\n\n.b { color: blue; }\n', ['a.css', 'missing.css']);
+    expect(compiledStylesheets(root).notes).not.toContain(COPY_NOTE);
+    expect(compiledStylesheets(root).packages[0].compiled.map((f) => f.slice(root.length + 1))).toContain('packages/fixture/dist/theme.css');
+  });
+
+  it('refuses a theme-parts.json that reaches outside the package sources', () => {
+    const escaping = concatFixture('x', ['a.css', '../../outside.css']);
+    expect(() => compiledStylesheets(escaping)).toThrow(/theme-parts\.json: part "\.\.\/\.\.\/outside\.css" resolves outside src\//);
+    const absolute = concatFixture('x', ['/etc/hostname']);
+    expect(() => compiledStylesheets(absolute)).toThrow(/theme-parts\.json: part "\/etc\/hostname" resolves outside src\//);
+    const dir = concatFixture('x');
+    const file = join(dir, 'packages/fixture/scripts/theme-parts.json');
+    writeFileSync(file, JSON.stringify({ dir: '../elsewhere', separator: '\n', parts: ['a.css'] }));
+    expect(() => compiledStylesheets(dir)).toThrow(/theme-parts\.json: dir "\.\.\/elsewhere" resolves outside src\//);
+    // `src/` itself is not a source file either.
+    expect(() => compiledStylesheets(concatFixture('x', ['..']))).toThrow(/part "\.\." resolves outside src\//);
+    // Just inside the boundary: a part in a subfolder of src/ is fine.
+    const inside = concatFixture('x', ['../styles/a.css', 'b.css']);
+    expect(() => compiledStylesheets(inside)).not.toThrow();
+  });
+
   it('skips a dist stylesheet that is a byte copy of a source stylesheet', async () => {
     const root = compiledFixture('flex');
     const pkg = join(root, 'packages/fixture');
