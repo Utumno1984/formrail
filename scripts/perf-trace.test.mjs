@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync,
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { measureOnce } from '../e2e/helpers/perf.ts';
+import { traceGesture } from '../e2e/perf-trace/trace.ts';
 import {
   MB,
   SUMMARY_HEADER,
@@ -32,6 +33,8 @@ const verdictFile = (dir, verdict) => {
  */
 function fakeContext() {
   const calls = [];
+  // The mode each init script was installed with (kept apart from `calls`: the measure's call order is pinned there).
+  const hookModes = [];
   let metrics = 0;
   const evaluateName = (fn) => {
     const src = String(fn);
@@ -49,7 +52,7 @@ function fakeContext() {
   };
   const page = {
     clock: { setFixedTime: async () => void calls.push('clock.setFixedTime') },
-    addInitScript: async () => void calls.push('addInitScript'),
+    addInitScript: async (_fn, mode) => (calls.push('addInitScript'), void hookModes.push(mode)),
     goto: async () => void calls.push('goto'),
     evaluate: async (fn) => {
       const name = evaluateName(fn);
@@ -86,34 +89,35 @@ function fakeContext() {
     },
     done: async () => (calls.push('gesture.done'), done),
   };
-  return { calls, context, gesture };
+  return { calls, context, gesture, hookModes };
 }
+
+const MAIN_ORDER = [
+  'newPage',
+  'newCDPSession',
+  'cdp:Emulation.setCPUThrottlingRate(1)',
+  'clock.setFixedTime',
+  'addInitScript',
+  'cdp:Performance.enable',
+  'goto',
+  'gesture.prepare',
+  'evaluate:hook',
+  'evaluate:waitQuiet',
+  'gesture.done',
+  'evaluate:observers',
+  'evaluate:start',
+  'cdp:Performance.getMetrics',
+  'gesture.act',
+  'gesture.done',
+  'evaluate:waitQuiet',
+  'cdp:Performance.getMetrics',
+  'evaluate:readPage',
+  'page.close',
+];
 
 describe('the measure is unchanged by the trace run', () => {
   // The order of `measureOnce` on main (8362132c) before part 0d: the page set-up shared with the trace run must not add,
   // drop or move any call, above all between the two thread-time readings.
-  const MAIN_ORDER = [
-    'newPage',
-    'newCDPSession',
-    'cdp:Emulation.setCPUThrottlingRate(1)',
-    'clock.setFixedTime',
-    'addInitScript',
-    'cdp:Performance.enable',
-    'goto',
-    'gesture.prepare',
-    'evaluate:hook',
-    'evaluate:waitQuiet',
-    'gesture.done',
-    'evaluate:observers',
-    'evaluate:start',
-    'cdp:Performance.getMetrics',
-    'gesture.act',
-    'gesture.done',
-    'evaluate:waitQuiet',
-    'cdp:Performance.getMetrics',
-    'evaluate:readPage',
-    'page.close',
-  ];
 
   it('measureOnce makes the calls of main, in the same order, and never traces', async () => {
     const { calls, context, gesture } = fakeContext();
@@ -123,6 +127,25 @@ describe('the measure is unchanged by the trace run', () => {
     const second = calls.lastIndexOf('cdp:Performance.getMetrics');
     expect(calls.slice(first + 1, second)).toEqual(['gesture.act', 'gesture.done', 'evaluate:waitQuiet']);
     expect(calls.filter((c) => c.startsWith('browser.'))).toEqual([]);
+  });
+});
+
+describe('the trace run records the same page as a time sample', () => {
+  it('uses the hook in time mode and records start, gesture, end state, quiet page, stop, in that order', async () => {
+    const { calls, context, gesture, hookModes } = fakeContext();
+    await traceGesture(context, gesture, join(tmp(), 'fake.json'));
+    expect(hookModes).toEqual(['time']);
+    const from = calls.indexOf('browser.startTracing');
+    expect(calls.slice(from)).toEqual([
+      'browser.startTracing',
+      'gesture.act',
+      'gesture.done',
+      'evaluate:waitQuiet',
+      'browser.stopTracing',
+      'page.close',
+    ]);
+    // Nothing of the page set-up is recorded: tracing starts after the quiet page and the end-state check.
+    expect(calls.slice(0, from)).toEqual(MAIN_ORDER.slice(0, MAIN_ORDER.indexOf('evaluate:waitQuiet') + 2));
   });
 });
 
@@ -160,6 +183,13 @@ describe('which gestures are traced', () => {
     expect(plan.kind).toBe('trace');
     expect(plan.traced.map((e) => e.gesture)).toEqual(['a', 'b', 'c', 'd', 'e']);
     expect(plan.skipped.map((e) => e.gesture)).toEqual(['f']);
+  });
+});
+
+describe('which input wins', () => {
+  it('named gestures win over a verdict file, also an unreadable one', () => {
+    const plan = diagnosisPlan({ PERF_TRACE_GESTURES: 'a', PERF_TRACE: '/nonexistent/verdict.json' });
+    expect(plan).toEqual({ kind: 'trace', traced: [{ gesture: 'a', lines: [], overrun: null }], skipped: [] });
   });
 });
 
@@ -217,8 +247,10 @@ describe('what the trace run says without a gesture to trace', () => {
       // A green check: an empty list.
       const green = diagnosisPlan({ PERF_TRACE: verdictFile(dir, { version: 1, ok: true, overBudget: [] }) });
       expect(await linesOf(green)).toEqual({ lines: [...SUMMARY_HEADER, '- nothing over budget'], traced: 0 });
-      // No input at all: the CI job after a green check.
+      // No input at all, and the empty string the CI job really passes after a green check (`PERF_TRACE: `).
       expect(await linesOf(diagnosisPlan({}))).toEqual({ lines: [...SUMMARY_HEADER, '- nothing over budget'], traced: 0 });
+      expect(diagnosisPlan({ PERF_TRACE: '' })).toEqual({ kind: 'clean' });
+      expect(await linesOf(diagnosisPlan({ PERF_TRACE: '' }))).toEqual({ lines: [...SUMMARY_HEADER, '- nothing over budget'], traced: 0 });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
