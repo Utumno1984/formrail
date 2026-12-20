@@ -321,7 +321,7 @@ jobs:
   # Diagnosis (part 0d): after the check, the perf-trace project records a Chromium trace of each gesture over budget
   # (at most five, PERF_TRACE only after a red check) and always runs its self-test; the traces go to their own
   # artefact, and the check stays the verdict of the job (the diagnosis can only add a red, never remove one).
-  # Worst path (minutes): the slowest measured run 7.3 + a second series of five for every gesture 2 + diagnosis with five traces 4 = 13.3.
+  # Worst path (minutes): the slowest measured run 8.9 + a second series of five for every gesture 2 + diagnosis with five traces 4 = 14.9.
   perf:
     name: perf
     runs-on: ubuntu-24.04

@@ -28,7 +28,7 @@ const MEASURED_MAX_MINUTES = {
   visual: 10.5,
   "deploy-pages": DEPLOY_PAGES_PRE_DEPLOY_MINUTES + 1.5, // measured maximum + the two retry waits (30 s + 60 s): third attempt succeeds quickly
   site: 4.7, // 4m39s (4.65) on run 50126573327 (#1028), rounded up, with the visit counter and browser storage specs
-  perf: 7.3, // #1112: 7m15s (7.25) on run 50231150758, the slowest of the first four runs (6.1 to 7.25), rounded up
+  perf: 8.9, // #1112: 8m49s (8.82) on run 50563900609 (part 0d, after the revert of its proof), the slowest of its three runs (7.03 to 8.82), rounded up; main took 7.45 to 8.8 on its last three
 };
 
 /** Required status checks of the `main` ruleset, by job key. */
