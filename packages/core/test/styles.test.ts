@@ -276,7 +276,7 @@ describe('styles.css (compiled)', () => {
     // The row's own look is bare, so no plain class on the same label may set one of those properties: the label gets
     // `rounded-rop-md`, the focus line (outline) and the consumer's margin, nothing else.
     expect(bare.some((entry) => rowLook.test(entry))).toBe(true);
-    expect(FOCUS_RING_LABEL).not.toMatch(/(^|[\s:\[])(display|max-w|min-w|cursor|items|gap|font|text|leading)\b/);
+    expect(FOCUS_RING_LABEL).not.toMatch(/(^|[\s:[])(display|max-w|min-w|cursor|items|gap|font|text|leading)\b/);
     const checkboxSource = readFileSync(join(packageDir, 'src/checkbox/Checkbox.tsx'), 'utf8');
     expect(checkboxSource).toMatch(/const ROW_LABELLED = 'rounded-rop-md';/);
     expect(checkboxSource).toMatch(/cn\(ROW, hasInline && ROW_LABELLED, hasInline && FOCUS_RING_LABEL, margin\)/);

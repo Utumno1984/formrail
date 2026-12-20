@@ -47,6 +47,8 @@ test('every gesture result carries counters and times', async ({ context }) => {
   expect(r.counters.components).toEqual([101, 101]);
   expect(r.counters.nodes).toHaveLength(2);
   expect(r.counters.nodes[0]).toBeGreaterThan(300);
+  // A gesture that does not ask for them (rowCounters unset) carries no per-row counter, rows or not.
+  expect(Object.keys(r.counters).sort()).toEqual(['components', 'nodes']);
   expect(r.samples).toHaveLength(SERIES);
   expect(r.samples.every((ms) => ms > 0)).toBe(true);
   expect(r.cpu4x).toHaveLength(CPU4X_SAMPLES);
