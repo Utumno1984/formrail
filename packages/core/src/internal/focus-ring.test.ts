@@ -199,7 +199,7 @@ describe('the component classes of the cell focus line', () => {
   const LINK = '&:has(> div > :is(a, span):only-child:not([data-rop-focus-fill]):focus-visible)';
   const AFTER =
     "{ content: ''; position: absolute; inset: 1px; outline: var(--focus-rop-width) solid var(--color-rop-focus); " +
-    'outline-offset: calc(var(--focus-rop-width) * -1); border-radius: var(--focus-rop-radius); pointer-events: none; }';
+    'outline-offset: calc(var(--focus-rop-width) * -1); @apply rounded-(--focus-rop-radius); pointer-events: none; }';
   const FORCED = '{ inset: calc(0.25rem * 0.5); outline-color: Highlight; }';
 
   it.each([
