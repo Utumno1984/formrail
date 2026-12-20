@@ -119,6 +119,27 @@ describe('a Tailwind v4 consumer (theme.css + @source), requires a prior build',
     expect(css).toMatch(/\.rop-focus-cell:has\(:is\(:focus-visible\)\)::after \{ content: ''; position: absolute; inset: 1px; outline: var\(--focus-rop-width\) solid var\(--color-rop-focus\);/);
   });
 
+  it('a consumer class with the same state chain as a component class comes after it, at the same specificity: it wins', () => {
+    // #1112, part 6b: `cn` no longer drops the library's state utility (it is a declaration of a component class), so the
+    // consumer's class wins through the cascade. In mode (b) both are in the consumer's own `utilities` layer, the
+    // selectors have the same specificity (a class and an attribute or pseudo-class), and Tailwind sorts a candidate
+    // with a variant after one without: the consumer's rule is later (packages/core/README.md, "Styles").
+    const css = squash(compile('override-state.css'));
+    const pairs: [string, string][] = [
+      ['.rop-btn[aria-disabled="true"] { cursor: not-allowed; }', '.aria-disabled\\:cursor-wait[aria-disabled="true"] { cursor: wait; }'],
+      ['.rop-btn:disabled { cursor: not-allowed; color: var(--color-rop-disabled-content); }', '.disabled\\:text-rop-error:disabled { color: var(--color-rop-error); }'],
+      [
+        '.rop-btn-unavailable-fill[aria-disabled="true"] { background-color: var(--color-rop-disabled-surface); }',
+        '.aria-disabled\\:bg-rop-error[aria-disabled="true"] { background-color: var(--color-rop-error); }',
+      ],
+    ];
+    for (const [library, consumer] of pairs) {
+      expect(css, library).toContain(library);
+      expect(css, consumer).toContain(consumer);
+      expect(css.indexOf(consumer), consumer).toBeGreaterThan(css.indexOf(library));
+    }
+  });
+
   it('importing styles.css on top of theme.css is unsupported (duplication) but does not crash', () => {
     const css = compile('both.css');
     expect(css).toContain('.z-rop-popover');
