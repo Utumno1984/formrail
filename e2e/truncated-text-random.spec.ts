@@ -288,7 +288,18 @@ async function runSequence(page: Page, seed: number) {
       case 'scroll': {
         const top = pick([0, 120, 260, 400]);
         log.push(`scroll to ${top}`);
-        await page.getByTestId('scroller').evaluate((el, t) => (el.scrollTop = t), top);
+        // The step ends when the `scroll` event of its own scroll is delivered (a frame later), not when `scrollTop` is
+        // written: a late event would close the tooltip a following Tab has just opened. No change, no event.
+        await page.getByTestId('scroller').evaluate(
+          (el, t) =>
+            new Promise<void>((resolve) => {
+              const before = el.scrollTop;
+              el.scrollTop = t;
+              if (el.scrollTop === before) return resolve();
+              el.addEventListener('scroll', () => resolve(), { once: true });
+            }),
+          top,
+        );
         m.pointer = null;
         break;
       }
@@ -302,12 +313,15 @@ async function runSequence(page: Page, seed: number) {
         const text = pick(VARIANTS[i]!.filter((t) => t !== m.texts[i]));
         m.texts[i] = text;
         log.push(`retext ${i} to "${text}"`);
+        // The step ends when the re-render is on the page (two frames), not when the state is queued.
         await page.evaluate(
-          ([index, t]) =>
+          async ([index, t]) => {
             (window as unknown as { __truncatedFixture: { setText: (i: number, t: string) => void } }).__truncatedFixture.setText(
               index as number,
               t as string,
-            ),
+            );
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          },
           [i, text],
         );
         break;
