@@ -13,7 +13,7 @@ import {
   CONSOLE_TYPES,
   REACT_PRODUCTION_ERROR,
   RESIZE_OBSERVER_LOOP,
-  CLOCK_TIMER_FRAME,
+  CLOCK_CONSOLE_CALL,
   blocksGesture,
   fromClockTimer,
   FIXED_THRESHOLD_MS,
@@ -1331,6 +1331,8 @@ describe('browser console', () => {
     for (const count of [0, -1, 1.5, '2', undefined]) invalid(logOf([{ type: 'error', phase: 'load', text: 'a', count }]), `count ${count}`);
     for (const omitted of [-1, 1.5, '0', undefined]) invalid({ entries: [], omitted }, `omitted ${omitted}`);
     invalid({ omitted: 0 }, 'no entries');
+    // A `console` that is present is an object, whatever its value: null, 0, false or "" is not "not recorded".
+    for (const value of [null, 0, false, '']) invalid(value, `console ${JSON.stringify(value)}`);
     invalid([], 'an array');
     invalid(logOf([null]), 'a null entry');
     expect(() => valid(logOf([entry('error', 'load', 'a', 1)], 0))).not.toThrow();
@@ -1340,6 +1342,8 @@ describe('browser console', () => {
     // The summary of a file without `console` says so.
     const summary = renderSummary(checkOne(result(100)));
     expect(section(summary).trim()).toBe('Console not recorded.');
+    // Nor does a results file without any gesture: no console was recorded.
+    expect(section(renderSummary(checkResults({ gestures: {} }, budgetOf({})))).trim()).toBe('Console not recorded.');
   });
 
   it('a page error or a React production error fails the gesture', () => {
@@ -1416,6 +1420,10 @@ describe('browser console', () => {
     expect(lines).toContain(`- a: 4 more groups left out (at most ${CONSOLE_GROUP_LIMIT} per gesture)`);
     expect(lines).toContain('Console not recorded: b.');
     expect(lines).not.toContain('- b:');
+    // Exactly one group left out (21 groups) is named too.
+    expect(section(renderSummary(checkOne(withConsole(logOf([entry('warning', 'gesture', 'w')], 1)))))).toContain(
+      `- g: 1 more groups left out (at most ${CONSOLE_GROUP_LIMIT} per gesture)`,
+    );
   });
 
   it('a ResizeObserver loop notification is reported, not blocking', () => {
@@ -1426,43 +1434,55 @@ describe('browser console', () => {
     }
     // Only Chromium's notification: another page error that names a ResizeObserver blocks.
     expect(blocksGesture(entry('pageerror', 'gesture', 'TypeError: ResizeObserver callback failed'))).toBe(true);
+    expect(blocksGesture(entry('pageerror', 'gesture', 'Error: ResizeObserver loop in my code'))).toBe(true);
     expect(RESIZE_OBSERVER_LOOP.test(RO_LOOP)).toBe(true);
   });
 
   it('an exception the Playwright clock reports from a timer callback is a page error', () => {
-    // What the clock of the fixed date writes with console.error(error) when a timer callback throws: the stack.
-    const clockStack = (head) =>
-      [
-        head,
-        '    at http://localhost:6007/assets/PerfFixtures.stories-x.js:1:2345',
-        '    at ClockController._callFirstTimer (<anonymous>:1234:25)',
-        '    at ClockController._runTo (<anonymous>:1100:39)',
-      ].join('\n');
+    // Where the clock of the fixed date calls console.error(thrown) when a timer callback throws (Playwright 1.64.1;
+    // pinned by e2e/perf/harness.spec.ts), and the text that call delivers: the stack of an Error, or the value.
+    expect(CLOCK_CONSOLE_CALL).toEqual({ url: '', lineNumber: 167, columnNumber: 82 });
+    const clock = { ...CLOCK_CONSOLE_CALL };
+    const bundle = { url: 'http://localhost:6007/assets/PerfFixtures.stories-x.js', lineNumber: 0, columnNumber: 58 };
+    const stack = (head, frames) => [head, ...frames.map((f) => `    at ${f}`)].join('\n');
+    const clockFrames = ['http://localhost:6007/assets/PerfFixtures.stories-x.js:1:2345', 'ClockController._callFirstTimer (<anonymous>:285:20)', 'ClockController._runTo (<anonymous>:120:33)'];
     const thrown = 'Error: Perf proof: thrown after the rows render';
-    const clock = entry('error', 'gesture', clockStack(thrown), 2);
-    expect(fromClockTimer(clock)).toEqual(entry('pageerror', 'gesture', thrown, 2));
+    const recorded = entry('error', 'gesture', stack(thrown, clockFrames), 2);
+    expect(fromClockTimer(recorded, clock)).toEqual(entry('pageerror', 'gesture', thrown, 2));
     // The reclassification is what fails the gesture: the console error alone is not blocking.
-    expect([blocksGesture(clock), blocksGesture(fromClockTimer(clock))]).toEqual([false, true]);
-    const report = checkOne(withConsole(logOf([fromClockTimer(clock)])));
+    expect([blocksGesture(recorded), blocksGesture(fromClockTimer(recorded, clock))]).toEqual([false, true]);
+    const report = checkOne(withConsole(logOf([fromClockTimer(recorded, clock)])));
     expect(report.failures).toEqual([`g: page error during the measure (gesture): ${thrown}`]);
-    // A message on several lines keeps all of them; Windows line breaks are line breaks; the phase is kept.
-    expect(fromClockTimer(entry('error', 'load', clockStack('TypeError: one\nlooked at two')))).toEqual(entry('pageerror', 'load', 'TypeError: one\nlooked at two'));
-    expect(fromClockTimer(entry('error', 'load', clockStack('Error: crlf').replace(/\n/g, '\r\n')))).toEqual(entry('pageerror', 'load', 'Error: crlf'));
-    // Unchanged: a console error with a stack without the clock's frame, the frame's name in the message only (not a
-    // stack line), a frame of another name that starts like it, a text that is only frames (no head), a warning with
-    // the clock's frame, and a page error.
-    const unchanged = [
-      entry('error', 'gesture', 'Error: logged by the page\n    at onOpen (http://localhost:6007/a.js:1:1)\n    at HTMLButtonElement.dispatch (a.js:2:2)'),
-      entry('error', 'gesture', 'Error: ClockController._callFirstTimer failed\n    at onOpen (http://localhost:6007/a.js:1:1)'),
-      entry('error', 'gesture', 'Error: at ClockController._callFirstTimer (<anonymous>:1:1)'),
-      entry('error', 'gesture', 'Error: x\n    at ClockController._callFirstTimers (<anonymous>:1:1)'),
-      entry('error', 'gesture', 'Error: x\n    at onOpen (http://localhost:6007/ClockController._callFirstTimer.js:1:1)'),
-      entry('error', 'gesture', '    at ClockController._callFirstTimer (<anonymous>:1:1)'),
-      entry('warning', 'gesture', clockStack(thrown)),
-      entry('pageerror', 'gesture', thrown),
+    // From the clock's call, whatever the text: an error created outside the timer and rethrown in it, or thrown deep
+    // below the callback (no clock frame in either stack), a thrown string or object (no stack: the text as it came, a
+    // line of it that looks like a frame included), a text of frames only; the head keeps every line of a message,
+    // even a line that starts with "at" but is not indented as a frame; Windows line breaks are line breaks.
+    const deep = Array.from({ length: 10 }, (_, i) => `throwDeep (http://localhost:6007/a.js:1:${i + 1})`);
+    const fromClock = [
+      [stack('Error: rethrown', ['onOpen (http://localhost:6007/a.js:1:1)', 'HTMLButtonElement.dispatch (a.js:2:2)']), 'Error: rethrown'],
+      [stack('Error: deep', deep), 'Error: deep'],
+      ['Perf proof: a thrown string', 'Perf proof: a thrown string'],
+      ['{code: 42}', '{code: 42}'],
+      ['    at only (a.js:1:1)\n    at frames (a.js:2:2)', '    at only (a.js:1:1)\n    at frames (a.js:2:2)'],
+      [stack('TypeError: one\nlooked at two', clockFrames), 'TypeError: one\nlooked at two'],
+      [stack('Error: x\nat home', clockFrames), 'Error: x\nat home'],
+      [stack('Error: crlf', clockFrames).replace(/\n/g, '\r\n'), 'Error: crlf'],
     ];
-    for (const e of unchanged) expect(fromClockTimer(e), e.text).toEqual(e);
-    expect(CLOCK_TIMER_FRAME.test('    at ClockController._callFirstTimer (<anonymous>:1:1)')).toBe(true);
+    for (const [text, head] of fromClock) expect(fromClockTimer(entry('error', 'load', text), clock), text).toEqual(entry('pageerror', 'load', head));
+    // Unchanged: a call from anywhere else. The page logging a caught error from inside a timer (its stack runs through
+    // the clock), a script without a URL at another line or column (eval, new Function, an init script), the clock's
+    // line and column in a script with a URL, a warning from the clock's call, and a page error.
+    const elsewhere = [
+      [entry('error', 'gesture', stack(thrown, clockFrames)), bundle],
+      [entry('error', 'gesture', stack(thrown, clockFrames)), { url: '', lineNumber: 0, columnNumber: 8 }],
+      [entry('error', 'gesture', stack(thrown, clockFrames)), { url: '', lineNumber: 1, columnNumber: 82 }],
+      [entry('error', 'gesture', stack(thrown, clockFrames)), { url: '', lineNumber: 167, columnNumber: 54 }],
+      [entry('error', 'gesture', stack(thrown, clockFrames)), { ...bundle, lineNumber: 167, columnNumber: 82 }],
+      [entry('error', 'gesture', 'Perf proof: a logged string'), bundle],
+      [entry('warning', 'gesture', stack(thrown, clockFrames)), clock],
+      [entry('pageerror', 'gesture', thrown), clock],
+    ];
+    for (const [e, at] of elsewhere) expect(fromClockTimer(e, at), `${e.type} at ${JSON.stringify(at)}`).toEqual(e);
   });
 
   it('the console of a gesture that was not measured is still in the summary', () => {

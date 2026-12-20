@@ -30,6 +30,7 @@ import {
   type LoopTime,
   type Rates,
 } from '../helpers/perf';
+import { CLOCK_CONSOLE_CALL } from '../../scripts/perf-budget.mjs';
 import { CALIBRATION, DATA_ROWS, LIST_FULL, LIST_SIMPLE, calibration, openList } from './gestures';
 
 // #1112, parts 0b and 0c: the measuring instrument itself. Each test proves that a measure means what the gate takes it
@@ -425,23 +426,56 @@ test('an error during the load and an error during the gesture are recorded with
 
 test('an exception thrown in a timer during the gesture is a page error of the gesture', async ({ context }) => {
   // The page's timers are the Playwright clock's (the fixed date, part 0b), which catches what a timer callback throws
-  // and reports it with console.error: the harness records it as the page error it is (scripts/perf-budget.mjs
-  // `fromClockTimer`, which knows the clock by its frame). This test pins that delivery: if a Playwright update changes
-  // it or renames the frame, it goes red, and `fromClockTimer` is checked against the new delivery.
-  const delivered: string[] = [];
-  const onConsole = (message: ConsoleMessage) => delivered.push(`${message.type()}: ${message.text()}`);
-  const onPageError = (error: WebError) => delivered.push(`pageerror: ${error.error().message}`);
-  context.on('console', onConsole);
-  context.on('weberror', onPageError);
-  const log = new ConsoleLog();
-  try {
-    await measureOnce(context, { ...calibration(), name: 'timer', args: 'throwInTimerOnOpen:!true' }, 'count', 1, FIXED_DATE, CDP_RATES, undefined, log);
-  } finally {
-    context.off('console', onConsole);
-    context.off('weberror', onPageError);
+  // and reports it with console.error from its own script: the harness records it as the page error it is
+  // (scripts/perf-budget.mjs `fromClockTimer`, which knows the clock by the location of that call). This test pins that
+  // delivery: if a Playwright update changes it or moves the call, it goes red, and `CLOCK_CONSOLE_CALL` is checked
+  // against the new delivery.
+  const timer = async (kind: string) => {
+    const delivered: { type: string; text: string; location: { url: string; lineNumber: number; columnNumber: number } }[] = [];
+    const pageErrors: string[] = [];
+    const onConsole = (message: ConsoleMessage) => delivered.push({ type: message.type(), text: message.text(), location: message.location() });
+    const onPageError = (error: WebError) => pageErrors.push(String(error.error()));
+    context.on('console', onConsole);
+    context.on('weberror', onPageError);
+    const log = new ConsoleLog();
+    try {
+      await measureOnce(context, { ...calibration(), name: `timer-${kind}`, args: `timerOnOpen:${kind}` }, 'count', 1, FIXED_DATE, CDP_RATES, undefined, log);
+    } finally {
+      context.off('console', onConsole);
+      context.off('weberror', onPageError);
+    }
+    expect(pageErrors, kind).toEqual([]);
+    expect(delivered, kind).toHaveLength(1);
+    return { delivered: delivered[0]!, entries: log.grouped() };
+  };
+  const pageError = (text: string) => ({ entries: [{ type: 'pageerror', phase: 'gesture', text, count: 1 }], omitted: 0 });
+  // An error thrown in the callback: a console error, its text the stack, called from the clock's script.
+  const thrown = await timer('throw');
+  expect(thrown.delivered).toEqual({
+    type: 'error',
+    text: expect.stringMatching(/^Error: Perf fixture: thrown in a timer on open\n\s+at /),
+    location: expect.objectContaining(CLOCK_CONSOLE_CALL),
+  });
+  expect(thrown.entries).toEqual(pageError('Error: Perf fixture: thrown in a timer on open'));
+  // Whatever its value, and wherever the error was created or thrown, the clock reports it from the same call.
+  const cases: [string, string][] = [
+    ['throw-string', 'Perf fixture: a string thrown in a timer on open'],
+    ['rethrow', 'Error: Perf fixture: rethrown in a timer on open'],
+    ['deep', 'Error: Perf fixture: thrown deep in a timer on open'],
+  ];
+  for (const [kind, text] of cases) {
+    const { delivered, entries } = await timer(kind);
+    expect(delivered.location, kind).toEqual(expect.objectContaining(CLOCK_CONSOLE_CALL));
+    expect(entries, kind).toEqual(pageError(text));
   }
-  expect(delivered).toEqual([expect.stringMatching(/^error: Error: Perf fixture: thrown in a timer on open\n(.+\n)*\s+at ClockController\._callFirstTimer\b/)]);
-  expect(log.grouped()).toEqual({ entries: [{ type: 'pageerror', phase: 'gesture', text: 'Error: Perf fixture: thrown in a timer on open', count: 1 }], omitted: 0 });
+  // An error the page catches and logs itself from inside a timer is called from the page's own script: an error, not
+  // a page error, although its stack runs through the clock.
+  const logged = await timer('log');
+  expect(logged.delivered.location.url).toMatch(/^http:.+\.js$/);
+  expect(logged.entries).toEqual({
+    entries: [{ type: 'error', phase: 'gesture', text: expect.stringMatching(/^Error: Perf fixture: logged in a timer on open\n\s+at /), count: 1 }],
+    omitted: 0,
+  });
 });
 
 test('console entries are grouped, bounded and kept when the measure fails', async ({ context }) => {
