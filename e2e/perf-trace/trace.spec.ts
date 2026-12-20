@@ -34,9 +34,9 @@ test('diagnosis: the gestures over budget', async ({ context }) => {
 });
 
 // The self-test's trace, read by the tests after it (one worker, in file order): one recording for all of them. The
-// gesture is the calibration story's "Open" burning 100 ms in `perfProbeBusy` (PerfFixtures.stories.tsx) before it
-// renders, so the same trace proves the diagnosis records a usable trace (part 0d) and that its function list names
-// that function first (part 0f), without a further gesture in the step's time budget (FIXED_GESTURES).
+// gesture is the calibration story's "Open" burning 100 ms in `perfProbeBusy` (packages/core/src/internal/perf-probe.ts)
+// before it renders, so the same trace proves the diagnosis records a usable trace (part 0d) and that its function list
+// names that function first (part 0f), without a further gesture in the step's time budget (FIXED_GESTURES).
 const SELF_TEST: Gesture = { ...calibration(), name: 'calibration-busy', args: 'busyMs:100' };
 let self: { dir: string; file: string; analysis: TraceAnalysis } | undefined;
 let selfProfile: SelfTimeProfile | undefined;
@@ -74,7 +74,7 @@ test('self-test: a function that burns 100 ms is the first of the list', () => {
   append('- self-test, a function that burns 100 ms:');
   for (const line of profileLines(selfProfile!)) append(line);
   expect(selfProfile?.reason).toBeUndefined();
-  expect(selfProfile?.functions?.[0]).toMatchObject({ name: 'perfProbeBusy', file: 'packages/core/src/internal/PerfFixtures.stories.tsx' });
+  expect(selfProfile?.functions?.[0]).toMatchObject({ name: 'perfProbeBusy', file: 'packages/core/src/internal/perf-probe.ts' });
   expect(selfProfile?.functions?.[0]?.ms).toBeGreaterThanOrEqual(50);
 });
 

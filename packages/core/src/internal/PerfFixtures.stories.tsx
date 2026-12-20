@@ -9,6 +9,7 @@ import type { ListReportColumn, ListReportRowAction } from '../list-report/types
 import { useListReport } from '../list-report/use-list-report';
 import { RecordApp, type RecordAppProps } from '../showcase/RecordApp';
 import { TruncatedText } from '../truncated-text/TruncatedText';
+import { perfProbeBusy } from './perf-probe';
 
 const meta = {
   title: 'Internal/Perf fixtures',
@@ -192,18 +193,6 @@ const TIMERS: Record<Exclude<TimerOnOpen, 'none'>, () => void> = {
   },
   deep: () => setTimeout(() => throwDeep(12)),
 };
-
-/**
- * Burns `ms` of main-thread time. A named function of its own, never inlined by the build: the diagnosis's self-test
- * (e2e/perf-trace/trace.spec.ts) must find it first in the function list of a trace, with this name and this file.
- * `performance.now()` still advances under the gestures' fixed date (`page.clock.setFixedTime` fixes `Date` only).
- */
-function perfProbeBusy(ms: number): number {
-  const start = performance.now();
-  let turns = 0;
-  while (performance.now() - start < ms) turns++;
-  return turns;
-}
 
 /**
  * Calibration of the counters: "Open" renders exactly 101 components (this one and 100 leaves) and mounts 100 rows

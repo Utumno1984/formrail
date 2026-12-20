@@ -1607,6 +1607,6 @@ describe('the function list of a trace', () => {
     expect(MIN_MAPPED_SHARE).toBe(0.5);
     expect(perf).toMatch(/less than half of the non-idle time mapped/);
     expect(perf).toMatch(/native code count as mapped, a script without a map does not/);
-    expect(perf).toMatch(/approximate for a `\*\.stories\.tsx` file/);
+    expect(perf).toMatch(/in a `\*\.stories\.tsx` file, whose map Storybook's story\s+transform makes coarser, it can be approximate, or missing \(the function then counts as unmapped\)/);
   });
 });
