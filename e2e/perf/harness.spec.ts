@@ -391,9 +391,11 @@ test('an error during the load and an error during the gesture are recorded with
     name: 'thrown',
     prepare: async (page) => {
       const ctx = await calibration().prepare(page);
+      // Not in a timer: the page's timers are the Playwright clock's (the fixed date), which reports what their
+      // callbacks throw as a console error instead of an uncaught exception.
       await page.evaluate(() => {
         console.warn('Perf harness: a warning on load');
-        setTimeout(() => {
+        queueMicrotask(() => {
           throw new Error('Perf harness: thrown on load');
         });
       });
@@ -401,9 +403,13 @@ test('an error during the load and an error during the gesture are recorded with
     },
     act: async (page, ctx) => {
       await page.evaluate(() => {
-        setTimeout(() => {
-          throw new TypeError('Perf harness: thrown during the gesture');
-        });
+        document.addEventListener(
+          'click',
+          () => {
+            throw new TypeError('Perf harness: thrown during the gesture');
+          },
+          { once: true },
+        );
       });
       await page.mouse.click(ctx.x ?? 0, ctx.y ?? 0);
     },
