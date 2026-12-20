@@ -577,6 +577,20 @@ export async function measureGesture(
   };
 }
 
+/**
+ * `measureGesture` with its own console log: when the measure throws, the gesture is recorded with its console only
+ * (part 0e: the check lists the entries next to "not measured") and the error is thrown again.
+ */
+export async function measureKeepingConsole(context: BrowserContext, gesture: Gesture, threshold: number | undefined, env: Env = process.env): Promise<GestureResult> {
+  const log = new ConsoleLog();
+  try {
+    return await measureGesture(context, gesture, threshold, CDP_RATES, log);
+  } catch (error) {
+    recordResult(gesture.name, { console: log.grouped() }, env, context.browser()?.version());
+    throw error;
+  }
+}
+
 /** The rule of the gate (scripts/perf-budget.mjs `judgeTime`): a second series when the first median is above. */
 export const needsSecondSeries = (samples: number[], threshold: number): boolean => median(samples) > threshold;
 

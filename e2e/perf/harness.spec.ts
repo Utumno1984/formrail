@@ -6,6 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   BELOW,
   CDP_RATES,
+  ConsoleLog,
   CPU4X_SAMPLES,
   FIXED_DATE,
   NOT_MEASURED,
@@ -17,6 +18,7 @@ import {
   expectedCommit,
   installHook,
   measureGesture,
+  measureKeepingConsole,
   measureOnce,
   needsSecondSeries,
   setCpuRate,
@@ -365,4 +367,106 @@ test('a time above the threshold asks for a second series of five, never at or b
   expect(slow.samplesSecond).toHaveLength(SERIES);
   const fast = await measureGesture(context, calibration(), 100_000);
   expect(fast.samplesSecond).toBeUndefined();
+});
+
+// #1112, part 0e: the browser console of the measured pages.
+const LOAD_ERROR = 'Perf fixture: an error on load';
+const openError = (i: number) => `Perf fixture: error ${i} on open`;
+/** The calibration fixture with a console error at mount and `onOpen` distinct errors on "Open". */
+const noisy = (onOpen: number): Gesture => ({ ...calibration(), name: 'noisy', args: `consoleErrorOnLoad:!true;consoleErrorOnOpen:${onOpen}` });
+
+test('an error during the load and an error during the gesture are recorded with their phase', async ({ context }) => {
+  const log = new ConsoleLog();
+  await measureOnce(context, noisy(1), 'count', 1, FIXED_DATE, CDP_RATES, undefined, log);
+  expect(log.grouped()).toEqual({
+    entries: [
+      { type: 'error', phase: 'load', text: LOAD_ERROR, count: 1 },
+      { type: 'error', phase: 'gesture', text: openError(1), count: 1 },
+    ],
+    omitted: 0,
+  });
+  // Uncaught exceptions and warnings, in each phase (a page error is listed first: it fails the gesture).
+  const thrown: Gesture = {
+    ...calibration(),
+    name: 'thrown',
+    prepare: async (page) => {
+      const ctx = await calibration().prepare(page);
+      await page.evaluate(() => {
+        console.warn('Perf harness: a warning on load');
+        setTimeout(() => {
+          throw new Error('Perf harness: thrown on load');
+        });
+      });
+      return ctx;
+    },
+    act: async (page, ctx) => {
+      await page.evaluate(() => {
+        setTimeout(() => {
+          throw new TypeError('Perf harness: thrown during the gesture');
+        });
+      });
+      await page.mouse.click(ctx.x ?? 0, ctx.y ?? 0);
+    },
+  };
+  const thrownLog = new ConsoleLog();
+  await measureOnce(context, thrown, 'time', 1, FIXED_DATE, CDP_RATES, undefined, thrownLog);
+  expect(thrownLog.grouped().entries).toEqual([
+    { type: 'pageerror', phase: 'load', text: 'Error: Perf harness: thrown on load', count: 1 },
+    { type: 'pageerror', phase: 'gesture', text: 'TypeError: Perf harness: thrown during the gesture', count: 1 },
+    { type: 'warning', phase: 'load', text: 'Perf harness: a warning on load', count: 1 },
+  ]);
+});
+
+test('console entries are grouped, bounded and kept when the measure fails', async ({ context }) => {
+  // 22 distinct errors on every measured page: the load error and 21 on "Open". 20 groups kept, each counted on every page.
+  const log = new ConsoleLog();
+  const r = await measureGesture(context, noisy(21), undefined, CDP_RATES, log);
+  const pages = 2 + 1 + r.samples.length + (r.samplesSecond?.length ?? 0) + r.cpu4x.length;
+  expect(pages).toBe(2 + 1 + SERIES + CPU4X_SAMPLES);
+  expect(r.console).toEqual(log.grouped());
+  expect(r.console.omitted).toBe(2);
+  expect(r.console.entries).toEqual([
+    { type: 'error', phase: 'load', text: LOAD_ERROR, count: pages },
+    ...Array.from({ length: 19 }, (_, i) => ({ type: 'error', phase: 'gesture', text: openError(i + 1), count: pages })),
+  ]);
+  // A measure that fails (its end state is already true): the gesture is recorded with its console only, and the check
+  // reports both the failure and the entry.
+  const dir = mkdtempSync(join(tmpdir(), 'perf-console-'));
+  const failing: Gesture = { ...noisy(1), name: 'list-20-simple', done: async () => true };
+  await expect(measureKeepingConsole(context, failing, undefined, { PERF_OUT: dir })).rejects.toThrow('the end state is already true before the gesture');
+  const recorded = JSON.parse(readFileSync(join(dir, 'results.json'), 'utf8')) as { gestures: Record<string, unknown> };
+  expect(recorded.gestures['list-20-simple']).toEqual({ console: { entries: [{ type: 'error', phase: 'load', text: LOAD_ERROR, count: 1 }], omitted: 0 } });
+  const summary = execFileSync('node', [resolve('scripts/perf-budget.mjs'), 'summary', '--results', join(dir, 'results.json')], { encoding: 'utf8' });
+  expect(summary).toContain(`| list-20-simple | error | load | 1 | no | ${LOAD_ERROR} |`);
+  expect(summary).toContain('- list-20-simple: time: not measured');
+});
+
+test('console capture leaves the counters unchanged', async ({ context }) => {
+  const counters = (r: { rendered: number; mounted: number; commits: number; nodes: number; nodesPerRow: number | null; classBytesPerRow: number | null }) => [
+    r.rendered,
+    r.mounted,
+    r.commits,
+    r.nodes,
+    r.nodesPerRow,
+    r.classBytesPerRow,
+  ];
+  for (const gesture of [calibration(), noisy(3)]) {
+    const without = await measureOnce(context, gesture, 'count');
+    const log = new ConsoleLog();
+    const withLog = await measureOnce(context, gesture, 'count', 1, FIXED_DATE, CDP_RATES, undefined, log);
+    expect(counters(withLog), gesture.name).toEqual(counters(without));
+    expect(counters(without)).toEqual([101, 100, 1, without.nodes, 3, 6]);
+    expect(log.grouped().entries.length, gesture.name).toBe(gesture.args ? 4 : 0);
+  }
+  // The listeners are protocol events: the page has the same globals with and without them (no binding, no script).
+  const globals = async (listen: boolean) => {
+    const page = await context.newPage();
+    if (listen) new ConsoleLog().attach(page, () => 'load');
+    await page.goto(`/iframe.html?id=${CALIBRATION}&viewMode=story`);
+    await page.getByRole('button', { name: 'Open', exact: true }).waitFor();
+    const names = await page.evaluate(() => Object.getOwnPropertyNames(window).sort());
+    await page.close();
+    return names;
+  };
+  expect(await globals(true)).toEqual(await globals(false));
 });
