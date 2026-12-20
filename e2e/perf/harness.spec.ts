@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type ConsoleMessage, type Page, type WebError } from '@playwright/test';
 import {
   BELOW,
   CDP_RATES,
@@ -421,6 +421,27 @@ test('an error during the load and an error during the gesture are recorded with
     { type: 'pageerror', phase: 'gesture', text: 'TypeError: Perf harness: thrown during the gesture', count: 1 },
     { type: 'warning', phase: 'load', text: 'Perf harness: a warning on load', count: 1 },
   ]);
+});
+
+test('an exception thrown in a timer during the gesture is a page error of the gesture', async ({ context }) => {
+  // The page's timers are the Playwright clock's (the fixed date, part 0b), which catches what a timer callback throws
+  // and reports it with console.error: the harness records it as the page error it is (scripts/perf-budget.mjs
+  // `fromClockTimer`, which knows the clock by its frame). This test pins that delivery: if a Playwright update changes
+  // it or renames the frame, it goes red, and `fromClockTimer` is checked against the new delivery.
+  const delivered: string[] = [];
+  const onConsole = (message: ConsoleMessage) => delivered.push(`${message.type()}: ${message.text()}`);
+  const onPageError = (error: WebError) => delivered.push(`pageerror: ${error.error().message}`);
+  context.on('console', onConsole);
+  context.on('weberror', onPageError);
+  const log = new ConsoleLog();
+  try {
+    await measureOnce(context, { ...calibration(), name: 'timer', args: 'throwInTimerOnOpen:!true' }, 'count', 1, FIXED_DATE, CDP_RATES, undefined, log);
+  } finally {
+    context.off('console', onConsole);
+    context.off('weberror', onPageError);
+  }
+  expect(delivered).toEqual([expect.stringMatching(/^error: Error: Perf fixture: thrown in a timer on open\n(.+\n)*\s+at ClockController\._callFirstTimer\b/)]);
+  expect(log.grouped()).toEqual({ entries: [{ type: 'pageerror', phase: 'gesture', text: 'Error: Perf fixture: thrown in a timer on open', count: 1 }], omitted: 0 });
 });
 
 test('console entries are grouped, bounded and kept when the measure fails', async ({ context }) => {

@@ -30,12 +30,14 @@
 //     of the page (part 0e) from protocol events, so nothing runs in the page: listeners on before `page.goto`, each
 //     entry in the phase the harness is in when it arrives, `load` until the first thread-time reading and `gesture`
 //     from it (never a timestamp). A gesture's entries are grouped (`groupConsole`) and kept also when its measure fails.
+//     An exception thrown in a timer callback, which the Playwright clock of the fixed date reports as a console error,
+//     is recorded as the page error it is (scripts/perf-budget.mjs `fromClockTimer`).
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import type { BrowserContext, CDPSession, Page } from '@playwright/test';
-import { CONSOLE_GROUP_LIMIT, CONSOLE_TEXT_LIMIT, blocksGesture } from '../../scripts/perf-budget.mjs';
+import { CONSOLE_GROUP_LIMIT, CONSOLE_TEXT_LIMIT, blocksGesture, fromClockTimer } from '../../scripts/perf-budget.mjs';
 
 export const QUIET_MS = 300;
 export const SERIES = 5;
@@ -372,7 +374,8 @@ export class ConsoleLog {
   attach(page: Page, phase: () => ConsolePhase): void {
     page.on('console', (message) => {
       const type = message.type();
-      if (type === 'error' || type === 'warning') this.raw.push({ type, phase: phase(), text: message.text() });
+      // The clock of the fixed date reports what a timer callback throws as a console error: a page error all the same.
+      if (type === 'error' || type === 'warning') this.raw.push(fromClockTimer({ type, phase: phase(), text: message.text() }));
     });
     page.on('pageerror', (error) => this.raw.push({ type: 'pageerror', phase: phase(), text: `${error.name}: ${error.message}` }));
   }

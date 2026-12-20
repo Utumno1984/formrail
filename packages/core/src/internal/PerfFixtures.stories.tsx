@@ -156,6 +156,8 @@ interface CalibrationArgs {
   consoleErrorOnLoad?: boolean;
   /** This many distinct console errors when "Open" is clicked (0: none). */
   consoleErrorOnOpen?: number;
+  /** "Open" schedules a timer whose callback throws (the clock's delivery of a timer exception, part 0e). */
+  throwInTimerOnOpen?: boolean;
 }
 
 /**
@@ -164,9 +166,10 @@ interface CalibrationArgs {
  * mount are the same element on every render, so they bail out and are not counted. With `lateMs`, 10 more leaves
  * mount that long after the gesture, in a later commit. With `silentCommits`, one more component mounts with the rows
  * and then commits that many times, 200 ms apart, without changing the DOM. `consoleErrorOnLoad` and
- * `consoleErrorOnOpen` write console errors at mount and on "Open", and change nothing else.
+ * `consoleErrorOnOpen` write console errors at mount and on "Open", `throwInTimerOnOpen` throws in a timer after
+ * "Open"; they change nothing else.
  */
-function Calibration({ lateMs, silentCommits = 0, consoleErrorOnLoad = false, consoleErrorOnOpen = 0 }: CalibrationArgs) {
+function Calibration({ lateMs, silentCommits = 0, consoleErrorOnLoad = false, consoleErrorOnOpen = 0, throwInTimerOnOpen = false }: CalibrationArgs) {
   const [open, setOpen] = useState(false);
   const [late, setLate] = useState(false);
   useEffect(() => {
@@ -174,6 +177,10 @@ function Calibration({ lateMs, silentCommits = 0, consoleErrorOnLoad = false, co
   }, [consoleErrorOnLoad]);
   const onOpen = () => {
     for (let i = 1; i <= Number(consoleErrorOnOpen); i++) console.error(`Perf fixture: error ${i} on open`);
+    if (throwInTimerOnOpen)
+      setTimeout(() => {
+        throw new Error('Perf fixture: thrown in a timer on open');
+      });
     setOpen(true);
   };
   useEffect(() => {
@@ -203,7 +210,7 @@ function Calibration({ lateMs, silentCommits = 0, consoleErrorOnLoad = false, co
 }
 
 export const CalibrationHundred: StoryObj<CalibrationArgs> = {
-  args: { lateMs: 0, silentCommits: 0, consoleErrorOnLoad: false, consoleErrorOnOpen: 0 },
+  args: { lateMs: 0, silentCommits: 0, consoleErrorOnLoad: false, consoleErrorOnOpen: 0, throwInTimerOnOpen: false },
   render: (args) => <Calibration {...args} />,
 };
 
