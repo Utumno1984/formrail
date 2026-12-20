@@ -563,4 +563,35 @@ describe('the files of a frame', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('a one-field mapping at the name\'s column gives no name: the name and file are the frame\'s origin, without an exception', () => {
+    // `AAAAA,Q,CCAA`: a mapping at column 0, then a one-field segment at column 8 (where `n` is: no source), then column 10 (b.ts).
+    const dir = tmp();
+    try {
+      const file = join(dir, 'assets', 'chunk-x1.js');
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, 'x=foo();n=e=>1');
+      writeFileSync(`${file}.map`, JSON.stringify({ version: 3, sources: ['../../packages/core/src/a.ts', '../../packages/core/src/b.ts'], names: ['otherThing'], mappings: 'AAAAA,Q,CCAA' }));
+      const url = 'http://localhost:6107/assets/chunk-x1.js';
+      expect(frameResolver(dir)(frame('n', url, 0, 10))).toEqual({
+        name: 'n',
+        file: 'packages/core/src/b.ts',
+        source: '../../packages/core/src/b.ts',
+        line: 1,
+        script: true,
+        mapped: true,
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a frame with no URL and no script id is native code', () => {
+    const dir = tmp();
+    try {
+      expect(frameResolver(dir)({ functionName: 'sqrt', url: '', lineNumber: 0, columnNumber: 0 })).toEqual({ name: 'sqrt', file: '(native)', line: 0, script: false, mapped: false });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
