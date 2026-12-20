@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync, utimesSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -552,9 +552,12 @@ describe('the perf gate wiring', () => {
     const perf = config.projects.find((p) => p.name === 'perf');
     expect(perf).toMatchObject({ testDir: './e2e/perf', retries: 0, workers: 1, fullyParallel: false });
     for (const p of config.projects.filter((x) => x.name !== 'perf')) {
-      const ignored = p.testDir === './e2e/visual' || (p.testIgnore instanceof RegExp && p.testIgnore.test('perf/gestures.spec.ts'));
+      // A project whose directory holds e2e/perf must ignore it; the visual and trace projects have a directory of their own.
+      const reachesPerf = !relative(p.testDir ?? './e2e', 'e2e/perf/gestures.spec.ts').startsWith('..');
+      const ignored = !reachesPerf || (p.testIgnore instanceof RegExp && p.testIgnore.test('perf/gestures.spec.ts'));
       expect(ignored, p.name).toBe(true);
     }
+    expect(config.projects.filter((p) => !relative(p.testDir ?? './e2e', 'e2e/perf/gestures.spec.ts').startsWith('..')).length).toBeGreaterThan(1);
     expect((await loadConfig({ E2E_EXCLUDE_VISUAL: '1' })).projects.map((p) => p.name)).not.toContain('perf');
     expect(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts['test:e2e']).toMatch(/^E2E_EXCLUDE_VISUAL=1 /);
   });
@@ -613,7 +616,8 @@ describe('the perf gate wiring', () => {
     expect(propose).toContain('--out perf-out/perf-budget.proposed.json');
     expect(check).toContain('--results perf-out/results.json');
     expect(upload).toMatch(/name: perf-results-\$\{\{ github\.run_attempt \}\}/);
-    expect(upload).toMatch(/path: perf-out\//);
+    // The whole output directory, the traces excepted (they have an artefact of their own).
+    expect(upload).toMatch(/path: \|\n\s+perf-out\/\n\s+!perf-out\/traces\/\n/);
     expect(job).toMatch(/PERF_OUT: perf-out/);
   });
 
