@@ -159,13 +159,15 @@ test.describe('the cap holds whatever the box-sizing and the padding', () => {
 
 // Progressive-enhancement rule (design-system-spec §1.13.6): an engine without `stretch` nor its prefixed names
 // drops the `@supports (max-width: ...)` blocks, and the cap is the `100%` fallback, the value before #909. Every
-// engine in CI has `stretch`, so the fallback is run here by removing those blocks from the live stylesheets.
+// engine in CI has `stretch`, so the fallback is run here by removing those blocks from the live stylesheets. Six
+// blocks: the three of the `supports-[...]` utilities, and the three of the `rop-btn` component class (#1112, part 6b),
+// which holds the same fallbacks for Button.
 test.describe('without stretch support (the fallback)', () => {
   for (const viewportWidth of [375, 1280]) {
     test(`at ${viewportWidth}px the cap is 100%, a Field control keeps the column width and the heights stay 36 / 32`, async ({ page }) => {
       await page.setViewportSize({ width: viewportWidth, height: 800 });
       await expectPlayToPass(page, STORY);
-      expect(await removeSupportsRules(page, 'max-width'), 'the @supports (max-width: ...) rules were found and removed').toBe(3);
+      expect(await removeSupportsRules(page, 'max-width'), 'the @supports (max-width: ...) rules were found and removed').toBe(6);
       const caps = await page.evaluate(() =>
         Array.from(document.querySelectorAll<HTMLElement>('[class*="--rop-fill-max-w"]')).map((el) => getComputedStyle(el).maxWidth),
       );
