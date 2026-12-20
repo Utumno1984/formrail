@@ -1,0 +1,78 @@
+/*
+ * Component classes of Button and Checkbox (#1112, part 6b): their state and variant utilities (hover, pressed, open,
+ * disabled, unavailable, read-only, invalid, forced colours, motion), applied with `@apply` as the components listed them,
+ * so every rule keeps its selector, its specificity and its order among the others of the same class. An element
+ * carries a few class names instead of some 1.3 KB per button and 2 KB per checkbox.
+ *
+ * What a consumer `className` may override stays a plain utility on the element (box, size, padding, colours, border,
+ * radius, weight): tailwind-merge still drops the default it conflicts with. The keyboard focus line stays the constants
+ * of internal/focus-ring.ts. Every class is pinned by button/component-classes.test.ts; the computed styles of every
+ * variant and state by e2e/button-checkbox-style-parity.spec.ts.
+ *
+ * Shipped twice: compiled into styles.css (mode a, through index.css) and appended to theme.css (mode b), where the
+ * consumer's own Tailwind build generates the classes the sources name.
+ */
+
+/* Button: always. The width cap's fallbacks, the disabled cursor and the disabled content (#876). */
+@utility rop-btn {
+  @apply supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] disabled:cursor-not-allowed aria-disabled:cursor-not-allowed disabled:text-rop-disabled-content forced-colors:disabled:text-[GrayText];
+}
+
+/* Button variants: hover and pressed on an enabled control; the filled ones take the disabled fill. */
+@utility rop-btn-primary {
+  @apply not-disabled:not-aria-disabled:rop-hover:bg-rop-primary-hover not-disabled:not-aria-disabled:active:bg-rop-primary-active disabled:bg-rop-disabled-surface;
+}
+@utility rop-btn-secondary {
+  @apply not-disabled:not-aria-disabled:rop-hover:bg-rop-surface-subtle not-disabled:not-aria-disabled:active:bg-rop-surface-pressed;
+}
+@utility rop-btn-ghost {
+  @apply not-disabled:not-aria-disabled:rop-hover:bg-rop-surface-subtle;
+}
+@utility rop-btn-danger {
+  @apply not-disabled:not-aria-disabled:rop-hover:bg-rop-error-hover not-disabled:not-aria-disabled:active:bg-rop-error-active disabled:bg-rop-disabled-surface;
+}
+
+/* Button: a transparent or icon-only button pressed or open is a plate in the colour of its content. */
+@utility rop-btn-plate {
+  @apply rop-pressed:bg-current rop-pressed:[-webkit-text-fill-color:var(--color-rop-surface)] rop-pressed:[&_svg]:text-rop-surface rop-pressed:focus-visible:[outline-color:var(--color-rop-surface)] supports-[forced-color-adjust:none]:forced-colors:rop-pressed:forced-color-adjust-none forced-colors:rop-pressed:bg-[ButtonText] forced-colors:rop-pressed:[-webkit-text-fill-color:ButtonFace] forced-colors:rop-pressed:[&_svg]:text-[ButtonFace] forced-colors:rop-pressed:focus-visible:[outline-color:Highlight] motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] motion-safe:ease-[var(--motion-rop-feedback-easing)];
+}
+
+/* Button: a ghost `inline` button pressed. */
+@utility rop-btn-ghost-inline-pressed {
+  @apply not-disabled:not-aria-disabled:active:bg-rop-surface-pressed not-disabled:not-aria-disabled:active:text-rop-primary-active;
+}
+
+/* Button unavailable with a reason (`aria-disabled`), unless pending: grey content and, in forced colours, border. */
+@utility rop-btn-unavailable {
+  @apply aria-disabled:text-rop-disabled-content forced-colors:aria-disabled:text-[GrayText] forced-colors:aria-disabled:border-[GrayText];
+}
+/* As above, the fill of a filled variant. */
+@utility rop-btn-unavailable-fill {
+  @apply aria-disabled:bg-rop-disabled-surface;
+}
+
+/* Checkbox: the row (the label around box, mark and inline label), without the `group/row` marker. */
+@utility rop-checkbox-row {
+  @apply inline-flex max-w-full min-w-0 cursor-pointer items-start gap-1 font-rop-sans text-rop-body text-rop-text has-[:disabled]:cursor-not-allowed has-[:disabled]:text-rop-disabled-content forced-colors:has-[:disabled]:text-[GrayText] has-[[aria-readonly=true]]:cursor-not-allowed;
+}
+
+/* Checkbox: the cell around the box, one 20px text line plus the label's 2px padding. */
+@utility rop-checkbox-cell {
+  @apply w-6 py-0.5 text-center;
+}
+
+/* Checkbox: the states of the box (#223, #876), with mutually exclusive selectors. */
+@utility rop-checkbox {
+  @apply not-forced-colors:not-disabled:not-aria-readonly:not-aria-invalid:checked:bg-rop-primary not-forced-colors:not-disabled:not-aria-readonly:not-aria-invalid:indeterminate:bg-rop-primary not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:checked:bg-rop-error not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:indeterminate:bg-rop-error not-forced-colors:disabled:border-rop-disabled-content not-forced-colors:disabled:bg-rop-disabled-surface aria-readonly:border-dashed not-forced-colors:aria-readonly:bg-rop-readonly-surface disabled:cursor-not-allowed aria-readonly:cursor-not-allowed not-checked:not-indeterminate:not-disabled:not-aria-readonly:group-rop-hover/row:bg-rop-surface-subtle not-checked:not-indeterminate:not-disabled:not-aria-readonly:group-active/row:bg-rop-surface-pressed not-forced-colors:not-disabled:not-aria-readonly:not-aria-invalid:checked:group-rop-hover/row:bg-rop-primary-hover not-forced-colors:not-disabled:not-aria-readonly:not-aria-invalid:indeterminate:group-rop-hover/row:bg-rop-primary-hover not-forced-colors:not-disabled:not-aria-readonly:not-aria-invalid:checked:group-active/row:bg-rop-primary-active not-forced-colors:not-disabled:not-aria-readonly:not-aria-invalid:indeterminate:group-active/row:bg-rop-primary-active not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:checked:group-rop-hover/row:bg-rop-error-hover not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:indeterminate:group-rop-hover/row:bg-rop-error-hover not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:checked:group-active/row:bg-rop-error-active not-forced-colors:not-disabled:not-aria-readonly:aria-invalid:indeterminate:group-active/row:bg-rop-error-active motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] motion-safe:ease-[var(--motion-rop-feedback-easing)] forced-colors:border-[ButtonText] forced-colors:not-disabled:checked:bg-[Highlight] forced-colors:not-disabled:indeterminate:bg-[Highlight] forced-colors:disabled:border-[GrayText];
+}
+
+/* Checkbox: the check and the dash, hidden until the box is ticked or mixed. */
+@utility rop-checkbox-mark {
+  @apply pointer-events-none absolute inset-0 m-auto hidden h-3 w-3 text-rop-primary-contrast not-forced-colors:peer-aria-readonly:text-rop-readonly-indicator not-forced-colors:peer-disabled:text-rop-disabled-content forced-colors:text-[HighlightText] forced-colors:peer-disabled:text-[GrayText];
+}
+@utility rop-checkbox-check {
+  @apply peer-[:checked:not(:indeterminate)]:block;
+}
+@utility rop-checkbox-dash {
+  @apply peer-indeterminate:block;
+}

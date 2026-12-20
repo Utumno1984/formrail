@@ -291,6 +291,11 @@ export interface Gesture {
   done: (page: Page, ctx: Ctx) => Promise<boolean>;
   /** Selector of the data rows, for the per-row counters (list gestures). */
   rows?: string;
+  /**
+   * The per-row counters are budget counters (scripts/perf-budget.mjs `ROW_COUNTERS`, #1112 part 6b): only on a gesture
+   * whose rows are all alike, so the values per row are whole numbers (the list fixtures). Elsewhere they are reported.
+   */
+  rowCounters?: boolean;
 }
 
 export interface Reading {
@@ -511,7 +516,7 @@ const median = (v: number[]) => {
 };
 
 export interface GestureResult {
-  counters: { components: number[]; nodes: number[] };
+  counters: { components: number[]; nodes: number[]; nodesPerRow?: number[]; classBytesPerRow?: number[] };
   samples: number[];
   samplesSecond?: number[];
   /** In the domain of `cpu4xDomain`; empty when it is "not scaled". */
@@ -562,7 +567,7 @@ export async function measureGesture(
   }
   const timed = [...first];
   return {
-    counters: { components: counts.map((c) => c.rendered), nodes: counts.map((c) => c.nodes) },
+    counters: { components: counts.map((c) => c.rendered), nodes: counts.map((c) => c.nodes), ...(gesture.rowCounters ? rowCounters(counts) : {}) },
     samples,
     ...(second ? { samplesSecond: second } : {}),
     cpu4x,
@@ -579,6 +584,18 @@ export async function measureGesture(
     },
     console: log.grouped(),
   };
+}
+
+/**
+ * The per-row counters of two readings, as budget counters: whole numbers, or the measure throws (rows that differ
+ * give a mean with a fraction, which no exact counter can hold).
+ */
+export function rowCounters(counts: Pick<Reading, 'nodesPerRow' | 'classBytesPerRow'>[]): { nodesPerRow: number[]; classBytesPerRow: number[] } {
+  const whole = (name: string, values: (number | null)[]) => {
+    for (const v of values) if (!Number.isInteger(v)) throw new Error(`${name} per row is not a whole number (${v}): the rows of a budgeted list must be alike`);
+    return values as number[];
+  };
+  return { nodesPerRow: whole('nodes', counts.map((c) => c.nodesPerRow)), classBytesPerRow: whole('class bytes', counts.map((c) => c.classBytesPerRow)) };
 }
 
 /**

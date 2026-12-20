@@ -11,6 +11,7 @@ import { customProperties, findGlobalLeaks, stripComments } from './helpers/css-
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const tokensCss = readFileSync(join(packageDir, 'src/styles/tokens.css'), 'utf8');
 const themeCss = readFileSync(join(packageDir, 'dist/theme.css'), 'utf8');
+const controlsCss = readFileSync(join(packageDir, 'src/styles/controls.css'), 'utf8');
 const stylesCss = readFileSync(join(packageDir, 'dist/styles.css'), 'utf8');
 
 const tokenVars = customProperties(tokensCss);
@@ -21,8 +22,9 @@ const namesOf = (group: string): string[] =>
     .map((n) => n.slice(`--${group}-`.length));
 
 describe('design tokens (src/styles/tokens.css, built into dist/theme.css and dist/styles.css)', () => {
-  it('theme.css is the token source as is', () => {
-    expect(themeCss).toBe(tokensCss);
+  it('theme.css is the token source as is, followed by the component classes of Button and Checkbox', () => {
+    expect(themeCss).toBe(`${tokensCss}\n${controlsCss}`);
+    expect(themeCss.startsWith(tokensCss)).toBe(true);
   });
 
   it('defines semantic colors, the typographic scale, sans + mono families, radii', () => {
