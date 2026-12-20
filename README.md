@@ -74,4 +74,5 @@ count, text cut at 500 characters, at most 20 groups per gesture): a `pageerror`
 notification) or an `error` that carries "Minified React error #" fails the gesture in either phase, because a render
 that stopped can measure cheaper than the product; every other entry is listed and never fails. An exception thrown in
 a timer callback is a `pageerror` too: the Playwright clock that fixes the date reports it as a console error, which the
-harness recognises by the clock's frame in its stack.
+harness recognises by the location of that console call, the clock's own script (an error the page logs itself stays an
+`error`).

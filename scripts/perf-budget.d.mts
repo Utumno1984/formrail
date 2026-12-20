@@ -2,4 +2,10 @@
 export const CONSOLE_TEXT_LIMIT: number;
 export const CONSOLE_GROUP_LIMIT: number;
 export function blocksGesture(entry: { type: string; text: string }): boolean;
-export function fromClockTimer<T extends { type: string; text: string }>(entry: T): T | (Omit<T, 'type'> & { type: 'pageerror' });
+export interface ConsoleLocation {
+  url: string;
+  lineNumber: number;
+  columnNumber: number;
+}
+export const CLOCK_CONSOLE_CALL: Readonly<ConsoleLocation>;
+export function fromClockTimer<T extends { type: string; text: string }>(entry: T, location: ConsoleLocation): T | (Omit<T, 'type'> & { type: 'pageerror' });

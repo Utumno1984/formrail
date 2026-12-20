@@ -148,9 +148,48 @@ interface CalibrationArgs {
   consoleErrorOnLoad?: boolean;
   /** This many distinct console errors when "Open" is clicked (0: none). */
   consoleErrorOnOpen?: number;
-  /** "Open" schedules a timer whose callback throws (the clock's delivery of a timer exception, part 0e). */
-  throwInTimerOnOpen?: boolean;
+  /** What a timer scheduled by "Open" does (the clock's delivery of a timer exception, part 0e); `none`: no timer. */
+  timerOnOpen?: TimerOnOpen;
 }
+
+/**
+ * `throw`: its callback throws an error; `log`: it logs an error it caught (not an exception of the page);
+ * `throw-string`: it throws a string; `rethrow`: it throws an error created before it, outside any timer; `deep`: it
+ * throws 12 calls below the callback.
+ */
+type TimerOnOpen = 'none' | 'throw' | 'log' | 'throw-string' | 'rethrow' | 'deep';
+
+function throwDeep(depth: number): number {
+  if (depth === 0) throw new Error('Perf fixture: thrown deep in a timer on open');
+  return throwDeep(depth - 1) + 1;
+}
+
+const TIMERS: Record<Exclude<TimerOnOpen, 'none'>, () => void> = {
+  throw: () =>
+    setTimeout(() => {
+      throw new Error('Perf fixture: thrown in a timer on open');
+    }),
+  log: () =>
+    setTimeout(() => {
+      try {
+        throw new Error('Perf fixture: logged in a timer on open');
+      } catch (error) {
+        console.error(error);
+      }
+    }),
+  'throw-string': () =>
+    setTimeout(() => {
+      // A value that is not an Error: the case under test.
+      throw 'Perf fixture: a string thrown in a timer on open';
+    }),
+  rethrow: () => {
+    const error = new Error('Perf fixture: rethrown in a timer on open');
+    setTimeout(() => {
+      throw error;
+    });
+  },
+  deep: () => setTimeout(() => throwDeep(12)),
+};
 
 /**
  * Calibration of the counters: "Open" renders exactly 101 components (this one and 100 leaves) and mounts 100 rows
@@ -158,10 +197,10 @@ interface CalibrationArgs {
  * mount are the same element on every render, so they bail out and are not counted. With `lateMs`, 10 more leaves
  * mount that long after the gesture, in a later commit. With `silentCommits`, one more component mounts with the rows
  * and then commits that many times, 200 ms apart, without changing the DOM. `consoleErrorOnLoad` and
- * `consoleErrorOnOpen` write console errors at mount and on "Open", `throwInTimerOnOpen` throws in a timer after
- * "Open"; they change nothing else.
+ * `consoleErrorOnOpen` write console errors at mount and on "Open", `timerOnOpen` schedules a timer on "Open" that
+ * throws or logs; they change nothing else.
  */
-function Calibration({ lateMs, silentCommits = 0, consoleErrorOnLoad = false, consoleErrorOnOpen = 0, throwInTimerOnOpen = false }: CalibrationArgs) {
+function Calibration({ lateMs, silentCommits = 0, consoleErrorOnLoad = false, consoleErrorOnOpen = 0, timerOnOpen = 'none' }: CalibrationArgs) {
   const [open, setOpen] = useState(false);
   const [late, setLate] = useState(false);
   useEffect(() => {
@@ -169,10 +208,7 @@ function Calibration({ lateMs, silentCommits = 0, consoleErrorOnLoad = false, co
   }, [consoleErrorOnLoad]);
   const onOpen = () => {
     for (let i = 1; i <= Number(consoleErrorOnOpen); i++) console.error(`Perf fixture: error ${i} on open`);
-    if (throwInTimerOnOpen)
-      setTimeout(() => {
-        throw new Error('Perf fixture: thrown in a timer on open');
-      });
+    if (timerOnOpen !== 'none') TIMERS[timerOnOpen]();
     setOpen(true);
   };
   useEffect(() => {
@@ -202,7 +238,7 @@ function Calibration({ lateMs, silentCommits = 0, consoleErrorOnLoad = false, co
 }
 
 export const CalibrationHundred: StoryObj<CalibrationArgs> = {
-  args: { lateMs: 0, silentCommits: 0, consoleErrorOnLoad: false, consoleErrorOnOpen: 0, throwInTimerOnOpen: false },
+  args: { lateMs: 0, silentCommits: 0, consoleErrorOnLoad: false, consoleErrorOnOpen: 0, timerOnOpen: 'none' },
   render: (args) => <Calibration {...args} />,
 };
 

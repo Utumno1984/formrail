@@ -34,8 +34,8 @@
 // writes all of it (e2e/helpers/perf.ts). `console` (part 0e, optional: "console not recorded") holds what the browser
 // reported on the measured pages of a gesture, grouped; a page error or a React production error fails the gesture
 // (`blocksGesture`), every other entry is only listed. An exception thrown in a timer callback is a page error too,
-// although the Playwright clock reports it as a console error (`fromClockTimer`). A gesture whose measure failed has
-// only its `console`.
+// although the Playwright clock reports it as a console error (`fromClockTimer`, from the location of the call). A
+// gesture whose measure failed has only its `console`.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -66,29 +66,38 @@ export const REACT_PRODUCTION_ERROR = 'Minified React error #';
 /** Chromium's notification of a layout loop, reported as a page error: not an exception thrown by the code. */
 export const RESIZE_OBSERVER_LOOP = /ResizeObserver loop (completed with undelivered notifications|limit exceeded)/;
 
-/** A line of a V8 stack that is a frame. */
+/** A line of a V8 stack that is a frame (indented, as V8 writes a stack). */
 const STACK_FRAME = /^\s+at /;
 /**
- * The frame of the Playwright clock (Playwright 1.64.1) that calls a timer callback: setTimeout, setInterval,
- * requestAnimationFrame and requestIdleCallback of a page with `page.clock` (the fixed date of the measured pages).
+ * Where the Playwright clock (Playwright 1.64.1) calls `console.error` to report what a timer callback threw: its
+ * injected script, which has no URL, at this line and column (0-based, as `ConsoleMessage.location()` gives them). The
+ * clock runs setTimeout, setInterval, requestAnimationFrame and requestIdleCallback of a page with `page.clock` (the
+ * fixed date of the measured pages). The URL alone is not enough: code run by `eval` or `new Function` and init scripts
+ * have no URL either, and they are told apart by the line and column of the call.
  */
-export const CLOCK_TIMER_FRAME = /^\s+at ClockController\._callFirstTimer\b/;
+export const CLOCK_CONSOLE_CALL = Object.freeze({ url: '', lineNumber: 167, columnNumber: 82 });
+
+/** Whether a console call comes from the Playwright clock's report of a timer exception (`CLOCK_CONSOLE_CALL`). */
+const isClockCall = (location) =>
+  location.url === CLOCK_CONSOLE_CALL.url && location.lineNumber === CLOCK_CONSOLE_CALL.lineNumber && location.columnNumber === CLOCK_CONSOLE_CALL.columnNumber;
 
 /**
- * The Playwright clock catches what a timer callback throws and reports it with `console.error(error)`, so the
- * browser delivers an uncaught exception of the page as a console `error` whose text is the error's stack. This
- * returns such an entry as the `pageerror` it is, its text the stack's head (`Name: message`, as the harness writes a
- * page error), and any other entry unchanged. The clock is recognised by its frame on a stack line below the head:
- * its name in the message only is not a frame. If a Playwright update renames the frame or changes the delivery,
- * the harness test "an exception thrown in a timer during the gesture is a page error of the gesture"
- * (e2e/perf/harness.spec.ts) goes red.
+ * The Playwright clock catches what a timer callback throws and reports it with `console.error(thrown)`, so the browser
+ * delivers an uncaught exception of the page as a console `error`. This returns such an entry as the `pageerror` it is
+ * and any other entry unchanged. The clock is recognised by who calls `console.error`, the location of the call
+ * (`CLOCK_CONSOLE_CALL`), never by the text: a page that logs a caught error from inside a timer calls it from its own
+ * script and stays an `error`, while a thrown string or object, an error created elsewhere and rethrown in a timer, or
+ * one thrown deep below the callback are all reported from the clock's call. The text is the stack's head (`Name:
+ * message`, as the harness writes a page error) when it has a stack, otherwise the text that arrived. If a Playwright
+ * update moves the call or changes the delivery, the harness test "an exception thrown in a timer during the gesture
+ * is a page error of the gesture" (e2e/perf/harness.spec.ts) goes red. Limits of the clock itself: it reports only
+ * the first exception of each advance of its time, and nothing when the thrown value is falsy (`throw null`).
  */
-export function fromClockTimer(entry) {
-  if (entry.type !== 'error') return entry;
+export function fromClockTimer(entry, location) {
+  if (entry.type !== 'error' || !isClockCall(location)) return entry;
   const lines = entry.text.split(/\r?\n/);
   const head = lines.findIndex((line) => STACK_FRAME.test(line));
-  if (head < 1 || !lines.slice(head).some((line) => CLOCK_TIMER_FRAME.test(line))) return entry;
-  return { ...entry, type: 'pageerror', text: lines.slice(0, head).join('\n') };
+  return { ...entry, type: 'pageerror', text: head < 1 ? entry.text : lines.slice(0, head).join('\n') };
 }
 
 /** Whether a console entry fails its gesture, in any phase: a page error (not a ResizeObserver loop) or a React production error. */

@@ -31,7 +31,7 @@
 //     entry in the phase the harness is in when it arrives, `load` until the first thread-time reading and `gesture`
 //     from it (never a timestamp). A gesture's entries are grouped (`groupConsole`) and kept also when its measure fails.
 //     An exception thrown in a timer callback, which the Playwright clock of the fixed date reports as a console error,
-//     is recorded as the page error it is (scripts/perf-budget.mjs `fromClockTimer`).
+//     is recorded as the page error it is (scripts/perf-budget.mjs `fromClockTimer`, from the location of the call).
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -374,8 +374,9 @@ export class ConsoleLog {
   attach(page: Page, phase: () => ConsolePhase): void {
     page.on('console', (message) => {
       const type = message.type();
-      // The clock of the fixed date reports what a timer callback throws as a console error: a page error all the same.
-      if (type === 'error' || type === 'warning') this.raw.push(fromClockTimer({ type, phase: phase(), text: message.text() }));
+      // The clock of the fixed date reports what a timer callback throws as a console error: a page error all the same,
+      // recognised by the location of the console call.
+      if (type === 'error' || type === 'warning') this.raw.push(fromClockTimer({ type, phase: phase(), text: message.text() }, message.location()));
     });
     page.on('pageerror', (error) => this.raw.push({ type: 'pageerror', phase: phase(), text: `${error.name}: ${error.message}` }));
   }
