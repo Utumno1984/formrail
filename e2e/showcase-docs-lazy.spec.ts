@@ -128,6 +128,39 @@ for (const docs of PAGES) {
       });
     });
 
+    test('a listed source file that turns highlighted in view moves nothing and keeps the focus on its control', async ({ page }) => {
+      test.setTimeout(240_000);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.addInitScript(recordShifts);
+      await openDocs(page, docs.docs);
+      await release(page);
+      const listed = page.locator('.sbdocs-content [data-listed-source]');
+      const count = await listed.count();
+      expect(count).toBeGreaterThan(1);
+      const from = await page.evaluate(() => performance.now());
+      // The keyboard on a control of a plain block ("Copy", its second one after the code's scroll area): the focus
+      // brings the block into view, it turns highlighted, and the same control of the new block has the focus.
+      const last = listed.nth(count - 1);
+      expect(await last.getAttribute('data-listed-source')).toBe('plain');
+      await last.evaluate((el) => {
+        const copy = [...el.querySelectorAll<HTMLElement>('a[href],button,[tabindex]')].filter((c) => c.tabIndex >= 0)[1]!;
+        if (copy.textContent !== 'Copy') throw new Error(`the second control is "${copy.textContent}"`);
+        copy.focus();
+      });
+      await expect(last).toHaveAttribute('data-listed-source', 'highlighted', { timeout: 30_000 });
+      await expect
+        .poll(() => last.evaluate((el) => el.contains(document.activeElement) && document.activeElement?.textContent === 'Copy'), { timeout: 10_000 })
+        .toBe(true);
+      // Every other block brought into view by the page's scroll, its top at 300px: it turns highlighted in view.
+      for (let i = 0; i < count - 1; i++) {
+        const block = listed.nth(i);
+        await block.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 300));
+        await expect(block).toHaveAttribute('data-listed-source', 'highlighted', { timeout: 30_000 });
+        await stable(() => block.evaluate((el) => el.getBoundingClientRect().top));
+      }
+      expect(await unprompted(page, from)).toEqual([]);
+    });
+
     test('scrolling and jumping to a story produce no layout shift', async ({ page }) => {
       test.setTimeout(180_000);
       await page.setViewportSize({ width: 1280, height: 800 });
@@ -255,6 +288,22 @@ for (const docs of PAGES) {
 
 type Block = Awaited<ReturnType<typeof readBlocks>>[number];
 
+type Shift = { value: number; at: number; input: boolean; sources: string[] };
+/** An init script: every layout-shift entry of the page, in `window.__shifts`. */
+function recordShifts() {
+  const w = window as unknown as { __shifts: Shift[] };
+  w.__shifts = [];
+  new PerformanceObserver((list) => {
+    for (const e of list.getEntries() as unknown as { value: number; startTime: number; hadRecentInput: boolean; sources: { node: Node | null }[] }[]) {
+      const sources = e.sources.map((s) => `${s.node?.nodeName ?? '?'} in ${(s.node instanceof Element ? s.node : s.node?.parentElement)?.closest('[data-listed-source], .sb-story')?.outerHTML.slice(0, 80) ?? 'the page'}`);
+      w.__shifts.push({ value: e.value, at: e.startTime, input: e.hadRecentInput, sources });
+    }
+  }).observe({ type: 'layout-shift', buffered: true });
+}
+/** The layout-shift entries with no recent input since `from` (a `performance.now()`), with their sources. */
+const unprompted = (page: Page, from: number) =>
+  page.evaluate((t) => (window as unknown as { __shifts: Shift[] }).__shifts.filter((s) => s.at >= t && !s.input), from);
+
 /** The showcase stories' height (`SHOWCASE_STORY_HEIGHT`), for a story that declares no `docsLazyHeight`. */
 const DEFAULT_HEIGHT = 'var(--rop-demo-viewport-height, 100dvh)';
 
@@ -335,6 +384,56 @@ async function focusedStop(page: Page) {
     return { id: story.id, index: stops.indexOf(active), count: stops.length };
   });
 }
+
+test.describe('Free showcase Docs page: the keyboard on a story still loading (#1112)', () => {
+  // A record page shows "Loading …" (no control) for 300 ms after it mounts: Tab onto its placeholder must still bring the
+  // focus into the story, never leave it on the page, and the next key goes on inside the story.
+  const DOCS = 'showcase-record-editing--docs';
+  const STORY = 'story--showcase-record-editing--customer-record-page';
+  for (const backwards of [false, true]) {
+    const key = backwards ? 'Shift+Tab' : 'Tab';
+    test(`${key} onto a record page still loading reaches its ${backwards ? 'last' : 'first'} control, never the page`, async ({ page }) => {
+      test.setTimeout(180_000);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      const blocks = await openDocs(page, DOCS);
+      await release(page);
+      const target = blocks.find((b) => b.id === STORY);
+      expect(target?.mounted).toBe(false);
+      // A button right before (or after) the placeholder, focused without scrolling: the block stays far from the viewport,
+      // so it mounts because the keyboard reached it, not because it came into view.
+      await page.evaluate(
+        ({ id, after }) => {
+          const block = document.getElementById(id)!;
+          const start = document.createElement('button');
+          start.textContent = 'Start';
+          block.parentElement!.insertBefore(start, after ? block.nextSibling : block);
+          start.focus({ preventScroll: true });
+          // Every frame from now on: whether the focus was ever on the page itself.
+          const w = window as unknown as { __sawBody: boolean };
+          w.__sawBody = false;
+          const sample = () => {
+            if (document.activeElement === document.body || !document.activeElement) w.__sawBody = true;
+            requestAnimationFrame(sample);
+          };
+          requestAnimationFrame(sample);
+        },
+        { id: STORY, after: backwards },
+      );
+      expect(await mounted(blockOf(page, STORY))).toBe(false);
+      await page.keyboard.press(key);
+      await expect.poll(async () => (await focusedStop(page))?.index ?? -1, { timeout: 30_000 }).toBeGreaterThanOrEqual(0);
+      const landed = (await stable(() => focusedStop(page)))!;
+      expect(landed.id).toBe(STORY);
+      expect(landed.index).toBe(backwards ? landed.count - 1 : 0);
+      expect(landed.count).toBeGreaterThan(2);
+      // The next key goes on inside the story: none of its controls is skipped.
+      await page.keyboard.press(key);
+      const next = await stable(() => focusedStop(page));
+      expect(next).toEqual({ id: STORY, index: backwards ? landed.count - 2 : 1, count: landed.count });
+      expect(await page.evaluate(() => (window as unknown as { __sawBody: boolean }).__sawBody)).toBe(false);
+    });
+  }
+});
 
 test.describe('Docs page lazy mount fixture (#1112)', () => {
   test('a story that mounts while scrolling takes neither the focus nor the scroll', async ({ page }) => {
