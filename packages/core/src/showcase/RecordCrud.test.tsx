@@ -250,6 +250,7 @@ describe('RecordCrud (#519): the shell holds no word of a domain', () => {
       'RecordCrud.tsx',
       'RecordListView.tsx',
       'RecordPageShell.tsx',
+      'docs-lazy-mount.tsx',
       'list-page.ts',
       'record-api.ts',
       'record-app-context.ts',
