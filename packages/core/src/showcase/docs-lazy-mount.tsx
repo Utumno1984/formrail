@@ -17,7 +17,11 @@
 //   (`RecordPageShell`): the title takes the focus when the editor mounts on the creation route or after "Retry"; no copy
 //   starts there, and one that did would have that first focus undone here when it mounts by scrolling.
 // - Keyboard (principle 6): the placeholder is a tab stop. Tab (or Shift+Tab) onto it mounts the story and moves the
-//   focus to the story's first (or last) control, so Tab from the top of the page reaches every story in order.
+//   focus to the story's first (or last) control, so Tab from the top of the page reaches every story in order. A story
+//   with no control yet (a record page still loading) gets the focus on its block instead, never lost to the page: the
+//   block holds it (a group of the story's name, the system focus line) until the first control appears, which then takes
+//   it, unless the reader did something else first (a key, a pointer, the focus elsewhere) or DOCS_LAZY_FOCUS_WAIT_MS
+//   passed. A story that has controls when it mounts never gets this.
 // - "Show code": Storybook prints a story's JSX from an effect of its innermost decorator, which runs only when the
 //   story function is called during the page's render. The story function is called at once (cheap: it builds the
 //   element), only the mounting of what it returns waits. So this decorator is listed BEFORE the router's, which calls it.
@@ -34,9 +38,15 @@ import {
   type RefObject,
 } from 'react';
 import { focusFirst, isLaidOut } from '../internal/focus';
+import { FOCUS_RING_INSET } from '../internal/focus-ring';
 
 /** How far outside the viewport a placeholder starts its story (`IntersectionObserver` `rootMargin`). */
 export const DOCS_LAZY_MARGIN = '200px 0px';
+/**
+ * How long a story mounted by the keyboard with no control yet keeps waiting for its first one, the focus on its block
+ * (a record page loads in 300 ms; past this, the reader moves on from the block by themselves).
+ */
+export const DOCS_LAZY_FOCUS_WAIT_MS = 10_000;
 /** The height of a showcase story, the default of the placeholder. */
 export const SHOWCASE_STORY_HEIGHT = 'var(--rop-demo-viewport-height, 100dvh)';
 
@@ -124,6 +134,17 @@ function tabStops(container: Element): HTMLElement[] {
   );
 }
 
+/** Focuses the first (or, `backwards`, the last) tab stop of a story; whether one took the focus. */
+function focusStop(container: Element, backwards: boolean): boolean {
+  const stops = tabStops(container);
+  return focusFirst(backwards ? stops.reverse() : stops) !== null;
+}
+
+/** The attributes that can turn an element into a tab stop: the waiting block looks again when one of them changes. */
+const WAKE_ATTRIBUTES = ['disabled', 'inert', 'tabindex', 'hidden', 'style', 'class', 'href', 'type', 'contenteditable'];
+
+const placeholderName = (label: string) => `${label} (story not loaded yet: it loads when it comes into view or takes the focus)`;
+
 export interface DocsLazyMountProps {
   /** The CSS height of the story once mounted, given to the placeholder. */
   height: string;
@@ -140,6 +161,9 @@ export function DocsLazyMount({ height, label, children }: DocsLazyMountProps): 
   const container = useRef<Element | null>(null);
   const backwards = useRef(false);
   const saved = useRef<Saved | null>(null);
+  // The mounted block, and whether it holds the keyboard focus while its story has no control yet.
+  const block = useRef<HTMLDivElement>(null);
+  const [holding, setHolding] = useState(false);
 
   useEffect(() => {
     const el = placeholder.current;
@@ -160,11 +184,41 @@ export function DocsLazyMount({ height, label, children }: DocsLazyMountProps): 
   useLayoutEffect(() => {
     releaseFocus();
     if (cause === 'view') restore(saved.current);
-    else if (cause === 'focus' && container.current) {
-      const stops = tabStops(container.current);
-      focusFirst(backwards.current ? stops.reverse() : stops);
-    }
+    else if (cause === 'focus' && container.current && !focusStop(container.current, backwards.current)) setHolding(true);
   }, [cause]);
+  // No control yet: the block takes the focus (never left on the page), then hands it to the first control that appears,
+  // the first one for Tab, the last one for Shift+Tab. Only while the focus is still on the block and the reader has done
+  // nothing else: a key, a pointer, the focus elsewhere, unmounting or DOCS_LAZY_FOCUS_WAIT_MS end the wait. The block
+  // stays a (programmatic) focus target until the focus leaves it.
+  useLayoutEffect(() => {
+    const el = block.current;
+    const scope = container.current;
+    if (!holding || !el || !scope) return;
+    el.focus();
+    const observer = new MutationObserver(() => {
+      if (document.activeElement !== el || focusStop(scope, backwards.current)) stop();
+    });
+    const timer = setTimeout(stop, DOCS_LAZY_FOCUS_WAIT_MS);
+    const onLeave = (event: globalThis.FocusEvent) => {
+      if (event.target !== el) return;
+      stop();
+      setHolding(false);
+    };
+    function stop() {
+      observer.disconnect();
+      clearTimeout(timer);
+      document.removeEventListener('keydown', stop, true);
+      document.removeEventListener('pointerdown', stop, true);
+    }
+    observer.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: WAKE_ATTRIBUTES });
+    document.addEventListener('keydown', stop, true);
+    document.addEventListener('pointerdown', stop, true);
+    el.addEventListener('focusout', onLeave);
+    return () => {
+      stop();
+      el.removeEventListener('focusout', onLeave);
+    };
+  }, [holding]);
   useEffect(() => {
     releaseFocus();
     if (cause === 'view') restore(saved.current);
@@ -173,7 +227,10 @@ export function DocsLazyMount({ height, label, children }: DocsLazyMountProps): 
   // Mounted, the story's block never gets shorter than its placeholder was (a `min-height`, not a height: a taller story
   // grows): a story that first renders a short state (a loading record page) stays inside a block of its full height, so
   // nothing below it moves when it mounts by scrolling (principle 1).
-  if (cause) return createElement('div', { 'data-docs-lazy-mounted': '', style: { minHeight: height } }, createElement(Snapshot, { into: saved }), children);
+  if (cause) {
+    const hold = holding ? { tabIndex: -1, role: 'group', 'aria-label': placeholderName(label), className: FOCUS_RING_INSET } : {};
+    return createElement('div', { ref: block, 'data-docs-lazy-mounted': '', style: { minHeight: height }, ...hold }, createElement(Snapshot, { into: saved }), children);
+  }
   const onFocus = (event: FocusEvent<HTMLDivElement>) => {
     const from = event.relatedTarget;
     backwards.current = from instanceof Node && (event.currentTarget.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
@@ -183,7 +240,7 @@ export function DocsLazyMount({ height, label, children }: DocsLazyMountProps): 
     ref: placeholder,
     tabIndex: 0,
     role: 'group',
-    'aria-label': `${label} (story not loaded yet: it loads when it comes into view or takes the focus)`,
+    'aria-label': placeholderName(label),
     'data-docs-lazy-placeholder': '',
     style: { height },
     onFocus,

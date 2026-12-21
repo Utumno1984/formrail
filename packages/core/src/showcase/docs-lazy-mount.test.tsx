@@ -1,7 +1,19 @@
 import { act, render, screen } from '@testing-library/react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DOCS_LAZY_MARGIN, SHOWCASE_STORY_HEIGHT, docsLazyMount, useNearViewport } from './docs-lazy-mount';
+import { DOCS_LAZY_FOCUS_WAIT_MS, DOCS_LAZY_MARGIN, SHOWCASE_STORY_HEIGHT, docsLazyMount, useNearViewport } from './docs-lazy-mount';
+
+// Every call of the browser's own `focus()`, with its options: installed before the module under test is imported, so the
+// wrapper's no-scroll `focus()` calls this one (what it passes is what the browser would get).
+const nativeCalls = vi.hoisted(() => {
+  const calls: { el: HTMLElement; options: FocusOptions | undefined }[] = [];
+  const browserFocus = HTMLElement.prototype.focus;
+  HTMLElement.prototype.focus = function focus(this: HTMLElement, options?: FocusOptions) {
+    calls.push({ el: this, options });
+    browserFocus.call(this, options);
+  };
+  return calls;
+});
 
 // #1112, part 7: the Docs-only decorator of the showcase stories. jsdom has neither layout nor IntersectionObserver: the
 // observer is a fake the test drives, the layout check (`checkVisibility`) says every element is laid out, and the
@@ -193,6 +205,73 @@ describe('a story that takes the focus when it mounts', () => {
     });
   }
 
+  it('the focus the story asks for while it mounts by scrolling reaches the browser with preventScroll', () => {
+    for (const phase of ['layout', 'passive'] as const) {
+      const { unmount } = render(decorate(() => <Grabber phase={phase} />, docs()));
+      nativeCalls.length = 0;
+      live()[0]!.fire(true);
+      const input = screen.getByRole('textbox', { name: 'grabbed' });
+      const calls = nativeCalls.filter((c) => c.el === input);
+      expect(calls, phase).toHaveLength(1);
+      expect(calls[0]!.options, phase).toEqual({ preventScroll: true });
+      unmount();
+      FakeObserver.all = [];
+    }
+  });
+
+  it('a scroll or a focus of the reader between the layout and the passive effects is kept', () => {
+    // A sibling committed in the same update: its layout effect runs after the wrapper's, before every passive effect,
+    // where the browser paints and the reader's wheel goes on.
+    let move: (n: number) => void = () => undefined;
+    function Reader() {
+      const [n, setN] = useState(0);
+      move = setN;
+      useLayoutEffect(() => {
+        if (n === 0) return;
+        screen.getByRole('button', { name: 'Reader later' }).focus();
+        window.scrollTo(0, 700);
+      }, [n]);
+      return null;
+    }
+    render(
+      <>
+        <button type="button">Reader</button>
+        <button type="button">Reader later</button>
+        {decorate(() => <Grabber phase="passive" />, docs())}
+        <Reader />
+      </>,
+    );
+    screen.getByRole('button', { name: 'Reader' }).focus();
+    scroll = { x: 0, y: 400 };
+    const observer = live()[0]!;
+    act(() => {
+      observer.callback([{ target: observer.targets[0]!, isIntersecting: true } as IntersectionObserverEntry], observer as unknown as IntersectionObserver);
+      move(1);
+    });
+    expect(screen.getByRole('textbox', { name: 'grabbed' })).toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Reader later' }));
+    expect(window.scrollY).toBe(700);
+  });
+
+  it('a saved focus the story removed while mounting is not given back: the story focus is dropped', () => {
+    function Remover() {
+      useLayoutEffect(() => {
+        document.getElementById('reader')?.remove();
+        (document.getElementById('taken') as HTMLInputElement).focus();
+      }, []);
+      return <input id="taken" aria-label="taken" />;
+    }
+    // Outside React's tree, so the story can remove it.
+    const reader = document.createElement('button');
+    reader.id = 'reader';
+    document.body.append(reader);
+    render(decorate(() => <Remover />, docs()));
+    reader.focus();
+    live()[0]!.fire(true);
+    expect(screen.getByRole('textbox', { name: 'taken' })).toBeInTheDocument();
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('a focus the story moves later (after a click) is left alone', () => {
     function Later() {
       return (
@@ -254,6 +333,13 @@ describe('the keyboard', () => {
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'A last' }));
   });
 
+  it('mounted by the keyboard, `focus()` is the browser\'s own again once the effects ran', () => {
+    page();
+    act(() => placeholders()[0]!.focus());
+    // Checked before any microtask: the passive effects themselves give it back.
+    expect(HTMLElement.prototype.focus).toBe(nativeFocus);
+  });
+
   it('skips the controls that take no keyboard focus', () => {
     render(
       decorate(
@@ -274,6 +360,143 @@ describe('the keyboard', () => {
     );
     act(() => placeholders()[0]!.focus());
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'On' }));
+  });
+});
+
+/** A story with no control at its first render (a record page loading): `arrive()` renders them. */
+let arrive: () => void = () => undefined;
+function Loading() {
+  const [loaded, setLoaded] = useState(false);
+  arrive = () => setLoaded(true);
+  if (!loaded) return <p>Loading …</p>;
+  return (
+    <div>
+      <button type="button">First</button>
+      <input aria-label="Last" />
+    </div>
+  );
+}
+/** `arrive()`, then the MutationObserver's delivery (a microtask). */
+const load = () => act(async () => arrive());
+
+describe('the keyboard, on a story with no control at its first render', () => {
+  const page = () =>
+    render(
+      <>
+        <button type="button">Before</button>
+        <div>{decorate(() => <Loading />, docs('Customer record page'))}</div>
+        <button type="button">After</button>
+      </>,
+    );
+  const mountedBlock = () => document.querySelector<HTMLElement>('[data-docs-lazy-mounted]')!;
+  const enter = (from: 'Before' | 'After') => {
+    screen.getByRole('button', { name: from }).focus();
+    act(() => placeholders()[0]!.focus());
+  };
+
+  it('Tab: the block holds the focus (never the page), then hands it to the first control when it appears', async () => {
+    page();
+    enter('Before');
+    const block = mountedBlock();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(block);
+    expect(block).toHaveAttribute('tabindex', '-1');
+    expect(block).toHaveAttribute('role', 'group');
+    expect(block.getAttribute('aria-label')).toMatch(/^Customer record page \(story not loaded yet/);
+    expect(block).toHaveClass('rop-focus-inset');
+    await load();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'First' }));
+    // The focus left the block: it is a plain block again.
+    expect(block).not.toHaveAttribute('tabindex');
+    expect(block).not.toHaveAttribute('role');
+    expect(block).not.toHaveAttribute('aria-label');
+  });
+
+  it('Shift+Tab: the focus goes to the last control when they appear', async () => {
+    page();
+    enter('After');
+    expect(document.activeElement).toBe(mountedBlock());
+    await load();
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Last' }));
+  });
+
+  for (const [what, act0] of [
+    ['a key', () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }))],
+    ['a pointer', () => document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))],
+  ] as const) {
+    it(`${what} before the controls arrive: the focus is not moved, and the wait is over`, async () => {
+      const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
+      page();
+      enter('Before');
+      const block = mountedBlock();
+      act0();
+      expect(disconnect).toHaveBeenCalled();
+      await load();
+      expect(document.activeElement).toBe(block);
+    });
+  }
+
+  it('the focus moved elsewhere before the controls arrive: it is not taken back', async () => {
+    page();
+    enter('Before');
+    const after = screen.getByRole('button', { name: 'After' });
+    act(() => after.focus());
+    expect(mountedBlock()).not.toHaveAttribute('tabindex');
+    await load();
+    expect(document.activeElement).toBe(after);
+  });
+
+  it(`the wait ends after DOCS_LAZY_FOCUS_WAIT_MS (${DOCS_LAZY_FOCUS_WAIT_MS} ms)`, async () => {
+    expect(DOCS_LAZY_FOCUS_WAIT_MS).toBe(10_000);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      page();
+      enter('Before');
+      act(() => vi.advanceTimersByTime(DOCS_LAZY_FOCUS_WAIT_MS - 1));
+      await load();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'First' }));
+    } finally {
+      vi.useRealTimers();
+    }
+    FakeObserver.all = [];
+    document.body.innerHTML = '';
+  });
+
+  it('past DOCS_LAZY_FOCUS_WAIT_MS the focus stays on the block', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      page();
+      enter('Before');
+      act(() => vi.advanceTimersByTime(DOCS_LAZY_FOCUS_WAIT_MS));
+      await load();
+      expect(document.activeElement).toBe(mountedBlock());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('unmounted while waiting: the observer is disconnected and the page listeners removed', () => {
+    const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
+    const removed = vi.spyOn(document, 'removeEventListener');
+    const { unmount } = page();
+    enter('Before');
+    expect(disconnect).not.toHaveBeenCalled();
+    unmount();
+    expect(disconnect).toHaveBeenCalled();
+    expect(removed.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(['keydown', 'pointerdown']));
+  });
+
+  it('a story that has controls when it mounts never holds the focus on its block', () => {
+    render(
+      <>
+        <button type="button">Before</button>
+        <div>{decorate(() => <Counter label="A" />, docs())}</div>
+      </>,
+    );
+    enter('Before');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'A 0' }));
+    const block = mountedBlock();
+    for (const attr of ['tabindex', 'role', 'aria-label', 'class']) expect(block).not.toHaveAttribute(attr);
   });
 });
 
