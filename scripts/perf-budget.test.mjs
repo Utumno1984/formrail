@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync,
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { MIN_MAPPED_SHARE, MIN_SAMPLES, TOP_FILES, TOP_FUNCTIONS } from './perf-profile.mjs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -1666,5 +1667,60 @@ describe('per-row counters', () => {
     for (const [name, gesture] of Object.entries(budget.gestures)) {
       if (!lists.includes(name)) expect(Object.keys(gesture.counters), name).toEqual(['components', 'nodes']);
     }
+  });
+});
+
+// #1112, part 0f: the function list of a traced gesture (scripts/perf-profile.mjs) and the source maps it reads.
+describe('the function list of a trace', () => {
+  const ROOT = resolve(dirname(SCRIPT), '..');
+  const code = (text) => text.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+
+  it('source maps are built only for the perf job', async () => {
+    const ci = code(readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8'));
+    // Once in the workflow, on the perf job's build step.
+    expect(ci.match(/PERF_SOURCEMAPS/g)).toHaveLength(1);
+    const lines = ci.split('\n');
+    const job = lines.slice(lines.indexOf('  perf:'), lines.findIndex((l, i) => i > lines.indexOf('  perf:') && /^ {2}\S/.test(l))).join('\n');
+    const build = job.split(/\n(?= {6}- )/).find((s) => /build-storybook/.test(s)) ?? '';
+    expect(build).toMatch(/id: build\n/);
+    expect(build).toMatch(/\n {8}env:\n {10}PERF_SOURCEMAPS: '1'/);
+    // No other workflow and no npm script builds them.
+    expect(readFileSync(join(ROOT, '.github/workflows/tanstack-compat.yml'), 'utf8')).not.toContain('PERF_SOURCEMAPS');
+    expect(readFileSync(join(ROOT, 'package.json'), 'utf8')).not.toContain('PERF_SOURCEMAPS');
+    // The local perf run builds like the job.
+    expect(readFileSync(join(ROOT, 'scripts/perf-run.mjs'), 'utf8')).toMatch(
+      /execFileSync\('npm', \['run', 'build-storybook'\], \{[^}]*env: \{ \.\.\.process\.env, PERF_SOURCEMAPS: '1' \}/,
+    );
+    // Storybook's build: hidden maps (written, referenced by no script) with the variable only, the rest of `build` kept.
+    const saved = process.env.PERF_SOURCEMAPS;
+    try {
+      const { default: config } = await import('../.storybook/main.ts');
+      const run = (value) => {
+        if (value === undefined) delete process.env.PERF_SOURCEMAPS;
+        else process.env.PERF_SOURCEMAPS = value;
+        return config.viteFinal({ build: { outDir: 'o' }, plugins: [] }, { configType: 'PRODUCTION' });
+      };
+      expect((await run('1')).build).toEqual({ outDir: 'o', sourcemap: 'hidden' });
+      for (const value of [undefined, '', '0', 'true']) expect((await run(value)).build, String(value)).toEqual({ outDir: 'o' });
+    } finally {
+      if (saved === undefined) delete process.env.PERF_SOURCEMAPS;
+      else process.env.PERF_SOURCEMAPS = saved;
+    }
+  });
+
+  it('the README names the function list and its limits', () => {
+    const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+    const perf = readme.slice(readme.indexOf('Performance: the `perf` CI job'));
+    expect(perf).toMatch(new RegExp(`lists the ${TOP_FUNCTIONS} functions and the ${TOP_FILES} source\\s+files or packages with the most sampled self time`));
+    expect(perf).toMatch(/hidden\s+source maps that only the `perf` build writes and no served script points to/);
+    expect(perf).toMatch(/It is a sample, not a measure/);
+    expect(perf).toMatch(/inlined shows its time under its caller/);
+    expect(perf).toContain(`fewer than ${MIN_SAMPLES} non-idle samples`);
+    expect(MIN_MAPPED_SHARE).toBe(0.5);
+    expect(perf).toMatch(/less than half of the time in scripts mapped/);
+    expect(perf).toMatch(/and native code are listed with their time but have no script to map: they count\s+on neither side of that share/);
+    expect(perf).toMatch(/An `\(injected script\)` is a script with no URL[^.]*: it has no file and no map, so it counts as unmapped, as\s+does a script of the build without a map/);
+    expect(perf).toMatch(/Each sample owns the time until the next\s+sample, as in the DevTools flame chart; the last one of the window stops at the end mark/);
+    expect(perf).toMatch(/in a `\*\.stories\.tsx` file, whose map Storybook's story\s+transform makes coarser, it can be approximate, or missing \(the function then counts as unmapped\)/);
   });
 });

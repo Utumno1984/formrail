@@ -24,6 +24,9 @@
    their prose (`shadow`, `filters`, ...) would be read as utilities. */
 @source not '../**/*.example.*';
 @source not '../internal/story-example.ts';
+/* The busy function of the perf fixture story (#1112): story-only, and its prose (`transform`) would be read as
+   a utility. */
+@source not '../internal/perf-probe.ts';
 /* The combobox files hold no class names (the Combobox's are in internal/combobox-styles.ts), but
    their `filter` option would be read as the `filter` utility. Excluded file by file: a styled
    component added to that folder is still scanned. */

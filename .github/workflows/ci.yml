@@ -342,6 +342,9 @@ jobs:
       - run: npm ci
       - id: build
         run: npm run build-storybook && node scripts/perf-run.mjs stamp
+        env:
+          # Hidden source maps for the function list of the diagnosis (scripts/perf-profile.mjs); this job only.
+          PERF_SOURCEMAPS: '1'
       - run: npx playwright test --project=perf --workers=1
         env:
           VISUAL_PREBUILT: '1'

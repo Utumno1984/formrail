@@ -48,7 +48,12 @@ export function settleTrace(file: string): { bytes: number; kept: boolean };
 export function summaryAppender(env?: Record<string, string | undefined>): (line: string) => void;
 export function runDiagnosis(
   plan: DiagnosisPlan,
-  options: { dir: string; trace: (gesture: string, file: string) => Promise<void>; append: (line: string) => void },
+  options: {
+    dir: string;
+    trace: (gesture: string, file: string) => Promise<void>;
+    append: (line: string) => void;
+    profile?: (file: string) => string[];
+  },
 ): Promise<void>;
 export function analyseTrace(trace: unknown): TraceAnalysis;
 export function assertDevtoolsTrace(trace: unknown, file: string): void;
