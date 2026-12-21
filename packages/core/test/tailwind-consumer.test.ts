@@ -99,6 +99,47 @@ describe('a Tailwind v4 consumer (theme.css + @source), requires a prior build',
     expect(theme).toContain('--text-rop-control-touch: 1rem;');
   });
 
+  it('generates every component class the sources name (theme.css), with the selectors of their utilities', () => {
+    // #1112, parts 6 and 6b: the classes are defined in theme.css and named by the built sources, so the consumer's
+    // build generates them; without the definitions a table cell would lose its focus line, and a Button its hover,
+    // pressed and disabled states.
+    const defined = (file: string) =>
+      [...readFileSync(join(packageDir, 'src/styles', file), 'utf8').matchAll(/@utility ([\w-]+)/g)].map((m) => m[1]!);
+    const cells = defined('focus-ring-cells.css');
+    const controls = defined('controls.css');
+    expect(cells).toEqual(['rop-focus-cell', 'rop-focus-cell-link', 'rop-focus-cell-choice']);
+    expect(controls).toHaveLength(15);
+    const css = squash(compile('input.css'));
+    for (const name of [...cells, ...controls]) expect(css, name).toMatch(new RegExp(String.raw`\.${name}[\s:.{\[]`));
+    // The guarded hover of a variant, the tripled class of the pressed plate, the line of a focused cell.
+    expect(css).toContain(
+      '@media (hover: hover) and (pointer: fine) { .rop-btn-primary:not(:disabled):not([aria-disabled="true"]):hover:not(:active) { background-color: var(--color-rop-primary-hover',
+    );
+    expect(css).toContain(".rop-btn-plate.rop-btn-plate.rop-btn-plate:is(:active, [aria-haspopup][data-state='open']):not(:disabled, [aria-disabled='true'])");
+    expect(css).toMatch(/\.rop-focus-cell:has\(:is\(:focus-visible\)\)::after \{ content: ''; position: absolute; inset: 1px; outline: var\(--focus-rop-width\) solid var\(--color-rop-focus\);/);
+  });
+
+  it('a consumer class with the same state chain as a component class comes after it, at the same specificity: it wins', () => {
+    // #1112, part 6b: `cn` no longer drops the library's state utility (it is a declaration of a component class), so the
+    // consumer's class wins through the cascade. In mode (b) both are in the consumer's own `utilities` layer, the
+    // selectors have the same specificity (a class and an attribute or pseudo-class), and Tailwind sorts a candidate
+    // with a variant after one without: the consumer's rule is later (packages/core/README.md, "Styles").
+    const css = squash(compile('override-state.css'));
+    const pairs: [string, string][] = [
+      ['.rop-btn[aria-disabled="true"] { cursor: not-allowed; }', '.aria-disabled\\:cursor-wait[aria-disabled="true"] { cursor: wait; }'],
+      ['.rop-btn:disabled { cursor: not-allowed; color: var(--color-rop-disabled-content); }', '.disabled\\:text-rop-error:disabled { color: var(--color-rop-error); }'],
+      [
+        '.rop-btn-unavailable-fill[aria-disabled="true"] { background-color: var(--color-rop-disabled-surface); }',
+        '.aria-disabled\\:bg-rop-error[aria-disabled="true"] { background-color: var(--color-rop-error); }',
+      ],
+    ];
+    for (const [library, consumer] of pairs) {
+      expect(css, library).toContain(library);
+      expect(css, consumer).toContain(consumer);
+      expect(css.indexOf(consumer), consumer).toBeGreaterThan(css.indexOf(library));
+    }
+  });
+
   it('importing styles.css on top of theme.css is unsupported (duplication) but does not crash', () => {
     const css = compile('both.css');
     expect(css).toContain('.z-rop-popover');

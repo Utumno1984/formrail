@@ -4,7 +4,9 @@
     "list-20-simple": {
       "counters": {
         "components": 176,
-        "nodes": 427
+        "nodes": 427,
+        "nodesPerRow": 9,
+        "classBytesPerRow": 922
       },
       "time": {
         "threshold": 200,
@@ -14,7 +16,9 @@
     "list-50-simple": {
       "counters": {
         "components": 326,
-        "nodes": 697
+        "nodes": 697,
+        "nodesPerRow": 9,
+        "classBytesPerRow": 922
       },
       "time": {
         "threshold": 200,
@@ -24,7 +28,9 @@
     "list-200-simple": {
       "counters": {
         "components": 1076,
-        "nodes": 2047
+        "nodes": 2047,
+        "nodesPerRow": 9,
+        "classBytesPerRow": 922
       },
       "time": {
         "threshold": 200,
@@ -34,7 +40,9 @@
     "list-20-full": {
       "counters": {
         "components": 382,
-        "nodes": 1025
+        "nodes": 1025,
+        "nodesPerRow": 38,
+        "classBytesPerRow": 4512
       },
       "time": {
         "threshold": 200,
@@ -44,7 +52,9 @@
     "list-50-full": {
       "counters": {
         "components": 832,
-        "nodes": 2165
+        "nodes": 2165,
+        "nodesPerRow": 38,
+        "classBytesPerRow": 4512
       },
       "time": {
         "threshold": 200,
@@ -54,7 +64,9 @@
     "list-200-full": {
       "counters": {
         "components": 3082,
-        "nodes": 7865
+        "nodes": 7865,
+        "nodesPerRow": 38,
+        "classBytesPerRow": 4512
       },
       "time": {
         "threshold": 200,

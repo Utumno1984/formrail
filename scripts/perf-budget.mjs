@@ -17,6 +17,9 @@
 //
 // Budget file:  { "version": 1, "gestures": { "<name>": { "counters": { "components": 100, "nodes": 50 },
 //                                                         "time": { "threshold": 200, "fixed": true } } } }
+// `components` and `nodes` are required on every line; the per-row counters (`ROW_COUNTERS`, part 6b: DOM nodes and
+// bytes of class attributes per data row of a list gesture) are optional, with the same rules (exact readings, limit
+// `limitFor`). A per-row counter the results measure must have a budget line, and removing one is a raised line.
 // Results file: { "environment": { "ci": true, "cpu": "<model>", "cores": 4, "image": "<ref@sha256:…>", "chromium": "<version>" },
 //                 "gestures": { "<name>": { "counters": { "components": [100, 100], "nodes": [50, 50] },
 //                                            "samples": [5 ms values], "samplesSecond": [5 more, optional],
@@ -42,6 +45,9 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const COUNTERS = ['components', 'nodes'];
+/** Per-row counters of the list gestures (#1112, part 6b): optional on a line, judged like the others once budgeted. */
+export const ROW_COUNTERS = ['nodesPerRow', 'classBytesPerRow'];
+const KNOWN_COUNTERS = [...COUNTERS, ...ROW_COUNTERS];
 export const SERIES_SIZE = 5;
 export const FIXED_THRESHOLD_MS = 200;
 export const TIME_MARGIN = 1.3;
@@ -141,7 +147,7 @@ export function validateBudget(budget) {
     if (!isObject(line.counters)) fail(`gesture "${name}": missing "counters"`);
     for (const counter of COUNTERS) if (!Object.hasOwn(line.counters, counter)) fail(`gesture "${name}": counter "${counter}" is missing`);
     for (const [counter, value] of Object.entries(line.counters)) {
-      if (!COUNTERS.includes(counter)) fail(`gesture "${name}": unknown counter "${counter}"`);
+      if (!KNOWN_COUNTERS.includes(counter)) fail(`gesture "${name}": unknown counter "${counter}"`);
       if (!isCount(value)) fail(`gesture "${name}": counter "${counter}" must be a non-negative integer, got ${JSON.stringify(value)}`);
     }
     if (!isObject(line.time)) fail(`gesture "${name}": missing "time"`);
@@ -302,6 +308,12 @@ export function checkResults(results, budget) {
       // Only a failure that carries its limit is an overrun (non-deterministic and not attached have none).
       if (!verdict.ok && verdict.limit !== undefined) over.push({ line: counter, ratio: verdict.value / verdict.limit });
     }
+    // A per-row counter the harness measured is budgeted: a line that drops it would leave it unchecked.
+    for (const counter of ROW_COUNTERS) {
+      if (gesture.counters?.[counter] !== undefined && !Object.hasOwn(line.counters, counter)) {
+        problems.push(`${name}: ${counter}: measured counter without a budget line (add it to perf-budget.json)`);
+      }
+    }
     let medianMs = null;
     let secondSeries = false;
     if (!gesture.samples) {
@@ -376,8 +388,10 @@ export function compareBudgets(base, current) {
       continue;
     }
     for (const counter of Object.keys(old.counters)) {
-      // Every counter is required in a valid line, so a removed counter is refused by validateBudget above.
-      note(`${name} ${counter}`, old.counters[counter], line.counters[counter]);
+      // `components` and `nodes` are required (validateBudget refuses a line without them); a removed per-row counter
+      // is no longer checked, so it is raised.
+      if (!Object.hasOwn(line.counters, counter)) raised.push({ label: `${name} ${counter}`, before: old.counters[counter], after: null });
+      else note(`${name} ${counter}`, old.counters[counter], line.counters[counter]);
     }
     note(`${name} time (ms)`, old.time.threshold, line.time.threshold);
     if (old.time.fixed && !line.time.fixed) raised.push({ label: `${name} fixed`, before: true, after: false });
@@ -399,7 +413,7 @@ export function proposeBudget(results, budget) {
     const current = Object.hasOwn(budget.gestures, name) ? budget.gestures[name] : undefined;
     const counters = {};
     for (const [counter, readings] of Object.entries(gesture.counters ?? {})) {
-      if (!COUNTERS.includes(counter)) continue;
+      if (!KNOWN_COUNTERS.includes(counter)) continue;
       const budgeted = current?.counters[counter];
       const verdict = judgeCounter(name, counter, readings, budgeted ?? 0);
       if (verdict.value === null || (verdict.value === 0 && budgeted > 0)) throw new PerfInputError(verdict.message);

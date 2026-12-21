@@ -359,7 +359,7 @@ describe('the allowlist', () => {
 // default. Measured with every test green: 0.3-2.0 s per fixture test and 1.1-4.8 s per spawned script at a load
 // average of 8-13 on 6 cores. 30 s covers that time under load; it is not a limit loosened for a failing test.
 describe('scripts/css-baseline.mjs on compiled CSS', { timeout: 30_000 }, () => {
-  it('finds the compiled stylesheets of core and pro in this repository (theme.css is a copy of a source)', () => {
+  it('finds the compiled stylesheets of core and pro in this repository (theme.css is the concatenation of sources)', () => {
     const { packages, problems, notes } = compiledStylesheets(ROOT);
     expect(problems).toEqual([]);
     const compiled = packages.flatMap((p) => p.compiled.map((f) => f.slice(ROOT.length + 1)));
@@ -477,6 +477,66 @@ describe('scripts/css-baseline.mjs on compiled CSS', { timeout: 30_000 }, () => 
     const result = await run({ root, checkUsage: false });
     expect(result.ok).toBe(false);
     expect(result.violations.some((v) => v.rule === 'parse')).toBe(true);
+  });
+
+  /** A fixture whose build concatenates two sources into dist/theme.css, as packages/core/scripts/build-css.mjs does. */
+  function concatFixture(themeCss, parts = ['a.css', 'b.css']) {
+    const root = compiledFixture('flex');
+    const pkg = join(root, 'packages/fixture');
+    mkdirSync(join(pkg, 'scripts'), { recursive: true });
+    writeFileSync(join(pkg, 'scripts/theme-parts.json'), JSON.stringify({ dir: 'src/styles', separator: '\n', parts }));
+    writeFileSync(join(pkg, 'src/styles/a.css'), '@theme { --color-a: red; }\n');
+    writeFileSync(join(pkg, 'src/styles/b.css'), '.b { color: blue; }\n');
+    writeFileSync(join(pkg, 'dist/theme.css'), themeCss);
+    return root;
+  }
+  const COPY_NOTE = 'packages/fixture/dist/theme.css: copy of a source stylesheet, checked by `npm run lint`.';
+
+  it('skips a dist stylesheet that is the exact concatenation of sources, in the order and with the separator of the build', async () => {
+    const root = concatFixture('@theme { --color-a: red; }\n\n.b { color: blue; }\n');
+    const result = await run({ root, checkUsage: false });
+    expect(result.ok).toBe(true);
+    expect(result.notes).toContain(COPY_NOTE);
+  });
+
+  it('checks a concatenation with one byte more as compiled CSS', async () => {
+    const root = concatFixture('@theme { --color-a: red; }\n\n.b { color: blue; }\n ');
+    const result = await run({ root, checkUsage: false });
+    expect(result.notes).not.toContain(COPY_NOTE);
+    expect(compiledStylesheets(root).packages[0].compiled.map((f) => f.slice(root.length + 1))).toContain('packages/fixture/dist/theme.css');
+  });
+
+  it('checks the sources in another order as compiled CSS', async () => {
+    const root = concatFixture('.b { color: blue; }\n\n@theme { --color-a: red; }\n');
+    expect(compiledStylesheets(root).notes).not.toContain(COPY_NOTE);
+  });
+
+  it('still reports a Baseline violation hidden in a concatenation that differs by a byte', async () => {
+    const root = concatFixture('@theme { --color-a: red; }\n\n.b { color: blue; animation-timeline: scroll(); }\n');
+    const result = await run({ root, checkUsage: false });
+    expect(result.violations.some((v) => v.file === 'packages/fixture/dist/theme.css')).toBe(true);
+  });
+
+  it('treats theme.css as compiled CSS when theme-parts.json names a part that does not exist', async () => {
+    const root = concatFixture('@theme { --color-a: red; }\n\n.b { color: blue; }\n', ['a.css', 'missing.css']);
+    expect(compiledStylesheets(root).notes).not.toContain(COPY_NOTE);
+    expect(compiledStylesheets(root).packages[0].compiled.map((f) => f.slice(root.length + 1))).toContain('packages/fixture/dist/theme.css');
+  });
+
+  it('refuses a theme-parts.json that reaches outside the package sources', () => {
+    const escaping = concatFixture('x', ['a.css', '../../outside.css']);
+    expect(() => compiledStylesheets(escaping)).toThrow(/theme-parts\.json: part "\.\.\/\.\.\/outside\.css" resolves outside src\//);
+    const absolute = concatFixture('x', ['/etc/hostname']);
+    expect(() => compiledStylesheets(absolute)).toThrow(/theme-parts\.json: part "\/etc\/hostname" resolves outside src\//);
+    const dir = concatFixture('x');
+    const file = join(dir, 'packages/fixture/scripts/theme-parts.json');
+    writeFileSync(file, JSON.stringify({ dir: '../elsewhere', separator: '\n', parts: ['a.css'] }));
+    expect(() => compiledStylesheets(dir)).toThrow(/theme-parts\.json: dir "\.\.\/elsewhere" resolves outside src\//);
+    // `src/` itself is not a source file either.
+    expect(() => compiledStylesheets(concatFixture('x', ['..']))).toThrow(/part "\.\." resolves outside src\//);
+    // Just inside the boundary: a part in a subfolder of src/ is fine.
+    const inside = concatFixture('x', ['../styles/a.css', 'b.css']);
+    expect(() => compiledStylesheets(inside)).not.toThrow();
   });
 
   it('skips a dist stylesheet that is a byte copy of a source stylesheet', async () => {

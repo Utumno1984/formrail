@@ -21,6 +21,7 @@ import {
   NOT_IN_CONTAINER,
   NOT_MEASURED,
   PerfInputError,
+  ROW_COUNTERS,
   SERIES_SIZE,
   SCALE_RANGE as SCRIPT_SCALE_RANGE,
   TIME_MARGIN,
@@ -49,6 +50,7 @@ import {
   observerMedian,
   recordResult,
   resultsFile,
+  rowCounters,
   scalingDomain,
   withinReset,
 } from '../e2e/helpers/perf.ts';
@@ -1555,6 +1557,116 @@ describe('browser console', () => {
     expect(perf).toMatch(/fails the gesture in either phase/);
     expect(perf).toMatch(/every other entry is listed and never fails/);
     expect(perf).toMatch(/An exception thrown in\s+a timer callback is a `pageerror` too/);
+  });
+});
+
+// #1112, part 6b: DOM nodes and class bytes per data row of the list gestures, budgeted as exact counters.
+describe('per-row counters', () => {
+  const ROOT = resolve(dirname(SCRIPT), '..');
+  const rowLine = (nodesPerRow, classBytesPerRow) => ({
+    counters: { components: 100, nodes: 100, nodesPerRow, classBytesPerRow },
+    time: { threshold: 200, fixed: true },
+  });
+  const rowResult = (nodesPerRow, classBytesPerRow) => ({
+    counters: { components: [100, 100], nodes: [100, 100], nodesPerRow: [nodesPerRow, nodesPerRow], classBytesPerRow: [classBytesPerRow, classBytesPerRow] },
+    samples: [10, 10, 10, 10, 10],
+  });
+  const checkRows = (res, bud) => checkResults({ gestures: { 'list-200-full': res } }, budgetOf({ 'list-200-full': bud }));
+
+  it('are the two optional counters of a line, next to the required ones', () => {
+    expect(ROW_COUNTERS).toEqual(['nodesPerRow', 'classBytesPerRow']);
+    expect(() => validateBudget(budgetOf({ g: rowLine(38, 2931) }))).not.toThrow();
+    expect(() => validateBudget(budgetOf({ g: line() }))).not.toThrow();
+    expect(() => validateBudget(budgetOf({ g: { ...line(), counters: { components: 1, nodes: 1, cellsPerRow: 4 } } }))).toThrow(/unknown counter "cellsPerRow"/);
+    expect(() => validateBudget(budgetOf({ g: rowLine(38, 2931.5) }))).toThrow(/counter "classBytesPerRow" must be a non-negative integer/);
+    expect(() => validateBudget(budgetOf({ g: { counters: { nodesPerRow: 38, classBytesPerRow: 2931 }, time: { threshold: 200, fixed: true } } }))).toThrow(/counter "components" is missing/);
+  });
+
+  it('a per-row counter above budget + 1% (at least +10) fails and names the gesture and the counter; at or below it passes', () => {
+    // classBytesPerRow 2,931: limit 2,960 (1%); nodesPerRow 38: limit 48 (the +10 floor).
+    expect(limitFor(2931)).toBe(2960);
+    expect(limitFor(38)).toBe(48);
+    for (const bytes of [2900, 2931, 2960]) expect(checkRows(rowResult(38, bytes), rowLine(38, 2931)).ok, `${bytes}`).toBe(true);
+    for (const nodes of [37, 38, 48]) expect(checkRows(rowResult(nodes, 2931), rowLine(38, 2931)).ok, `${nodes}`).toBe(true);
+    const bytes = checkRows(rowResult(38, 2961), rowLine(38, 2931));
+    expect(bytes.ok).toBe(false);
+    expect(bytes.failures).toEqual(['list-200-full: classBytesPerRow: measured 2961 is above the limit 2960 (budget 2931)']);
+    expect(bytes.overBudget).toEqual([{ gesture: 'list-200-full', lines: ['classBytesPerRow'], overrun: 2961 / 2960 }]);
+    const nodes = checkRows(rowResult(49, 2931), rowLine(38, 2931));
+    expect(nodes.failures).toEqual(['list-200-full: nodesPerRow: measured 49 is above the limit 48 (budget 38)']);
+    expect(checkRows(rowResult(49, 2931), rowLine(38, 2931)).rows[0].counters.nodesPerRow).toEqual({ value: 49, budget: 38, limit: 48 });
+  });
+
+  it('two different readings of a per-row counter fail as non-deterministic, a zero one as not attached', () => {
+    const res = rowResult(38, 2931);
+    res.counters.classBytesPerRow = [2931, 2932];
+    expect(checkRows(res, rowLine(38, 2931)).failures).toEqual(['list-200-full: classBytesPerRow: non-deterministic counter, readings 2931, 2932']);
+    expect(checkRows(rowResult(0, 2931), rowLine(38, 2931)).failures).toEqual(['list-200-full: nodesPerRow: measure not attached (read 0, budget 38)']);
+  });
+
+  it('a budgeted per-row counter that the results do not carry fails as not measured', () => {
+    const res = rowResult(38, 2931);
+    delete res.counters.nodesPerRow;
+    expect(checkRows(res, rowLine(38, 2931)).failures).toEqual(['list-200-full: nodesPerRow: counter not measured']);
+  });
+
+  it('a measured per-row counter without a budget line fails; one the gesture does not measure needs none', () => {
+    const r = checkRows(rowResult(38, 2931), { ...line(), counters: { components: 100, nodes: 100, nodesPerRow: 38 } });
+    expect(r.ok).toBe(false);
+    expect(r.failures).toEqual(['list-200-full: classBytesPerRow: measured counter without a budget line (add it to perf-budget.json)']);
+    // The symmetric case: a line with the class bytes but no node count.
+    const noNodes = checkRows(rowResult(38, 2931), { ...line(), counters: { components: 100, nodes: 100, classBytesPerRow: 2931 } });
+    expect(noNodes.ok).toBe(false);
+    expect(noNodes.failures).toEqual(['list-200-full: nodesPerRow: measured counter without a budget line (add it to perf-budget.json)']);
+    // A gesture without rows (a showcase gesture, say) reports no per-row counter and needs no line for one.
+    expect(checkRows(result(100), line()).ok).toBe(true);
+    // An unknown counter in the results is still ignored, as before.
+    expect(checkRows({ ...result(100), counters: { ...result(100).counters, cellsPerRow: [4, 4] } }, line()).ok).toBe(true);
+  });
+
+  it('a per-row counter removed from a line is a raised line; a lowered one is a lowered line', () => {
+    const base = budgetOf({ g: rowLine(38, 10528) });
+    const removed = budgetOf({ g: { ...line(), counters: { components: 100, nodes: 100, nodesPerRow: 38 } } });
+    expect(compareBudgets(base, removed).raised).toEqual([{ label: 'g classBytesPerRow', before: 10528, after: null }]);
+    expect(compareBudgets(base, budgetOf({ g: rowLine(38, 2931) }))).toMatchObject({ raised: [], lowered: [{ label: 'g classBytesPerRow', before: 10528, after: 2931 }] });
+    expect(compareBudgets(base, budgetOf({ g: rowLine(39, 10528) })).raised).toEqual([{ label: 'g nodesPerRow', before: 38, after: 39 }]);
+    expect(renderSummary(checkResults({ gestures: {} }, budgetOf({})), compareBudgets(base, removed))).toContain('g classBytesPerRow: 10528 -> removed');
+    // Adding a per-row counter to an existing line is neither: it only adds a check.
+    expect(compareBudgets(budgetOf({ g: line() }), base)).toMatchObject({ raised: [], lowered: [] });
+  });
+
+  it('propose writes the per-row counters it measured and never raises one', () => {
+    const { proposed, wouldRaise } = proposeBudget({ gestures: { g: rowResult(38, 2931) } }, budgetOf({ g: line() }));
+    expect(proposed.gestures.g.counters).toEqual({ components: 100, nodes: 100, nodesPerRow: 38, classBytesPerRow: 2931 });
+    expect(wouldRaise).toEqual([]);
+    const raise = proposeBudget({ gestures: { g: rowResult(38, 3000) } }, budgetOf({ g: rowLine(38, 2931) }));
+    expect(raise.proposed.gestures.g.counters.classBytesPerRow).toBe(2931);
+    expect(raise.wouldRaise).toEqual([{ label: 'g classBytesPerRow', current: 2931, proposed: 3000 }]);
+  });
+
+  it('propose gives a new gesture its per-row counters, class bytes and nodes both', () => {
+    const { proposed, wouldRaise } = proposeBudget({ gestures: { fresh: rowResult(38, 2931) } }, budgetOf({}));
+    expect(proposed.gestures.fresh.counters).toEqual({ components: 100, nodes: 100, nodesPerRow: 38, classBytesPerRow: 2931 });
+    expect(wouldRaise).toEqual([]);
+  });
+
+  it('the harness gives whole per-row values as counters and refuses a fraction', () => {
+    expect(rowCounters([{ nodesPerRow: 38, classBytesPerRow: 2931 }, { nodesPerRow: 38, classBytesPerRow: 2931 }])).toEqual({ nodesPerRow: [38, 38], classBytesPerRow: [2931, 2931] });
+    expect(() => rowCounters([{ nodesPerRow: 38, classBytesPerRow: 7305.7 }, { nodesPerRow: 38, classBytesPerRow: 7305.7 }])).toThrow(/class bytes per row is not a whole number \(7305.7\)/);
+    expect(() => rowCounters([{ nodesPerRow: 32.5, classBytesPerRow: 10 }, { nodesPerRow: 32.5, classBytesPerRow: 10 }])).toThrow(/nodes per row is not a whole number/);
+    expect(() => rowCounters([{ nodesPerRow: null, classBytesPerRow: 10 }, { nodesPerRow: 38, classBytesPerRow: 10 }])).toThrow(/nodes per row is not a whole number \(null\)/);
+  });
+
+  it('the list gestures, and only they, budget their per-row counters', async () => {
+    const { GESTURES } = await import('../e2e/perf/gestures.ts');
+    const budget = JSON.parse(readFileSync(join(ROOT, 'perf-budget.json'), 'utf8'));
+    const lists = GESTURES.filter((g) => g.name.startsWith('list-')).map((g) => g.name);
+    expect(lists.length).toBe(6);
+    expect(GESTURES.filter((g) => g.rowCounters).map((g) => g.name)).toEqual(lists);
+    for (const name of lists) expect(Object.keys(budget.gestures[name].counters), name).toEqual(['components', 'nodes', ...ROW_COUNTERS]);
+    for (const [name, gesture] of Object.entries(budget.gestures)) {
+      if (!lists.includes(name)) expect(Object.keys(gesture.counters), name).toEqual(['components', 'nodes']);
+    }
   });
 });
 

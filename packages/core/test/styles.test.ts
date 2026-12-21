@@ -5,12 +5,15 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cn } from '../src/index';
+import { FOCUS_RING_LABEL } from '../src/internal/focus-ring';
 import { paletteOrder, parseDerivedTokens, parseTokenScale } from '../src/utils/token-scale';
 import { customProperties, findGlobalLeaks, stripComments } from './helpers/css-analysis';
 
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const tokensCss = readFileSync(join(packageDir, 'src/styles/tokens.css'), 'utf8');
 const themeCss = readFileSync(join(packageDir, 'dist/theme.css'), 'utf8');
+const focusCellsCss = readFileSync(join(packageDir, 'src/styles/focus-ring-cells.css'), 'utf8');
+const controlsCss = readFileSync(join(packageDir, 'src/styles/controls.css'), 'utf8');
 const stylesCss = readFileSync(join(packageDir, 'dist/styles.css'), 'utf8');
 
 const tokenVars = customProperties(tokensCss);
@@ -21,8 +24,15 @@ const namesOf = (group: string): string[] =>
     .map((n) => n.slice(`--${group}-`.length));
 
 describe('design tokens (src/styles/tokens.css, built into dist/theme.css and dist/styles.css)', () => {
-  it('theme.css is the token source as is', () => {
-    expect(themeCss).toBe(tokensCss);
+  it('theme.css is the token source as is, followed by the component classes the sources name', () => {
+    // The focus line of the table cells (#1112, part 6) and the states of Button and Checkbox (part 6b): a Tailwind v4
+    // consumer (mode b) generates a class the sources name only from a definition it reads. Each part is needed.
+    expect(themeCss).toBe(`${tokensCss}\n${focusCellsCss}\n${controlsCss}`);
+    expect(themeCss.startsWith(tokensCss)).toBe(true);
+    for (const [part, name] of [[focusCellsCss, 'rop-focus-cell-choice'], [controlsCss, 'rop-checkbox-mark']] as const) {
+      expect(part).toContain(`@utility ${name} `);
+      expect(themeCss).toContain(`@utility ${name} `);
+    }
   });
 
   it('defines semantic colors, the typographic scale, sans + mono families, radii', () => {
@@ -57,7 +67,9 @@ describe('design tokens (src/styles/tokens.css, built into dist/theme.css and di
 
   it('every custom property lives in ONE namespace and none redefines a default Tailwind token', () => {
     const namespaces = new Set<string>();
-    for (const name of customProperties(themeCss).keys()) {
+    // Declarations only: an `@apply` of the component classes names utilities, such as the arbitrary property
+    // `[--rop-fill-max-w:stretch]` of a Button, which the components use in styles.css alike and declare on the element.
+    for (const name of customProperties(themeCss.replace(/@apply [^;]+;/g, '')).keys()) {
       const match = /^--(color|text|font|radius|z-index|icon|container|motion|animate|space|focus)-([a-z]+)-/.exec(name);
       expect(match, `${name} is outside a <group>-<namespace>- prefix`).not.toBeNull();
       namespaces.add(match?.[2] as string);
@@ -226,6 +238,48 @@ describe('styles.css (compiled)', () => {
     expect(stylesCss).toMatch(/@layer rop\.utilities\s*\{/);
     // Generic layer names would merge with (and reorder) the host app's own layers.
     expect(stylesCss).not.toMatch(/@layer\s+(theme|base|components|utilities|reset)\b/);
+  });
+
+  it('holds every component class of controls.css and focus-ring-cells.css, inside @layer rop.utilities', () => {
+    // The components name these classes and nothing else styles them: a class missing from the bundle leaves a
+    // Button, a Checkbox or a focused cell unstyled, and no Tailwind scan would add it back.
+    const utilities = /@layer rop\.utilities\s*\{([\s\S]*?)\n\}/.exec(stylesCss)?.[1] ?? '';
+    const names = [controlsCss, focusCellsCss].flatMap((css) => [...css.matchAll(/@utility ([\w-]+)\s*\{/g)].map((m) => m[1] as string));
+    expect(names).toEqual(expect.arrayContaining(['rop-btn', 'rop-checkbox', 'rop-checkbox-dash', 'rop-focus-cell', 'rop-focus-cell-choice']));
+    expect(names).toHaveLength(18);
+    const missing = names.filter((name) => !new RegExp(`\\.${name}(?![\\w-])`).test(utilities));
+    expect(missing).toEqual([]);
+  });
+
+  it('a component class next to plain utilities sets no look with its bare selector, which would lose to them on order', () => {
+    // A component class is emitted before the plain utilities, at the same specificity when its selector holds no state:
+    // a bare declaration of a property a plain utility of the element also sets (the Checkbox's forced-colours border
+    // against `border-rop-text-muted`) would lose to it, where the utility it replaced came after it and won. Only the
+    // motion of a state change and custom properties are bare. The cell and marks hold no plain utility. The Checkbox
+    // row is checked too: its bare look is allowed only because the plain classes beside it (see below) set none of it.
+    const beside = /^\.(rop-btn[\w-]*|rop-checkbox|rop-checkbox-row)$/;
+    const rowLook = /^\.rop-checkbox-row (display|max-width|min-width|cursor|align-items|gap|font-family|font-size|line-height|color)$/;
+    const bare: string[] = [];
+    const open: string[] = [];
+    for (const raw of stylesCss.split('\n')) {
+      const line = raw.trim();
+      if (line.endsWith('{')) open.push(line.slice(0, -1).trim());
+      else if (line === '}') open.pop();
+      else {
+        const rule = [...open].reverse().find((s) => !s.startsWith('@'));
+        const property = /^([\w-]+)\s*:/.exec(line)?.[1];
+        if (rule && property && beside.test(rule)) bare.push(`${rule} ${property}`);
+      }
+    }
+    expect(bare.length).toBeGreaterThan(0);
+    expect(bare.filter((entry) => !/ (--[\w-]+|transition-(property|duration|timing-function))$/.test(entry) && !rowLook.test(entry))).toEqual([]);
+    // The row's own look is bare, so no plain class on the same label may set one of those properties: the label gets
+    // `rounded-rop-md`, the focus line (outline) and the consumer's margin, nothing else.
+    expect(bare.some((entry) => rowLook.test(entry))).toBe(true);
+    expect(FOCUS_RING_LABEL).not.toMatch(/(^|[\s:[])(display|max-w|min-w|cursor|items|gap|font|text|leading)\b/);
+    const checkboxSource = readFileSync(join(packageDir, 'src/checkbox/Checkbox.tsx'), 'utf8');
+    expect(checkboxSource).toMatch(/const ROW_LABELLED = 'rounded-rop-md';/);
+    expect(checkboxSource).toMatch(/cn\(ROW, hasInline && ROW_LABELLED, hasInline && FOCUS_RING_LABEL, margin\)/);
   });
 
   it('declares no custom property outside the rop namespace (no global --spacing, ...)', () => {

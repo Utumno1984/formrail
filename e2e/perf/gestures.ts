@@ -29,6 +29,7 @@ export function openList(rows: number, full: boolean, args = ''): Gesture {
     story: full ? LIST_FULL : LIST_SIMPLE,
     args: `rows:${rows}${args}`,
     rows: DATA_ROWS,
+    rowCounters: true,
     prepare: (page) => centre(page.getByRole('button', { name: 'Open', exact: true })),
     act: click,
     done: async (page) => (await rowCount(page)) === rows,
