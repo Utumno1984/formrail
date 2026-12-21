@@ -67,8 +67,7 @@ const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
 for (const docs of PAGES) {
   test.describe(`${docs.name} Docs page: stories mounted when they come into view (#1112)`, () => {
     test('every story block keeps its height when its story mounts', async ({ page }) => {
-      // Mounts every copy of the page twice (two viewports): a heavy page by the end.
-      test.setTimeout(900_000);
+      test.setTimeout(240_000);
       await page.setViewportSize({ width: 1280, height: 800 });
       const atLoad = await openDocs(page, docs.docs);
       const view = page.viewportSize()!;
@@ -76,16 +75,25 @@ for (const docs of PAGES) {
       expect(atLoad.filter((b) => b.top < view.height).every((b) => b.mounted)).toBe(true);
       expect(atLoad.filter((b) => b.top > view.height + MARGIN).some((b) => b.mounted)).toBe(false);
       expect(atLoad.filter((b) => !b.mounted).length).toBeGreaterThan(5);
-      await expectHeightsKept(page, atLoad);
-      // A window resized after load (the edge case of the ticket), then the phone viewport: the placeholders follow the
-      // new size by themselves (the same CSS height as the stories), on a fresh page.
-      await openDocs(page, docs.docs);
+      const declared = await declaredHeights(page, atLoad);
+      // Nothing mounted: every placeholder is as tall as the CSS height its story declares.
+      await expectPlaceholders(page, atLoad, declared);
+      // Mounted (the first two blocks, one in the middle, the last, every block declaring a height of its own): as tall
+      // as before. A full scroll would mount every copy again, the cost this part removes; the per-block guarantee is in
+      // the wrapper's unit tests.
+      const picked = sample(atLoad, declared);
+      await release(page);
+      await expectHeightsKept(page, picked, declared);
+      // The window resized after load (the edge case of the ticket), to the phone viewport: the placeholders and the
+      // mounted stories follow the new size by themselves (the same CSS height).
       await page.setViewportSize({ width: 375, height: 667 });
-      await expectHeightsKept(page, await stable(() => readBlocks(page)));
+      const small = await stable(() => readBlocks(page));
+      await expectPlaceholders(page, small, declared);
+      await expectHeightsKept(page, small.filter((b) => picked.some((p) => p.id === b.id)), declared);
     });
 
     test('scrolling and jumping to a story produce no layout shift', async ({ page }) => {
-      test.setTimeout(600_000);
+      test.setTimeout(180_000);
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.addInitScript(() => {
         const w = window as unknown as { __shifts: { value: number; at: number; input: boolean }[] };
@@ -98,58 +106,66 @@ for (const docs of PAGES) {
       });
       const blocks = await openDocs(page, docs.docs);
       const from = await page.evaluate(() => performance.now());
-      // A jump to a story not mounted yet, in the middle of the page.
-      const target = blocks.find((b, i) => i > blocks.length / 2 && !b.mounted)!;
-      expect(target.anchor).toMatch(/^anchor--/);
-      await page.evaluate((a) => (location.hash = `#${a}`), target.anchor);
-      await expect.poll(() => mounted(blockOf(page, target.id)), { timeout: 60_000 }).toBe(true);
-      await stable(() => readBlocks(page));
-      // Then from the top to the bottom, with the wheel, one viewport at a time: every block mounts on the way.
-      await page.evaluate(() => window.scrollTo(0, 0));
+      // From the top, with the wheel, one step at a time, over the first six blocks: each mounts on the way.
+      const sixth = blocks[Math.min(5, blocks.length - 1)]!;
+      expect(blocks.slice(0, 6).some((b) => !b.mounted)).toBe(true);
       // Over the page's own margin, not over a story: a story's list scrolls in a container of its own.
       await page.mouse.move(8, 400);
-      for (;;) {
+      while ((await scrollY(page)) < sixth.top + sixth.height) {
         const before = await scrollY(page);
         await page.mouse.wheel(0, 700);
-        const after = await stable(() => scrollY(page));
-        if (after === before) break;
+        // A wheel step is applied a little later on a busy machine: wait until the page moved.
+        await expect.poll(() => scrollY(page), { timeout: 10_000 }).not.toBe(before);
+        await stable(() => scrollY(page));
       }
-      const after = await stable(() => readBlocks(page));
-      expect(after.every((b) => b.mounted)).toBe(true);
+      const scrolled = await stable(() => readBlocks(page));
+      expect(scrolled.slice(0, 6).every((b) => b.mounted)).toBe(true);
+      // Then a jump to the anchor of the last story, not mounted yet.
+      const last = scrolled.at(-1)!;
+      expect(last.mounted).toBe(false);
+      expect(last.anchor).toMatch(/^anchor--/);
+      await page.evaluate((a) => (location.hash = `#${a}`), last.anchor);
+      await expect.poll(() => mounted(blockOf(page, last.id)), { timeout: 60_000 }).toBe(true);
+      await stable(() => readBlocks(page));
       const shifts = await page.evaluate((t) => (window as unknown as { __shifts: { value: number; at: number; input: boolean }[] }).__shifts.filter((s) => s.at >= t && !s.input), from);
       expect(shifts.reduce((sum, s) => sum + s.value, 0)).toBe(0);
     });
 
     test("Tab reaches every story's controls in order", async ({ page }) => {
-      test.setTimeout(900_000);
+      test.setTimeout(180_000);
       await page.setViewportSize({ width: 1280, height: 800 });
       const blocks = await openDocs(page, docs.docs);
+      // The first four stories, some of them not mounted yet (the per-block guarantee is in the wrapper's unit tests).
+      const first = blocks.slice(0, 4);
+      expect(first.some((b) => !b.mounted)).toBe(true);
       // From the top of the page, with Tab only between the stories.
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       const entered: { id: string; first: boolean }[] = [];
-      for (let presses = 0; presses < 2000 && entered.length < blocks.length; presses++) {
+      for (let presses = 0; presses < 200 && entered.length < first.length; presses++) {
         await page.keyboard.press('Tab');
-        // A placeholder that took the focus hands it to its story's first control as it mounts.
-        await expect.poll(() => page.evaluate(() => !!document.activeElement?.matches('[data-docs-lazy-placeholder]')), { timeout: 30_000 }).toBe(false);
-        const where = await page.evaluate(() => {
-          const active = document.activeElement as HTMLElement | null;
-          const story = active?.closest('.sb-story');
-          if (!active || !story) return null;
-          if (active.matches('[data-docs-lazy-placeholder]')) return { id: story.id, first: false, placeholder: true };
-          const stops = [...story.querySelectorAll<HTMLElement>('a[href],button,input:not([type="hidden"]),select,textarea,summary,[tabindex],[contenteditable=""],[contenteditable="true"]')].filter(
-            (el) => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert]') && el.checkVisibility(),
-          );
-          return { id: story.id, first: stops[0] === active, placeholder: false };
-        });
-        if (!where || where.placeholder || entered.at(-1)?.id === where.id) continue;
-        entered.push({ id: where.id, first: where.first });
-        // What is inside a story is the story's own business: on to the block's own last control, its "Show code".
-        await page.evaluate((id) => {
-          document.getElementById(id)?.closest('[id^="anchor--"]')?.querySelector<HTMLElement>('.docblock-code-toggle')?.focus();
-        }, where.id);
+        const where = await focusedStop(page);
+        if (!where || entered.at(-1)?.id === where.id) continue;
+        entered.push({ id: where.id, first: where.index === 0 });
+        // What is inside a story is the story's own business: on to the block's own last control, its "Show code",
+        // except in the last one, where Shift+Tab starts from its first control.
+        if (entered.length < first.length) {
+          await page.evaluate((id) => {
+            document.getElementById(id)?.closest('[id^="anchor--"]')?.querySelector<HTMLElement>('.docblock-code-toggle')?.focus();
+          }, where.id);
+        }
       }
-      expect(entered.map((e) => e.id)).toEqual(blocks.map((b) => b.id));
+      expect(entered.map((e) => e.id)).toEqual(first.map((b) => b.id));
       expect(entered.filter((e) => !e.first).map((e) => e.id)).toEqual([]);
+      // Shift+Tab from the first control of a mounted story: past the block's own Docs controls, the last control of the
+      // story before it.
+      let back: Awaited<ReturnType<typeof focusedStop>> = null;
+      for (let presses = 0; presses < 50; presses++) {
+        await page.keyboard.press('Shift+Tab');
+        back = await focusedStop(page);
+        if (back && back.id !== first[3]!.id) break;
+      }
+      expect(back?.id).toBe(first[2]!.id);
+      expect(back && back.index === back.count - 1).toBe(true);
     });
 
     test('a deep link to a story lands on it and stays', async ({ page }) => {
@@ -201,17 +217,87 @@ for (const docs of PAGES) {
   });
 }
 
-/** Mounts every block not mounted yet, one at a time, and checks its height against its placeholder's (±1px). */
-async function expectHeightsKept(page: Page, blocks: Awaited<ReturnType<typeof readBlocks>>) {
+type Block = Awaited<ReturnType<typeof readBlocks>>[number];
+
+/** The showcase stories' height (`SHOWCASE_STORY_HEIGHT`), for a story that declares no `docsLazyHeight`. */
+const DEFAULT_HEIGHT = 'var(--rop-demo-viewport-height, 100dvh)';
+
+/** The CSS height each block's story declares (`parameters.docsLazyHeight`, or the default), read from Storybook's store. */
+async function declaredHeights(page: Page, blocks: Block[]): Promise<Record<string, string>> {
+  const ids = blocks.map((b) => b.anchor.replace(/^anchor--(primary--)?/, ''));
+  const heights = await page.evaluate(async (storyIds) => {
+    const preview = (window as unknown as { __STORYBOOK_PREVIEW__: { storyStoreValue: { loadStory: (a: { storyId: string }) => Promise<{ parameters: { docsLazyHeight?: string } }> } } }).__STORYBOOK_PREVIEW__;
+    return Promise.all(storyIds.map(async (storyId) => (await preview.storyStoreValue.loadStory({ storyId })).parameters.docsLazyHeight ?? null));
+  }, ids);
+  return Object.fromEntries(blocks.map((b, i) => [b.id, heights[i] ?? DEFAULT_HEIGHT]));
+}
+
+/** A CSS height resolved in the page, at the current viewport (an element of that height, measured, removed). */
+const resolve = (page: Page, height: string) =>
+  page.evaluate((h) => {
+    const probe = document.createElement('div');
+    probe.style.cssText = `position:absolute;top:0;left:0;width:1px;visibility:hidden;height:${h}`;
+    document.body.append(probe);
+    const px = probe.getBoundingClientRect().height;
+    probe.remove();
+    return px;
+  }, height);
+
+/** Every block still a placeholder is as tall as the CSS height its story declares (±1px). */
+async function expectPlaceholders(page: Page, blocks: Block[], declared: Record<string, string>) {
   const pending = blocks.filter((b) => !b.mounted);
   expect(pending.length).toBeGreaterThan(0);
   for (const b of pending) {
+    const px = await resolve(page, declared[b.id]!);
+    expect(Math.abs(b.height - px), `${b.id}: a ${b.height}px placeholder, ${declared[b.id]} is ${px}px`).toBeLessThanOrEqual(1);
+  }
+}
+
+/** The first two blocks, one in the middle, the last, and every block whose story declares a height of its own. */
+function sample(blocks: Block[], declared: Record<string, string>): Block[] {
+  const at = new Set([0, 1, Math.floor(blocks.length / 2), blocks.length - 1]);
+  return blocks.filter((b, i) => at.has(i) || declared[b.id] !== DEFAULT_HEIGHT);
+}
+
+/** A first gesture of the reader: the Docs scroll guard of preview-head.html stops holding the top. */
+async function release(page: Page) {
+  await page.mouse.move(8, 400);
+  await page.mouse.wheel(0, 10);
+  await stable(() => scrollY(page));
+}
+
+/**
+ * Mounts each of `blocks` (one at a time) and checks its height: as tall as its placeholder was, when it was one, and as
+ * the CSS height its story declares (±1px).
+ */
+async function expectHeightsKept(page: Page, blocks: Block[], declared: Record<string, string>) {
+  expect(blocks.length).toBeGreaterThan(0);
+  for (const b of blocks) {
     const el = blockOf(page, b.id);
     await el.scrollIntoViewIfNeeded();
     await expect.poll(() => mounted(el), { timeout: 60_000 }).toBe(true);
     const height = await stable(() => el.evaluate((node) => node.getBoundingClientRect().height));
-    expect(Math.abs(height - b.height), `${b.id}: ${b.height}px as a placeholder, ${height}px mounted`).toBeLessThanOrEqual(1);
+    if (!b.mounted) expect(Math.abs(height - b.height), `${b.id}: ${b.height}px as a placeholder, ${height}px mounted`).toBeLessThanOrEqual(1);
+    const px = await resolve(page, declared[b.id]!);
+    expect(Math.abs(height - px), `${b.id}: ${height}px mounted, ${declared[b.id]} is ${px}px`).toBeLessThanOrEqual(1);
   }
+}
+
+/**
+ * The story block the focus is in (never a placeholder: one that took the focus hands it to its story as it mounts),
+ * with the focused element's place among the story's tab stops.
+ */
+async function focusedStop(page: Page) {
+  await expect.poll(() => page.evaluate(() => !!document.activeElement?.matches('[data-docs-lazy-placeholder]')), { timeout: 30_000 }).toBe(false);
+  return page.evaluate(() => {
+    const active = document.activeElement as HTMLElement | null;
+    const story = active?.closest('.sb-story');
+    if (!active || !story) return null;
+    const stops = [...story.querySelectorAll<HTMLElement>('a[href],button,input:not([type="hidden"]),select,textarea,summary,[tabindex],[contenteditable=""],[contenteditable="true"]')].filter(
+      (el) => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert]') && el.checkVisibility(),
+    );
+    return { id: story.id, index: stops.indexOf(active), count: stops.length };
+  });
 }
 
 test.describe('Docs page lazy mount fixture (#1112)', () => {
@@ -228,7 +314,8 @@ test.describe('Docs page lazy mount fixture (#1112)', () => {
     while (!(await mounted(focusStory))) {
       await page.mouse.wheel(0, 150);
       expected += 150;
-      expect(await stable(() => scrollY(page))).toBe(expected);
+      // A wheel step is applied a little later on a busy machine: wait for it, then the next one.
+      await expect.poll(() => scrollY(page), { timeout: 10_000 }).toBe(expected);
     }
     // The story did focus its input (once), and that focus was undone: the page did not move, the focus is where it was.
     const input = focusStory.getByRole('textbox', { name: 'Focused on mount' });
