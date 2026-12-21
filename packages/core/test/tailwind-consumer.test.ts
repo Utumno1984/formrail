@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseDerivedTokens } from '../src/utils/token-scale';
-import { customProperties, hoverRules } from './helpers/css-analysis';
+import { FORCED_FOCUS_CLASSES, customProperties, forcedFocusRules, hoverRules, styleRules, type StyleRule } from './helpers/css-analysis';
 
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const fixtureDir = join(packageDir, 'test/fixtures/tailwind-consumer');
@@ -152,6 +152,57 @@ describe('a Tailwind v4 consumer (theme.css + @source), requires a prior build',
       expect(css, library).toContain(library);
       expect(css, consumer).toContain(consumer);
       expect(css.indexOf(consumer), consumer).toBeGreaterThan(css.indexOf(library));
+    }
+  });
+
+  it('in forced colours the system colour of the focus line wins over a consumer focus colour; its offset, radius and style still win', () => {
+    // #1112, part 6c: the consumer's `focus-visible:outline-rop-primary` is emitted after the focus class at the same
+    // specificity, so only `!important` keeps `Highlight` (Firefox applies the author colour in forced colours).
+    const css = compile('override-focus-colour.css');
+    const report = forcedFocusRules(css);
+    expect(report.classes).toEqual(FORCED_FOCUS_CLASSES);
+    expect(report.notImportant).toEqual([]);
+    expect(report.properties).toEqual(['inset', 'outline-color']);
+    expect(report.otherOutlinesNotImportant).toEqual([]);
+
+    const rules = styleRules(css);
+    const forced = (rule: StyleRule) => rule.media.some((media) => media.includes('(forced-colors: active)'));
+    const find = (selector: string, inForced: boolean) => {
+      const rule = rules.find((r) => r.selector === selector && forced(r) === inForced);
+      expect(rule, selector).toBeDefined();
+      return rule!;
+    };
+    // The value of a property on an input with `rop-focus-inset` and the consumer's classes, focused from the keyboard:
+    // the important declaration wins, then the later rule (every selector here has the specificity of a class and a
+    // pseudo-class); `outline` is the shorthand of the class's line.
+    const winner = (candidates: StyleRule[], property: string, forcedColours: boolean) => {
+      const hits = candidates
+        .filter((rule) => forcedColours || !forced(rule))
+        .flatMap((rule) => rule.declarations.filter((d) => d.property === property || d.property === 'outline').map((d) => ({ rule, d })));
+      hits.sort((a, b) => Number(a.d.important) - Number(b.d.important) || a.rule.index - b.rule.index);
+      return hits.at(-1);
+    };
+    const line = find('.rop-focus-inset:focus-visible', false);
+    const highlight = find('.rop-focus-inset:focus-visible', true);
+    const colour = find('.focus-visible\\:outline-rop-primary:focus-visible', false);
+    // The defect this guards: the consumer's colour comes after the Highlight rule.
+    expect(colour.index).toBeGreaterThan(highlight.index);
+    expect(colour.declarations).toContainEqual({ property: 'outline-color', value: 'var(--color-rop-primary)', important: false });
+    const element = [line, highlight, colour];
+    expect(winner(element, 'outline-color', true)?.d).toEqual({ property: 'outline-color', value: 'Highlight', important: true });
+    expect(winner(element, 'outline-color', false)?.d.value).toBe('var(--color-rop-primary)');
+
+    // The consumer's offset, radius and outline style come after the class and nothing important sets them.
+    for (const [selector, property] of [
+      ['.focus-visible\\:outline-offset-4:focus-visible', 'outline-offset'],
+      ['.focus-visible\\:rounded-none:focus-visible', 'border-radius'],
+      ['.focus-visible\\:outline-none:focus-visible', 'outline-style'],
+    ] as const) {
+      const consumer = find(selector, false);
+      expect(consumer.index, selector).toBeGreaterThan(line.index);
+      expect(consumer.declarations.some((d) => d.property === property && !d.important), selector).toBe(true);
+      const candidates = [line, highlight, consumer];
+      expect(winner(candidates, property, true)?.rule, selector).toBe(consumer);
     }
   });
 

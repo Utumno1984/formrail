@@ -5,7 +5,8 @@
  * `--focus-rop-radius`), `Highlight` in forced colours, gated on `:focus-visible` (keyboard only). They are utilities of
  * the utilities layer, so the rule that removes the control's own line competes with the control's focus utilities on
  * specificity alone, as the utilities it replaces did; every selector keeps the specificity of the utility it replaces.
- * The radius is the utility the class lists used (`@apply`), the focus token of the ring module.
+ * The radius is the utility the class lists used (`@apply`), the focus token of the ring module. In forced colours the
+ * declarations are `!important`: the system colour of the line wins over any consumer colour, whatever its order.
  */
 
 /*
@@ -28,8 +29,8 @@
   }
   @media (forced-colors: active) {
     &:has(:is(:focus-visible))::after {
-      inset: calc(0.25rem * 0.5);
-      outline-color: Highlight;
+      inset: calc(0.25rem * 0.5) !important;
+      outline-color: Highlight !important;
     }
   }
 }
@@ -57,8 +58,8 @@
   }
   @media (forced-colors: active) {
     &:has(> div > :is(a, span):only-child:not([data-rop-focus-fill]):focus-visible)::after {
-      inset: calc(0.25rem * 0.5);
-      outline-color: Highlight;
+      inset: calc(0.25rem * 0.5) !important;
+      outline-color: Highlight !important;
     }
   }
 }
@@ -81,41 +82,44 @@
  * selector, its specificity and its order among the others of the same class; none sets a look on the bare selector.
  * A consumer focus class (`focus-visible:...`) is a utility with a variant, emitted after every class without one, so
  * it still wins over the line at the same specificity, as it did when cn() dropped the default it conflicted with.
+ * Forced colours are the exception: there every declaration of a focus class is `!important`, so the system colour of the
+ * line (`Highlight`) wins over a consumer colour emitted after the class; an offset, a radius or `outline-none` of the
+ * consumer still win, as they are not declared there.
  */
 
 /* A white (`primary-contrast`) line inside a filled control, 2px inside, clear of its border. */
 @utility rop-focus-filled {
-  @apply focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-primary-contrast)] focus-visible:outline-offset-[calc(-2px_-_var(--focus-rop-width))] forced-colors:focus-visible:[outline-color:Highlight];
+  @apply focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-primary-contrast)] focus-visible:outline-offset-[calc(-2px_-_var(--focus-rop-width))] forced-colors:focus-visible:[outline-color:Highlight]!;
 }
 
 /* As above, for the extra-small filled control, 1px inside. */
 @utility rop-focus-filled-xs {
-  @apply focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-primary-contrast)] focus-visible:outline-offset-[calc(-1px_-_var(--focus-rop-width))] forced-colors:focus-visible:[outline-color:Highlight];
+  @apply focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-primary-contrast)] focus-visible:outline-offset-[calc(-1px_-_var(--focus-rop-width))] forced-colors:focus-visible:[outline-color:Highlight]!;
 }
 
 /* A line inside the contour in the colour of the control's content: transparent and icon-only buttons. */
 @utility rop-focus-content {
-  @apply focus-visible:[outline:var(--focus-rop-width)_solid_currentColor] focus-visible:-outline-offset-(--focus-rop-width) forced-colors:focus-visible:[outline-color:Highlight];
+  @apply focus-visible:[outline:var(--focus-rop-width)_solid_currentColor] focus-visible:-outline-offset-(--focus-rop-width) forced-colors:focus-visible:[outline-color:Highlight]!;
 }
 
 /* A line 2px outside the contour: a choice control without a label. */
 @utility rop-focus-outset {
-  @apply focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 forced-colors:focus-visible:[outline-color:Highlight];
+  @apply focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 forced-colors:focus-visible:[outline-color:Highlight]!;
 }
 
 /* The label of a choice control, around its box and inline text, while the input in its first child has the focus. */
 @utility rop-focus-label {
-  @apply has-[>:first-child_input:focus-visible]:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] has-[>:first-child_input:focus-visible]:-outline-offset-(--focus-rop-width) forced-colors:has-[>:first-child_input:focus-visible]:[outline-color:Highlight];
+  @apply has-[>:first-child_input:focus-visible]:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] has-[>:first-child_input:focus-visible]:-outline-offset-(--focus-rop-width) forced-colors:has-[>:first-child_input:focus-visible]:[outline-color:Highlight]!;
 }
 
 /* As above, for the Switch: 2px outside the label's `::after`, where the line of the track would be. */
 @utility rop-focus-label-after {
-  @apply has-[>:first-child_input:focus-visible]:after:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] has-[>:first-child_input:focus-visible]:after:outline-offset-2 forced-colors:has-[>:first-child_input:focus-visible]:after:[outline-color:Highlight];
+  @apply has-[>:first-child_input:focus-visible]:after:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] has-[>:first-child_input:focus-visible]:after:outline-offset-2 forced-colors:has-[>:first-child_input:focus-visible]:after:[outline-color:Highlight]!;
 }
 
 /* The box of a labelled choice control: the outset line, removed through `:has()` while its label draws its own. */
 @utility rop-focus-labelled-box {
-  @apply focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 forced-colors:focus-visible:[outline-color:Highlight] group-has-[:focus-visible]/row:focus-visible:[outline-style:none];
+  @apply focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 forced-colors:focus-visible:[outline-color:Highlight]! group-has-[:focus-visible]/row:focus-visible:[outline-style:none];
 }
 
 /*
@@ -124,15 +128,15 @@
  * corners of its own takes some while it has the focus, with no specificity, so any radius of its own wins.
  */
 @utility rop-focus-inset {
-  @apply [:where(&:focus-visible)]:rounded-(--focus-rop-radius) focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] focus-visible:-outline-offset-(--focus-rop-width) forced-colors:focus-visible:[outline-color:Highlight];
+  @apply [:where(&:focus-visible)]:rounded-(--focus-rop-radius) focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] focus-visible:-outline-offset-(--focus-rop-width) forced-colors:focus-visible:[outline-color:Highlight]!;
 }
 
 /* Colour only, on a control that is disabled but stays focusable: the colour of the disabled content, `Highlight` in forced colours. */
 @utility rop-focus-disabled {
-  @apply aria-disabled:focus-visible:[outline-color:var(--color-rop-disabled-content)] forced-colors:aria-disabled:focus-visible:[outline-color:Highlight];
+  @apply aria-disabled:focus-visible:[outline-color:var(--color-rop-disabled-content)] forced-colors:aria-disabled:focus-visible:[outline-color:Highlight]!;
 }
 
 /* A link and an `inline` Button: the text on a fill, a line under it, a transparent contour for forced colours. */
 @utility rop-focus-fill-link {
-  @apply focus-visible:bg-rop-focus-link! focus-visible:text-rop-focus-link-text! focus-visible:no-underline! focus-visible:[box-shadow:inset_0_calc(var(--focus-rop-link-underline)_*_-1)_0_var(--color-rop-focus)] focus-visible:rounded-[2px] focus-visible:[outline:2px_solid_transparent] focus-visible:outline-offset-0 forced-colors:focus-visible:[outline-color:Highlight];
+  @apply focus-visible:bg-rop-focus-link! focus-visible:text-rop-focus-link-text! focus-visible:no-underline! focus-visible:[box-shadow:inset_0_calc(var(--focus-rop-link-underline)_*_-1)_0_var(--color-rop-focus)] focus-visible:rounded-[2px] focus-visible:[outline:2px_solid_transparent] focus-visible:outline-offset-0 forced-colors:focus-visible:[outline-color:Highlight]!;
 }

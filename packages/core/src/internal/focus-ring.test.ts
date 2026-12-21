@@ -90,10 +90,19 @@ const PLAIN_BESIDE: Record<string, string> = {
 const sheet = cellsCss.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ');
 /** The `@apply` list of a component class, or '' when the class is not a single `@apply`. */
 const applied = (name: string) => sheet.match(new RegExp(String.raw`@utility ${name} \{ @apply ([^;{}]*); \}`))?.[1] ?? '';
+/**
+ * A class's `@apply` list without the `!` of its forced-colours utilities: the utilities the constant listed. In a class
+ * they are `!important` so that `Highlight` wins over a consumer focus colour emitted after it (pinned below).
+ */
+const unforced = (list: string) =>
+  list
+    .split(' ')
+    .map((part) => (part.startsWith('forced-colors:') ? part.replace(/!$/, '') : part))
+    .join(' ');
 /** The declarations of a constant: its own utilities, or those of the component class it names. */
 const declarationsOf = (name: string): string =>
   name in COMPONENT_CLASSES
-    ? [applied(COMPONENT_CLASSES[name]!), PLAIN_BESIDE[name]].filter(Boolean).join(' ')
+    ? [unforced(applied(COMPONENT_CLASSES[name]!)), PLAIN_BESIDE[name]].filter(Boolean).join(' ')
     : (ring as Record<string, string>)[name]!;
 
 describe('focus ring constants', () => {
@@ -105,6 +114,14 @@ describe('focus ring constants', () => {
     expect(declarationsOf(name)).toBe(value);
   });
 
+  it.each(Object.entries(COMPONENT_CLASSES))('%s: in forced colours every utility of %s is !important, so Highlight wins over a consumer colour', (_name, className) => {
+    const forced = applied(className)
+      .split(' ')
+      .filter((part) => part.startsWith('forced-colors:'));
+    expect(forced.length).toBeGreaterThan(0);
+    for (const part of forced) expect(part, part).toMatch(/^forced-colors:.*:\[outline-color:Highlight\]!$/);
+  });
+
   it.each(Object.entries(COMPONENT_CLASSES))('%s names its component class, %s, and nothing else', (name, className) => {
     expect((ring as Record<string, string>)[name]).toBe([className, PLAIN_BESIDE[name]].filter(Boolean).join(' '));
     expect(sheet).toContain(`@utility ${className} {`);
@@ -112,7 +129,8 @@ describe('focus ring constants', () => {
   });
 
   it('reads the @apply list of a class, and nothing for a class that is not one', () => {
-    expect(applied('rop-focus-outset')).toBe(expected.FOCUS_RING_OUTSET);
+    expect(applied('rop-focus-outset')).toBe(`${expected.FOCUS_RING_OUTSET}!`);
+    expect(unforced(applied('rop-focus-outset'))).toBe(expected.FOCUS_RING_OUTSET);
     expect(applied('rop-focus-cell')).toBe('');
     expect(applied('rop-focus-missing')).toBe('');
   });
@@ -262,7 +280,7 @@ describe('the component classes of the cell focus line', () => {
   const AFTER =
     "{ content: ''; position: absolute; inset: 1px; outline: var(--focus-rop-width) solid var(--color-rop-focus); " +
     'outline-offset: calc(var(--focus-rop-width) * -1); @apply rounded-(--focus-rop-radius); pointer-events: none; }';
-  const FORCED = '{ inset: calc(0.25rem * 0.5); outline-color: Highlight; }';
+  const FORCED = '{ inset: calc(0.25rem * 0.5) !important; outline-color: Highlight !important; }';
 
   it.each([
     ['rop-focus-cell', `&:has(:is(:focus-visible))::after ${AFTER}`],

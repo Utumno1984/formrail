@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { cn } from '../src/index';
 import { FOCUS_RING_LABEL } from '../src/internal/focus-ring';
 import { paletteOrder, parseDerivedTokens, parseTokenScale } from '../src/utils/token-scale';
-import { customProperties, findGlobalLeaks, stripComments } from './helpers/css-analysis';
+import { FORCED_FOCUS_CLASSES, customProperties, findGlobalLeaks, forcedFocusRules, stripComments } from './helpers/css-analysis';
 
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const tokensCss = readFileSync(join(packageDir, 'src/styles/tokens.css'), 'utf8');
@@ -262,9 +262,24 @@ describe('styles.css (compiled)', () => {
       .map((m) => m[1] as string);
     expect(classes).toHaveLength(10);
     const missing = classes.filter(
-      (name) => !new RegExp(String.raw`@media \(forced-colors: active\) \{\s*\.${name}(?![\w-])[^{}]*:focus-visible[^{}]*\{[^{}]*outline-color: Highlight;`).test(stylesCss),
+      (name) => !new RegExp(String.raw`@media \(forced-colors: active\) \{\s*\.${name}(?![\w-])[^{}]*:focus-visible[^{}]*\{[^{}]*outline-color: Highlight !important;`).test(stylesCss),
     );
     expect(missing).toEqual([]);
+  });
+
+  it('in forced colours every declaration of a focus component class is !important: the system colour wins over a consumer one', () => {
+    // A consumer focus colour (`focus-visible:outline-*`) is a utility with a variant, emitted after the component class at
+    // the same specificity: without `!important` it would replace `Highlight` in forced colours (Firefox, mode (b)). The
+    // cells' classes held the same rule before part 6c. Only the colour and the cell's inset are declared there, so a
+    // consumer offset, radius or outline style still win as they did.
+    const report = forcedFocusRules(stylesCss);
+    expect(report.classes).toEqual(FORCED_FOCUS_CLASSES);
+    expect(report.notImportant).toEqual([]);
+    expect(report.properties).toEqual(['inset', 'outline-color']);
+    // The focus line of the pressed plate of a Button, the other component class with one in forced colours.
+    expect(report.otherOutlines).toHaveLength(1);
+    expect(report.otherOutlines[0]).toMatch(/^\.rop-btn-plate\.rop-btn-plate\.rop-btn-plate:.*:focus-visible$/);
+    expect(report.otherOutlinesNotImportant).toEqual([]);
   });
 
   it('a component class next to plain utilities sets no look with its bare selector, which would lose to them on order', () => {

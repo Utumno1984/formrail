@@ -24,11 +24,13 @@ const expected: Record<string, string> = {
   'rop-btn-secondary': `${HOVER}:bg-rop-surface-subtle ${ACTIVE}:bg-rop-surface-pressed`,
   'rop-btn-ghost': `${HOVER}:bg-rop-surface-subtle`,
   'rop-btn-danger': `${HOVER}:bg-rop-error-hover ${ACTIVE}:bg-rop-error-active disabled:bg-rop-disabled-surface`,
+  // Part 6c: the focus line of the pressed plate is `!important` in forced colours, as in the focus classes, so that
+  // `Highlight` wins over a consumer focus colour.
   'rop-btn-plate':
     'rop-pressed:bg-current rop-pressed:[-webkit-text-fill-color:var(--color-rop-surface)] rop-pressed:[&_svg]:text-rop-surface ' +
     'rop-pressed:focus-visible:[outline-color:var(--color-rop-surface)] ' +
     'supports-[forced-color-adjust:none]:forced-colors:rop-pressed:forced-color-adjust-none forced-colors:rop-pressed:bg-[ButtonText] forced-colors:rop-pressed:[-webkit-text-fill-color:ButtonFace] ' +
-    'forced-colors:rop-pressed:[&_svg]:text-[ButtonFace] forced-colors:rop-pressed:focus-visible:[outline-color:Highlight] ' +
+    'forced-colors:rop-pressed:[&_svg]:text-[ButtonFace] forced-colors:rop-pressed:focus-visible:[outline-color:Highlight]! ' +
     'motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] motion-safe:ease-[var(--motion-rop-feedback-easing)]',
   'rop-btn-ghost-inline-pressed': `${ACTIVE}:bg-rop-surface-pressed ${ACTIVE}:text-rop-primary-active`,
   'rop-btn-unavailable': 'aria-disabled:text-rop-disabled-content forced-colors:aria-disabled:text-[GrayText] forced-colors:aria-disabled:border-[GrayText]',
