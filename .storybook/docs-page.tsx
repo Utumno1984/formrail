@@ -37,6 +37,7 @@ import {
   sectionHeadingOf,
   type SourceFile,
 } from '../packages/core/src/internal/story-example';
+import { useNearViewport } from '../packages/core/src/showcase/docs-lazy-mount';
 
 /**
  * The stylesheets the pasted example needs (ticket #403; the Pro ones, #447): the core one, then the Pro one
@@ -165,6 +166,20 @@ function ScrollableControls(props: ComponentProps<typeof Controls>) {
   );
 }
 
+/**
+ * A listed source file: plain text until its block comes near the viewport, then highlighted (#1112, part 7: the
+ * highlighted files made about a fifth of the page's DOM nodes at rest). Same text, block and height either way.
+ */
+function ListedSource({ code }: { code: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const near = useNearViewport(ref);
+  return (
+    <div ref={ref} data-listed-source={near ? 'highlighted' : 'plain'}>
+      <Source code={code} language={near ? 'tsx' : 'text'} />
+    </div>
+  );
+}
+
 function SourceFiles({ files }: { files: SourceFile[] }) {
   return (
     <>
@@ -176,7 +191,7 @@ function SourceFiles({ files }: { files: SourceFile[] }) {
           <p>
             {file.note} <a href={githubSource(file.path)}>View on GitHub</a>
           </p>
-          <Source code={file.code} language="tsx" />
+          <ListedSource code={file.code} />
         </section>
       ))}
     </>

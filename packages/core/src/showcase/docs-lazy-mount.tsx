@@ -31,6 +31,7 @@ import {
   type MutableRefObject,
   type ReactElement,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { focusFirst, isLaidOut } from '../internal/focus';
 
@@ -91,6 +92,29 @@ function Snapshot({ into }: { into: MutableRefObject<Saved | null> }) {
     holdScrollOnFocus();
   }, [into]);
   return null;
+}
+
+/**
+ * Whether the element of `ref` has come within DOCS_LAZY_MARGIN of the viewport; once true it stays true. The listed
+ * source files at the bottom of a showcase Docs page (.storybook/docs-page.tsx) are highlighted only from then on:
+ * before, the same text in the same block (Storybook's `Source` with `language="text"`: one text node instead of a span
+ * per token, the same font and line height, so the block keeps its height and find-in-page still sees the code).
+ */
+export function useNearViewport(ref: RefObject<Element | null>): boolean {
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (near || !el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setNear(true);
+      },
+      { rootMargin: DOCS_LAZY_MARGIN },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [near, ref]);
+  return near;
 }
 
 /** The tab stops of a story, in document order. */

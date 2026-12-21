@@ -92,6 +92,42 @@ for (const docs of PAGES) {
       await expectHeightsKept(page, small.filter((b) => picked.some((p) => p.id === b.id)), declared);
     });
 
+    test('the listed source files are highlighted only near the viewport, with the same text and height', async ({ page }) => {
+      test.setTimeout(180_000);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await openDocs(page, docs.docs);
+      const listed = page.locator('.sbdocs-content [data-listed-source]');
+      const read = () =>
+        listed.evaluateAll((els) =>
+          els.map((el) => ({
+            state: el.getAttribute('data-listed-source'),
+            text: el.querySelector('pre')?.innerText ?? '',
+            height: el.getBoundingClientRect().height,
+            nodes: el.querySelectorAll('*').length,
+          })),
+        );
+      const atLoad = await stable(read);
+      expect(atLoad.length).toBeGreaterThan(1);
+      // At the bottom of the page, far from the viewport at load: the code as plain text (find-in-page sees it).
+      for (const s of atLoad) {
+        expect(s.state).toBe('plain');
+        expect(s.text.length).toBeGreaterThan(100);
+      }
+      await release(page);
+      for (let i = 0; i < atLoad.length; i++) {
+        await listed.nth(i).scrollIntoViewIfNeeded();
+        await expect(listed.nth(i)).toHaveAttribute('data-listed-source', 'highlighted', { timeout: 30_000 });
+      }
+      // Highlighted: the same text in a block of the same height, a node per token.
+      const after = await stable(read);
+      expect(after).toHaveLength(atLoad.length);
+      after.forEach((s, i) => {
+        expect(s.text, `file ${i}`).toBe(atLoad[i]!.text);
+        expect(Math.abs(s.height - atLoad[i]!.height), `file ${i}: ${atLoad[i]!.height}px plain, ${s.height}px highlighted`).toBeLessThanOrEqual(1);
+        expect(s.nodes, `file ${i}`).toBeGreaterThan(atLoad[i]!.nodes * 3);
+      });
+    });
+
     test('scrolling and jumping to a story produce no layout shift', async ({ page }) => {
       test.setTimeout(180_000);
       await page.setViewportSize({ width: 1280, height: 800 });

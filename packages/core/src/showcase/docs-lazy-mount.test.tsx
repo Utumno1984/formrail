@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
-import { useEffect, useLayoutEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DOCS_LAZY_MARGIN, SHOWCASE_STORY_HEIGHT, docsLazyMount } from './docs-lazy-mount';
+import { DOCS_LAZY_MARGIN, SHOWCASE_STORY_HEIGHT, docsLazyMount, useNearViewport } from './docs-lazy-mount';
 
 // #1112, part 7: the Docs-only decorator of the showcase stories. jsdom has neither layout nor IntersectionObserver: the
 // observer is a fake the test drives, the layout check (`checkVisibility`) says every element is laid out, and the
@@ -274,5 +274,32 @@ describe('the keyboard', () => {
     );
     act(() => placeholders()[0]!.focus());
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'On' }));
+  });
+});
+
+/** What .storybook/docs-page.tsx does with a listed source file: plain until near the viewport, then highlighted. */
+function Listed() {
+  const ref = useRef<HTMLDivElement>(null);
+  const near = useNearViewport(ref);
+  return <div ref={ref} data-testid="listed" data-near={String(near)} />;
+}
+
+describe('useNearViewport (the listed source files of a showcase Docs page)', () => {
+  it('is false until an entry intersects within the margin, then true for good, and stops observing', () => {
+    const { rerender } = render(<Listed />);
+    const listed = screen.getByTestId('listed');
+    const observer = live()[0]!;
+    expect(observer.targets).toEqual([listed]);
+    expect(observer.options?.rootMargin).toBe(DOCS_LAZY_MARGIN);
+    expect(listed).toHaveAttribute('data-near', 'false');
+    observer.fire(false);
+    expect(listed).toHaveAttribute('data-near', 'false');
+    observer.fire(true);
+    expect(listed).toHaveAttribute('data-near', 'true');
+    expect(observer.disconnected).toBe(true);
+    observer.fire(false);
+    rerender(<Listed />);
+    expect(listed).toHaveAttribute('data-near', 'true');
+    expect(live()).toHaveLength(0);
   });
 });
