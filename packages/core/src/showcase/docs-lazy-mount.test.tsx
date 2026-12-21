@@ -451,9 +451,78 @@ describe('the keyboard, on a story with no control at its first render', () => {
     enter('Before');
     const after = screen.getByRole('button', { name: 'After' });
     act(() => after.focus());
-    expect(mountedBlock()).not.toHaveAttribute('tabindex');
     await load();
     expect(document.activeElement).toBe(after);
+  });
+
+  const held = (block: HTMLElement) => ({
+    tabindex: block.getAttribute('tabindex'),
+    role: block.getAttribute('role'),
+    named: /\(story not loaded yet/.test(block.getAttribute('aria-label') ?? ''),
+    ring: block.classList.contains('rop-focus-inset'),
+  });
+  const HELD = { tabindex: '-1', role: 'group', named: true, ring: true };
+  const PLAIN = { tabindex: null, role: null, named: false, ring: false };
+
+  for (const [how, leave] of [
+    ['to another control', () => screen.getByRole('button', { name: 'After' }).focus()],
+    ['to nothing (a click on the page, a script)', () => (document.activeElement as HTMLElement).blur()],
+  ] as const) {
+    it(`the focus left ${how} while loading: the block stays the group it was until a control appears, then is plain`, async () => {
+      page();
+      enter('Before');
+      const block = mountedBlock();
+      act(leave);
+      expect(held(block)).toEqual(HELD);
+      // Focusable again (a click, a script): the same group, with the same focus line.
+      act(() => block.focus());
+      expect(document.activeElement).toBe(block);
+      act(() => block.blur());
+      await load();
+      expect(held(block)).toEqual(PLAIN);
+      expect(document.activeElement).toBe(document.body);
+    });
+  }
+
+  it('the focus back on the block when its controls arrive: it stays there and on the group, which is plain once left', async () => {
+    page();
+    enter('Before');
+    const block = mountedBlock();
+    act(() => screen.getByRole('button', { name: 'After' }).focus());
+    act(() => block.focus());
+    await load();
+    expect(document.activeElement).toBe(block);
+    expect(held(block)).toEqual(HELD);
+    act(() => screen.getByRole('button', { name: 'After' }).focus());
+    expect(held(block)).toEqual(PLAIN);
+  });
+
+  it('a control of its own arriving inside a block that kept the focus past the wait: the group goes once the focus leaves', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      page();
+      enter('Before');
+      act(() => vi.advanceTimersByTime(DOCS_LAZY_FOCUS_WAIT_MS));
+      await load();
+      const block = mountedBlock();
+      expect(held(block)).toEqual(HELD);
+      act(() => screen.getByRole('button', { name: 'After' }).focus());
+      expect(held(block)).toEqual(PLAIN);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('unmounted after the focus left while loading: the observer waiting for its controls is disconnected', () => {
+    const observe = vi.spyOn(MutationObserver.prototype, 'observe');
+    const { unmount } = page();
+    enter('Before');
+    act(() => screen.getByRole('button', { name: 'After' }).focus());
+    const waiting = observe.mock.contexts.at(-1);
+    expect(observe.mock.contexts.filter((o) => o === waiting)).toHaveLength(1);
+    const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
+    unmount();
+    expect(disconnect.mock.contexts).toContain(waiting);
   });
 
   it(`the wait ends after DOCS_LAZY_FOCUS_WAIT_MS (${DOCS_LAZY_FOCUS_WAIT_MS} ms)`, async () => {

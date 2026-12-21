@@ -199,6 +199,11 @@ export const FOCUS_ROWS: FocusRow[] = [
   { ...FIELD, name: 'Object Page title', files: ['object-page/object-page-styles.ts'], story: 'floorplans-object-page-footer--manual', target: css('h1[tabindex]') },
   { ...FIELD, name: 'Object Page footer, truncated message', files: ['object-page/object-page-styles.ts'], story: 'floorplans-object-page-footer--long-error-manual', args: 'messageTone:info', target: css('[data-object-page-footer-message] [tabindex="0"]') },
   { ...FIELD, name: 'Object Page section title', files: ['object-page/object-page-styles.ts'], story: 'floorplans-object-page-anchor-bar--playground', target: css('h2[tabindex]') },
+  // A Docs page story mounted by Tab with no control yet: its block holds the focus (showcase Docs pages).
+  { ...FIELD, name: 'Docs story block holding the focus', files: ['showcase/docs-lazy-mount.tsx'], story: 'internal-docslazymountfixture--block-holding-the-focus', open: async (page) => {
+      await press(canvas('button', 'Before'), 'Tab')(page);
+      await expect(css('[data-docs-lazy-mounted]')(page)).toBeFocused();
+    }, target: css('[data-docs-lazy-mounted][role="group"]') },
 ];
 
 const ownerOf = (page: Page, row: FocusRow) => (row.owner ?? row.target)(page);

@@ -21,7 +21,9 @@
 //   with no control yet (a record page still loading) gets the focus on its block instead, never lost to the page: the
 //   block holds it (a group of the story's name, the system focus line) until the first control appears, which then takes
 //   it, unless the reader did something else first (a key, a pointer, the focus elsewhere) or DOCS_LAZY_FOCUS_WAIT_MS
-//   passed. A story that has controls when it mounts never gets this.
+//   passed. The block stays that group, a programmatic focus target, while its story has no control and the block has
+//   the focus or had it: it becomes a plain block once a control appears and the focus is not on it. A story that has
+//   controls when it mounts never gets this.
 // - "Show code": Storybook prints a story's JSX from an effect of its innermost decorator, which runs only when the
 //   story function is called during the page's render. The story function is called at once (cheap: it builds the
 //   element), only the mounting of what it returns waits. So this decorator is listed BEFORE the router's, which calls it.
@@ -189,7 +191,7 @@ export function DocsLazyMount({ height, label, children }: DocsLazyMountProps): 
   // No control yet: the block takes the focus (never left on the page), then hands it to the first control that appears,
   // the first one for Tab, the last one for Shift+Tab. Only while the focus is still on the block and the reader has done
   // nothing else: a key, a pointer, the focus elsewhere, unmounting or DOCS_LAZY_FOCUS_WAIT_MS end the wait. The block
-  // stays a (programmatic) focus target until the focus leaves it.
+  // stays a (programmatic) focus target until the focus has left it and its story has a control.
   useLayoutEffect(() => {
     const el = block.current;
     const scope = container.current;
@@ -199,10 +201,26 @@ export function DocsLazyMount({ height, label, children }: DocsLazyMountProps): 
       if (document.activeElement !== el || focusStop(scope, backwards.current)) stop();
     });
     const timer = setTimeout(stop, DOCS_LAZY_FOCUS_WAIT_MS);
+    // Still loading when the focus leaves: the block stays what it is (a group named as not loaded yet, a programmatic
+    // focus target with the system focus line) until its first control appears, then becomes a plain block. Never
+    // while it has the focus: taking a focused node's tabindex away would drop the focus on the page.
+    let loaded: MutationObserver | null = null;
+    const release = () => {
+      if (document.activeElement === el || tabStops(scope).length === 0) return false;
+      loaded?.disconnect();
+      setHolding(false);
+      return true;
+    };
     const onLeave = (event: globalThis.FocusEvent) => {
       if (event.target !== el) return;
       stop();
-      setHolding(false);
+      // During its own focusout the block is still the active element: `release` would wait, so the check is made here.
+      if (tabStops(scope).length > 0) {
+        setHolding(false);
+        return;
+      }
+      loaded ??= new MutationObserver(release);
+      loaded.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: WAKE_ATTRIBUTES });
     };
     function stop() {
       observer.disconnect();
@@ -216,6 +234,7 @@ export function DocsLazyMount({ height, label, children }: DocsLazyMountProps): 
     el.addEventListener('focusout', onLeave);
     return () => {
       stop();
+      loaded?.disconnect();
       el.removeEventListener('focusout', onLeave);
     };
   }, [holding]);

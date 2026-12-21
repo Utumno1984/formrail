@@ -5,7 +5,7 @@
 // `visual` tag: never photographed.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { docsLazyMount } from '../showcase/docs-lazy-mount';
+import { DocsLazyMount, docsLazyMount } from '../showcase/docs-lazy-mount';
 
 const meta: Meta = {
   title: 'Internal/DocsLazyMountFixture',
@@ -61,3 +61,20 @@ export const TallerThanViewport: Story = {
 };
 
 export const FillerThree: Story = { render: () => <Filler name="Filler three" /> };
+
+/**
+ * Story view only (not on the Docs page): the block of a story that never gets a control, below the viewport. Tab from
+ * "Before" mounts it by the keyboard, so the block takes the focus: the row of e2e/helpers/focus-contract.ts.
+ */
+export const BlockHoldingTheFocus: Story = {
+  tags: ['!autodocs'],
+  render: () => (
+    <>
+      <button type="button">Before</button>
+      <div style={{ height: 'calc(100dvh + 400px)' }} />
+      <DocsLazyMount height="240px" label="Never loaded">
+        <p style={{ margin: 0, padding: 16 }}>Loading …</p>
+      </DocsLazyMount>
+    </>
+  ),
+};
