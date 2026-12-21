@@ -52,7 +52,7 @@ const PRIMARY_IN_OUTLINE = /outline(?:-color)?\s*:[^;'"`\n]*--color-rop-primary(
 const OUTLINE_NONE = /(?<![\w-])outline-(?:none|hidden|0)(?![\w.-])|outline\s*:\s*(?:none|0)(?![\w.-])|outline-style\s*:\s*none(?![\w-])|outline-width\s*:\s*0(?![\w.-])/g;
 
 /** A focus state among the variants of a class token: the element, a box over it, an item reached from the keyboard. */
-const FOCUS_STATE = /focus-visible|data-rop-key-active/;
+const FOCUS_STATE = /focus-visible|rop-key-active/;
 /** The utility of a class token that sets the outline colour: not its width, style or offset. */
 const OUTLINE_COLOUR_UTILITY = /^!?(?:\[outline(?:-color)?:|outline-(?:\[(?![\d.])|\((?!(?:length|number):)|(?!(?:offset|width|style|none|hidden|solid|dashed|dotted|double)(?:[-!/]|$)|\d)[a-z]))/i;
 
@@ -79,7 +79,6 @@ function forcedFocusColours(source: string): ForcedColour[] {
   const text = stripComments(source);
   const found: ForcedColour[] = [];
   for (const token of text.split(/[\s'"`;]+/)) {
-    if (!token.includes('forced-colors:')) continue;
     const { variants, utility } = splitToken(token);
     if (!variants.includes('forced-colors:') || !FOCUS_STATE.test(variants) || !OUTLINE_COLOUR_UTILITY.test(utility)) continue;
     found.push({ text: token, important: utility.startsWith('!') || utility.endsWith('!') });
@@ -359,6 +358,7 @@ describe('focus ring guard: failing fixtures', () => {
     ["const c = 'forced-colors:focus-visible:after:[outline-color:Highlight]';", 'its ::after'],
     ["const c = 'forced-colors:has-[input:focus-visible]:[outline-color:Highlight]';", 'a box over its input'],
     ["const c = 'forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-color:Highlight]';", 'an item from the keyboard'],
+    ["const c = 'forced-colors:data-[rop-key-active]:[outline-color:Highlight]';", 'an item marked active from the keyboard, without the focus'],
     ["const c = 'forced-colors:focus-visible:[outline:2px_solid_Highlight]';", 'the shorthand'],
     ["const c = 'forced-colors:focus-visible:outline-[Highlight]';", 'an arbitrary value'],
     ["const c = 'forced-colors:focus-visible:outline-(--x)';", 'a variable'],
