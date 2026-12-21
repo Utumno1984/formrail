@@ -813,7 +813,9 @@ describe('the keyboard, on a story whose controls keep arriving after its first 
       page();
       enter('After');
       expect(focused()).toBe('Status');
-      act(gesture);
+      act(() => {
+        gesture();
+      });
       const at = document.activeElement;
       await rowsArrive(3);
       expect(document.activeElement).toBe(at);
