@@ -695,6 +695,35 @@ describe('the keyboard, on a story with no control at its first render', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Row action' }));
   });
 
+  it('the focus still on the block: a change that brings no control keeps the wait; a control enabled by an attribute only takes the focus', async () => {
+    let stage: (n: number) => void = () => undefined;
+    function Staged() {
+      const [n, setN] = useState(0);
+      stage = setN;
+      return (
+        <div>
+          {n === 0 ? <p>Loading …</p> : <p><span>Almost there</span></p>}
+          <button type="button" disabled={n < 2}>
+            Go
+          </button>
+        </div>
+      );
+    }
+    render(
+      <>
+        <button type="button">Before</button>
+        <div>{decorate(() => <Staged />, docs('Customer record page'))}</div>
+      </>,
+    );
+    enter('Before');
+    const block = mountedBlock();
+    await act(async () => stage(1));
+    expect(document.activeElement).toBe(block);
+    await act(async () => stage(2));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Go' }));
+    expect(held(block)).toEqual(PLAIN);
+  });
+
   it('a story that has controls when it mounts never holds the focus on its block', () => {
     render(
       <>
@@ -764,8 +793,11 @@ describe('the keyboard, on a story whose controls keep arriving after its first 
     page();
     enter('Before');
     expect(focused()).toBe('Search');
+    const calls = nativeCalls.length;
     await rowsArrive(3);
     expect(focused()).toBe('Search');
+    // Already on the first control: not focused again (a browser may scroll a focused control back into view).
+    expect(nativeCalls.slice(calls).map((c) => c.el.textContent)).toEqual([]);
     await act(async () => list.lead());
     expect(focused()).toBe('Lead');
   });
@@ -788,6 +820,32 @@ describe('the keyboard, on a story whose controls keep arriving after its first 
       expect(document.activeElement).not.toBe(document.body);
     });
   }
+
+  it('Shift+Tab, the focus followed to the last row, then moved away and back by the reader: the wait is over', async () => {
+    page();
+    enter('After');
+    await rowsArrive(2);
+    expect(focused()).toBe('Actions for row 2');
+    const row = document.activeElement as HTMLElement;
+    act(() => screen.getByRole('button', { name: 'Search' }).focus());
+    act(() => row.focus());
+    await rowsArrive(4);
+    expect(document.activeElement).toBe(row);
+  });
+
+  it('Shift+Tab, the focus seen elsewhere once with no focus event (dropped silently): the wait is over even if it comes back', async () => {
+    page();
+    enter('After');
+    const status = screen.getByRole('button', { name: 'Status' });
+    expect(document.activeElement).toBe(status);
+    const active = vi.spyOn(document, 'activeElement', 'get').mockReturnValue(document.body);
+    await rowsArrive(2);
+    active.mockRestore();
+    // Back on the control the wait chose, again with no focus event: a later change moves nothing.
+    expect(document.activeElement).toBe(status);
+    await rowsArrive(4);
+    expect(document.activeElement).toBe(status);
+  });
 
   for (const [what, init] of [
     ['Shift alone', { key: 'Shift' }],

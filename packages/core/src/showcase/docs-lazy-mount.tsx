@@ -171,15 +171,17 @@ function followArrivingControls(observed: Element, scope: Element, backwards: bo
   let current = chosen;
   let moving = false;
   const observer = new MutationObserver(() => {
+    // The focus seen anywhere else, even dropped with no focus event: the wait is over for good.
     if (document.activeElement !== current) return stop();
     const stops = tabStops(scope);
     if (backwards) stops.reverse();
-    if (stops.length === 0 || stops[0] === current) return;
+    // Already there: no `focus()` again (a browser may scroll a focused control back into view).
+    if (stops[0] === current) return;
+    // Its own move: the focusout it fires is no gesture of the reader. No control yet, or one that refuses the focus,
+    // leaves the focus where it was, and the wait goes on.
     moving = true;
-    const next = focusFirst(stops);
+    current = focusFirst(stops) ?? current;
     moving = false;
-    if (next) current = next;
-    else stop();
   });
   const timer = setTimeout(stop, DOCS_LAZY_FOCUS_WAIT_MS);
   const onKey = (event: KeyboardEvent) => {

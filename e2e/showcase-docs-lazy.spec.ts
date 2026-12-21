@@ -481,7 +481,7 @@ test.describe('Free showcase Docs page: the wait that follows the arriving contr
     await page.keyboard.press('Tab');
     const holding = blockOf(page, STORY).locator('[data-docs-lazy-mounted][role="group"]');
     await expect(holding).toBeFocused();
-    await expect(holding).toHaveAttribute('aria-label', /^Customer record page \(loading\)$/);
+    await expect(holding).toHaveAttribute('aria-label', 'Customer Record Page (loading)');
     const before = await stable(() => scrollY(page));
     await page.mouse.move(640, 400);
     await page.mouse.wheel(0, 1500);
