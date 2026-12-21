@@ -88,7 +88,10 @@ describe('docsLazyMount in the Docs view', () => {
     expect(placeholder).toHaveAttribute('role', 'group');
     expect(placeholder!.getAttribute('aria-label')).toMatch(/^Record editing manual \(story not loaded yet/);
     expect(live()).toHaveLength(1);
-    expect(live()[0]!.options?.rootMargin).toBe(DOCS_LAZY_MARGIN);
+    expect(live()[0]!.options?.rootMargin).toBe('200px 0px');
+    expect(DOCS_LAZY_MARGIN).toBe('200px 0px');
+    // The height every showcase story sets on its own root (`RecordPageShell`, `list-page.ts`, `RecordApp`).
+    expect(SHOWCASE_STORY_HEIGHT).toBe('var(--rop-demo-viewport-height, 100dvh)');
     expect(live()[0]!.targets).toEqual([placeholder]);
   });
 
@@ -207,8 +210,10 @@ describe('the keyboard', () => {
     act(() => placeholders()[0]!.focus());
     expect(screen.getByTestId('A')).toBeInTheDocument();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'A 0' }));
-    // The observer's late entry changes nothing: the focus stays in the story.
+    // The observer's late entry (queued before it was disconnected) changes nothing: the focus stays in the story.
     expect(live()).toHaveLength(0);
+    FakeObserver.all[0]!.fire(true);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'A 0' }));
   });
 
   it('Shift+Tab onto it (from below) moves the focus to its last control', () => {
