@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { cn } from '../src/index';
 import { FOCUS_RING_LABEL } from '../src/internal/focus-ring';
 import { paletteOrder, parseDerivedTokens, parseTokenScale } from '../src/utils/token-scale';
-import { customProperties, findGlobalLeaks, stripComments } from './helpers/css-analysis';
+import { FORCED_FOCUS_CLASSES, customProperties, findGlobalLeaks, forcedFocusRules, stripComments, styleRules } from './helpers/css-analysis';
 
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const tokensCss = readFileSync(join(packageDir, 'src/styles/tokens.css'), 'utf8');
@@ -245,10 +245,61 @@ describe('styles.css (compiled)', () => {
     // Button, a Checkbox or a focused cell unstyled, and no Tailwind scan would add it back.
     const utilities = /@layer rop\.utilities\s*\{([\s\S]*?)\n\}/.exec(stylesCss)?.[1] ?? '';
     const names = [controlsCss, focusCellsCss].flatMap((css) => [...css.matchAll(/@utility ([\w-]+)\s*\{/g)].map((m) => m[1] as string));
-    expect(names).toEqual(expect.arrayContaining(['rop-btn', 'rop-checkbox', 'rop-checkbox-dash', 'rop-focus-cell', 'rop-focus-cell-choice']));
-    expect(names).toHaveLength(18);
+    expect(names).toEqual(
+      expect.arrayContaining(['rop-btn', 'rop-checkbox', 'rop-checkbox-dash', 'rop-focus-cell', 'rop-focus-cell-choice', 'rop-focus-content', 'rop-focus-labelled-box', 'rop-focus-inset', 'rop-focus-disabled', 'rop-focus-fill-link', 'rop-list-row-select', 'rop-list-node']),
+    );
+    expect(names).toHaveLength(30);
     const missing = names.filter((name) => !new RegExp(`\\.${name}(?![\\w-])`).test(utilities));
     expect(missing).toEqual([]);
+  });
+
+  it('a focus component class keeps its forced-colors Highlight rule in the compiled stylesheet', () => {
+    // Before part 6c that rule was a utility on the element, which src/internal/focus-ring.test.ts proves cn() keeps next to
+    // a consumer outline colour; in a class, cn() cannot drop it, so what must hold is that the build emits it.
+    const source = focusCellsCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const classes = [...source.matchAll(/@utility (rop-focus-[\w-]+)\s*\{\s*@apply ([^;]*);/g)]
+      .filter((m) => m[2]!.includes('[outline-color:Highlight]'))
+      .map((m) => m[1] as string);
+    expect(classes).toHaveLength(10);
+    const missing = classes.filter(
+      (name) => !new RegExp(String.raw`@media \(forced-colors: active\) \{\s*\.${name}(?![\w-])[^{}]*:focus-visible[^{}]*\{[^{}]*outline-color: Highlight !important;`).test(stylesCss),
+    );
+    expect(missing).toEqual([]);
+  });
+
+  it('in forced colours every declaration of a focus component class is !important: the system colour wins over a consumer one', () => {
+    // A consumer focus colour (`focus-visible:outline-*`) is a utility with a variant, emitted after the component class at
+    // the same specificity: without `!important` it would replace `Highlight` in forced colours (Firefox, mode (b)). The
+    // cells' classes held the same rule before part 6c. Only the colour and the cell's inset are declared there, so a
+    // consumer offset, radius or outline style still win as they did.
+    const report = forcedFocusRules(stylesCss);
+    expect(report.classes).toEqual(FORCED_FOCUS_CLASSES);
+    expect(report.notImportant).toEqual([]);
+    expect(report.properties).toEqual(['inset', 'outline-color']);
+    // The focus line of the pressed plate of a Button, the other component class with one in forced colours.
+    expect(report.otherOutlines).toHaveLength(1);
+    expect(report.otherOutlines[0]).toMatch(/^\.rop-btn-plate\.rop-btn-plate\.rop-btn-plate:.*:focus-visible$/);
+    expect(report.otherOutlinesNotImportant).toEqual([]);
+  });
+
+  it('in forced colours every outline colour of a focus line in the stylesheet is !important, the HighlightText of the filter pill included', () => {
+    // Rule (d) of src/internal/focus-ring.guard.test.ts on the compiled output: a utility the library joins to a focus class
+    // (the selected filter pill's `HighlightText`) loses to the class's `Highlight !important` unless it is `!important`
+    // too; two `!important` rules then go by specificity and order, and the utility comes after the class.
+    const forced = styleRules(stylesCss).filter(
+      (rule) => rule.media.some((media) => media.includes('(forced-colors: active)')) && /:focus-visible|data-rop-key-active/.test(rule.selector),
+    );
+    const colours = forced.flatMap((rule) =>
+      rule.declarations.filter((d) => d.property === 'outline-color' || d.property === 'outline').map((d) => ({ rule, d })),
+    );
+    expect(colours.length).toBeGreaterThan(20);
+    expect(colours.filter(({ d }) => !d.important).map(({ rule, d }) => `${rule.selector} ${d.property}`)).toEqual([]);
+    const pill = colours.filter(({ d }) => d.value === 'HighlightText');
+    expect(pill).toHaveLength(1);
+    expect(pill[0]!.rule.selector).toMatch(/aria-checked.*:focus-visible|:focus-visible.*aria-checked/);
+    const inset = forced.findIndex((rule) => /^\.rop-focus-inset:focus-visible$/.test(rule.selector));
+    expect(inset).toBeGreaterThanOrEqual(0);
+    expect(forced.indexOf(pill[0]!.rule)).toBeGreaterThan(inset);
   });
 
   it('a component class next to plain utilities sets no look with its bare selector, which would lose to them on order', () => {
@@ -257,7 +308,9 @@ describe('styles.css (compiled)', () => {
     // against `border-rop-text-muted`) would lose to it, where the utility it replaced came after it and won. Only the
     // motion of a state change and custom properties are bare. The cell and marks hold no plain utility. The Checkbox
     // row is checked too: its bare look is allowed only because the plain classes beside it (see below) set none of it.
-    const beside = /^\.(rop-btn[\w-]*|rop-checkbox|rop-checkbox-row)$/;
+    // The focus lines of the controls (INSET, DISABLED and FILL_LINK included) and the state classes of the List Report cells
+    // (part 6c) sit beside plain utilities too.
+    const beside = /^\.(rop-btn[\w-]*|rop-checkbox|rop-checkbox-row|rop-focus-(?:filled|filled-xs|content|outset|label|label-after|labelled-box|inset|disabled|fill-link)|rop-list-[\w-]+)$/;
     const rowLook = /^\.rop-checkbox-row (display|max-width|min-width|cursor|align-items|gap|font-family|font-size|line-height|color)$/;
     const bare: string[] = [];
     const open: string[] = [];
@@ -277,6 +330,9 @@ describe('styles.css (compiled)', () => {
     // `rounded-rop-md`, the focus line (outline) and the consumer's margin, nothing else.
     expect(bare.some((entry) => rowLook.test(entry))).toBe(true);
     expect(FOCUS_RING_LABEL).not.toMatch(/(^|[\s:[])(display|max-w|min-w|cursor|items|gap|font|text|leading)\b/);
+    // FOCUS_RING_LABEL names a component class: its rules have the focus in their selector, so none of them is bare.
+    expect(FOCUS_RING_LABEL).toBe('rop-focus-label');
+    expect(bare.filter((entry) => entry.startsWith('.rop-focus-label '))).toEqual([]);
     const checkboxSource = readFileSync(join(packageDir, 'src/checkbox/Checkbox.tsx'), 'utf8');
     expect(checkboxSource).toMatch(/const ROW_LABELLED = 'rounded-rop-md';/);
     expect(checkboxSource).toMatch(/cn\(ROW, hasInline && ROW_LABELLED, hasInline && FOCUS_RING_LABEL, margin\)/);

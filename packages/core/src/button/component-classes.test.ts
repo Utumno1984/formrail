@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import controlsCss from '../styles/controls.css?raw';
 import buttonSource from './Button.tsx?raw';
 import checkboxSource from '../checkbox/Checkbox.tsx?raw';
+import listStylesSource from '../list-report/list-report-table-styles.ts?raw';
 
 // The component classes of Button and Checkbox (#1112, part 6b) hold, through `@apply`, exactly the state and variant
 // utilities the two components listed before: a change of one of them is a change of the look, made here on purpose.
@@ -23,11 +24,13 @@ const expected: Record<string, string> = {
   'rop-btn-secondary': `${HOVER}:bg-rop-surface-subtle ${ACTIVE}:bg-rop-surface-pressed`,
   'rop-btn-ghost': `${HOVER}:bg-rop-surface-subtle`,
   'rop-btn-danger': `${HOVER}:bg-rop-error-hover ${ACTIVE}:bg-rop-error-active disabled:bg-rop-disabled-surface`,
+  // Part 6c: the focus line of the pressed plate is `!important` in forced colours, as in the focus classes, so that
+  // `Highlight` wins over a consumer focus colour.
   'rop-btn-plate':
     'rop-pressed:bg-current rop-pressed:[-webkit-text-fill-color:var(--color-rop-surface)] rop-pressed:[&_svg]:text-rop-surface ' +
     'rop-pressed:focus-visible:[outline-color:var(--color-rop-surface)] ' +
     'supports-[forced-color-adjust:none]:forced-colors:rop-pressed:forced-color-adjust-none forced-colors:rop-pressed:bg-[ButtonText] forced-colors:rop-pressed:[-webkit-text-fill-color:ButtonFace] ' +
-    'forced-colors:rop-pressed:[&_svg]:text-[ButtonFace] forced-colors:rop-pressed:focus-visible:[outline-color:Highlight] ' +
+    'forced-colors:rop-pressed:[&_svg]:text-[ButtonFace] forced-colors:rop-pressed:focus-visible:[outline-color:Highlight]! ' +
     'motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] motion-safe:ease-[var(--motion-rop-feedback-easing)]',
   'rop-btn-ghost-inline-pressed': `${ACTIVE}:bg-rop-surface-pressed ${ACTIVE}:text-rop-primary-active`,
   'rop-btn-unavailable': 'aria-disabled:text-rop-disabled-content forced-colors:aria-disabled:text-[GrayText] forced-colors:aria-disabled:border-[GrayText]',
@@ -58,6 +61,12 @@ const expected: Record<string, string> = {
     'forced-colors:text-[HighlightText] forced-colors:peer-disabled:text-[GrayText]',
   'rop-checkbox-check': 'peer-[:checked:not(:indeterminate)]:block',
   'rop-checkbox-dash': 'peer-indeterminate:block',
+  // The List Report cells (#1112, part 6c): the state utilities of a selectable row and a node cell (a sort button is in the head, not in a row,
+  // and its tints keep their core-style-guard baseline in list-report-table-styles.ts).
+  'rop-list-row-select':
+    'rop-hover:bg-rop-surface-subtle active:bg-rop-surface-subtle ' +
+    'data-selected:bg-rop-primary-subtle data-selected:rop-hover:bg-rop-primary-subtle-hover data-selected:active:bg-rop-primary-subtle-hover',
+  'rop-list-node': 'has-[label>:only-child_input:focus-visible]:overflow-visible',
 };
 
 describe('the component classes of Button and Checkbox (styles/controls.css)', () => {
@@ -74,6 +83,8 @@ describe('the component classes of Button and Checkbox (styles/controls.css)', (
     const used = new Set([
       ...[...buttonSource.matchAll(/(?<![\w-])(rop-btn[\w-]*)/g)].map((m) => m[1]!),
       ...[...checkboxSource.matchAll(/(?<![\w-])(rop-checkbox[\w-]*)/g)].map((m) => m[1]!),
+      // Its code only: a comment that names a class is not a use of it.
+      ...[...listStylesSource.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '').matchAll(/(?<![\w-])(rop-list-(?!report)[\w-]*)/g)].map((m) => m[1]!),
     ]);
     expect([...used].sort()).toEqual(Object.keys(expected).sort());
   });

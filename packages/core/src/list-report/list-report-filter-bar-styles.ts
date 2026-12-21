@@ -22,7 +22,8 @@ export const groupClass = 'flex min-w-0 max-w-full flex-wrap gap-2';
 
 // A pill is as wide as its label up to the width of the bar; a longer label wraps inside it.
 // As tall as a button, 44px under a finger. The checked one is tinted: the solid blue is the primary action's. Forced
-// colours, which drop the tint, paint it as a selection.
+// colours, which drop the tint, paint it as a selection, with a `HighlightText` focus line: `!important`, as the
+// `Highlight` of the focus class under it is, so that it comes after that class and wins.
 export const pillClass = /* @__PURE__ */ (() =>
   'inline-flex min-w-0 max-w-full cursor-pointer select-none items-center rounded-full border border-rop-border bg-rop-surface ' +
   'px-3.5 py-[7px] font-rop-sans text-rop-label text-rop-text pointer-coarse:min-h-11 not-aria-checked:rop-hover:bg-rop-surface-subtle ' +
@@ -30,7 +31,7 @@ export const pillClass = /* @__PURE__ */ (() =>
   'aria-checked:border-rop-primary aria-checked:bg-rop-primary-subtle-hover aria-checked:text-rop-primary-active aria-checked:active:bg-rop-surface-pressed ' +
   'supports-[forced-color-adjust:none]:forced-colors:aria-checked:forced-color-adjust-none forced-colors:aria-checked:border-[Highlight] ' +
   'forced-colors:aria-checked:bg-[Highlight] forced-colors:aria-checked:text-[HighlightText] ' +
-  FOCUS_RING_INSET + ' forced-colors:aria-checked:focus-visible:[outline-color:HighlightText]')();
+  FOCUS_RING_INSET + ' forced-colors:aria-checked:focus-visible:[outline-color:HighlightText]!')();
 
 // Optical centering comes from the shared `OpticalLabel` wrapper (same 1px offset as Button). Unlike
 // Button, the label keeps the pill's 20px line height (no line-height 1): a long label wraps onto

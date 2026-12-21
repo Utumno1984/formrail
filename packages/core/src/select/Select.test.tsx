@@ -48,8 +48,13 @@ describe('Select', () => {
     const offsets = (el: HTMLElement) => el.className.split(' ').filter((c) => c.includes('outline-offset'));
     for (const part of [...FOCUS_RING_INSET.split(' '), ...FOCUS_RING_INVALID.split(' ')]) expect(trigger, part).toHaveClass(part);
     expect(trigger).toHaveAttribute('aria-invalid', 'true');
-    expect(offsets(trigger)).toEqual(['focus-visible:-outline-offset-(--focus-rop-width)']);
-    expect(offsets(screen.getByRole('combobox', { name: 'Custom' }))).toEqual(['focus-visible:-outline-offset-4']);
+    // The default offset is a declaration of the INSET component class (#1112, part 6c), not a utility of the element; the
+    // consumer offset is the only one in the class list, and wins through the cascade (e2e/focus-class-parity.spec.ts).
+    expect(FOCUS_RING_INSET).toBe('rop-focus-inset');
+    expect(offsets(trigger)).toEqual([]);
+    const custom = screen.getByRole('combobox', { name: 'Custom' });
+    expect(custom).toHaveClass(FOCUS_RING_INSET);
+    expect(offsets(custom)).toEqual(['focus-visible:-outline-offset-4']);
   });
 
   it('is a combobox named by the Field label, described by the Field messages, with aria-expanded in sync', async () => {

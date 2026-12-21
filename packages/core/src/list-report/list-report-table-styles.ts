@@ -51,7 +51,8 @@ export const ROW_PITCH_EXTRA_PX = 3;
 
 // Content that is not plain text: its layout is up to the consumer, the cell only contains it. A checkbox or a radio without
 // a label is as tall as its wrapper: the focus line around it is not clipped.
-export const nodeWrapperClass = 'min-w-0 overflow-hidden has-[label>:only-child_input:focus-visible]:overflow-visible';
+// The state is a component class (#1112, part 6c, styles/controls.css): `rop-list-node`.
+export const nodeWrapperClass = 'min-w-0 overflow-hidden rop-list-node';
 
 export const sortButtonClass = /* @__PURE__ */ (() =>
   'flex w-full min-w-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-start [font:inherit] ' +
@@ -104,10 +105,9 @@ export const selectBodyCellClass = /* @__PURE__ */ (() =>
 export const selectBoxClass = 'flex items-center justify-center';
 // A selectable row: a subtle hover, and the selected tone (from the primary scale) with a stronger tone on
 // hover. Pressing keeps the hover tone (no flicker while the checkbox is pressed). In forced colours the
-// backgrounds are dropped and the checkbox alone carries the state.
-export const selectableRowClass =
-  'rop-hover:bg-rop-surface-subtle active:bg-rop-surface-subtle ' +
-  'data-selected:bg-rop-primary-subtle data-selected:rop-hover:bg-rop-primary-subtle-hover data-selected:active:bg-rop-primary-subtle-hover';
+// backgrounds are dropped and the checkbox alone carries the state. Its states only: a component class (#1112, part 6c,
+// styles/controls.css).
+export const selectableRowClass = 'rop-list-row-select';
 
 // Row actions column (only with `rowActions`): a trailing square column as wide as a row is tall, sticky
 // at the inline end of the scroller, so that on a narrow container the menu trigger stays in view while

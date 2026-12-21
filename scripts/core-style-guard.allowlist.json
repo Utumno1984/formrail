@@ -1,10 +1,10 @@
 [
   {
-    "file": "packages/core/src/internal/focus-ring.ts",
+    "file": "packages/core/src/styles/focus-ring-cells.css",
     "rule": "radius-literal",
     "value": "rounded-[2px]",
     "context": "focus-visible:rounded-[2px] focus-visible:[outline:2px_solid_transparent]",
-    "reason": "The filled focus of a link has a 2px radius (#1036): the smallest radius token is 4px, and one of 2px would be a new public name for this one use."
+    "reason": "The filled focus of a link has a 2px radius (#1036): the smallest radius token is 4px, and one of 2px would be a new public name for this one use. In the component class of FOCUS_FILL_LINK since #1112."
   },
   {
     "file": "packages/core/src/styles/tokens.css",

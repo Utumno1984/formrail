@@ -1597,6 +1597,20 @@ describe('per-row counters', () => {
     expect(checkRows(rowResult(49, 2931), rowLine(38, 2931)).rows[0].counters.nodesPerRow).toEqual({ value: 49, budget: 38, limit: 48 });
   });
 
+  it('the committed lines of the full list (#1112, part 6c): 3,353 class bytes and 38 nodes per row; one byte over the limit fails', () => {
+    const committed = JSON.parse(readFileSync(join(ROOT, 'perf-budget.json'), 'utf8'));
+    for (const name of ['list-20-full', 'list-50-full', 'list-200-full']) {
+      const bud = committed.gestures[name];
+      expect(bud.counters.classBytesPerRow, name).toBe(3353);
+      expect(bud.counters.nodesPerRow, name).toBe(38);
+      // Measured by the perf job after the change: 3,353 (limit 3,386). Below and at the limit pass; above it, the 3,738
+      // of the first slice of this part and the 4,512 of main fail.
+      expect(limitFor(3353)).toBe(3386);
+      for (const bytes of [3300, 3353, 3386]) expect(checkRows(rowResult(38, bytes), bud).ok, `${name} ${bytes}`).toBe(true);
+      for (const bytes of [3387, 3738, 4512]) expect(checkRows(rowResult(38, bytes), bud).ok, `${name} ${bytes}`).toBe(false);
+    }
+  });
+
   it('two different readings of a per-row counter fail as non-deterministic, a zero one as not attached', () => {
     const res = rowResult(38, 2931);
     res.counters.classBytesPerRow = [2931, 2932];

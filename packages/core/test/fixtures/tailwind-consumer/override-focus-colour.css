@@ -1,0 +1,5 @@
+@import 'tailwindcss';
+@import '@formrail/core/theme.css';
+@source '../../../dist';
+/* A consumer's focus overrides: a colour, an offset, a radius, no line. */
+@source inline("focus-visible:outline-rop-primary focus-visible:outline-offset-4 focus-visible:rounded-none focus-visible:outline-none");

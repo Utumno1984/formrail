@@ -96,6 +96,17 @@ un-layered, or in a layer after `rop.utilities` (`styles.css` imported first), i
 before `rop.utilities` (`styles.css` imported last), the state of the library wins, as for any
 other layered CSS. In mode (b) it wins.
 
+The keyboard focus line works the same way. It is a component class (`rop-focus-*`, same layer,
+same selectors) on `Button`, `Checkbox`, `Radio`, `Switch`, the text fields, `Select`,
+`Combobox`, `NumberInput`, `Calendar`, `Toast`, the body of `Dialog` and `Sheet`, `Tabs`,
+`Collapsible`, `Breadcrumb`, the app shell (`AppShell`, `AppLauncher`, `AppSwitcher`), the `Menu`
+triggers, the List Report (container, sort buttons, filter pills) and the Object Page (titles,
+footer). A `className` focus override (`focus-visible:outline-*`, `focus-visible:outline-offset-*`
+and the like) on any of them follows the same layer order: it wins un-layered, in a layer after
+`rop.utilities` and in mode (b), and loses in a layer before `rop.utilities`. In forced colours
+the colour of the line stays the system `Highlight` whatever the override (it is `!important`
+there), while an offset, a radius or `outline-none` still apply.
+
 One exception to the namespacing: Tailwind v4 itself always emits a layer called `properties`
 (`@layer properties`) for its internal `--tw-*` custom-property defaults. Its name is not under
 our control, so `rop.*` cannot promise it away; what the library guarantees (and a test enforces)

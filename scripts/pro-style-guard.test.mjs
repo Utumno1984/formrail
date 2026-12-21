@@ -202,11 +202,15 @@ describe('pro style guard: the repository', () => {
 });
 
 describe('focus ring: the Pro RebaseNotice uses the very value of the core', () => {
-  // The core spells the ring as a Tailwind arbitrary declaration (internal/focus-ring.ts, FOCUS_RING_INSET), Pro as plain CSS: both normalised to { width, style, colour, offset } and compared. Both use the focus token.
-  const coreButton = read('packages/core/src/internal/focus-ring.ts');
+  // The core spells the ring as Tailwind arbitrary declarations: FOCUS_RING_INSET (internal/focus-ring.ts) names a
+  // component class (#1112), whose `@apply` in styles/focus-ring-cells.css holds them; Pro as plain CSS: both normalised
+  // to { width, style, colour, offset } and compared. Both use the focus token.
+  const insetClass = /FOCUS_RING_INSET =\s*'([\w-]+)';/.exec(read('packages/core/src/internal/focus-ring.ts'));
+  const coreCss = stripComments(read('packages/core/src/styles/focus-ring-cells.css'), 'css');
+  const insetRules = insetClass && new RegExp(`@utility ${insetClass[1]}\\s*\\{\\s*@apply ([^;]*);\\s*\\}`).exec(coreCss);
   const core = {
-    ring: /FOCUS_RING_INSET =\s*'[^']*? focus-visible:\[outline:var\((--[\w-]+)\)_(\w+)_(var\(--[\w-]+\))\]/.exec(coreButton),
-    offset: /FOCUS_RING_INSET =\s*'[^']*? focus-visible:-outline-offset-\((--[\w-]+)\)/.exec(coreButton),
+    ring: insetRules && /(?:^| )focus-visible:\[outline:var\((--[\w-]+)\)_(\w+)_(var\(--[\w-]+\))\]/.exec(insetRules[1]),
+    offset: insetRules && /(?:^| )focus-visible:-outline-offset-\((--[\w-]+)\)/.exec(insetRules[1]),
   };
   const proCss = stripComments(read(CSS), 'css');
   const block = /\.rop-pro-rebase-notice\s*\{[\s\S]*?&:focus-visible\s*\{([^}]*)\}/.exec(proCss);

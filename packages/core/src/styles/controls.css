@@ -32,9 +32,10 @@
   @apply not-disabled:not-aria-disabled:rop-hover:bg-rop-error-hover not-disabled:not-aria-disabled:active:bg-rop-error-active disabled:bg-rop-disabled-surface;
 }
 
-/* Button: a transparent or icon-only button pressed or open is a plate in the colour of its content. */
+/* Button: a transparent or icon-only button pressed or open is a plate in the colour of its content (its focus line
+ * `Highlight` in forced colours, `!important` as in the focus classes). */
 @utility rop-btn-plate {
-  @apply rop-pressed:bg-current rop-pressed:[-webkit-text-fill-color:var(--color-rop-surface)] rop-pressed:[&_svg]:text-rop-surface rop-pressed:focus-visible:[outline-color:var(--color-rop-surface)] supports-[forced-color-adjust:none]:forced-colors:rop-pressed:forced-color-adjust-none forced-colors:rop-pressed:bg-[ButtonText] forced-colors:rop-pressed:[-webkit-text-fill-color:ButtonFace] forced-colors:rop-pressed:[&_svg]:text-[ButtonFace] forced-colors:rop-pressed:focus-visible:[outline-color:Highlight] motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] motion-safe:ease-[var(--motion-rop-feedback-easing)];
+  @apply rop-pressed:bg-current rop-pressed:[-webkit-text-fill-color:var(--color-rop-surface)] rop-pressed:[&_svg]:text-rop-surface rop-pressed:focus-visible:[outline-color:var(--color-rop-surface)] supports-[forced-color-adjust:none]:forced-colors:rop-pressed:forced-color-adjust-none forced-colors:rop-pressed:bg-[ButtonText] forced-colors:rop-pressed:[-webkit-text-fill-color:ButtonFace] forced-colors:rop-pressed:[&_svg]:text-[ButtonFace] forced-colors:rop-pressed:focus-visible:[outline-color:Highlight]! motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] motion-safe:ease-[var(--motion-rop-feedback-easing)];
 }
 
 /* Button: a ghost `inline` button pressed. */
@@ -75,4 +76,20 @@
 }
 @utility rop-checkbox-dash {
   @apply peer-indeterminate:block;
+}
+
+/*
+ * List Report cells (#1112, part 6c): the state-only utilities of a selectable row and of the wrapper of a node cell. The
+ * row and the wrapper keep their plain utilities (layout, the row surface); every rule
+ * below has a state in its selector, so it is more specific than any of them.
+ */
+
+/* A selectable row: a subtle hover and press, the selected tone and its stronger tone under the pointer or pressed. */
+@utility rop-list-row-select {
+  @apply rop-hover:bg-rop-surface-subtle active:bg-rop-surface-subtle data-selected:bg-rop-primary-subtle data-selected:rop-hover:bg-rop-primary-subtle-hover data-selected:active:bg-rop-primary-subtle-hover;
+}
+
+/* The wrapper of a node cell: a checkbox or a radio without a label in it shows its whole focus line. */
+@utility rop-list-node {
+  @apply has-[label>:only-child_input:focus-visible]:overflow-visible;
 }

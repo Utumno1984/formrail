@@ -205,3 +205,95 @@ export function customProperties(css: string): Map<string, string> {
   }
   return vars;
 }
+
+export interface Declaration {
+  property: string;
+  value: string;
+  important: boolean;
+}
+
+export interface StyleRule {
+  selector: string;
+  /** `@media` preludes enclosing the rule, outermost first. */
+  media: string[];
+  /** The rule's own declarations (not those of a nested rule), in source order. */
+  declarations: Declaration[];
+  /** Source order of the rule in the stylesheet: a later rule has a greater index. */
+  index: number;
+}
+
+/** Every style rule with declarations, in source order, with its enclosing `@media` preludes. */
+export function styleRules(css: string): StyleRule[] {
+  const rules: StyleRule[] = [];
+  const walk = (source: string, media: string[]): void => {
+    for (const block of topLevel(source)) {
+      if (block.statement) continue;
+      if (block.prelude.startsWith('@')) {
+        walk(block.body, block.prelude.startsWith('@media') ? [...media, block.prelude] : media);
+        continue;
+      }
+      const declarations = topLevel(block.body)
+        .filter((child) => child.statement && !child.prelude.startsWith('@'))
+        .map((child) => {
+          const colon = child.prelude.indexOf(':');
+          const raw = child.prelude.slice(colon + 1).trim();
+          const important = /\s*!important$/.test(raw);
+          return { property: child.prelude.slice(0, colon).trim(), value: raw.replace(/\s*!important$/, ''), important };
+        });
+      if (declarations.length > 0) rules.push({ selector: block.prelude, media, declarations, index: rules.length });
+      walk(block.body, media);
+    }
+  };
+  walk(css, []);
+  return rules;
+}
+
+export interface ForcedFocusReport {
+  /** The focus component classes (`rop-focus-*`, `rop-list-*`) with a rule under `@media (forced-colors: active)`. */
+  classes: string[];
+  /** The properties those rules declare. */
+  properties: string[];
+  /** `<selector> <property>` of every declaration of those rules that is not `!important`. */
+  notImportant: string[];
+  /** As above, for an outline declaration of any other `rop-` component class (the pressed plate of a Button). */
+  otherOutlinesNotImportant: string[];
+  /** The selectors of the rules of `otherOutlinesNotImportant`'s scope that declare an outline. */
+  otherOutlines: string[];
+}
+
+/** The forced-colours rules of the focus component classes: in forced colours the system colour must win (#1112). */
+export function forcedFocusRules(css: string): ForcedFocusReport {
+  const forced = styleRules(css).filter((rule) => rule.media.some((media) => media.includes('(forced-colors: active)')));
+  // Tailwind's `after:` variant adds `content: var(--tw-content)` to every rule it builds: the pseudo-element's existence,
+  // not a look a consumer colour could replace, and not something `!` reaches.
+  const own = (d: Declaration) => !(d.property === 'content' && d.value === 'var(--tw-content)');
+  const focus = forced
+    .filter((rule) => /^\.rop-(?:focus|list)-/.test(rule.selector))
+    .map((rule) => ({ ...rule, declarations: rule.declarations.filter(own) }));
+  const others = forced.filter((rule) => /^\.rop-/.test(rule.selector) && !/^\.rop-(?:focus|list)-/.test(rule.selector) && rule.declarations.some((d) => d.property.startsWith('outline')));
+  return {
+    classes: [...new Set(focus.map((rule) => /^\.(rop-[\w-]+)/.exec(rule.selector)![1]!))].sort(),
+    properties: [...new Set(focus.flatMap((rule) => rule.declarations.map((d) => d.property)))].sort(),
+    notImportant: focus.flatMap((rule) => rule.declarations.filter((d) => !d.important).map((d) => `${rule.selector} ${d.property}`)),
+    otherOutlines: others.map((rule) => rule.selector),
+    otherOutlinesNotImportant: others.flatMap((rule) =>
+      rule.declarations.filter((d) => d.property.startsWith('outline') && !d.important).map((d) => `${rule.selector} ${d.property}`),
+    ),
+  };
+}
+
+/** The focus component classes with a forced-colours rule (focus-ring-cells.css), sorted. */
+export const FORCED_FOCUS_CLASSES = [
+  'rop-focus-cell',
+  'rop-focus-cell-link',
+  'rop-focus-content',
+  'rop-focus-disabled',
+  'rop-focus-fill-link',
+  'rop-focus-filled',
+  'rop-focus-filled-xs',
+  'rop-focus-inset',
+  'rop-focus-label',
+  'rop-focus-label-after',
+  'rop-focus-labelled-box',
+  'rop-focus-outset',
+];
