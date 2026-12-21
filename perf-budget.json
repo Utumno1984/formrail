@@ -42,7 +42,7 @@
         "components": 382,
         "nodes": 1025,
         "nodesPerRow": 38,
-        "classBytesPerRow": 3357
+        "classBytesPerRow": 3353
       },
       "time": {
         "threshold": 200,
@@ -54,7 +54,7 @@
         "components": 832,
         "nodes": 2165,
         "nodesPerRow": 38,
-        "classBytesPerRow": 3357
+        "classBytesPerRow": 3353
       },
       "time": {
         "threshold": 200,
@@ -66,7 +66,7 @@
         "components": 3082,
         "nodes": 7865,
         "nodesPerRow": 38,
-        "classBytesPerRow": 3357
+        "classBytesPerRow": 3353
       },
       "time": {
         "threshold": 200,
