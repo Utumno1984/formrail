@@ -103,7 +103,9 @@ same selectors) on `Button`, `Checkbox`, `Radio`, `Switch`, the text fields, `Se
 triggers, the List Report (container, sort buttons, filter pills) and the Object Page (titles,
 footer). A `className` focus override (`focus-visible:outline-*`, `focus-visible:outline-offset-*`
 and the like) on any of them follows the same layer order: it wins un-layered, in a layer after
-`rop.utilities` and in mode (b), and loses in a layer before `rop.utilities`.
+`rop.utilities` and in mode (b), and loses in a layer before `rop.utilities`. In forced colours
+the colour of the line stays the system `Highlight` whatever the override (it is `!important`
+there), while an offset, a radius or `outline-none` still apply.
 
 One exception to the namespacing: Tailwind v4 itself always emits a layer called `properties`
 (`@layer properties`) for its internal `--tw-*` custom-property defaults. Its name is not under
