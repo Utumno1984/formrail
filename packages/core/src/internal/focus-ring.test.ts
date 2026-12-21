@@ -68,18 +68,49 @@ const expected: Record<string, string> = {
 // item of a list reached from the keyboard, or its ::after.
 const GATE = String.raw`(?:has-\[:focus-visible\](?::after)?|has-\[>div>:is\(a,span\):only-child:not\(\[data-rop-focus-fill\]\):focus-visible\](?::after)?|\[:where\(&:focus-visible\)\]|\[&:is\(:has\(>:focus-visible\)>\*\)\]:focus-visible|\[&:has\(\S*:focus-visible\)\S*:focus-visible\]|has-\[input:focus-visible\]|has-\[>:first-child_input:focus-visible\](?::after)?|group-has-\[:focus-visible\]/row|focus-visible(?::after)?|has-\[>\[data-rop-focus-child\]:focus-visible\]:after|\[&:is\((?:\[aria-disabled=true\],\[data-disabled\]\):is\()?:focus-visible,\[data-rop-key-active\]\):not\(\[data-rop-pointer\]_\*\)\](?::after)?)`;
 
+// Constants that name a component class (#1112, part 6c): their declarations are the `@apply` list of that class in
+// styles/focus-ring-cells.css, pinned with the same values (`expected`) the constant had, and read by every check below.
+const COMPONENT_CLASSES: Record<string, string> = {
+  FOCUS_RING_FILLED: 'rop-focus-filled',
+  FOCUS_RING_FILLED_XS: 'rop-focus-filled-xs',
+  FOCUS_RING_CONTENT: 'rop-focus-content',
+  FOCUS_RING_OUTSET: 'rop-focus-outset',
+  FOCUS_RING_LABEL: 'rop-focus-label',
+  FOCUS_RING_LABEL_AFTER: 'rop-focus-label-after',
+  FOCUS_RING_LABELLED_BOX: 'rop-focus-labelled-box',
+};
+const sheet = cellsCss.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ');
+/** The `@apply` list of a component class, or '' when the class is not a single `@apply`. */
+const applied = (name: string) => sheet.match(new RegExp(String.raw`@utility ${name} \{ @apply ([^;{}]*); \}`))?.[1] ?? '';
+/** The declarations of a constant: its own utilities, or those of the component class it names. */
+const declarationsOf = (name: string): string =>
+  name in COMPONENT_CLASSES ? applied(COMPONENT_CLASSES[name]!) : (ring as Record<string, string>)[name]!;
+
 describe('focus ring constants', () => {
   it('exports exactly the documented variants', () => {
     expect(Object.keys(ring).sort()).toEqual(Object.keys(expected).sort());
   });
 
   it.each(Object.entries(expected))('%s keeps its declarations', (name, value) => {
-    expect((ring as Record<string, string>)[name]).toBe(value);
+    expect(declarationsOf(name)).toBe(value);
+  });
+
+  it.each(Object.entries(COMPONENT_CLASSES))('%s names its component class, %s, and nothing else', (name, className) => {
+    expect((ring as Record<string, string>)[name]).toBe(className);
+    expect(sheet).toContain(`@utility ${className} {`);
+  });
+
+  it('reads the @apply list of a class, and nothing for a class that is not one', () => {
+    expect(applied('rop-focus-outset')).toBe(expected.FOCUS_RING_OUTSET);
+    expect(applied('rop-focus-cell')).toBe('');
+    expect(applied('rop-focus-missing')).toBe('');
   });
 
   // The INVALID, DISABLED, SELECTED and INSET_CLEAR constants are joined to another, not a ring of their own,
   // FOCUS_FILL_LINK is a background, and the CELL constants name component classes (their rules are pinned below).
-  const rings = Object.entries(ring).filter(([name]) => !/^FOCUS_RING_(?:INVALID|DISABLED|SELECTED|INSET_CLEAR|CELL)|^FOCUS_FILL/.test(name));
+  const rings = Object.keys(ring)
+    .filter((name) => !/^FOCUS_RING_(?:INVALID|DISABLED|SELECTED|INSET_CLEAR|CELL)|^FOCUS_FILL/.test(name))
+    .map((name) => [name, declarationsOf(name)] as const);
 
   it.each(rings)('%s is outline only, gated on the focus state, with Highlight in forced-colors', (_name, value) => {
     expect(value).toMatch(new RegExp(String.raw`(?:^|\s)${GATE}:\[outline:var\(--focus-rop-(?:width|item-line)\)_solid_(?:var\(--color-rop-[a-z-]+\)|currentColor)\](?:\s|$)`));
@@ -109,11 +140,12 @@ describe('focus ring constants', () => {
   });
 
   it('FOCUS_RING_CONTENT draws a currentColor line inside the contour', () => {
-    const declarations = ring.FOCUS_RING_CONTENT.split(' ');
+    const content = declarationsOf('FOCUS_RING_CONTENT');
+    const declarations = content.split(' ');
     expect(declarations).toContain('focus-visible:[outline:var(--focus-rop-width)_solid_currentColor]');
     expect(declarations).toContain('focus-visible:-outline-offset-(--focus-rop-width)');
-    expect(ring.FOCUS_RING_CONTENT).not.toContain('var(--color');
-    expect(ring.FOCUS_RING_CONTENT).not.toMatch(/(?:^|\s)focus-visible:outline-offset/);
+    expect(content).not.toContain('var(--color');
+    expect(content).not.toMatch(/(?:^|\s)focus-visible:outline-offset/);
   });
 });
 
@@ -184,7 +216,7 @@ describe('focus look: the custom properties', () => {
 describe('focus ring and consumer classes', () => {
   it('a consumer outline colour class does not drop the forced-colors Highlight utility (tailwind-merge)', async () => {
     const { cn } = await import('../utils/cn');
-    for (const value of Object.values(ring).filter((v) => v.includes('outline-color'))) {
+    for (const value of Object.keys(ring).map(declarationsOf).filter((v) => v.includes('outline-color'))) {
       const merged = cn(value, 'focus-visible:outline-red-500');
       expect(merged).toContain('[outline-color:Highlight]');
       expect(merged).toContain('focus-visible:outline-red-500');
@@ -221,7 +253,7 @@ describe('the component classes of the cell focus line', () => {
 
   it('each class is named by its constant, and every token it reads is declared by tokens.css', () => {
     expect(new Set([...css.matchAll(/@utility ([\w-]+)/g)].map((m) => m[1]))).toEqual(
-      new Set([ring.FOCUS_RING_CELL, ring.FOCUS_RING_CELL_LINK, ring.FOCUS_RING_CELL_CHOICE]),
+      new Set([ring.FOCUS_RING_CELL, ring.FOCUS_RING_CELL_LINK, ring.FOCUS_RING_CELL_CHOICE, ...Object.values(COMPONENT_CLASSES)]),
     );
     for (const [, name] of css.matchAll(/var\((--(?:color|focus)-rop-[a-z-]+)\)/g)) expect(tokensCss, name).toContain(`${name}:`);
   });

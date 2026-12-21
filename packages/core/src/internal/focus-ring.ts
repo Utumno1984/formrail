@@ -33,20 +33,18 @@ export const FOCUS_RING_INSET_ERROR =
 export const FOCUS_RING_INVALID =
   'aria-invalid:focus-visible:[outline-color:var(--color-rop-error)] forced-colors:aria-invalid:focus-visible:[outline-color:Highlight]';
 
-/** White (`primary-contrast`) line inside a filled control (2px inside, clear of its border). */
-export const FOCUS_RING_FILLED =
-  'focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-primary-contrast)] focus-visible:outline-offset-[calc(-2px_-_var(--focus-rop-width))] forced-colors:focus-visible:[outline-color:Highlight]';
+/** White (`primary-contrast`) line inside a filled control (2px inside, clear of its border). A component class (#1112, part 6c): its declarations are in styles/focus-ring-cells.css, part of this module. */
+export const FOCUS_RING_FILLED = 'rop-focus-filled';
 
-/** As FILLED, for the extra-small filled control (1px inside). */
-export const FOCUS_RING_FILLED_XS =
-  'focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-primary-contrast)] focus-visible:outline-offset-[calc(-1px_-_var(--focus-rop-width))] forced-colors:focus-visible:[outline-color:Highlight]';
+/** As FILLED, for the extra-small filled control (1px inside). A component class, as FILLED. */
+export const FOCUS_RING_FILLED_XS = 'rop-focus-filled-xs';
 
 /**
  * As INSET, in the colour of the control's content (`currentColor`): transparent and icon-only buttons, whose line
  * follows their label or icon, a consumer text colour included (#1031, #866).
+ * A component class, as FILLED.
  */
-export const FOCUS_RING_CONTENT =
-  'focus-visible:[outline:var(--focus-rop-width)_solid_currentColor] focus-visible:-outline-offset-(--focus-rop-width) forced-colors:focus-visible:[outline-color:Highlight]';
+export const FOCUS_RING_CONTENT = 'rop-focus-content';
 
 /**
  * Colour only, joined to the constant of its family on a control that is disabled but stays focusable (`aria-disabled`,
@@ -107,9 +105,8 @@ export const FOCUS_FILL_LINK =
   'focus-visible:bg-rop-focus-link! focus-visible:text-rop-focus-link-text! focus-visible:no-underline! focus-visible:[box-shadow:inset_0_calc(var(--focus-rop-link-underline)_*_-1)_0_var(--color-rop-focus)] ' +
   'focus-visible:rounded-[2px] focus-visible:[outline:2px_solid_transparent] focus-visible:outline-offset-0 forced-colors:focus-visible:[outline-color:Highlight] supports-[box-decoration-break:clone]:[box-decoration-break:clone]';
 
-/** A line 2px outside the contour: only for a choice control without a label outside a table cell. */
-export const FOCUS_RING_OUTSET =
-  'focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 forced-colors:focus-visible:[outline-color:Highlight]';
+/** A line 2px outside the contour: only for a choice control without a label outside a table cell. A component class, as FILLED. */
+export const FOCUS_RING_OUTSET = 'rop-focus-outset';
 
 /** INSET for a box that owns the indicator of the input inside it (`:has(input:focus-visible)`): the MultiSelect (#1034). */
 export const FOCUS_RING_INSET_WITHIN =
@@ -123,26 +120,23 @@ export const FOCUS_RING_INVALID_WITHIN =
  * INSET for the label of a choice control (Checkbox, Radio, #1035), around the box and its inline text. The box
  * is in the first child of the label: a link, a button or a text field inside the text draws its own line, not this one.
  * The text keeps 4px of padding at its end as room for the line, focused or not, so nothing moves on focus.
+ * A component class, as FILLED.
  */
-export const FOCUS_RING_LABEL =
-  'has-[>:first-child_input:focus-visible]:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] has-[>:first-child_input:focus-visible]:-outline-offset-(--focus-rop-width) ' +
-  'forced-colors:has-[>:first-child_input:focus-visible]:[outline-color:Highlight]';
+export const FOCUS_RING_LABEL = 'rop-focus-label';
 
 /**
  * As LABEL, for the Switch (#1091), whose track fills the row to its edges: the line is 2px outside the label's `::after`,
  * where the line of the track would be, and the owner ends that pseudo-element 4px before the end of the label.
+ * A component class, as FILLED.
  */
-export const FOCUS_RING_LABEL_AFTER =
-  'has-[>:first-child_input:focus-visible]:after:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] has-[>:first-child_input:focus-visible]:after:outline-offset-2 ' +
-  'forced-colors:has-[>:first-child_input:focus-visible]:after:[outline-color:Highlight]';
+export const FOCUS_RING_LABEL_AFTER = 'rop-focus-label-after';
 
 /**
  * For the box of such a control, joined to LABEL or LABEL_AFTER on its label (`group/row`): the OUTSET line, which the label removes
  * through `:has()` as it draws its own. A browser without `:has()` applies neither rule, so the box keeps its line.
+ * A component class, as FILLED.
  */
-export const FOCUS_RING_LABELLED_BOX =
-  'focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 forced-colors:focus-visible:[outline-color:Highlight] ' +
-  'group-has-[:focus-visible]/row:focus-visible:[outline-style:none]';
+export const FOCUS_RING_LABELLED_BOX = 'rop-focus-labelled-box';
 
 /**
  * INSET drawn by a box for its focusable direct child marked `data-rop-focus-child`, on the box's `::after`: the owner

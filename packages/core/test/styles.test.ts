@@ -245,8 +245,10 @@ describe('styles.css (compiled)', () => {
     // Button, a Checkbox or a focused cell unstyled, and no Tailwind scan would add it back.
     const utilities = /@layer rop\.utilities\s*\{([\s\S]*?)\n\}/.exec(stylesCss)?.[1] ?? '';
     const names = [controlsCss, focusCellsCss].flatMap((css) => [...css.matchAll(/@utility ([\w-]+)\s*\{/g)].map((m) => m[1] as string));
-    expect(names).toEqual(expect.arrayContaining(['rop-btn', 'rop-checkbox', 'rop-checkbox-dash', 'rop-focus-cell', 'rop-focus-cell-choice']));
-    expect(names).toHaveLength(18);
+    expect(names).toEqual(
+      expect.arrayContaining(['rop-btn', 'rop-checkbox', 'rop-checkbox-dash', 'rop-focus-cell', 'rop-focus-cell-choice', 'rop-focus-content', 'rop-focus-labelled-box', 'rop-list-row-selectable', 'rop-list-node']),
+    );
+    expect(names).toHaveLength(28);
     const missing = names.filter((name) => !new RegExp(`\\.${name}(?![\\w-])`).test(utilities));
     expect(missing).toEqual([]);
   });
@@ -257,7 +259,8 @@ describe('styles.css (compiled)', () => {
     // against `border-rop-text-muted`) would lose to it, where the utility it replaced came after it and won. Only the
     // motion of a state change and custom properties are bare. The cell and marks hold no plain utility. The Checkbox
     // row is checked too: its bare look is allowed only because the plain classes beside it (see below) set none of it.
-    const beside = /^\.(rop-btn[\w-]*|rop-checkbox|rop-checkbox-row)$/;
+    // The focus lines of the controls and the state classes of the List Report cells (part 6c) sit beside plain utilities too.
+    const beside = /^\.(rop-btn[\w-]*|rop-checkbox|rop-checkbox-row|rop-focus-(?:filled|filled-xs|content|outset|label|label-after|labelled-box)|rop-list-[\w-]+)$/;
     const rowLook = /^\.rop-checkbox-row (display|max-width|min-width|cursor|align-items|gap|font-family|font-size|line-height|color)$/;
     const bare: string[] = [];
     const open: string[] = [];
@@ -277,6 +280,9 @@ describe('styles.css (compiled)', () => {
     // `rounded-rop-md`, the focus line (outline) and the consumer's margin, nothing else.
     expect(bare.some((entry) => rowLook.test(entry))).toBe(true);
     expect(FOCUS_RING_LABEL).not.toMatch(/(^|[\s:[])(display|max-w|min-w|cursor|items|gap|font|text|leading)\b/);
+    // FOCUS_RING_LABEL names a component class: its rules have the focus in their selector, so none of them is bare.
+    expect(FOCUS_RING_LABEL).toBe('rop-focus-label');
+    expect(bare.filter((entry) => entry.startsWith('.rop-focus-label '))).toEqual([]);
     const checkboxSource = readFileSync(join(packageDir, 'src/checkbox/Checkbox.tsx'), 'utf8');
     expect(checkboxSource).toMatch(/const ROW_LABELLED = 'rounded-rop-md';/);
     expect(checkboxSource).toMatch(/cn\(ROW, hasInline && ROW_LABELLED, hasInline && FOCUS_RING_LABEL, margin\)/);

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import controlsCss from '../styles/controls.css?raw';
 import buttonSource from './Button.tsx?raw';
 import checkboxSource from '../checkbox/Checkbox.tsx?raw';
+import listStylesSource from '../list-report/list-report-table-styles.ts?raw';
 
 // The component classes of Button and Checkbox (#1112, part 6b) hold, through `@apply`, exactly the state and variant
 // utilities the two components listed before: a change of one of them is a change of the look, made here on purpose.
@@ -58,6 +59,12 @@ const expected: Record<string, string> = {
     'forced-colors:text-[HighlightText] forced-colors:peer-disabled:text-[GrayText]',
   'rop-checkbox-check': 'peer-[:checked:not(:indeterminate)]:block',
   'rop-checkbox-dash': 'peer-indeterminate:block',
+  // The List Report cells (#1112, part 6c): the state utilities of a selectable row, a sort button and a node cell.
+  'rop-list-row-selectable':
+    'rop-hover:bg-rop-surface-subtle active:bg-rop-surface-subtle ' +
+    'data-selected:bg-rop-primary-subtle data-selected:rop-hover:bg-rop-primary-subtle-hover data-selected:active:bg-rop-primary-subtle-hover',
+  'rop-list-sort': 'rop-hover:bg-rop-border-subtle/30 active:bg-rop-border-subtle/60',
+  'rop-list-node': 'has-[label>:only-child_input:focus-visible]:overflow-visible',
 };
 
 describe('the component classes of Button and Checkbox (styles/controls.css)', () => {
@@ -74,6 +81,7 @@ describe('the component classes of Button and Checkbox (styles/controls.css)', (
     const used = new Set([
       ...[...buttonSource.matchAll(/(?<![\w-])(rop-btn[\w-]*)/g)].map((m) => m[1]!),
       ...[...checkboxSource.matchAll(/(?<![\w-])(rop-checkbox[\w-]*)/g)].map((m) => m[1]!),
+      ...[...listStylesSource.matchAll(/(?<![\w-])(rop-list-(?!report)[\w-]*)/g)].map((m) => m[1]!),
     ]);
     expect([...used].sort()).toEqual(Object.keys(expected).sort());
   });

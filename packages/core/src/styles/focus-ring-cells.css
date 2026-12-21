@@ -72,3 +72,48 @@
     outline-offset: calc((min(28px, var(--rop-list-report-row-height) - 4px) - 14px) / 2 - var(--focus-rop-width));
   }
 }
+
+/*
+ * The focus line of the controls (#1112, part 6c): the constants of internal/focus-ring.ts that only buttons, choice
+ * controls and menu triggers use (FOCUS_RING_FILLED, FOCUS_RING_FILLED_XS, FOCUS_RING_CONTENT, FOCUS_RING_OUTSET,
+ * FOCUS_RING_LABEL, FOCUS_RING_LABEL_AFTER, FOCUS_RING_LABELLED_BOX), as component classes instead of some 150 to 300 B
+ * of utilities on every such control. Applied with `@apply` as the constants listed them, so every rule keeps its
+ * selector, its specificity and its order among the others of the same class; none sets a look on the bare selector.
+ * A consumer focus class (`focus-visible:...`) is a utility with a variant, emitted after every class without one, so
+ * it still wins over the line at the same specificity, as it did when cn() dropped the default it conflicted with.
+ */
+
+/* A white (`primary-contrast`) line inside a filled control, 2px inside, clear of its border. */
+@utility rop-focus-filled {
+  @apply focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-primary-contrast)] focus-visible:outline-offset-[calc(-2px_-_var(--focus-rop-width))] forced-colors:focus-visible:[outline-color:Highlight];
+}
+
+/* As above, for the extra-small filled control, 1px inside. */
+@utility rop-focus-filled-xs {
+  @apply focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-primary-contrast)] focus-visible:outline-offset-[calc(-1px_-_var(--focus-rop-width))] forced-colors:focus-visible:[outline-color:Highlight];
+}
+
+/* A line inside the contour in the colour of the control's content: transparent and icon-only buttons. */
+@utility rop-focus-content {
+  @apply focus-visible:[outline:var(--focus-rop-width)_solid_currentColor] focus-visible:-outline-offset-(--focus-rop-width) forced-colors:focus-visible:[outline-color:Highlight];
+}
+
+/* A line 2px outside the contour: a choice control without a label. */
+@utility rop-focus-outset {
+  @apply focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 forced-colors:focus-visible:[outline-color:Highlight];
+}
+
+/* The label of a choice control, around its box and inline text, while the input in its first child has the focus. */
+@utility rop-focus-label {
+  @apply has-[>:first-child_input:focus-visible]:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] has-[>:first-child_input:focus-visible]:-outline-offset-(--focus-rop-width) forced-colors:has-[>:first-child_input:focus-visible]:[outline-color:Highlight];
+}
+
+/* As above, for the Switch: 2px outside the label's `::after`, where the line of the track would be. */
+@utility rop-focus-label-after {
+  @apply has-[>:first-child_input:focus-visible]:after:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] has-[>:first-child_input:focus-visible]:after:outline-offset-2 forced-colors:has-[>:first-child_input:focus-visible]:after:[outline-color:Highlight];
+}
+
+/* The box of a labelled choice control: the outset line, removed through `:has()` while its label draws its own. */
+@utility rop-focus-labelled-box {
+  @apply focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 forced-colors:focus-visible:[outline-color:Highlight] group-has-[:focus-visible]/row:focus-visible:[outline-style:none];
+}
