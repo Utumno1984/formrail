@@ -345,6 +345,26 @@ describe('ListReportTable: shades on the inline edges that hide columns', () => 
     expect(layer()!.style.getPropertyValue('--rop-list-report-edge-bottom')).toBe('0px');
   });
 
+  it('a resize writes the new height on the layer within the observer callback, before React renders (no frame with a stale shade)', () => {
+    mock = mockLayout({ ...WIDE, tableHeight: 120 });
+    render(<Host />);
+    const el = layer()!;
+    expect(el.style.getPropertyValue('--rop-list-report-edge-height')).toBe('120px');
+    // Rows arrive: the table grows. Read inside the callback's task, before React flushes its render:
+    // the browser paints the frame of the callback with what the DOM holds then.
+    mock.layout.tableHeight = 300;
+    let inCallback = '';
+    act(() => {
+      for (const i of ro.instances) i.callback([], i as unknown as ResizeObserver);
+      inCallback = el.style.getPropertyValue('--rop-list-report-edge-height');
+    });
+    expect(inCallback).toBe('300px');
+    // The render that follows keeps the same node and the same value.
+    expect(layer()).toBe(el);
+    expect(el.style.getPropertyValue('--rop-list-report-edge-height')).toBe('300px');
+    expect(el.style.getPropertyValue('--rop-list-report-edge-bottom')).toBe('0px');
+  });
+
   it('without row actions the end shade reaches the edge; with them it stops at the actions column (both forms)', () => {
     mock = mockLayout(WIDE);
     const actions: ListReportRowActions<Item> = () => [{ id: 'edit', label: 'Edit', icon: <svg />, onSelect: () => {} }];

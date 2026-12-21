@@ -1,4 +1,4 @@
-import { forwardRef, memo, useImperativeHandle, useState, type CSSProperties } from 'react';
+import { forwardRef, memo, useImperativeHandle, useRef, useState, type CSSProperties } from 'react';
 import {
   edgeLayerClass,
   edgeShadowEndClass,
@@ -33,7 +33,27 @@ const ListReportTableEdgesImpl = /* @__PURE__ */ forwardRef<OverflowEdgesSink, L
   ref,
 ) {
   const [geometry, setGeometry] = useState<OverflowEdgesGeometry | null>(null);
-  useImperativeHandle(ref, () => ({ setGeometry }), []);
+  const layerRef = useRef<HTMLDivElement>(null);
+  useImperativeHandle(
+    ref,
+    () => ({
+      setGeometry: (next) => {
+        // A new size is measured in a ResizeObserver callback, after layout and before paint (rows that
+        // arrive, a resized container). A state update alone is rendered in a later task, after that
+        // frame is painted: for one frame the layer (sticky, after the table) would sit at its new place
+        // with the shades at their old height, so their top would move, and move back once rendered: a
+        // layout shift. Written on the mounted layer at once, the size lands in the frame that measured
+        // it: the shades keep their top. The render that follows writes the same values.
+        const layer = layerRef.current;
+        if (layer && next) {
+          layer.style.setProperty('--rop-list-report-edge-height', `${next.height}px`);
+          layer.style.setProperty('--rop-list-report-edge-bottom', `${next.bottom}px`);
+        }
+        setGeometry(next);
+      },
+    }),
+    [],
+  );
   if (!geometry) return null;
   const style = {
     '--rop-list-report-edge-height': `${geometry.height}px`,
@@ -42,7 +62,7 @@ const ListReportTableEdgesImpl = /* @__PURE__ */ forwardRef<OverflowEdgesSink, L
     ...(inlineCount > 0 ? { '--rop-list-report-row-actions-inline': inlineCount } : null),
   } as CSSProperties;
   return (
-    <div aria-hidden="true" data-rop-overflow-edges="" className={inlineCount > 0 ? `${edgeLayerClass} ${rowActionsInlineTableClass}` : edgeLayerClass} style={style}>
+    <div ref={layerRef} aria-hidden="true" data-rop-overflow-edges="" className={inlineCount > 0 ? `${edgeLayerClass} ${rowActionsInlineTableClass}` : edgeLayerClass} style={style}>
       <div data-rop-overflow-edge="start" className={edgeShadowStartClass} />
       <div data-rop-overflow-edge="end" className={edgeShadowEndClass} />
     </div>

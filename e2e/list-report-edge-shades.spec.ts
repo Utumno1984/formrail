@@ -747,6 +747,60 @@ test.describe('List Report: edge shades (Free)', () => {
     }
   });
 
+  test('rows arriving after mount produce no layout-shift entry', async ({ page }) => {
+    // #1112: the shades' height is measured after layout (a ResizeObserver). Painted one frame late, the
+    // layer (sticky, after the table) moved with the new rows while the end shade kept its old height, so
+    // the shade's top moved, then moved back: two layout-shift entries each time the rows arrived or grew.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await gotoStory(page, PLAYGROUND, 'containerWidth:360;status:loading;loadingRowCount:2;dataset:empty');
+    await expectEdges(page, false, true);
+    await page.evaluate(() => {
+      const w = window as unknown as { __shifts: { value: number; input: boolean; sources: string[] }[] };
+      w.__shifts = [];
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries() as unknown as { value: number; hadRecentInput: boolean; sources: { node?: Node | null }[] }[]) {
+          const sources = e.sources.map((s) => (s.node instanceof Element ? `${s.node.tagName.toLowerCase()}${s.node.getAttribute('data-rop-overflow-edge') ? `[edge=${s.node.getAttribute('data-rop-overflow-edge')}]` : ''}` : String(s.node?.nodeName)));
+          w.__shifts.push({ value: e.value, input: e.hadRecentInput, sources });
+        }
+      }).observe({ type: 'layout-shift' });
+    });
+    /** The end shade's top and height, and what they must be: as tall as the table, never taller than the scrollport. */
+    const geometry = () =>
+      scroller(page).evaluate((el) => {
+        const shade = el.querySelector('[data-rop-overflow-edge="end"]')!.getBoundingClientRect();
+        const table = el.querySelector(':scope > table')!.getBoundingClientRect();
+        return { top: Math.round(shade.top), height: Math.round(shade.height), tableTop: Math.round(table.top), expected: Math.min(el.clientHeight, Math.floor(table.height)) };
+      });
+    const settled = async () => {
+      await expect.poll(async () => {
+        const g = await geometry();
+        return g.height === g.expected && g.top === g.tableTop;
+      }).toBe(true);
+      // Entries are queued after the frame is painted: two frames, then a task, before reading them.
+      await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))));
+    };
+    await settled();
+    const loading = await geometry();
+    // Three rows: the table grows, still shorter than the scrollport (the shade grows with it).
+    await updateArgs(page, PLAYGROUND, { status: 'ready', dataset: '3 rows' });
+    await expect(scroller(page).locator('tbody tr:not([aria-hidden])')).toHaveCount(3);
+    await settled();
+    const three = await geometry();
+    // Forty rows: the table is taller than the scrollport (the shade stops at its height).
+    await updateArgs(page, PLAYGROUND, { dataset: '40 rows' });
+    await waitForRows(page);
+    await settled();
+    const forty = await geometry();
+    // The scenario is not vacuous: the shade grew twice, its top in place.
+    expect(three.height).toBeGreaterThan(loading.height);
+    expect(forty.height).toBeGreaterThan(three.height);
+    expect([three.top, forty.top]).toEqual([loading.top, loading.top]);
+    await expectEdges(page, false, true);
+    const shifts = await page.evaluate(() => (window as unknown as { __shifts: { value: number; input: boolean; sources: string[] }[] }).__shifts.filter((s) => !s.input));
+    expect(shifts, JSON.stringify(shifts)).toEqual([]);
+    expect(shifts.reduce((sum, s) => sum + s.value, 0)).toBe(0);
+  });
+
   test('the Playground play in rtl', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await expectPlayToPass(page, PLAYGROUND, 'dir:rtl');
