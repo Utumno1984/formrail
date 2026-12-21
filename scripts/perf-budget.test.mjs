@@ -1683,6 +1683,15 @@ describe('per-row counters', () => {
       if (!lists.includes(name)) expect(Object.keys(gesture.counters), name).toEqual(gesture.counted ?? ['components', 'nodes']);
     }
   });
+
+  it('the budget lines with a "counted" list are exactly the gestures that declare their counters, with the same list', async () => {
+    const { GESTURES } = await import('../e2e/perf/gestures.ts');
+    const budget = JSON.parse(readFileSync(join(ROOT, 'perf-budget.json'), 'utf8'));
+    const declared = GESTURES.filter((g) => g.counters).map((g) => [g.name, [...g.counters]]);
+    // Part 7: the Docs page load counts its DOM nodes only (not a vacuous comparison of two empty lists).
+    expect(declared).toEqual([['showcase-docs-load', ['nodes']]]);
+    expect(Object.entries(budget.gestures).filter(([, l]) => l.counted).map(([n, l]) => [n, l.counted])).toEqual(declared);
+  });
 });
 
 // #1112, part 7: a line that counts the DOM nodes only, for a gesture that declares it (a whole page load).
