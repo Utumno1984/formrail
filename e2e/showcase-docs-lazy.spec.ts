@@ -257,6 +257,8 @@ for (const docs of PAGES) {
       test.setTimeout(180_000);
       await page.setViewportSize({ width: 1280, height: 800 });
       const blocks = await openDocs(page, docs.docs);
+      // Same precondition as the other tests: a real gesture before scripted scrolls (Docs scroll guard, #663).
+      await release(page);
       // The first story not mounted at load whose copy shows a list: open a record in it.
       const candidates = blocks.filter((b) => !b.mounted);
       let block: Locator | null = null;
