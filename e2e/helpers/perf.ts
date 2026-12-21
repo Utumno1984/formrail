@@ -281,6 +281,11 @@ export interface Gesture {
   viewMode?: 'story' | 'docs';
   /** How long the end state may take after the gesture (ms); default 15 s. A whole page load needs more at CPU 4x. */
   doneWithinMs?: number;
+  /**
+   * The budget counters of the gesture, when not both (scripts/perf-budget.mjs `"counted"`, #1112 part 7): a whole page
+   * load counts its DOM nodes only, its component count is not deterministic (it is reported in `extra.components`).
+   */
+  counters?: readonly ['nodes'];
   /** Storybook URL args (`rows:20`) and extra query parameters (`module=…&record=…`). */
   args?: string;
   query?: string;
@@ -528,7 +533,10 @@ const median = (v: number[]) => {
 };
 
 export interface GestureResult {
-  counters: { components: number[]; nodes: number[]; nodesPerRow?: number[]; classBytesPerRow?: number[] };
+  /** `components` is absent when the gesture budgets the nodes only (`Gesture.counters`). */
+  counters: { components?: number[]; nodes: number[]; nodesPerRow?: number[]; classBytesPerRow?: number[] };
+  /** The budget counters of the gesture, when not both (`Gesture.counters`). */
+  counted?: ['nodes'];
   samples: number[];
   samplesSecond?: number[];
   /** In the domain of `cpu4xDomain`; empty when it is "not scaled". */
@@ -578,8 +586,13 @@ export async function measureGesture(
     cpu4x.push(round(inDomain(r, cpu4xDomain)));
   }
   const timed = [...first];
+  const base = { components: counts.map((c) => c.rendered), nodes: counts.map((c) => c.nodes) };
   return {
-    counters: { components: counts.map((c) => c.rendered), nodes: counts.map((c) => c.nodes), ...(gesture.rowCounters ? rowCounters(counts) : {}) },
+    counters: {
+      ...(gesture.counters ? { nodes: base.nodes } : base),
+      ...(gesture.rowCounters ? rowCounters(counts) : {}),
+    },
+    ...(gesture.counters ? { counted: ['nodes'] as ['nodes'] } : {}),
     samples,
     ...(second ? { samplesSecond: second } : {}),
     cpu4x,
@@ -593,6 +606,8 @@ export async function measureGesture(
       classBytesPerRow: one.classBytesPerRow,
       longestTaskMs: observerMedian(timed.map((r) => r.longestTaskMs)),
       longTasksTotalMs: observerMedian(timed.map((r) => r.longTasksTotalMs)),
+      // A counter the gesture does not budget is still reported.
+      ...(gesture.counters ? { components: base.components } : {}),
       eventMs: observerMedian(timed.map((r) => r.eventMs)),
     },
     console: log.grouped(),

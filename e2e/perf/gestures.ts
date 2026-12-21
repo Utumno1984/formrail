@@ -101,6 +101,9 @@ const docsLoad: Gesture = {
   story: CALIBRATION,
   // At CPU 4x the page takes several times the 15 s a gesture is given.
   doneWithinMs: 120_000,
+  // The ticket budgets the DOM nodes at rest; the component count is not deterministic (Storybook renders the blocks
+  // one after the other, with its own observers), so it is only reported.
+  counters: ['nodes'],
   prepare: async (page) => {
     await page.getByRole('button', { name: 'Open', exact: true }).waitFor();
     return {};

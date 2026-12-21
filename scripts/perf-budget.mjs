@@ -17,11 +17,14 @@
 //
 // Budget file:  { "version": 1, "gestures": { "<name>": { "counters": { "components": 100, "nodes": 50 },
 //                                                         "time": { "threshold": 200, "fixed": true } } } }
-// `components` and `nodes` are required on every line; the per-row counters (`ROW_COUNTERS`, part 6b: DOM nodes and
+// `components` and `nodes` are required on every line, unless the line lists the ones it counts in `"counted"` (part 7:
+// `"counted": ["nodes"]` for a gesture whose component count is not deterministic, a whole page load). Such a line is
+// valid only for a gesture that declares the same list (the results' `"counted"`, written by the harness from the
+// gesture's `counters`); a line without `"counted"` needs both, as before. The per-row counters (`ROW_COUNTERS`, part 6b: DOM nodes and
 // bytes of class attributes per data row of a list gesture) are optional, with the same rules (exact readings, limit
 // `limitFor`). A per-row counter the results measure must have a budget line, and removing one is a raised line.
 // Results file: { "environment": { "ci": true, "cpu": "<model>", "cores": 4, "image": "<ref@sha256:…>", "chromium": "<version>" },
-//                 "gestures": { "<name>": { "counters": { "components": [100, 100], "nodes": [50, 50] },
+//                 "gestures": { "<name>": { "counters": { "components": [100, 100], "nodes": [50, 50] }, "counted": [optional],
 //                                            "samples": [5 ms values], "samplesSecond": [5 more, optional],
 //                                            "cpu4x": [ms values, optional], "cpu4xDomain": "thread" | "wall" | "not scaled",
 //                                            "extra": { "eventMs": 24 | "below threshold" | "not measured",
@@ -48,6 +51,11 @@ export const COUNTERS = ['components', 'nodes'];
 /** Per-row counters of the list gestures (#1112, part 6b): optional on a line, judged like the others once budgeted. */
 export const ROW_COUNTERS = ['nodesPerRow', 'classBytesPerRow'];
 const KNOWN_COUNTERS = [...COUNTERS, ...ROW_COUNTERS];
+/** The counters (of COUNTERS) a budget line or a measured gesture counts: its `counted`, else all of them. */
+const countedOf = (x) => x?.counted ?? COUNTERS;
+/** A `counted` list: some of COUNTERS, each once. */
+const isCountedList = (v) => Array.isArray(v) && v.length > 0 && v.every((c) => COUNTERS.includes(c)) && new Set(v).size === v.length;
+const sameCounted = (a, b) => countedOf(a).length === countedOf(b).length && countedOf(a).every((c) => countedOf(b).includes(c));
 export const SERIES_SIZE = 5;
 export const FIXED_THRESHOLD_MS = 200;
 export const TIME_MARGIN = 1.3;
@@ -143,9 +151,14 @@ export function validateBudget(budget) {
   if (!isObject(budget.gestures)) fail('"gestures" must be an object');
   for (const [name, line] of Object.entries(budget.gestures)) {
     if (!isObject(line)) fail(`gesture "${name}" is not an object`);
-    for (const key of Object.keys(line)) if (key !== 'counters' && key !== 'time') fail(`gesture "${name}": unknown key "${key}"`);
+    for (const key of Object.keys(line)) if (key !== 'counters' && key !== 'time' && key !== 'counted') fail(`gesture "${name}": unknown key "${key}"`);
     if (!isObject(line.counters)) fail(`gesture "${name}": missing "counters"`);
-    for (const counter of COUNTERS) if (!Object.hasOwn(line.counters, counter)) fail(`gesture "${name}": counter "${counter}" is missing`);
+    if (line.counted !== undefined && !isCountedList(line.counted)) fail(`gesture "${name}": "counted" must list some of ${COUNTERS.join(', ')}, each once`);
+    for (const counter of COUNTERS) {
+      const counted = countedOf(line).includes(counter);
+      if (counted && !Object.hasOwn(line.counters, counter)) fail(`gesture "${name}": counter "${counter}" is missing`);
+      if (!counted && Object.hasOwn(line.counters, counter)) fail(`gesture "${name}": counter "${counter}" is not in "counted"`);
+    }
     for (const [counter, value] of Object.entries(line.counters)) {
       if (!KNOWN_COUNTERS.includes(counter)) fail(`gesture "${name}": unknown counter "${counter}"`);
       if (!isCount(value)) fail(`gesture "${name}": counter "${counter}" must be a non-negative integer, got ${JSON.stringify(value)}`);
@@ -189,8 +202,12 @@ export function validateResults(results) {
   for (const [name, gesture] of Object.entries(results.gestures)) {
     if (!isObject(gesture)) fail(`gesture "${name}" is not an object`);
     if (gesture.console !== undefined) consoleLog(name, gesture.console);
+    if (gesture.counted !== undefined && !isCountedList(gesture.counted)) fail(`gesture "${name}": "counted" must list some of ${COUNTERS.join(', ')}, each once`);
     if (gesture.counters !== undefined) {
       if (!isObject(gesture.counters)) fail(`gesture "${name}": "counters" must be an object`);
+      for (const counter of COUNTERS) {
+        if (!countedOf(gesture).includes(counter) && Object.hasOwn(gesture.counters, counter)) fail(`gesture "${name}": counter "${counter}" is not in "counted"`);
+      }
       for (const [counter, readings] of Object.entries(gesture.counters)) {
         if (!Array.isArray(readings) || readings.length < 2 || !readings.every(isCount)) {
           fail(`gesture "${name}": counter "${counter}" needs at least 2 non-negative integer readings`);
@@ -296,6 +313,11 @@ export function checkResults(results, budget) {
     const counters = {};
     // The lines over their limit (`overBudget`): a counter above its limit, a time that fails on the median of ten.
     const over = [];
+    // A line that counts only some counters is valid for a gesture that declares the same ones (and a line that counts
+    // them all, for a gesture that counts them all).
+    if (gesture.counters !== undefined && !sameCounted(line, gesture)) {
+      problems.push(`${name}: the budget line counts ${countedOf(line).join(', ')}, the gesture counts ${countedOf(gesture).join(', ')}`);
+    }
     for (const [counter, budgetValue] of Object.entries(line.counters)) {
       const readings = gesture.counters?.[counter];
       if (!readings) {
@@ -422,7 +444,11 @@ export function proposeBudget(results, budget) {
         wouldRaise.push({ label: `${name} ${counter}`, current: budgeted, proposed: verdict.value });
       } else counters[counter] = verdict.value;
     }
-    for (const [counter, value] of Object.entries(current?.counters ?? {})) if (counters[counter] === undefined) counters[counter] = value;
+    // What the line counts: what the gesture declares when it was measured, else what the current line counts.
+    const counted = gesture.counters !== undefined ? gesture.counted : current?.counted;
+    for (const [counter, value] of Object.entries(current?.counters ?? {})) {
+      if (counters[counter] === undefined && (ROW_COUNTERS.includes(counter) || countedOf({ counted }).includes(counter))) counters[counter] = value;
+    }
     let time = current?.time;
     if (gesture.samples) {
       // A fixed line holds 200 ms, so a slower measure always lands in the "raise" branch and keeps the line.
@@ -434,7 +460,7 @@ export function proposeBudget(results, budget) {
       } else time = candidate;
     }
     if (!time) throw new PerfInputError(`${name}: no time samples and no current budget line to propose from`);
-    proposed.gestures[name] = { counters, time };
+    proposed.gestures[name] = { ...(counted ? { counted: [...counted] } : {}), counters, time };
   }
   for (const [name, line] of Object.entries(budget.gestures)) if (!Object.hasOwn(proposed.gestures, name)) proposed.gestures[name] = line;
   // A proposal that `check` would refuse is never written: a new gesture must measure every counter.

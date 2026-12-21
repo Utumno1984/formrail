@@ -10,7 +10,9 @@ for (const gesture of GESTURES) {
   test(gesture.name, async ({ context }) => {
     // A measure that fails is still recorded with its console entries (part 0e).
     const result = await measureKeepingConsole(context, gesture, budgetThreshold(gesture.name));
-    expect(result.counters.components.every((n) => n > 0)).toBe(true);
+    // A gesture that does not budget the components still reports them (`extra.components`).
+    const components = result.counters.components ?? (result.extra.components as number[]);
+    expect(components.every((n) => n > 0)).toBe(true);
     if (gesture.rows) expect(result.extra.rowCount).toBeGreaterThan(0);
     recordResult(gesture.name, result, process.env, context.browser()?.version());
   });
