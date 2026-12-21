@@ -15,10 +15,10 @@
 
 /**
  * A line (2px by default, as every line below) drawn inside the contour: light controls, regions. A box without corners
- * of its own takes some while it has the focus: no specificity, so any radius of its own wins.
+ * of its own takes some while it has the focus: no specificity, so any radius of its own wins. A component class (#1112,
+ * part 6c), as FILLED: INSET_CLEAR, joined to it, is a utility with a variant, emitted after the class, so its offset wins.
  */
-export const FOCUS_RING_INSET =
-  '[:where(&:focus-visible)]:rounded-(--focus-rop-radius) focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] focus-visible:-outline-offset-(--focus-rop-width) forced-colors:focus-visible:[outline-color:Highlight]';
+export const FOCUS_RING_INSET = 'rop-focus-inset';
 
 /** As INSET, in the error colour: on focus the 1px red border of an invalid field becomes a 2px red line (it thickens). */
 export const FOCUS_RING_INSET_ERROR =
@@ -51,10 +51,9 @@ export const FOCUS_RING_CONTENT = 'rop-focus-content';
  * with a `disabledReason`, #876): the line takes the colour of the disabled content, `--color-rop-disabled-content`, with
  * the geometry of the family unchanged. A deliberate, scoped rule of design principle 6: WCAG 1.4.11 exempts an inactive
  * control, the line still shows where the focus is, and a line in the focus colour would make the control look
- * available. Its forced-colors rule has the same selector, so it keeps `Highlight`.
+ * available. Its forced-colors rule has the same selector, so it keeps `Highlight`. A component class, as FILLED.
  */
-export const FOCUS_RING_DISABLED =
-  'aria-disabled:focus-visible:[outline-color:var(--color-rop-disabled-content)] forced-colors:aria-disabled:focus-visible:[outline-color:Highlight]';
+export const FOCUS_RING_DISABLED = 'rop-focus-disabled';
 
 /** As DISABLED, for a line drawn on the `::after` of a trigger (DEEP, a tab) marked `data-disabled`. */
 export const FOCUS_RING_DISABLED_DEEP =
@@ -99,11 +98,10 @@ export const FOCUS_RING_ITEM =
  * the box (no size, border or padding, so nothing moves, and nothing clips it), on every line of a wrapped link. Important:
  * it wins over the hover and pressed colours of the control. The transparent contour is for forced colours, which remove
  * the fill. `clone` gives every line of a wrapped link its own corners; it is there without focus too (a link with padding
- * would move otherwise).
+ * would move otherwise). The focus rules are a component class, as FILLED; `clone` has no state in its selector, so it stays
+ * a plain utility beside the class.
  */
-export const FOCUS_FILL_LINK =
-  'focus-visible:bg-rop-focus-link! focus-visible:text-rop-focus-link-text! focus-visible:no-underline! focus-visible:[box-shadow:inset_0_calc(var(--focus-rop-link-underline)_*_-1)_0_var(--color-rop-focus)] ' +
-  'focus-visible:rounded-[2px] focus-visible:[outline:2px_solid_transparent] focus-visible:outline-offset-0 forced-colors:focus-visible:[outline-color:Highlight] supports-[box-decoration-break:clone]:[box-decoration-break:clone]';
+export const FOCUS_FILL_LINK = 'rop-focus-fill-link supports-[box-decoration-break:clone]:[box-decoration-break:clone]';
 
 /** A line 2px outside the contour: only for a choice control without a label outside a table cell. A component class, as FILLED. */
 export const FOCUS_RING_OUTSET = 'rop-focus-outset';

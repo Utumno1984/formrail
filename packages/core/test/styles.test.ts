@@ -246,9 +246,9 @@ describe('styles.css (compiled)', () => {
     const utilities = /@layer rop\.utilities\s*\{([\s\S]*?)\n\}/.exec(stylesCss)?.[1] ?? '';
     const names = [controlsCss, focusCellsCss].flatMap((css) => [...css.matchAll(/@utility ([\w-]+)\s*\{/g)].map((m) => m[1] as string));
     expect(names).toEqual(
-      expect.arrayContaining(['rop-btn', 'rop-checkbox', 'rop-checkbox-dash', 'rop-focus-cell', 'rop-focus-cell-choice', 'rop-focus-content', 'rop-focus-labelled-box', 'rop-list-row-select', 'rop-list-node']),
+      expect.arrayContaining(['rop-btn', 'rop-checkbox', 'rop-checkbox-dash', 'rop-focus-cell', 'rop-focus-cell-choice', 'rop-focus-content', 'rop-focus-labelled-box', 'rop-focus-inset', 'rop-focus-disabled', 'rop-focus-fill-link', 'rop-list-row-select', 'rop-list-node']),
     );
-    expect(names).toHaveLength(27);
+    expect(names).toHaveLength(30);
     const missing = names.filter((name) => !new RegExp(`\\.${name}(?![\\w-])`).test(utilities));
     expect(missing).toEqual([]);
   });
@@ -259,8 +259,9 @@ describe('styles.css (compiled)', () => {
     // against `border-rop-text-muted`) would lose to it, where the utility it replaced came after it and won. Only the
     // motion of a state change and custom properties are bare. The cell and marks hold no plain utility. The Checkbox
     // row is checked too: its bare look is allowed only because the plain classes beside it (see below) set none of it.
-    // The focus lines of the controls and the state classes of the List Report cells (part 6c) sit beside plain utilities too.
-    const beside = /^\.(rop-btn[\w-]*|rop-checkbox|rop-checkbox-row|rop-focus-(?:filled|filled-xs|content|outset|label|label-after|labelled-box)|rop-list-[\w-]+)$/;
+    // The focus lines of the controls (INSET, DISABLED and FILL_LINK included) and the state classes of the List Report cells
+    // (part 6c) sit beside plain utilities too.
+    const beside = /^\.(rop-btn[\w-]*|rop-checkbox|rop-checkbox-row|rop-focus-(?:filled|filled-xs|content|outset|label|label-after|labelled-box|inset|disabled|fill-link)|rop-list-[\w-]+)$/;
     const rowLook = /^\.rop-checkbox-row (display|max-width|min-width|cursor|align-items|gap|font-family|font-size|line-height|color)$/;
     const bare: string[] = [];
     const open: string[] = [];

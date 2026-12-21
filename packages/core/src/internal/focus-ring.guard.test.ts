@@ -129,19 +129,20 @@ describe('focus ring guard: the shipped sources', () => {
   it('the exemption of rule (a) is limited to the ring module: without it every exported constant is a literal ring', () => {
     const ring = files.find((f) => f.path === 'internal/focus-ring.ts')!;
     // Every constant but the ones joined to another (no `outline: 2px solid` of their own; DISABLED is colour only, #876)
-    // and the ones that name a component class (the cells, #1112, and the controls, part 6c), whose rings are in the
+    // and the ones that name a component class (the cells, #1112, the controls, INSET and FILL_LINK, part 6c), whose rings are in the
     // stylesheet (below).
-    const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_(?:RING|FILL)_(?!INVALID(?:_WITHIN)?\b|DISABLED(?:_DEEP)?\b|INSET_CLEAR\b|CELL(?:_LINK|_CHOICE)?\b|FILLED(?:_XS)?\b|CONTENT\b|OUTSET\b|LABEL(?:_AFTER)?\b|LABELLED_BOX\b)\w+/g)].length;
+    const constants = [...stripComments(ring.text).matchAll(/export const FOCUS_(?:RING|FILL)_(?!INVALID(?:_WITHIN)?\b|DISABLED(?:_DEEP)?\b|INSET_CLEAR\b|CELL(?:_LINK|_CHOICE)?\b|FILLED(?:_XS)?\b|CONTENT\b|OUTSET\b|LABEL(?:_AFTER)?\b|LABELLED_BOX\b|INSET\b|LINK\b)\w+/g)].length;
     expect(constants).toBeGreaterThan(5);
     expect(scan(ring.text).filter((x) => x.rule === 'literal-ring')).toHaveLength(constants);
     // The findings left are the entries of the rule (c) allowlist.
     expect(scan(ring.text, { ringModule: true })).toEqual(
       Array.from({ length: OUTLINE_NONE_ALLOWLIST['internal/focus-ring.ts']!.count }, () => ({ rule: 'outline-none', text: 'outline-style:none' })),
     );
-    // The stylesheet: one literal ring per class that draws a line (CELL, CELL_LINK and the seven classes of the controls),
+    // The stylesheet: one literal ring per class that draws a line (CELL, CELL_LINK, the seven classes of the controls, INSET
+    // and FILL_LINK, whose transparent contour is there for forced colours),
     // and its rule (c) entries: the two cell rules, then the box of a labelled choice control.
     const sheet = files.find((f) => f.path === 'styles/focus-ring-cells.css')!;
-    expect(scan(sheet.text).filter((x) => x.rule === 'literal-ring')).toHaveLength(9);
+    expect(scan(sheet.text).filter((x) => x.rule === 'literal-ring')).toHaveLength(11);
     expect(scan(sheet.text, { ringModule: true })).toEqual([
       ...Array.from({ length: OUTLINE_NONE_ALLOWLIST['styles/focus-ring-cells.css']!.count - 1 }, () => ({ rule: 'outline-none', text: 'outline-style: none' })),
       { rule: 'outline-none', text: 'outline-style:none' },

@@ -119,6 +119,9 @@ describe('a Tailwind v4 consumer (theme.css + @source), requires a prior build',
       'rop-focus-label',
       'rop-focus-label-after',
       'rop-focus-labelled-box',
+      'rop-focus-inset',
+      'rop-focus-disabled',
+      'rop-focus-fill-link',
     ]);
     expect(controls).toHaveLength(17);
     const css = squash(compile('input.css'));

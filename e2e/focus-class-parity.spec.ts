@@ -2,8 +2,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { gotoStory } from './helpers/story';
 
-// The focus line of Switch, Radio, the AppSwitcher trigger, a Menu trigger and the button that closes a Menu panel, read
-// as computed styles (#1112, part 6c). Their focus constants (internal/focus-ring.ts) moved to component classes, a
+// The focus line of Switch, Radio, the AppSwitcher trigger, a Menu trigger, the button that closes a Menu panel and the
+// users of the INSET, DISABLED and FILL_LINK lines (light, unavailable and inline buttons, a text field, a disclosure
+// trigger, a tab panel, a breadcrumb link), read as computed styles (#1112, part 6c). Their focus constants (internal/focus-ring.ts) moved to component classes, a
 // few bytes per element instead of some 150 to 300 B of utilities; the look must not change by a pixel, and a consumer
 // class must still win where it won. Every value of `focus-class-parity.json` was recorded on `main` (8836b526) BEFORE
 // that change, with these same steps (`PARITY_RECORD=<file>` writes them again): every state that changes the line
@@ -206,4 +207,9 @@ test('a consumer focus class wins over the focus line where it won, and the defa
   expect(await focusStyle('s-bare-rest')).toEqual({ style: 'solid', offset: '2px', width: '2px' });
   expect(await focusStyle('r-bare-rest')).toEqual({ style: 'solid', offset: '2px', width: '2px' });
   expect(await focusStyle('m-trigger')).toEqual({ style: 'solid', offset: '-2px', width: '2px' });
+  // The INSET line (part 6c, a component class too): a light Button and a text field, with and without the override.
+  expect((await focusStyle('o-button-secondary-none')).style).toBe('none');
+  expect((await focusStyle('o-input-none')).style).toBe('none');
+  expect(await focusStyle('b-secondary')).toEqual({ style: 'solid', offset: '-2px', width: '2px' });
+  expect(await focusStyle('i-rest')).toEqual({ style: 'solid', offset: '-2px', width: '2px' });
 });

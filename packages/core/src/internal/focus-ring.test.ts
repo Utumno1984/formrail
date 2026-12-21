@@ -71,6 +71,9 @@ const GATE = String.raw`(?:has-\[:focus-visible\](?::after)?|has-\[>div>:is\(a,s
 // Constants that name a component class (#1112, part 6c): their declarations are the `@apply` list of that class in
 // styles/focus-ring-cells.css, pinned with the same values (`expected`) the constant had, and read by every check below.
 const COMPONENT_CLASSES: Record<string, string> = {
+  FOCUS_RING_INSET: 'rop-focus-inset',
+  FOCUS_RING_DISABLED: 'rop-focus-disabled',
+  FOCUS_FILL_LINK: 'rop-focus-fill-link',
   FOCUS_RING_FILLED: 'rop-focus-filled',
   FOCUS_RING_FILLED_XS: 'rop-focus-filled-xs',
   FOCUS_RING_CONTENT: 'rop-focus-content',
@@ -79,12 +82,19 @@ const COMPONENT_CLASSES: Record<string, string> = {
   FOCUS_RING_LABEL_AFTER: 'rop-focus-label-after',
   FOCUS_RING_LABELLED_BOX: 'rop-focus-labelled-box',
 };
+// The plain utilities a constant keeps beside its class: a rule with no state in its selector (FILL_LINK's `clone`, there
+// without focus too) would be bare in a component class.
+const PLAIN_BESIDE: Record<string, string> = {
+  FOCUS_FILL_LINK: 'supports-[box-decoration-break:clone]:[box-decoration-break:clone]',
+};
 const sheet = cellsCss.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ');
 /** The `@apply` list of a component class, or '' when the class is not a single `@apply`. */
 const applied = (name: string) => sheet.match(new RegExp(String.raw`@utility ${name} \{ @apply ([^;{}]*); \}`))?.[1] ?? '';
 /** The declarations of a constant: its own utilities, or those of the component class it names. */
 const declarationsOf = (name: string): string =>
-  name in COMPONENT_CLASSES ? applied(COMPONENT_CLASSES[name]!) : (ring as Record<string, string>)[name]!;
+  name in COMPONENT_CLASSES
+    ? [applied(COMPONENT_CLASSES[name]!), PLAIN_BESIDE[name]].filter(Boolean).join(' ')
+    : (ring as Record<string, string>)[name]!;
 
 describe('focus ring constants', () => {
   it('exports exactly the documented variants', () => {
@@ -96,8 +106,9 @@ describe('focus ring constants', () => {
   });
 
   it.each(Object.entries(COMPONENT_CLASSES))('%s names its component class, %s, and nothing else', (name, className) => {
-    expect((ring as Record<string, string>)[name]).toBe(className);
+    expect((ring as Record<string, string>)[name]).toBe([className, PLAIN_BESIDE[name]].filter(Boolean).join(' '));
     expect(sheet).toContain(`@utility ${className} {`);
+    expect(applied(className)).not.toBe('');
   });
 
   it('reads the @apply list of a class, and nothing for a class that is not one', () => {
@@ -152,7 +163,7 @@ describe('focus ring constants', () => {
 // The disabled line (#876, design principle 6): a disabled control that stays focusable draws the line of its family in the
 // disabled grey; only the colour changes, and forced colours keep Highlight.
 describe.each([
-  ['FOCUS_RING_DISABLED', 'an aria-disabled control under :focus-visible', ring.FOCUS_RING_DISABLED, 'aria-disabled:focus-visible'],
+  ['FOCUS_RING_DISABLED', 'an aria-disabled control under :focus-visible', declarationsOf('FOCUS_RING_DISABLED'), 'aria-disabled:focus-visible'],
   ['FOCUS_RING_DISABLED_DEEP', 'the ::after of a data-disabled trigger under :focus-visible', ring.FOCUS_RING_DISABLED_DEEP, 'data-[disabled]:focus-visible:after'],
 ])('%s: the disabled colour of the line', (_name, on, value, gate) => {
   const parts = value.split(' ');
@@ -205,7 +216,8 @@ describe('focus look: the custom properties', () => {
   });
 
   it('every one of them is read by a constant', () => {
-    const all = Object.values(ring).join(' ');
+    // Read through the declarations of each constant: the ones that name a component class read them in its `@apply` list.
+    const all = Object.keys(ring).map(declarationsOf).join(' ');
     for (const name of tokensCss.match(/--(?:focus-rop|color-rop-focus)[\w-]*(?=:)/g)!) {
       // A colour is read as a variable or through its utility.
       expect(all.includes(`(${name})`) || all.includes(`-${name.replace('--color-', '')}`), name).toBe(true);

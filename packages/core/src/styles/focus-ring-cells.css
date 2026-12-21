@@ -117,3 +117,22 @@
 @utility rop-focus-labelled-box {
   @apply focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] focus-visible:outline-offset-2 forced-colors:focus-visible:[outline-color:Highlight] group-has-[:focus-visible]/row:focus-visible:[outline-style:none];
 }
+
+/*
+ * The lines shared by fields, regions and light controls (#1112, part 6c): FOCUS_RING_INSET, FOCUS_RING_DISABLED and
+ * the focus rules of FOCUS_FILL_LINK, applied as the constants listed them. A line drawn inside the contour; a box without
+ * corners of its own takes some while it has the focus, with no specificity, so any radius of its own wins.
+ */
+@utility rop-focus-inset {
+  @apply [:where(&:focus-visible)]:rounded-(--focus-rop-radius) focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] focus-visible:-outline-offset-(--focus-rop-width) forced-colors:focus-visible:[outline-color:Highlight];
+}
+
+/* Colour only, on a control that is disabled but stays focusable: the colour of the disabled content, `Highlight` in forced colours. */
+@utility rop-focus-disabled {
+  @apply aria-disabled:focus-visible:[outline-color:var(--color-rop-disabled-content)] forced-colors:aria-disabled:focus-visible:[outline-color:Highlight];
+}
+
+/* A link and an `inline` Button: the text on a fill, a line under it, a transparent contour for forced colours. */
+@utility rop-focus-fill-link {
+  @apply focus-visible:bg-rop-focus-link! focus-visible:text-rop-focus-link-text! focus-visible:no-underline! focus-visible:[box-shadow:inset_0_calc(var(--focus-rop-link-underline)_*_-1)_0_var(--color-rop-focus)] focus-visible:rounded-[2px] focus-visible:[outline:2px_solid_transparent] focus-visible:outline-offset-0 forced-colors:focus-visible:[outline-color:Highlight];
+}
