@@ -166,16 +166,36 @@ function ScrollableControls(props: ComponentProps<typeof Controls>) {
   );
 }
 
+/** The controls of a listed source block (the code's scroll area, "Copy"), in document order. */
+const sourceControls = (block: Element | null): HTMLElement[] =>
+  block ? [...block.querySelectorAll<HTMLElement>('a[href],button,[tabindex]')].filter((el) => el.tabIndex >= 0) : [];
+
 /**
  * A listed source file: plain text until its block comes near the viewport, then highlighted (#1112, part 7: the
  * highlighted files made about a fifth of the page's DOM nodes at rest). Same text, block and height either way.
+ * The highlighted block is a new one (`key`), never the plain one rebuilt: rebuilt, React would move the plain block's text
+ * nodes into the token lines, and a block often turns highlighted already in view (a wheel step is longer than the
+ * margin), where every moved node is a layout shift (principle 1); new nodes are not. A control of the plain block that
+ * had the focus hands it to the same control of the new one (principle 6).
  */
 function ListedSource({ code }: { code: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const near = useNearViewport(ref);
+  // Read while the plain block is still in the page: the render that turns it highlighted.
+  const shown = useRef(near);
+  const focused = useRef(-1);
+  if (shown.current !== near) {
+    shown.current = near;
+    focused.current = sourceControls(ref.current).indexOf(document.activeElement as HTMLElement);
+  }
+  useLayoutEffect(() => {
+    const at = focused.current;
+    focused.current = -1;
+    if (at >= 0 && !ref.current?.contains(document.activeElement)) sourceControls(ref.current)[at]?.focus({ preventScroll: true });
+  }, [near]);
   return (
     <div ref={ref} data-listed-source={near ? 'highlighted' : 'plain'}>
-      <Source code={code} language={near ? 'tsx' : 'text'} />
+      <Source key={near ? 'highlighted' : 'plain'} code={code} language={near ? 'tsx' : 'text'} />
     </div>
   );
 }
