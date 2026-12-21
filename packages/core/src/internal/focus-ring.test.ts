@@ -3,8 +3,9 @@ import * as ring from './focus-ring';
 import tokensCss from '../styles/tokens.css?raw';
 import cellsCss from '../styles/focus-ring-cells.css?raw';
 
-// Pins the declarations of each variant (#863): a geometry or colour change is a decision, not a side effect.
-const HIGHLIGHT = 'forced-colors:focus-visible:[outline-color:Highlight]';
+// Pins the declarations of each variant (#863): a geometry or colour change is a decision, not a side effect. In forced
+// colours the colour of the line is `!important` (a trailing `!`) in every constant and class: rule (d) of focus-ring.guard.test.ts.
+const HIGHLIGHT = 'forced-colors:focus-visible:[outline-color:Highlight]!';
 
 // The line (its width is a custom property), its place inside the contour, and the item of a list reached from the keyboard.
 const LINE = '[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)]';
@@ -16,38 +17,38 @@ const expected: Record<string, string> = {
   FOCUS_RING_INSET: `[:where(&:focus-visible)]:rounded-(--focus-rop-radius) focus-visible:${LINE} focus-visible:${INSIDE} ${HIGHLIGHT}`,
   FOCUS_RING_INSET_ERROR: `focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-error)] focus-visible:${INSIDE} ${HIGHLIGHT}`,
   FOCUS_RING_INVALID:
-    'aria-invalid:focus-visible:[outline-color:var(--color-rop-error)] forced-colors:aria-invalid:focus-visible:[outline-color:Highlight]',
+    'aria-invalid:focus-visible:[outline-color:var(--color-rop-error)] forced-colors:aria-invalid:focus-visible:[outline-color:Highlight]!',
   FOCUS_RING_DISABLED:
-    'aria-disabled:focus-visible:[outline-color:var(--color-rop-disabled-content)] forced-colors:aria-disabled:focus-visible:[outline-color:Highlight]',
+    'aria-disabled:focus-visible:[outline-color:var(--color-rop-disabled-content)] forced-colors:aria-disabled:focus-visible:[outline-color:Highlight]!',
   FOCUS_RING_DISABLED_DEEP:
-    'data-[disabled]:focus-visible:after:[outline-color:var(--color-rop-disabled-content)] forced-colors:data-[disabled]:focus-visible:after:[outline-color:Highlight]',
+    'data-[disabled]:focus-visible:after:[outline-color:var(--color-rop-disabled-content)] forced-colors:data-[disabled]:focus-visible:after:[outline-color:Highlight]!',
   FOCUS_RING_FILLED: `focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-primary-contrast)] focus-visible:outline-offset-[calc(-2px_-_var(--focus-rop-width))] ${HIGHLIGHT}`,
   FOCUS_RING_FILLED_XS: `focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-primary-contrast)] focus-visible:outline-offset-[calc(-1px_-_var(--focus-rop-width))] ${HIGHLIGHT}`,
   FOCUS_RING_CONTENT: `focus-visible:[outline:var(--focus-rop-width)_solid_currentColor] focus-visible:${INSIDE} ${HIGHLIGHT}`,
   FOCUS_RING_INSET_CLEAR: 'focus-visible:outline-offset-[calc(-1px_-_var(--focus-rop-width))]',
   FOCUS_RING_INSET_DEEP:
-    `focus-visible:after:${LINE} focus-visible:after:${INSIDE} forced-colors:focus-visible:after:[outline-color:Highlight] ` +
+    `focus-visible:after:${LINE} focus-visible:after:${INSIDE} forced-colors:focus-visible:after:[outline-color:Highlight]! ` +
     'focus-visible:relative focus-visible:after:absolute focus-visible:after:inset-[3px] focus-visible:after:rounded-(--focus-rop-radius) focus-visible:after:pointer-events-none focus-visible:[outline-style:none]',
   FOCUS_RING_ITEM:
     `${ITEM}:[outline:var(--focus-rop-item-line)_solid_var(--color-rop-focus)] ${ITEM}:outline-offset-[calc(-1px_-_var(--focus-rop-item-line))] ` +
     `${ITEM}:bg-rop-focus-item ${ITEM}:rounded-rop-sm ${ITEM}:after:absolute ${ITEM}:after:start-0 ${ITEM}:after:inset-y-[3px] ` +
     `${ITEM}:after:w-(--focus-rop-item-bar) ${ITEM}:after:rounded-e-full ${ITEM}:after:bg-rop-focus ` +
-    `forced-colors:${ITEM}:[outline-width:2px] forced-colors:${ITEM}:-outline-offset-3 forced-colors:${ITEM}:[outline-color:Highlight] forced-colors:${ITEM}:after:hidden ` +
+    `forced-colors:${ITEM}:[outline-width:2px] forced-colors:${ITEM}:-outline-offset-3 forced-colors:${ITEM}:[outline-color:Highlight]! forced-colors:${ITEM}:after:hidden ` +
     `${ITEM_OFF}:[outline-color:var(--color-rop-disabled-content)] ${ITEM_OFF}:bg-rop-surface-subtle ${ITEM_OFF}:after:bg-rop-disabled-content ` +
-    `forced-colors:${ITEM_OFF}:[outline-color:Highlight]`,
+    `forced-colors:${ITEM_OFF}:[outline-color:Highlight]!`,
   FOCUS_FILL_LINK:
     'focus-visible:bg-rop-focus-link! focus-visible:text-rop-focus-link-text! focus-visible:no-underline! focus-visible:[box-shadow:inset_0_calc(var(--focus-rop-link-underline)_*_-1)_0_var(--color-rop-focus)] ' +
     `focus-visible:rounded-[2px] focus-visible:[outline:2px_solid_transparent] focus-visible:outline-offset-0 ${HIGHLIGHT} supports-[box-decoration-break:clone]:[box-decoration-break:clone]`,
   FOCUS_RING_OUTSET: `focus-visible:${LINE} focus-visible:outline-offset-2 ${HIGHLIGHT}`,
-  FOCUS_RING_INSET_WITHIN: `has-[input:focus-visible]:${LINE} has-[input:focus-visible]:${INSIDE} forced-colors:has-[input:focus-visible]:[outline-color:Highlight]`,
+  FOCUS_RING_INSET_WITHIN: `has-[input:focus-visible]:${LINE} has-[input:focus-visible]:${INSIDE} forced-colors:has-[input:focus-visible]:[outline-color:Highlight]!`,
   FOCUS_RING_INVALID_WITHIN:
-    'data-[invalid]:has-[input:focus-visible]:[outline-color:var(--color-rop-error)] forced-colors:data-[invalid]:has-[input:focus-visible]:[outline-color:Highlight]',
+    'data-[invalid]:has-[input:focus-visible]:[outline-color:var(--color-rop-error)] forced-colors:data-[invalid]:has-[input:focus-visible]:[outline-color:Highlight]!',
   FOCUS_RING_LABEL:
     `has-[>:first-child_input:focus-visible]:${LINE} has-[>:first-child_input:focus-visible]:${INSIDE} ` +
-    'forced-colors:has-[>:first-child_input:focus-visible]:[outline-color:Highlight]',
+    'forced-colors:has-[>:first-child_input:focus-visible]:[outline-color:Highlight]!',
   FOCUS_RING_LABEL_AFTER:
     `has-[>:first-child_input:focus-visible]:after:${LINE} has-[>:first-child_input:focus-visible]:after:outline-offset-2 ` +
-    'forced-colors:has-[>:first-child_input:focus-visible]:after:[outline-color:Highlight]',
+    'forced-colors:has-[>:first-child_input:focus-visible]:after:[outline-color:Highlight]!',
   FOCUS_RING_LABELLED_BOX:
     `focus-visible:${LINE} focus-visible:outline-offset-2 ${HIGHLIGHT} ` +
     'group-has-[:focus-visible]/row:focus-visible:[outline-style:none]',
@@ -59,7 +60,7 @@ const expected: Record<string, string> = {
   FOCUS_RING_CELL_CHOICE: 'rop-focus-cell-choice',
   FOCUS_RING_INSET_OVER_CHILD:
     `has-[>[data-rop-focus-child]:focus-visible]:after:${LINE} has-[>[data-rop-focus-child]:focus-visible]:after:${INSIDE} has-[>[data-rop-focus-child]:focus-visible]:after:rounded-(--focus-rop-radius) ` +
-    'forced-colors:has-[>[data-rop-focus-child]:focus-visible]:after:[outline-color:Highlight]',
+    'forced-colors:has-[>[data-rop-focus-child]:focus-visible]:after:[outline-color:Highlight]!',
 };
 
 // The focus states a ring is gated on: the control itself, a box over its input, a label over the box of its
@@ -90,19 +91,10 @@ const PLAIN_BESIDE: Record<string, string> = {
 const sheet = cellsCss.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ');
 /** The `@apply` list of a component class, or '' when the class is not a single `@apply`. */
 const applied = (name: string) => sheet.match(new RegExp(String.raw`@utility ${name} \{ @apply ([^;{}]*); \}`))?.[1] ?? '';
-/**
- * A class's `@apply` list without the `!` of its forced-colours utilities: the utilities the constant listed. In a class
- * they are `!important` so that `Highlight` wins over a consumer focus colour emitted after it (pinned below).
- */
-const unforced = (list: string) =>
-  list
-    .split(' ')
-    .map((part) => (part.startsWith('forced-colors:') ? part.replace(/!$/, '') : part))
-    .join(' ');
 /** The declarations of a constant: its own utilities, or those of the component class it names. */
 const declarationsOf = (name: string): string =>
   name in COMPONENT_CLASSES
-    ? [unforced(applied(COMPONENT_CLASSES[name]!)), PLAIN_BESIDE[name]].filter(Boolean).join(' ')
+    ? [applied(COMPONENT_CLASSES[name]!), PLAIN_BESIDE[name]].filter(Boolean).join(' ')
     : (ring as Record<string, string>)[name]!;
 
 describe('focus ring constants', () => {
@@ -129,8 +121,7 @@ describe('focus ring constants', () => {
   });
 
   it('reads the @apply list of a class, and nothing for a class that is not one', () => {
-    expect(applied('rop-focus-outset')).toBe(`${expected.FOCUS_RING_OUTSET}!`);
-    expect(unforced(applied('rop-focus-outset'))).toBe(expected.FOCUS_RING_OUTSET);
+    expect(applied('rop-focus-outset')).toBe(expected.FOCUS_RING_OUTSET);
     expect(applied('rop-focus-cell')).toBe('');
     expect(applied('rop-focus-missing')).toBe('');
   });
@@ -187,13 +178,13 @@ describe.each([
   const parts = value.split(' ');
 
   it(`only sets the colour, on ${on}, to the disabled content token`, () => {
-    expect(parts).toEqual([`${gate}:[outline-color:var(--color-rop-disabled-content)]`, `forced-colors:${gate}:[outline-color:Highlight]`]);
+    expect(parts).toEqual([`${gate}:[outline-color:var(--color-rop-disabled-content)]`, `forced-colors:${gate}:[outline-color:Highlight]!`]);
     expect(tokensCss).toContain('--color-rop-disabled-content:');
     expect(value).not.toMatch(/\[outline:|outline-offset|--color-rop-primary|--color-rop-focus/);
   });
 
   it('its forced-colors rule has the same selector as the disabled colour, so Highlight wins over it', () => {
-    const selector = (part: string) => part.replace(/^forced-colors:/, '').replace(/:\[outline-color:[^\]]+\]$/, '');
+    const selector = (part: string) => part.replace(/^forced-colors:/, '').replace(/:\[outline-color:[^\]]+\]!?$/, '');
     expect(selector(parts[1]!)).toBe(selector(parts[0]!));
   });
 });
@@ -205,14 +196,14 @@ describe.each([
   const parts = value.split(' ');
 
   it(`only sets the colour, on ${on}, to the error token`, () => {
-    expect(parts).toEqual([`${gate}:[outline-color:var(--color-rop-error)]`, `forced-colors:${gate}:[outline-color:Highlight]`]);
+    expect(parts).toEqual([`${gate}:[outline-color:var(--color-rop-error)]`, `forced-colors:${gate}:[outline-color:Highlight]!`]);
     expect(tokensCss).toContain('--color-rop-error:');
     // No width, style or offset: the geometry is INSET's, so the line does not move when the field turns valid.
     expect(value).not.toMatch(/\[outline:|outline-offset/);
   });
 
   it('its forced-colors rule has the same selector as the error colour, so Highlight wins over it', () => {
-    const selector = (part: string) => part.replace(/^forced-colors:/, '').replace(/:\[outline-color:[^\]]+\]$/, '');
+    const selector = (part: string) => part.replace(/^forced-colors:/, '').replace(/:\[outline-color:[^\]]+\]!?$/, '');
     expect(selector(parts[1]!)).toBe(selector(parts[0]!));
   });
 });
@@ -253,7 +244,7 @@ describe('focus ring and consumer classes', () => {
     expect(utilities).toHaveLength(9);
     for (const value of utilities) {
       const merged = cn(value, 'focus-visible:outline-red-500');
-      expect(merged).toContain('[outline-color:Highlight]');
+      expect(merged).toContain('[outline-color:Highlight]!');
       expect(merged).toContain('focus-visible:outline-red-500');
     }
   });

@@ -4,7 +4,11 @@
 // is the CSS contour property only, never one of the box-shading utilities (those make Tailwind v4 emit global `--tw-*` defaults, see
 // button/Button.tsx), gated on `:focus-visible` (keyboard only, never on click) or on `:has(:focus-visible)` for a box
 // that owns the indicator of the control inside it. Its colour is `--color-rop-focus` (independent of the primary, so a
-// light primary does not turn the line into a faint one). In forced-colors mode the system `Highlight` colour is used.
+// light primary does not turn the line into a faint one). In forced-colors mode the system `Highlight` colour is used,
+// `!important` there (a trailing `!`) in every constant and component class: the system colour of the line wins over a
+// consumer colour emitted after it, and a library colour set on top of a focus class (another system colour, such as the
+// `HighlightText` of a checked pill of a List Report) is `!important` too, so it wins over the class on order. Guarded by rule (d)
+// of focus-ring.guard.test.ts.
 // The look is all in custom properties (tokens.css: `--color-rop-focus*`, `--focus-rop-*`): the constants read them, so
 // that a theme changes the look by changing values only.
 // Design principle 6: docs/design-principles.md.
@@ -22,7 +26,7 @@ export const FOCUS_RING_INSET = 'rop-focus-inset';
 
 /** As INSET, in the error colour: on focus the 1px red border of an invalid field becomes a 2px red line (it thickens). */
 export const FOCUS_RING_INSET_ERROR =
-  'focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-error)] focus-visible:-outline-offset-(--focus-rop-width) forced-colors:focus-visible:[outline-color:Highlight]';
+  'focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-error)] focus-visible:-outline-offset-(--focus-rop-width) forced-colors:focus-visible:[outline-color:Highlight]!';
 
 /**
  * Colour only, joined to INSET on a field (#1032, #1034): on a control carrying `aria-invalid` the focus line is in the
@@ -31,7 +35,7 @@ export const FOCUS_RING_INSET_ERROR =
  * colour and keeps `Highlight`.
  */
 export const FOCUS_RING_INVALID =
-  'aria-invalid:focus-visible:[outline-color:var(--color-rop-error)] forced-colors:aria-invalid:focus-visible:[outline-color:Highlight]';
+  'aria-invalid:focus-visible:[outline-color:var(--color-rop-error)] forced-colors:aria-invalid:focus-visible:[outline-color:Highlight]!';
 
 /** White (`primary-contrast`) line inside a filled control (2px inside, clear of its border). A component class (#1112, part 6c): its declarations are in styles/focus-ring-cells.css, part of this module. */
 export const FOCUS_RING_FILLED = 'rop-focus-filled';
@@ -57,7 +61,7 @@ export const FOCUS_RING_DISABLED = 'rop-focus-disabled';
 
 /** As DISABLED, for a line drawn on the `::after` of a trigger (DEEP, a tab) marked `data-disabled`. */
 export const FOCUS_RING_DISABLED_DEEP =
-  'data-[disabled]:focus-visible:after:[outline-color:var(--color-rop-disabled-content)] forced-colors:data-[disabled]:focus-visible:after:[outline-color:Highlight]';
+  'data-[disabled]:focus-visible:after:[outline-color:var(--color-rop-disabled-content)] forced-colors:data-[disabled]:focus-visible:after:[outline-color:Highlight]!';
 
 
 /** The INSET line of a region that reaches the edge of what clips it, or a rule: 1px further inside. Joined to INSET. */
@@ -68,7 +72,7 @@ export const FOCUS_RING_INSET_CLEAR = 'focus-visible:outline-offset-[calc(-1px_-
  * (the corners of the trigger itself would bend that border).
  */
 export const FOCUS_RING_INSET_DEEP =
-  'focus-visible:after:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] focus-visible:after:-outline-offset-(--focus-rop-width) forced-colors:focus-visible:after:[outline-color:Highlight] ' +
+  'focus-visible:after:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] focus-visible:after:-outline-offset-(--focus-rop-width) forced-colors:focus-visible:after:[outline-color:Highlight]! ' +
   'focus-visible:relative focus-visible:after:absolute focus-visible:after:inset-[3px] focus-visible:after:rounded-(--focus-rop-radius) focus-visible:after:pointer-events-none focus-visible:[outline-style:none]';
 
 /**
@@ -89,9 +93,9 @@ export const FOCUS_RING_ITEM =
   '[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:bg-rop-focus-item [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:rounded-rop-sm ' +
   '[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:absolute [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:start-0 [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:inset-y-[3px] ' +
   '[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:w-(--focus-rop-item-bar) [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:rounded-e-full [&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:bg-rop-focus ' +
-  'forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-width:2px] forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:-outline-offset-3 forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-color:Highlight] forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:hidden ' +
+  'forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-width:2px] forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:-outline-offset-3 forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-color:Highlight]! forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:hidden ' +
   '[&:is([aria-disabled=true],[data-disabled]):is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-color:var(--color-rop-disabled-content)] [&:is([aria-disabled=true],[data-disabled]):is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:bg-rop-surface-subtle [&:is([aria-disabled=true],[data-disabled]):is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:after:bg-rop-disabled-content ' +
-  'forced-colors:[&:is([aria-disabled=true],[data-disabled]):is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-color:Highlight]';
+  'forced-colors:[&:is([aria-disabled=true],[data-disabled]):is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-color:Highlight]!';
 
 /**
  * A link and an `inline` Button: the text on a fill, with a line under it in place of its own. The line is drawn inside
@@ -108,11 +112,11 @@ export const FOCUS_RING_OUTSET = 'rop-focus-outset';
 
 /** INSET for a box that owns the indicator of the input inside it (`:has(input:focus-visible)`): the MultiSelect (#1034). */
 export const FOCUS_RING_INSET_WITHIN =
-  'has-[input:focus-visible]:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] has-[input:focus-visible]:-outline-offset-(--focus-rop-width) forced-colors:has-[input:focus-visible]:[outline-color:Highlight]';
+  'has-[input:focus-visible]:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] has-[input:focus-visible]:-outline-offset-(--focus-rop-width) forced-colors:has-[input:focus-visible]:[outline-color:Highlight]!';
 
 /** INVALID for such a box, joined to INSET_WITHIN: the box carries `data-invalid` (the `aria-invalid` is on its input). */
 export const FOCUS_RING_INVALID_WITHIN =
-  'data-[invalid]:has-[input:focus-visible]:[outline-color:var(--color-rop-error)] forced-colors:data-[invalid]:has-[input:focus-visible]:[outline-color:Highlight]';
+  'data-[invalid]:has-[input:focus-visible]:[outline-color:var(--color-rop-error)] forced-colors:data-[invalid]:has-[input:focus-visible]:[outline-color:Highlight]!';
 
 /**
  * INSET for the label of a choice control (Checkbox, Radio, #1035), around the box and its inline text. The box
@@ -144,14 +148,14 @@ export const FOCUS_RING_LABELLED_BOX = 'rop-focus-labelled-box';
  */
 export const FOCUS_RING_INSET_OVER_CHILD =
   'has-[>[data-rop-focus-child]:focus-visible]:after:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] has-[>[data-rop-focus-child]:focus-visible]:after:-outline-offset-(--focus-rop-width) has-[>[data-rop-focus-child]:focus-visible]:after:rounded-(--focus-rop-radius) ' +
-  'forced-colors:has-[>[data-rop-focus-child]:focus-visible]:after:[outline-color:Highlight]';
+  'forced-colors:has-[>[data-rop-focus-child]:focus-visible]:after:[outline-color:Highlight]!';
 
 /**
  * INSET for that child, removed through `:has()` while the box draws the line: a browser without `:has()` applies neither
  * rule, so the child keeps its own line.
  */
 export const FOCUS_RING_INSET_CHILD =
-  'focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] focus-visible:-outline-offset-(--focus-rop-width) forced-colors:focus-visible:[outline-color:Highlight] ' +
+  'focus-visible:[outline:var(--focus-rop-width)_solid_var(--color-rop-focus)] focus-visible:-outline-offset-(--focus-rop-width) forced-colors:focus-visible:[outline-color:Highlight]! ' +
   '[&:is(:has(>:focus-visible)>*)]:focus-visible:[outline-style:none]';
 
 /**

@@ -9,7 +9,14 @@ import { describe, expect, it } from 'vitest';
 //   (a) no literal `outline: 2px solid`, or of the width token, outside focus-ring.ts;
 //   (b) `--color-rop-primary` never inside an outline declaration (the ring is the focus token);
 //   (c) no `outline-none` / `outline-hidden` (its Tailwind v4 name) / `outline-0` / `outline: none` unless the file is in OUTLINE_NONE_ALLOWLIST, which names the
-//       element that draws the indicator instead.
+//       element that draws the indicator instead;
+//   (d) in forced colours, a colour the library sets on the focus line is `!important`: a class token with a
+//       `forced-colors:` variant and a focus state in its variants (`focus-visible`, `data-rop-key-active`) that sets the
+//       outline colour (`[outline-color:...]`, `[outline:...]`, `outline-[...]`, `outline-(...)`, `outline-<colour>`) carries
+//       the `!` of Tailwind v4, and an `outline`/`outline-color` declaration inside `@media (forced-colors: active)` of a
+//       stylesheet carries `!important`. The component classes of the ring declare `Highlight !important` there, so a
+//       library colour set on top of one of them (the `HighlightText` of a selected filter pill) loses to the class unless
+//       it is `!important` too, and then wins on order; a consumer colour emitted after the class never wins.
 // Two baselines only shrink: the allowlist and the files that still use FOCUS_RING_OUTSET (the geometry of the family
 // tickets replaces it). An entry that is no longer needed fails the guard, and so does a new one.
 // Comments are ignored; the 1px contours of StatusBadge / Avatar / Skeleton / ProgressBar are not a 2px ring.
@@ -43,6 +50,56 @@ const LITERAL_RING = /outline\s*:\s*["'`]?(?:2px|var\(--focus-rop-[^)]*\))[\s_]+
 // (`outline-(color:--x)`). Variants, `!` and an opacity modifier (`/50`) sit outside the matched text.
 const PRIMARY_IN_OUTLINE = /outline(?:-color)?\s*:[^;'"`\n]*--color-rop-primary(?![\w-])|(?<![\w-])outline-rop-primary(?![\w-])|outline-\[[^\]\n]*--color-rop-primary(?![\w-])|outline-\((?:[\w-]+:)?--color-rop-primary(?![\w-])/g;
 const OUTLINE_NONE = /(?<![\w-])outline-(?:none|hidden|0)(?![\w.-])|outline\s*:\s*(?:none|0)(?![\w.-])|outline-style\s*:\s*none(?![\w-])|outline-width\s*:\s*0(?![\w.-])/g;
+
+/** A focus state among the variants of a class token: the element, a box over it, an item reached from the keyboard. */
+const FOCUS_STATE = /focus-visible|data-rop-key-active/;
+/** The utility of a class token that sets the outline colour: not its width, style or offset. */
+const OUTLINE_COLOUR_UTILITY = /^!?(?:\[outline(?:-color)?:|outline-(?:\[(?![\d.])|\((?!(?:length|number):)|(?!(?:offset|width|style|none|hidden|solid|dashed|dotted|double)(?:[-!/]|$)|\d)[a-z]))/i;
+
+/** The variants and the utility of a class token: split on the last colon outside brackets and parentheses. */
+function splitToken(token: string): { variants: string; utility: string } {
+  let depth = 0;
+  let last = -1;
+  for (let i = 0; i < token.length; i++) {
+    const c = token[i];
+    if (c === '[' || c === '(') depth++;
+    else if (c === ']' || c === ')') depth--;
+    else if (c === ':' && depth === 0) last = i;
+  }
+  return { variants: token.slice(0, last + 1), utility: token.slice(last + 1) };
+}
+
+interface ForcedColour {
+  text: string;
+  important: boolean;
+}
+
+/** Rule (d): every colour of a focus line in forced colours, as a class token or as a stylesheet declaration. */
+function forcedFocusColours(source: string): ForcedColour[] {
+  const text = stripComments(source);
+  const found: ForcedColour[] = [];
+  for (const token of text.split(/[\s'"`;]+/)) {
+    if (!token.includes('forced-colors:')) continue;
+    const { variants, utility } = splitToken(token);
+    if (!variants.includes('forced-colors:') || !FOCUS_STATE.test(variants) || !OUTLINE_COLOUR_UTILITY.test(utility)) continue;
+    found.push({ text: token, important: utility.startsWith('!') || utility.endsWith('!') });
+  }
+  // A plain stylesheet: the declarations inside each `@media (forced-colors: active)` block, nested rules included.
+  for (const m of text.matchAll(/@media\s*\(\s*forced-colors\s*:\s*active\s*\)\s*\{/g)) {
+    let depth = 1;
+    let end = m.index + m[0].length;
+    while (depth > 0 && end < text.length) {
+      if (text[end] === '{') depth++;
+      else if (text[end] === '}') depth--;
+      end++;
+    }
+    const block = text.slice(m.index + m[0].length, end - 1);
+    for (const d of block.matchAll(/(?<![\w-])outline(?:-color)?\s*:\s*([^;{}]+)/g)) {
+      found.push({ text: d[0].trim(), important: /!\s*important\s*$/.test(d[1]!) });
+    }
+  }
+  return found;
+}
 
 function scan(source: string, options: { ringModule?: boolean } = {}): Finding[] {
   const text = stripComments(source);
@@ -170,6 +227,16 @@ describe('focus ring guard: the shipped sources', () => {
     expect(unexplained, 'allowlist entry without a reason').toEqual([]);
   });
 
+  it('(d) in forced colours every colour the library sets on a focus line is !important', () => {
+    const all = files.flatMap((f) => forcedFocusColours(f.text).map((x) => ({ ...x, path: f.path })));
+    // Not vacuous: the constants, the component classes, the pressed plate of a Button, the selected filter pill.
+    expect(all.length).toBeGreaterThan(20);
+    for (const path of ['internal/focus-ring.ts', 'styles/focus-ring-cells.css', 'styles/controls.css', 'list-report/list-report-filter-bar-styles.ts']) {
+      expect(all.some((x) => x.path === path), path).toBe(true);
+    }
+    expect(all.filter((x) => !x.important).map((x) => `${x.path}: ${x.text}`)).toEqual([]);
+  });
+
   it('the files using FOCUS_RING_OUTSET are exactly the shrinking baseline', () => {
     const users = files.filter((f) => f.path !== 'internal/focus-ring.ts' && USES_OUTSET.test(stripComments(f.text))).map((f) => f.path);
     const { added, gone } = baselineDrift(users, OUTSET_BASELINE);
@@ -284,6 +351,39 @@ describe('focus ring guard: failing fixtures', () => {
     expect(rules("const a = 'outline-offset-2 outline-0.5 outline-none-x outline-hidden-x';")).toEqual([]);
     expect(rules('a { outline-color: var(--color-rop-focus); outline: 1px solid currentColor; }')).toEqual([]);
   });
+  const notImportant = (source: string) => forcedFocusColours(source).filter((x) => !x.important).map((x) => x.text);
+
+  it.each([
+    ["const c = 'forced-colors:aria-checked:focus-visible:[outline-color:HighlightText]';", 'a colour on top of a focus class'],
+    ["const c = 'forced-colors:focus-visible:[outline-color:Highlight] x';", 'the element'],
+    ["const c = 'forced-colors:focus-visible:after:[outline-color:Highlight]';", 'its ::after'],
+    ["const c = 'forced-colors:has-[input:focus-visible]:[outline-color:Highlight]';", 'a box over its input'],
+    ["const c = 'forced-colors:[&:is(:focus-visible,[data-rop-key-active]):not([data-rop-pointer]_*)]:[outline-color:Highlight]';", 'an item from the keyboard'],
+    ["const c = 'forced-colors:focus-visible:[outline:2px_solid_Highlight]';", 'the shorthand'],
+    ["const c = 'forced-colors:focus-visible:outline-[Highlight]';", 'an arbitrary value'],
+    ["const c = 'forced-colors:focus-visible:outline-(--x)';", 'a variable'],
+    ["const c = 'forced-colors:focus-visible:outline-rop-focus';", 'a theme colour'],
+    ["  @apply forced-colors:focus-visible:[outline-color:Highlight];", 'an @apply list'],
+    ['@media (forced-colors: active) { .a:focus-visible { outline-color: Highlight; } }', 'a stylesheet'],
+    ['.a:focus-visible { @media (forced-colors: active) { outline: 2px solid Highlight; } }', 'a nested stylesheet block'],
+  ])('(d) flags a forced-colours focus colour without !: %s (%s)', (source) => {
+    expect(notImportant(source)).toHaveLength(1);
+  });
+
+  it('(d) the important forms, the other outline properties, a contour without focus and comments are not flagged', () => {
+    expect(notImportant("const c = 'forced-colors:aria-checked:focus-visible:[outline-color:HighlightText]!';")).toEqual([]);
+    expect(notImportant("const c = 'forced-colors:focus-visible:![outline-color:Highlight]';")).toEqual([]);
+    expect(notImportant("const c = 'forced-colors:focus-visible:outline-[Highlight]!';")).toEqual([]);
+    expect(notImportant('@media (forced-colors: active) { .a:focus-visible { outline-color: Highlight !important; } }')).toEqual([]);
+    expect(forcedFocusColours('@media (forced-colors: active) { .a:focus-visible { outline-color: Highlight !important; } }')).toHaveLength(1);
+    const others = "const c = 'forced-colors:focus-visible:[outline-width:2px] forced-colors:focus-visible:-outline-offset-3 forced-colors:focus-visible:outline-offset-2 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-[3px] forced-colors:focus-visible:[outline-style:none] forced-colors:focus-visible:after:hidden';";
+    expect(forcedFocusColours(others)).toEqual([]);
+    // The 1px contour of a ProgressBar or a Skeleton is not a focus line, and a focus colour outside forced colours is not this rule's.
+    expect(forcedFocusColours("const c = 'forced-colors:[outline-color:CanvasText] forced-colors:[outline:1px_solid_CanvasText] focus-visible:[outline-color:var(--color-rop-focus)]';")).toEqual([]);
+    expect(forcedFocusColours('.a:focus-visible { outline-color: red; } @media (forced-colors: active) { .b { inset: 2px; } }')).toEqual([]);
+    expect(forcedFocusColours("/* forced-colors:focus-visible:[outline-color:Highlight] */ // forced-colors:focus-visible:[outline-color:Highlight]\nconst a = 1;")).toEqual([]);
+  });
+
   it('(c) shrinking allowlist: a file not listed, a count that drifted, a file that no longer needs it, a missing reason', () => {
     const reason = 'the wrapper draws the indicator through :has(:focus-visible)';
     const list = { 'a.ts': { count: 1, reason }, 'b.ts': { count: 2, reason }, 'c.ts': { count: 1, reason }, 'd.ts': { count: 1, reason: ' ' } };

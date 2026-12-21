@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { cn } from '../src/index';
 import { FOCUS_RING_LABEL } from '../src/internal/focus-ring';
 import { paletteOrder, parseDerivedTokens, parseTokenScale } from '../src/utils/token-scale';
-import { FORCED_FOCUS_CLASSES, customProperties, findGlobalLeaks, forcedFocusRules, stripComments } from './helpers/css-analysis';
+import { FORCED_FOCUS_CLASSES, customProperties, findGlobalLeaks, forcedFocusRules, stripComments, styleRules } from './helpers/css-analysis';
 
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const tokensCss = readFileSync(join(packageDir, 'src/styles/tokens.css'), 'utf8');
@@ -280,6 +280,26 @@ describe('styles.css (compiled)', () => {
     expect(report.otherOutlines).toHaveLength(1);
     expect(report.otherOutlines[0]).toMatch(/^\.rop-btn-plate\.rop-btn-plate\.rop-btn-plate:.*:focus-visible$/);
     expect(report.otherOutlinesNotImportant).toEqual([]);
+  });
+
+  it('in forced colours every outline colour of a focus line in the stylesheet is !important, the HighlightText of the filter pill included', () => {
+    // Rule (d) of src/internal/focus-ring.guard.test.ts on the compiled output: a utility the library joins to a focus class
+    // (the selected filter pill's `HighlightText`) loses to the class's `Highlight !important` unless it is `!important`
+    // too; two `!important` rules then go by specificity and order, and the utility comes after the class.
+    const forced = styleRules(stylesCss).filter(
+      (rule) => rule.media.some((media) => media.includes('(forced-colors: active)')) && /:focus-visible|data-rop-key-active/.test(rule.selector),
+    );
+    const colours = forced.flatMap((rule) =>
+      rule.declarations.filter((d) => d.property === 'outline-color' || d.property === 'outline').map((d) => ({ rule, d })),
+    );
+    expect(colours.length).toBeGreaterThan(20);
+    expect(colours.filter(({ d }) => !d.important).map(({ rule, d }) => `${rule.selector} ${d.property}`)).toEqual([]);
+    const pill = colours.filter(({ d }) => d.value === 'HighlightText');
+    expect(pill).toHaveLength(1);
+    expect(pill[0]!.rule.selector).toMatch(/aria-checked.*:focus-visible|:focus-visible.*aria-checked/);
+    const inset = forced.findIndex((rule) => /^\.rop-focus-inset:focus-visible$/.test(rule.selector));
+    expect(inset).toBeGreaterThanOrEqual(0);
+    expect(forced.indexOf(pill[0]!.rule)).toBeGreaterThan(inset);
   });
 
   it('a component class next to plain utilities sets no look with its bare selector, which would lose to them on order', () => {
