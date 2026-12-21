@@ -226,11 +226,29 @@ describe('focus look: the custom properties', () => {
 });
 
 describe('focus ring and consumer classes', () => {
+  // The constants that are still utilities: tailwind-merge sees their forced-colors utility on the element and must keep it.
   it('a consumer outline colour class does not drop the forced-colors Highlight utility (tailwind-merge)', async () => {
     const { cn } = await import('../utils/cn');
-    for (const value of Object.keys(ring).map(declarationsOf).filter((v) => v.includes('outline-color'))) {
+    const utilities = Object.entries(ring)
+      .filter(([name, value]) => !(name in COMPONENT_CLASSES) && value.includes('outline-color'))
+      .map(([, value]) => value);
+    expect(utilities).toHaveLength(9);
+    for (const value of utilities) {
       const merged = cn(value, 'focus-visible:outline-red-500');
       expect(merged).toContain('[outline-color:Highlight]');
+      expect(merged).toContain('focus-visible:outline-red-500');
+    }
+  });
+
+  // The constants that name a component class: the Highlight rule is inside the class (its compiled rule is checked in
+  // test/styles.test.ts), so the class must stay whole on the element next to a consumer outline colour.
+  it('a consumer outline colour class keeps the component class that holds the forced-colors Highlight rule', async () => {
+    const { cn } = await import('../utils/cn');
+    const named = Object.keys(COMPONENT_CLASSES).filter((name) => declarationsOf(name).includes('[outline-color:Highlight]'));
+    expect(named.sort()).toEqual(Object.keys(COMPONENT_CLASSES).sort());
+    for (const name of named) {
+      const merged = cn((ring as Record<string, string>)[name]!, 'focus-visible:outline-red-500').split(' ');
+      expect(merged).toContain(COMPONENT_CLASSES[name]);
       expect(merged).toContain('focus-visible:outline-red-500');
     }
   });

@@ -253,6 +253,20 @@ describe('styles.css (compiled)', () => {
     expect(missing).toEqual([]);
   });
 
+  it('a focus component class keeps its forced-colors Highlight rule in the compiled stylesheet', () => {
+    // Before part 6c that rule was a utility on the element, which src/internal/focus-ring.test.ts proves cn() keeps next to
+    // a consumer outline colour; in a class, cn() cannot drop it, so what must hold is that the build emits it.
+    const source = focusCellsCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const classes = [...source.matchAll(/@utility (rop-focus-[\w-]+)\s*\{\s*@apply ([^;]*);/g)]
+      .filter((m) => m[2]!.includes('[outline-color:Highlight]'))
+      .map((m) => m[1] as string);
+    expect(classes).toHaveLength(10);
+    const missing = classes.filter(
+      (name) => !new RegExp(String.raw`@media \(forced-colors: active\) \{\s*\.${name}(?![\w-])[^{}]*:focus-visible[^{}]*\{[^{}]*outline-color: Highlight;`).test(stylesCss),
+    );
+    expect(missing).toEqual([]);
+  });
+
   it('a component class next to plain utilities sets no look with its bare selector, which would lose to them on order', () => {
     // A component class is emitted before the plain utilities, at the same specificity when its selector holds no state:
     // a bare declaration of a property a plain utility of the element also sets (the Checkbox's forced-colours border

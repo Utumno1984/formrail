@@ -199,7 +199,8 @@ test('a consumer focus class wins over the focus line where it won, and the defa
   // With the override: its value. Without it (the plain fixtures): the line of the component, 2px wide.
   expect(await focusStyle('o-button-primary-offset')).toEqual({ style: 'solid', offset: '-2px', width: '2px' });
   expect((await focusStyle('o-button-ghost-none')).style).toBe('none');
-  expect((await focusStyle('o-button-icon-offset')).offset).toBe('-2px');
+  // -3px, unlike the -2px of an icon button's own line (b-icon-reason): the override, not the default.
+  expect((await focusStyle('o-button-icon-offset')).offset).toBe('-3px');
   expect((await focusStyle('o-checkbox-offset')).offset).toBe('-2px');
   expect((await focusStyle('o-switch-offset')).offset).toBe('-2px');
   expect((await focusStyle('o-switch-none')).style).toBe('none');
@@ -210,6 +211,8 @@ test('a consumer focus class wins over the focus line where it won, and the defa
   // The INSET line (part 6c, a component class too): a light Button and a text field, with and without the override.
   expect((await focusStyle('o-button-secondary-none')).style).toBe('none');
   expect((await focusStyle('o-input-none')).style).toBe('none');
+  expect(await focusStyle('o-input-offset')).toEqual({ style: 'solid', offset: '-3px', width: '2px' });
   expect(await focusStyle('b-secondary')).toEqual({ style: 'solid', offset: '-2px', width: '2px' });
+  expect((await focusStyle('b-icon-reason')).offset).toBe('-2px');
   expect(await focusStyle('i-rest')).toEqual({ style: 'solid', offset: '-2px', width: '2px' });
 });
