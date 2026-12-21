@@ -277,6 +277,10 @@ export interface Gesture {
   /** The name of the budget line. */
   name: string;
   story: string;
+  /** The view the page opens in: a story (the default) or a Docs page (`story` is then the Docs entry, #1112 part 7). */
+  viewMode?: 'story' | 'docs';
+  /** How long the end state may take after the gesture (ms); default 15 s. A whole page load needs more at CPU 4x. */
+  doneWithinMs?: number;
   /** Storybook URL args (`rows:20`) and extra query parameters (`module=…&record=…`). */
   args?: string;
   query?: string;
@@ -311,6 +315,8 @@ export interface Reading {
   /** Wall time from the gesture to the last commit or DOM mutation it caused (the 4x samples in the wall domain). */
   wallMs: number;
   longestTaskMs: ObserverValue;
+  /** The sum of the long tasks of the gesture (ms): reported, never budgeted (#1112 part 7, the Docs page load). */
+  longTasksTotalMs: ObserverValue;
   eventMs: ObserverValue;
 }
 
@@ -330,7 +336,7 @@ export async function setUpGesturePage(page: Page, cdp: CDPSession, gesture: Ges
   await page.addInitScript(installHook, mode);
   await cdp.send('Performance.enable', { timeDomain: 'threadTicks' });
   const args = gesture.args ? `&args=${encodeURIComponent(gesture.args)}` : '';
-  await page.goto(`/iframe.html?id=${gesture.story}&viewMode=story${args}${gesture.query ? `&${gesture.query}` : ''}`);
+  await page.goto(`/iframe.html?id=${gesture.story}&viewMode=${gesture.viewMode ?? 'story'}${args}${gesture.query ? `&${gesture.query}` : ''}`);
   // `prepare` waits for the story's elements, so React is loaded (and injected into the hook) when it returns.
   const ctx = await gesture.prepare(page);
   await assertProductionHook(page, mode);
@@ -453,9 +459,9 @@ export async function measureOnce(
   }
 }
 
-/** Polls the gesture's end state every 50 ms, for at most 15 s. */
+/** Polls the gesture's end state every 50 ms, for at most `doneWithinMs` (15 s by default). */
 export async function waitFor(page: Page, gesture: Gesture, ctx: Ctx): Promise<void> {
-  const deadline = Date.now() + 15_000;
+  const deadline = Date.now() + (gesture.doneWithinMs ?? 15_000);
   while (!(await gesture.done(page, ctx))) {
     if (Date.now() > deadline) throw new Error(`${gesture.name}: the end state was not reached`);
     await page.waitForTimeout(50);
@@ -482,6 +488,11 @@ function readPage({ rowSelector, start }: { rowSelector: string | null; start: n
     const d = w.__perfEntries.filter((e) => e.entryType === type).map((e) => e.duration);
     return d.length ? Math.max(...d) : 'below threshold';
   };
+  const total = (type: string): ObserverValue => {
+    if (!w.__perfObserved.includes(type)) return 'not measured';
+    const d = w.__perfEntries.filter((e) => e.entryType === type).map((e) => e.duration);
+    return d.length ? Math.round(d.reduce((sum, v) => sum + v, 0)) : 'below threshold';
+  };
   return {
     rendered: w.__perfHook.rendered,
     mounted: w.__perfHook.mounted,
@@ -492,6 +503,7 @@ function readPage({ rowSelector, start }: { rowSelector: string | null; start: n
     classBytesPerRow: per(classBytes),
     wallMs: Math.max(0, Math.max(w.__perfHook.lastCommit, w.__perfLastMutation) - start),
     longestTaskMs: longest('longtask'),
+    longTasksTotalMs: total('longtask'),
     eventMs: longest('event'),
   };
 }
@@ -580,6 +592,7 @@ export async function measureGesture(
       nodesPerRow: one.nodesPerRow,
       classBytesPerRow: one.classBytesPerRow,
       longestTaskMs: observerMedian(timed.map((r) => r.longestTaskMs)),
+      longTasksTotalMs: observerMedian(timed.map((r) => r.longTasksTotalMs)),
       eventMs: observerMedian(timed.map((r) => r.eventMs)),
     },
     console: log.grouped(),

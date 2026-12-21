@@ -121,7 +121,7 @@ const meta: Meta<RecordPageArgs> = {
         component:
           "A complete worked example: a List Report of sales orders that opens an order as an Object Page (sections, lines, validation, a sticky save-bar and a dirty-guard), built only from the library's components. Use the controls to open another order (a cancelled one is read-only, a yen one has no decimals, one has 18 lines), slow down the load or open one that does not exist; edit a field and try to leave to see the guard. The `SalesOrderCrud` stories add the rest of the cycle: a creation page (customer required, at least one line), deleting an order from its row or from its page, and deleting several at once, each with a named confirmation. The `Customer` stories open a record of another shape on the same shell: a nested billing address, an array of contacts, an account manager chosen among the employees, and an archived state that only \"Restore\" lifts. The source is on [GitHub](" +
           githubSource(SHOWCASE_FOLDER) +
-          '); its main files are at the bottom of this page.',
+          '); its main files are at the bottom of this page. Each story below mounts when it comes near the viewport (or takes the keyboard focus), so the browser\'s find-in-page does not see the text of a story you have not scrolled to yet.',
       },
     },
   },

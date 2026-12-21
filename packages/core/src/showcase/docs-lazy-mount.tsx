@@ -54,6 +54,7 @@ const save = (): Saved => ({ focus: document.activeElement, x: window.scrollX, y
 
 /** Puts back the focus and the scroll a story's mount effects changed. */
 function restore(saved: Saved | null): void {
+  releaseFocus();
   if (!saved) return;
   const now = document.activeElement;
   if (now !== saved.focus) {
@@ -63,13 +64,31 @@ function restore(saved: Saved | null): void {
   if (window.scrollX !== saved.x || window.scrollY !== saved.y) window.scrollTo(saved.x, saved.y);
 }
 
+/**
+ * While a story's mount effects run, `focus()` does not scroll (`preventScroll`): a focus that scrolled would also stop a
+ * scroll of the reader still under way (the wheel's animation), which putting the position back afterwards cannot
+ * resume. Undone by `restore`, and at the latest in the next microtask (a story effect that throws never leaves it on).
+ */
+const nativeFocus = HTMLElement.prototype.focus;
+function holdScrollOnFocus(): void {
+  HTMLElement.prototype.focus = function focus(this: HTMLElement, options?: FocusOptions) {
+    nativeFocus.call(this, { ...options, preventScroll: true });
+  };
+  queueMicrotask(releaseFocus);
+}
+function releaseFocus(): void {
+  HTMLElement.prototype.focus = nativeFocus;
+}
+
 /** Rendered before the story: its effects run right before the story's own ones (React runs siblings in order). */
 function Snapshot({ into }: { into: MutableRefObject<Saved | null> }) {
   useLayoutEffect(() => {
     into.current = save();
+    holdScrollOnFocus();
   }, [into]);
   useEffect(() => {
     into.current = save();
+    holdScrollOnFocus();
   }, [into]);
   return null;
 }
@@ -115,6 +134,7 @@ export function DocsLazyMount({ height, label, children }: DocsLazyMountProps): 
   // After the story's own effects: undo what they did to the focus and the scroll (a mount by scrolling), or take the
   // keyboard into the story (a mount by Tab).
   useLayoutEffect(() => {
+    releaseFocus();
     if (cause === 'view') restore(saved.current);
     else if (cause === 'focus' && container.current) {
       const stops = tabStops(container.current);
@@ -122,6 +142,7 @@ export function DocsLazyMount({ height, label, children }: DocsLazyMountProps): 
     }
   }, [cause]);
   useEffect(() => {
+    releaseFocus();
     if (cause === 'view') restore(saved.current);
   }, [cause]);
 

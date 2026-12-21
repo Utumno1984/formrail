@@ -91,7 +91,7 @@ const meta: Meta<Args> = {
           githubSource(SHOWCASE_FOLDER) +
           '), built on the [Free showcase](' +
           githubSource('packages/core/src/showcase') +
-          '); its add-on files are at the bottom of this page.',
+          '); its add-on files are at the bottom of this page. Each story below mounts when it comes near the viewport (or takes the keyboard focus), so the browser\'s find-in-page does not see the text of a story you have not scrolled to yet.',
       },
     },
   },

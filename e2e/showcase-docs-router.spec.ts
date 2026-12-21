@@ -117,6 +117,8 @@ for (const docs of PAGES) {
       page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
       await page.goto(`${test.info().project.use.baseURL}/iframe.html?id=${docs.docs}&viewMode=docs`);
       for (const id of [docs.first, docs.second, docs.other]) {
+        // A copy mounts when it comes near the viewport (#1112, part 7): bring it there first.
+        await copy(page, id).scrollIntoViewIfNeeded();
         await expect(links(copy(page, id)).nth(5)).toBeAttached({ timeout: 120_000 });
       }
       // A first gesture of the reader: the Docs scroll guard (preview-head.html) stops holding the top.
