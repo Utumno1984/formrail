@@ -1725,6 +1725,9 @@ describe('a line that counts only some counters', () => {
     // And the other way: a gesture that declares the nodes only, against a line of both.
     const both = checkResults({ gestures: { g: nodesResult() } }, budgetOf({ g: line() }));
     expect(both.failures).toEqual(['g: the budget line counts components, nodes, the gesture counts nodes', 'g: components: counter not measured']);
+    // Lists of the same length are compared counter by counter.
+    const other = { counted: ['components'], counters: { components: 100 }, time: { threshold: 200, fixed: true } };
+    expect(checkResults({ gestures: { g: nodesResult() } }, budgetOf({ g: other })).failures[0]).toBe('g: the budget line counts components, the gesture counts nodes');
     // A gesture whose measure failed (its console only) is judged on what is missing, not on its declaration.
     expect(checkResults({ gestures: { g: { console: { entries: [], omitted: 0 } } } }, budgetOf({ g: nodesLine() })).failures).toEqual(['g: nodes: counter not measured', 'g: time: not measured']);
   });
@@ -1748,6 +1751,9 @@ describe('a line that counts only some counters', () => {
     const dropped = proposeBudget({ gestures: { g: nodesResult([90, 90]) } }, budgetOf({ g: line() })).proposed;
     expect(dropped.gestures.g.counters).toEqual({ nodes: 90 });
     expect(compareBudgets(budgetOf({ g: line() }), dropped).raised).toEqual([{ label: 'g components', before: 100, after: null }]);
+    // A per-row counter of the current line the results do not carry is kept, as before.
+    const rows = { ...nodesLine(), counters: { nodes: 100, nodesPerRow: 9 } };
+    expect(proposeBudget({ gestures: { g: nodesResult([90, 90]) } }, budgetOf({ g: rows })).proposed.gestures.g.counters).toEqual({ nodes: 90, nodesPerRow: 9 });
     // Not measured this time (console only): the current line, with its list, is kept.
     expect(proposeBudget({ gestures: { g: { console: { entries: [], omitted: 0 } } } }, budgetOf({ g: nodesLine() })).proposed.gestures.g).toEqual(nodesLine());
   });
