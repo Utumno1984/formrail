@@ -59,11 +59,11 @@ const expected: Record<string, string> = {
     'forced-colors:text-[HighlightText] forced-colors:peer-disabled:text-[GrayText]',
   'rop-checkbox-check': 'peer-[:checked:not(:indeterminate)]:block',
   'rop-checkbox-dash': 'peer-indeterminate:block',
-  // The List Report cells (#1112, part 6c): the state utilities of a selectable row, a sort button and a node cell.
-  'rop-list-row-selectable':
+  // The List Report cells (#1112, part 6c): the state utilities of a selectable row and a node cell (a sort button is in the head, not in a row,
+  // and its tints keep their core-style-guard baseline in list-report-table-styles.ts).
+  'rop-list-row-select':
     'rop-hover:bg-rop-surface-subtle active:bg-rop-surface-subtle ' +
     'data-selected:bg-rop-primary-subtle data-selected:rop-hover:bg-rop-primary-subtle-hover data-selected:active:bg-rop-primary-subtle-hover',
-  'rop-list-sort': 'rop-hover:bg-rop-border-subtle/30 active:bg-rop-border-subtle/60',
   'rop-list-node': 'has-[label>:only-child_input:focus-visible]:overflow-visible',
 };
 

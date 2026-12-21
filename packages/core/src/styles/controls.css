@@ -78,19 +78,14 @@
 }
 
 /*
- * List Report cells (#1112, part 6c): the state-only utilities of a selectable row, of a sort button and of the wrapper
- * of a node cell. The row, the button and the wrapper keep their plain utilities (layout, the row surface); every rule
+ * List Report cells (#1112, part 6c): the state-only utilities of a selectable row and of the wrapper of a node cell. The
+ * row and the wrapper keep their plain utilities (layout, the row surface); every rule
  * below has a state in its selector, so it is more specific than any of them.
  */
 
 /* A selectable row: a subtle hover and press, the selected tone and its stronger tone under the pointer or pressed. */
-@utility rop-list-row-selectable {
+@utility rop-list-row-select {
   @apply rop-hover:bg-rop-surface-subtle active:bg-rop-surface-subtle data-selected:bg-rop-primary-subtle data-selected:rop-hover:bg-rop-primary-subtle-hover data-selected:active:bg-rop-primary-subtle-hover;
-}
-
-/* A sort button under the pointer and pressed. */
-@utility rop-list-sort {
-  @apply rop-hover:bg-rop-border-subtle/30 active:bg-rop-border-subtle/60;
 }
 
 /* The wrapper of a node cell: a checkbox or a radio without a label in it shows its whole focus line. */

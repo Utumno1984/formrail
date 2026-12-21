@@ -100,15 +100,27 @@ describe('a Tailwind v4 consumer (theme.css + @source), requires a prior build',
   });
 
   it('generates every component class the sources name (theme.css), with the selectors of their utilities', () => {
-    // #1112, parts 6 and 6b: the classes are defined in theme.css and named by the built sources, so the consumer's
+    // #1112, parts 6, 6b and 6c: the classes are defined in theme.css and named by the built sources, so the consumer's
     // build generates them; without the definitions a table cell would lose its focus line, and a Button its hover,
     // pressed and disabled states.
     const defined = (file: string) =>
       [...readFileSync(join(packageDir, 'src/styles', file), 'utf8').matchAll(/@utility ([\w-]+)/g)].map((m) => m[1]!);
     const cells = defined('focus-ring-cells.css');
     const controls = defined('controls.css');
-    expect(cells).toEqual(['rop-focus-cell', 'rop-focus-cell-link', 'rop-focus-cell-choice']);
-    expect(controls).toHaveLength(15);
+    // Part 6c: the focus lines of the controls join the cells' module, the state classes of the List Report cells join controls.css.
+    expect(cells).toEqual([
+      'rop-focus-cell',
+      'rop-focus-cell-link',
+      'rop-focus-cell-choice',
+      'rop-focus-filled',
+      'rop-focus-filled-xs',
+      'rop-focus-content',
+      'rop-focus-outset',
+      'rop-focus-label',
+      'rop-focus-label-after',
+      'rop-focus-labelled-box',
+    ]);
+    expect(controls).toHaveLength(17);
     const css = squash(compile('input.css'));
     for (const name of [...cells, ...controls]) expect(css, name).toMatch(new RegExp(String.raw`\.${name}[\s:.{\[]`));
     // The guarded hover of a variant, the tripled class of the pressed plate, the line of a focused cell.

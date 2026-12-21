@@ -56,7 +56,7 @@ export const nodeWrapperClass = 'min-w-0 overflow-hidden rop-list-node';
 
 export const sortButtonClass = /* @__PURE__ */ (() =>
   'flex w-full min-w-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-start [font:inherit] ' +
-  'rounded-rop-sm text-inherit rop-list-sort ' +
+  'rounded-rop-sm text-inherit rop-hover:bg-rop-border-subtle/30 active:bg-rop-border-subtle/60 ' +
   // Seen only without `:has()`: the cell draws the line instead.
   FOCUS_RING_INSET)();
 
@@ -107,7 +107,7 @@ export const selectBoxClass = 'flex items-center justify-center';
 // hover. Pressing keeps the hover tone (no flicker while the checkbox is pressed). In forced colours the
 // backgrounds are dropped and the checkbox alone carries the state. Its states only: a component class (#1112, part 6c,
 // styles/controls.css).
-export const selectableRowClass = 'rop-list-row-selectable';
+export const selectableRowClass = 'rop-list-row-select';
 
 // Row actions column (only with `rowActions`): a trailing square column as wide as a row is tall, sticky
 // at the inline end of the scroller, so that on a narrow container the menu trigger stays in view while
