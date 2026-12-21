@@ -37,6 +37,10 @@ const APPS = [
 const OVERRIDE_OFFSET = 'focus-visible:-outline-offset-(--focus-rop-width)';
 const OVERRIDE_NONE = 'focus-visible:[outline-style:none]';
 const OVERRIDE_RADIUS = 'rounded-rop-sm';
+// A text field with no explicit width takes its intrinsic width from the average glyph width of the font, which differs
+// between the browser of a local machine and the CI container (175px against 181px): a fixed width keeps the recorded
+// values about the focus line, not about the font. Inline, not a class, so the cascade under test stays untouched.
+const INPUT_WIDTH = { width: 176 };
 
 export const Matrix: StoryObj = {
   render: () => (
@@ -88,7 +92,14 @@ export const Matrix: StoryObj = {
       </div>
       <div style={{ display: 'flex', gap: 24, alignItems: 'center' }}>
         {STATES.map((state) => (
-          <Input key={state} data-p={`i-${state}`} aria-label={`i-${state}`} defaultValue={`i-${state}`} {...stateProps(state)} />
+          <Input
+            key={state}
+            data-p={`i-${state}`}
+            aria-label={`i-${state}`}
+            defaultValue={`i-${state}`}
+            style={INPUT_WIDTH}
+            {...stateProps(state)}
+          />
         ))}
         <Breadcrumb>
           <BreadcrumbItem>
@@ -145,8 +156,8 @@ export const Matrix: StoryObj = {
         <Button variant="primary" size="inline" data-p="o-button-inline-none" className={OVERRIDE_NONE}>
           o-button-inline-none
         </Button>
-        <Input data-p="o-input-none" aria-label="o-input-none" className={OVERRIDE_NONE} />
-        <Input data-p="o-input-radius" aria-label="o-input-radius" className={OVERRIDE_RADIUS} />
+        <Input data-p="o-input-none" aria-label="o-input-none" style={INPUT_WIDTH} className={OVERRIDE_NONE} />
+        <Input data-p="o-input-radius" aria-label="o-input-radius" style={INPUT_WIDTH} className={OVERRIDE_RADIUS} />
       </div>
     </div>
   ),
