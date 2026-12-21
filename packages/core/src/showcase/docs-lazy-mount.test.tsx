@@ -525,6 +525,57 @@ describe('the keyboard, on a story with no control at its first render', () => {
     expect(disconnect.mock.contexts).toContain(waiting);
   });
 
+  it('the focus left the block twice while loading: one observer waits for its controls, disconnected on unmount', () => {
+    const observe = vi.spyOn(MutationObserver.prototype, 'observe');
+    const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
+    const { unmount } = page();
+    enter('Before');
+    const block = mountedBlock();
+    const after = screen.getByRole('button', { name: 'After' });
+    act(() => after.focus());
+    act(() => block.focus());
+    act(() => after.focus());
+    unmount();
+    const observers = new Set(observe.mock.contexts);
+    expect(observers.size).toBeGreaterThan(0);
+    for (const observer of observers) expect(disconnect.mock.contexts).toContain(observer);
+  });
+
+  it('the focus left while loading: a change that brings no control keeps the group; a control enabled later (an attribute only) ends it', async () => {
+    let stage: (n: number) => void = () => undefined;
+    function Staged() {
+      const [n, setN] = useState(0);
+      stage = setN;
+      return (
+        <div>
+          {n === 0 ? <p>Loading …</p> : <p><span>Almost there</span></p>}
+          <button type="button" disabled={n < 2}>
+            Go
+          </button>
+        </div>
+      );
+    }
+    render(
+      <>
+        <button type="button">Before</button>
+        <div>{decorate(() => <Staged />, docs('Customer record page'))}</div>
+        <button type="button">After</button>
+      </>,
+    );
+    enter('Before');
+    const block = mountedBlock();
+    expect(document.activeElement).toBe(block);
+    act(() => screen.getByRole('button', { name: 'After' }).focus());
+    expect(held(block)).toEqual(HELD);
+    // A change inside the block (a node added) with still no control: the block stays the group.
+    await act(async () => stage(1));
+    expect(held(block)).toEqual(HELD);
+    // The button's `disabled` removed, nothing else changes: a control now, so a plain block.
+    await act(async () => stage(2));
+    expect(held(block)).toEqual(PLAIN);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'After' }));
+  });
+
   it(`the wait ends after DOCS_LAZY_FOCUS_WAIT_MS (${DOCS_LAZY_FOCUS_WAIT_MS} ms)`, async () => {
     expect(DOCS_LAZY_FOCUS_WAIT_MS).toBe(10_000);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
