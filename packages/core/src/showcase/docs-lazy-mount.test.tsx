@@ -216,6 +216,21 @@ describe('the keyboard', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'A 0' }));
   });
 
+  it('a late observer entry after a keyboard mount never puts back the focus or the scroll of the mount', () => {
+    page();
+    screen.getByRole('button', { name: 'Before' }).focus();
+    act(() => placeholders()[0]!.focus());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'A 0' }));
+    // The reader goes on before the entry arrives (an entry is delivered at the next frame): Tab inside the story, and
+    // the page scrolls with it.
+    const last = screen.getByRole('textbox', { name: 'A last' });
+    last.focus();
+    window.scrollTo(0, 640);
+    FakeObserver.all[0]!.fire(true);
+    expect(document.activeElement).toBe(last);
+    expect(window.scrollY).toBe(640);
+  });
+
   it('Shift+Tab onto it (from below) moves the focus to its last control', () => {
     page();
     screen.getByRole('button', { name: 'After' }).focus();
