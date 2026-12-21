@@ -402,7 +402,7 @@ describe('the keyboard, on a story with no control at its first render', () => {
     expect(document.activeElement).toBe(block);
     expect(block).toHaveAttribute('tabindex', '-1');
     expect(block).toHaveAttribute('role', 'group');
-    expect(block.getAttribute('aria-label')).toMatch(/^Customer record page \(story not loaded yet/);
+    expect(block).toHaveAttribute('aria-label', 'Customer record page (loading)');
     expect(block).toHaveClass('rop-focus-inset');
     await load();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'First' }));
@@ -458,7 +458,7 @@ describe('the keyboard, on a story with no control at its first render', () => {
   const held = (block: HTMLElement) => ({
     tabindex: block.getAttribute('tabindex'),
     role: block.getAttribute('role'),
-    named: /\(story not loaded yet/.test(block.getAttribute('aria-label') ?? ''),
+    named: block.getAttribute('aria-label') === 'Customer record page (loading)',
     ring: block.classList.contains('rop-focus-inset'),
   });
   const HELD = { tabindex: '-1', role: 'group', named: true, ring: true };

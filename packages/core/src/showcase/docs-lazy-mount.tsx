@@ -19,11 +19,13 @@
 // - Keyboard (principle 6): the placeholder is a tab stop. Tab (or Shift+Tab) onto it mounts the story and moves the
 //   focus to the story's first (or last) control, so Tab from the top of the page reaches every story in order. A story
 //   with no control yet (a record page still loading) gets the focus on its block instead, never lost to the page: the
-//   block holds it (a group of the story's name, the system focus line) until the first control appears, which then takes
-//   it, unless the reader did something else first (a key, a pointer, the focus elsewhere) or DOCS_LAZY_FOCUS_WAIT_MS
-//   passed. The block stays that group, a programmatic focus target, while its story has no control and the block has
-//   the focus or had it: it becomes a plain block once a control appears and the focus is not on it. A story that has
-//   controls when it mounts never gets this.
+//   block holds it (a group named "<story> (loading)", the system focus line). Then one bounded wait follows the controls
+//   that arrive, so the focus ends where the keyboard would have put it on a story already loaded: the first control for
+//   Tab, the last one for Shift+Tab (a list whose rows arrive after its toolbar). It moves the focus only while the focus
+//   is still where the wait put it and the reader has done nothing: a real key (not a modifier alone, not a key repeat),
+//   a pointer, the wheel, the focus leaving, unmounting or DOCS_LAZY_FOCUS_WAIT_MS end it. The block stays that group,
+//   a programmatic focus target, while its story has no control and the block has the focus or had it: it becomes a
+//   plain block once a control appears and the focus is not on it.
 // - "Show code": Storybook prints a story's JSX from an effect of its innermost decorator, which runs only when the
 //   story function is called during the page's render. The story function is called at once (cheap: it builds the
 //   element), only the mounting of what it returns waits. So this decorator is listed BEFORE the router's, which calls it.
@@ -45,8 +47,8 @@ import { FOCUS_RING_INSET } from '../internal/focus-ring';
 /** How far outside the viewport a placeholder starts its story (`IntersectionObserver` `rootMargin`). */
 export const DOCS_LAZY_MARGIN = '200px 0px';
 /**
- * How long a story mounted by the keyboard with no control yet keeps waiting for its first one, the focus on its block
- * (a record page loads in 300 ms; past this, the reader moves on from the block by themselves).
+ * How long a story mounted by the keyboard keeps following the controls that arrive (a record page loads in 300 ms; past
+ * this, the reader moves on by themselves).
  */
 export const DOCS_LAZY_FOCUS_WAIT_MS = 10_000;
 /** The height of a showcase story, the default of the placeholder. */
@@ -136,16 +138,69 @@ function tabStops(container: Element): HTMLElement[] {
   );
 }
 
-/** Focuses the first (or, `backwards`, the last) tab stop of a story; whether one took the focus. */
-function focusStop(container: Element, backwards: boolean): boolean {
+/** Focuses the first (or, `backwards`, the last) tab stop of a story; the one that took the focus. */
+function focusStop(container: Element, backwards: boolean): HTMLElement | null {
   const stops = tabStops(container);
-  return focusFirst(backwards ? stops.reverse() : stops) !== null;
+  return focusFirst(backwards ? stops.reverse() : stops);
 }
 
 /** The attributes that can turn an element into a tab stop: the waiting block looks again when one of them changes. */
 const WAKE_ATTRIBUTES = ['disabled', 'inert', 'tabindex', 'hidden', 'style', 'class', 'href', 'type', 'contenteditable'];
 
 const placeholderName = (label: string) => `${label} (story not loaded yet: it loads when it comes into view or takes the focus)`;
+/** The name of the block that holds the focus while its story, mounted, has no control yet. */
+const loadingName = (label: string) => `${label} (loading)`;
+
+/** Keys that are no gesture of their own: pressed alone (or held, repeating) they leave the wait on. */
+const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta']);
+/**
+ * The gestures of the reader that end the wait besides a key. `wheel` (a touchpad scroll too): the reader scrolls away,
+ * and a focus moved after it would scroll the page back to the story. A touch, a scrollbar drag or a middle-click
+ * autoscroll start with `pointerdown`; a keyboard scroll is a key. `scroll` is not one: a scroll by script, or by the
+ * wait's own `focus()`, fires it as well.
+ */
+const GESTURES = ['pointerdown', 'wheel'] as const;
+
+/**
+ * The wait after a mount by the keyboard: while the focus is still on `chosen` (where the mount put it: the story's first
+ * or last control, or its block) and the reader has done nothing, each change inside `observed` moves the focus to the
+ * story's first (`backwards`: last) control, if that is now another one. Ends on a real key, a pointer, the wheel, the
+ * focus leaving what the wait chose, or DOCS_LAZY_FOCUS_WAIT_MS; returns its `stop`.
+ */
+function followArrivingControls(observed: Element, scope: Element, backwards: boolean, chosen: HTMLElement): () => void {
+  let current = chosen;
+  let moving = false;
+  const observer = new MutationObserver(() => {
+    if (document.activeElement !== current) return stop();
+    const stops = tabStops(scope);
+    if (backwards) stops.reverse();
+    if (stops.length === 0 || stops[0] === current) return;
+    moving = true;
+    const next = focusFirst(stops);
+    moving = false;
+    if (next) current = next;
+    else stop();
+  });
+  const timer = setTimeout(stop, DOCS_LAZY_FOCUS_WAIT_MS);
+  const onKey = (event: KeyboardEvent) => {
+    if (!event.repeat && !MODIFIERS.has(event.key)) stop();
+  };
+  const onLeave = () => {
+    if (!moving) stop();
+  };
+  function stop() {
+    observer.disconnect();
+    clearTimeout(timer);
+    document.removeEventListener('keydown', onKey, true);
+    for (const type of GESTURES) document.removeEventListener(type, stop, true);
+    document.removeEventListener('focusout', onLeave, true);
+  }
+  observer.observe(observed, { childList: true, subtree: true, attributes: true, attributeFilter: WAKE_ATTRIBUTES });
+  document.addEventListener('keydown', onKey, true);
+  for (const type of GESTURES) document.addEventListener(type, stop, { capture: true, passive: true });
+  document.addEventListener('focusout', onLeave, true);
+  return stop;
+}
 
 export interface DocsLazyMountProps {
   /** The CSS height of the story once mounted, given to the placeholder. */
@@ -166,6 +221,8 @@ export function DocsLazyMount({ height, label, children }: DocsLazyMountProps): 
   // The mounted block, and whether it holds the keyboard focus while its story has no control yet.
   const block = useRef<HTMLDivElement>(null);
   const [holding, setHolding] = useState(false);
+  // The `stop` of the wait that follows the arriving controls after a mount by the keyboard.
+  const wait = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const el = placeholder.current;
@@ -182,28 +239,30 @@ export function DocsLazyMount({ height, label, children }: DocsLazyMountProps): 
   }, [cause]);
 
   // After the story's own effects: undo what they did to the focus and the scroll (a mount by scrolling), or take the
-  // keyboard into the story (a mount by Tab).
+  // keyboard into the story (a mount by Tab) and follow the controls that arrive after.
   useLayoutEffect(() => {
     releaseFocus();
+    const el = block.current;
+    const scope = container.current;
     if (cause === 'view') restore(saved.current);
-    else if (cause === 'focus' && container.current && !focusStop(container.current, backwards.current)) setHolding(true);
+    else if (cause === 'focus' && el && scope) {
+      const stop = focusStop(scope, backwards.current);
+      if (stop) wait.current = followArrivingControls(el, scope, backwards.current, stop);
+      else setHolding(true);
+    }
+    return () => wait.current?.();
   }, [cause]);
-  // No control yet: the block takes the focus (never left on the page), then hands it to the first control that appears,
-  // the first one for Tab, the last one for Shift+Tab. Only while the focus is still on the block and the reader has done
-  // nothing else: a key, a pointer, the focus elsewhere, unmounting or DOCS_LAZY_FOCUS_WAIT_MS end the wait. The block
-  // stays a (programmatic) focus target until the focus has left it and its story has a control.
+  // No control yet: the block takes the focus (never left on the page) and the wait starts from it. The block stays a
+  // (programmatic) focus target until the focus has left it and its story has a control.
   useLayoutEffect(() => {
     const el = block.current;
     const scope = container.current;
     if (!holding || !el || !scope) return;
     el.focus();
-    const observer = new MutationObserver(() => {
-      if (document.activeElement !== el || focusStop(scope, backwards.current)) stop();
-    });
-    const timer = setTimeout(stop, DOCS_LAZY_FOCUS_WAIT_MS);
-    // Still loading when the focus leaves: the block stays what it is (a group named as not loaded yet, a programmatic
-    // focus target with the system focus line) until its first control appears, then becomes a plain block. Never
-    // while it has the focus: taking a focused node's tabindex away would drop the focus on the page.
+    wait.current = followArrivingControls(el, scope, backwards.current, el);
+    // Still loading when the focus leaves: the block stays what it is (a group named as loading, a programmatic focus
+    // target with the system focus line) until its first control appears, then becomes a plain block. Never while it has
+    // the focus: taking a focused node's tabindex away would drop the focus on the page.
     let loaded: MutationObserver | null = null;
     const release = () => {
       if (document.activeElement === el || tabStops(scope).length === 0) return false;
@@ -213,7 +272,6 @@ export function DocsLazyMount({ height, label, children }: DocsLazyMountProps): 
     };
     const onLeave = (event: globalThis.FocusEvent) => {
       if (event.target !== el) return;
-      stop();
       // During its own focusout the block is still the active element: `release` would wait, so the check is made here.
       if (tabStops(scope).length > 0) {
         setHolding(false);
@@ -222,18 +280,8 @@ export function DocsLazyMount({ height, label, children }: DocsLazyMountProps): 
       loaded ??= new MutationObserver(release);
       loaded.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: WAKE_ATTRIBUTES });
     };
-    function stop() {
-      observer.disconnect();
-      clearTimeout(timer);
-      document.removeEventListener('keydown', stop, true);
-      document.removeEventListener('pointerdown', stop, true);
-    }
-    observer.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: WAKE_ATTRIBUTES });
-    document.addEventListener('keydown', stop, true);
-    document.addEventListener('pointerdown', stop, true);
     el.addEventListener('focusout', onLeave);
     return () => {
-      stop();
       loaded?.disconnect();
       el.removeEventListener('focusout', onLeave);
     };
@@ -247,7 +295,7 @@ export function DocsLazyMount({ height, label, children }: DocsLazyMountProps): 
   // grows): a story that first renders a short state (a loading record page) stays inside a block of its full height, so
   // nothing below it moves when it mounts by scrolling (principle 1).
   if (cause) {
-    const hold = holding ? { tabIndex: -1, role: 'group', 'aria-label': placeholderName(label), className: FOCUS_RING_INSET } : {};
+    const hold = holding ? { tabIndex: -1, role: 'group', 'aria-label': loadingName(label), className: FOCUS_RING_INSET } : {};
     // A block of its own (`key`), not the placeholder's node reused: what has the focus is always set here, never left
     // to how the browser treats a focused node that stops being a tab stop.
     return createElement('div', { key: 'mounted', ref: block, 'data-docs-lazy-mounted': '', style: { minHeight: height }, ...hold }, createElement(Snapshot, { into: saved }), children);
