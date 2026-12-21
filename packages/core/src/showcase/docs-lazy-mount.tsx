@@ -229,7 +229,9 @@ export function DocsLazyMount({ height, label, children }: DocsLazyMountProps): 
   // nothing below it moves when it mounts by scrolling (principle 1).
   if (cause) {
     const hold = holding ? { tabIndex: -1, role: 'group', 'aria-label': placeholderName(label), className: FOCUS_RING_INSET } : {};
-    return createElement('div', { ref: block, 'data-docs-lazy-mounted': '', style: { minHeight: height }, ...hold }, createElement(Snapshot, { into: saved }), children);
+    // A block of its own (`key`), not the placeholder's node reused: what has the focus is always set here, never left
+    // to how the browser treats a focused node that stops being a tab stop.
+    return createElement('div', { key: 'mounted', ref: block, 'data-docs-lazy-mounted': '', style: { minHeight: height }, ...hold }, createElement(Snapshot, { into: saved }), children);
   }
   const onFocus = (event: FocusEvent<HTMLDivElement>) => {
     const from = event.relatedTarget;
@@ -237,6 +239,7 @@ export function DocsLazyMount({ height, label, children }: DocsLazyMountProps): 
     setCause('focus');
   };
   return createElement('div', {
+    key: 'placeholder',
     ref: placeholder,
     tabIndex: 0,
     role: 'group',

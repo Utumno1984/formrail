@@ -436,6 +436,16 @@ describe('the keyboard, on a story with no control at its first render', () => {
     });
   }
 
+  it('the focus dropped without a focus event (the browser lets a node lose it silently): the controls do not take it', async () => {
+    page();
+    enter('Before');
+    const first = vi.spyOn(HTMLButtonElement.prototype, 'focus');
+    const active = vi.spyOn(document, 'activeElement', 'get').mockReturnValue(document.body);
+    await load();
+    active.mockRestore();
+    expect(first.mock.contexts).not.toContain(screen.getByRole('button', { name: 'First' }));
+  });
+
   it('the focus moved elsewhere before the controls arrive: it is not taken back', async () => {
     page();
     enter('Before');
@@ -480,10 +490,12 @@ describe('the keyboard, on a story with no control at its first render', () => {
     const removed = vi.spyOn(document, 'removeEventListener');
     const { unmount } = page();
     enter('Before');
+    const blockRemoved = vi.spyOn(mountedBlock(), 'removeEventListener');
     expect(disconnect).not.toHaveBeenCalled();
     unmount();
     expect(disconnect).toHaveBeenCalled();
     expect(removed.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(['keydown', 'pointerdown']));
+    expect(blockRemoved.mock.calls.map((c) => c[0])).toContain('focusout');
   });
 
   it('a story that has controls when it mounts never holds the focus on its block', () => {
