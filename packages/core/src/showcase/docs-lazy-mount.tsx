@@ -5,7 +5,8 @@
 //
 // - Placeholder: an empty block of the story's own height (`parameters.docsLazyHeight`, by default the showcase's
 //   `var(--rop-demo-viewport-height, 100dvh)`, the height every showcase story sets on its own root). The same CSS
-//   expression, not a measure: it follows a window resize by itself, and the page never moves when a story mounts.
+//   expression, not a measure: it follows a window resize by itself, and the page never moves when a story mounts. The
+//   mounted story keeps it as its block's `min-height`, so a short first render (a loading state) moves nothing either.
 // - When: an `IntersectionObserver` on the placeholder, with DOCS_LAZY_MARGIN around the viewport, so a story mounts
 //   a little before it comes into view (a story taller than the viewport mounts when its top comes near, not when it
 //   is fully visible). Once mounted it stays mounted (its state, an open record, a typed value, is kept).
@@ -21,7 +22,6 @@
 //   story function is called during the page's render. The story function is called at once (cheap: it builds the
 //   element), only the mounting of what it returns waits. So this decorator is listed BEFORE the router's, which calls it.
 import {
-  Fragment,
   createElement,
   useEffect,
   useLayoutEffect,
@@ -146,7 +146,10 @@ export function DocsLazyMount({ height, label, children }: DocsLazyMountProps): 
     if (cause === 'view') restore(saved.current);
   }, [cause]);
 
-  if (cause) return createElement(Fragment, null, createElement(Snapshot, { into: saved }), children);
+  // Mounted, the story's block never gets shorter than its placeholder was (a `min-height`, not a height: a taller story
+  // grows): a story that first renders a short state (a loading record page) stays inside a block of its full height, so
+  // nothing below it moves when it mounts by scrolling (principle 1).
+  if (cause) return createElement('div', { 'data-docs-lazy-mounted': '', style: { minHeight: height } }, createElement(Snapshot, { into: saved }), children);
   const onFocus = (event: FocusEvent<HTMLDivElement>) => {
     const from = event.relatedTarget;
     backwards.current = from instanceof Node && (event.currentTarget.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;

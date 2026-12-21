@@ -100,6 +100,22 @@ describe('docsLazyMount in the Docs view', () => {
     expect(placeholders()[0]!.style.height).toBe('150dvh');
   });
 
+  it('mounted, the story sits in a block never shorter than its placeholder (a min-height, not a height)', () => {
+    for (const [name, parameters, height] of [
+      ['Default', undefined, SHOWCASE_STORY_HEIGHT],
+      ['Tall', { docsLazyHeight: '150dvh' }, '150dvh'],
+    ] as const) {
+      const { unmount } = render(decorate(() => <Counter label={name} />, docs(name, parameters)));
+      live()[0]!.fire(true);
+      const block = screen.getByTestId(name).parentElement!;
+      expect(block).toHaveAttribute('data-docs-lazy-mounted');
+      expect(block.style.minHeight).toBe(height);
+      expect(block.style.height).toBe('');
+      unmount();
+      FakeObserver.all = [];
+    }
+  });
+
   it('an entry that does not intersect mounts nothing; one that does mounts the story and stops observing', () => {
     render(decorate(() => <Counter label="A" />, docs()));
     const observer = live()[0]!;
