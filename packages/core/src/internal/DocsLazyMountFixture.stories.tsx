@@ -72,9 +72,12 @@ export const BlockHoldingTheFocus: Story = {
     <>
       <button type="button">Before</button>
       <div style={{ height: 'calc(100dvh + 400px)' }} />
-      <DocsLazyMount height="240px" label="Never loaded">
-        <p style={{ margin: 0, padding: 16 }}>Loading …</p>
-      </DocsLazyMount>
+      {/* Its own parent, as a story block of a Docs page: the story's controls are looked for there. */}
+      <div>
+        <DocsLazyMount height="240px" label="Never loaded">
+          <p style={{ margin: 0, padding: 16 }}>Loading …</p>
+        </DocsLazyMount>
+      </div>
     </>
   ),
 };
