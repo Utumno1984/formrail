@@ -81,7 +81,8 @@ describe('the component classes of Button and Checkbox (styles/controls.css)', (
     const used = new Set([
       ...[...buttonSource.matchAll(/(?<![\w-])(rop-btn[\w-]*)/g)].map((m) => m[1]!),
       ...[...checkboxSource.matchAll(/(?<![\w-])(rop-checkbox[\w-]*)/g)].map((m) => m[1]!),
-      ...[...listStylesSource.matchAll(/(?<![\w-])(rop-list-(?!report)[\w-]*)/g)].map((m) => m[1]!),
+      // Its code only: a comment that names a class is not a use of it.
+      ...[...listStylesSource.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '').matchAll(/(?<![\w-])(rop-list-(?!report)[\w-]*)/g)].map((m) => m[1]!),
     ]);
     expect([...used].sort()).toEqual(Object.keys(expected).sort());
   });
