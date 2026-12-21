@@ -423,6 +423,7 @@ describe('the keyboard, on a story with no control at its first render', () => {
   for (const [what, act0] of [
     ['a key', () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }))],
     ['a pointer', () => document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))],
+    ['the wheel (a touchpad scroll too)', () => document.body.dispatchEvent(new Event('wheel', { bubbles: true }))],
   ] as const) {
     it(`${what} before the controls arrive: the focus is not moved, and the wait is over`, async () => {
       const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
@@ -614,8 +615,84 @@ describe('the keyboard, on a story with no control at its first render', () => {
     expect(disconnect).not.toHaveBeenCalled();
     unmount();
     expect(disconnect).toHaveBeenCalled();
-    expect(removed.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(['keydown', 'pointerdown']));
+    expect(removed.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(['keydown', 'pointerdown', 'wheel', 'focusout']));
     expect(blockRemoved.mock.calls.map((c) => c[0])).toContain('focusout');
+  });
+
+  it('the wheel listener is passive (it never delays a scroll) and on the capture phase, removed with the others', () => {
+    const added = vi.spyOn(document, 'addEventListener');
+    const removed = vi.spyOn(document, 'removeEventListener');
+    page();
+    enter('Before');
+    const wheel = added.mock.calls.find((c) => c[0] === 'wheel');
+    expect(wheel?.[2]).toEqual({ capture: true, passive: true });
+    act(() => document.body.dispatchEvent(new Event('wheel', { bubbles: true })));
+    const off = removed.mock.calls.find((c) => c[0] === 'wheel');
+    expect(off?.[1]).toBe(wheel?.[1]);
+    expect(off?.[2]).toBe(true);
+  });
+
+  for (const [what, init] of [
+    ...['Shift', 'Control', 'Alt', 'Meta'].map((key) => [`${key} alone`, { key }] as const),
+    ['a key held down (a repeat)', { key: 'a', repeat: true }],
+  ] as const) {
+    it(`${what} before the controls arrive is no gesture: the wait goes on, the first control takes the focus`, async () => {
+      page();
+      enter('Before');
+      act(() => document.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true })));
+      await load();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'First' }));
+    });
+  }
+
+  it('a story that gets a single control: the focus goes to it and the block is plain at once', async () => {
+    let one: () => void = () => undefined;
+    function One() {
+      const [loaded, setLoaded] = useState(false);
+      one = () => setLoaded(true);
+      return loaded ? <button type="button">Only</button> : <p>Loading …</p>;
+    }
+    render(
+      <>
+        <button type="button">Before</button>
+        <div>{decorate(() => <One />, docs('Customer record page'))}</div>
+      </>,
+    );
+    enter('Before');
+    const block = mountedBlock();
+    expect(document.activeElement).toBe(block);
+    await act(async () => one());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Only' }));
+    expect(held(block)).toEqual(PLAIN);
+  });
+
+  it('Shift+Tab: from the block to the last control, and on to the new last one as more controls arrive', async () => {
+    let more: () => void = () => undefined;
+    function Twice() {
+      const [stage, setStage] = useState(0);
+      more = () => setStage((n) => n + 1);
+      if (stage === 0) return <p>Loading …</p>;
+      return (
+        <div>
+          <button type="button">Status</button>
+          {stage > 1 && <button type="button">Row action</button>}
+        </div>
+      );
+    }
+    render(
+      <>
+        <div>{decorate(() => <Twice />, docs('Customer record page'))}</div>
+        <button type="button">After</button>
+      </>,
+    );
+    enter('After');
+    const block = mountedBlock();
+    expect(document.activeElement).toBe(block);
+    await act(async () => more());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Status' }));
+    expect(held(block)).toEqual(PLAIN);
+    await act(async () => more());
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Row action' }));
   });
 
   it('a story that has controls when it mounts never holds the focus on its block', () => {
@@ -630,6 +707,214 @@ describe('the keyboard, on a story with no control at its first render', () => {
     const block = mountedBlock();
     for (const attr of ['tabindex', 'role', 'aria-label', 'class']) expect(block).not.toHaveAttribute(attr);
   });
+});
+
+/** A list story: its toolbar at the first render, its rows (and, `lead`, a control before the toolbar) later. */
+const list: { rows: (n: number) => void; lead: () => void } = { rows: () => undefined, lead: () => undefined };
+function ListStory() {
+  const [rows, setRows] = useState(0);
+  const [lead, setLead] = useState(false);
+  list.rows = setRows;
+  list.lead = () => setLead(true);
+  return (
+    <div>
+      {lead && <button type="button">Lead</button>}
+      <button type="button">Search</button>
+      <button type="button">Status</button>
+      <ul>
+        {Array.from({ length: rows }, (_, i) => (
+          <li key={i}>
+            <button type="button">{`Actions for row ${i + 1}`}</button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+const rowsArrive = (n: number) => act(async () => list.rows(n));
+
+describe('the keyboard, on a story whose controls keep arriving after its first render (a list)', () => {
+  const page = () =>
+    render(
+      <>
+        <button type="button">Before</button>
+        <div>{decorate(() => <ListStory />, docs('Customer list'))}</div>
+        <button type="button">After</button>
+      </>,
+    );
+  const enter = (from: 'Before' | 'After') => {
+    screen.getByRole('button', { name: from }).focus();
+    act(() => placeholders()[0]!.focus());
+  };
+  const focused = () => (document.activeElement as HTMLElement | null)?.textContent;
+
+  it('Shift+Tab: the last control at mount, then the last row once the rows arrive, then the new last one', async () => {
+    page();
+    enter('After');
+    expect(focused()).toBe('Status');
+    await rowsArrive(3);
+    expect(focused()).toBe('Actions for row 3');
+    await rowsArrive(5);
+    expect(focused()).toBe('Actions for row 5');
+    // The block never became a group: the story had controls when it mounted.
+    expect(document.querySelector('[data-docs-lazy-mounted]')).not.toHaveAttribute('role');
+  });
+
+  it('Tab: the first control stays when the rows arrive; a new first control takes the focus', async () => {
+    page();
+    enter('Before');
+    expect(focused()).toBe('Search');
+    await rowsArrive(3);
+    expect(focused()).toBe('Search');
+    await act(async () => list.lead());
+    expect(focused()).toBe('Lead');
+  });
+
+  for (const [what, gesture] of [
+    ['a key', () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))],
+    ['a pointer', () => document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))],
+    ['the wheel', () => document.body.dispatchEvent(new Event('wheel', { bubbles: true }))],
+    ['the focus moved elsewhere', () => screen.getByRole('button', { name: 'After' }).focus()],
+    ['the focus moved to another control of the story', () => screen.getByRole('button', { name: 'Search' }).focus()],
+  ] as const) {
+    it(`Shift+Tab, then ${what} before the rows arrive: the focus stays where the reader left it`, async () => {
+      page();
+      enter('After');
+      expect(focused()).toBe('Status');
+      act(gesture);
+      const at = document.activeElement;
+      await rowsArrive(3);
+      expect(document.activeElement).toBe(at);
+      expect(document.activeElement).not.toBe(document.body);
+    });
+  }
+
+  for (const [what, init] of [
+    ['Shift alone', { key: 'Shift' }],
+    ['a key repeat', { key: 'Tab', shiftKey: true, repeat: true }],
+  ] as const) {
+    it(`Shift+Tab, then ${what}: no gesture, the last row takes the focus`, async () => {
+      page();
+      enter('After');
+      act(() => document.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true })));
+      await rowsArrive(2);
+      expect(focused()).toBe('Actions for row 2');
+    });
+  }
+
+  it(`the wait ends after DOCS_LAZY_FOCUS_WAIT_MS on a story that had controls at mount too`, async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      page();
+      enter('After');
+      act(() => vi.advanceTimersByTime(DOCS_LAZY_FOCUS_WAIT_MS - 1));
+      await rowsArrive(1);
+      expect(focused()).toBe('Actions for row 1');
+      act(() => vi.advanceTimersByTime(1));
+      await rowsArrive(4);
+      expect(focused()).toBe('Actions for row 1');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('unmounted while following: the observer is disconnected and the page listeners removed', () => {
+    const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
+    const removed = vi.spyOn(document, 'removeEventListener');
+    const { unmount } = page();
+    enter('After');
+    expect(disconnect).not.toHaveBeenCalled();
+    unmount();
+    expect(disconnect).toHaveBeenCalled();
+    expect(removed.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(['keydown', 'pointerdown', 'wheel', 'focusout']));
+  });
+
+  it('mounted because it came into view: no wait, the rows never take the focus', async () => {
+    page();
+    const before = screen.getByRole('button', { name: 'Before' });
+    before.focus();
+    live()[0]!.fire(true);
+    await rowsArrive(3);
+    expect(document.activeElement).toBe(before);
+  });
+});
+
+/** A small seeded generator (mulberry32): the same sequence on every run. */
+function seeded(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+describe('the wait after a keyboard mount, random sequences (fixed seeds)', () => {
+  let add: (where: 'front' | 'back') => void = () => undefined;
+  function Arriving({ initial }: { initial: number }) {
+    const [ids, setIds] = useState(() => Array.from({ length: initial }, (_, i) => i));
+    const next = useRef(initial);
+    add = (where) =>
+      setIds((list) => {
+        const id = next.current++;
+        return where === 'front' ? [id, ...list] : [...list, id];
+      });
+    return (
+      <div>
+        {ids.length === 0 && <p>Loading …</p>}
+        {ids.map((id) => (
+          <button key={id} type="button">{`Control ${id}`}</button>
+        ))}
+      </div>
+    );
+  }
+  type Step = 'arrive-front' | 'arrive-back' | 'key' | 'modifier' | 'repeat' | 'wheel' | 'pointer' | 'elsewhere';
+  const STEPS: Step[] = ['arrive-front', 'arrive-back', 'arrive-front', 'arrive-back', 'key', 'modifier', 'repeat', 'wheel', 'pointer', 'elsewhere'];
+
+  for (const seed of [1, 7, 11, 29, 42, 1112]) {
+    for (const backwards of [false, true]) {
+      it(`seed ${seed}, ${backwards ? 'Shift+Tab' : 'Tab'}: the focus is never on the page and never moves after a gesture of the reader`, async () => {
+        const random = seeded(seed * 2 + (backwards ? 1 : 0));
+        const initial = Math.floor(random() * 3);
+        render(
+          <>
+            <button type="button">Before</button>
+            <div>{decorate(() => <Arriving initial={initial} />, docs('Random'))}</div>
+            <button type="button">After</button>
+          </>,
+        );
+        screen.getByRole('button', { name: backwards ? 'After' : 'Before' }).focus();
+        act(() => placeholders()[0]!.focus());
+        const block = document.querySelector<HTMLElement>('[data-docs-lazy-mounted]')!;
+        const controls = () => [...block.querySelectorAll('button')];
+        const expected = () => (backwards ? controls().at(-1) : controls()[0]) ?? block;
+        let acted: Element | null = null;
+        const log: string[] = [];
+        for (let i = 0; i < 30; i++) {
+          const step = STEPS[Math.floor(random() * STEPS.length)]!;
+          log.push(step);
+          if (step === 'arrive-front' || step === 'arrive-back') await act(async () => add(step === 'arrive-front' ? 'front' : 'back'));
+          else {
+            act(() => {
+              if (step === 'key') document.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+              else if (step === 'modifier') document.dispatchEvent(new KeyboardEvent('keydown', { key: ['Shift', 'Control', 'Alt', 'Meta'][i % 4], bubbles: true }));
+              else if (step === 'repeat') document.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', repeat: true, bubbles: true }));
+              else if (step === 'wheel') document.body.dispatchEvent(new Event('wheel', { bubbles: true }));
+              else if (step === 'pointer') document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+              else screen.getByRole('button', { name: 'After' }).focus();
+            });
+            // A gesture of the reader: from now on the focus is only where the reader puts it.
+            if (!['modifier', 'repeat'].includes(step)) acted = document.activeElement;
+          }
+          const where = `${log.join(' > ')}: focus on ${document.activeElement?.textContent || document.activeElement?.tagName}`;
+          expect(document.activeElement, where).not.toBe(document.body);
+          expect(document.activeElement, where).toBe(acted ?? expected());
+        }
+      });
+    }
+  }
 });
 
 /** What .storybook/docs-page.tsx does with a listed source file: plain until near the viewport, then highlighted. */

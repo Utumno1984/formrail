@@ -437,6 +437,87 @@ test.describe('Free showcase Docs page: the keyboard on a story still loading (#
   }
 });
 
+/**
+ * A button right before (`after`: right after) the placeholder of `id`, focused without scrolling: the block stays far
+ * from the viewport, so a key from there mounts it because the keyboard reached it. From then on, every frame records
+ * whether the focus was ever on the page itself (`sawBody`).
+ */
+async function startNextTo(page: Page, id: string, after: boolean) {
+  await page.evaluate(
+    ({ id, after }) => {
+      const block = document.getElementById(id)!;
+      const start = document.createElement('button');
+      start.textContent = 'Start';
+      block.parentElement!.insertBefore(start, after ? block.nextSibling : block);
+      start.focus({ preventScroll: true });
+      const w = window as unknown as { __sawBody: boolean };
+      w.__sawBody = false;
+      const sample = () => {
+        if (document.activeElement === document.body || !document.activeElement) w.__sawBody = true;
+        requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    },
+    { id, after },
+  );
+}
+const sawBody = (page: Page) => page.evaluate(() => (window as unknown as { __sawBody: boolean }).__sawBody);
+
+test.describe('Free showcase Docs page: the wait that follows the arriving controls after a keyboard mount (#1112)', () => {
+  const DOCS = 'showcase-record-editing--docs';
+
+  test('Tab onto a record page still loading, then the wheel: the controls arrive and the page stays where the reader scrolled it', async ({ page }) => {
+    test.setTimeout(180_000);
+    const STORY = 'story--showcase-record-editing--customer-record-page';
+    // The page's own clock: once the page is ready it is paused, so the record page stays "Loading …" until the test lets
+    // its 300 ms pass, after the wheel (never a race between the wheel and the load).
+    await page.clock.install();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const blocks = await openDocs(page, DOCS);
+    await release(page);
+    expect(blocks.find((b) => b.id === STORY)?.mounted).toBe(false);
+    await startNextTo(page, STORY, false);
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+    await page.keyboard.press('Tab');
+    const holding = blockOf(page, STORY).locator('[data-docs-lazy-mounted][role="group"]');
+    await expect(holding).toBeFocused();
+    await expect(holding).toHaveAttribute('aria-label', /^Customer record page \(loading\)$/);
+    const before = await stable(() => scrollY(page));
+    await page.mouse.move(640, 400);
+    await page.mouse.wheel(0, 1500);
+    const scrolled = await stable(() => scrollY(page));
+    expect(scrolled).toBeGreaterThan(before + 1000);
+    // Still loading when the wheel came: the wheel is what this test is about.
+    await expect(holding).toBeFocused();
+    await page.clock.resume();
+    // The controls arrive; the focus stays on the block, the page where the reader scrolled it.
+    await expect.poll(() => blockOf(page, STORY).evaluate((el) => el.querySelectorAll('button,input').length), { timeout: 30_000 }).toBeGreaterThan(2);
+    expect(await stable(() => scrollY(page))).toBe(scrolled);
+    await expect(blockOf(page, STORY).locator('[data-docs-lazy-mounted]')).toBeFocused();
+    expect(await sawBody(page)).toBe(false);
+  });
+
+  test('Shift+Tab onto a list story: the focus ends on its last control once the rows arrive, not on the last one of the toolbar', async ({ page }) => {
+    test.setTimeout(180_000);
+    const STORY = 'story--showcase-record-editing--customer-list';
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const blocks = await openDocs(page, DOCS);
+    await release(page);
+    expect(blocks.find((b) => b.id === STORY)?.mounted).toBe(false);
+    await startNextTo(page, STORY, true);
+    await page.keyboard.press('Shift+Tab');
+    // The rows arrive after the story mounts: until then its last control is in the toolbar.
+    await expect.poll(async () => (await focusedStop(page))?.count ?? 0, { timeout: 30_000 }).toBeGreaterThan(50);
+    const landed = (await stable(() => focusedStop(page)))!;
+    expect(landed.id).toBe(STORY);
+    expect(landed.index).toBe(landed.count - 1);
+    expect(await sawBody(page)).toBe(false);
+    // The next Shift+Tab goes on inside the story, to the control before.
+    await page.keyboard.press('Shift+Tab');
+    expect(await stable(() => focusedStop(page))).toEqual({ id: STORY, index: landed.count - 2, count: landed.count });
+  });
+});
+
 test.describe('Docs page lazy mount fixture (#1112)', () => {
   test('a story that mounts while scrolling takes neither the focus nor the scroll', async ({ page }) => {
     test.setTimeout(120_000);
