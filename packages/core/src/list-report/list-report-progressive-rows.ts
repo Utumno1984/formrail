@@ -113,6 +113,8 @@ export function useProgressiveRows<Row>(rows: readonly Row[]): ProgressiveRows {
     flushSync(() => setState((s) => (s.count === ALL_ROWS ? s : { ...s, count: ALL_ROWS })));
   }, []);
 
+  const warnedPrint = useRef(false);
+
   // The triggers that mount everything at once, before what they do next (a key's default action, a scroll's paint,
   // the print's layout), and the attribute of the container. Layout effect: the listeners go in the commit that
   // completes the mount, before any other event.
@@ -131,15 +133,27 @@ export function useProgressiveRows<Row>(rows: readonly Row[]): ProgressiveRows {
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') showAll();
     };
+    // `print()` called inside a React render or commit (an effect) fires `beforeprint` there, where `flushSync` cannot
+    // render: the rows still pending are not in the printed document. They are mounted right after; say so once.
+    const onBeforePrint = () => {
+      showAll();
+      if (process.env.NODE_ENV === 'production' || warnedPrint.current || !spacerRef.current?.isConnected) return;
+      warnedPrint.current = true;
+      console.warn(
+        '[formrail] ListReportTable: `print()` ran during a React render or commit, so the rows still pending ' +
+          '(`progressiveRows`) are not in the printed document. Call `print()` from an event handler, or after ' +
+          '`data-rop-rows-pending` is gone, or pass `progressiveRows={false}` in print views.',
+      );
+    };
     const scrollOptions: AddEventListenerOptions = { capture: true, passive: true };
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('scroll', showAll, scrollOptions);
-    window.addEventListener('beforeprint', showAll);
+    window.addEventListener('beforeprint', onBeforePrint);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('scroll', showAll, scrollOptions);
-      window.removeEventListener('beforeprint', showAll);
+      window.removeEventListener('beforeprint', onBeforePrint);
       document.removeEventListener('visibilitychange', onVisibility);
       container?.removeAttribute(ROWS_PENDING_ATTRIBUTE);
     };

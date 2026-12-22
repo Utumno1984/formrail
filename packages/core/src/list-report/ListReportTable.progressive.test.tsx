@@ -1,4 +1,4 @@
-import { Profiler, StrictMode, useState, type ProfilerOnRenderCallback } from 'react';
+import { Profiler, StrictMode, useEffect, useLayoutEffect, useState, type ProfilerOnRenderCallback } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ListReport } from './ListReport';
@@ -697,5 +697,125 @@ describe('ListReportTable progressiveRows', () => {
     render(<Report />);
     expect(dataRows()).toHaveLength(200);
     expect(isPending()).toBe(false);
+  });
+
+  it('a table mounted with the page scrolled past it adds no row at the mount', () => {
+    holdFrames();
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(800);
+    const rect = (top: number, height: number) =>
+      ({ top, bottom: top + height, height, left: 0, right: 1000, width: 1000, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    // The table's box starts 10,000 px above the viewport and ends 553 px above it: the spacer is wholly above the view.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.matches('tr[data-rop-pending]')) return rect(-8543, 170 * 47);
+      if (this.matches('div[tabindex]')) return rect(-10000, 9447);
+      return original.call(this);
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(9447);
+    render(<Host rows={makeRows(200)} />);
+    expect(dataRows()).toHaveLength(30);
+  });
+
+  describe('a print started from a React effect', () => {
+    function printFrom(hook: typeof useEffect | typeof useLayoutEffect) {
+      let atPrint = -1;
+      function PrintView() {
+        hook(() => {
+          const onPrint = () => {
+            if (atPrint < 0) atPrint = dataRows().length;
+          };
+          window.addEventListener('beforeprint', onPrint);
+          // What `window.print()` does: `beforeprint`, synchronously.
+          window.dispatchEvent(new Event('beforeprint'));
+          return () => window.removeEventListener('beforeprint', onPrint);
+        }, []);
+        return <Host rows={makeRows(200)} />;
+      }
+      return { PrintView, atPrint: () => atPrint };
+    }
+    const warnings = (spy: { mock: { calls: unknown[][] } }) =>
+      spy.mock.calls.filter((call) => String(call[0]).includes('`print()` ran during a React render or commit'));
+
+    it.each([
+      ['useEffect', useEffect],
+      ['useLayoutEffect', useLayoutEffect],
+    ] as const)('%s: warns once, and mounts the pending rows right after', (_name, hook) => {
+      holdFrames();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { PrintView, atPrint } = printFrom(hook);
+      render(<PrintView />);
+      // The limit: React cannot render inside the commit, so the print saw the first rows only.
+      expect(atPrint()).toBe(30);
+      expect(warnings(warn)).toHaveLength(1);
+      expect(String(warnings(warn)[0]?.[0])).toContain('progressiveRows={false}');
+      // The pending rows are mounted right after the commit.
+      expect(dataRows()).toHaveLength(200);
+      expect(isPending()).toBe(false);
+      // A table mounted again is another table: it warns again.
+      cleanup();
+      render(<PrintView />);
+      expect(warnings(warn)).toHaveLength(2);
+    });
+
+    it('does not warn twice for the same table', () => {
+      holdFrames();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      function Twice() {
+        useEffect(() => {
+          window.dispatchEvent(new Event('beforeprint'));
+          window.dispatchEvent(new Event('beforeprint'));
+        }, []);
+        return <Host rows={makeRows(200)} />;
+      }
+      render(<Twice />);
+      expect(warnings(warn)).toHaveLength(1);
+    });
+
+    it('a print from an event handler has every row and no warning', () => {
+      holdFrames();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      let atPrint = -1;
+      function Page() {
+        return (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                window.addEventListener('beforeprint', () => (atPrint = dataRows().length), { once: true });
+                window.dispatchEvent(new Event('beforeprint'));
+              }}
+            >
+              Print
+            </button>
+            <Host rows={makeRows(200)} />
+          </>
+        );
+      }
+      render(<Page />);
+      fireEvent.click(screen.getByRole('button', { name: 'Print' }));
+      expect(atPrint).toBe(200);
+      expect(warnings(warn)).toHaveLength(0);
+    });
+
+    it('does not warn in production, and still mounts the rows right after', () => {
+      holdFrames();
+      vi.stubEnv('NODE_ENV', 'production');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { PrintView } = printFrom(useEffect);
+      render(<PrintView />);
+      expect(warnings(warn)).toHaveLength(0);
+      expect(dataRows()).toHaveLength(200);
+      vi.unstubAllEnvs();
+    });
+
+    it('a print with nothing pending does not warn', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      render(<Host rows={makeRows(20)} />);
+      window.dispatchEvent(new Event('beforeprint'));
+      expect(warnings(warn)).toHaveLength(0);
+    });
   });
 });

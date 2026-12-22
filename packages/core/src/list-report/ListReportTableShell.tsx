@@ -163,6 +163,8 @@ export type ListReportTableProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    *   sort, search or filter, new rows) mounts the pending rows at once; after completion a change renders every row
    *   at once. A hidden page, or a browser without `requestAnimationFrame`, mounts every row at the first commit; the
    *   server renders the first 30 and the spacer.
+   * - A print started inside a React effect or render cannot mount the pending rows in time: they miss that print
+   *   (a development warning says so). Print from an event handler, or pass `false` in print views.
    * - "Select all results", the counts and the announcements cover every result, mounted or not; `aria-busy` follows
    *   `status` only.
    * - Tests that read every row right after a render wait until the scroll container loses the attribute (Testing

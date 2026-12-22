@@ -2346,6 +2346,8 @@ export const ManyRows: StoryObj<ManyRowsArgs> = {
     await expect(scroller).toHaveAttribute('data-rop-rows-pending');
     await userEvent.click(allBox(canvas));
     await expect(selectionBar(canvas)).toHaveTextContent('1,000 selected');
+    // Selected while rows are still pending: the selection covers the rows that are not mounted yet.
+    await expect(scroller).toHaveAttribute('data-rop-rows-pending');
     // 33 frames at 60 Hz; more on a busy machine.
     await waitFor(() => expect(scroller).not.toHaveAttribute('data-rop-rows-pending'), { timeout: 10_000 });
     const boxes = scroller.querySelectorAll<HTMLInputElement>('tbody tr input[type="checkbox"]');
