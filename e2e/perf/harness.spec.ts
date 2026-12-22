@@ -152,6 +152,24 @@ function check(name: string, base: { rendered: number; nodes: number }, measured
   }
 }
 
+/** Runs scripts/perf-budget.mjs check on one gesture's measured result against one budget line; the FAIL lines it prints. */
+function checkResult(name: string, line: { counters: Record<string, number>; time: { threshold: number } }, result: GestureResult) {
+  const dir = mkdtempSync(join(tmpdir(), 'perf-probe-'));
+  writeFileSync(join(dir, 'budget.json'), JSON.stringify({ version: 1, gestures: { [name]: line } }));
+  writeFileSync(join(dir, 'results.json'), JSON.stringify({ gestures: { [name]: result } }));
+  try {
+    execFileSync('node', [resolve('scripts/perf-budget.mjs'), 'check', '--results', join(dir, 'results.json'), '--budget', join(dir, 'budget.json')], {
+      encoding: 'utf8',
+      stdio: 'pipe',
+      env: { ...process.env, GITHUB_STEP_SUMMARY: '' },
+    });
+    return { code: 0, failures: [] as string[] };
+  } catch (error) {
+    const e = error as { status: number; stderr: string };
+    return { code: e.status, failures: e.stderr.split('\n').filter((l) => l.startsWith('FAIL ')) };
+  }
+}
+
 test('one extra component per cell turns the counter red', async ({ context }) => {
   const plain = await measureOnce(context, openList(200, false), 'count');
   const probed = await measureOnce(context, openList(200, false, ';probe:!true'), 'count');
@@ -384,6 +402,86 @@ test('the first-frame reading runs before the frame callbacks that the click sch
   };
   const reading = await measureOnce(context, scheduled, 'count');
   expect({ firstFrame: reading.firstFrame, rendered: reading.rendered }).toEqual({ firstFrame: 101, rendered: 1101 });
+});
+
+/**
+ * How the page answers the click with 1,000 more components counted: at once (`now`), in a frame callback (`frame`) or
+ * in a timer of that many ms. By default in a bubble listener on `window`, after React's handler; with `early`, in a
+ * capture listener on `document`, after the measure's listener and before React, so nothing reads the clock's time
+ * between the reading's frame and the answer. With `busyMs`, the answer first runs that long, reading the time. With
+ * `alignFrame`, a capture listener on `window` that runs before the measure's reads the time until the clock's next
+ * frame is 14 to 15 ms away, so the reading's frame is due that far from the click.
+ */
+interface Answer {
+  at: 'now' | 'frame' | number;
+  early?: boolean;
+  busyMs?: number;
+  alignFrame?: boolean;
+}
+
+/** The calibration whose page answers the click (`Answer`). */
+const answering =
+  (answer: Answer): Gesture['prepare'] =>
+  async (page) => {
+    const ctx = await calibration().prepare(page);
+    await page.evaluate(({ at, early = false, busyMs = 0, alignFrame = false }) => {
+      const w = window as unknown as { __perfHook: { rendered: number } };
+      const more = () => {
+        w.__perfHook.rendered += 1000;
+      };
+      // The clock's frames are 16 ms apart: its time left 1 to 2 ms into a frame, the next one is 14 to 15 ms away.
+      const align = () => {
+        for (let t = performance.now(); t % 16 < 1 || t % 16 >= 2; t = performance.now());
+      };
+      if (alignFrame) window.addEventListener('click', align, { capture: true, once: true });
+      const answer = () => {
+        for (const start = performance.now(); performance.now() - start < busyMs; );
+        if (at === 'now') more();
+        else if (at === 'frame') requestAnimationFrame(more);
+        else setTimeout(more, at);
+      };
+      (early ? document : window).addEventListener('click', answer, { capture: early, once: true });
+    }, answer);
+    return ctx;
+  };
+
+test('a timer the click schedules runs on either side of the first-frame reading under 16 ms, after it from 16 ms', async ({ context }) => {
+  // The page's frame callback is a timer of the Playwright clock, due at the next 16 ms frame of the clock's time, and
+  // the clock runs its timers in order of due time, then of creation. That time catches up with real time only when the
+  // page reads it (`performance.now()`, which React's scheduler calls).
+  const timer = async (answer: Answer) => {
+    const r = await measureOnce(context, { ...calibration(), firstFrame: 'click', prepare: answering(answer) }, 'count');
+    return { firstFrame: r.firstFrame, rendered: r.rendered };
+  };
+  // The reading's frame due 14 to 15 ms after the click, no read of the time since: a 0 ms and an 8 ms timer fall due
+  // before it, and their work is in the first-frame counter.
+  expect(await timer({ at: 0, early: true, alignFrame: true })).toEqual({ firstFrame: 1101, rendered: 1101 });
+  expect(await timer({ at: 8, early: true, alignFrame: true })).toEqual({ firstFrame: 1101, rendered: 1101 });
+  // A 0 ms timer created once a read of the time is past that frame (17 ms later) falls due after it: not counted.
+  expect(await timer({ at: 0, busyMs: 17 })).toEqual({ firstFrame: 101, rendered: 1101 });
+  // A 16 ms timer falls due at that frame or after it, and is created after the reading: never counted.
+  expect(await timer({ at: 16, early: true })).toEqual({ firstFrame: 101, rendered: 1101 });
+  // A frame callback created with no read of the time since falls due at the reading's own frame, 14 to 15 ms away, and
+  // runs after it (created after it): never counted, also when that frame is well before 16 ms.
+  expect(await timer({ at: 'frame', early: true, alignFrame: true })).toEqual({ firstFrame: 101, rendered: 1101 });
+});
+
+test('a first-frame counter that differs between the two counter pages is non-deterministic in the check', async ({ context }) => {
+  // The same 1,000 components land after the reading on the first counter page (a frame callback) and before it on the
+  // second (in the click itself): the window holds the same count, the first frame does not, and the check must see it.
+  let pages = 0;
+  const sides: Gesture = {
+    ...calibration(),
+    firstFrame: 'click',
+    prepare: (page) => answering({ at: pages++ === 1 ? 'now' : 'frame' })(page),
+  };
+  const r = await measureGesture(context, sides, undefined, { ...CDP_RATES, apply: noRate });
+  expect(r.counters.components).toEqual([1101, 1101]);
+  expect(r.counters.firstFrame).toEqual([101, 1101]);
+  const nodes = r.counters.nodes[0] ?? 0;
+  expect(r.counters.nodes).toEqual([nodes, nodes]);
+  const verdict = checkResult(sides.name, { counters: { components: 1101, nodes, firstFrame: 101 }, time: { threshold: 100_000 } }, r);
+  expect(verdict).toEqual({ code: 1, failures: ['FAIL calibration: firstFrame: non-deterministic counter, readings 101, 1101'] });
 });
 
 test('a frame between pointer down and click does not move the first-frame counter', async ({ context }) => {
