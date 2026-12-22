@@ -22,7 +22,9 @@
 // valid only for a gesture that declares the same list (the results' `"counted"`, written by the harness from the
 // gesture's `counters`); a line without `"counted"` needs both, as before. The per-row counters (`ROW_COUNTERS`, part 6b: DOM nodes and
 // bytes of class attributes per data row of a list gesture) are optional, with the same rules (exact readings, limit
-// `limitFor`). A per-row counter the results measure must have a budget line, and removing one is a raised line.
+// `limitFor`). So is `firstFrame` (`FRAME_COUNTERS`, part 5a: the React components rendered between the event that starts a
+// list gesture and the first animation frame after it). Any other counter name is refused. A counter the results measure
+// must be on the gesture's budget line ("measured counter without a budget"), and removing one is a raised line.
 // Results file: { "environment": { "ci": true, "cpu": "<model>", "cores": 4, "image": "<ref@sha256:…>", "chromium": "<version>" },
 //                 "gestures": { "<name>": { "counters": { "components": [100, 100], "nodes": [50, 50] }, "counted": [optional],
 //                                            "samples": [5 ms values], "samplesSecond": [5 more, optional],
@@ -50,7 +52,10 @@ import { fileURLToPath } from 'node:url';
 export const COUNTERS = ['components', 'nodes'];
 /** Per-row counters of the list gestures (#1112, part 6b): optional on a line, judged like the others once budgeted. */
 export const ROW_COUNTERS = ['nodesPerRow', 'classBytesPerRow'];
-const KNOWN_COUNTERS = [...COUNTERS, ...ROW_COUNTERS];
+/** Components rendered before the first frame of a list gesture (#1112, part 5a): optional, judged like the others. */
+export const FRAME_COUNTERS = ['firstFrame'];
+/** Every counter a budget line may hold, in the order of the summary's counters cell. */
+export const KNOWN_COUNTERS = [...COUNTERS, ...ROW_COUNTERS, ...FRAME_COUNTERS];
 /** The counters (of COUNTERS) a budget line or a measured gesture counts: its `counted`, else all of them. */
 const countedOf = (x) => x?.counted ?? COUNTERS;
 /** A `counted` list: some of COUNTERS, each once. */
@@ -330,11 +335,12 @@ export function checkResults(results, budget) {
       // Only a failure that carries its limit is an overrun (non-deterministic and not attached have none).
       if (!verdict.ok && verdict.limit !== undefined) over.push({ line: counter, ratio: verdict.value / verdict.limit });
     }
-    // A per-row counter the harness measured is budgeted: a line that drops it would leave it unchecked.
-    for (const counter of ROW_COUNTERS) {
-      if (gesture.counters?.[counter] !== undefined && !Object.hasOwn(line.counters, counter)) {
-        problems.push(`${name}: ${counter}: measured counter without a budget line (add it to perf-budget.json)`);
-      }
+    // Every counter the harness measured is budgeted: a line that drops one would leave it unchecked (the components and
+    // the nodes are compared above, through `counted`).
+    for (const counter of Object.keys(gesture.counters ?? {})) {
+      if (COUNTERS.includes(counter) || Object.hasOwn(line.counters, counter)) continue;
+      const hint = KNOWN_COUNTERS.includes(counter) ? 'add it to perf-budget.json' : 'not a counter of the gate';
+      problems.push(`${name}: ${counter}: measured counter without a budget line (${hint})`);
     }
     let medianMs = null;
     let secondSeries = false;
@@ -410,8 +416,8 @@ export function compareBudgets(base, current) {
       continue;
     }
     for (const counter of Object.keys(old.counters)) {
-      // `components` and `nodes` are required (validateBudget refuses a line without them); a removed per-row counter
-      // is no longer checked, so it is raised.
+      // `components` and `nodes` are required (validateBudget refuses a line without them); a removed optional counter
+      // (per row, first frame) is no longer checked, so it is raised.
       if (!Object.hasOwn(line.counters, counter)) raised.push({ label: `${name} ${counter}`, before: old.counters[counter], after: null });
       else note(`${name} ${counter}`, old.counters[counter], line.counters[counter]);
     }
@@ -447,7 +453,7 @@ export function proposeBudget(results, budget) {
     // What the line counts: what the gesture declares when it was measured, else what the current line counts.
     const counted = gesture.counters !== undefined ? gesture.counted : current?.counted;
     for (const [counter, value] of Object.entries(current?.counters ?? {})) {
-      if (counters[counter] === undefined && (ROW_COUNTERS.includes(counter) || countedOf({ counted }).includes(counter))) counters[counter] = value;
+      if (counters[counter] === undefined && (!COUNTERS.includes(counter) || countedOf({ counted }).includes(counter))) counters[counter] = value;
     }
     let time = current?.time;
     if (gesture.samples) {
@@ -519,7 +525,11 @@ export function renderSummary(report, changes) {
     '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
   );
   for (const row of report.rows) {
-    const counters = Object.entries(row.counters).map(([k, c]) => `${k} ${c.value}/${c.budget} (limit ${c.limit})`).join(', ') || '-';
+    const counters =
+      Object.entries(row.counters)
+        .sort(([a], [b]) => KNOWN_COUNTERS.indexOf(a) - KNOWN_COUNTERS.indexOf(b))
+        .map(([k, c]) => `${k} ${c.value}/${c.budget} (limit ${c.limit})`)
+        .join(', ') || '-';
     // "not scaled": the 4x rate showed in neither domain, so there is no number to report.
     const x4 = row.cpu4xDomain === NOT_SCALED ? NOT_SCALED : (row.cpu4x ?? '-');
     lines.push(`| ${cell(row.name)} | ${counters} | ${row.median ?? '-'} | ${row.threshold} | ${row.verdict} | ${x4} | ${row.cpu4xDomain ?? '-'} | ${row.eventMs} | ${row.longestTaskMs} |`);

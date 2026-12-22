@@ -31,7 +31,16 @@
 //     entry in the phase the harness is in when it arrives, `load` until the first thread-time reading and `gesture`
 //     from it (never a timestamp). A gesture's entries are grouped (`groupConsole`) and kept also when its measure fails.
 //     An exception thrown in a timer callback, which the Playwright clock of the fixed date reports as a console error,
-//     is recorded as the page error it is (scripts/perf-budget.mjs `fromClockTimer`, from the location of the call).
+//     is recorded as the page error it is (scripts/perf-budget.mjs `fromClockTimer`, from the location of the call);
+//   - the first-frame counter (part 5a, `Gesture.firstFrame`, the list gestures only): in `count` mode, a capture listener
+//     on `window` for the event that starts the gesture's work (`click`, never `pointerdown`: a frame between the press
+//     and the release would read before the click's commit), added before the gesture and removed by its first event,
+//     schedules one `requestAnimationFrame` there; its callback reads the components rendered so far. The page's
+//     `requestAnimationFrame` is the Playwright clock's (the fixed date): the same clock runs every frame callback and
+//     timer of the page, and the reading, scheduled first, runs before any of them that the gesture's work schedules,
+//     after the event's own work and its microtasks (the commit of a click). Work that starts outside that clock (a
+//     ResizeObserver, a React transition) can land on either side: a gesture with such work does not declare it. `time`
+//     mode adds no listener.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -305,6 +314,12 @@ export interface Gesture {
    * whose rows are all alike, so the values per row are whole numbers (the list fixtures). Elsewhere they are reported.
    */
   rowCounters?: boolean;
+  /**
+   * The event that starts the gesture's work, synchronously (#1112 part 5a): the components rendered between it and the
+   * first animation frame after it are the budget counter `firstFrame` (scripts/perf-budget.mjs `FRAME_COUNTERS`). Only
+   * on the list gestures, whose "Open" mounts the list in the click's own commit.
+   */
+  firstFrame?: 'click';
 }
 
 export interface Reading {
@@ -316,6 +331,11 @@ export interface Reading {
   rowCount: number;
   nodesPerRow: number | null;
   classBytesPerRow: number | null;
+  /**
+   * Components rendered before the first frame after `Gesture.firstFrame` (`count` mode): absent when no listener was
+   * added, null when it was added and no frame read it.
+   */
+  firstFrame?: number | null;
   threadMs: number;
   /** Wall time from the gesture to the last commit or DOM mutation it caused (the 4x samples in the wall domain). */
   wallMs: number;
@@ -420,7 +440,9 @@ export async function measureOnce(
   log?.attach(page, () => phase);
   try {
     const ctx = await setUpGesturePage(page, cdp, gesture, mode, date);
-    await page.evaluate(() => {
+    // The first-frame listener is a counter reading: never on a time sample.
+    const listenOn = mode === 'count' ? (gesture.firstFrame ?? null) : null;
+    await page.evaluate((listenOn) => {
       const w = window as unknown as PageWindow;
       w.__perfEntries = [];
       w.__perfObserved = PerformanceObserver.supportedEntryTypes.filter((t) => t === 'longtask' || t === 'event');
@@ -438,7 +460,12 @@ export async function measureOnce(
         characterData: true,
       });
       w.__perfHook.reset();
-    });
+      if (listenOn) {
+        w.__perfFirstFrame = null;
+        const read = () => (w.__perfFirstFrame = w.__perfHook.rendered);
+        window.addEventListener(listenOn, () => requestAnimationFrame(read), { capture: true, once: true });
+      }
+    }, listenOn);
     if (rate !== 1) await rates.apply(cdp, rate);
     // `buffered` hands over the entries from before the gesture (the load, `prepare`): drop them, delivered or not.
     // (No time filter: the page clock is Playwright's, while the entries carry the browser's own timestamps.)
@@ -455,6 +482,7 @@ export async function measureOnce(
     await waitQuiet(page);
     const threadMs = (await threadTimeMs(cdp)) - before;
     const reading = { mode, threadMs, ...(await page.evaluate(readPage, { rowSelector: gesture.rows ?? null, start })) };
+    if (listenOn && typeof reading.firstFrame !== 'number') throw new Error(`${gesture.name}: no animation frame read the components after the ${listenOn}`);
     if (rate !== 1 && reset) await resetAndCheck(page, cdp, rates, reset);
     return reading;
   } finally {
@@ -478,6 +506,8 @@ type PageWindow = HookWindow & {
   __perfObservers: PerformanceObserver[];
   __perfObserved: string[];
   __perfLastMutation: number;
+  /** The first-frame reading: absent without a listener, null until its frame runs. */
+  __perfFirstFrame?: number | null;
 };
 
 function readPage({ rowSelector, start }: { rowSelector: string | null; start: number }): Omit<Reading, 'mode' | 'threadMs'> {
@@ -510,6 +540,7 @@ function readPage({ rowSelector, start }: { rowSelector: string | null; start: n
     longestTaskMs: longest('longtask'),
     longTasksTotalMs: total('longtask'),
     eventMs: longest('event'),
+    firstFrame: w.__perfFirstFrame,
   };
 }
 
@@ -534,7 +565,7 @@ const median = (v: number[]) => {
 
 export interface GestureResult {
   /** `components` is absent when the gesture budgets the nodes only (`Gesture.counters`). */
-  counters: { components?: number[]; nodes: number[]; nodesPerRow?: number[]; classBytesPerRow?: number[] };
+  counters: { components?: number[]; nodes: number[]; nodesPerRow?: number[]; classBytesPerRow?: number[]; firstFrame?: number[] };
   /** The budget counters of the gesture, when not both (`Gesture.counters`). */
   counted?: ['nodes'];
   samples: number[];
@@ -591,6 +622,8 @@ export async function measureGesture(
     counters: {
       ...(gesture.counters ? { nodes: base.nodes } : base),
       ...(gesture.rowCounters ? rowCounters(counts) : {}),
+      // Read on both counter pages (measureOnce throws when a declared reading is missing).
+      ...(gesture.firstFrame ? { firstFrame: counts.map((c) => c.firstFrame as number) } : {}),
     },
     ...(gesture.counters ? { counted: ['nodes'] as ['nodes'] } : {}),
     samples,
