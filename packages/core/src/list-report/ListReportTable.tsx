@@ -42,10 +42,11 @@ function ProgressiveBodyImpl<Row>({ ctx }: { ctx: ListReportTableBodyContext<Row
  * Two body contexts with the same values for the progressive body. The Shell builds a new context, and new `labels`, on
  * every render: the labels are compared one by one (every key is always there, the defaults under the overrides), all
  * but `resultCount` (a new function on every render, read by the Shell only). `minRows` is not compared: the `Filler`
- * that reads it is outside this body. `columnCount` follows `table`, `selectable` and `rowActions`.
+ * that reads it is outside this body. `selectable` (`table.selection.enabled`) follows `table`, and `columnCount`
+ * follows `table` and `rowActions`.
  */
 function sameBodyContext<Row>(a: ListReportTableBodyContext<Row>, b: ListReportTableBodyContext<Row>): boolean {
-  if (a.table !== b.table || a.selectable !== b.selectable || a.rowActions !== b.rowActions || a.rowActionsInline !== b.rowActionsInline) {
+  if (a.table !== b.table || a.rowActions !== b.rowActions || a.rowActionsInline !== b.rowActionsInline) {
     return false;
   }
   return (Object.keys(b.labels) as (keyof ListReportTableLabels)[]).every((key) => key === 'resultCount' || a.labels[key] === b.labels[key]);
