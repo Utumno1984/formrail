@@ -14,6 +14,11 @@ for (const gesture of GESTURES) {
     const components = result.counters.components ?? (result.extra.components as number[]);
     expect(components.every((n) => n > 0)).toBe(true);
     if (gesture.rows) expect(result.extra.rowCount).toBeGreaterThan(0);
+    // Part 5a: the list gestures read the components before the first frame on both counter pages; the others do not.
+    if (gesture.firstFrame) {
+      expect(result.counters.firstFrame, 'firstFrame').toHaveLength(2);
+      expect(result.counters.firstFrame?.every((n) => n > 0), `firstFrame ${String(result.counters.firstFrame)}`).toBe(true);
+    } else expect(result.counters.firstFrame).toBeUndefined();
     recordResult(gesture.name, result, process.env, context.browser()?.version());
   });
 }

@@ -15,6 +15,8 @@ import {
   REACT_PRODUCTION_ERROR,
   RESIZE_OBSERVER_LOOP,
   CLOCK_CONSOLE_CALL,
+  FRAME_COUNTERS,
+  KNOWN_COUNTERS,
   blocksGesture,
   fromClockTimer,
   FIXED_THRESHOLD_MS,
@@ -303,6 +305,13 @@ describe('raised and lowered lines, summary', () => {
     expect(rows[2]).toContain('second series');
     expect(rows[2]).toContain('| 800 |');
     expect(renderSummary(report)).toContain('| Gesture | Counters | x1 median (ms) | Threshold (ms) | Verdict | x4 median (ms) |');
+    // The first-frame counter (#1112, part 5a) comes after the other counters, whatever the order of the budget line.
+    const framed = checkResults(
+      { gestures: { f: { ...result(111), counters: { ...result(111).counters, nodesPerRow: [3, 3], firstFrame: [101, 101] } } } },
+      budgetOf({ f: { counters: { firstFrame: 100, nodesPerRow: 3, nodes: 100, components: 111 }, time: { threshold: 200, fixed: true } } }),
+    );
+    const row = renderSummary(framed).split('\n').find((l) => l.startsWith('| f |'));
+    expect(row).toContain('| components 111/111 (limit 121), nodes 100/100 (limit 110), nodesPerRow 3/3 (limit 13), firstFrame 101/100 (limit 110) |');
   });
 });
 
@@ -1606,8 +1615,14 @@ describe('per-row counters', () => {
       // Measured by the perf job after the change: 3,353 (limit 3,386). Below and at the limit pass; above it, the 3,738
       // of the first slice of this part and the 4,512 of main fail.
       expect(limitFor(3353)).toBe(3386);
-      for (const bytes of [3300, 3353, 3386]) expect(checkRows(rowResult(38, bytes), bud).ok, `${name} ${bytes}`).toBe(true);
-      for (const bytes of [3387, 3738, 4512]) expect(checkRows(rowResult(38, bytes), bud).ok, `${name} ${bytes}`).toBe(false);
+      // The line also budgets the first frame (part 5a): the results carry it at its budget.
+      const measured = (bytes) => {
+        const res = rowResult(38, bytes);
+        res.counters.firstFrame = [bud.counters.firstFrame, bud.counters.firstFrame];
+        return res;
+      };
+      for (const bytes of [3300, 3353, 3386]) expect(checkRows(measured(bytes), bud).ok, `${name} ${bytes}`).toBe(true);
+      for (const bytes of [3387, 3738, 4512]) expect(checkRows(measured(bytes), bud).failures, `${name} ${bytes}`).toEqual([`list-200-full: classBytesPerRow: measured ${bytes} is above the limit 3386 (budget 3353)`]);
     }
   });
 
@@ -1634,8 +1649,9 @@ describe('per-row counters', () => {
     expect(noNodes.failures).toEqual(['list-200-full: nodesPerRow: measured counter without a budget line (add it to perf-budget.json)']);
     // A gesture without rows (a showcase gesture, say) reports no per-row counter and needs no line for one.
     expect(checkRows(result(100), line()).ok).toBe(true);
-    // An unknown counter in the results is still ignored, as before.
-    expect(checkRows({ ...result(100), counters: { ...result(100).counters, cellsPerRow: [4, 4] } }, line()).ok).toBe(true);
+    // An unknown counter in the results is not ignored any more (#1112, part 5a): no line can budget it.
+    const unknown = checkRows({ ...result(100), counters: { ...result(100).counters, cellsPerRow: [4, 4] } }, line());
+    expect(unknown.failures).toEqual(['list-200-full: cellsPerRow: measured counter without a budget line (not a counter of the gate)']);
   });
 
   it('a per-row counter removed from a line is a raised line; a lowered one is a lowered line', () => {
@@ -1677,7 +1693,8 @@ describe('per-row counters', () => {
     const lists = GESTURES.filter((g) => g.name.startsWith('list-')).map((g) => g.name);
     expect(lists.length).toBe(6);
     expect(GESTURES.filter((g) => g.rowCounters).map((g) => g.name)).toEqual(lists);
-    for (const name of lists) expect(Object.keys(budget.gestures[name].counters), name).toEqual(['components', 'nodes', ...ROW_COUNTERS]);
+    // The first-frame counter (part 5a) comes after the per-row counters.
+    for (const name of lists) expect(Object.keys(budget.gestures[name].counters), name).toEqual(['components', 'nodes', ...ROW_COUNTERS, ...FRAME_COUNTERS]);
     for (const [name, gesture] of Object.entries(budget.gestures)) {
       // A line that lists its counters (`counted`, part 7) has those, and no per-row counter either.
       if (!lists.includes(name)) expect(Object.keys(gesture.counters), name).toEqual(gesture.counted ?? ['components', 'nodes']);
@@ -1691,6 +1708,104 @@ describe('per-row counters', () => {
     // Part 7: the Docs page load counts its DOM nodes only (not a vacuous comparison of two empty lists).
     expect(declared).toEqual([['showcase-docs-load', ['nodes']]]);
     expect(Object.entries(budget.gestures).filter(([, l]) => l.counted).map(([n, l]) => [n, l.counted])).toEqual(declared);
+  });
+});
+
+// #1112, part 5a: the components rendered before the first frame of a list gesture.
+describe('the first-frame counter', () => {
+  const ROOT = resolve(dirname(SCRIPT), '..');
+  const framed = (firstFrame = 101, components = 111) => ({
+    ...result(components),
+    counters: { ...result(components).counters, firstFrame: Array.isArray(firstFrame) ? firstFrame : [firstFrame, firstFrame] },
+  });
+  const framedLine = (firstFrame = 101, components = 111) => ({ ...line(components), counters: { components, nodes: 100, firstFrame } });
+
+  it('firstFrame is an optional counter of a budget line', () => {
+    expect(FRAME_COUNTERS).toEqual(['firstFrame']);
+    expect(KNOWN_COUNTERS).toEqual(['components', 'nodes', ...ROW_COUNTERS, 'firstFrame']);
+    expect(() => validateBudget(budgetOf({ g: framedLine() }))).not.toThrow();
+    // Without it, as every line that is not a list gesture.
+    expect(() => validateBudget(budgetOf({ g: line() }))).not.toThrow();
+    // `components` and `nodes` stay required next to it.
+    expect(() => validateBudget(budgetOf({ g: { ...line(), counters: { nodes: 1, firstFrame: 1 } } }))).toThrow(/gesture "g": counter "components" is missing/);
+    expect(() => validateBudget(budgetOf({ g: { ...line(), counters: { components: 1, firstFrame: 1 } } }))).toThrow(/gesture "g": counter "nodes" is missing/);
+    // Any other name is refused, a near miss too.
+    for (const bad of ['firstframe', 'firstFrameMs', 'secondFrame']) {
+      expect(() => validateBudget(budgetOf({ g: { ...line(), counters: { components: 1, nodes: 1, [bad]: 1 } } })), bad).toThrow(new RegExp(`unknown counter "${bad}"`));
+    }
+    expect(() => validateBudget(budgetOf({ g: framedLine(101.5) }))).toThrow(/counter "firstFrame" must be a non-negative integer/);
+    // It is not one of the counters a `counted` list names (part 7).
+    expect(() => validateBudget(budgetOf({ g: { counted: ['firstFrame'], counters: { firstFrame: 1 }, time: { threshold: 200, fixed: true } } }))).toThrow(/"counted" must list some/);
+    // The committed budget: the lines that are not list gestures have none, and are valid.
+    const committed = JSON.parse(readFileSync(join(ROOT, 'perf-budget.json'), 'utf8'));
+    expect(() => validateBudget(committed)).not.toThrow();
+    expect(Object.keys(committed.gestures).filter((n) => !n.startsWith('list-')).length).toBeGreaterThan(0);
+    for (const [name, l] of Object.entries(committed.gestures)) expect(Object.hasOwn(l.counters, 'firstFrame'), name).toBe(name.startsWith('list-'));
+  });
+
+  it('is judged with the counter rules: exact, two equal readings, +1% at least +10, a zero read on a budget above 0 is not attached', () => {
+    const one = (res, bud = framedLine()) => checkResults({ gestures: { g: res } }, budgetOf({ g: bud }));
+    for (const v of [100, 101, 111]) expect(one(framed(v)).ok, `${v}`).toBe(true);
+    const over = one(framed(112));
+    expect(over.failures).toEqual(['g: firstFrame: measured 112 is above the limit 111 (budget 101)']);
+    expect(over.overBudget).toEqual([{ gesture: 'g', lines: ['firstFrame'], overrun: 112 / 111 }]);
+    expect(over.rows[0].counters.firstFrame).toEqual({ value: 112, budget: 101, limit: 111 });
+    expect(one(framed([101, 102])).failures).toEqual(['g: firstFrame: non-deterministic counter, readings 101, 102']);
+    expect(one(framed(0)).failures).toEqual(['g: firstFrame: measure not attached (read 0, budget 101)']);
+    const missing = framed();
+    delete missing.counters.firstFrame;
+    expect(one(missing).failures).toEqual(['g: firstFrame: counter not measured']);
+  });
+
+  it('a measured counter without a budget fails and is proposed', () => {
+    const r = checkResults({ gestures: { g: framed() } }, budgetOf({ g: line(111) }));
+    expect(r.ok).toBe(false);
+    expect(r.failures).toEqual(['g: firstFrame: measured counter without a budget line (add it to perf-budget.json)']);
+    expect(r.rows[0].verdict).toBe('FAIL');
+    // Not an overrun: no trace is asked for it (part 0d).
+    expect(r.overBudget).toEqual([]);
+    // A gesture that does not measure it needs no line for it.
+    expect(checkResults({ gestures: { g: result(111) } }, budgetOf({ g: line(111) })).ok).toBe(true);
+    // `propose` adds it to the line, next to the counters the line already has, and to a new gesture's line.
+    const { proposed, wouldRaise } = proposeBudget({ gestures: { g: framed(), fresh: framed(20, 20) } }, budgetOf({ g: line(111) }));
+    expect(proposed.gestures.g.counters).toEqual({ components: 111, nodes: 100, firstFrame: 101 });
+    expect(proposed.gestures.fresh.counters).toEqual({ components: 20, nodes: 100, firstFrame: 20 });
+    expect(wouldRaise).toEqual([]);
+    expect(checkResults({ gestures: { g: framed() } }, budgetOf({ g: proposed.gestures.g })).ok).toBe(true);
+    // A counter no line can hold is left out of the proposal (which stays a valid budget), and `check` keeps failing on it.
+    const unknown = { ...framed(), counters: { ...framed().counters, cellsPerRow: [4, 4] } };
+    const left = proposeBudget({ gestures: { g: unknown } }, budgetOf({ g: line(111) })).proposed;
+    expect(left.gestures.g.counters).toEqual({ components: 111, nodes: 100, firstFrame: 101 });
+    expect(checkResults({ gestures: { g: unknown } }, left).failures).toEqual(['g: cellsPerRow: measured counter without a budget line (not a counter of the gate)']);
+    // Never raised by `propose`, and kept when the results do not carry it.
+    const raise = proposeBudget({ gestures: { g: framed(150) } }, budgetOf({ g: framedLine() }));
+    expect(raise.proposed.gestures.g.counters.firstFrame).toBe(101);
+    expect(raise.wouldRaise).toEqual([{ label: 'g firstFrame', current: 101, proposed: 150 }]);
+    expect(proposeBudget({ gestures: { g: result(111) } }, budgetOf({ g: framedLine() })).proposed.gestures.g.counters.firstFrame).toBe(101);
+    // Removing it from a line is a raised line; lowering it is a lowered one.
+    expect(compareBudgets(budgetOf({ g: framedLine() }), budgetOf({ g: line(111) })).raised).toEqual([{ label: 'g firstFrame', before: 101, after: null }]);
+    expect(compareBudgets(budgetOf({ g: framedLine() }), budgetOf({ g: framedLine(90) })).lowered).toEqual([{ label: 'g firstFrame', before: 101, after: 90 }]);
+  });
+
+  it('the list gestures, and only they, read it on the click', async () => {
+    const { GESTURES } = await import('../e2e/perf/gestures.ts');
+    const lists = GESTURES.filter((g) => g.name.startsWith('list-')).map((g) => g.name);
+    expect(lists).toHaveLength(6);
+    expect(GESTURES.filter((g) => g.firstFrame).map((g) => [g.name, g.firstFrame])).toEqual(lists.map((n) => [n, 'click']));
+  });
+
+  it("the documented counters match the script's counters", () => {
+    const spec = readFileSync(join(ROOT, 'docs/planning/design-system-spec.md'), 'utf8');
+    const gate = spec.slice(spec.indexOf('**Performance gate on real gestures**'), spec.indexOf('### 1.12'));
+    const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+    for (const [name, text] of [['spec §1.11', gate], ['README', readme]]) {
+      expect(text, name).toMatch(/React components rendered/);
+      expect(text, name).toMatch(/DOM nodes/);
+      for (const counter of FRAME_COUNTERS) expect(text, `${name}: ${counter}`).toContain(`\`${counter}\``);
+      // What it measures, in the words of the script (line breaks anywhere).
+      const words = 'components rendered between the event that starts a list gesture and the first animation frame after it'.split(' ');
+      expect(text, name).toMatch(new RegExp(words.join('\\s+')));
+    }
   });
 });
 

@@ -33,6 +33,8 @@ export function openList(rows: number, full: boolean, args = ''): Gesture {
     args: `rows:${rows}${args}`,
     rows: DATA_ROWS,
     rowCounters: true,
+    // "Open" mounts the list in the click's own commit: the components before the first frame are a budget counter.
+    firstFrame: 'click',
     prepare: (page) => centre(page.getByRole('button', { name: 'Open', exact: true })),
     act: click,
     done: async (page) => (await rowCount(page)) === rows,

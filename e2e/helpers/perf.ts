@@ -31,7 +31,23 @@
 //     entry in the phase the harness is in when it arrives, `load` until the first thread-time reading and `gesture`
 //     from it (never a timestamp). A gesture's entries are grouped (`groupConsole`) and kept also when its measure fails.
 //     An exception thrown in a timer callback, which the Playwright clock of the fixed date reports as a console error,
-//     is recorded as the page error it is (scripts/perf-budget.mjs `fromClockTimer`, from the location of the call).
+//     is recorded as the page error it is (scripts/perf-budget.mjs `fromClockTimer`, from the location of the call);
+//   - the first-frame counter (part 5a, `Gesture.firstFrame`, the list gestures only): in `count` mode, a capture
+//     listener on `window` for the event that starts the gesture's work (`click`, never `pointerdown`: a frame between
+//     the press and the release would read before the click's commit), added before the gesture and removed by its
+//     first event, schedules one `requestAnimationFrame` there; its callback reads the components rendered so far. The
+//     page's `requestAnimationFrame` is the Playwright clock's (the fixed date): a frame callback is a timer of that
+//     clock, due at the next 16 ms frame of the clock's time, and the clock runs its timers in order of due time, then
+//     of creation. That time catches up with real time only when the page reads it (`performance.now()`, which React's
+//     scheduler calls). The reading runs after the event's own work and its microtasks (the commit of a click), and
+//     before every frame callback that work schedules (due at the same frame or a later one, and created after it) and
+//     every timer of 16 ms or more. Not before every timer: one under 16 ms, 0 ms included, runs before the reading
+//     when it falls due before the reading's frame, and after it when a read of the time in between has moved the clock
+//     past that frame, so it lands on either side depending on the clock's phase and on the page's reads. Work outside
+//     the clock (React's scheduler on a MessageChannel, a ResizeObserver, a transition) can also land before the
+//     reading, or sometimes before and sometimes after. A gesture whose click schedules such work (a timer under 16 ms,
+//     work outside the clock) does not declare `firstFrame`: its counter would hold that work, or hold it only on some
+//     runs. `time` mode adds no listener.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -305,6 +321,12 @@ export interface Gesture {
    * whose rows are all alike, so the values per row are whole numbers (the list fixtures). Elsewhere they are reported.
    */
   rowCounters?: boolean;
+  /**
+   * The event that starts the gesture's work, synchronously (#1112 part 5a): the components rendered between it and the
+   * first animation frame after it are the budget counter `firstFrame` (scripts/perf-budget.mjs `FRAME_COUNTERS`). Only
+   * on the list gestures, whose "Open" mounts the list in the click's own commit.
+   */
+  firstFrame?: 'click';
 }
 
 export interface Reading {
@@ -316,6 +338,8 @@ export interface Reading {
   rowCount: number;
   nodesPerRow: number | null;
   classBytesPerRow: number | null;
+  /** Components rendered before the first frame after `Gesture.firstFrame` (`count` mode): absent when no frame read it. */
+  firstFrame?: number;
   threadMs: number;
   /** Wall time from the gesture to the last commit or DOM mutation it caused (the 4x samples in the wall domain). */
   wallMs: number;
@@ -420,7 +444,9 @@ export async function measureOnce(
   log?.attach(page, () => phase);
   try {
     const ctx = await setUpGesturePage(page, cdp, gesture, mode, date);
-    await page.evaluate(() => {
+    // The first-frame listener is a counter reading: never on a time sample.
+    const listenOn = mode === 'count' ? (gesture.firstFrame ?? null) : null;
+    await page.evaluate((listenOn) => {
       const w = window as unknown as PageWindow;
       w.__perfEntries = [];
       w.__perfObserved = PerformanceObserver.supportedEntryTypes.filter((t) => t === 'longtask' || t === 'event');
@@ -438,7 +464,11 @@ export async function measureOnce(
         characterData: true,
       });
       w.__perfHook.reset();
-    });
+      if (listenOn) {
+        const read = () => (w.__perfFirstFrame = w.__perfHook.rendered);
+        window.addEventListener(listenOn, () => requestAnimationFrame(read), { capture: true, once: true });
+      }
+    }, listenOn);
     if (rate !== 1) await rates.apply(cdp, rate);
     // `buffered` hands over the entries from before the gesture (the load, `prepare`): drop them, delivered or not.
     // (No time filter: the page clock is Playwright's, while the entries carry the browser's own timestamps.)
@@ -455,6 +485,7 @@ export async function measureOnce(
     await waitQuiet(page);
     const threadMs = (await threadTimeMs(cdp)) - before;
     const reading = { mode, threadMs, ...(await page.evaluate(readPage, { rowSelector: gesture.rows ?? null, start })) };
+    if (listenOn && typeof reading.firstFrame !== 'number') throw new Error(`${gesture.name}: no animation frame read the components after the ${listenOn}`);
     if (rate !== 1 && reset) await resetAndCheck(page, cdp, rates, reset);
     return reading;
   } finally {
@@ -478,6 +509,8 @@ type PageWindow = HookWindow & {
   __perfObservers: PerformanceObserver[];
   __perfObserved: string[];
   __perfLastMutation: number;
+  /** The first-frame reading: absent until its frame runs (and without a listener). */
+  __perfFirstFrame?: number;
 };
 
 function readPage({ rowSelector, start }: { rowSelector: string | null; start: number }): Omit<Reading, 'mode' | 'threadMs'> {
@@ -510,6 +543,7 @@ function readPage({ rowSelector, start }: { rowSelector: string | null; start: n
     longestTaskMs: longest('longtask'),
     longTasksTotalMs: total('longtask'),
     eventMs: longest('event'),
+    firstFrame: w.__perfFirstFrame,
   };
 }
 
@@ -534,7 +568,7 @@ const median = (v: number[]) => {
 
 export interface GestureResult {
   /** `components` is absent when the gesture budgets the nodes only (`Gesture.counters`). */
-  counters: { components?: number[]; nodes: number[]; nodesPerRow?: number[]; classBytesPerRow?: number[] };
+  counters: { components?: number[]; nodes: number[]; nodesPerRow?: number[]; classBytesPerRow?: number[]; firstFrame?: number[] };
   /** The budget counters of the gesture, when not both (`Gesture.counters`). */
   counted?: ['nodes'];
   samples: number[];
@@ -591,6 +625,8 @@ export async function measureGesture(
     counters: {
       ...(gesture.counters ? { nodes: base.nodes } : base),
       ...(gesture.rowCounters ? rowCounters(counts) : {}),
+      // Read on both counter pages (measureOnce throws when a declared reading is missing).
+      ...(gesture.firstFrame ? { firstFrame: counts.map((c) => c.firstFrame ?? 0) } : {}),
     },
     ...(gesture.counters ? { counted: ['nodes'] as ['nodes'] } : {}),
     samples,
