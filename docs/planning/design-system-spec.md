@@ -48,9 +48,10 @@ component), text search, pill/segmented filters (Smart Filter Bar), empty/loadin
 **dimensionally stable footprint** (same width/height while loading, empty and with data, to avoid
 layout jumps), optionally **virtualization** for large datasets.
 
-For large datasets the way is pagination or incremental loading in the List Report, and virtualization, not
-mounting the rows in chunks over several frames (measured in #1112: +5–30% total CPU, and a first task of
-300 ms at 1000 rows).
+For large datasets the way is server-side pagination or incremental loading (the client never loads the whole
+dataset) and, in Pro, virtualization; not mounting the rows in chunks over several frames (measured in #1139:
++5–30% total CPU on 50–200 row lists and tab switches, and a longest task of about 300 ms at 1000 rows). The
+integration of `Pagination` in the List Report is a separate future ticket (see §1.12).
 
 **Known pitfalls of a general class:**
 - A loading placeholder that does not respect the same footprint (`width`/`height`) as the final
