@@ -2346,7 +2346,8 @@ export const ManyRows: StoryObj<ManyRowsArgs> = {
     await expect(scroller).toHaveAttribute('data-rop-rows-pending');
     await userEvent.click(allBox(canvas));
     await expect(selectionBar(canvas)).toHaveTextContent('1,000 selected');
-    await waitFor(() => expect(scroller).not.toHaveAttribute('data-rop-rows-pending'));
+    // 33 frames at 60 Hz; more on a busy machine.
+    await waitFor(() => expect(scroller).not.toHaveAttribute('data-rop-rows-pending'), { timeout: 10_000 });
     const boxes = scroller.querySelectorAll<HTMLInputElement>('tbody tr input[type="checkbox"]');
     await expect(boxes).toHaveLength(1000);
     await expect(boxes[999]).toBeChecked();
