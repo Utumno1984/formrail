@@ -331,11 +331,8 @@ export interface Reading {
   rowCount: number;
   nodesPerRow: number | null;
   classBytesPerRow: number | null;
-  /**
-   * Components rendered before the first frame after `Gesture.firstFrame` (`count` mode): absent when no listener was
-   * added, null when it was added and no frame read it.
-   */
-  firstFrame?: number | null;
+  /** Components rendered before the first frame after `Gesture.firstFrame` (`count` mode): absent when no frame read it. */
+  firstFrame?: number;
   threadMs: number;
   /** Wall time from the gesture to the last commit or DOM mutation it caused (the 4x samples in the wall domain). */
   wallMs: number;
@@ -461,7 +458,6 @@ export async function measureOnce(
       });
       w.__perfHook.reset();
       if (listenOn) {
-        w.__perfFirstFrame = null;
         const read = () => (w.__perfFirstFrame = w.__perfHook.rendered);
         window.addEventListener(listenOn, () => requestAnimationFrame(read), { capture: true, once: true });
       }
@@ -506,8 +502,8 @@ type PageWindow = HookWindow & {
   __perfObservers: PerformanceObserver[];
   __perfObserved: string[];
   __perfLastMutation: number;
-  /** The first-frame reading: absent without a listener, null until its frame runs. */
-  __perfFirstFrame?: number | null;
+  /** The first-frame reading: absent until its frame runs (and without a listener). */
+  __perfFirstFrame?: number;
 };
 
 function readPage({ rowSelector, start }: { rowSelector: string | null; start: number }): Omit<Reading, 'mode' | 'threadMs'> {
@@ -623,7 +619,7 @@ export async function measureGesture(
       ...(gesture.counters ? { nodes: base.nodes } : base),
       ...(gesture.rowCounters ? rowCounters(counts) : {}),
       // Read on both counter pages (measureOnce throws when a declared reading is missing).
-      ...(gesture.firstFrame ? { firstFrame: counts.map((c) => c.firstFrame as number) } : {}),
+      ...(gesture.firstFrame ? { firstFrame: counts.map((c) => c.firstFrame ?? 0) } : {}),
     },
     ...(gesture.counters ? { counted: ['nodes'] as ['nodes'] } : {}),
     samples,

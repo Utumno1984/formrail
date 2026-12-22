@@ -39,6 +39,11 @@ import { CALIBRATION, DATA_ROWS, GESTURES, LIST_FULL, LIST_SIMPLE, calibration, 
 const ratioIn = (cal: { x1: LoopTime; x4: LoopTime }, domain: 'thread' | 'wall') =>
   domain === 'thread' ? cal.x4.threadMs / cal.x1.threadMs : cal.x4.wallMs / cal.x1.wallMs;
 const noRate = async () => {};
+/**
+ * The calibration with its late commit (`lateMs`): "Open" renders 101 components; 100 ms later the fixture renders
+ * itself and its 100 leaves again and mounts 10 more.
+ */
+const LATE_RENDERED = 101 + 1 + 100 + 10;
 /** The median of an odd count (the series here are five or three samples). */
 const middle = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1] ?? 0;
 
@@ -304,13 +309,87 @@ test('the perf fixtures are internal, out of Docs and out of the visual tests', 
   await expect(page.locator(DATA_ROWS).nth(19)).toContainText('R-0020');
 });
 
-test('time samples run with the counting walk off', async ({ context }) => {
+test('time samples run with the counting walk off and without the first-frame listener', async ({ context }) => {
   const timed = await measureOnce(context, calibration(), 'time');
   expect(timed.mode).toBe('time');
   expect(timed.rendered).toBe(0);
   expect(timed.commits).toBe(1);
   const counted = await measureOnce(context, calibration(), 'count');
   expect(counted.rendered).toBe(101);
+  // #1112, part 5a: a gesture that declares the first-frame counter adds its listener to the counter readings only.
+  const framed = { ...calibration(), firstFrame: 'click' as const };
+  const framedTime = await measureOnce(context, framed, 'time');
+  expect(framedTime.firstFrame).toBeUndefined();
+  expect(framedTime.rendered).toBe(0);
+  expect((await measureOnce(context, framed, 'count')).firstFrame).toBe(101);
+});
+
+// #1112, part 5a: the components rendered between the click and the first animation frame after it.
+test('the first-frame counter reads the work before the first frame only', async ({ context }) => {
+  // Ten more leaves mount 100 ms after "Open", in a second commit: inside the window, after the first frame.
+  const late = await measureOnce(context, { ...calibration(100), firstFrame: 'click' }, 'count');
+  expect({ firstFrame: late.firstFrame, rendered: late.rendered, mounted: late.mounted, commits: late.commits }).toEqual({
+    firstFrame: 101,
+    rendered: LATE_RENDERED,
+    mounted: 110,
+    commits: 2,
+  });
+  // Without the late commit, the first frame sees all of it.
+  const once = await measureOnce(context, { ...calibration(), firstFrame: 'click' }, 'count');
+  expect({ firstFrame: once.firstFrame, rendered: once.rendered }).toEqual({ firstFrame: 101, rendered: 101 });
+  // A list of 20 rows mounts in the click's commit: the whole count is before the first frame.
+  const list = await measureOnce(context, openList(20, false), 'count');
+  expect(list.firstFrame).toBe(list.rendered);
+  expect(list.rendered).toBeGreaterThan(20);
+  // A gesture without the listener reads nothing.
+  expect((await measureOnce(context, calibration(), 'count')).firstFrame).toBeUndefined();
+});
+
+test('the first-frame counter reads the frame after the first click only, on both counter pages', async ({ context }) => {
+  // A second click on "Open" once the late commit is in: its frame would read every component of the window.
+  const twice: Gesture = {
+    ...calibration(100),
+    firstFrame: 'click',
+    act: async (page, ctx) => {
+      await page.mouse.click(ctx.x ?? 0, ctx.y ?? 0);
+      await page.locator('[data-perf-late]').first().waitFor();
+      await page.mouse.click(ctx.x ?? 0, ctx.y ?? 0);
+    },
+  };
+  const r = await measureGesture(context, twice, undefined, { ...CDP_RATES, apply: noRate });
+  // The window holds the late commit and whatever the second click renders.
+  for (const n of r.counters.components ?? []) expect(n).toBeGreaterThanOrEqual(LATE_RENDERED);
+  expect(r.counters.components).toHaveLength(2);
+  expect(r.counters.firstFrame).toEqual([101, 101]);
+  // A counter of the gesture: after the other counters, never in what is only reported.
+  expect(Object.keys(r.counters)).toEqual(['components', 'nodes', 'firstFrame']);
+  expect(Object.keys(r.extra)).not.toContain('firstFrame');
+});
+
+test('a frame between pointer down and click does not move the first-frame counter', async ({ context }) => {
+  const pressed: Gesture = {
+    ...calibration(),
+    firstFrame: 'click',
+    act: async (page, ctx) => {
+      await page.mouse.move(ctx.x ?? 0, ctx.y ?? 0);
+      await page.mouse.down();
+      // At least one animation frame of the page runs between the press and the release, then 50 ms more.
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+      await page.waitForTimeout(50);
+      await page.mouse.up();
+    },
+  };
+  const reading = await measureOnce(context, pressed, 'count');
+  expect({ firstFrame: reading.firstFrame, rendered: reading.rendered }).toEqual({ firstFrame: 101, rendered: 101 });
+});
+
+test('a declared first-frame counter that no click starts fails the measure', async ({ context }) => {
+  // A keystroke gesture never clicks: its listener never schedules the frame, and the measure says so.
+  const keystroke = GESTURES.find((g) => g.name === 'showcase-keystroke-so-15');
+  if (!keystroke) throw new Error('no keystroke gesture');
+  await expect(measureOnce(context, { ...keystroke, firstFrame: 'click' }, 'count')).rejects.toThrow(
+    'showcase-keystroke-so-15: no animation frame read the components after the click',
+  );
 });
 
 test('the measured page loads no source map', async ({ context, request }) => {
