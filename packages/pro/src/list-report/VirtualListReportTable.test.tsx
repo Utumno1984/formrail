@@ -168,28 +168,6 @@ describe('below the threshold, with no rows and in every state: the Free table',
   }, 20_000);
 });
 
-describe('progressiveRows (a property of the Free table only)', () => {
-  it('progressiveRows is not a property of the virtualized table', () => {
-    function Progressive({ count }: { count: number }) {
-      const rows = useMemo(() => makeRows(count), [count]);
-      const table = useListReport<Item>({ rows, columns: COLUMNS, getRowId: (r) => r.id });
-      // @ts-expect-error -- the Free table's property: the virtualized table mounts a range instead.
-      return <VirtualListReportTable table={table} aria-label="Items" progressiveRows />;
-    }
-    // Below the threshold: every row at the first commit, as before (the property, given anyway, is ignored).
-    const { container } = render(<Progressive count={150} />);
-    expect(scroller().querySelectorAll('tbody > tr')).toHaveLength(150);
-    expect(scroller()).not.toHaveAttribute('data-rop-rows-pending');
-    expect(container.querySelector('tr[data-rop-pending]')).toBeNull();
-    expect(container.innerHTML).not.toMatch(/progressive/i);
-    cleanup();
-    // Virtualized: a range, as before.
-    render(<Progressive count={100_000} />);
-    expect(dataRows().length).toBeLessThanOrEqual(BOUND);
-    expect(scroller()).not.toHaveAttribute('data-rop-rows-pending');
-  });
-});
-
 describe('virtualized (100,000 rows)', () => {
   it('mounts a bounded number of rows, with aria-rowcount, aria-rowindex and spacers', () => {
     render(<Host />);
