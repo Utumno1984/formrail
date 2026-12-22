@@ -139,6 +139,28 @@ test.describe('progressiveRows', () => {
     expect(frames).toBe(6);
   });
 
+  test('a change of the row height during the mount: the spacer follows it', async ({ page }) => {
+    await mountHeld(page, { rows: 200 });
+    const spacerHeight = () => table(page).locator('tr[data-rop-pending]').evaluate((r) => r.getBoundingClientRect().height);
+    expect(Math.abs((await spacerHeight()) - 170 * 47)).toBeLessThanOrEqual(1);
+    await scroller(page).evaluate((el) => el.style.setProperty('--rop-list-report-row-height', '1rem'));
+    // Pitch 16 + 3 = 19 px: the spacer keeps standing for the 170 pending rows (the `Filler` formula). The real rows of
+    // this fixture do not shrink that far (their checkbox is taller than 1rem): only the spacer is asserted.
+    await expectPending(page);
+    expect(Math.abs((await spacerHeight()) - 170 * 19)).toBeLessThanOrEqual(1);
+  });
+
+  test('right to left: the spacer spans every column', async ({ page }) => {
+    await mountHeld(page, { rows: 200, dir: 'rtl' });
+    const widths = await table(page).evaluate((t: HTMLTableElement) => ({
+      table: t.getBoundingClientRect().width,
+      spacer: t.querySelector('tr[data-rop-pending] > td')!.getBoundingClientRect().width,
+      row: t.tBodies[0]!.rows[0]!.getBoundingClientRect().width,
+    }));
+    expect(Math.abs(widths.spacer - widths.row)).toBeLessThanOrEqual(1);
+    expect(Math.abs(widths.spacer - widths.table)).toBeLessThanOrEqual(1);
+  });
+
   test('a sort during the mount renders the new order complete', async ({ page }) => {
     await mountHeld(page, { rows: 200 });
     const header = page.getByRole('columnheader', { name: /Amount/ });

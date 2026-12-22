@@ -318,6 +318,27 @@ describe('ListReportTable progressiveRows', () => {
     expect(frames.live()).toBe(0);
   });
 
+  it('a frame commits its rows inside the frame callback, before the paint (flushSync)', () => {
+    const queue: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => queue.push(cb));
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+    render(<Host rows={makeRows(200)} />);
+    expect(dataRows()).toHaveLength(30);
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const before = env.IS_REACT_ACT_ENVIRONMENT;
+    // As the browser runs it: outside `act`, which would flush a deferred update by itself.
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    let afterCallback = -1;
+    try {
+      queue.shift()!(performance.now());
+      afterCallback = dataRows().length;
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = before;
+      act(() => {});
+    }
+    expect(afterCallback).toBe(60);
+  });
+
   it('a change of rows completes the mount; after completion a change renders everything at once', () => {
     const frames = holdFrames();
     const rows = makeRows(200);
@@ -409,6 +430,20 @@ describe('ListReportTable progressiveRows', () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Tab' });
     window.removeEventListener('keydown', later);
     expect(seen).toBe(200);
+  });
+
+  it('a key whose propagation stops at its target still mounts the rows (a capture listener on window)', () => {
+    holdFrames();
+    render(<Host rows={makeRows(200)} />);
+    const stop = (event: Event) => event.stopPropagation();
+    document.body.addEventListener('keydown', stop);
+    try {
+      fireEvent.keyDown(document.body, { key: 'Tab' });
+    } finally {
+      document.body.removeEventListener('keydown', stop);
+    }
+    expect(dataRows()).toHaveLength(200);
+    expect(isPending()).toBe(false);
   });
 
   it('a scroll of the container, or of anything, mounts the pending rows', () => {

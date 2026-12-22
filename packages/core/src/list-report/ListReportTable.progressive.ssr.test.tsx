@@ -86,4 +86,30 @@ describe('ListReportTable progressiveRows on the server and at hydration', () =>
       container.remove();
     }
   });
+
+  it('hydrated in a hidden page with the spacer in view: every row, the rows in view do not undo it', async () => {
+    vi.spyOn(window, 'requestAnimationFrame');
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    // The spacer in view at the hydration: the layout effect that adds the rows in view runs after the one that mounts
+    // every row (no frame comes in a hidden page), and must not lower that count.
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(2400);
+    const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 1000, width: 1000, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    const original = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.matches('tr[data-rop-pending]')) return rect(1000, 170 * 47);
+      if (this.matches('div[tabindex]')) return rect(0, 9400);
+      return original.call(this);
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(9400);
+    const { container, server, recoverable, unmount } = await hydrate();
+    try {
+      expect(server).toEqual({ rows: 30, spacers: 1 });
+      expect(recoverable).not.toHaveBeenCalled();
+      expect(dataRows(container)).toHaveLength(200);
+      expect(container.querySelector('tr[data-rop-pending]')).toBeNull();
+    } finally {
+      unmount();
+      container.remove();
+    }
+  });
 });
