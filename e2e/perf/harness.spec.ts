@@ -860,6 +860,76 @@ test('an end state that comes after a quiet stretch is checked again only after 
   expect(r.checks).toBe(2);
 });
 
+type CheckWindow = Window & { __perfHook: { commits: number }; __perfBase?: number; __perfT0?: number };
+
+test('a commit that changes no DOM node is a change: the end state is checked again after it', async ({ context }) => {
+  // After "Open", the fixture commits three more times, 200 ms apart, without changing the DOM. The end state holds
+  // between the second and the fourth commit after the click: only a check after the first silent commit sees it (a
+  // last check at the limit finds four commits, and fails).
+  const silent: Gesture = {
+    ...calibration(0, 3),
+    name: 'silent',
+    doneWithinMs: 3_000,
+    act: async (page, ctx) => {
+      await page.evaluate(() => {
+        const w = window as unknown as CheckWindow;
+        w.__perfBase = w.__perfHook.commits;
+      });
+      await page.mouse.click(ctx.x ?? 0, ctx.y ?? 0);
+    },
+    done: endState(() => {
+      const w = window as unknown as CheckWindow;
+      const after = w.__perfBase === undefined ? 0 : w.__perfHook.commits - w.__perfBase;
+      return after >= 2 && after <= 3;
+    }),
+  };
+  const r = await waitChecks(context, silent);
+  // Checked once the table is quiet (one commit, not yet), then after the first silent commit.
+  expect(r.checks).toBe(2);
+});
+
+test('a DOM change made outside React is a change: the end state is checked again after it', async ({ context }) => {
+  // No commit at all: the page sets an attribute 300 ms after the gesture and removes it 600 ms later. Only a check after
+  // that mutation sees it (a last check at the limit finds it gone, and fails).
+  const raw: Gesture = {
+    ...calibration(),
+    name: 'raw',
+    doneWithinMs: 3_000,
+    act: async (page) => {
+      await page.evaluate(() => {
+        setTimeout(() => document.body.setAttribute('data-perf-raw', ''), 300);
+        setTimeout(() => document.body.removeAttribute('data-perf-raw'), 900);
+      });
+    },
+    done: endState(() => document.body.hasAttribute('data-perf-raw')),
+  };
+  const r = await waitChecks(context, raw);
+  expect(r.commits).toBe(0);
+  expect(r.checks).toBe(2);
+});
+
+test('an end state that comes without any change of the page is read once more at the limit', async ({ context }) => {
+  // The end state is a time, true one second after the gesture: no commit and no mutation follow, so nothing calls for a
+  // check until the limit, where it is read once more and found.
+  const timed: Gesture = {
+    ...calibration(),
+    name: 'timed',
+    doneWithinMs: 2_500,
+    act: async (page) => {
+      await page.evaluate(() => {
+        (window as unknown as CheckWindow).__perfT0 = performance.now();
+      });
+    },
+    done: endState(() => {
+      const t0 = (window as unknown as CheckWindow).__perfT0;
+      return t0 !== undefined && performance.now() - t0 > 1_000;
+    }),
+  };
+  const r = await waitChecks(context, timed);
+  // The check after the gesture (not yet) and the one at the limit: none in between.
+  expect(r.checks).toBe(2);
+});
+
 test('an end state that never comes fails at its limit', async ({ context }) => {
   const never: Gesture = { ...calibration(), name: 'never', doneWithinMs: 1_000, done: endState(() => false) };
   const started = Date.now();
