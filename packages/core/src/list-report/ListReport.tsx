@@ -1,12 +1,21 @@
 import { forwardRef, type ReactElement, type Ref } from 'react';
 import { ListReportFrame, type ListReportFrameLabels, type ListReportFrameProps } from './ListReportFrame';
-import { ListReportTable } from './ListReportTable';
+import { ListReportTable, type ListReportTableProps } from './ListReportTable';
 
 export type ListReportLabels = ListReportFrameLabels;
-export type ListReportProps<Row> = Omit<ListReportFrameProps<Row>, 'renderTable'>;
+export type ListReportProps<Row> = Omit<ListReportFrameProps<Row>, 'renderTable'> &
+  /** Passed to `ListReportTable` (see there): the rows mount over a few frames. Never rendered to the DOM. */
+  Pick<ListReportTableProps<Row>, 'progressiveRows'>;
 
 function ListReportImpl<Row>(props: ListReportProps<Row>, ref: Ref<HTMLDivElement>) {
-  return <ListReportFrame {...props} ref={ref} renderTable={(tableProps) => <ListReportTable {...tableProps} />} />;
+  const { progressiveRows, ...frameProps } = props;
+  return (
+    <ListReportFrame
+      {...frameProps}
+      ref={ref}
+      renderTable={(tableProps) => <ListReportTable {...tableProps} progressiveRows={progressiveRows} />}
+    />
+  );
 }
 
 // Implementation: `ListReportFrame` with `renderTable` = `ListReportTable`.
@@ -31,7 +40,7 @@ function ListReportImpl<Row>(props: ListReportProps<Row>, ref: Ref<HTMLDivElemen
  *   results, error, data back), not a change of the number of results while the data stays on screen.
  * - "Clear filters" works without wiring (`table.clearFilters()`; when the default pill itself leaves no
  *   result the hook goes to the unfiltered pill), then the focus goes to the search box or the first pill of the bar.
- * - `status`, `errorMessage`, `onRetry`, `loadingRowCount` and `labels` reach `ListReportTable` unchanged;
+ * - `status`, `errorMessage`, `onRetry`, `loadingRowCount`, `labels` and `progressiveRows` reach `ListReportTable` unchanged;
  *   `filtersLabel`, `searchLabel`, `showSearch`, `clearSearchLabel`,
  *   `searchPlaceholder`, `filterBarLabel` (as `aria-label`) and `filterBarLabelledBy` (as `aria-labelledby`) reach `ListReportFilterBar`. The other props go on the root.
  *
