@@ -61,7 +61,10 @@ layout jumps), optionally **virtualization** for large datasets.
   in order), **reserve the height** of the rows still pending (one spacer row at the row-height token,
   so the table and its scrollbar have their final size from the first frame; rows taller than the
   token give a shorter spacer), and **mount every row at once** on any trigger that needs them now: a
-  key, a scroll, a print, the page being hidden, a change of the rows. It must expose a **test signal**
+  key, a scroll, a print, the page being hidden, a change of the rows. Its blocks **grow** from frame to
+  frame (each frame lays out and styles the whole table again: a fixed small block per frame makes the
+  total work of a mount grow with the square of the rows, a doubling block keeps the frames to a few).
+  It must expose a **test signal**
   (an attribute on the scroll container while rows are pending): a test that reads every row right
   after a render waits for that signal, never for a fixed delay. A print started inside a render or a
   commit (an effect) cannot mount the pending rows in time: it is documented, not hidden.

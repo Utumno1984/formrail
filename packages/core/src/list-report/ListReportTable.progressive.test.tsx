@@ -395,6 +395,14 @@ describe('ListReportTable progressiveRows', () => {
     expect(isPending()).toBe(true);
     frames.release();
     expect(dataRows()).toHaveLength(60);
+    // The blocks keep growing across a new array of the same rows: 60 more, then the last 80.
+    rerender(<Host rows={[...rows]} />);
+    expect(dataRows()).toHaveLength(60);
+    frames.release();
+    expect(dataRows()).toHaveLength(120);
+    frames.release();
+    expect(dataRows()).toHaveLength(200);
+    expect(isPending()).toBe(false);
   });
 
   it('selecting all during the mount selects every result; the rows that mount later are checked', () => {
