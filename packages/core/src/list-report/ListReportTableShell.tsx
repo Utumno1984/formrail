@@ -157,17 +157,16 @@ export type ListReportTableProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    *   view, before the first paint), then 30 more per animation frame, in the order of `table.rows`: every row is in the
    *   DOM `ceil((n − 30) / 30)` frames later at most.
    * - While rows are pending the scroll container carries `data-rop-rows-pending` and the body ends with one spacer row
-   *   (`<tr aria-hidden="true" data-rop-pending>`) as tall as the pending rows: the table has its final size, and its
-   *   scrollbar, from the first commit.
+   *   (`<tr data-rop-pending>`, hidden from assistive technology) as tall as the pending rows: the table has its final
+   *   size, and its scrollbar, from the first commit.
    * - Any key (not a modifier alone), any scroll, a print, the page being hidden, or a change of `table.rows` (another
    *   sort, search or filter, new rows) mounts the pending rows at once; after completion a change renders every row
    *   at once. A hidden page, or a browser without `requestAnimationFrame`, mounts every row at the first commit; the
    *   server renders the first 30 and the spacer.
    * - "Select all results", the counts and the announcements cover every result, mounted or not; `aria-busy` follows
    *   `status` only.
-   * - Tests that read every row right after a render wait until the attribute is gone (Testing Library:
-   *   `await waitFor(() => expect(scroller).not.toHaveAttribute('data-rop-rows-pending'))`; Playwright:
-   *   `await expect(scroller).not.toHaveAttribute('data-rop-rows-pending')`), or pass `false`.
+   * - Tests that read every row right after a render wait until the scroll container loses the attribute (Testing
+   *   Library's `waitFor`, Playwright's `not.toHaveAttribute`), or pass `false`.
    *
    * Not accepted by the virtualized table of `@formrail/pro`. Never rendered to the DOM.
    * @default false

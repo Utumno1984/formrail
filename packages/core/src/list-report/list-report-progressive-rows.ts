@@ -11,12 +11,12 @@ export const PROGRESSIVE_FIRST_ROWS = 30;
 /** Rows added per animation frame after the first commit. */
 export const PROGRESSIVE_CHUNK_ROWS = 30;
 /** The count of a complete mount: every row, whatever the rows become (a change after completion renders everything). */
-export const ALL_ROWS = Number.POSITIVE_INFINITY;
+export const ALL_ROWS = Infinity;
 /** The attribute on the scroll container while rows are pending (a test hook, documented). */
 export const ROWS_PENDING_ATTRIBUTE = 'data-rop-rows-pending';
 
 /** A key that is only a modifier: it mounts nothing (Ctrl+F mounts at the F). */
-const MODIFIER_KEYS: ReadonlySet<string> = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'OS']);
+const MODIFIER_KEYS: ReadonlySet<string> = /* @__PURE__ */ new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'OS']);
 
 /** Whether the next rows can wait for the next frames: frames exist and run (a hidden page runs none). */
 export function canDeferRows(): boolean {
