@@ -32,15 +32,22 @@
 //     from it (never a timestamp). A gesture's entries are grouped (`groupConsole`) and kept also when its measure fails.
 //     An exception thrown in a timer callback, which the Playwright clock of the fixed date reports as a console error,
 //     is recorded as the page error it is (scripts/perf-budget.mjs `fromClockTimer`, from the location of the call);
-//   - the first-frame counter (part 5a, `Gesture.firstFrame`, the list gestures only): in `count` mode, a capture listener
-//     on `window` for the event that starts the gesture's work (`click`, never `pointerdown`: a frame between the press
-//     and the release would read before the click's commit), added before the gesture and removed by its first event,
-//     schedules one `requestAnimationFrame` there; its callback reads the components rendered so far. The page's
-//     `requestAnimationFrame` is the Playwright clock's (the fixed date): the same clock runs every frame callback and
-//     timer of the page, and the reading, scheduled first, runs before any of them that the gesture's work schedules,
-//     after the event's own work and its microtasks (the commit of a click). Work that starts outside that clock (a
-//     ResizeObserver, a React transition) can land on either side: a gesture with such work does not declare it. `time`
-//     mode adds no listener.
+//   - the first-frame counter (part 5a, `Gesture.firstFrame`, the list gestures only): in `count` mode, a capture
+//     listener on `window` for the event that starts the gesture's work (`click`, never `pointerdown`: a frame between
+//     the press and the release would read before the click's commit), added before the gesture and removed by its
+//     first event, schedules one `requestAnimationFrame` there; its callback reads the components rendered so far. The
+//     page's `requestAnimationFrame` is the Playwright clock's (the fixed date): a frame callback is a timer of that
+//     clock, due at the next 16 ms frame of the clock's time, and the clock runs its timers in order of due time, then
+//     of creation. That time catches up with real time only when the page reads it (`performance.now()`, which React's
+//     scheduler calls). The reading runs after the event's own work and its microtasks (the commit of a click), and
+//     before every frame callback that work schedules (due at the same frame or a later one, and created after it) and
+//     every timer of 16 ms or more. Not before every timer: one under 16 ms, 0 ms included, runs before the reading
+//     when it falls due before the reading's frame, and after it when a read of the time in between has moved the clock
+//     past that frame, so it lands on either side depending on the clock's phase and on the page's reads. Work outside
+//     the clock (React's scheduler on a MessageChannel, a ResizeObserver, a transition) can also land before the
+//     reading, or sometimes before and sometimes after. A gesture whose click schedules such work (a timer under 16 ms,
+//     work outside the clock) does not declare `firstFrame`: its counter would hold that work, or hold it only on some
+//     runs. `time` mode adds no listener.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
