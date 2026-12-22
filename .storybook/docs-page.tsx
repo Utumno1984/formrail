@@ -37,6 +37,7 @@ import {
   sectionHeadingOf,
   type SourceFile,
 } from '../packages/core/src/internal/story-example';
+import { useNearViewport } from '../packages/core/src/showcase/docs-lazy-mount';
 
 /**
  * The stylesheets the pasted example needs (ticket #403; the Pro ones, #447): the core one, then the Pro one
@@ -165,6 +166,67 @@ function ScrollableControls(props: ComponentProps<typeof Controls>) {
   );
 }
 
+/** The controls of a listed source block (the code's scroll area, "Copy"), in document order. */
+const sourceControls = (block: Element | null): HTMLElement[] =>
+  block ? [...block.querySelectorAll<HTMLElement>('a[href],button,[tabindex]')].filter((el) => el.tabIndex >= 0) : [];
+const codeOf = (block: Element | null): string | null => block?.querySelector('pre')?.textContent || null;
+
+/**
+ * A listed source file: plain text until its block comes near the viewport, then highlighted (#1112, part 7: the
+ * highlighted files made about a fifth of the page's DOM nodes at rest). Same text, block and height either way.
+ * A block often turns highlighted already in view (a wheel step is longer than the margin), so the switch must move no
+ * node there (principle 1). Not the plain block rebuilt: React would move its text nodes into the token lines. Not a new
+ * block in its place either: Storybook's highlighter shows its code only after a first, empty render. So the highlighted
+ * block is built hidden (`hidden`: no box, out of the tab order and of the accessibility tree) next to the plain one, and
+ * takes its place, in one commit, once it shows the same code: removed and new nodes, never a moved one. A control of
+ * the plain block that had the focus hands it to the same control of the new one (principle 6).
+ */
+function ListedSource({ code }: { code: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const plain = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  const near = useNearViewport(ref);
+  const [ready, setReady] = useState(false);
+  // The place of the focused control among the plain block's ones, read right before the switch.
+  const focused = useRef(-1);
+  useLayoutEffect(() => {
+    const el = layer.current;
+    if (!near || ready || !el) return;
+    const check = () => {
+      if (codeOf(el) === null || codeOf(el) !== codeOf(plain.current)) return false;
+      focused.current = sourceControls(plain.current).indexOf(document.activeElement as HTMLElement);
+      setReady(true);
+      return true;
+    };
+    if (check()) return;
+    const observer = new MutationObserver(() => {
+      if (check()) observer.disconnect();
+    });
+    observer.observe(el, { childList: true, subtree: true, characterData: true });
+    return () => observer.disconnect();
+  }, [near, ready]);
+  useLayoutEffect(() => {
+    const at = focused.current;
+    focused.current = -1;
+    // Only a focus the removal of the plain block dropped: one the reader moved elsewhere stays there.
+    if (ready && at >= 0 && document.activeElement === document.body) sourceControls(ref.current)[at]?.focus({ preventScroll: true });
+  }, [ready]);
+  return (
+    <div ref={ref} data-listed-source={ready ? 'highlighted' : 'plain'}>
+      {!ready && (
+        <div ref={plain}>
+          <Source code={code} language="text" />
+        </div>
+      )}
+      {near && (
+        <div ref={layer} hidden={!ready}>
+          <Source code={code} language="tsx" />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SourceFiles({ files }: { files: SourceFile[] }) {
   return (
     <>
@@ -176,7 +238,7 @@ function SourceFiles({ files }: { files: SourceFile[] }) {
           <p>
             {file.note} <a href={githubSource(file.path)}>View on GitHub</a>
           </p>
-          <Source code={file.code} language="tsx" />
+          <ListedSource code={file.code} />
         </section>
       ))}
     </>

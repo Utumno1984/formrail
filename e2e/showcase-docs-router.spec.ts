@@ -116,7 +116,14 @@ for (const docs of PAGES) {
       test.setTimeout(240_000);
       page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
       await page.goto(`${test.info().project.use.baseURL}/iframe.html?id=${docs.docs}&viewMode=docs`);
+      // A first gesture of the reader before scrolling a copy into view: until then the Docs scroll guard
+      // (preview-head.html) puts a scripted scroll back to the top, and a copy that never comes near never mounts.
+      await page.waitForSelector('.sbdocs-content', { timeout: 120_000 });
+      await page.mouse.move(8, 400);
+      await page.mouse.wheel(0, 10);
       for (const id of [docs.first, docs.second, docs.other]) {
+        // A copy mounts when it comes near the viewport (#1112, part 7): bring it there first.
+        await copy(page, id).scrollIntoViewIfNeeded();
         await expect(links(copy(page, id)).nth(5)).toBeAttached({ timeout: 120_000 });
       }
       // A first gesture of the reader: the Docs scroll guard (preview-head.html) stops holding the top.

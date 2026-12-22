@@ -1679,8 +1679,92 @@ describe('per-row counters', () => {
     expect(GESTURES.filter((g) => g.rowCounters).map((g) => g.name)).toEqual(lists);
     for (const name of lists) expect(Object.keys(budget.gestures[name].counters), name).toEqual(['components', 'nodes', ...ROW_COUNTERS]);
     for (const [name, gesture] of Object.entries(budget.gestures)) {
-      if (!lists.includes(name)) expect(Object.keys(gesture.counters), name).toEqual(['components', 'nodes']);
+      // A line that lists its counters (`counted`, part 7) has those, and no per-row counter either.
+      if (!lists.includes(name)) expect(Object.keys(gesture.counters), name).toEqual(gesture.counted ?? ['components', 'nodes']);
     }
+  });
+
+  it('the budget lines with a "counted" list are exactly the gestures that declare their counters, with the same list', async () => {
+    const { GESTURES } = await import('../e2e/perf/gestures.ts');
+    const budget = JSON.parse(readFileSync(join(ROOT, 'perf-budget.json'), 'utf8'));
+    const declared = GESTURES.filter((g) => g.counters).map((g) => [g.name, [...g.counters]]);
+    // Part 7: the Docs page load counts its DOM nodes only (not a vacuous comparison of two empty lists).
+    expect(declared).toEqual([['showcase-docs-load', ['nodes']]]);
+    expect(Object.entries(budget.gestures).filter(([, l]) => l.counted).map(([n, l]) => [n, l.counted])).toEqual(declared);
+  });
+});
+
+// #1112, part 7: a line that counts the DOM nodes only, for a gesture that declares it (a whole page load).
+describe('a line that counts only some counters', () => {
+  const nodesLine = (nodes = 100) => ({ counted: ['nodes'], counters: { nodes }, time: { threshold: 200, fixed: true } });
+  const nodesResult = (nodes = [100, 100]) => ({ counted: ['nodes'], counters: { nodes }, samples: [10, 10, 10, 10, 10] });
+
+  it('is valid with its "counted" list; without one both counters stay required', () => {
+    expect(() => validateBudget(budgetOf({ g: nodesLine() }))).not.toThrow();
+    expect(() => validateBudget(budgetOf({ g: { ...line(), counted: ['components', 'nodes'] } }))).not.toThrow();
+    const cases = [
+      [{ counters: { nodes: 1 }, time: { threshold: 200, fixed: true } }, /gesture "g": counter "components" is missing/],
+      [{ ...nodesLine(), counters: { components: 1, nodes: 1 } }, /counter "components" is not in "counted"/],
+      [{ ...nodesLine(), counted: ['nodes'], counters: {} }, /counter "nodes" is missing/],
+      [{ ...nodesLine(), counted: [] }, /"counted" must list some of components, nodes, each once/],
+      [{ ...nodesLine(), counted: ['nodes', 'nodes'] }, /"counted" must list some/],
+      [{ ...nodesLine(), counted: ['nodesPerRow'] }, /"counted" must list some/],
+      [{ ...nodesLine(), counted: 'nodes' }, /"counted" must list some/],
+    ];
+    for (const [bad, pattern] of cases) expect(() => validateBudget(budgetOf({ g: bad })), pattern.source).toThrow(pattern);
+  });
+
+  it('a gesture declares it in the results: its readings are the counted ones', () => {
+    expect(() => validateResults({ gestures: { g: nodesResult() } })).not.toThrow();
+    expect(() => validateResults({ gestures: { g: { ...nodesResult(), counters: { components: [5, 5], nodes: [1, 1] } } } })).toThrow(/gesture "g": counter "components" is not in "counted"/);
+    expect(() => validateResults({ gestures: { g: { ...nodesResult(), counted: ['widgets'] } } })).toThrow(/"counted" must list some/);
+    expect(() => validateResults({ gestures: { g: { ...nodesResult(), counted: [] } } })).toThrow(/"counted" must list some/);
+  });
+
+  it('a nodes-only line passes only for a gesture that declares it, and is judged on its nodes', () => {
+    const ok = checkResults({ gestures: { g: nodesResult() } }, budgetOf({ g: nodesLine() }));
+    expect(ok.ok).toBe(true);
+    expect(ok.rows[0].counters).toEqual({ nodes: { value: 100, budget: 100, limit: 110 } });
+    const over = checkResults({ gestures: { g: nodesResult([111, 111]) } }, budgetOf({ g: nodesLine() }));
+    expect(over.failures).toEqual(['g: nodes: measured 111 is above the limit 110 (budget 100)']);
+    // A gesture that counts both (no declaration): the nodes-only line is refused, even with the components in range.
+    const normal = checkResults({ gestures: { g: result(100) } }, budgetOf({ g: nodesLine() }));
+    expect(normal.ok).toBe(false);
+    expect(normal.failures).toEqual(['g: the budget line counts nodes, the gesture counts components, nodes']);
+    // And the other way: a gesture that declares the nodes only, against a line of both.
+    const both = checkResults({ gestures: { g: nodesResult() } }, budgetOf({ g: line() }));
+    expect(both.failures).toEqual(['g: the budget line counts components, nodes, the gesture counts nodes', 'g: components: counter not measured']);
+    // Lists of the same length are compared counter by counter.
+    const other = { counted: ['components'], counters: { components: 100 }, time: { threshold: 200, fixed: true } };
+    expect(checkResults({ gestures: { g: nodesResult() } }, budgetOf({ g: other })).failures[0]).toBe('g: the budget line counts components, the gesture counts nodes');
+    // A gesture whose measure failed (its console only) is judged on what is missing, not on its declaration.
+    expect(checkResults({ gestures: { g: { console: { entries: [], omitted: 0 } } } }, budgetOf({ g: nodesLine() })).failures).toEqual(['g: nodes: counter not measured', 'g: time: not measured']);
+  });
+
+  it('a line without components for a gesture that does not declare it is refused (invalid budget, as before)', () => {
+    const bad = budgetOf({ g: { counters: { nodes: 100 }, time: { threshold: 200, fixed: true } } });
+    expect(() => checkResults({ gestures: { g: result(100) } }, bad)).toThrow(/invalid budget: gesture "g": counter "components" is missing/);
+    expect(() => checkResults({ gestures: { g: nodesResult() } }, bad)).toThrow(/counter "components" is missing/);
+  });
+
+  it('propose writes the nodes-only line of a gesture that declares it, and both counters for the others', () => {
+    const { proposed, wouldRaise } = proposeBudget({ gestures: { fresh: nodesResult([47044, 47044]), other: result(90) } }, budgetOf({}));
+    expect(proposed.gestures.fresh).toEqual({ counted: ['nodes'], counters: { nodes: 47044 }, time: { threshold: 200, fixed: true } });
+    expect(proposed.gestures.other.counters).toEqual({ components: 90, nodes: 100 });
+    expect(proposed.gestures.other.counted).toBeUndefined();
+    expect(wouldRaise).toEqual([]);
+    expect(() => validateBudget(proposed)).not.toThrow();
+    // An existing nodes-only line keeps its list; a line of both that the gesture now declares nodes-only drops the
+    // components (compareBudgets shows that removal as a raised line).
+    expect(proposeBudget({ gestures: { g: nodesResult([90, 90]) } }, budgetOf({ g: nodesLine() })).proposed.gestures.g).toEqual(nodesLine(90));
+    const dropped = proposeBudget({ gestures: { g: nodesResult([90, 90]) } }, budgetOf({ g: line() })).proposed;
+    expect(dropped.gestures.g.counters).toEqual({ nodes: 90 });
+    expect(compareBudgets(budgetOf({ g: line() }), dropped).raised).toEqual([{ label: 'g components', before: 100, after: null }]);
+    // A per-row counter of the current line the results do not carry is kept, as before.
+    const rows = { ...nodesLine(), counters: { nodes: 100, nodesPerRow: 9 } };
+    expect(proposeBudget({ gestures: { g: nodesResult([90, 90]) } }, budgetOf({ g: rows })).proposed.gestures.g.counters).toEqual({ nodes: 90, nodesPerRow: 9 });
+    // Not measured this time (console only): the current line, with its list, is kept.
+    expect(proposeBudget({ gestures: { g: { console: { entries: [], omitted: 0 } } } }, budgetOf({ g: nodesLine() })).proposed.gestures.g).toEqual(nodesLine());
   });
 });
 

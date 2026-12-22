@@ -195,10 +195,15 @@ export const edgeLayerClass =
 // full colour, transparent) and placed with a logical inset half outside the box, on its outer side.
 // The full colour, in the middle of the gradient, lands on the outer edge in either resolved direction
 // (from `dir` or from the `direction` property), and the clipped half is never painted.
+// Hung by its top, then moved up by its own height (`top` at the layer, `translate` -100%, the property itself: the utility would declare global `--tw-translate-*`), not placed by
+// its `bottom`: the same place on screen. The layer moves with the table (the browser does not count that
+// as a layout shift), and rows that arrive or grow change the measured height. A box placed by its `bottom`
+// had its top moved within the layer by that change, reported as a layout shift; a box hung by its top keeps
+// its place in the layer and only its translation changes, which is never one.
 // String literals only, no shared constant interpolated: a template literal with an identifier is not
 // tree-shaken by the bundler and would put both strings in every import of the package.
 export const edgeShadowStartClass =
-  'absolute start-0 bottom-(--rop-list-report-edge-bottom) h-(--rop-list-report-edge-height) w-3 overflow-hidden invisible opacity-0 ' +
+  'absolute start-0 -top-(--rop-list-report-edge-bottom) [translate:0_-100%] h-(--rop-list-report-edge-height) w-3 overflow-hidden invisible opacity-0 ' +
   'before:absolute before:inset-y-0 before:-start-3 before:w-6 ' +
   'before:bg-[linear-gradient(to_right,transparent,var(--rop-list-report-edge-color),transparent)] ' +
   'not-supports-[color:color-mix(in_srgb,red,blue)]:before:opacity-24 ' +
@@ -206,7 +211,7 @@ export const edgeShadowStartClass =
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] forced-colors:border-s-2 forced-colors:border-[CanvasText] ' +
   '[&:is([data-rop-overflow-start]>*>*)]:visible [&:is([data-rop-overflow-start]>*>*)]:opacity-100';
 export const edgeShadowEndClass =
-  'absolute end-(--rop-list-report-edge-end) bottom-(--rop-list-report-edge-bottom) h-(--rop-list-report-edge-height) w-3 overflow-hidden invisible opacity-0 ' +
+  'absolute end-(--rop-list-report-edge-end) -top-(--rop-list-report-edge-bottom) [translate:0_-100%] h-(--rop-list-report-edge-height) w-3 overflow-hidden invisible opacity-0 ' +
   'before:absolute before:inset-y-0 before:-end-3 before:w-6 ' +
   'before:bg-[linear-gradient(to_right,transparent,var(--rop-list-report-edge-color),transparent)] ' +
   'not-supports-[color:color-mix(in_srgb,red,blue)]:before:opacity-24 ' +

@@ -1,5 +1,5 @@
 // The gestures of the `perf` gate (#1112): the names are the lines of perf-budget.json.
-import type { Locator, Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import type { Ctx, Gesture } from '../helpers/perf';
 
 export const LIST_SIMPLE = 'internal-perf-fixtures--list-simple';
@@ -7,6 +7,9 @@ export const LIST_FULL = 'internal-perf-fixtures--list-full';
 export const CALIBRATION = 'internal-perf-fixtures--calibration-hundred';
 export const SHOWCASE = 'internal-perf-fixtures--showcase';
 export const MEASURED_STORIES = [LIST_SIMPLE, LIST_FULL, SHOWCASE];
+/** The showcase Docs page (#1112, part 7) and its first copy, the block of the page's primary story. */
+export const SHOWCASE_DOCS = 'showcase-record-editing--docs';
+const FIRST_COPY = '#anchor--primary--showcase-record-editing--record-editing';
 
 // Scoped to the story: the preview iframe also holds the (hidden) tables of the Docs root.
 const SEARCH_TEXT = 'SO-2026';
@@ -77,6 +80,59 @@ function keystroke(record: string): Gesture {
   };
 }
 
+/**
+ * Every story block of the Docs page is rendered (a placeholder or its story: Storybook renders them one after the other)
+ * and the first copy shows its list.
+ */
+const docsReady = (page: Page) =>
+  page.evaluate((first) => {
+    const blocks = [...document.querySelectorAll('.sbdocs-content .sb-story')];
+    const rendered = blocks.length > 0 && blocks.every((el) => !!el.firstElementChild?.firstElementChild || !!el.querySelector('[data-docs-lazy-placeholder]'));
+    return rendered && document.querySelectorAll(`${first} a[data-record-id]`).length > 10;
+  }, FIRST_COPY);
+
+/**
+ * The load of the showcase Docs page: from a light story, the preview shows the Docs page in the same document, as the
+ * sidebar of Storybook does (the observers and the hook of the measure stay in place). The end state is the page at rest:
+ * every story block rendered, the first copy's list shown; the nodes are counted after the quiet wait.
+ */
+const docsLoad: Gesture = {
+  name: 'showcase-docs-load',
+  story: CALIBRATION,
+  // At CPU 4x the page takes several times the 15 s a gesture is given.
+  doneWithinMs: 120_000,
+  // The ticket budgets the DOM nodes at rest; the component count is not deterministic (Storybook renders the blocks
+  // one after the other, with its own observers), so it is only reported.
+  counters: ['nodes'],
+  prepare: async (page) => {
+    await page.getByRole('button', { name: 'Open', exact: true }).waitFor();
+    return {};
+  },
+  act: (page) =>
+    page.evaluate((id) => {
+      const preview = (window as unknown as { __STORYBOOK_PREVIEW__: { onSetCurrentStory: (s: { storyId: string; viewMode: string }) => void } }).__STORYBOOK_PREVIEW__;
+      preview.onSetCurrentStory({ storyId: id, viewMode: 'docs' });
+    }, SHOWCASE_DOCS),
+  done: docsReady,
+};
+
+/** A tab switch in the first copy of the Docs page: the same gesture as `showcase-tab-orders-to-customers` in the story. */
+const docsTab: Gesture = {
+  name: 'showcase-docs-tab-orders-to-customers',
+  story: SHOWCASE_DOCS,
+  viewMode: 'docs',
+  rows: `${FIRST_COPY} table tbody tr`,
+  prepare: async (page) => {
+    await expect.poll(() => docsReady(page), { timeout: 120_000 }).toBe(true);
+    return centre(page.locator(FIRST_COPY).getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: 'Customers', exact: true }));
+  },
+  act: click,
+  done: async (page) => {
+    const link = page.locator(FIRST_COPY).getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: 'Customers', exact: true });
+    return (await link.getAttribute('aria-current')) === 'page' && (await page.locator(`${FIRST_COPY} table tbody tr`).count()) > 10;
+  },
+};
+
 export const GESTURES: Gesture[] = [
   openList(20, false),
   openList(50, false),
@@ -145,6 +201,8 @@ export const GESTURES: Gesture[] = [
     done: async (page, ctx) =>
       new URL(page.url()).searchParams.get('sales-orders.q') === ctx.text && (await page.locator(`${DATA_ROWS} a[data-record-id]`).count()) === 197,
   },
+  docsLoad,
+  docsTab,
 ];
 
 /**

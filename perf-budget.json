@@ -152,6 +152,27 @@
         "threshold": 200,
         "fixed": true
       }
+    },
+    "showcase-docs-load": {
+      "counted": [
+        "nodes"
+      ],
+      "counters": {
+        "nodes": 8385
+      },
+      "time": {
+        "threshold": 1482
+      }
+    },
+    "showcase-docs-tab-orders-to-customers": {
+      "counters": {
+        "components": 2625,
+        "nodes": 7335
+      },
+      "time": {
+        "threshold": 200,
+        "fixed": true
+      }
     }
   }
 }
