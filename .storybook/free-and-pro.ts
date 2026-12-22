@@ -283,7 +283,8 @@ export const SSR_MODULES: readonly SsrModule[] = [
   core('ConfirmDialog', 'confirm-dialog/ConfirmDialog.ssr.test.tsx'),
   core('DatePicker', 'date-picker/DatePicker.ssr.test.tsx'),
   core('ValidationProvider', 'field/ValidationProvider.ssr.test.tsx'),
-  core('useListReport', 'list-report/use-list-report.ssr.test.tsx'),
+  // The progressive rows test renders `ListReportTable` with the hook on the server (#1112 part 5b).
+  core('useListReport', 'list-report/use-list-report.ssr.test.tsx', 'list-report/ListReportTable.progressive.ssr.test.tsx'),
   core('useListReportScrollRestoration', 'list-report/use-list-report-scroll-restoration.ssr.test.tsx'),
   core('useListReportUrlState', 'list-report/use-list-report-url-state.ssr.test.tsx'),
   core('MultiSelect', 'multi-select/MultiSelect.ssr.test.tsx'),
