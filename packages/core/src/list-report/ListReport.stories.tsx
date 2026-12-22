@@ -2273,3 +2273,87 @@ export const ColumnsHiddenSidewaysDirectionSwitch: StoryObj<RowActionsArgs> = {
     await expect(edges()).toEqual({ start: false, end: true });
   },
 };
+
+// --- Many rows: progressiveRows -------------------------------------------------------------------
+
+interface ManyRowsArgs {
+  progressiveRows: boolean;
+  onSelectedIdsChange: (ids: ReadonlySet<string>) => void;
+}
+
+/** Built on first use, not when the stories file loads. */
+let manyRows: readonly DemoRecord[] | undefined;
+const getManyRows = () => (manyRows ??= makeRecords(1000));
+
+function ManyRowsReport({ progressiveRows, onSelectedIdsChange }: ManyRowsArgs) {
+  const table = useListReport<DemoRecord>({
+    rows: getManyRows(),
+    columns: URL_COLUMNS,
+    getRowId: (r) => r.id,
+    filters: URL_FILTERS,
+    selectable: true,
+    onSelectedIdsChange,
+  });
+  return (
+    <div style={{ width: 1100, maxWidth: '100%', height: 'min(600px, calc(100dvh - 104px))' }}>
+      <ListReport title="Records" table={table} searchLabel="Search" progressiveRows={progressiveRows} />
+    </div>
+  );
+}
+
+/** The demo control of the story: mounts the report again, so the rows arrive again (the play function uses it). */
+function ManyRowsDemo(args: ManyRowsArgs) {
+  const [mount, setMount] = useState(0);
+  return (
+    <div style={PAGE}>
+      <div role="group" aria-label="Demo" style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}>
+        <strong>Demo</strong>
+        <Button size="sm" onClick={() => setMount((n) => n + 1)}>
+          Mount again
+        </Button>
+      </div>
+      <ManyRowsReport key={mount} {...args} />
+    </div>
+  );
+}
+
+/**
+ * 1,000 records with `progressiveRows`: the first 30 rows are in the first frame, with a spacer as tall as the others
+ * (the scrollbar has its final size at once), and the others arrive over the next frames, 30 per frame (about half a
+ * second). A key, a scroll, a print or another sort, search or filter mounts them all at once; "Select all results",
+ * the counts and the announcements cover every record from the start. Set the `progressiveRows` Control to false for
+ * every row in the first frame. The play function mounts the report again, checks "Select all results" while rows are
+ * still arriving, waits until they are all there, and checks that the last row is selected and the bar reads 1,000.
+ */
+export const ManyRows: StoryObj<ManyRowsArgs> = {
+  name: 'Many rows',
+  tags: ['edge-case', '!visual'],
+  argTypes: {
+    progressiveRows: { control: 'boolean', description: '`progressiveRows` of `ListReport`: mount the rows over a few frames' },
+    onSelectedIdsChange: { control: false },
+    ...{ status: HIDDEN, dataset: HIDDEN, locale: HIDDEN, searchCommitDelay: HIDDEN, firstSortDirection: HIDDEN, containerWidth: HIDDEN },
+    ...{ onRetry: HIDDEN, onSortChange: HIDDEN, onFilterChange: HIDDEN, onSearchQueryChange: HIDDEN },
+  },
+  args: { progressiveRows: true, onSelectedIdsChange: fn() },
+  render: (args) => <ManyRowsDemo {...args} />,
+  play: async ({ args, canvasElement }) => {
+    // Written for the default configuration.
+    if (!args.progressiveRows) return;
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'Mount again' }));
+    const scroller = canvas.getByRole('table', { name: 'Records' }).parentElement as HTMLElement;
+    // Rows are still arriving.
+    await expect(scroller).toHaveAttribute('data-rop-rows-pending');
+    await userEvent.click(allBox(canvas));
+    await expect(selectionBar(canvas)).toHaveTextContent('1,000 selected');
+    // Selected while rows are still pending: the selection covers the rows that are not mounted yet.
+    await expect(scroller).toHaveAttribute('data-rop-rows-pending');
+    // 33 frames at 60 Hz; more on a busy machine.
+    await waitFor(() => expect(scroller).not.toHaveAttribute('data-rop-rows-pending'), { timeout: 10_000 });
+    const boxes = scroller.querySelectorAll<HTMLInputElement>('tbody tr input[type="checkbox"]');
+    await expect(boxes).toHaveLength(1000);
+    await expect(boxes[999]).toBeChecked();
+    await expect(selectionBar(canvas)).toHaveTextContent('1,000 selected');
+    await expect(args.onSelectedIdsChange).toHaveBeenLastCalledWith(new Set(getManyRows().map((r) => r.id)));
+  },
+};

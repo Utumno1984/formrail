@@ -468,7 +468,11 @@ describe('@default of the props the guard cannot compare with the source: the ta
     const pro = readFileSync(join(SRC, '../../pro/src/list-report', `${component}.tsx`), 'utf8');
     // No declaration of its own: a TSDoc of its own would need its own probe.
     expect(readDefaultTag(pro, prop)).toBeUndefined();
-    expect(pro).toMatch(component === 'VirtualListReport' ? /Omit<ListReportFrameProps<Row>/ : /= ListReportTableProps<Row> &/);
+    // The virtualized table omits `progressiveRows` (#1112 part 5b), the Free table's own property; `Omit` keeps the
+    // TSDoc of every other prop.
+    expect(pro).toMatch(
+      component === 'VirtualListReport' ? /Omit<ListReportFrameProps<Row>/ : /= OmitEach<ListReportTableProps<Row>, 'progressiveRows'> &/,
+    );
   });
 
   it.each(Object.entries(PROBES))('%s: the @default of the TSDoc matches what the component does without the prop', async (_id, probe) => {
