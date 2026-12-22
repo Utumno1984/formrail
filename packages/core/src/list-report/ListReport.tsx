@@ -4,7 +4,11 @@ import { ListReportTable, type ListReportTableProps } from './ListReportTable';
 
 export type ListReportLabels = ListReportFrameLabels;
 export type ListReportProps<Row> = Omit<ListReportFrameProps<Row>, 'renderTable'> &
-  /** Passed to `ListReportTable` (see there): the rows mount over a few frames. Never rendered to the DOM. */
+  /**
+   * Passed to `ListReportTable` (see there): the rows after the first 30 mount over the next frames. On by default;
+   * `false` mounts every row in the first commit. Never rendered to the DOM.
+   * @default true
+   */
   Pick<ListReportTableProps<Row>, 'progressiveRows'>;
 
 function ListReportImpl<Row>(props: ListReportProps<Row>, ref: Ref<HTMLDivElement>) {
@@ -54,6 +58,41 @@ function ListReportImpl<Row>(props: ListReportProps<Row>, ref: Ref<HTMLDivElemen
  *   named group, not a live region: the checkbox that was toggled already says its new state.
  *
  * The parts stay exported (`ListReportFilterBar`, `ListReportTable`) for other layouts.
+ *
+ * ## Rows that arrive in a few frames
+ *
+ * A List Report of more than 30 rows mounts the first 30 in the first commit, plus the ones needed to fill the view before
+ * the first paint, then 30 more per animation frame, in the order of `table.rows` (200 rows: 6 frames, about a tenth
+ * of a second). Up to 30 rows, every row is in the first commit. It is not virtualisation: no row is ever removed, and
+ * a complete table is the table of `progressiveRows={false}`.
+ *
+ * - **The spacer.** While rows are pending, the body ends with one row, `<tr aria-hidden="true" data-rop-pending>`,
+ *   as tall as the pending rows, and the scroll container carries `data-rop-rows-pending`: the table and its scrollbar
+ *   have their final size from the first frame. The spacer follows the row-height token,
+ *   `--rop-list-report-row-height`: rows taller than the token (a cell that wraps, `truncate: false`) give a shorter
+ *   spacer, and the scrollbar shrinks a little as they arrive.
+ * - **What mounts every row at once.** Any key (not a modifier alone: Tab, Ctrl+F, Cmd+F and F3 reach every row), any
+ *   scroll (wheel, keys, scrollbar, touch, `scrollTop`, a restored position), a print, the page being hidden, and a
+ *   change of `table.rows` (a sort, a search, a filter, new rows). A hidden page, or no `requestAnimationFrame`, mounts
+ *   every row in the first commit. "Select all results", the counts and the announcements cover every result from the
+ *   first frame.
+ * - **Find in page from the browser menu.** No key reaches the page: the rows not mounted yet are found once they
+ *   arrive, a few frames later.
+ * - **Printing.** A print from an event handler (a button) has every row. A print started during a React render or
+ *   commit (from an effect or a layout effect) prints only the rows already mounted. When it runs after the table's
+ *   own layout effects (any `useEffect`, or a layout effect of a parent or of a component after the table), the
+ *   pending rows are mounted right after, and a development warning says so once per table; a layout effect that runs
+ *   before the table's own (a component before it, or inside it) prints the first rows with no warning. In a print
+ *   view, pass `progressiveRows={false}`, or print once `data-rop-rows-pending` is gone.
+ * - **Tests.** A test that reads every row right after a render first waits until the scroll container has no
+ *   `data-rop-rows-pending`:
+ *   - Testing Library: `await waitFor(() => expect(scroller).not.toHaveAttribute('data-rop-rows-pending'))`;
+ *   - Playwright: `await expect(scroller).not.toHaveAttribute('data-rop-rows-pending')`;
+ *   - with fake timers the frames advance with the fake clock (Vitest and Jest fake `requestAnimationFrame`): Jest's
+ *     `waitFor` advances it by itself; with Vitest, advance it one frame at a time
+ *     (`act(() => vi.advanceTimersToNextFrame())`), then read the rows.
+ *
+ *   Or pass `progressiveRows={false}` to have every row in the first commit, as before.
  */
 export const ListReport = /* @__PURE__ */ forwardRef(ListReportImpl) as <Row>(
   props: ListReportProps<Row> & {

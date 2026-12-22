@@ -5,12 +5,14 @@ import {
   Dialog,
   DialogContent,
   DialogTitle,
+  ListReport,
   ListReportTable,
   useListReport,
   type ListReportColumn,
   type ListReportFilter,
   type ListReportTableStatus,
 } from '@formrail/core';
+import { VirtualListReport } from './VirtualListReport';
 import { VirtualListReportTable, type VirtualListReportTableHandle } from './VirtualListReportTable';
 import {
   CLIENT,
@@ -187,6 +189,43 @@ describe('progressiveRows (a property of the Free table only)', () => {
     render(<Progressive count={100_000} />);
     expect(dataRows().length).toBeLessThanOrEqual(BOUND);
     expect(scroller()).not.toHaveAttribute('data-rop-rows-pending');
+  });
+});
+
+describe('the Free default of progressive rows stays out of the Pro tables', () => {
+  // `ListReport` and `ListReportTable` mount the rows after the first 30 over the next frames by default; the
+  // virtualized table and its floorplan do not (below the threshold too, where they render every row themselves).
+  // jsdom's own layout here (no box at all): the layout mock gives the spacer a row's box at the top of the view, so the
+  // Free table would mount every row to fill the view and could not tell a progressive table from another.
+  beforeEach(() => layout.restore());
+  function Tables({ count, kind }: { count: number; kind: 'free-table' | 'free-report' | 'pro-table' | 'pro-report' }) {
+    const rows = useMemo(() => makeRows(count), [count]);
+    const table = useListReport<Item>({ rows, columns: COLUMNS, getRowId: (r) => r.id });
+    if (kind === 'free-table') return <ListReportTable table={table} aria-label="Items" />;
+    if (kind === 'free-report') return <ListReport title="Items" table={table} />;
+    if (kind === 'pro-table') return <VirtualListReportTable table={table} aria-label="Items" />;
+    return <VirtualListReport title="Items" table={table} />;
+  }
+  const rowsOf = (name: string) => screen.getByRole('table', { name }).querySelectorAll('tbody > tr:not([aria-hidden])');
+  const scrollerOf = (name: string) => screen.getByRole('table', { name }).parentElement as HTMLElement;
+
+  it('in this environment the Free table and report are progressive by default (the control)', () => {
+    for (const kind of ['free-table', 'free-report'] as const) {
+      render(<Tables count={150} kind={kind} />);
+      expect(rowsOf('Items')).toHaveLength(30);
+      expect(scrollerOf('Items')).toHaveAttribute('data-rop-rows-pending');
+      cleanup();
+    }
+  });
+
+  it('below the threshold the virtualized table and report mount every row at the first commit', () => {
+    for (const kind of ['pro-table', 'pro-report'] as const) {
+      const { container } = render(<Tables count={150} kind={kind} />);
+      expect(rowsOf('Items')).toHaveLength(150);
+      expect(scrollerOf('Items')).not.toHaveAttribute('data-rop-rows-pending');
+      expect(container.querySelector('tr[data-rop-pending]')).toBeNull();
+      cleanup();
+    }
   });
 });
 

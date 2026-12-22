@@ -660,19 +660,59 @@ describe('ListReportTable progressiveRows', () => {
     expect(commits).toEqual(['mount']);
   });
 
-  it('progressiveRows={false} (and by default) mounts every row at the first commit', () => {
+  it('false mounts every row at the first commit', () => {
     const frames = holdFrames();
     render(<Host rows={makeRows(200)} progressive={false} />);
     expect(dataRows()).toHaveLength(200);
     expect(isPending()).toBe(false);
-    cleanup();
+    expect(spacers()).toHaveLength(0);
+    expect(frames.requested).not.toHaveBeenCalled();
+  });
+
+  it('progressive rows are the default', () => {
+    const frames = holdFrames();
     function Default() {
-      const table = useListReport<Item>({ rows: makeRows(200), columns: COLUMNS, getRowId: (r) => r.id });
+      const [rows] = useState(() => makeRows(200));
+      const table = useListReport<Item>({ rows, columns: COLUMNS, getRowId: (r) => r.id });
       return <ListReportTable table={table} aria-label="Items" />;
     }
     render(<Default />);
+    expect(rowNames()).toEqual(makeRows(30).map((r) => r.name));
+    expect(spacers()).toHaveLength(1);
+    expect(isPending()).toBe(true);
+    frames.release(6);
     expect(dataRows()).toHaveLength(200);
-    expect(frames.requested).not.toHaveBeenCalled();
+    expect(isPending()).toBe(false);
+    cleanup();
+    function DefaultReport() {
+      const [rows] = useState(() => makeRows(200));
+      const table = useListReport<Item>({ rows, columns: COLUMNS, getRowId: (r) => r.id });
+      return <ListReport title="Items" table={table} />;
+    }
+    render(<DefaultReport />);
+    expect(dataRows()).toHaveLength(30);
+    expect(isPending()).toBe(true);
+    frames.release(6);
+    expect(dataRows()).toHaveLength(200);
+    expect(isPending()).toBe(false);
+  });
+
+  it('with fake timers the frames advance with the fake clock (Vitest fakes requestAnimationFrame)', () => {
+    vi.useFakeTimers();
+    try {
+      render(<Host rows={makeRows(200)} />);
+      expect(dataRows()).toHaveLength(30);
+      expect(isPending()).toBe(true);
+      for (let frame = 1; frame <= 5; frame += 1) {
+        act(() => vi.advanceTimersToNextFrame());
+        expect(dataRows()).toHaveLength(30 + 30 * frame);
+      }
+      act(() => vi.advanceTimersToNextFrame());
+      expect(dataRows()).toHaveLength(200);
+      expect(isPending()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('progressiveRows never reaches the DOM', () => {
@@ -694,7 +734,7 @@ describe('ListReportTable progressiveRows', () => {
     frames.release(6);
     expect(dataRows()).toHaveLength(200);
     cleanup();
-    render(<Report />);
+    render(<Report progressive={false} />);
     expect(dataRows()).toHaveLength(200);
     expect(isPending()).toBe(false);
   });
@@ -756,6 +796,39 @@ describe('ListReportTable progressiveRows', () => {
       cleanup();
       render(<PrintView />);
       expect(warnings(warn)).toHaveLength(2);
+    });
+
+    it('a layout effect that runs before the table’s own: the first rows, no warning, and the others keep arriving', () => {
+      const frames = holdFrames();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      let atPrint = -1;
+      // A component before the table in the tree: its layout effects run before the table's, in the same commit, so the
+      // table's `beforeprint` listener is not there yet.
+      function PrintFirst() {
+        useLayoutEffect(() => {
+          const onPrint = () => {
+            if (atPrint < 0) atPrint = document.querySelectorAll('tbody tr:not([aria-hidden])').length;
+          };
+          window.addEventListener('beforeprint', onPrint);
+          window.dispatchEvent(new Event('beforeprint'));
+          return () => window.removeEventListener('beforeprint', onPrint);
+        }, []);
+        return null;
+      }
+      render(
+        <>
+          <PrintFirst />
+          <Host rows={makeRows(200)} />
+        </>,
+      );
+      // The DOM of the commit is in place before any layout effect: the print has the first rows.
+      expect(atPrint).toBe(30);
+      expect(warnings(warn)).toHaveLength(0);
+      expect(dataRows()).toHaveLength(30);
+      expect(isPending()).toBe(true);
+      frames.release(6);
+      expect(dataRows()).toHaveLength(200);
+      expect(isPending()).toBe(false);
     });
 
     it('does not warn twice for the same table', () => {

@@ -28,6 +28,16 @@ const renderList = (module = CUSTOMERS) => {
 };
 const codes = () => screen.queryAllByRole('link').map((l) => l.textContent ?? '');
 const listReady = () => waitFor(() => expect(codes().length).toBeGreaterThan(5));
+/**
+ * The rows after the first 30 come over a few frames (`progressiveRows`): wait until none is pending. The scroll container
+ * is found once: a role query walks the whole table, which costs jsdom hundreds of milliseconds per check with 200 rows.
+ * The ceiling is above `waitFor`'s 1 s because jsdom takes one to two seconds to render 170 rows (the same work the first
+ * render did before); the wait ends as soon as the attribute is gone.
+ */
+const rowsComplete = () => {
+  const scroller = screen.getByRole('table').parentElement;
+  return waitFor(() => expect(scroller).not.toHaveAttribute('data-rop-rows-pending'), { timeout: 10_000 });
+};
 const heading = () => screen.getByRole('heading', { level: 2 });
 /** The count under the table, while a pill or the search narrows the list. */
 const narrowed = () => document.querySelector('[data-rop-count]')?.textContent;
@@ -42,6 +52,7 @@ describe('the customer list (#523)', () => {
   it('200 customers with Code, Name, Country, Account manager, Credit limit (in the customer currency) and Status', { timeout: 30_000 }, async () => {
     renderList();
     await listReady();
+    await rowsComplete();
     expect(heading()).toHaveTextContent('Customers');
     expect(codes()).toHaveLength(200);
     expect(narrowed()).toBeUndefined();

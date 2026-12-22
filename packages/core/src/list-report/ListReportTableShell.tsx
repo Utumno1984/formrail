@@ -151,27 +151,37 @@ export type ListReportTableProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
   rowActionsInline?: number;
   /**
    * Mounts the rows over a few frames instead of all in the first commit, so a large table answers at once (not
-   * virtualisation: no row is ever removed, and a complete table is the table of `false`).
+   * virtualisation: no row is ever removed, and a complete table is the table of `false`). On by default; `false`
+   * mounts every row in the first commit. See "Rows that arrive in a few frames" in the Docs of the List Report.
    *
    * - Up to 30 rows: all at the first commit, as with `false`. More: the first 30 (plus the ones needed to fill the
    *   view, before the first paint), then 30 more per animation frame, in the order of `table.rows`: every row is in the
    *   DOM `ceil((n − 30) / 30)` frames later at most.
    * - While rows are pending the scroll container carries `data-rop-rows-pending` and the body ends with one spacer row
-   *   (`<tr data-rop-pending>`, hidden from assistive technology) as tall as the pending rows: the table has its final
-   *   size, and its scrollbar, from the first commit.
+   *   (`<tr data-rop-pending>`, hidden from assistive technology) as tall as the pending rows at the row height of
+   *   `--rop-list-report-row-height`: the table has its final size, and its scrollbar, from the first commit. Rows
+   *   taller than that token (a cell that wraps) give a shorter spacer: the scrollbar shrinks as they arrive.
    * - Any key (not a modifier alone), any scroll, a print, the page being hidden, or a change of `table.rows` (another
    *   sort, search or filter, new rows) mounts the pending rows at once; after completion a change renders every row
    *   at once. A hidden page, or a browser without `requestAnimationFrame`, mounts every row at the first commit; the
-   *   server renders the first 30 and the spacer.
-   * - A print started inside a React effect or render cannot mount the pending rows in time: they miss that print
-   *   (a development warning says so). Print from an event handler, or pass `false` in print views.
+   *   server renders the first 30 and the spacer. Find in page opened from the browser menu (no key reaches the page)
+   *   finds the pending rows once they arrive, a few frames later.
+   * - A print started during a React render or commit (an effect, a layout effect) prints only the rows already
+   *   mounted: React cannot render the others before the print. When the table's own `beforeprint` listener is
+   *   already in place (a passive effect, or a layout effect that runs after the table's: its parent's, or a component
+   *   after it), the pending rows are mounted right after the commit and a development warning says so, once per
+   *   table. A layout effect that runs before the table's own, in the commit that mounts the table (a component before
+   *   it, or inside one of its cells), prints the first rows with no warning, and the others keep arriving over the
+   *   next frames. Print from an event handler, or after `data-rop-rows-pending` is gone, or pass `false` in print
+   *   views.
    * - "Select all results", the counts and the announcements cover every result, mounted or not; `aria-busy` follows
    *   `status` only.
    * - Tests that read every row right after a render wait until the scroll container loses the attribute (Testing
    *   Library's `waitFor`, Playwright's `not.toHaveAttribute`), or pass `false`.
    *
-   * Not accepted by the virtualized table of `@formrail/pro`. Never rendered to the DOM.
-   * @default false
+   * Not accepted by the virtualized table of `@formrail/pro`, which mounts a range of rows instead. Never rendered to
+   * the DOM.
+   * @default true
    */
   progressiveRows?: boolean;
 } & TableName;

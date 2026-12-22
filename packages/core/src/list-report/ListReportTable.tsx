@@ -40,7 +40,7 @@ function ProgressiveBody<Row>({ ctx }: { ctx: ListReportTableBodyContext<Row> })
 }
 
 function ListReportTableImpl<Row>(props: ListReportTableProps<Row>, ref: Ref<HTMLDivElement>) {
-  const { progressiveRows = false, ...shellProps } = props;
+  const { progressiveRows = true, ...shellProps } = props;
   return (
     <ListReportTableShell
       {...shellProps}
@@ -92,6 +92,8 @@ function ListReportTableImpl<Row>(props: ListReportTableProps<Row>, ref: Ref<HTM
  *   The shades are laid out in the container's content box: a `padding` given to the container moves
  *   them inwards by that padding (keep the container without padding, pad its parent instead).
  * - Every row has the height of `--rop-list-report-row-height`.
+ * - The rows of a table of more than 30 arrive over a few frames (`progressiveRows`, on by default): see "Rows that
+ *   arrive in a few frames" below.
  * - States: `status="loading"` shows `loadingRowCount` skeleton rows (or keeps the rows it has),
  *   `"error"` replaces the body with an error strip, and a `ready` table without visible rows says
  *   whether there is no data at all or no result for the current filters. The header, the column
@@ -116,6 +118,41 @@ function ListReportTableImpl<Row>(props: ListReportTableProps<Row>, ref: Ref<HTM
  *   displayed), and the column widens by `n` icon slots; below 40rem they are back in the "…" menu.
  *
  * An accessible name is required: `aria-label`, `aria-labelledby` or a (visually hidden) `caption`.
+ *
+ * ## Rows that arrive in a few frames
+ *
+ * A table of more than 30 rows mounts the first 30 in the first commit, plus the ones needed to fill the view before
+ * the first paint, then 30 more per animation frame, in the order of `table.rows` (200 rows: 6 frames, about a tenth
+ * of a second). Up to 30 rows, every row is in the first commit. It is not virtualisation: no row is ever removed, and
+ * a complete table is the table of `progressiveRows={false}`.
+ *
+ * - **The spacer.** While rows are pending, the body ends with one row, `<tr aria-hidden="true" data-rop-pending>`,
+ *   as tall as the pending rows, and the scroll container carries `data-rop-rows-pending`: the table and its scrollbar
+ *   have their final size from the first frame. The spacer follows the row-height token,
+ *   `--rop-list-report-row-height`: rows taller than the token (a cell that wraps, `truncate: false`) give a shorter
+ *   spacer, and the scrollbar shrinks a little as they arrive.
+ * - **What mounts every row at once.** Any key (not a modifier alone: Tab, Ctrl+F, Cmd+F and F3 reach every row), any
+ *   scroll (wheel, keys, scrollbar, touch, `scrollTop`, a restored position), a print, the page being hidden, and a
+ *   change of `table.rows` (a sort, a search, a filter, new rows). A hidden page, or no `requestAnimationFrame`, mounts
+ *   every row in the first commit. "Select all results", the counts and the announcements cover every result from the
+ *   first frame.
+ * - **Find in page from the browser menu.** No key reaches the page: the rows not mounted yet are found once they
+ *   arrive, a few frames later.
+ * - **Printing.** A print from an event handler (a button) has every row. A print started during a React render or
+ *   commit (from an effect or a layout effect) prints only the rows already mounted. When it runs after the table's
+ *   own layout effects (any `useEffect`, or a layout effect of a parent or of a component after the table), the
+ *   pending rows are mounted right after, and a development warning says so once per table; a layout effect that runs
+ *   before the table's own (a component before it, or inside it) prints the first rows with no warning. In a print
+ *   view, pass `progressiveRows={false}`, or print once `data-rop-rows-pending` is gone.
+ * - **Tests.** A test that reads every row right after a render first waits until the scroll container has no
+ *   `data-rop-rows-pending`:
+ *   - Testing Library: `await waitFor(() => expect(scroller).not.toHaveAttribute('data-rop-rows-pending'))`;
+ *   - Playwright: `await expect(scroller).not.toHaveAttribute('data-rop-rows-pending')`;
+ *   - with fake timers the frames advance with the fake clock (Vitest and Jest fake `requestAnimationFrame`): Jest's
+ *     `waitFor` advances it by itself; with Vitest, advance it one frame at a time
+ *     (`act(() => vi.advanceTimersToNextFrame())`), then read the rows.
+ *
+ *   Or pass `progressiveRows={false}` to have every row in the first commit, as before.
  */
 export const ListReportTable = /* @__PURE__ */ forwardRef(ListReportTableImpl) as <Row>(
   props: ListReportTableProps<Row> & {

@@ -45,12 +45,23 @@ const renderList = (
   );
 
 const dataRows = () => screen.getAllByRole('row').slice(1);
+/**
+ * The rows after the first 30 come over a few frames (`progressiveRows`): wait until none is pending. The scroll container
+ * is found once: a role query walks the whole table, which costs jsdom hundreds of milliseconds per check with 200 rows.
+ * The ceiling is above `waitFor`'s 1 s because jsdom takes one to two seconds to render 170 rows (the same work the first
+ * render did before); the wait ends as soon as the attribute is gone.
+ */
+const rowsComplete = () => {
+  const scroller = screen.getByRole('table').parentElement;
+  return waitFor(() => expect(scroller).not.toHaveAttribute('data-rop-rows-pending'), { timeout: 10_000 });
+};
 const cell = (row: HTMLElement, n: number) => within(row).getAllByRole('cell')[n]!;
 
 describe('Sales orders list (#520)', () => {
   it('shows the 200 orders, with the six columns and the status as text of a badge', async () => {
     renderList();
     await screen.findAllByRole('link');
+    await rowsComplete();
     expect(screen.getByRole('heading', { level: 2, name: 'Sales orders' })).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: /^SO-/ })).toHaveLength(200);
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent?.trim())).toEqual([

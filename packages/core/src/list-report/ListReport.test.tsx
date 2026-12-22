@@ -1,5 +1,5 @@
 import { createRef, type Ref } from 'react';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeRecords, type DemoRecord } from '../internal/demo-data';
@@ -8,6 +8,17 @@ import { SEARCH_WORD } from './ListReport.stories-data';
 import { rootClass } from './list-report-styles';
 import type { ListReportColumn, ListReportFilter } from './types';
 import { useListReport } from './use-list-report';
+
+/**
+ * The rows after the first 30 come over a few frames (`progressiveRows`): wait until none is pending. The scroll container
+ * is found once: a role query walks the whole table, which costs jsdom hundreds of milliseconds per check with 200 rows.
+ * The ceiling is above `waitFor`'s 1 s because jsdom takes one to two seconds to render 170 rows (the same work the first
+ * render did before); the wait ends as soon as the attribute is gone.
+ */
+const rowsComplete = () => {
+  const scroller = screen.getByRole('table').parentElement;
+  return waitFor(() => expect(scroller).not.toHaveAttribute('data-rop-rows-pending'), { timeout: 10_000 });
+};
 
 afterEach(() => {
   cleanup();
@@ -215,6 +226,7 @@ describe('<ListReport> clear filters', () => {
     await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'zzz{Enter}');
     expect(within(screen.getByRole('table')).getByText('No results for the current filters')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await rowsComplete();
     expect(screen.getAllByRole('row')).toHaveLength(41);
     expect(count()).toBeNull();
     expect(screen.getByRole('radio', { name: 'Tutte' })).toBeChecked();
@@ -231,6 +243,7 @@ describe('<ListReport> clear filters', () => {
     // the default pill was what left no result: the button is not dead, the rows are back
     expect(screen.getByRole('radio', { name: 'Tutte' })).toBeChecked();
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+    await rowsComplete();
     expect(screen.getAllByRole('row')).toHaveLength(ROWS.filter((r) => r.status !== 'pending').length + 1);
     expect(count()).toBeNull();
   });

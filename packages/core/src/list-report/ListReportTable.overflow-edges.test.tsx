@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { StrictMode, useMemo, useState } from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -308,12 +308,15 @@ describe('ListReportTable: shades on the inline edges that hide columns', () => 
     expect(toggle.mock.calls).toEqual([['data-rop-overflow-start', true]]);
   });
 
-  it('200 rows: scrolling sideways back and forth renders no row; the layer appearing renders no row either', () => {
+  it('200 rows: scrolling sideways back and forth renders no row; the layer appearing renders no row either', async () => {
     mock = mockLayout({ ...WIDE, scrollWidth: 300 });
     render(<Host rows={ROWS_200} />);
-    expect(renders).toBe(200);
     // Found once (see `scroller`): the same node all along, checked again at the end.
     const el = scroller();
+    // The rows after the first 30 come over a few frames (`progressiveRows`): the count is read once they are all in
+    // (the ceiling covers the second or so jsdom takes to render 170 rows; the wait ends as soon as the attribute goes).
+    await waitFor(() => expect(el).not.toHaveAttribute('data-rop-rows-pending'), { timeout: 10_000 });
+    expect(renders).toBe(200);
     renders = 0;
     mock.layout.scrollWidth = 800;
     ro.trigger();
