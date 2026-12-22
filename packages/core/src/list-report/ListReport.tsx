@@ -86,7 +86,9 @@ function ListReportImpl<Row>(props: ListReportProps<Row>, ref: Ref<HTMLDivElemen
  *   view, pass `progressiveRows={false}`, or print once `data-rop-rows-pending` is gone.
  * - **Tests.** A test that reads every row right after a render first waits until the scroll container has no
  *   `data-rop-rows-pending`:
- *   - Testing Library: `await waitFor(() => expect(scroller).not.toHaveAttribute('data-rop-rows-pending'))`;
+ *   - Testing Library: `await waitFor(() => expect(scroller).not.toHaveAttribute('data-rop-rows-pending'))`, with
+ *     `scroller` found once before the wait (a role query walks the whole table on every check). jsdom renders rich
+ *     rows slowly: give `waitFor` a `timeout` above its default second for a few hundred rows;
  *   - Playwright: `await expect(scroller).not.toHaveAttribute('data-rop-rows-pending')`;
  *   - with fake timers the frames advance with the fake clock (Vitest and Jest fake `requestAnimationFrame`): Jest's
  *     `waitFor` advances it by itself; with Vitest, advance it one frame at a time

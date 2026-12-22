@@ -56,6 +56,15 @@ layout jumps), optionally **virtualization** for large datasets.
 - Virtualization must be explicitly disabled when the dataset is small/empty: a virtualizer that
   stays "observing" a container with zero rows wastes cycles and can produce inconsistent edge
   behaviour (scroll, height).
+- **Progressive mounting** (rows mounted over a few frames, not virtualised: no row is ever removed)
+  must mount a **prefix** of the rows in their order (never a gap, so Tab and find in page meet the rows
+  in order), **reserve the height** of the rows still pending (one spacer row at the row-height token,
+  so the table and its scrollbar have their final size from the first frame; rows taller than the
+  token give a shorter spacer), and **mount every row at once** on any trigger that needs them now: a
+  key, a scroll, a print, the page being hidden, a change of the rows. It must expose a **test signal**
+  (an attribute on the scroll container while rows are pending): a test that reads every row right
+  after a render waits for that signal, never for a fixed delay. A print started inside a render or a
+  commit (an effect) cannot mount the pending rows in time: it is documented, not hidden.
 - A cell with truncated text must have a real `max-width` on the container, not only
   `text-overflow`: without a width constraint the cell expands and breaks the horizontal containment
   of the whole table.

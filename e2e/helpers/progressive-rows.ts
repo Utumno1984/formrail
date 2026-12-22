@@ -123,6 +123,7 @@ export interface FixtureOptions {
   progressive?: boolean;
   restore?: boolean;
   dir?: 'ltr' | 'rtl';
+  container?: 'page' | 'dialog' | 'sheet';
 }
 
 /** Storybook's URL syntax for the fixture's args. */
@@ -134,6 +135,7 @@ export function fixtureArgs(o: FixtureOptions): string {
   if (o.progressive !== undefined) parts.push(`progressive:!${o.progressive}`);
   if (o.restore !== undefined) parts.push(`restore:!${o.restore}`);
   if (o.dir) parts.push(`dir:${o.dir}`);
+  if (o.container) parts.push(`container:${o.container}`);
   return parts.join(';');
 }
 

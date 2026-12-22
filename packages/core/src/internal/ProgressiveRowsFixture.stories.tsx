@@ -3,10 +3,12 @@
 // unmounted: the tests hold the animation frames, then press "Mount".
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from '../dialog/Dialog';
 import { ListReportTable, type ListReportTableStatus } from '../list-report/ListReportTable';
 import type { ListReportColumn, UseListReportReturn } from '../list-report/types';
 import { useListReport } from '../list-report/use-list-report';
 import { useListReportScrollRestoration } from '../list-report/use-list-report-scroll-restoration';
+import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from '../sheet/Sheet';
 
 export interface FixtureRecord {
   id: string;
@@ -55,6 +57,8 @@ export interface FixtureArgs {
   /** `useListReportScrollRestoration` on the table, with the key `progressive-fixture`. */
   restore: boolean;
   dir: 'ltr' | 'rtl';
+  /** Where "Mount" puts the table: in the page, or in a Dialog or a Sheet that it opens (#1112 part 5c). */
+  container: 'page' | 'dialog' | 'sheet';
 }
 
 interface FixtureWindow {
@@ -114,7 +118,31 @@ function ProgressiveFixture(args: FixtureArgs) {
         </button>
         <output data-testid="selected">{`${table.selection.selectedResultCount} selected`}</output>
       </div>
-      {mounted ? <Table args={args} table={table} status={status} /> : null}
+      {args.container === 'page' && mounted ? <Table args={args} table={table} status={status} /> : null}
+      {args.container === 'dialog' ? (
+        <Dialog open={mounted} onOpenChange={setMounted}>
+          <DialogContent size="lg">
+            <DialogHeader>
+              <DialogTitle>Records in a dialog</DialogTitle>
+            </DialogHeader>
+            <DialogBody>
+              <Table args={args} table={table} status={status} />
+            </DialogBody>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+      {args.container === 'sheet' ? (
+        <Sheet open={mounted} onOpenChange={setMounted}>
+          <SheetContent side="right" size="lg">
+            <SheetHeader>
+              <SheetTitle>Records in a sheet</SheetTitle>
+            </SheetHeader>
+            <SheetBody>
+              <Table args={args} table={table} status={status} />
+            </SheetBody>
+          </SheetContent>
+        </Sheet>
+      ) : null}
       <button type="button" style={{ marginTop: 12 }}>
         After
       </button>
@@ -126,7 +154,7 @@ const meta: Meta<FixtureArgs> = {
   title: 'Internal/ProgressiveRowsFixture',
   tags: ['!autodocs', 'internal', '!visual'],
   parameters: { layout: 'fullscreen', controls: { disable: true } },
-  args: { rows: 200, scroller: 'box', rowHeight: 'default', progressive: true, restore: false, dir: 'ltr' },
+  args: { rows: 200, scroller: 'box', rowHeight: 'default', progressive: true, restore: false, dir: 'ltr', container: 'page' },
 };
 
 export default meta;

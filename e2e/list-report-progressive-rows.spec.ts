@@ -401,6 +401,88 @@ test.describe('progressiveRows', () => {
     await expect(scroller(page)).not.toHaveAttribute(PENDING);
   });
 
+  // #1112 part 5c: on by default, the mount also runs in the overlays (a focus trap, a scroll lock, a portal).
+  for (const container of ['dialog', 'sheet'] as const) {
+    test(`in a ${container}: the rows complete by frames, a key and a scroll mount them all, the focus stays in the panel`, async ({ page }) => {
+      const panel = page.getByRole('dialog', { name: `Records in a ${container}` });
+      const focusInPanel = () => panel.evaluate((el) => el.contains(document.activeElement));
+      const reopen = async () => {
+        await page.keyboard.press('Escape');
+        await expect(panel).toHaveCount(0);
+        await expect(mountButton(page)).toBeFocused();
+        await mountButton(page).click();
+        await expect(panel).toBeVisible();
+        await expectPending(page);
+      };
+      // Frames: the panel opens with the first rows, the others arrive one block per frame, in order.
+      await mountHeld(page, { rows: 200, container });
+      await expect(panel).toBeVisible();
+      await expect.poll(focusInPanel).toBe(true);
+      expect(await realCodes(page)).toEqual(CODES(200).slice(0, 30));
+      expect(await releaseUntilComplete(page)).toBeLessThanOrEqual(6);
+      expect(await realCodes(page)).toEqual(CODES(200));
+      await expect(table(page).locator('tbody > tr[data-rop-pending]')).toHaveCount(0);
+      expect(await focusInPanel()).toBe(true);
+
+      // A key: Tab mounts every row before it moves the focus, which stays in the panel (its focus trap).
+      await reopen();
+      const queuedBefore = await queued(page);
+      await page.keyboard.press('Tab');
+      await expect(scroller(page)).not.toHaveAttribute(PENDING);
+      expect(await queued(page)).toBeLessThanOrEqual(queuedBefore);
+      expect(await realCodes(page)).toEqual(CODES(200));
+      expect(await focusInPanel()).toBe(true);
+
+      // A scroll: the wheel over the table mounts every row, the box scrolls (the panel's scroll lock lets it), and its
+      // end is the last row.
+      await reopen();
+      await scroller(page).hover();
+      await page.mouse.wheel(0, 600);
+      await expect(scroller(page)).not.toHaveAttribute(PENDING);
+      await expect.poll(() => scroller(page).evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+      expect(await spacerInView(page)).toBe(0);
+      expect(await realCodes(page)).toEqual(CODES(200));
+      await page.mouse.wheel(0, 20_000);
+      await expect.poll(() => scroller(page).evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+      await expect(table(page).getByRole('button', { name: 'REC-0200', exact: true })).toBeInViewport();
+      expect(await focusInPanel()).toBe(true);
+    });
+  }
+
+  for (const docs of ['floorplans-list-report--docs', 'data-listreporttable--docs']) {
+    test(`the List Report Docs page says how to wait for the rows (${docs})`, async ({ page }) => {
+      await page.goto(`/iframe.html?id=${docs}&viewMode=docs`);
+      const content = page.locator('.sbdocs-content');
+      const section = content.getByRole('heading', { name: 'Rows that arrive in a few frames' });
+      await expect(section).toBeVisible({ timeout: 30_000 });
+      // The rendered section, from its heading to the next one: the text a reader of the page gets.
+      const text = await section.evaluate((heading) => {
+        let out = '';
+        for (let el = heading.nextElementSibling; el && !/^H[1-6]$/.test(el.tagName); el = el.nextElementSibling) out += `${el.textContent ?? ''}\n`;
+        return out.replace(/\s+/g, ' ');
+      });
+      for (const needle of [
+        // The contract: the first rows, the spacer and its token, what mounts every row at once.
+        'mounts the first 30 in the first commit',
+        'data-rop-pending',
+        '--rop-list-report-row-height',
+        'rows taller than the token',
+        'What mounts every row at once',
+        // Find in page from the browser menu, and printing.
+        'Find in page from the browser menu',
+        'A print from an event handler (a button) has every row',
+        'prints only the rows already mounted',
+        // How to wait: Testing Library, Playwright, fake timers, or the previous behaviour.
+        "await waitFor(() => expect(scroller).not.toHaveAttribute('data-rop-rows-pending'))",
+        "await expect(scroller).not.toHaveAttribute('data-rop-rows-pending')",
+        'vi.advanceTimersToNextFrame()',
+        'progressiveRows={false}',
+      ]) {
+        expect(text, needle).toContain(needle);
+      }
+    });
+  }
+
   test('the Many rows story plays green', async ({ page }) => {
     await expectPlayToPass(page, 'floorplans-list-report--many-rows');
   });

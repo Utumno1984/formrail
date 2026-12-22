@@ -70,7 +70,7 @@ export const shownNumbers = (): string[] =>
 export const listReady = async (): Promise<string[]> => {
   await waitFor(() => expect(shownNumbers().length).toBeGreaterThan(5));
   const scroller = screen.getByRole('table').parentElement;
-  await waitFor(() => expect(scroller).not.toHaveAttribute('data-rop-rows-pending'), { timeout: 10_000 });
+  await waitFor(() => expect(scroller?.hasAttribute('data-rop-rows-pending')).toBe(false), { timeout: 10_000 });
   return shownNumbers();
 };
 export const gate = () => {
