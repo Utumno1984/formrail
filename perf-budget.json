@@ -20,7 +20,7 @@
         "nodes": 697,
         "nodesPerRow": 9,
         "classBytesPerRow": 922,
-        "firstFrame": 326
+        "firstFrame": 227
       },
       "time": {
         "threshold": 200,
@@ -33,7 +33,7 @@
         "nodes": 2047,
         "nodesPerRow": 9,
         "classBytesPerRow": 922,
-        "firstFrame": 1076
+        "firstFrame": 227
       },
       "time": {
         "threshold": 200,
@@ -59,7 +59,7 @@
         "nodes": 2165,
         "nodesPerRow": 38,
         "classBytesPerRow": 3353,
-        "firstFrame": 832
+        "firstFrame": 533
       },
       "time": {
         "threshold": 200,
@@ -72,7 +72,7 @@
         "nodes": 7865,
         "nodesPerRow": 38,
         "classBytesPerRow": 3353,
-        "firstFrame": 3082
+        "firstFrame": 533
       },
       "time": {
         "threshold": 200,
