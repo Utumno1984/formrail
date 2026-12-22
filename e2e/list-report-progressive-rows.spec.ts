@@ -134,9 +134,9 @@ test.describe('progressiveRows', () => {
       if ((await scroller(page).getAttribute(PENDING)) === null) break;
       await release(page, 1);
       frames += 1;
-      expect(frames).toBeLessThanOrEqual(6);
+      expect(frames).toBeLessThanOrEqual(3);
     }
-    expect(frames).toBe(6);
+    expect(frames).toBe(3);
   });
 
   test('a change of the row height during the mount: the spacer follows it', async ({ page }) => {
@@ -198,7 +198,7 @@ test.describe('progressiveRows', () => {
     await search.fill('');
     await expectPending(page);
     expect(await realCodes(page)).toEqual(CODES(30));
-    expect(await releaseUntilComplete(page)).toBe(6);
+    expect(await releaseUntilComplete(page)).toBe(3);
     expect(await realCodes(page)).toEqual(CODES(200));
   });
 

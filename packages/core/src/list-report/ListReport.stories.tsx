@@ -2283,6 +2283,34 @@ interface ManyRowsArgs {
   onSelectedIdsChange: (ids: ReadonlySet<string>) => void;
 }
 
+/**
+ * Holds the animation frames of `win` (their callbacks wait) until the returned function is called, which gives
+ * `requestAnimationFrame` back and runs the callbacks held, in order. A test device of the play function below.
+ */
+function holdAnimationFrames(win: Window): () => void {
+  const native = win.requestAnimationFrame;
+  const nativeCancel = win.cancelAnimationFrame;
+  const held = new Map<number, FrameRequestCallback>();
+  let next = -1;
+  win.requestAnimationFrame = (cb) => {
+    const id = next;
+    next -= 1;
+    held.set(id, cb);
+    return id;
+  };
+  win.cancelAnimationFrame = (id) => {
+    if (!held.delete(id)) nativeCancel.call(win, id);
+  };
+  return () => {
+    win.requestAnimationFrame = native;
+    win.cancelAnimationFrame = nativeCancel;
+    const callbacks = [...held.values()];
+    held.clear();
+    const now = win.performance.now();
+    for (const cb of callbacks) cb(now);
+  };
+}
+
 /** Built on first use, not when the stories file loads. */
 let manyRows: readonly DemoRecord[] | undefined;
 const getManyRows = () => (manyRows ??= makeRecords(1000));
@@ -2342,15 +2370,23 @@ export const ManyRows: StoryObj<ManyRowsArgs> = {
     // Written for the default configuration.
     if (!args.progressiveRows) return;
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole('button', { name: 'Mount again' }));
+    // The 1,000 rows arrive in 6 frames, about a tenth of a second: the play holds the page's animation frames while
+    // it selects, so "rows still arriving" is a state it checks, not a race it may lose.
+    const release = holdAnimationFrames(canvasElement.ownerDocument.defaultView ?? window);
+    try {
+      await userEvent.click(canvas.getByRole('button', { name: 'Mount again' }));
+      const scroller = canvas.getByRole('table', { name: 'Records' }).parentElement as HTMLElement;
+      // Rows are still arriving.
+      await expect(scroller).toHaveAttribute('data-rop-rows-pending');
+      await userEvent.click(allBox(canvas));
+      await expect(selectionBar(canvas)).toHaveTextContent('1,000 selected');
+      // Selected while rows are still pending: the selection covers the rows that are not mounted yet.
+      await expect(scroller).toHaveAttribute('data-rop-rows-pending');
+    } finally {
+      release();
+    }
     const scroller = canvas.getByRole('table', { name: 'Records' }).parentElement as HTMLElement;
-    // Rows are still arriving.
-    await expect(scroller).toHaveAttribute('data-rop-rows-pending');
-    await userEvent.click(allBox(canvas));
-    await expect(selectionBar(canvas)).toHaveTextContent('1,000 selected');
-    // Selected while rows are still pending: the selection covers the rows that are not mounted yet.
-    await expect(scroller).toHaveAttribute('data-rop-rows-pending');
-    // 33 frames at 60 Hz; more on a busy machine.
+    // 6 frames at 60 Hz; more on a busy machine.
     await waitFor(() => expect(scroller).not.toHaveAttribute('data-rop-rows-pending'), { timeout: 10_000 });
     const boxes = scroller.querySelectorAll<HTMLInputElement>('tbody tr input[type="checkbox"]');
     await expect(boxes).toHaveLength(1000);
