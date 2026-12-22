@@ -1772,6 +1772,11 @@ describe('the first-frame counter', () => {
     expect(proposed.gestures.fresh.counters).toEqual({ components: 20, nodes: 100, firstFrame: 20 });
     expect(wouldRaise).toEqual([]);
     expect(checkResults({ gestures: { g: framed() } }, budgetOf({ g: proposed.gestures.g })).ok).toBe(true);
+    // A counter no line can hold is left out of the proposal (which stays a valid budget), and `check` keeps failing on it.
+    const unknown = { ...framed(), counters: { ...framed().counters, cellsPerRow: [4, 4] } };
+    const left = proposeBudget({ gestures: { g: unknown } }, budgetOf({ g: line(111) })).proposed;
+    expect(left.gestures.g.counters).toEqual({ components: 111, nodes: 100, firstFrame: 101 });
+    expect(checkResults({ gestures: { g: unknown } }, left).failures).toEqual(['g: cellsPerRow: measured counter without a budget line (not a counter of the gate)']);
     // Never raised by `propose`, and kept when the results do not carry it.
     const raise = proposeBudget({ gestures: { g: framed(150) } }, budgetOf({ g: framedLine() }));
     expect(raise.proposed.gestures.g.counters.firstFrame).toBe(101);
