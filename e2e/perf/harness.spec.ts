@@ -930,6 +930,41 @@ test('an end state that comes without any change of the page is read once more a
   expect(r.checks).toBe(2);
 });
 
+test('the wait for the end state leaves no observer of the page behind', async ({ context }) => {
+  // An observer left on the document would run on every later mutation, inside the measured window of `waitQuiet`.
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  try {
+    const gesture = calibration();
+    const ctx = await setUpGesturePage(page, cdp, gesture, 'count');
+    await page.evaluate(() => {
+      const w = window as unknown as { __perfObservers: { seen: number; live: Set<MutationObserver> } };
+      w.__perfObservers = { seen: 0, live: new Set() };
+      const { observe, disconnect } = MutationObserver.prototype;
+      MutationObserver.prototype.observe = function (this: MutationObserver, target: Node, options?: MutationObserverInit) {
+        if (target === document) {
+          w.__perfObservers.seen += 1;
+          w.__perfObservers.live.add(this);
+        }
+        return observe.call(this, target, options);
+      };
+      MutationObserver.prototype.disconnect = function (this: MutationObserver) {
+        w.__perfObservers.live.delete(this);
+        return disconnect.call(this);
+      };
+    });
+    await gesture.act(page, ctx);
+    expect(await waitFor(page, gesture, ctx)).toBe(1);
+    const observers = await page.evaluate(() => {
+      const { seen, live } = (window as unknown as { __perfObservers: { seen: number; live: Set<MutationObserver> } }).__perfObservers;
+      return { seen, live: live.size };
+    });
+    expect(observers).toEqual({ seen: 1, live: 0 });
+  } finally {
+    await page.close();
+  }
+});
+
 test('an end state that never comes fails at its limit', async ({ context }) => {
   const never: Gesture = { ...calibration(), name: 'never', doneWithinMs: 1_000, done: endState(() => false) };
   const started = Date.now();
