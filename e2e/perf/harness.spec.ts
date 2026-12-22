@@ -352,7 +352,7 @@ test('the first-frame counter reads the frame after the first click only, on bot
     firstFrame: 'click',
     act: async (page, ctx) => {
       await page.mouse.click(ctx.x ?? 0, ctx.y ?? 0);
-      await page.locator('[data-perf-late]').first().waitFor();
+      await page.locator('[data-perf-late]').first().waitFor({ state: 'attached' });
       await page.mouse.click(ctx.x ?? 0, ctx.y ?? 0);
     },
   };

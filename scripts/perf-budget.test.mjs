@@ -1615,8 +1615,14 @@ describe('per-row counters', () => {
       // Measured by the perf job after the change: 3,353 (limit 3,386). Below and at the limit pass; above it, the 3,738
       // of the first slice of this part and the 4,512 of main fail.
       expect(limitFor(3353)).toBe(3386);
-      for (const bytes of [3300, 3353, 3386]) expect(checkRows(rowResult(38, bytes), bud).ok, `${name} ${bytes}`).toBe(true);
-      for (const bytes of [3387, 3738, 4512]) expect(checkRows(rowResult(38, bytes), bud).ok, `${name} ${bytes}`).toBe(false);
+      // The line also budgets the first frame (part 5a): the results carry it at its budget.
+      const measured = (bytes) => {
+        const res = rowResult(38, bytes);
+        res.counters.firstFrame = [bud.counters.firstFrame, bud.counters.firstFrame];
+        return res;
+      };
+      for (const bytes of [3300, 3353, 3386]) expect(checkRows(measured(bytes), bud).ok, `${name} ${bytes}`).toBe(true);
+      for (const bytes of [3387, 3738, 4512]) expect(checkRows(measured(bytes), bud).failures, `${name} ${bytes}`).toEqual([`list-200-full: classBytesPerRow: measured ${bytes} is above the limit 3386 (budget 3353)`]);
     }
   });
 
