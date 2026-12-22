@@ -195,6 +195,8 @@ test.describe('geometry', () => {
         await expect.poll(() => scroller(page).evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
         const border = await scroller(page).evaluate((el) => el.clientTop);
         expect((await rect(page.getByRole('columnheader').first())).top).toBeCloseTo(box.top + border, 0);
+        // The last row, not the spacer of rows still pending (`progressiveRows`; the wheel mounts them all anyway).
+        await expect(scroller(page)).not.toHaveAttribute('data-rop-rows-pending');
         const last = page.locator('#storybook-root tbody tr').last();
         expect((await rect(last)).bottom).toBeLessThanOrEqual(box.bottom - border + 1);
         expect(await last.evaluate((tr) => {

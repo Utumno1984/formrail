@@ -45,6 +45,12 @@ if (visualStories.length === 0) {
   throw new Error('visual: no story is tagged "visual" in index.json (the gate would pass vacuously)');
 }
 
+/**
+ * A List Report of more than 30 rows mounts the others over the next frames (`progressiveRows`, on by default): a
+ * capture waits until no table of the page has rows pending, so the picture is the complete table, as before.
+ */
+const rowsComplete = (page: Page) => expect(page.locator('[data-rop-rows-pending]')).toHaveCount(0);
+
 for (const story of visualStories) {
   test(`visual: ${story.id}`, async ({ page }, testInfo) => {
     // Baselines are only valid if produced inside the pinned Docker image (scripts/visual-docker.mjs
@@ -75,6 +81,7 @@ for (const story of visualStories) {
       // faces of the font are dropped and reloaded by the capture). Take that capture here, unchecked, so the
       // checked one starts from the layout that every following capture reproduces; otherwise Playwright's
       // "two consecutive stable screenshots" compares the layout before and after it and never settles.
+      await rowsComplete(page);
       await page.screenshot({ fullPage: true });
       await page.evaluate(() => Promise.all([...document.fonts].map((face) => face.load().catch(() => undefined))));
     } else {
@@ -87,6 +94,7 @@ for (const story of visualStories) {
     });
     if (story.tags?.includes('visual-focus')) await focusMarkedElement(page, story.id);
     await page.evaluate(() => document.fonts.ready);
+    await rowsComplete(page);
     const options = {
       fullPage: !story.tags?.includes('visual-viewport-only'),
       animations: 'disabled',

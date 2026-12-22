@@ -61,8 +61,16 @@ export const store = (): SalesOrderStore => {
 };
 export const shownNumbers = (): string[] =>
   screen.queryAllByRole('button', { name: /^Actions for / }).map((b) => b.getAttribute('aria-label')!.slice('Actions for '.length));
+/**
+ * The list is shown and complete: the rows after the first 30 come over a few frames (`progressiveRows`), so the numbers
+ * are read once the table's scroll container has no `data-rop-rows-pending`. The container is found once (a role query
+ * walks the whole table, hundreds of milliseconds of jsdom per check with 200 rows); the ceiling covers the second or so
+ * jsdom takes to render 170 rows, and the wait ends as soon as the attribute is gone.
+ */
 export const listReady = async (): Promise<string[]> => {
   await waitFor(() => expect(shownNumbers().length).toBeGreaterThan(5));
+  const scroller = screen.getByRole('table').parentElement;
+  await waitFor(() => expect(scroller).not.toHaveAttribute('data-rop-rows-pending'), { timeout: 10_000 });
   return shownNumbers();
 };
 export const gate = () => {

@@ -31,6 +31,7 @@ import {
   type Rates,
 } from '../helpers/perf';
 import { CLOCK_CONSOLE_CALL } from '../../scripts/perf-budget.mjs';
+import { hold, installFrameHold, release } from '../helpers/progressive-rows';
 import { CALIBRATION, DATA_ROWS, GESTURES, LIST_FULL, LIST_SIMPLE, calibration, openList } from './gestures';
 
 // #1112, parts 0b and 0c: the measuring instrument itself. Each test proves that a measure means what the gate takes it
@@ -325,6 +326,35 @@ test('the perf fixtures are internal, out of Docs and out of the visual tests', 
   await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator(DATA_ROWS).first()).toContainText('R-0001');
   await expect(page.locator(DATA_ROWS).nth(19)).toContainText('R-0020');
+});
+
+// #1112, part 5c: a list of more than 30 rows mounts the others over the next frames, behind a spacer row.
+test('a list gesture is done only when no row is pending', async ({ page }) => {
+  // The page's frame callbacks wait while held (helpers/progressive-rows.ts): the rows after the first ones stay
+  // pending until the test releases the frames.
+  await installFrameHold(page);
+  const gesture = openList(200, false);
+  await page.goto(`/iframe.html?id=${LIST_SIMPLE}&viewMode=story&args=rows:200`);
+  await hold(page);
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  const pending = page.locator('#storybook-root [data-rop-rows-pending]');
+  await expect(pending).toHaveCount(1);
+  await expect(page.locator('#storybook-root tbody tr[data-rop-pending]')).toHaveCount(1);
+  // The data-row selector leaves the spacer out: the rows mounted so far, one fewer than the body's rows.
+  const mounted = await page.locator(DATA_ROWS).count();
+  expect(mounted).toBeGreaterThanOrEqual(30);
+  expect(mounted).toBeLessThan(200);
+  expect(mounted).toBe((await page.locator('#storybook-root table tbody tr').count()) - 1);
+  expect(await gesture.done(page, {})).toBe(false);
+  while ((await pending.count()) > 0) {
+    expect(await gesture.done(page, {})).toBe(false);
+    expect(await release(page, 1)).toBe(1);
+  }
+  await expect(page.locator(DATA_ROWS)).toHaveCount(200);
+  expect(await gesture.done(page, {})).toBe(true);
+  // Every row counted is not enough: a table that still says rows are pending is not done.
+  await page.locator('#storybook-root table').locator('xpath=..').evaluate((el) => el.setAttribute('data-rop-rows-pending', ''));
+  expect(await gesture.done(page, {})).toBe(false);
 });
 
 test('time samples run with the counting walk off and without the first-frame listener', async ({ context }) => {

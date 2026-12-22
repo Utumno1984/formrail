@@ -13,7 +13,13 @@ const FIRST_COPY = '#anchor--primary--showcase-record-editing--record-editing';
 
 // Scoped to the story: the preview iframe also holds the (hidden) tables of the Docs root.
 const SEARCH_TEXT = 'SO-2026';
-export const DATA_ROWS = '#storybook-root table tbody tr';
+/**
+ * The data rows: not the spacer that stands for the rows still pending (`<tr aria-hidden data-rop-pending>`,
+ * `progressiveRows`), nor a filler row.
+ */
+export const DATA_ROWS = '#storybook-root table tbody tr:not([aria-hidden])';
+/** A table of the page still mounting its rows over the next frames (`progressiveRows`). */
+export const ROWS_PENDING = '[data-rop-rows-pending]';
 
 /** The centre of a locator, read before the measured window. */
 async function centre(locator: Locator): Promise<Ctx> {
@@ -25,7 +31,10 @@ const click = async (page: Page, ctx: Ctx) => page.mouse.click(ctx.x ?? 0, ctx.y
 const visible = (l: Locator) => l.isVisible();
 const rowCount = (page: Page) => page.locator(DATA_ROWS).count();
 
-/** "Open" mounts a List Report of `rows` rows: the end state is every row in the table. */
+/**
+ * "Open" mounts a List Report of `rows` rows: the end state is every row in the table, none still pending (the rows after
+ * the first 30 arrive over the next frames).
+ */
 export function openList(rows: number, full: boolean, args = ''): Gesture {
   return {
     name: `list-${rows}-${full ? 'full' : 'simple'}`,
@@ -37,7 +46,7 @@ export function openList(rows: number, full: boolean, args = ''): Gesture {
     firstFrame: 'click',
     prepare: (page) => centre(page.getByRole('button', { name: 'Open', exact: true })),
     act: click,
-    done: async (page) => (await rowCount(page)) === rows,
+    done: async (page) => (await rowCount(page)) === rows && (await page.locator(ROWS_PENDING).count()) === 0,
   };
 }
 

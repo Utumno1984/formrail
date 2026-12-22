@@ -537,6 +537,8 @@ test.describe('List Report: the selection bar', () => {
   test('the last row in view stays in view when it is selected', async ({ page }) => {
     await open(page, 1280);
     const area = await rect(scroller(page));
+    // The 31st row, not the spacer of the rows still pending (`progressiveRows`).
+    await expect(scroller(page)).not.toHaveAttribute('data-rop-rows-pending');
     const row = page.locator('tbody tr').nth(30);
     await row.evaluate((el) => el.scrollIntoView({ block: 'end' }));
     near((await rect(row)).bottom, area.bottom, 'at the bottom');
