@@ -12,7 +12,7 @@ import {
   PROGRESSIVE_FIRST_ROWS,
   sameRows,
 } from './list-report-progressive-rows';
-import type { ListReportColumn, UseListReportReturn } from './types';
+import type { ListReportColumn, ListReportRowActions, UseListReportReturn } from './types';
 import { useListReport } from './use-list-report';
 
 interface Item {
@@ -667,6 +667,84 @@ describe('ListReportTable progressiveRows', () => {
     expect(isPending()).toBe(false);
     expect(spacers()).toHaveLength(0);
     expect(frames.requested).not.toHaveBeenCalled();
+  });
+
+  it('a change of what the rows read during the mount reaches the rows mounted and the rows to come', () => {
+    // The body skips a render of the table that changes nothing of it (part 5c): a label of the rows, the selection
+    // column or the selection itself is a change of it.
+    const frames = holdFrames();
+    const rows = makeRows(200);
+    const pick = (label: string) => `Pick ${label}`;
+    function Labelled({ labelled, selectable }: { labelled: boolean; selectable: boolean }) {
+      const table = useListReport<Item>({ rows, columns: COLUMNS, getRowId: (r) => r.id, selectable, getRowLabel: (r) => r.name });
+      latestTable = table;
+      return <ListReportTable table={table} aria-label="Items" labels={labelled ? { selectRow: pick } : undefined} />;
+    }
+    const checkboxNames = () => dataRows().map((tr) => tr.querySelector('input[type="checkbox"]')?.getAttribute('aria-label') ?? null);
+    const { rerender } = render(<Labelled labelled={false} selectable={false} />);
+    expect(isPending()).toBe(true);
+    expect(checkboxNames().every((name) => name === null)).toBe(true);
+    // The selection column during the mount: on the rows mounted and on the next ones.
+    rerender(<Labelled labelled={false} selectable />);
+    expect(isPending()).toBe(true);
+    expect(checkboxNames()).toEqual(rows.slice(0, 30).map((r) => `Select ${r.name}`));
+    frames.release();
+    expect(checkboxNames()).toEqual(rows.slice(0, 60).map((r) => `Select ${r.name}`));
+    // A label of the rows during the mount.
+    rerender(<Labelled labelled selectable />);
+    expect(isPending()).toBe(true);
+    expect(checkboxNames()).toEqual(rows.slice(0, 60).map((r) => `Pick ${r.name}`));
+    // The selection during the mount (a new table, the same rows).
+    act(() => latestTable!.selection.toggle('r1'));
+    expect(isPending()).toBe(true);
+    expect(dataRows()[1]!.querySelector('input')).toBeChecked();
+    frames.release(5);
+    expect(isPending()).toBe(false);
+    expect(checkboxNames()).toEqual(rows.map((r) => `Pick ${r.name}`));
+    expect(dataRows().filter((tr) => tr.querySelector('input')?.checked)).toHaveLength(1);
+  });
+
+  it('row actions, their inline form and the labels set during the mount reach the rows mounted and the rows to come', () => {
+    // The same table on every render (its owner does not render again): only the props of the table change.
+    const frames = holdFrames();
+    const actions: ListReportRowActions<Item> = () => [{ id: 'edit', label: 'Edit', icon: <svg />, onSelect: () => {} }];
+    type Props = { rowActions?: ListReportRowActions<Item>; inline?: number; labels?: { selectRow: (label: string) => string } };
+    let setProps: (props: Props) => void = () => {};
+    function WithProps({ table }: { table: UseListReportReturn<Item> }) {
+      const [props, set] = useState<Props>({});
+      setProps = set;
+      return (
+        <ListReportTable table={table} aria-label="Items" rowActions={props.rowActions} rowActionsInline={props.inline} labels={props.labels} />
+      );
+    }
+    function Owner({ rows }: { rows: readonly Item[] }) {
+      const table = useListReport<Item>({ rows, columns: COLUMNS, getRowId: (r) => r.id, selectable: true, getRowLabel: (r) => r.name });
+      return <WithProps table={table} />;
+    }
+    const rows = makeRows(40);
+    const buttons = () => dataRows().map((tr) => tr.querySelectorAll('button').length);
+    const checkboxNames = () => dataRows().map((tr) => tr.querySelector('input[type="checkbox"]')?.getAttribute('aria-label'));
+    render(<Owner rows={rows} />);
+    expect(isPending()).toBe(true);
+    expect(buttons()).toEqual(Array(30).fill(0));
+    // The actions during the mount: a menu trigger on the rows mounted and on the next ones.
+    act(() => setProps({ rowActions: actions }));
+    expect(isPending()).toBe(true);
+    expect(buttons()).toEqual(Array(30).fill(1));
+    // Their inline form during the mount: one more button per row.
+    act(() => setProps({ rowActions: actions, inline: 1 }));
+    expect(isPending()).toBe(true);
+    expect(buttons()).toEqual(Array(30).fill(2));
+    // A label of the rows during the mount.
+    expect(checkboxNames()).toEqual(rows.slice(0, 30).map((r) => `Select ${r.name}`));
+    act(() => setProps({ rowActions: actions, inline: 1, labels: { selectRow: (label) => `Pick ${label}` } }));
+    expect(isPending()).toBe(true);
+    expect(checkboxNames()).toEqual(rows.slice(0, 30).map((r) => `Pick ${r.name}`));
+    // The rows to come get all three.
+    frames.release();
+    expect(isPending()).toBe(false);
+    expect(buttons()).toEqual(Array(40).fill(2));
+    expect(checkboxNames()).toEqual(rows.map((r) => `Pick ${r.name}`));
   });
 
   it('progressive rows are the default', () => {

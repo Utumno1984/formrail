@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react';
+import type { ReactElement, ReactNode, Ref } from 'react';
 import { Button } from '../button/Button';
 import { MessageStrip } from '../message-strip/MessageStrip';
 import {
@@ -122,17 +122,10 @@ export function Filler({ columnCount, rows }: { columnCount: number; rows: numbe
 
 /**
  * The place of the rows not mounted yet (`progressiveRows`): one row across every column, as tall as `rows` data rows
- * (the `Filler` formula), hidden from assistive technology. `data-rop-pending` is a test hook.
+ * (the `Filler` formula), hidden from assistive technology. `data-rop-pending` is a test hook. An element, not a
+ * component: the frames of a mount render it with the body that holds the count, and nothing else.
  */
-export function PendingRows({
-  columnCount,
-  rows,
-  rowRef,
-}: {
-  columnCount: number;
-  rows: number;
-  rowRef: Ref<HTMLTableRowElement>;
-}) {
+export function pendingRows(columnCount: number, rows: number, rowRef: Ref<HTMLTableRowElement>): ReactElement {
   return (
     <tr ref={rowRef} aria-hidden="true" data-rop-pending="">
       <td colSpan={Math.max(1, columnCount)} className={fillerCellClass} style={{ height: rowsHeight(rows, 0) }} />

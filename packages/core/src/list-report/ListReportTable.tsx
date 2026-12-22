@@ -1,7 +1,7 @@
-import { forwardRef, type ReactElement, type Ref } from 'react';
+import { forwardRef, memo, type ReactElement, type Ref } from 'react';
 import { useProgressiveRows } from './list-report-progressive-rows';
 import { ListReportTableRow } from './ListReportTableRow';
-import { Filler, PendingRows } from './ListReportTableStates';
+import { Filler, pendingRows, type ListReportTableLabels } from './ListReportTableStates';
 import { ListReportTableShell, type ListReportTableBodyContext, type ListReportTableProps } from './ListReportTableShell';
 
 export type { ListReportTableLabels } from './ListReportTableStates';
@@ -22,22 +22,42 @@ function bodyRow<Row>(ctx: ListReportTableBodyContext<Row>, row: Row) {
 }
 
 /**
- * The body of `progressiveRows`: the first rows of `table.rows`, then the place of the others (`PendingRows`), which
- * arrive over the next frames. It holds the count, so a frame renders this component, its new rows and the spacer,
- * never the head nor a row already mounted (memoized).
+ * The body of `progressiveRows`: the first rows of `table.rows`, then the place of the others (`pendingRows`), which
+ * arrive over the next frames. It holds the count, so a frame renders this component and its new rows (the spacer is
+ * an element of it, the `Filler` its sibling), never the head nor a row already mounted (memoized).
  */
-function ProgressiveBody<Row>({ ctx }: { ctx: ListReportTableBodyContext<Row> }) {
+function ProgressiveBodyImpl<Row>({ ctx }: { ctx: ListReportTableBodyContext<Row> }) {
   const { rows } = ctx.table;
   const { shown, spacerRef } = useProgressiveRows(rows);
   const pending = rows.length - shown;
   return (
     <>
       {(pending > 0 ? rows.slice(0, shown) : rows).map((row) => bodyRow(ctx, row))}
-      {pending > 0 ? <PendingRows columnCount={ctx.columnCount} rows={pending} rowRef={spacerRef} /> : null}
-      <Filler columnCount={ctx.columnCount} rows={ctx.minRows - rows.length} />
+      {pending > 0 ? pendingRows(ctx.columnCount, pending, spacerRef) : null}
     </>
   );
 }
+
+/**
+ * Two body contexts with the same values for the progressive body. The Shell builds a new context, and new `labels`, on
+ * every render: the labels are compared one by one (every key is always there, the defaults under the overrides), all
+ * but `resultCount` (a new function on every render, read by the Shell only). `minRows` is not compared: the `Filler`
+ * that reads it is outside this body. `columnCount` follows `table`, `selectable` and `rowActions`.
+ */
+function sameBodyContext<Row>(a: ListReportTableBodyContext<Row>, b: ListReportTableBodyContext<Row>): boolean {
+  if (a.table !== b.table || a.selectable !== b.selectable || a.rowActions !== b.rowActions || a.rowActionsInline !== b.rowActionsInline) {
+    return false;
+  }
+  return (Object.keys(b.labels) as (keyof ListReportTableLabels)[]).every((key) => key === 'resultCount' || a.labels[key] === b.labels[key]);
+}
+
+/**
+ * A render of the table that changes nothing of its body (a state of the frame around it, a timer) renders neither the
+ * body nor its spacer: the components a mount renders do not depend on when such a render falls between its frames.
+ */
+const ProgressiveBody = /* @__PURE__ */ memo(ProgressiveBodyImpl, (prev, next) => sameBodyContext(prev.ctx, next.ctx)) as <Row>(props: {
+  ctx: ListReportTableBodyContext<Row>;
+}) => ReactElement;
 
 function ListReportTableImpl<Row>(props: ListReportTableProps<Row>, ref: Ref<HTMLDivElement>) {
   const { progressiveRows = true, ...shellProps } = props;
@@ -47,7 +67,10 @@ function ListReportTableImpl<Row>(props: ListReportTableProps<Row>, ref: Ref<HTM
       ref={ref}
       renderBody={(ctx) =>
         progressiveRows ? (
-          <ProgressiveBody ctx={ctx} />
+          <>
+            <ProgressiveBody ctx={ctx} />
+            <Filler columnCount={ctx.columnCount} rows={ctx.minRows - ctx.table.rows.length} />
+          </>
         ) : (
           <>
             {ctx.table.rows.map((row) => bodyRow(ctx, row))}
@@ -61,7 +84,7 @@ function ListReportTableImpl<Row>(props: ListReportTableProps<Row>, ref: Ref<HTM
 
 // Implementation: `ListReportTableShell` (with the Head/Row/`renderCell`/`tableSize` building blocks) and a
 // `renderBody` that renders every result row (`ListReportTableRow`) plus a `Filler`; with `progressiveRows`, the first
-// rows, a spacer (`PendingRows`) for the others and the frames that mount them (`useProgressiveRows`).
+// rows, a spacer (`pendingRows`) for the others and the frames that mount them (`useProgressiveRows`).
 /**
  * The List Report table: a native `<table>` that renders the state of `useListReport`.
  *
