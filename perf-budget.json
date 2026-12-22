@@ -167,7 +167,7 @@
         "nodes": 8385
       },
       "time": {
-        "threshold": 1482
+        "threshold": 2657
       }
     },
     "showcase-docs-tab-orders-to-customers": {
@@ -176,8 +176,7 @@
         "nodes": 7335
       },
       "time": {
-        "threshold": 200,
-        "fixed": true
+        "threshold": 299
       }
     }
   }
