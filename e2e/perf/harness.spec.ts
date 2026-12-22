@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { expect, test, type ConsoleMessage, type Page, type Request, type Response, type WebError } from '@playwright/test';
+import { expect, test, type BrowserContext, type ConsoleMessage, type Page, type Request, type Response, type WebError } from '@playwright/test';
 import {
   BELOW,
   CDP_RATES,
@@ -15,14 +15,18 @@ import {
   assertProductionHook,
   calibrateX1,
   calibrateX4,
+  endState,
   expectedCommit,
   installHook,
   measureGesture,
   measureKeepingConsole,
   measureOnce,
   needsSecondSeries,
+  readEndState,
   setCpuRate,
+  setUpGesturePage,
   threadTimeMs,
+  waitFor,
   waitQuiet,
   inDomain,
   type Gesture,
@@ -32,7 +36,7 @@ import {
 } from '../helpers/perf';
 import { CLOCK_CONSOLE_CALL } from '../../scripts/perf-budget.mjs';
 import { hold, installFrameHold, release } from '../helpers/progressive-rows';
-import { CALIBRATION, DATA_ROWS, GESTURES, LIST_FULL, LIST_SIMPLE, calibration, openList } from './gestures';
+import { CALIBRATION, DATA_ROWS, GESTURES, LIST_FULL, LIST_SIMPLE, ROWS_PENDING, calibration, openList } from './gestures';
 
 // #1112, parts 0b and 0c: the measuring instrument itself. Each test proves that a measure means what the gate takes it
 // for.
@@ -279,7 +283,7 @@ const quick = (): Gesture => ({
   act: async (page) => {
     await page.evaluate(() => document.body.setAttribute('data-perf-quick', ''));
   },
-  done: async (page) => (await page.locator('body[data-perf-quick]').count()) === 1,
+  done: endState(() => document.querySelectorAll('body[data-perf-quick]').length === 1),
 });
 
 test('a gesture faster than the observer thresholds is reported as below threshold', async ({ context }) => {
@@ -297,7 +301,7 @@ test('a gesture faster than the observer thresholds is reported as below thresho
       return { x: 5, y: 5 };
     },
     act: (page, ctx) => page.mouse.click(ctx.x ?? 0, ctx.y ?? 0),
-    done: async (page) => (await page.locator('body[data-perf-slow]').count()) === 1,
+    done: endState(() => document.querySelectorAll('body[data-perf-slow]').length === 1),
   };
   const measured = await measureGesture(context, slow, undefined);
   expect(measured.extra.eventMs).toBeGreaterThanOrEqual(60);
@@ -345,16 +349,16 @@ test('a list gesture is done only when no row is pending', async ({ page }) => {
   expect(mounted).toBeGreaterThanOrEqual(30);
   expect(mounted).toBeLessThan(200);
   expect(mounted).toBe((await page.locator('#storybook-root table tbody tr').count()) - 1);
-  expect(await gesture.done(page, {})).toBe(false);
+  expect(await readEndState(page, gesture.done)).toBe(false);
   while ((await pending.count()) > 0) {
-    expect(await gesture.done(page, {})).toBe(false);
+    expect(await readEndState(page, gesture.done)).toBe(false);
     expect(await release(page, 1)).toBe(1);
   }
   await expect(page.locator(DATA_ROWS)).toHaveCount(200);
-  expect(await gesture.done(page, {})).toBe(true);
+  expect(await readEndState(page, gesture.done)).toBe(true);
   // Every row counted is not enough: a table that still says rows are pending is not done.
   await page.locator('#storybook-root table').locator('xpath=..').evaluate((el) => el.setAttribute('data-rop-rows-pending', ''));
-  expect(await gesture.done(page, {})).toBe(false);
+  expect(await readEndState(page, gesture.done)).toBe(false);
 });
 
 test('time samples run with the counting walk off and without the first-frame listener', async ({ context }) => {
@@ -610,7 +614,7 @@ test('commits that change no DOM node keep the page busy after the gesture', asy
 });
 
 test('an end state already true before the gesture fails', async ({ context }) => {
-  const always = { ...calibration(), done: async () => true };
+  const always = { ...calibration(), done: endState(() => true) };
   await expect(measureOnce(context, always, 'count')).rejects.toThrow('the end state is already true before the gesture');
 });
 
@@ -773,7 +777,7 @@ test('console entries are grouped, bounded and kept when the measure fails', asy
   // A measure that fails (its end state is already true): the gesture is recorded with its console only, and the check
   // reports both the failure and the entry.
   const dir = mkdtempSync(join(tmpdir(), 'perf-console-'));
-  const failing: Gesture = { ...noisy(1), name: 'list-20-simple', done: async () => true };
+  const failing: Gesture = { ...noisy(1), name: 'list-20-simple', done: endState(() => true) };
   await expect(measureKeepingConsole(context, failing, undefined, { PERF_OUT: dir })).rejects.toThrow('the end state is already true before the gesture');
   const recorded = JSON.parse(readFileSync(join(dir, 'results.json'), 'utf8')) as { gestures: Record<string, unknown> };
   expect(recorded.gestures['list-20-simple']).toEqual({ console: { entries: [{ type: 'error', phase: 'load', text: LOAD_ERROR, count: 1 }], omitted: 0 } });
@@ -810,4 +814,141 @@ test('console capture leaves the counters unchanged', async ({ context }) => {
     return names;
   };
   expect(await globals(true)).toEqual(await globals(false));
+});
+
+// #1112, part 5c: the wait for the end state (`waitFor`). It runs in the page and checks the end state with plain DOM
+// reads, once per quiet stretch of the gesture: never once per frame, never with a Playwright locator (whose selector
+// engine runs in the page, at a cost that grows with the DOM).
+
+/** The frames after the click's commit of a progressive mount: blocks of 30, 60, 120… after the first 30 rows. */
+const mountFrames = (rows: number) => (rows <= 30 ? 0 : Math.ceil(Math.log2(rows / 30)));
+
+/** The gesture on a fresh page as a measure runs it: how many times `waitFor` checked the end state, and the commits. */
+async function waitChecks(context: BrowserContext, gesture: Gesture): Promise<{ checks: number; commits: number; mounted: number }> {
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  try {
+    const ctx = await setUpGesturePage(page, cdp, gesture, 'count');
+    const hook = () => page.evaluate(() => (window as unknown as { __perfHook: { commits: number; mounted: number } }).__perfHook);
+    const before = await hook();
+    await gesture.act(page, ctx);
+    const checks = await waitFor(page, gesture, ctx);
+    await waitQuiet(page);
+    const after = await hook();
+    return { checks, commits: after.commits - before.commits, mounted: after.mounted - before.mounted };
+  } finally {
+    await page.close();
+  }
+}
+
+test('the end state is checked once a mount is over, however many frames the mount takes', async ({ context }) => {
+  for (const rows of [20, 200, 1000]) {
+    const r = await waitChecks(context, openList(rows, true));
+    // The mount took its frames, one commit each after the click's: 1,000 rows six more, 200 rows three.
+    expect(r.commits, `${rows} rows`).toBeGreaterThanOrEqual(1 + mountFrames(rows));
+    // A check per 50 ms, per commit or per frame would find a pending table first, and check again with every frame.
+    expect(r.checks, `${rows} rows`).toBe(1);
+  }
+});
+
+test('an end state that comes after a quiet stretch is checked again only after the change', async ({ context }) => {
+  // "Open" commits the table at once; the 10 late leaves, the end state here, mount 400 ms later in a commit of their own.
+  const late: Gesture = { ...calibration(400), name: 'late', done: endState(() => document.querySelectorAll('[data-perf-late]').length === 10) };
+  const r = await waitChecks(context, late);
+  expect(r.mounted).toBe(110);
+  // Checked once the table is quiet (not yet), then once after the late commit: never while the page does nothing.
+  expect(r.checks).toBe(2);
+});
+
+test('an end state that never comes fails at its limit', async ({ context }) => {
+  const never: Gesture = { ...calibration(), name: 'never', doneWithinMs: 1_000, done: endState(() => false) };
+  const started = Date.now();
+  await expect(measureOnce(context, never, 'time')).rejects.toThrow('never: the end state was not reached');
+  // The limit of the gesture, not the 15 s default.
+  expect(Date.now() - started).toBeLessThan(10_000);
+});
+
+test('the end state is checked in the page, with what prepare returned', async ({ page }) => {
+  await page.goto(`/iframe.html?id=${CALIBRATION}&viewMode=story`);
+  await page.getByRole('button', { name: 'Open', exact: true }).waitFor();
+  const state = endState((ctx, arg) => document.querySelector('button') !== null && ctx.text === 'from prepare' && arg === 7, 7);
+  expect(await readEndState(page, state, { text: 'from prepare' })).toBe(true);
+  expect(await readEndState(page, state, { text: 'other' })).toBe(false);
+  // A check that is not a boolean reads as one.
+  expect(await readEndState(page, endState(() => document.querySelector('[data-perf-end]') as unknown as boolean))).toBe(false);
+});
+
+/**
+ * The thread time of "Open" on a list, with three ways of waiting for its end state: `poll`, a locator query of the end
+ * state every 50 ms (the wait before part 5c); `page`, the end state checked in the page on every DOM mutation (the
+ * reference, the page's own time); `harness`, `waitFor`. Each one then waits for the quiet page, as a measure does.
+ * PERF_WAIT_SAMPLES=<n> prints the median of n samples of each (the measure of the pull request); by default one.
+ */
+const WAIT_SAMPLES = Math.max(1, Number(process.env.PERF_WAIT_SAMPLES) || 1);
+type Wait = 'poll' | 'page' | 'harness';
+
+async function openTimed(context: BrowserContext, rows: number, full: boolean, wait: Wait): Promise<{ ms: number; checks: number; rows: number }> {
+  const gesture = openList(rows, full);
+  const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  try {
+    const ctx = await setUpGesturePage(page, cdp, gesture, 'time');
+    const before = await threadTimeMs(cdp);
+    await gesture.act(page, ctx);
+    let checks = 0;
+    if (wait === 'harness') checks = await waitFor(page, gesture, ctx);
+    else if (wait === 'poll') {
+      const done = async () => (await page.locator(DATA_ROWS).count()) === rows && (await page.locator(ROWS_PENDING).count()) === 0;
+      for (checks = 1; !(await done()); checks += 1) await page.waitForTimeout(50);
+    } else {
+      await page.evaluate(
+        ({ selector, pending, rows }) =>
+          new Promise<void>((resolve, reject) => {
+            const isDone = () => document.querySelectorAll(selector).length === rows && !document.querySelector(pending);
+            if (isDone()) return resolve();
+            const timer = setTimeout(() => reject(new Error('the list never mounted')), 15_000);
+            const observer = new MutationObserver(() => {
+              if (!isDone()) return;
+              observer.disconnect();
+              clearTimeout(timer);
+              resolve();
+            });
+            observer.observe(document, { subtree: true, childList: true, attributes: true });
+          }),
+        { selector: DATA_ROWS, pending: ROWS_PENDING, rows },
+      );
+    }
+    await waitQuiet(page);
+    const ms = (await threadTimeMs(cdp)) - before;
+    return { ms, checks, rows: await page.locator(DATA_ROWS).count() };
+  } finally {
+    await page.close();
+  }
+}
+
+test('the thread time of a list gesture: the harness waits as the page itself would', async ({ context }) => {
+  test.setTimeout(60_000 + WAIT_SAMPLES * 60_000);
+  const lines: string[] = [];
+  for (const rows of [50, 200]) {
+    const ms: Record<Wait, number[]> = { poll: [], page: [], harness: [] };
+    const checks: Record<Wait, number[]> = { poll: [], page: [], harness: [] };
+    // A warm-up page (HTTP and code cache), as in a measure.
+    await openTimed(context, rows, true, 'page');
+    // Interleaved, in an order that turns, so a change of the machine's load (or of the browser's heap) touches every
+    // way alike.
+    const ways = ['poll', 'page', 'harness'] as const;
+    for (let i = 0; i < WAIT_SAMPLES; i += 1) {
+      for (const wait of [...ways.slice(i % 3), ...ways.slice(0, i % 3)]) {
+        const r = await openTimed(context, rows, true, wait);
+        expect(r.rows, `${wait}, ${rows} rows`).toBe(rows);
+        ms[wait].push(r.ms);
+        checks[wait].push(r.checks);
+      }
+    }
+    expect(checks.harness.every((n) => n === 1), `harness checks ${checks.harness.join(', ')}`).toBe(true);
+    const cell = (w: Wait) => `${w} ${middle(ms[w]).toFixed(1)} ms${w === 'page' ? '' : ` (checks ${middle(checks[w])})`}`;
+    lines.push(`list-${rows}-full, median of ${WAIT_SAMPLES}: ${cell('poll')}, ${cell('page')}, ${cell('harness')}`);
+  }
+  test.info().annotations.push({ type: 'wait-cost', description: lines.join('\n') });
+  if (WAIT_SAMPLES > 1) console.log(lines.join('\n'));
 });

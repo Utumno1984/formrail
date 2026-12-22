@@ -1,6 +1,6 @@
 // The gestures of the `perf` gate (#1112): the names are the lines of perf-budget.json.
 import { expect, type Locator, type Page } from '@playwright/test';
-import type { Ctx, Gesture } from '../helpers/perf';
+import { endState, readEndState, type Ctx, type Gesture } from '../helpers/perf';
 
 export const LIST_SIMPLE = 'internal-perf-fixtures--list-simple';
 export const LIST_FULL = 'internal-perf-fixtures--list-full';
@@ -28,8 +28,10 @@ async function centre(locator: Locator): Promise<Ctx> {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 const click = async (page: Page, ctx: Ctx) => page.mouse.click(ctx.x ?? 0, ctx.y ?? 0);
-const visible = (l: Locator) => l.isVisible();
-const rowCount = (page: Page) => page.locator(DATA_ROWS).count();
+
+// The end states run in the page (helpers/perf.ts `endState`): plain DOM reads, given their selectors as arguments. A
+// link, a heading, a column header is told by its text, the accessible name the role queries of the set-up use; a field
+// by the text of its label.
 
 /**
  * "Open" mounts a List Report of `rows` rows: the end state is every row in the table, none still pending (the rows after
@@ -46,17 +48,44 @@ export function openList(rows: number, full: boolean, args = ''): Gesture {
     firstFrame: 'click',
     prepare: (page) => centre(page.getByRole('button', { name: 'Open', exact: true })),
     act: click,
-    done: async (page) => (await rowCount(page)) === rows && (await page.locator(ROWS_PENDING).count()) === 0,
+    done: endState((_, a) => document.querySelectorAll(a.rows).length === a.count && document.querySelector(a.pending) === null, {
+      rows: DATA_ROWS,
+      count: rows,
+      pending: ROWS_PENDING,
+    }),
   };
 }
 
 const nav = (page: Page, name: string) => page.getByRole('navigation', { name: 'Modules' }).getByRole('link', { name, exact: true });
-const listShown = async (page: Page, module: string) =>
-  (await nav(page, module).getAttribute('aria-current')) === 'page' && (await rowCount(page)) > 10;
-const reference = (page: Page) => page.getByRole('textbox', { name: 'Customer reference', exact: true });
+/** In `scope`: the link `label` of the "Modules" bar is the current page and the list shows more than 10 rows. */
+const listShown = (scope: string, label: string) =>
+  endState(
+    (_, a) => {
+      const link = [...document.querySelectorAll(`${a.scope} nav[aria-label="Modules"] a`)].find((el) => el.textContent?.trim() === a.label);
+      return link?.getAttribute('aria-current') === 'page' && document.querySelectorAll(`${a.scope} table tbody tr:not([aria-hidden])`).length > 10;
+    },
+    { scope, label },
+  );
+const REFERENCE = 'Customer reference';
+const reference = (page: Page) => page.getByRole('textbox', { name: REFERENCE, exact: true });
 const firstOrder = (page: Page) => page.locator('a[data-record-id]').first();
-const orderOpen = async (page: Page, ctx: Ctx) =>
-  (await page.getByRole('heading', { level: 1, name: ctx.text, exact: true }).count()) === 1 && (await visible(reference(page)));
+/**
+ * The order `ctx.text` is open: one level-1 heading with its number, and the "Customer reference" field shown. With
+ * `back`, the opposite and the list back (more than 10 rows).
+ */
+const orderOpen = (back: boolean) =>
+  endState(
+    (ctx, a) => {
+      const headings = [...document.querySelectorAll('#storybook-root h1, #storybook-root [role="heading"][aria-level="1"]')];
+      const label = [...document.querySelectorAll('#storybook-root label')].find((el) => el.textContent?.trim() === a.reference);
+      const field = (label as HTMLLabelElement | undefined)?.control;
+      const box = field?.getBoundingClientRect();
+      const shown = !!field && !!box && box.width > 0 && box.height > 0 && getComputedStyle(field).visibility !== 'hidden';
+      const open = headings.filter((el) => el.textContent?.trim() === ctx.text).length === 1 && shown;
+      return a.back ? !open && document.querySelectorAll(a.rows).length > 10 : open;
+    },
+    { back, reference: REFERENCE, rows: DATA_ROWS },
+  );
 
 async function listReady(page: Page): Promise<void> {
   await page.locator(DATA_ROWS).nth(10).waitFor();
@@ -73,7 +102,7 @@ function tab(from: string, to: string, name: string): Gesture {
       return centre(nav(page, to === 'customers' ? 'Customers' : 'Sales orders'));
     },
     act: click,
-    done: (page) => listShown(page, to === 'customers' ? 'Customers' : 'Sales orders'),
+    done: listShown('#storybook-root', to === 'customers' ? 'Customers' : 'Sales orders'),
   };
 }
 
@@ -87,7 +116,13 @@ function keystroke(record: string): Gesture {
       return { text: await reference(page).inputValue() };
     },
     act: (page) => page.keyboard.press('x'),
-    done: async (page, ctx) => (await reference(page).inputValue()) === `${ctx.text}x`,
+    done: endState(
+      (ctx, a) => {
+        const label = [...document.querySelectorAll('#storybook-root label')].find((el) => el.textContent?.trim() === a);
+        return ((label as HTMLLabelElement | undefined)?.control as HTMLInputElement | null | undefined)?.value === `${ctx.text}x`;
+      },
+      REFERENCE,
+    ),
   };
 }
 
@@ -95,12 +130,11 @@ function keystroke(record: string): Gesture {
  * Every story block of the Docs page is rendered (a placeholder or its story: Storybook renders them one after the other)
  * and the first copy shows its list.
  */
-const docsReady = (page: Page) =>
-  page.evaluate((first) => {
-    const blocks = [...document.querySelectorAll('.sbdocs-content .sb-story')];
-    const rendered = blocks.length > 0 && blocks.every((el) => !!el.firstElementChild?.firstElementChild || !!el.querySelector('[data-docs-lazy-placeholder]'));
-    return rendered && document.querySelectorAll(`${first} a[data-record-id]`).length > 10;
-  }, FIRST_COPY);
+const docsReady = endState((_, first) => {
+  const blocks = [...document.querySelectorAll('.sbdocs-content .sb-story')];
+  const rendered = blocks.length > 0 && blocks.every((el) => !!el.firstElementChild?.firstElementChild || !!el.querySelector('[data-docs-lazy-placeholder]'));
+  return rendered && document.querySelectorAll(`${first} a[data-record-id]`).length > 10;
+}, FIRST_COPY);
 
 /**
  * The load of the showcase Docs page: from a light story, the preview shows the Docs page in the same document, as the
@@ -134,14 +168,11 @@ const docsTab: Gesture = {
   viewMode: 'docs',
   rows: `${FIRST_COPY} table tbody tr`,
   prepare: async (page) => {
-    await expect.poll(() => docsReady(page), { timeout: 120_000 }).toBe(true);
+    await expect.poll(() => readEndState(page, docsReady), { timeout: 120_000 }).toBe(true);
     return centre(page.locator(FIRST_COPY).getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: 'Customers', exact: true }));
   },
   act: click,
-  done: async (page) => {
-    const link = page.locator(FIRST_COPY).getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: 'Customers', exact: true });
-    return (await link.getAttribute('aria-current')) === 'page' && (await page.locator(`${FIRST_COPY} table tbody tr`).count()) > 10;
-  },
+  done: listShown(FIRST_COPY, 'Customers'),
 };
 
 export const GESTURES: Gesture[] = [
@@ -162,7 +193,7 @@ export const GESTURES: Gesture[] = [
       return { ...(await centre(firstOrder(page))), text: (await firstOrder(page).textContent()) ?? '' };
     },
     act: click,
-    done: orderOpen,
+    done: orderOpen(false),
   },
   {
     name: 'showcase-back-to-list',
@@ -177,7 +208,7 @@ export const GESTURES: Gesture[] = [
       return { ...(await centre(page.getByRole('button', { name: 'Back to list' }))), text };
     },
     act: click,
-    done: async (page, ctx) => (await rowCount(page)) > 10 && !(await orderOpen(page, ctx)),
+    done: orderOpen(true),
   },
   keystroke('so-15'),
   keystroke('so-27'),
@@ -191,7 +222,10 @@ export const GESTURES: Gesture[] = [
       return centre(page.getByRole('button', { name: 'Total', exact: true }));
     },
     act: click,
-    done: async (page) => (await page.getByRole('columnheader', { name: /Total/ }).getAttribute('aria-sort')) === 'descending',
+    done: endState(
+      (_, a) => [...document.querySelectorAll(a)].find((el) => /Total/.test(el.textContent ?? ''))?.getAttribute('aria-sort') === 'descending',
+      '#storybook-root th, #storybook-root [role="columnheader"]',
+    ),
   },
   {
     name: 'showcase-search',
@@ -209,8 +243,10 @@ export const GESTURES: Gesture[] = [
       await page.keyboard.insertText(ctx.text ?? '');
       await page.keyboard.press('Enter');
     },
-    done: async (page, ctx) =>
-      new URL(page.url()).searchParams.get('sales-orders.q') === ctx.text && (await page.locator(`${DATA_ROWS} a[data-record-id]`).count()) === 197,
+    done: endState(
+      (ctx, rows) => new URL(location.href).searchParams.get('sales-orders.q') === ctx.text && document.querySelectorAll(`${rows} a[data-record-id]`).length === 197,
+      DATA_ROWS,
+    ),
   },
   docsLoad,
   docsTab,
@@ -229,6 +265,6 @@ export function calibration(lateMs = 0, silentCommits = 0): Gesture {
     rows: '[data-perf-row]',
     prepare: (page) => centre(page.getByRole('button', { name: 'Open', exact: true })),
     act: click,
-    done: async (page) => (await page.locator('[data-perf-end]').count()) === 1,
+    done: endState(() => document.querySelectorAll('[data-perf-end]').length === 1),
   };
 }

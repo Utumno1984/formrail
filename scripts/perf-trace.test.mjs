@@ -43,6 +43,8 @@ function fakeContext() {
   const evaluateName = (fn) => {
     const src = String(fn);
     if (fn.name === 'readPage') return 'readPage';
+    if (fn.name === 'endStateInPage') return 'endState';
+    if (fn.name === 'waitForEndState') return 'waitFor';
     if (src.includes('document.fonts.ready')) return 'waitQuiet';
     if (src.includes('bundleTypes')) return 'hook';
     if (src.includes('supportedEntryTypes')) return 'observers';
@@ -63,6 +65,9 @@ function fakeContext() {
       const name = evaluateName(fn);
       calls.push(name === 'mark' ? `evaluate:mark(${arg})` : `evaluate:${name}`);
       if (name === 'mark') markFns.push([fn, arg]);
+      // The end state, checked in the page: false before the gesture, true after it.
+      if (name === 'endState') return done;
+      if (name === 'waitFor') return { reached: done, checks: 1 };
       return evaluated[name];
     },
     waitForTimeout: async () => void calls.push('waitForTimeout'),
@@ -96,7 +101,8 @@ function fakeContext() {
       calls.push('gesture.act');
       done = true;
     },
-    done: async () => (calls.push('gesture.done'), done),
+    // Checked in the page (helpers/perf.ts `endState`): the fake page answers it.
+    done: { source: '() => true', arg: undefined },
   };
   return { calls, context, gesture, hookModes, initScripts, markFns };
 }
@@ -112,12 +118,12 @@ const MAIN_ORDER = [
   'gesture.prepare',
   'evaluate:hook',
   'evaluate:waitQuiet',
-  'gesture.done',
+  'evaluate:endState',
   'evaluate:observers',
   'evaluate:start',
   'cdp:Performance.getMetrics',
   'gesture.act',
-  'gesture.done',
+  'evaluate:waitFor',
   'evaluate:waitQuiet',
   'cdp:Performance.getMetrics',
   'evaluate:readPage',
@@ -125,8 +131,9 @@ const MAIN_ORDER = [
 ];
 
 describe('the measure is unchanged by the trace run', () => {
-  // The order of `measureOnce` on main (8362132c) before part 0d: the page set-up shared with the trace run must not add,
-  // drop or move any call, above all between the two thread-time readings.
+  // The order of `measureOnce` on main (8362132c) before part 0d, with the end state checked in the page since part 5c
+  // (one `evaluate` before the gesture, one `evaluate` that waits for it): the page set-up shared with the trace run must
+  // not add, drop or move any call, above all between the two thread-time readings.
 
   it('measureOnce makes the calls of main, in the same order, and never traces', async () => {
     const { calls, context, gesture } = fakeContext();
@@ -134,7 +141,7 @@ describe('the measure is unchanged by the trace run', () => {
     expect(calls).toEqual(MAIN_ORDER);
     const first = calls.indexOf('cdp:Performance.getMetrics');
     const second = calls.lastIndexOf('cdp:Performance.getMetrics');
-    expect(calls.slice(first + 1, second)).toEqual(['gesture.act', 'gesture.done', 'evaluate:waitQuiet']);
+    expect(calls.slice(first + 1, second)).toEqual(['gesture.act', 'evaluate:waitFor', 'evaluate:waitQuiet']);
     expect(calls.filter((c) => c.startsWith('browser.'))).toEqual([]);
   });
 });
@@ -150,7 +157,7 @@ describe('the trace run records the same page as a time sample', () => {
       'browser.startTracing',
       `evaluate:mark(${MARK_START})`,
       'gesture.act',
-      'gesture.done',
+      'evaluate:waitFor',
       'evaluate:waitQuiet',
       `evaluate:mark(${MARK_END})`,
       'browser.stopTracing',

@@ -11,9 +11,13 @@
 //     commit (an effect, a timer) is inside the window;
 //   - time = main-thread CPU time (`TaskDuration` in thread ticks), not wall time; the gesture is raw input
 //     (`page.mouse`, `page.keyboard`). The window between the two readings also holds the harness's own work in the
-//     page: `waitFor` runs a locator query of the end state every 50 ms, and `waitQuiet` a 25 ms timer loop for at
-//     least QUIET_MS. That floor is small, the same on every run of a gesture, and grows with its duration; it is
-//     inside every sample and every threshold alike;
+//     page, kept to what does not depend on the page's work: `waitFor` and `waitQuiet` each run one `evaluate` with a
+//     25 ms timer loop that reads the clock, and `waitFor` checks the end state there (`Gesture.done`, plain DOM reads,
+//     no Playwright locator) once the page has been quiet for SETTLE_MS after the gesture, then again only after a new
+//     commit or DOM mutation and SETTLE_MS of quiet: one check for a gesture that ends in one stretch of work, however
+//     many frames it takes. (Until #1112 part 5c the end state was a locator query sent every 50 ms: each query ran the
+//     Playwright selector engine in the page, at a cost that grew with the DOM, and their number with the frames of
+//     the gesture, so a mount over more frames measured the harness's queries as the page's time.);
 //   - CPU 4x: a fixed loop (the calibration) is timed in thread time and in wall time on a blank page at x1, before
 //     the x1 series, and at 4x after it. The 4x samples use the domain whose 4x / x1 ratio is within SCALE_RANGE
 //     (thread first, then wall) and the results say which (`cpu4xDomain`); when neither scales, the gesture has no
@@ -56,6 +60,8 @@ import type { BrowserContext, CDPSession, Page } from '@playwright/test';
 import { CONSOLE_GROUP_LIMIT, CONSOLE_TEXT_LIMIT, blocksGesture, fromClockTimer } from '../../scripts/perf-budget.mjs';
 
 export const QUIET_MS = 300;
+/** How long the page stays quiet before the end state is checked (`waitFor`): longer than the gap between two frames. */
+export const SETTLE_MS = 50;
 export const SERIES = 5;
 export const CPU4X_SAMPLES = 3;
 /** A fixed loop at 4x scales in a domain when its 4x / x1 ratio is within this range (inclusive). */
@@ -312,8 +318,8 @@ export interface Gesture {
   prepare: (page: Page) => Promise<Ctx>;
   /** The gesture itself, as raw input. */
   act: (page: Page, ctx: Ctx) => Promise<void>;
-  /** The end state, false before the gesture and true after it. */
-  done: (page: Page, ctx: Ctx) => Promise<boolean>;
+  /** The end state, false before the gesture and true after it, checked in the page (`endState`). */
+  done: EndState;
   /** Selector of the data rows, for the per-row counters (list gestures). */
   rows?: string;
   /**
@@ -370,7 +376,7 @@ export async function setUpGesturePage(page: Page, cdp: CDPSession, gesture: Ges
   const ctx = await gesture.prepare(page);
   await assertProductionHook(page, mode);
   await waitQuiet(page);
-  if (await gesture.done(page, ctx)) throw new Error(`${gesture.name}: the end state is already true before the gesture`);
+  if (await readEndState(page, gesture.done, ctx)) throw new Error(`${gesture.name}: the end state is already true before the gesture`);
   return ctx;
 }
 
@@ -495,13 +501,78 @@ export async function measureOnce(
   }
 }
 
-/** Polls the gesture's end state every 50 ms, for at most `doneWithinMs` (15 s by default). */
-export async function waitFor(page: Page, gesture: Gesture, ctx: Ctx): Promise<void> {
-  const deadline = Date.now() + (gesture.doneWithinMs ?? 15_000);
-  while (!(await gesture.done(page, ctx))) {
-    if (Date.now() > deadline) throw new Error(`${gesture.name}: the end state was not reached`);
-    await page.waitForTimeout(50);
-  }
+/**
+ * The end state of a gesture, checked in the page: `check` is sent as source (as `page.evaluate` sends a function), so
+ * it reads only what it is given, what `prepare` returned and `arg`, and the page. A locator query would run in the page
+ * too, through the Playwright selector engine, with a cost that grows with the page's DOM: inside the measured window
+ * it was part of every sample.
+ */
+export interface EndState {
+  source: string;
+  arg: unknown;
+}
+
+export function endState<A = undefined>(check: (ctx: Ctx, arg: A) => boolean, arg?: A): EndState {
+  return { source: check.toString(), arg };
+}
+
+/** Reads a gesture's end state once (before the gesture, and the tests). */
+export async function readEndState(page: Page, state: EndState, ctx: Ctx = {}): Promise<boolean> {
+  return page.evaluate(function endStateInPage({ source, arg, ctx }) {
+    // Indirect eval: the check runs in the page's global scope, with nothing of the harness around it.
+    return Boolean((0, eval)(`(${source})`)(ctx, arg));
+  }, { source: state.source, arg: state.arg, ctx });
+}
+
+/**
+ * Waits in the page for the gesture's end state, for at most `doneWithinMs` (15 s by default); returns how many times
+ * the end state was checked. One `evaluate`, no polling from outside: the check runs once the page has been quiet (no
+ * commit, no DOM mutation) for SETTLE_MS after the gesture, then again only after a new commit or mutation and SETTLE_MS
+ * of quiet, and once more at the limit. So it follows the quiet stretches of the gesture, not its frames: a mount over
+ * N more frames costs no more checks.
+ */
+export async function waitFor(page: Page, gesture: Gesture, ctx: Ctx): Promise<number> {
+  const { reached, checks } = await page.evaluate(
+    function waitForEndState({ source, arg, ctx, settleMs, limitMs }) {
+      const check = (0, eval)(`(${source})`) as (c: Ctx, a: unknown) => boolean;
+      const hook = (window as unknown as HookWindow).__perfHook;
+      return new Promise<{ reached: boolean; checks: number }>((resolve) => {
+        let checks = 0;
+        const read = () => {
+          checks += 1;
+          return Boolean(check(ctx, arg));
+        };
+        let last = performance.now();
+        const start = last;
+        let commits = hook.commits;
+        // The first check follows SETTLE_MS of quiet after the gesture, changed or not.
+        let changed = true;
+        const observer = new MutationObserver(() => {
+          last = performance.now();
+          changed = true;
+        });
+        observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+        const finish = (reached: boolean) => {
+          observer.disconnect();
+          resolve({ reached, checks });
+        };
+        const tick = () => {
+          const now = performance.now();
+          if (hook.commits !== commits) [commits, last, changed] = [hook.commits, now, true];
+          if (changed && now - last >= settleMs) {
+            changed = false;
+            if (read()) return finish(true);
+          }
+          if (now - start > limitMs) return finish(read());
+          setTimeout(tick, 25);
+        };
+        tick();
+      });
+    },
+    { source: gesture.done.source, arg: gesture.done.arg, ctx, settleMs: SETTLE_MS, limitMs: gesture.doneWithinMs ?? 15_000 },
+  );
+  if (!reached) throw new Error(`${gesture.name}: the end state was not reached`);
+  return checks;
 }
 
 type PageWindow = HookWindow & {
