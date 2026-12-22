@@ -45,6 +45,17 @@ describe('baselineNames (forced-colors captures, #864)', () => {
     expect(src).toMatch(/includes\('visual-forced-colors'\)/);
     expect(src).toMatch(/includes\('visual-focus'\)/);
   });
+  it('visual.spec.ts waits until no List Report row is pending before the warm-up capture and before every compared one', () => {
+    const src = readFileSync(resolve(dirname(SCRIPT), '../e2e/visual/visual.spec.ts'), 'utf8');
+    // The rows after the first 30 mount over the next frames (`progressiveRows`, #1112 part 5c).
+    const warmUp = src.indexOf('await page.screenshot({ fullPage: true });');
+    const compared = src.indexOf('await expect(page).toHaveScreenshot(');
+    expect(warmUp).toBeGreaterThan(0);
+    expect(compared).toBeGreaterThan(warmUp);
+    const before = (at) => src.lastIndexOf('await noRowsPending(page);', at);
+    expect(before(warmUp)).toBeGreaterThan(src.indexOf("if (story.type === 'docs')"));
+    expect(before(compared)).toBeGreaterThan(src.indexOf('await expectPlayToPass(page, story.id);'));
+  });
 });
 
 describe('compareBaselines', () => {

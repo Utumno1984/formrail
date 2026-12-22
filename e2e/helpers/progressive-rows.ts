@@ -162,6 +162,12 @@ export async function releaseUntilComplete(page: Page, max = 60): Promise<number
   throw new Error(`rows still pending after ${max} frames`);
 }
 
+/**
+ * Waits until no table of the page has rows pending (`progressiveRows`, on by default): what a capture of the visual
+ * tests waits for, so the picture is the complete table.
+ */
+export const noRowsPending = (page: Page) => expect(page.locator(`[${PENDING}]`)).toHaveCount(0);
+
 /** Asserts that rows are pending: a "during the mount" step runs only then. */
 export async function expectPending(page: Page): Promise<void> {
   await expect(scroller(page)).toHaveAttribute(PENDING, '');

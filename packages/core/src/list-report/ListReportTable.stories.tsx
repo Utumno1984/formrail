@@ -271,6 +271,8 @@ export const Plain: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getAllByRole('columnheader')).toHaveLength(5);
+    // The rows after the first 30 arrive over the next frames (`progressiveRows`): read once none is pending.
+    await waitFor(() => expect(canvas.getByTestId('scroller')).not.toHaveAttribute('data-rop-rows-pending'));
     await expect(canvas.getAllByRole('row')).toHaveLength(RECORDS.length + 1);
     for (const header of canvas.getAllByRole('columnheader')) await expect(header).not.toHaveAttribute('aria-sort');
   },

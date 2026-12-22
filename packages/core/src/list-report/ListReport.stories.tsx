@@ -369,6 +369,8 @@ export const WithActiveFilter: Story = {
     const pending = makeRecords(200).filter((r) => r.status === 'pending').length;
     await expect(filterPill(canvas, 'Pending')).toBeChecked();
     await expect(countText(canvasElement)).toBe(`${pending} of 200`);
+    // The rows after the first 30 arrive over the next frames (`progressiveRows`): read once none is pending.
+    await waitFor(() => expect(canvasElement.querySelector('[data-rop-rows-pending]')).toBeNull());
     await expect(bodyRows(canvas)).toHaveLength(pending);
   },
 };

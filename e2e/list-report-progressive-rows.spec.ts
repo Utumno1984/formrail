@@ -409,7 +409,14 @@ test.describe('progressiveRows', () => {
       const reopen = async () => {
         await page.keyboard.press('Escape');
         await expect(panel).toHaveCount(0);
-        await expect(mountButton(page)).toBeFocused();
+        // The overlay gives the focus back to its opener in a frame callback, and the frames are held: release them
+        // until it has.
+        await expect
+          .poll(async () => {
+            await release(page, 1);
+            return mountButton(page).evaluate((el) => el === document.activeElement);
+          })
+          .toBe(true);
         await mountButton(page).click();
         await expect(panel).toBeVisible();
         await expectPending(page);
