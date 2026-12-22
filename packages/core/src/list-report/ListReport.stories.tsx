@@ -2285,14 +2285,18 @@ interface ManyRowsArgs {
 
 /**
  * Holds the animation frames of `win` (their callbacks wait) until the returned function is called, which gives
- * `requestAnimationFrame` back and runs the callbacks held, in order. A test device of the play function below.
+ * `requestAnimationFrame` back and runs the callbacks held, in order. A test device of the play function below. A
+ * script that took the holding functions meanwhile (Playwright keeps the `requestAnimationFrame` it finds when its page
+ * script starts, and polls with it) keeps them: after the release they hand every call to the browser.
  */
 function holdAnimationFrames(win: Window): () => void {
   const native = win.requestAnimationFrame;
   const nativeCancel = win.cancelAnimationFrame;
   const held = new Map<number, FrameRequestCallback>();
+  let holding = true;
   let next = -1;
   win.requestAnimationFrame = (cb) => {
+    if (!holding) return native.call(win, cb);
     const id = next;
     next -= 1;
     held.set(id, cb);
@@ -2302,6 +2306,7 @@ function holdAnimationFrames(win: Window): () => void {
     if (!held.delete(id)) nativeCancel.call(win, id);
   };
   return () => {
+    holding = false;
     win.requestAnimationFrame = native;
     win.cancelAnimationFrame = nativeCancel;
     const callbacks = [...held.values()];

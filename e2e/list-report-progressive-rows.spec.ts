@@ -502,4 +502,32 @@ test.describe('progressiveRows', () => {
   test('the Many rows story plays green', async ({ page }) => {
     await expectPlayToPass(page, 'floorplans-list-report--many-rows');
   });
+
+  test('a requestAnimationFrame taken while the Many rows play holds the frames still runs its callbacks after it', async ({ page }) => {
+    // A script that reads `requestAnimationFrame` while the play holds the frames keeps the play's function: Playwright
+    // does so when its page script is created at that moment, and polls with it. That function must hand its callbacks
+    // to the browser once the play is over, or they never run (the play then seems never to end).
+    await page.addInitScript(() => {
+      const w = window as unknown as { __takenRaf?: typeof requestAnimationFrame };
+      const native = window.requestAnimationFrame;
+      const timer = setInterval(() => {
+        if (window.requestAnimationFrame === native) return;
+        w.__takenRaf = window.requestAnimationFrame;
+        clearInterval(timer);
+      }, 1);
+    });
+    await expectPlayToPass(page, 'floorplans-list-report--many-rows');
+    const ran = await page.evaluate(() => {
+      const taken = (window as unknown as { __takenRaf?: typeof requestAnimationFrame }).__takenRaf;
+      if (!taken) return 'not taken';
+      return new Promise<string>((resolve) => {
+        const timer = setTimeout(() => resolve('never ran'), 2_000);
+        taken(() => {
+          clearTimeout(timer);
+          resolve('ran');
+        });
+      });
+    });
+    expect(ran).toBe('ran');
+  });
 });
