@@ -2321,8 +2321,8 @@ function ManyRowsDemo(args: ManyRowsArgs) {
 
 /**
  * 1,000 records with `progressiveRows`: the first 30 rows are in the first frame, with a spacer as tall as the others
- * (the scrollbar has its final size at once), and the others arrive over the next frames, 30 per frame (about half a
- * second). A key, a scroll, a print or another sort, search or filter mounts them all at once; "Select all results",
+ * (the scrollbar has its final size at once), and the others arrive over the next 6 frames, each block twice the one
+ * before (30, 60, 120…). A key, a scroll, a print or another sort, search or filter mounts them all at once; "Select all results",
  * the counts and the announcements cover every record from the start. Set the `progressiveRows` Control to false for
  * every row in the first frame. The play function mounts the report again, checks "Select all results" while rows are
  * still arriving, waits until they are all there, and checks that the last row is selected and the bar reads 1,000.

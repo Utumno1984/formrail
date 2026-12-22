@@ -5,7 +5,8 @@ import { FIXTURE, fixtureArgs, fixtureRecords, hold, installFrameHold, mountQueu
 // Random step sequences on a table whose rows mount over a few frames (`progressiveRows`, #1112 part 5b), checked after
 // every step against a model written from the contract of the property, not from its code:
 // - the real rows are the first rows of the model's order (search, then sort), with no stale row and unique keys; while
-//   rows are pending, the frames the test releases add 30 rows each, in order;
+//   rows are pending, each frame the test releases adds one block, in order: 30 rows at the first frame of a body, then
+//   each block twice the one before;
 // - the spacer is there, as tall as the pending rows (±1 px), exactly when rows are pending, and so is the attribute of
 //   the scroll container; the body is max(results, 10) × row pitch tall (±1 px);
 // - a key (Tab, Shift+Tab, Ctrl+F), a scroll event (any: the page counts them), a print or a change of the rows leave
@@ -21,7 +22,8 @@ const SEQUENCES = 50;
 const STEPS = 25;
 const TESTS = 10; // the sequences are spread over several tests, so the shards of the e2e job run them in parallel
 const FIRST = 30;
-const CHUNK = 30;
+const CHUNK = 30; // the block of a body's first frame
+const GROWTH = 2; // each next block: twice the one before
 const PITCH = 47; // the default `--rop-list-report-row-height` (2.75rem) + 3 px
 const MIN_ROWS = 10; // the fixture's `loadingRowCount`
 const VIEWPORTS = [
@@ -51,6 +53,8 @@ interface Model {
   mounted: boolean;
   /** Real rows of the body (`Infinity` = all of them). */
   shown: number;
+  /** The rows the next frame adds while rows are pending. */
+  block: number;
   selected: Set<string>;
   focus: string;
   announced: string;
@@ -229,7 +233,7 @@ async function runSequence(page: Page, seed: number): Promise<void> {
   await hold(page);
   const baseline = await listeners(page);
 
-  const m: Model = { n, query: '', sort: null, mounted: false, shown: 0, selected: new Set(), focus: 'body', announced: '' };
+  const m: Model = { n, query: '', sort: null, mounted: false, shown: 0, block: CHUNK, selected: new Set(), focus: 'body', announced: '' };
   const results = () => orderOf(m);
 
   // The scroll events counted from here are the step's (a step that must leave the earlier ones out moves the mark).
@@ -246,6 +250,8 @@ async function runSequence(page: Page, seed: number): Promise<void> {
     events = await page.evaluate(() => (window as unknown as Watch).__events);
     const count = results().length;
     if (count === 0) return;
+    // A new body starts its blocks again.
+    m.block = CHUNK;
     if (count <= FIRST) {
       m.shown = Infinity;
       return;
@@ -340,8 +346,9 @@ async function runSequence(page: Page, seed: number): Promise<void> {
           const k = 1 + Math.floor(random() * 3);
           log.push(`  release ${k}`);
           await release(page, k);
-          if (hasBody && m.shown !== Infinity) {
-            const next = m.shown + k * CHUNK;
+          for (let frame = 0; frame < k && hasBody && m.shown !== Infinity; frame += 1) {
+            const next = m.shown + m.block;
+            m.block *= GROWTH;
             m.shown = next >= order.length ? Infinity : next;
           }
         },

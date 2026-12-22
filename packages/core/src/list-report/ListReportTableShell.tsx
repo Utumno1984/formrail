@@ -155,8 +155,9 @@ export type ListReportTableProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    * mounts every row in the first commit. See "Rows that arrive in a few frames" in the Docs of the List Report.
    *
    * - Up to 30 rows: all at the first commit, as with `false`. More: the first 30 (plus the ones needed to fill the
-   *   view, before the first paint), then 30 more per animation frame, in the order of `table.rows`: every row is in the
-   *   DOM `ceil((n − 30) / 30)` frames later at most.
+   *   view, before the first paint), then one block per animation frame, in the order of `table.rows`, 30 rows and then
+   *   each block twice the one before (30, 60, 120, 240…): every row is in the DOM `ceil(log2(n / 30))` frames later at
+   *   most (200 rows: 3, 1,000 rows: 6).
    * - While rows are pending the scroll container carries `data-rop-rows-pending` and the body ends with one spacer row
    *   (`<tr data-rop-pending>`, hidden from assistive technology) as tall as the pending rows at the row height of
    *   `--rop-list-report-row-height`: the table has its final size, and its scrollbar, from the first commit. Rows
@@ -164,7 +165,7 @@ export type ListReportTableProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    * - Any key (not a modifier alone), any scroll, a print, the page being hidden, or a change of `table.rows` (another
    *   sort, search or filter, new rows) mounts the pending rows at once; after completion a change renders every row
    *   at once. A hidden page, or a browser without `requestAnimationFrame`, mounts every row at the first commit; the
-   *   server renders the first 30 and the spacer. Find in page opened from the browser menu (no key reaches the page)
+   *   server renders the first 30 and the spacer, and the other rows mount after the hydration. Find in page opened from the browser menu (no key reaches the page)
    *   finds the pending rows once they arrive, a few frames later.
    * - A print started during a React render or commit (an effect, a layout effect) prints only the rows already
    *   mounted: React cannot render the others before the print. When the table's own `beforeprint` listener is

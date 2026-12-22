@@ -1,13 +1,15 @@
-import { Profiler, StrictMode, useEffect, useLayoutEffect, useState, type ProfilerOnRenderCallback } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { createRef, Profiler, StrictMode, useEffect, useLayoutEffect, useState, type ProfilerOnRenderCallback } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ListReport } from './ListReport';
 import { ListReportTable, type ListReportTableStatus } from './ListReportTable';
 import {
   ALL_ROWS,
   firstRowCount,
+  nextBlock,
   nextRowCount,
   pendingRowsInView,
+  PROGRESSIVE_BLOCK_GROWTH,
   PROGRESSIVE_CHUNK_ROWS,
   PROGRESSIVE_FIRST_ROWS,
   sameRows,
@@ -149,6 +151,7 @@ describe('progressive rows: the pure steps', () => {
   it('the first count: every row up to the threshold or when nothing can wait, else the first rows', () => {
     expect(PROGRESSIVE_FIRST_ROWS).toBe(30);
     expect(PROGRESSIVE_CHUNK_ROWS).toBe(30);
+    expect(PROGRESSIVE_BLOCK_GROWTH).toBe(2);
     expect(firstRowCount(0, true)).toBe(ALL_ROWS);
     expect(firstRowCount(30, true)).toBe(ALL_ROWS);
     expect(firstRowCount(31, true)).toBe(30);
@@ -157,11 +160,22 @@ describe('progressive rows: the pure steps', () => {
   });
 
   it('the next count adds one block and ends with every row', () => {
-    expect(nextRowCount(30, 200)).toBe(60);
-    expect(nextRowCount(30, 61)).toBe(60);
-    expect(nextRowCount(30, 60)).toBe(ALL_ROWS);
-    expect(nextRowCount(180, 200)).toBe(ALL_ROWS);
-    expect(nextRowCount(30, 31)).toBe(ALL_ROWS);
+    expect(nextRowCount(30, 200, 30)).toBe(60);
+    expect(nextRowCount(30, 61, 30)).toBe(60);
+    expect(nextRowCount(30, 60, 30)).toBe(ALL_ROWS);
+    expect(nextRowCount(180, 200, 30)).toBe(ALL_ROWS);
+    expect(nextRowCount(30, 31, 30)).toBe(ALL_ROWS);
+    // A larger block: the count grows by it, and a last block larger than what is left ends the mount.
+    expect(nextRowCount(60, 200, 60)).toBe(120);
+    expect(nextRowCount(120, 241, 120)).toBe(240);
+    expect(nextRowCount(120, 240, 120)).toBe(ALL_ROWS);
+    expect(nextRowCount(120, 200, 120)).toBe(ALL_ROWS);
+  });
+
+  it('each block is twice the one before: 30, 60, 120, 240…', () => {
+    expect(nextBlock(30)).toBe(60);
+    expect(nextBlock(60)).toBe(120);
+    expect(nextBlock(120)).toBe(240);
   });
 
   it('the same rows in the same order are not a change; any other list is', () => {
@@ -284,13 +298,17 @@ describe('ListReportTable progressiveRows', () => {
     expect([...cellRenders.keys()]).toEqual(rows.slice(30, 60).map((r) => r.id));
     expect(headRenders).toBe(0);
     expect(dataRows()).toHaveLength(60);
-    for (let start = 60; start < 200; start += 30) {
+    // The next blocks: 60 rows, then the last 80 (a block of 120 larger than what is left).
+    for (const [start, end] of [
+      [60, 120],
+      [120, 200],
+    ] as const) {
       cellRenders.clear();
       frames.release();
-      expect([...cellRenders.keys()]).toEqual(rows.slice(start, Math.min(200, start + 30)).map((r) => r.id));
+      expect([...cellRenders.keys()]).toEqual(rows.slice(start, end).map((r) => r.id));
     }
-    // 6 frames from 30 rows: complete, and no frame is left.
-    expect(commits).toHaveLength(7);
+    // 3 frames from 30 rows: complete, and no frame is left.
+    expect(commits).toHaveLength(4);
     expect(headRenders).toBe(0);
     expect(dataRows()).toHaveLength(200);
     expect(spacers()).toHaveLength(0);
@@ -298,17 +316,18 @@ describe('ListReportTable progressiveRows', () => {
     expect(frames.live()).toBe(0);
   });
 
-  it('each frame adds at most 30 rows, in order: ceil((n − 30) / 30) frames (400 rows: 13)', () => {
+  it('each frame adds twice the rows of the one before, in order, from 30 (1,000 rows: 6 frames)', () => {
     const frames = holdFrames();
-    const rows = makeRows(400);
+    const rows = makeRows(1000);
     render(<Host rows={rows} />);
-    for (let frame = 1; frame <= 12; frame += 1) {
+    // 30 at the first commit, then 30, 60, 120, 240, 480 more, and the last 40 (a block of 960 larger than what is left).
+    for (const count of [60, 120, 240, 480, 960]) {
       frames.release();
       const mounted = dataRows();
-      expect(mounted).toHaveLength(30 + frame * 30);
-      expect(mounted.at(-1)!.querySelector('td')!.textContent).toBe(rows[29 + frame * 30]!.name);
+      expect(mounted).toHaveLength(count);
+      expect(mounted.at(-1)!.querySelector('td')!.textContent).toBe(rows[count - 1]!.name);
       expect(spacers()[0]!.querySelector('td')!.style.height).toBe(
-        `calc((var(--rop-list-report-row-height) + 3px) * ${400 - 30 - frame * 30} - 2px)`,
+        `calc((var(--rop-list-report-row-height) + 3px) * ${1000 - count} - 2px)`,
       );
       expect(isPending()).toBe(true);
     }
@@ -384,7 +403,7 @@ describe('ListReportTable progressiveRows', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select all results' }));
     expect(isPending()).toBe(true);
     expect(latestTable!.selection.selectedResultCount).toBe(100);
-    frames.release(3);
+    frames.release(2);
     expect(dataRows()).toHaveLength(100);
     expect(screen.getByRole('checkbox', { name: 'Select Item 99' })).toBeChecked();
   });
@@ -557,11 +576,11 @@ describe('ListReportTable progressiveRows', () => {
         <Host rows={makeRows(200)} />
       </StrictMode>,
     );
-    for (let frame = 1; frame <= 5; frame += 1) {
+    for (const count of [60, 120]) {
       expect(frames.live()).toBe(1);
       expect(listeners.remaining()).toHaveLength(4);
       frames.release();
-      expect(dataRows()).toHaveLength(30 + frame * 30);
+      expect(dataRows()).toHaveLength(count);
     }
     frames.release();
     expect(dataRows()).toHaveLength(200);
@@ -579,7 +598,7 @@ describe('ListReportTable progressiveRows', () => {
     );
     frames.release(2);
     expect(dataRows('One')).toHaveLength(61);
-    expect(dataRows('Two')).toHaveLength(90);
+    expect(dataRows('Two')).toHaveLength(120);
     expect(isPending('One')).toBe(false);
     expect(isPending('Two')).toBe(true);
     cleanup();
@@ -698,7 +717,7 @@ describe('ListReportTable progressiveRows', () => {
     act(() => latestTable!.selection.toggle('r1'));
     expect(isPending()).toBe(true);
     expect(dataRows()[1]!.querySelector('input')).toBeChecked();
-    frames.release(5);
+    frames.release(2);
     expect(isPending()).toBe(false);
     expect(checkboxNames()).toEqual(rows.map((r) => `Pick ${r.name}`));
     expect(dataRows().filter((tr) => tr.querySelector('input')?.checked)).toHaveLength(1);
@@ -708,7 +727,12 @@ describe('ListReportTable progressiveRows', () => {
     // The same table on every render (its owner does not render again): only the props of the table change.
     const frames = holdFrames();
     const actions: ListReportRowActions<Item> = () => [{ id: 'edit', label: 'Edit', icon: <svg />, onSelect: () => {} }];
-    type Props = { rowActions?: ListReportRowActions<Item>; inline?: number; labels?: { selectRow: (label: string) => string } };
+    type Labels = {
+      selectRow?: (label: string) => string;
+      rowActions?: (label: string) => string;
+      rowAction?: (actionLabel: string, rowLabel: string) => string;
+    };
+    type Props = { rowActions?: ListReportRowActions<Item>; inline?: number; labels?: Labels };
     let setProps: (props: Props) => void = () => {};
     function WithProps({ table }: { table: UseListReportReturn<Item> }) {
       const [props, set] = useState<Props>({});
@@ -724,6 +748,9 @@ describe('ListReportTable progressiveRows', () => {
     const rows = makeRows(40);
     const buttons = () => dataRows().map((tr) => tr.querySelectorAll('button').length);
     const checkboxNames = () => dataRows().map((tr) => tr.querySelector('input[type="checkbox"]')?.getAttribute('aria-label'));
+    // The names of each row's buttons: the inline "Edit" and the menu trigger (both forms are in the DOM).
+    const buttonNames = () => dataRows().map((tr) => [...tr.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')).join(' | '));
+    const named = (count: number, name: (label: string) => string) => rows.slice(0, count).map((r) => name(r.name));
     render(<Owner rows={rows} />);
     expect(isPending()).toBe(true);
     expect(buttons()).toEqual(Array(30).fill(0));
@@ -737,14 +764,28 @@ describe('ListReportTable progressiveRows', () => {
     expect(buttons()).toEqual(Array(30).fill(2));
     // A label of the rows during the mount.
     expect(checkboxNames()).toEqual(rows.slice(0, 30).map((r) => `Select ${r.name}`));
-    act(() => setProps({ rowActions: actions, inline: 1, labels: { selectRow: (label) => `Pick ${label}` } }));
+    // Each label below changes alone: the others keep their function, so only that label can tell the body to render.
+    const pick = (label: string) => `Pick ${label}`;
+    const more = (label: string) => `More for ${label}`;
+    const arrow = (action: string, label: string) => `${action} → ${label}`;
+    act(() => setProps({ rowActions: actions, inline: 1, labels: { selectRow: pick } }));
     expect(isPending()).toBe(true);
     expect(checkboxNames()).toEqual(rows.slice(0, 30).map((r) => `Pick ${r.name}`));
-    // The rows to come get all three.
+    expect(buttonNames()).toEqual(named(30, (l) => `Edit ${l} | Actions for ${l}`));
+    // The name of the menu trigger during the mount.
+    act(() => setProps({ rowActions: actions, inline: 1, labels: { selectRow: pick, rowActions: more } }));
+    expect(isPending()).toBe(true);
+    expect(buttonNames()).toEqual(named(30, (l) => `Edit ${l} | More for ${l}`));
+    // The name of the inline buttons during the mount.
+    act(() => setProps({ rowActions: actions, inline: 1, labels: { selectRow: pick, rowActions: more, rowAction: arrow } }));
+    expect(isPending()).toBe(true);
+    expect(buttonNames()).toEqual(named(30, (l) => `Edit → ${l} | More for ${l}`));
+    // The rows to come get all of it.
     frames.release();
     expect(isPending()).toBe(false);
     expect(buttons()).toEqual(Array(40).fill(2));
     expect(checkboxNames()).toEqual(rows.map((r) => `Pick ${r.name}`));
+    expect(buttonNames()).toEqual(named(40, (l) => `Edit → ${l} | More for ${l}`));
   });
 
   it('progressive rows are the default', () => {
@@ -758,7 +799,7 @@ describe('ListReportTable progressiveRows', () => {
     expect(rowNames()).toEqual(makeRows(30).map((r) => r.name));
     expect(spacers()).toHaveLength(1);
     expect(isPending()).toBe(true);
-    frames.release(6);
+    frames.release(3);
     expect(dataRows()).toHaveLength(200);
     expect(isPending()).toBe(false);
     cleanup();
@@ -770,7 +811,7 @@ describe('ListReportTable progressiveRows', () => {
     render(<DefaultReport />);
     expect(dataRows()).toHaveLength(30);
     expect(isPending()).toBe(true);
-    frames.release(6);
+    frames.release(3);
     expect(dataRows()).toHaveLength(200);
     expect(isPending()).toBe(false);
   });
@@ -781,9 +822,9 @@ describe('ListReportTable progressiveRows', () => {
       render(<Host rows={makeRows(200)} />);
       expect(dataRows()).toHaveLength(30);
       expect(isPending()).toBe(true);
-      for (let frame = 1; frame <= 5; frame += 1) {
+      for (const count of [60, 120]) {
         act(() => vi.advanceTimersToNextFrame());
-        expect(dataRows()).toHaveLength(30 + 30 * frame);
+        expect(dataRows()).toHaveLength(count);
       }
       act(() => vi.advanceTimersToNextFrame());
       expect(dataRows()).toHaveLength(200);
@@ -809,7 +850,7 @@ describe('ListReportTable progressiveRows', () => {
     render(<Report progressive />);
     expect(dataRows()).toHaveLength(30);
     expect(isPending()).toBe(true);
-    frames.release(6);
+    frames.release(3);
     expect(dataRows()).toHaveLength(200);
     cleanup();
     render(<Report progressive={false} />);
@@ -904,7 +945,7 @@ describe('ListReportTable progressiveRows', () => {
       expect(warnings(warn)).toHaveLength(0);
       expect(dataRows()).toHaveLength(30);
       expect(isPending()).toBe(true);
-      frames.release(6);
+      frames.release(3);
       expect(dataRows()).toHaveLength(200);
       expect(isPending()).toBe(false);
     });
@@ -967,6 +1008,48 @@ describe('ListReportTable progressiveRows', () => {
       render(<Host rows={makeRows(20)} />);
       window.dispatchEvent(new Event('beforeprint'));
       expect(warnings(warn)).toHaveLength(0);
+    });
+  });
+
+  describe('the waiting recipe of the Docs', () => {
+    /** The rows with data (not the skeleton rows of the loading state). */
+    const itemRows = () => rowNames().filter((name) => name?.startsWith('Item '));
+
+    it('with rows that load: first the first data row, then the attribute gone', async () => {
+      function Loading() {
+        const [rows, setRows] = useState<Item[]>([]);
+        useEffect(() => {
+          const timer = setTimeout(() => setRows(makeRows(200)), 50);
+          return () => clearTimeout(timer);
+        }, []);
+        const table = useListReport<Item>({ rows, columns: COLUMNS, getRowId: (r) => r.id });
+        return <ListReport title="Items" table={table} status={rows.length === 0 ? 'loading' : 'ready'} />;
+      }
+      render(<Loading />);
+      const scroller = screen.getByRole('table').parentElement;
+      // While the table loads there is no attribute: a wait for its absence alone ends at once, with no row.
+      await waitFor(() => expect(scroller).not.toHaveAttribute('data-rop-rows-pending'));
+      expect(itemRows()).toHaveLength(0);
+      // The recipe: the first data row, then the attribute gone.
+      await screen.findByText('Item 0');
+      await waitFor(() => expect(scroller).not.toHaveAttribute('data-rop-rows-pending'), { timeout: 10_000 });
+      expect(itemRows()).toHaveLength(200);
+    });
+
+    it('the scroll container is the parent of the table and the element of scrollerRef, never the root of ListReport', () => {
+      holdFrames();
+      const scrollerRef = createRef<HTMLDivElement>();
+      function Report() {
+        const [rows] = useState(() => makeRows(200));
+        const table = useListReport<Item>({ rows, columns: COLUMNS, getRowId: (r) => r.id });
+        return <ListReport title="Items" table={table} data-testid="report" scrollerRef={scrollerRef} />;
+      }
+      render(<Report />);
+      expect(screen.getByRole('table').parentElement).toHaveAttribute('data-rop-rows-pending');
+      expect(scrollerRef.current).toBe(screen.getByRole('table').parentElement);
+      // Rows are pending, and a check on the root says otherwise: the wrong element.
+      expect(itemRows()).toHaveLength(30);
+      expect(screen.getByTestId('report')).not.toHaveAttribute('data-rop-rows-pending');
     });
   });
 });

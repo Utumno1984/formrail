@@ -3,13 +3,16 @@ import { flushSync } from 'react-dom';
 import { tableContainerOf } from './keep-focus-in-table';
 
 // Progressive mounting of the rows of `ListReportTable` (`progressiveRows`, #1112 part 5b): the first rows at the first
-// commit, a spacer as tall as the others, then one block of rows per animation frame. It is not virtualisation: a row,
-// once mounted, stays, and a complete table is the table of `progressiveRows={false}`.
+// commit, a spacer as tall as the others, then one block of rows per animation frame, each block twice the one before
+// (part 5c: every frame lays out the whole table again, so few frames cost less than many). It is not virtualisation:
+// a row, once mounted, stays, and a complete table is the table of `progressiveRows={false}`.
 
 /** Rows mounted at the first commit; a table with this many rows or fewer mounts them all at once. */
 export const PROGRESSIVE_FIRST_ROWS = 30;
-/** Rows added per animation frame after the first commit. */
+/** Rows added by the first animation frame after the first commit; each next frame adds twice the block before it. */
 export const PROGRESSIVE_CHUNK_ROWS = 30;
+/** How much each block grows from one frame to the next (30, 60, 120, 240…: 200 rows in 3 frames, 1,000 in 6). */
+export const PROGRESSIVE_BLOCK_GROWTH = 2;
 /** The count of a complete mount: every row, whatever the rows become (a change after completion renders everything). */
 export const ALL_ROWS = Infinity;
 /** The attribute on the scroll container while rows are pending (a test hook, documented). */
@@ -33,10 +36,15 @@ export function firstRowCount(total: number, canDefer: boolean): number {
   return total <= PROGRESSIVE_FIRST_ROWS || !canDefer ? ALL_ROWS : PROGRESSIVE_FIRST_ROWS;
 }
 
-/** The count after one more frame: one block more, `ALL_ROWS` once it reaches the end. */
-export function nextRowCount(count: number, total: number): number {
-  const next = count + PROGRESSIVE_CHUNK_ROWS;
+/** The count after one more frame: `block` rows more, `ALL_ROWS` once it reaches the end. */
+export function nextRowCount(count: number, total: number, block: number): number {
+  const next = count + block;
   return next >= total ? ALL_ROWS : next;
+}
+
+/** The block of the frame after the one that added `block` rows. */
+export function nextBlock(block: number): number {
+  return block * PROGRESSIVE_BLOCK_GROWTH;
 }
 
 /** Two row lists with the same rows in the same order (a new array of the same rows is not a change). */
@@ -72,6 +80,8 @@ const useServerOrHydrating = () =>
 interface MountState<Row> {
   rows: readonly Row[];
   count: number;
+  /** The rows the next frame adds. */
+  block: number;
 }
 
 export interface ProgressiveRows {
@@ -87,9 +97,9 @@ export interface ProgressiveRows {
  * - there are `PROGRESSIVE_FIRST_ROWS` rows or fewer, or the page is hidden, or there is no `requestAnimationFrame`;
  * - the rows change (another array with other rows or another order), and for good after that;
  * - any key is pressed (not a modifier alone), anything scrolls, the page prints or is hidden.
- * Otherwise the first commit has `PROGRESSIVE_FIRST_ROWS` rows, plus the ones a layout effect finds in view, and each
- * animation frame adds `PROGRESSIVE_CHUNK_ROWS`. While rows are pending the table's scroll container carries
- * `data-rop-rows-pending`.
+ * Otherwise the first commit has `PROGRESSIVE_FIRST_ROWS` rows, plus the ones a layout effect finds in view; the first
+ * animation frame adds `PROGRESSIVE_CHUNK_ROWS` and each next one twice the block before it (`PROGRESSIVE_BLOCK_GROWTH`).
+ * While rows are pending the table's scroll container carries `data-rop-rows-pending`.
  */
 export function useProgressiveRows<Row>(rows: readonly Row[]): ProgressiveRows {
   const serverOrHydrating = useServerOrHydrating();
@@ -97,11 +107,12 @@ export function useProgressiveRows<Row>(rows: readonly Row[]): ProgressiveRows {
     rows,
     // The server and the hydration render the first rows: the HTML must be the same on both sides.
     count: firstRowCount(rows.length, serverOrHydrating || canDeferRows()),
+    block: PROGRESSIVE_CHUNK_ROWS,
   }));
   let current = state;
   if (state.rows !== rows) {
     // A change of the rows renders all of them, in their new order, in this commit.
-    current = { rows, count: sameRows(state.rows, rows) ? state.count : ALL_ROWS };
+    current = { ...state, rows, count: sameRows(state.rows, rows) ? state.count : ALL_ROWS };
     setState(current);
   }
   const total = rows.length;
@@ -176,11 +187,13 @@ export function useProgressiveRows<Row>(rows: readonly Row[]): ProgressiveRows {
     // Mount only (the values of the first render): the rows of later frames are added below what is in view.
   }, []);
 
-  // One block per animation frame, committed in the frame (before its paint).
+  // One block per animation frame, each twice the one before, committed in the frame (before its paint).
   useIsomorphicLayoutEffect(() => {
     if (!pending || !canDeferRows()) return undefined;
     const frame = requestAnimationFrame(() => {
-      flushSync(() => setState((s) => (s.count === ALL_ROWS ? s : { ...s, count: nextRowCount(s.count, s.rows.length) })));
+      flushSync(() =>
+        setState((s) => (s.count === ALL_ROWS ? s : { ...s, count: nextRowCount(s.count, s.rows.length, s.block), block: nextBlock(s.block) })),
+      );
     });
     return () => cancelAnimationFrame(frame);
   }, [pending, shown]);

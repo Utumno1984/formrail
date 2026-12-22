@@ -23,7 +23,8 @@ import {
 } from './helpers/progressive-rows';
 
 // `progressiveRows` (#1112 part 5b): the first rows of a large table at the first commit, a spacer as tall as the
-// others, then 30 rows per animation frame; a key, a scroll, a print or a change of the rows mounts them all at once.
+// others, then one block per animation frame, 30 rows and then each block twice the one before (part 5c); a key, a
+// scroll, a print or a change of the rows mounts them all at once.
 // The tests hold the page's frame callbacks (helpers/progressive-rows.ts) and release them one by one: every "during
 // the mount" step first asserts that rows are pending.
 
@@ -72,23 +73,22 @@ test.describe('progressiveRows', () => {
     }
   }
 
-  test('200 rows are complete 6 frames after the first paint', async ({ page }) => {
+  test('200 rows are complete 3 frames after the first paint', async ({ page }) => {
     await mountHeld(page, { rows: 200, scroller: 'box' });
     const all = CODES(200);
     let previous = await realCodes(page);
     expect(previous).toEqual(all.slice(0, 30));
-    let frames = 0;
+    const blocks: number[] = [];
     while ((await scroller(page).getAttribute(PENDING)) !== null) {
       expect(await release(page, 1)).toBe(1);
-      frames += 1;
       const now = await realCodes(page);
-      // In order, a prefix of the rows, at most 30 more per frame.
+      // In order, a prefix of the rows.
       expect(now).toEqual(all.slice(0, now.length));
-      expect(now.length - previous.length).toBeGreaterThan(0);
-      expect(now.length - previous.length).toBeLessThanOrEqual(30);
+      blocks.push(now.length - previous.length);
       previous = now;
     }
-    expect(frames).toBe(6);
+    // Each block twice the one before, from 30; the last one is what is left.
+    expect(blocks).toEqual([30, 60, 80]);
     expect(previous).toEqual(all);
     await expect(table(page).locator('tr[data-rop-pending]')).toHaveCount(0);
   });
@@ -426,7 +426,7 @@ test.describe('progressiveRows', () => {
       await expect(panel).toBeVisible();
       await expect.poll(focusInPanel).toBe(true);
       expect(await realCodes(page)).toEqual(CODES(200).slice(0, 30));
-      expect(await releaseUntilComplete(page)).toBeLessThanOrEqual(6);
+      expect(await releaseUntilComplete(page)).toBeLessThanOrEqual(3);
       expect(await realCodes(page)).toEqual(CODES(200));
       await expect(table(page).locator('tbody > tr[data-rop-pending]')).toHaveCount(0);
       expect(await focusInPanel()).toBe(true);
@@ -471,6 +471,7 @@ test.describe('progressiveRows', () => {
       for (const needle of [
         // The contract: the first rows, the spacer and its token, what mounts every row at once.
         'mounts the first 30 in the first commit',
+        'each block twice the one before',
         'data-rop-pending',
         '--rop-list-report-row-height',
         'rows taller than the token',
@@ -479,9 +480,17 @@ test.describe('progressiveRows', () => {
         'Find in page from the browser menu',
         'A print from an event handler (a button) has every row',
         'prints only the rows already mounted',
+        'in the commit that mounts the table',
+        // Server rendering: the first rows and the spacer until the hydration.
+        'The HTML of the server has the first 30 rows and the spacer, until the hydration',
         // How to wait: Testing Library, Playwright, fake timers, or the previous behaviour.
         "await waitFor(() => expect(scroller).not.toHaveAttribute('data-rop-rows-pending'))",
         "await expect(scroller).not.toHaveAttribute('data-rop-rows-pending')",
+        // Where the scroll container is, where it is not, and data that loads.
+        "screen.getByRole('table').parentElement",
+        "page.getByRole('table').locator('..')",
+        'The attribute is never on the root of ListReport',
+        'wait for your first data row first',
         'vi.advanceTimersToNextFrame()',
         'progressiveRows={false}',
       ]) {
