@@ -366,6 +366,26 @@ test('the first-frame counter reads the frame after the first click only, on bot
   expect(Object.keys(r.extra)).not.toContain('firstFrame');
 });
 
+test('the first-frame reading runs before the frame callbacks that the click schedules, in the first frame', async ({ context }) => {
+  // The page answers the click (a listener added before the measure's, in the bubble phase) with work for the next frame,
+  // as a progressive mount does: 1,000 components counted in a frame callback. The reading comes first in that frame (the
+  // measure's listener is a capture one, so its frame callback is registered first), and never waits for a second frame.
+  const scheduled: Gesture = {
+    ...calibration(),
+    firstFrame: 'click',
+    prepare: async (page) => {
+      const ctx = await calibration().prepare(page);
+      await page.evaluate(() => {
+        const w = window as unknown as { __perfHook: { rendered: number } };
+        window.addEventListener('click', () => requestAnimationFrame(() => (w.__perfHook.rendered += 1000)), { once: true });
+      });
+      return ctx;
+    },
+  };
+  const reading = await measureOnce(context, scheduled, 'count');
+  expect({ firstFrame: reading.firstFrame, rendered: reading.rendered }).toEqual({ firstFrame: 101, rendered: 1101 });
+});
+
 test('a frame between pointer down and click does not move the first-frame counter', async ({ context }) => {
   const pressed: Gesture = {
     ...calibration(),
