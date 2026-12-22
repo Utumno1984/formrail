@@ -250,7 +250,7 @@ test.describe('progressiveRows', () => {
         key === 'F3' ? [200] : [30, 200],
       );
       await expect(scroller(page)).not.toHaveAttribute(PENDING);
-      expect(await page.evaluate(() => (window as unknown as { find: (s: string) => boolean }).find('Wingtip REC-0200'))).toBe(true);
+      expect(await page.evaluate(() => (window as unknown as { find: (s: string) => boolean }).find('Hazel REC-0200'))).toBe(true);
     });
   }
 

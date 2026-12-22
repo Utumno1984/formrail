@@ -17,7 +17,7 @@ export interface FixtureRecord {
   amount: number;
 }
 
-const NAMES = ['Harbourline', 'Contoso', 'Fabrikam', 'Bluewater', 'Tailspin', 'Northwind', 'Litware', 'Wingtip'];
+const NAMES = ['Alder', 'Birch', 'Cedar', 'Dogwood', 'Elm', 'Fir', 'Ginkgo', 'Hazel'];
 
 export const fixtureRecords = (count: number): FixtureRecord[] =>
   Array.from({ length: count }, (_, i) => {

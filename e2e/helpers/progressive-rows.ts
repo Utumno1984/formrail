@@ -176,7 +176,7 @@ export async function firstFrame(page: Page): Promise<FirstFrame> {
 
 /** The fixture's records, as `fixtureRecords` builds them (the contract the tests hold the page to). */
 export function fixtureRecords(count: number): { code: string; name: string; amount: number }[] {
-  const names = ['Harbourline', 'Contoso', 'Fabrikam', 'Bluewater', 'Tailspin', 'Northwind', 'Litware', 'Wingtip'];
+  const names = ['Alder', 'Birch', 'Cedar', 'Dogwood', 'Elm', 'Fir', 'Ginkgo', 'Hazel'];
   return Array.from({ length: count }, (_, i) => {
     const code = `REC-${String(i + 1).padStart(4, '0')}`;
     return { code, name: `${names[i % names.length]} ${code}`, amount: (i * 97) % 1009 };
