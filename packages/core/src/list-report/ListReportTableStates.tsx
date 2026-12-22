@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react';
+import type { ReactNode } from 'react';
 import { Button } from '../button/Button';
 import { MessageStrip } from '../message-strip/MessageStrip';
 import {
@@ -115,26 +115,6 @@ export function Filler({ columnCount, rows }: { columnCount: number; rows: numbe
   if (rows <= 0) return null;
   return (
     <tr aria-hidden="true" data-rop-filler="">
-      <td colSpan={Math.max(1, columnCount)} className={fillerCellClass} style={{ height: rowsHeight(rows, 0) }} />
-    </tr>
-  );
-}
-
-/**
- * The place of the rows not mounted yet (`progressiveRows`): one row across every column, as tall as `rows` data rows
- * (the `Filler` formula), hidden from assistive technology. `data-rop-pending` is a test hook.
- */
-export function PendingRows({
-  columnCount,
-  rows,
-  rowRef,
-}: {
-  columnCount: number;
-  rows: number;
-  rowRef: Ref<HTMLTableRowElement>;
-}) {
-  return (
-    <tr ref={rowRef} aria-hidden="true" data-rop-pending="">
       <td colSpan={Math.max(1, columnCount)} className={fillerCellClass} style={{ height: rowsHeight(rows, 0) }} />
     </tr>
   );

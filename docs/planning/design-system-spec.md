@@ -48,6 +48,10 @@ component), text search, pill/segmented filters (Smart Filter Bar), empty/loadin
 **dimensionally stable footprint** (same width/height while loading, empty and with data, to avoid
 layout jumps), optionally **virtualization** for large datasets.
 
+For large datasets the way is pagination or incremental loading in the List Report, and virtualization, not
+mounting the rows in chunks over several frames (measured in #1112: +5–30% total CPU, and a first task of
+300 ms at 1000 rows).
+
 **Known pitfalls of a general class:**
 - A loading placeholder that does not respect the same footprint (`width`/`height`) as the final
   content produces a visible layout jump on the first render with data.
@@ -265,8 +269,8 @@ contextual keyboard, touch targets with scroll isolation, immediate feedback), s
   `perf-budget.json` (`scripts/perf-budget.mjs`). Counters (React components rendered, DOM nodes) are exact and
   pass up to the budget **+1% (at least +10)**; two readings that differ fail as non-deterministic. The list gestures
   also budget `firstFrame`, the React components rendered between the event that starts a list gesture and the first
-  animation frame after it: the work done before the first frame the user sees, which progressive row mounting lowers
-  while the total stays the same. A counter measured without a budget fails. Times are
+  animation frame after it: the work done before the first frame the user sees, which can change while the total
+  stays the same. A counter measured without a budget fails. Times are
   main-thread CPU time at normal CPU on the runner: the threshold is the median of the slowest runner run **+30%**, and a gesture
   under **200 ms** gets a fixed 200 ms threshold that is never raised; a median above the threshold asks for a
   **second series** of five and the verdict is the median of ten, never a retry. CPU 4× is reported only. A pull

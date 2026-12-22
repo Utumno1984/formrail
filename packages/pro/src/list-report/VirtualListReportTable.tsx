@@ -49,11 +49,7 @@ export interface VirtualListReportTableHandle {
   scrollToRowId(id: string, options?: { align?: 'auto' | 'start' | 'center' | 'end' }): boolean;
 }
 
-/** `Omit` over each member of a union (the accessible-name union of the table props stays a union). */
-type OmitEach<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
-
-// `progressiveRows` is the Free table's (its rows mount over a few frames): the virtualized table mounts a range instead.
-export type VirtualListReportTableProps<Row> = OmitEach<ListReportTableProps<Row>, 'progressiveRows'> & {
+export type VirtualListReportTableProps<Row> = ListReportTableProps<Row> & {
   /**
    * Number of results from which the rows are virtualized. Below it (and with no rows,
    * and in the loading/empty/no-results/error states) nothing is virtualized: the DOM is the one of
