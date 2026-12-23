@@ -470,4 +470,29 @@ describe('Pagination unknown total focus', () => {
     expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Page 4' })).toHaveFocus();
   });
+
+  it('disabled wins over hasNextPage: every button is disabled', () => {
+    render(<Pagination page={3} pageCount={null} hasNextPage disabled />);
+    expect(buttons()).toHaveLength(3);
+    for (const button of buttons()) expect(button, button.getAttribute('aria-label')!).toBeDisabled();
+  });
+
+  it('Next focused, disabled while loading, then the last page answer: the focus is on the current page', () => {
+    const { rerender } = render(<Pagination page={3} pageCount={null} hasNextPage />);
+    const next = screen.getByRole('button', { name: 'Next page' });
+    next.focus();
+    // the next page loads: the whole control is disabled although a next page was announced
+    rerender(<Pagination page={4} pageCount={null} hasNextPage disabled />);
+    expect(next).toBeDisabled();
+    // A browser moves the focus off a button that gets disabled ("focus fixup"); jsdom does not, and ignores
+    // blur() on a disabled element, so the attribute is lifted for the call. React is not told.
+    next.removeAttribute('disabled');
+    next.blur();
+    next.setAttribute('disabled', '');
+    expect(document.body).toHaveFocus();
+    // the answer: no page after 4
+    rerender(<Pagination page={4} pageCount={null} hasNextPage={false} />);
+    expect(document.body).not.toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Page 4' })).toHaveFocus();
+  });
 });
