@@ -1,8 +1,16 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
 // The hook/type reference generated from the TSDoc (ticket #402), on its List Report page.
 
 const PAGE = '/iframe.html?id=reference-list-report--docs&viewMode=docs';
+
+/** The option names as declared in the source, read the way scripts/type-reference.test.mjs reads them. */
+function declaredOptions(): string[] {
+  const source = readFileSync(new URL('../packages/core/src/list-report/types.ts', import.meta.url), 'utf8');
+  const body = source.slice(source.indexOf('export interface UseListReportOptions<Row>'));
+  return [...body.slice(0, body.indexOf('\n}')).matchAll(/^ {2}(\w+)\??:/gm)].map((match) => match[1]!);
+}
 
 test.describe('Type reference: List Report page', () => {
   test.beforeEach(async ({ page }) => {
@@ -16,10 +24,13 @@ test.describe('Type reference: List Report page', () => {
     }
     const options = page.getByRole('region', { name: 'UseListReportOptions members' });
     const rows = options.locator('tbody tr');
-    // One row per option of list-report/types.ts (the unit test checks the names against the source).
-    await expect(rows).toHaveCount(21);
+    // One row per option of list-report/types.ts, in order: the names come from the source, not from a count here.
+    const declared = declaredOptions();
+    expect(declared).toContain('columns');
+    await expect(rows.locator('th')).toHaveText(declared);
     for (const row of await rows.all()) {
-      await expect(row.locator('td').last()).not.toBeEmpty();
+      // A rendered text, not only a node: every option shows its description.
+      await expect(row.locator('td').last()).toHaveText(/\S/, { useInnerText: true });
     }
     await expect(page.locator('#uselistreportoptions-searchcommitdelay td').nth(2)).toHaveText('300');
   });

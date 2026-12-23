@@ -303,7 +303,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
   const numberFormat = getNumberFormat(table.locale);
   const fmt = (n: number) => numberFormat.format(n);
   // Rows a server has narrowed are all there is to count: "n of n" would state a total the report does not know.
-  const bare = !labels?.count && table.manualNarrowing === true && table.resultCount === table.totalCount;
+  const bare = table.manualNarrowing === true && table.resultCount === table.totalCount;
   const count = labels?.count ?? (bare ? (labels?.resultCount ?? defaultResultCount(fmt)) : defaultCount(fmt));
   // A custom text can be any length, the defaults never are.
   const countWraps = labels?.count !== undefined || (bare && labels?.resultCount !== undefined);

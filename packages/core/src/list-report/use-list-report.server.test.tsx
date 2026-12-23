@@ -180,6 +180,15 @@ describe('flag matrix', () => {
     expect(ids(result.current.rows)).toEqual(expected(false, false, false));
   });
 
+  it('turning manualSearch off and on again follows the flag, with the same search', () => {
+    const { result, rerender } = setup({ manualSearch: true, defaultSearchQuery: 'ros' });
+    expect(result.current.rows).toBe(ROWS);
+    rerender({ manualSearch: false, defaultSearchQuery: 'ros' });
+    expect(ids(result.current.rows)).toEqual(['a']);
+    rerender({ manualSearch: true, defaultSearchQuery: 'ros' });
+    expect(result.current.rows).toBe(ROWS);
+  });
+
   it('turning a flag off again runs the stage', () => {
     const { result, rerender } = setup({ manualSorting: true, defaultSort: { columnId: 'amount', direction: 'asc' } });
     expect(result.current.rows).toBe(ROWS);
@@ -263,6 +272,16 @@ describe('server pills without a predicate', () => {
     expect(count()).toBe('3 results');
   });
 
+  it('a pill with a predicate counts in client mode', () => {
+    function ClientHost() {
+      const table = useListReport<Invoice>({ rows: ROWS, columns: COLUMNS, getRowId, filters: FILTERS, defaultFilter: 'open' });
+      return <ListReport title="Invoices" table={table} />;
+    }
+    render(<ClientHost />);
+    expect(screen.getByRole('button', { name: 'Filters (1)' })).toBeInTheDocument();
+    expect(count()).toBe('2 of 3');
+  });
+
   it('the first pill does not, nor does any pill without a predicate in client mode', () => {
     const { unmount } = render(<Host manualFiltering defaultFilter="all" />);
     expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument();
@@ -312,8 +331,22 @@ describe('the count under a list narrowed on the server', () => {
     expect(count()).toHaveClass('whitespace-normal');
   });
 
-  it('a custom `count` always wins', () => {
+  it('a custom `count` always wins, and may wrap', () => {
     render(<Host manualSearch labels={{ count: (n, total) => `${n}/${total}`, resultCount: (n) => `Found ${n}` }} />);
     expect(count()?.textContent).toBe('3/3');
+    expect(count()).toHaveClass('whitespace-normal');
+  });
+
+  it('lets a custom `count` wrap on its own, with no custom `resultCount`', () => {
+    render(<Host labels={{ count: (n, total) => `${n}/${total}` }} />);
+    expect(count()).toHaveClass('whitespace-normal');
+  });
+
+  it.each([
+    ['the number of results', { manualSearch: true }],
+    ['"n of n"', {}],
+  ] as const)('the default text (%s) does not wrap', (_name, options) => {
+    render(<Host {...options} />);
+    expect(count()).not.toHaveClass('whitespace-normal');
   });
 });
