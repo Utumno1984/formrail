@@ -34,6 +34,13 @@ export interface ListReportTableLabels {
    * receives the raw number and formats it itself.
    */
   resultCount: (count: number) => string;
+  /**
+   * Announced when the rows of another page arrive (with `paginated` or `manualPagination`), instead of the number
+   * of results: the page and, when the total is known, the number of pages. Default: "Page 3 of 40", or "Page 3" with
+   * an unknown total (`pageCount` `null`), the numbers formatted in the `locale` of `useListReport`. A custom function
+   * receives the raw numbers and formats them itself. Optional, as it has a default.
+   */
+  pageAnnouncement?: (page: number, pageCount: number | null) => string;
   /** Name of the "select all results" checkbox in the header (with `selectable`). Default `Select all results`. */
   selectAllResults: string;
   /** Name of the checkbox of a row, from `selection.getRowLabel(row)` (with `selectable`). Keep it distinct per row. Default `Select <row label>`. */
@@ -59,6 +66,12 @@ export const defaultResultCount =
   (count: number): string =>
     count === 1 ? '1 result' : `${fmt(count)} results`;
 
+/** The default announcement of a page, with the numbers formatted by `fmt`. */
+export const defaultPageAnnouncement =
+  (fmt: (n: number) => string) =>
+  (page: number, pageCount: number | null): string =>
+    pageCount === null ? `Page ${fmt(page)}` : `Page ${fmt(page)} of ${fmt(pageCount)}`;
+
 export const DEFAULT_LABELS: ListReportTableLabels = {
   loading: 'Loading…',
   empty: 'No data',
@@ -67,6 +80,7 @@ export const DEFAULT_LABELS: ListReportTableLabels = {
   retry: 'Retry',
   clearFilters: 'Clear filters',
   resultCount: (count) => defaultResultCount(String)(count),
+  pageAnnouncement: (page, pageCount) => defaultPageAnnouncement(String)(page, pageCount),
   selectAllResults: 'Select all results',
   selectRow: (label) => `Select ${label}`,
   rowActions: (label) => `Actions for ${label}`,

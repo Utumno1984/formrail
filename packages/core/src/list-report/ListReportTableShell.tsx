@@ -20,6 +20,7 @@ import { ListReportTableEdges } from './ListReportTableEdges';
 import { ListReportTableHead } from './ListReportTableHead';
 import {
   DEFAULT_LABELS,
+  defaultPageAnnouncement,
   defaultResultCount,
   DEFAULT_LOADING_ROW_COUNT,
   ErrorContent,
@@ -32,6 +33,7 @@ import {
 } from './ListReportTableStates';
 import { isFilterActive } from './active-filter';
 import { getNumberFormat } from './number-format';
+import { usePagedAnnouncement, type AnnouncedKind } from './paged-announcement';
 import { tableSize } from './list-report-table-layout';
 import {
   captionClass,
@@ -92,6 +94,8 @@ export type ListReportTableProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
   /**
    * Skeleton rows while loading without rows, and the minimum height of the body in every state
    * (`loadingRowCount x row height`), so that loading, empty, error and data share one footprint. With 0 the body is one row tall.
+   * Not given, with `paginated` or `manualPagination`, it is `pageSize`: a page is the content to expect, and the body
+   * keeps its height from page to page (a short last page included).
    * @default 5
    */
   loadingRowCount?: number;
@@ -153,7 +157,7 @@ export type ListReportTableProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
   rowActionsInline?: number;
 } & TableName;
 
-type BodyKind = 'loading' | 'error' | 'empty' | 'noResults' | 'data';
+type BodyKind = AnnouncedKind;
 
 /** @internal What `ListReportTableShell` passes to `renderBody` for `view === 'rows'`. */
 export interface ListReportTableBodyContext<Row> {
@@ -229,7 +233,8 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
   // The selection and row actions columns are not among `columns`: every full-width row spans them too.
   const columnCount = columns.length + (selectable ? 1 : 0) + (hasRowActions ? 1 : 0);
   // The default announcement formats the number in the locale of the report; a custom `resultCount` gets the raw number.
-  const labels = { ...DEFAULT_LABELS, resultCount: defaultResultCount((n) => getNumberFormat(table.locale).format(n)), ...labelOverrides };
+  const fmt = (n: number) => getNumberFormat(table.locale).format(n);
+  const labels = { ...DEFAULT_LABELS, resultCount: defaultResultCount(fmt), pageAnnouncement: defaultPageAnnouncement(fmt), ...labelOverrides };
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mergedRef = useMemo(() => composeRefs(ref, containerRef), [ref]);
   // Shades on the inline edges that hide columns: the state is written on the container, the layer
@@ -237,11 +242,14 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
   const edgesRef = useRef<OverflowEdgesSink | null>(null);
   useOverflowEdges(containerRef, edgesRef);
 
-  const minRows = wholeRows(loadingRowCount);
+  const minRows = wholeRows(props.loadingRowCount === undefined && table.pagination ? table.pagination.pageSize : loadingRowCount);
   const hasRows = table.rows.length > 0;
   // What the body shows. `loading` with rows keeps them; `error` replaces them (declared behaviour).
-  // No rows in input is "No data", unless a server filtered or searched them: then the active pill or query tells.
-  const emptiedByServer = table.manualNarrowing === true && (table.searchQuery.trim() !== '' || isFilterActive(table));
+  // No rows in input is "No data", unless a server filtered or searched them: then the active pill or query tells. So
+  // does a page after the first: the server said there was one, and it came back empty.
+  const paging = table.pagination;
+  const emptiedByServer =
+    table.manualNarrowing === true && (table.searchQuery.trim() !== '' || isFilterActive(table) || (paging !== null && paging.page > 1));
   const view: 'error' | 'rows' | 'skeleton' | 'empty' | 'noResults' =
     status === 'error' ? 'error' : hasRows ? 'rows' : status === 'loading' ? 'skeleton' : table.totalCount === 0 && !emptiedByServer ? 'empty' : 'noResults';
   // What is announced: the status wins over the rows (a reload with rows is still "loading").
@@ -257,7 +265,7 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
     count: table.resultCount,
     text: '',
   });
-  if (announced.kind !== kind || (kind === 'data' && announced.count !== table.resultCount)) {
+  if (paging === null && (announced.kind !== kind || (kind === 'data' && announced.count !== table.resultCount))) {
     const text =
       kind === 'loading'
         ? labels.loading
@@ -270,6 +278,21 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
               : labels.resultCount(table.resultCount);
     setAnnounced({ kind, count: table.resultCount, text });
   }
+  // Paginated: once per arrival of data (a load that keeps the previous rows on screen says nothing), the page when
+  // only the page changed, else the number of results the filter and the search leave.
+  const pagedText = usePagedAnnouncement(table, kind, status === 'loading' && view === 'rows', {
+    loading: () => labels.loading,
+    error: () => textOf(errorMessage).trim() || labels.error,
+    empty: () => labels.empty,
+    noResults: () => labels.noResults,
+    count: () => {
+      if (paging === null) return null;
+      // An unknown total is known on the last page: the rows up to it.
+      const count = paging.rowCount ?? (paging.hasNextPage ? null : paging.lastRow);
+      return count === null ? null : labels.resultCount(count);
+    },
+    page: () => (labels.pageAnnouncement ?? defaultPageAnnouncement(fmt))(paging?.page ?? 1, paging?.pageCount ?? null),
+  });
 
   // The message of a state sits in the visible part of the scroller: its width goes in a CSS variable
   // set on the element itself (no re-render of the table on every resize).
@@ -415,7 +438,7 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
     {/* Always mounted (a live region inserted already filled is not announced), empty until a state changes.
         A sibling after the container, not a child: inside the `aria-busy` element its changes may be withheld. */}
     <div aria-live="polite" aria-atomic="true" className="sr-only">
-      {announced.text}
+      {pagedText ?? announced.text}
     </div>
     </>
   );

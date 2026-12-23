@@ -1,6 +1,8 @@
 import {
   forwardRef,
+  useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -11,6 +13,7 @@ import {
   type Ref,
 } from 'react';
 import { ActionBar, type ActionBarAction, type ActionBarInternalProps, type ActionBarProps } from '../action-bar/ActionBar';
+import type { PaginationLabels } from '../pagination/Pagination';
 import { Button } from '../button/Button';
 import { actionsIcon, internalIcons } from '../internal/icons';
 import { hasContent } from '../internal/react-nodes';
@@ -22,6 +25,7 @@ import { composeRefs } from '../utils/compose-refs';
 import { ListReportFilterBar, type ListReportFilterBarInternalProps, type ListReportFilterBarProps } from './ListReportFilterBar';
 import { activeFilterCount, ListReportFiltersPanel, useComputedStyle } from './ListReportFiltersPanel';
 import { defaultResultCount, type ListReportTableLabels } from './ListReportTableStates';
+import { defaultRange, ListReportPaginationRow } from './ListReportPaginationRow';
 import type { ListReportTableStatus } from './ListReportTableShell';
 import {
   actionBarClass,
@@ -60,7 +64,8 @@ import { getNumberFormat } from './number-format';
 /** Texts of `ListReportFrame`: those of the table plus the count, the selection bar and the menus (the defaults are English). */
 export interface ListReportFrameLabels extends ListReportTableLabels {
   /**
-   * The count under the table, shown while a pill or the search narrows the list and nothing is selected. Default:
+   * The count under the table, shown while a pill or the search narrows the list and nothing is selected (not with
+   * pagination: the range of the pagination row says it). Default:
    * `n of m`, the numbers formatted in the `locale` of `useListReport` (`Intl.NumberFormat`; with SSR pass `locale`).
    * A custom function receives the raw numbers and formats them itself.
    * With `manualFiltering` or `manualSearch`, when the two numbers are equal the default is `resultCount` alone ("3 results"): the total of the server is unknown.
@@ -82,7 +87,25 @@ export interface ListReportFrameLabels extends ListReportTableLabels {
   more?: string;
   /** Button that closes the panels of a phone (filters, actions). Default `Close`. */
   close?: string;
+  /**
+   * The range summary of the pagination row (with `paginated` or `manualPagination`): the rows on screen among the
+   * results, the row count `null` while the total is unknown.
+   * Default: "26–50 of 1,234", "26–50 of more than 50" and "51 of 51" (a single row), the numbers formatted in the
+   * `locale` of `useListReport`. A custom function receives the raw numbers and formats them itself. Optional, as it
+   * has a default.
+   */
+  range?: (firstRow: number, lastRow: number, rowCount: number | null) => string;
+  /**
+   * Texts of the `Pagination` of the pagination row (see `PaginationLabels`). Its navigation text starts the name of
+   * the landmark, which the title ends ("Pagination Invoices"): two reports on one page have two distinct landmarks.
+   * Default `Pagination`, `Previous page` and `Next page`, by member (navigation, previous, next); a page button is
+   * named Page and its number. Optional, as it has defaults.
+   */
+  pagination?: PaginationLabels;
 }
+
+// SSR: useLayoutEffect warns on the server (React 18).
+const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
 const defaultCount =
   (fmt: (n: number) => string) =>
@@ -162,7 +185,8 @@ export type ListReportFrameProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    */
   onClearFilters?: () => void;
   /**
-   * Passed to `renderTable` as is.
+   * Passed to `renderTable` as is. Not given, with `paginated` or `manualPagination`, the table takes `pageSize`: the
+   * body keeps the height of a page in every state, so the pagination row under it does not move from page to page.
    * @default 5
    */
   loadingRowCount?: number;
@@ -330,12 +354,27 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
   };
 
   const tableId = `${baseId}-table`;
+  const paging = table.pagination;
   const selected = selection.enabled && selection.selectedResultCount + selection.hiddenSelectedCount > 0;
   const { bar: selectionBar, focusTable } = useSelectionBar({ shown: selected, rootRef, tableId });
   const clearSelection = () => {
     selection.clearSelection();
     focusTable();
   };
+
+  // The table's scroller, also for the parent (`scrollerRef`). In a bounded frame it goes back to the top when the rows
+  // of another page arrive; in the flow of the document it does not scroll, so neither does the page. Never at mount,
+  // nor at the first rows after it (scroll restoration on the way back), only from one page of rows to another.
+  const scroller = useRef<HTMLDivElement | null>(null);
+  const tableRef = useMemo(() => composeRefs(scrollerRef, scroller), [scrollerRef]);
+  const firstRow = paging?.firstRow ?? 0;
+  const shownFirstRow = useRef(0);
+  useIsomorphicLayoutEffect(() => {
+    if (firstRow === 0) return;
+    const previous = shownFirstRow.current;
+    shownFirstRow.current = firstRow;
+    if (previous !== 0 && previous !== firstRow && scroller.current) scroller.current.scrollTop = 0;
+  }, [firstRow]);
 
   const actionsLabel = labels?.actions ?? DEFAULT_LABELS.actions;
   const close = labels?.close ?? DEFAULT_LABELS.close;
@@ -440,8 +479,8 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
         </div>
       ) : null}
       {renderTable({
-        ref: scrollerRef,
-        id: selection.enabled ? tableId : undefined,
+        ref: tableRef,
+        id: selection.enabled || paging ? tableId : undefined,
         table,
         'aria-labelledby': nameId,
         className: tableClass,
@@ -454,7 +493,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
         rowActions,
         rowActionsInline,
       })}
-      {narrowed && !selected ? (
+      {narrowed && !selected && !paging ? (
         <div
           data-rop-count=""
           data-changed={countChanged ? '' : undefined}
@@ -462,6 +501,18 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
         >
           {count(table.resultCount, table.totalCount)}
         </div>
+      ) : null}
+      {paging ? (
+        <ListReportPaginationRow
+          pagination={paging}
+          status={status ?? 'ready'}
+          range={labels?.range ?? defaultRange(fmt)}
+          labels={labels?.pagination}
+          nameStartId={`${baseId}-pages`}
+          titleId={nameId}
+          tableId={tableId}
+          selectable={selection.enabled}
+        />
       ) : null}
     </div>
   );

@@ -204,6 +204,54 @@ function frameCount(state: Parameters<typeof renderFrame>[0]): string {
 }
 
 /**
+ * A paginated `ListReport` (`en-US`, pages of 25) in one state: client-side over `rowCount` rows on `page`, or, with
+ * `server`, one page of `pageRows` rows of a server that gives no total (`rowCount: null`) and says `hasNextPage`.
+ */
+function renderPaged(state: { rowCount: number; page: number } | { server: true; pageRows: number; page: number; hasNextPage: boolean }) {
+  interface Row {
+    id: string;
+  }
+  const length = 'server' in state ? state.pageRows : state.rowCount;
+  const rows: Row[] = Array.from({ length }, (_, i) => ({ id: `r${i}` }));
+  const columns: ListReportColumn<Row>[] = [{ id: 'id', header: 'Id', accessor: (r) => r.id }];
+  function Host() {
+    const table = useListReport<Row>({
+      rows,
+      columns,
+      getRowId: (r) => r.id,
+      locale: 'en-US',
+      defaultPage: state.page,
+      ...('server' in state ? { manualPagination: true, rowCount: null, hasNextPage: state.hasNextPage } : { paginated: true }),
+    });
+    return <ListReport table={table} title="Invoices" />;
+  }
+  return render(<Host />);
+}
+
+/** The range summary of the pagination row of a paginated `ListReport`. */
+function pagedRange(state: Parameters<typeof renderPaged>[0]): string {
+  const { container, unmount } = renderPaged(state);
+  const text = textOf(container.querySelector('[data-rop-range]'), 'range of the pagination row of ListReportFrame');
+  unmount();
+  return text;
+}
+
+/** The texts of the `Pagination` of the pagination row: the start of the name of its landmark, Previous and Next. */
+function pagedControl(): Record<string, string> {
+  const { unmount } = renderPaged({ rowCount: 60, page: 2 });
+  const nav = screen.getByRole('navigation');
+  const [startId] = (nav.getAttribute('aria-labelledby') ?? '').split(' ');
+  const [previous, , , , next] = within(nav).getAllByRole('button');
+  const values = {
+    navigation: textOf(startId ? document.getElementById(startId) : null, 'name of the pagination row of ListReportFrame'),
+    previous: previous?.getAttribute('aria-label') ?? '',
+    next: next?.getAttribute('aria-label') ?? '',
+  };
+  unmount();
+  return values;
+}
+
+/**
  * `ListReportFrameLabels`: its defaults are not in a constant (the count and the selection text format their
  * numbers in the locale of `useListReport`), so they are read from renderings, one per value the prose lists:
  * `n of m` for the count, "3 selected" and "1,234 selected (2 hidden by filters)" for the selection. The buttons of the
@@ -219,6 +267,13 @@ function frameRendering() {
       selectionCount: [three.selectionCount, hidden.selectionCount],
       selectionBar: three.selectionBar,
       clearSelection: three.clearSelection,
+      // "26–50 of 1,234", "26–50 of more than 50", "51 of 51".
+      range: [
+        pagedRange({ rowCount: 1234, page: 2 }),
+        pagedRange({ server: true, pageRows: 25, page: 2, hasNextPage: true }),
+        pagedRange({ server: true, pageRows: 1, page: 3, hasNextPage: false }),
+      ],
+      pagination: pagedControl(),
     },
     examples: { count: { fill: { n: '1,234', m: '1,236' } } as LabelExample },
   };
@@ -354,7 +409,13 @@ async function labelSources(): Promise<LabelSource[]> {
       examples: { selectedCount: [{ args: [0] }, { args: [1] }, { args: ['N'] }] },
     },
     { iface: 'ListReportFrameLabels', from: 'renderings of ListReportFrame (en-US)', values: frame.values, examples: frame.examples },
-    { iface: 'ListReportTableLabels', from: 'DEFAULT_LABELS of list-report/ListReportTableStates.tsx', values: tableTexts },
+    {
+      iface: 'ListReportTableLabels',
+      from: 'DEFAULT_LABELS of list-report/ListReportTableStates.tsx',
+      values: tableTexts,
+      // "Page 3 of 40", "Page 3".
+      examples: { pageAnnouncement: [{ args: [3, 40] }, { args: [3, null] }] },
+    },
     {
       iface: 'ListReportTableLabels',
       from: 'announcements of ListReportTableShell (1 and 10,000 results, en-US)',

@@ -89,3 +89,17 @@ export const selectionActionsClass =
 // Bulk actions given as data: the room the count leaves, at least that of the button of the menu.
 export const selectionItemsClass = 'min-w-28 flex-1 basis-0';
 export const selectionItemsBarClass = 'justify-end';
+
+// Pagination row (with `paginated` or `manualPagination`): under the table, and under the selection bar when there is
+// one (shown last, like the bar; after it in the DOM). It takes the place of the count and closes the table with the
+// same line. Reserved in every state: its parts are hidden, never removed, so the row keeps one height. Its own width
+// decides its form: from 40rem one line, the range at the start and the control at the end; narrower two set lines.
+export const paginationRowClass = '@container/list-report-pages relative order-last -mt-px shrink-0 border-t border-rop-border-subtle pt-2';
+export const paginationRowInnerClass =
+  'flex flex-col items-start gap-1 @min-[40rem]/list-report-pages:flex-row @min-[40rem]/list-report-pages:items-center @min-[40rem]/list-report-pages:justify-between @min-[40rem]/list-report-pages:gap-4';
+// The range starts where the first column does, like the count; one line, in tabular digits so it does not jitter.
+export const paginationRangeClass =
+  'min-w-0 ps-3 whitespace-nowrap text-rop-caption text-rop-text-muted [font-variant-numeric:tabular-nums]';
+export const paginationRangeSelectableClass = 'ps-3.75';
+// Hidden (not removed): no rows to describe, or a single page to move between.
+export const paginationHiddenClass = 'invisible';

@@ -45,6 +45,20 @@ function ListReportImpl<Row>(props: ListReportProps<Row>, ref: Ref<HTMLDivElemen
  *   when an action empties the selection, or a Dialog opened from the bar (no `returnFocusRef` needed). The bar is a
  *   named group, not a live region: the checkbox that was toggled already says its new state.
  *
+ * - Pagination (`useListReport({ paginated: true })` for rows already in the browser, `manualPagination` for one page
+ *   of a server-side result): a row under the table (and under the selection bar) with the range summary ("26–50 of
+ *   1,234", `labels.range`) at the start and a `Pagination` at the end, on two lines in a report narrower than 640px.
+ *   It takes the place of the count. It is there in every state (loading, empty, no results, error, data) with the same
+ *   height: the range is hidden while there are no rows to describe, the control while there is a single page, and
+ *   the body keeps the height of a page (`loadingRowCount` defaults to `pageSize`), so nothing moves from page to
+ *   page. The control stays enabled while a page loads (the focus stays on Next; on the last page it moves to the
+ *   current page), except on the first load. The `nav` is named "Pagination" followed by the title
+ *   (`labels.pagination`) and controls the table. When the rows of another page arrive, the live region of the table
+ *   says "Page 3 of 40" (`labels.pageAnnouncement`) and a scroller with a height goes back to the top; a sort, filter
+ *   or search gesture announces the number of results instead. Server-side, keep the previous rows with
+ *   `status="loading"` while the next page loads: they stay on screen, marked busy, and nothing is announced before the
+ *   new ones arrive.
+ *
  * The parts stay exported (`ListReportFilterBar`, `ListReportTable`) for other layouts.
  */
 export const ListReport = /* @__PURE__ */ forwardRef(ListReportImpl) as <Row>(
