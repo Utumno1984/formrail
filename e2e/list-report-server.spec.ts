@@ -131,10 +131,10 @@ test.describe('Floorplans/List Report: server-side data', () => {
   });
 });
 
-// The same story with `manualPagination`: the server answers pages of 25 of its 60 records, and a `Pagination`
-// under the report is driven by the hook's `pagination`.
+// The same story with `manualPagination`: the server answers pages of 25 of its 60 records, and the report shows its
+// pagination row under the table.
 test.describe('Floorplans/List Report: server-side data with manualPagination', () => {
-  const pager = (page: Page) => page.getByRole('navigation', { name: 'Records pages' });
+  const pager = (page: Page) => page.getByRole('navigation', { name: 'Pagination Records' });
   const next = (page: Page) => pager(page).getByRole('button', { name: 'Next page' });
   const pageButton = (page: Page, n: number) => pager(page).getByRole('button', { name: `Page ${n}` });
   const sentQuery = async (page: Page) => JSON.parse((await page.getByTestId('server-query').textContent()) ?? '{}');
