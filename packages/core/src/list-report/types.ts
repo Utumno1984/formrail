@@ -199,7 +199,11 @@ export interface UseListReportOptions<Row> {
    * the last value received (default `false`). Ignored with a numeric `rowCount`.
    */
   hasNextPage?: boolean;
-  /** The data, in input order. Never mutated; replace a changed row with a new object (see `ListReportColumn.cell`). */
+  /**
+   * The data, in input order. Never mutated; replace a changed row with a new object (see `ListReportColumn.cell`).
+   * With pagination keep its identity stable between renders (`useMemo`, or the query's data): a new array on every
+   * render is taken as new rows, so the range and the counts follow the new page at once instead of the rows on screen.
+   */
   rows: readonly Row[];
   /** The columns. Memoize the array (`useMemo` or a module constant): a new one each render defeats the memoization. */
   columns: readonly ListReportColumn<Row>[];
