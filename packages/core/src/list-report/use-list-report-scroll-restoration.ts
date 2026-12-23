@@ -3,9 +3,9 @@ import { listReportParamKeys, type ListReportParamNames } from './param-keys';
 
 export interface UseListReportScrollRestorationOptions {
   /**
-   * Identifies the view. Default: the pathname plus this report's own parameters (pill, search and
-   * sort, same names and `prefix` as `useListReportUrlState`) read from the URL **when the scroll is
-   * saved or restored**: two different pills have each their own position.
+   * Identifies the view. Default: the pathname plus this report's own parameters (pill, search, sort
+   * and page, same names and `prefix` as `useListReportUrlState`) read from the URL **when the scroll is
+   * saved or restored**: two different pills, or two pages, have each their own position.
    */
   key?: string;
   /** Same as in `useListReportUrlState`: namespace of the parameters, for two reports in a page. */
@@ -83,6 +83,9 @@ function defaultStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> |
  * - Hand `scroll.ref` to `scrollerRef` as it is (a new inline wrapper at every render detaches and re-attaches it).
  * - Changing pill does not reset the container's scroll by itself; a position is saved per URL, so coming
  *   back to a view you did not scroll starts at the top.
+ * - The page parameter (`page`, or `params.page`, under the `prefix`) is part of the key, so coming back from a
+ *   row of page 3 restores the position of page 3. A `page` parameter of the app that is not the report's
+ *   counts too: give the report a `prefix` (or `params.page`) to keep them apart.
  */
 export function useListReportScrollRestoration(
   options: UseListReportScrollRestorationOptions,
