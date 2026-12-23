@@ -31,7 +31,6 @@ export interface PagedSnapshot {
  */
 export function arrived(prev: PagedSnapshot, next: PagedSnapshot): boolean {
   if (next.kind !== prev.kind) return true;
-  if (next.kind === 'error') return false;
   // With no rows (no results, empty) a new empty array is news only for a new query.
   if (next.server) return next.rows !== prev.rows && (next.kind === 'data' || next.query !== prev.query);
   return next.query !== prev.query || next.count !== prev.count;
@@ -84,11 +83,15 @@ export function usePagedAnnouncement<Row>(table: UseListReportReturn<Row>, kind:
     server: table.manualPagination === true,
   };
   const [last, setLast] = useState(() => ({ ...next, text: '', said: '' }));
-  if (paging !== null && kind !== 'loading' && arrived(last, next)) {
+  if (paging === null) return null;
+  if (kind === 'loading') {
+    // Nothing said; noted, so that whatever the request brings back (the same error, the same empty result) is news.
+    if (last.kind !== 'loading') setLast({ ...last, kind });
+  } else if (arrived(last, next)) {
     const data = kind !== 'error';
     const said = announcementText(last, next, texts);
     const text = said === last.said && last.text === said ? `${said}\u00a0` : said;
     setLast({ ...next, query: data ? next.query : last.query, page: data ? next.page : last.page, text, said });
   }
-  return paging === null ? null : last.text;
+  return last.text;
 }

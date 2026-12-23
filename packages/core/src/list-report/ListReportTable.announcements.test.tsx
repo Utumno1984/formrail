@@ -17,7 +17,10 @@ interface Item {
 }
 const ALL: Item[] = Array.from({ length: 60 }, (_, i) => ({ id: `r${i + 1}`, name: `Item ${i + 1}` }));
 const PAGES = [ALL.slice(0, 25), ALL.slice(25, 50), ALL.slice(50, 60)];
-const COLUMNS: ListReportColumn<Item>[] = [{ id: 'name', header: 'Name', accessor: (r) => r.name }];
+const COLUMNS: ListReportColumn<Item>[] = [
+  { id: 'name', header: 'Name', accessor: (r) => r.name },
+  { id: 'code', header: 'Code', accessor: (r) => r.id },
+];
 const FILTERS: ListReportFilter<Item>[] = [
   { id: 'all', label: 'All' },
   { id: 'none', label: 'None' },
@@ -237,6 +240,19 @@ describe('ListReportTable announcements with pagination', () => {
       expect(region().textContent).toBe('60 results');
     });
 
+    it('another column in the same direction', async () => {
+      const { rerender } = await onPage2();
+      await userEvent.click(screen.getByRole('button', { name: 'Name' }));
+      rerender(<ServerHost rows={PAGES[0]!} rowCount={60} />);
+      click('Next page');
+      rerender(<ServerHost rows={PAGES[1]!} rowCount={60} />);
+      expect(region().textContent).toBe('Page 2 of 3');
+      await userEvent.click(screen.getByRole('button', { name: 'Code' }));
+      expect(lastQuery?.sort).toEqual({ columnId: 'code', direction: 'asc' });
+      rerender(<ServerHost rows={[...PAGES[0]!].reverse()} rowCount={60} />);
+      expect(region().textContent).toBe('60 results');
+    });
+
     it('a new page size', async () => {
       const { rerender } = await onPage2();
       rerender(<ServerHost rows={PAGES[1]!} rowCount={60} pageSize={50} />);
@@ -283,6 +299,25 @@ describe('ListReportTable announcements with pagination', () => {
     rerender(<ServerHost rows={[]} rowCount={60} status="error" />);
     await flush();
     expect(said).toEqual(['Unable to load data']);
+  });
+
+  it('Retry that fails again is announced again (the same rows kept on screen)', () => {
+    const { rerender } = render(<ServerHost rows={PAGES[0]!} rowCount={60} />);
+    rerender(<ServerHost rows={PAGES[0]!} rowCount={60} status="error" />);
+    expect(region().textContent).toBe('Unable to load data');
+    rerender(<ServerHost rows={PAGES[0]!} rowCount={60} status="loading" />);
+    expect(region().textContent).toBe('Unable to load data');
+    rerender(<ServerHost rows={PAGES[0]!} rowCount={60} status="error" />);
+    expect(region().textContent).toBe('Unable to load data\u00a0');
+  });
+
+  it('a reload of the same rows (status back to ready) is announced again', () => {
+    const { rerender } = render(<ServerHost rows={PAGES[0]!} rowCount={60} status="loading" />);
+    rerender(<ServerHost rows={PAGES[0]!} rowCount={60} />);
+    expect(region().textContent).toBe('60 results');
+    rerender(<ServerHost rows={PAGES[0]!} rowCount={60} status="loading" />);
+    rerender(<ServerHost rows={PAGES[0]!} rowCount={60} />);
+    expect(region().textContent).toBe('60 results\u00a0');
   });
 
   it('client-side: rows removed with the same query announce the new count', () => {

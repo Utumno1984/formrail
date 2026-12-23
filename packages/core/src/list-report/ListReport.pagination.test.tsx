@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -196,6 +197,11 @@ describe('ListReport pagination row', () => {
     expect(within(pager()).getByRole('button', { name: 'Previous page' })).toBeEnabled();
   });
 
+  it('a known count with no rows yet (back on the last page) does not hold the controls', () => {
+    render(<ServerHost rows={NONE} status="loading" rowCount={60} defaultPage={3} />);
+    expect(within(pager()).getByRole('button', { name: 'Previous page' })).toBeEnabled();
+  });
+
   it('a later page that loads keeps its rows and its controls enabled', () => {
     render(<ServerHost rows={ALL.slice(25, 50)} rowCount={60} defaultPage={2} status="loading" />);
     expect(bodyRows()).toHaveLength(25);
@@ -317,6 +323,16 @@ describe('ListReport pagination row', () => {
       scroller().scrollTop = 300;
       rerender(<ServerHost rows={PAGE_1} rowCount={60} />);
       expect(scroller().scrollTop).toBe(0);
+    });
+
+    it('not at mount in StrictMode (effects run twice)', () => {
+      const set = vi.spyOn(Element.prototype, 'scrollTop', 'set');
+      render(
+        <StrictMode>
+          <ServerHost rows={PAGE_2} rowCount={60} defaultPage={2} />
+        </StrictMode>,
+      );
+      expect(set).not.toHaveBeenCalled();
     });
 
     it('not when the first rows arrive after mount (scroll restoration on the way back)', () => {
