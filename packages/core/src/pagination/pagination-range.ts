@@ -57,3 +57,16 @@ export function toInt(value: unknown, fallback: number, min: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
   return Math.max(min, Math.floor(value));
 }
+
+/** Digits every slot reserves when the total is unknown: pages 1 to 999 keep one width. */
+export const UNKNOWN_TOTAL_SLOT_DIGITS = 3;
+
+/**
+ * Pure: how many digits every slot is wide. With a known total, the digits of the last page (the
+ * widest number shown). With an unknown total (`null`), at least `UNKNOWN_TOTAL_SLOT_DIGITS`, so the
+ * control does not widen at page 10 or 100, and the digits of the page beyond that.
+ */
+export function paginationSlotDigits(page: number, pageCount: number | null): number {
+  if (pageCount === null) return Math.max(UNKNOWN_TOTAL_SLOT_DIGITS, String(page).length);
+  return String(pageCount).length;
+}

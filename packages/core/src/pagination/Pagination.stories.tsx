@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { exampleStory } from '../internal/example-story';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
@@ -40,6 +40,8 @@ const meta = {
   argTypes: {
     page: { control: { type: 'number', min: 1 } },
     pageCount: { control: { type: 'number', min: 0 } },
+    // Read only with an unknown total: shown in Controls only while `pageCount` is null.
+    hasNextPage: { control: 'boolean', if: { arg: 'pageCount', eq: null } },
     siblingCount: { control: { type: 'number', min: 0, max: 4 } },
     boundaryCount: { control: { type: 'number', min: 0, max: 4 } },
     disabled: { control: 'boolean' },
@@ -65,7 +67,7 @@ export const Playground: Story = {
     const width = nav.getBoundingClientRect().width;
     const next = canvas.getByRole('button', { name: 'Next page' });
     await userEvent.click(next);
-    const last = args.pageCount;
+    const last = Number(args.pageCount); // a known total here (120 by default)
     for (let page = 2; page <= last; page++) {
       if (page > 2) await userEvent.keyboard('{Enter}');
       // cheap synchronous checks per step: the current page and a constant width
@@ -158,4 +160,96 @@ export const RightToLeft: Story = {
       <Demo {...(args as DemoArgs)} />
     </div>
   ),
+};
+
+/** Pages of the simulated cursor server of the "Unknown total" stories. */
+const CURSOR_SERVER_PAGES = 4;
+/** Latency of its answer: `hasNextPage` turns false a moment after the click, as with a real server. */
+const CURSOR_SERVER_LATENCY_MS = 150;
+
+/**
+ * A parent paging a server that gives no total: the page changes at once, and the simulated server
+ * answers `CURSOR_SERVER_LATENCY_MS` later whether a next page exists (the last request wins). While a
+ * request is pending the frame carries `data-pending`, which the play function and the e2e wait on.
+ */
+function UnknownTotalDemo({ page: initialPage, hasNextPage: initialHasNext = false, onPageChange, ...args }: DemoArgs) {
+  const [page, setPage] = useState(initialPage);
+  const [hasNextPage, setHasNextPage] = useState(initialHasNext);
+  const [pending, setPending] = useState(false);
+  // Follow the Controls panel when `page` or `hasNextPage` is edited there (render-time adjustment, no effect).
+  const [seen, setSeen] = useState({ page: initialPage, hasNextPage: initialHasNext });
+  if (seen.page !== initialPage || seen.hasNextPage !== initialHasNext) {
+    setSeen({ page: initialPage, hasNextPage: initialHasNext });
+    setPage(initialPage);
+    setHasNextPage(initialHasNext);
+  }
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return (
+    <div style={{ padding: 8 }} data-pending={pending ? 'true' : undefined}>
+      <Pagination
+        {...args}
+        data-testid="pagination"
+        page={page}
+        hasNextPage={hasNextPage}
+        onPageChange={(next) => {
+          onPageChange(next);
+          setPage(next);
+          setPending(true);
+          // A newer request replaces the one in flight: only its answer is applied.
+          window.clearTimeout(timer.current);
+          timer.current = window.setTimeout(() => {
+            setPending(false);
+            setHasNextPage(next < CURSOR_SERVER_PAGES);
+          }, CURSOR_SERVER_LATENCY_MS);
+        }}
+      />
+    </div>
+  );
+}
+
+const UNKNOWN_TOTAL_ARGS = { page: 1, pageCount: null, hasNextPage: true };
+
+/**
+ * Unknown total (`pageCount={null}`), as with a server that pages with a cursor and gives no count:
+ * Previous, the current page and Next, enabled while the server says `hasNextPage`. The simulated
+ * server has 4 pages and answers 150 ms after each click. The play presses Next from the keyboard
+ * until the server says there is no next page: the width never changes, Next ends disabled and the
+ * focus is on the current page, not on `<body>`.
+ */
+export const UnknownTotal: Story = {
+  tags: ['visual'],
+  args: UNKNOWN_TOTAL_ARGS,
+  render: (args) => <UnknownTotalDemo {...(args as DemoArgs)} />,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const nav = canvas.getByRole('navigation', { name: 'Pagination' });
+    const frame = nav.parentElement!;
+    const width = nav.getBoundingClientRect().width;
+    const next = canvas.getByRole<HTMLButtonElement>('button', { name: 'Next page' });
+    const first = args.page;
+    let page = first;
+    next.focus();
+    while (!next.disabled) {
+      if (page - first > 10) throw new Error('the simulated server never said there is no next page');
+      await userEvent.keyboard('{Enter}');
+      page += 1;
+      await expect(canvasElement.querySelector('[aria-current="page"]')?.getAttribute('aria-label')).toBe(`Page ${page}`);
+      await waitFor(() => expect(frame).not.toHaveAttribute('data-pending'));
+      await expect(Math.abs(nav.getBoundingClientRect().width - width)).toBeLessThanOrEqual(0.5);
+    }
+    await expect(page).toBe(CURSOR_SERVER_PAGES);
+    await expect(args.onPageChange).toHaveBeenCalledTimes(page - first);
+    await expect(args.onPageChange).toHaveBeenLastCalledWith(page);
+    await expect(next).toBeDisabled();
+    await expect(canvas.getByRole('button', { name: 'Previous page' })).toBeEnabled();
+    // Next was disabled while it had the focus: the focus moved to the current page, not to <body>
+    await expect(canvas.getByRole('button', { name: `Page ${page}` })).toHaveFocus();
+  },
+};
+
+/** The "Unknown total" control without the play function: for manual use and for the e2e tests. */
+export const UnknownTotalManual: Story = {
+  args: UNKNOWN_TOTAL_ARGS,
+  render: (args) => <UnknownTotalDemo {...(args as DemoArgs)} />,
 };

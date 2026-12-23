@@ -12,7 +12,7 @@ import {
 import { Button } from '../button/Button';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
-import { getPaginationRange, toInt } from './pagination-range';
+import { getPaginationRange, paginationSlotDigits, toInt, type PaginationItem } from './pagination-range';
 
 export interface PaginationLabels {
   /** Accessible name of the `<nav>`. Default `Pagination`. */
@@ -28,8 +28,21 @@ export interface PaginationLabels {
 export interface PaginationProps extends Omit<HTMLAttributes<HTMLElement>, 'children' | 'onChange'> {
   /** Current page, 1-based (controlled). Out of range or invalid values are clamped for display only. */
   page: number;
-  /** Total number of pages. `0`, negative or invalid count as a single page. */
-  pageCount: number;
+  /**
+   * Total number of pages. `0`, negative or invalid count as a single page.
+   *
+   * `null` means the total is unknown (a server that pages with a cursor, or does not count its
+   * rows): the control renders only Previous, the current page and Next, `hasNextPage` decides
+   * whether Next is enabled, and the width stays the same for every page from 1 to 999. `null` is
+   * the only "unknown" value: `undefined` or `NaN` still count as a single page.
+   */
+  pageCount: number | null;
+  /**
+   * Whether a page after the current one exists. Read only when `pageCount` is `null`; ignored
+   * with a numeric `pageCount`, where Next is enabled before the last page.
+   * @default false
+   */
+  hasNextPage?: boolean;
   /**
    * Called ONLY by a user gesture, with the requested page. Changing `page` or `pageCount` from
    * outside never calls it, not even to "fix" an out-of-range `page`.
@@ -96,11 +109,14 @@ const BUTTON_CLASS = 'min-h-8 px-0.5 font-[500] [font-variant-numeric:tabular-nu
  * `page`, and each numeric slot has the width of the widest page number (tabular digits), so the
  * control never changes width while paging. When the button that has the focus is disabled or
  * removed by the page change (e.g. "Next" on the last page), the focus moves to the current page.
+ * With `pageCount={null}` (unknown total) the control is compact: Previous, the current page and
+ * Next, enabled by `hasNextPage`.
  */
 export const Pagination = /* @__PURE__ */ forwardRef<HTMLElement, PaginationProps>(function Pagination(props, ref) {
   const {
     page: pageProp,
     pageCount: pageCountProp,
+    hasNextPage = false,
     onPageChange,
     siblingCount: siblingProp,
     boundaryCount: boundaryProp,
@@ -121,19 +137,21 @@ export const Pagination = /* @__PURE__ */ forwardRef<HTMLElement, PaginationProp
     next: labels?.next ?? DEFAULT_LABELS.next,
     page: labels?.page ?? DEFAULT_LABELS.page,
   };
-  const pageCount = Math.max(1, toInt(pageCountProp, 1, 0));
-  const page = Math.min(toInt(pageProp, 1, 1), pageCount);
+  // `null` (and only `null`) is an unknown total: no upper bound for the page, no last page to show.
+  const pageCount = pageCountProp === null ? null : Math.max(1, toInt(pageCountProp, 1, 0));
+  const pageInt = toInt(pageProp, 1, 1);
+  const page = pageCount === null ? pageInt : Math.min(pageInt, pageCount);
   const siblingCount = toInt(siblingProp, 1, 0);
   const boundaryCount = toInt(boundaryProp, 1, 0);
-  const items = useMemo(
-    () => getPaginationRange({ page, pageCount, siblingCount, boundaryCount }),
+  const items = useMemo<PaginationItem[]>(
+    () => (pageCount === null ? [page] : getPaginationRange({ page, pageCount, siblingCount, boundaryCount })),
     [page, pageCount, siblingCount, boundaryCount],
   );
 
   useEffect(() => {
     if (process.env.NODE_ENV !== 'production' && page !== pageProp) {
       console.error(
-        `[formrail] <Pagination page={${String(pageProp)}}> is outside 1..${pageCount}: showing page ${page}. onPageChange is not called to correct it.`,
+        `[formrail] <Pagination page={${String(pageProp)}}> is outside 1..${pageCount ?? '(unknown total)'}: showing page ${page}. onPageChange is not called to correct it.`,
       );
     }
   }, [page, pageProp, pageCount]);
@@ -195,7 +213,7 @@ export const Pagination = /* @__PURE__ */ forwardRef<HTMLElement, PaginationProp
   });
 
   // --- rendering --------------------------------------------------------------------------------
-  const digits = String(pageCount).length;
+  const digits = paginationSlotDigits(page, pageCount);
   // Every slot is at least as wide as the widest page number, so 9 -> 10 -> 100 never moves anything.
   // Border-box: the digits (tabular, so `ch` is exact for every digit) + the px-0.5 padding + the 1px
   // borders and 1px of slack for sub-pixel text advances (a font may lay out "1200" a hair wider than 4ch), and never under 2rem (touch target >= 32px).
@@ -226,7 +244,8 @@ export const Pagination = /* @__PURE__ */ forwardRef<HTMLElement, PaginationProp
     }
     const current = item === page;
     return (
-      <li key={`p${item}`} className="list-none">
+      // Unknown total: one slot that follows the page, so it stays the same DOM node while paging.
+      <li key={pageCount === null ? 'current' : `p${item}`} className="list-none">
         <Button
           ref={current ? (currentRef as never) : undefined}
           size="sm"
@@ -273,7 +292,7 @@ export const Pagination = /* @__PURE__ */ forwardRef<HTMLElement, PaginationProp
           <Button
             size="sm"
             variant="ghost"
-            disabled={disabled || page >= pageCount}
+            disabled={disabled || (pageCount === null ? !hasNextPage : page >= pageCount)}
             aria-label={text.next}
             style={slotStyle}
             className={BUTTON_CLASS}
