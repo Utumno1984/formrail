@@ -31,8 +31,9 @@ export interface PagedSnapshot {
  */
 export function arrived(prev: PagedSnapshot, next: PagedSnapshot): boolean {
   if (next.kind !== prev.kind) return true;
-  if (next.kind === 'loading' || next.kind === 'error') return false;
-  if (next.server) return next.rows !== prev.rows && (next.rows.length > 0 || prev.rows.length > 0 || next.query !== prev.query);
+  if (next.kind === 'error') return false;
+  // With no rows (no results, empty) a new empty array is news only for a new query.
+  if (next.server) return next.rows !== prev.rows && (next.kind === 'data' || next.query !== prev.query);
   return next.query !== prev.query || next.count !== prev.count;
 }
 
@@ -46,7 +47,6 @@ const sameNarrowing = (a: ListReportQuery, b: ListReportQuery): boolean =>
 
 /** The texts of an announcement, each computed only when it is the one said. */
 export interface PagedTexts {
-  loading: () => string;
   error: () => string;
   empty: () => string;
   noResults: () => string;
@@ -61,6 +61,7 @@ export interface PagedTexts {
  * results (the page again when that number is unknown).
  */
 export function announcementText(prev: PagedSnapshot, next: PagedSnapshot, texts: PagedTexts): string {
+  if (next.kind === 'loading') return '';
   if (next.kind !== 'data') return texts[next.kind]();
   if (sameNarrowing(prev.query, next.query) && next.page !== prev.page) return texts.page();
   return texts.count() ?? texts.page();
@@ -68,11 +69,11 @@ export function announcementText(prev: PagedSnapshot, next: PagedSnapshot, texts
 
 /**
  * The text of the live region of a paginated table, derived while rendering (no effect, nothing at mount), or `null`
- * without pagination. `pending` (a load with the previous rows on screen) announces nothing: the arrival will. The
+ * without pagination. A load announces nothing (the table is marked busy): the arrival of its data will. The
  * same text twice in a row (two searches with no result) differs by a trailing no-break space, so the region changes
  * and is read again.
  */
-export function usePagedAnnouncement<Row>(table: UseListReportReturn<Row>, kind: AnnouncedKind, pending: boolean, texts: PagedTexts): string | null {
+export function usePagedAnnouncement<Row>(table: UseListReportReturn<Row>, kind: AnnouncedKind, texts: PagedTexts): string | null {
   const paging = table.pagination;
   const next: PagedSnapshot = {
     kind,
@@ -83,8 +84,8 @@ export function usePagedAnnouncement<Row>(table: UseListReportReturn<Row>, kind:
     server: table.manualPagination === true,
   };
   const [last, setLast] = useState(() => ({ ...next, text: '', said: '' }));
-  if (paging !== null && !pending && arrived(last, next)) {
-    const data = kind !== 'loading' && kind !== 'error';
+  if (paging !== null && kind !== 'loading' && arrived(last, next)) {
+    const data = kind !== 'error';
     const said = announcementText(last, next, texts);
     const text = said === last.said && last.text === said ? `${said}\u00a0` : said;
     setLast({ ...next, query: data ? next.query : last.query, page: data ? next.page : last.page, text, said });

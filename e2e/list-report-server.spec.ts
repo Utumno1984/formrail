@@ -189,3 +189,228 @@ test.describe('Floorplans/List Report: server-side data with manualPagination', 
     expect(Math.abs((await pagerWidth(page)) - reference)).toBeLessThanOrEqual(0.5);
   });
 });
+
+// The pagination row of the floorplan (#400, part 4) against the simulated server of 1,000 records.
+test.describe('Floorplans/List Report: pagination row', () => {
+  const id = (name: string) => `floorplans-list-report--server-side-pagination${name}`;
+  const pager = (page: Page) => page.getByRole('navigation', { name: 'Pagination Records' });
+  const next = (page: Page) => pager(page).getByRole('button', { name: 'Next page' });
+  const previous = (page: Page) => pager(page).getByRole('button', { name: 'Previous page' });
+  const pageButton = (page: Page, n: number) => pager(page).getByRole('button', { name: `Page ${n}` });
+  const row = (page: Page) => page.locator('[data-rop-pagination-row]');
+  const range = (page: Page) => page.locator('[data-rop-range]');
+  const live = (page: Page) => container(page).locator('xpath=following-sibling::div[@aria-live]');
+  const box = async (page: Page) => {
+    const b = await row(page).boundingBox();
+    expect(b).not.toBeNull();
+    return b!;
+  };
+  /** The top of an element in the document (the page may scroll). */
+  const docTop = (page: Page) => pager(page).evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+
+  test('the play functions pass', async ({ page }) => {
+    await expectPlayToPass(page, id(''));
+    await expectPlayToPass(page, id(''), 'rowCountKnown:!false');
+    await expectPlayToPass(page, 'floorplans-list-report--client-side-pagination');
+  });
+
+  for (const [width, height] of [[375, 667], [768, 1024], [1280, 800]] as const) {
+    test(`pagination row footprint across states at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await gotoStory(page, id('-data'));
+      await expect(range(page)).toHaveText('1–25 of 1,000');
+      const reference = await box(page);
+      for (const [state, ready] of [
+        ['-loading', () => expect(container(page)).toHaveAttribute('aria-busy', 'true')],
+        ['-empty', () => expect(table(page).getByText('No data')).toBeVisible()],
+        ['-no-results-no-play', () => expect(table(page).getByText('No results for the current filters')).toBeVisible()],
+        ['-error', () => expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()],
+      ] as const) {
+        await gotoStory(page, id(state));
+        await ready();
+        const b = await box(page);
+        for (const key of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(b[key] - reference[key]), `${state} ${key}`).toBeLessThanOrEqual(1);
+      }
+    });
+  }
+
+  test('a single known page: the control is out of the accessibility tree, its space stays', async ({ page }) => {
+    await gotoStory(page, id('-empty'));
+    await expect(table(page).getByText('No data')).toBeVisible();
+    await expect(pager(page)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Next page' })).toHaveCount(0);
+    expect((await box(page)).height).toBeGreaterThan(30);
+  });
+
+  test('first load: the row is reserved, the controls disabled, the body a page tall', async ({ page }) => {
+    await gotoStory(page, id('-loading'));
+    await expect(container(page)).toHaveAttribute('aria-busy', 'true');
+    await expect(row(page)).toBeVisible();
+    for (const button of await pager(page).getByRole('button').all()) await expect(button).toBeDisabled();
+    // `loadingRowCount` is `pageSize` in server mode.
+    await expect(table(page).locator('tbody > tr')).toHaveCount(25);
+  });
+
+  for (const [name, fixture] of [['a bounded frame', '-short-no-play'], ['the flow of the page', '-flow-no-play']] as const) {
+    test(`pagination does not move between pages, in ${name}`, async ({ page }) => {
+      await gotoStory(page, id(fixture));
+      await answered(page);
+      await expect(range(page)).toHaveText('1–25 of 60');
+      const reference = await docTop(page);
+      const steps = [
+        [next, '26–50 of 60'],
+        [next, '51–60 of 60'],
+        [previous, '26–50 of 60'],
+        [previous, '1–25 of 60'],
+      ] as const;
+      for (const [button, text] of steps) {
+        await button(page).click();
+        await answered(page);
+        await expect(range(page)).toHaveText(text);
+        expect(Math.abs((await docTop(page)) - reference), text).toBeLessThanOrEqual(1);
+      }
+    });
+  }
+
+  test('previous page stays while loading', async ({ page }) => {
+    await gotoStory(page, id('-no-play'));
+    await answered(page);
+    await expect(live(page)).toHaveText('1,000 results');
+    await page.getByLabel('Server latency').selectOption('2000');
+    const shown = await codes(page).allTextContents();
+    await next(page).click();
+    await expect(container(page)).toHaveAttribute('aria-busy', 'true');
+    await expect(pageButton(page, 2)).toHaveAttribute('aria-current', 'page');
+    expect(await codes(page).allTextContents()).toEqual(shown);
+    await expect(range(page)).toHaveText('1–25 of 1,000');
+    await expect(live(page)).toHaveText('1,000 results');
+    await expect(next(page)).toBeEnabled();
+    await expect(pageButton(page, 1)).toBeEnabled();
+    await answered(page);
+    await expect(range(page)).toHaveText('26–50 of 1,000');
+    await expect(live(page)).toHaveText('Page 2 of 40');
+    await expect(codes(page).first()).toHaveText('REC-00026');
+  });
+
+  test('last request wins', async ({ page }) => {
+    // Page 2 answers in 1.5 s, page 3 in 0.1 s; no request is cancelled.
+    await gotoStory(page, id('-races-no-play'));
+    await answered(page);
+    await next(page).click();
+    await expect(pageButton(page, 2)).toHaveAttribute('aria-current', 'page');
+    await next(page).click();
+    await expect(pageButton(page, 3)).toHaveAttribute('aria-current', 'page');
+    await answered(page);
+    await expect(codes(page).first()).toHaveText('REC-00051');
+    // Past the moment the slow answer for page 2 comes back: still page 3.
+    await page.waitForTimeout(2000);
+    await expect(codes(page).first()).toHaveText('REC-00051');
+    await expect(range(page)).toHaveText('51–75 of 1,000');
+    await expect(live(page)).toHaveText('Page 3 of 40');
+  });
+
+  test('focus while paging', async ({ page }) => {
+    await gotoStory(page, id('-short-no-play'));
+    await answered(page);
+    await next(page).focus();
+    await page.keyboard.press('Enter');
+    await answered(page);
+    await expect(next(page)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await answered(page);
+    // The last page: Next is disabled, the focus is on the current page.
+    await expect(next(page)).toBeDisabled();
+    await expect(pageButton(page, 3)).toBeFocused();
+  });
+
+  test('focus after an error and Retry is never on body', async ({ page }) => {
+    await gotoStory(page, id('-no-play'));
+    await answered(page);
+    await page.getByLabel('Fail requests').check();
+    await next(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+    await expect(next(page)).toBeFocused();
+    await page.getByLabel('Fail requests').uncheck();
+    await page.getByRole('button', { name: 'Retry' }).focus();
+    await page.keyboard.press('Enter');
+    await answered(page);
+    await expect(codes(page).first()).toHaveText('REC-00026');
+    expect(await page.evaluate(() => document.activeElement === document.body || document.activeElement === null)).toBe(false);
+  });
+
+  test('scroll on page change: a bounded scroller goes back to the top when the rows arrive', async ({ page }) => {
+    await gotoStory(page, id('-no-play'));
+    await answered(page);
+    await page.getByLabel('Server latency').selectOption('2000');
+    await container(page).evaluate((el) => (el.scrollTop = el.scrollHeight));
+    const scrolled = await container(page).evaluate((el) => el.scrollTop);
+    expect(scrolled).toBeGreaterThan(0);
+    await next(page).click();
+    await expect(container(page)).toHaveAttribute('aria-busy', 'true');
+    expect(await container(page).evaluate((el) => el.scrollTop)).toBe(scrolled);
+    await answered(page);
+    await expect.poll(() => container(page).evaluate((el) => el.scrollTop)).toBe(0);
+  });
+
+  test('scroll on page change: in the flow of the page, the page does not scroll', async ({ page }) => {
+    await gotoStory(page, id('-flow-no-play'));
+    await answered(page);
+    await next(page).scrollIntoViewIfNeeded();
+    const before = await page.evaluate(() => window.scrollY);
+    expect(before).toBeGreaterThan(0);
+    await next(page).click();
+    await answered(page);
+    await expect(range(page)).toHaveText('26–50 of 60');
+    expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  });
+
+  test('error on a page: the error replaces the rows, the control stays usable, Retry repeats the same query', async ({ page }) => {
+    await gotoStory(page, id('-no-play'));
+    await answered(page);
+    await page.getByLabel('Server latency').selectOption('100');
+    await page.getByLabel('Fail requests').check();
+    await next(page).click();
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+    // The error strip is the only row of the body: no record is left.
+    await expect(table(page).getByText(/^REC-\d+$/)).toHaveCount(0);
+    await expect(range(page)).toHaveText('\u00a0');
+    await expect(previous(page)).toBeEnabled();
+    await expect(pageButton(page, 3)).toBeEnabled();
+    const query = await page.getByTestId('server-query').textContent();
+    const sent = Number(/\d+/.exec((await requests(page).textContent()) ?? '')?.[0]);
+    await page.getByLabel('Fail requests').uncheck();
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await expect(requests(page)).toHaveText(`Requests: ${sent + 1}`);
+    expect(await page.getByTestId('server-query').textContent()).toBe(query);
+    await answered(page);
+    await expect(codes(page).first()).toHaveText('REC-00026');
+    await expect(range(page)).toHaveText('26–50 of 1,000');
+  });
+
+  test('320px: two lines, the control on one of them, nothing overflows', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await gotoStory(page, id('-data'));
+    await expect(range(page)).toHaveText('1–25 of 1,000');
+    const nav = (await pager(page).boundingBox())!;
+    const buttons = await pager(page).getByRole('button').all();
+    const tops = new Set(await Promise.all(buttons.map(async (b) => Math.round((await b.boundingBox())!.y))));
+    expect(tops.size).toBe(1);
+    const r = (await range(page).boundingBox())!;
+    expect(nav.y).toBeGreaterThanOrEqual(r.y + r.height);
+    expect(nav.x + nav.width).toBeLessThanOrEqual(320);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  });
+
+  test('RTL: the range at the start (right), the control at the end (left), the arrows mirrored', async ({ page }) => {
+    await gotoStory(page, id('-data'));
+    await page.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
+    await expect(range(page)).toHaveText('1–25 of 1,000');
+    const r = (await range(page).boundingBox())!;
+    const nav = (await pager(page).boundingBox())!;
+    expect(nav.x + nav.width).toBeLessThan(r.x);
+    const prev = (await previous(page).boundingBox())!;
+    const nxt = (await next(page).boundingBox())!;
+    expect(nxt.x).toBeLessThan(prev.x);
+  });
+});

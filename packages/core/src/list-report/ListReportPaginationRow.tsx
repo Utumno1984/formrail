@@ -1,3 +1,4 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Pagination, type PaginationLabels } from '../pagination/Pagination';
 import { cn } from '../utils/cn';
 import {
@@ -17,6 +18,12 @@ export const defaultRange =
     const rows = firstRow === lastRow ? fmt(firstRow) : `${fmt(firstRow)}–${fmt(lastRow)}`;
     return rowCount === null ? `${rows} of more than ${fmt(lastRow)}` : `${rows} of ${fmt(rowCount)}`;
   };
+
+// SSR: useLayoutEffect warns on the server (React 18).
+const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
+
+/** Below this width of the row (px, 20rem) the control shows no sibling of the current page, so it holds on one line. */
+export const NARROW_ROW_WIDTH = 320;
 
 /** @internal Props of {@link ListReportPaginationRow}. */
 export interface ListReportPaginationRowProps {
@@ -46,8 +53,23 @@ export function ListReportPaginationRow(props: ListReportPaginationRowProps) {
   const rowCount = pagination.rowCount ?? (hasNextPage ? null : lastRow);
   // The first load, before any count: nothing to page through yet.
   const waiting = status === 'loading' && firstRow === 0 && pagination.rowCount === null && !hasNextPage;
+  // A narrow row (a phone, a side panel): first, current and last page only, so the control keeps one line and the
+  // row its two. Measured before paint, then on every resize of the row.
+  const rowRef = useRef<HTMLDivElement | null>(null);
+  const [narrow, setNarrow] = useState(false);
+  useIsomorphicLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!row) return undefined;
+    // 0: not laid out (hidden, or no layout engine), nothing to fit.
+    const measure = () => setNarrow(row.clientWidth > 0 && row.clientWidth < NARROW_ROW_WIDTH);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, []);
   return (
-    <div data-rop-pagination-row="" className={paginationRowClass}>
+    <div ref={rowRef} data-rop-pagination-row="" className={paginationRowClass}>
       <div className={paginationRowInnerClass}>
         <span
           data-rop-range=""
@@ -67,6 +89,7 @@ export function ListReportPaginationRow(props: ListReportPaginationRowProps) {
           labels={labels}
           aria-labelledby={`${nameStartId} ${titleId}`}
           aria-controls={tableId}
+          siblingCount={narrow ? 0 : 1}
           // A single page: nothing to move between, the space stays.
           className={pageCount === 1 ? paginationHiddenClass : undefined}
         />

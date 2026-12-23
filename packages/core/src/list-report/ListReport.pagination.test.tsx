@@ -1,0 +1,329 @@
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ListReport, type ListReportLabels } from './ListReport';
+import { defaultRange, NARROW_ROW_WIDTH } from './ListReportPaginationRow';
+import type { ListReportColumn, ListReportFilter } from './types';
+import { useListReport } from './use-list-report';
+import type { ListReportTableStatus } from './ListReportTableShell';
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+interface Item {
+  id: string;
+  name: string;
+  open: boolean;
+}
+const ALL: Item[] = Array.from({ length: 60 }, (_, i) => ({ id: `r${i + 1}`, name: `Item ${i + 1}`, open: i % 2 === 0 }));
+const COLUMNS: ListReportColumn<Item>[] = [{ id: 'name', header: 'Name', accessor: (r) => r.name }];
+const FILTERS: ListReportFilter<Item>[] = [
+  { id: 'all', label: 'All' },
+  { id: 'open', label: 'Open', predicate: (r) => r.open },
+];
+// Server-side pills: no predicate, the server filters.
+const SERVER_FILTERS: ListReportFilter<Item>[] = FILTERS.map(({ id, label }) => ({ id, label }));
+const NONE: Item[] = [];
+// One array per page: server-side a new `rows` is new data.
+const PAGE_1 = ALL.slice(0, 25);
+const PAGE_2 = ALL.slice(25, 50);
+const PAGE_SMALL = ALL.slice(0, 5);
+
+interface FrameProps {
+  title?: string;
+  status?: ListReportTableStatus;
+  labels?: Partial<ListReportLabels>;
+  loadingRowCount?: number;
+}
+
+function ClientHost({ title = 'Invoices', pageSize = 25, rows = ALL, defaultFilter, ...frame }: FrameProps & { pageSize?: number; rows?: Item[]; defaultFilter?: string }) {
+  const table = useListReport<Item>({ rows, columns: COLUMNS, getRowId: (r) => r.id, filters: FILTERS, locale: 'en-US', paginated: true, pageSize, defaultFilter });
+  return <ListReport title={title} table={table} {...frame} />;
+}
+
+interface ServerProps extends FrameProps {
+  rows: Item[];
+  rowCount?: number | null;
+  hasNextPage?: boolean;
+  defaultPage?: number;
+  pageSize?: number;
+  defaultFilter?: string;
+  locale?: string;
+  selectable?: boolean;
+}
+
+function ServerHost({ rows, rowCount, hasNextPage, defaultPage, pageSize = 25, defaultFilter, locale = 'en-US', selectable, title = 'Invoices', ...frame }: ServerProps) {
+  const table = useListReport<Item>({
+    rows,
+    columns: COLUMNS,
+    getRowId: (r) => r.id,
+    filters: SERVER_FILTERS,
+    locale,
+    manualPagination: true,
+    pageSize,
+    defaultPage,
+    defaultFilter,
+    rowCount,
+    hasNextPage,
+    selectable,
+  });
+  return <ListReport title={title} table={table} {...frame} />;
+}
+
+const row = () => document.querySelector<HTMLElement>('[data-rop-pagination-row]');
+const range = () => document.querySelector<HTMLElement>('[data-rop-range]')!;
+const pager = (title = 'Invoices') => screen.getByRole('navigation', { name: `Pagination ${title}` });
+const bodyRows = (title = 'Invoices') => within(screen.getByRole('table', { name: title })).getAllByRole('row').slice(1);
+/** The row's markup with the generated ids replaced (two renders have two `useId` prefixes). */
+const markup = (el: Element) => el.outerHTML.replace(/_r_[^"\s-]*_?|:r[0-9a-z]+:/g, 'ID');
+
+describe('defaultRange', () => {
+  const fmt = (n: number) => new Intl.NumberFormat('en-US').format(n);
+  it('a known total, an unknown one, a single row', () => {
+    expect(defaultRange(fmt)(26, 50, 1234)).toBe('26–50 of 1,234');
+    expect(defaultRange(fmt)(26, 50, null)).toBe('26–50 of more than 50');
+    expect(defaultRange(fmt)(51, 51, 51)).toBe('51 of 51');
+    expect(defaultRange(fmt)(1, 1, null)).toBe('1 of more than 1');
+  });
+});
+
+describe('ListReport pagination row', () => {
+  it('row only when paginated: the same row client-side and server-side, none without pagination', () => {
+    const { unmount } = render(<ClientHost pageSize={10} />);
+    expect(row()).not.toBeNull();
+    expect(range()).toHaveTextContent('1–10 of 60');
+    expect(within(pager()).getByRole('button', { name: 'Page 1' })).toHaveAttribute('aria-current', 'page');
+    expect(bodyRows()).toHaveLength(10);
+    const client = markup(row()!);
+    unmount();
+
+    const server = render(<ServerHost rows={ALL.slice(0, 10)} rowCount={60} pageSize={10} />);
+    expect(markup(row()!)).toBe(client);
+    expect(bodyRows()).toHaveLength(10);
+    server.unmount();
+
+    function Plain() {
+      const table = useListReport<Item>({ rows: PAGE_SMALL, columns: COLUMNS, getRowId: (r) => r.id, filters: FILTERS });
+      return <ListReport title="Invoices" table={table} />;
+    }
+    render(<Plain />);
+    expect(row()).toBeNull();
+    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(bodyRows()).toHaveLength(5);
+  });
+
+  it('takes the place of the count under the table while a pill narrows the list', () => {
+    render(<ClientHost defaultFilter="open" />);
+    expect(document.querySelector('[data-rop-count]')).toBeNull();
+    expect(range()).toHaveTextContent('1–25 of 30');
+  });
+
+  it('landmark names: two reports, two names built from the title, each controlling its own table', () => {
+    render(
+      <>
+        <ClientHost title="Invoices" />
+        <ServerHost title="Customers" rows={ALL.slice(0, 25)} rowCount={60} />
+      </>,
+    );
+    for (const title of ['Invoices', 'Customers']) {
+      const controlled = document.getElementById(pager(title).getAttribute('aria-controls')!);
+      expect(controlled).not.toBeNull();
+      expect(within(controlled!).getByRole('table', { name: title })).toBeInTheDocument();
+    }
+    expect(pager('Invoices').getAttribute('aria-controls')).not.toBe(pager('Customers').getAttribute('aria-controls'));
+  });
+
+  it('labels.pagination renames the landmark and the buttons; labels.range gets the raw numbers', () => {
+    const rangeLabel = vi.fn((first: number, last: number, total: number | null) => `${first}/${last}/${total}`);
+    render(<ServerHost rows={ALL.slice(25, 50)} rowCount={1234} defaultPage={2} labels={{ pagination: { navigation: 'Pages', next: 'Forward' }, range: rangeLabel }} />);
+    expect(screen.getByRole('navigation', { name: 'Pages Invoices' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Forward' })).toBeInTheDocument();
+    expect(range()).toHaveTextContent('26/50/1234');
+  });
+
+  it('numbers in the locale of the report', () => {
+    render(<ServerHost rows={ALL.slice(0, 25)} rowCount={1234} locale="de-DE" />);
+    expect(range()).toHaveTextContent('1–25 of 1.234');
+  });
+
+  it('unknown total: "of more than", then the rows up to the last page', () => {
+    const { rerender } = render(<ServerHost rows={ALL.slice(0, 25)} rowCount={null} hasNextPage />);
+    expect(range()).toHaveTextContent('1–25 of more than 25');
+    act(() => within(pager()).getByRole('button', { name: 'Next page' }).click());
+    rerender(<ServerHost rows={ALL.slice(25, 50)} rowCount={null} hasNextPage={false} />);
+    expect(range()).toHaveTextContent('26–50 of 50');
+  });
+
+  it('a single known page: the control is hidden (its space stays), the range shown', () => {
+    render(<ServerHost rows={ALL.slice(0, 10)} rowCount={10} />);
+    expect(pager()).toHaveClass('invisible');
+    expect(range()).not.toHaveClass('invisible');
+    expect(range()).toHaveTextContent('1–10 of 10');
+  });
+
+  it('more than one page: the control is shown', () => {
+    render(<ServerHost rows={ALL.slice(0, 25)} rowCount={26} />);
+    expect(pager()).not.toHaveClass('invisible');
+  });
+
+  it('first load (rowCount undefined): the row is there, the range hidden, every control disabled', () => {
+    const { rerender } = render(<ServerHost rows={NONE} status="loading" />);
+    expect(row()).not.toBeNull();
+    expect(range()).toHaveClass('invisible');
+    expect(range().textContent).toBe('\u00a0');
+    const buttons = within(pager()).getAllByRole('button');
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const button of buttons) expect(button).toBeDisabled();
+    rerender(<ServerHost rows={ALL.slice(0, 25)} rowCount={60} />);
+    expect(within(pager()).getByRole('button', { name: 'Next page' })).toBeEnabled();
+  });
+
+  it('first load with an unknown total announced (hasNextPage true): the controls are not held', () => {
+    render(<ServerHost rows={NONE} status="loading" rowCount={null} hasNextPage />);
+    expect(within(pager()).getByRole('button', { name: 'Next page' })).toBeEnabled();
+  });
+
+  it('only the first load holds the controls: not with a count already known, nor with rows, nor once ready', () => {
+    const { unmount } = render(<ServerHost rows={NONE} status="loading" rowCount={60} />);
+    expect(within(pager()).getByRole('button', { name: 'Next page' })).toBeEnabled();
+    unmount();
+    const reload = render(<ServerHost rows={PAGE_2} status="loading" rowCount={null} hasNextPage={false} defaultPage={2} />);
+    expect(within(pager()).getByRole('button', { name: 'Previous page' })).toBeEnabled();
+    reload.unmount();
+    render(<ServerHost rows={NONE} rowCount={null} hasNextPage={false} defaultPage={2} />);
+    expect(within(pager()).getByRole('button', { name: 'Previous page' })).toBeEnabled();
+  });
+
+  it('a later page that loads keeps its rows and its controls enabled', () => {
+    render(<ServerHost rows={ALL.slice(25, 50)} rowCount={60} defaultPage={2} status="loading" />);
+    expect(bodyRows()).toHaveLength(25);
+    expect(screen.getByRole('table', { name: 'Invoices' }).parentElement).toHaveAttribute('aria-busy', 'true');
+    expect(range()).toHaveTextContent('26–50 of 60');
+    expect(within(pager()).getByRole('button', { name: 'Next page' })).toBeEnabled();
+    expect(within(pager()).getByRole('button', { name: 'Previous page' })).toBeEnabled();
+  });
+
+  it('an error replaces the rows: no range, the control stays usable', () => {
+    render(<ServerHost rows={ALL.slice(25, 50)} rowCount={60} defaultPage={2} status="error" />);
+    expect(range()).toHaveClass('invisible');
+    expect(range().textContent).toBe('\u00a0');
+    expect(within(pager()).getByRole('button', { name: 'Previous page' })).toBeEnabled();
+    expect(within(pager()).getByRole('button', { name: 'Page 3' })).toBeEnabled();
+  });
+
+  it('loadingRowCount is pageSize when paginated and not given; an explicit value or no pagination keep theirs', () => {
+    const skeleton = () => screen.getByRole('table', { name: 'Invoices' }).querySelectorAll('tbody > tr').length;
+    const { unmount } = render(<ServerHost rows={NONE} status="loading" pageSize={10} />);
+    expect(skeleton()).toBe(10);
+    unmount();
+    const explicit = render(<ServerHost rows={NONE} status="loading" pageSize={10} loadingRowCount={3} />);
+    expect(skeleton()).toBe(3);
+    explicit.unmount();
+    function Plain() {
+      const table = useListReport<Item>({ rows: NONE, columns: COLUMNS, getRowId: (r) => r.id });
+      return <ListReport title="Invoices" table={table} status="loading" />;
+    }
+    render(<Plain />);
+    expect(skeleton()).toBe(5);
+  });
+
+  describe('edge cases', () => {
+    it('rowCount 0 without a filter: "No data", nothing to page', () => {
+      render(<ServerHost rows={NONE} rowCount={0} />);
+      expect(screen.getByText('No data')).toBeInTheDocument();
+      expect(pager()).toHaveClass('invisible');
+      expect(range()).toHaveClass('invisible');
+    });
+
+    it('rowCount 0 with an active filter: "No results"', () => {
+      render(<ServerHost rows={NONE} rowCount={0} defaultFilter="open" />);
+      expect(screen.getByText('No results for the current filters')).toBeInTheDocument();
+      expect(screen.queryByText('No data')).toBeNull();
+    });
+
+    it('hasNextPage true on a page that comes back empty: "No results", Previous usable', async () => {
+      render(<ServerHost rows={NONE} rowCount={null} hasNextPage defaultPage={2} />);
+      expect(screen.getByText('No results for the current filters')).toBeInTheDocument();
+      const previous = within(pager()).getByRole('button', { name: 'Previous page' });
+      expect(previous).toBeEnabled();
+      await userEvent.click(previous);
+      expect(within(pager()).getByRole('button', { name: 'Page 1' })).toHaveAttribute('aria-current', 'page');
+    });
+
+    it('the first page empty with no filter is still "No data" (only a later page is "No results")', () => {
+      render(<ServerHost rows={NONE} rowCount={null} hasNextPage={false} />);
+      expect(screen.getByText('No data')).toBeInTheDocument();
+    });
+
+    it('pageSize 1: one row a page, "2 of 3"', () => {
+      render(<ServerHost rows={ALL.slice(1, 2)} rowCount={3} pageSize={1} defaultPage={2} />);
+      expect(bodyRows()).toHaveLength(1);
+      expect(range()).toHaveTextContent('2 of 3');
+    });
+
+    it('a selectable table: the range starts where the first text column does', () => {
+      render(<ServerHost rows={ALL.slice(0, 25)} rowCount={60} selectable />);
+      expect(range().className).toMatch(/ps-3\.75/);
+    });
+  });
+
+  describe('narrow row', () => {
+    const width = (px: number) => vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-rop-pagination-row') ? px : 0;
+    });
+    const pageButtons = () => within(pager()).getAllByRole('button', { name: /^Page \d+$/ }).map((b) => b.textContent);
+
+    it(`below ${NARROW_ROW_WIDTH}px: no sibling of the current page, so the control keeps one line`, () => {
+      width(NARROW_ROW_WIDTH - 1);
+      render(<ServerHost rows={ALL.slice(100, 125)} rowCount={1000} defaultPage={5} />);
+      expect(pageButtons()).toEqual(['1', '5', '40']);
+    });
+
+    it(`at ${NARROW_ROW_WIDTH}px and wider, or not laid out: one sibling on each side`, () => {
+      width(NARROW_ROW_WIDTH);
+      const { unmount } = render(<ServerHost rows={ALL.slice(100, 125)} rowCount={1000} defaultPage={5} />);
+      expect(pageButtons()).toEqual(['1', '4', '5', '6', '40']);
+      unmount();
+      width(0);
+      render(<ServerHost rows={ALL.slice(100, 125)} rowCount={1000} defaultPage={5} />);
+      expect(pageButtons()).toEqual(['1', '4', '5', '6', '40']);
+    });
+  });
+
+  describe('scroller on page change', () => {
+    const scroller = () => screen.getByRole('table', { name: 'Invoices' }).parentElement as HTMLElement;
+
+    it('goes back to the top when the rows of another page arrive, not at mount nor while the page loads', () => {
+      const { rerender } = render(<ServerHost rows={PAGE_1} rowCount={60} />);
+      scroller().scrollTop = 300;
+      expect(scroller().scrollTop).toBe(300);
+      rerender(<ServerHost rows={PAGE_1} rowCount={60} />);
+      expect(scroller().scrollTop).toBe(300);
+      act(() => within(pager()).getByRole('button', { name: 'Next page' }).click());
+      rerender(<ServerHost rows={PAGE_1} rowCount={60} status="loading" />);
+      expect(scroller().scrollTop).toBe(300);
+      rerender(<ServerHost rows={PAGE_2} rowCount={60} />);
+      expect(scroller().scrollTop).toBe(0);
+    });
+
+    it('a page with no rows in between: the next rows still go back to the top', () => {
+      const { rerender } = render(<ServerHost rows={PAGE_1} rowCount={60} />);
+      act(() => within(pager()).getByRole('button', { name: 'Next page' }).click());
+      rerender(<ServerHost rows={PAGE_2} rowCount={60} />);
+      scroller().scrollTop = 300;
+      rerender(<ServerHost rows={NONE} rowCount={0} />);
+      scroller().scrollTop = 300;
+      rerender(<ServerHost rows={PAGE_1} rowCount={60} />);
+      expect(scroller().scrollTop).toBe(0);
+    });
+
+    it('not when the first rows arrive after mount (scroll restoration on the way back)', () => {
+      const { rerender } = render(<ServerHost rows={NONE} status="loading" defaultPage={3} />);
+      scroller().scrollTop = 300;
+      rerender(<ServerHost rows={ALL.slice(50, 60)} rowCount={60} defaultPage={3} />);
+      expect(scroller().scrollTop).toBe(300);
+    });
+  });
+});

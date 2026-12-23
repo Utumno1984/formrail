@@ -107,7 +107,7 @@ export const ClientSidePagination: StoryObj<PaginationArgs> = {
 /** Visual state: the first page, as it opens. */
 export const ClientSidePaginationData: StoryObj<PaginationArgs> = {
   name: 'Client-side pagination: data',
-  tags: ['visual', 'internal'],
+  tags: ['internal'],
   ...clientMeta,
   render: (args) => <ClientDemo {...args} />,
 };
@@ -115,7 +115,7 @@ export const ClientSidePaginationData: StoryObj<PaginationArgs> = {
 /** Visual state: the last page, "9,976–10,000 of 10,000", Next disabled. */
 export const ClientSidePaginationLastPage: StoryObj<PaginationArgs> = {
   name: 'Client-side pagination: last page',
-  tags: ['visual', 'internal'],
+  tags: ['internal'],
   ...clientMeta,
   render: (args) => <ClientDemo {...args} defaultPage={10_000 / args.pageSize} />,
   play: async ({ canvasElement }) => {
@@ -339,18 +339,18 @@ export const ServerSidePaginationRacesNoPlay = fixture({ latencyOf: (q) => (q.pa
 export const ServerSidePaginationNoResultsNoPlay = fixture({ latencyOf: instant, defaultSearchQuery: 'nothing-matches', bare: true });
 
 /** Visual state: the first page. */
-export const ServerSidePaginationData = { ...fixture({ latencyOf: instant, bare: true }, ['visual', 'internal']), name: 'Server-side pagination: data' };
+export const ServerSidePaginationData = { ...fixture({ latencyOf: instant, bare: true }, ['internal']), name: 'Server-side pagination: data' };
 /** Visual state: the first load, before any answer (skeleton rows, controls disabled). */
-export const ServerSidePaginationLoading = { ...fixture({ latencyOf: never, bare: true }, ['visual', 'internal']), name: 'Server-side pagination: loading' };
+export const ServerSidePaginationLoading = { ...fixture({ latencyOf: never, bare: true }, ['internal']), name: 'Server-side pagination: loading' };
 /** Visual state: a server with no record ("No data", nothing to page). */
-export const ServerSidePaginationEmpty = { ...fixture({ records: [], latencyOf: instant, bare: true }, ['visual', 'internal']), name: 'Server-side pagination: empty' };
+export const ServerSidePaginationEmpty = { ...fixture({ records: [], latencyOf: instant, bare: true }, ['internal']), name: 'Server-side pagination: empty' };
 /** Visual state: the request failed (the error strip with Retry, the control still usable). */
-export const ServerSidePaginationError = { ...fixture({ latencyOf: instant, failing: true, defaultPage: 2, bare: true }, ['visual', 'internal']), name: 'Server-side pagination: error' };
+export const ServerSidePaginationError = { ...fixture({ latencyOf: instant, failing: true, defaultPage: 2, bare: true }, ['internal']), name: 'Server-side pagination: error' };
 /** Visual state: the last page, "976–1,000 of 1,000". */
 export const ServerSidePaginationLastPage = {
   ...serverMeta,
   name: 'Server-side pagination: last page',
-  tags: ['visual', 'internal'],
+  tags: ['internal'],
   render: (args) => <ServerDemo {...args} latencyOf={instant} defaultPage={1_000 / args.pageSize} bare />,
 } satisfies StoryObj<PaginationArgs>;
 

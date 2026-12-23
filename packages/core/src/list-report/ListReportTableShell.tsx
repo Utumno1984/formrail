@@ -278,10 +278,9 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
               : labels.resultCount(table.resultCount);
     setAnnounced({ kind, count: table.resultCount, text });
   }
-  // Paginated: once per arrival of data (a load that keeps the previous rows on screen says nothing), the page when
+  // Paginated: once per arrival of data (a load says nothing, the table is busy), the page when
   // only the page changed, else the number of results the filter and the search leave.
-  const pagedText = usePagedAnnouncement(table, kind, status === 'loading' && view === 'rows', {
-    loading: () => labels.loading,
+  const pagedText = usePagedAnnouncement(table, kind, {
     error: () => textOf(errorMessage).trim() || labels.error,
     empty: () => labels.empty,
     noResults: () => labels.noResults,
