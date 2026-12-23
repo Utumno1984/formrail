@@ -56,6 +56,8 @@
 /* Same for the app stories' args (#525): no class names, a `filter` URL parameter. */
 @source not '../showcase/app-story-args.ts';
 @source not '../list-report/search.ts';
+/* The headless active-filter and Clear filters rules: no class names, the word `filter` in the code and prose. */
+@source not '../list-report/active-filter.ts';
 @source not '../list-report/use-change-flash.ts';
 @source not '../internal/normalize-text.ts';
 /* The table component holds the logic (a `filter` word, a `table` prop); its classes are in list-report-table-styles.ts. */
