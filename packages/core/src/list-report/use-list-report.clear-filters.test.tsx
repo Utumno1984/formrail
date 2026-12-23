@@ -112,6 +112,16 @@ describe('clearFilters: never a no-op while something narrows the list', () => {
     expect(onFilterChange).toHaveBeenLastCalledWith('open');
   });
 
+  it('server, on the default pill with a search typed but not committed: the search goes, the pill stays', () => {
+    const onFilterChange = vi.fn();
+    const { result } = setup({ rows: [], manualFiltering: true, manualSearch: true, searchCommitDelay: null, defaultFilter: 'open', onFilterChange });
+    act(() => result.current.setSearchDraft('x'));
+    act(() => result.current.clearFilters());
+    expect(onFilterChange).not.toHaveBeenCalled();
+    expect(result.current.filter).toBe('open');
+    expect(result.current.searchDraft).toBe('');
+  });
+
   it('server, nothing to clear: no call and the same query', () => {
     const onFilterChange = vi.fn();
     const { result } = setup({ rows: [], manualFiltering: true, onFilterChange });

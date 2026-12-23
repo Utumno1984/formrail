@@ -157,6 +157,16 @@ describe('ListReportTable empty and no results', () => {
     expect(container()).not.toHaveFocus();
   });
 
+  it('no results: a table object without canClearFilters is offered the button', () => {
+    function Older() {
+      const table = useListReport<Invoice>({ rows: ROWS, columns: COLUMNS, getRowId: (r) => r.id, filters: FILTERS, filter: 'none' });
+      return <ListReportTable table={{ ...table, canClearFilters: undefined }} aria-label="Fatture" onClearFilters={() => undefined} />;
+    }
+    render(<Older />);
+    expect(screen.getByText('No results for the current filters')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument();
+  });
+
   it('keeps the header and the column widths in the empty state', () => {
     render(<Host rows={[]} />);
     expect(screen.getAllByRole('columnheader')).toHaveLength(COLUMNS.length);
