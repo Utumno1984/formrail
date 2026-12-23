@@ -58,6 +58,9 @@ export function SupplierForm() {
 `loading="eager"` for one that is always in the first viewport, such as the signed-in user in a header.
 Images you render yourself, for example in table cells, should use `loading="lazy"` too, with a fixed
 width and height so that nothing moves when they arrive.
+In a view that will be printed use `loading="eager"`: a lazy image that was never near the viewport may be
+missing from the printout (the initials print instead), and `eager` is the only guarantee on Safari and on a
+slow network.
 
 ## Browser support
 

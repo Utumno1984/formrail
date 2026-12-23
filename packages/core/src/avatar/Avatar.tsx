@@ -4,7 +4,11 @@ import { getInitials } from './initials';
 
 export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 export type AvatarShape = 'circle' | 'square';
-/** `idle`: no `src`; `loading`: image requested, initials shown; `loaded`; `error`: initials shown. */
+/**
+ * `idle`: no `src`; `loading`: no result yet, initials shown; `loaded`; `error`: initials shown.
+ * With the default lazy loading an image far from the viewport stays `loading` without being requested,
+ * and does not reach `loaded` or `error` until it is scrolled close.
+ */
 export type AvatarLoadingStatus = 'idle' | 'loading' | 'loaded' | 'error';
 
 // Full literals (Tailwind scan). The box is always exactly this square, whatever the state.
@@ -41,7 +45,8 @@ export interface AvatarProps
   /**
    * When the image is requested (the native `<img loading>`). `lazy`: only when the avatar is near the
    * viewport. Use `eager` for an avatar that is always in the first viewport, such as the signed-in
-   * user in a header.
+   * user in a header. In views that will be printed use `eager`: it is the only guarantee that the
+   * photos are there on every browser (Safari) and on a slow network.
    */
   loading?: 'lazy' | 'eager';
   /** A value outside the union (untyped JS) falls back to `md`. */
@@ -50,7 +55,10 @@ export interface AvatarProps
   shape?: AvatarShape;
   /** The name is written next to the avatar: no accessible name, `aria-hidden="true"`. */
   decorative?: boolean;
-  /** Called with the status on mount and every time it changes. */
+  /**
+   * Called with the status on mount and every time it changes. With lazy loading, `loaded` and `error`
+   * are not reported until the avatar is scrolled close to the viewport.
+   */
   onLoadingStatusChange?: (status: AvatarLoadingStatus) => void;
 }
 
@@ -125,6 +133,9 @@ export const Avatar = /* @__PURE__ */ forwardRef<HTMLSpanElement, AvatarProps>(f
       )}
       {hasSrc ? (
         <img
+          // A new node per `src`: a reused one keeps painting the previous photo while the new one
+          // loads, which would show in print.
+          key={src}
           ref={imgRef}
           // Before `src` (React 18 sets attributes in this order): some engines request on `src`.
           loading={loading}
@@ -136,7 +147,9 @@ export const Avatar = /* @__PURE__ */ forwardRef<HTMLSpanElement, AvatarProps>(f
           data-rop-avatar-image=""
           onLoad={() => setResult({ src, status: 'loaded' })}
           onError={() => setResult({ src, status: 'error' })}
-          className={cn('absolute inset-0 h-full w-full max-w-none object-cover', status === 'loaded' ? 'visible' : 'invisible')}
+          // Always visible in print: a photo the browser loads for the printout gets no `load` render in
+          // time. One that has not arrived paints nothing (`alt=""`), so the initials print.
+          className={cn('absolute inset-0 h-full w-full max-w-none object-cover print:visible', status === 'loaded' ? 'visible' : 'invisible')}
         />
       ) : null}
     </span>

@@ -12,6 +12,23 @@ const PHOTO_SVG =
 const avatar = (page: Page) => page.getByTestId('avatar');
 const size = (page: Page) => avatar(page).evaluate((el) => ({ w: el.getBoundingClientRect().width, h: el.getBoundingClientRect().height }));
 
+/** Share of the avatar's painted pixels that are the blue of the sample photos (#0a6ed1). */
+async function photoShare(page: Page) {
+  const png = (await avatar(page).screenshot()).toString('base64');
+  return page.evaluate(async (data) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D;
+    context.drawImage(bitmap, 0, 0);
+    const { data: rgba } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    let blue = 0;
+    for (let i = 0; i < rgba.length; i += 4) {
+      if (Math.abs(rgba[i]! - 10) < 24 && Math.abs(rgba[i + 1]! - 110) < 24 && Math.abs(rgba[i + 2]! - 209) < 24) blue += 1;
+    }
+    return blue / (rgba.length / 4);
+  }, png);
+}
+
 /** Serves the demo's "broken" URL as a real image after `delayMs` (null: let it 404). */
 async function serveImage(page: Page, delayMs: number | null) {
   if (delayMs === null) return;
@@ -57,6 +74,30 @@ test.describe('Primitives/Avatar', () => {
     await expect(last).toHaveText('');
     expect(requested.has(200)).toBe(true);
     expect(await boxOf()).toEqual(before);
+  });
+
+  test('in print the image of an avatar that has not loaded is not hidden', { tag: '@engines' }, async ({ page }) => {
+    await page.route('**/avatar-sample.svg?row=*', (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO_SVG }));
+    await gotoStory(page, 'primitives-avatar--long-list-no-play');
+    const last = page.getByTestId('person-200');
+    await expect(last).toHaveAttribute('data-rop-avatar-status', 'loading');
+    await expect(last.locator('img')).toHaveCSS('visibility', 'hidden');
+    await page.emulateMedia({ media: 'print' });
+    await expect(last.locator('img')).toHaveCSS('visibility', 'visible');
+  });
+
+  test('in print a changed src does not show the previous photo', { tag: '@engines' }, async ({ page }) => {
+    await gotoStory(page, PLAYGROUND);
+    await expect(avatar(page)).toHaveAttribute('data-rop-avatar-status', 'loaded');
+    expect(await photoShare(page)).toBeGreaterThan(0.2); // the measure sees the photo
+    await serveImage(page, 8000);
+    await page.getByRole('button', { name: 'Break the image' }).click();
+    await expect(avatar(page)).toHaveAttribute('data-rop-avatar-status', 'loading');
+    await page.emulateMedia({ media: 'print' });
+    await expect(avatar(page).locator('img')).toHaveCSS('visibility', 'visible');
+    // Nothing to paint yet: not a pixel of the previous photo, although the image is visible.
+    expect(await photoShare(page)).toBeLessThan(0.02);
+    await expect(avatar(page)).toHaveAttribute('data-rop-avatar-status', 'loading'); // measured while pending
   });
 
   test('the Long list play function passes', async ({ page }) => {

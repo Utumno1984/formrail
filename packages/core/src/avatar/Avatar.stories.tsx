@@ -180,15 +180,10 @@ const PEOPLE = 200;
 // rows asked for their image. Not a `data:` URL, which a browser does not defer.
 const rowPhoto = (row: number) => `./avatar-sample.svg?row=${row}`;
 
-/**
- * 200 avatars in a scroller. Images load lazily: the rows near the visible area request theirs, the
- * others keep the initials, in a box of the same size, until they are scrolled close. The `play`
- * function scrolls to the end and waits for the last image.
- */
-export const LongList: Story = {
-  tags: ['!visual'],
-  parameters: { controls: { disable: true } },
-  render: () => (
+function People() {
+  // One token per mount: a re-run of the `play` in the same page must not find the images already loaded.
+  const [run] = useState(() => Date.now());
+  return (
     <div
       role="region"
       aria-label="People"
@@ -200,17 +195,33 @@ export const LongList: Story = {
     >
       {Array.from({ length: PEOPLE }, (_, i) => (
         <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, height: 48 }}>
-          <Avatar name={`Person ${i + 1}`} src={rowPhoto(i + 1)} data-testid={`person-${i + 1}`} />
+          <Avatar name={`Person ${i + 1}`} src={`${rowPhoto(i + 1)}&run=${run}`} data-testid={`person-${i + 1}`} />
           <span>Person {i + 1}</span>
         </div>
       ))}
     </div>
-  ),
+  );
+}
+
+/**
+ * 200 avatars in a scroller. Images load lazily: the rows near the visible area request theirs, the
+ * others keep the initials, in a box of the same size, until they are scrolled close. The `play`
+ * function checks that the last image is still loading, scrolls to the end and waits for it.
+ */
+export const LongList: Story = {
+  tags: ['!visual'],
+  parameters: { controls: { disable: true } },
+  render: () => <People />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const scroller = canvas.getByTestId('scroller');
     const last = canvas.getByTestId(`person-${PEOPLE}`);
     const before = box(last);
+    // Before the scroll the last image is still not requested. The pause lets a list that asks for every
+    // image at once (`eager`) finish, so that it fails here.
+    await waitFor(() => expect(canvas.getByTestId('person-1')).toHaveAttribute('data-rop-avatar-status', 'loaded'), { timeout: 5000 });
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await expect(last).toHaveAttribute('data-rop-avatar-status', 'loading');
     scroller.scrollTop = scroller.scrollHeight;
     await waitFor(() => expect(last).toHaveAttribute('data-rop-avatar-status', 'loaded'), { timeout: 5000 });
     await expect(box(last)).toEqual(before);

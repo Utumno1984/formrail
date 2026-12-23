@@ -126,6 +126,13 @@ describe('Avatar fallback and loading', () => {
     expect(img(container)).toHaveClass('visible');
   });
 
+  it('a changed src renders a new <img> node, so the previous photo cannot be painted (print)', () => {
+    const { container, rerender } = render(<Avatar name="Ada" src="/a.png" />);
+    const previous = img(container);
+    rerender(<Avatar name="Ada" src="/b.png" />);
+    expect(img(container)).not.toBe(previous);
+  });
+
   it('a failed src that becomes valid shows the image', () => {
     const { container, rerender } = render(<Avatar name="Ada" src="/broken.png" />);
     fireEvent.error(img(container));
