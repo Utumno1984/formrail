@@ -1,0 +1,80 @@
+import { expect, test, type Page } from '@playwright/test';
+import { expectNoA11yViolations } from './helpers/a11y';
+import { expectPlayToPass, gotoStory } from './helpers/story';
+
+// `manualFiltering` / `manualSearch` / `manualSorting` against the simulated server of the story.
+const STORY = 'floorplans-list-report--server-side-data';
+const FIXTURE = 'floorplans-list-report--server-side-data-no-play';
+
+const table = (page: Page) => page.getByRole('table', { name: 'Records' });
+const container = (page: Page) => table(page).locator('xpath=..');
+const codes = (page: Page) => table(page).locator('tbody tr:not([aria-hidden]) td:first-child');
+const amount = (page: Page) => page.getByRole('button', { name: 'Amount' });
+const header = (page: Page) => page.getByRole('columnheader', { name: 'Amount' });
+const requests = (page: Page) => page.getByTestId('server-requests');
+const answered = (page: Page) => expect(container(page)).not.toHaveAttribute('aria-busy', 'true');
+
+async function open(page: Page): Promise<void> {
+  await gotoStory(page, FIXTURE);
+  await expect(codes(page)).toHaveCount(60);
+}
+
+test.describe('Floorplans/List Report: server-side data', () => {
+  test('the play function passes', async ({ page }) => {
+    await expectPlayToPass(page, STORY);
+  });
+
+  test('sort indicator follows the state, the rows follow the server', async ({ page }) => {
+    await open(page);
+    // Held long enough to look at the table between the gesture and the answer.
+    await page.getByLabel('Server latency').selectOption('3000');
+    const before = await codes(page).allTextContents();
+    for (const direction of ['ascending', 'descending'] as const) {
+      const shown = await codes(page).allTextContents();
+      await amount(page).click();
+      await expect(header(page)).toHaveAttribute('aria-sort', direction);
+      await expect(container(page)).toHaveAttribute('aria-busy', 'true');
+      expect(await codes(page).allTextContents()).toEqual(shown);
+      await answered(page);
+      expect(await codes(page).allTextContents()).not.toEqual(shown);
+    }
+    // Third click: no sort, the server's own order again.
+    await amount(page).click();
+    await expect(header(page)).not.toHaveAttribute('aria-sort');
+    await answered(page);
+    expect(await codes(page).allTextContents()).toEqual(before);
+  });
+
+  test('each gesture is one request and the rows are the answer', async ({ page }) => {
+    await open(page);
+    await page.getByLabel('Server latency').selectOption('200');
+    await expect(requests(page)).toHaveText('Requests: 1');
+    await amount(page).click();
+    await expect(requests(page)).toHaveText('Requests: 2');
+    await page.getByRole('radio', { name: 'Pending' }).click();
+    await expect(requests(page)).toHaveText('Requests: 3');
+    await page.getByRole('searchbox', { name: 'Search' }).fill('plan');
+    await page.getByRole('searchbox', { name: 'Search' }).press('Enter');
+    await expect(requests(page)).toHaveText('Requests: 4');
+    await answered(page);
+    const rows = table(page).locator('tbody tr:not([aria-hidden])');
+    expect(await rows.count()).toBeGreaterThan(0);
+    for (const row of await rows.all()) await expect(row).toContainText('Pending');
+    // The server's total is unknown: the count under the table is the number of results alone.
+    await expect(page.locator('[data-rop-count]')).toHaveText(/^\d+ results?$/);
+  });
+
+  test('nothing matching on the server: "No results", and "Clear filters" brings the records back in one request', async ({ page }) => {
+    await open(page);
+    await page.getByLabel('Server latency').selectOption('200');
+    await page.getByRole('searchbox', { name: 'Search' }).fill('zzz');
+    await page.getByRole('searchbox', { name: 'Search' }).press('Enter');
+    await expect(table(page).getByText('No results for the current filters')).toBeVisible();
+    await expect(table(page).getByText('No data')).toHaveCount(0);
+    await expectNoA11yViolations(page);
+    await expect(requests(page)).toHaveText('Requests: 2');
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(codes(page)).toHaveCount(60);
+    await expect(requests(page)).toHaveText('Requests: 3');
+  });
+});

@@ -21,7 +21,7 @@ import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
 import { ListReportFilterBar, type ListReportFilterBarInternalProps, type ListReportFilterBarProps } from './ListReportFilterBar';
 import { activeFilterCount, ListReportFiltersPanel, useComputedStyle } from './ListReportFiltersPanel';
-import type { ListReportTableLabels } from './ListReportTableStates';
+import { defaultResultCount, type ListReportTableLabels } from './ListReportTableStates';
 import type { ListReportTableStatus } from './ListReportTableShell';
 import {
   actionBarClass,
@@ -63,6 +63,7 @@ export interface ListReportFrameLabels extends ListReportTableLabels {
    * The count under the table, shown while a pill or the search narrows the list and nothing is selected. Default:
    * `n of m`, the numbers formatted in the `locale` of `useListReport` (`Intl.NumberFormat`; with SSR pass `locale`).
    * A custom function receives the raw numbers and formats them itself.
+   * With `manualFiltering` or `manualSearch`, when the two numbers are equal the default is `resultCount` alone ("3 results"): the total of the server is unknown.
    */
   count: (resultCount: number, totalCount: number) => string;
   /**
@@ -301,7 +302,11 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
   // The default texts format their numbers in the locale of `useListReport`; a custom function gets raw numbers.
   const numberFormat = getNumberFormat(table.locale);
   const fmt = (n: number) => numberFormat.format(n);
-  const count = labels?.count ?? defaultCount(fmt);
+  // Rows a server has narrowed are all there is to count: "n of n" would state a total the report does not know.
+  const bare = !labels?.count && table.manualNarrowing === true && table.resultCount === table.totalCount;
+  const count = labels?.count ?? (bare ? (labels?.resultCount ?? defaultResultCount(fmt)) : defaultCount(fmt));
+  // A custom text can be any length, the defaults never are.
+  const countWraps = labels?.count !== undefined || (bare && labels?.resultCount !== undefined);
   // The count eases to a stronger tone when the numbers change (not at mount); the text itself just changes.
   const countChanged = useChangeFlash(`${table.resultCount}/${table.totalCount}`);
 
@@ -453,7 +458,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
         <div
           data-rop-count=""
           data-changed={countChanged ? '' : undefined}
-          className={cn(countClass, selection.enabled && countSelectableClass, table.resultCount === 0 && countNoRowsClass, labels?.count && countWrapClass, countChanged && countFlashClass, !countShown && countHiddenClass)}
+          className={cn(countClass, selection.enabled && countSelectableClass, table.resultCount === 0 && countNoRowsClass, countWraps && countWrapClass, countChanged && countFlashClass, !countShown && countHiddenClass)}
         >
           {count(table.resultCount, table.totalCount)}
         </div>

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ListReportTable } from './ListReportTable';
 import { DEFAULT_LABELS } from './ListReportTableStates';
-import type { ListReportColumn, ListReportFilter } from './types';
+import type { ListReportColumn, ListReportFilter, UseListReportOptions } from './types';
 import { useListReport } from './use-list-report';
 
 afterEach(() => {
@@ -506,5 +506,70 @@ describe('ListReportTable states: DOM props', () => {
     const ref = createRef<HTMLDivElement>();
     render(<Host tableRef={ref} status="loading" />);
     expect(ref.current).toBe(container());
+  });
+});
+
+describe('manual mode: empty vs no results', () => {
+  // As a server's pills are declared: no predicate, the unfiltered one first.
+  const SERVER_FILTERS: ListReportFilter<Invoice>[] = [
+    { id: 'all', label: 'Tutte' },
+    { id: 'open', label: 'Aperte' },
+  ];
+
+  function ServerHost({ options, rows = [] }: { options: Partial<UseListReportOptions<Invoice>>; rows?: Invoice[] }) {
+    const table = useListReport<Invoice>({ rows, columns: COLUMNS, getRowId: (r) => r.id, filters: SERVER_FILTERS, ...options });
+    return <ListReportTable table={table} aria-label="Fatture" onClearFilters={table.clearFilters} />;
+  }
+
+  const shown = () => (screen.queryByRole('button', { name: DEFAULT_LABELS.clearFilters }) ? 'noResults' : 'empty');
+  const text = () => bodyRows()[0]!.textContent;
+
+  it.each([
+    ['manualFiltering, nothing active', { manualFiltering: true }, 'empty'],
+    ['manualFiltering, a pill', { manualFiltering: true, defaultFilter: 'open' }, 'noResults'],
+    ['manualFiltering, a search', { manualFiltering: true, defaultSearchQuery: 'x' }, 'noResults'],
+    ['manualSearch, nothing active', { manualSearch: true }, 'empty'],
+    ['manualSearch, a search', { manualSearch: true, defaultSearchQuery: 'x' }, 'noResults'],
+    ['manualSearch, a blank search', { manualSearch: true, defaultSearchQuery: '  ' }, 'empty'],
+    ['manualSearch, a pill', { manualSearch: true, defaultFilter: 'open' }, 'noResults'],
+    ['manualSorting only', { manualSorting: true, defaultFilter: 'open', defaultSearchQuery: 'x' }, 'empty'],
+    ['client mode', { defaultFilter: 'open', defaultSearchQuery: 'x' }, 'empty'],
+  ] as const)('%s', (_name, options, view) => {
+    render(<ServerHost options={options} />);
+    expect(shown()).toBe(view);
+    expect(text()).toContain(view === 'empty' ? DEFAULT_LABELS.empty : DEFAULT_LABELS.noResults);
+  });
+
+  it('a pill with a predicate is active wherever it is, and the unfiltered pill is not', () => {
+    const filters: ListReportFilter<Invoice>[] = [
+      { id: 'open', label: 'Aperte', predicate: (r) => r.open },
+      { id: 'all', label: 'Tutte' },
+    ];
+    const { unmount } = render(<ServerHost options={{ manualFiltering: true, filters, defaultFilter: 'open' }} />);
+    expect(shown()).toBe('noResults');
+    unmount();
+    render(<ServerHost options={{ manualFiltering: true, filters, defaultFilter: 'all' }} />);
+    expect(shown()).toBe('empty');
+  });
+
+  it('no filters and no search: "No data"', () => {
+    render(<ServerHost options={{ manualFiltering: true, filters: [] }} />);
+    expect(shown()).toBe('empty');
+  });
+
+  it('"Clear filters" goes back to "No data" when the server has nothing', async () => {
+    const user = userEvent.setup();
+    render(<ServerHost options={{ manualFiltering: true, manualSearch: true, defaultSearchQuery: 'x' }} />);
+    await user.click(screen.getByRole('button', { name: DEFAULT_LABELS.clearFilters }));
+    expect(shown()).toBe('empty');
+  });
+
+  it('loading with no rows is the skeleton, not "No results"', () => {
+    function Loading() {
+      const table = useListReport<Invoice>({ rows: [], columns: COLUMNS, getRowId: (r) => r.id, manualSearch: true, defaultSearchQuery: 'x' });
+      return <ListReportTable table={table} aria-label="Fatture" status="loading" />;
+    }
+    render(<Loading />);
+    expect(text()).not.toContain(DEFAULT_LABELS.noResults);
   });
 });

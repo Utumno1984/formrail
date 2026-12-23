@@ -30,6 +30,7 @@ import {
   wholeRows,
   type ListReportTableLabels,
 } from './ListReportTableStates';
+import { isFilterActive } from './active-filter';
 import { getNumberFormat } from './number-format';
 import { tableSize } from './list-report-table-layout';
 import {
@@ -238,8 +239,10 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
   const minRows = wholeRows(loadingRowCount);
   const hasRows = table.rows.length > 0;
   // What the body shows. `loading` with rows keeps them; `error` replaces them (declared behaviour).
+  // No rows in input is "No data", unless a server filtered or searched them: then the active pill or query tells.
+  const emptiedByServer = table.manualNarrowing === true && (table.searchQuery.trim() !== '' || isFilterActive(table));
   const view: 'error' | 'rows' | 'skeleton' | 'empty' | 'noResults' =
-    status === 'error' ? 'error' : hasRows ? 'rows' : status === 'loading' ? 'skeleton' : table.totalCount === 0 ? 'empty' : 'noResults';
+    status === 'error' ? 'error' : hasRows ? 'rows' : status === 'loading' ? 'skeleton' : table.totalCount === 0 && !emptiedByServer ? 'empty' : 'noResults';
   // What is announced: the status wins over the rows (a reload with rows is still "loading").
   const kind: BodyKind = status === 'error' ? 'error' : status === 'loading' ? 'loading' : view === 'rows' ? 'data' : view === 'skeleton' ? 'loading' : view;
   const messageShown = view === 'error' || view === 'empty' || view === 'noResults';

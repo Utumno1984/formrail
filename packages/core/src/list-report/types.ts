@@ -84,6 +84,45 @@ export interface ListReportFilter<Row> {
 }
 
 export interface UseListReportOptions<Row> {
+  /**
+   * The rows arrive already filtered (e.g. by a server): the hook does not apply the `predicate` of the
+   * active filter. `filter`, `setFilter` and `onFilterChange` work as usual, and a filter needs no
+   * `predicate`: the unfiltered pill is then the first one without a `predicate`, so put "All" first.
+   * Fetching and filtering are yours. `totalCount` is the number of rows you give, not of the records
+   * behind them, so under a narrowed list the default count reads only the number of results (`labels.resultCount`)
+   * when the two are equal; a custom `labels.count` is always used as it is.
+   * Default `false`.
+   *
+   * ```tsx
+   * const [data, setData] = useState<Invoice[]>([]);
+   * const table = useListReport({
+   *   rows: data, columns, getRowId, filters,
+   *   manualFiltering: true, manualSearch: true, manualSorting: true,
+   * });
+   * // Fetch on change: `query` is the same object until one of its fields changes.
+   * useEffect(() => {
+   *   const abort = new AbortController();
+   *   fetchInvoices(table.query, abort.signal).then(setData);
+   *   return () => abort.abort();
+   * }, [table.query]);
+   * ```
+   */
+  manualFiltering?: boolean;
+  /**
+   * The rows arrive already searched: the hook does not apply the text search (`getSearchText` and
+   * `searchable` are ignored). `searchQuery`, `setSearchDraft`, `commitSearch` and `onSearchQueryChange`
+   * work as usual; matching the text is yours. See `manualFiltering` for the fetch-on-change pattern.
+   * Default `false`.
+   */
+  manualSearch?: boolean;
+  /**
+   * The rows arrive already sorted: the hook keeps their order. `sort`, `toggleSort`, `setSort`,
+   * `onSortChange`, the header's cycle and `aria-sort` work as usual, and a column is sortable by the
+   * same rule (it has an `accessor` or a `compare`). Ordering is yours, and it must be stable (break
+   * ties with a unique field), or equal rows move between requests. See `manualFiltering` for the
+   * fetch-on-change pattern. Default `false`.
+   */
+  manualSorting?: boolean;
   /** The data, in input order. Never mutated; replace a changed row with a new object (see `ListReportColumn.cell`). */
   rows: readonly Row[];
   /** The columns. Memoize the array (`useMemo` or a module constant): a new one each render defeats the memoization. */
@@ -260,8 +299,31 @@ export interface ListReportSortButtonProps {
   onClick?: () => void;
 }
 
+/**
+ * What the rows are asked for: the state to derive a server request from. Serializable (plain JSON
+ * values), and the same object until one of its fields changes, so it can be an effect dependency or a
+ * cache key.
+ */
+export interface ListReportQuery {
+  /** 1-based page. Always `1`: the hook does not paginate. */
+  page: number;
+  /** Rows per page; `null` = no page limit (the hook does not paginate, so ask for every matching row). */
+  pageSize: number | null;
+  /** Rows to skip. Always `0`: the hook does not paginate. */
+  offset: number;
+  /** The effective sort (`UseListReportReturn.sort`). */
+  sort: ListReportSort;
+  /** Id of the active filter, `null` when there are no filters. */
+  filter: string | null;
+  /** The committed search query, as typed (not trimmed). */
+  searchQuery: string;
+}
+
 export interface UseListReportReturn<Row> {
-  /** The sorted rows (the input array itself when no sort is active; the input is never mutated). */
+  /**
+   * The rows after the stages the hook runs: the input array itself when no filter, search or sort
+   * changes it (the input is never mutated).
+   */
   rows: readonly Row[];
   /** The `columns` option, handed back for the table. */
   columns: readonly ListReportColumn<Row>[];
@@ -304,6 +366,10 @@ export interface UseListReportReturn<Row> {
    * `rows`/`filters`, never from a later render.
    */
   clearFilters: () => void;
+  /** The state to derive a server request from (see `manualFiltering`, `manualSearch`, `manualSorting`). */
+  query: ListReportQuery;
+  /** @internal `manualFiltering` or `manualSearch`: an empty input may be what the filters leave. */
+  manualNarrowing?: boolean;
   /** Rows in input. */
   totalCount: number;
   /** Rows after filter and search (the length of `rows`). */

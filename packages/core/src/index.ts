@@ -127,6 +127,7 @@ export type {
   ListReportFilter,
   ListReportSort,
   ListReportSortDirection,
+  ListReportQuery,
   ListReportHeaderProps,
   ListReportSortButtonProps,
   ListReportSelection,
