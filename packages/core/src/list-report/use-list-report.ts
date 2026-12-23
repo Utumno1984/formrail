@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { compareKeys, createCollator, toSortKey } from './compare';
 import { matchesSearch, parseSearchTerms } from './search';
 import { clearFiltersChanges, clearFiltersTarget } from './active-filter';
+import { DEFAULT_PAGE_SIZE, pageCountOf, pageRange, toPage, toPageSize, toRowCount } from './page-state';
 import type {
   ListReportColumn,
   ListReportFilter,
   ListReportHeaderProps,
+  ListReportPagination,
   ListReportQuery,
   ListReportSelection,
   ListReportSort,
@@ -16,6 +18,7 @@ import type {
 } from './types';
 
 const NO_FILTERS: readonly never[] = [];
+const IMPLIED_STAGES = ['manualFiltering', 'manualSearch', 'manualSorting'] as const;
 const DEFAULT_COMMIT_DELAY = 300;
 
 const isSortable = <Row,>(column: ListReportColumn<Row>): boolean =>
@@ -92,8 +95,15 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
     searchQuery: controlledQuery, defaultSearchQuery, onSearchQueryChange,
     searchCommitDelay, getSearchText,
     selectable, selectedIds: controlledSelected, defaultSelectedIds, onSelectedIdsChange, getRowLabel: getRowLabelOption,
-    manualFiltering = false, manualSearch = false, manualSorting = false,
+    manualPagination = false, paginated: paginatedOption = false,
+    page: controlledPageOption, defaultPage, onPageChange, pageSize: pageSizeOption,
+    rowCount: rowCountOption, hasNextPage: hasNextPageOption,
   } = options;
+  // A page of a server-side result: filtering, searching or sorting it on the client would be wrong.
+  const manualFiltering = manualPagination || (options.manualFiltering ?? false);
+  const manualSearch = manualPagination || (options.manualSearch ?? false);
+  const manualSorting = manualPagination || (options.manualSorting ?? false);
+  const paginated = manualPagination || paginatedOption;
   const controlled = controlledSort !== undefined;
 
   const [internalSort, setInternalSort] = useState<ListReportSort>(defaultSort ?? null);
@@ -172,7 +182,9 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
   const emittedSorts = useRef<string[]>([]);
   const filterKey = controlledFilter !== undefined ? controlledFilter : null;
   const sortKey = controlledSort !== undefined ? sortToKey(controlledSort) : null;
-  const seenControlled = useRef({ filter: filterKey, sort: sortKey });
+  const seenControlled = useRef<{ filter: string | null; sort: string | null; page: string | null }>({
+    filter: filterKey, sort: sortKey, page: null,
+  });
   if (filterKey !== seenControlled.current.filter) {
     // Going from uncontrolled to controlled (or back) is not a change of value.
     if (filterKey !== null && seenControlled.current.filter !== null && !acknowledge(emittedFilters.current, filterKey)) {
@@ -194,6 +206,81 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
         ? filteredRows
         : filteredRows.filter((row) => matchesSearch(row, terms, columns, getSearchText)),
     [manualSearch, filteredRows, terms, columns, getSearchText],
+  );
+
+  // --- Page (`paginated` / `manualPagination`) ---
+  const pageSize = toPageSize(pageSizeOption) ?? DEFAULT_PAGE_SIZE;
+  // Server-side: the last row count and "has next page" received. `undefined` keeps them (a page is loading),
+  // so the page is never reset and Next does not switch off and on again while the next page loads.
+  const [known, setKnown] = useState<{ rowCount: number | null; hasNextPage: boolean }>({ rowCount: null, hasNextPage: false });
+  const receivedRowCount = rowCountOption === undefined ? known.rowCount : toRowCount(rowCountOption);
+  const receivedHasNextPage = hasNextPageOption === undefined ? known.hasNextPage : hasNextPageOption;
+  if (manualPagination && (receivedRowCount !== known.rowCount || receivedHasNextPage !== known.hasNextPage)) {
+    setKnown({ rowCount: receivedRowCount, hasNextPage: receivedHasNextPage });
+  }
+  // Client-side the count is the results'; server-side `null` (the server gives no total) stays unknown even on
+  // the last page, so `Pagination` keeps its compact form.
+  const rowCount = manualPagination ? receivedRowCount : searchedRows.length;
+  const pageCount = pageCountOf(rowCount, pageSize);
+  const pageControlled = paginated && controlledPageOption !== undefined;
+  const [internalPage, setInternalPage] = useState(() => toPage(defaultPage));
+  const [seenPageSize, setSeenPageSize] = useState(pageSize);
+  let page = 1;
+  if (pageControlled) page = toPage(controlledPageOption);
+  else if (paginated) {
+    // Neither is a gesture, so no callback: a new page size starts again from the first page, and a page beyond
+    // the last one (rows deleted, fewer results) becomes the last one.
+    page = pageSize !== seenPageSize ? 1 : internalPage;
+    if (pageCount !== null && page > pageCount) page = pageCount;
+    if (page !== internalPage) setInternalPage(page);
+  }
+  if (pageSize !== seenPageSize) setSeenPageSize(pageSize);
+  const hasNextPage = paginated && (pageCount === null ? receivedHasNextPage : page < pageCount);
+
+  // Controlled page: like the filter and the sort, a value that is not the echo of one this hook reported comes
+  // from outside (Back in the browser) and drops the pending delayed commit of the search.
+  const emittedPages = useRef<string[]>([]);
+  const pageKey = pageControlled ? String(page) : null;
+  if (pageKey !== seenControlled.current.page) {
+    if (pageKey !== null && seenControlled.current.page !== null && !acknowledge(emittedPages.current, pageKey)) {
+      outsideChange.current = true;
+    }
+    seenControlled.current.page = pageKey;
+  }
+
+  // Server-side, the rows on screen belong to the page they were received for: while the next one loads (the
+  // same `rows`), the range still describes them, so the range and the rows change together.
+  const [shown, setShown] = useState({ rows, page, pageSize });
+  let shownAt = { page, pageSize };
+  if (manualPagination) {
+    if (shown.rows !== rows) setShown({ rows, page, pageSize });
+    else shownAt = shown;
+  }
+
+  // Latest page state for the gestures (assigned during render). A gesture also moves `page` here right away, so
+  // a second gesture in the same batch (`clearFilters`: the filter, then the search) does not report page 1 twice.
+  const pg = useRef({ paginated, controlled: pageControlled, page, pageCount, onPageChange });
+  pg.current = { paginated, controlled: pageControlled, page, pageCount, onPageChange };
+  const emitPage = useCallback((next: number) => {
+    const current = pg.current;
+    if (!current.controlled) setInternalPage(next);
+    else emittedPages.current.push(String(next));
+    current.page = next;
+    current.onPageChange?.(next);
+  }, []);
+  /** After a sort, filter or search gesture: back to page 1, in the same batch as the gesture's own callback. */
+  const resetPage = useCallback(() => {
+    const current = pg.current;
+    if (current.paginated && current.page !== 1) emitPage(1);
+  }, [emitPage]);
+  const setPage = useCallback(
+    (next: number) => {
+      const current = pg.current;
+      if (!current.paginated) return;
+      const target = current.pageCount === null ? toPage(next) : Math.min(toPage(next), current.pageCount);
+      if (target !== current.page) emitPage(target);
+    },
+    [emitPage],
   );
 
   // Latest values for the handlers (assigned during render so they never see a stale value).
@@ -221,7 +308,8 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
       current.committed = next;
     } else inflight.current.push(next);
     current.onSearchQueryChange?.(next);
-  }, []);
+    resetPage();
+  }, [resetPage]);
 
   /** The last query committed or emitted, whether or not the parent has applied it yet. */
   const lastCommitted = useCallback((): string => inflight.current.at(-1) ?? fs.current.committed, []);
@@ -230,7 +318,7 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
   useEffect(() => {
     if (outsideChange.current || fs.current.draft === lastCommitted()) clearTimer();
     outsideChange.current = false;
-  }, [committed, draft, filterKey, sortKey, clearTimer, lastCommitted]);
+  }, [committed, draft, filterKey, sortKey, pageKey, clearTimer, lastCommitted]);
 
   const commitSearch = useCallback(() => {
     clearTimer();
@@ -261,7 +349,8 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
       current.filter = id;
     } else emittedFilters.current.push(id);
     current.onFilterChange?.(id);
-  }, []);
+    resetPage();
+  }, [resetPage]);
 
   const setFilter = useCallback(
     (id: string) => {
@@ -327,19 +416,35 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
     return [...filled, ...empty].map((entry) => entry.row);
   }, [manualSorting, searchedRows, direction, hasActive, accessor, compare, collator]);
 
+  // Client-side pagination pages the sorted results; server-side `rows` already is one page.
+  const clientPaging = paginated && !manualPagination;
+  const offset = paginated ? (page - 1) * pageSize : 0;
+  const pageRows = useMemo<readonly Row[]>(
+    () => (clientPaging ? sortedRows.slice(offset, offset + pageSize) : sortedRows),
+    [clientPaging, sortedRows, offset, pageSize],
+  );
+  const { firstRow, lastRow } = pageRange(shownAt.page, shownAt.pageSize, pageRows.length);
+  const pagination = useMemo<ListReportPagination | null>(
+    () =>
+      paginated
+        ? { page, pageSize, pageCount, rowCount, hasNextPage, hasPreviousPage: page > 1, firstRow, lastRow, setPage }
+        : null,
+    [paginated, page, pageSize, pageCount, rowCount, hasNextPage, firstRow, lastRow, setPage],
+  );
+
   // One object per distinct request: built from primitives, so that a `sort` object recreated with the
   // same value (a controlled literal) does not give a new query.
   const sortedColumnId = sort?.columnId;
   const query = useMemo<ListReportQuery>(
     () => ({
-      page: 1,
-      pageSize: null,
-      offset: 0,
+      page,
+      pageSize: paginated ? pageSize : null,
+      offset,
       sort: sortedColumnId !== undefined && direction ? { columnId: sortedColumnId, direction } : null,
       filter: requestedFilter,
       searchQuery: committed,
     }),
-    [sortedColumnId, direction, requestedFilter, committed],
+    [page, paginated, pageSize, offset, sortedColumnId, direction, requestedFilter, committed],
   );
 
   // Latest values for the handlers, so their identity does not depend on inline callbacks.
@@ -355,7 +460,8 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
       latest.current.sort = column && isSortable(column) ? next : null;
     } else emittedSorts.current.push(sortToKey(next));
     latest.current.onSortChange?.(next);
-  }, []);
+    resetPage();
+  }, [resetPage]);
 
   const toggleSort = useCallback(
     (columnId: string) => {
@@ -394,6 +500,16 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
   const invalidId = requested && !activeColumn ? requested.columnId : null;
   // Like columns: no filters yet (asynchronous loading) is expected, not a mistake.
   const unknownFilter = requestedFilter !== null && !activeFilter && filters.length > 0 ? requestedFilter : null;
+  // Stages `manualPagination` turns on although the options turn them off (names joined: a stable dependency).
+  const overriddenStages = manualPagination ? IMPLIED_STAGES.filter((stage) => options[stage] === false).join(', ') : '';
+  const pageOptionsWithoutPaging =
+    !paginated &&
+    (controlledPageOption !== undefined || defaultPage !== undefined || onPageChange !== undefined ||
+      pageSizeOption !== undefined || rowCountOption !== undefined || hasNextPageOption !== undefined);
+  const serverCountOnClient = clientPaging && (rowCountOption !== undefined || hasNextPageOption !== undefined);
+  const invalidPageSize = pageSizeOption !== undefined && toPageSize(pageSizeOption) === null ? String(pageSizeOption) : null;
+  const wholeDataset = manualPagination && rows.length > shownAt.pageSize;
+  const pageBeyondEnd = pageControlled && pageCount !== null && page > pageCount ? page : null;
   useEffect(() => {
     if (process.env.NODE_ENV === 'production') return;
     const warnOnce = (key: string, message: string) => {
@@ -428,7 +544,34 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
       if (rowIds.has(id)) warnOnce(`row:${id}`, `\`getRowId\` returned the duplicate id "${id}".`);
       rowIds.add(id);
     }
-  }, [invalidId, unknownFilter, columns, rows, getRowId]);
+    for (const stage of overriddenStages === '' ? [] : overriddenStages.split(', ')) {
+      warnOnce(`implied:${stage}`, `\`manualPagination\` implies \`${stage}\`; \`${stage}: false\` is ignored (one page cannot be filtered, searched or sorted on its own).`);
+    }
+    if (pageOptionsWithoutPaging) {
+      warnOnce(
+        'page-options',
+        '`page`, `defaultPage`, `onPageChange`, `pageSize`, `rowCount` and `hasNextPage` are ignored without `paginated` or `manualPagination`.',
+      );
+    }
+    if (serverCountOnClient) {
+      warnOnce(
+        'client-row-count',
+        '`rowCount` and `hasNextPage` are ignored with client-side pagination (`paginated` without `manualPagination`): they come from the results.',
+      );
+    }
+    if (invalidPageSize !== null) {
+      warnOnce(`page-size:${invalidPageSize}`, `\`pageSize\` ${invalidPageSize} is not a whole number of at least 1; ${DEFAULT_PAGE_SIZE} rows per page are used.`);
+    }
+    if (wholeDataset) {
+      warnOnce(
+        'whole-dataset',
+        'with `manualPagination`, `rows` holds more rows than `pageSize`: pass one page of the result, not the whole dataset (or use `paginated` for data already in the browser).',
+      );
+    }
+    if (pageBeyondEnd !== null) {
+      warnOnce(`page-range:${pageBeyondEnd}`, `the controlled \`page\` ${pageBeyondEnd} is beyond the last page; it is kept as it is (move it to the last page yourself).`);
+    }
+  }, [invalidId, unknownFilter, columns, rows, getRowId, overriddenStages, pageOptionsWithoutPaging, serverCountOnClient, invalidPageSize, wholeDataset, pageBeyondEnd]);
 
   const selection = useSelection({
     enabled: selectable === true,
@@ -443,7 +586,7 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
   });
 
   return {
-    rows: sortedRows,
+    rows: pageRows,
     columns,
     getRowId,
     locale,
@@ -463,6 +606,7 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
     totalCount: rows.length,
     resultCount: searchedRows.length,
     query,
+    pagination,
     manualNarrowing: manualFiltering || manualSearch,
     manualFiltering,
     canClearFilters,

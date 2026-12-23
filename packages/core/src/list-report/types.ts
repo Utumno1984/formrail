@@ -131,6 +131,74 @@ export interface UseListReportOptions<Row> {
    * fetch-on-change pattern. Default `false`.
    */
   manualSorting?: boolean;
+  /**
+   * Client-side pagination, for data already in the browser: the hook filters, searches and sorts every row of
+   * `rows`, then returns the current page in `rows` (`pageSize` rows from `pagination.firstRow`). `totalCount` and
+   * `resultCount` keep counting every row and every result, and `pagination.rowCount` is `resultCount`. A sort,
+   * filter or search gesture goes back to page 1. `rowCount` and `hasNextPage` are ignored (with a development
+   * warning): they come from the results. For a large dataset, page on the server instead (`manualPagination`).
+   * Default `false`.
+   */
+  paginated?: boolean;
+  /**
+   * Server-side pagination: `rows` is one page of the result, and `query` is the request for it. Implies
+   * `paginated`, `manualFiltering`, `manualSearch` and `manualSorting` (an explicit `false` for one of them is
+   * ignored, with a development warning: filtering or sorting one page on the client would be wrong). Give the
+   * matching row count in `rowCount` (or `null` and `hasNextPage`). Passing more rows than `pageSize` logs a
+   * development warning. Default `false`.
+   *
+   * While the next page loads, keep the previous rows (a `ListReport` keeps them with `status="loading"`) and pass
+   * `rowCount` and `hasNextPage` as `undefined` or as the previous values: the range, the count and the rows then
+   * change together when the answer arrives, and Next does not switch off in between.
+   *
+   * ```tsx
+   * const [result, setResult] = useState<{ rows: Invoice[]; total: number }>();
+   * const table = useListReport({
+   *   rows: result?.rows ?? [], columns, getRowId, filters, manualPagination: true, rowCount: result?.total,
+   * });
+   * useEffect(() => {
+   *   const abort = new AbortController();
+   *   // offset/pageSize, sort, filter and searchQuery: e.g. `$skip`, `$top`, `$orderby`, `$filter`, `$search`.
+   *   fetchInvoices(table.query, abort.signal).then(setResult, () => {});
+   *   return () => abort.abort();
+   * }, [table.query]);
+   * ```
+   */
+  manualPagination?: boolean;
+  /**
+   * Controlled 1-based page (with `paginated` or `manualPagination`). `undefined` leaves the hook uncontrolled.
+   * A controlled page beyond the last one is kept as it is (with a development warning): move it yourself.
+   * Fractions are floored; below 1 or not a number is page 1.
+   */
+  page?: number;
+  /** Initial page when uncontrolled. Default 1. */
+  defaultPage?: number;
+  /**
+   * Called only for a gesture: `pagination.setPage`, and the reset to page 1 that a sort, filter or search
+   * gesture (also the delayed commit and `clearFilters`) causes on another page, in the same batch as the
+   * gesture's own callback (so a parent that applies both renders once, with one new `query`). Never when
+   * `page` changes from outside, nor when the hook itself moves an uncontrolled page (a new `pageSize`, a page
+   * beyond the last).
+   */
+  onPageChange?: (page: number) => void;
+  /**
+   * Rows per page. Default 25 (also for a value that is not a whole number of at least 1, with a development
+   * warning). A change takes an uncontrolled page back to 1, with no callback.
+   */
+  pageSize?: number;
+  /**
+   * With `manualPagination`: the rows that match the current filter and search on the server, ignoring the page
+   * (OData `$count`). A number is known; `null` = the server gives no total (cursor paging): `hasNextPage`
+   * decides, and the total stays unknown (`pagination.pageCount` `null`) even on the last page; `undefined` =
+   * not known yet (the first load, or a page loading): the last value received is kept, and the page never moves.
+   * An uncontrolled page beyond the last one after the count shrinks becomes the last one, with no callback.
+   */
+  rowCount?: number | null;
+  /**
+   * With `manualPagination` and `rowCount: null`: whether a page after the current one exists. `undefined` keeps
+   * the last value received (default `false`). Ignored with a numeric `rowCount`.
+   */
+  hasNextPage?: boolean;
   /** The data, in input order. Never mutated; replace a changed row with a new object (see `ListReportColumn.cell`). */
   rows: readonly Row[];
   /** The columns. Memoize the array (`useMemo` or a module constant): a new one each render defeats the memoization. */
@@ -313,11 +381,11 @@ export interface ListReportSortButtonProps {
  * cache key.
  */
 export interface ListReportQuery {
-  /** 1-based page. Always `1`: the hook does not paginate. */
+  /** 1-based page. `1` without `paginated` or `manualPagination`. */
   page: number;
-  /** Rows per page; `null` = no page limit (the hook does not paginate, so ask for every matching row). */
+  /** Rows per page; `null` = no page limit (without `paginated` or `manualPagination`: ask for every matching row). */
   pageSize: number | null;
-  /** Rows to skip. Always `0`: the hook does not paginate. */
+  /** Rows to skip: `(page - 1) * pageSize`, `0` without pagination. */
   offset: number;
   /** The effective sort (`UseListReportReturn.sort`). */
   sort: ListReportSort;
@@ -327,10 +395,41 @@ export interface ListReportQuery {
   searchQuery: string;
 }
 
+/**
+ * The page state (`UseListReportReturn.pagination`), with `paginated` or `manualPagination`: what a `Pagination`
+ * and a range summary ("26–50 of 1,234") need.
+ */
+export interface ListReportPagination {
+  /** The current 1-based page. It moves at once on a gesture, before the rows of the new page arrive. */
+  page: number;
+  /** Rows per page. */
+  pageSize: number;
+  /** Number of pages, at least 1; `null` while the total is unknown (`rowCount: null`), also on the last page. */
+  pageCount: number | null;
+  /** Rows matching the filter and the search: `resultCount` client-side, the last `rowCount` received server-side. */
+  rowCount: number | null;
+  /** Whether a page after the current one exists: from `pageCount` when known, else the last `hasNextPage` received. */
+  hasNextPage: boolean;
+  /** `page > 1`. */
+  hasPreviousPage: boolean;
+  /**
+   * 1-based number of the first row of `rows`, `0` with none. Server-side it belongs to the page the rows were
+   * received for: while the next page loads (same `rows`), it still describes the rows on screen.
+   */
+  firstRow: number;
+  /** 1-based number of the last row of `rows`, `0` with none (same rule as `firstRow`). */
+  lastRow: number;
+  /**
+   * Gesture: goes to a page and calls `onPageChange` (controlled: only reports it). Fractions are floored, below
+   * 1 is page 1 and, with a known total, beyond the last is the last page. No-op on the current page.
+   */
+  setPage: (page: number) => void;
+}
+
 export interface UseListReportReturn<Row> {
   /**
    * The rows after the stages the hook runs: the input array itself when no filter, search or sort
-   * changes it (the input is never mutated).
+   * changes it (the input is never mutated). With `paginated`, only the current page of them.
    */
   rows: readonly Row[];
   /** The `columns` option, handed back for the table. */
@@ -380,6 +479,8 @@ export interface UseListReportReturn<Row> {
   clearFilters: () => void;
   /** The state to derive a server request from (see `manualFiltering`, `manualSearch`, `manualSorting`). */
   query: ListReportQuery;
+  /** The page state; `null` without `paginated` or `manualPagination`. */
+  pagination: ListReportPagination | null;
   /** @internal `manualFiltering` or `manualSearch`: an empty input may be what the filters leave. */
   manualNarrowing?: boolean;
   /** @internal `manualFiltering`: a pill without a `predicate` may narrow the rows. */
@@ -388,7 +489,7 @@ export interface UseListReportReturn<Row> {
   canClearFilters?: boolean;
   /** Rows in input. */
   totalCount: number;
-  /** Rows after filter and search (the length of `rows`). */
+  /** Rows after filter and search (the length of `rows`, or of every page of them with `paginated`). */
   resultCount: number;
   /** Multiple selection (always present; `enabled` is `false` without `selectable`). */
   selection: ListReportSelection<Row>;
