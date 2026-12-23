@@ -130,6 +130,30 @@ describe('useListReportScrollRestoration', () => {
     expect(scroller(view.container).scrollTop).toBe(70);
   });
 
+  it('page in the key: each page of the report has its own position, under the prefix and the params name', () => {
+    const storage = memoryStorage();
+    window.history.replaceState(null, '', '/list?filter=open&page=3');
+    const first = render(<Scroller ready storage={storage} />);
+    userScroll(scroller(first.container), 480);
+    first.unmount();
+    expect(storage.data.get(KEY('#/list?filter=open&page=3'))).toBe('{"top":480,"left":0}');
+
+    window.history.replaceState(null, '', '/list?filter=open&page=2');
+    const other = render(<Scroller ready storage={storage} />);
+    expect(scroller(other.container).scrollTop).toBe(0); // another page starts at the top
+    other.unmount();
+    window.history.replaceState(null, '', '/list?page=3&filter=open');
+    const back = render(<Scroller ready storage={storage} />);
+    expect(scroller(back.container).scrollTop).toBe(480); // back from a row of page 3
+    back.unmount();
+
+    window.history.replaceState(null, '', '/list?page=9&inv.p=3');
+    const named = render(<Scroller ready prefix="inv" params={{ page: 'p' }} storage={storage} />);
+    userScroll(scroller(named.container), 90);
+    named.unmount();
+    expect(storage.data.get(KEY('inv#/list?inv.p=3'))).toBe('{"top":90,"left":0}');
+  });
+
   it('keeps two reports of a page apart with different prefixes', () => {
     const storage = memoryStorage();
     window.history.replaceState(null, '', '/list?a.filter=open&b.filter=closed');
