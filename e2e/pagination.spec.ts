@@ -282,4 +282,47 @@ test.describe('Navigation/Pagination, unknown total', () => {
       });
     }
   });
+
+  // Edits the story args in place, as the Controls panel does (no reload: the demo keeps its state).
+  const setArgs = (page: Page, updatedArgs: Record<string, unknown>) =>
+    page.evaluate((args) => {
+      const w = window as unknown as {
+        __STORYBOOK_ADDONS_CHANNEL__: { emit: (event: string, payload: unknown) => void };
+        __STORYBOOK_PREVIEW__: { currentRender: { id: string } };
+      };
+      w.__STORYBOOK_ADDONS_CHANNEL__.emit('updateStoryArgs', {
+        storyId: w.__STORYBOOK_PREVIEW__.currentRender.id,
+        updatedArgs: args,
+      });
+    }, updatedArgs);
+
+  test('unknown total demo: editing hasNextPage in Controls keeps the page, editing page keeps hasNextPage', async ({ page }) => {
+    await gotoStory(page, UNKNOWN);
+    const next = page.getByRole('button', { name: 'Next page' });
+    const current = (n: number) => page.getByRole('button', { name: `Page ${n}`, exact: true });
+    await next.click();
+    await expect(current(2)).toHaveAttribute('aria-current', 'page');
+    await settled(page);
+
+    await setArgs(page, { hasNextPage: false });
+    await expect(next).toBeDisabled();
+    await expect(current(2)).toHaveAttribute('aria-current', 'page');
+
+    await setArgs(page, { page: 3 });
+    await expect(current(3)).toHaveAttribute('aria-current', 'page');
+    await expect(next).toBeDisabled();
+  });
+
+  test('unknown total: Next focused, disabled while loading, then the last page: focus on the current page', async ({ page }) => {
+    await gotoStory(page, UNKNOWN);
+    const next = page.getByRole('button', { name: 'Next page' });
+    await next.focus();
+    await setArgs(page, { disabled: true });
+    await expect(next).toBeDisabled();
+    // the browser takes the focus off the disabled button
+    await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    await setArgs(page, { disabled: false, hasNextPage: false });
+    await expect(page.getByRole('button', { name: 'Page 1', exact: true })).toBeFocused();
+    await expect(next).toBeDisabled();
+  });
 });

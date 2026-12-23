@@ -40,8 +40,8 @@ const meta = {
   argTypes: {
     page: { control: { type: 'number', min: 1 } },
     pageCount: { control: { type: 'number', min: 0 } },
-    // Read only with an unknown total: shown in Controls only while `pageCount` is null.
-    hasNextPage: { control: 'boolean', if: { arg: 'pageCount', eq: null } },
+    // Read only with an unknown total. No `if`: a conditional argType also drops the row from the Docs props table.
+    hasNextPage: { control: 'boolean' },
     siblingCount: { control: { type: 'number', min: 0, max: 4 } },
     boundaryCount: { control: { type: 'number', min: 0, max: 4 } },
     disabled: { control: 'boolean' },
@@ -178,10 +178,11 @@ function UnknownTotalDemo({ page: initialPage, hasNextPage: initialHasNext = fal
   const [pending, setPending] = useState(false);
   // Follow the Controls panel when `page` or `hasNextPage` is edited there (render-time adjustment, no effect).
   const [seen, setSeen] = useState({ page: initialPage, hasNextPage: initialHasNext });
+  // Only the edited one is realigned: editing `hasNextPage` must not send the demo back to its first page.
   if (seen.page !== initialPage || seen.hasNextPage !== initialHasNext) {
     setSeen({ page: initialPage, hasNextPage: initialHasNext });
-    setPage(initialPage);
-    setHasNextPage(initialHasNext);
+    if (seen.page !== initialPage) setPage(initialPage);
+    if (seen.hasNextPage !== initialHasNext) setHasNextPage(initialHasNext);
   }
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
