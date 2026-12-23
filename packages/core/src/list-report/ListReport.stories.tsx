@@ -8,6 +8,7 @@ import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbPage } from '../b
 import { Button } from '../button/Button';
 import { useConfirmDialog } from '../confirm-dialog/use-confirm-dialog';
 import { formatMoney, makeRecords, type DemoRecord } from '../internal/demo-data';
+import { Pagination } from '../pagination/Pagination';
 import { ListReport } from './ListReport';
 import { FILTERS, SEARCH_WORD, recordColumns } from './ListReport.stories-data';
 import type {
@@ -868,6 +869,7 @@ export const UrlStateRouterRecipeNoPlay: StoryObj<UrlStateRouterRecipeArgs> = {
 /** Pills of a server-side list: no `predicate`, the unfiltered one first. */
 const SERVER_FILTERS: ListReportFilter<DemoRecord>[] = FILTERS.map(({ id, label }) => ({ id, label }));
 const SERVER_RECORDS = makeRecords(60);
+const NO_RECORDS: readonly DemoRecord[] = [];
 // No custom `count`: under a list the server has narrowed, the default one reads "n results".
 const SERVER_LABELS = { ...URL_LABELS, count: undefined };
 
@@ -891,10 +893,29 @@ function serveRecords(query: ListReportQuery, records: readonly DemoRecord[] = S
   });
 }
 
+/** One page of the answer: `rowCount` is `null` when the server does not count (`hasNextPage` tells the rest). */
+interface ServerPage {
+  rows: readonly DemoRecord[];
+  rowCount: number | null;
+  hasNextPage: boolean;
+}
+
+function servePage(query: ListReportQuery, records: readonly DemoRecord[], rowCountKnown: boolean): ServerPage {
+  const found = serveRecords(query, records);
+  if (query.pageSize === null) return { rows: found, rowCount: found.length, hasNextPage: false };
+  const end = query.offset + query.pageSize;
+  return { rows: found.slice(query.offset, end), rowCount: rowCountKnown ? found.length : null, hasNextPage: end < found.length };
+}
+
 interface ServerDataArgs {
   onSortChange: (sort: ListReportSort) => void;
   onFilterChange: (filter: string) => void;
   onSearchQueryChange: (query: string) => void;
+  /** `useListReport`'s `manualPagination`: the server answers one page of 25 rows. */
+  manualPagination?: boolean;
+  /** With `manualPagination`: the server sends the row count (`rowCount`), or `null` and "has next page". */
+  rowCountKnown?: boolean;
+  onPageChange?: (page: number) => void;
 }
 
 /** What only the e2e fixtures change: the default pill and the records of the server. */
@@ -903,16 +924,23 @@ interface ServerDataFixture {
   records?: readonly DemoRecord[];
 }
 
-function ServerDataDemo({ onSortChange, onFilterChange, onSearchQueryChange, defaultFilter, records = SERVER_RECORDS }: ServerDataArgs & ServerDataFixture) {
+// Turning `manualPagination` on or off starts the demo again (a page answer is not a whole-list answer).
+const ServerDataDemo = (props: ServerDataArgs & ServerDataFixture) => <ServerDataReport key={String(props.manualPagination === true)} {...props} />;
+
+function ServerDataReport({
+  onSortChange, onFilterChange, onSearchQueryChange, manualPagination = false, rowCountKnown = true, onPageChange,
+  defaultFilter, records = SERVER_RECORDS,
+}: ServerDataArgs & ServerDataFixture) {
   const [latency, setLatency] = useState(1000);
   const latestLatency = useRef(latency);
   latestLatency.current = latency;
-  // The answer keeps the query it answers: until it is the current one, the report is loading.
-  const [response, setResponse] = useState<{ query: ListReportQuery | null; rows: readonly DemoRecord[] }>({ query: null, rows: [] });
+  // The answer keeps the query it answers: until it is the current one, the report is loading. Until then the
+  // previous page, its row count and its "has next page" stay (`undefined` before the first answer).
+  const [response, setResponse] = useState<{ query: ListReportQuery | null; page: ServerPage | null }>({ query: null, page: null });
   const [requests, setRequests] = useState(0);
   const sent = useRef<ListReportQuery | null>(null);
   const table = useListReport<DemoRecord>({
-    rows: response.rows,
+    rows: response.page?.rows ?? NO_RECORDS,
     columns: URL_COLUMNS,
     getRowId: (r) => r.id,
     filters: SERVER_FILTERS,
@@ -923,17 +951,20 @@ function ServerDataDemo({ onSortChange, onFilterChange, onSearchQueryChange, def
     onSortChange,
     onFilterChange,
     onSearchQueryChange,
+    ...(manualPagination
+      ? { manualPagination, pageSize: 25, rowCount: response.page?.rowCount, hasNextPage: response.page?.hasNextPage, onPageChange }
+      : {}),
   });
-  const { query } = table;
+  const { query, pagination } = table;
   useEffect(() => {
     if (sent.current !== query) {
       sent.current = query;
       setRequests((n) => n + 1);
     }
     // A newer query cancels the pending answer: the last request wins.
-    const timer = setTimeout(() => setResponse({ query, rows: serveRecords(query, records) }), latestLatency.current);
+    const timer = setTimeout(() => setResponse({ query, page: servePage(query, records, rowCountKnown) }), latestLatency.current);
     return () => clearTimeout(timer);
-  }, [query, records]);
+  }, [query, records, rowCountKnown]);
   return (
     <div style={PAGE}>
       <div
@@ -965,6 +996,16 @@ function ServerDataDemo({ onSortChange, onFilterChange, onSearchQueryChange, def
           searchLabel="Search"
         />
       </div>
+      {/* Until the List Report renders its own pagination row: the hook's `pagination` drives a `Pagination`. */}
+      {pagination && (
+        <Pagination
+          page={pagination.page}
+          pageCount={pagination.pageCount}
+          hasNextPage={pagination.hasNextPage}
+          onPageChange={pagination.setPage}
+          labels={{ navigation: 'Records pages' }}
+        />
+      )}
     </div>
   );
 }
@@ -977,6 +1018,11 @@ function ServerDataDemo({ onSortChange, onFilterChange, onSearchQueryChange, def
  * The pills have no `predicate` (the server filters) and "All" is first.
  * The play function clicks "Amount", checks that the header shows the sort while the rows are still the
  * previous ones, waits for the answer, then picks "Pending" and searches, one request each.
+ *
+ * With `manualPagination` the server answers one page of 25 rows and the request carries `page`, `pageSize` and
+ * `offset`; a `Pagination` under the report is driven by `table.pagination`. A sort, filter or search gesture on
+ * another page asks for page 1 in the same request. `rowCountKnown` off: the server sends no total, only whether a
+ * next page exists.
  */
 export const ServerSideData: StoryObj<ServerDataArgs> = {
   name: 'Server-side sorting and filtering',
@@ -984,11 +1030,14 @@ export const ServerSideData: StoryObj<ServerDataArgs> = {
     onSortChange: { control: false },
     onFilterChange: { control: false },
     onSearchQueryChange: { control: false },
+    onPageChange: { control: false },
+    manualPagination: { control: 'boolean' },
+    rowCountKnown: { control: 'boolean', if: { arg: 'manualPagination' } },
     // The showcase's other controls do not apply here.
     ...{ status: HIDDEN, dataset: HIDDEN, locale: HIDDEN, searchCommitDelay: HIDDEN, firstSortDirection: HIDDEN, containerWidth: HIDDEN, onRetry: HIDDEN },
     ...withoutControls('searchLabel', 'clearSearchLabel', 'searchPlaceholder', 'filterBarLabel', 'filterBarLabelledBy'),
   },
-  args: { onSortChange: fn(), onFilterChange: fn(), onSearchQueryChange: fn() },
+  args: { onSortChange: fn(), onFilterChange: fn(), onSearchQueryChange: fn(), onPageChange: fn(), manualPagination: false, rowCountKnown: true },
   render: (args) => <ServerDataDemo {...args} />,
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
