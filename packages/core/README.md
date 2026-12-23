@@ -58,10 +58,10 @@ export function SupplierForm() {
 `loading="eager"` for one that is always in the first viewport, such as the signed-in user in a header.
 Images you render yourself, for example in table cells, should use `loading="lazy"` too, with a fixed
 width and height so that nothing moves when they arrive.
-In a view that will be printed use `loading="eager"`: a lazy image that was never near the viewport may be
-missing from the printout (the initials print instead). `eager` starts the request when the avatar mounts,
-and the photo prints if it has arrived before the print starts. With the default lazy loading, the initials
-can show through the transparent areas of a transparent image (PNG or SVG) in print.
+The photo shows, on screen and in print, only once it has loaded; otherwise the initials do. With the
+default lazy loading a printout therefore has the photos already loaded and the initials for the others.
+In a view that will be printed use `loading="eager"`: the request starts when the avatar mounts, and the
+photo prints if it has arrived before the print starts.
 
 ## Browser support
 

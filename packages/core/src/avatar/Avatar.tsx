@@ -45,10 +45,10 @@ export interface AvatarProps
   /**
    * When the image is requested (the native `<img loading>`). `lazy`: only when the avatar is near the
    * viewport. Use `eager` for an avatar that is always in the first viewport, such as the signed-in
-   * user in a header. In views that will be printed use `eager`: the request starts on mount, and the
-   * photo prints if it has arrived before the print starts (otherwise the initials do). With the default
-   * lazy loading, the initials can show through the transparent areas of a transparent image (PNG, SVG)
-   * in print.
+   * user in a header. The photo shows, on screen and in print, only once it has loaded; otherwise the
+   * initials do. With the default lazy loading a printout therefore has the photos already loaded and
+   * the initials for the others. In views that will be printed use `eager`: the request starts on mount,
+   * and the photo prints if it has arrived before the print starts.
    */
   loading?: 'lazy' | 'eager';
   /** A value outside the union (untyped JS) falls back to `md`. */
@@ -135,8 +135,8 @@ export const Avatar = /* @__PURE__ */ forwardRef<HTMLSpanElement, AvatarProps>(f
       )}
       {hasSrc ? (
         <img
-          // A new node per `src`: a reused one keeps painting the previous photo while the new one
-          // loads, which would show in print.
+          // A new node per `src`: nothing of the previous photo (its pixels, a late `load` event)
+          // carries over to the new one.
           key={src}
           ref={imgRef}
           // Before `src` (React 18 sets attributes in this order): some engines request on `src`.
@@ -149,13 +149,9 @@ export const Avatar = /* @__PURE__ */ forwardRef<HTMLSpanElement, AvatarProps>(f
           data-rop-avatar-image=""
           onLoad={() => setResult({ src, status: 'loaded' })}
           onError={() => setResult({ src, status: 'error' })}
-          // Visible in print while loading: a photo the browser loads for the printout gets no `load` render
-          // in time, and one that has not arrived paints nothing (`alt=""`), so the initials print. A failed
-          // one stays hidden, or the broken-image icon would cover the initials.
-          className={cn(
-            'absolute inset-0 h-full w-full max-w-none object-cover',
-            status === 'loaded' ? 'visible' : status === 'error' ? 'invisible' : 'invisible print:visible',
-          )}
+          // Shown only once loaded, in print too: an image the browser requests for the printout can fail
+          // before React renders the error, and would paint the broken-image icon over the initials.
+          className={cn('absolute inset-0 h-full w-full max-w-none object-cover', status === 'loaded' ? 'visible' : 'invisible')}
         />
       ) : null}
     </span>
