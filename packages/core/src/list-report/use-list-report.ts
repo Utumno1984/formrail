@@ -249,13 +249,14 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
   }
 
   // Server-side, the rows on screen belong to the page they were received for: while the next one loads (the
-  // same `rows`), the range still describes them, so the range and the rows change together.
-  const [shown, setShown] = useState({ rows, page, pageSize });
-  let shownAt = { page, pageSize };
-  if (manualPagination) {
-    if (shown.rows !== rows) setShown({ rows, page, pageSize });
-    else shownAt = shown;
-  }
+  // same `rows`), the range still describes them, so the range and the rows change together. Kept in a ref
+  // written after the commit, not in state: a `rows` built inline (`data?.rows ?? []`) is a new array on every
+  // render, and a state update for it would render again forever.
+  const shown = useRef({ rows, page, pageSize });
+  const shownAt = manualPagination && shown.current.rows === rows ? shown.current : { page, pageSize };
+  useEffect(() => {
+    if (shown.current.rows !== rows) shown.current = { rows, page, pageSize };
+  }, [rows, page, pageSize]);
 
   // Latest page state for the gestures (assigned during render). A gesture also moves `page` here right away, so
   // a second gesture in the same batch (`clearFilters`: the filter, then the search) does not report page 1 twice.
