@@ -12,6 +12,8 @@ import { ListReport } from './ListReport';
 import { FILTERS, SEARCH_WORD, recordColumns } from './ListReport.stories-data';
 import type {
   ListReportColumn,
+  ListReportFilter,
+  ListReportQuery,
   ListReportRowAction,
   ListReportSort,
   ListReportSortDirection,
@@ -859,6 +861,185 @@ export const UrlStateRouterRecipeNoPlay: StoryObj<UrlStateRouterRecipeArgs> = {
   ...UrlStateRouterRecipe,
   tags: ['internal'],
   play: undefined,
+};
+
+// --- Server-side data --------------------------------------------------------------------------
+
+/** Pills of a server-side list: no `predicate`, the unfiltered one first. */
+const SERVER_FILTERS: ListReportFilter<DemoRecord>[] = FILTERS.map(({ id, label }) => ({ id, label }));
+const SERVER_RECORDS = makeRecords(60);
+// No custom `count`: under a list the server has narrowed, the default one reads "n results".
+const SERVER_LABELS = { ...URL_LABELS, count: undefined };
+
+/** The simulated server: filters, searches and sorts all its records; ties are broken by id (a stable order). */
+function serveRecords(query: ListReportQuery, records: readonly DemoRecord[] = SERVER_RECORDS): DemoRecord[] {
+  const status = FILTERS.find((f) => f.id === query.filter)?.predicate;
+  const terms = query.searchQuery.toLowerCase().split(' ').filter(Boolean);
+  const found = records.filter((record) => {
+    const text = `${record.code} ${record.name} ${record.ownerName}`.toLowerCase();
+    return (!status || status(record)) && terms.every((term) => text.includes(term));
+  });
+  const column = URL_COLUMNS.find((c) => c.id === query.sort?.columnId);
+  if (!column?.accessor) return found;
+  const sign = query.sort?.direction === 'desc' ? -1 : 1;
+  const value = (record: DemoRecord) => column.accessor?.(record) as string | number;
+  return found.sort((a, b) => {
+    const x = value(a);
+    const y = value(b);
+    const order = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'en');
+    return order * sign || a.id.localeCompare(b.id);
+  });
+}
+
+interface ServerDataArgs {
+  onSortChange: (sort: ListReportSort) => void;
+  onFilterChange: (filter: string) => void;
+  onSearchQueryChange: (query: string) => void;
+}
+
+/** What only the e2e fixtures change: the default pill and the records of the server. */
+interface ServerDataFixture {
+  defaultFilter?: string;
+  records?: readonly DemoRecord[];
+}
+
+function ServerDataDemo({ onSortChange, onFilterChange, onSearchQueryChange, defaultFilter, records = SERVER_RECORDS }: ServerDataArgs & ServerDataFixture) {
+  const [latency, setLatency] = useState(1000);
+  const latestLatency = useRef(latency);
+  latestLatency.current = latency;
+  // The answer keeps the query it answers: until it is the current one, the report is loading.
+  const [response, setResponse] = useState<{ query: ListReportQuery | null; rows: readonly DemoRecord[] }>({ query: null, rows: [] });
+  const [requests, setRequests] = useState(0);
+  const sent = useRef<ListReportQuery | null>(null);
+  const table = useListReport<DemoRecord>({
+    rows: response.rows,
+    columns: URL_COLUMNS,
+    getRowId: (r) => r.id,
+    filters: SERVER_FILTERS,
+    defaultFilter,
+    manualFiltering: true,
+    manualSearch: true,
+    manualSorting: true,
+    onSortChange,
+    onFilterChange,
+    onSearchQueryChange,
+  });
+  const { query } = table;
+  useEffect(() => {
+    if (sent.current !== query) {
+      sent.current = query;
+      setRequests((n) => n + 1);
+    }
+    // A newer query cancels the pending answer: the last request wins.
+    const timer = setTimeout(() => setResponse({ query, rows: serveRecords(query, records) }), latestLatency.current);
+    return () => clearTimeout(timer);
+  }, [query, records]);
+  return (
+    <div style={PAGE}>
+      <div
+        role="group"
+        aria-label="Demo"
+        style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: 8, border: '1px dashed #a7b4c2', fontSize: 14 }}
+      >
+        <span>Demo</span>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          Server latency
+          <select value={latency} onChange={(event) => setLatency(Number(event.target.value))}>
+            <option value={200}>0.2 s</option>
+            <option value={1000}>1 s</option>
+            <option value={3000}>3 s</option>
+          </select>
+        </label>
+        <span data-testid="server-requests">Requests: {requests}</span>
+        <code data-testid="server-query" style={{ overflowWrap: 'anywhere', minWidth: 0 }}>
+          {JSON.stringify(query)}
+        </code>
+      </div>
+      <div style={{ width: 1100, maxWidth: '100%', height: 'min(600px, calc(100dvh - 140px))' }}>
+        <ListReport
+          title="Records"
+          table={table}
+          status={response.query === query ? 'ready' : 'loading'}
+          labels={SERVER_LABELS}
+          filtersLabel="Filters"
+          searchLabel="Search"
+        />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Server-side data: with `manualFiltering`, `manualSearch` and `manualSorting` the hook keeps the state (pill,
+ * search, sort) and the gestures, and shows the rows as they come. The request is derived from `table.query`,
+ * the same object until one of its fields changes, so one gesture is one request. The server here is
+ * simulated; the Demo bar sets its latency and shows the number of requests and the current query.
+ * The pills have no `predicate` (the server filters) and "All" is first.
+ * The play function clicks "Amount", checks that the header shows the sort while the rows are still the
+ * previous ones, waits for the answer, then picks "Pending" and searches, one request each.
+ */
+export const ServerSideData: StoryObj<ServerDataArgs> = {
+  name: 'Server-side sorting and filtering',
+  argTypes: {
+    onSortChange: { control: false },
+    onFilterChange: { control: false },
+    onSearchQueryChange: { control: false },
+    // The showcase's other controls do not apply here.
+    ...{ status: HIDDEN, dataset: HIDDEN, locale: HIDDEN, searchCommitDelay: HIDDEN, firstSortDirection: HIDDEN, containerWidth: HIDDEN, onRetry: HIDDEN },
+    ...withoutControls('searchLabel', 'clearSearchLabel', 'searchPlaceholder', 'filterBarLabel', 'filterBarLabelledBy'),
+  },
+  args: { onSortChange: fn(), onFilterChange: fn(), onSearchQueryChange: fn() },
+  render: (args) => <ServerDataDemo {...args} />,
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const table = () => canvas.getByRole('table', { name: 'Records' });
+    const firstRow = () => bodyRows(canvas)[0]!;
+    const requests = () => canvas.getByTestId('server-requests').textContent;
+    const answered = () => waitFor(() => expect(table().parentElement).not.toHaveAttribute('aria-busy'), { timeout: 5000 });
+    await answered();
+    await expect(firstRow()).toHaveTextContent(SERVER_RECORDS[0]!.code);
+    await expect(requests()).toBe('Requests: 1');
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Amount' }));
+    await expect(canvas.getByRole('columnheader', { name: 'Amount' })).toHaveAttribute('aria-sort', 'ascending');
+    await expect(firstRow()).toHaveTextContent(SERVER_RECORDS[0]!.code);
+    await expect(args.onSortChange).toHaveBeenLastCalledWith({ columnId: 'amount', direction: 'asc' });
+    await answered();
+    const byAmount = serveRecords({ page: 1, pageSize: null, offset: 0, sort: { columnId: 'amount', direction: 'asc' }, filter: 'all', searchQuery: '' });
+    await expect(firstRow()).toHaveTextContent(byAmount[0]!.code);
+    await expect(requests()).toBe('Requests: 2');
+
+    await pickFilter(canvas, 'Pending');
+    await expect(args.onFilterChange).toHaveBeenLastCalledWith('pending');
+    await answered();
+    await expect(requests()).toBe('Requests: 3');
+
+    await userEvent.type(canvas.getByRole('searchbox', { name: 'Search' }), `${SEARCH_WORD}{Enter}`, { delay: null });
+    await expect(args.onSearchQueryChange).toHaveBeenLastCalledWith(SEARCH_WORD);
+    await answered();
+    await expect(requests()).toBe('Requests: 4');
+    const expected = serveRecords({ page: 1, pageSize: null, offset: 0, sort: { columnId: 'amount', direction: 'asc' }, filter: 'pending', searchQuery: SEARCH_WORD });
+    await expect(bodyRows(canvas)).toHaveLength(expected.length);
+    await expect(firstRow()).toHaveTextContent(expected[0]!.code);
+  },
+};
+
+/** Fixture of the e2e suite: `ServerSideData` without the play function (the e2e drives the server on its own). */
+export const ServerSideDataNoPlay: StoryObj<ServerDataArgs> = {
+  ...ServerSideData,
+  tags: ['internal'],
+  play: undefined,
+};
+
+const NOT_ON_HOLD = SERVER_RECORDS.filter((record) => record.status !== 'on-hold');
+
+/**
+ * Fixture of the e2e suite: the default pill is "On hold" and the server has no such record, so the report opens on
+ * "No results"; "Clear filters" goes to "All".
+ */
+export const ServerSideDataEmptyDefaultNoPlay: StoryObj<ServerDataArgs> = {
+  ...ServerSideDataNoPlay,
+  render: (args) => <ServerDataDemo {...args} defaultFilter="on-hold" records={NOT_ON_HOLD} />,
 };
 
 // --- Scroll restoration ------------------------------------------------------------------------

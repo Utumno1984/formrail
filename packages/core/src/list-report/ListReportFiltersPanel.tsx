@@ -6,6 +6,7 @@ import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle, SheetTrigger }
 import { FilterPills } from './ListReportFilterBar';
 import { useResizeAndMutationEffect } from '../utils/use-resize-and-mutation-effect';
 import { filtersButtonClass, panelBodyClass, panelClass, panelHeaderClass } from './list-report-filter-bar-styles';
+import { isFilterActive } from './active-filter';
 import { getNumberFormat } from './number-format';
 import type { UseListReportReturn } from './types';
 
@@ -22,9 +23,9 @@ export function useComputedStyle(el: Element | null, property: 'display' | 'flex
   return value;
 }
 
-/** @internal How many pills narrow the list: the chosen one, when it has a predicate ("All" has none). */
-export function activeFilterCount<Row>({ filters, filter }: UseListReportReturn<Row>): number {
-  return filters.some((f) => f.id === filter && f.predicate) ? 1 : 0;
+/** @internal How many pills narrow the list: the chosen one, when it does (see `isFilterActive`). */
+export function activeFilterCount<Row>(table: UseListReportReturn<Row>): number {
+  return isFilterActive(table) ? 1 : 0;
 }
 
 /**

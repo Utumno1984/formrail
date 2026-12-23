@@ -30,6 +30,7 @@ import {
   wholeRows,
   type ListReportTableLabels,
 } from './ListReportTableStates';
+import { isFilterActive } from './active-filter';
 import { getNumberFormat } from './number-format';
 import { tableSize } from './list-report-table-layout';
 import {
@@ -105,7 +106,8 @@ export type ListReportTableProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    */
   onRetry?: () => void;
   /**
-   * Adds a "clear filters" button to the "no results" state. Same focus rule as `onRetry`: it moves to
+   * Adds a "clear filters" button to the "no results" state, unless `table.clearFilters()` would change
+   * nothing (the search is empty and no pill is left to go back from). Same focus rule as `onRetry`: it moves to
    * the table container only when the button goes away with the state.
    */
   onClearFilters?: () => void;
@@ -238,8 +240,10 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
   const minRows = wholeRows(loadingRowCount);
   const hasRows = table.rows.length > 0;
   // What the body shows. `loading` with rows keeps them; `error` replaces them (declared behaviour).
+  // No rows in input is "No data", unless a server filtered or searched them: then the active pill or query tells.
+  const emptiedByServer = table.manualNarrowing === true && (table.searchQuery.trim() !== '' || isFilterActive(table));
   const view: 'error' | 'rows' | 'skeleton' | 'empty' | 'noResults' =
-    status === 'error' ? 'error' : hasRows ? 'rows' : status === 'loading' ? 'skeleton' : table.totalCount === 0 ? 'empty' : 'noResults';
+    status === 'error' ? 'error' : hasRows ? 'rows' : status === 'loading' ? 'skeleton' : table.totalCount === 0 && !emptiedByServer ? 'empty' : 'noResults';
   // What is announced: the status wins over the rows (a reload with rows is still "loading").
   const kind: BodyKind = status === 'error' ? 'error' : status === 'loading' ? 'loading' : view === 'rows' ? 'data' : view === 'skeleton' ? 'loading' : view;
   const messageShown = view === 'error' || view === 'empty' || view === 'noResults';
@@ -288,6 +292,8 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
   // the next change of view would hand the focus to the container at a change the click did not cause
   // (a poll after the user moved the focus away on purpose): the same ring, only later.
   const stateActionRan = useRef(false);
+  // A click that would change nothing is not offered.
+  const clearOffered = table.canClearFilters !== false;
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return undefined;
@@ -312,7 +318,8 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
     const active = document.activeElement;
     // Only a focus that was lost with the button; one the action moved elsewhere on purpose is kept.
     if (!active || active === document.body) containerRef.current?.focus();
-  }, [view]);
+    // "Clear filters" can also go away on its own, in the same "no results" state, once its click left nothing to clear.
+  }, [view, clearOffered]);
   const thenFocusContainer = (action: (() => void) | undefined) =>
     action
       ? () => {
@@ -388,7 +395,7 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
               <NoResultsContent
                 message={labels.noResults}
                 clearLabel={labels.clearFilters}
-                onClearFilters={thenFocusContainer(onClearFilters)}
+                onClearFilters={clearOffered ? thenFocusContainer(onClearFilters) : undefined}
               />
             </StateRow>
           ) : null}

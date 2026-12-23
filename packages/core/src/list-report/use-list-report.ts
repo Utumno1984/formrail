@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { compareKeys, createCollator, toSortKey } from './compare';
 import { matchesSearch, parseSearchTerms } from './search';
+import { clearFiltersChanges, clearFiltersTarget } from './active-filter';
 import type {
   ListReportColumn,
   ListReportFilter,
   ListReportHeaderProps,
+  ListReportQuery,
   ListReportSelection,
   ListReportSort,
   ListReportSortButtonProps,
@@ -52,6 +54,9 @@ const acknowledge = (emitted: string[], value: string): boolean => {
  *   `compare` is treated as not sortable.
  * - The sort is stable and never mutates `rows`.
  * - Pipeline: single-choice filter -> text search -> sort. `rows` is the result of all three.
+ * - Server-side data: `manualFiltering`, `manualSearch` and `manualSorting` each turn their stage off (the
+ *   rows go through as received); the state, the gestures and the callbacks stay the same. `query` is the
+ *   one object to derive the request from.
  * - Filter: the active one is `filter` / the uncontrolled choice / `defaultFilter` / the first. An id
  *   that matches no filter applies no filter (all rows), is returned as `filter` and warns in
  *   development; `setFilter` with an unknown id is a no-op that warns in development.
@@ -87,6 +92,7 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
     searchQuery: controlledQuery, defaultSearchQuery, onSearchQueryChange,
     searchCommitDelay, getSearchText,
     selectable, selectedIds: controlledSelected, defaultSelectedIds, onSelectedIdsChange, getRowLabel: getRowLabelOption,
+    manualFiltering = false, manualSearch = false, manualSorting = false,
   } = options;
   const controlled = controlledSort !== undefined;
 
@@ -123,7 +129,7 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
     () => (requestedFilter === null ? undefined : filters.find((f) => f.id === requestedFilter)),
     [filters, requestedFilter],
   );
-  const predicate = activeFilter?.predicate;
+  const predicate = manualFiltering ? undefined : activeFilter?.predicate;
 
   const filteredRows = useMemo<readonly Row[]>(
     () => (predicate ? rows.filter((row) => predicate(row)) : rows),
@@ -184,18 +190,22 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
   const terms = useMemo(() => parseSearchTerms(committed), [committed]);
   const searchedRows = useMemo<readonly Row[]>(
     () =>
-      terms.length === 0 ? filteredRows : filteredRows.filter((row) => matchesSearch(row, terms, columns, getSearchText)),
-    [filteredRows, terms, columns, getSearchText],
+      manualSearch || terms.length === 0
+        ? filteredRows
+        : filteredRows.filter((row) => matchesSearch(row, terms, columns, getSearchText)),
+    [manualSearch, filteredRows, terms, columns, getSearchText],
   );
 
   // Latest values for the handlers (assigned during render so they never see a stale value).
   const fs = useRef({
     rows, filterControlled, filters, filter: requestedFilter, defaultFilterId, onFilterChange,
     searchControlled, committed, draft, delay: searchCommitDelay, onSearchQueryChange,
+    manualFiltering, manualSearch,
   });
   fs.current = {
     rows, filterControlled, filters, filter: requestedFilter, defaultFilterId, onFilterChange,
     searchControlled, committed, draft, delay: searchCommitDelay, onSearchQueryChange,
+    manualFiltering, manualSearch,
   };
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearTimer = useCallback(() => {
@@ -271,19 +281,29 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
   const clearFilters = useCallback(() => {
     clearTimer();
     const current = fs.current;
-    // The search is cleared too, so only the pill decides what is left. When the default pill leaves
-    // nothing to see (rows exist, none matches) go to the unfiltered pill instead: one decision, one
-    // `onFilterChange`, taken from the current inputs and not from a later render.
-    let target = current.defaultFilterId;
-    const defaultFilter = current.filters.find((f) => f.id === target);
-    if (defaultFilter?.predicate && current.rows.length > 0 && !current.rows.some((row) => defaultFilter.predicate?.(row))) {
-      target = (current.filters.find((f) => f.predicate === undefined) ?? current.filters[0])?.id ?? target;
-    }
+    // The search is cleared too, so only the pill decides what is left: one decision, one `onFilterChange`,
+    // taken from the current inputs and not from a later render (see `clearFiltersTarget`). The rows match the
+    // applied query, not one emitted that the parent has not applied yet.
+    const target = clearFiltersTarget({
+      filters: current.filters, filter: current.filter, defaultFilterId: current.defaultFilterId, rows: current.rows,
+      applied: current.committed, draft: current.draft,
+      wholeRows: !(current.manualFiltering || (current.manualSearch && current.committed !== '')),
+    });
     if (target !== null && target !== current.filter) changeFilter(target);
     setDraft('');
     current.draft = '';
     if (lastCommitted() !== '') commitQuery('');
   }, [clearTimer, changeFilter, commitQuery, lastCommitted]);
+
+  // Whether "Clear filters" would change anything: without it the button is a dead end, so it is not shown.
+  const canClearFilters = useMemo(
+    () =>
+      clearFiltersChanges({
+        filters, filter: requestedFilter, defaultFilterId, rows, applied: committed, draft,
+        wholeRows: !(manualFiltering || (manualSearch && committed !== '')),
+      }),
+    [filters, requestedFilter, defaultFilterId, rows, committed, draft, manualFiltering, manualSearch],
+  );
 
   const direction = sort?.direction;
   const hasActive = activeColumn !== undefined;
@@ -292,7 +312,7 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
   const collator = useMemo(() => createCollator(locale), [locale]);
 
   const sortedRows = useMemo<readonly Row[]>(() => {
-    if (!direction || !hasActive) return searchedRows;
+    if (manualSorting || !direction || !hasActive) return searchedRows;
     const sign = direction === 'asc' ? 1 : -1;
     if (compare) {
       return searchedRows
@@ -305,7 +325,22 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
     const empty = entries.filter((e) => e.key.empty);
     filled.sort((a, b) => compareKeys(a.key, b.key, collator) * sign || a.index - b.index);
     return [...filled, ...empty].map((entry) => entry.row);
-  }, [searchedRows, direction, hasActive, accessor, compare, collator]);
+  }, [manualSorting, searchedRows, direction, hasActive, accessor, compare, collator]);
+
+  // One object per distinct request: built from primitives, so that a `sort` object recreated with the
+  // same value (a controlled literal) does not give a new query.
+  const sortedColumnId = sort?.columnId;
+  const query = useMemo<ListReportQuery>(
+    () => ({
+      page: 1,
+      pageSize: null,
+      offset: 0,
+      sort: sortedColumnId !== undefined && direction ? { columnId: sortedColumnId, direction } : null,
+      filter: requestedFilter,
+      searchQuery: committed,
+    }),
+    [sortedColumnId, direction, requestedFilter, committed],
+  );
 
   // Latest values for the handlers, so their identity does not depend on inline callbacks.
   // Assigned during render (not in an effect) so handlers never see a stale value.
@@ -337,13 +372,12 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
     [setSort],
   );
 
-  const sortColumnId = sort?.columnId;
   const getHeaderProps = useCallback(
     (columnId: string): ListReportHeaderProps => {
-      if (sortColumnId !== columnId || !direction) return {};
+      if (sortedColumnId !== columnId || !direction) return {};
       return { 'aria-sort': direction === 'asc' ? 'ascending' : 'descending' };
     },
-    [sortColumnId, direction],
+    [sortedColumnId, direction],
   );
 
   const getSortButtonProps = useCallback(
@@ -428,6 +462,10 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
     clearFilters,
     totalCount: rows.length,
     resultCount: searchedRows.length,
+    query,
+    manualNarrowing: manualFiltering || manualSearch,
+    manualFiltering,
+    canClearFilters,
     selection,
   };
 }
