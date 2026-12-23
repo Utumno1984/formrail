@@ -94,6 +94,18 @@ describe('Avatar fallback and loading', () => {
     expect(root(container)).toHaveAttribute('data-rop-avatar-status', 'loaded');
   });
 
+  it('lazy by default', () => {
+    const image = img(render(<Avatar name="Ada" src="/a.png" />).container);
+    expect(image).toHaveAttribute('loading', 'lazy');
+    expect(image).toHaveAttribute('decoding', 'async');
+  });
+
+  it('eager on request', () => {
+    const { container } = render(<Avatar name="Ada" src="/a.png" loading="eager" />);
+    expect(img(container)).toHaveAttribute('loading', 'eager');
+    expect(root(container)).not.toHaveAttribute('loading');
+  });
+
   it('after an error shows the initials and the image stays hidden', () => {
     const { container } = render(<Avatar name="Ada Lovelace" src="/broken.png" />);
     fireEvent.error(img(container));
@@ -112,6 +124,13 @@ describe('Avatar fallback and loading', () => {
     expect(container.textContent).toBe('AL');
     fireEvent.load(img(container));
     expect(img(container)).toHaveClass('visible');
+  });
+
+  it('a changed src renders a new <img> node, so the previous photo cannot be painted (print)', () => {
+    const { container, rerender } = render(<Avatar name="Ada" src="/a.png" />);
+    const previous = img(container);
+    rerender(<Avatar name="Ada" src="/b.png" />);
+    expect(img(container)).not.toBe(previous);
   });
 
   it('a failed src that becomes valid shows the image', () => {

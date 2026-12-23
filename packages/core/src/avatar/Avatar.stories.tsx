@@ -61,6 +61,7 @@ const meta = {
     src: { control: 'text' },
     size: { control: 'radio', options: SIZES },
     shape: { control: 'radio', options: SHAPES },
+    loading: { control: 'radio', options: ['lazy', 'eager'] },
     decorative: { control: 'boolean' },
     onLoadingStatusChange: { action: 'onLoadingStatusChange' },
     className: CLASS_NAME_ARG,
@@ -75,6 +76,7 @@ const meta = {
     src: '',
     size: 'md',
     shape: 'circle',
+    loading: 'lazy',
     decorative: false,
     source: 'image ok',
     onLoadingStatusChange: fn(),
@@ -172,3 +174,59 @@ export const Overview: Story = {
     });
   },
 };
+
+const PEOPLE = 200;
+// One URL per row, served by the Storybook itself (`.storybook/public`): the Network panel shows which
+// rows asked for their image. Not a `data:` URL, which a browser does not defer.
+const rowPhoto = (row: number) => `./avatar-sample.svg?row=${row}`;
+
+function People() {
+  // One token per mount: a re-run of the `play` in the same page must not find the images already loaded.
+  const [run] = useState(() => Date.now());
+  return (
+    <div
+      role="region"
+      aria-label="People"
+      // A scroll region takes the focus so that the keyboard can scroll it (nothing in it is focusable).
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+      tabIndex={0}
+      data-testid="scroller"
+      style={{ height: 240, width: 240, overflow: 'auto' }}
+    >
+      {Array.from({ length: PEOPLE }, (_, i) => (
+        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, height: 48 }}>
+          <Avatar name={`Person ${i + 1}`} src={`${rowPhoto(i + 1)}&run=${run}`} data-testid={`person-${i + 1}`} />
+          <span>Person {i + 1}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * 200 avatars in a scroller. Images load lazily: the rows near the visible area request theirs, the
+ * others keep the initials, in a box of the same size, until they are scrolled close. The `play`
+ * function checks that the last image is still loading, scrolls to the end and waits for it.
+ */
+export const LongList: Story = {
+  tags: ['!visual'],
+  parameters: { controls: { disable: true } },
+  render: () => <People />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const scroller = canvas.getByTestId('scroller');
+    const last = canvas.getByTestId(`person-${PEOPLE}`);
+    const before = box(last);
+    // Before the scroll the last image is still not requested. The pause lets a list that asks for every
+    // image at once (`eager`) finish, so that it fails here.
+    await waitFor(() => expect(canvas.getByTestId('person-1')).toHaveAttribute('data-rop-avatar-status', 'loaded'), { timeout: 5000 });
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await expect(last).toHaveAttribute('data-rop-avatar-status', 'loading');
+    scroller.scrollTop = scroller.scrollHeight;
+    await waitFor(() => expect(last).toHaveAttribute('data-rop-avatar-status', 'loaded'), { timeout: 5000 });
+    await expect(box(last)).toEqual(before);
+  },
+};
+
+/** Fixture of the e2e suite: `LongList` as it opens, before any scroll. */
+export const LongListNoPlay: Story = { ...LongList, tags: ['internal', '!visual'], play: undefined };
