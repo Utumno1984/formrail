@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { compareKeys, createCollator, toSortKey } from './compare';
 import { matchesSearch, parseSearchTerms } from './search';
+import { clearFiltersChanges, clearFiltersTarget } from './active-filter';
 import type {
   ListReportColumn,
   ListReportFilter,
@@ -280,22 +281,29 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
   const clearFilters = useCallback(() => {
     clearTimer();
     const current = fs.current;
-    // The search is cleared too, so only the pill decides what is left. When the default pill leaves
-    // nothing to see (rows exist, none matches) go to the unfiltered pill instead: one decision, one
-    // `onFilterChange`, taken from the current inputs and not from a later render.
-    let target = current.defaultFilterId;
-    const defaultFilter = current.filters.find((f) => f.id === target);
-    // Only rows that are the whole data tell what the default pill would leave: rows a server has
-    // filtered, or searched with the text being cleared, say nothing about it.
-    const partial = current.manualFiltering || (current.manualSearch && lastCommitted() !== '');
-    if (!partial && defaultFilter?.predicate && current.rows.length > 0 && !current.rows.some((row) => defaultFilter.predicate?.(row))) {
-      target = (current.filters.find((f) => f.predicate === undefined) ?? current.filters[0])?.id ?? target;
-    }
+    // The search is cleared too, so only the pill decides what is left: one decision, one `onFilterChange`,
+    // taken from the current inputs and not from a later render (see `clearFiltersTarget`). The rows match the
+    // applied query, not one emitted that the parent has not applied yet.
+    const target = clearFiltersTarget({
+      filters: current.filters, filter: current.filter, defaultFilterId: current.defaultFilterId, rows: current.rows,
+      applied: current.committed, draft: current.draft,
+      wholeRows: !(current.manualFiltering || (current.manualSearch && current.committed !== '')),
+    });
     if (target !== null && target !== current.filter) changeFilter(target);
     setDraft('');
     current.draft = '';
     if (lastCommitted() !== '') commitQuery('');
   }, [clearTimer, changeFilter, commitQuery, lastCommitted]);
+
+  // Whether "Clear filters" would change anything: without it the button is a dead end, so it is not shown.
+  const canClearFilters = useMemo(
+    () =>
+      clearFiltersChanges({
+        filters, filter: requestedFilter, defaultFilterId, rows, applied: committed, draft,
+        wholeRows: !(manualFiltering || (manualSearch && committed !== '')),
+      }),
+    [filters, requestedFilter, defaultFilterId, rows, committed, draft, manualFiltering, manualSearch],
+  );
 
   const direction = sort?.direction;
   const hasActive = activeColumn !== undefined;
@@ -456,6 +464,8 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
     resultCount: searchedRows.length,
     query,
     manualNarrowing: manualFiltering || manualSearch,
+    manualFiltering,
+    canClearFilters,
     selection,
   };
 }

@@ -29,8 +29,9 @@ function ListReportImpl<Row>(props: ListReportProps<Row>, ref: Ref<HTMLDivElemen
  *   still names it by its text). The count ("12 of 40") is there while a pill or the search narrows the list, below
  *   the table, in the place of the selection bar; it is **not** a live region. The only live region is the table's: it announces its changes of state (loading, empty, no
  *   results, error, data back), not a change of the number of results while the data stays on screen.
- * - "Clear filters" works without wiring (`table.clearFilters()`; when the default pill itself leaves no
- *   result the hook goes to the unfiltered pill), then the focus goes to the search box or the first pill of the bar.
+ * - "Clear filters" works without wiring (`table.clearFilters()`: back to the default pill and no search; already
+ *   there, or when the default pill itself leaves no result, the unfiltered pill), then the focus goes to the search box or the first pill of the bar. It is
+ *   shown only when it would change something.
  * - `status`, `errorMessage`, `onRetry`, `loadingRowCount` and `labels` reach `ListReportTable` unchanged;
  *   `filtersLabel`, `searchLabel`, `showSearch`, `clearSearchLabel`,
  *   `searchPlaceholder`, `filterBarLabel` (as `aria-label`) and `filterBarLabelledBy` (as `aria-labelledby`) reach `ListReportFilterBar`. The other props go on the root.

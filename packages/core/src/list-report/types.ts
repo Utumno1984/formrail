@@ -73,7 +73,10 @@ export interface ListReportColumn<Row> {
   truncate?: boolean;
 }
 
-/** One single-choice filter pill. Without `predicate` it keeps every row (e.g. "All"). */
+/**
+ * One single-choice filter pill. Without `predicate` it keeps every row (e.g. "All") when the hook filters on
+ * the client; with `manualFiltering` the server decides what each pill keeps (see `manualFiltering`).
+ */
 export interface ListReportFilter<Row> {
   /** Unique, stable id: the value of `filter`, `defaultFilter` and `onFilterChange`. */
   id: string;
@@ -95,6 +98,7 @@ export interface UseListReportOptions<Row> {
    *
    * ```tsx
    * const [data, setData] = useState<Invoice[]>([]);
+   * const [status, setStatus] = useState<ListReportTableStatus>('loading');
    * const table = useListReport({
    *   rows: data, columns, getRowId, filters,
    *   manualFiltering: true, manualSearch: true, manualSorting: true,
@@ -102,9 +106,13 @@ export interface UseListReportOptions<Row> {
    * // Fetch on change: `query` is the same object until one of its fields changes.
    * useEffect(() => {
    *   const abort = new AbortController();
-   *   fetchInvoices(table.query, abort.signal).then(setData);
+   *   setStatus('loading');
+   *   fetchInvoices(table.query, abort.signal)
+   *     .then((rows) => { setData(rows); setStatus('ready'); })
+   *     .catch((error) => { if (error.name !== 'AbortError') setStatus('error'); });
    *   return () => abort.abort();
    * }, [table.query]);
+   * return <ListReport title="Invoices" table={table} status={status} />;
    * ```
    */
   manualFiltering?: boolean;
@@ -315,7 +323,7 @@ export interface ListReportQuery {
   sort: ListReportSort;
   /** Id of the active filter, `null` when there are no filters. */
   filter: string | null;
-  /** The committed search query, as typed (not trimmed). */
+  /** The committed search query, as typed (not trimmed): trim it, and treat a blank one as no search, in the request. */
   searchQuery: string;
 }
 
@@ -361,15 +369,23 @@ export interface UseListReportReturn<Row> {
   commitSearch: () => void;
   /**
    * Back to the default filter and an empty search, notifying only the values that actually
-   * change. When the default filter would leave nothing to see (rows exist, none matches its
-   * predicate), goes to the unfiltered pill instead — one decision, taken from the current
-   * `rows`/`filters`, never from a later render.
+   * change. When the search is already empty and the default filter already chosen, goes to the
+   * unfiltered pill (the first without a `predicate`, else the first) instead, so it is not a
+   * no-op while a pill still narrows the list. On the client, a default filter that would leave
+   * nothing to see (rows exist, none matches its predicate) goes there at once — one decision,
+   * taken from the current `rows`/`filters`, never from a later render. Rows a server filtered,
+   * or searched with a non-empty applied query, say nothing about the default filter: then it
+   * goes back to the default filter.
    */
   clearFilters: () => void;
   /** The state to derive a server request from (see `manualFiltering`, `manualSearch`, `manualSorting`). */
   query: ListReportQuery;
   /** @internal `manualFiltering` or `manualSearch`: an empty input may be what the filters leave. */
   manualNarrowing?: boolean;
+  /** @internal `manualFiltering`: a pill without a `predicate` may narrow the rows. */
+  manualFiltering?: boolean;
+  /** @internal Whether `clearFilters` would change the filter, the search or the draft ("Clear filters" is shown only then). */
+  canClearFilters?: boolean;
   /** Rows in input. */
   totalCount: number;
   /** Rows after filter and search (the length of `rows`). */

@@ -106,7 +106,8 @@ export type ListReportTableProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    */
   onRetry?: () => void;
   /**
-   * Adds a "clear filters" button to the "no results" state. Same focus rule as `onRetry`: it moves to
+   * Adds a "clear filters" button to the "no results" state, unless `table.clearFilters()` would change
+   * nothing (the search is empty and no pill is left to go back from). Same focus rule as `onRetry`: it moves to
    * the table container only when the button goes away with the state.
    */
   onClearFilters?: () => void;
@@ -391,7 +392,8 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
               <NoResultsContent
                 message={labels.noResults}
                 clearLabel={labels.clearFilters}
-                onClearFilters={thenFocusContainer(onClearFilters)}
+                // A click that would change nothing is not offered.
+                onClearFilters={table.canClearFilters === false ? undefined : thenFocusContainer(onClearFilters)}
               />
             </StateRow>
           ) : null}

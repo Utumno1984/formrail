@@ -531,7 +531,8 @@ describe('manual mode: empty vs no results', () => {
     ['manualSearch, nothing active', { manualSearch: true }, 'empty'],
     ['manualSearch, a search', { manualSearch: true, defaultSearchQuery: 'x' }, 'noResults'],
     ['manualSearch, a blank search', { manualSearch: true, defaultSearchQuery: '  ' }, 'empty'],
-    ['manualSearch, a pill', { manualSearch: true, defaultFilter: 'open' }, 'noResults'],
+    // Only the search is on the server: a pill without a predicate keeps every row, so nothing narrowed them.
+    ['manualSearch, a pill', { manualSearch: true, defaultFilter: 'open' }, 'empty'],
     ['manualSorting only', { manualSorting: true, defaultFilter: 'open', defaultSearchQuery: 'x' }, 'empty'],
     ['client mode', { defaultFilter: 'open', defaultSearchQuery: 'x' }, 'empty'],
   ] as const)('%s', (_name, options, view) => {
