@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { getProduct } from '../internal/demo-data';
 import { minorToText } from './modules/sales-orders/order-lines';
-import { setupCrudTests, EUR_CUSTOMER, EUR_CUSTOMER_2, USD_CUSTOMER, renderCrud, store, listReady, gate, openCreation, pick, chooseCustomer, addLine, typeInto, createButton, fillValid } from './modules/sales-orders/crud-test-kit';
+import { setupCrudTests, EUR_CUSTOMER, EUR_CUSTOMER_2, USD_CUSTOMER, renderCrud, store, listReady, gate, openCreation, pick, chooseCustomer, addLine, typeInto, createButton, fillValid, findToast } from './modules/sales-orders/crud-test-kit';
 
 // #521: the creation page of a sales order (born clean, dirty-tracked field by field, validated, one Create per gesture, a failure that can be retried).
 setupCrudTests();
@@ -187,7 +187,7 @@ describe('the creation page of a sales order (#521)', () => {
     expect(onCreated).toHaveBeenCalledTimes(1);
     expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ id: made.id }));
     // The new order is at the end of the unsorted list, out of view: the toast says so, and names the order.
-    expect(await screen.findByText(/Sales order SO-NEW-0201 created/)).toBeTruthy();
+    expect(await findToast(/Sales order SO-NEW-0201 created/)).toBeTruthy();
   }, 30_000);
 
   it('a double click on Create (two clicks in one act) creates ONE order', async () => {

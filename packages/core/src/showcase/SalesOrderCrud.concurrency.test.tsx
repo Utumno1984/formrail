@@ -14,6 +14,11 @@ import {
   openCreation,
   fillValid,
   createButton,
+  actionsOf,
+  selectBoxOf,
+  selectionBar,
+  rowOf,
+  findToast,
   type Props,
 } from './modules/sales-orders/crud-test-kit';
 import { RecordCrud } from './RecordCrud';
@@ -25,12 +30,12 @@ setupCrudTests();
 
 const idOf = (number: string): string => store().snapshot().find((o) => o.number === number)!.id;
 const counter = (): string => document.querySelector('[data-rop-selection-count]')?.textContent ?? '';
-const checkbox = (number: string): HTMLInputElement => screen.getByRole('checkbox', { name: `Select ${number}` }) as HTMLInputElement;
+const checkbox = selectBoxOf;
 const select = async (...numbers: string[]) => {
   for (const n of numbers) await userEvent.click(checkbox(n));
 };
 const askBulk = async (title: string) => {
-  await userEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
+  await userEvent.click(selectionBar().getByRole('button', { name: 'Delete selected' }));
   return screen.findByRole('dialog', { name: title });
 };
 const confirmBulk = async (title: string, label: string) => {
@@ -39,7 +44,7 @@ const confirmBulk = async (title: string, label: string) => {
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 };
 const confirmDelete = async (number: string) => {
-  await userEvent.click(screen.getByRole('button', { name: `Actions for ${number}` }));
+  await userEvent.click(actionsOf(number));
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
   const dialog = await screen.findByRole('dialog', { name: `Delete sales order ${number}?` });
   await userEvent.click(within(dialog).getByRole('button', { name: 'Delete sales order' }));
@@ -61,7 +66,7 @@ describe('deleting sales orders from the list while other deletes are in flight 
     expect(shownNumbers()).toEqual(before.filter((n) => n !== a && n !== b));
 
     await act(async () => first.release());
-    expect(await screen.findByText(`Could not delete ${a}`)).toBeTruthy();
+    expect(await findToast(`Could not delete ${a}`)).toBeTruthy();
     await waitFor(() => expect(shownNumbers()).toEqual(before.filter((n) => n !== b)));
     expect(shownNumbers().indexOf(a)).toBe(1);
 
@@ -89,7 +94,7 @@ describe('deleting sales orders from the list while other deletes are in flight 
     await act(async () => one.release());
     await waitFor(() => expect(shownNumbers()).toEqual([a]));
     await act(async () => two.release());
-    expect(await screen.findByText(`Could not delete ${b}`)).toBeTruthy();
+    expect(await findToast(`Could not delete ${b}`)).toBeTruthy();
     expect(shownNumbers()).toEqual([a]);
     await userEvent.clear(search);
     await waitFor(() => expect(shownNumbers()).toEqual(before));
@@ -102,7 +107,7 @@ describe('deleting sales orders from the list while other deletes are in flight 
     await store().delete(idOf(target)); // deleted "elsewhere": the list on screen still shows it
     expect(shownNumbers()).toContain(target);
     await confirmDelete(target);
-    expect(await screen.findByText(`Sales order ${target} deleted`)).toBeTruthy();
+    expect(await findToast(`Sales order ${target} deleted`)).toBeTruthy();
     expect(screen.queryByText(`Could not delete ${target}`)).toBeNull();
     expect(shownNumbers()).not.toContain(target);
   }, 30_000);
@@ -143,7 +148,7 @@ describe('deleting a sales order from its page: the window between the confirmat
   const RECORD = '/?module=sales-orders&record=so-15';
   const openFirstFromList = async (): Promise<string> => {
     const [number] = await listReady();
-    await userEvent.click(screen.getByRole('link', { name: number }));
+    await userEvent.click(within(rowOf(number!)).getByRole('link', { name: number }));
     await screen.findByRole('heading', { level: 1, name: new RegExp(number!) });
     return number!;
   };
@@ -251,7 +256,7 @@ describe('deleting several sales orders while other deletes are in flight (#527)
     await select(hiddenOne.number);
     await userEvent.click(screen.getByRole('radio', { name: SALES_ORDER_STATUS_LABEL.invoiced }));
     await waitFor(() => expect(counter()).toBe('0 selected (1 hidden by filters)'));
-    const button = screen.getByRole('button', { name: 'Delete selected' });
+    const button = selectionBar().getByRole('button', { name: 'Delete selected' });
     expect(button.getAttribute('aria-disabled')).toBe('true');
     expect((button as HTMLButtonElement).disabled).toBe(false);
     const spy = vi.spyOn(store(), 'deleteMany');
@@ -282,10 +287,10 @@ describe('deleting several sales orders while other deletes are in flight (#527)
     await userEvent.click(screen.getByRole('radio', { name: SALES_ORDER_STATUS_LABEL[shown.status] }));
     await waitFor(() => expect(counter()).toBe('1 selected (1 hidden by filters)'));
     await confirmBulk('Delete 1 sales order?', 'Delete 1 sales order');
-    await userEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+    await userEvent.click(selectionBar().getByRole('button', { name: 'Clear selection' }));
     await waitFor(() => expect(counter()).toBe(''));
     await act(async () => release());
-    expect(await screen.findByText('Could not delete 1 sales order')).toBeTruthy();
+    expect(await findToast('Could not delete 1 sales order')).toBeTruthy();
     // The row that came back is selected again; the hidden one, deselected by the user, is not.
     await waitFor(() => expect(counter()).toBe('1 selected'));
     expect(checkbox(shown.number).checked).toBe(true);
@@ -309,9 +314,9 @@ describe('deleting several sales orders while other deletes are in flight (#527)
     await confirmBulk('Delete 2 sales orders?', 'Delete 2 sales orders');
     expect(shownNumbers()).toEqual(before.filter((n) => ![a, b, c, d].includes(n)));
     await act(async () => first.release());
-    expect(await screen.findByText('2 sales orders deleted')).toBeTruthy();
+    expect(await findToast('2 sales orders deleted')).toBeTruthy();
     await act(async () => second.release());
-    expect(await screen.findByText('Could not delete 2 sales orders')).toBeTruthy();
+    expect(await findToast('Could not delete 2 sales orders')).toBeTruthy();
     await waitFor(() => expect(shownNumbers()).toEqual(before.filter((n) => ![a, b].includes(n))));
     expect(counter()).toBe('2 selected');
     expect(checkbox(c).checked).toBe(true);
@@ -339,7 +344,7 @@ describe('deleting several sales orders while other deletes are in flight (#527)
     expect(shownNumbers()).toEqual(before.filter((n) => ![a, b, c].includes(n)));
 
     await act(async () => bulk.release());
-    expect(await screen.findByText('Could not delete 2 sales orders')).toBeTruthy();
+    expect(await findToast('Could not delete 2 sales orders')).toBeTruthy();
     // b and c are back, a is still out (its own delete has not settled).
     expect(shownNumbers()).toEqual(before.filter((n) => n !== a));
     await act(async () => single.release());
@@ -358,7 +363,7 @@ describe('deleting several sales orders while other deletes are in flight (#527)
     await select(other);
     expect(counter()).toBe('1 selected');
     await act(async () => release());
-    expect(await screen.findByText('Could not delete 2 sales orders')).toBeTruthy();
+    expect(await findToast('Could not delete 2 sales orders')).toBeTruthy();
     await waitFor(() => expect(counter()).toBe('3 selected'));
     for (const n of [a, b, other]) expect(checkbox(n).checked).toBe(true);
   }, 40_000);
@@ -372,7 +377,7 @@ describe('deleting several sales orders while other deletes are in flight (#527)
     await confirmBulk('Delete 2 sales orders?', 'Delete 2 sales orders');
     await select(other);
     await act(async () => release());
-    expect(await screen.findByText('2 sales orders deleted')).toBeTruthy();
+    expect(await findToast('2 sales orders deleted')).toBeTruthy();
     expect(counter()).toBe('1 selected');
     expect(checkbox(other).checked).toBe(true);
   }, 40_000);
@@ -412,7 +417,7 @@ describe('deleting several sales orders while other deletes are in flight (#527)
     const url = window.location.href;
     const entries = window.history.length;
     await confirmBulk('Delete 1 sales order?', 'Delete 1 sales order');
-    expect(await screen.findByText('1 sales order deleted')).toBeTruthy();
+    expect(await findToast('1 sales order deleted')).toBeTruthy();
     expect(window.location.href).toBe(url);
     expect(window.history.length).toBe(entries);
   }, 30_000);
@@ -505,7 +510,7 @@ describe('the creation page: a Create that overlaps a navigation (#527)', () => 
     expect(screen.queryByText('Sales order SO-NEW-0201 created')).toBeNull(); // the list is still loading
     // ...and the user starts another navigation right away: the list that was to announce is unmounted.
     await userEvent.click(await screen.findByRole('button', { name: 'New sales order' }));
-    expect(await screen.findByText('Sales order SO-NEW-0201 created')).toBeTruthy();
+    expect(await findToast('Sales order SO-NEW-0201 created')).toBeTruthy();
     expect(window.location.search).toContain('create=1');
     expect(store().snapshot()).toHaveLength(201);
   }, 40_000);

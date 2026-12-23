@@ -1,5 +1,5 @@
 import { StrictMode } from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, isInaccessible, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, expect, vi } from 'vitest';
 import { SALES_ORDERS_CRUD, type SalesOrderValues } from './sales-orders-module';
@@ -59,11 +59,70 @@ export const store = (): SalesOrderStore => {
   if (!s) throw new Error('no store');
   return s;
 };
+// A role query on the whole page tests the role and the name of each of the ~200 buttons of the 200-row list (each one
+// matched against every implicit role selector), and a text query reads each of its ~6,500 elements: in jsdom such a
+// query takes most of a second, and a `waitFor` repeats it on every DOM change. The helpers below look for a row's
+// controls inside that row and for a toast inside the toasts' regions, as Testing Library advises (`within`).
+const ACTIONS = 'Actions for ';
+// Its types leave out the options its runtime takes (documented in `role-helpers.js`), the ones `queryAllByRole` passes.
+const isInaccessibleWith = isInaccessible as (element: Element, options: { isSubtreeInaccessible: (element: Element) => boolean }) => boolean;
+
+/**
+ * The elements a CSS selector matches that are in the accessibility tree, in document order: Testing Library's own
+ * check (`isInaccessible`), with the per-query cache of ancestors that `queryAllByRole` uses (the rows share them).
+ * With a selector that names the role and the name (a native `<button>` named by its `aria-label`, a `<tr>` of a
+ * table), the same set as the role query, without computing the role and the name of every other element of the page.
+ */
+export const accessibleMatching = (selector: string): Element[] => {
+  const subtree = new WeakMap<Element, boolean>();
+  // Testing Library's `isSubtreeInaccessible`, cached.
+  const isSubtreeInaccessible = (el: Element): boolean => {
+    let hidden = subtree.get(el);
+    if (hidden === undefined) {
+      hidden = (el as HTMLElement).hidden === true || el.getAttribute('aria-hidden') === 'true' || getComputedStyle(el).display === 'none';
+      subtree.set(el, hidden);
+    }
+    return hidden;
+  };
+  return [...document.querySelectorAll(selector)].filter((el) => !isInaccessibleWith(el, { isSubtreeInaccessible }));
+};
+/** The order numbers of the rows shown, in their order: `queryAllByRole('button', { name: /^Actions for / })`. */
 export const shownNumbers = (): string[] =>
-  screen.queryAllByRole('button', { name: /^Actions for / }).map((b) => b.getAttribute('aria-label')!.slice('Actions for '.length));
+  accessibleMatching(`button[aria-label^="${ACTIONS}"]`).map((b) => b.getAttribute('aria-label')!.slice(ACTIONS.length));
+/** The table row of an order, found by its record link (the cell the module turns into a link). */
+export const rowOf = (number: string): HTMLElement => {
+  const link = [...document.querySelectorAll('a[data-record-id]')].find((a) => a.textContent === number);
+  const row = link?.closest('tr');
+  if (!row) throw new Error(`No row shows ${number}`);
+  return row;
+};
+/** A row's "…" button, by role and name, inside its row. */
+export const actionsOf = (number: string): HTMLElement => within(rowOf(number)).getByRole('button', { name: `${ACTIONS}${number}` });
+/** A row's checkbox, by role and name, inside its row. */
+export const selectBoxOf = (number: string): HTMLInputElement =>
+  within(rowOf(number)).getByRole('checkbox', { name: `Select ${number}` }) as HTMLInputElement;
+/** The selection bar ("Selection" group of the list, shown while rows are selected): its count and its "Delete selected". */
+export const selectionBar = () => within(screen.getByRole('group', { name: /^Selection / }));
+/**
+ * The toasts' viewport: their polite region and, beside it, their assertive one (the error tone). It lives in the body
+ * for the whole life of the shell; `hidden: true` because a modal dialog hides the rest of the page from the
+ * accessibility tree, and a text query never looked at that anyway.
+ */
+export const toastRegions = (): HTMLElement => {
+  const polite = screen.getAllByRole('status', { hidden: true }).find((r) => r.nextElementSibling?.getAttribute('role') === 'alert');
+  if (!polite?.parentElement) throw new Error('No toast regions');
+  return polite.parentElement;
+};
+/** `findByText` for a toast, inside the toasts' regions. */
+export const findToast = (text: string | RegExp): Promise<HTMLElement> => waitFor(() => within(toastRegions()).getByText(text));
 export const listReady = async (): Promise<string[]> => {
-  await waitFor(() => expect(shownNumbers().length).toBeGreaterThan(5));
-  return shownNumbers();
+  let shown: string[] = [];
+  // The numbers of the call that passed: no second look at the 200 rows.
+  await waitFor(() => {
+    shown = shownNumbers();
+    expect(shown.length).toBeGreaterThan(5);
+  });
+  return shown;
 };
 export const gate = () => {
   let release!: () => void;
