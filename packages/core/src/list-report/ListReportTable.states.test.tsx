@@ -551,11 +551,15 @@ describe('manual mode: empty vs no results', () => {
     unmount();
     render(<ServerHost options={{ manualFiltering: true, filters, defaultFilter: 'all' }} />);
     expect(shown()).toBe('empty');
+    // The button alone does not tell the two states apart: it is also hidden when a click would change nothing.
+    expect(text()).toContain(DEFAULT_LABELS.empty);
   });
 
   it('no filters and no search: "No data"', () => {
     render(<ServerHost options={{ manualFiltering: true, filters: [] }} />);
     expect(shown()).toBe('empty');
+    // The button alone does not tell the two states apart: it is also hidden when a click would change nothing.
+    expect(text()).toContain(DEFAULT_LABELS.empty);
   });
 
   it('"Clear filters" goes back to "No data" when the server has nothing', async () => {
