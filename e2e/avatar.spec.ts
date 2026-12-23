@@ -28,6 +28,41 @@ test.describe('Primitives/Avatar', () => {
     await expectNoA11yViolations(page);
   });
 
+  test('lazy image below the fold loads on scroll', { tag: '@engines' }, async ({ page }) => {
+    const requested = new Set<number>();
+    await page.route('**/avatar-sample.svg?row=*', async (route) => {
+      requested.add(Number(new URL(route.request().url()).searchParams.get('row')));
+      await route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO_SVG });
+    });
+    await gotoStory(page, 'primitives-avatar--long-list-no-play');
+    const first = page.getByTestId('person-1');
+    const last = page.getByTestId('person-200');
+    const boxOf = () => last.evaluate((el) => [el.getBoundingClientRect().width, el.getBoundingClientRect().height]);
+
+    await expect(first).toHaveAttribute('data-rop-avatar-status', 'loaded');
+    await expect(first.locator('img')).toHaveCSS('visibility', 'visible');
+    // An eager list asks for all 200 before `load`; give a late request the chance to show up.
+    await page.waitForLoadState('networkidle');
+    // The browser loads a margin beyond the visible rows (a few thousand pixels at most), never the whole list.
+    expect(Math.max(...requested)).toBeLessThan(100);
+    await expect(last).toHaveAttribute('data-rop-avatar-status', 'loading');
+    await expect(last).toHaveText('P2');
+    const before = await boxOf();
+
+    await page.getByTestId('scroller').evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(last).toHaveAttribute('data-rop-avatar-status', 'loaded');
+    await expect(last.locator('img')).toHaveCSS('visibility', 'visible');
+    await expect(last).toHaveText('');
+    expect(requested.has(200)).toBe(true);
+    expect(await boxOf()).toEqual(before);
+  });
+
+  test('the Long list play function passes', async ({ page }) => {
+    await expectPlayToPass(page, 'primitives-avatar--long-list');
+  });
+
   test('the box has the same size with no src, while loading, once loaded and after an error', async ({ page }) => {
     // none
     await gotoStory(page, PLAYGROUND, 'source:none');

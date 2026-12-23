@@ -52,6 +52,13 @@ export function SupplierForm() {
 [Object Page](https://formrail.dev/storybook/?path=/docs/floorplans-object-page-layout--docs)
 (`ObjectPage`, `useObjectPageForm`, `useDirtyGuard`) documentation pages.
 
+## Images
+
+`Avatar` requests its image only when it is near the viewport (`loading="lazy"`); pass
+`loading="eager"` for one that is always in the first viewport, such as the signed-in user in a header.
+Images you render yourself, for example in table cells, should use `loading="lazy"` too, with a fixed
+width and height so that nothing moves when they arrive.
+
 ## Browser support
 
 Everything a component needs to work uses only web platform features that are

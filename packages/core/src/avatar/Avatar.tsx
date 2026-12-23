@@ -38,6 +38,12 @@ export interface AvatarProps
   name?: string;
   /** Image URL. While it loads, after an error, or when absent, the initials (or generic icon) show. */
   src?: string;
+  /**
+   * When the image is requested (the native `<img loading>`). `lazy`: only when the avatar is near the
+   * viewport. Use `eager` for an avatar that is always in the first viewport, such as the signed-in
+   * user in a header.
+   */
+  loading?: 'lazy' | 'eager';
   /** A value outside the union (untyped JS) falls back to `md`. */
   size?: AvatarSize;
   /** Outline of the avatar. */
@@ -53,9 +59,11 @@ export interface AvatarProps
  * no-src, loading, loaded and error, so the swap causes no layout shift; a changed `src` goes back
  * to the fallback until the new image has loaded (the previous photo is never shown for the new
  * one). Presentational and static; `flex-shrink: 0` keeps it round in narrow flex/table cells.
+ * The image loads lazily by default (see `loading`); give images you render yourself in table cells
+ * `loading="lazy"` too.
  */
 export const Avatar = /* @__PURE__ */ forwardRef<HTMLSpanElement, AvatarProps>(function Avatar(
-  { name, src, size = 'md', shape = 'circle', decorative = false, onLoadingStatusChange, className, ...rest },
+  { name, src, loading = 'lazy', size = 'md', shape = 'circle', decorative = false, onLoadingStatusChange, className, ...rest },
   ref,
 ) {
   const imgRef = useRef<HTMLImageElement>(null);
@@ -118,6 +126,9 @@ export const Avatar = /* @__PURE__ */ forwardRef<HTMLSpanElement, AvatarProps>(f
       {hasSrc ? (
         <img
           ref={imgRef}
+          // Before `src` (React 18 sets attributes in this order): some engines request on `src`.
+          loading={loading}
+          decoding="async"
           src={src}
           alt=""
           aria-hidden="true"
