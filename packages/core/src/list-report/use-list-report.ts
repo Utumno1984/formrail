@@ -546,31 +546,22 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
       rowIds.add(id);
     }
     for (const stage of overriddenStages === '' ? [] : overriddenStages.split(', ')) {
-      warnOnce(`implied:${stage}`, `\`manualPagination\` implies \`${stage}\`; \`${stage}: false\` is ignored (one page cannot be filtered, searched or sorted on its own).`);
+      warnOnce(`implied:${stage}`, `\`manualPagination\` implies \`${stage}\`; \`${stage}: false\` is ignored.`);
     }
     if (pageOptionsWithoutPaging) {
-      warnOnce(
-        'page-options',
-        '`page`, `defaultPage`, `onPageChange`, `pageSize`, `rowCount` and `hasNextPage` are ignored without `paginated` or `manualPagination`.',
-      );
+      warnOnce('page-options', 'the page options (`page`, `pageSize`, ...) are ignored without `paginated` or `manualPagination`.');
     }
     if (serverCountOnClient) {
-      warnOnce(
-        'client-row-count',
-        '`rowCount` and `hasNextPage` are ignored with client-side pagination (`paginated` without `manualPagination`): they come from the results.',
-      );
+      warnOnce('client-row-count', '`rowCount` and `hasNextPage` are ignored with client-side pagination: the results give them.');
     }
     if (invalidPageSize !== null) {
-      warnOnce(`page-size:${invalidPageSize}`, `\`pageSize\` ${invalidPageSize} is not a whole number of at least 1; ${DEFAULT_PAGE_SIZE} rows per page are used.`);
+      warnOnce(`page-size:${invalidPageSize}`, `\`pageSize\` ${invalidPageSize} is not a whole number of at least 1; ${DEFAULT_PAGE_SIZE} is used.`);
     }
     if (wholeDataset) {
-      warnOnce(
-        'whole-dataset',
-        'with `manualPagination`, `rows` holds more rows than `pageSize`: pass one page of the result, not the whole dataset (or use `paginated` for data already in the browser).',
-      );
+      warnOnce('whole-dataset', 'with `manualPagination`, `rows` is longer than `pageSize`: pass one page of the result, not the whole dataset.');
     }
     if (pageBeyondEnd !== null) {
-      warnOnce(`page-range:${pageBeyondEnd}`, `the controlled \`page\` ${pageBeyondEnd} is beyond the last page; it is kept as it is (move it to the last page yourself).`);
+      warnOnce(`page-range:${pageBeyondEnd}`, `the controlled \`page\` ${pageBeyondEnd} is beyond the last page; it is kept.`);
     }
   }, [invalidId, unknownFilter, columns, rows, getRowId, overriddenStages, pageOptionsWithoutPaging, serverCountOnClient, invalidPageSize, wholeDataset, pageBeyondEnd]);
 
