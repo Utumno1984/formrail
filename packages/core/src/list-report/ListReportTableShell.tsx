@@ -292,6 +292,8 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
   // the next change of view would hand the focus to the container at a change the click did not cause
   // (a poll after the user moved the focus away on purpose): the same ring, only later.
   const stateActionRan = useRef(false);
+  // A click that would change nothing is not offered.
+  const clearOffered = table.canClearFilters !== false;
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return undefined;
@@ -316,7 +318,8 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
     const active = document.activeElement;
     // Only a focus that was lost with the button; one the action moved elsewhere on purpose is kept.
     if (!active || active === document.body) containerRef.current?.focus();
-  }, [view]);
+    // "Clear filters" can also go away on its own, in the same "no results" state, once its click left nothing to clear.
+  }, [view, clearOffered]);
   const thenFocusContainer = (action: (() => void) | undefined) =>
     action
       ? () => {
@@ -392,8 +395,7 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
               <NoResultsContent
                 message={labels.noResults}
                 clearLabel={labels.clearFilters}
-                // A click that would change nothing is not offered.
-                onClearFilters={table.canClearFilters === false ? undefined : thenFocusContainer(onClearFilters)}
+                onClearFilters={clearOffered ? thenFocusContainer(onClearFilters) : undefined}
               />
             </StateRow>
           ) : null}

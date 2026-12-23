@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ListReport } from './ListReport';
+import { ListReportTable } from './ListReportTable';
 import type { ListReportColumn, ListReportFilter, UseListReportOptions } from './types';
 import { useListReport } from './use-list-report';
 
@@ -204,6 +205,24 @@ describe('"Clear filters" in the "no results" state', () => {
     render(<Report rows={ROWS.filter((r) => !r.open)} filters={[OPEN, CLOSED]} searchCommitDelay={null} />);
     await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'v');
     expect(clearButton()).toBeInTheDocument();
+  });
+});
+
+describe('"Clear filters" that goes away in the same "no results" state', () => {
+  it('the focus it held goes to the table container', async () => {
+    const user = userEvent.setup();
+    function Table() {
+      const table = useListReport<Invoice>({
+        rows: ROWS.filter((r) => !r.open), columns: COLUMNS, getRowId, filters: [OPEN, CLOSED], defaultSearchQuery: 'v',
+      });
+      return <ListReportTable table={table} aria-label="Invoices" onClearFilters={table.clearFilters} />;
+    }
+    render(<Table />);
+    await user.click(clearButton()!);
+    // The search is gone, "Open" still leaves nothing and there is nothing left to clear.
+    expect(screen.getByText(NO_RESULTS)).toBeInTheDocument();
+    expect(clearButton()).toBeNull();
+    expect(screen.getByRole('table', { name: 'Invoices' }).parentElement).toHaveFocus();
   });
 });
 
