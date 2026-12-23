@@ -86,6 +86,15 @@ test.describe('Primitives/Avatar', () => {
     await expect(last.locator('img')).toHaveCSS('visibility', 'visible');
   });
 
+  test('in print a failed image stays hidden, so the initials print', { tag: '@engines' }, async ({ page }) => {
+    await gotoStory(page, PLAYGROUND, 'source:broken');
+    await expect(avatar(page)).toHaveAttribute('data-rop-avatar-status', 'error');
+    await page.emulateMedia({ media: 'print' });
+    // Visible, a failed image would paint the broken-image icon over the initials (Chromium, WebKit).
+    await expect(avatar(page).locator('img')).toHaveCSS('visibility', 'hidden');
+    await expect(avatar(page)).toHaveText('AL');
+  });
+
   test('in print a changed src does not show the previous photo', { tag: '@engines' }, async ({ page }) => {
     await gotoStory(page, PLAYGROUND);
     await expect(avatar(page)).toHaveAttribute('data-rop-avatar-status', 'loaded');

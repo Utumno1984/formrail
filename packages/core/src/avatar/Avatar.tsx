@@ -45,8 +45,10 @@ export interface AvatarProps
   /**
    * When the image is requested (the native `<img loading>`). `lazy`: only when the avatar is near the
    * viewport. Use `eager` for an avatar that is always in the first viewport, such as the signed-in
-   * user in a header. In views that will be printed use `eager`: it is the only guarantee that the
-   * photos are there on every browser (Safari) and on a slow network.
+   * user in a header. In views that will be printed use `eager`: the request starts on mount, and the
+   * photo prints if it has arrived before the print starts (otherwise the initials do). With the default
+   * lazy loading, the initials can show through the transparent areas of a transparent image (PNG, SVG)
+   * in print.
    */
   loading?: 'lazy' | 'eager';
   /** A value outside the union (untyped JS) falls back to `md`. */
@@ -147,9 +149,13 @@ export const Avatar = /* @__PURE__ */ forwardRef<HTMLSpanElement, AvatarProps>(f
           data-rop-avatar-image=""
           onLoad={() => setResult({ src, status: 'loaded' })}
           onError={() => setResult({ src, status: 'error' })}
-          // Always visible in print: a photo the browser loads for the printout gets no `load` render in
-          // time. One that has not arrived paints nothing (`alt=""`), so the initials print.
-          className={cn('absolute inset-0 h-full w-full max-w-none object-cover print:visible', status === 'loaded' ? 'visible' : 'invisible')}
+          // Visible in print while loading: a photo the browser loads for the printout gets no `load` render
+          // in time, and one that has not arrived paints nothing (`alt=""`), so the initials print. A failed
+          // one stays hidden, or the broken-image icon would cover the initials.
+          className={cn(
+            'absolute inset-0 h-full w-full max-w-none object-cover',
+            status === 'loaded' ? 'visible' : status === 'error' ? 'invisible' : 'invisible print:visible',
+          )}
         />
       ) : null}
     </span>
