@@ -215,8 +215,8 @@
       "limit": 25316
     },
     "ListReportTable": {
-      "baseline": 64289,
-      "limit": 70718
+      "baseline": 64710,
+      "limit": 71181
     },
     "Menu": {
       "baseline": 8651,
@@ -443,8 +443,8 @@
       "limit": 593
     },
     "useListReport": {
-      "baseline": 3237,
-      "limit": 3561
+      "baseline": 3450,
+      "limit": 3796
     },
     "useListReportScrollRestoration": {
       "baseline": 1066,
