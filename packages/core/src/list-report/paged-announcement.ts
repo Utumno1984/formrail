@@ -27,7 +27,7 @@ export interface PagedSnapshot {
  * Whether `next` is something to announce after `prev`. A change of state always is. Server-side, new data is a new
  * `rows` (a request that came back), also with the same rows count; an empty `rows` built again for the same query
  * (`data?.rows ?? []` on every render) is not. Client-side the data follows the gesture at once: a new query (page,
- * sort, filter, search) or a new number of results.
+ * sort, pill, search) or a new number of results.
  */
 export function arrived(prev: PagedSnapshot, next: PagedSnapshot): boolean {
   if (next.kind !== prev.kind) return true;
@@ -36,10 +36,13 @@ export function arrived(prev: PagedSnapshot, next: PagedSnapshot): boolean {
   return next.query !== prev.query || next.count !== prev.count;
 }
 
-/** The query minus the page: what a sort, filter or search gesture changes. */
+/**
+ * The query minus the page: what a sort, pill or search gesture changes. The pill is compared with `Object.is`:
+ * Tailwind scans the sources for class names, and the plain comparison of that key reads as one to it.
+ */
 const sameNarrowing = (a: ListReportQuery, b: ListReportQuery): boolean =>
-  a.filter === b.filter &&
   a.searchQuery === b.searchQuery &&
+  Object.is(a.filter, b.filter) &&
   a.pageSize === b.pageSize &&
   a.sort?.columnId === b.sort?.columnId &&
   a.sort?.direction === b.sort?.direction;

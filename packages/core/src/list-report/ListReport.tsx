@@ -54,7 +54,7 @@ function ListReportImpl<Row>(props: ListReportProps<Row>, ref: Ref<HTMLDivElemen
  *   page. The control stays enabled while a page loads (the focus stays on Next; on the last page it moves to the
  *   current page), except on the first load. The `nav` is named "Pagination" followed by the title
  *   (`labels.pagination`) and controls the table. When the rows of another page arrive, the live region of the table
- *   says "Page 3 of 40" (`labels.pageAnnouncement`) and a scroller with a height goes back to the top; a sort, filter
+ *   says "Page 3 of 40" (`labels.pageAnnouncement`) and a scroller with a height goes back to the top; a sort, pill
  *   or search gesture announces the number of results instead. Server-side, keep the previous rows with
  *   `status="loading"` while the next page loads: they stay on screen, marked busy, and nothing is announced before the
  *   new ones arrive.
