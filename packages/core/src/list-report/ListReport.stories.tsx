@@ -872,10 +872,10 @@ const SERVER_RECORDS = makeRecords(60);
 const SERVER_LABELS = { ...URL_LABELS, count: undefined };
 
 /** The simulated server: filters, searches and sorts all its records; ties are broken by id (a stable order). */
-function serveRecords(query: ListReportQuery): DemoRecord[] {
+function serveRecords(query: ListReportQuery, records: readonly DemoRecord[] = SERVER_RECORDS): DemoRecord[] {
   const status = FILTERS.find((f) => f.id === query.filter)?.predicate;
   const terms = query.searchQuery.toLowerCase().split(' ').filter(Boolean);
-  const found = SERVER_RECORDS.filter((record) => {
+  const found = records.filter((record) => {
     const text = `${record.code} ${record.name} ${record.ownerName}`.toLowerCase();
     return (!status || status(record)) && terms.every((term) => text.includes(term));
   });
@@ -897,7 +897,13 @@ interface ServerDataArgs {
   onSearchQueryChange: (query: string) => void;
 }
 
-function ServerDataDemo({ onSortChange, onFilterChange, onSearchQueryChange }: ServerDataArgs) {
+/** What only the e2e fixtures change: the default pill and the records of the server. */
+interface ServerDataFixture {
+  defaultFilter?: string;
+  records?: readonly DemoRecord[];
+}
+
+function ServerDataDemo({ onSortChange, onFilterChange, onSearchQueryChange, defaultFilter, records = SERVER_RECORDS }: ServerDataArgs & ServerDataFixture) {
   const [latency, setLatency] = useState(1000);
   const latestLatency = useRef(latency);
   latestLatency.current = latency;
@@ -910,6 +916,7 @@ function ServerDataDemo({ onSortChange, onFilterChange, onSearchQueryChange }: S
     columns: URL_COLUMNS,
     getRowId: (r) => r.id,
     filters: SERVER_FILTERS,
+    defaultFilter,
     manualFiltering: true,
     manualSearch: true,
     manualSorting: true,
@@ -924,9 +931,9 @@ function ServerDataDemo({ onSortChange, onFilterChange, onSearchQueryChange }: S
       setRequests((n) => n + 1);
     }
     // A newer query cancels the pending answer: the last request wins.
-    const timer = setTimeout(() => setResponse({ query, rows: serveRecords(query) }), latestLatency.current);
+    const timer = setTimeout(() => setResponse({ query, rows: serveRecords(query, records) }), latestLatency.current);
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, records]);
   return (
     <div style={PAGE}>
       <div
@@ -1022,6 +1029,17 @@ export const ServerSideDataNoPlay: StoryObj<ServerDataArgs> = {
   ...ServerSideData,
   tags: ['internal'],
   play: undefined,
+};
+
+const NOT_ON_HOLD = SERVER_RECORDS.filter((record) => record.status !== 'on-hold');
+
+/**
+ * Fixture of the e2e suite: the default pill is "On hold" and the server has no such record, so the report opens on
+ * "No results"; "Clear filters" goes to "All".
+ */
+export const ServerSideDataEmptyDefaultNoPlay: StoryObj<ServerDataArgs> = {
+  ...ServerSideDataNoPlay,
+  render: (args) => <ServerDataDemo {...args} defaultFilter="on-hold" records={NOT_ON_HOLD} />,
 };
 
 // --- Scroll restoration ------------------------------------------------------------------------

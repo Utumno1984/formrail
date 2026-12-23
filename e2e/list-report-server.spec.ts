@@ -5,6 +5,8 @@ import { expectPlayToPass, gotoStory } from './helpers/story';
 // `manualFiltering` / `manualSearch` / `manualSorting` against the simulated server of the story.
 const STORY = 'floorplans-list-report--server-side-data';
 const FIXTURE = 'floorplans-list-report--server-side-data-no-play';
+// The default pill ("On hold") has no record on the server.
+const EMPTY_DEFAULT = 'floorplans-list-report--server-side-data-empty-default-no-play';
 
 const table = (page: Page) => page.getByRole('table', { name: 'Records' });
 const container = (page: Page) => table(page).locator('xpath=..');
@@ -76,5 +78,55 @@ test.describe('Floorplans/List Report: server-side data', () => {
     await page.getByRole('button', { name: 'Clear filters' }).click();
     await expect(codes(page)).toHaveCount(60);
     await expect(requests(page)).toHaveText('Requests: 3');
+  });
+
+  test.describe('"Clear filters" on a default pill the server has nothing for', () => {
+    const clear = (page: Page) => page.getByRole('button', { name: 'Clear filters' });
+    const noResults = (page: Page) => table(page).getByText('No results for the current filters');
+    const pill = (page: Page, name: string) => page.getByRole('radio', { name });
+    const query = (page: Page) => page.getByTestId('server-query');
+
+    async function openEmpty(page: Page): Promise<void> {
+      await gotoStory(page, EMPTY_DEFAULT);
+      await page.getByLabel('Server latency').selectOption('200');
+      await answered(page);
+      await expect(noResults(page)).toBeVisible();
+      await expect(pill(page, 'On hold')).toHaveAttribute('aria-checked', 'true');
+    }
+
+    test('goes to "All" in one request, then is gone', async ({ page }) => {
+      await openEmpty(page);
+      await expect(requests(page)).toHaveText('Requests: 1');
+      await clear(page).click();
+      await expect(pill(page, 'All')).toHaveAttribute('aria-checked', 'true');
+      await expect(query(page)).toContainText('"filter":"all"');
+      await expect(requests(page)).toHaveText('Requests: 2');
+      await answered(page);
+      await expect(codes(page)).not.toHaveCount(0);
+      await expect(clear(page)).toHaveCount(0);
+    });
+
+    test('with a search, the first click clears the search and keeps the default pill, the second goes to "All"', async ({ page }) => {
+      await openEmpty(page);
+      const search = page.getByRole('searchbox', { name: 'Search' });
+      await search.fill('zzz');
+      await search.press('Enter');
+      await expect(requests(page)).toHaveText('Requests: 2');
+      await answered(page);
+      await clear(page).click();
+      await expect(search).toHaveValue('');
+      await expect(pill(page, 'On hold')).toHaveAttribute('aria-checked', 'true');
+      await expect(requests(page)).toHaveText('Requests: 3');
+      await answered(page);
+      // Still nothing on the default pill: the button is still there, and it still does something.
+      await expect(noResults(page)).toBeVisible();
+      await expect(clear(page)).toBeVisible();
+      await clear(page).click();
+      await expect(pill(page, 'All')).toHaveAttribute('aria-checked', 'true');
+      await expect(requests(page)).toHaveText('Requests: 4');
+      await answered(page);
+      await expect(codes(page)).not.toHaveCount(0);
+      await expect(clear(page)).toHaveCount(0);
+    });
   });
 });
