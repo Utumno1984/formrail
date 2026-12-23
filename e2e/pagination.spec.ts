@@ -180,3 +180,149 @@ test.describe('Navigation/Pagination', () => {
     expect(t).toBe('none');
   });
 });
+
+// Unknown total (`pageCount={null}`, #400). `UnknownTotalManual` has no play function, so the tests
+// drive it; its simulated cursor server has 4 pages and answers 150 ms after each click, marking the
+// frame with `data-pending` until then.
+const UNKNOWN = 'navigation-pagination--unknown-total-manual';
+const unknownArgs = (n: number) => `page:${n};pageCount:!null;hasNextPage:!true`;
+const settled = (page: Page) => expect(page.locator('[data-pending]')).toHaveCount(0);
+
+test.describe('Navigation/Pagination, unknown total', () => {
+  test('the Unknown total play function passes and axe is clean', async ({ page }) => {
+    await expectPlayToPass(page, 'navigation-pagination--unknown-total');
+    await expectNoA11yViolations(page);
+    await gotoStory(page, UNKNOWN);
+    await expectNoA11yViolations(page);
+  });
+
+  test('unknown total keeps its width', async ({ page }) => {
+    // 1 -> 9 -> 10 -> 99 -> 100 opened directly (the `Manual` story: `hasNextPage` stays true)
+    await gotoStory(page, PLAYGROUND, unknownArgs(1));
+    await expect(nav(page).getByRole('button')).toHaveCount(3);
+    const reference = await width(page);
+    for (const n of [9, 10, 99, 100, 999]) {
+      await gotoStory(page, PLAYGROUND, unknownArgs(n));
+      await expect(page.getByRole('button', { name: `Page ${n}`, exact: true })).toHaveAttribute('aria-current', 'page');
+      expect(Math.abs((await width(page)) - reference), `page ${n}`).toBeLessThanOrEqual(0.5);
+    }
+    // and clicked through 9 -> 10 and 99 -> 100, on the same mounted control
+    for (const start of [8, 98]) {
+      await gotoStory(page, PLAYGROUND, unknownArgs(start));
+      for (let i = 1; i <= 3; i++) {
+        await page.getByRole('button', { name: 'Next page' }).click();
+        await expect(page.getByRole('button', { name: `Page ${start + i}`, exact: true })).toHaveAttribute('aria-current', 'page');
+        expect(Math.abs((await width(page)) - reference), `page ${start + i}`).toBeLessThanOrEqual(0.5);
+      }
+    }
+  });
+
+  test('unknown total: focus on the last page', async ({ page }) => {
+    // keyboard: Enter on Next, the server answers, again until it says there is no next page
+    await gotoStory(page, UNKNOWN);
+    const next = page.getByRole('button', { name: 'Next page' });
+    await next.focus();
+    for (let n = 2; n <= 4; n++) {
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('button', { name: `Page ${n}`, exact: true })).toHaveAttribute('aria-current', 'page');
+      await settled(page);
+      expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BUTTON');
+    }
+    await expect(next).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Page 4', exact: true })).toBeFocused();
+    // Enter on the focused current page asks for nothing and keeps the focus there
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Page 4', exact: true })).toBeFocused();
+
+    // keyboard, Enter pressed three times before the first answer: the last answer disables Next
+    await gotoStory(page, UNKNOWN);
+    await next.focus();
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Enter');
+    await settled(page);
+    await expect(next).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Page 4', exact: true })).toBeFocused();
+
+    // mouse: the clicked Next is disabled by the answer, the focus is not left on body
+    await gotoStory(page, UNKNOWN, unknownArgs(3));
+    await next.click();
+    await settled(page);
+    await expect(next).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Page 4', exact: true })).toBeFocused();
+  });
+
+  test('unknown total: tapping Next to the end leaves the focus on the current page @touch', async ({ page }) => {
+    await gotoStory(page, UNKNOWN);
+    const next = page.getByRole('button', { name: 'Next page' });
+    for (let n = 2; n <= 4; n++) {
+      await next.tap();
+      await expect(page.getByRole('button', { name: `Page ${n}`, exact: true })).toHaveAttribute('aria-current', 'page');
+      await settled(page);
+    }
+    await expect(next).toBeDisabled();
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+    await page.getByRole('button', { name: 'Previous page' }).tap();
+    await expect(page.getByRole('button', { name: 'Page 3', exact: true })).toHaveAttribute('aria-current', 'page');
+    await settled(page);
+    await expect(next).toBeEnabled();
+  });
+
+  test('unknown total at 375px: no horizontal overflow, one row, touch targets >= 32px', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    for (const n of [1, 100, 999]) {
+      await gotoStory(page, PLAYGROUND, unknownArgs(n));
+      await expectNoHorizontalOverflow(page.locator('body'));
+      const boxes = await nav(page)
+        .getByRole('button')
+        .evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((r) => ({ w: r.width, h: r.height, top: r.top })));
+      expect(boxes).toHaveLength(3);
+      boxes.forEach((b) => {
+        expect(b.w).toBeGreaterThanOrEqual(32);
+        expect(b.h).toBeGreaterThanOrEqual(32);
+        expect(Math.abs(b.top - boxes[0]!.top)).toBeLessThanOrEqual(0.5);
+      });
+    }
+  });
+
+  // Edits the story args in place, as the Controls panel does (no reload: the demo keeps its state).
+  const setArgs = (page: Page, updatedArgs: Record<string, unknown>) =>
+    page.evaluate((args) => {
+      const w = window as unknown as {
+        __STORYBOOK_ADDONS_CHANNEL__: { emit: (event: string, payload: unknown) => void };
+        __STORYBOOK_PREVIEW__: { currentRender: { id: string } };
+      };
+      w.__STORYBOOK_ADDONS_CHANNEL__.emit('updateStoryArgs', {
+        storyId: w.__STORYBOOK_PREVIEW__.currentRender.id,
+        updatedArgs: args,
+      });
+    }, updatedArgs);
+
+  test('unknown total demo: editing hasNextPage in Controls keeps the page, editing page keeps hasNextPage', async ({ page }) => {
+    await gotoStory(page, UNKNOWN);
+    const next = page.getByRole('button', { name: 'Next page' });
+    const current = (n: number) => page.getByRole('button', { name: `Page ${n}`, exact: true });
+    await next.click();
+    await expect(current(2)).toHaveAttribute('aria-current', 'page');
+    await settled(page);
+
+    await setArgs(page, { hasNextPage: false });
+    await expect(next).toBeDisabled();
+    await expect(current(2)).toHaveAttribute('aria-current', 'page');
+
+    await setArgs(page, { page: 3 });
+    await expect(current(3)).toHaveAttribute('aria-current', 'page');
+    await expect(next).toBeDisabled();
+  });
+
+  test('unknown total: Next focused, disabled while loading, then the last page: focus on the current page', async ({ page }) => {
+    await gotoStory(page, UNKNOWN);
+    const next = page.getByRole('button', { name: 'Next page' });
+    await next.focus();
+    await setArgs(page, { disabled: true });
+    await expect(next).toBeDisabled();
+    // the browser takes the focus off the disabled button
+    await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    await setArgs(page, { disabled: false, hasNextPage: false });
+    await expect(page.getByRole('button', { name: 'Page 1', exact: true })).toBeFocused();
+    await expect(next).toBeDisabled();
+  });
+});
