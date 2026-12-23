@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { setupCrudTests, renderCrud, store, listReady, gate, openCreation, fillValid, createButton } from './modules/sales-orders/crud-test-kit';
+import { setupCrudTests, renderCrud, store, listReady, gate, openCreation, fillValid, createButton, findToast, rowOf } from './modules/sales-orders/crud-test-kit';
 
 // #527: cases of the CRUD unit tests of the removed showcase (see the table in the pull request) whose sales-order
 // twin left out a step: a third Create while the save runs, the list parameters kept by the URL around a creation
@@ -84,7 +84,7 @@ describe('deleting a sales order from its page: the dialog, the wait and the way
     expect(screen.getByRole('radio', { name: 'Confirmed' })).toBeChecked();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(store().snapshot().some((o) => o.id === 'so-15')).toBe(false);
-    expect(await screen.findByText(`Sales order ${number} deleted`)).toBeTruthy();
+    expect(await findToast(`Sales order ${number} deleted`)).toBeTruthy();
     expect(onDeleted).toHaveBeenCalledTimes(1);
   }, 30_000);
 
@@ -109,7 +109,7 @@ describe('deleting a sales order from its page: the dialog, the wait and the way
     expect(new URLSearchParams(window.location.search).get('record')).toBeNull();
     expect(screen.queryByRole('link', { name: number })).toBeNull();
     expect(store().snapshot().some((o) => o.id === 'so-15')).toBe(false);
-    expect(await screen.findByText(`Sales order ${number} deleted`)).toBeTruthy();
+    expect(await findToast(`Sales order ${number} deleted`)).toBeTruthy();
     await waitFor(() => expect(listTitle()).toHaveFocus());
     expect(screen.queryByRole('dialog', { name: 'Unsaved changes' })).toBeNull();
     expect(spy).toHaveBeenCalledTimes(1);
@@ -141,6 +141,6 @@ describe('list -> order -> list: the navigations reported (#527)', () => {
     expect(window.location.search).toContain('sales-orders.filter=confirmed');
     expect(onNavigate).toHaveBeenCalledTimes(2);
     expect(onNavigate).toHaveBeenLastCalledWith({ to: 'list' });
-    await waitFor(() => expect(screen.getByRole('link', { name: number })).toBe(document.activeElement));
+    await waitFor(() => expect(within(rowOf(number)).getByRole('link', { name: number })).toBe(document.activeElement));
   }, 30_000);
 });

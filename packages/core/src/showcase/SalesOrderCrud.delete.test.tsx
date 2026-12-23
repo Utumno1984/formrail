@@ -1,14 +1,14 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { setupCrudTests, renderCrud, store, shownNumbers, listReady, gate, type Props } from './modules/sales-orders/crud-test-kit';
+import { setupCrudTests, renderCrud, store, shownNumbers, listReady, gate, actionsOf, findToast, type Props } from './modules/sales-orders/crud-test-kit';
 
 // #521: deleting a sales order from its row and from its page (named confirmation, one call per confirmation, an error that keeps the order and can be retried).
 setupCrudTests();
 
 describe('deleting a sales order from the list (#521)', () => {
   async function askDelete(number: string) {
-    await userEvent.click(screen.getByRole('button', { name: `Actions for ${number}` }));
+    await userEvent.click(actionsOf(number));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
     return screen.findByRole('dialog', { name: `Delete sales order ${number}?` });
   }
@@ -37,10 +37,10 @@ describe('deleting a sales order from the list (#521)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(shownNumbers()).toEqual(before.filter((n) => n !== target));
     expect(store().snapshot().some((o) => o.number === target)).toBe(true);
-    await waitFor(() => expect(screen.getByRole('button', { name: `Actions for ${next}` })).toHaveFocus());
+    await waitFor(() => expect(actionsOf(next!)).toHaveFocus());
     await act(async () => release());
     await waitFor(() => expect(store().snapshot().some((o) => o.number === target)).toBe(false));
-    expect(await screen.findByText(`Sales order ${target} deleted`)).toBeTruthy();
+    expect(await findToast(`Sales order ${target} deleted`)).toBeTruthy();
     expect(onDeleted).toHaveBeenCalledTimes(1);
     expect(onDeleted).toHaveBeenCalledWith(expect.objectContaining({ number: target }));
   }, 30_000);
@@ -67,7 +67,7 @@ describe('deleting a sales order from the list (#521)', () => {
     const target = before[1]!;
     const dialog = await askDelete(target);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete sales order' }));
-    expect(await screen.findByText(`Could not delete ${target}`)).toBeTruthy();
+    expect(await findToast(`Could not delete ${target}`)).toBeTruthy();
     await waitFor(() => expect(shownNumbers()).toEqual(before));
     expect(store().snapshot().some((o) => o.number === target)).toBe(true);
     // Retry: the server answers now.
@@ -75,7 +75,7 @@ describe('deleting a sales order from the list (#521)', () => {
     const again = await askDelete(target);
     await userEvent.click(within(again).getByRole('button', { name: 'Delete sales order' }));
     await waitFor(() => expect(store().snapshot().some((o) => o.number === target)).toBe(false));
-    expect(await screen.findByText(`Sales order ${target} deleted`)).toBeTruthy();
+    expect(await findToast(`Sales order ${target} deleted`)).toBeTruthy();
   }, 40_000);
 
   it('the last order of a filtered list: "No results for the current filters", with the way out', async () => {
@@ -122,7 +122,7 @@ describe('deleting a sales order from its page (#521)', () => {
     expect(await screen.findByRole('table')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(store().snapshot().some((o) => o.id === 'so-15')).toBe(false);
-    expect(await screen.findByText(`Sales order ${number} deleted`)).toBeTruthy();
+    expect(await findToast(`Sales order ${number} deleted`)).toBeTruthy();
     expect(onDeleted).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('link', { name: number })).toBeNull();
   }, 30_000);
@@ -132,7 +132,7 @@ describe('deleting a sales order from its page (#521)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
     const dialog = await screen.findByRole('dialog', { name: `Delete sales order ${number}?` });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete sales order' }));
-    expect(await screen.findByText(`Could not delete ${number}`)).toBeTruthy();
+    expect(await findToast(`Could not delete ${number}`)).toBeTruthy();
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Delete sales order' }).getAttribute('aria-disabled')).toBeNull());
     expect(store().snapshot().some((o) => o.id === 'so-15')).toBe(true);
     // Retry.
