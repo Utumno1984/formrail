@@ -100,7 +100,8 @@ describe('useSelectionBar: the row just selected stays in view', () => {
     const { update } = start({ ids: [1] });
     click(check('Row 2'));
     update({ ids: [1, 2] });
-    update({ ids: [1, 2, 3], grown: true });
+    // As many ids as the click asked for, its row among them.
+    update({ ids: [2, 3], grown: true });
     expect(scrolled()).toBe(0);
   });
 
