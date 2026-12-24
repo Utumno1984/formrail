@@ -22,6 +22,7 @@ import type {
 import { useListReport } from './use-list-report';
 import { createMemoryUrlAdapter } from '../internal/memory-url-adapter';
 import { storyControl, withoutControls } from '../internal/story-docs';
+import { docsLazyMount } from '../showcase/docs-lazy-mount';
 import { useListReportScrollRestoration } from './use-list-report-scroll-restoration';
 import { useListReportUrlState } from './use-list-report-url-state';
 
@@ -163,8 +164,13 @@ const meta: Meta<ShowcaseArgs> = {
   // The stories drive the component through a demo wrapper (`Meta<...Args>`): `never` keeps the docs
   // props table of the real component without forcing the wrapper's args to match its props.
   component: ListReport as never,
+  // About eighty live reports on one Docs page: each mounts when it comes near the viewport (#1112). Every file of this
+  // title has the decorator (docs-lazy-mount.test.tsx). `docsLazyHeight` is the height of the story's own root, the
+  // common one here; a story of another height declares its own.
+  decorators: [docsLazyMount],
   parameters: {
     layout: 'fullscreen',
+    docsLazyHeight: 'min(632px, 100dvh - 72px)',
     // The component's TSDoc, then the note on large datasets.
     docs: { extractComponentDescription: describeWithLargeDatasets },
   },
@@ -249,6 +255,10 @@ export default meta;
 type Story = StoryObj<ShowcaseArgs>;
 
 const NO_CONTROLS = { controls: { disable: true } };
+/** The Docs height of `Showcase` without the Demo bar: the button, then the report. */
+const SHOWCASE_HEIGHT = { docsLazyHeight: 'min(680px, 100dvh - 24px)' };
+/** The same with the Demo bar. */
+const DEMO_BAR_HEIGHT = { docsLazyHeight: 'min(700px, 100dvh)' };
 
 const heading = (canvas: ReturnType<typeof within>) => canvas.getByRole('heading', { name: 'Records' });
 /** The count under the table (null: not there). */
@@ -260,7 +270,7 @@ const bodyRows = (canvas: ReturnType<typeof within>) => canvas.getAllByRole('row
  */
 export const Example: Story = {
   tags: ['example', '!visual'],
-  ...exampleStory('ListReport.example.tsx', {}, { layout: 'padded' }),
+  ...exampleStory('ListReport.example.tsx', {}, { layout: 'padded', docsLazyHeight: 'min(640px, 100dvh - 64px)' }),
 };
 
 /**
@@ -276,6 +286,7 @@ export const Example: Story = {
  */
 export const Playground: Story = {
   tags: ['playground'],
+  parameters: DEMO_BAR_HEIGHT,
   args: { demoBar: true },
   play: async ({ args, canvasElement }) => {
     // The advice on large datasets is there above the limit only.
@@ -326,6 +337,7 @@ export const Playground: Story = {
  */
 export const LargeDataset: Story = {
   tags: ['edge-case'],
+  parameters: DEMO_BAR_HEIGHT,
   args: { dataset: 1200, demoBar: true },
   argTypes: { dataset: { control: false } },
   play: async ({ canvasElement }) => {
@@ -356,6 +368,7 @@ export const LargeDataset: Story = {
  */
 export const LocaleCount: Story = {
   tags: ['edge-case'],
+  parameters: SHOWCASE_HEIGHT,
   args: { dataset: 1200, selectable: true },
   argTypes: { dataset: { control: false } },
   play: async ({ args, canvasElement }) => {
@@ -382,6 +395,7 @@ export const LocaleCount: Story = {
  * button, then presses it and checks that the search is empty again and the focus is back on the box.
  */
 export const LocalizedBar: Story = {
+  parameters: SHOWCASE_HEIGHT,
   args: {
     searchLabel: 'Cerca',
     searchPlaceholder: 'Cerca per numero o fornitore',
@@ -418,7 +432,7 @@ export const LocaleCountLongLabel: Story = { ...LocaleCountNoPlay, tags: ['inter
 /** Active filter ("Pending"): the count, under the table, says "n of 200". */
 export const WithActiveFilter: Story = {
   tags: ['visual'],
-  parameters: NO_CONTROLS,
+  parameters: { ...NO_CONTROLS, ...SHOWCASE_HEIGHT },
   args: { defaultFilter: 'pending' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -432,7 +446,7 @@ export const WithActiveFilter: Story = {
 /** Loading with no rows: skeletons in the same footprint. */
 export const Loading: Story = {
   tags: ['visual'],
-  parameters: NO_CONTROLS,
+  parameters: { ...NO_CONTROLS, ...SHOWCASE_HEIGHT },
   args: { status: 'loading', dataset: 0 },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -444,7 +458,7 @@ export const Loading: Story = {
 /** No data. */
 export const Empty: Story = {
   tags: ['visual'],
-  parameters: NO_CONTROLS,
+  parameters: { ...NO_CONTROLS, ...SHOWCASE_HEIGHT },
   args: { dataset: 0 },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -457,7 +471,7 @@ export const Empty: Story = {
 /** A search that finds nothing: "Clear filters" works with no extra wiring. */
 export const NoResults: Story = {
   tags: ['visual'],
-  parameters: NO_CONTROLS,
+  parameters: { ...NO_CONTROLS, ...SHOWCASE_HEIGHT },
   args: { defaultSearchQuery: 'zzz' },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -473,7 +487,7 @@ export const NoResults: Story = {
  */
 export const ErrorState: Story = {
   tags: ['visual'],
-  parameters: NO_CONTROLS,
+  parameters: { ...NO_CONTROLS, ...SHOWCASE_HEIGHT },
   args: { status: 'error' },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
@@ -494,7 +508,7 @@ export const ErrorState: Story = {
  */
 export const CountPill: Story = {
   tags: ['edge-case'],
-  parameters: NO_CONTROLS,
+  parameters: { ...NO_CONTROLS, ...SHOWCASE_HEIGHT },
   args: { defaultSearchQuery: SEARCH_WORD },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -519,13 +533,13 @@ export const CountPill: Story = {
 /** Fixture of the e2e suite: the showcase as it opens, without the play function (the e2e interacts on its own). */
 export const NoPlay: Story = {
   tags: ['internal'],
-  parameters: NO_CONTROLS,
+  parameters: { ...NO_CONTROLS, ...SHOWCASE_HEIGHT },
 };
 
 /** Fixture of the e2e suite: no parent height, the report is in the normal flow and the page scrolls. */
 export const FlowLayout: Story = {
   tags: ['edge-case'],
-  parameters: NO_CONTROLS,
+  parameters: { ...NO_CONTROLS, docsLazyHeight: '9619px' },
   args: { flow: true },
 };
 
@@ -614,6 +628,7 @@ const HIDDEN = { control: false, table: { disable: true } } as const;
  * selected pill, the sorted rows and the history length.
  */
 export const UrlState: StoryObj<UrlStateArgs> = {
+  parameters: { docsLazyHeight: 'min(660px, 100dvh - 12px)' },
   argTypes: {
     history: {
       control: 'radio',
@@ -857,6 +872,7 @@ function UrlStateRouterRecipeDemo({ history, onFilterChange, onSearchQueryChange
  * pill returns to "Pending" while `onFilterChange` was called only for the two clicks.
  */
 export const UrlStateRouterRecipe: StoryObj<UrlStateRouterRecipeArgs> = {
+  parameters: { docsLazyHeight: 'min(680px, 100dvh - 36px)' },
   argTypes: {
     history: {
       control: 'radio',
@@ -1069,6 +1085,7 @@ function ServerDataReport({
  */
 export const ServerSideData: StoryObj<ServerDataArgs> = {
   name: 'Server-side sorting and filtering',
+  parameters: { docsLazyHeight: 'min(705px, 100dvh + 21px)' },
   argTypes: {
     onSortChange: { control: false },
     onFilterChange: { control: false },
@@ -1290,6 +1307,7 @@ function ScrollRestorationDemo({ loadDelayMs, history, paginated, onOpenDetail, 
  * and checks the scroll position and the pill.
  */
 export const ScrollRestoration: StoryObj<ScrollRestorationArgs> = {
+  parameters: { docsLazyHeight: 'min(432px, 100dvh - 72px)' },
   argTypes: {
     loadDelayMs: {
       control: { type: 'range', min: 0, max: 2000, step: 100 },
@@ -1615,6 +1633,7 @@ function CommandsReport({ breadcrumbs, search, filters, toolbarStart, actions, b
  */
 export const Commands: StoryObj<CommandsArgs> = {
   tags: ['visual'],
+  parameters: { docsLazyHeight: '100dvh' },
   argTypes: {
     breadcrumbs: { control: 'boolean', description: 'A path in the place of the title.' },
     search: { control: 'boolean', description: '`showSearch`.' },
@@ -1858,9 +1877,11 @@ export const SelectionScopedPrimary: StoryObj<SelectionArgs> = {
   parameters: NO_CONTROLS,
   args: { ...SELECTION_ARGS, preselected: 'some' },
   decorators: [
+    // Called, not rendered as `<Story />`: on the Docs page this div waits for `docsLazyMount`, and "Show code" needs the
+    // story function called at once.
     (Story) => (
       <div data-testid="violet-scope" style={{ '--color-rop-primary': '#6b3fa0' } as CSSProperties}>
-        <Story />
+        {Story()}
       </div>
     ),
   ],
@@ -2554,6 +2575,7 @@ export const ColumnsHiddenSidewaysDirectionSwitch: StoryObj<RowActionsArgs> = {
   ...ColumnsHiddenSideways,
   name: 'Columns hidden sideways: direction switched after a scroll',
   tags: ['edge-case'],
+  parameters: { docsLazyHeight: 'min(676px, 100dvh - 28px)' },
   render: (args) => (
     <DirectionSwitch>
       <RowActionsReport {...args} />

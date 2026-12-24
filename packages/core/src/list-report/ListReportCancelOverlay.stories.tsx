@@ -17,6 +17,7 @@ import { Field } from '../field/Field';
 import { Input } from '../input/Input';
 import { makeRecords, type DemoRecord } from '../internal/demo-data';
 import { settleMotion } from '../internal/settle-motion';
+import { docsLazyMount } from '../showcase/docs-lazy-mount';
 import {
   Sheet,
   SheetBody,
@@ -155,7 +156,8 @@ function CancelOverlayDemo({
 
 const meta: Meta<CancelOverlayArgs> = {
   title: 'Floorplans/List Report',
-  parameters: { layout: 'fullscreen' },
+  decorators: [docsLazyMount],
+  parameters: { layout: 'fullscreen', docsLazyHeight: '100dvh' },
   argTypes: {
     overlay: {
       control: 'radio',
@@ -232,7 +234,7 @@ export const CancelActionOverlayNoPlay: Story = {
 /** Fixture of the e2e suite: the document is taller than the viewport, so the page has a scrollbar. */
 export const CancelActionOverlayTallPage: Story = {
   tags: ['edge-case'],
-  parameters: { controls: { disable: true } },
+  parameters: { controls: { disable: true }, docsLazyHeight: 'calc(70dvh + 1632px)' },
   args: { tallPage: true },
 };
 

@@ -1,3 +1,5 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { act, render, screen } from '@testing-library/react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1001,5 +1003,30 @@ describe('useNearViewport (the listed source files of a showcase Docs page)', ()
     rerender(<Listed />);
     expect(listed).toHaveAttribute('data-near', 'true');
     expect(live()).toHaveLength(0);
+  });
+});
+
+describe('the pages of docsLazyMount', () => {
+  // One Docs page is made of every stories file with its title: a file without the decorator would mount all its stories
+  // at load (#1112).
+  const root = resolve(__dirname, '../../..');
+  const files = ['core/src', 'pro/src'].flatMap((dir) =>
+    readdirSync(join(root, dir), { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('.stories.tsx'))
+      .map((file) => {
+        const text = readFileSync(join(root, dir, file), 'utf8');
+        const meta = text.slice(text.search(/^const meta\b/m), text.indexOf('export default meta'));
+        return { file: join(dir, file), title: /^ {2}title: '([^']+)'/m.exec(meta)?.[1], lazy: /^ {2}decorators: \[docsLazyMount\b/m.test(meta) };
+      }),
+  );
+  const lazyTitles = new Set(files.filter((f) => f.lazy).map((f) => f.title));
+
+  it('the List Report page is one, made of several files', () => {
+    expect(lazyTitles).toContain('Floorplans/List Report');
+    expect(files.filter((f) => f.title === 'Floorplans/List Report').length).toBeGreaterThan(1);
+  });
+
+  it('every stories file of such a page has the decorator in its meta', () => {
+    expect(files.filter((f) => lazyTitles.has(f.title) && !f.lazy).map((f) => f.file)).toEqual([]);
   });
 });

@@ -562,3 +562,97 @@ test.describe('Docs page lazy mount fixture (#1112)', () => {
     expect(Math.abs(height - tall.height)).toBeLessThanOrEqual(1);
   });
 });
+
+test.describe('List Report Docs page: stories mounted when they come into view (#1112)', () => {
+  const DOCS = 'floorplans-list-report--docs';
+  const near = (b: Block, viewport: number) => b.top < viewport + MARGIN;
+
+  /** One block per declared height, except the reports in the flow of the page (thousands of px: their rows' text sets it). */
+  function onePerHeight(blocks: Block[], declared: Record<string, string>): Block[] {
+    const seen = new Set<string>();
+    return blocks.filter((b) => {
+      const height = declared[b.id]!;
+      if (/^\d{4}px$/.test(height) || seen.has(height)) return false;
+      seen.add(height);
+      return true;
+    });
+  }
+
+  test('at load only the stories near the viewport are mounted, and a story keeps the height of its placeholder', async ({ page }) => {
+    test.setTimeout(240_000);
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 667 }]) {
+      await page.setViewportSize(viewport);
+      const atLoad = await openDocs(page, DOCS);
+      expect(atLoad.length).toBeGreaterThan(50);
+      expect(atLoad.filter((b) => b.top < viewport.height).every((b) => b.mounted)).toBe(true);
+      expect(atLoad.filter((b) => !near(b, viewport.height) && b.mounted).map((b) => b.id)).toEqual([]);
+      const declared = await declaredHeights(page, atLoad);
+      await expectPlaceholders(page, atLoad, declared);
+      await release(page);
+      const picked = onePerHeight(atLoad, declared);
+      expect(picked.length).toBeGreaterThan(8);
+      for (const b of picked) {
+        const el = blockOf(page, b.id);
+        await el.scrollIntoViewIfNeeded();
+        await expect.poll(() => mounted(el), { timeout: 60_000 }).toBe(true);
+        // The story's own root, not only its block (whose `min-height` would hide a shorter story): no jump, no gap.
+        // 3px: a demo text that wraps on a phone.
+        const px = await resolve(page, declared[b.id]!);
+        const read = () =>
+          el.evaluate((node) => {
+            const block = node.querySelector('[data-docs-lazy-mounted]')!;
+            const story = [...block.children].reduce((sum, child) => sum + child.getBoundingClientRect().height, 0);
+            return { block: block.getBoundingClientRect().height, story };
+          });
+        const { block, story } = await stable(read);
+        expect(Math.abs(block - px), `${b.id} at ${viewport.width}px: a ${block}px block, ${declared[b.id]} is ${px}px`).toBeLessThanOrEqual(3);
+        expect(Math.abs(story - px), `${b.id} at ${viewport.width}px: a ${story}px story, ${declared[b.id]} is ${px}px`).toBeLessThanOrEqual(3);
+      }
+    }
+  });
+
+  test('scrolling mounts the stories on the way and moves nothing', async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.addInitScript(recordShifts);
+    const blocks = await openDocs(page, DOCS);
+    const from = await page.evaluate(() => performance.now());
+    const sixth = blocks[5]!;
+    expect(sixth.mounted).toBe(false);
+    await page.mouse.move(8, 400);
+    while ((await scrollY(page)) < sixth.top) {
+      const before = await scrollY(page);
+      await page.mouse.wheel(0, 700);
+      await expect.poll(() => scrollY(page), { timeout: 10_000 }).not.toBe(before);
+      await stable(() => scrollY(page));
+    }
+    const scrolled = await stable(() => readBlocks(page));
+    expect(scrolled.slice(0, 6).every((b) => b.mounted)).toBe(true);
+    const last = scrolled.at(-1)!;
+    expect(last.mounted).toBe(false);
+    await page.evaluate((a) => (location.hash = `#${a}`), last.anchor);
+    await expect.poll(() => mounted(blockOf(page, last.id)), { timeout: 60_000 }).toBe(true);
+    await stable(() => readBlocks(page));
+    expect(await unprompted(page, from)).toEqual([]);
+  });
+
+  // The second has a decorator of its own, which must call the story function while its story still waits.
+  for (const { story, needle } of [
+    { story: 'floorplans-list-report--with-active-filter', needle: 'defaultFilter="pending"' },
+    { story: 'floorplans-list-report--selection-scoped-primary', needle: 'preselected="some"' },
+  ]) {
+    test(`"Show code" of a story not mounted yet prints its JSX: ${story}`, async ({ page }) => {
+      test.setTimeout(120_000);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await openDocs(page, DOCS);
+      const anchor = page.locator(`[id="anchor--${story}"]`);
+      const toggle = anchor.locator('button.docblock-code-toggle');
+      // No pointer: a click would scroll the story into view and mount it.
+      await toggle.evaluate((el: HTMLElement) => el.click());
+      const code = page.locator(`[id="${await toggle.getAttribute('aria-controls')}"] pre.prismjs`);
+      await expect(code).toContainText(needle);
+      expect((await code.innerText()).trim()).toMatch(/^</);
+      expect(await mounted(anchor.locator('.sb-story'))).toBe(false);
+    });
+  }
+});
