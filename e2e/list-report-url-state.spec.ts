@@ -272,4 +272,81 @@ test.describe('Floorplans/List Report: UrlState', () => {
     await expect(bodyRows(page)).toHaveCount(matching('plan').length);
     expect(await actions()).toEqual(['onSearchQueryChange', 'onSearchQueryChange']);
   });
+
+  test.describe('page in the URL (server-side pages, ScrollRestoration fixture)', () => {
+    const PAGED = 'floorplans-list-report--scroll-restoration-no-play';
+    const PAGED_ARGS = 'paginated:!true;history:push;loadDelayMs:300';
+    const pages = (page: Page): Locator => page.getByRole('navigation', { name: 'Records pages' });
+    const pageButton = (page: Page, n: number): Locator => pages(page).getByRole('button', { name: `Page ${n}`, exact: true });
+    const pageParam = (page: Page): string | null => new URL(page.url()).searchParams.get('page');
+    const scroller = (page: Page): Locator => table(page).locator('..');
+    const scrollTop = (page: Page): Promise<number> => scroller(page).evaluate((el) => el.scrollTop);
+
+    test('back to page 3: Back from a record of page 3 shows page 3 at the same scroll; Back again shows page 1; no onPageChange', async ({
+      page,
+    }) => {
+      const actions = await recordActions(page);
+      await gotoStory(page, PAGED, PAGED_ARGS);
+      await expect(bodyRows(page)).toHaveCount(25);
+      await expect(bodyRows(page).first()).toContainText(ALL[0]!.code);
+      const length = await historyLength(page);
+
+      await pageButton(page, 3).click();
+      await expect(pageButton(page, 3)).toHaveAttribute('aria-current', 'page');
+      await expect(bodyRows(page).first()).toContainText(ALL[50]!.code);
+      expect(pageParam(page)).toBe('3');
+      expect(await historyLength(page)).toBe(length + 1);
+
+      await scroller(page).evaluate((el) => void (el.scrollTop = 300));
+      await expect.poll(() => scrollTop(page)).toBeGreaterThan(298);
+      const saved = await scrollTop(page);
+      await page.waitForTimeout(300); // the throttled save of the position
+      // A record link already inside the scroller's viewport: a click must not scroll one into view.
+      const links = page.getByRole('button', { name: /^REC-/ });
+      const box = await scroller(page).boundingBox();
+      const index = await links.evaluateAll(
+        (els, area) =>
+          els.findIndex((el) => {
+            const r = el.getBoundingClientRect();
+            return area !== null && r.top >= area.y + 60 && r.bottom <= area.y + area.height - 10;
+          }),
+        box,
+      );
+      expect(index).toBeGreaterThanOrEqual(0);
+      await links.nth(index).click();
+      await expect(page.getByText('Record detail')).toBeVisible();
+
+      await page.goBack();
+      await expect(pageButton(page, 3)).toHaveAttribute('aria-current', 'page');
+      await expect(bodyRows(page).first()).toContainText(ALL[50]!.code);
+      await expect.poll(async () => Math.abs((await scrollTop(page)) - saved)).toBeLessThanOrEqual(1);
+      expect(pageParam(page)).toBe('3');
+
+      await page.goBack();
+      await expect(pageButton(page, 1)).toHaveAttribute('aria-current', 'page');
+      await expect(bodyRows(page).first()).toContainText(ALL[0]!.code);
+      expect(pageParam(page)).toBeNull();
+      // Navigation is not a gesture: one onPageChange (the click on page 3), and no entry added or rewritten.
+      expect(await actions()).toEqual(['onPageChange', 'onOpenDetail']);
+      expect(await historyLength(page)).toBe(length + 2);
+    });
+
+    test('push: a sort on page 3 adds one entry with the sort and no page; Back returns to page 3', async ({ page }) => {
+      await gotoStory(page, PAGED, PAGED_ARGS);
+      await expect(bodyRows(page)).toHaveCount(25);
+      await pageButton(page, 3).click();
+      await expect(bodyRows(page).first()).toContainText(ALL[50]!.code);
+      const length = await historyLength(page);
+      await amount(page).click();
+      await expect(pageButton(page, 1)).toHaveAttribute('aria-current', 'page');
+      expect(await historyLength(page)).toBe(length + 1);
+      expect(new URL(page.url()).searchParams.get('sort')).toBe('amount.asc');
+      expect(pageParam(page)).toBeNull();
+
+      await page.goBack();
+      await expect(pageButton(page, 3)).toHaveAttribute('aria-current', 'page');
+      await expect(page.getByRole('columnheader', { name: 'Amount' })).not.toHaveAttribute('aria-sort');
+      await expect(bodyRows(page).first()).toContainText(ALL[50]!.code);
+    });
+  });
 });
