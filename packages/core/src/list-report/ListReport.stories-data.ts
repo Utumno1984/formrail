@@ -68,3 +68,10 @@ export const SORTABLE = COLUMNS.map((c) => c.id);
 
 /** The frame of a list page, the same as the record-editing shell's (`LIST_PAGE`, list-page.ts). */
 export const PAGE: CSSProperties = LIST_PAGE;
+
+/**
+ * Where the plain table stops being a good idea: above this many rows the stories warn and point to pagination or
+ * virtualization. 200 is the default `virtualizeThreshold` of `VirtualListReport` (@formrail/pro) and the largest
+ * size at which the plain table meets the performance budget (issue #1139).
+ */
+export const PLAIN_TABLE_ROW_LIMIT = 200;
