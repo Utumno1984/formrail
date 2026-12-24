@@ -36,7 +36,7 @@ export function describeWithLargeDatasets(component: { __docgenInfo?: { descript
 }
 
 const DEMO_BAR: CSSProperties = {
-  display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: 8, border: '1px dashed #a7b4c2', fontSize: 14,
+  display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: 8, border: '1px dashed var(--color-rop-border-subtle)', fontSize: 14,
 };
 
 /** A link to another page of the Storybook from the canvas (an iframe): it replaces the whole window. */
