@@ -722,7 +722,8 @@ describe('ListReport selection with pagination', () => {
       const user = userEvent.setup();
       render(<German />);
       await user.click(header());
-      expect(screen.getByRole('button', { name: 'Select all 1.500 results' })).toBeTruthy();
+      const button = screen.getByRole('button', { name: 'Select all 1.500 results' });
+      expect(button.querySelector('.sm\\:hidden')?.textContent).toBe('Select all 1.500');
     });
   });
 });
