@@ -8,6 +8,7 @@ import { ListReport, type ListReportLabels } from './ListReport';
 import { defaultRange } from './ListReportPaginationRow';
 import type { ListReportColumn, ListReportFilter } from './types';
 import { useListReport } from './use-list-report';
+import { useListReportScrollRestoration } from './use-list-report-scroll-restoration';
 import type { ListReportTableStatus } from './ListReportTableShell';
 
 afterEach(() => {
@@ -341,6 +342,49 @@ describe('ListReport pagination row', () => {
 
   describe('scroller on page change', () => {
     const scroller = () => screen.getByRole('table', { name: 'Invoices' }).parentElement as HTMLElement;
+
+    it('coming back to page 3 from a record: the restored position wins over the return to the top, a later page still resets', () => {
+      // The position of page 3, saved before the user opened a record; the report mounts again with no rows, then
+      // the rows of page 3 arrive with `ready` (scroll restoration and the return to the top look at the same commit).
+      const storage = { getItem: vi.fn(() => JSON.stringify({ top: 300, left: 0 })), setItem: vi.fn(), removeItem: vi.fn() };
+      function Back({ rows, ready }: { rows: Item[]; ready: boolean }) {
+        const table = useListReport<Item>({
+          rows, columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', manualPagination: true, pageSize: 25, defaultPage: 3, rowCount: 60,
+        });
+        const scroll = useListReportScrollRestoration({ key: 'invoices', ready, storage });
+        return <ListReport title="Invoices" table={table} status={ready ? 'ready' : 'loading'} scrollerRef={scroll.ref} />;
+      }
+      const { rerender } = render(<Back rows={NONE} ready={false} />);
+      expect(scroller().scrollTop).toBe(0);
+      rerender(<Back rows={ALL.slice(50, 60)} ready />);
+      expect(range()).toHaveTextContent('51–60 of 60');
+      expect(scroller().scrollTop).toBe(300);
+      // A render with the same rows: nothing moves.
+      rerender(<Back rows={ALL.slice(50, 60)} ready />);
+      expect(scroller().scrollTop).toBe(300);
+      // A real page change after it: back to the top when its rows arrive.
+      act(() => within(pager()).getByRole('button', { name: 'Previous page' }).click());
+      rerender(<Back rows={ALL.slice(25, 50)} ready />);
+      expect(scroller().scrollTop).toBe(0);
+    });
+
+    it('coming back with the rows of another page shown first (a cache): the restored position still wins', () => {
+      // The rows of page 1 on screen while page 3 loads: their replacement is a page change for the table, and its
+      // return to the top runs before the restoration of the same commit, never after it.
+      const storage = { getItem: vi.fn(() => JSON.stringify({ top: 300, left: 0 })), setItem: vi.fn(), removeItem: vi.fn() };
+      function Back({ rows, ready }: { rows: Item[]; ready: boolean }) {
+        const table = useListReport<Item>({
+          rows, columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', manualPagination: true, pageSize: 25, rowCount: 60,
+        });
+        const scroll = useListReportScrollRestoration({ key: 'invoices', ready, storage });
+        return <ListReport title="Invoices" table={table} status={ready ? 'ready' : 'loading'} scrollerRef={scroll.ref} />;
+      }
+      const { rerender } = render(<Back rows={PAGE_1} ready={false} />);
+      act(() => within(pager()).getByRole('button', { name: 'Page 3' }).click());
+      rerender(<Back rows={ALL.slice(50, 60)} ready />);
+      expect(range()).toHaveTextContent('51–60 of 60');
+      expect(scroller().scrollTop).toBe(300);
+    });
 
     it('goes back to the top when the rows of another page arrive, not at mount nor while the page loads', () => {
       const { rerender } = render(<ServerHost rows={PAGE_1} rowCount={60} />);
