@@ -401,10 +401,59 @@ describe('useReturnFocus', () => {
     add.mockClear();
     set({ open: true, exiting: true });
     const added = add.mock.calls.map(([type, listener]) => [type, listener]);
-    expect(added.map(([type]) => type)).toEqual(['pointerdown', 'focusin']);
+    expect(added.map(([type]) => type)).toEqual(['pointerdown', 'mousedown', 'focusin']);
     remove.mockClear();
     set({ open: true });
     expect(remove.mock.calls.map(([type, listener]) => [type, listener])).toEqual(added);
+  });
+
+  /** A mouse press as the browser dispatches it: the click count is on `mousedown`, then the focus moves. */
+  const press = (element: HTMLElement, detail: number) => {
+    act(() => {
+      fireEvent.pointerDown(element);
+      fireEvent.mouseDown(element, { detail });
+      element.focus();
+    });
+  };
+
+  it('the second press of a double click that lands on the page during the exit chooses nothing', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    press(get('fallback')!, 2);
+    set({ open: false });
+    await nextFrame();
+    expect(document.activeElement).toBe(get('opener'));
+  });
+
+  it('a double click that starts during the exit keeps the focus it moved with its first press', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    press(get('fallback')!, 1);
+    press(get('fallback')!, 2);
+    set({ open: false });
+    await nextFrame();
+    expect(document.activeElement).toBe(get('fallback'));
+  });
+
+  it('a double click on a field during the exit does not take back the first press: a focus moved after it is kept', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    press(get('fallback')!, 1);
+    press(get('fallback')!, 2);
+    // Tab from the field, before the panel is gone.
+    const other = document.createElement('button');
+    document.body.append(other);
+    act(() => other.focus());
+    set({ open: false });
+    await nextFrame();
+    expect(document.activeElement).toBe(other);
+    other.remove();
   });
 
   it('a press during one exit does not count for the next one', async () => {

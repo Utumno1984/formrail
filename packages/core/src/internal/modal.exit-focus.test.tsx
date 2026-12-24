@@ -91,6 +91,17 @@ describe.each(PANELS)('%s: a focus moved during the exit animation', (_name, Roo
     expect(document.activeElement).toBe(field);
   });
 
+  it('returns to the opener after the second press of a double click lands on the page', async () => {
+    const { opener, field } = openAndClose();
+    act(() => {
+      fireEvent.pointerDown(field);
+      fireEvent.mouseDown(field, { detail: 2 });
+      field.focus();
+    });
+    await exitEnds();
+    expect(document.activeElement).toBe(opener);
+  });
+
   it('returns to the opener when nothing is pressed', async () => {
     const { opener } = openAndClose();
     await exitEnds();

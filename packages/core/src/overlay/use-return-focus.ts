@@ -87,7 +87,8 @@ function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {
  *   that keeps it mounted longer must delay `open` accordingly (`ModalRoot` passes
  *   "open or still mounted", so the focus returns after the exit animation) and say so with `exiting`: the page
  *   already takes the pointer then, and an element the user focuses with it becomes the opener, as during a pending
- *   return (after a press, any focus moved during the exit is taken as the user's). A key alone does not count: the
+ *   return (after a press, any focus moved during the exit is taken as the user's). The repeat press of a double click
+ *   does not count (see the exit effect), nor does a key alone: the
  *   panel has just lost the focus to `body`, so Tab starts from there, not from the opener.
  * - Closing and reopening before that frame fires does not forget the real opener: while a return
  *   is still pending, the listener's cleanup (which runs on the same reopen) does not overwrite
@@ -172,16 +173,26 @@ export function useReturnFocus({ open, exiting = false, fallbackRef, skipWhen, o
   useLayoutEffect(() => {
     if (!exiting) return undefined;
     userInputRef.current = false;
+    let beforePress = false;
     const onPointerDown = () => {
+      beforePress = userInputRef.current;
       userInputRef.current = true;
+    };
+    // The second press of a double click (on "Confirm", say) finds the panel gone from under the pointer and lands on
+    // the page: it chooses nothing. Only `mousedown` carries the browser's click count (`detail`), so the press is
+    // counted on `pointerdown` (a tap has no `mousedown` before the exit ends) and taken back here.
+    const onMouseDown = (event: MouseEvent) => {
+      if (event.detail > 1) userInputRef.current = beforePress;
     };
     const onFocusIn = (event: FocusEvent) => {
       if (userInputRef.current && event.target instanceof HTMLElement) openerRef.current = event.target;
     };
     document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('mousedown', onMouseDown, true);
     document.addEventListener('focusin', onFocusIn);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('mousedown', onMouseDown, true);
       document.removeEventListener('focusin', onFocusIn);
     };
   }, [exiting]);
