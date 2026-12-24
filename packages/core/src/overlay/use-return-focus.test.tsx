@@ -13,15 +13,16 @@ const nextFrame = () => act(() => new Promise<void>((resolve) => requestAnimatio
 
 interface HostProps {
   open: boolean;
+  exiting?: boolean;
   withFallback?: boolean;
   showOpener?: boolean;
   openerDisabled?: boolean;
   autoFocusInside?: boolean;
 }
 
-function Host({ open, withFallback, showOpener = true, openerDisabled, autoFocusInside }: HostProps) {
+function Host({ open, exiting, withFallback, showOpener = true, openerDisabled, autoFocusInside }: HostProps) {
   const fallbackRef = useRef<HTMLButtonElement>(null);
-  useReturnFocus({ open, fallbackRef: withFallback ? fallbackRef : undefined });
+  useReturnFocus({ open, exiting, fallbackRef: withFallback ? fallbackRef : undefined });
   return (
     <>
       {showOpener && (
@@ -337,6 +338,60 @@ describe('useReturnFocus', () => {
     set({ open: true });
     set({ open: false });
     act(() => get('fallback')!.focus());
+    await nextFrame();
+    expect(document.activeElement).toBe(get('opener'));
+  });
+
+  it('a focus the user moves with the pointer during the exit animation is kept', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    act(() => {
+      fireEvent.pointerDown(get('fallback')!);
+      get('fallback')!.focus();
+    });
+    set({ open: false });
+    await nextFrame();
+    expect(document.activeElement).toBe(get('fallback'));
+  });
+
+  it('a pointer pressed during the exit animation that moves the focus after it (a tap) is still the user', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    fireEvent.pointerDown(get('fallback')!);
+    set({ open: false });
+    act(() => get('fallback')!.focus());
+    await nextFrame();
+    expect(document.activeElement).toBe(get('fallback'));
+  });
+
+  it('a focus moved during the exit animation without a pointer press (by a component, or Tab) does not become the opener', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    act(() => {
+      fireEvent.keyDown(document.body, { key: 'Tab' });
+      get('fallback')!.focus();
+    });
+    set({ open: false });
+    await nextFrame();
+    expect(document.activeElement).toBe(get('opener'));
+  });
+
+  it('a press during one exit does not count for the next one', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    fireEvent.pointerDown(document.body);
+    set({ open: true });
+    set({ open: true, exiting: true });
+    act(() => get('fallback')!.focus());
+    set({ open: false });
     await nextFrame();
     expect(document.activeElement).toBe(get('opener'));
   });

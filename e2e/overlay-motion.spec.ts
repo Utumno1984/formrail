@@ -146,6 +146,33 @@ test.describe('with motion allowed', () => {
     });
   }
 
+  // The page takes the pointer during the exit: a click into a field must not be undone when the exit ends, or what the
+  // user types next goes to the opener, and Enter opens the panel again.
+  test('a field clicked during the exit animation keeps the focus and receives what is typed', async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await expectPlayToPass(page, 'floorplans-list-report--smart-filter-bar-showcase');
+    await slowDown(page);
+    const search = page.getByRole('searchbox', { name: 'Search' });
+    await search.fill('');
+    // The page is still hidden from assistive technology during the exit, so no role query finds the field then: a press at its place.
+    const box = (await search.boundingBox())!;
+    await page.getByRole('button', { name: /^Filters/ }).click();
+    const panel = page.getByRole('dialog', { name: 'Filters' });
+    await expect.poll(() => runningAnimations(page), { timeout: 5000 }).toEqual([]);
+    await panel.getByRole('button', { name: 'Close' }).click();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    // Still leaving.
+    const leaving = page.locator('[role="dialog"]');
+    expect(await leaving.count()).toBe(1);
+    await expect(leaving).toHaveCount(0);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(search).toBeFocused();
+    await page.keyboard.type('E-10');
+    await page.keyboard.press('Enter');
+    await expect(search).toHaveValue('E-10');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
   test('the Tab trap holds while open and is released at once when closing (no stale trap during the exit)', async ({ page }) => {
     await expectPlayToPass(page, DIALOG('playground'));
     await slowDown(page);

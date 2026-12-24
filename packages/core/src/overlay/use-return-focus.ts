@@ -3,6 +3,11 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 export interface UseReturnFocusOptions {
   /** Whether the overlay is open. */
   open: boolean;
+  /**
+   * `true` while the overlay is closed but still on screen (its exit animation), when `open` includes that time. A focus
+   * the user moves meanwhile, with a pointer, is kept: the return leaves it there.
+   */
+  exiting?: boolean;
   /** Receives the focus when the opener is gone or disabled at close time. */
   fallbackRef?: RefObject<HTMLElement | null>;
   /**
@@ -80,7 +85,9 @@ function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {
  *   leaves the focus there (a click into a field right after the close is not undone).
  * - The content must be unmounted by the next frame after `open` becomes false; an exit animation
  *   that keeps it mounted longer must delay `open` accordingly (`ModalRoot` passes
- *   "open or still mounted", so the focus returns after the exit animation).
+ *   "open or still mounted", so the focus returns after the exit animation) and say so with `exiting`: the page
+ *   already takes the pointer then, and an element the user focuses with it becomes the opener, as during a pending
+ *   return. Not with a key: the panel has just lost the focus to `body`, so Tab starts from there, not from the opener.
  * - Closing and reopening before that frame fires does not forget the real opener: while a return
  *   is still pending, the listener's cleanup (which runs on the same reopen) does not overwrite
  *   `openerRef` with `document.activeElement` (transiently `body` right after the content
@@ -91,7 +98,7 @@ function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {
  *
  * Wrappers use this instead of Radix's own `onCloseAutoFocus` (call `preventDefault()` there).
  */
-export function useReturnFocus({ open, fallbackRef, skipWhen, opener }: UseReturnFocusOptions): void {
+export function useReturnFocus({ open, exiting = false, fallbackRef, skipWhen, opener }: UseReturnFocusOptions): void {
   const openerRef = useRef<HTMLElement | null>(null);
   const fallbackRefRef = useRef(fallbackRef);
   const skipWhenRef = useRef(skipWhen);
@@ -104,7 +111,9 @@ export function useReturnFocus({ open, fallbackRef, skipWhen, opener }: UseRetur
   // `document.activeElement === body` — the content just unmounted, nothing has claimed focus yet
   // — and mistake that transient state for "the user focused something else", wiping `openerRef`.
   const pendingReturnRef = useRef(false);
-  // Whether the user pressed a pointer or a key since the overlay closed: a focus moved then is the user's own.
+  // Whether the user pressed a pointer or a key since the overlay closed (its exit animation included): a focus moved
+  // then is the user's own. Reset at each opening and at the start of an exit, not when the exit ends: a press can
+  // start during the exit and move the focus after it (a tap).
   const userInputRef = useRef(false);
 
   useLayoutEffect(() => {
@@ -119,7 +128,6 @@ export function useReturnFocus({ open, fallbackRef, skipWhen, opener }: UseRetur
     // a component can move the focus in between (a layout effect, a frame of its own).
     if (wasOpenRef.current) {
       pendingReturnRef.current = true;
-      userInputRef.current = false;
     }
     const onUserInput = () => {
       userInputRef.current = true;
@@ -140,6 +148,7 @@ export function useReturnFocus({ open, fallbackRef, skipWhen, opener }: UseRetur
       document.removeEventListener('pointerdown', onUserInput, true);
       document.removeEventListener('keydown', onUserInput, true);
       document.removeEventListener('focusin', onFocusIn);
+      userInputRef.current = false;
       // Runs in the mutation phase of the commit that opens the overlay, before any child can take
       // the focus. `focusin` never fires when the focus is lost to `body` (click on an empty area),
       // so the truth is read here: whatever has the focus right now is the opener, or nothing.
@@ -157,6 +166,24 @@ export function useReturnFocus({ open, fallbackRef, skipWhen, opener }: UseRetur
       openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
     };
   }, [open]);
+
+  // The exit animation: `open` is still true, the listeners above are not attached yet.
+  useLayoutEffect(() => {
+    if (!exiting) return undefined;
+    userInputRef.current = false;
+    const onPointerDown = () => {
+      userInputRef.current = true;
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      if (userInputRef.current && event.target instanceof HTMLElement) openerRef.current = event.target;
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('focusin', onFocusIn);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('focusin', onFocusIn);
+    };
+  }, [exiting]);
 
   useEffect(() => {
     const wasOpen = wasOpenRef.current;

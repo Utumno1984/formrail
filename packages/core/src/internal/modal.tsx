@@ -201,6 +201,7 @@ export function ModalRoot({ open, defaultOpen = false, onOpenChange, keepFocusWh
   // panel's opener would make the other panel's focus trap bounce it back and select its text.
   useReturnFocus({
     open: current || panelMounted,
+    exiting: !current && panelMounted,
     fallbackRef,
     skipWhen: keepFocusWhen ? () => focusIsInOpenModal() || keepFocusWhen() : focusIsInOpenModal,
   });
