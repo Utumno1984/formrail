@@ -50,8 +50,9 @@ layout jumps), optionally **virtualization** for large datasets.
 
 For large datasets the way is server-side pagination or incremental loading (the client never loads the whole
 dataset) and, in Pro, virtualization; not mounting the rows in chunks over several frames (measured in #1139:
-+5–30% total CPU on 50–200 row lists and tab switches, and a longest task of about 300 ms at 1000 rows). The
-integration of `Pagination` in the List Report is a separate future ticket (see §1.12).
++5–30% total CPU on 50–200 row lists and tab switches, and a longest task of about 300 ms at 1000 rows). With
+`paginated` (client-side) or `manualPagination` (server-side) the List Report renders `Pagination` in a row under
+the table, with the range summary (#400).
 
 **Known pitfalls of a general class:**
 - A loading placeholder that does not respect the same footprint (`width`/`height`) as the final
@@ -295,7 +296,7 @@ primitive, but some have an internal relative to keep in mind:
 | **Accordion / Collapse** | none (the Object Page sections are not collapsible) | new primitive |
 | **Avatar** | none | new primitive |
 | **Breadcrumb** | none | new primitive |
-| **Pagination** | cited in §1.1 as a List Report variant but **never implemented** | new standalone primitive; integration in the List Report is a separate future ticket |
+| **Pagination** | cited in §1.1 as a List Report variant but **never implemented** | new standalone primitive; in the List Report as the pagination row under the table (`paginated` / `manualPagination`, #400) |
 | **Progress bar** | none | new primitive |
 | **Skeleton** | `SkeletonRows`/`skeletonBarClass` internal to `ListReportTable` (not exported) | new primitive; migrating the table onto the primitive is out of scope (it would avoid churn of the visual baselines) |
 | **Spinner** | none | new primitive |

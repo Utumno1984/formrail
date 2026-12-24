@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getPaginationRange, paginationSlotCount, toInt } from './pagination-range';
+import { getPaginationForms, getPaginationRange, paginationSlotCount, toInt } from './pagination-range';
 
 const run = (page: number, pageCount: number, siblingCount = 1, boundaryCount = 1) =>
   getPaginationRange({ page, pageCount, siblingCount, boundaryCount });
@@ -78,5 +78,78 @@ describe('toInt', () => {
     expect(toInt(Infinity, 7, 0)).toBe(7);
     expect(toInt('5', 7, 0)).toBe(7);
     expect(toInt(undefined, 7, 0)).toBe(7);
+  });
+});
+
+describe('getPaginationForms', () => {
+  const forms = (page: number, pageCount: number, siblingCount = 1, narrowSiblingCount = 0, boundaryCount = 1) =>
+    getPaginationForms({ page, pageCount, siblingCount, boundaryCount }, narrowSiblingCount);
+  const shown = (slots: ReturnType<typeof forms>, form: 'wide' | 'narrow') =>
+    slots.filter((s) => s.only === undefined || s.only === form).map((s) => s.item);
+
+  it('tags the slots of one form only, in order', () => {
+    expect(forms(5, 40)).toEqual([
+      { item: 1 },
+      { item: 'start-ellipsis' },
+      { item: 4, only: 'wide' },
+      { item: 5 },
+      { item: 6, only: 'wide' },
+      { item: 'end-ellipsis' },
+      { item: 40 },
+    ]);
+    expect(forms(4, 40)).toEqual([
+      { item: 1 },
+      { item: 'start-ellipsis', only: 'narrow' },
+      { item: 2, only: 'wide' },
+      { item: 3, only: 'wide' },
+      { item: 4 },
+      { item: 5, only: 'wide' },
+      { item: 'end-ellipsis' },
+      { item: 40 },
+    ]);
+    expect(forms(37, 40)).toEqual([
+      { item: 1 },
+      { item: 'start-ellipsis' },
+      { item: 36, only: 'wide' },
+      { item: 37 },
+      { item: 38, only: 'wide' },
+      { item: 39, only: 'wide' },
+      { item: 'end-ellipsis', only: 'narrow' },
+      { item: 40 },
+    ]);
+  });
+
+  it('a few pages: the same slots for both forms', () => {
+    expect(forms(2, 5)).toEqual([1, 2, 3, 4, 5].map((item) => ({ item })));
+  });
+
+  it('each form, read from the list, is exactly the range of its sibling count, for every page, pageCount 1-50 and pair', () => {
+    const mismatches: string[] = [];
+    for (const [siblingCount, narrowSiblingCount] of [[1, 0], [2, 0], [2, 1], [3, 1]] as const) {
+      for (const boundaryCount of [0, 1, 2]) {
+        for (let pageCount = 1; pageCount <= 50; pageCount++) {
+          for (let page = 1; page <= pageCount; page++) {
+            const slots = forms(page, pageCount, siblingCount, narrowSiblingCount, boundaryCount);
+            const wide = getPaginationRange({ page, pageCount, siblingCount, boundaryCount });
+            const narrow = getPaginationRange({ page, pageCount, siblingCount: narrowSiblingCount, boundaryCount });
+            // One assertion at the end (a list of the mismatches): thousands of cases stay fast.
+            if (String(shown(slots, 'wide')) !== String(wide) || String(shown(slots, 'narrow')) !== String(narrow)) {
+              mismatches.push(`${siblingCount}/${narrowSiblingCount} b${boundaryCount} ${page}/${pageCount}`);
+            }
+          }
+        }
+      }
+    }
+    expect(mismatches).toEqual([]);
+  });
+
+  it('the narrow form (no sibling) adds no page the wide one lacks: its own slots are ellipses only', () => {
+    const pages: string[] = [];
+    for (let pageCount = 1; pageCount <= 60; pageCount++) {
+      for (let page = 1; page <= pageCount; page++) {
+        if (forms(page, pageCount).some((s) => s.only === 'narrow' && typeof s.item === 'number')) pages.push(`${page}/${pageCount}`);
+      }
+    }
+    expect(pages).toEqual([]);
   });
 });

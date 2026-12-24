@@ -1,0 +1,102 @@
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { ListReport, useListReport, type ListReportColumn, type ListReportTableStatus } from '@formrail/core';
+import { VirtualListReport } from './VirtualListReport';
+import { mockTableLayout, normalizeIds } from '../../test/virtual-table-utils';
+
+// The pagination row of the free List Report, inherited through the shared frame.
+
+interface Item {
+  id: string;
+  name: string;
+}
+const ALL: Item[] = Array.from({ length: 1000 }, (_, i) => ({ id: `r${i + 1}`, name: `Item ${i + 1}` }));
+const COLUMNS: ListReportColumn<Item>[] = [{ id: 'name', header: 'Name', accessor: (r) => r.name }];
+
+let layout: ReturnType<typeof mockTableLayout>;
+beforeEach(() => {
+  layout = mockTableLayout();
+});
+afterEach(() => {
+  cleanup();
+  layout.restore();
+});
+
+interface HostProps {
+  pro: boolean;
+  rows: readonly Item[];
+  rowCount?: number;
+  status?: ListReportTableStatus;
+  pageSize?: number;
+  threshold?: number;
+}
+
+function ServerHost({ pro, rows, rowCount = 1000, status = 'ready', pageSize = 25, threshold }: HostProps) {
+  const table = useListReport<Item>({ rows, columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', manualPagination: true, pageSize, rowCount, selectable: true });
+  return pro ? (
+    <VirtualListReport title="Items" table={table} status={status} virtualizeThreshold={threshold} />
+  ) : (
+    <ListReport title="Items" table={table} status={status} />
+  );
+}
+
+function ClientHost() {
+  const table = useListReport<Item>({ rows: ALL.slice(0, 60), columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', paginated: true, pageSize: 25, selectable: true });
+  return <VirtualListReport title="Items" table={table} />;
+}
+
+const PAGE_1 = ALL.slice(0, 25);
+const PAGE_2 = ALL.slice(25, 50);
+const selectAllAction = () => document.querySelector<HTMLButtonElement>('[data-rop-select-all-results]')!;
+const pager = () => screen.getByRole('navigation', { name: 'Pagination Items' });
+
+describe('VirtualListReport with pagination', () => {
+  it('inherits the free pagination: below its threshold the server story has the DOM of the free report', () => {
+    const free = normalizeIds(render(<ServerHost pro={false} rows={PAGE_1} />).container.innerHTML);
+    cleanup();
+    const pro = normalizeIds(render(<ServerHost pro rows={PAGE_1} />).container.innerHTML);
+    // The Pro bar adds its "Select all" action (hidden without a selection) and the description of the header checkbox.
+    const strip = (html: string) =>
+      html
+        .replace(/<button[^>]*data-rop-select-all-results[^]*?<\/button>/, '')
+        .replace(/<span[^>]*id="id\d+-select-all-description"[^>]*>[^<]*<\/span>/, '')
+        .replace(/ aria-describedby="id\d+-select-all-description"/, '');
+    expect(pro).toContain('data-rop-pagination-row');
+    const row = (html: string) => html.slice(html.indexOf('<div data-rop-pagination-row'));
+    expect(row(pro)).toBe(row(free));
+    expect(strip(pro).replace(/id\d+/g, 'ID')).toBe(strip(free).replace(/id\d+/g, 'ID'));
+  });
+
+  it('"Select all N rows on this page" server-side', () => {
+    render(<ServerHost pro rows={PAGE_1} />);
+    act(() => screen.getByRole('checkbox', { name: 'Select Item 3' }).click());
+    expect(selectAllAction()).toHaveTextContent('Select all 25 rows on this page');
+  });
+
+  it('client-side the action is unchanged: the client has every result', () => {
+    render(<ClientHost />);
+    act(() => screen.getByRole('checkbox', { name: 'Select Item 3' }).click());
+    expect(selectAllAction()).toHaveTextContent('Select all 60 results');
+  });
+
+  it('labels.selectAllOnPageAction renames it', () => {
+    function Labelled() {
+      const table = useListReport<Item>({ rows: PAGE_1, columns: COLUMNS, getRowId: (r) => r.id, manualPagination: true, rowCount: 1000, selectable: true });
+      return <VirtualListReport title="Items" table={table} labels={{ selectAllOnPageAction: (n) => `All ${n} here` }} />;
+    }
+    render(<Labelled />);
+    act(() => screen.getByRole('checkbox', { name: 'Select Item 3' }).click());
+    expect(selectAllAction()).toHaveTextContent('All 25 here');
+  });
+
+  it('scroller reset: above its threshold the virtualized scroller goes back to the top when the next page arrives', () => {
+    const { rerender } = render(<ServerHost pro rows={PAGE_1} threshold={10} />);
+    const scroller = screen.getByRole('table', { name: 'Items' }).parentElement as HTMLElement;
+    expect(scroller.querySelector('[data-rop-spacer]')).not.toBeNull();
+    scroller.scrollTop = 400;
+    act(() => within(pager()).getByRole('button', { name: 'Next page' }).click());
+    rerender(<ServerHost pro rows={PAGE_1} threshold={10} status="loading" />);
+    expect(scroller.scrollTop).toBe(400);
+    rerender(<ServerHost pro rows={PAGE_2} threshold={10} />);
+    expect(scroller.scrollTop).toBe(0);
+  });
+});

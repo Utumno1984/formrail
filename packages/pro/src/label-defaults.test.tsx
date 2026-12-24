@@ -27,7 +27,8 @@ const LABEL_EXCEPTIONS: readonly LabelException[] = [];
  * `VirtualListReportLabels.selectAllResultsAction`: its default is not in a constant (it formats the number in the
  * locale of `useListReport`), so it is read from a rendering with the 100,000 results of the prose's example, in
  * `en-US`. The button is in the selection bar, so one row is selected. Likewise
- * `selectAllResultsDescription` (#504), read from the node the header checkbox's `aria-describedby` points to.
+ * `selectAllResultsDescription` (#504), read from the node the header checkbox's `aria-describedby` points to, and
+ * `selectAllOnPageAction` (#400), read from a server-side page of the prose's 25 rows (`manualPagination`).
  */
 function virtualListReportRendering(): Record<string, string> {
   interface Item {
@@ -40,6 +41,21 @@ function virtualListReportRendering(): Record<string, string> {
     const table = useListReport<Item>({ rows, columns, getRowId: (r) => r.id, selectable: true, locale: 'en-US', defaultSelectedIds: new Set([rows[0]!.id]) });
     return <VirtualListReport title="Items" table={table} />;
   }
+  const page = rows.slice(0, 25);
+  function PagedReport() {
+    const table = useListReport<Item>({
+      rows: page,
+      columns,
+      getRowId: (r) => r.id,
+      selectable: true,
+      locale: 'en-US',
+      manualPagination: true,
+      pageSize: 25,
+      rowCount: rows.length,
+      defaultSelectedIds: new Set([page[0]!.id]),
+    });
+    return <VirtualListReport title="Items" table={table} />;
+  }
   const layout = mockTableLayout();
   try {
     const { container, unmount } = render(<Report />);
@@ -50,7 +66,11 @@ function virtualListReportRendering(): Record<string, string> {
     const description = describedBy ? container.ownerDocument.getElementById(describedBy)?.textContent : undefined;
     if (!description) throw new Error('rendering of VirtualListReport: no description of the header checkbox');
     unmount();
-    return { selectAllResultsAction: action, selectAllResultsDescription: description };
+    const paged = render(<PagedReport />);
+    const onPage = paged.container.querySelector('[data-rop-select-all-results]')?.textContent;
+    if (!onPage) throw new Error('rendering of VirtualListReport with manualPagination: no "select all" action');
+    paged.unmount();
+    return { selectAllResultsAction: action, selectAllResultsDescription: description, selectAllOnPageAction: onPage };
   } finally {
     layout.restore();
   }

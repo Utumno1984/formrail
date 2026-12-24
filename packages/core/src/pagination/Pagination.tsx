@@ -12,7 +12,7 @@ import {
 import { Button } from '../button/Button';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
-import { getPaginationRange, paginationSlotDigits, toInt, type PaginationItem } from './pagination-range';
+import { getPaginationForms, getPaginationRange, paginationSlotDigits, toInt, type PaginationFormSlot } from './pagination-range';
 
 export interface PaginationLabels {
   /** Accessible name of the `<nav>`. Default `Pagination`. */
@@ -67,6 +67,20 @@ export interface PaginationProps extends Omit<HTMLAttributes<HTMLElement>, 'chil
   labels?: PaginationLabels;
 }
 
+/**
+ * @internal Props of {@link Pagination} that only the List Report's pagination row passes. Not part of
+ * `PaginationProps`; destructured like every prop, they never reach the DOM. Without them the control is the one of
+ * before.
+ */
+export interface PaginationInternalProps {
+  /**
+   * A second, narrower form chosen by the CSS of the host (a container query): its `siblingCount`, and the classes
+   * that hide (`display: none`, so out of the accessibility tree too) the slots of one form in the other. Both forms
+   * are in the markup, so a server rendering is the one the client keeps.
+   */
+  narrowForm?: { siblingCount: number; wideOnlyClassName: string; narrowOnlyClassName: string };
+}
+
 /** @internal Not public API: exported only for the test of the documented defaults (label-defaults.test.tsx, #549). */
 export const DEFAULT_LABELS = {
   navigation: 'Pagination',
@@ -100,6 +114,12 @@ function Arrow({ direction, rtl }: { direction: 'previous' | 'next'; rtl: boolea
 // SSR: useLayoutEffect warns on the server (React 18).
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
+/**
+ * Displayed: laid out. `display: none` (on the element or an ancestor) gives no client rect, and so does an element no
+ * longer in the document.
+ */
+const isRendered = (el: Element) => el.getClientRects().length > 0;
+
 // Tight horizontal padding (px-0.5) keeps nine slots of a 3-digit control inside 375px.
 // `min-h-8`: the arrow buttons (an svg, no text line box) are as tall as the numeric ones, 32px.
 const BUTTON_CLASS = 'min-h-8 px-0.5 font-[500] [font-variant-numeric:tabular-nums]';
@@ -127,8 +147,9 @@ export const Pagination = /* @__PURE__ */ forwardRef<HTMLElement, PaginationProp
     onBlur,
     'aria-label': ariaLabel,
     style,
+    narrowForm,
     ...rest
-  } = props;
+  } = props as PaginationProps & PaginationInternalProps;
 
   // `?? default` per key: an explicit `undefined` behaves like an absent key (never an unnamed control).
   const text = {
@@ -143,10 +164,16 @@ export const Pagination = /* @__PURE__ */ forwardRef<HTMLElement, PaginationProp
   const page = pageCount === null ? pageInt : Math.min(pageInt, pageCount);
   const siblingCount = toInt(siblingProp, 1, 0);
   const boundaryCount = toInt(boundaryProp, 1, 0);
-  const items = useMemo<PaginationItem[]>(
-    () => (pageCount === null ? [page] : getPaginationRange({ page, pageCount, siblingCount, boundaryCount })),
-    [page, pageCount, siblingCount, boundaryCount],
-  );
+  const narrowSiblingCount = narrowForm ? toInt(narrowForm.siblingCount, 0, 0) : null;
+  const slots = useMemo<PaginationFormSlot[]>(() => {
+    if (pageCount === null) return [{ item: page }];
+    const input = { page, pageCount, siblingCount, boundaryCount };
+    if (narrowSiblingCount === null) return getPaginationRange(input).map((item) => ({ item }));
+    return getPaginationForms(input, narrowSiblingCount);
+  }, [page, pageCount, siblingCount, boundaryCount, narrowSiblingCount]);
+  // The class of a slot that only one form has: hidden in the other.
+  const formClass = (only: PaginationFormSlot['only']) =>
+    only === 'wide' ? narrowForm?.wideOnlyClassName : only === 'narrow' ? narrowForm?.narrowOnlyClassName : undefined;
 
   useEffect(() => {
     if (process.env.NODE_ENV !== 'production' && page !== pageProp) {
@@ -172,11 +199,42 @@ export const Pagination = /* @__PURE__ */ forwardRef<HTMLElement, PaginationProp
     lastFocused.current = event.target as HTMLElement;
     onFocus?.(event);
   };
+  // With the narrow form, the host's container query hides the slots of the wide form only (`display: none`) with
+  // no render, so the layout effect below never sees it: the browser's focus fixup moves the focus to body and
+  // reports only a focusout with no related target. The next frame puts the focus on the current page, as React Aria's
+  // FocusScope restores the focus when the focused element goes away.
+  const fixupFrame = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (fixupFrame.current !== null) cancelAnimationFrame(fixupFrame.current);
+    },
+    [],
+  );
+
   const handleBlur = (event: FocusEvent<HTMLElement>) => {
-    // The user left the control (or the focus was moved on): nothing to restore. A button disabled
+    const target = event.target as HTMLElement;
+    // A focusout to nothing from a slot that is no longer displayed: the fixup, not the user (a click outside leaves the
+    // slot displayed; a move to another element has a related target).
+    const hiddenByHost = narrowForm !== undefined && event.relatedTarget === null && !isRendered(target);
+    // Otherwise the user left the control (or the focus was moved on): nothing to restore. A button disabled
     // or removed by a re-render is handled by the layout effect below, which runs before any focus-loss event
-    // the browser may report for it.
-    lastFocused.current = null;
+    // the browser may report for it. A hidden slot stays the last focused one, so a page change rendered before
+    // the next frame (which removes it) restores the focus at once.
+    lastFocused.current = hiddenByHost ? target : null;
+    if (hiddenByHost) {
+      if (fixupFrame.current !== null) cancelAnimationFrame(fixupFrame.current);
+      fixupFrame.current = requestAnimationFrame(() => {
+        const active = document.activeElement;
+        const current = currentRef.current;
+        // Only if the focus is still on nothing: the user may have put it somewhere since. The current page is not
+        // displayed either when the whole row is hidden: then there is nothing to restore.
+        if ((active === null || active === document.body) && current && isRendered(current)) {
+          current.focus({ preventScroll: true });
+        }
+        // Not restored: the hidden slot is no longer a focus to keep (no later render may pull the focus back).
+        if (lastFocused.current === target) lastFocused.current = null;
+      });
+    }
     onBlur?.(event);
   };
 
@@ -229,10 +287,10 @@ export const Pagination = /* @__PURE__ */ forwardRef<HTMLElement, PaginationProp
     if (target !== page) onPageChange?.(target);
   };
 
-  const nodes: ReactNode[] = items.map((item) => {
+  const nodes: ReactNode[] = slots.map(({ item, only }) => {
     if (typeof item !== 'number') {
       return (
-        <li key={item} aria-hidden="true" className="list-none">
+        <li key={item} aria-hidden="true" className={cn('list-none', formClass(only))}>
           <span
             style={slotStyle}
             className="inline-flex min-h-5 items-center justify-center border border-transparent px-0.5 py-[5px] leading-5 text-rop-label font-[500] text-rop-text-muted [font-variant-numeric:tabular-nums]"
@@ -245,7 +303,7 @@ export const Pagination = /* @__PURE__ */ forwardRef<HTMLElement, PaginationProp
     const current = item === page;
     return (
       // Unknown total: one slot that follows the page, so it stays the same DOM node while paging.
-      <li key={pageCount === null ? 'current' : `p${item}`} className="list-none">
+      <li key={pageCount === null ? 'current' : `p${item}`} className={cn('list-none', formClass(only))}>
         <Button
           ref={current ? (currentRef as never) : undefined}
           size="sm"

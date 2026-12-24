@@ -14,6 +14,13 @@ export interface VirtualListReportLabels extends ListReportFrameLabels {
    */
   selectAllResultsAction: (resultCount: number) => string;
   /**
+   * The same action with server-side pagination (`useListReport({ manualPagination: true })`), where the client has
+   * only the rows of the page: it selects every row of the page. Default: "Select all 25 rows on this page", the number
+   * formatted in the `locale` of `useListReport`. A custom function receives the raw number and formats it itself.
+   * Optional, as it has a default.
+   */
+  selectAllOnPageAction?: (rowCount: number) => string;
+  /**
    * Description of the header checkbox (its name stays `selectAllResults`), linked with `aria-describedby`: it
    * selects every current result, also the rows the virtualization has not mounted. Not rendered while there is no
    * result (the checkbox is disabled then). Default: "All 100,000 results, including those not on screen" (for a single
@@ -29,6 +36,11 @@ const defaultSelectAllAction =
   (fmt: (n: number) => string) =>
   (resultCount: number): string =>
     `Select all ${fmt(resultCount)} ${resultCount === 1 ? 'result' : 'results'}`;
+
+const defaultSelectAllOnPageAction =
+  (fmt: (n: number) => string) =>
+  (rowCount: number): string =>
+    `Select all ${fmt(rowCount)} ${rowCount === 1 ? 'row' : 'rows'} on this page`;
 
 const defaultSelectAllDescription =
   (fmt: (n: number) => string) =>
@@ -56,7 +68,11 @@ function VirtualListReportImpl<Row>(props: VirtualListReportProps<Row>, ref: Ref
   const [actionsSlot, setActionsSlot] = useState<HTMLDivElement | null>(null);
   useKeepBulkActionsFocus(actionsSlot, scroller);
   const fmt = (n: number) => getNumberFormat(table.locale).format(n);
-  const selectAllLabel = labels?.selectAllResultsAction ?? defaultSelectAllAction(fmt);
+  // Server-side pagination: the results the client has are the rows of the page, and the action says so.
+  const selectAllLabel =
+    table.manualPagination === true
+      ? (labels?.selectAllOnPageAction ?? defaultSelectAllOnPageAction(fmt))
+      : (labels?.selectAllResultsAction ?? defaultSelectAllAction(fmt));
   // The header checkbox selects every result, mounted or not: a description says so (and how many), since the
   // "Select all N results" action that says it on a wide screen is not there below 640px.
   const descriptionId = `${useId()}-select-all-description`;
@@ -124,7 +140,8 @@ function VirtualListReportImpl<Row>(props: VirtualListReportProps<Row>, ref: Ref
  * `ListReportFrame`, not a copy), the same props, plus `virtualizeThreshold`, `overscan` and `handleRef`.
  *
  * - With `useListReport({ selectable: true })` the selection bar gains "Select all N results"
- *   (`labels.selectAllResultsAction`), visible only while some but not all of the results are selected:
+ *   (`labels.selectAllResultsAction`; "Select all N rows on this page", `labels.selectAllOnPageAction`, with
+ *   `manualPagination`), visible only while some but not all of the results are selected:
  *   it selects every current result (the core's `toggleAllResults`, on the data — no row is mounted for
  *   it), then the focus goes to the header checkbox. The consumer's `bulkActions` follow it.
  * - Below 640px the action is never there (CSS: out of the layout, of the accessibility tree and of the tab order):

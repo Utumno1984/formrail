@@ -52,6 +52,35 @@ export function getPaginationRange({
   return [...startPages, ...startFiller, ...range(siblingsStart, siblingsEnd), ...endFiller, ...endPages];
 }
 
+/** A slot of a control with two forms, and the form that alone has it (`undefined`: both have it). */
+export interface PaginationFormSlot {
+  item: PaginationItem;
+  only?: 'wide' | 'narrow';
+}
+
+/**
+ * Pure: the slots of two forms of one control in a single list, in order: the wide form (`siblingCount`) and the
+ * narrow one (`narrowSiblingCount`), each slot tagged with the form that alone has it. CSS shows one form at a time,
+ * so the markup is the same whatever the width and each form keeps its own constant number of slots.
+ */
+export function getPaginationForms(input: PaginationRangeInput, narrowSiblingCount: number): PaginationFormSlot[] {
+  const wide = getPaginationRange(input);
+  const narrow = getPaginationRange({ ...input, siblingCount: narrowSiblingCount });
+  // An ellipsis sits after the pages of its end, before any page the other form shows in its place.
+  const position = (item: PaginationItem): number =>
+    item === 'start-ellipsis'
+      ? input.boundaryCount + 0.5
+      : item === 'end-ellipsis'
+        ? input.pageCount - input.boundaryCount + 0.5
+        : item;
+  const union = [...new Set([...wide, ...narrow])].sort((a, b) => position(a) - position(b));
+  return union.map((item) => {
+    if (!narrow.includes(item)) return { item, only: 'wide' };
+    if (!wide.includes(item)) return { item, only: 'narrow' };
+    return { item };
+  });
+}
+
 /** Integer >= `min`; anything else (NaN, Infinity, non-number) becomes `fallback`. */
 export function toInt(value: unknown, fallback: number, min: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;

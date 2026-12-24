@@ -8,7 +8,6 @@ import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbPage } from '../b
 import { Button } from '../button/Button';
 import { useConfirmDialog } from '../confirm-dialog/use-confirm-dialog';
 import { formatMoney, makeRecords, type DemoRecord } from '../internal/demo-data';
-import { Pagination } from '../pagination/Pagination';
 import { ListReport } from './ListReport';
 import { FILTERS, SEARCH_WORD, recordColumns } from './ListReport.stories-data';
 import type {
@@ -955,7 +954,7 @@ function ServerDataReport({
       ? { manualPagination, pageSize: 25, rowCount: response.page?.rowCount, hasNextPage: response.page?.hasNextPage, onPageChange }
       : {}),
   });
-  const { query, pagination } = table;
+  const { query } = table;
   useEffect(() => {
     if (sent.current !== query) {
       sent.current = query;
@@ -996,16 +995,6 @@ function ServerDataReport({
           searchLabel="Search"
         />
       </div>
-      {/* Until the List Report renders its own pagination row: the hook's `pagination` drives a `Pagination`. */}
-      {pagination && (
-        <Pagination
-          page={pagination.page}
-          pageCount={pagination.pageCount}
-          hasNextPage={pagination.hasNextPage}
-          onPageChange={pagination.setPage}
-          labels={{ navigation: 'Records pages' }}
-        />
-      )}
     </div>
   );
 }
@@ -1020,7 +1009,7 @@ function ServerDataReport({
  * previous ones, waits for the answer, then picks "Pending" and searches, one request each.
  *
  * With `manualPagination` the server answers one page of 25 rows and the request carries `page`, `pageSize` and
- * `offset`; a `Pagination` under the report is driven by `table.pagination`. A sort, filter or search gesture on
+ * `offset`; the report shows its pagination row under the table. A sort, filter or search gesture on
  * another page asks for page 1 in the same request. `rowCountKnown` off: the server sends no total, only whether a
  * next page exists.
  */
@@ -1161,14 +1150,15 @@ function ScrollRestorationList({
         }
       : undefined,
   });
-  const { query, pagination } = table;
+  const { query } = table;
   useEffect(() => {
     if (paginated && loaded) setResult({ query, page: servePage(query, URL_ROWS, true) });
   }, [paginated, loaded, query]);
   const ready = loaded && (!paginated || result?.query === query);
   // Restored once the rows of the page are on screen, not on the empty table before the first answer.
   const scroll = useListReportScrollRestoration({ ready });
-  const report = (
+  // Paginated, the report renders its own pagination row under the table.
+  return (
     <ListReport
       title="Records"
       table={table}
@@ -1178,19 +1168,6 @@ function ScrollRestorationList({
       searchLabel="Search"
       scrollerRef={scroll.ref}
     />
-  );
-  if (!pagination) return report;
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, height: '100%' }}>
-      <div style={{ flex: 1, minHeight: 0 }}>{report}</div>
-      <Pagination
-        page={pagination.page}
-        pageCount={pagination.pageCount}
-        hasNextPage={pagination.hasNextPage}
-        onPageChange={pagination.setPage}
-        labels={{ navigation: 'Records pages' }}
-      />
-    </div>
   );
 }
 

@@ -852,27 +852,30 @@ describe('rows built inline', () => {
   });
 });
 
-describe('the count under the table while a page loads', () => {
+describe('the summary under the table while a page loads', () => {
   let table!: UseListReportReturn<Invoice>;
   function Report({ rows, status }: { rows: readonly Invoice[]; status: ListReportTableStatus }) {
-    // A narrowed list (the "Open" pill), so the count is shown.
+    // A narrowed list (the "Open" pill): without pagination the count would be shown; the range of the pagination row
+    // takes its place (#400, part 4).
     table = useListReport<Invoice>({ rows, columns: COLUMNS, getRowId, filters: FILTERS, defaultFilter: 'open', manualPagination: true, pageSize: 3, rowCount: 7 });
     return <ListReport title="Invoices" table={table} status={status} />;
   }
   const count = () => document.querySelector('[data-rop-count]')?.textContent;
+  const range = () => document.querySelector('[data-rop-range]')?.textContent;
 
   it('stays on the rows on screen and changes with them when the next page arrives', () => {
     const page1 = ROWS.slice(0, 3);
     const { rerender } = render(<Report rows={page1} status="ready" />);
-    expect(count()).toBe('3 results');
+    expect(count()).toBeUndefined();
+    expect(range()).toBe('1–3 of 7');
     act(() => table.pagination!.setPage(3));
     rerender(<Report rows={page1} status="loading" />);
-    // The previous page stays, busy: its rows and its count together.
+    // The previous page stays, busy: its rows and its range together.
     expect(screen.getAllByRole('row')).toHaveLength(4);
-    expect(count()).toBe('3 results');
+    expect(range()).toBe('1–3 of 7');
     expect(table.pagination).toMatchObject({ page: 3, firstRow: 1, lastRow: 3 });
     rerender(<Report rows={ROWS.slice(6)} status="ready" />);
-    expect(count()).toBe('1 result');
+    expect(range()).toBe('7 of 7');
     expect(table.pagination).toMatchObject({ page: 3, firstRow: 7, lastRow: 7 });
   });
 });

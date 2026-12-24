@@ -622,6 +622,7 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
     pagination,
     manualNarrowing: manualFiltering || manualSearch,
     manualFiltering,
+    manualPagination,
     canClearFilters,
     selection,
   };

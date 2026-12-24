@@ -490,6 +490,8 @@ export interface UseListReportReturn<Row> {
   manualNarrowing?: boolean;
   /** @internal `manualFiltering`: a pill without a `predicate` may narrow the rows. */
   manualFiltering?: boolean;
+  /** @internal `manualPagination`: `rows` is one page of a server-side result, which arrives after the gesture. */
+  manualPagination?: boolean;
   /** @internal Whether `clearFilters` would change the filter, the search or the draft ("Clear filters" is shown only then). */
   canClearFilters?: boolean;
   /** Rows in input. */
