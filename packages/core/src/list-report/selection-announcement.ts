@@ -11,7 +11,7 @@ export interface SelectionAnnouncement {
 }
 
 /** @internal Given by `ListReportFrame` around its table, read by the table's live region (`ListReportTableShell`). */
-export const SelectionAnnouncementContext = createContext<SelectionAnnouncement | null>(null);
+export const SelectionAnnouncementContext = /* @__PURE__ */ createContext<SelectionAnnouncement | null>(null);
 
 /** The live region's text: the table's own, or the selection's when that is the newer of the two. */
 export interface LiveText {
