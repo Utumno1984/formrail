@@ -1094,4 +1094,65 @@ describe('client-side with no rows yet', () => {
     expect(result.current.pagination!.page).toBe(1);
     expect(onPageChange).not.toHaveBeenCalled();
   });
+
+  // `setPage` is not limited to the single page shown while nothing is known: the rows decide later.
+  it.each([4, 5])('client: setPage(%i) during an empty reload stores the page asked for', (asked) => {
+    const onPageChange = vi.fn();
+    const { result, rerender } = setup({ ...CLIENT, rows: makeRows(100), onPageChange });
+    act(() => result.current.pagination!.setPage(5));
+    onPageChange.mockClear();
+    rerender({ ...CLIENT, rows: [], onPageChange });
+    act(() => result.current.pagination!.setPage(asked));
+    // Page 5 is already the stored one, so it is not reported.
+    expect(onPageChange.mock.calls).toEqual(asked === 5 ? [] : [[asked]]);
+    expect(result.current.pagination).toMatchObject({ page: 1, pageCount: 1 });
+    rerender({ ...CLIENT, rows: makeRows(100), onPageChange });
+    expect(result.current.pagination).toMatchObject({ page: asked, firstRow: (asked - 1) * 10 + 1 });
+    expect(onPageChange.mock.calls).toEqual(asked === 5 ? [] : [[asked]]);
+  });
+
+  it('client: setPage while the first load is pending keeps a whole page of at least 1', () => {
+    const onPageChange = vi.fn();
+    const { result, rerender } = setup({ ...CLIENT, rows: [], onPageChange });
+    act(() => result.current.pagination!.setPage(0));
+    expect(onPageChange).not.toHaveBeenCalled();
+    act(() => result.current.pagination!.setPage(4.7));
+    act(() => result.current.pagination!.setPage(4));
+    expect(onPageChange.mock.calls).toEqual([[4]]);
+    rerender({ ...CLIENT, rows: makeRows(100), onPageChange });
+    expect(result.current.pagination!.page).toBe(4);
+  });
+
+  it('client: a page beyond the last one asked with no rows becomes the last one when they arrive', () => {
+    const onPageChange = vi.fn();
+    const { result, rerender } = setup({ ...CLIENT, rows: [], onPageChange });
+    act(() => result.current.pagination!.setPage(99));
+    rerender({ ...CLIENT, rows: makeRows(100), onPageChange });
+    expect(result.current.pagination!.page).toBe(10);
+    expect(onPageChange.mock.calls).toEqual([[99]]);
+  });
+
+  it('client: controlled, setPage with no rows reports the page asked for, and the shown one is silent', async () => {
+    const onPageChange = vi.fn();
+    const { result } = setup({ ...CLIENT, rows: [], page: 5, onPageChange });
+    await act(async () => result.current.pagination!.setPage(5));
+    expect(onPageChange).not.toHaveBeenCalled();
+    await act(async () => result.current.pagination!.setPage(4));
+    expect(onPageChange.mock.calls).toEqual([[4]]);
+  });
+
+  // Rows that a filter or a search leaves with no result are a real end: `setPage` stays limited to the one page.
+  it.each<[string, Options]>([
+    ['filter', { filter: 'none', filters: [{ id: 'none', label: 'None', predicate: () => false }] }],
+    ['search', { searchQuery: 'nothing matches this' }],
+  ])('client: setPage with rows but no %s result stays on page 1 and reports nothing', async (_, noResult) => {
+    const onPageChange = vi.fn();
+    const options: Options = { ...CLIENT, ...noResult, rows: makeRows(100), onPageChange };
+    const uncontrolled = setup(options);
+    await act(async () => uncontrolled.result.current.pagination!.setPage(4));
+    expect(uncontrolled.result.current.pagination).toMatchObject({ page: 1, pageCount: 1, rowCount: 0 });
+    const controlled = setup({ ...options, page: 1 });
+    await act(async () => controlled.result.current.pagination!.setPage(4));
+    expect(onPageChange).not.toHaveBeenCalled();
+  });
 });
