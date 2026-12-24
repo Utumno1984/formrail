@@ -8,7 +8,11 @@ import {
   describeWithLargeDatasets,
 } from './ListReport.large-datasets';
 import { PLAIN_TABLE_ROW_LIMIT } from './ListReport.stories-data';
+import listReport from './ListReport.stories';
 import * as pagination from './ListReport.with-pagination.stories';
+
+// The stories file reads its copy-paste examples from a module only Storybook's Vite build provides.
+vi.mock('../internal/example-story', () => ({ exampleStory: () => ({}) }));
 
 const MESSAGE =
   'Above 200 rows the plain table renders every row, and every gesture gets slower. Show one page at a time with ' +
@@ -55,6 +59,11 @@ describe('large-dataset advice of the List Report stories', () => {
     expect(description).toContain('### Large datasets');
     for (const link of Object.values(LARGE_DATASET_LINKS)) expect(description).toContain(`](${link})`);
     expect(describeWithLargeDatasets({})).toBe(LARGE_DATASETS_NOTE);
+  });
+
+  it('is wired to the List Report stories: the Docs description and the 5,000 and 10,000 dataset sizes', () => {
+    expect(listReport.parameters?.docs?.extractComponentDescription).toBe(describeWithLargeDatasets);
+    expect(listReport.argTypes?.dataset?.options).toEqual(expect.arrayContaining([5000, 10000]));
   });
 
   it('in the public Free build, sends the Pro link to the Pro demo next to it', async () => {
