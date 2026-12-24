@@ -115,6 +115,19 @@ describe.each(PANELS)('%s: a focus moved during the exit animation', (_name, Roo
     expect(document.activeElement).toBe(opener);
   });
 
+  it('leaves no listener of the exit on the document once the panel is closed and gone', async () => {
+    const add = vi.spyOn(document, 'addEventListener');
+    const remove = vi.spyOn(document, 'removeEventListener');
+    openAndClose();
+    await exitEnds();
+    // Only the exit listens to `mousedown`.
+    const listening = new Set<unknown>();
+    add.mock.calls.forEach(([type, listener]) => type === 'mousedown' && listening.add(listener));
+    expect(listening.size).toBeGreaterThan(0);
+    remove.mock.calls.forEach(([type, listener]) => type === 'mousedown' && listening.delete(listener));
+    expect(listening.size).toBe(0);
+  });
+
   it('returns to the opener after presses inside the panel while it was open', async () => {
     animateModalExit();
     render(<Page />);
