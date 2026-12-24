@@ -77,7 +77,6 @@ const clientMeta = {
  */
 export const ClientSidePagination: StoryObj<PaginationArgs> = {
   name: 'Client-side pagination',
-  tags: ['happy-path'],
   ...clientMeta,
   render: (args) => <ClientDemo {...args} />,
   play: async ({ args, canvasElement }) => {
@@ -282,7 +281,6 @@ const answered = (canvasElement: HTMLElement) =>
  */
 export const ServerSidePagination: StoryObj<PaginationArgs> = {
   name: 'Server-side pagination',
-  tags: ['happy-path'],
   ...serverMeta,
   render: (args) => <ServerDemo {...args} />,
   play: async ({ args, canvasElement }) => {
