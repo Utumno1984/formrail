@@ -81,11 +81,16 @@ export const selectionClearClass = 'text-rop-text pointer-coarse:size-11 [&_svg]
 export const selectionCountClass = 'relative -top-px min-w-[10ch] shrink-[999] ps-1 font-semibold text-rop-text';
 // Next to free actions it takes what they leave, and takes nothing from them: a fraction of a pixel less and they would wrap.
 export const selectionCountFillClass = 'grow basis-0';
-// Free actions: they wrap when there is no room for them on one line. The one the Pro adds ("Select all N results") is
-// not displayed below 640px, where it would cost a line: the checkbox of the header does the same. Here and not in the
-// Pro, whose styles never win over the ones of a core button.
-export const selectionActionsClass =
-  'ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2 pointer-coarse:[&>:is(button,a)]:min-h-11 max-sm:[&>[data-rop-select-all-results]]:hidden';
+// Free actions: they wrap when there is no room for them on one line.
+export const selectionActionsClass = 'ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2 pointer-coarse:[&>:is(button,a)]:min-h-11';
+// "Select all N results" is not displayed below 640px, where it would cost a line, when the checkbox of the header does
+// the same: without pagination (the Pro's action) and server-side. Never with client-side pagination, where the header
+// selects only the page and the action is the one way to select every result. Here and not in the Pro, whose styles
+// never win over the ones of a core button.
+export const selectionActionsNarrowClass = 'max-sm:[&>[data-rop-select-all-results]]:hidden';
+// The two texts of the action with client-side pagination: the long one from 640px, the short one below.
+export const selectAllLongClass = 'max-sm:hidden';
+export const selectAllShortClass = 'sm:hidden';
 // Bulk actions given as data: the room the count leaves, at least that of the button of the menu.
 export const selectionItemsClass = 'min-w-28 flex-1 basis-0';
 export const selectionItemsBarClass = 'justify-end';

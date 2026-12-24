@@ -621,4 +621,106 @@ describe('ListReport selection with pagination', () => {
       expect(header()).toBeTruthy();
     });
   });
+
+  describe('"Select all N results" (client-side pagination)', () => {
+    const action = () => document.querySelector<HTMLButtonElement>('[data-rop-select-all-results]');
+    const offered = () => action() !== null && action()!.style.visibility !== 'hidden';
+
+    it('offered once the whole page is selected and other results are not: it selects every page, at every width', async () => {
+      const user = userEvent.setup();
+      const onSelectedIdsChange = vi.fn();
+      render(<SelectableHost onSelectedIdsChange={onSelectedIdsChange} />);
+      await user.click(box('Item 1'));
+      // A part of the page: the box is kept (nothing in the bar moves), the action is not offered.
+      expect(action()).not.toBeNull();
+      expect(offered()).toBe(false);
+      await user.click(header());
+      expect(offered()).toBe(true);
+      const button = screen.getByRole('button', { name: 'Select all 60 results' });
+      expect(button).toBe(action());
+      // Not hidden below 640px: with pagination the header checkbox selects only the page.
+      expect(button.parentElement?.className).not.toContain('max-sm:[&>[data-rop-select-all-results]]:hidden');
+      // A shorter text below 640px; the name stays the long one, which starts with it.
+      expect(button.querySelector('.sm\\:hidden')?.textContent).toBe('Select all 60');
+      expect(button.querySelector('.max-sm\\:hidden')?.textContent).toBe('Select all 60 results');
+      await user.click(button);
+      expect(onSelectedIdsChange).toHaveBeenLastCalledWith(new Set(ALL.map((r) => r.id)));
+      expect(bar()).toBe('60 selected (35 on other pages)');
+      expect(offered()).toBe(false);
+      // The action hides itself: the focus goes to the header checkbox, not to the body.
+      expect(header()).toHaveFocus();
+    });
+
+    it('offered on any page whose rows are all selected; not when every result already is', async () => {
+      const user = userEvent.setup();
+      render(<SelectableHost />);
+      await go(user, 'Page 3');
+      // The last page: 10 rows.
+      await user.click(header());
+      expect(offered()).toBe(true);
+      expect(bar()).toBe('10 selected');
+      await user.click(action()!);
+      expect(bar()).toBe('60 selected (50 on other pages)');
+      expect(offered()).toBe(false);
+      await user.click(box('Item 55'));
+      expect(offered()).toBe(false);
+    });
+
+    it('counts the current results only: ids hidden by the filters are neither counted nor added', async () => {
+      const user = userEvent.setup();
+      const onSelectedIdsChange = vi.fn();
+      render(<SelectableHost defaultFilter="open" pageSize={10} onSelectedIdsChange={onSelectedIdsChange} />);
+      await user.click(header());
+      await user.click(screen.getByRole('button', { name: 'Select all 30 results' }));
+      expect(onSelectedIdsChange).toHaveBeenLastCalledWith(new Set(ALL.filter((r) => r.open).map((r) => r.id)));
+    });
+
+    it('a single page of results: never offered (the page is every result)', async () => {
+      const user = userEvent.setup();
+      render(<SelectableHost rows={PAGE_SMALL} />);
+      await user.click(header());
+      expect(offered()).toBe(false);
+    });
+
+    it('not there server-side (the ids of the other pages are not known) nor without pagination', async () => {
+      const user = userEvent.setup();
+      const { unmount } = render(<SelectableHost server rows={PAGE_1} rowCount={60} />);
+      await user.click(header());
+      expect(action()).toBeNull();
+      unmount();
+      render(<SelectableHost paginated={false} />);
+      await user.click(screen.getByRole('checkbox', { name: 'Select all results' }));
+      await user.click(box('Item 1'));
+      expect(action()).toBeNull();
+    });
+
+    it('labels: both texts get the raw number; a custom long text without a short one is used at every width', async () => {
+      const user = userEvent.setup();
+      const { unmount } = render(
+        <SelectableHost labels={{ selectAllResultsAction: (n) => `Choose all ${n} rows`, selectAllResultsActionShort: (n) => `All ${n}` }} />,
+      );
+      await user.click(header());
+      const button = screen.getByRole('button', { name: 'Choose all 60 rows' });
+      expect(button.querySelector('.sm\\:hidden')?.textContent).toBe('All 60');
+      unmount();
+      render(<SelectableHost labels={{ selectAllResultsAction: (n) => `Choose all ${n} rows` }} />);
+      await user.click(header());
+      const only = screen.getByRole('button', { name: 'Choose all 60 rows' });
+      expect(only).not.toHaveAttribute('aria-label');
+      expect(only.querySelector('.sm\\:hidden')).toBeNull();
+      expect(only).toHaveTextContent(/^Choose all 60 rows$/);
+    });
+
+    it('numbers in the locale of the report', async () => {
+      function German() {
+        const rows = Array.from({ length: 1500 }, (_, i) => ({ id: `g${i}`, name: `G ${i}`, open: true }));
+        const table = useListReport<Item>({ rows, columns: COLUMNS, getRowId: (r) => r.id, locale: 'de-DE', selectable: true, paginated: true, pageSize: 25 });
+        return <ListReport title="Invoices" table={table} />;
+      }
+      const user = userEvent.setup();
+      render(<German />);
+      await user.click(header());
+      expect(screen.getByRole('button', { name: 'Select all 1.500 results' })).toBeTruthy();
+    });
+  });
 });

@@ -692,19 +692,23 @@ function useSelection<Row>(input: SelectionInput<Row>): ListReportSelection<Row>
     [onePage, resultIdSet, enabled, pageIds],
   );
 
+  // Two levels, so that a change of page walks only the rows of the page, never the results again.
   const counts = useMemo(() => {
-    if (!enabled || selectedIds.size === 0) return { known: 0, inResults: 0, hidden: 0, onPage: 0 };
+    if (!enabled || selectedIds.size === 0) return { known: 0, inResults: 0, hidden: 0 };
     // Selected among the results the client has; server-side the others are on the server's other pages.
     const known = countShared(selectedIds, resultIdSet);
     const hidden = countShared(selectedIds, inputIds) - known;
-    const onPage = onePage ? known : countShared(selectedIds, pageIdSet);
-    return { known, inResults: serverPaging ? selectedIds.size : known, hidden, onPage };
-  }, [enabled, selectedIds, resultIdSet, inputIds, onePage, pageIdSet, serverPaging]);
+    return { known, inResults: serverPaging ? selectedIds.size : known, hidden };
+  }, [enabled, selectedIds, resultIdSet, inputIds, serverPaging]);
+  const onPage = useMemo(
+    () => (!enabled || selectedIds.size === 0 ? 0 : onePage ? counts.known : countShared(selectedIds, pageIdSet)),
+    [enabled, selectedIds, onePage, counts.known, pageIdSet],
+  );
 
   const stateOf = (selected: number, size: number): boolean | 'indeterminate' =>
     size === 0 || selected === 0 ? false : selected === size ? true : 'indeterminate';
   const allResultsState = stateOf(counts.known, resultIdSet.size);
-  const allPageRowsState = stateOf(counts.onPage, pageIdSet.size);
+  const allPageRowsState = stateOf(onPage, pageIdSet.size);
 
   // Latest values for the gestures (assigned during render; a gesture also updates `selectedIds` right
   // away when uncontrolled, so a second gesture in the same batch starts from the first).
@@ -795,13 +799,13 @@ function useSelection<Row>(input: SelectionInput<Row>): ListReportSelection<Row>
       allPageRowsState,
       selectedResultCount: counts.inResults,
       hiddenSelectedCount: counts.hidden,
-      otherPagesSelectedCount: counts.inResults - counts.onPage,
+      otherPagesSelectedCount: counts.inResults - onPage,
       getSelectedRows,
       getRowLabel,
     }),
     [
       enabled, selectedIds, isSelected, toggle, setSelectedIds, toggleAllResults, toggleAllPageRows, clearSelection,
-      allResultsState, allPageRowsState, counts, getSelectedRows, getRowLabel,
+      allResultsState, allPageRowsState, counts, onPage, getSelectedRows, getRowLabel,
     ],
   );
 }

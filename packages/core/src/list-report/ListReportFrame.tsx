@@ -42,7 +42,10 @@ import {
   filterBarClass,
   headerClass,
   rootClass,
+  selectAllLongClass,
+  selectAllShortClass,
   selectionActionsClass,
+  selectionActionsNarrowClass,
   selectionBarClass,
   selectionClearClass,
   selectionClearSlotClass,
@@ -85,6 +88,22 @@ export interface ListReportFrameLabels extends ListReportTableLabels {
    * the numbers formatted in the `locale` of `useListReport`. A custom function receives the raw numbers and formats them itself. Optional, as it has a default.
    */
   selectionOtherPages?: (selectedCount: number, otherPagesCount: number, hiddenCount: number) => string;
+  /**
+   * The action of the selection bar that selects every result with client-side pagination (`paginated`), where the header
+   * checkbox selects only the rows of the page: offered once every row of the page is selected while some of the other
+   * results are not, it selects every current result, the other pages included (`selection.toggleAllResults`; ids hidden
+   * by the filters are not added). Never offered server-side (`manualPagination`): the client does not know the ids of
+   * the other pages. Default: "Select all 1,234 results", the number formatted in the `locale` of `useListReport`. A
+   * custom function receives the raw number and formats it itself. Optional, as it has a default.
+   */
+  selectAllResultsAction?: (resultCount: number) => string;
+  /**
+   * The text of the same action below 640px, where the bar has little room. The name of the button stays the long text
+   * (`selectAllResultsAction`): keep the short one its start, so the visible text is in the name. Default:
+   * "Select all 1,234". When only `selectAllResultsAction` is passed, its text is the one at every width. Optional, as it
+   * has a default.
+   */
+  selectAllResultsActionShort?: (resultCount: number) => string;
   /** Name, and tooltip, of the icon button of the selection bar that empties the selection (hidden ids included). Default `Clear selection`. */
   clearSelection: string;
   /** Name of the selection bar, followed by the title ("Selection Invoices"). Default `Selection`. */
@@ -126,6 +145,17 @@ const defaultSelectionCount =
     hiddenCount > 0
       ? `${fmt(selectedCount)} selected (${fmt(hiddenCount)} hidden by filters)`
       : `${fmt(selectedCount)} selected`;
+
+// The default texts of "Select all N results" (also those of the Pro `VirtualListReport`).
+const defaultSelectAllAction =
+  (fmt: (n: number) => string) =>
+  (resultCount: number): string =>
+    `Select all ${fmt(resultCount)} ${resultCount === 1 ? 'result' : 'results'}`;
+
+const defaultSelectAllActionShort =
+  (fmt: (n: number) => string) =>
+  (resultCount: number): string =>
+    `Select all ${fmt(resultCount)}`;
 
 const defaultSelectionOtherPages =
   (fmt: (n: number) => string) =>
@@ -251,7 +281,8 @@ export type ListReportFrameProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    * there only with a selection, rows hidden by the filters included, so they decide themselves whether to be disabled
    * (`selection.selectedResultCount === 0`). Act on `selection.getSelectedRows()`: only the selected rows the user can
    * see (with pagination, those of the current page). A server-side action on every selected row, the other pages
-   * included, sends `selection.selectedIds`. To have a menu for the ones that do not fit, use `bulkActionItems`. Never
+   * included, sends `selection.selectedIds` (client-side, that also holds the ids hidden by the filters or the search,
+   * `selection.hiddenSelectedCount`). To have a menu for the ones that do not fit, use `bulkActionItems`. Never
    * reaches the DOM.
    *
    * @example
@@ -301,6 +332,13 @@ export interface ListReportFrameInternalProps {
    * none of that code and runs no observer.
    */
   bulkActionsSlotRef?: Ref<HTMLDivElement>;
+  /**
+   * The Pro's "Select all N results" (`VirtualListReport`): offered in every mode, not only with client-side pagination,
+   * while some but not all of the results the client has are selected (server-side, those of the page). `label` is its
+   * text outside client-side pagination (the Pro's server-side "Select all 25 rows on this page"); without it, and with
+   * client-side pagination, the texts are `labels.selectAllResultsAction` and `labels.selectAllResultsActionShort`.
+   */
+  selectAllWhenPartial?: { label?: (count: number) => string };
 }
 
 // The two pieces with the props only this frame gives them.
@@ -339,6 +377,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
     renderTable,
     className,
     bulkActionsSlotRef,
+    selectAllWhenPartial,
     ...rest
   } = props;
   const baseId = useId();
@@ -442,6 +481,46 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
   const clearLabel = labels?.clearSelection ?? 'Clear selection';
   const bulkItems = selected ? bulkActionItems?.(selection) : undefined;
 
+  // "Select all N results". With client-side pagination the header checkbox selects only the page: once the page is whole
+  // and other results are not selected, the bar offers every result, at every width. Server-side the client does not
+  // know the ids of the other pages: never offered there (the Pro's action on the page aside). Hidden, not removed, while
+  // not offered: it keeps its box (nothing in the bar moves) and leaves the tab order.
+  const clientPaged = paging != null && table.manualPagination !== true;
+  const selectAllOffered = selection.enabled && (clientPaged || selectAllWhenPartial !== undefined);
+  const selectAllShown =
+    selectAllWhenPartial !== undefined
+      ? selection.allResultsState === 'indeterminate'
+      : selection.allPageRowsState === true && selection.allResultsState !== true;
+  const longSelectAll = labels?.selectAllResultsAction;
+  const selectAllText = ((!clientPaged ? selectAllWhenPartial?.label : undefined) ?? longSelectAll ?? defaultSelectAllAction(fmt))(table.resultCount);
+  // The short text only where the action stays below 640px, and never the English default next to a custom long text.
+  const shortSelectAll = labels?.selectAllResultsActionShort ?? (longSelectAll === undefined ? defaultSelectAllActionShort(fmt) : undefined);
+  const selectAllShort = clientPaged ? shortSelectAll?.(table.resultCount) : undefined;
+  const selectAllResults = () => {
+    selection.toggleAllResults();
+    // The action hides itself (every result is selected): the focus goes to the header checkbox, never to the body.
+    scroller.current?.querySelector<HTMLInputElement>('th[data-rop-select] input')?.focus();
+  };
+  const selectAllAction = selectAllOffered ? (
+    <Button
+      size="sm"
+      variant="ghost"
+      onClick={selectAllResults}
+      data-rop-select-all-results=""
+      aria-label={selectAllShort === undefined ? undefined : selectAllText}
+      style={selectAllShown ? undefined : { visibility: 'hidden' }}
+    >
+      {selectAllShort === undefined ? (
+        selectAllText
+      ) : (
+        <>
+          <span className={selectAllLongClass}>{selectAllText}</span>
+          <span className={selectAllShortClass}>{selectAllShort}</span>
+        </>
+      )}
+    </Button>
+  ) : null;
+
   return (
     <div {...rest} ref={mergedRef} className={cn(rootClass, className)}>
       <div className={topClass}>
@@ -469,7 +548,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
           aria-labelledby={`${baseId}-selection ${nameId}`}
           aria-controls={tableId}
           data-rop-selection-bar=""
-          data-rop-bulk-actions={bulkActions || bulkItems?.length ? 'true' : 'false'}
+          data-rop-bulk-actions={bulkActions || selectAllAction || bulkItems?.length ? 'true' : 'false'}
           className={selectionBarClass}
         >
           <span id={`${baseId}-selection`} hidden>
@@ -491,9 +570,17 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
                 )
               : (labels?.selectionCount ?? defaultSelectionCount(fmt))(selection.selectedResultCount, selection.hiddenSelectedCount)}
           </TruncatedText>
-          {bulkActions ? (
-            <div ref={bulkActionsSlotRef} className={selectionActionsClass}>
-              {bulkActions(selection)}
+          {bulkActions || selectAllAction ? (
+            <div ref={bulkActionsSlotRef} className={cn(selectionActionsClass, !clientPaged && selectionActionsNarrowClass)}>
+              {/* Without the action the consumer's output is the slot's only child, as before: its nodes are kept when it changes shape. */}
+              {selectAllAction === null ? (
+                bulkActions?.(selection)
+              ) : (
+                <>
+                  {selectAllAction}
+                  {bulkActions?.(selection)}
+                </>
+              )}
             </div>
           ) : null}
           {bulkItems?.length ? (

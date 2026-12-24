@@ -1265,4 +1265,18 @@ describe('selection across pages', () => {
     expect(result.current.selection.otherPagesSelectedCount).toBe(0);
     expect(result.current.selection.getSelectedRows()).toEqual([]);
   });
+
+  it('a change of page walks only the rows of the page: the counts over the results are not computed again', () => {
+    const rows = makeRows(10_000);
+    const { result } = setup({ rows, paginated: true, pageSize: 25, selectable: true, defaultSelectedIds: new Set(ids(rows)) });
+    expect(result.current.selection.otherPagesSelectedCount).toBe(9_975);
+    const has = vi.spyOn(Set.prototype, 'has');
+    page(result, 2);
+    const calls = has.mock.calls.length;
+    has.mockRestore();
+    expect(result.current.selection.otherPagesSelectedCount).toBe(9_975);
+    expect(result.current.selection.allPageRowsState).toBe(true);
+    // The 25 ids of the page, not the 10,000 results (twice: with the results and with the input) once more.
+    expect(calls).toBeLessThan(1_000);
+  });
 });

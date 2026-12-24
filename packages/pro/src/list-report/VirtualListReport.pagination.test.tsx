@@ -138,6 +138,40 @@ describe('VirtualListReport with pagination', () => {
     });
   });
 
+  describe('"Select all N results" below 640px', () => {
+    const HIDDEN_NARROW = 'max-sm:[&>[data-rop-select-all-results]]:hidden';
+
+    it('client-side the action is the core one, never hidden below 640px: the header checkbox selects only the page', () => {
+      render(<ClientHost />);
+      act(() => screen.getByRole('checkbox', { name: 'Select all rows on this page' }).click());
+      const button = screen.getByRole('button', { name: 'Select all 60 results' });
+      expect(button).toBe(selectAllAction());
+      expect(button.parentElement?.className).not.toContain(HIDDEN_NARROW);
+      expect(button.querySelector('.sm\\:hidden')?.textContent).toBe('Select all 60');
+      // Exactly one action: the Pro does not add its own next to the core one.
+      expect(document.querySelectorAll('[data-rop-select-all-results]')).toHaveLength(1);
+      act(() => button.click());
+      expect(document.querySelector('[data-rop-selection-count]')?.textContent).toBe('60 selected (35 on other pages)');
+      expect(screen.getByRole('checkbox', { name: 'Select all rows on this page' })).toHaveFocus();
+    });
+
+    it('server-side and without pagination it stays hidden below 640px: the header checkbox does the same there', () => {
+      render(<ServerHost pro rows={PAGE_1} />);
+      act(() => screen.getByRole('checkbox', { name: 'Select Item 3' }).click());
+      expect(selectAllAction().parentElement?.className).toContain(HIDDEN_NARROW);
+      expect(selectAllAction().querySelector('.sm\\:hidden')).toBeNull();
+      cleanup();
+      function Unpaged() {
+        const table = useListReport<Item>({ rows: ALL.slice(0, 60), columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', selectable: true });
+        return <VirtualListReport title="Items" table={table} />;
+      }
+      render(<Unpaged />);
+      act(() => screen.getByRole('checkbox', { name: 'Select Item 3' }).click());
+      expect(selectAllAction()).toHaveTextContent(/^Select all 60 results$/);
+      expect(selectAllAction().parentElement?.className).toContain(HIDDEN_NARROW);
+    });
+  });
+
   it('scroller reset: above its threshold the virtualized scroller goes back to the top when the next page arrives', () => {
     const { rerender } = render(<ServerHost pro rows={PAGE_1} threshold={10} />);
     const scroller = screen.getByRole('table', { name: 'Items' }).parentElement as HTMLElement;

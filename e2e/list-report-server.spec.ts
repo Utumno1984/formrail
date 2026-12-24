@@ -486,4 +486,37 @@ test.describe('Floorplans/List Report: selection across pages', () => {
       expect(await pageBox(page).evaluate((el) => (el as HTMLInputElement).indeterminate)).toBe(true);
     });
   }
+
+  test('client-side at 375px: the page all selected, "Select all 10,000 results" selects every page', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 740 });
+    await gotoStory(page, CLIENT, 'selectable:!true');
+    const action = page.getByRole('button', { name: 'Select all 10,000 results' });
+    await box(page, 1).check();
+    // A part of the page: the action keeps its box, unseen and out of the tab order.
+    await expect(action).toBeHidden();
+    await pageBox(page).click();
+    await expect(bar(page)).toHaveText('25 selected');
+    await expect(action).toBeVisible();
+    // The short text below 640px; the name stays the long one.
+    await expect(action).toHaveText('Select all 10,000', { useInnerText: true });
+    // On the bar's one line, inside the screen.
+    const box375 = await action.boundingBox();
+    expect(box375 && box375.x + box375.width).toBeLessThanOrEqual(375);
+    await action.click();
+    await expect(bar(page)).toHaveText('10,000 selected (9,975 on other pages)');
+    await expect(action).toBeHidden();
+    await expect(pageBox(page)).toBeFocused();
+    await go(page, 'Next page');
+    await expect(checkedOnPage(page)).toHaveCount(25);
+    await expectNoA11yViolations(page);
+  });
+
+  test('server-side at 375px: no "Select all" action, the ids of the other pages are not known', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 740 });
+    await gotoStory(page, SERVER, 'selectable:!true');
+    await answered(page);
+    await pageBox(page).click();
+    await expect(bar(page)).toHaveText('25 selected');
+    await expect(page.locator('[data-rop-select-all-results]')).toHaveCount(0);
+  });
 });

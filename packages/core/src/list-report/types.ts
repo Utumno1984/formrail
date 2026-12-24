@@ -346,7 +346,9 @@ export type ListReportRowActions<Row> = (row: Row) => readonly ListReportRowActi
  * the page there.
  *
  * Bulk actions: a server-side action on every selected row sends `selectedIds`; an action on the rows the user
- * sees takes `getSelectedRows()`.
+ * sees takes `getSelectedRows()`. Client-side `selectedIds` also holds the ids hidden by the filters or the search
+ * (`hiddenSelectedCount`): an action meant for the current results only keeps the ids of `getSelectedRows()` per page, or
+ * filters `selectedIds` itself.
  *
  * @example
  * ```tsx
