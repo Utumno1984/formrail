@@ -98,6 +98,7 @@ describe('ListReportTable reload cue', () => {
     const { rerender } = shownLine();
     advance(5000);
     expect(line()).not.toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
     rerender(<Host status="ready" />);
     expect(line()).toBeNull();
   });
@@ -116,16 +117,26 @@ describe('ListReportTable reload cue', () => {
     expect(line()).toBeNull();
   });
 
-  it.each([
-    ['an error', <Host key="e" status="error" />],
-    ['a table left without rows', <Host key="n" status="ready" rows={[]} />],
-    ['a load left without rows (skeletons)', <Host key="s" status="loading" rows={[]} />],
+  it.each<[string, Props]>([
+    ['an error', { status: 'error' }],
+    ['a table left without rows', { status: 'ready', rows: [] }],
+    ['a load left without rows (skeletons)', { status: 'loading', rows: [] }],
   ])('%s removes it at once, and the next load waits the delay again', (_name, next) => {
     const { rerender } = shownLine();
-    rerender(next);
+    rerender(<Host {...next} />);
     expect(line()).toBeNull();
     rerender(<Host status="loading" />);
     expect(line()).toBeNull();
+    advance(299);
+    expect(line()).toBeNull();
+    advance(1);
+    expect(line()).not.toBeNull();
+  });
+
+  it('rows that arrive while still loading wait the delay from then', () => {
+    const { rerender } = render(<Host rows={[]} status="loading" />);
+    advance(1000);
+    rerender(<Host status="loading" />);
     advance(299);
     expect(line()).toBeNull();
     advance(1);
