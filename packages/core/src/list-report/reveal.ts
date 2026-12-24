@@ -47,17 +47,11 @@ export function revealMessage(area: Element): void {
   const last = box?.lastElementChild;
   if (!box || !first || !last || !visiblePart(area).seen) return;
   const show = (el: Element) => el.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-  const showContent = () => {
-    show(last);
-    show(first);
-  };
   const before = first.getBoundingClientRect().top;
-  showContent();
+  show(last);
+  show(first);
   // The empty space around the text and its button comes along, but it is not a reason to move the page.
-  if (first.getBoundingClientRect().top !== before) {
-    show(box);
-    showContent();
-  }
+  if (first.getBoundingClientRect().top !== before) show(box);
   // The selection bar of the report, stuck to the bottom of the screen.
   const bar = area.parentElement?.querySelector('[data-rop-selection-bar]');
   if (bar) reveal(last, area, bar);

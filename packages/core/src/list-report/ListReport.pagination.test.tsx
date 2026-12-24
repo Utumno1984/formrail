@@ -1158,6 +1158,14 @@ describe('message of a paginated table without rows', () => {
       expect(moved()).toBe(true);
     });
 
+    it('also when the same request fails again after its message gave way to the loading rows', () => {
+      const { rerender } = render(<ServerHost rows={NONE} rowCount={60} status="error" />);
+      rerender(<ServerHost rows={NONE} rowCount={60} status="loading" />);
+      expect(shown).not.toHaveBeenCalled();
+      rerender(<ServerHost rows={NONE} rowCount={60} status="error" />);
+      expect(moved()).toBe(true);
+    });
+
     it('never at mount, nor for the outcome of the first load, also in StrictMode', () => {
       for (const strict of [false, true]) {
         const wrap = (node: ReactElement) => (strict ? <StrictMode>{node}</StrictMode> : node);
