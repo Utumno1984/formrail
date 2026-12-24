@@ -371,7 +371,8 @@ test.describe('Floorplans/List Report: pagination row', () => {
     const visiblePart = (page: Page) =>
       container(page).evaluate((el) => {
         const box = el.getBoundingClientRect();
-        return { top: el.querySelector('thead')!.getBoundingClientRect().bottom, bottom: box.top + el.clientTop + el.clientHeight };
+        // The header cells are the sticky ones: the box of `thead` scrolls away with the rows.
+        return { top: el.querySelector('thead th')!.getBoundingClientRect().bottom, bottom: box.top + el.clientTop + el.clientHeight };
       });
     const expectInView = async (page: Page, target: Locator, what: string) => {
       const view = await visiblePart(page);
@@ -439,6 +440,8 @@ test.describe('Floorplans/List Report: pagination row', () => {
       await expectError('Retry');
       await page.getByLabel('Fail requests').uncheck();
       await retry(page).click();
+      // The previous rows stay while the retry loads: wait for the answer, whose new rows take the scroller to the top.
+      await answered(page);
       await expect(codes(page)).toHaveCount(25);
       await toBottom();
       await page.getByLabel('Fail requests').check();
@@ -465,11 +468,11 @@ test.describe('Floorplans/List Report: pagination row', () => {
       expect(b.y + b.height, `${what}: bottom`).toBeLessThanOrEqual(page.viewportSize()!.height);
     };
     /** The rows of page 1 are there, and every request fails from now on. */
-    const openFailing = async (page: Page, width: number, args?: string) => {
+    const openFailing = async (page: Page, width: number, args?: string, rows = 25) => {
       await page.setViewportSize({ width, height: 700 });
       await gotoStory(page, FLOW, args);
       await answered(page);
-      await expect(codes(page)).toHaveCount(25);
+      await expect(codes(page)).toHaveCount(rows);
       await page.getByLabel('Fail requests').check();
     };
     /** Where the content of the message will be, in the document: the middle of the first 5 rows. */
@@ -501,6 +504,19 @@ test.describe('Floorplans/List Report: pagination row', () => {
         await clickInPlace(page.getByLabel('Fail requests'));
         await expect(page.getByLabel('Fail requests')).not.toBeChecked();
         expect(await scrollY(page)).toBe(before);
+      });
+
+      test(`also after a short page, with Next in the middle of the screen, at ${width}px`, async ({ page }) => {
+        await openFailing(page, width, 'pageSize:10', 10);
+        const y = await next(page).evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          return Math.round((box.top + box.bottom) / 2 + window.scrollY - window.innerHeight / 2);
+        });
+        await clickInPlace(next(page), y);
+        await expect(retry(page)).toBeVisible();
+        await expectOnScreen(page, table(page).getByText('Unable to load data'), 'message');
+        await expectOnScreen(page, retry(page), 'Retry');
+        expect(await scrollY(page)).toBeLessThan(y);
       });
 
       test(`"No results" arriving in a table scrolled down is brought on screen, at ${width}px`, async ({ page }) => {
