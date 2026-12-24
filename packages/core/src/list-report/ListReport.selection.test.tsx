@@ -79,6 +79,17 @@ describe('<ListReport> without selectable', () => {
 });
 
 describe('<ListReport> selection bar', () => {
+  it.each([
+    ['bulkActions', { bulkActions: () => <button type="button">Approve</button> }, true],
+    ['bulkActionItems', { bulkActionItems: () => [{ id: 'approve', label: 'Approve', onSelect: () => {} }] }, false],
+    ['no action', {}, false],
+  ])('without pagination, below 640px, it wraps only for free actions (%s)', (_, props, wraps) => {
+    render(<Host selectable defaultSelectedIds={new Set(['a'])} {...props} />);
+    expect(bar().classList.contains('max-sm:flex-wrap')).toBe(wraps);
+    // The actions do not take a line of their own, as with pagination: they stay beside the count when they fit.
+    expect(bar().innerHTML).not.toContain('max-sm:basis-full');
+  });
+
   // The order of the DOM is the one of the Tab key: shown below the table (see e2e), reached before its rows.
   it('sits between the filter bar and the table, named after the title, pointing at the table', () => {
     const { container } = render(<Host selectable defaultSelectedIds={new Set(['a'])} />);

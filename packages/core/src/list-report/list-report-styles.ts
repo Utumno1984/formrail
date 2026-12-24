@@ -82,7 +82,9 @@ export const selectionCountClass = 'relative -top-px min-w-[10ch] shrink-[999] p
 // With pagination, below 640px, the button that clears and the count have the first line of the row to themselves, and the
 // actions of the consumer the next one, at its end: whatever the text of the count, so they never change line with it.
 // The count is never cut there: it wraps ("10,000 selected (9,975 on other pages)" is wider than a 320px screen leaves it).
-export const selectionPagedWrapClass = 'max-sm:flex-wrap';
+// Without pagination the bar only wraps: actions that fit beside the count (at its minimum width) stay there, so a bar with
+// one or two short ones keeps its one row; the others take the next line, at the full width of the bar.
+export const selectionWrapClass = 'max-sm:flex-wrap';
 export const selectionCountPagedClass = 'max-sm:grow max-sm:basis-0 max-sm:whitespace-normal';
 export const selectionActionsPagedClass = 'max-sm:basis-full';
 // Next to free actions it takes what they leave, and takes nothing from them: a fraction of a pixel less and they would wrap.

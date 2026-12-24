@@ -1,6 +1,7 @@
-// Internal fixture of the selection bar with client-side pagination and actions of the consumer, which no story of the
-// List Report has together: 10,000 records in pages of 25, driven by `e2e/list-report-server.spec.ts`. No play function.
-import { useState } from 'react';
+// Internal fixture of the selection bar with actions of the consumer, with client-side pagination (which no story of the
+// List Report has together) or without: 10,000 records in pages of 25, driven by `e2e/list-report-server.spec.ts` and
+// `e2e/list-report-selection-bar.spec.ts`. No play function.
+import { StrictMode, useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn } from 'storybook/test';
 import type { ActionBarAction } from '../action-bar/ActionBar';
@@ -15,8 +16,12 @@ const RECORDS = makeRecords(10_000);
 const SAVE_MS = 300;
 
 interface FixtureArgs {
-  /** The actions of the consumer: none, one or two buttons (`bulkActions`), or two as data (`bulkActionItems`). */
-  actions: 'none' | 'one' | 'two' | 'items';
+  /** The actions of the consumer: none, one, two or seven buttons (`bulkActions`), or two as data (`bulkActionItems`). */
+  actions: 'none' | 'one' | 'two' | 'seven' | 'items';
+  /** Client-side pagination; without it, the first 100 records. */
+  paginated: boolean;
+  /** The buttons that change the selection or the rows from outside the report, and a field, above it (in Strict Mode). */
+  outside: boolean;
   /** `bounded`: the report fills the screen and its table scrolls. `flow`: as tall as its rows, five per page. */
   layout: 'bounded' | 'flow';
   /** The parent stores the selection at once or later. */
@@ -24,14 +29,15 @@ interface FixtureArgs {
   onAction: (id: string) => void;
 }
 
-function SelectionBarFixture({ actions, layout, store, onAction }: FixtureArgs) {
+function SelectionBarFixture({ actions, paginated, outside, layout, store, onAction }: FixtureArgs) {
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set());
+  const [rows, setRows] = useState(paginated ? RECORDS : RECORDS.slice(0, 100));
   const table = useListReport<DemoRecord>({
-    rows: RECORDS,
+    rows,
     columns: COLUMNS,
     getRowId: (r) => r.id,
     locale: 'en-US',
-    paginated: true,
+    paginated,
     pageSize: layout === 'flow' ? 5 : 25,
     selectable: true,
     selectedIds: ids,
@@ -40,21 +46,43 @@ function SelectionBarFixture({ actions, layout, store, onAction }: FixtureArgs) 
       else setIds(next);
     },
   });
-  const items: ActionBarAction[] = ['Approve', 'Export'].map((label) => ({ id: label, label, onSelect: () => onAction(label) }));
-  const buttons = items.slice(0, actions === 'one' ? 1 : 2).map(({ id, label }) => (
+  const labels = actions === 'seven' ? ['Action 0', 'Action 1', 'Action 2', 'Action 3', 'Action 4', 'Action 5', 'Action 6'] : ['Approve', 'Export'];
+  const items: ActionBarAction[] = labels.map((label) => ({ id: label, label, onSelect: () => onAction(label) }));
+  const buttons = items.slice(0, actions === 'one' ? 1 : undefined).map(({ id, label }) => (
     <Button key={id} size="sm" variant="secondary" onClick={() => onAction(id)}>
       {label}
     </Button>
   ));
-  return (
+  const report = (
     <main style={layout === 'flow' ? { padding: 16, fontFamily: 'var(--font-rop-sans)' } : PAGE}>
       <ListReport
         title="Records"
         table={table}
-        bulkActions={actions === 'one' || actions === 'two' ? () => buttons : undefined}
+        bulkActions={actions === 'one' || actions === 'two' || actions === 'seven' ? () => buttons : undefined}
         bulkActionItems={actions === 'items' ? () => items : undefined}
       />
     </main>
+  );
+  if (!outside) return report;
+  return (
+    <StrictMode>
+      <div role="group" aria-label="Demo">
+        <button type="button" onClick={() => setIds(new Set(RECORDS.map((r) => r.id)))}>
+          Demo: select everything
+        </button>
+        <button type="button" onClick={() => setIds((current) => new Set([...current].slice(1)))}>
+          Demo: deselect a row
+        </button>
+        <button type="button" onClick={() => setRows((current) => [...current.slice(5_000), ...current.slice(0, 5_000)])}>
+          Demo: replace the rows
+        </button>
+        <button type="button" onClick={() => setIds(new Set())}>
+          Demo: clear
+        </button>
+        <input aria-label="Demo field" />
+      </div>
+      {report}
+    </StrictMode>
   );
 }
 
@@ -64,14 +92,21 @@ const meta = {
   tags: ['!autodocs', 'internal', '!visual'],
   parameters: { layout: 'fullscreen' },
   argTypes: {
-    actions: { control: 'select', options: ['none', 'one', 'two', 'items'] },
+    actions: { control: 'select', options: ['none', 'one', 'two', 'seven', 'items'] },
+    paginated: { control: 'boolean' },
+    outside: { control: 'boolean' },
     layout: { control: 'radio', options: ['bounded', 'flow'] },
     store: { control: 'radio', options: ['now', 'later'] },
   },
-  args: { actions: 'two', layout: 'bounded', store: 'now', onAction: fn() },
+  args: { actions: 'two', paginated: true, outside: false, layout: 'bounded', store: 'now', onAction: fn() },
 } satisfies Meta<FixtureArgs>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Paginated: Story = {};
+
+export const NotPaginated: Story = { args: { paginated: false } };
+
+/** With the buttons that change the selection and the rows from outside. */
+export const ChangedFromOutside: Story = { args: { outside: true } };

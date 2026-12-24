@@ -1,0 +1,167 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expectNoHorizontalOverflow } from './helpers/geometry';
+import { gotoStory } from './helpers/story';
+
+// #1161: the selection bar on small screens without pagination, and the focus when "Select all N results" goes away.
+const FREE = 'internal-selectionbarfixture--not-paginated';
+const FREE_PAGED = 'internal-selectionbarfixture--paginated';
+const PRO = 'internal-virtualselectionbarfixture--not-paginated';
+const OUTSIDE = 'internal-selectionbarfixture--changed-from-outside';
+
+const bar = (page: Page): Locator => page.locator('[data-rop-selection-bar]');
+const count = (page: Page): Locator => page.locator('[data-rop-selection-count]');
+const actions = (page: Page): Locator => bar(page).getByRole('button', { name: /^(Action \d|Approve|Export)$/ });
+
+async function box(l: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  const b = await l.boundingBox();
+  if (!b) throw new Error('no bounding box');
+  return b;
+}
+async function selectFirst(page: Page): Promise<void> {
+  await page.locator('tbody td input[type="checkbox"]').first().click();
+  await expect(count(page)).toHaveText('1 selected');
+}
+/** The height of a bar with one row: the button that clears, plus the padding and the border of the bar. */
+const oneRow = (page: Page): Promise<number> =>
+  bar(page).evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const edges = [cs.paddingTop, cs.paddingBottom, cs.borderTopWidth, cs.borderBottomWidth].reduce((sum, v) => sum + parseFloat(v), 0);
+    return el.querySelector('button')!.getBoundingClientRect().height + edges;
+  });
+
+test.describe('selection bar without pagination', () => {
+  for (const width of [320, 375, 639]) {
+    for (const [name, story, args, pagedStory] of [
+      ['free', FREE, 'actions:seven', FREE_PAGED],
+      ['Pro', PRO, 'actions:7', PRO],
+    ] as const) {
+      test(`${name} at ${width}px, seven actions: the next line, at the full width of the bar`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 704 });
+        await gotoStory(page, story, args);
+        await selectFirst(page);
+        await expect(actions(page)).toHaveCount(7);
+        const b = await box(bar(page));
+        const c = await box(count(page));
+        const slot = await box(actions(page).first().locator('..'));
+        expect(slot.y).toBeGreaterThanOrEqual(c.y + c.height);
+        // As wide as the bar, or with every action on one line.
+        const tops = new Set((await Promise.all((await actions(page).all()).map(box))).map((a) => Math.round(a.y)));
+        if (tops.size > 1) expect(slot.width).toBeGreaterThanOrEqual(b.width - 10);
+        expect(b.x + b.width - (slot.x + slot.width)).toBeLessThanOrEqual(10);
+        await expectNoHorizontalOverflow(bar(page));
+
+        await gotoStory(page, pagedStory, `${args};paginated:!true`);
+        await selectFirst(page);
+        // The paginated Pro keeps the room of its own "Select all" line when offered: never less than this bar.
+        expect(b.height).toBeLessThanOrEqual((await box(bar(page))).height + 0.5);
+      });
+    }
+  }
+
+  for (const [width, args] of [[320, 'one'], [375, 'one'], [375, 'two'], [639, 'one'], [639, 'two']] as const) {
+    test(`at ${width}px, short actions that fit beside the count (${args}): one row`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 704 });
+      await gotoStory(page, FREE, `actions:${args}`);
+      await selectFirst(page);
+      expect(Math.abs((await box(bar(page))).height - (await oneRow(page)))).toBeLessThanOrEqual(1);
+      const c = await box(count(page));
+      for (const action of await actions(page).all()) {
+        const a = await box(action);
+        expect(a.x).toBeGreaterThanOrEqual(c.x + c.width);
+        expect(Math.abs(a.y + a.height / 2 - (c.y + c.height / 2))).toBeLessThanOrEqual(2);
+      }
+    });
+  }
+
+  test('from 640px the actions stay beside the count', async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 704 });
+    await gotoStory(page, FREE, 'actions:seven');
+    await selectFirst(page);
+    const c = await box(count(page));
+    const slot = await box(actions(page).first().locator('..'));
+    expect(slot.x).toBeGreaterThanOrEqual(c.x + c.width);
+    expect(Math.abs(slot.y + slot.height / 2 - (c.y + c.height / 2))).toBeLessThanOrEqual(2);
+  });
+
+  test('at 320px the focus line of every action on the wrapped lines is fully visible', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 704 });
+    await gotoStory(page, FREE, 'actions:seven');
+    await selectFirst(page);
+    await bar(page).getByRole('button', { name: 'Clear selection' }).focus();
+    for (let n = 0; n < 7; n += 1) {
+      await page.keyboard.press('Tab');
+      const action = actions(page).nth(n);
+      await expect(action).toBeFocused();
+      const ring = await action.evaluate((el) => {
+        const own = getComputedStyle(el);
+        const reach = Math.max(0, parseFloat(own.outlineWidth) + parseFloat(own.outlineOffset));
+        const r = el.getBoundingClientRect();
+        const cut: string[] = [];
+        for (let up = el.parentElement; up; up = up.parentElement) {
+          if (getComputedStyle(up).overflow === 'visible') continue;
+          const a = up.getBoundingClientRect();
+          if (r.left - reach < a.left || r.right + reach > a.right || r.top - reach < a.top || r.bottom + reach > a.bottom) cut.push(up.className);
+        }
+        // The middle of each side, and nothing painted over it.
+        const over = [[r.left + 1, r.top + r.height / 2], [r.right - 1, r.top + r.height / 2], [r.left + r.width / 2, r.top + 1], [r.left + r.width / 2, r.bottom - 1]]
+          .some(([x, y]) => !el.contains(document.elementFromPoint(x!, y!)));
+        return { shown: own.outlineStyle !== 'none' && parseFloat(own.outlineWidth) > 0, cut, over };
+      });
+      expect(ring).toEqual({ shown: true, cut: [], over: false });
+    }
+  });
+});
+
+test.describe('"Select all N results" goes away because of a change from outside', () => {
+  const all = (page: Page): Locator => page.getByRole('button', { name: 'Select all 10,000 results' });
+  const header = (page: Page): Locator => page.getByRole('checkbox', { name: 'Select all rows on this page' });
+  /** Without moving the focus, as a refresh or another user would. */
+  const outside = (page: Page, name: string): Promise<void> =>
+    page.getByRole('button', { name: `Demo: ${name}`, exact: true }).evaluate((el) => (el as HTMLButtonElement).click());
+  /** After the frames in which a browser takes the focus away from what is hidden. */
+  const settled = (page: Page): Promise<void> =>
+    page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 50)))));
+
+  /** From the keyboard: the page selected from the header checkbox, then Tab to the action. */
+  async function reachAction(page: Page, tab: string): Promise<void> {
+    await header(page).focus();
+    await page.keyboard.press('Space');
+    await expect(all(page)).toBeVisible();
+    await bar(page).getByRole('button', { name: 'Clear selection' }).focus();
+    for (let n = 0; n < 3; n += 1) await page.keyboard.press(tab);
+    await expect(all(page)).toBeFocused();
+  }
+
+  for (const width of [375, 1280]) {
+    for (const change of ['select everything', 'deselect a row', 'replace the rows', 'clear']) {
+      test(`${change} at ${width}px: the focus goes to the table, and Tab goes on from there @engines`, async ({ page, browserName }) => {
+        const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+        await page.setViewportSize({ width, height: 740 });
+        await gotoStory(page, OUTSIDE);
+        await reachAction(page, tab);
+        await outside(page, change);
+        await expect(all(page)).toBeHidden();
+        await settled(page);
+        await expect(header(page)).toBeFocused();
+        await page.keyboard.press(tab);
+        expect(await page.evaluate(() => document.activeElement?.closest('table') !== null)).toBe(true);
+      });
+    }
+  }
+
+  for (const elsewhere of ['Export', 'Demo field']) {
+    test(`the focus elsewhere (${elsewhere}) does not move @engines`, async ({ page, browserName }) => {
+      await gotoStory(page, OUTSIDE);
+      for (const change of ['select everything', 'deselect a row', 'replace the rows']) {
+        await outside(page, 'clear');
+        await reachAction(page, browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+        const el = elsewhere === 'Export' ? actions(page).nth(1) : page.getByLabel(elsewhere);
+        await el.focus();
+        await outside(page, change);
+        await expect(all(page)).toBeHidden();
+        await settled(page);
+        await expect(el, change).toBeFocused();
+      }
+    });
+  }
+});

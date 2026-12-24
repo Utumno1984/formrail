@@ -51,7 +51,7 @@ import {
   selectionActionsNarrowClass,
   selectionBarRowClass,
   selectionBarStackedClass,
-  selectionPagedWrapClass,
+  selectionWrapClass,
   selectionCountPagedClass,
   selectionBarClass,
   selectionClearClass,
@@ -305,8 +305,8 @@ export type ListReportFrameProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    * ```
    *
    * The bar is one row: where there is little room the count is cut first (its full text is a tooltip), then the buttons wrap.
-   * With pagination, below 640px, the count is never cut: it has the first line with "Clear selection" (and wraps when it
-   * is wider), and your actions the next one.
+   * Below 640px, actions that do not fit beside the count take the next line, at the full width of the bar. With pagination
+   * they always do, and the count is never cut: it has the first line with "Clear selection" (and wraps when it is wider).
    * With client-side pagination the offered "Select all N results" adds a line of its own at the bottom of the bar, last
    * in its Tab order: your actions keep their place in the bar.
    */
@@ -660,14 +660,14 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
           aria-controls={tableId}
           data-rop-selection-bar=""
           data-rop-bulk-actions={bulkActions || selectAllAction || bulkItems?.length ? 'true' : 'false'}
-          className={cn(selectionBarClass, clientPaged ? selectionBarStackedClass : paging != null && selectionPagedWrapClass)}
+          className={cn(selectionBarClass, clientPaged ? selectionBarStackedClass : (paging != null || hasBulkContent) && selectionWrapClass)}
         >
           <span id={`${baseId}-selection`} hidden>
             {labels?.selectionBar ?? 'Selection'}
           </span>
           {clientPaged ? (
             <>
-              <div className={cn(selectionBarRowClass, selectionPagedWrapClass)}>{barRow}</div>
+              <div className={cn(selectionBarRowClass, selectionWrapClass)}>{barRow}</div>
               {selectAllAction !== null ? (
                 <div hidden={!selectAllShown} data-rop-select-all-line="" className={selectAllShown ? selectAllLineClass : undefined}>
                   {selectAllAction}

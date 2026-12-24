@@ -62,7 +62,7 @@ interface RowClick {
 /**
  * What a bar that comes and goes below the table needs: the row just selected and the focus stay in view when it comes,
  * a focus moved with the keyboard never ends up under it, and the focus inside it (or in an overlay opened from it) is
- * not lost when it goes.
+ * not lost when it goes, nor when the line of "Select all N results" does.
  */
 export function useSelectionBar({ shown, rootRef, tableId, grown = false, selectedIds }: SelectionBarOptions): SelectionBar {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -108,6 +108,7 @@ export function useSelectionBar({ shown, rootRef, tableId, grown = false, select
     const before = wasShown.current;
     wasShown.current = shown;
     const grew = grown && !wasGrown.current;
+    const shrank = !grown && wasGrown.current;
     wasGrown.current = grown;
     const bar = ref.current;
     if (bar) setFocusHeir(bar, focusTarget);
@@ -124,6 +125,8 @@ export function useSelectionBar({ shown, rootRef, tableId, grown = false, select
       const active = document.activeElement;
       if (!active || active === document.body) focusTable();
     }
+    // The line of the action went, hidden, with the focus still in it: a browser takes it away only later.
+    if (shown && shrank && hasFocus.current && document.activeElement?.closest('[hidden]')) focusTable();
   }, [shown, grown, selectedIds, rootRef, tableId, focusTarget, focusTable]);
 
   useEffect(() => {
