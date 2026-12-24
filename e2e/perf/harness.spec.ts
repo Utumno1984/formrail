@@ -315,7 +315,14 @@ test('a gesture faster than the observer thresholds is reported as below thresho
 test('the perf fixtures are internal, out of Docs and out of the visual tests', async ({ request, page }) => {
   const index = (await (await request.get('/index.json')).json()) as { entries: Record<string, { type: string; tags: string[] }> };
   const fixtures = Object.entries(index.entries).filter(([id]) => id.startsWith('internal-perf-fixtures--'));
-  expect(fixtures.length).toBe(4);
+  expect(fixtures.map(([id]) => id).sort()).toEqual([
+    'internal-perf-fixtures--calibration-hundred',
+    'internal-perf-fixtures--list-full',
+    'internal-perf-fixtures--list-paged',
+    'internal-perf-fixtures--list-paged-server',
+    'internal-perf-fixtures--list-simple',
+    'internal-perf-fixtures--showcase',
+  ]);
   for (const [id, entry] of fixtures) {
     expect(entry.type, id).toBe('story');
     expect(entry.tags, id).toContain('internal');

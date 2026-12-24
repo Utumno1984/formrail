@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { fn } from 'storybook/test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -101,6 +101,23 @@ describe('Server-side pagination, unknown total (cursor)', () => {
     await answered();
     expect(request()).toBe('after=rec-25&limit=25');
     expect(firstCode()).toContain('REC-00026');
+  }, 30_000);
+
+  it('on the last page reached again, a second Next in a row asks for no page after it', async () => {
+    renderStory(stories.ServerSidePaginationUnknownTotalNoPlay, argsOf(50));
+    await answered();
+    await userEvent.click(screen.getByRole('radio', { name: 'Pending' }));
+    await answered();
+    for (let page = 2; page <= 5; page++) await go('Next page');
+    expect(pager().getByRole('button', { name: 'Next page' })).toHaveProperty('disabled', true);
+    await go('Previous page');
+    // Both clicks land before the answer of page 5: the second one asks for a page 6 that no cursor leads to.
+    fireEvent.click(pager().getByRole('button', { name: 'Next page' }));
+    fireEvent.click(pager().getByRole('button', { name: 'Next page' }));
+    await answered();
+    expect(pager().getByRole('button', { name: 'Page 5' }).getAttribute('aria-current')).toBe('page');
+    expect(request()).toBe('after=rec-896&limit=50');
+    expect(range()).toBe('201–226 of 226');
   }, 30_000);
 
   const onPage = (n: number) => expect(pager().getByRole('button', { name: `Page ${n}` }).getAttribute('aria-current')).toBe('page');
@@ -215,7 +232,7 @@ interface Call {
   signal: AbortSignal | undefined;
 }
 
-type StubMode = boolean | 'bad' | 'http-500' | 'no-total' | 'one-incomplete';
+type StubMode = boolean | 'none' | 'bad' | 'http-500' | 'no-total' | 'one-incomplete';
 
 /** A stub of `fetch` for the people API: 208 made-up people (23 for a search); `fail` rejects as a network error. */
 function stubApi(fail: () => StubMode = () => false) {
@@ -232,6 +249,7 @@ function stubApi(fail: () => StubMode = () => false) {
       id: skip + i + 1, firstName: `First ${skip + i + 1}`, lastName: 'Last', email: 'a@example.com', age: 20 + (i % 50),
     }));
     const answers: Partial<Record<Exclude<StubMode, boolean>, unknown>> = {
+      none: { users: [], total: 0 },
       bad: { users: [{ id: 1 }], total },
       'no-total': { users, skip, limit },
       'one-incomplete': { users: [users[0], { id: 2 }], total },
@@ -276,6 +294,29 @@ describe('Server-side pagination, public API', () => {
     expect(calls.at(-1)?.url.pathname).toBe('/users/search');
     expect(params(calls.at(-1))).toMatchObject({ q: 'phone', skip: '0', sortBy: 'age', order: 'desc' });
     expect(range()).toBe('1–23 of 23');
+  }, 30_000);
+
+  it('a first sort by a name column is sent ascending, with its field name', async () => {
+    const calls = stubApi();
+    renderStory(stories.ServerSidePaginationPublicApi);
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await answered('People');
+    await userEvent.click(screen.getByRole('button', { name: 'First name' }));
+    await answered('People');
+    expect(params(calls.at(-1))).toMatchObject({ sortBy: 'firstName', order: 'asc' });
+  }, 30_000);
+
+  it('after Connect, a search that finds nobody says no result, not that the story is not connected', async () => {
+    let mode: StubMode = false;
+    stubApi(() => mode);
+    renderStory(stories.ServerSidePaginationPublicApi);
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await answered('People');
+    mode = 'none';
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'nobody{Enter}');
+    await answered('People');
+    expect(within(table('People')).getByText('No results for the current filters')).toBeTruthy();
+    expect(within(table('People')).queryByText(/Not connected/)).toBeNull();
   }, 30_000);
 
   it('a network error and an unexpected answer show the error state; Retry sends the same request again', async () => {
