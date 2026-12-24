@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ListReport } from '../list-report/ListReport';
-import type { ListReportColumn, ListReportRowAction } from '../list-report/types';
+import type { ListReportColumn, ListReportFilter, ListReportQuery, ListReportRowAction } from '../list-report/types';
 import { useListReport } from '../list-report/use-list-report';
 import { RecordApp, type RecordAppProps } from '../showcase/RecordApp';
 import { TruncatedText } from '../truncated-text/TruncatedText';
@@ -105,6 +105,64 @@ function OpenList(args: ListArgs) {
 type ListStory = StoryObj<ListArgs>;
 export const ListSimple: ListStory = { args: { rows: 200, full: false, probe: false }, render: (args) => <OpenList {...args} /> };
 export const ListFull: ListStory = { args: { rows: 200, full: true, probe: false }, render: (args) => <OpenList {...args} /> };
+
+/** The pills of the paged lists: one owner of seven (1,429 of 10,000 rows). */
+const PAGED_FILTERS: ListReportFilter<Row>[] = [
+  { id: 'all', label: 'All' },
+  { id: 'owner-3', label: 'Owner 3', predicate: (r) => r.owner === 'Owner 3' },
+];
+const PAGE_SIZE = 50;
+
+interface PagedArgs {
+  rows: number;
+}
+
+/** Client-side pagination (#400, part 4): `rows` rows in the browser, filtered, searched and sorted by the hook, 50 a page. */
+function ClientPaged({ rows }: PagedArgs) {
+  const data = useMemo(() => makeRows(rows), [rows]);
+  const table = useListReport({ rows: data, columns: COLUMNS, getRowId: (r) => r.id, filters: PAGED_FILTERS, locale: 'en-US', paginated: true, pageSize: PAGE_SIZE });
+  return (
+    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
+      <ListReport title="Records" table={table} searchLabel="Search" />
+    </div>
+  );
+}
+
+/**
+ * Server-side pagination (#400, part 4): a server of `rows` rows that answers in a resolved promise (no timer, no
+ * latency), so a gesture measures the report: the loading commit with the previous rows, then the new page.
+ */
+function ServerPaged({ rows }: PagedArgs) {
+  const data = useMemo(() => makeRows(rows), [rows]);
+  const [answer, setAnswer] = useState<{ query: ListReportQuery | null; rows: readonly Row[] }>({ query: null, rows: [] });
+  const table = useListReport({
+    rows: answer.rows,
+    columns: COLUMNS,
+    getRowId: (r) => r.id,
+    locale: 'en-US',
+    manualPagination: true,
+    pageSize: PAGE_SIZE,
+    rowCount: answer.query ? data.length : undefined,
+  });
+  const { query } = table;
+  useEffect(() => {
+    let live = true;
+    void Promise.resolve().then(() => {
+      if (live) setAnswer({ query, rows: data.slice(query.offset, query.offset + PAGE_SIZE) });
+    });
+    return () => {
+      live = false;
+    };
+  }, [query, data]);
+  return (
+    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
+      <ListReport title="Records" table={table} status={answer.query === query ? 'ready' : 'loading'} />
+    </div>
+  );
+}
+
+export const ListPaged: StoryObj<PagedArgs> = { args: { rows: 10_000 }, render: (args) => <ClientPaged {...args} /> };
+export const ListPagedServer: StoryObj<PagedArgs> = { args: { rows: 1_000 }, render: (args) => <ServerPaged {...args} /> };
 
 function Leaf({ index }: { index: number }) {
   return (

@@ -192,6 +192,15 @@ export interface UseListReportOptions<Row> {
    * decides, and the total stays unknown (`pagination.pageCount` `null`) even on the last page; `undefined` =
    * not known yet (the first load, or a page loading): the last value received is kept, and the page never moves.
    * An uncontrolled page beyond the last one after the count shrinks becomes the last one, with no callback.
+   *
+   * Cursor recipe (an API that takes `after` and `limit`, sends no total, and one row more than asked when a next
+   * page exists): show `pageSize` rows, and pass `rowCount: null` with `hasNextPage` = whether the extra row came
+   * (`undefined` for both until the first answer). Keep a page → cursor map
+   * (page 1: no cursor; each answer stores the cursor of the page after it) and ask for `query.page` after its cursor.
+   * Control `page`, and apply `onPageChange` only for a page in the map: Next can be pressed before the answer that
+   * brings its cursor. Start a new map, on page 1, when the sort, the filter, the search or the page size change (a new
+   * `pageSize` does not move a controlled page). The
+   * story "Server-side pagination, unknown total" of `Floorplans/List Report` is the complete example.
    */
   rowCount?: number | null;
   /**

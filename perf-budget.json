@@ -178,6 +178,56 @@
       "time": {
         "threshold": 299
       }
+    },
+    "list-page-next-50": {
+      "counters": {
+        "components": 338,
+        "nodes": 733
+      },
+      "time": {
+        "threshold": 200,
+        "fixed": true
+      }
+    },
+    "list-page-next-client-10000": {
+      "counters": {
+        "components": 314,
+        "nodes": 742
+      },
+      "time": {
+        "threshold": 200,
+        "fixed": true
+      }
+    },
+    "list-sort-client-10000": {
+      "counters": {
+        "components": 309,
+        "nodes": 742
+      },
+      "time": {
+        "threshold": 200,
+        "fixed": true
+      }
+    },
+    "list-search-client-10000": {
+      "counters": {
+        "components": 381,
+        "nodes": 745
+      },
+      "time": {
+        "threshold": 200,
+        "fixed": true
+      }
+    },
+    "list-filter-client-10000": {
+      "counters": {
+        "components": 341,
+        "nodes": 742
+      },
+      "time": {
+        "threshold": 200,
+        "fixed": true
+      }
     }
   }
 }

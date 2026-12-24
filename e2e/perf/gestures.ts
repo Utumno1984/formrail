@@ -6,7 +6,10 @@ export const LIST_SIMPLE = 'internal-perf-fixtures--list-simple';
 export const LIST_FULL = 'internal-perf-fixtures--list-full';
 export const CALIBRATION = 'internal-perf-fixtures--calibration-hundred';
 export const SHOWCASE = 'internal-perf-fixtures--showcase';
-export const MEASURED_STORIES = [LIST_SIMPLE, LIST_FULL, SHOWCASE];
+/** The paged lists of #400, part 4: 10,000 rows client-side, 1,000 on the server; 50 rows a page. */
+export const LIST_PAGED = 'internal-perf-fixtures--list-paged';
+export const LIST_PAGED_SERVER = 'internal-perf-fixtures--list-paged-server';
+export const MEASURED_STORIES = [LIST_SIMPLE, LIST_FULL, SHOWCASE, LIST_PAGED, LIST_PAGED_SERVER];
 /** The showcase Docs page (#1112, part 7) and its first copy, the block of the page's primary story. */
 export const SHOWCASE_DOCS = 'showcase-record-editing--docs';
 const FIRST_COPY = '#anchor--primary--showcase-record-editing--record-editing';
@@ -135,6 +138,64 @@ const docsTab: Gesture = {
   },
 };
 
+const RANGE = '#storybook-root [data-rop-range]';
+const rangeIs = async (page: Page, text: string) => (await page.locator(RANGE).textContent()) === text;
+const pagedButton = (page: Page, name: string) => page.locator('#storybook-root').getByRole('button', { name, exact: true });
+
+/**
+ * A gesture on a paged list (#400, part 4), from its first page at rest (`from`, the range summary). Every end state
+ * is a range summary or a sort state that only the gesture's own commit shows.
+ */
+function paged(name: string, story: string, from: string, gesture: Pick<Gesture, 'prepare' | 'act' | 'done'> & { firstFrame?: 'click' }): Gesture {
+  return {
+    name,
+    story,
+    rows: DATA_ROWS,
+    ...gesture,
+    prepare: async (page) => {
+      await expect.poll(() => rangeIs(page, from)).toBe(true);
+      return gesture.prepare(page);
+    },
+  };
+}
+
+const pagedGestures: Gesture[] = [
+  // Server-side: Next sends the query of page 2; the rows arrive with the answer (a resolved promise).
+  paged('list-page-next-50', LIST_PAGED_SERVER, '1–50 of 1,000', {
+    prepare: (page) => centre(pagedButton(page, 'Next page')),
+    act: click,
+    done: (page) => rangeIs(page, '51–100 of 1,000'),
+  }),
+  // Client-side, 10,000 rows: a page change only takes another slice (no new filter, search or sort).
+  paged('list-page-next-client-10000', LIST_PAGED, '1–50 of 10,000', {
+    prepare: (page) => centre(pagedButton(page, 'Next page')),
+    act: click,
+    done: (page) => rangeIs(page, '51–100 of 10,000'),
+  }),
+  paged('list-sort-client-10000', LIST_PAGED, '1–50 of 10,000', {
+    prepare: (page) => centre(pagedButton(page, 'Amount')),
+    act: click,
+    done: async (page) => (await page.locator('#storybook-root').getByRole('columnheader', { name: /Amount/ }).getAttribute('aria-sort')) === 'ascending',
+  }),
+  // A word only the long names hold (every fourth row), typed at once and applied with Enter.
+  paged('list-search-client-10000', LIST_PAGED, '1–50 of 10,000', {
+    prepare: async (page) => {
+      await page.locator('#storybook-root').getByRole('searchbox', { name: 'Search' }).focus();
+      return { text: 'reconciliation' };
+    },
+    act: async (page, ctx) => {
+      await page.keyboard.insertText(ctx.text ?? '');
+      await page.keyboard.press('Enter');
+    },
+    done: (page) => rangeIs(page, '1–50 of 2,500'),
+  }),
+  paged('list-filter-client-10000', LIST_PAGED, '1–50 of 10,000', {
+    prepare: (page) => centre(page.locator('#storybook-root').getByRole('radio', { name: 'Owner 3', exact: true })),
+    act: click,
+    done: (page) => rangeIs(page, '1–50 of 1,429'),
+  }),
+];
+
 export const GESTURES: Gesture[] = [
   openList(20, false),
   openList(50, false),
@@ -205,6 +266,7 @@ export const GESTURES: Gesture[] = [
   },
   docsLoad,
   docsTab,
+  ...pagedGestures,
 ];
 
 /**

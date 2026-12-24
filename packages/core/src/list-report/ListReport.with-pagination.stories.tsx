@@ -8,7 +8,7 @@ import { makeRecords, type DemoRecord } from '../internal/demo-data';
 import { pickFilter } from '../internal/story-filter';
 import { ListReport } from './ListReport';
 import { COLUMNS, FILTERS, PAGE, SEARCH_WORD } from './ListReport.stories-data';
-import type { ListReportFilter, ListReportQuery, ListReportSort } from './types';
+import type { ListReportColumn, ListReportFilter, ListReportQuery, ListReportSort } from './types';
 import { useListReport } from './use-list-report';
 
 // --- Shared ------------------------------------------------------------------------------------
@@ -147,7 +147,7 @@ export const ClientSidePagination: StoryObj<PaginationArgs> = {
 /** Visual state: the first page, as it opens. */
 export const ClientSidePaginationData: StoryObj<PaginationArgs> = {
   name: 'Client-side pagination: data',
-  tags: ['internal'],
+  tags: ['internal', 'visual'],
   ...clientMeta,
   render: (args) => <ClientDemo {...args} />,
 };
@@ -155,7 +155,7 @@ export const ClientSidePaginationData: StoryObj<PaginationArgs> = {
 /** Visual state: the last page, "9,976–10,000 of 10,000", Next disabled. */
 export const ClientSidePaginationLastPage: StoryObj<PaginationArgs> = {
   name: 'Client-side pagination: last page',
-  tags: ['internal'],
+  tags: ['internal', 'visual'],
   ...clientMeta,
   render: (args) => <ClientDemo {...args} defaultPage={10_000 / args.pageSize} />,
   play: async ({ canvasElement }) => {
@@ -178,6 +178,14 @@ interface ServerPage {
 
 /** The simulated server: filters, searches and sorts all its records (ties by id: a stable order), then one page. */
 function servePage(query: ListReportQuery, records: readonly DemoRecord[], rowCountKnown: boolean): ServerPage {
+  const found = results(query, records);
+  const size = query.pageSize ?? found.length;
+  const end = query.offset + size;
+  return { rows: found.slice(query.offset, end), rowCount: rowCountKnown ? found.length : null, hasNextPage: end < found.length };
+}
+
+/** Every record of the query (pill, search, sort), in the server's stable order: the page is not applied. */
+function results(query: ListReportQuery, records: readonly DemoRecord[]): DemoRecord[] {
   const status = FILTERS.find((f) => f.id === query.filter)?.predicate;
   const terms = query.searchQuery.toLowerCase().split(' ').filter(Boolean);
   const found = records.filter((r) => (!status || status(r)) && terms.every((t) => `${r.code} ${r.name} ${r.ownerName}`.toLowerCase().includes(t)));
@@ -191,9 +199,7 @@ function servePage(query: ListReportQuery, records: readonly DemoRecord[], rowCo
       return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'en')) * sign || a.id.localeCompare(b.id);
     });
   }
-  const size = query.pageSize ?? found.length;
-  const end = query.offset + size;
-  return { rows: found.slice(query.offset, end), rowCount: rowCountKnown ? found.length : null, hasNextPage: end < found.length };
+  return found;
 }
 
 /** What only the fixtures change. */
@@ -366,9 +372,9 @@ export const ServerSidePagination: StoryObj<PaginationArgs> = {
   },
 };
 
-const fixture = (extra: ServerFixture, tags: string[] = ['internal']): StoryObj<PaginationArgs> => ({
+// Storybook reads the tags from the source, without running it: they are written on each story, never set in here.
+const fixture = (extra: ServerFixture): StoryObj<PaginationArgs> => ({
   ...serverMeta,
-  tags,
   render: (args) => <ServerDemo {...args} {...extra} />,
 });
 const instant = () => 0;
@@ -376,33 +382,435 @@ const never = () => Infinity;
 const SHORT_RECORDS = makeRecords(60);
 
 /** Fixture of the e2e suite: `ServerSidePagination` without the play function (and without the selection: `selectable` is an arg). */
-export const ServerSidePaginationNoPlay = fixture({});
+export const ServerSidePaginationNoPlay = { ...fixture({}), tags: ['internal'] };
 /** Fixture of the e2e suite: 60 records (pages of 25, 25 and 10), answered in 0.1 s. */
-export const ServerSidePaginationShortNoPlay = fixture({ records: SHORT_RECORDS, latencyOf: () => 100 });
+export const ServerSidePaginationShortNoPlay = { ...fixture({ records: SHORT_RECORDS, latencyOf: () => 100 }), tags: ['internal'] };
 /** Fixture of the e2e suite: the same in the flow of a taller page (no height: the page scrolls). */
-export const ServerSidePaginationFlowNoPlay = { ...fixture({ records: SHORT_RECORDS, latencyOf: () => 100, flow: true }), parameters: { docsLazyHeight: '2647px' } };
+export const ServerSidePaginationFlowNoPlay = { ...fixture({ records: SHORT_RECORDS, latencyOf: () => 100, flow: true }), tags: ['internal'], parameters: { docsLazyHeight: '2647px' } };
 /** Fixture of the e2e suite: in the flow of a taller page, the first load fails. */
-export const ServerSidePaginationFlowErrorNoPlay = { ...fixture({ latencyOf: instant, failing: true, flow: true }), parameters: { docsLazyHeight: '2647px' } };
+export const ServerSidePaginationFlowErrorNoPlay = { ...fixture({ latencyOf: instant, failing: true, flow: true }), tags: ['internal'], parameters: { docsLazyHeight: '2647px' } };
 /** Fixture of the e2e suite: the answer for page 2 takes 1.5 s, the others 0.1 s, and none is cancelled. */
-export const ServerSidePaginationRacesNoPlay = fixture({ latencyOf: (q) => (q.page === 2 ? 1500 : 100) });
+export const ServerSidePaginationRacesNoPlay = { ...fixture({ latencyOf: (q) => (q.page === 2 ? 1500 : 100) }), tags: ['internal'] };
 /** Fixture of the e2e suite: a search that the server finds nothing for. */
-export const ServerSidePaginationNoResultsNoPlay = fixture({ latencyOf: instant, defaultSearchQuery: 'nothing-matches', bare: true });
+export const ServerSidePaginationNoResultsNoPlay = { ...fixture({ latencyOf: instant, defaultSearchQuery: 'nothing-matches', bare: true }), tags: ['internal'] };
+
+/** The visual states have no Demo bar, and are photographed once the simulated server has answered. */
+const settled: StoryObj<PaginationArgs>['play'] = ({ canvasElement }) => answered(canvasElement);
 
 /** Visual state: the first page. */
-export const ServerSidePaginationData = { ...fixture({ latencyOf: instant, bare: true }, ['internal']), name: 'Server-side pagination: data' };
+export const ServerSidePaginationData = { ...fixture({ latencyOf: instant, bare: true }), tags: ['internal', 'visual'], name: 'Server-side pagination: data', play: settled };
 /** Visual state: the first load, before any answer (skeleton rows, controls disabled). */
-export const ServerSidePaginationLoading = { ...fixture({ latencyOf: never, bare: true }, ['internal']), name: 'Server-side pagination: loading' };
+export const ServerSidePaginationLoading = { ...fixture({ latencyOf: never, bare: true }), tags: ['internal', 'visual'], name: 'Server-side pagination: loading' };
 /** Visual state: a server with no record ("No data", nothing to page). */
-export const ServerSidePaginationEmpty = { ...fixture({ records: [], latencyOf: instant, bare: true }, ['internal']), name: 'Server-side pagination: empty' };
+export const ServerSidePaginationEmpty = { ...fixture({ records: [], latencyOf: instant, bare: true }), tags: ['internal', 'visual'], name: 'Server-side pagination: empty', play: settled };
 /** Visual state: the request failed (the error strip with Retry, the control still usable). */
-export const ServerSidePaginationError = { ...fixture({ latencyOf: instant, failing: true, defaultPage: 2, bare: true }, ['internal']), name: 'Server-side pagination: error' };
+export const ServerSidePaginationError = { ...fixture({ latencyOf: instant, failing: true, defaultPage: 2, bare: true }), tags: ['internal', 'visual'], name: 'Server-side pagination: error', play: settled };
 /** Visual state: the last page, "976–1,000 of 1,000". */
 export const ServerSidePaginationLastPage = {
   ...serverMeta,
   name: 'Server-side pagination: last page',
-  tags: ['internal'],
+  tags: ['internal', 'visual'],
   render: (args) => <ServerDemo {...args} latencyOf={instant} defaultPage={1_000 / args.pageSize} bare />,
+  play: settled,
 } satisfies StoryObj<PaginationArgs>;
+
+// --- Server-side, unknown total: cursor (keyset) paging -------------------------------------------
+
+/**
+ * The simulated cursor (keyset) server: no offset and no total. `after` is the key of the last row the client has
+ * (`null`: the first page), `limit` the page size. It sends the rows after that key in its stable order (the sort
+ * value, then the id), one more than asked: the extra row only says that a next page exists. An unknown key is an
+ * error, as on a real API.
+ */
+function serveAfter(query: ListReportQuery, after: string | null, limit: number, records: readonly DemoRecord[]): readonly DemoRecord[] {
+  const found = results(query, records);
+  const start = after === null ? 0 : found.findIndex((r) => r.id === after) + 1;
+  if (start === 0 && after !== null) throw new Error(`Unknown cursor ${after}`);
+  return found.slice(start, start + limit + 1);
+}
+
+/** An answer as the report takes it: the page's rows, and the cursor the next page starts after (`null`: none). */
+interface CursorPage {
+  rows: readonly DemoRecord[];
+  nextCursor: string | null;
+}
+
+/** The answer of `limit + 1` rows as a page: `limit` rows, and a next cursor only when the extra row came. */
+function cursorPage(answer: readonly DemoRecord[], limit: number): CursorPage {
+  const rows = answer.slice(0, limit);
+  return { rows, nextCursor: answer.length > limit ? (rows.at(-1)?.id ?? null) : null };
+}
+
+/** The page → cursor map of a cursor API: page 1 starts at `null`, and each answer gives the cursor of the page after it. */
+type Cursors = ReadonlyMap<number, string | null>;
+const FIRST_PAGE: Cursors = new Map([[1, null]]);
+/** What a map holds: `1 → start, 2 → rec-25, …` (the Demo bar, and what the play function reads). */
+const cursorsText = (cursors: Cursors) => [...cursors].map(([page, after]) => `${page} → ${after ?? 'start'}`).join(', ');
+/** The cursors belong to one result: the sort, the pill, the search and the page size (not the page). */
+const scopeOf = (query: ListReportQuery) => JSON.stringify([query.sort, query.filter, query.searchQuery, query.pageSize]);
+
+type CursorFixture = Pick<ServerFixture, 'records' | 'latencyOf' | 'failing' | 'bare'>;
+
+function CursorDemo({ pageSize, onPageChange, onSortChange, records = SERVER_RECORDS, latencyOf, failing = false, bare = false }: PaginationArgs & CursorFixture) {
+  const [latency, setLatency] = useState(500);
+  const [fail, setFail] = useState(failing);
+  const latest = useRef({ latency, fail, latencyOf });
+  latest.current = { latency, fail, latencyOf };
+  const [response, setResponse] = useState<{ query: ListReportQuery | null; page: CursorPage | null; failed: boolean }>({ query: null, page: null, failed: false });
+  const [requests, setRequests] = useState(0);
+  const [request, setRequest] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  // The page is controlled: a page is asked for only once its cursor is in the map.
+  const [page, setPage] = useState(1);
+  const known = useRef(FIRST_PAGE);
+  const table = useListReport<DemoRecord>({
+    rows: response.page?.rows ?? NO_RECORDS,
+    columns: COLUMNS,
+    getRowId: (r) => r.id,
+    filters: SERVER_FILTERS,
+    locale: 'en-US',
+    manualPagination: true,
+    pageSize,
+    page,
+    // A cursor API sends no total: `null` once it has answered (`undefined` before: not known yet), and whether the page
+    // has a next one. While a page loads, the previous answer's values stay.
+    rowCount: response.page ? null : undefined,
+    hasNextPage: response.page ? response.page.nextCursor !== null : undefined,
+    // Next can be pressed before the answer that brings the next cursor: that change is refused.
+    onPageChange: (next) => {
+      if (known.current.has(next)) setPage(next);
+      onPageChange(next);
+    },
+    onSortChange,
+  });
+  const { query } = table;
+  const current = useRef(query);
+  current.current = query;
+  // A sort, pill or search gesture (or a new page size) starts a new result: the old cursors point into the old order,
+  // so the map and the page start again from page 1, in the same render (the hook does not move a controlled page on a
+  // new page size).
+  const scope = scopeOf(query);
+  const [cursors, setCursors] = useState({ scope, byPage: FIRST_PAGE });
+  if (cursors.scope !== scope) {
+    setCursors({ scope, byPage: FIRST_PAGE });
+    setPage(1);
+  }
+  const byPage = cursors.scope === scope ? cursors.byPage : FIRST_PAGE;
+  known.current = byPage;
+  useEffect(() => {
+    setRequests((n) => n + 1);
+    const limit = query.pageSize ?? pageSize;
+    // The page is controlled and moves only to a page of the map (page 1: no cursor).
+    const after = known.current.get(query.page) ?? null;
+    setRequest(`after=${after ?? ''}&limit=${limit}`);
+    const { latency: wait, fail: fails, latencyOf: of } = latest.current;
+    const ms = of ? of(query) : wait;
+    if (ms === Infinity) return undefined;
+    const timer = setTimeout(() => {
+      // The last request wins, as in "Server-side pagination".
+      if (current.current !== query) return;
+      let page: CursorPage | null = null;
+      try {
+        page = fails ? null : cursorPage(serveAfter(query, after, limit, records), limit);
+      } catch {
+        page = null;
+      }
+      if (page === null) {
+        setResponse((prev) => ({ query, page: prev.page, failed: true }));
+        return;
+      }
+      const next = page.nextCursor;
+      setResponse({ query, page, failed: false });
+      if (next !== null) {
+        setCursors((prev) => (prev.scope === scopeOf(query) ? { scope: prev.scope, byPage: new Map(prev.byPage).set(query.page + 1, next) } : prev));
+      }
+    }, ms);
+    return () => {
+      if (!of) clearTimeout(timer);
+    };
+  }, [query, records, pageSize, attempt]);
+  const status = response.query !== query ? 'loading' : response.failed ? 'error' : 'ready';
+  return (
+    <div style={PAGE}>
+      {bare ? null : (
+        <div role="group" aria-label="Demo" style={DEMO_BAR}>
+          <span>Demo</span>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            Server latency
+            <select value={latency} onChange={(event) => setLatency(Number(event.target.value))}>
+              <option value={100}>0.1 s</option>
+              <option value={500}>0.5 s</option>
+              <option value={2000}>2 s</option>
+            </select>
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <input type="checkbox" checked={fail} onChange={(event) => setFail(event.target.checked)} />
+            Fail requests
+          </label>
+          <span data-testid="server-requests">Requests: {requests}</span>
+          <code data-testid="server-query" style={{ overflowWrap: 'anywhere', minWidth: 0 }}>
+            {request}
+          </code>
+          <span style={{ overflowWrap: 'anywhere', minWidth: 0 }}>
+            Cursors: <code data-testid="cursor-map">{cursorsText(byPage)}</code>
+          </span>
+        </div>
+      )}
+      <div style={FRAME}>
+        <ListReport
+          title="Records"
+          table={table}
+          status={status}
+          onRetry={() => {
+            setResponse((prev) => ({ ...prev, query: null }));
+            setAttempt((n) => n + 1);
+          }}
+          filtersLabel="Filters"
+          searchLabel="Search"
+        />
+      </div>
+    </div>
+  );
+}
+
+const cursorMeta = {
+  argTypes: {
+    pageSize: pageSizeControl,
+    onPageChange: hookCallback('onPageChange'),
+    onSortChange: hookCallback('onSortChange'),
+    rowCountKnown: { control: false, table: { disable: true } },
+  },
+  args: { pageSize: 25, onPageChange: fn(), onSortChange: fn() },
+} satisfies Partial<StoryObj<PaginationArgs>>;
+
+/**
+ * Server-side pagination with an unknown total, on a cursor (keyset) API: the simulated server of 1,000 records takes
+ * `after` (the cursor of the previous page, none for the first) and `limit`, sends no total, and reads one row more
+ * than asked to tell whether a next page exists. The report gets `rowCount: null` and `hasNextPage`; the range reads
+ * "26–50 of more than 50". The story keeps a page → cursor map (page 1 starts at no cursor, each answer gives the
+ * cursor of the page after it), so Previous and Next ask for the right rows; a sort, pill or search
+ * gesture starts a new map, as the hook goes back to page 1. A cursor API cannot jump to a page it has not reached, so
+ * the page is controlled (`page`) and a change to a page with no cursor yet (Next pressed before the answer) is refused.
+ * The Demo bar shows the last request and the map. The play function pages forward three times and back once, checks
+ * the rows, the range and the map, then searches and checks page 1 and that the map started again.
+ */
+export const ServerSidePaginationUnknownTotal: StoryObj<PaginationArgs> = {
+  name: 'Server-side pagination, unknown total',
+  ...cursorMeta,
+  render: (args) => <CursorDemo {...args} />,
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const size = args.pageSize;
+    const map = () => canvas.getByTestId('cursor-map').textContent;
+    const go = async (name: 'Next page' | 'Previous page') => {
+      await userEvent.click(within(pager(canvas)).getByRole('button', { name }));
+      await answered(canvasElement);
+    };
+    await userEvent.selectOptions(canvas.getByLabelText('Server latency'), '100');
+    await answered(canvasElement);
+    await go('Next page');
+    await go('Next page');
+    await go('Next page');
+    await expect(args.onPageChange).toHaveBeenLastCalledWith(4);
+    await go('Previous page');
+    await expect(args.onPageChange).toHaveBeenLastCalledWith(3);
+    const all = results({ page: 1, pageSize: size, offset: 0, sort: null, filter: 'all', searchQuery: '' }, SERVER_RECORDS);
+    const third = all.slice(2 * size, 3 * size);
+    await expect(rowsOf(canvas)).toHaveLength(size);
+    await expect(rowsOf(canvas)[0]).toHaveTextContent(third[0]!.code);
+    await expect(rowsOf(canvas).at(-1)).toHaveTextContent(third.at(-1)!.code);
+    await expect(range(canvasElement)).toBe(`${2 * size + 1}–${3 * size} of more than ${3 * size}`);
+    await expect(within(pager(canvas)).getByRole('button', { name: 'Page 3' })).toHaveAttribute('aria-current', 'page');
+    // Page 3 was asked for after the last row of page 2; the map holds a cursor for every page reached and the next one.
+    await expect(canvas.getByTestId('server-query')).toHaveTextContent(`after=${all[2 * size - 1]!.id}&limit=${size}`);
+    await expect(map()).toBe(cursorsText(new Map([1, 2, 3, 4, 5].map((p) => [p, p === 1 ? null : all[(p - 1) * size - 1]!.id]))));
+
+    await userEvent.type(canvas.getByRole('searchbox', { name: 'Search' }), `${SEARCH_WORD}{Enter}`, { delay: null });
+    await expect(args.onPageChange).toHaveBeenLastCalledWith(1);
+    await answered(canvasElement);
+    await expect(within(pager(canvas)).getByRole('button', { name: 'Page 1' })).toHaveAttribute('aria-current', 'page');
+    const found = results({ page: 1, pageSize: size, offset: 0, sort: null, filter: 'all', searchQuery: SEARCH_WORD }, SERVER_RECORDS);
+    await expect(rowsOf(canvas)[0]).toHaveTextContent(found[0]!.code);
+    await expect(canvas.getByTestId('server-query')).toHaveTextContent(`after=&limit=${size}`);
+    // The map started again: page 1, and the cursor of page 2 from the new answer; none of the old pages.
+    await expect(map()).toBe(cursorsText(new Map(found.length > size ? [[1, null], [2, found[size - 1]!.id]] : [[1, null]])));
+  },
+};
+
+const cursorFixture = (extra: CursorFixture): StoryObj<PaginationArgs> => ({
+  ...cursorMeta,
+  render: (args) => <CursorDemo {...args} {...extra} bare />,
+});
+
+/** Fixture of the e2e suite: `ServerSidePaginationUnknownTotal` without the play function, answered in 0.1 s. */
+export const ServerSidePaginationUnknownTotalNoPlay: StoryObj<PaginationArgs> = {
+  ...cursorMeta,
+  tags: ['internal'],
+  render: (args) => <CursorDemo {...args} latencyOf={() => 100} />,
+};
+/**
+ * Fixture of the tests: page 2 and a sorted result are slow (1.5 s), the rest answers in 0.1 s, so Next can be pressed
+ * before a cursor has arrived and a late answer can be overtaken.
+ */
+export const ServerSidePaginationUnknownTotalSlowPage: StoryObj<PaginationArgs> = {
+  ...cursorMeta,
+  tags: ['internal'],
+  render: (args) => <CursorDemo {...args} latencyOf={(query) => (query.page === 2 || query.sort ? 1_500 : 100)} />,
+};
+/** Visual state: the first page, "1–25 of more than 25". */
+export const ServerSidePaginationUnknownTotalData = { ...cursorFixture({ latencyOf: instant }), tags: ['internal', 'visual'], name: 'Server-side pagination, unknown total: data', play: settled };
+/** Visual state: the first load, before any answer (skeleton rows, controls disabled). */
+export const ServerSidePaginationUnknownTotalLoading = { ...cursorFixture({ latencyOf: never }), tags: ['internal', 'visual'], name: 'Server-side pagination, unknown total: loading' };
+/** Visual state: a server with no record. */
+export const ServerSidePaginationUnknownTotalEmpty = { ...cursorFixture({ records: [], latencyOf: instant }), tags: ['internal', 'visual'], name: 'Server-side pagination, unknown total: empty', play: settled };
+/** Visual state: the first request failed (the error state, with Retry). */
+export const ServerSidePaginationUnknownTotalError = { ...cursorFixture({ latencyOf: instant, failing: true }), tags: ['internal', 'visual'], name: 'Server-side pagination, unknown total: error', play: settled };
+/** Visual state: the last page of 60 records, reached with Next (a cursor API cannot jump to it); Next disabled. */
+export const ServerSidePaginationUnknownTotalLastPage: StoryObj<PaginationArgs> = {
+  ...cursorFixture({ records: SHORT_RECORDS, latencyOf: instant }),
+  tags: ['internal', 'visual'],
+  name: 'Server-side pagination, unknown total: last page',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const next = () => within(pager(canvas)).getByRole('button', { name: 'Next page' });
+    await answered(canvasElement);
+    // At most 60 pages (a page size of 1): the loop cannot run away.
+    for (let i = 0; i < 60 && !(next() as HTMLButtonElement).disabled; i++) {
+      await userEvent.click(next());
+      await answered(canvasElement);
+    }
+    await expect(range(canvasElement)).toMatch(/ of 60$/);
+  },
+};
+
+// --- Server-side, a public REST API (Docs only) -------------------------------------------------
+
+/** A person of the public API (the fields the request selects). */
+interface Person {
+  id: number;
+  firstName: string;
+  lastName: string;
+  email: string;
+  age: number;
+}
+
+/** The public API the story calls, and only after "Connect": DummyJSON, a free REST API with made-up people. */
+const PEOPLE_API = 'https://dummyjson.com/users';
+/** The column ids are the API's field names: the sort goes to `sortBy` as it is. */
+const PEOPLE_COLUMNS: ListReportColumn<Person>[] = [
+  { id: 'firstName', header: 'First name', accessor: (p) => p.firstName, minWidth: 160 },
+  { id: 'lastName', header: 'Last name', accessor: (p) => p.lastName, minWidth: 160 },
+  { id: 'email', header: 'Email', accessor: (p) => p.email, minWidth: 260 },
+  { id: 'age', header: 'Age', accessor: (p) => p.age, align: 'end', firstSortDirection: 'desc', width: 100 },
+];
+const NO_PEOPLE: readonly Person[] = [];
+const NOT_CONNECTED = 'Not connected: press Connect to load the people';
+
+/**
+ * `table.query` as a request of the API: offset paging (`limit`, `skip`), the sort (`sortBy`, `order`) and the search
+ * (`/search?q=`); the answer carries the `total` of the matching people.
+ */
+function peopleUrl(query: ListReportQuery): string {
+  const q = query.searchQuery.trim();
+  const params = new URLSearchParams({ limit: String(query.pageSize), skip: String(query.offset), select: 'firstName,lastName,email,age' });
+  if (q) params.set('q', q);
+  if (query.sort) {
+    params.set('sortBy', query.sort.columnId);
+    params.set('order', query.sort.direction);
+  }
+  return `${PEOPLE_API}${q ? '/search' : ''}?${params.toString()}`;
+}
+
+/** The answer, checked: a missing or mistyped field is an error of the request, never `undefined` in the table. */
+function parsePeople(body: unknown): { users: Person[]; total: number } {
+  const { users, total } = (body ?? {}) as { users?: unknown; total?: unknown };
+  const valid = (p: unknown): p is Person => {
+    const r = p as Record<string, unknown>;
+    return typeof r?.id === 'number' && typeof r.firstName === 'string' && typeof r.lastName === 'string' && typeof r.email === 'string' && typeof r.age === 'number';
+  };
+  if (!Array.isArray(users) || !users.every(valid) || typeof total !== 'number') throw new Error('Unexpected answer of the people API');
+  return { users, total };
+}
+
+function PublicApiDemo({ pageSize, onPageChange, onSortChange }: PaginationArgs) {
+  const [connected, setConnected] = useState(false);
+  const [response, setResponse] = useState<{ query: ListReportQuery | null; rows: readonly Person[]; total: number | undefined; failed: boolean }>({
+    query: null, rows: NO_PEOPLE, total: undefined, failed: false,
+  });
+  const [attempt, setAttempt] = useState(0);
+  const table = useListReport<Person>({
+    rows: response.rows,
+    columns: PEOPLE_COLUMNS,
+    getRowId: (p) => String(p.id),
+    locale: 'en-US',
+    manualPagination: true,
+    pageSize,
+    rowCount: response.total,
+    onPageChange,
+    onSortChange,
+  });
+  const { query } = table;
+  useEffect(() => {
+    if (!connected) return undefined;
+    // The last request wins: a newer query aborts the request of the previous one.
+    const abort = new AbortController();
+    fetch(peopleUrl(query), { signal: abort.signal })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then(parsePeople)
+      .then(
+        ({ users, total }) => setResponse({ query, rows: users, total, failed: false }),
+        () => {
+          if (!abort.signal.aborted) setResponse((prev) => ({ ...prev, query, failed: true }));
+        },
+      );
+    return () => abort.abort();
+  }, [connected, query, attempt]);
+  const status = !connected ? 'ready' : response.query !== query ? 'loading' : response.failed ? 'error' : 'ready';
+  return (
+    <div style={PAGE}>
+      <div role="group" aria-label="Demo" style={DEMO_BAR}>
+        <span>Demo</span>
+        <button type="button" disabled={connected} onClick={() => setConnected(true)}>
+          Connect
+        </button>
+        <span id="public-api-note">
+          Calls the public DummyJSON API (<code>{PEOPLE_API}</code>) from your browser. Nothing is sent before Connect.
+        </span>
+      </div>
+      <div style={FRAME}>
+        <ListReport
+          title="People"
+          table={table}
+          status={status}
+          labels={connected ? undefined : { empty: NOT_CONNECTED, noResults: NOT_CONNECTED }}
+          onRetry={() => {
+            setResponse((prev) => ({ ...prev, query: null }));
+            setAttempt((n) => n + 1);
+          }}
+          searchLabel="Search"
+        />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Server-side pagination against a real public REST API, DummyJSON (`dummyjson.com/users`): offset paging
+ * (`limit` = `query.pageSize`, `skip` = `query.offset`), the `total` of the answer as `rowCount`, the sort as `sortBy`
+ * and `order`, the search as `/users/search?q=`. Nothing is sent until "Connect" is pressed; a newer query aborts
+ * the request of the previous one, and a network error or an unexpected answer shows the error state, with Retry.
+ * A Docs example only: the tests and the visual baselines never call the public API (they use the simulated server
+ * of "Server-side pagination").
+ */
+export const ServerSidePaginationPublicApi: StoryObj<PaginationArgs> = {
+  name: 'Server-side pagination, public API',
+  tags: ['!test', '!visual'],
+  ...cursorMeta,
+  render: (args) => <PublicApiDemo {...args} />,
+};
 
 const meta: Meta<PaginationArgs> = {
   title: 'Floorplans/List Report',
