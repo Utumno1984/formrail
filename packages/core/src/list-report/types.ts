@@ -425,7 +425,8 @@ export interface ListReportPagination {
   lastRow: number;
   /**
    * Gesture: goes to a page and calls `onPageChange` (controlled: only reports it). Fractions are floored, below
-   * 1 is page 1 and, with a known total, beyond the last is the last page. No-op on the current page.
+   * 1 is page 1 and, with a known total, beyond the last is the last page (client-side with no rows yet, the page
+   * asked for is kept for when they arrive). No-op on the current page.
    */
   setPage: (page: number) => void;
 }
