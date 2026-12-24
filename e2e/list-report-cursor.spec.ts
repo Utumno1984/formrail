@@ -7,6 +7,8 @@ import { expectPlayToPass, gotoStory } from './helpers/story';
 const STORY = 'floorplans-list-report--server-side-pagination-unknown-total';
 const FIXTURE = `${STORY}-no-play`;
 const LAST_PAGE = `${STORY}-last-page`;
+// Page 2 and a sorted result answer after 1.5 s, the rest after 0.1 s.
+const SLOW = `${STORY}-slow-page`;
 const PUBLIC_API = 'floorplans-list-report--server-side-pagination-public-api';
 
 const table = (page: Page, name = 'Records') => page.getByRole('table', { name });
@@ -93,6 +95,44 @@ test.describe('Floorplans/List Report: cursor pagination (unknown total)', () =>
     await expect(codes(page).first()).toHaveText(code(26));
   });
 
+  test('Next before its cursor has arrived is ignored: twice in a row, after a sort, and on a failed page', async ({ page }) => {
+    await gotoStory(page, SLOW);
+    await answered(page);
+    const next = pager(page).getByRole('button', { name: 'Next page' });
+    const current = (n: number) => expect(pager(page).getByRole('button', { name: `Page ${n}` })).toHaveAttribute('aria-current', 'page');
+    const failed = table(page).getByText('Unable to load data');
+
+    await next.click();
+    await next.click();
+    await answered(page);
+    await current(2);
+    await expect(request(page)).toHaveText('after=rec-25&limit=25');
+    await expect(codes(page).first()).toHaveText(code(26));
+    await expect(next).toBeFocused();
+
+    await page.getByRole('button', { name: 'Amount' }).click();
+    await next.click();
+    await answered(page);
+    await current(1);
+    await expect(request(page)).toHaveText('after=&limit=25');
+    await expect(failed).toBeHidden();
+    await expect(next).toBeFocused();
+
+    await page.getByLabel('Fail requests').check();
+    await go(page, 'Next page');
+    await expect(failed).toBeVisible();
+    await page.getByLabel('Fail requests').uncheck();
+    await next.click();
+    await current(2);
+    await expect(next).toBeFocused();
+    await table(page).getByRole('button', { name: 'Retry' }).click();
+    await answered(page);
+    await current(2);
+    await expect(failed).toBeHidden();
+    await expect(codes(page)).toHaveCount(25);
+    await expect(request(page)).toHaveText(/^after=rec-\d+&limit=25$/);
+  });
+
   test('the last page: the extra row did not come, Next is disabled and the range gives the total', async ({ page }) => {
     await gotoStory(page, LAST_PAGE);
     await expect(pager(page).getByRole('button', { name: 'Next page' })).toBeDisabled();
@@ -133,6 +173,13 @@ test.describe('Floorplans/List Report: server-side pagination against a public A
     await expect(table(page, 'People').getByText('Not connected: press Connect to load the people')).toBeVisible();
     // Nothing is sent while the story only shows: wait past a first render and its effects.
     await page.waitForTimeout(500);
+    expect(seen).toHaveLength(0);
+    // A search before Connect still says why there is no row.
+    await page.getByRole('searchbox', { name: 'Search' }).fill('phone');
+    await page.getByRole('searchbox', { name: 'Search' }).press('Enter');
+    await expect(table(page, 'People').getByText('Not connected: press Connect to load the people')).toBeVisible();
+    await page.getByRole('searchbox', { name: 'Search' }).fill('');
+    await page.getByRole('searchbox', { name: 'Search' }).press('Enter');
     expect(seen).toHaveLength(0);
 
     await page.getByRole('button', { name: 'Connect' }).click();

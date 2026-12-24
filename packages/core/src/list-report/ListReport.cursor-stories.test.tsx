@@ -103,6 +103,91 @@ describe('Server-side pagination, unknown total (cursor)', () => {
     expect(firstCode()).toContain('REC-00026');
   }, 30_000);
 
+  const onPage = (n: number) => expect(pager().getByRole('button', { name: `Page ${n}` }).getAttribute('aria-current')).toBe('page');
+  const next = () => pager().getByRole('button', { name: 'Next page' });
+  const failed = () => within(table()).queryByText('Unable to load data');
+
+  it('Next pressed again before the answer brings the cursor is ignored', async () => {
+    const { args } = renderStory(stories.ServerSidePaginationUnknownTotalSlowPage);
+    await answered();
+    await userEvent.click(next());
+    await userEvent.click(next());
+    await answered();
+    onPage(2);
+    expect(failed()).toBeNull();
+    expect(request()).toBe('after=rec-25&limit=25');
+    expect(firstCode()).toContain('REC-00026');
+    expect(document.activeElement).toBe(next());
+    expect(args.onPageChange).toHaveBeenLastCalledWith(3);
+    // Once the answer is in, the same gesture moves.
+    await go('Next page');
+    expect(request()).toBe('after=rec-50&limit=25');
+  }, 30_000);
+
+  it('a sort and at once Next stays on page 1 of the new order', async () => {
+    renderStory(stories.ServerSidePaginationUnknownTotalSlowPage);
+    await answered();
+    await userEvent.click(screen.getByRole('button', { name: 'Amount' }));
+    await userEvent.click(next());
+    await answered();
+    onPage(1);
+    expect(failed()).toBeNull();
+    expect(request()).toBe('after=&limit=25');
+    expect(map()).toMatch(/^1 → start, 2 → rec-\d+$/);
+    expect(map()).not.toBe('1 → start, 2 → rec-25');
+    expect(document.activeElement).toBe(next());
+  }, 30_000);
+
+  it('Next on a failed page stays on it, and Retry gets its rows', async () => {
+    renderStory(stories.ServerSidePaginationUnknownTotalSlowPage);
+    await answered();
+    await userEvent.click(screen.getByLabelText('Fail requests'));
+    await go('Next page');
+    await userEvent.click(screen.getByLabelText('Fail requests'));
+    await userEvent.click(next());
+    await answered();
+    onPage(2);
+    expect(request()).toBe('after=rec-25&limit=25');
+    expect(document.activeElement).toBe(next());
+    await userEvent.click(within(table()).getByRole('button', { name: 'Retry' }));
+    await answered();
+    onPage(2);
+    expect(failed()).toBeNull();
+    expect(firstCode()).toContain('REC-00026');
+  }, 30_000);
+
+  it('a late answer of page 2 is dropped once Previous went back to page 1', async () => {
+    renderStory(stories.ServerSidePaginationUnknownTotalSlowPage);
+    await answered();
+    await userEvent.click(next());
+    await go('Previous page');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1_700));
+    });
+    onPage(1);
+    expect(busy()).toBe(false);
+    expect(firstCode()).toContain('REC-00001');
+    expect(map()).toBe('1 → start, 2 → rec-25');
+  }, 30_000);
+
+  it('a new page size from page 3 starts the map and the request again on page 1', async () => {
+    const view = renderStory(stories.ServerSidePaginationUnknownTotalNoPlay);
+    await answered();
+    await go('Next page');
+    await go('Next page');
+    const args = { ...view.args, pageSize: 10 as const };
+    view.args.onPageChange.mockClear();
+    view.rerender((stories.ServerSidePaginationUnknownTotalNoPlay.render as (a: typeof args, c: unknown) => ReactElement)(args, {}));
+    await answered();
+    onPage(1);
+    expect(request()).toBe('after=&limit=10');
+    expect(map()).toBe('1 → start, 2 → rec-10');
+    expect(firstCode()).toContain('REC-00001');
+    expect(view.args.onPageChange).not.toHaveBeenCalled();
+    await go('Next page');
+    expect(request()).toBe('after=rec-10&limit=10');
+  }, 30_000);
+
   it('the last page: no extra row, Next disabled, the range gives the rows seen', async () => {
     await runPlay(stories.ServerSidePaginationUnknownTotalLastPage);
     expect(pager().getByRole('button', { name: 'Next page' })).toHaveProperty('disabled', true);
@@ -130,8 +215,10 @@ interface Call {
   signal: AbortSignal | undefined;
 }
 
+type StubMode = boolean | 'bad' | 'http-500' | 'no-total' | 'one-incomplete';
+
 /** A stub of `fetch` for the people API: 208 made-up people (23 for a search); `fail` rejects as a network error. */
-function stubApi(fail: () => boolean | 'bad' = () => false) {
+function stubApi(fail: () => StubMode = () => false) {
   const calls: Call[] = [];
   const stub = vi.fn((input: string, init?: RequestInit) => {
     const url = new URL(input);
@@ -144,8 +231,14 @@ function stubApi(fail: () => boolean | 'bad' = () => false) {
     const users = Array.from({ length: Math.max(0, Math.min(limit, total - skip)) }, (_, i) => ({
       id: skip + i + 1, firstName: `First ${skip + i + 1}`, lastName: 'Last', email: 'a@example.com', age: 20 + (i % 50),
     }));
-    const body = mode === 'bad' ? { users: [{ id: 1 }], total } : { users, total, skip, limit };
-    return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }));
+    const answers: Partial<Record<Exclude<StubMode, boolean>, unknown>> = {
+      bad: { users: [{ id: 1 }], total },
+      'no-total': { users, skip, limit },
+      'one-incomplete': { users: [users[0], { id: 2 }], total },
+    };
+    const body = (typeof mode === 'string' ? answers[mode] : undefined) ?? { users, total, skip, limit };
+    const status = mode === 'http-500' ? 500 : 200;
+    return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
   });
   vi.stubGlobal('fetch', stub);
   return calls;
@@ -202,5 +295,61 @@ describe('Server-side pagination, public API', () => {
     expect(calls).toHaveLength(3);
     expect(calls[2]?.url.href).toBe(calls[0]?.url.href);
     expect(range()).toBe('1–25 of 208');
+  }, 30_000);
+
+  it.each(['no-total', 'one-incomplete', 'http-500'] as const)('an answer %s is the error state, with no row', async (mode) => {
+    stubApi(() => mode);
+    renderStory(stories.ServerSidePaginationPublicApi);
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await waitFor(() => expect(within(table('People')).getByText('Unable to load data')).toBeTruthy());
+    expect(within(table('People')).queryByText('First 1')).toBeNull();
+  });
+
+  it('the search is sent trimmed, and a blank one is no search', async () => {
+    const calls = stubApi();
+    renderStory(stories.ServerSidePaginationPublicApi);
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await answered('People');
+    const box = screen.getByRole('searchbox', { name: 'Search' });
+    await userEvent.type(box, '  phone  {Enter}');
+    await answered('People');
+    expect(params(calls.at(-1)).q).toBe('phone');
+    await userEvent.clear(box);
+    await userEvent.type(box, '   {Enter}');
+    await answered('People');
+    expect(calls.at(-1)?.url.pathname).toBe('/users');
+    expect(params(calls.at(-1)).q).toBeUndefined();
+  }, 30_000);
+
+  it('the rejection of an aborted request does not touch the newer answer', async () => {
+    const answer = () => new Response(JSON.stringify({ users: [], total: 0 }), { status: 200 });
+    // An aborted request here rejects late, after the newer one has answered.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string, init?: RequestInit) =>
+        input.includes('q=') || init?.signal?.aborted
+          ? Promise.resolve(answer())
+          : new Promise<Response>((_, reject) => {
+              init?.signal?.addEventListener('abort', () => setTimeout(() => reject(new DOMException('Aborted', 'AbortError')), 50));
+            }),
+      ),
+    );
+    renderStory(stories.ServerSidePaginationPublicApi);
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'a{Enter}');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 150));
+    });
+    expect(busy('People')).toBe(false);
+    expect(within(table('People')).queryByText('Unable to load data')).toBeNull();
+  }, 30_000);
+
+  it('a search before Connect still says it is not connected', async () => {
+    const calls = stubApi();
+    renderStory(stories.ServerSidePaginationPublicApi);
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'phone{Enter}');
+    expect(within(table('People')).getByText('Not connected: press Connect to load the people')).toBeTruthy();
+    expect(within(table('People')).queryByText(/No results/)).toBeNull();
+    expect(calls).toHaveLength(0);
   }, 30_000);
 });

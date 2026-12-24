@@ -411,6 +411,9 @@ function CursorDemo({ pageSize, onPageChange, onSortChange, records = SERVER_REC
   const [requests, setRequests] = useState(0);
   const [request, setRequest] = useState('');
   const [attempt, setAttempt] = useState(0);
+  // The page is controlled: a page is asked for only once its cursor is in the map.
+  const [page, setPage] = useState(1);
+  const known = useRef(FIRST_PAGE);
   const table = useListReport<DemoRecord>({
     rows: response.page?.rows ?? NO_RECORDS,
     columns: COLUMNS,
@@ -419,29 +422,37 @@ function CursorDemo({ pageSize, onPageChange, onSortChange, records = SERVER_REC
     locale: 'en-US',
     manualPagination: true,
     pageSize,
+    page,
     // A cursor API sends no total: `null` once it has answered (`undefined` before: not known yet), and whether the page
     // has a next one. While a page loads, the previous answer's values stay.
     rowCount: response.page ? null : undefined,
     hasNextPage: response.page ? response.page.nextCursor !== null : undefined,
-    onPageChange,
+    // Next can be pressed before the answer that brings the next cursor: that change is refused.
+    onPageChange: (next) => {
+      if (known.current.has(next)) setPage(next);
+      onPageChange(next);
+    },
     onSortChange,
   });
   const { query } = table;
   const current = useRef(query);
   current.current = query;
-  // A sort, pill or search gesture (or a new page size) starts a new result, and the hook is back on page 1: the old
-  // cursors point into the old order, so the map starts again from page 1, in the same render.
+  // A sort, pill or search gesture (or a new page size) starts a new result: the old cursors point into the old order,
+  // so the map and the page start again from page 1, in the same render (the hook does not move a controlled page on a
+  // new page size).
   const scope = scopeOf(query);
   const [cursors, setCursors] = useState({ scope, byPage: FIRST_PAGE });
-  if (cursors.scope !== scope) setCursors({ scope, byPage: FIRST_PAGE });
+  if (cursors.scope !== scope) {
+    setCursors({ scope, byPage: FIRST_PAGE });
+    setPage(1);
+  }
   const byPage = cursors.scope === scope ? cursors.byPage : FIRST_PAGE;
-  const known = useRef(byPage);
   known.current = byPage;
   useEffect(() => {
     setRequests((n) => n + 1);
     const limit = query.pageSize ?? pageSize;
-    // With no total the control offers only Previous and Next: the page asked for always has a cursor.
-    const after = known.current.get(query.page);
+    // The page is controlled and moves only to a page of the map (page 1: no cursor).
+    const after = known.current.get(query.page) ?? null;
     setRequest(`after=${after ?? ''}&limit=${limit}`);
     const { latency: wait, fail: fails, latencyOf: of } = latest.current;
     const ms = of ? of(query) : wait;
@@ -451,7 +462,7 @@ function CursorDemo({ pageSize, onPageChange, onSortChange, records = SERVER_REC
       if (current.current !== query) return;
       let page: CursorPage | null = null;
       try {
-        page = fails || after === undefined ? null : cursorPage(serveAfter(query, after, limit, records), limit);
+        page = fails ? null : cursorPage(serveAfter(query, after, limit, records), limit);
       } catch {
         page = null;
       }
@@ -529,7 +540,8 @@ const cursorMeta = {
  * than asked to tell whether a next page exists. The report gets `rowCount: null` and `hasNextPage`; the range reads
  * "26–50 of more than 50". The story keeps a page → cursor map (page 1 starts at no cursor, each answer gives the
  * cursor of the page after it), so Previous and Next ask for the right rows; a sort, pill or search
- * gesture starts a new map, as the hook goes back to page 1. A cursor API cannot jump to a page it has not reached.
+ * gesture starts a new map, as the hook goes back to page 1. A cursor API cannot jump to a page it has not reached, so
+ * the page is controlled (`page`) and a change to a page with no cursor yet (Next pressed before the answer) is refused.
  * The Demo bar shows the last request and the map. The play function pages forward three times and back once, checks
  * the rows, the range and the map, then searches and checks page 1 and that the map started again.
  */
@@ -587,6 +599,15 @@ export const ServerSidePaginationUnknownTotalNoPlay: StoryObj<PaginationArgs> = 
   tags: ['internal'],
   render: (args) => <CursorDemo {...args} latencyOf={() => 100} />,
 };
+/**
+ * Fixture of the tests: page 2 and a sorted result are slow (1.5 s), the rest answers in 0.1 s, so Next can be pressed
+ * before a cursor has arrived and a late answer can be overtaken.
+ */
+export const ServerSidePaginationUnknownTotalSlowPage: StoryObj<PaginationArgs> = {
+  ...cursorMeta,
+  tags: ['internal'],
+  render: (args) => <CursorDemo {...args} latencyOf={(query) => (query.page === 2 || query.sort ? 1_500 : 100)} />,
+};
 /** Visual state: the first page, "1–25 of more than 25". */
 export const ServerSidePaginationUnknownTotalData = { ...cursorFixture({ latencyOf: instant }), tags: ['internal', 'visual'], name: 'Server-side pagination, unknown total: data', play: settled };
 /** Visual state: the first load, before any answer (skeleton rows, controls disabled). */
@@ -634,6 +655,7 @@ const PEOPLE_COLUMNS: ListReportColumn<Person>[] = [
   { id: 'age', header: 'Age', accessor: (p) => p.age, align: 'end', firstSortDirection: 'desc', width: 100 },
 ];
 const NO_PEOPLE: readonly Person[] = [];
+const NOT_CONNECTED = 'Not connected: press Connect to load the people';
 
 /**
  * `table.query` as a request of the API: offset paging (`limit`, `skip`), the sort (`sortBy`, `order`) and the search
@@ -714,7 +736,7 @@ function PublicApiDemo({ pageSize, onPageChange, onSortChange }: PaginationArgs)
           title="People"
           table={table}
           status={status}
-          labels={connected ? undefined : { empty: 'Not connected: press Connect to load the people' }}
+          labels={connected ? undefined : { empty: NOT_CONNECTED, noResults: NOT_CONNECTED }}
           onRetry={() => {
             setResponse((prev) => ({ ...prev, query: null }));
             setAttempt((n) => n + 1);
