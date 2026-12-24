@@ -1,0 +1,6 @@
+---
+'@formrail/core': minor
+'@formrail/pro': patch
+---
+
+With pagination (`useListReport({ paginated: true })` or `manualPagination`) the selection of `ListReport` is kept by id across pages: paging, sorting, filtering and searching never change it. `selection.selectedIds` holds every selected id (what a server-side bulk action sends), `selection.getSelectedRows()` returns the selected rows of the current page. New members of `selection`: `toggleAllPageRows` and `allPageRowsState` (the rows of the current page only) and `otherPagesSelectedCount`; server-side, `selectedResultCount` counts every selected id, those on other pages included. The header checkbox is named "Select all rows on this page" when paginated (`labels.selectAllOnPage`) and selects or clears only the current page, leaving the ids of the other pages as they are. The selection bar says how many selected rows are on other pages: "3 selected (2 on other pages)", "3 selected (2 on other pages, 1 hidden by filters)" (`labels.selectionOtherPages`), and drops that part when there are none. Without pagination nothing changes. `VirtualListReport` inherits both; when paginated its header checkbox has no "including those not on screen" description, and its "Select all" action shows while some but not all of the rows the client has (server-side, the page) are selected.

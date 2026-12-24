@@ -428,3 +428,187 @@ describe('ListReport pagination row', () => {
     });
   });
 });
+
+describe('ListReport selection with pagination', () => {
+  function SelectableHost({
+    server = false, rows = ALL, pageSize = 25, defaultPage, rowCount, defaultFilter, paginated = true, onSelectedIdsChange, labels,
+  }: {
+    server?: boolean;
+    rows?: Item[];
+    pageSize?: number;
+    defaultPage?: number;
+    rowCount?: number | null;
+    defaultFilter?: string;
+    paginated?: boolean;
+    onSelectedIdsChange?: (ids: ReadonlySet<string>) => void;
+    labels?: Partial<ListReportLabels>;
+  }) {
+    const table = useListReport<Item>({
+      rows,
+      columns: COLUMNS,
+      getRowId: (r) => r.id,
+      filters: server ? SERVER_FILTERS : FILTERS,
+      locale: 'en-US',
+      selectable: true,
+      onSelectedIdsChange,
+      defaultFilter,
+      ...(server ? { manualPagination: true, pageSize, defaultPage, rowCount } : paginated ? { paginated: true, pageSize, defaultPage } : {}),
+    });
+    return <ListReport title="Invoices" table={table} labels={labels} />;
+  }
+  const bar = () => document.querySelector('[data-rop-selection-count]')?.textContent ?? null;
+  const box = (name: string) => screen.getByRole('checkbox', { name: `Select ${name}` });
+  const header = () => screen.getByRole('checkbox', { name: 'Select all rows on this page' });
+  const go = (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(within(pager()).getByRole('button', { name }));
+  const checkedOnPage = () => bodyRows().filter((r) => within(r).getByRole('checkbox').matches(':checked')).length;
+
+  describe('selection on other pages', () => {
+    it('client-side: "3 selected (2 on other pages)", the second part dropped when there are none', async () => {
+      const user = userEvent.setup();
+      render(<SelectableHost />);
+      await user.click(box('Item 1'));
+      await user.click(box('Item 2'));
+      expect(bar()).toBe('2 selected');
+      await go(user, 'Next page');
+      expect(bar()).toBe('2 selected (2 on other pages)');
+      await user.click(box('Item 26'));
+      expect(bar()).toBe('3 selected (2 on other pages)');
+      await go(user, 'Previous page');
+      expect(box('Item 1')).toBeChecked();
+      expect(box('Item 2')).toBeChecked();
+      expect(bar()).toBe('3 selected (1 on other pages)');
+      await user.click(box('Item 1'));
+      await user.click(box('Item 2'));
+      // Only page 2 is left: the bar is there, on page 1, with the row of page 2.
+      expect(bar()).toBe('1 selected (1 on other pages)');
+      await go(user, 'Next page');
+      expect(bar()).toBe('1 selected');
+    });
+
+    it('server-side: the bar stays on a page without the selected rows and counts them', async () => {
+      const user = userEvent.setup();
+      const onSelectedIdsChange = vi.fn();
+      const { rerender } = render(<SelectableHost server rows={PAGE_1} rowCount={60} onSelectedIdsChange={onSelectedIdsChange} />);
+      await user.click(box('Item 1'));
+      await user.click(box('Item 2'));
+      await go(user, 'Next page');
+      rerender(<SelectableHost server rows={PAGE_2} rowCount={60} onSelectedIdsChange={onSelectedIdsChange} />);
+      expect(bar()).toBe('2 selected (2 on other pages)');
+      await user.click(box('Item 26'));
+      expect(bar()).toBe('3 selected (2 on other pages)');
+      expect(onSelectedIdsChange).toHaveBeenLastCalledWith(new Set(['r1', 'r2', 'r26']));
+      await go(user, 'Previous page');
+      rerender(<SelectableHost server rows={PAGE_1} rowCount={60} onSelectedIdsChange={onSelectedIdsChange} />);
+      expect(box('Item 1')).toBeChecked();
+      expect(box('Item 2')).toBeChecked();
+      expect(bar()).toBe('3 selected (1 on other pages)');
+    });
+
+    it('with ids hidden by the filters too, both are said; labels.selectionOtherPages gets the raw numbers', async () => {
+      const user = userEvent.setup();
+      // Open: the odd items (1, 3, 5, ...); pages of 10 of them.
+      const { unmount } = render(<SelectableHost pageSize={10} />);
+      await user.click(box('Item 2'));
+      await user.click(box('Item 3'));
+      await go(user, 'Next page');
+      await user.click(box('Item 11'));
+      await user.click(screen.getByRole('radio', { name: 'Open' }));
+      // Item 2 is hidden by the pill; items 3 and 11 are on page 1 of the open ones (1, 3, ... 19).
+      expect(bar()).toBe('2 selected (1 hidden by filters)');
+      await go(user, 'Next page');
+      expect(bar()).toBe('2 selected (2 on other pages, 1 hidden by filters)');
+      unmount();
+
+      const selectionOtherPages = vi.fn((selected: number, other: number, hidden: number) => `${selected}/${other}/${hidden}`);
+      render(<SelectableHost pageSize={10} labels={{ selectionOtherPages }} />);
+      await user.click(box('Item 1'));
+      expect(bar()).toBe('1 selected');
+      expect(selectionOtherPages).not.toHaveBeenCalled();
+      await go(user, 'Next page');
+      expect(bar()).toBe('1/1/0');
+    });
+
+    it('numbers in the locale of the report', async () => {
+      function Big() {
+        const rows = Array.from({ length: 1200 }, (_, i) => ({ id: `r${i + 1}`, name: `Item ${i + 1}`, open: true }));
+        const table = useListReport<Item>({
+          rows, columns: COLUMNS, getRowId: (r) => r.id, locale: 'de-DE', selectable: true, paginated: true, pageSize: 10,
+          defaultSelectedIds: new Set(rows.slice(0, 1100).map((r) => r.id)),
+        });
+        return <ListReport title="Invoices" table={table} />;
+      }
+      render(<Big />);
+      expect(bar()).toBe('1.100 selected (1.090 on other pages)');
+    });
+  });
+
+  describe('select all on this page', () => {
+    it('is named "Select all rows on this page" when paginated, in both modes; "Select all results" without pagination', () => {
+      const { unmount } = render(<SelectableHost />);
+      expect(header()).toBeTruthy();
+      expect(screen.queryByRole('checkbox', { name: 'Select all results' })).toBeNull();
+      unmount();
+      const server = render(<SelectableHost server rows={PAGE_1} rowCount={60} />);
+      expect(header()).toBeTruthy();
+      server.unmount();
+      render(<SelectableHost paginated={false} />);
+      expect(screen.getByRole('checkbox', { name: 'Select all results' })).toBeTruthy();
+      expect(screen.queryByRole('checkbox', { name: 'Select all rows on this page' })).toBeNull();
+    });
+
+    it('client-side: selects, then clears, only the current page; the ids of the other pages stay', async () => {
+      const user = userEvent.setup();
+      const onSelectedIdsChange = vi.fn();
+      render(<SelectableHost onSelectedIdsChange={onSelectedIdsChange} />);
+      await user.click(box('Item 1'));
+      await go(user, 'Next page');
+      expect(header()).not.toBeChecked();
+      expect(header()).not.toBePartiallyChecked();
+      await user.click(header());
+      expect(checkedOnPage()).toBe(25);
+      expect(header()).toBeChecked();
+      expect(bar()).toBe('26 selected (1 on other pages)');
+      expect(onSelectedIdsChange).toHaveBeenLastCalledWith(new Set(['r1', ...PAGE_2.map((r) => r.id)]));
+      await user.click(box('Item 30'));
+      expect(header()).toBePartiallyChecked();
+      // Partly selected: the page is completed.
+      await user.click(header());
+      expect(checkedOnPage()).toBe(25);
+      await user.click(header());
+      expect(checkedOnPage()).toBe(0);
+      expect(bar()).toBe('1 selected (1 on other pages)');
+      expect(onSelectedIdsChange).toHaveBeenLastCalledWith(new Set(['r1']));
+      await go(user, 'Previous page');
+      expect(box('Item 1')).toBeChecked();
+      expect(header()).toBePartiallyChecked();
+    });
+
+    it('server-side: the same, on the rows the server sent', async () => {
+      const user = userEvent.setup();
+      const onSelectedIdsChange = vi.fn();
+      const { rerender } = render(<SelectableHost server rows={PAGE_1} rowCount={60} onSelectedIdsChange={onSelectedIdsChange} />);
+      await user.click(box('Item 1'));
+      await go(user, 'Next page');
+      rerender(<SelectableHost server rows={PAGE_2} rowCount={60} onSelectedIdsChange={onSelectedIdsChange} />);
+      await user.click(header());
+      expect(onSelectedIdsChange).toHaveBeenLastCalledWith(new Set(['r1', ...PAGE_2.map((r) => r.id)]));
+      expect(bar()).toBe('26 selected (1 on other pages)');
+      await user.click(header());
+      expect(onSelectedIdsChange).toHaveBeenLastCalledWith(new Set(['r1']));
+      expect(bar()).toBe('1 selected (1 on other pages)');
+    });
+
+    it('disabled while the page has no row (first load); labels.selectAllOnPage renames it', () => {
+      const { unmount } = render(<SelectableHost server rows={NONE} rowCount={undefined} />);
+      expect(header()).toBeDisabled();
+      unmount();
+      render(<SelectableHost labels={{ selectAllOnPage: 'Whole page' }} />);
+      expect(screen.getByRole('checkbox', { name: 'Whole page' })).toBeEnabled();
+    });
+
+    it('a label explicitly undefined keeps the default name', () => {
+      render(<SelectableHost labels={{ selectAllOnPage: undefined }} />);
+      expect(header()).toBeTruthy();
+    });
+  });
+});

@@ -23,7 +23,8 @@ export interface VirtualListReportLabels extends ListReportFrameLabels {
   /**
    * Description of the header checkbox (its name stays `selectAllResults`), linked with `aria-describedby`: it
    * selects every current result, also the rows the virtualization has not mounted. Not rendered while there is no
-   * result (the checkbox is disabled then). Default: "All 100,000 results, including those not on screen" (for a single
+   * result (the checkbox is disabled then), nor with pagination (the checkbox is then "Select all rows on this page",
+   * `labels.selectAllOnPage`). Default: "All 100,000 results, including those not on screen" (for a single
    * result just the number and the word), the number formatted in the `locale` of `useListReport` (`Intl.NumberFormat`; with SSR pass `locale`).
    * A custom function receives the raw number and formats it itself. Those words are English only, in every
    * `locale`, like the other labels (only the number follows the `locale`): to localize them, pass this function
@@ -74,15 +75,17 @@ function VirtualListReportImpl<Row>(props: VirtualListReportProps<Row>, ref: Ref
       ? (labels?.selectAllOnPageAction ?? defaultSelectAllOnPageAction(fmt))
       : (labels?.selectAllResultsAction ?? defaultSelectAllAction(fmt));
   // The header checkbox selects every result, mounted or not: a description says so (and how many), since the
-  // "Select all N results" action that says it on a wide screen is not there below 640px.
+  // "Select all N results" action that says it on a wide screen is not there below 640px. Paginated, the checkbox is
+  // the core's "Select all rows on this page": its name says what it does, and the description would not be true.
   const descriptionId = `${useId()}-select-all-description`;
   const description =
-    table.selection.enabled && table.resultCount > 0
+    table.selection.enabled && table.resultCount > 0 && table.pagination == null
       ? (labels?.selectAllResultsDescription ?? defaultSelectAllDescription(fmt))(table.resultCount)
       : undefined;
 
   const renderBulkActions = (selection: ListReportSelection<Row>): ReactNode => {
-    const partial = selection.selectedResultCount > 0 && selection.selectedResultCount < table.resultCount;
+    // Some but not all of the results the client has (server-side, the page) are selected.
+    const partial = selection.allResultsState === 'indeterminate';
     const selectAll = () => {
       selection.toggleAllResults();
       // The action hides itself (everything is selected): the focus goes to the header checkbox.

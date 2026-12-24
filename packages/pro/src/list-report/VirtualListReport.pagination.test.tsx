@@ -88,6 +88,56 @@ describe('VirtualListReport with pagination', () => {
     expect(selectAllAction()).toHaveTextContent('All 25 here');
   });
 
+  describe('selection across pages', () => {
+    const header = () => screen.getByRole('checkbox', { name: 'Select all rows on this page' });
+    const bar = () => document.querySelector('[data-rop-selection-count]')?.textContent ?? null;
+    const shown = () => selectAllAction().style.visibility !== 'hidden';
+
+    it('the header checkbox says the same as the free one with manualPagination: the page, and no "all results" description', () => {
+      render(<ServerHost pro rows={PAGE_1} threshold={10} />);
+      expect(header()).not.toHaveAttribute('aria-describedby');
+      expect(document.querySelector('[id$="-select-all-description"]')).toBeNull();
+      expect(screen.queryByRole('checkbox', { name: 'Select all results' })).toBeNull();
+      cleanup();
+      render(<ClientHost />);
+      expect(header()).not.toHaveAttribute('aria-describedby');
+      expect(document.querySelector('[id$="-select-all-description"]')).toBeNull();
+    });
+
+    it('server-side: the bar counts the other pages, the action and the header act on the page only', () => {
+      const { rerender } = render(<ServerHost pro rows={PAGE_1} />);
+      act(() => screen.getByRole('checkbox', { name: 'Select Item 3' }).click());
+      act(() => within(pager()).getByRole('button', { name: 'Next page' }).click());
+      rerender(<ServerHost pro rows={PAGE_2} />);
+      expect(bar()).toBe('1 selected (1 on other pages)');
+      // Nothing of this page is selected: "some but not all" of the page is false.
+      expect(shown()).toBe(false);
+      act(() => screen.getByRole('checkbox', { name: 'Select Item 26' }).click());
+      expect(shown()).toBe(true);
+      act(() => selectAllAction().click());
+      expect(bar()).toBe('26 selected (1 on other pages)');
+      expect(shown()).toBe(false);
+      act(() => header().click());
+      expect(bar()).toBe('1 selected (1 on other pages)');
+      act(() => within(pager()).getByRole('button', { name: 'Previous page' }).click());
+      rerender(<ServerHost pro rows={PAGE_1} />);
+      expect(screen.getByRole('checkbox', { name: 'Select Item 3' })).toBeChecked();
+      expect(bar()).toBe('1 selected');
+    });
+
+    it('client-side: the header selects the page, "Select all 60 results" every page', () => {
+      render(<ClientHost />);
+      act(() => header().click());
+      expect(bar()).toBe('25 selected');
+      act(() => within(pager()).getByRole('button', { name: 'Next page' }).click());
+      expect(bar()).toBe('25 selected (25 on other pages)');
+      expect(shown()).toBe(true);
+      act(() => selectAllAction().click());
+      expect(bar()).toBe('60 selected (35 on other pages)');
+      expect(header()).toBeChecked();
+    });
+  });
+
   it('scroller reset: above its threshold the virtualized scroller goes back to the top when the next page arrives', () => {
     const { rerender } = render(<ServerHost pro rows={PAGE_1} threshold={10} />);
     const scroller = screen.getByRole('table', { name: 'Items' }).parentElement as HTMLElement;

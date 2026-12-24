@@ -80,9 +80,9 @@ const acknowledge = (emitted: string[], value: string): boolean => {
  *   `sort` changes from outside.
  * - Selection (`selectable`): a set of ids on the data, controlled (`selectedIds`) or not
  *   (`defaultSelectedIds`), with the same contract: `onSelectedIdsChange` only for gestures, always a new
- *   `Set`, the received one never mutated. Sorting, filtering, searching and new data never change it; the
- *   derived counts follow the current results (see `ListReportSelection`). The gestures are no-ops while
- *   `selectable` is off.
+ *   `Set`, the received one never mutated. Sorting, filtering, searching, paging and new data never change it;
+ *   the derived counts follow the current results and page (see `ListReportSelection`). The gestures are no-ops
+ *   while `selectable` is off.
  *
  * @param options The rows, the columns and the optional sort, filter, search and selection state.
  * @returns The rows to show and the state and gestures that `ListReportTable` / `ListReport` render
@@ -589,6 +589,8 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
     enabled: selectable === true,
     rows,
     resultRows: sortedRows,
+    pageRows,
+    serverPaging: manualPagination,
     columns,
     getRowId,
     controlledSelected,
@@ -635,6 +637,10 @@ interface SelectionInput<Row> {
   enabled: boolean;
   rows: readonly Row[];
   resultRows: readonly Row[];
+  /** The rows of the current page: `resultRows` itself without client-side pagination. */
+  pageRows: readonly Row[];
+  /** `manualPagination`: the results the client has are one page of the server's. */
+  serverPaging: boolean;
   columns: readonly ListReportColumn<Row>[];
   getRowId: (row: Row) => string;
   controlledSelected: ReadonlySet<string> | undefined;
@@ -655,10 +661,11 @@ function countShared(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
  * The selection: a set of ids on the data, never the DOM. The ids of the input and of the results are
  * computed once per change of the data/results (one `getRowId` per row); a change of the selection only
  * walks the selected ids (or the result ids, whichever is smaller), never calls `getRowId` and never does
- * work per rendered row. With `enabled: false` nothing is computed.
+ * work per rendered row. With `enabled: false` nothing is computed. The page level (client-side pagination)
+ * walks only the rows of the page; without it the page is the results, and nothing more is computed.
  */
 function useSelection<Row>(input: SelectionInput<Row>): ListReportSelection<Row> {
-  const { enabled, rows, resultRows, columns, getRowId, controlledSelected, defaultSelectedIds, onSelectedIdsChange } = input;
+  const { enabled, rows, resultRows, pageRows, serverPaging, columns, getRowId, controlledSelected, defaultSelectedIds, onSelectedIdsChange } = input;
   const getRowLabelOption = input.getRowLabel;
   const controlled = controlledSelected !== undefined;
   const [internalSelected, setInternalSelected] = useState<ReadonlySet<string>>(defaultSelectedIds ?? EMPTY_IDS);
@@ -674,20 +681,35 @@ function useSelection<Row>(input: SelectionInput<Row>): ListReportSelection<Row>
     [enabled, resultRows, getRowId],
   );
   const resultIdSet = useMemo<ReadonlySet<string>>(() => (enabled ? new Set(resultIds) : EMPTY_IDS), [enabled, resultIds]);
+  // The page: the results themselves unless client-side pagination slices them.
+  const onePage = pageRows === resultRows;
+  const pageIds = useMemo<readonly string[]>(
+    () => (onePage ? resultIds : enabled ? pageRows.map((row) => getRowId(row)) : NO_IDS),
+    [onePage, resultIds, enabled, pageRows, getRowId],
+  );
+  const pageIdSet = useMemo<ReadonlySet<string>>(
+    () => (onePage ? resultIdSet : enabled ? new Set(pageIds) : EMPTY_IDS),
+    [onePage, resultIdSet, enabled, pageIds],
+  );
 
   const counts = useMemo(() => {
-    if (!enabled || selectedIds.size === 0) return { inResults: 0, hidden: 0 };
-    const inResults = countShared(selectedIds, resultIdSet);
-    return { inResults, hidden: countShared(selectedIds, inputIds) - inResults };
-  }, [enabled, selectedIds, resultIdSet, inputIds]);
+    if (!enabled || selectedIds.size === 0) return { known: 0, inResults: 0, hidden: 0, onPage: 0 };
+    // Selected among the results the client has; server-side the others are on the server's other pages.
+    const known = countShared(selectedIds, resultIdSet);
+    const hidden = countShared(selectedIds, inputIds) - known;
+    const onPage = onePage ? known : countShared(selectedIds, pageIdSet);
+    return { known, inResults: serverPaging ? selectedIds.size : known, hidden, onPage };
+  }, [enabled, selectedIds, resultIdSet, inputIds, onePage, pageIdSet, serverPaging]);
 
-  const allResultsState: boolean | 'indeterminate' =
-    resultIdSet.size === 0 || counts.inResults === 0 ? false : counts.inResults === resultIdSet.size ? true : 'indeterminate';
+  const stateOf = (selected: number, size: number): boolean | 'indeterminate' =>
+    size === 0 || selected === 0 ? false : selected === size ? true : 'indeterminate';
+  const allResultsState = stateOf(counts.known, resultIdSet.size);
+  const allPageRowsState = stateOf(counts.onPage, pageIdSet.size);
 
   // Latest values for the gestures (assigned during render; a gesture also updates `selectedIds` right
   // away when uncontrolled, so a second gesture in the same batch starts from the first).
-  const latest = useRef({ enabled, controlled, selectedIds, resultIds, onSelectedIdsChange });
-  latest.current = { enabled, controlled, selectedIds, resultIds, onSelectedIdsChange };
+  const latest = useRef({ enabled, controlled, selectedIds, resultIds, pageIds, onSelectedIdsChange });
+  latest.current = { enabled, controlled, selectedIds, resultIds, pageIds, onSelectedIdsChange };
 
   const emit = useCallback((next: ReadonlySet<string>) => {
     const current = latest.current;
@@ -719,15 +741,21 @@ function useSelection<Row>(input: SelectionInput<Row>): ListReportSelection<Row>
     [emit],
   );
 
-  const toggleAllResults = useCallback(() => {
-    const current = latest.current;
-    if (!current.enabled || current.resultIds.length === 0) return;
-    const allSelected = current.resultIds.every((id) => current.selectedIds.has(id));
-    const next = new Set(current.selectedIds);
-    if (allSelected) for (const id of current.resultIds) next.delete(id);
-    else for (const id of current.resultIds) next.add(id);
-    emit(next);
-  }, [emit]);
+  // Adds every id of `ids`, or removes them when all are selected; the other selected ids stay.
+  const toggleAll = useCallback(
+    (ids: readonly string[]) => {
+      const current = latest.current;
+      if (!current.enabled || ids.length === 0) return;
+      const allSelected = ids.every((id) => current.selectedIds.has(id));
+      const next = new Set(current.selectedIds);
+      if (allSelected) for (const id of ids) next.delete(id);
+      else for (const id of ids) next.add(id);
+      emit(next);
+    },
+    [emit],
+  );
+  const toggleAllResults = useCallback(() => toggleAll(latest.current.resultIds), [toggleAll]);
+  const toggleAllPageRows = useCallback(() => toggleAll(latest.current.pageIds), [toggleAll]);
 
   const clearSelection = useCallback(() => {
     const current = latest.current;
@@ -738,8 +766,8 @@ function useSelection<Row>(input: SelectionInput<Row>): ListReportSelection<Row>
   const isSelected = useCallback((id: string) => enabled && selectedIds.has(id), [enabled, selectedIds]);
 
   const getSelectedRows = useCallback(
-    (): readonly Row[] => (enabled && selectedIds.size > 0 ? resultRows.filter((_, index) => selectedIds.has(resultIds[index] as string)) : []),
-    [enabled, selectedIds, resultRows, resultIds],
+    (): readonly Row[] => (enabled && selectedIds.size > 0 ? pageRows.filter((_, index) => selectedIds.has(pageIds[index] as string)) : []),
+    [enabled, selectedIds, pageRows, pageIds],
   );
 
   const labelColumn = useMemo(() => columns.find((column) => column.accessor !== undefined), [columns]);
@@ -761,13 +789,19 @@ function useSelection<Row>(input: SelectionInput<Row>): ListReportSelection<Row>
       toggle,
       setSelectedIds,
       toggleAllResults,
+      toggleAllPageRows,
       clearSelection,
       allResultsState,
+      allPageRowsState,
       selectedResultCount: counts.inResults,
       hiddenSelectedCount: counts.hidden,
+      otherPagesSelectedCount: counts.inResults - counts.onPage,
       getSelectedRows,
       getRowLabel,
     }),
-    [enabled, selectedIds, isSelected, toggle, setSelectedIds, toggleAllResults, clearSelection, allResultsState, counts, getSelectedRows, getRowLabel],
+    [
+      enabled, selectedIds, isSelected, toggle, setSelectedIds, toggleAllResults, toggleAllPageRows, clearSelection,
+      allResultsState, allPageRowsState, counts, getSelectedRows, getRowLabel,
+    ],
   );
 }

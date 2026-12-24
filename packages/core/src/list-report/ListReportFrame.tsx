@@ -77,6 +77,14 @@ export interface ListReportFrameLabels extends ListReportTableLabels {
    * the numbers formatted in the `locale` of `useListReport`. A custom function receives the raw numbers and formats them itself.
    */
   selectionCount: (selectedCount: number, hiddenCount: number) => string;
+  /**
+   * Text of the selection bar with pagination, instead of `selectionCount`, while some selected rows are on other pages:
+   * the selected rows among the results (every page), those on other pages and those hidden by the filters
+   * (`selection.selectedResultCount`, `otherPagesSelectedCount`, `hiddenSelectedCount`). Default: "3 selected (2 on
+   * other pages)", "3 selected (2 on other pages, 1 hidden by filters)", the numbers formatted in the `locale` of
+   * `useListReport`. A custom function receives the raw numbers and formats them itself. Optional, as it has a default.
+   */
+  selectionOtherPages?: (selectedCount: number, otherPagesCount: number, hiddenCount: number) => string;
   /** Name, and tooltip, of the icon button of the selection bar that empties the selection (hidden ids included). Default `Clear selection`. */
   clearSelection: string;
   /** Name of the selection bar, followed by the title ("Selection Invoices"). Default `Selection`. */
@@ -118,6 +126,11 @@ const defaultSelectionCount =
     hiddenCount > 0
       ? `${fmt(selectedCount)} selected (${fmt(hiddenCount)} hidden by filters)`
       : `${fmt(selectedCount)} selected`;
+
+const defaultSelectionOtherPages =
+  (fmt: (n: number) => string) =>
+  (selectedCount: number, otherPagesCount: number, hiddenCount: number): string =>
+    `${fmt(selectedCount)} selected (${fmt(otherPagesCount)} on other pages${hiddenCount > 0 ? `, ${fmt(hiddenCount)} hidden by filters` : ''})`;
 
 /** @internal Not public API: exported only for the test of the documented defaults (label-defaults.test.tsx). */
 export const DEFAULT_LABELS = { actions: 'Actions', more: 'More', close: 'Close' };
@@ -237,7 +250,18 @@ export type ListReportFrameProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    * Bulk actions of the selection bar (with `useListReport({ selectable: true })`), as buttons of your own. The bar is
    * there only with a selection, rows hidden by the filters included, so they decide themselves whether to be disabled
    * (`selection.selectedResultCount === 0`). Act on `selection.getSelectedRows()`: only the selected rows the user can
-   * see. To have a menu for the ones that do not fit, use `bulkActionItems`. Never reaches the DOM.
+   * see (with pagination, those of the current page). A server-side action on every selected row, the other pages
+   * included, sends `selection.selectedIds`. To have a menu for the ones that do not fit, use `bulkActionItems`. Never
+   * reaches the DOM.
+   *
+   * @example
+   * ```tsx
+   * bulkActions={(selection) => (
+   *   <Button disabled={selection.selectedResultCount === 0} onClick={() => archiveOnServer([...selection.selectedIds])}>
+   *     Archive
+   *   </Button>
+   * )}
+   * ```
    *
    * The bar is one row: where there is little room the count is cut first (its full text is a tooltip), then the buttons wrap.
    */
@@ -459,7 +483,13 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
             </Tooltip>
           </div>
           <TruncatedText className={cn(selectionCountClass, !bulkItems?.length && selectionCountFillClass)} data-rop-selection-count="">
-            {(labels?.selectionCount ?? defaultSelectionCount(fmt))(selection.selectedResultCount, selection.hiddenSelectedCount)}
+            {selection.otherPagesSelectedCount > 0
+              ? (labels?.selectionOtherPages ?? defaultSelectionOtherPages(fmt))(
+                  selection.selectedResultCount,
+                  selection.otherPagesSelectedCount,
+                  selection.hiddenSelectedCount,
+                )
+              : (labels?.selectionCount ?? defaultSelectionCount(fmt))(selection.selectedResultCount, selection.hiddenSelectedCount)}
           </TruncatedText>
           {bulkActions ? (
             <div ref={bulkActionsSlotRef} className={selectionActionsClass}>

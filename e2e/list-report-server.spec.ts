@@ -428,3 +428,62 @@ test.describe('Floorplans/List Report: pagination row', () => {
     expect(nxt.x).toBeLessThan(prev.x);
   });
 });
+
+test.describe('Floorplans/List Report: selection across pages', () => {
+  // 60 records in pages of 25, answered in 0.1 s; the client fixture is 10,000 records in the browser.
+  const SERVER = 'floorplans-list-report--server-side-pagination-short-no-play';
+  const CLIENT = 'floorplans-list-report--client-side-pagination-data';
+  const pager = (page: Page) => page.getByRole('navigation', { name: 'Pagination Records' });
+  const go = (page: Page, name: string) => pager(page).getByRole('button', { name }).click();
+  const box = (page: Page, n: number) => page.getByRole('checkbox', { name: `Select REC-${String(n).padStart(5, '0')}` });
+  const pageBox = (page: Page) => page.getByRole('checkbox', { name: 'Select all rows on this page' });
+  const bar = (page: Page) => page.locator('[data-rop-selection-count]');
+  const checkedOnPage = (page: Page) => table(page).locator('tbody td input[type="checkbox"]:checked');
+
+  const modes: [string, string, (page: Page) => Promise<void>][] = [
+    ['server-side', SERVER, answered],
+    // Client-side the rows of a page are there at once.
+    ['client-side', CLIENT, async () => {}],
+  ];
+  for (const [mode, story, arrived] of modes) {
+    test(`${mode}: two rows on page 1, one on page 3, the bar says the other pages; page 1 keeps its rows`, async ({ page }) => {
+      await gotoStory(page, story, 'selectable:!true');
+      await arrived(page);
+      await box(page, 1).check();
+      await box(page, 2).check();
+      await expect(bar(page)).toHaveText('2 selected');
+      await go(page, 'Page 3');
+      await arrived(page);
+      await box(page, 51).check();
+      await expect(bar(page)).toHaveText('3 selected (2 on other pages)');
+      await expect(pageBox(page)).toHaveAttribute('aria-label', 'Select all rows on this page');
+      await go(page, 'Page 1');
+      await arrived(page);
+      await expect(box(page, 1)).toBeChecked();
+      await expect(box(page, 2)).toBeChecked();
+      await expect(bar(page)).toHaveText('3 selected (1 on other pages)');
+      await expectNoA11yViolations(page);
+    });
+
+    test(`${mode}: the header checkbox selects and clears only the current page`, async ({ page }) => {
+      await gotoStory(page, story, 'selectable:!true');
+      await arrived(page);
+      await box(page, 1).check();
+      await go(page, 'Next page');
+      await arrived(page);
+      await expect(pageBox(page)).not.toBeChecked();
+      await pageBox(page).click();
+      await expect(checkedOnPage(page)).toHaveCount(25);
+      await expect(pageBox(page)).toBeChecked();
+      await expect(bar(page)).toHaveText('26 selected (1 on other pages)');
+      await pageBox(page).click();
+      await expect(checkedOnPage(page)).toHaveCount(0);
+      await expect(bar(page)).toHaveText('1 selected (1 on other pages)');
+      await go(page, 'Previous page');
+      await arrived(page);
+      await expect(box(page, 1)).toBeChecked();
+      // One of the 25 rows of the page: mixed.
+      expect(await pageBox(page).evaluate((el) => (el as HTMLInputElement).indeterminate)).toBe(true);
+    });
+  }
+});
