@@ -88,6 +88,27 @@ describe('VirtualListReport with pagination', () => {
     expect(selectAllAction()).toHaveTextContent('All 25 here');
   });
 
+  it.each([
+    {
+      name: 'a custom "all results" text never renames the action on the page',
+      labels: { selectAllResultsAction: (n: number) => `Every one of the ${n} results` },
+      expected: 'Select all 25 rows on this page',
+    },
+    {
+      name: 'labels.selectAllOnPageAction wins over labels.selectAllResultsAction',
+      labels: { selectAllResultsAction: (n: number) => `Every one of the ${n} results`, selectAllOnPageAction: (n: number) => `All ${n} here` },
+      expected: 'All 25 here',
+    },
+  ])('server-side: $name', ({ labels, expected }) => {
+    function Labelled() {
+      const table = useListReport<Item>({ rows: PAGE_1, columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', manualPagination: true, rowCount: 1000, selectable: true });
+      return <VirtualListReport title="Items" table={table} labels={labels} />;
+    }
+    render(<Labelled />);
+    act(() => screen.getByRole('checkbox', { name: 'Select Item 3' }).click());
+    expect(selectAllAction()).toHaveAccessibleName(expected);
+  });
+
   describe('selection across pages', () => {
     const header = () => screen.getByRole('checkbox', { name: 'Select all rows on this page' });
     const bar = () => document.querySelector('[data-rop-selection-count]')?.textContent ?? null;
