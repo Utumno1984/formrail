@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
@@ -364,6 +364,89 @@ test.describe('Floorplans/List Report: pagination row', () => {
     await expect(range(page)).toHaveText('26–50 of 60');
     expect(await page.evaluate(() => window.scrollY)).toBe(before);
   });
+
+  // The message of a table without rows, in a bounded frame: in the visible part of the scroller, at every width.
+  for (const [width, height] of [[375, 667], [1280, 800]] as const) {
+    /** The visible part of the scroller: under the sticky header, over the line at its foot. */
+    const visiblePart = (page: Page) =>
+      container(page).evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return { top: el.querySelector('thead')!.getBoundingClientRect().bottom, bottom: box.top + el.clientTop + el.clientHeight };
+      });
+    const expectInView = async (page: Page, target: Locator, what: string) => {
+      const view = await visiblePart(page);
+      const b = (await target.boundingBox())!;
+      expect(b.y, `${what}: under the header`).toBeGreaterThanOrEqual(view.top);
+      expect(b.y + b.height, `${what}: over the foot`).toBeLessThanOrEqual(view.bottom);
+    };
+    const bodyHeight = (page: Page) => table(page).locator('tbody').evaluate((el) => el.getBoundingClientRect().height);
+    const message = (page: Page, text: string) => table(page).getByText(text);
+    const retry = (page: Page) => table(page).getByRole('button', { name: 'Retry' });
+
+    test(`the message of each state is in view without scrolling, the body keeps its height, at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await gotoStory(page, id('-data'));
+      await expect(codes(page)).toHaveCount(25);
+      const reference = await bodyHeight(page);
+      const frame = await container(page).evaluate((el) => el.clientHeight);
+      expect(frame, 'the frame is shorter than a page of rows').toBeLessThan(reference);
+      await gotoStory(page, id('-loading'));
+      await expect(container(page)).toHaveAttribute('aria-busy', 'true');
+      expect(Math.abs((await bodyHeight(page)) - reference), 'loading').toBeLessThanOrEqual(1);
+      for (const [state, text] of [
+        ['-empty', 'No data'],
+        ['-no-results-no-play', 'No results for the current filters'],
+        ['-error', 'Unable to load data'],
+      ] as const) {
+        await gotoStory(page, id(state));
+        await expect(message(page, text)).toBeVisible();
+        expect(await container(page).evaluate((el) => el.scrollTop), state).toBe(0);
+        await expectInView(page, message(page, text), state);
+        if (state === '-error') await expectInView(page, retry(page), 'Retry');
+        expect(Math.abs((await bodyHeight(page)) - reference), state).toBeLessThanOrEqual(1);
+        // In the middle of the first 5 rows, where a table without pagination has it.
+        const middle = await message(page, text).evaluate((el) => {
+          const content = el.closest('td')!.firstElementChild!.getBoundingClientRect();
+          return (content.top + content.bottom) / 2 - el.closest('td')!.getBoundingClientRect().top;
+        });
+        expect(Math.abs(middle - (reference / 25) * 2.5), `${state}: middle of the first 5 rows`).toBeLessThanOrEqual(1);
+      }
+    });
+
+    test(`an error in a table scrolled down is in view: page change, sort, Retry, at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await gotoStory(page, id('-no-play'));
+      await answered(page);
+      await page.getByLabel('Server latency').selectOption('100');
+      const toBottom = async () => {
+        await container(page).evaluate((el) => (el.scrollTop = el.scrollHeight));
+        expect(await container(page).evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+      };
+      const expectError = async (what: string) => {
+        await expect(retry(page)).toBeVisible();
+        await expectInView(page, message(page, 'Unable to load data'), what);
+        await expectInView(page, retry(page), `${what}, Retry`);
+      };
+      await toBottom();
+      await page.getByLabel('Fail requests').check();
+      await next(page).click();
+      await expectError('page change');
+      // Retry fails again: the button is still where the user has just pressed it.
+      const sent = Number(/\d+/.exec((await requests(page).textContent()) ?? '')?.[0]);
+      await retry(page).click();
+      await expect(requests(page)).toHaveText(`Requests: ${sent + 1}`);
+      await answered(page);
+      await expectError('Retry');
+      await page.getByLabel('Fail requests').uncheck();
+      await retry(page).click();
+      await expect(codes(page)).toHaveCount(25);
+      await toBottom();
+      await page.getByLabel('Fail requests').check();
+      await amount(page).click();
+      await expect(header(page)).toHaveAttribute('aria-sort', 'descending');
+      await expectError('sort');
+    });
+  }
 
   test('error on a page: the error replaces the rows, the control stays usable, Retry repeats the same query', async ({ page }) => {
     await gotoStory(page, id('-no-play'));

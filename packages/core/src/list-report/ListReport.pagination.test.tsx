@@ -30,6 +30,7 @@ const FILTERS: ListReportFilter<Item>[] = [
 // Server-side pills: no predicate, the server filters.
 const SERVER_FILTERS: ListReportFilter<Item>[] = FILTERS.map(({ id, label }) => ({ id, label }));
 const NONE: Item[] = [];
+const CLOSED = ALL.filter((r) => !r.open);
 // One array per page: server-side a new `rows` is new data.
 const PAGE_1 = ALL.slice(0, 25);
 const PAGE_2 = ALL.slice(25, 50);
@@ -40,6 +41,7 @@ interface FrameProps {
   status?: ListReportTableStatus;
   labels?: Partial<ListReportLabels>;
   loadingRowCount?: number;
+  errorMessage?: string;
 }
 
 function ClientHost({ title = 'Invoices', pageSize = 25, rows = ALL, defaultFilter, ...frame }: FrameProps & { pageSize?: number; rows?: Item[]; defaultFilter?: string }) {
@@ -73,6 +75,11 @@ function ServerHost({ rows, rowCount, hasNextPage, defaultPage, pageSize = 25, d
     hasNextPage,
     selectable,
   });
+  return <ListReport title={title} table={table} {...frame} />;
+}
+
+function PlainHost({ rows, defaultFilter, title = 'Invoices', ...frame }: FrameProps & { rows: Item[]; defaultFilter?: string }) {
+  const table = useListReport<Item>({ rows, columns: COLUMNS, getRowId: (r) => r.id, filters: FILTERS, locale: 'en-US', defaultFilter });
   return <ListReport title={title} table={table} {...frame} />;
 }
 
@@ -998,5 +1005,85 @@ describe('ListReport selection with pagination', () => {
         });
       });
     });
+  });
+});
+
+describe('message of a paginated table without rows', () => {
+  const stateRow = () => document.querySelector<HTMLElement>('tr[data-rop-state]')!;
+  const stateCell = () => stateRow().querySelector<HTMLElement>('td')!;
+  const messageBox = () => stateCell().firstElementChild as HTMLElement;
+  /** How many rows a declared height stands for: "calc((<row> + 3px) * N - …)"; none declared: `null`. */
+  const rowsOf = (height: string) => (height === '' ? null : Number(/\* (\d+) -/.exec(height)?.[1]));
+  const footprint = () => ({ rows: rowsOf(stateCell().style.height), messageRows: rowsOf(messageBox().style.minHeight), top: stateCell().className.includes('align-top') });
+  const PAGE_TALL = { rows: 25, messageRows: 5, top: true };
+
+  for (const [state, text, status, narrowed] of [
+    ['empty', 'No data', 'ready', false],
+    ['noResults', 'No results for the current filters', 'ready', true],
+    ['error', 'Unable to load data', 'error', false],
+  ] as const) {
+    const defaultFilter = narrowed ? 'open' : undefined;
+    const clientRows = narrowed ? CLOSED : NONE;
+
+    it(`${state}: in the first 5 rows of a body still a page tall, client-side and server-side`, () => {
+      for (const element of [
+        <ClientHost key="client" rows={clientRows} defaultFilter={defaultFilter} status={status} />,
+        <ServerHost key="server" rows={NONE} rowCount={0} defaultFilter={defaultFilter} status={status} />,
+      ]) {
+        const { unmount } = render(element);
+        expect(messageBox()).toHaveTextContent(text);
+        expect(footprint()).toEqual(PAGE_TALL);
+        // No other row, not even a hidden one: no line in the empty space.
+        expect(stateRow().parentElement!.children).toHaveLength(1);
+        unmount();
+      }
+    });
+
+    it(`${state}: a page of 5 rows or fewer, an explicit loadingRowCount and no pagination keep the message in the middle of the body`, () => {
+      for (const [element, rows] of [
+        [<ServerHost key="3" rows={NONE} rowCount={0} status={status} defaultFilter={defaultFilter} pageSize={3} />, 3],
+        [<ServerHost key="5" rows={NONE} rowCount={0} status={status} defaultFilter={defaultFilter} pageSize={5} />, 5],
+        [<ServerHost key="12" rows={NONE} rowCount={0} status={status} defaultFilter={defaultFilter} loadingRowCount={12} />, 12],
+        [<PlainHost key="plain" rows={clientRows} status={status} defaultFilter={defaultFilter} />, 5],
+      ] as const) {
+        const { unmount } = render(element);
+        expect(messageBox()).toHaveTextContent(text);
+        expect(footprint()).toEqual({ rows, messageRows: null, top: false });
+        unmount();
+      }
+    });
+  }
+
+  it('a page of 6 rows: 5 for the message', () => {
+    render(<ServerHost rows={NONE} rowCount={0} pageSize={6} />);
+    expect(footprint()).toEqual({ rows: 6, messageRows: 5, top: true });
+  });
+
+  const scroller = () => screen.getByRole('table', { name: 'Invoices' }).parentElement!;
+
+  it('a message that replaces the rows of a scrolled table takes it back to the top; loading and the rows do not', () => {
+    const { rerender } = render(<ServerHost rows={PAGE_1} rowCount={60} />);
+    scroller().scrollTop = 400;
+    rerender(<ServerHost rows={PAGE_1} rowCount={60} status="loading" />);
+    expect(scroller().scrollTop).toBe(400);
+    rerender(<ServerHost rows={PAGE_1} rowCount={60} status="error" />);
+    expect(scroller().scrollTop).toBe(0);
+    // The same error still there: a scroll of the user is kept.
+    scroller().scrollTop = 300;
+    rerender(<ServerHost rows={PAGE_1} rowCount={60} status="error" errorMessage="Unable to load data, again" />);
+    expect(scroller().scrollTop).toBe(300);
+    // One message for another.
+    rerender(<ServerHost rows={NONE} rowCount={0} />);
+    expect(scroller().scrollTop).toBe(0);
+    scroller().scrollTop = 200;
+    rerender(<ServerHost rows={PAGE_1} rowCount={60} />);
+    expect(scroller().scrollTop).toBe(200);
+  });
+
+  it('the scroll is left alone where the message is in the middle of the body (explicit loadingRowCount)', () => {
+    const { rerender } = render(<ServerHost rows={PAGE_1} rowCount={60} loadingRowCount={12} />);
+    scroller().scrollTop = 400;
+    rerender(<ServerHost rows={PAGE_1} rowCount={60} loadingRowCount={12} status="error" />);
+    expect(scroller().scrollTop).toBe(400);
   });
 });

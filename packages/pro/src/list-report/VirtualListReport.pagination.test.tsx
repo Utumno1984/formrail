@@ -257,4 +257,27 @@ describe('VirtualListReport with pagination', () => {
     rerender(<ServerHost pro rows={PAGE_2} threshold={10} />);
     expect(scroller.scrollTop).toBe(0);
   });
+
+  it('inherits the place of the message: the DOM of the free report, and a scrolled table goes back to the top', () => {
+    const body = () => normalizeIds(screen.getByRole('table', { name: 'Items' }).querySelector('tbody')!.outerHTML);
+    for (const props of [{ rows: [], rowCount: 0 }, { rows: PAGE_1, status: 'error' }] as const) {
+      render(<ServerHost pro={false} {...props} />);
+      const free = body();
+      cleanup();
+      render(<ServerHost pro {...props} />);
+      expect(body()).toBe(free);
+      expect(free).toContain('align-top');
+      cleanup();
+    }
+    // Virtualized: a page of 200 rows, only a range of them mounted.
+    const page = ALL.slice(0, 200);
+    const { rerender } = render(<ServerHost pro rows={page} pageSize={200} threshold={1} />);
+    const scroller = screen.getByRole('table', { name: 'Items' }).parentElement!;
+    act(() => {
+      scroller.scrollTop = 3000;
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+    rerender(<ServerHost pro rows={page} pageSize={200} threshold={1} status="error" />);
+    expect(scroller.scrollTop).toBe(0);
+  });
 });

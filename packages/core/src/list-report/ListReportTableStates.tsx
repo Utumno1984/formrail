@@ -163,7 +163,11 @@ export function StateRow({
       <td colSpan={Math.max(1, columnCount)} className={atTop ? stateCellTopClass : stateCellClass} style={{ height: rowsHeight(rows, 1) }}>
         <div
           className={stateBoxClass}
-          style={{ width: 'calc(var(--rop-list-report-view-width, 100%) - 2rem)', minHeight: atTop ? rowsHeight(messageRows, 1) : undefined }}
+          // Both without the 2rem of its own padding.
+          style={{
+            width: 'calc(var(--rop-list-report-view-width, 100%) - 2rem)',
+            minHeight: atTop ? `calc(${rowsHeight(messageRows, 1)} - 2rem)` : undefined,
+          }}
         >
           {children}
         </div>
