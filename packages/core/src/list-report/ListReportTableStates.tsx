@@ -10,6 +10,7 @@ import {
   skeletonBarClass,
   stateBoxClass,
   stateCellClass,
+  stateCellTopClass,
   stateStripClass,
 } from './list-report-table-styles';
 import type { ListReportColumn } from './types';
@@ -141,12 +142,29 @@ export function Filler({ columnCount, rows }: { columnCount: number; rows: numbe
   );
 }
 
-/** One row with one cell across all the columns, at least `rows` tall, holding the state content. */
-export function StateRow({ columnCount, rows, children }: { columnCount: number; rows: number; children: ReactNode }) {
+/**
+ * One row with one cell across all the columns, at least `rows` tall, holding the state content: in the middle of the
+ * first `messageRows` rows. One cell also when the message takes a part of it: no line in the empty space, no other row.
+ */
+export function StateRow({
+  columnCount,
+  rows,
+  messageRows = rows,
+  children,
+}: {
+  columnCount: number;
+  rows: number;
+  messageRows?: number;
+  children: ReactNode;
+}) {
+  const atTop = messageRows < rows;
   return (
     <tr data-rop-state="">
-      <td colSpan={Math.max(1, columnCount)} className={stateCellClass} style={{ height: rowsHeight(rows, 1) }}>
-        <div className={stateBoxClass} style={{ width: 'calc(var(--rop-list-report-view-width, 100%) - 2rem)' }}>
+      <td colSpan={Math.max(1, columnCount)} className={atTop ? stateCellTopClass : stateCellClass} style={{ height: rowsHeight(rows, 1) }}>
+        <div
+          className={stateBoxClass}
+          style={{ width: 'calc(var(--rop-list-report-view-width, 100%) - 2rem)', minHeight: atTop ? rowsHeight(messageRows, 1) : undefined }}
+        >
           {children}
         </div>
       </td>

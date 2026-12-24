@@ -97,7 +97,8 @@ export type ListReportTableProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    * Skeleton rows while loading without rows, and the minimum height of the body in every state
    * (`loadingRowCount x row height`), so that loading, empty, error and data share one footprint. With 0 the body is one row tall.
    * Not given, with `paginated` or `manualPagination`, it is `pageSize`: a page is the content to expect, and the body
-   * keeps its height from page to page (a short last page included).
+   * keeps its height from page to page (a short last page included); the message of an empty or failed page is then in
+   * the first 5 rows of that body, scrolled into view, where a table without pagination has it.
    * @default 5
    */
   loadingRowCount?: number;
@@ -244,7 +245,11 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
   const edgesRef = useRef<OverflowEdgesSink | null>(null);
   useOverflowEdges(containerRef, edgesRef);
 
-  const minRows = wholeRows(props.loadingRowCount === undefined && table.pagination ? table.pagination.pageSize : loadingRowCount);
+  const pageTall = props.loadingRowCount === undefined && !!table.pagination;
+  const minRows = wholeRows(pageTall && table.pagination ? table.pagination.pageSize : loadingRowCount);
+  const stateRows = Math.max(1, minRows);
+  // A body a page tall is higher than a bounded frame: its message goes where a table without pagination has it.
+  const messageRows = pageTall ? Math.min(stateRows, DEFAULT_LOADING_ROW_COUNT) : stateRows;
   const hasRows = table.rows.length > 0;
   // What the body shows. `loading` with rows keeps them; `error` replaces them (declared behaviour).
   // No rows in input is "No data", unless a server filtered or searched them: then the active pill or query tells. So
@@ -314,6 +319,13 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
       cleanup: () => el.style.removeProperty('--rop-list-report-view-width'),
     };
   }, [messageShown]);
+
+  // The body is as tall as the rows the message replaces, so the scroller keeps its position: a message that arrives in a
+  // table scrolled down would be above the visible part. Back to the top, as for the rows of another page.
+  const messageAtTop = messageShown && messageRows < stateRows;
+  useLayoutEffect(() => {
+    if (messageAtTop && containerRef.current) containerRef.current.scrollTop = 0;
+  }, [messageAtTop, view]);
 
   // The button of a state (Retry, Clear filters) may disappear with the state it belongs to: then the
   // focus must not fall on the body, it goes to the container. Only then: while the state (and so the
@@ -418,12 +430,12 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
             </>
           ) : null}
           {view === 'empty' ? (
-            <StateRow columnCount={columnCount} rows={Math.max(1, minRows)}>
+            <StateRow columnCount={columnCount} rows={stateRows} messageRows={messageRows}>
               <p className="m-0">{labels.empty}</p>
             </StateRow>
           ) : null}
           {view === 'noResults' ? (
-            <StateRow columnCount={columnCount} rows={Math.max(1, minRows)}>
+            <StateRow columnCount={columnCount} rows={stateRows} messageRows={messageRows}>
               <NoResultsContent
                 message={labels.noResults}
                 clearLabel={labels.clearFilters}
@@ -432,7 +444,7 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
             </StateRow>
           ) : null}
           {view === 'error' ? (
-            <StateRow columnCount={columnCount} rows={Math.max(1, minRows)}>
+            <StateRow columnCount={columnCount} rows={stateRows} messageRows={messageRows}>
               <ErrorContent
                 message={hasContent(errorMessage) ? errorMessage : labels.error}
                 retryLabel={labels.retry}
