@@ -124,28 +124,32 @@ describe('getPaginationForms', () => {
   });
 
   it('each form, read from the list, is exactly the range of its sibling count, for every page, pageCount 1-50 and pair', () => {
+    const mismatches: string[] = [];
     for (const [siblingCount, narrowSiblingCount] of [[1, 0], [2, 0], [2, 1], [3, 1]] as const) {
       for (const boundaryCount of [0, 1, 2]) {
         for (let pageCount = 1; pageCount <= 50; pageCount++) {
           for (let page = 1; page <= pageCount; page++) {
             const slots = forms(page, pageCount, siblingCount, narrowSiblingCount, boundaryCount);
-            const label = `${siblingCount}/${narrowSiblingCount} b${boundaryCount} ${page}/${pageCount}`;
-            expect(shown(slots, 'wide'), label).toEqual(getPaginationRange({ page, pageCount, siblingCount, boundaryCount }));
-            expect(shown(slots, 'narrow'), label).toEqual(
-              getPaginationRange({ page, pageCount, siblingCount: narrowSiblingCount, boundaryCount }),
-            );
+            const wide = getPaginationRange({ page, pageCount, siblingCount, boundaryCount });
+            const narrow = getPaginationRange({ page, pageCount, siblingCount: narrowSiblingCount, boundaryCount });
+            // One assertion at the end (a list of the mismatches): thousands of cases stay fast.
+            if (String(shown(slots, 'wide')) !== String(wide) || String(shown(slots, 'narrow')) !== String(narrow)) {
+              mismatches.push(`${siblingCount}/${narrowSiblingCount} b${boundaryCount} ${page}/${pageCount}`);
+            }
           }
         }
       }
     }
+    expect(mismatches).toEqual([]);
   });
 
   it('the narrow form (no sibling) adds no page the wide one lacks: its own slots are ellipses only', () => {
+    const pages: string[] = [];
     for (let pageCount = 1; pageCount <= 60; pageCount++) {
       for (let page = 1; page <= pageCount; page++) {
-        const own = forms(page, pageCount).filter((s) => s.only === 'narrow');
-        expect(own.every((s) => typeof s.item !== 'number'), `${page}/${pageCount}`).toBe(true);
+        if (forms(page, pageCount).some((s) => s.only === 'narrow' && typeof s.item === 'number')) pages.push(`${page}/${pageCount}`);
       }
     }
+    expect(pages).toEqual([]);
   });
 });
