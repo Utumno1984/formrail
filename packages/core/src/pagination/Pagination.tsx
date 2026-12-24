@@ -12,7 +12,7 @@ import {
 import { Button } from '../button/Button';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
-import { getPaginationRange, paginationSlotDigits, toInt, type PaginationItem } from './pagination-range';
+import { getPaginationForms, getPaginationRange, paginationSlotDigits, toInt, type PaginationFormSlot } from './pagination-range';
 
 export interface PaginationLabels {
   /** Accessible name of the `<nav>`. Default `Pagination`. */
@@ -65,6 +65,20 @@ export interface PaginationProps extends Omit<HTMLAttributes<HTMLElement>, 'chil
   disabled?: boolean;
   /** Texts for localization. */
   labels?: PaginationLabels;
+}
+
+/**
+ * @internal Props of {@link Pagination} that only the List Report's pagination row passes. Not part of
+ * `PaginationProps`; destructured like every prop, they never reach the DOM. Without them the control is the one of
+ * before.
+ */
+export interface PaginationInternalProps {
+  /**
+   * A second, narrower form chosen by the CSS of the host (a container query): its `siblingCount`, and the classes
+   * that hide (`display: none`, so out of the accessibility tree too) the slots of one form in the other. Both forms
+   * are in the markup, so a server rendering is the one the client keeps.
+   */
+  narrowForm?: { siblingCount: number; wideOnlyClassName: string; narrowOnlyClassName: string };
 }
 
 /** @internal Not public API: exported only for the test of the documented defaults (label-defaults.test.tsx, #549). */
@@ -127,8 +141,9 @@ export const Pagination = /* @__PURE__ */ forwardRef<HTMLElement, PaginationProp
     onBlur,
     'aria-label': ariaLabel,
     style,
+    narrowForm,
     ...rest
-  } = props;
+  } = props as PaginationProps & PaginationInternalProps;
 
   // `?? default` per key: an explicit `undefined` behaves like an absent key (never an unnamed control).
   const text = {
@@ -143,10 +158,16 @@ export const Pagination = /* @__PURE__ */ forwardRef<HTMLElement, PaginationProp
   const page = pageCount === null ? pageInt : Math.min(pageInt, pageCount);
   const siblingCount = toInt(siblingProp, 1, 0);
   const boundaryCount = toInt(boundaryProp, 1, 0);
-  const items = useMemo<PaginationItem[]>(
-    () => (pageCount === null ? [page] : getPaginationRange({ page, pageCount, siblingCount, boundaryCount })),
-    [page, pageCount, siblingCount, boundaryCount],
-  );
+  const narrowSiblingCount = narrowForm ? toInt(narrowForm.siblingCount, 0, 0) : null;
+  const slots = useMemo<PaginationFormSlot[]>(() => {
+    if (pageCount === null) return [{ item: page }];
+    const input = { page, pageCount, siblingCount, boundaryCount };
+    if (narrowSiblingCount === null) return getPaginationRange(input).map((item) => ({ item }));
+    return getPaginationForms(input, narrowSiblingCount);
+  }, [page, pageCount, siblingCount, boundaryCount, narrowSiblingCount]);
+  // The class of a slot that only one form has: hidden in the other.
+  const formClass = (only: PaginationFormSlot['only']) =>
+    only === 'wide' ? narrowForm?.wideOnlyClassName : only === 'narrow' ? narrowForm?.narrowOnlyClassName : undefined;
 
   useEffect(() => {
     if (process.env.NODE_ENV !== 'production' && page !== pageProp) {
@@ -229,10 +250,10 @@ export const Pagination = /* @__PURE__ */ forwardRef<HTMLElement, PaginationProp
     if (target !== page) onPageChange?.(target);
   };
 
-  const nodes: ReactNode[] = items.map((item) => {
+  const nodes: ReactNode[] = slots.map(({ item, only }) => {
     if (typeof item !== 'number') {
       return (
-        <li key={item} aria-hidden="true" className="list-none">
+        <li key={item} aria-hidden="true" className={cn('list-none', formClass(only))}>
           <span
             style={slotStyle}
             className="inline-flex min-h-5 items-center justify-center border border-transparent px-0.5 py-[5px] leading-5 text-rop-label font-[500] text-rop-text-muted [font-variant-numeric:tabular-nums]"
@@ -245,7 +266,7 @@ export const Pagination = /* @__PURE__ */ forwardRef<HTMLElement, PaginationProp
     const current = item === page;
     return (
       // Unknown total: one slot that follows the page, so it stays the same DOM node while paging.
-      <li key={pageCount === null ? 'current' : `p${item}`} className="list-none">
+      <li key={pageCount === null ? 'current' : `p${item}`} className={cn('list-none', formClass(only))}>
         <Button
           ref={current ? (currentRef as never) : undefined}
           size="sm"

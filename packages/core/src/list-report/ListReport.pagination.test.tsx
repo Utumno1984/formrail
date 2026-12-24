@@ -1,9 +1,11 @@
 import { StrictMode } from 'react';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { hydrateRoot } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ListReport, type ListReportLabels } from './ListReport';
-import { defaultRange, NARROW_ROW_WIDTH } from './ListReportPaginationRow';
+import { defaultRange } from './ListReportPaginationRow';
 import type { ListReportColumn, ListReportFilter } from './types';
 import { useListReport } from './use-list-report';
 import type { ListReportTableStatus } from './ListReportTableShell';
@@ -276,25 +278,64 @@ describe('ListReport pagination row', () => {
   });
 
   describe('narrow row', () => {
-    const width = (px: number) => vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
-      return this.hasAttribute('data-rop-pagination-row') ? px : 0;
-    });
+    // The form follows the width of the row in CSS (a container query under 20rem): both forms are in the markup, each
+    // slot of one form only carrying the class that hides it in the other. jsdom applies no CSS: read the classes.
+    const formOf = (which: 'wide' | 'narrow') =>
+      Array.from(pager().querySelectorAll('li'))
+        .filter((li) => !li.classList.contains(which === 'wide' ? 'hidden' : '@max-[20rem]/list-report-pages:hidden'))
+        .map((li) => li.textContent)
+        .filter((text) => text !== '');
     const pageButtons = () => within(pager()).getAllByRole('button', { name: /^Page \d+$/ }).map((b) => b.textContent);
 
-    it(`below ${NARROW_ROW_WIDTH}px: no sibling of the current page, so the control keeps one line`, () => {
-      width(NARROW_ROW_WIDTH - 1);
+    it('under 20rem no sibling of the current page, so the control keeps one line; from 20rem one on each side', () => {
       render(<ServerHost rows={ALL.slice(100, 125)} rowCount={1000} defaultPage={5} />);
-      expect(pageButtons()).toEqual(['1', '5', '40']);
+      expect(formOf('narrow')).toEqual(['1', '…', '5', '…', '40']);
+      expect(formOf('wide')).toEqual(['1', '…', '4', '5', '6', '…', '40']);
+      expect(within(pager()).getAllByRole('listitem').filter((li) => li.className.includes('@max-[20rem]/list-report-pages:list-item'))).toEqual([]);
     });
 
-    it(`at ${NARROW_ROW_WIDTH}px and wider, or not laid out: one sibling on each side`, () => {
-      width(NARROW_ROW_WIDTH);
-      const { unmount } = render(<ServerHost rows={ALL.slice(100, 125)} rowCount={1000} defaultPage={5} />);
-      expect(pageButtons()).toEqual(['1', '4', '5', '6', '40']);
-      unmount();
-      width(0);
+    it('near the start each form has its own ellipsis: the narrow one hides 2 and 3, the wide one shows them', () => {
+      render(<ServerHost rows={ALL.slice(75, 100)} rowCount={1000} defaultPage={4} />);
+      expect(formOf('narrow')).toEqual(['1', '…', '4', '…', '40']);
+      expect(formOf('wide')).toEqual(['1', '2', '3', '4', '5', '…', '40']);
+      // The slots of the narrow form only are ellipses, out of the accessibility tree: the buttons are those of the wide form.
+      expect(pageButtons()).toEqual(['1', '2', '3', '4', '5', '40']);
+    });
+
+    it('the slots of the narrow form only are hidden by default (no container query support: the wide form)', () => {
+      render(<ServerHost rows={ALL.slice(75, 100)} rowCount={1000} defaultPage={4} />);
+      const narrowOnly = Array.from(pager().querySelectorAll('li')).filter((li) => li.classList.contains('hidden'));
+      expect(narrowOnly).toHaveLength(1);
+      expect(narrowOnly[0]!.className).toMatch(/(^| )@max-\[20rem\]\/list-report-pages:list-item( |$)/);
+      expect(narrowOnly[0]).toHaveAttribute('aria-hidden', 'true');
+    });
+
+    it('no internal prop of the control reaches the DOM', () => {
       render(<ServerHost rows={ALL.slice(100, 125)} rowCount={1000} defaultPage={5} />);
-      expect(pageButtons()).toEqual(['1', '4', '5', '6', '40']);
+      expect(pager().getAttributeNames().filter((name) => /narrow/i.test(name))).toEqual([]);
+      expect(pager().outerHTML).not.toMatch(/narrowform|\[object Object\]/i);
+    });
+
+    it('server rendering: the markup of the row is the one the client keeps after hydration, also on a narrow row', async () => {
+      // A row laid out under 20rem: the measure the row used to take before paint would now change nothing.
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+        return this.hasAttribute('data-rop-pagination-row') ? 300 : 0;
+      });
+      const host = <ServerHost rows={ALL.slice(100, 125)} rowCount={1000} defaultPage={5} />;
+      const el = document.createElement('div');
+      el.innerHTML = renderToString(host);
+      document.body.append(el);
+      const serverRow = el.querySelector('[data-rop-pagination-row]')!.outerHTML;
+      expect(serverRow).toContain('aria-label="Page 4"');
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      let root: ReturnType<typeof hydrateRoot> | undefined;
+      await act(async () => {
+        root = hydrateRoot(el, host, { onRecoverableError: (e) => console.error(e) });
+      });
+      expect(error).not.toHaveBeenCalled();
+      expect(el.querySelector('[data-rop-pagination-row]')!.outerHTML).toBe(serverRow);
+      act(() => root!.unmount());
+      el.remove();
     });
   });
 

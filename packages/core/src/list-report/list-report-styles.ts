@@ -101,5 +101,11 @@ export const paginationRowInnerClass =
 export const paginationRangeClass =
   'min-w-0 ps-3 whitespace-nowrap text-rop-caption text-rop-text-muted [font-variant-numeric:tabular-nums]';
 export const paginationRangeSelectableClass = 'ps-3.75';
+// A narrow row (under 20rem: a phone, a side panel): no sibling of the current page, so the control keeps one line and
+// the row its two. Chosen in CSS, by the width of the row, so a server rendering is the one the client keeps: the
+// slots of one form only are not displayed (out of the accessibility tree too) in the other. Without container queries,
+// the wide form.
+export const paginationWideOnlyClass = '@max-[20rem]/list-report-pages:hidden';
+export const paginationNarrowOnlyClass = 'hidden @max-[20rem]/list-report-pages:list-item';
 // Hidden (not removed): no rows to describe, or a single page to move between.
 export const paginationHiddenClass = 'invisible';
