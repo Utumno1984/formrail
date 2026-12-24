@@ -409,7 +409,7 @@ test.describe('Floorplans/List Report: pagination row', () => {
     await expect(range(page)).toHaveText('1–25 of 1,000');
     expect(await labels()).toEqual(['Previous page', 'Page 1', 'Page 2', 'Page 3', 'Page 40', 'Next page']);
     // The slots of the wide form only are in the DOM but not displayed.
-    const hidden = pager(page).locator('li', { has: page.getByRole('button', { name: 'Page 4', includeHidden: true }) });
+    const hidden = pager(page).locator('li', { has: page.getByRole('button', { name: 'Page 4', exact: true, includeHidden: true }) });
     expect(await hidden.evaluate((li) => getComputedStyle(li).display)).toBe('none');
     // Wider, without a reload: the same markup, the wide form.
     await page.setViewportSize({ width: 768, height: 1024 });
