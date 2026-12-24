@@ -402,6 +402,20 @@ test.describe('Floorplans/List Report: pagination row', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
 
+  test('the form follows the width of the row: no sibling under 20rem, out of the accessibility tree too', async ({ page }) => {
+    const labels = async () => Promise.all((await pager(page).getByRole('button').all()).map((b) => b.getAttribute('aria-label')));
+    await page.setViewportSize({ width: 320, height: 640 });
+    await gotoStory(page, id('-data'));
+    await expect(range(page)).toHaveText('1–25 of 1,000');
+    expect(await labels()).toEqual(['Previous page', 'Page 1', 'Page 2', 'Page 3', 'Page 40', 'Next page']);
+    // The slots of the wide form only are in the DOM but not displayed.
+    const hidden = pager(page).locator('li', { has: page.getByRole('button', { name: 'Page 4', includeHidden: true }) });
+    expect(await hidden.evaluate((li) => getComputedStyle(li).display)).toBe('none');
+    // Wider, without a reload: the same markup, the wide form.
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await expect.poll(labels).toEqual(['Previous page', 'Page 1', 'Page 2', 'Page 3', 'Page 4', 'Page 5', 'Page 40', 'Next page']);
+  });
+
   test('RTL: the range at the start (right), the control at the end (left), the arrows mirrored', async ({ page }) => {
     await gotoStory(page, id('-data'));
     await page.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
