@@ -659,7 +659,7 @@ test.describe('Floorplans/List Report: selection across pages', () => {
 
   for (const width of [320, 375, 1280]) {
     for (const actions of ['one', 'two', 'items'] as const) {
-      test(`client-side at ${width}px with actions (${actions}): the count is whole, the actions keep their place in the bar, Tab follows the eye`, async ({ page, browserName }) => {
+      test(`client-side at ${width}px with actions (${actions}): the count is whole, the actions keep their place in the bar, Tab follows the eye @engines`, async ({ page, browserName }) => {
         await page.setViewportSize({ width, height: 740 });
         await gotoStory(page, FIXTURE_BAR, `actions:${actions}`);
         const names = actions === 'one' ? ['Approve'] : ['Approve', 'Export'];
@@ -729,7 +729,7 @@ test.describe('Floorplans/List Report: selection across pages', () => {
       });
     }
 
-    test(`client-side at ${width}px in the flow of the page: the bar grows downwards, the actions do not move at all`, async ({ page }) => {
+    test(`client-side at ${width}px in the flow of the page: the bar grows downwards, the actions do not move at all @engines`, async ({ page }) => {
       // Tall enough for the whole report: the bar is not stuck to the bottom of the screen.
       await page.setViewportSize({ width, height: 1200 });
       await gotoStory(page, FIXTURE_BAR, 'layout:flow');
@@ -743,7 +743,7 @@ test.describe('Floorplans/List Report: selection across pages', () => {
 
   for (const width of [320, 375, 1280]) {
     for (const [how, focuses] of [['a click', true], ['a click that gives no focus', false]] as const) {
-      test(`client-side at ${width}px: the row that completes the page stays in view when the action takes its line (${how})`, async ({ page }) => {
+      test(`client-side at ${width}px: the row that completes the page stays in view when the action takes its line (${how}) @engines`, async ({ page }) => {
         await page.setViewportSize({ width, height: 740 });
         await gotoStory(page, FIXTURE_BAR);
         await pageBox(page).click();
@@ -782,7 +782,7 @@ test.describe('Floorplans/List Report: selection across pages', () => {
     }
   }
 
-  test('client-side: a parent that stores the selection later: the new count is said when it comes', async ({ page }) => {
+  test('client-side: a parent that stores the selection later: the new count is said when it comes @engines', async ({ page }) => {
     await gotoStory(page, FIXTURE_BAR, 'store:later');
     await pageBox(page).click();
     await expect(bar(page)).toHaveText('25 selected');

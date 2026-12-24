@@ -801,6 +801,19 @@ describe('ListReport selection with pagination', () => {
         expect(row().lastElementChild).toBe(slot());
       });
 
+      it('without pagination the count and the actions share the one line at every width, as before', async () => {
+        const user = userEvent.setup();
+        function Unpaged() {
+          const table = useListReport<Item>({ rows: PAGE_SMALL, columns: COLUMNS, getRowId: (r) => r.id, selectable: true });
+          return <ListReport title="Invoices" table={table} bulkActions={archive} bulkActionItems={() => ITEMS} />;
+        }
+        render(<Unpaged />);
+        await user.click(box('Item 1'));
+        expect(count().parentElement).toBe(selectionBar());
+        expect(slot().parentElement).toBe(selectionBar());
+        expect(selectionBar().outerHTML).not.toMatch(/max-sm:(flex-wrap|basis-full|whitespace-normal)|flex-col/);
+      });
+
       it.each([
         ['client-side', false],
         ['server-side', true],
