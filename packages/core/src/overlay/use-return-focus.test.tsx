@@ -456,6 +456,78 @@ describe('useReturnFocus', () => {
     other.remove();
   });
 
+  it('body focused after a press on an empty area during the exit does not become the opener', async () => {
+    document.body.tabIndex = -1;
+    try {
+      const { get, set } = setup({ open: false });
+      act(() => get('opener')!.focus());
+      set({ open: true });
+      set({ open: true, exiting: true });
+      press(document.body, 1);
+      expect(document.activeElement).toBe(document.body);
+      set({ open: false });
+      await nextFrame();
+      expect(document.activeElement).toBe(get('opener'));
+    } finally {
+      document.body.removeAttribute('tabindex');
+    }
+  });
+
+  it('two single presses during one exit: the focus stays on the second element', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    const other = document.createElement('button');
+    document.body.append(other);
+    try {
+      press(get('fallback')!, 1);
+      press(other, 1);
+      set({ open: false });
+      await nextFrame();
+      expect(document.activeElement).toBe(other);
+    } finally {
+      other.remove();
+    }
+  });
+
+  it('the third press of a triple click that lands on the page during the exit chooses nothing either', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    press(get('fallback')!, 2);
+    press(get('fallback')!, 3);
+    // A focus a component moves afterwards is not the user's: none of the presses counted.
+    const other = document.createElement('button');
+    document.body.append(other);
+    try {
+      act(() => other.focus());
+      set({ open: false });
+      await nextFrame();
+      expect(document.activeElement).toBe(get('opener'));
+    } finally {
+      other.remove();
+    }
+  });
+
+  it.each([
+    ['a single press', 1, 'pressed'],
+    ['the second press of a double click', 2, 'opener'],
+  ])('%s on an element that stops the propagation of the press is still seen', async (_case, detail, expected) => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    for (const type of ['pointerdown', 'mousedown']) {
+      get('fallback')!.addEventListener(type, (event) => event.stopPropagation());
+    }
+    press(get('fallback')!, detail);
+    set({ open: false });
+    await nextFrame();
+    expect(document.activeElement).toBe(get(expected === 'opener' ? 'opener' : 'fallback'));
+  });
+
   it('a press during one exit does not count for the next one', async () => {
     const { get, set } = setup({ open: false });
     act(() => get('opener')!.focus());

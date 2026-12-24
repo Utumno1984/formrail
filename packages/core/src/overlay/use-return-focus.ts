@@ -51,6 +51,11 @@ function heirOf(opener: HTMLElement | null): Heir {
   return heir;
 }
 
+/** Whether a focused node can be remembered as the opener: `body` is where a focus lands when it is lost. */
+function isOpenerCandidate(node: unknown): node is HTMLElement {
+  return node instanceof HTMLElement && node !== document.body;
+}
+
 function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {
   return !!el && el.isConnected && !el.matches(':disabled');
 }
@@ -90,6 +95,8 @@ function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {
  *   return (after a press, any focus moved during the exit is taken as the user's). The repeat press of a double click
  *   does not count (see the exit effect), nor does a key alone: the
  *   panel has just lost the focus to `body`, so Tab starts from there, not from the opener.
+ *   An element chosen this way and then disabled or unmounted does not give the return back to the original opener, and
+ *   a click on a field that already has the focus chooses nothing (no `focusin`).
  * - Closing and reopening before that frame fires does not forget the real opener: while a return
  *   is still pending, the listener's cleanup (which runs on the same reopen) does not overwrite
  *   `openerRef` with `document.activeElement` (transiently `body` right after the content
@@ -139,9 +146,7 @@ export function useReturnFocus({ open, exiting = false, fallbackRef, skipWhen, o
       // return of another overlay, a component's own focus): that element is not the opener of this overlay, which
       // returns to the one it captured. A focus the user moved (a click into a field, Tab) is recorded as before.
       if (pendingReturnRef.current && !userInputRef.current) return;
-      if (event.target instanceof HTMLElement && event.target !== document.body) {
-        openerRef.current = event.target;
-      }
+      if (isOpenerCandidate(event.target)) openerRef.current = event.target;
     };
     document.addEventListener('pointerdown', onUserInput, true);
     document.addEventListener('keydown', onUserInput, true);
@@ -165,7 +170,7 @@ export function useReturnFocus({ open, exiting = false, fallbackRef, skipWhen, o
       // transiently `body` right after the previous overlay's content unmounted, not a real signal.
       if (pendingReturnRef.current) return;
       const active = document.activeElement;
-      openerRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+      openerRef.current = isOpenerCandidate(active) ? active : null;
     };
   }, [open]);
 
@@ -185,7 +190,7 @@ export function useReturnFocus({ open, exiting = false, fallbackRef, skipWhen, o
       if (event.detail > 1) userInputRef.current = beforePress;
     };
     const onFocusIn = (event: FocusEvent) => {
-      if (userInputRef.current && event.target instanceof HTMLElement) openerRef.current = event.target;
+      if (userInputRef.current && isOpenerCandidate(event.target)) openerRef.current = event.target;
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('mousedown', onMouseDown, true);
