@@ -8,7 +8,7 @@ import {
   describeWithLargeDatasets,
 } from './ListReport.large-datasets';
 import { PLAIN_TABLE_ROW_LIMIT } from './ListReport.stories-data';
-import * as pagination from './ListReportPagination.stories';
+import * as pagination from './ListReport.with-pagination.stories';
 
 const MESSAGE =
   'Above 200 rows the plain table renders every row, and every gesture gets slower. Show one page at a time with ' +
