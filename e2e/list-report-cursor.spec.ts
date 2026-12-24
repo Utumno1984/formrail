@@ -142,7 +142,7 @@ test.describe('Floorplans/List Report: server-side pagination against a public A
     expect(Object.fromEntries(seen.at(-1)?.params ?? [])).toMatchObject({ limit: '25', skip: '0' });
     await go(page, 'Next page', 'People');
     expect(Object.fromEntries(seen.at(-1)?.params ?? [])).toMatchObject({ limit: '25', skip: '25' });
-    await page.getByRole('button', { name: 'Age' }).click();
+    await page.getByRole('button', { name: 'Age', exact: true }).click();
     await answered(page, 'People');
     expect(Object.fromEntries(seen.at(-1)?.params ?? [])).toMatchObject({ skip: '0', sortBy: 'age', order: 'desc' });
     await page.getByRole('searchbox', { name: 'Search' }).fill('phone');
