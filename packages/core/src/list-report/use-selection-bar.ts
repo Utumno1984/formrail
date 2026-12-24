@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type FocusEvent, type HTMLAttributes, type RefObject } from 'react';
 import { setFocusHeir, type Heir } from '../overlay/use-return-focus';
+import { sameIds } from './selection-announcement';
 
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -65,6 +66,13 @@ interface SelectionBarOptions {
   rootRef: RefObject<HTMLElement | null>;
   /** The id of the scroll area of the table. */
   tableId: string;
+  /**
+   * The bar has a line more (the offered "Select all N results", at every width): when it takes it, the row just
+   * selected stays in view, as when the bar comes.
+   */
+  grown?: boolean;
+  /** The ids selected: they tell the change made by a click on a row from any other. */
+  selectedIds: ReadonlySet<string>;
 }
 
 interface SelectionBar {
@@ -74,14 +82,26 @@ interface SelectionBar {
   focusTable: () => void;
 }
 
+/** The last click on the checkbox of a row, until the selection changes. */
+interface RowClick {
+  row: Element;
+  /** The ids selected when it was clicked. */
+  before: ReadonlySet<string>;
+  /** With Shift: it may select more rows than its own. */
+  range: boolean;
+}
+
 /**
  * What a bar that comes and goes below the table needs: the row just selected and the focus stay in view when it comes,
  * a focus moved with the keyboard never ends up under it, and the focus inside it (or in an overlay opened from it) is
  * not lost when it goes.
  */
-export function useSelectionBar({ shown, rootRef, tableId }: SelectionBarOptions): SelectionBar {
+export function useSelectionBar({ shown, rootRef, tableId, grown = false, selectedIds }: SelectionBarOptions): SelectionBar {
   const ref = useRef<HTMLDivElement | null>(null);
   const wasShown = useRef(shown);
+  const wasGrown = useRef(grown);
+  const clicked = useRef<RowClick | null>(null);
+  const latestIds = useRef(selectedIds);
   // React is not told that an element it removes loses the focus: the one thing that tells a focus lost with the bar from one that left.
   const hasFocus = useRef(false);
   const focusTarget = useCallback((): Heir => {
@@ -93,17 +113,42 @@ export function useSelectionBar({ shown, rootRef, tableId }: SelectionBarOptions
     target?.focus(options);
   }, [focusTarget]);
 
+  // The row of the checkbox just clicked (or toggled with Space, a click too), since a browser may not focus a checkbox
+  // on a click (Safari). The `click`, captured: the `change` comes after React has committed the new selection. Any
+  // other click in the report ends it.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return undefined;
+    const onClick = ({ target, shiftKey }: MouseEvent) => {
+      const row = target instanceof Element && target.matches('td:first-child input[type="checkbox"]') ? target.closest('tbody tr') : null;
+      clicked.current = row && { row, before: latestIds.current, range: shiftKey };
+    };
+    root.addEventListener('click', onClick, true);
+    return () => root.removeEventListener('click', onClick, true);
+  }, [rootRef]);
+
   useIsomorphicLayoutEffect(() => {
+    latestIds.current = selectedIds;
+    // The click counts for the change it asked for, which a parent may store later: its row and no other (with Shift, a
+    // range). Any change ends it, so a selection changed from outside never scrolls to a row clicked before.
+    const click = clicked.current;
+    let clickedRow: Element | null = null;
+    if (click && !sameIds(click.before, selectedIds)) {
+      clicked.current = null;
+      if (click.row.matches('[data-selected]') && (click.range || selectedIds.size === click.before.size + 1)) clickedRow = click.row;
+    }
     const before = wasShown.current;
     wasShown.current = shown;
+    const grew = grown && !wasGrown.current;
+    wasGrown.current = grown;
     const bar = ref.current;
     if (bar) setFocusHeir(bar, focusTarget);
     const area = rootRef.current?.querySelector(`[id="${tableId}"]`);
-    if (shown && !before && bar && area) {
+    if (shown && (!before || grew) && bar && area) {
       const row = (el: Element | null | undefined) => (el && area.contains(el) ? el.closest('tbody tr') : null);
       const selected = area.querySelectorAll('tr[data-selected]');
-      // A browser that does not focus a checkbox on a click (Safari): the one row that is selected.
-      const el = row(document.activeElement) ?? (selected.length === 1 ? selected[0] : null);
+      // Without a click on a row: the row with the focus, or the one that is selected.
+      const el = row(clickedRow) ?? row(document.activeElement) ?? (selected.length === 1 ? selected[0] : null);
       if (el) reveal(el, area, bar, bar.offsetHeight + el.getBoundingClientRect().height);
     }
     if (!shown && hasFocus.current) {
@@ -111,7 +156,7 @@ export function useSelectionBar({ shown, rootRef, tableId }: SelectionBarOptions
       const active = document.activeElement;
       if (!active || active === document.body) focusTable();
     }
-  }, [shown, rootRef, tableId, focusTarget, focusTable]);
+  }, [shown, grown, selectedIds, rootRef, tableId, focusTarget, focusTable]);
 
   useEffect(() => {
     const root = rootRef.current;

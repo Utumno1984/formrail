@@ -43,6 +43,12 @@ export interface ListReportTableLabels {
   pageAnnouncement?: (page: number, pageCount: number | null) => string;
   /** Name of the "select all results" checkbox in the header (with `selectable`). Default `Select all results`. */
   selectAllResults: string;
+  /**
+   * Name of the header checkbox with pagination (`paginated` or `manualPagination`, with `selectable`), where it selects
+   * or clears only the rows of the current page (`selection.toggleAllPageRows`). Default `Select all rows on this page`.
+   * Optional, as it has a default.
+   */
+  selectAllOnPage?: string;
   /** Name of the checkbox of a row, from `selection.getRowLabel(row)` (with `selectable`). Keep it distinct per row. Default `Select <row label>`. */
   selectRow: (label: string) => string;
   /**
@@ -82,6 +88,7 @@ export const DEFAULT_LABELS: ListReportTableLabels = {
   resultCount: (count) => defaultResultCount(String)(count),
   pageAnnouncement: (page, pageCount) => defaultPageAnnouncement(String)(page, pageCount),
   selectAllResults: 'Select all results',
+  selectAllOnPage: 'Select all rows on this page',
   selectRow: (label) => `Select ${label}`,
   rowActions: (label) => `Actions for ${label}`,
   rowAction: (actionLabel, rowLabel) => `${actionLabel} ${rowLabel}`,

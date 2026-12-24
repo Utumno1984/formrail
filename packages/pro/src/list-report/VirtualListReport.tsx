@@ -1,5 +1,5 @@
-import { forwardRef, useId, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
-import { Button, composeRefs, type ListReportSelection } from '@formrail/core';
+import { forwardRef, useId, useMemo, useRef, useState, type ReactElement, type Ref } from 'react';
+import { composeRefs } from '@formrail/core';
 import { ListReportFrame, getNumberFormat, type ListReportFrameLabels, type ListReportFrameProps } from '@formrail/core/internal';
 import { VirtualListReportTable, type VirtualListReportTableInternalProps, type VirtualListReportTableProps } from './VirtualListReportTable';
 import { useKeepBulkActionsFocus } from './use-keep-bulk-actions-focus';
@@ -7,10 +7,10 @@ import { useKeepBulkActionsFocus } from './use-keep-bulk-actions-focus';
 /** Texts of `VirtualListReport`: those of the core floorplan plus the Pro selection action. */
 export interface VirtualListReportLabels extends ListReportFrameLabels {
   /**
-   * The "select every result" action of the selection bar, shown when some but not all of the results
-   * are selected. Distinct from the header checkbox's `selectAllResults` on purpose (two controls, two
-   * names). Default: "Select all 100,000 results", the number formatted in the `locale` of `useListReport`
-   * (`Intl.NumberFormat`; with SSR pass `locale`). A custom function receives the raw number and formats it itself.
+   * The "select every result" action of the selection bar (the core's, see `ListReportFrameLabels`), shown in every mode
+   * when some but not all of the results are selected. Distinct from the header checkbox's `selectAllResults` on purpose
+   * (two controls, two names). Default: "Select all 100,000 results", the number formatted in the `locale` of
+   * `useListReport` (`Intl.NumberFormat`; with SSR pass `locale`). A custom function receives the raw number and formats it itself.
    */
   selectAllResultsAction: (resultCount: number) => string;
   /**
@@ -23,7 +23,8 @@ export interface VirtualListReportLabels extends ListReportFrameLabels {
   /**
    * Description of the header checkbox (its name stays `selectAllResults`), linked with `aria-describedby`: it
    * selects every current result, also the rows the virtualization has not mounted. Not rendered while there is no
-   * result (the checkbox is disabled then). Default: "All 100,000 results, including those not on screen" (for a single
+   * result (the checkbox is disabled then), nor with pagination (the checkbox is then "Select all rows on this page",
+   * `labels.selectAllOnPage`). Default: "All 100,000 results, including those not on screen" (for a single
    * result just the number and the word), the number formatted in the `locale` of `useListReport` (`Intl.NumberFormat`; with SSR pass `locale`).
    * A custom function receives the raw number and formats it itself. Those words are English only, in every
    * `locale`, like the other labels (only the number follows the `locale`): to localize them, pass this function
@@ -31,11 +32,6 @@ export interface VirtualListReportLabels extends ListReportFrameLabels {
    */
   selectAllResultsDescription?: (resultCount: number) => string;
 }
-
-const defaultSelectAllAction =
-  (fmt: (n: number) => string) =>
-  (resultCount: number): string =>
-    `Select all ${fmt(resultCount)} ${resultCount === 1 ? 'result' : 'results'}`;
 
 const defaultSelectAllOnPageAction =
   (fmt: (n: number) => string) =>
@@ -59,7 +55,7 @@ export type VirtualListReportProps<Row> = Omit<ListReportFrameProps<Row>, 'rende
   };
 
 function VirtualListReportImpl<Row>(props: VirtualListReportProps<Row>, ref: Ref<HTMLDivElement>) {
-  const { virtualizeThreshold, overscan, handleRef, bulkActions, labels, scrollerRef, ...frameProps } = props;
+  const { virtualizeThreshold, overscan, handleRef, labels, scrollerRef, ...frameProps } = props;
   const { table } = props;
   const scroller = useRef<HTMLDivElement | null>(null);
   const mergedScrollerRef = useMemo(() => composeRefs(scrollerRef, scroller), [scrollerRef]);
@@ -68,43 +64,19 @@ function VirtualListReportImpl<Row>(props: VirtualListReportProps<Row>, ref: Ref
   const [actionsSlot, setActionsSlot] = useState<HTMLDivElement | null>(null);
   useKeepBulkActionsFocus(actionsSlot, scroller);
   const fmt = (n: number) => getNumberFormat(table.locale).format(n);
-  // Server-side pagination: the results the client has are the rows of the page, and the action says so.
-  const selectAllLabel =
-    table.manualPagination === true
-      ? (labels?.selectAllOnPageAction ?? defaultSelectAllOnPageAction(fmt))
-      : (labels?.selectAllResultsAction ?? defaultSelectAllAction(fmt));
+  // "Select all N results" is the core's action (`ListReportFrame`), offered here in every mode while the selection is
+  // partial. Server-side the results the client has are the rows of the page, and the action says so.
+  const selectAllWhenPartial = {
+    label: table.manualPagination === true ? (labels?.selectAllOnPageAction ?? defaultSelectAllOnPageAction(fmt)) : undefined,
+  };
   // The header checkbox selects every result, mounted or not: a description says so (and how many), since the
-  // "Select all N results" action that says it on a wide screen is not there below 640px.
+  // "Select all N results" action that says it on a wide screen is not there below 640px. Paginated, the checkbox is
+  // the core's "Select all rows on this page": its name says what it does, and the description would not be true.
   const descriptionId = `${useId()}-select-all-description`;
   const description =
-    table.selection.enabled && table.resultCount > 0
+    table.selection.enabled && table.resultCount > 0 && table.pagination == null
       ? (labels?.selectAllResultsDescription ?? defaultSelectAllDescription(fmt))(table.resultCount)
       : undefined;
-
-  const renderBulkActions = (selection: ListReportSelection<Row>): ReactNode => {
-    const partial = selection.selectedResultCount > 0 && selection.selectedResultCount < table.resultCount;
-    const selectAll = () => {
-      selection.toggleAllResults();
-      // The action hides itself (everything is selected): the focus goes to the header checkbox.
-      scroller.current?.querySelector<HTMLInputElement>('th[data-rop-select] input')?.focus();
-    };
-    return (
-      <>
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={selectAll}
-          // Also what hides it below 640px (the core's CSS of the slot).
-          data-rop-select-all-results=""
-          // Hidden, not removed: it keeps its box (nothing in the bar moves) and leaves the tab order.
-          style={partial ? undefined : { visibility: 'hidden' }}
-        >
-          {selectAllLabel(table.resultCount)}
-        </Button>
-        {bulkActions?.(selection)}
-      </>
-    );
-  };
 
   return (
     <ListReportFrame
@@ -112,8 +84,8 @@ function VirtualListReportImpl<Row>(props: VirtualListReportProps<Row>, ref: Ref
       ref={ref}
       labels={labels}
       scrollerRef={mergedScrollerRef}
-      bulkActions={table.selection.enabled ? renderBulkActions : bulkActions}
       bulkActionsSlotRef={setActionsSlot}
+      selectAllWhenPartial={table.selection.enabled ? selectAllWhenPartial : undefined}
       renderTable={(tableProps) => (
         <>
           <Table
@@ -139,16 +111,23 @@ function VirtualListReportImpl<Row>(props: VirtualListReportProps<Row>, ref: Ref
  * (`VirtualListReportTable`): the same title, row of commands, count and selection bar (the core's
  * `ListReportFrame`, not a copy), the same props, plus `virtualizeThreshold`, `overscan` and `handleRef`.
  *
- * - With `useListReport({ selectable: true })` the selection bar gains "Select all N results"
+ * - With `useListReport({ selectable: true })` the selection bar has "Select all N results", the core's action
  *   (`labels.selectAllResultsAction`; "Select all N rows on this page", `labels.selectAllOnPageAction`, with
- *   `manualPagination`), visible only while some but not all of the results are selected:
- *   it selects every current result (the core's `toggleAllResults`, on the data — no row is mounted for
- *   it), then the focus goes to the header checkbox. The consumer's `bulkActions` follow it.
- * - Below 640px the action is never there (CSS: out of the layout, of the accessibility tree and of the tab order):
- *   the bar is the one of `ListReport`, on one line. The header checkbox selects every result there too, unmounted
- *   rows included; its description says so ("All 10,000 results, including those not on screen",
- *   `labels.selectAllResultsDescription`). When the action (or a consumer action) has the focus and goes away (a
- *   viewport resized or a tablet rotated across 640px, `bulkActions` dropped), the focus goes to the header checkbox.
+ *   `manualPagination`), here visible in every mode while some but not all of the results are selected (the core's
+ *   `ListReport` offers it only with client-side pagination, once the page is whole): it selects every current result
+ *   (the core's `toggleAllResults`, on the data — no row is mounted for it), then the focus goes to the header
+ *   checkbox, which says its new state; with client-side pagination, where that checkbox was already checked, the live
+ *   region of the table says the new count of the bar instead. The consumer's `bulkActions` follow it (with
+ *   client-side pagination it is on the last line of the bar, after them).
+ * - Below 640px, without pagination and with `manualPagination`, the action is not there (CSS: out of the layout, of
+ *   the accessibility tree and of the tab order): the bar is the one of `ListReport`, on one line, and the header
+ *   checkbox does the same. Without pagination it selects every result, unmounted rows included, and its description
+ *   says so ("All 10,000 results, including those not on screen", `labels.selectAllResultsDescription`). With
+ *   client-side pagination (`paginated`) the header checkbox selects only the page ("Select all rows on this page"),
+ *   so the action stays at every width, with its short text below 640px ("Select all 10,000",
+ *   `labels.selectAllResultsActionShort`), on a line of its own at the bottom of the bar: it is the one way to select every page. When the action (or a consumer
+ *   action) has the focus and goes away (a viewport resized or a tablet rotated across 640px, `bulkActions` dropped),
+ *   the focus goes to the header checkbox.
  * - `scrollerRef` is the table's scroll container, as in `ListReport` (`useListReportScrollRestoration`).
  *
  * See `VirtualListReportTable` for the virtualization contract (threshold, fixed pitch, focus, range

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { ListReport, useListReport, type ListReportColumn, type ListReportTableStatus } from '@formrail/core';
 import { VirtualListReport } from './VirtualListReport';
@@ -86,6 +87,163 @@ describe('VirtualListReport with pagination', () => {
     render(<Labelled />);
     act(() => screen.getByRole('checkbox', { name: 'Select Item 3' }).click());
     expect(selectAllAction()).toHaveTextContent('All 25 here');
+  });
+
+  it.each([
+    {
+      name: 'a custom "all results" text never renames the action on the page',
+      labels: { selectAllResultsAction: (n: number) => `Every one of the ${n} results` },
+      expected: 'Select all 25 rows on this page',
+    },
+    {
+      name: 'labels.selectAllOnPageAction wins over labels.selectAllResultsAction',
+      labels: { selectAllResultsAction: (n: number) => `Every one of the ${n} results`, selectAllOnPageAction: (n: number) => `All ${n} here` },
+      expected: 'All 25 here',
+    },
+  ])('server-side: $name', ({ labels, expected }) => {
+    function Labelled() {
+      const table = useListReport<Item>({ rows: PAGE_1, columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', manualPagination: true, rowCount: 1000, selectable: true });
+      return <VirtualListReport title="Items" table={table} labels={labels} />;
+    }
+    render(<Labelled />);
+    act(() => screen.getByRole('checkbox', { name: 'Select Item 3' }).click());
+    expect(selectAllAction()).toHaveAccessibleName(expected);
+  });
+
+  describe('selection across pages', () => {
+    const header = () => screen.getByRole('checkbox', { name: 'Select all rows on this page' });
+    const bar = () => document.querySelector('[data-rop-selection-count]')?.textContent ?? null;
+    // Hidden in its box server-side; out of the layout with client-side pagination (its line has the `hidden` attribute).
+    const shown = () => selectAllAction().style.visibility !== 'hidden' && selectAllAction().closest('[hidden]') === null;
+    const live = () => document.querySelector<HTMLElement>('[aria-live="polite"]')!.textContent;
+
+    it('the header checkbox says the same as the free one with manualPagination: the page, and no "all results" description', () => {
+      render(<ServerHost pro rows={PAGE_1} threshold={10} />);
+      expect(header()).not.toHaveAttribute('aria-describedby');
+      expect(document.querySelector('[id$="-select-all-description"]')).toBeNull();
+      expect(screen.queryByRole('checkbox', { name: 'Select all results' })).toBeNull();
+      cleanup();
+      render(<ClientHost />);
+      expect(header()).not.toHaveAttribute('aria-describedby');
+      expect(document.querySelector('[id$="-select-all-description"]')).toBeNull();
+    });
+
+    it('server-side: the bar counts the other pages, the action and the header act on the page only', () => {
+      const { rerender } = render(<ServerHost pro rows={PAGE_1} />);
+      act(() => screen.getByRole('checkbox', { name: 'Select Item 3' }).click());
+      act(() => within(pager()).getByRole('button', { name: 'Next page' }).click());
+      rerender(<ServerHost pro rows={PAGE_2} />);
+      expect(bar()).toBe('1 selected (1 on other pages)');
+      // Nothing of this page is selected: "some but not all" of the page is false.
+      expect(shown()).toBe(false);
+      act(() => screen.getByRole('checkbox', { name: 'Select Item 26' }).click());
+      expect(shown()).toBe(true);
+      // The page that arrived, and nothing for the row toggled.
+      expect(live()).toBe('Page 2 of 40');
+      act(() => selectAllAction().click());
+      expect(bar()).toBe('26 selected (1 on other pages)');
+      // The header checkbox, mixed before and now checked, says it itself: the live region of the table says nothing more.
+      expect(header()).toBeChecked();
+      expect(live()).toBe('Page 2 of 40');
+      expect(shown()).toBe(false);
+      act(() => header().click());
+      expect(bar()).toBe('1 selected (1 on other pages)');
+      act(() => within(pager()).getByRole('button', { name: 'Previous page' }).click());
+      rerender(<ServerHost pro rows={PAGE_1} />);
+      expect(screen.getByRole('checkbox', { name: 'Select Item 3' })).toBeChecked();
+      expect(bar()).toBe('1 selected');
+    });
+
+    it('client-side: the header selects the page, "Select all 60 results" every page', () => {
+      render(<ClientHost />);
+      act(() => header().click());
+      expect(bar()).toBe('25 selected');
+      act(() => within(pager()).getByRole('button', { name: 'Next page' }).click());
+      expect(bar()).toBe('25 selected (25 on other pages)');
+      expect(shown()).toBe(true);
+      expect(live()).toBe('Page 2 of 3');
+      act(() => selectAllAction().click());
+      expect(bar()).toBe('60 selected (35 on other pages)');
+      expect(header()).toBeChecked();
+      // The header checkbox was already checked: the live region of the table (the core's, one for the floorplan) says it.
+      expect(document.querySelectorAll('[aria-live]')).toHaveLength(1);
+      expect(live()).toBe('60 selected (35 on other pages)');
+      expect(shown()).toBe(false);
+    });
+  });
+
+  describe('"Select all N results" below 640px', () => {
+    const HIDDEN_NARROW = 'max-sm:[&>[data-rop-select-all-results]]:hidden';
+
+    it('client-side the action is the core one, never hidden below 640px: the header checkbox selects only the page', () => {
+      render(<ClientHost />);
+      act(() => screen.getByRole('checkbox', { name: 'Select all rows on this page' }).click());
+      const button = screen.getByRole('button', { name: 'Select all 60 results' });
+      expect(button).toBe(selectAllAction());
+      // On its line, the last of the bar: not in the slot that would carry the class.
+      const bar = button.closest('[data-rop-selection-bar]')!;
+      expect(bar.lastElementChild).toBe(button.closest('[data-rop-select-all-line]'));
+      expect(bar.outerHTML.replaceAll('&gt;', '>').replaceAll('&amp;', '&')).not.toContain(HIDDEN_NARROW);
+      expect(button.querySelector('.sm\\:hidden')?.textContent).toBe('Select all 60');
+      // Exactly one action: the Pro does not add its own next to the core one.
+      expect(document.querySelectorAll('[data-rop-select-all-results]')).toHaveLength(1);
+      act(() => button.click());
+      expect(document.querySelector('[data-rop-selection-count]')?.textContent).toBe('60 selected (35 on other pages)');
+      expect(screen.getByRole('checkbox', { name: 'Select all rows on this page' })).toHaveFocus();
+    });
+
+    it('server-side and without pagination it stays hidden below 640px: the header checkbox does the same there', () => {
+      render(<ServerHost pro rows={PAGE_1} />);
+      act(() => screen.getByRole('checkbox', { name: 'Select Item 3' }).click());
+      expect(selectAllAction().parentElement?.className).toContain(HIDDEN_NARROW);
+      expect(selectAllAction().querySelector('.sm\\:hidden')).toBeNull();
+      cleanup();
+      function Unpaged() {
+        const table = useListReport<Item>({ rows: ALL.slice(0, 60), columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', selectable: true });
+        return <VirtualListReport title="Items" table={table} />;
+      }
+      render(<Unpaged />);
+      act(() => screen.getByRole('checkbox', { name: 'Select Item 3' }).click());
+      expect(selectAllAction()).toHaveTextContent(/^Select all 60 results$/);
+      expect(selectAllAction().parentElement?.className).toContain(HIDDEN_NARROW);
+    });
+  });
+
+  describe('client-side: a focused control of the bar that goes away hands the focus to the header checkbox', () => {
+    let select: (ids: ReadonlySet<string>) => void;
+    function Host({ bulk }: { bulk: boolean }) {
+      const [ids, setIds] = useState<ReadonlySet<string>>(new Set(PAGE_1.map((r) => r.id)));
+      select = setIds;
+      const table = useListReport<Item>({
+        rows: ALL.slice(0, 60), columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', paginated: true, pageSize: 25, selectable: true,
+        selectedIds: ids, onSelectedIdsChange: setIds,
+      });
+      return <VirtualListReport title="Items" table={table} bulkActions={bulk ? () => <button type="button">Archive</button> : undefined} />;
+    }
+    const header = () => screen.getByRole('checkbox', { name: 'Select all rows on this page' });
+    beforeEach(() => {
+      // jsdom lays nothing out: an element is shown when it is in the document and not in a `hidden` one.
+      Element.prototype.checkVisibility ??= () => false;
+      vi.spyOn(Element.prototype, 'checkVisibility').mockImplementation(function (this: Element) {
+        return this.isConnected && this.closest('[hidden]') === null;
+      });
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it('"Select all N results", when every result gets selected from outside', async () => {
+      render(<Host bulk />);
+      act(() => selectAllAction().focus());
+      expect(selectAllAction()).toHaveFocus();
+      await act(async () => select(new Set(ALL.slice(0, 60).map((r) => r.id))));
+      expect(header()).toHaveFocus();
+    });
+
+    it('an action of the consumer that is dropped, with its slot', async () => {
+      const { rerender } = render(<Host bulk />);
+      act(() => screen.getByRole('button', { name: 'Archive' }).focus());
+      await act(async () => rerender(<Host bulk={false} />));
+      expect(header()).toHaveFocus();
+    });
   });
 
   it('scroller reset: above its threshold the virtualized scroller goes back to the top when the next page arrives', () => {

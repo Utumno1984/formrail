@@ -71,7 +71,8 @@ function ListReportTableImpl<Row>(props: ListReportTableProps<Row>, ref: Ref<HTM
  *
  * - Selection (`useListReport({ selectable: true })`): a leading column, not one of `columns`, as wide as a
  *   row is tall, with a tri-state "select all results" checkbox in the header (over the current results
- *   only; disabled with none) and one checkbox per row named `labels.selectRow(getRowLabel(row))`. A
+ *   only; disabled with none; with pagination "Select all rows on this page", `labels.selectAllOnPage`, over the rows of
+ *   the current page only, the selection of the other pages kept) and one checkbox per row named `labels.selectRow(getRowLabel(row))`. A
  *   selected row has `data-selected` and a tinted background. There is no `aria-selected` on the rows (not
  *   allowed in a native table): the checkbox carries the state. A click elsewhere in the row does nothing,
  *   so cells can hold their own links and buttons. Selecting announces nothing beyond the checkbox itself.

@@ -20,10 +20,14 @@ interface PaginationArgs {
   onSortChange: (sort: ListReportSort) => void;
   /** Server-side only: the server sends its row count (`rowCount`), or `null` and "has next page". */
   rowCountKnown?: boolean;
+  /** `useListReport({ selectable })`: the selection is kept by id across pages. */
+  selectable?: boolean;
+  onSelectedIdsChange?: (ids: ReadonlySet<string>) => void;
 }
 
 const pageSizeControl = { control: 'select', options: [10, 25, 50], description: 'An option of the hook: `useListReport({ pageSize })`.' } as const;
 const hookCallback = (name: string) => ({ control: false, description: `An option of the hook: \`useListReport({ ${name} })\`.` }) as const;
+const selectableControl = { control: 'boolean', description: 'An option of the hook: `useListReport({ selectable })`.' } as const;
 
 /** The report fills what is left of the page under the Demo bar: one scroller, the pagination row at its foot. */
 const FRAME: CSSProperties = { width: 1100, maxWidth: '100%', flex: '1 1 0', minHeight: 0 };
@@ -34,12 +38,38 @@ const DEMO_BAR: CSSProperties = {
 const rowsOf = (canvas: ReturnType<typeof within>) => within(canvas.getByRole('table', { name: 'Records' })).getAllByRole('row').slice(1);
 const range = (canvasElement: HTMLElement) => canvasElement.querySelector('[data-rop-range]')?.textContent;
 const pager = (canvas: ReturnType<typeof within>) => canvas.getByRole('navigation', { name: 'Pagination Records' });
+const selectionText = (canvasElement: HTMLElement) => canvasElement.querySelector('[data-rop-selection-count]')?.textContent;
+const code = (n: number) => `REC-${String(n).padStart(5, '0')}`;
+
+/**
+ * The selection across pages, from page 1 (`arrived` waits for the rows of a page): two rows on page 1, one on page 2,
+ * the bar says the two on another page and the Actions panel has the three ids; back on page 1 the two are still checked.
+ */
+async function selectAcrossPages(canvasElement: HTMLElement, args: PaginationArgs, arrived: () => Promise<unknown>) {
+  const canvas = within(canvasElement);
+  await userEvent.click(canvas.getByRole('checkbox', { name: `Select ${code(1)}` }));
+  await userEvent.click(canvas.getByRole('checkbox', { name: `Select ${code(2)}` }));
+  await expect(selectionText(canvasElement)).toBe('2 selected');
+  await userEvent.click(within(pager(canvas)).getByRole('button', { name: 'Next page' }));
+  await arrived();
+  await expect(rowsOf(canvas)[0]).toHaveTextContent(code(args.pageSize + 1));
+  await userEvent.click(canvas.getByRole('checkbox', { name: `Select ${code(args.pageSize + 1)}` }));
+  await expect(selectionText(canvasElement)).toBe('3 selected (2 on other pages)');
+  await expect(args.onSelectedIdsChange).toHaveBeenLastCalledWith(new Set(['rec-1', 'rec-2', `rec-${args.pageSize + 1}`]));
+  // The header checkbox is the page's: one of its rows is selected.
+  await expect(canvas.getByRole('checkbox', { name: 'Select all rows on this page' })).toBePartiallyChecked();
+  await userEvent.click(within(pager(canvas)).getByRole('button', { name: 'Previous page' }));
+  await arrived();
+  await expect(canvas.getByRole('checkbox', { name: `Select ${code(1)}` })).toBeChecked();
+  await expect(canvas.getByRole('checkbox', { name: `Select ${code(2)}` })).toBeChecked();
+  await expect(selectionText(canvasElement)).toBe('3 selected (1 on other pages)');
+}
 
 // --- Client-side -------------------------------------------------------------------------------
 
 const CLIENT_RECORDS = makeRecords(10_000);
 
-function ClientDemo({ pageSize, onPageChange, onSortChange, defaultPage }: PaginationArgs & { defaultPage?: number }) {
+function ClientDemo({ pageSize, onPageChange, onSortChange, selectable = false, onSelectedIdsChange, defaultPage }: PaginationArgs & { defaultPage?: number }) {
   const table = useListReport<DemoRecord>({
     rows: CLIENT_RECORDS,
     columns: COLUMNS,
@@ -51,6 +81,8 @@ function ClientDemo({ pageSize, onPageChange, onSortChange, defaultPage }: Pagin
     defaultPage,
     onPageChange,
     onSortChange,
+    selectable,
+    onSelectedIdsChange,
   });
   return (
     <div style={PAGE}>
@@ -66,25 +98,31 @@ const clientMeta = {
     pageSize: pageSizeControl,
     onPageChange: hookCallback('onPageChange'),
     onSortChange: hookCallback('onSortChange'),
+    selectable: selectableControl,
+    onSelectedIdsChange: hookCallback('onSelectedIdsChange'),
     rowCountKnown: { control: false, table: { disable: true } },
   },
-  args: { pageSize: 25, onPageChange: fn(), onSortChange: fn() },
+  args: { pageSize: 25, selectable: false, onPageChange: fn(), onSortChange: fn(), onSelectedIdsChange: fn() },
 } satisfies Partial<StoryObj<PaginationArgs>>;
 
 /**
  * Client-side pagination: 10,000 records already in the browser. `useListReport({ paginated: true })` filters,
  * searches and sorts every one of them, then shows one page: the table holds `pageSize` rows, and the row under it
  * gives the range ("51–75 of 10,000") and the `Pagination`. A sort, filter or search gesture goes back to page 1.
- * The play function sorts by "Amount", goes to page 3 and checks that the rows are the third page of the sorted
- * records, then searches and checks page 1 and the range.
+ * The selection is kept by id across pages: the header checkbox selects or clears the rows of the page, and the bar
+ * says how many selected rows are on other pages. The play function selects two rows on page 1 and one on page 2 and
+ * checks the bar and `onSelectedIdsChange`, then sorts by "Amount", goes to page 3 and checks that the rows are the
+ * third page of the sorted records, then searches and checks page 1 and the range.
  */
 export const ClientSidePagination: StoryObj<PaginationArgs> = {
   name: 'Client-side pagination',
   ...clientMeta,
+  args: { ...clientMeta.args, selectable: true },
   render: (args) => <ClientDemo {...args} />,
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     const size = args.pageSize;
+    if (args.selectable) await selectAcrossPages(canvasElement, args, async () => {});
     await userEvent.click(canvas.getByRole('button', { name: 'Amount' }));
     await expect(args.onSortChange).toHaveBeenLastCalledWith({ columnId: 'amount', direction: 'desc' });
     await userEvent.click(within(pager(canvas)).getByRole('button', { name: 'Page 3' }));
@@ -174,7 +212,7 @@ interface ServerFixture {
 }
 
 function ServerDemo({
-  pageSize, onPageChange, onSortChange, rowCountKnown = true,
+  pageSize, onPageChange, onSortChange, rowCountKnown = true, selectable = false, onSelectedIdsChange,
   records = SERVER_RECORDS, latencyOf, failing = false, defaultPage, defaultSearchQuery, bare = false, flow = false,
 }: PaginationArgs & ServerFixture) {
   const [latency, setLatency] = useState(500);
@@ -199,6 +237,8 @@ function ServerDemo({
     hasNextPage: response.page?.hasNextPage,
     onPageChange,
     onSortChange,
+    selectable,
+    onSelectedIdsChange,
   });
   const { query } = table;
   const current = useRef(query);
@@ -266,8 +306,10 @@ const serverMeta = {
     rowCountKnown: { control: 'boolean', description: 'Whether the simulated server sends its row count (`rowCount`), or `null` and `hasNextPage`.' },
     onPageChange: hookCallback('onPageChange'),
     onSortChange: hookCallback('onSortChange'),
+    selectable: selectableControl,
+    onSelectedIdsChange: hookCallback('onSelectedIdsChange'),
   },
-  args: { pageSize: 25, rowCountKnown: true, onPageChange: fn(), onSortChange: fn() },
+  args: { pageSize: 25, rowCountKnown: true, selectable: false, onPageChange: fn(), onSortChange: fn(), onSelectedIdsChange: fn() },
 } satisfies Partial<StoryObj<PaginationArgs>>;
 
 const answered = (canvasElement: HTMLElement) =>
@@ -279,12 +321,16 @@ const answered = (canvasElement: HTMLElement) =>
  * count (`rowCount`; with `rowCountKnown` off, `null` and `hasNextPage`). While a page loads the previous rows stay,
  * marked busy, and the pagination row does not move; the live region says "Page 3 of 40" when the rows arrive. An
  * answer that comes back after a newer request was sent is dropped: the last request wins. The Demo bar sets the
- * latency, makes the requests fail (the error state, with Retry) and shows the requests. The play function sorts by
+ * latency, makes the requests fail (the error state, with Retry) and shows the requests. The selection is kept by id
+ * across pages: `selectedIds` holds the ids of every page (what a server-side bulk action sends), the header checkbox
+ * selects or clears the rows of the page, and the bar says how many selected rows are on other pages. The play
+ * function selects two rows on page 1 and one on page 2 and checks the bar and `onSelectedIdsChange`, then sorts by
  * "Amount", goes to page 3 and checks the range, the rows and `aria-current`, then picks a pill and checks page 1.
  */
 export const ServerSidePagination: StoryObj<PaginationArgs> = {
   name: 'Server-side pagination',
   ...serverMeta,
+  args: { ...serverMeta.args, selectable: true },
   render: (args) => <ServerDemo {...args} />,
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
@@ -292,6 +338,7 @@ export const ServerSidePagination: StoryObj<PaginationArgs> = {
     const known = args.rowCountKnown !== false;
     await userEvent.selectOptions(canvas.getByLabelText('Server latency'), '100');
     await answered(canvasElement);
+    if (args.selectable) await selectAcrossPages(canvasElement, args, () => answered(canvasElement));
     await userEvent.click(canvas.getByRole('button', { name: 'Amount' }));
     await expect(args.onSortChange).toHaveBeenLastCalledWith({ columnId: 'amount', direction: 'desc' });
     await answered(canvasElement);
@@ -328,7 +375,7 @@ const instant = () => 0;
 const never = () => Infinity;
 const SHORT_RECORDS = makeRecords(60);
 
-/** Fixture of the e2e suite: `ServerSidePagination` without the play function. */
+/** Fixture of the e2e suite: `ServerSidePagination` without the play function (and without the selection: `selectable` is an arg). */
 export const ServerSidePaginationNoPlay = fixture({});
 /** Fixture of the e2e suite: 60 records (pages of 25, 25 and 10), answered in 0.1 s. */
 export const ServerSidePaginationShortNoPlay = fixture({ records: SHORT_RECORDS, latencyOf: () => 100 });

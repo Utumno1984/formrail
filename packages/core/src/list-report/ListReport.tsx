@@ -43,7 +43,19 @@ function ListReportImpl<Row>(props: ListReportProps<Row>, ref: Ref<HTMLDivElemen
  *   the Tab order it is before the table. Its buttons leave with the selection: the focus then goes to the "select all
  *   results" checkbox or, when that is out of view, to the one of the first row in view, and nothing scrolls. The same
  *   when an action empties the selection, or a Dialog opened from the bar (no `returnFocusRef` needed). The bar is a
- *   named group, not a live region: the checkbox that was toggled already says its new state.
+ *   named group, not a live region: the checkbox that was toggled already says its new state. "Select all N results",
+ *   which toggles no checkbox, has the live region of the table say the new count instead ("10,000 selected (9,975 on
+ *   other pages)", the bar's own text), once per use, never for a selection changed from outside.
+ *   With pagination the header checkbox is "Select all rows on this page": it selects or clears only the current page,
+ *   and the selection is kept by id across pages, so the bar also says the selected rows of the other pages ("3
+ *   selected (2 on other pages)", `labels.selectionOtherPages`). With client-side pagination, once every row of the page
+ *   is selected while other results are not, the bar offers "Select all 1,234 results" (`labels.selectAllResultsAction`,
+ *   "Select all 1,234" below 640px), which selects every page; then the focus goes to the header checkbox. It has a
+ *   line of its own at the bottom of the bar, last in its Tab order, at every width; not offered, it takes no room. The
+ *   count and your actions keep their place in the bar: the line comes from the table when the report has a bounded
+ *   height (the bar grows upwards) and adds to the page otherwise, and the row just selected stays in view. Below 640px,
+ *   with pagination, the count has the first line of the bar with "Clear selection" and is never cut (it wraps); your
+ *   actions are on the next one. Not server-side (`manualPagination`): the client does not know the ids of the other pages.
  *
  * - Pagination (`useListReport({ paginated: true })` for rows already in the browser, `manualPagination` for one page
  *   of a server-side result): a row under the table (and under the selection bar) with the range summary ("26–50 of
