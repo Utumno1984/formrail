@@ -80,9 +80,9 @@ export interface ListReportFrameLabels extends ListReportTableLabels {
   /**
    * Text of the selection bar with pagination, instead of `selectionCount`, while some selected rows are on other pages:
    * the selected rows among the results (every page), those on other pages and those hidden by the filters
-   * (`selection.selectedResultCount`, `otherPagesSelectedCount`, `hiddenSelectedCount`). Default: "3 selected (2 on
-   * other pages)", "3 selected (2 on other pages, 1 hidden by filters)", the numbers formatted in the `locale` of
-   * `useListReport`. A custom function receives the raw numbers and formats them itself. Optional, as it has a default.
+   * (`selection.selectedResultCount`, `otherPagesSelectedCount`, `hiddenSelectedCount`).
+   * Default: "3 selected (2 on other pages)", "3 selected (2 on other pages, 1 hidden by filters)",
+   * the numbers formatted in the `locale` of `useListReport`. A custom function receives the raw numbers and formats them itself. Optional, as it has a default.
    */
   selectionOtherPages?: (selectedCount: number, otherPagesCount: number, hiddenCount: number) => string;
   /** Name, and tooltip, of the icon button of the selection bar that empties the selection (hidden ids included). Default `Clear selection`. */
