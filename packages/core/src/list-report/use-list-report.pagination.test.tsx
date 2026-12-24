@@ -1140,4 +1140,19 @@ describe('client-side with no rows yet', () => {
     await act(async () => result.current.pagination!.setPage(4));
     expect(onPageChange.mock.calls).toEqual([[4]]);
   });
+
+  // Rows that a filter or a search leaves with no result are a real end: `setPage` stays limited to the one page.
+  it.each<[string, Options]>([
+    ['filter', { filter: 'none', filters: [{ id: 'none', label: 'None', predicate: () => false }] }],
+    ['search', { searchQuery: 'nothing matches this' }],
+  ])('client: setPage with rows but no %s result stays on page 1 and reports nothing', async (_, noResult) => {
+    const onPageChange = vi.fn();
+    const options: Options = { ...CLIENT, ...noResult, rows: makeRows(100), onPageChange };
+    const uncontrolled = setup(options);
+    await act(async () => uncontrolled.result.current.pagination!.setPage(4));
+    expect(uncontrolled.result.current.pagination).toMatchObject({ page: 1, pageCount: 1, rowCount: 0 });
+    const controlled = setup({ ...options, page: 1 });
+    await act(async () => controlled.result.current.pagination!.setPage(4));
+    expect(onPageChange).not.toHaveBeenCalled();
+  });
 });
