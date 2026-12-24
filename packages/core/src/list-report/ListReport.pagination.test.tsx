@@ -638,6 +638,8 @@ describe('ListReport selection with pagination', () => {
       expect(offered()).toBe(true);
       const button = screen.getByRole('button', { name: 'Select all 60 results' });
       expect(button).toBe(action());
+      // The bar has an action, though the consumer gave none.
+      expect(button.closest('[data-rop-selection-bar]')).toHaveAttribute('data-rop-bulk-actions', 'true');
       // Not hidden below 640px: with pagination the header checkbox selects only the page.
       expect(button.parentElement?.className).not.toContain('max-sm:[&>[data-rop-select-all-results]]:hidden');
       // A shorter text below 640px; the name stays the long one, which starts with it.
