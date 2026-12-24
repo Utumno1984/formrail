@@ -9,7 +9,8 @@ import { Button } from '../button/Button';
 import { useConfirmDialog } from '../confirm-dialog/use-confirm-dialog';
 import { formatMoney, makeRecords, type DemoRecord } from '../internal/demo-data';
 import { ListReport } from './ListReport';
-import { FILTERS, SEARCH_WORD, recordColumns } from './ListReport.stories-data';
+import { FILTERS, PLAIN_TABLE_ROW_LIMIT, SEARCH_WORD, recordColumns } from './ListReport.stories-data';
+import { LargeDatasetDemoBar, describeWithLargeDatasets } from './ListReport.large-datasets';
 import type {
   ListReportColumn,
   ListReportFilter,
@@ -30,7 +31,7 @@ const LOADING_MS = 800;
 const URL_FILTERS = FILTERS;
 
 type DelayChoice = 0 | 300 | 800 | 'Enter only';
-type Dataset = 0 | 3 | 200 | 1200;
+type Dataset = 0 | 3 | 200 | 1200 | 5000 | 10000;
 type LocaleChoice = 'en-US' | 'de-DE' | 'fr-FR';
 
 interface ShowcaseArgs {
@@ -58,6 +59,8 @@ interface ShowcaseArgs {
   searchPlaceholder?: string;
   filterBarLabel?: string;
   filterBarLabelledBy?: string;
+  /** Playground: the demo controls in a bar labelled "Demo", with the large-dataset advice (never in a baseline). */
+  demoBar?: boolean;
 }
 
 const PAGE: CSSProperties = {
@@ -90,6 +93,7 @@ function Showcase({
   searchPlaceholder,
   filterBarLabel,
   filterBarLabelledBy,
+  demoBar,
 }: ShowcaseArgs) {
   const all = useMemo(() => makeRecords(dataset), [dataset]);
   const [simulating, setSimulating] = useState(false);
@@ -119,14 +123,22 @@ function Showcase({
     timer.current = setTimeout(() => setSimulating(false), LOADING_MS);
   };
 
+  const simulateButton = (
+    <Button variant="secondary" onClick={simulate}>
+      Simulate loading
+    </Button>
+  );
+  // With the Demo bar the report takes what is left under it: the advice may take several lines.
+  const height = flow || demoBar ? undefined : 'min(600px, calc(100dvh - 104px))';
+
   return (
-    <div style={PAGE}>
-      <div>
-        <Button variant="secondary" onClick={simulate}>
-          Simulate loading
-        </Button>
-      </div>
-      <div style={{ width: containerWidth, maxWidth: '100%', height: flow ? undefined : 'min(600px, calc(100dvh - 104px))' }}>
+    <div style={demoBar && !flow ? { ...PAGE, height: 'min(700px, 100dvh)' } : PAGE}>
+      {demoBar ? (
+        <LargeDatasetDemoBar dataset={dataset}>{simulateButton}</LargeDatasetDemoBar>
+      ) : (
+        <div>{simulateButton}</div>
+      )}
+      <div style={{ width: containerWidth, maxWidth: '100%', height, ...(demoBar && !flow ? { flex: '1 1 0', minHeight: 320, maxHeight: 600 } : null) }}>
         <ListReport
           title="Records"
           table={table}
@@ -151,7 +163,11 @@ const meta: Meta<ShowcaseArgs> = {
   // The stories drive the component through a demo wrapper (`Meta<...Args>`): `never` keeps the docs
   // props table of the real component without forcing the wrapper's args to match its props.
   component: ListReport as never,
-  parameters: { layout: 'fullscreen' },
+  parameters: {
+    layout: 'fullscreen',
+    // The component's TSDoc, then the note on large datasets.
+    docs: { extractComponentDescription: describeWithLargeDatasets },
+  },
   argTypes: {
     status: { control: 'radio', options: ['ready', 'loading', 'error'] },
     onRetry: { control: false },
@@ -183,7 +199,11 @@ const meta: Meta<ShowcaseArgs> = {
     searchPlaceholder: { control: 'text' },
     filterBarLabel: { control: 'text' },
     filterBarLabelledBy: { control: 'text' },
-    dataset: storyControl({ control: 'select', options: [0, 3, 200, 1200], description: 'Rows given to `useListReport({ rows })`: none, 3, 200 or 1,200 records.' }),
+    dataset: storyControl({
+      control: 'select',
+      options: [0, 3, 200, 1200, 5000, 10000],
+      description: 'Rows given to `useListReport({ rows })`: none, 3, 200, 1,200, 5,000 or 10,000 records.',
+    }),
     locale: storyControl({
       control: 'select',
       options: ['en-US', 'de-DE', 'fr-FR'],
@@ -208,6 +228,7 @@ const meta: Meta<ShowcaseArgs> = {
     flow: { control: false, table: { disable: true } },
     longCountLabel: { control: false, table: { disable: true } },
     selectable: { control: false, table: { disable: true } },
+    demoBar: { control: false, table: { disable: true } },
   },
   args: {
     status: 'ready',
@@ -255,7 +276,10 @@ export const Example: Story = {
  */
 export const Playground: Story = {
   tags: ['playground'],
+  args: { demoBar: true },
   play: async ({ args, canvasElement }) => {
+    // The advice on large datasets is there above the limit only.
+    if (args.dataset <= PLAIN_TABLE_ROW_LIMIT) await expect(within(canvasElement).queryByTestId('large-dataset-advice')).toBeNull();
     // Written for the default configuration: with another dataset or status (picked in Controls)
     // the scenario has nothing to check.
     if (args.dataset !== 200 || args.status !== 'ready') return;
@@ -292,6 +316,36 @@ export const Playground: Story = {
     await expect(filterPill(canvas, 'All')).toBeChecked();
     await expect(search).toHaveValue('');
     await expect(search).toHaveFocus();
+  },
+};
+
+/**
+ * Above 200 rows (here 1,200) the Demo bar warns that the plain table renders every row, and links to the two
+ * pagination stories and to the virtualized table of Formrail Pro; at 200 rows or fewer the warning is not there (the
+ * Playground, Control `dataset`). The play function checks the text and that every link points to an existing page.
+ */
+export const LargeDataset: Story = {
+  tags: ['edge-case'],
+  args: { dataset: 1200, demoBar: true },
+  argTypes: { dataset: { control: false } },
+  play: async ({ canvasElement }) => {
+    const demo = within(within(canvasElement).getByRole('group', { name: 'Demo' }));
+    const advice = demo.getByTestId('large-dataset-advice');
+    await expect(advice).toHaveTextContent(
+      'Above 200 rows the plain table renders every row, and every gesture gets slower. Show one page at a time with ' +
+        'pagination (client-side when the data is already in the browser, server-side for large datasets), or use the ' +
+        'virtualized table of Formrail Pro.',
+    );
+    const links = within(advice).getAllByRole<HTMLAnchorElement>('link');
+    await expect(links).toHaveLength(3);
+    for (const link of links) {
+      await expect(link).toHaveAttribute('target', '_top');
+      const url = new URL(link.href);
+      const [, type, id] = url.searchParams.get('path')!.split('/');
+      // The index of the Storybook the link opens (the Pro demo has its own).
+      const index = (await (await fetch(new URL('index.json', url))).json()) as { entries: Record<string, { type: string }> };
+      await expect(index.entries[id!]?.type).toBe(type);
+    }
   },
 };
 
