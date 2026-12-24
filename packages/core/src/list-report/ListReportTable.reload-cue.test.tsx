@@ -207,6 +207,32 @@ describe('ListReportTable reload cue', () => {
     vi.unstubAllGlobals();
   });
 
+  it('its layer is not taken for the table by the shades of the hidden columns', () => {
+    const callbacks: (() => void)[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          callbacks.push(callback);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(500);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(200);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return { height: this.tagName === 'TABLE' ? 120 : 0 } as DOMRect;
+    });
+    shownLine();
+    act(() => callbacks.forEach((callback) => callback()));
+    const shades = document.querySelector('[data-rop-overflow-edges]') as HTMLElement;
+    expect(shades.style.getPropertyValue('--rop-list-report-edge-height')).toBe('120px');
+    vi.unstubAllGlobals();
+  });
+
   it('renders nothing on the server', () => {
     const html = renderToString(<Host status="loading" />);
     expect(html).toContain('aria-busy="true"');

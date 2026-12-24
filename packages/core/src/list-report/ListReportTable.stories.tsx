@@ -531,16 +531,18 @@ export const ErrorLongMessage: Story = {
   },
 };
 
-/** Reload with data: the rows stay, nothing changes height, the scroller is busy. */
+/** Reload with data: the rows stay, nothing changes height, the scroller is busy and a line runs under the header. */
 export const Reloading: Story = {
   tags: ['visual'],
-  parameters: stateParameters('`status="loading"` with rows already present: they stay visible, no skeletons.'),
+  parameters: stateParameters('`status="loading"` with rows already present: they stay visible, no skeletons; after 300 ms a thin line runs under the header.'),
   render: stateRender({ rows: RECORDS.slice(0, 8), status: 'loading' }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByTestId('scroller')).toHaveAttribute('aria-busy', 'true');
     await expect(canvasElement.querySelectorAll('[data-rop-skeleton]')).toHaveLength(0);
     await expect(rowsOf(canvas)).toHaveLength(8);
+    // the line appears after its delay
+    await waitFor(() => expect(canvasElement.querySelector('[data-rop-reload]')).toBeVisible());
     // sortable headers still work
     await userEvent.click(canvas.getByRole('button', { name: 'Amount' }));
     await expect(canvas.getByRole('columnheader', { name: 'Amount' })).toHaveAttribute('aria-sort', 'ascending');
