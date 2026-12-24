@@ -79,7 +79,7 @@ export const selectionClearClass = 'text-rop-text pointer-coarse:size-11 [&_svg]
 // The count yields before the actions do, down to its first words: the number stays readable. Moved up like the labels
 // of the buttons next to it (see `OpticalLabel`).
 export const selectionCountClass = 'relative -top-px min-w-[10ch] shrink-[999] ps-1 font-semibold text-rop-text';
-// Alone on its line (no actions of the consumer) it is never cut below 640px: it wraps, and the bar takes the line from
+// With pagination, alone on its line (no actions of the consumer), it is never cut below 640px: it wraps, and the bar takes the line from
 // the table as it takes its room ("10,000 selected (9,975 on other pages)" is wider than a 320px screen leaves it).
 export const selectionCountAloneClass = 'max-sm:whitespace-normal';
 // Next to free actions it takes what they leave, and takes nothing from them: a fraction of a pixel less and they would wrap.

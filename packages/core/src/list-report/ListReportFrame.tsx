@@ -303,7 +303,7 @@ export type ListReportFrameProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    * ```
    *
    * The bar is one row: where there is little room the count is cut first (its full text is a tooltip), then the buttons wrap.
-   * Without actions of your own the count is never cut below 640px: it wraps.
+   * With pagination and without actions of your own the count is never cut below 640px: it wraps.
    * With client-side pagination, below 640px, the offered "Select all N results" adds a line of its own under it.
    */
   bulkActions?: (selection: ListReportSelection<Row>) => ReactNode;
@@ -515,7 +515,9 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
   const selectAllShort = clientPaged ? shortSelectAll?.(table.resultCount) : undefined;
   const selectAllResults = () => {
     selection.toggleAllResults();
-    setSelectAllUses((uses) => uses + 1);
+    // Only where the header checkbox, which gets the focus, was already checked: elsewhere (the Pro's other modes) it goes
+    // from mixed to checked and says the new state itself.
+    if (clientPaged) setSelectAllUses((uses) => uses + 1);
     // The action hides itself (every result is selected): the focus goes to the header checkbox, never to the body.
     scroller.current?.querySelector<HTMLInputElement>('th[data-rop-select] input')?.focus();
   };
@@ -526,7 +528,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
       onClick={selectAllResults}
       data-rop-select-all-results=""
       aria-label={selectAllShort === undefined ? undefined : selectAllText}
-      style={clientPaged || selectAllShown ? undefined : { visibility: 'hidden' }}
+      style={selectAllShown ? undefined : { visibility: 'hidden' }}
       className={clientPaged ? selectAllInLineClass : undefined}
     >
       {selectAllShort === undefined ? (
@@ -549,8 +551,8 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
       selectAllAction
     );
 
-  // The count of the bar, also said by the live region of the table after "Select all N results": that action toggles no
-  // checkbox (the header one was already checked), so nothing else would say the new count. Once per use, in the render
+  // The count of the bar, also said by the live region of the table after "Select all N results" with client-side
+  // pagination: there the action toggles no checkbox (the header one was already checked), so nothing else would say it. Once per use, in the render
   // that has the new selection; never at mount, nor for a selection changed by anything else.
   const countText =
     selection.otherPagesSelectedCount > 0
@@ -603,7 +605,11 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
             </Tooltip>
           </div>
           <TruncatedText
-            className={cn(selectionCountClass, !bulkItems?.length && selectionCountFillClass, !bulkActions && !bulkItems?.length && selectionCountAloneClass)}
+            className={cn(
+              selectionCountClass,
+              !bulkItems?.length && selectionCountFillClass,
+              paging != null && !bulkActions && !bulkItems?.length && selectionCountAloneClass,
+            )}
             data-rop-selection-count=""
           >
             {countText}

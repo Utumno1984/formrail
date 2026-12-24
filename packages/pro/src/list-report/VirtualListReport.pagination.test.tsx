@@ -141,8 +141,9 @@ describe('VirtualListReport with pagination', () => {
       expect(live()).toBe('Page 2 of 40');
       act(() => selectAllAction().click());
       expect(bar()).toBe('26 selected (1 on other pages)');
-      // The header checkbox, mixed before, says checked; the live region of the table says the count too.
-      expect(live()).toBe('26 selected (1 on other pages)');
+      // The header checkbox, mixed before and now checked, says it itself: the live region of the table says nothing more.
+      expect(header()).toBeChecked();
+      expect(live()).toBe('Page 2 of 40');
       expect(shown()).toBe(false);
       act(() => header().click());
       expect(bar()).toBe('1 selected (1 on other pages)');

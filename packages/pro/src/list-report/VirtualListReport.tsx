@@ -116,7 +116,8 @@ function VirtualListReportImpl<Row>(props: VirtualListReportProps<Row>, ref: Ref
  *   `manualPagination`), here visible in every mode while some but not all of the results are selected (the core's
  *   `ListReport` offers it only with client-side pagination, once the page is whole): it selects every current result
  *   (the core's `toggleAllResults`, on the data — no row is mounted for it), then the focus goes to the header
- *   checkbox and the live region of the table says the new count of the bar. The consumer's `bulkActions` follow it.
+ *   checkbox, which says its new state; with client-side pagination, where that checkbox was already checked, the live
+ *   region of the table says the new count of the bar instead. The consumer's `bulkActions` follow it.
  * - Below 640px, without pagination and with `manualPagination`, the action is not there (CSS: out of the layout, of
  *   the accessibility tree and of the tab order): the bar is the one of `ListReport`, on one line, and the header
  *   checkbox does the same. Without pagination it selects every result, unmounted rows included, and its description
