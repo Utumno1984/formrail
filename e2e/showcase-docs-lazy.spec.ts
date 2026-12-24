@@ -604,7 +604,10 @@ test.describe('List Report Docs page: stories mounted when they come into view (
         // (3px: a sub-line rounding), and at most one line of a demo text that wraps with the font (24px) more.
         const px = await resolve(page, declared[b.id]!);
         const story = await stable(() =>
-          el.evaluate((node) => [...node.querySelector('[data-docs-lazy-mounted]')!.children].reduce((sum, child) => sum + child.getBoundingClientRect().height, 0)),
+          el.evaluate((node) => {
+            const block = node.querySelector('[data-docs-lazy-mounted]')!;
+            return block.lastElementChild!.getBoundingClientRect().bottom - block.getBoundingClientRect().top;
+          }),
         );
         const what = `${b.id} at ${viewport.width}px: a ${story}px story, ${declared[b.id]} is ${px}px`;
         expect(px - story, what).toBeLessThanOrEqual(3);
