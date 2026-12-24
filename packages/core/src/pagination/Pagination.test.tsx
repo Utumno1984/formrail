@@ -1,5 +1,5 @@
 import { createRef, useState } from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Pagination } from './Pagination';
@@ -501,5 +501,149 @@ describe('Pagination unknown total focus', () => {
     rerender(<Pagination page={4} pageCount={null} hasNextPage={false} />);
     expect(document.body).not.toHaveFocus();
     expect(screen.getByRole('button', { name: 'Page 4' })).toHaveFocus();
+  });
+});
+
+// The List Report's row chooses the narrow form with a container query: a slot of the wide form only becomes
+// `display: none` with no render, and the browser's focus fixup moves the focus to body with a blur that has no
+// related target. jsdom lays nothing out (`getClientRects()` is always empty), so a displayed element is declared
+// by giving it a client rect, and the fixup is `blur()` (a focusout with no related target, the focus on body).
+describe('Pagination narrow form: a focused slot hidden by the host CSS', () => {
+  const NARROW = { siblingCount: 0, wideOnlyClassName: 'wide-only', narrowOnlyClassName: 'narrow-only' };
+  function Narrow(props: { page: number; disabled?: boolean }) {
+    const internal = { narrowForm: NARROW } as object;
+    return <Pagination page={props.page} pageCount={40} disabled={props.disabled} {...internal} />;
+  }
+  const page = (n: number) => screen.getByRole('button', { name: `Page ${n}` });
+  const displayed = (el: HTMLElement) => vi.spyOn(el, 'getClientRects').mockReturnValue([new DOMRect(0, 0, 32, 32)] as unknown as DOMRectList);
+  function frames() {
+    const queue = new Map<number, FrameRequestCallback>();
+    let id = 0;
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      queue.set(++id, cb);
+      return id;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((handle) => {
+      queue.delete(handle);
+    });
+    return {
+      get pending() {
+        return queue.size;
+      },
+      flush() {
+        const callbacks = [...queue.values()];
+        queue.clear();
+        act(() => callbacks.forEach((cb) => cb(0)));
+      },
+    };
+  }
+
+  it('the focused slot hidden (blur to body, not displayed any more): the next frame puts the focus on the current page, without scrolling', () => {
+    const frame = frames();
+    render(<Narrow page={1} />); // wide [1 2 3 4 5 … 40], narrow [1 2 3 … 40]
+    const current = page(1);
+    displayed(current);
+    const focus = vi.spyOn(current, 'focus');
+    page(4).focus();
+    page(4).blur();
+    expect(document.body).toHaveFocus(); // the fixup itself; the restore waits for the next frame
+    frame.flush();
+    expect(current).toHaveFocus();
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
+  it('a blur to nothing with the slot still displayed (a click outside) leaves the focus where the user put it', () => {
+    const frame = frames();
+    render(<Narrow page={1} />);
+    displayed(page(1));
+    displayed(page(4));
+    page(4).focus();
+    page(4).blur();
+    frame.flush();
+    expect(document.body).toHaveFocus();
+  });
+
+  it('the focus moved to another element (a related target) that then goes away: not pulled back into the control', () => {
+    const frame = frames();
+    const { rerender } = render(
+      <>
+        <Narrow page={1} />
+        <button>outside</button>
+      </>,
+    );
+    displayed(page(1));
+    page(4).focus();
+    screen.getByRole('button', { name: 'outside' }).focus(); // Page 4 is not displayed either: only the related target tells
+    rerender(<Narrow page={1} />); // the outside button is removed, the focus is on body
+    expect(document.body).toHaveFocus();
+    frame.flush();
+    expect(document.body).toHaveFocus();
+  });
+
+  it('the user focused something else before the next frame: the focus stays there', () => {
+    const frame = frames();
+    render(
+      <>
+        <Narrow page={1} />
+        <button>outside</button>
+      </>,
+    );
+    displayed(page(1));
+    page(4).focus();
+    page(4).blur();
+    screen.getByRole('button', { name: 'outside' }).focus();
+    frame.flush();
+    expect(screen.getByRole('button', { name: 'outside' })).toHaveFocus();
+  });
+
+  it('without the internal narrow form (the standalone control hides nothing): no restore', () => {
+    const frame = frames();
+    render(<Pagination page={1} pageCount={40} />);
+    displayed(page(1));
+    page(4).focus();
+    page(4).blur();
+    frame.flush();
+    expect(document.body).toHaveFocus();
+  });
+
+  it('a page change rendered before the next frame removes the hidden slot: the focus is on the new current page at once', () => {
+    frames();
+    const { rerender } = render(<Narrow page={1} />);
+    page(4).focus();
+    page(4).blur();
+    rerender(<Narrow page={10} />); // [1 … 9 10 11 … 40]: Page 4 is gone
+    expect(screen.queryByRole('button', { name: 'Page 4' })).toBeNull();
+    expect(page(10)).toHaveFocus();
+  });
+
+  it('the whole row hidden (the current page not displayed either): nothing to restore, and no later render pulls the focus back', () => {
+    const frame = frames();
+    const { rerender } = render(<Narrow page={1} />);
+    page(4).focus();
+    page(4).blur();
+    frame.flush();
+    expect(document.body).toHaveFocus();
+    rerender(<Narrow page={10} />); // Page 4 removed long after the user's focus was lost
+    expect(document.body).toHaveFocus();
+  });
+
+  it('unmounted before the next frame: the frame is cancelled', () => {
+    const frame = frames();
+    const { unmount } = render(<Narrow page={1} />);
+    page(4).focus();
+    page(4).blur();
+    expect(frame.pending).toBe(1);
+    unmount();
+    expect(frame.pending).toBe(0);
+  });
+
+  it('the onBlur of the consumer is still called', () => {
+    frames();
+    const onBlur = vi.fn();
+    const internal = { narrowForm: NARROW } as object;
+    render(<Pagination page={1} pageCount={40} onBlur={onBlur} {...internal} />);
+    page(4).focus();
+    page(4).blur();
+    expect(onBlur).toHaveBeenCalledTimes(1);
   });
 });
