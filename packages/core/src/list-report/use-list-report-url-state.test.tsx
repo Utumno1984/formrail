@@ -879,4 +879,56 @@ describe('page (paginated)', () => {
     expect(searchBox().value).toBe('ver');
     expect(pushSpy).not.toHaveBeenCalled();
   });
+
+  /** Runs `gesture` from page 2 of `search`: one history entry, the URL left is `expected`, page 1. */
+  async function backToPageOne(search: string, gesture: () => Promise<void>, expected: string) {
+    setUrl(search);
+    render(<PagedHost history="push" />);
+    setPage(2);
+    expect(table!.pagination!.page).toBe(2);
+    spyWrites();
+    await gesture();
+    expect(pushSpy).toHaveBeenCalledTimes(1);
+    expect(replaceSpy).not.toHaveBeenCalled();
+    expect(window.location.search).toBe(expected);
+    expect(table!.pagination!.page).toBe(1);
+  }
+
+  it('a gesture back to the default also removes the page: the default pill', async () => {
+    const user = userEvent.setup();
+    await backToPageOne('?filter=open&sort=name.asc', () => user.click(pill('All')), '?sort=name.asc');
+  });
+
+  it('a gesture back to the default also removes the page: the sort removed', async () => {
+    const user = userEvent.setup();
+    await backToPageOne('?sort=name.desc', () => user.click(screen.getByRole('button', { name: 'Name' })), '');
+  });
+
+  it('a gesture back to the default also removes the page: the search emptied', async () => {
+    const user = userEvent.setup();
+    await backToPageOne(
+      '?q=ross',
+      async () => {
+        await user.clear(searchBox());
+        await user.type(searchBox(), '{Enter}');
+      },
+      '',
+    );
+  });
+
+  it.each([
+    ['a prefix', { prefix: 'inv' }, '?page=7&inv.page=3', '?page=7&inv.sort=name.asc'],
+    ['a renamed page key', { params: { page: 'p' } }, '?page=7&p=3', '?page=7&sort=name.asc'],
+  ])("with %s a gesture removes only this report's page, not the app's `page`", async (_, options, search, expected) => {
+    const user = userEvent.setup();
+    setUrl(search);
+    render(<PagedHost history="push" {...options} />);
+    expect(table!.pagination!.page).toBe(3);
+    spyWrites();
+    await user.click(screen.getByRole('button', { name: 'Name' }));
+    expect(pushSpy).toHaveBeenCalledTimes(1);
+    expect(replaceSpy).not.toHaveBeenCalled();
+    expect(window.location.search).toBe(expected);
+    expect(table!.pagination!.page).toBe(1);
+  });
 });
