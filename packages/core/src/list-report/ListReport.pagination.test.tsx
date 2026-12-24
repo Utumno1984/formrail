@@ -4,7 +4,7 @@ import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ListReport, type ListReportLabels } from './ListReport';
+import { ListReport, type ListReportLabels, type ListReportProps } from './ListReport';
 import { defaultRange } from './ListReportPaginationRow';
 import type { ListReportColumn, ListReportFilter } from './types';
 import { useListReport } from './use-list-report';
@@ -728,52 +728,98 @@ describe('ListReport selection with pagination', () => {
       expect(button.querySelector('.sm\\:hidden')?.textContent).toBe('Select all 1.500');
     });
 
-    describe('below 640px, a line of its own: the count keeps the whole first line', () => {
-      const line = () => document.querySelector<HTMLElement>('[data-rop-select-all-line]');
+    describe('a line of its own at the bottom of the bar, at every width', () => {
+      const line = () => document.querySelector<HTMLElement>('[data-rop-select-all-line]')!;
       const selectionBar = () => document.querySelector<HTMLElement>('[data-rop-selection-bar]')!;
-      const slot = () => line()!.parentElement!;
+      const count = () => document.querySelector<HTMLElement>('[data-rop-selection-count]')!;
+      const row = () => count().parentElement!;
+      const slot = () => screen.getByRole('button', { name: 'Archive' }).parentElement!;
+      const archive = () => <button type="button">Archive</button>;
+      const ITEMS = [{ id: 'approve', label: 'Approve', onSelect: () => {} }];
 
-      it('not offered: out of the layout, the bar on one line; offered: its own line, the bar wraps; after it, one line again', async () => {
+      function WithActions({ bulkActions, items = false, server = false }: { bulkActions?: ListReportProps<Item>['bulkActions']; items?: boolean; server?: boolean }) {
+        const table = useListReport<Item>({
+          rows: server ? PAGE_1 : ALL, columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', selectable: true,
+          ...(server ? { manualPagination: true, rowCount: 60, pageSize: 25 } : { paginated: true }),
+        });
+        return <ListReport title="Invoices" table={table} bulkActions={bulkActions} bulkActionItems={items ? () => ITEMS : undefined} />;
+      }
+
+      it('not offered: out of the layout; offered: the last child of the bar; the row of the bar is the same box', async () => {
         const user = userEvent.setup();
-        render(<SelectableHost />);
+        render(<WithActions bulkActions={archive} />);
         await user.click(box('Item 1'));
+        const atRest = { bar: selectionBar().className, row: row().className, slot: slot().className, node: slot() };
         expect(line()).toHaveAttribute('hidden');
-        expect(line()!.className).toBe('');
-        expect(selectionBar().className).not.toContain('max-sm:flex-wrap');
-        expect(slot().className).not.toContain('max-sm:contents');
+        expect(line().className).toBe('');
         await user.click(header());
         expect(line()).not.toHaveAttribute('hidden');
-        expect(line()!.className).toContain('max-sm:basis-full');
-        expect(line()!.className).toContain('max-sm:order-last');
-        // Box-less from 640px: the action sits in the slot, on the bar's one line.
-        expect(line()!.className).toContain('sm:contents');
-        expect(selectionBar().className).toContain('max-sm:flex-wrap');
-        // The slot lends its children to the bar: the consumer's actions stay on the first line.
-        expect(slot().className).toContain('max-sm:contents');
-        // Not a direct child of the slot: its own touch height.
+        expect(line().className).toBe('flex ps-11.5');
+        expect(line().parentElement).toBe(selectionBar());
+        expect(selectionBar().lastElementChild).toBe(line());
+        // A box at every width: nothing of the row changes with the line.
+        expect({ bar: selectionBar().className, row: row().className, slot: slot().className, node: slot() }).toEqual(atRest);
+        expect(selectionBar()).toHaveClass('flex-col', 'items-stretch');
+        expect(selectionBar().innerHTML).not.toMatch(/(^|[\s":])(contents|order-)/);
+        // Not in the slot: its own touch height.
         expect(action()!.className).toContain('pointer-coarse:min-h-11');
-        // Alone on its line, the count wraps below 640px rather than being cut.
-        expect(document.querySelector('[data-rop-selection-count]')!.className).toContain('max-sm:whitespace-normal');
         await user.click(action()!);
         expect(line()).toHaveAttribute('hidden');
-        expect(selectionBar().className).not.toContain('max-sm:flex-wrap');
-        expect(slot().className).not.toContain('max-sm:contents');
+        expect({ bar: selectionBar().className, row: row().className, slot: slot().className, node: slot() }).toEqual(atRest);
       });
 
-      it('with consumer actions the line is the slot\u2019s first child, before them', async () => {
+      it.each([
+        ['bulkActions', { bulkActions: archive }, ['Clear selection', 'Archive', 'Select all 60 results']],
+        ['bulkActionItems', { items: true }, ['Clear selection', 'Approve', 'Select all 60 results']],
+        ['both', { bulkActions: archive, items: true }, ['Clear selection', 'Archive', 'Approve', 'Select all 60 results']],
+        ['no action', {}, ['Clear selection', 'Select all 60 results']],
+      ])('%s: DOM order = Tab order, "Select all N results" last', async (_, props, names) => {
         const user = userEvent.setup();
-        function WithActions() {
-          const table = useListReport<Item>({ rows: ALL, columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', selectable: true, paginated: true });
-          return <ListReport title="Invoices" table={table} bulkActions={() => <button type="button">Archive</button>} />;
-        }
-        render(<WithActions />);
+        render(<WithActions {...props} />);
         await user.click(header());
-        const children = [...slot().children];
-        expect(children).toHaveLength(2);
-        expect(children[0]).toBe(line());
-        expect(children[1]).toHaveTextContent('Archive');
-        // Next to actions of the consumer the count is cut first, as before.
-        expect(document.querySelector('[data-rop-selection-count]')!.className).not.toContain('max-sm:whitespace-normal');
+        const nameOf = (el: Element | null) => el?.getAttribute('aria-label') ?? el?.textContent;
+        expect(within(selectionBar()).getAllByRole('button').map(nameOf)).toEqual(names);
+        act(() => screen.getByRole('button', { name: 'Clear selection' }).focus());
+        const visited = [nameOf(document.activeElement)];
+        for (let n = 1; n < names.length; n += 1) {
+          await user.tab();
+          visited.push(nameOf(document.activeElement));
+        }
+        expect(visited).toEqual(names);
+      });
+
+      it('no empty slot without actions of the consumer, nor while they render nothing', async () => {
+        const user = userEvent.setup();
+        const { rerender } = render(<WithActions />);
+        await user.click(header());
+        // The button that clears and the count.
+        expect(row().children).toHaveLength(2);
+        rerender(<WithActions bulkActions={() => null} />);
+        expect(row().children).toHaveLength(2);
+        rerender(<WithActions bulkActions={archive} />);
+        expect(row().children).toHaveLength(3);
+        expect(row().lastElementChild).toBe(slot());
+      });
+
+      it.each([
+        ['client-side', false],
+        ['server-side', true],
+      ])('%s: below 640px the count is never cut and the actions are on the next line, with every kind of actions', async (_, server) => {
+        const user = userEvent.setup();
+        const wrapping = () => (server ? selectionBar() : row());
+        for (const props of [{}, { bulkActions: archive }, { items: true }]) {
+          const { unmount } = render(<WithActions server={server} {...props} />);
+          await user.click(box('Item 1'));
+          expect(wrapping()).toHaveClass('max-sm:flex-wrap');
+          expect(count()).toHaveClass('max-sm:whitespace-normal', 'max-sm:grow', 'max-sm:basis-0');
+          if (props.bulkActions) expect(slot()).toHaveClass('max-sm:basis-full');
+          if (props.items) expect(screen.getByRole('toolbar', { name: 'Selection' }).closest('.min-w-28')).toHaveClass('max-sm:basis-full');
+          unmount();
+        }
+        // A slot that has nothing in it takes no line.
+        render(<WithActions server={server} bulkActions={() => null} />);
+        await user.click(box('Item 1'));
+        expect(selectionBar().querySelector('.max-sm\\:basis-full')).toBeNull();
       });
     });
 
@@ -869,6 +915,66 @@ describe('ListReport selection with pagination', () => {
         await user.click(screen.getByRole('button', { name: 'Thirty' }));
         expect(bar()).toBe('30 selected (5 on other pages)');
         expect(live().textContent).toBe('60 selected (35 on other pages)');
+      });
+
+      describe('a parent that stores the selection later', () => {
+        const PAGE_IDS = PAGE_1.map((r) => r.id);
+        let store: (ids: ReadonlySet<string>) => void;
+        const requested = vi.fn<(ids: ReadonlySet<string>) => void>();
+        let refresh: () => void;
+        function Late() {
+          const [ids, setIds] = useState<readonly string[]>(PAGE_IDS);
+          const [, tick] = useState(0);
+          store = (next) => setIds([...next]);
+          refresh = () => tick((n) => n + 1);
+          const table = useListReport<Item>({
+            rows: ALL, columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', selectable: true, paginated: true,
+            // A new set at each render, as a parent that keeps an array does.
+            selectedIds: new Set(ids), onSelectedIdsChange: requested,
+          });
+          return <ListReport title="Invoices" table={table} />;
+        }
+        const use = () => {
+          requested.mockClear();
+          act(() => action()!.click());
+          return requested.mock.calls[0]![0];
+        };
+        const SAID = '60 selected (35 on other pages)';
+
+        it.each([['strict', true], ['not strict', false]])('nothing until the selection comes, then its count, once (%s)', (_, strict) => {
+          render(strict ? <StrictMode><Late /></StrictMode> : <Late />);
+          const next = use();
+          expect(bar()).toBe('25 selected');
+          expect(live().textContent).toBe('');
+          act(() => refresh());
+          expect(live().textContent).toBe('');
+          act(() => store(next));
+          expect(bar()).toBe(SAID);
+          expect(live().textContent).toBe(SAID);
+          // Once: a later change from outside, back to every result, is not said again (it would get a no-break space).
+          act(() => store(new Set(PAGE_IDS)));
+          act(() => store(next));
+          expect(live().textContent).toBe(SAID);
+        });
+
+        it('refused: nothing, also when the parent stores the same ids again', () => {
+          render(<Late />);
+          use();
+          act(() => store(new Set(PAGE_IDS)));
+          expect(bar()).toBe('25 selected');
+          expect(live().textContent).toBe('');
+        });
+
+        it('another selection comes first: the wait ends, and every result selected afterwards says nothing', () => {
+          render(<Late />);
+          const next = use();
+          // As many ids, one of them different.
+          act(() => store(new Set([...PAGE_IDS.slice(1), 'r40'])));
+          expect(live().textContent).toBe('');
+          act(() => store(next));
+          expect(bar()).toBe(SAID);
+          expect(live().textContent).toBe('');
+        });
       });
     });
   });

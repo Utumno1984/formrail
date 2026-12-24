@@ -50,11 +50,12 @@ function ListReportImpl<Row>(props: ListReportProps<Row>, ref: Ref<HTMLDivElemen
  *   and the selection is kept by id across pages, so the bar also says the selected rows of the other pages ("3
  *   selected (2 on other pages)", `labels.selectionOtherPages`). With client-side pagination, once every row of the page
  *   is selected while other results are not, the bar offers "Select all 1,234 results" (`labels.selectAllResultsAction`,
- *   "Select all 1,234" below 640px), which selects every page; then the focus goes to the header checkbox. Not offered,
- *   it takes no room from the count; below 640px it has a line of its own at the bottom of the bar, under the count, so
- *   the count is never cut for it (the bar grows downwards, nothing above it moves, the row just selected stays in
- *   view). Not
- *   server-side (`manualPagination`): the client does not know the ids of the other pages.
+ *   "Select all 1,234" below 640px), which selects every page; then the focus goes to the header checkbox. It has a
+ *   line of its own at the bottom of the bar, last in its Tab order, at every width; not offered, it takes no room. The
+ *   count and your actions keep their place in the bar: the line comes from the table when the report has a bounded
+ *   height (the bar grows upwards) and adds to the page otherwise, and the row just selected stays in view. Below 640px,
+ *   with pagination, the count has the first line of the bar with "Clear selection" and is never cut (it wraps); your
+ *   actions are on the next one. Not server-side (`manualPagination`): the client does not know the ids of the other pages.
  *
  * - Pagination (`useListReport({ paginated: true })` for rows already in the browser, `manualPagination` for one page
  *   of a server-side result): a row under the table (and under the selection bar) with the range summary ("26–50 of

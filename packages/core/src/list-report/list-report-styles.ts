@@ -79,9 +79,12 @@ export const selectionClearClass = 'text-rop-text pointer-coarse:size-11 [&_svg]
 // The count yields before the actions do, down to its first words: the number stays readable. Moved up like the labels
 // of the buttons next to it (see `OpticalLabel`).
 export const selectionCountClass = 'relative -top-px min-w-[10ch] shrink-[999] ps-1 font-semibold text-rop-text';
-// With pagination, alone on its line (no actions of the consumer), it is never cut below 640px: it wraps, and the bar takes the line from
-// the table as it takes its room ("10,000 selected (9,975 on other pages)" is wider than a 320px screen leaves it).
-export const selectionCountAloneClass = 'max-sm:whitespace-normal';
+// With pagination, below 640px, the button that clears and the count have the first line of the row to themselves, and the
+// actions of the consumer the next one, at its end: whatever the text of the count, so they never change line with it.
+// The count is never cut there: it wraps ("10,000 selected (9,975 on other pages)" is wider than a 320px screen leaves it).
+export const selectionPagedWrapClass = 'max-sm:flex-wrap';
+export const selectionCountPagedClass = 'max-sm:grow max-sm:basis-0 max-sm:whitespace-normal';
+export const selectionActionsPagedClass = 'max-sm:basis-full';
 // Next to free actions it takes what they leave, and takes nothing from them: a fraction of a pixel less and they would wrap.
 export const selectionCountFillClass = 'grow basis-0';
 // Free actions: they wrap when there is no room for them on one line.
@@ -94,16 +97,16 @@ export const selectionActionsNarrowClass = 'max-sm:[&>[data-rop-select-all-resul
 // The two texts of the action with client-side pagination: the long one from 640px, the short one below.
 export const selectAllLongClass = 'max-sm:hidden';
 export const selectAllShortClass = 'sm:hidden';
-// With client-side pagination the action is out of the layout while not offered (the `hidden` attribute: it takes no
-// room from the count). Offered below 640px it takes a line of its own at the bottom of the bar, its text under the
-// count's (the ghost button's padding before it), as the "Select all N conversations" line of a mail list: the count
-// keeps the whole first line, the bar grows downwards and nothing above it moves. The slot of the actions lends its
-// children to the bar for that (a box-less `div`, no role), so the consumer's actions stay on the first line. From
-// 640px the line is box-less and the action sits in the slot, on the bar's one line.
-export const selectionBarWrapClass = 'max-sm:flex-wrap';
-export const selectionActionsLentClass = 'max-sm:contents';
-export const selectAllLineClass = 'max-sm:order-last max-sm:flex max-sm:basis-full max-sm:ps-11.5 sm:contents';
-// Not a direct child of the slot, whose rule gives its buttons the touch height: its own.
+// With client-side pagination the bar is a column: its row (the button that clears, the count, the actions of the
+// consumer), then the line of the action, as the "Select all N conversations" line of a mail list. The row is a box of
+// its own, so the line never takes room from it: the same row whether the action is offered or not, at every width.
+export const selectionBarStackedClass = 'flex-col items-stretch';
+export const selectionBarRowClass = 'flex items-center gap-2';
+// The line, last in the bar and in the Tab order, its text under the count's (the ghost button's padding before it).
+// Out of the layout while not offered (the `hidden` attribute). In a bounded frame the bar takes the line from the
+// table and grows upwards, in the flow of the page downwards.
+export const selectAllLineClass = 'flex ps-11.5';
+// Not in the slot of the actions, whose rule gives its buttons the touch height: its own.
 export const selectAllInLineClass = 'pointer-coarse:min-h-11';
 // Bulk actions given as data: the room the count leaves, at least that of the button of the menu.
 export const selectionItemsClass = 'min-w-28 flex-1 basis-0';

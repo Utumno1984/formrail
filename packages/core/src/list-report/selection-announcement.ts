@@ -30,3 +30,21 @@ export function nextLiveText(prev: LiveText, said: SelectionAnnouncement | null,
   if (said !== null && said !== prev.said) return { said, table, text: said.text === prev.text ? `${said.text}\u00a0` : said.text };
   return { said, table, text: table };
 }
+
+/** Whether two sets hold the same ids (a parent may hand a new set with the same ids at each render). */
+export function sameIds(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  for (const id of a) if (!b.has(id)) return false;
+  return true;
+}
+
+/**
+ * What became of a use of "Select all N results", from the ids selected when it was used: a parent that controls the
+ * selection may store it later, or never. `wait` while nothing changed, `say` once every result is selected, `drop` when
+ * another selection came first.
+ */
+export function selectAllOutcome(before: ReadonlySet<string>, now: ReadonlySet<string>, allSelected: boolean): 'wait' | 'say' | 'drop' {
+  if (sameIds(before, now)) return 'wait';
+  return allSelected ? 'say' : 'drop';
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextLiveText, type LiveText } from './selection-announcement';
+import { nextLiveText, sameIds, selectAllOutcome, type LiveText } from './selection-announcement';
 
 describe('nextLiveText', () => {
   const start: LiveText = { said: null, table: '', text: '' };
@@ -45,5 +45,27 @@ describe('nextLiveText', () => {
   it('a removed announcement (no frame any more) leaves the table text', () => {
     const shown = nextLiveText(start, { text: '60 selected' }, 'Page 1 of 3');
     expect(nextLiveText(shown, null, 'Page 1 of 3')).toEqual({ said: null, table: 'Page 1 of 3', text: 'Page 1 of 3' });
+  });
+});
+
+describe('sameIds', () => {
+  it('compares the ids, not the sets', () => {
+    const one = new Set(['a', 'b']);
+    expect(sameIds(one, one)).toBe(true);
+    expect(sameIds(one, new Set(['b', 'a']))).toBe(true);
+    expect(sameIds(one, new Set(['a', 'c']))).toBe(false);
+    expect(sameIds(one, new Set(['a']))).toBe(false);
+    expect(sameIds(new Set(['a']), one)).toBe(false);
+  });
+});
+
+describe('selectAllOutcome', () => {
+  it('waits for a change, says a whole selection, drops any other', () => {
+    const before = new Set(['a']);
+    expect(selectAllOutcome(before, new Set(['a']), false)).toBe('wait');
+    // Every result selected because the results changed, not the selection: still waiting.
+    expect(selectAllOutcome(before, before, true)).toBe('wait');
+    expect(selectAllOutcome(before, new Set(['a', 'b']), true)).toBe('say');
+    expect(selectAllOutcome(before, new Set(['b']), false)).toBe('drop');
   });
 });

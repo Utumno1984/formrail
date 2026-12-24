@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { ListReport, useListReport, type ListReportColumn, type ListReportTableStatus } from '@formrail/core';
 import { VirtualListReport } from './VirtualListReport';
@@ -179,8 +180,10 @@ describe('VirtualListReport with pagination', () => {
       act(() => screen.getByRole('checkbox', { name: 'Select all rows on this page' }).click());
       const button = screen.getByRole('button', { name: 'Select all 60 results' });
       expect(button).toBe(selectAllAction());
-      // In its line (box-less from 640px), in the slot that would carry the class.
-      expect(button.closest('[data-rop-select-all-line]')?.parentElement?.className).not.toContain(HIDDEN_NARROW);
+      // On its line, the last of the bar: not in the slot that would carry the class.
+      const bar = button.closest('[data-rop-selection-bar]')!;
+      expect(bar.lastElementChild).toBe(button.closest('[data-rop-select-all-line]'));
+      expect(bar.outerHTML.replaceAll('&gt;', '>').replaceAll('&amp;', '&')).not.toContain(HIDDEN_NARROW);
       expect(button.querySelector('.sm\\:hidden')?.textContent).toBe('Select all 60');
       // Exactly one action: the Pro does not add its own next to the core one.
       expect(document.querySelectorAll('[data-rop-select-all-results]')).toHaveLength(1);
@@ -203,6 +206,43 @@ describe('VirtualListReport with pagination', () => {
       act(() => screen.getByRole('checkbox', { name: 'Select Item 3' }).click());
       expect(selectAllAction()).toHaveTextContent(/^Select all 60 results$/);
       expect(selectAllAction().parentElement?.className).toContain(HIDDEN_NARROW);
+    });
+  });
+
+  describe('client-side: a focused control of the bar that goes away hands the focus to the header checkbox', () => {
+    let select: (ids: ReadonlySet<string>) => void;
+    function Host({ bulk }: { bulk: boolean }) {
+      const [ids, setIds] = useState<ReadonlySet<string>>(new Set(PAGE_1.map((r) => r.id)));
+      select = setIds;
+      const table = useListReport<Item>({
+        rows: ALL.slice(0, 60), columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', paginated: true, pageSize: 25, selectable: true,
+        selectedIds: ids, onSelectedIdsChange: setIds,
+      });
+      return <VirtualListReport title="Items" table={table} bulkActions={bulk ? () => <button type="button">Archive</button> : undefined} />;
+    }
+    const header = () => screen.getByRole('checkbox', { name: 'Select all rows on this page' });
+    beforeEach(() => {
+      // jsdom lays nothing out: an element is shown when it is in the document and not in a `hidden` one.
+      Element.prototype.checkVisibility ??= () => false;
+      vi.spyOn(Element.prototype, 'checkVisibility').mockImplementation(function (this: Element) {
+        return this.isConnected && this.closest('[hidden]') === null;
+      });
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it('"Select all N results", when every result gets selected from outside', async () => {
+      render(<Host bulk />);
+      act(() => selectAllAction().focus());
+      expect(selectAllAction()).toHaveFocus();
+      await act(async () => select(new Set(ALL.slice(0, 60).map((r) => r.id))));
+      expect(header()).toHaveFocus();
+    });
+
+    it('an action of the consumer that is dropped, with its slot', async () => {
+      const { rerender } = render(<Host bulk />);
+      act(() => screen.getByRole('button', { name: 'Archive' }).focus());
+      await act(async () => rerender(<Host bulk={false} />));
+      expect(header()).toHaveFocus();
     });
   });
 

@@ -49,9 +49,10 @@ const ROWS: Row[] = [
 function Host({
   bulkActions,
   rows = ROWS,
+  paginated,
   ...internal
-}: ListReportFrameInternalProps & { bulkActions?: (selection: ListReportSelection<Row>) => React.ReactNode; rows?: Row[] }) {
-  const table = useListReport<Row>({ rows, columns: [{ id: 'name', header: 'Name', accessor: (r) => r.name }], getRowId: (r) => r.id, selectable: true, defaultSelectedIds: new Set(['a']) });
+}: ListReportFrameInternalProps & { bulkActions?: (selection: ListReportSelection<Row>) => React.ReactNode; rows?: Row[]; paginated?: true }) {
+  const table = useListReport<Row>({ rows, columns: [{ id: 'name', header: 'Name', accessor: (r) => r.name }], getRowId: (r) => r.id, selectable: true, defaultSelectedIds: new Set(['a']), paginated });
   return (
     <ListReportFrame
       title="Items"
@@ -93,6 +94,14 @@ describe('bulkActionsSlotRef: the slot of the bulk actions, for the focus rule o
     expect(slotRef.current).toHaveClass(...selectionActionsClass.split(' '));
     rerender(<Host bulkActionsSlotRef={slotRef} />);
     expect(slotRef.current).toBeNull();
+  });
+
+  it('with client-side pagination it receives the bar, which holds the slot and the line of "Select all N results"', () => {
+    const slotRef = createRef<HTMLDivElement>();
+    const { rerender } = render(<Host bulkActions={approve} bulkActionsSlotRef={slotRef} paginated />);
+    expect(slotRef.current).toBe(screen.getByRole('group', { name: 'Selection Items' }));
+    rerender(<Host bulkActionsSlotRef={slotRef} paginated />);
+    expect(slotRef.current).toBe(screen.getByRole('group', { name: 'Selection Items' }));
   });
 
   it('only a ref: an action of the slot that has the focus and is removed is not handled by the frame (the rule is the Pro hook, see @formrail/pro use-keep-bulk-actions-focus)', async () => {
