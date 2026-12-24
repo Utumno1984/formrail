@@ -280,4 +280,22 @@ describe('VirtualListReport with pagination', () => {
     rerender(<ServerHost pro rows={page} pageSize={200} threshold={1} status="error" />);
     expect(scroller.scrollTop).toBe(0);
   });
+
+  it('inherits it in the flow of a page too: virtualized, a message out of view is brought on screen', () => {
+    const page = ALL.slice(0, 200);
+    const shown = vi.fn();
+    const { rerender } = render(<ServerHost pro rows={page} pageSize={200} threshold={1} />);
+    vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(700);
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1000);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -600, 1000, 9000));
+    Element.prototype.scrollIntoView = shown;
+    try {
+      rerender(<ServerHost pro rows={page} pageSize={200} threshold={1} status="error" />);
+      expect(shown).toHaveBeenCalled();
+      expect((shown.mock.contexts[0] as Element).closest('[data-rop-state]')).not.toBeNull();
+    } finally {
+      vi.restoreAllMocks();
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
 });

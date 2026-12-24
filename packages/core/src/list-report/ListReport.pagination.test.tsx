@@ -1,9 +1,9 @@
-import { StrictMode, useState } from 'react';
+import { StrictMode, useState, type ReactElement } from 'react';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ListReport, type ListReportLabels, type ListReportProps } from './ListReport';
 import { defaultRange } from './ListReportPaginationRow';
 import type { ListReportColumn, ListReportFilter } from './types';
@@ -1085,5 +1085,129 @@ describe('message of a paginated table without rows', () => {
     scroller().scrollTop = 400;
     rerender(<ServerHost rows={PAGE_1} rowCount={60} loadingRowCount={12} status="error" />);
     expect(scroller().scrollTop).toBe(400);
+  });
+
+  it('loadingRowCount={0}: a message still has a body one row tall', () => {
+    render(<ServerHost rows={NONE} rowCount={0} loadingRowCount={0} />);
+    expect(footprint()).toEqual({ rows: 1, messageRows: null, top: false });
+  });
+
+  it('the scroll sideways is kept when a message arrives', () => {
+    const { rerender } = render(<ServerHost rows={PAGE_1} rowCount={60} />);
+    scroller().scrollTop = 400;
+    scroller().scrollLeft = 150;
+    rerender(<ServerHost rows={PAGE_1} rowCount={60} status="error" />);
+    expect(scroller().scrollTop).toBe(0);
+    expect(scroller().scrollLeft).toBe(150);
+  });
+
+  describe('in the flow of a page', () => {
+    // jsdom lays nothing out: a screen of 1000 x 700, the table from `top` (1200 tall), the message 100 px under its top.
+    let top = -600;
+    const shown = vi.fn();
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+    beforeEach(() => {
+      top = -600;
+      shown.mockReset();
+      const rect = (y: number, height: number, width = 1000) => new DOMRect(0, y, width, height);
+      vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(700);
+      vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1000);
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (this.matches('[data-rop-state] *')) return rect(top + 100, 50);
+        return rect(top, 1200);
+      });
+      // What a browser does, for the page alone: nothing in view, else the least that brings it there.
+      Element.prototype.scrollIntoView = function (this: Element, options) {
+        shown(this, options);
+        const { top: y, bottom } = this.getBoundingClientRect();
+        if (y < 0) top -= y;
+        else if (bottom > 700) top -= bottom - 700;
+      };
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      if (original) Object.defineProperty(Element.prototype, 'scrollIntoView', original);
+      else delete (Element.prototype as Partial<Element>).scrollIntoView;
+    });
+    const rows = <ServerHost rows={PAGE_1} rowCount={60} />;
+    const failed = <ServerHost rows={PAGE_1} rowCount={60} status="error" />;
+    const moved = () => top !== -600;
+
+    it('a message that replaces the rows is brought in view, once, sideways too by the least', () => {
+      const { rerender } = render(rows);
+      expect(shown).not.toHaveBeenCalled();
+      rerender(failed);
+      expect(moved()).toBe(true);
+      expect(shown.mock.calls.some(([el]) => el === messageBox())).toBe(true);
+      for (const [, options] of shown.mock.calls) expect(options).toEqual({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      // The user scrolls away: a later render leaves the page there.
+      top = -600;
+      shown.mockReset();
+      rerender(<ServerHost rows={PAGE_1} rowCount={60} status="error" errorMessage="Again" />);
+      expect(shown).not.toHaveBeenCalled();
+      // Another message is an arrival.
+      rerender(<ServerHost rows={NONE} rowCount={0} />);
+      expect(moved()).toBe(true);
+    });
+
+    it('also when the rows are dropped while the page loads', () => {
+      const { rerender } = render(rows);
+      rerender(<ServerHost rows={NONE} rowCount={60} status="loading" />);
+      expect(shown).not.toHaveBeenCalled();
+      rerender(<ServerHost rows={NONE} rowCount={60} status="error" />);
+      expect(moved()).toBe(true);
+    });
+
+    it('never at mount, nor for the outcome of the first load, also in StrictMode', () => {
+      for (const strict of [false, true]) {
+        const wrap = (node: ReactElement) => (strict ? <StrictMode>{node}</StrictMode> : node);
+        const first = render(wrap(failed));
+        first.unmount();
+        const { rerender, unmount } = render(wrap(<ServerHost rows={NONE} status="loading" />));
+        rerender(wrap(<ServerHost rows={NONE} status="error" />));
+        expect(shown).not.toHaveBeenCalled();
+        unmount();
+      }
+    });
+
+    it('never with the table wholly off screen, above or below, touching its edge included', () => {
+      for (const y of [-1200, 700]) {
+        const { rerender, unmount } = render(rows);
+        top = y;
+        rerender(failed);
+        expect(shown).not.toHaveBeenCalled();
+        unmount();
+      }
+    });
+
+    it('not in an area that hides the table, although it is within the screen', () => {
+      const area = (child: ReactElement) => <div data-testid="area" style={{ overflow: 'hidden' }}>{child}</div>;
+      const { rerender } = render(area(rows));
+      const box = screen.getByTestId('area');
+      box.getBoundingClientRect = () => new DOMRect(0, 620, 1000, 80);
+      rerender(area(failed));
+      expect(shown).not.toHaveBeenCalled();
+    });
+
+    it('a message in view asks for no scroll of its box: the empty space around it may be cut', () => {
+      const { rerender } = render(rows);
+      top = -50;
+      rerender(failed);
+      expect(top).toBe(-50);
+      expect(shown.mock.calls.some(([el]) => el === messageBox())).toBe(false);
+    });
+
+    it('a page of 5 rows or fewer, an explicit loadingRowCount and no pagination leave the page alone', () => {
+      for (const host of [
+        (status?: 'error') => <ServerHost rows={PAGE_1.slice(0, 5)} rowCount={60} pageSize={5} status={status} />,
+        (status?: 'error') => <ServerHost rows={PAGE_1} rowCount={60} loadingRowCount={12} status={status} />,
+        (status?: 'error') => <PlainHost rows={PAGE_1} status={status} />,
+      ]) {
+        const { rerender, unmount } = render(host());
+        rerender(host('error'));
+        expect(shown).not.toHaveBeenCalled();
+        unmount();
+      }
+    });
   });
 });

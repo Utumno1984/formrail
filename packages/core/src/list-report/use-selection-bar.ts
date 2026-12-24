@@ -1,31 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type FocusEvent, type HTMLAttributes, type RefObject } from 'react';
 import { setFocusHeir, type Heir } from '../overlay/use-return-focus';
+import { reveal, visiblePart } from './reveal';
 import { sameIds } from './selection-announcement';
 
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
-
-/** The element that scrolls `el` up and down: an ancestor, or the page. */
-function scrollerOf(el: Element): Element | null {
-  for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
-    if (node.scrollHeight > node.clientHeight && /auto|scroll/.test(getComputedStyle(node).overflowY)) return node;
-  }
-  return document.scrollingElement;
-}
-
-/**
- * Scrolls by the least that brings the bottom of `el` back in view: inside the scroll area of the table, that the bar
- * makes shorter, and above the bar, when it is the page that scrolls and the bar is stuck to the bottom of the screen.
- * An element that was out of view before the bar came (more than `slack` below) is left there.
- */
-function reveal(el: Element, area: Element, bar: Element, slack = Infinity): void {
-  const below = (top: number) => el.getBoundingClientRect().bottom - top;
-  const hidden = below(Math.min(area.getBoundingClientRect().bottom, bar.getBoundingClientRect().top));
-  if (hidden <= 0 || hidden > slack) return;
-  area.scrollTop += Math.max(0, below(area.getBoundingClientRect().bottom));
-  const under = below(bar.getBoundingClientRect().top);
-  const page = under > 0 ? scrollerOf(area) : null;
-  if (page) page.scrollTop += under;
-}
 
 /**
  * Where the focus goes when the bar goes away with it: to the first checkbox of the table that is wholly in view, the one
@@ -33,17 +11,7 @@ function reveal(el: Element, area: Element, bar: Element, slack = Infinity): voi
  * scrolls for it, unless no part of the table is in view.
  */
 function focusTargetOf(area: HTMLElement): [HTMLElement, FocusOptions] {
-  const { body, documentElement } = area.ownerDocument;
-  // The part of the screen the table is seen in.
-  let [top, left, bottom, right] = [0, 0, documentElement.clientHeight, documentElement.clientWidth];
-  for (let node: Element | null = area; node && node !== body; node = node.parentElement) {
-    if (getComputedStyle(node).overflow === 'visible') continue;
-    const box = node.getBoundingClientRect();
-    top = Math.max(top, box.top);
-    left = Math.max(left, box.left);
-    bottom = Math.min(bottom, box.bottom);
-    right = Math.min(right, box.right);
-  }
+  const { top, left, bottom, right, seen } = visiblePart(area);
   const cellOf = (box: Element) => box.closest('th,td')!;
   const boxes = [...area.querySelectorAll<HTMLElement>('th[data-rop-select] input:enabled, tbody td:first-child input[type="checkbox"]')].filter((box) => {
     const rect = cellOf(box).getBoundingClientRect();
@@ -58,7 +26,7 @@ function focusTargetOf(area: HTMLElement): [HTMLElement, FocusOptions] {
     return !hit || cell.contains(hit) || hit.contains(cell);
   });
   const target = bare ?? boxes[0];
-  return [target ?? area, { preventScroll: !!target || (bottom > top && right > left) }];
+  return [target ?? area, { preventScroll: !!target || seen }];
 }
 
 interface SelectionBarOptions {
