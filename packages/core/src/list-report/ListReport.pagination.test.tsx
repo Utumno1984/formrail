@@ -606,6 +606,16 @@ describe('ListReport selection with pagination', () => {
       expect(screen.getByRole('checkbox', { name: 'Whole page' })).toBeEnabled();
     });
 
+    it('disabled on a controlled page beyond the last one: no row on the page, although there are results', () => {
+      function Beyond() {
+        const table = useListReport<Item>({ rows: ALL, columns: COLUMNS, getRowId: (r) => r.id, selectable: true, paginated: true, pageSize: 25, page: 9 });
+        return <ListReport title="Invoices" table={table} />;
+      }
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      render(<Beyond />);
+      expect(header()).toBeDisabled();
+    });
+
     it('a label explicitly undefined keeps the default name', () => {
       render(<SelectableHost labels={{ selectAllOnPage: undefined }} />);
       expect(header()).toBeTruthy();
