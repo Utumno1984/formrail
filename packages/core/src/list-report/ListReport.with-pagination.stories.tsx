@@ -325,9 +325,9 @@ export const ServerSidePagination: StoryObj<PaginationArgs> = {
   },
 };
 
-const fixture = (extra: ServerFixture, tags: string[] = ['internal']): StoryObj<PaginationArgs> => ({
+// Storybook reads the tags from the source, without running it: they are written on each story, never set in here.
+const fixture = (extra: ServerFixture): StoryObj<PaginationArgs> => ({
   ...serverMeta,
-  tags,
   render: (args) => <ServerDemo {...args} {...extra} />,
 });
 const instant = () => 0;
@@ -335,34 +335,32 @@ const never = () => Infinity;
 const SHORT_RECORDS = makeRecords(60);
 
 /** Fixture of the e2e suite: `ServerSidePagination` without the play function. */
-export const ServerSidePaginationNoPlay = fixture({});
+export const ServerSidePaginationNoPlay = { ...fixture({}), tags: ['internal'] };
 /** Fixture of the e2e suite: 60 records (pages of 25, 25 and 10), answered in 0.1 s. */
-export const ServerSidePaginationShortNoPlay = fixture({ records: SHORT_RECORDS, latencyOf: () => 100 });
+export const ServerSidePaginationShortNoPlay = { ...fixture({ records: SHORT_RECORDS, latencyOf: () => 100 }), tags: ['internal'] };
 /** Fixture of the e2e suite: the same in the flow of a taller page (no height: the page scrolls). */
-export const ServerSidePaginationFlowNoPlay = fixture({ records: SHORT_RECORDS, latencyOf: () => 100, flow: true });
+export const ServerSidePaginationFlowNoPlay = { ...fixture({ records: SHORT_RECORDS, latencyOf: () => 100, flow: true }), tags: ['internal'] };
 /** Fixture of the e2e suite: the answer for page 2 takes 1.5 s, the others 0.1 s, and none is cancelled. */
-export const ServerSidePaginationRacesNoPlay = fixture({ latencyOf: (q) => (q.page === 2 ? 1500 : 100) });
+export const ServerSidePaginationRacesNoPlay = { ...fixture({ latencyOf: (q) => (q.page === 2 ? 1500 : 100) }), tags: ['internal'] };
 /** Fixture of the e2e suite: a search that the server finds nothing for. */
-export const ServerSidePaginationNoResultsNoPlay = fixture({ latencyOf: instant, defaultSearchQuery: 'nothing-matches', bare: true });
+export const ServerSidePaginationNoResultsNoPlay = { ...fixture({ latencyOf: instant, defaultSearchQuery: 'nothing-matches', bare: true }), tags: ['internal'] };
 
-/** The visual states: photographed at desktop, tablet and mobile size, without the Demo bar. */
-const VISUAL = ['internal', 'visual'];
-/** A visual state is photographed once the simulated server has answered. */
+/** The visual states have no Demo bar, and are photographed once the simulated server has answered. */
 const settled: StoryObj<PaginationArgs>['play'] = ({ canvasElement }) => answered(canvasElement);
 
 /** Visual state: the first page. */
-export const ServerSidePaginationData = { ...fixture({ latencyOf: instant, bare: true }, VISUAL), name: 'Server-side pagination: data', play: settled };
+export const ServerSidePaginationData = { ...fixture({ latencyOf: instant, bare: true }), tags: ['internal', 'visual'], name: 'Server-side pagination: data', play: settled };
 /** Visual state: the first load, before any answer (skeleton rows, controls disabled). */
-export const ServerSidePaginationLoading = { ...fixture({ latencyOf: never, bare: true }, VISUAL), name: 'Server-side pagination: loading' };
+export const ServerSidePaginationLoading = { ...fixture({ latencyOf: never, bare: true }), tags: ['internal', 'visual'], name: 'Server-side pagination: loading' };
 /** Visual state: a server with no record ("No data", nothing to page). */
-export const ServerSidePaginationEmpty = { ...fixture({ records: [], latencyOf: instant, bare: true }, VISUAL), name: 'Server-side pagination: empty', play: settled };
+export const ServerSidePaginationEmpty = { ...fixture({ records: [], latencyOf: instant, bare: true }), tags: ['internal', 'visual'], name: 'Server-side pagination: empty', play: settled };
 /** Visual state: the request failed (the error strip with Retry, the control still usable). */
-export const ServerSidePaginationError = { ...fixture({ latencyOf: instant, failing: true, defaultPage: 2, bare: true }, VISUAL), name: 'Server-side pagination: error', play: settled };
+export const ServerSidePaginationError = { ...fixture({ latencyOf: instant, failing: true, defaultPage: 2, bare: true }), tags: ['internal', 'visual'], name: 'Server-side pagination: error', play: settled };
 /** Visual state: the last page, "976–1,000 of 1,000". */
 export const ServerSidePaginationLastPage = {
   ...serverMeta,
   name: 'Server-side pagination: last page',
-  tags: VISUAL,
+  tags: ['internal', 'visual'],
   render: (args) => <ServerDemo {...args} latencyOf={instant} defaultPage={1_000 / args.pageSize} bare />,
   play: settled,
 } satisfies StoryObj<PaginationArgs>;
@@ -578,12 +576,9 @@ export const ServerSidePaginationUnknownTotal: StoryObj<PaginationArgs> = {
   },
 };
 
-const cursorFixture = (name: string, extra: CursorFixture, play?: StoryObj<PaginationArgs>['play']): StoryObj<PaginationArgs> => ({
+const cursorFixture = (extra: CursorFixture): StoryObj<PaginationArgs> => ({
   ...cursorMeta,
-  name,
-  tags: VISUAL,
-  render: (args) => <CursorDemo {...args} {...extra} />,
-  ...(play ? { play } : {}),
+  render: (args) => <CursorDemo {...args} {...extra} bare />,
 });
 
 /** Fixture of the e2e suite: `ServerSidePaginationUnknownTotal` without the play function, answered in 0.1 s. */
@@ -593,18 +588,19 @@ export const ServerSidePaginationUnknownTotalNoPlay: StoryObj<PaginationArgs> = 
   render: (args) => <CursorDemo {...args} latencyOf={() => 100} />,
 };
 /** Visual state: the first page, "1–25 of more than 25". */
-export const ServerSidePaginationUnknownTotalData = cursorFixture('Server-side pagination, unknown total: data', { latencyOf: instant, bare: true }, settled);
+export const ServerSidePaginationUnknownTotalData = { ...cursorFixture({ latencyOf: instant }), tags: ['internal', 'visual'], name: 'Server-side pagination, unknown total: data', play: settled };
 /** Visual state: the first load, before any answer (skeleton rows, controls disabled). */
-export const ServerSidePaginationUnknownTotalLoading = cursorFixture('Server-side pagination, unknown total: loading', { latencyOf: never, bare: true });
+export const ServerSidePaginationUnknownTotalLoading = { ...cursorFixture({ latencyOf: never }), tags: ['internal', 'visual'], name: 'Server-side pagination, unknown total: loading' };
 /** Visual state: a server with no record. */
-export const ServerSidePaginationUnknownTotalEmpty = cursorFixture('Server-side pagination, unknown total: empty', { records: [], latencyOf: instant, bare: true }, settled);
+export const ServerSidePaginationUnknownTotalEmpty = { ...cursorFixture({ records: [], latencyOf: instant }), tags: ['internal', 'visual'], name: 'Server-side pagination, unknown total: empty', play: settled };
 /** Visual state: the first request failed (the error state, with Retry). */
-export const ServerSidePaginationUnknownTotalError = cursorFixture('Server-side pagination, unknown total: error', { latencyOf: instant, failing: true, bare: true }, settled);
+export const ServerSidePaginationUnknownTotalError = { ...cursorFixture({ latencyOf: instant, failing: true }), tags: ['internal', 'visual'], name: 'Server-side pagination, unknown total: error', play: settled };
 /** Visual state: the last page of 60 records, reached with Next (a cursor API cannot jump to it); Next disabled. */
-export const ServerSidePaginationUnknownTotalLastPage = cursorFixture(
-  'Server-side pagination, unknown total: last page',
-  { records: SHORT_RECORDS, latencyOf: instant, bare: true },
-  async ({ canvasElement }) => {
+export const ServerSidePaginationUnknownTotalLastPage: StoryObj<PaginationArgs> = {
+  ...cursorFixture({ records: SHORT_RECORDS, latencyOf: instant }),
+  tags: ['internal', 'visual'],
+  name: 'Server-side pagination, unknown total: last page',
+  play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const next = () => within(pager(canvas)).getByRole('button', { name: 'Next page' });
     await answered(canvasElement);
@@ -615,68 +611,65 @@ export const ServerSidePaginationUnknownTotalLastPage = cursorFixture(
     }
     await expect(range(canvasElement)).toMatch(/ of 60$/);
   },
-);
+};
 
 // --- Server-side, a public REST API (Docs only) -------------------------------------------------
 
-/** A product of the public API (the fields the request selects). */
-interface Product {
+/** A person of the public API (the fields the request selects). */
+interface Person {
   id: number;
-  title: string;
-  brand?: string;
-  category: string;
-  price: number;
-  stock: number;
+  firstName: string;
+  lastName: string;
+  email: string;
+  age: number;
 }
 
-/** The public API the story calls, and only after "Connect": DummyJSON, a free fake REST API. */
-const PRODUCTS_API = 'https://dummyjson.com/products';
-const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+/** The public API the story calls, and only after "Connect": DummyJSON, a free REST API with made-up people. */
+const PEOPLE_API = 'https://dummyjson.com/users';
 /** The column ids are the API's field names: the sort goes to `sortBy` as it is. */
-const PRODUCT_COLUMNS: ListReportColumn<Product>[] = [
-  { id: 'title', header: 'Product', accessor: (p) => p.title, minWidth: 220 },
-  { id: 'brand', header: 'Brand', accessor: (p) => p.brand ?? '', cell: (p) => p.brand ?? '—', width: 160 },
-  { id: 'category', header: 'Category', accessor: (p) => p.category, width: 170 },
-  { id: 'price', header: 'Price', accessor: (p) => p.price, cell: (p) => usd.format(p.price), align: 'end', firstSortDirection: 'desc', width: 120 },
-  { id: 'stock', header: 'Stock', accessor: (p) => p.stock, align: 'end', width: 100 },
+const PEOPLE_COLUMNS: ListReportColumn<Person>[] = [
+  { id: 'firstName', header: 'First name', accessor: (p) => p.firstName, minWidth: 160 },
+  { id: 'lastName', header: 'Last name', accessor: (p) => p.lastName, minWidth: 160 },
+  { id: 'email', header: 'Email', accessor: (p) => p.email, minWidth: 260 },
+  { id: 'age', header: 'Age', accessor: (p) => p.age, align: 'end', firstSortDirection: 'desc', width: 100 },
 ];
-const NO_PRODUCTS: readonly Product[] = [];
+const NO_PEOPLE: readonly Person[] = [];
 
 /**
  * `table.query` as a request of the API: offset paging (`limit`, `skip`), the sort (`sortBy`, `order`) and the search
- * (`/search?q=`); the answer carries the `total` of the matching products.
+ * (`/search?q=`); the answer carries the `total` of the matching people.
  */
-function productsUrl(query: ListReportQuery): string {
+function peopleUrl(query: ListReportQuery): string {
   const q = query.searchQuery.trim();
-  const params = new URLSearchParams({ limit: String(query.pageSize), skip: String(query.offset), select: 'title,brand,category,price,stock' });
+  const params = new URLSearchParams({ limit: String(query.pageSize), skip: String(query.offset), select: 'firstName,lastName,email,age' });
   if (q) params.set('q', q);
   if (query.sort) {
     params.set('sortBy', query.sort.columnId);
     params.set('order', query.sort.direction);
   }
-  return `${PRODUCTS_API}${q ? '/search' : ''}?${params.toString()}`;
+  return `${PEOPLE_API}${q ? '/search' : ''}?${params.toString()}`;
 }
 
 /** The answer, checked: a missing or mistyped field is an error of the request, never `undefined` in the table. */
-function parseProducts(body: unknown): { products: Product[]; total: number } {
-  const { products, total } = (body ?? {}) as { products?: unknown; total?: unknown };
-  const valid = (p: unknown): p is Product => {
+function parsePeople(body: unknown): { users: Person[]; total: number } {
+  const { users, total } = (body ?? {}) as { users?: unknown; total?: unknown };
+  const valid = (p: unknown): p is Person => {
     const r = p as Record<string, unknown>;
-    return typeof r?.id === 'number' && typeof r.title === 'string' && typeof r.category === 'string' && typeof r.price === 'number' && typeof r.stock === 'number';
+    return typeof r?.id === 'number' && typeof r.firstName === 'string' && typeof r.lastName === 'string' && typeof r.email === 'string' && typeof r.age === 'number';
   };
-  if (!Array.isArray(products) || !products.every(valid) || typeof total !== 'number') throw new Error('Unexpected answer of the products API');
-  return { products, total };
+  if (!Array.isArray(users) || !users.every(valid) || typeof total !== 'number') throw new Error('Unexpected answer of the people API');
+  return { users, total };
 }
 
 function PublicApiDemo({ pageSize, onPageChange, onSortChange }: PaginationArgs) {
   const [connected, setConnected] = useState(false);
-  const [response, setResponse] = useState<{ query: ListReportQuery | null; rows: readonly Product[]; total: number | undefined; failed: boolean }>({
-    query: null, rows: NO_PRODUCTS, total: undefined, failed: false,
+  const [response, setResponse] = useState<{ query: ListReportQuery | null; rows: readonly Person[]; total: number | undefined; failed: boolean }>({
+    query: null, rows: NO_PEOPLE, total: undefined, failed: false,
   });
   const [attempt, setAttempt] = useState(0);
-  const table = useListReport<Product>({
+  const table = useListReport<Person>({
     rows: response.rows,
-    columns: PRODUCT_COLUMNS,
+    columns: PEOPLE_COLUMNS,
     getRowId: (p) => String(p.id),
     locale: 'en-US',
     manualPagination: true,
@@ -690,14 +683,14 @@ function PublicApiDemo({ pageSize, onPageChange, onSortChange }: PaginationArgs)
     if (!connected) return undefined;
     // The last request wins: a newer query aborts the request of the previous one.
     const abort = new AbortController();
-    fetch(productsUrl(query), { signal: abort.signal })
+    fetch(peopleUrl(query), { signal: abort.signal })
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();
       })
-      .then(parseProducts)
+      .then(parsePeople)
       .then(
-        ({ products, total }) => setResponse({ query, rows: products, total, failed: false }),
+        ({ users, total }) => setResponse({ query, rows: users, total, failed: false }),
         () => {
           if (!abort.signal.aborted) setResponse((prev) => ({ ...prev, query, failed: true }));
         },
@@ -713,15 +706,15 @@ function PublicApiDemo({ pageSize, onPageChange, onSortChange }: PaginationArgs)
           Connect
         </button>
         <span id="public-api-note">
-          Calls the public DummyJSON API (<code>{PRODUCTS_API}</code>) from your browser. Nothing is sent before Connect.
+          Calls the public DummyJSON API (<code>{PEOPLE_API}</code>) from your browser. Nothing is sent before Connect.
         </span>
       </div>
       <div style={FRAME}>
         <ListReport
-          title="Products"
+          title="People"
           table={table}
           status={status}
-          labels={connected ? undefined : { empty: 'Not connected: press Connect to load the products' }}
+          labels={connected ? undefined : { empty: 'Not connected: press Connect to load the people' }}
           onRetry={() => {
             setResponse((prev) => ({ ...prev, query: null }));
             setAttempt((n) => n + 1);
@@ -734,9 +727,9 @@ function PublicApiDemo({ pageSize, onPageChange, onSortChange }: PaginationArgs)
 }
 
 /**
- * Server-side pagination against a real public REST API, DummyJSON (`dummyjson.com/products`): offset paging
+ * Server-side pagination against a real public REST API, DummyJSON (`dummyjson.com/users`): offset paging
  * (`limit` = `query.pageSize`, `skip` = `query.offset`), the `total` of the answer as `rowCount`, the sort as `sortBy`
- * and `order`, the search as `/products/search?q=`. Nothing is sent until "Connect" is pressed; a newer query aborts
+ * and `order`, the search as `/users/search?q=`. Nothing is sent until "Connect" is pressed; a newer query aborts
  * the request of the previous one, and a network error or an unexpected answer shows the error state, with Retry.
  * A Docs example only: the tests and the visual baselines never call the public API (they use the simulated server
  * of "Server-side pagination").

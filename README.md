@@ -59,8 +59,8 @@ Development notes (workflow, running Storybook and the end-to-end tests locally)
 Performance: the `perf` CI job measures real gestures on the production Storybook and writes a table to its job
 summary, one row per gesture (counters measured/budget with their limit, ×1 median, threshold, verdict, CPU 4×
 median), then the raised and lowered budget lines. The counters are the React components rendered and the
-DOM nodes; the list gestures also count `firstFrame`, the components rendered between the event that starts a list gesture
-and the first animation frame after it (the work before the first frame the user sees). A counter measured without a
+DOM nodes; the list gestures (those that open a list) also count `firstFrame`, the components rendered between the event that
+starts a list gesture and the first animation frame after it (the work before the first frame the user sees). A counter measured without a
 budget fails. Counters pass up to the budget +1% (at least +10); a time
 passes under its threshold (the median of the slowest runner run +30%, or a fixed 200 ms once a gesture is under 200 ms), judged on a
 second series of five before it is red. To lower a budget after a change that makes a gesture cheaper, copy the

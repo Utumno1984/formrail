@@ -87,9 +87,11 @@ test('thread time counts work, not waiting', async ({ page, context }) => {
   expect(idle).toBeLessThan(50);
 });
 
-test('every list gesture emits the per-row counters, as whole numbers, and a showcase gesture none', async ({ context }) => {
+test('every gesture that opens a list emits the per-row counters, as whole numbers, and the others none', async ({ context }) => {
   test.setTimeout(240_000);
-  const lists = GESTURES.filter((g) => g.name.startsWith('list-'));
+  // `list-<rows>-simple|full`; the gestures on a paged list (`list-page-next-50`…) are not among them.
+  const opensAList = /^list-\d+-/;
+  const lists = GESTURES.filter((g) => opensAList.test(g.name));
   expect(lists).toHaveLength(6);
   for (const gesture of lists) {
     expect(gesture.rowCounters, gesture.name).toBe(true);
@@ -100,9 +102,9 @@ test('every list gesture emits the per-row counters, as whole numbers, and a sho
       expect(readings?.every((v) => Number.isInteger(v) && v > 0), `${gesture.name}: ${counter} ${String(readings)}`).toBe(true);
     }
   }
-  const showcase = GESTURES.filter((g) => !g.name.startsWith('list-'));
-  expect(showcase.length).toBeGreaterThan(0);
-  expect(showcase.filter((g) => g.rowCounters).map((g) => g.name)).toEqual([]);
+  const others = GESTURES.filter((g) => !opensAList.test(g.name));
+  expect(others.length).toBeGreaterThan(0);
+  expect(others.filter((g) => g.rowCounters).map((g) => g.name)).toEqual([]);
 });
 
 test('the counters come from the production renderer', async ({ page }) => {

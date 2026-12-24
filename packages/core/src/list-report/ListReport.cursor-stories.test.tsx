@@ -130,7 +130,7 @@ interface Call {
   signal: AbortSignal | undefined;
 }
 
-/** A stub of `fetch` for the products API: 194 made-up products (23 for a search); `fail` rejects as a network error. */
+/** A stub of `fetch` for the people API: 208 made-up people (23 for a search); `fail` rejects as a network error. */
 function stubApi(fail: () => boolean | 'bad' = () => false) {
   const calls: Call[] = [];
   const stub = vi.fn((input: string, init?: RequestInit) => {
@@ -138,13 +138,13 @@ function stubApi(fail: () => boolean | 'bad' = () => false) {
     calls.push({ url, signal: init?.signal ?? undefined });
     const mode = fail();
     if (mode === true) return Promise.reject(new TypeError('Failed to fetch'));
-    const total = url.pathname.endsWith('/search') ? 23 : 194;
+    const total = url.pathname.endsWith('/search') ? 23 : 208;
     const skip = Number(url.searchParams.get('skip'));
     const limit = Number(url.searchParams.get('limit'));
-    const products = Array.from({ length: Math.max(0, Math.min(limit, total - skip)) }, (_, i) => ({
-      id: skip + i + 1, title: `Product ${skip + i + 1}`, brand: 'Brand', category: 'beauty', price: 10 + i, stock: 5,
+    const users = Array.from({ length: Math.max(0, Math.min(limit, total - skip)) }, (_, i) => ({
+      id: skip + i + 1, firstName: `First ${skip + i + 1}`, lastName: 'Last', email: 'a@example.com', age: 20 + (i % 50),
     }));
-    const body = mode === 'bad' ? { products: [{ id: 1 }], total } : { products, total, skip, limit };
+    const body = mode === 'bad' ? { users: [{ id: 1 }], total } : { users, total, skip, limit };
     return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }));
   });
   vi.stubGlobal('fetch', stub);
@@ -157,31 +157,31 @@ describe('Server-side pagination, public API', () => {
   it('sends nothing before Connect, then offset, total, sort and search; a newer query aborts the older request', async () => {
     const calls = stubApi();
     renderStory(stories.ServerSidePaginationPublicApi);
-    expect(within(screen.getByRole('group', { name: 'Demo' })).getByText('https://dummyjson.com/products')).toBeTruthy();
-    expect(within(table('Products')).getByText('Not connected: press Connect to load the products')).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'Demo' })).getByText('https://dummyjson.com/users')).toBeTruthy();
+    expect(within(table('People')).getByText('Not connected: press Connect to load the people')).toBeTruthy();
     await act(async () => {
       await new Promise((r) => setTimeout(r, 50));
     });
     expect(calls).toHaveLength(0);
 
     await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
-    await answered('Products');
+    await answered('People');
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.url.origin + calls[0]!.url.pathname).toBe('https://dummyjson.com/products');
+    expect(calls[0]?.url.origin + calls[0]!.url.pathname).toBe('https://dummyjson.com/users');
     expect(params(calls[0])).toMatchObject({ limit: '25', skip: '0' });
-    expect(range()).toBe('1–25 of 194');
+    expect(range()).toBe('1–25 of 208');
     expect(screen.getByRole('button', { name: 'Connect' })).toHaveProperty('disabled', true);
 
-    await go('Next page', 'Products');
+    await go('Next page', 'People');
     expect(params(calls.at(-1))).toMatchObject({ limit: '25', skip: '25' });
     expect(calls.at(-2)?.signal?.aborted).toBe(true);
-    await userEvent.click(screen.getByRole('button', { name: 'Price' }));
-    await answered('Products');
-    expect(params(calls.at(-1))).toMatchObject({ skip: '0', sortBy: 'price', order: 'desc' });
+    await userEvent.click(screen.getByRole('button', { name: 'Age' }));
+    await answered('People');
+    expect(params(calls.at(-1))).toMatchObject({ skip: '0', sortBy: 'age', order: 'desc' });
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'phone{Enter}');
-    await answered('Products');
-    expect(calls.at(-1)?.url.pathname).toBe('/products/search');
-    expect(params(calls.at(-1))).toMatchObject({ q: 'phone', skip: '0', sortBy: 'price', order: 'desc' });
+    await answered('People');
+    expect(calls.at(-1)?.url.pathname).toBe('/users/search');
+    expect(params(calls.at(-1))).toMatchObject({ q: 'phone', skip: '0', sortBy: 'age', order: 'desc' });
     expect(range()).toBe('1–23 of 23');
   }, 30_000);
 
@@ -190,17 +190,17 @@ describe('Server-side pagination, public API', () => {
     const calls = stubApi(() => mode);
     renderStory(stories.ServerSidePaginationPublicApi);
     await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
-    await waitFor(() => expect(within(table('Products')).getByText('Unable to load data')).toBeTruthy());
+    await waitFor(() => expect(within(table('People')).getByText('Unable to load data')).toBeTruthy());
     mode = 'bad';
-    await userEvent.click(within(table('Products')).getByRole('button', { name: 'Retry' }));
+    await userEvent.click(within(table('People')).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(calls).toHaveLength(2));
-    await waitFor(() => expect(within(table('Products')).getByText('Unable to load data')).toBeTruthy());
-    expect(within(table('Products')).queryByText('Product 1')).toBeNull();
+    await waitFor(() => expect(within(table('People')).getByText('Unable to load data')).toBeTruthy());
+    expect(within(table('People')).queryByText('First 1')).toBeNull();
     mode = false;
-    await userEvent.click(within(table('Products')).getByRole('button', { name: 'Retry' }));
-    await answered('Products');
+    await userEvent.click(within(table('People')).getByRole('button', { name: 'Retry' }));
+    await answered('People');
     expect(calls).toHaveLength(3);
     expect(calls[2]?.url.href).toBe(calls[0]?.url.href);
-    expect(range()).toBe('1–25 of 194');
+    expect(range()).toBe('1–25 of 208');
   }, 30_000);
 });

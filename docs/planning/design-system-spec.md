@@ -270,7 +270,7 @@ contextual keyboard, touch targets with scroll isolation, immediate feedback), s
   real input (open a List Report, switch a tab, type, sort, search), measured against the versioned
   `perf-budget.json` (`scripts/perf-budget.mjs`). Counters (React components rendered, DOM nodes) are exact and
   pass up to the budget **+1% (at least +10)**; two readings that differ fail as non-deterministic. The list gestures
-  also budget `firstFrame`, the React components rendered between the event that starts a list gesture and the first
+  (those that open a list, `list-<rows>-…`) also budget `firstFrame`, the React components rendered between the event that starts a list gesture and the first
   animation frame after it: the work done before the first frame the user sees, which can change while the total
   stays the same. A counter measured without a budget fails. Times are
   main-thread CPU time at normal CPU on the runner: the threshold is the median of the slowest runner run **+30%**, and a gesture

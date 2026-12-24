@@ -77,6 +77,9 @@ const checkOne = (res, bud = line()) => checkResults({ gestures: { g: res } }, b
 /** A complete run environment (every field is required once `environment` is present). */
 const runEnv = (ci) => ({ ci, cpu: 'Test CPU @ 2.0GHz', cores: 4, image: NOT_IN_CONTAINER, chromium: '140.0.0.0' });
 
+/** The gestures that open a list (`list-<rows>-simple|full`), with the per-row and first-frame counters; not those on a paged list. */
+const OPENS_A_LIST = /^list-\d+-/;
+
 describe('limitFor and the counter comparison', () => {
   it('a counter above budget + 1% (at least +10) fails and names the gesture', () => {
     for (const [budget, pass, fail] of [[100, 110, 111], [10000, 10100, 10101]]) {
@@ -1690,7 +1693,7 @@ describe('per-row counters', () => {
   it('the list gestures, and only they, budget their per-row counters', async () => {
     const { GESTURES } = await import('../e2e/perf/gestures.ts');
     const budget = JSON.parse(readFileSync(join(ROOT, 'perf-budget.json'), 'utf8'));
-    const lists = GESTURES.filter((g) => g.name.startsWith('list-')).map((g) => g.name);
+    const lists = GESTURES.filter((g) => OPENS_A_LIST.test(g.name)).map((g) => g.name);
     expect(lists.length).toBe(6);
     expect(GESTURES.filter((g) => g.rowCounters).map((g) => g.name)).toEqual(lists);
     // The first-frame counter (part 5a) comes after the per-row counters.
@@ -1739,8 +1742,8 @@ describe('the first-frame counter', () => {
     // The committed budget: the lines that are not list gestures have none, and are valid.
     const committed = JSON.parse(readFileSync(join(ROOT, 'perf-budget.json'), 'utf8'));
     expect(() => validateBudget(committed)).not.toThrow();
-    expect(Object.keys(committed.gestures).filter((n) => !n.startsWith('list-')).length).toBeGreaterThan(0);
-    for (const [name, l] of Object.entries(committed.gestures)) expect(Object.hasOwn(l.counters, 'firstFrame'), name).toBe(name.startsWith('list-'));
+    expect(Object.keys(committed.gestures).filter((n) => !OPENS_A_LIST.test(n)).length).toBeGreaterThan(0);
+    for (const [name, l] of Object.entries(committed.gestures)) expect(Object.hasOwn(l.counters, 'firstFrame'), name).toBe(OPENS_A_LIST.test(name));
   });
 
   it('is judged with the counter rules: exact, two equal readings, +1% at least +10, a zero read on a budget above 0 is not attached', () => {
@@ -1789,7 +1792,7 @@ describe('the first-frame counter', () => {
 
   it('the list gestures, and only they, read it on the click', async () => {
     const { GESTURES } = await import('../e2e/perf/gestures.ts');
-    const lists = GESTURES.filter((g) => g.name.startsWith('list-')).map((g) => g.name);
+    const lists = GESTURES.filter((g) => OPENS_A_LIST.test(g.name)).map((g) => g.name);
     expect(lists).toHaveLength(6);
     expect(GESTURES.filter((g) => g.firstFrame).map((g) => [g.name, g.firstFrame])).toEqual(lists.map((n) => [n, 'click']));
   });

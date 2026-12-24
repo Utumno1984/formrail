@@ -107,19 +107,19 @@ interface ApiRequest {
   params: URLSearchParams;
 }
 
-/** Answers the public API's requests with made-up products (194 of them, or 23 for a search), and records them. */
+/** Answers the public API's requests with made-up people (208 of them, or 23 for a search), and records them. */
 async function fakeApi(page: Page, seen: ApiRequest[], fail: () => boolean): Promise<void> {
   await page.route('https://dummyjson.com/**', async (route: Route) => {
     const url = new URL(route.request().url());
     seen.push({ path: url.pathname, params: url.searchParams });
     if (fail()) return route.abort('internetdisconnected');
-    const total = url.pathname.endsWith('/search') ? 23 : 194;
+    const total = url.pathname.endsWith('/search') ? 23 : 208;
     const skip = Number(url.searchParams.get('skip'));
     const limit = Number(url.searchParams.get('limit'));
-    const products = Array.from({ length: Math.max(0, Math.min(limit, total - skip)) }, (_, i) => ({
-      id: skip + i + 1, title: `Product ${skip + i + 1}`, brand: 'Brand', category: 'beauty', price: 10 + i, stock: 5,
+    const users = Array.from({ length: Math.max(0, Math.min(limit, total - skip)) }, (_, i) => ({
+      id: skip + i + 1, firstName: `First ${skip + i + 1}`, lastName: 'Last', email: 'a@example.com', age: 20 + (i % 50),
     }));
-    return route.fulfill({ json: { products, total, skip, limit }, headers: { 'access-control-allow-origin': '*' } });
+    return route.fulfill({ json: { users, total, skip, limit }, headers: { 'access-control-allow-origin': '*' } });
   });
 }
 
@@ -129,39 +129,39 @@ test.describe('Floorplans/List Report: server-side pagination against a public A
     let failing = false;
     await fakeApi(page, seen, () => failing);
     await gotoStory(page, PUBLIC_API);
-    await expect(page.getByRole('group', { name: 'Demo' })).toContainText('https://dummyjson.com/products');
-    await expect(table(page, 'Products').getByText('Not connected: press Connect to load the products')).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Demo' })).toContainText('https://dummyjson.com/users');
+    await expect(table(page, 'People').getByText('Not connected: press Connect to load the people')).toBeVisible();
     // Nothing is sent while the story only shows: wait past a first render and its effects.
     await page.waitForTimeout(500);
     expect(seen).toHaveLength(0);
 
     await page.getByRole('button', { name: 'Connect' }).click();
-    await answered(page, 'Products');
-    await expect(range(page)).toHaveText('1–25 of 194');
-    expect(seen.at(-1)?.path).toBe('/products');
+    await answered(page, 'People');
+    await expect(range(page)).toHaveText('1–25 of 208');
+    expect(seen.at(-1)?.path).toBe('/users');
     expect(Object.fromEntries(seen.at(-1)?.params ?? [])).toMatchObject({ limit: '25', skip: '0' });
-    await go(page, 'Next page', 'Products');
+    await go(page, 'Next page', 'People');
     expect(Object.fromEntries(seen.at(-1)?.params ?? [])).toMatchObject({ limit: '25', skip: '25' });
-    await page.getByRole('button', { name: 'Price' }).click();
-    await answered(page, 'Products');
-    expect(Object.fromEntries(seen.at(-1)?.params ?? [])).toMatchObject({ skip: '0', sortBy: 'price', order: 'desc' });
+    await page.getByRole('button', { name: 'Age' }).click();
+    await answered(page, 'People');
+    expect(Object.fromEntries(seen.at(-1)?.params ?? [])).toMatchObject({ skip: '0', sortBy: 'age', order: 'desc' });
     await page.getByRole('searchbox', { name: 'Search' }).fill('phone');
     await page.getByRole('searchbox', { name: 'Search' }).press('Enter');
-    await answered(page, 'Products');
-    expect(seen.at(-1)?.path).toBe('/products/search');
-    expect(Object.fromEntries(seen.at(-1)?.params ?? [])).toMatchObject({ q: 'phone', skip: '0', sortBy: 'price' });
+    await answered(page, 'People');
+    expect(seen.at(-1)?.path).toBe('/users/search');
+    expect(Object.fromEntries(seen.at(-1)?.params ?? [])).toMatchObject({ q: 'phone', skip: '0', sortBy: 'age' });
     await expect(range(page)).toHaveText('1–23 of 23');
 
     failing = true;
     await page.getByRole('searchbox', { name: 'Search' }).fill('');
     await page.getByRole('searchbox', { name: 'Search' }).press('Enter');
-    await expect(table(page, 'Products').getByText('Unable to load data')).toBeVisible();
+    await expect(table(page, 'People').getByText('Unable to load data')).toBeVisible();
     failing = false;
     const before = seen.length;
-    await table(page, 'Products').getByRole('button', { name: 'Retry' }).click();
-    await answered(page, 'Products');
+    await table(page, 'People').getByRole('button', { name: 'Retry' }).click();
+    await answered(page, 'People');
     expect(seen.length).toBe(before + 1);
-    expect(seen.at(-1)?.path).toBe('/products');
-    await expect(range(page)).toHaveText('1–25 of 194');
+    expect(seen.at(-1)?.path).toBe('/users');
+    await expect(range(page)).toHaveText('1–25 of 208');
   });
 });
