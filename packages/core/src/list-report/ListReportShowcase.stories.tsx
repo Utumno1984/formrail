@@ -229,7 +229,7 @@ function ShowcaseDemo({
 
 const meta: Meta<ShowcaseArgs> = {
   title: 'Floorplans/List Report',
-  parameters: { layout: 'fullscreen' },
+  parameters: { layout: 'fullscreen', docsLazyMount: true, docsLazyHeight: '100dvh' },
   argTypes: {
     history: {
       control: 'radio',

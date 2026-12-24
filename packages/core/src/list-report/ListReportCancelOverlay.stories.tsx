@@ -155,7 +155,7 @@ function CancelOverlayDemo({
 
 const meta: Meta<CancelOverlayArgs> = {
   title: 'Floorplans/List Report',
-  parameters: { layout: 'fullscreen' },
+  parameters: { layout: 'fullscreen', docsLazyMount: true, docsLazyHeight: '100dvh' },
   argTypes: {
     overlay: {
       control: 'radio',
@@ -232,7 +232,7 @@ export const CancelActionOverlayNoPlay: Story = {
 /** Fixture of the e2e suite: the document is taller than the viewport, so the page has a scrollbar. */
 export const CancelActionOverlayTallPage: Story = {
   tags: ['edge-case'],
-  parameters: { controls: { disable: true } },
+  parameters: { controls: { disable: true }, docsLazyHeight: 'calc(70dvh + 1632px)' },
   args: { tallPage: true },
 };
 

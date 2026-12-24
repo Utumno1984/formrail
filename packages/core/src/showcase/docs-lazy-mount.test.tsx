@@ -1,7 +1,9 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { act, render, screen } from '@testing-library/react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DOCS_LAZY_FOCUS_WAIT_MS, DOCS_LAZY_MARGIN, SHOWCASE_STORY_HEIGHT, docsLazyMount, useNearViewport } from './docs-lazy-mount';
+import { DOCS_LAZY_FOCUS_WAIT_MS, DOCS_LAZY_MARGIN, SHOWCASE_STORY_HEIGHT, docsLazyMount, docsLazyMountByParameter, useNearViewport } from './docs-lazy-mount';
 
 // Every call of the browser's own `focus()`, with its options: installed before the module under test is imported, so the
 // wrapper's no-scroll `focus()` calls this one (what it passes is what the browser would get).
@@ -1001,5 +1003,51 @@ describe('useNearViewport (the listed source files of a showcase Docs page)', ()
     rerender(<Listed />);
     expect(listed).toHaveAttribute('data-near', 'true');
     expect(live()).toHaveLength(0);
+  });
+});
+
+describe('the pages of docsLazyMount', () => {
+  // One Docs page is made of every stories file with its title: a file that does not ask for it would mount all its stories
+  // at load (#1112).
+  const root = resolve(__dirname, '../../..');
+  const files = ['core/src', 'pro/src'].flatMap((dir) =>
+    readdirSync(join(root, dir), { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('.stories.tsx'))
+      .map((file) => {
+        const text = readFileSync(join(root, dir, file), 'utf8');
+        const meta = text.slice(text.search(/^const meta\b/m), text.indexOf('export default meta'));
+        return { file: join(dir, file), title: /^ {2}title: '([^']+)'/m.exec(meta)?.[1], lazy: /^ {2}decorators: \[docsLazyMount\b|\bdocsLazyMount: true\b/m.test(meta) };
+      }),
+  );
+  const lazyTitles = new Set(files.filter((f) => f.lazy).map((f) => f.title));
+
+  it('the List Report page is one, made of several files', () => {
+    expect(lazyTitles).toContain('Floorplans/List Report');
+    expect(files.filter((f) => f.title === 'Floorplans/List Report').length).toBeGreaterThan(1);
+  });
+
+  it('every stories file of such a page asks for it in its meta (the decorator, or the parameter)', () => {
+    expect(files.filter((f) => lazyTitles.has(f.title) && !f.lazy).map((f) => f.file)).toEqual([]);
+  });
+});
+
+describe('docsLazyMountByParameter', () => {
+  const story = () => <Counter label="A" />;
+  const show = (context: Parameters<typeof docsLazyMountByParameter>[1]) => render(<>{docsLazyMountByParameter(story, context)}</>);
+
+  it('waits on the Docs page for a story that asks for it', () => {
+    show({ viewMode: 'docs', name: 'A', tags: ['autodocs'], parameters: { docsLazyMount: true, docsLazyHeight: '432px' } });
+    expect(screen.queryByTestId('A')).toBeNull();
+    expect(placeholders()[0]!.style.height).toBe('432px');
+  });
+
+  it.each([
+    ['a story that does not ask for it', { viewMode: 'docs', name: 'A', parameters: {} }],
+    ['the copy-paste example of a page that does', { viewMode: 'docs', name: 'A', tags: ['example'], parameters: { docsLazyMount: true } }],
+    ['the story view', { viewMode: 'story', name: 'A', parameters: { docsLazyMount: true } }],
+  ])('mounts at once, with no block of its own: %s', (_, context) => {
+    const { container } = show(context);
+    expect(container.firstElementChild).toBe(screen.getByTestId('A'));
+    expect(FakeObserver.all).toHaveLength(0);
   });
 });
