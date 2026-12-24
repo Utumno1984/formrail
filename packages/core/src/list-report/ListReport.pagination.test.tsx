@@ -988,6 +988,14 @@ describe('ListReport selection with pagination', () => {
           expect(bar()).toBe(SAID);
           expect(live().textContent).toBe('');
         });
+
+        it('the whole page plus one other row comes first: not every result, so nothing is said', () => {
+          render(<Late />);
+          use();
+          act(() => store(new Set([...PAGE_IDS, 'r40'])));
+          expect(bar()).toBe('26 selected (1 on other pages)');
+          expect(live().textContent).toBe('');
+        });
       });
     });
   });
