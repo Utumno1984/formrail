@@ -146,25 +146,28 @@ test.describe('with motion allowed', () => {
     });
   }
 
+  // An exit long enough for a press to fall inside it also when the machine is slow to deliver it.
+  const LONG = 3000;
+
   // The page takes the pointer during the exit: a click into a field must not be undone when the exit ends, or what the
   // user types next goes to the opener, and Enter opens the panel again.
   test('a field clicked during the exit animation keeps the focus and receives what is typed', { tag: '@engines' }, async ({ page }) => {
     await page.setViewportSize({ width: 768, height: 1024 });
     await expectPlayToPass(page, 'floorplans-list-report--smart-filter-bar-showcase');
-    await slowDown(page);
+    await slowDown(page, LONG);
     const search = page.getByRole('searchbox', { name: 'Search' });
     await search.fill('');
     // The page is still hidden from assistive technology during the exit, so no role query finds the field then: a press at its place.
     const box = (await search.boundingBox())!;
     await page.getByRole('button', { name: /^Filters/ }).click();
     const panel = page.getByRole('dialog', { name: 'Filters' });
-    await expect.poll(() => runningAnimations(page), { timeout: 5000 }).toEqual([]);
+    await expect.poll(() => runningAnimations(page), { timeout: 15_000 }).toEqual([]);
     await panel.getByRole('button', { name: 'Close' }).click();
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     // Still leaving.
     const leaving = page.locator('[role="dialog"]');
     expect(await leaving.count()).toBe(1);
-    await expect(leaving).toHaveCount(0);
+    await expect(leaving).toHaveCount(0, { timeout: 10_000 });
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await expect(search).toBeFocused();
     await page.keyboard.type('E-10');
@@ -175,7 +178,7 @@ test.describe('with motion allowed', () => {
 
   test('Dialog: a field clicked during the exit animation keeps the focus', { tag: '@engines' }, async ({ page }) => {
     await expectPlayToPass(page, DIALOG('playground'));
-    await slowDown(page);
+    await slowDown(page, LONG);
     // The story has no field of its own behind the panel.
     await page.evaluate(() => {
       const input = document.createElement('input');
@@ -186,12 +189,12 @@ test.describe('with motion allowed', () => {
     const field = page.locator('#outside');
     const box = (await field.boundingBox())!;
     await page.getByRole('button', { name: 'Open' }).click();
-    await expect.poll(() => runningAnimations(page), { timeout: 5000 }).toEqual([]);
+    await expect.poll(() => runningAnimations(page), { timeout: 15_000 }).toEqual([]);
     await page.keyboard.press('Escape');
     await expect(dialogOf(page)).toHaveAttribute('data-state', 'closed');
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     expect(await page.locator('[role="dialog"]').count()).toBe(1);
-    await expect(page.locator('[role="dialog"]')).toHaveCount(0, { timeout: 5000 });
+    await expect(page.locator('[role="dialog"]')).toHaveCount(0, { timeout: 10_000 });
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await expect(field).toBeFocused();
   });
