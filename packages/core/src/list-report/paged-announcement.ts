@@ -17,6 +17,11 @@ export interface PagedSnapshot {
   query: ListReportQuery;
   /** The page of the data last announced (same rule as `query`). */
   page: number;
+  /**
+   * While an error is on screen, the query it was noted for (`query` keeps the one of the data before it, for the
+   * text of the data after it); `null` otherwise. A render of the same error is not news, a new gesture is.
+   */
+  failedQuery: ListReportQuery | null;
   /** `table.resultCount`. */
   count: number;
   /** `manualPagination`: the data arrives after the gesture, as a new `rows`. */
@@ -31,18 +36,17 @@ export interface PagedSnapshot {
  */
 export function arrived(prev: PagedSnapshot, next: PagedSnapshot): boolean {
   if (next.kind !== prev.kind) return true;
-  // With no rows (no results, empty) a new empty array is news only for a new query.
-  if (next.server) return next.rows !== prev.rows && (next.kind === 'data' || next.query !== prev.query);
-  return next.query !== prev.query || next.count !== prev.count;
+  // The query the state on screen was noted for: in an error, the failed one, not the one of the data before it.
+  const query = prev.failedQuery ?? prev.query;
+  // With no rows (no results, empty, an error) a new empty array is news only for a new query.
+  if (next.server) return next.rows !== prev.rows && (next.kind === 'data' || next.query !== query);
+  return next.query !== query || next.count !== prev.count;
 }
 
-/**
- * The query minus the page: what a sort, pill or search gesture changes. The pill is compared with `Object.is`:
- * Tailwind scans the sources for class names, and the plain comparison of that key reads as one to it.
- */
+/** The query minus the page: what a sort, pill or search gesture changes. */
 const sameNarrowing = (a: ListReportQuery, b: ListReportQuery): boolean =>
   a.searchQuery === b.searchQuery &&
-  Object.is(a.filter, b.filter) &&
+  a.filter === b.filter &&
   a.pageSize === b.pageSize &&
   a.sort?.columnId === b.sort?.columnId &&
   a.sort?.direction === b.sort?.direction;
@@ -84,6 +88,7 @@ export function usePagedAnnouncement<Row>(table: UseListReportReturn<Row>, kind:
     page: paging?.page ?? 1,
     count: table.resultCount,
     server: table.manualPagination === true,
+    failedQuery: null,
   };
   const [last, setLast] = useState(() => ({ ...next, text: '', said: '' }));
   if (paging === null) return null;
@@ -94,7 +99,14 @@ export function usePagedAnnouncement<Row>(table: UseListReportReturn<Row>, kind:
     const data = kind !== 'error';
     const said = announcementText(last, next, texts);
     const text = said === last.said && last.text === said ? `${said}\u00a0` : said;
-    setLast({ ...next, query: data ? next.query : last.query, page: data ? next.page : last.page, text, said });
+    setLast({
+      ...next,
+      query: data ? next.query : last.query,
+      page: data ? next.page : last.page,
+      failedQuery: data ? null : next.query,
+      text,
+      said,
+    });
   }
   return last.text;
 }

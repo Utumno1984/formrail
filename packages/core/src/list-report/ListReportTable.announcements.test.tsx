@@ -6,6 +6,7 @@ import type { ListReportTableStatus } from './ListReportTableShell';
 import { Pagination } from '../pagination/Pagination';
 import type { ListReportColumn, ListReportFilter, ListReportQuery } from './types';
 import { useListReport } from './use-list-report';
+import { ListReport } from './ListReport';
 
 // The live region of a paginated table: one announcement per arrival of data, never one at the gesture.
 
@@ -60,23 +61,57 @@ function ServerHost({ rows, rowCount, hasNextPage, status = 'ready', pageSize = 
   );
 }
 
-function ClientHost({ rows = ALL }: { rows?: readonly Item[] }) {
+function ClientHost({ rows = ALL, status = 'ready', tick = 0 }: { rows?: readonly Item[]; status?: ListReportTableStatus; tick?: number }) {
   const table = useListReport<Item>({ rows, columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', paginated: true, pageSize: 25 });
   const p = table.pagination!;
   return (
     <>
-      <ListReportTable table={table} aria-label="Items" />
+      {/* A render of the parent with nothing new for the table. */}
+      <span hidden>{tick}</span>
+      <ListReportTable table={table} aria-label="Items" status={status} />
+      <Pagination page={p.page} pageCount={p.pageCount} hasNextPage={p.hasNextPage} onPageChange={p.setPage} />
+    </>
+  );
+}
+
+/** A server-side host that reads its rows as `data?.rows ?? []`: a new empty array on every render while there is no data. */
+function InlineHost({ data, status }: { data?: { rows: Item[] }; status: ListReportTableStatus }) {
+  const table = useListReport<Item>({
+    rows: data?.rows ?? [],
+    columns: COLUMNS,
+    getRowId: (r) => r.id,
+    locale: 'en-US',
+    manualPagination: true,
+    pageSize: 25,
+    rowCount: 60,
+    searchCommitDelay: null,
+  });
+  const p = table.pagination!;
+  return (
+    <>
+      <input aria-label="Draft" value={table.searchDraft} onChange={(e) => table.setSearchDraft(e.target.value)} />
+      <ListReportTable table={table} aria-label="Items" status={status} />
       <Pagination page={p.page} pageCount={p.pageCount} hasNextPage={p.hasNextPage} onPageChange={p.setPage} />
     </>
   );
 }
 
 const region = (): HTMLElement => screen.getByRole('table', { name: 'Items' }).parentElement!.nextElementSibling as HTMLElement;
-/** Every text the live region takes, in order. */
+/**
+ * Every text the live region takes, in order: one entry per change, also for changes made in the same task (the
+ * observer reports them together, once). The text after a change is the text before the next one; after the last
+ * change, the text of now.
+ */
 function record(): string[] {
   const said: string[] = [];
-  const observer = new MutationObserver(() => said.push(region().textContent ?? ''));
-  observer.observe(region(), { childList: true, characterData: true, subtree: true });
+  const before = (change: MutationRecord): string =>
+    change.type === 'characterData'
+      ? (change.oldValue ?? '')
+      : Array.from(change.removedNodes, (node) => node.textContent ?? '').join('');
+  const observer = new MutationObserver((changes) => {
+    changes.forEach((_, i) => said.push(i + 1 < changes.length ? before(changes[i + 1]!) : (region().textContent ?? '')));
+  });
+  observer.observe(region(), { childList: true, characterData: true, characterDataOldValue: true, subtree: true });
   return said;
 }
 const click = (name: string) => act(() => screen.getByRole('button', { name }).click());
@@ -318,6 +353,58 @@ describe('ListReportTable announcements with pagination', () => {
     rerender(<ServerHost rows={PAGES[0]!} rowCount={60} status="loading" />);
     rerender(<ServerHost rows={PAGES[0]!} rowCount={60} />);
     expect(region().textContent).toBe('60 results\u00a0');
+  });
+
+  describe('an error that stays on screen through other renders', () => {
+    it('client-side, a page click in error: the error once, and the table stays mounted', async () => {
+      const { rerender } = render(<ClientHost status="error" />);
+      const said = record();
+      click('Next page');
+      expect(region().textContent).toBe('Unable to load data');
+      for (const tick of [1, 2, 3]) rerender(<ClientHost status="error" tick={tick} />);
+      await flush();
+      expect(said).toEqual(['Unable to load data']);
+    });
+
+    it('client-side in a ListReport, a page click in error: no render loop', () => {
+      function Report() {
+        const table = useListReport<Item>({ rows: ALL, columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', paginated: true, pageSize: 25 });
+        return <ListReport title="Items" table={table} status="error" />;
+      }
+      render(<Report />);
+      click('Next page');
+      expect(screen.getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page');
+      expect(region().textContent).toBe('Unable to load data');
+    });
+
+    it('client-side, a second gesture in error says the error again', () => {
+      render(<ClientHost status="error" />);
+      click('Next page');
+      expect(region().textContent).toBe('Unable to load data');
+      click('Next page');
+      expect(region().textContent).toBe('Unable to load data\u00a0');
+    });
+
+    it('server-side, an error after a page change with `data?.rows ?? []`: once, also while the user types', async () => {
+      const { rerender } = render(<InlineHost data={{ rows: PAGES[0]! }} status="ready" />);
+      click('Next page');
+      rerender(<InlineHost status="loading" />);
+      const said = record();
+      rerender(<InlineHost status="error" />);
+      await userEvent.type(screen.getByLabelText('Draft'), 'abc');
+      rerender(<InlineHost status="error" />);
+      await flush();
+      expect(said).toEqual(['Unable to load data']);
+    });
+
+    it('server-side, the data after that error: the page, from the data announced before the error', () => {
+      const { rerender } = render(<InlineHost data={{ rows: PAGES[0]! }} status="ready" />);
+      click('Next page');
+      rerender(<InlineHost status="loading" />);
+      rerender(<InlineHost status="error" />);
+      rerender(<InlineHost data={{ rows: PAGES[1]! }} status="ready" />);
+      expect(region().textContent).toBe('Page 2 of 3');
+    });
   });
 
   it('client-side: rows removed with the same query announce the new count', () => {

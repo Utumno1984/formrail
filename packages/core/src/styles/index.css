@@ -60,6 +60,8 @@
 @source not '../list-report/active-filter.ts';
 @source not '../list-report/use-change-flash.ts';
 @source not '../internal/normalize-text.ts';
+/* The live region rules of a paginated table: no class names, the `filter` key of the query compared. */
+@source not '../list-report/paged-announcement.ts';
 /* The table component holds the logic (a `filter` word, a `table` prop); its classes are in list-report-table-styles.ts. */
 @source not '../list-report/ListReportTable.tsx';
 /* Same for the filter bar (a `filter` word, a `table` prop); its classes are in list-report-filter-bar-styles.ts. */
