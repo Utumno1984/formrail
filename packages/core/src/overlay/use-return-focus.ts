@@ -87,7 +87,8 @@ function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {
  *   that keeps it mounted longer must delay `open` accordingly (`ModalRoot` passes
  *   "open or still mounted", so the focus returns after the exit animation) and say so with `exiting`: the page
  *   already takes the pointer then, and an element the user focuses with it becomes the opener, as during a pending
- *   return. Not with a key: the panel has just lost the focus to `body`, so Tab starts from there, not from the opener.
+ *   return (after a press, any focus moved during the exit is taken as the user's). A key alone does not count: the
+ *   panel has just lost the focus to `body`, so Tab starts from there, not from the opener.
  * - Closing and reopening before that frame fires does not forget the real opener: while a return
  *   is still pending, the listener's cleanup (which runs on the same reopen) does not overwrite
  *   `openerRef` with `document.activeElement` (transiently `body` right after the content

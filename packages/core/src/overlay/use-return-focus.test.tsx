@@ -382,6 +382,31 @@ describe('useReturnFocus', () => {
     expect(document.activeElement).toBe(get('opener'));
   });
 
+  it('after a press during the exit, a focus a component moves is taken as the user\'s too, as while a return is pending', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    fireEvent.pointerDown(document.body);
+    act(() => get('fallback')!.focus());
+    set({ open: false });
+    await nextFrame();
+    expect(document.activeElement).toBe(get('fallback'));
+  });
+
+  it('removes the listeners of the exit animation when it ends', () => {
+    const add = vi.spyOn(document, 'addEventListener');
+    const remove = vi.spyOn(document, 'removeEventListener');
+    const { set } = setup({ open: true });
+    add.mockClear();
+    set({ open: true, exiting: true });
+    const added = add.mock.calls.map(([type, listener]) => [type, listener]);
+    expect(added.map(([type]) => type)).toEqual(['pointerdown', 'focusin']);
+    remove.mockClear();
+    set({ open: true });
+    expect(remove.mock.calls.map(([type, listener]) => [type, listener])).toEqual(added);
+  });
+
   it('a press during one exit does not count for the next one', async () => {
     const { get, set } = setup({ open: false });
     act(() => get('opener')!.focus());

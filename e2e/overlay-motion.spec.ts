@@ -148,7 +148,7 @@ test.describe('with motion allowed', () => {
 
   // The page takes the pointer during the exit: a click into a field must not be undone when the exit ends, or what the
   // user types next goes to the opener, and Enter opens the panel again.
-  test('a field clicked during the exit animation keeps the focus and receives what is typed', async ({ page }) => {
+  test('a field clicked during the exit animation keeps the focus and receives what is typed', { tag: '@engines' }, async ({ page }) => {
     await page.setViewportSize({ width: 768, height: 1024 });
     await expectPlayToPass(page, 'floorplans-list-report--smart-filter-bar-showcase');
     await slowDown(page);
@@ -171,6 +171,29 @@ test.describe('with motion allowed', () => {
     await page.keyboard.press('Enter');
     await expect(search).toHaveValue('E-10');
     await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('Dialog: a field clicked during the exit animation keeps the focus', { tag: '@engines' }, async ({ page }) => {
+    await expectPlayToPass(page, DIALOG('playground'));
+    await slowDown(page);
+    // The story has no field of its own behind the panel.
+    await page.evaluate(() => {
+      const input = document.createElement('input');
+      input.id = 'outside';
+      input.style.cssText = 'position: fixed; top: 8px; left: 8px;';
+      document.body.append(input);
+    });
+    const field = page.locator('#outside');
+    const box = (await field.boundingBox())!;
+    await page.getByRole('button', { name: 'Open' }).click();
+    await expect.poll(() => runningAnimations(page), { timeout: 5000 }).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(dialogOf(page)).toHaveAttribute('data-state', 'closed');
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    expect(await page.locator('[role="dialog"]').count()).toBe(1);
+    await expect(page.locator('[role="dialog"]')).toHaveCount(0, { timeout: 5000 });
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(field).toBeFocused();
   });
 
   test('the Tab trap holds while open and is released at once when closing (no stale trap during the exit)', async ({ page }) => {
