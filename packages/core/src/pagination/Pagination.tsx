@@ -201,7 +201,7 @@ export const Pagination = /* @__PURE__ */ forwardRef<HTMLElement, PaginationProp
   };
   // With the narrow form, the host's container query hides the slots of the wide form only (`display: none`) with
   // no render, so the layout effect below never sees it: the browser's focus fixup moves the focus to body and
-  // reports only a blur with no related target. The next frame puts the focus on the current page, as React Aria's
+  // reports only a focusout with no related target. The next frame puts the focus on the current page, as React Aria's
   // FocusScope restores the focus when the focused element goes away.
   const fixupFrame = useRef<number | null>(null);
   useEffect(
@@ -213,7 +213,7 @@ export const Pagination = /* @__PURE__ */ forwardRef<HTMLElement, PaginationProp
 
   const handleBlur = (event: FocusEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
-    // A blur to nothing from a slot that is no longer displayed: the fixup, not the user (a click outside leaves the
+    // A focusout to nothing from a slot that is no longer displayed: the fixup, not the user (a click outside leaves the
     // slot displayed; a move to another element has a related target).
     const hiddenByHost = narrowForm !== undefined && event.relatedTarget === null && !isRendered(target);
     // Otherwise the user left the control (or the focus was moved on): nothing to restore. A button disabled
