@@ -19,6 +19,7 @@ import { composeRefs } from '../utils/compose-refs';
 import { useResizeAndMutationEffect } from '../utils/use-resize-and-mutation-effect';
 import { ListReportTableEdges } from './ListReportTableEdges';
 import { ListReportTableHead } from './ListReportTableHead';
+import { ListReportTableReload } from './ListReportTableReload';
 import {
   DEFAULT_LABELS,
   defaultPageAnnouncement,
@@ -89,7 +90,9 @@ export type ListReportTableProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    */
   maxHeight?: number | string;
   /**
-   * `loading` keeps the rows it has (or shows `loadingRowCount` skeleton rows when there are none);
+   * `loading` keeps the rows it has (or shows `loadingRowCount` skeleton rows when there are none). With rows, a
+   * reload that lasts 300 ms or more shows a thin line at the bottom of the header, for at least 500 ms; rows, sorting,
+   * filters, search and pagination stay usable.
    * `error` replaces the body with an error strip.
    * @default 'ready'
    */
@@ -414,6 +417,7 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
       className={cn(containerClass, inlineCount > 0 && rowActionsInlineContainerClass, className)}
       style={containerStyle}
     >
+      <ListReportTableReload loading={status === 'loading'} hasRows={view === 'rows'} label={labels.loading} />
       <table
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledby}
