@@ -876,3 +876,222 @@ describe('the count under the table while a page loads', () => {
     expect(table.pagination).toMatchObject({ page: 3, firstRow: 7, lastRow: 7 });
   });
 });
+
+describe('a controlled page the parent refuses', () => {
+  // The parent does not apply the page (no render): two separate gestures, so two tasks, as two clicks are.
+  const SERVER: Options = { manualPagination: true, pageSize: 10, rows: makeRows(10, 21), rowCount: 100, page: 3 };
+
+  it('a refused controlled page change is reported again', async () => {
+    const onPageChange = vi.fn();
+    const { result } = setup({ ...SERVER, onPageChange });
+    await act(async () => result.current.pagination!.setPage(4));
+    await act(async () => result.current.pagination!.setPage(4));
+    expect(onPageChange.mock.calls.map(([page]) => page)).toEqual([4, 4]);
+    expect(result.current.pagination!.page).toBe(3);
+  });
+
+  it('setPage on the shown page emits nothing', async () => {
+    const onPageChange = vi.fn();
+    const { result } = setup({ ...SERVER, onPageChange });
+    await act(async () => result.current.pagination!.setPage(4));
+    await act(async () => result.current.pagination!.setPage(3));
+    await act(async () => result.current.pagination!.setPage(5));
+    expect(onPageChange.mock.calls.map(([page]) => page)).toEqual([4, 5]);
+  });
+
+  it('a render in between forgets the reported page too', () => {
+    const onPageChange = vi.fn();
+    const { result, rerender } = setup({ ...SERVER, onPageChange });
+    act(() => result.current.pagination!.setPage(4));
+    // The parent renders again but keeps page 3, in the same task (no microtask in between).
+    rerender({ ...SERVER, onPageChange });
+    act(() => result.current.pagination!.setPage(4));
+    expect(onPageChange.mock.calls.map(([page]) => page)).toEqual([4, 4]);
+  });
+
+  it('a refused page: a gesture after it still resets from the page on screen', async () => {
+    const onPageChange = vi.fn();
+    const { result } = setup({ ...SERVER, page: 1, onPageChange });
+    await act(async () => result.current.pagination!.setPage(4));
+    onPageChange.mockClear();
+    // Page 1 is on screen: a sort reports no page.
+    await act(async () => result.current.toggleSort('amount'));
+    expect(onPageChange).not.toHaveBeenCalled();
+  });
+
+  it('in one batch a second gesture starts from the page the first one reported', () => {
+    const onPageChange = vi.fn();
+    const { result } = setup({ ...SERVER, page: 1, onPageChange });
+    act(() => {
+      result.current.pagination!.setPage(3);
+      result.current.pagination!.setPage(3);
+      result.current.toggleSort('amount');
+    });
+    expect(onPageChange.mock.calls.map(([page]) => page)).toEqual([3, 1]);
+  });
+
+  it('clearFilters on a controlled page 3 the parent never moves reports page 1 once', async () => {
+    const onPageChange = vi.fn();
+    const { result } = setup({ paginated: true, rows: makeRows(100), pageSize: 10, page: 3, onPageChange, defaultFilter: 'open', defaultSearchQuery: '1' });
+    await act(async () => result.current.clearFilters());
+    expect(onPageChange).toHaveBeenCalledExactlyOnceWith(1);
+  });
+});
+
+describe('latest page state for the gestures', () => {
+  it('a controlled page moved to 1 from outside: a sort reports no page', () => {
+    const onPageChange = vi.fn();
+    const base: Options = { paginated: true, rows: makeRows(100), pageSize: 10, onPageChange };
+    const { result, rerender } = setup({ ...base, page: 3 });
+    rerender({ ...base, page: 1 });
+    act(() => result.current.toggleSort('amount'));
+    expect(onPageChange).not.toHaveBeenCalled();
+  });
+
+  it('a setPage kept after `paginated` goes off does nothing', () => {
+    const onPageChange = vi.fn();
+    const { result, rerender } = setup({ paginated: true, rows: makeRows(100), pageSize: 10, onPageChange });
+    const setPage = result.current.pagination!.setPage;
+    rerender({ paginated: false, rows: makeRows(100), onPageChange });
+    act(() => setPage(3));
+    expect(onPageChange).not.toHaveBeenCalled();
+    expect(result.current.pagination).toBeNull();
+  });
+});
+
+describe('client-side with no rows yet', () => {
+  const CLIENT: Options = { paginated: true, pageSize: 10 };
+
+  it('client: defaultPage survives rows loaded after mount', () => {
+    const onPageChange = vi.fn();
+    const { result, rerender } = setup({ ...CLIENT, rows: [], defaultPage: 3, onPageChange });
+    // Nothing to show yet: page 1 on screen, an empty range.
+    expect(result.current.pagination).toMatchObject({ page: 1, pageCount: 1, rowCount: 0, firstRow: 0, lastRow: 0 });
+    rerender({ ...CLIENT, rows: makeRows(100), defaultPage: 3, onPageChange });
+    expect(result.current.pagination).toMatchObject({ page: 3, pageCount: 10, firstRow: 21, lastRow: 30 });
+    expect(ids(result.current.rows)[0]).toBe('r21');
+    expect(onPageChange).not.toHaveBeenCalled();
+  });
+
+  it('client: an empty reload keeps the page', () => {
+    const onPageChange = vi.fn();
+    const { result, rerender } = setup({ ...CLIENT, rows: makeRows(100), onPageChange });
+    act(() => result.current.pagination!.setPage(5));
+    onPageChange.mockClear();
+    rerender({ ...CLIENT, rows: [], onPageChange });
+    expect(result.current.pagination!.page).toBe(1);
+    rerender({ ...CLIENT, rows: makeRows(100), onPageChange });
+    expect(result.current.pagination).toMatchObject({ page: 5, firstRow: 41, lastRow: 50 });
+    expect(onPageChange).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('client: no warning while rows are still empty', () => {
+    const { result, rerender } = setup({ ...CLIENT, rows: [], page: 3 });
+    expect(result.current.pagination!.page).toBe(3);
+    rerender({ ...CLIENT, rows: makeRows(100), page: 3 });
+    expect(result.current.pagination).toMatchObject({ page: 3, firstRow: 21, lastRow: 30 });
+    expect(warn).not.toHaveBeenCalled();
+    // With rows, a page that is really beyond the last one still warns.
+    rerender({ ...CLIENT, rows: makeRows(15), page: 3 });
+    expect(warnings('the controlled `page` 3 is beyond the last page')).toHaveLength(1);
+  });
+
+  it('client: no warning for a controlled page while rows are still empty', () => {
+    // `?page=3` from the URL, the rows arriving after the mount: nothing is known until they do.
+    const { result, rerender } = setup({ ...CLIENT, rows: [], page: 3 });
+    rerender({ ...CLIENT, rows: [], page: 3 });
+    expect(result.current.pagination).toMatchObject({ page: 3, rowCount: 0 });
+    expect(warn).not.toHaveBeenCalled();
+    rerender({ ...CLIENT, rows: makeRows(100), page: 3 });
+    expect(result.current.pagination).toMatchObject({ page: 3, firstRow: 21, lastRow: 30 });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('client: rows with no result is a real end, so the last page is stored', () => {
+    const base: Options = { ...CLIENT, rows: makeRows(100) };
+    const { result, rerender } = setup({ ...base, searchQuery: '' });
+    act(() => result.current.pagination!.setPage(5));
+    // The query changes from outside (no gesture, no reset) to one nothing matches, then back.
+    rerender({ ...base, searchQuery: 'nothing matches this' });
+    expect(result.current.pagination).toMatchObject({ page: 1, rowCount: 0 });
+    rerender({ ...base, searchQuery: '' });
+    expect(result.current.pagination!.page).toBe(1);
+  });
+
+  it('client: a new page size with no rows yet still starts again from page 1', () => {
+    const { result, rerender } = setup({ ...CLIENT, rows: [], defaultPage: 3 });
+    rerender({ ...CLIENT, rows: [], defaultPage: 3, pageSize: 5 });
+    rerender({ ...CLIENT, rows: makeRows(100), defaultPage: 3, pageSize: 5 });
+    expect(result.current.pagination!.page).toBe(1);
+  });
+
+  // A gesture resets the stored page, not the page limited for display: with no rows, page 1 is on screen while
+  // page 5 (or `defaultPage`) is still stored, and the gesture must not leave it there for the rows to bring back.
+  it('client: a sort during an empty reload returns to page 1', () => {
+    const onPageChange = vi.fn();
+    const { result, rerender } = setup({ ...CLIENT, rows: makeRows(100), onPageChange });
+    act(() => result.current.pagination!.setPage(5));
+    onPageChange.mockClear();
+    rerender({ ...CLIENT, rows: [], onPageChange });
+    act(() => result.current.toggleSort('amount'));
+    expect(onPageChange.mock.calls).toEqual([[1]]);
+    rerender({ ...CLIENT, rows: makeRows(100), onPageChange });
+    expect(result.current.pagination).toMatchObject({ page: 1, firstRow: 1, lastRow: 10 });
+    expect(onPageChange.mock.calls).toEqual([[1]]);
+  });
+
+  it('client: a filter while the first load is pending returns to page 1', () => {
+    const onPageChange = vi.fn();
+    const { result, rerender } = setup({ ...CLIENT, rows: [], defaultPage: 3, onPageChange });
+    act(() => result.current.setFilter('open'));
+    expect(onPageChange.mock.calls).toEqual([[1]]);
+    rerender({ ...CLIENT, rows: makeRows(100), defaultPage: 3, onPageChange });
+    expect(result.current.pagination).toMatchObject({ page: 1, firstRow: 1, lastRow: 10 });
+  });
+
+  it('client: a search while the first load is pending returns to page 1', () => {
+    const onPageChange = vi.fn();
+    const { result, rerender } = setup({ ...CLIENT, rows: [], defaultPage: 3, onPageChange });
+    act(() => result.current.setSearchDraft('C'));
+    act(() => result.current.commitSearch());
+    expect(onPageChange.mock.calls).toEqual([[1]]);
+    rerender({ ...CLIENT, rows: makeRows(100), defaultPage: 3, onPageChange });
+    expect(result.current.pagination).toMatchObject({ page: 1, firstRow: 1, lastRow: 10 });
+  });
+
+  it('client: setPage(1) while the first load is pending stores page 1', () => {
+    const onPageChange = vi.fn();
+    const { result, rerender } = setup({ ...CLIENT, rows: [], defaultPage: 3, onPageChange });
+    act(() => result.current.pagination!.setPage(1));
+    expect(onPageChange.mock.calls).toEqual([[1]]);
+    rerender({ ...CLIENT, rows: makeRows(100), defaultPage: 3, onPageChange });
+    expect(result.current.pagination!.page).toBe(1);
+  });
+
+  it('client: on page 1 with no rows yet a gesture reports no page', () => {
+    const onPageChange = vi.fn();
+    const { result } = setup({ ...CLIENT, rows: [], onPageChange });
+    act(() => result.current.toggleSort('amount'));
+    expect(onPageChange).not.toHaveBeenCalled();
+  });
+
+  it('client: controlled, a sort while the rows are empty reports page 1', () => {
+    const onPageChange = vi.fn();
+    const { result } = setup({ ...CLIENT, rows: [], page: 3, onPageChange });
+    act(() => result.current.toggleSort('amount'));
+    expect(onPageChange.mock.calls).toEqual([[1]]);
+  });
+
+  it('client: one row left is a real count, so the last page is stored', () => {
+    const onPageChange = vi.fn();
+    const { result, rerender } = setup({ ...CLIENT, rows: makeRows(100), onPageChange });
+    act(() => result.current.pagination!.setPage(5));
+    onPageChange.mockClear();
+    rerender({ ...CLIENT, rows: makeRows(1), onPageChange });
+    expect(result.current.pagination).toMatchObject({ page: 1, pageCount: 1 });
+    rerender({ ...CLIENT, rows: makeRows(100), onPageChange });
+    expect(result.current.pagination!.page).toBe(1);
+    expect(onPageChange).not.toHaveBeenCalled();
+  });
+});

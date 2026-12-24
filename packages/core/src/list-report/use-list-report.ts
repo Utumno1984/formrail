@@ -225,14 +225,23 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
   const pageControlled = paginated && controlledPageOption !== undefined;
   const [internalPage, setInternalPage] = useState(() => toPage(defaultPage));
   const [seenPageSize, setSeenPageSize] = useState(pageSize);
+  // Client-side with no rows at all (not loaded yet, or an empty reload) nothing is known, like `rowCount: undefined`
+  // server-side: the page is limited for display only, never stored, and nothing warns. `defaultPage` or the page
+  // the user was on comes back with the rows.
+  const nothingKnown = !manualPagination && rows.length === 0;
+  // `page` is the page on screen; `statePage` is the page the state holds, which the gestures start from. They
+  // differ only uncontrolled with nothing known: page 1 on screen, the stored page kept for the rows.
   let page = 1;
-  if (pageControlled) page = toPage(controlledPageOption);
+  let statePage = 1;
+  if (pageControlled) page = statePage = toPage(controlledPageOption);
   else if (paginated) {
     // Neither is a gesture, so no callback: a new page size starts again from the first page, and a page beyond
     // the last one (rows deleted, fewer results) becomes the last one.
-    page = pageSize !== seenPageSize ? 1 : internalPage;
-    if (pageCount !== null && page > pageCount) page = pageCount;
-    if (page !== internalPage) setInternalPage(page);
+    const start = pageSize !== seenPageSize ? 1 : internalPage;
+    page = pageCount !== null && start > pageCount ? pageCount : start;
+    const stored = nothingKnown ? start : page;
+    if (stored !== internalPage) setInternalPage(stored);
+    statePage = stored;
   }
   if (pageSize !== seenPageSize) setSeenPageSize(pageSize);
   const hasNextPage = paginated && (pageCount === null ? receivedHasNextPage : page < pageCount);
@@ -258,28 +267,39 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
     if (shown.current.rows !== rows) shown.current = { rows, page, pageSize };
   }, [rows, page, pageSize]);
 
-  // Latest page state for the gestures (assigned during render). A gesture also moves `page` here right away, so
-  // a second gesture in the same batch (`clearFilters`: the filter, then the search) does not report page 1 twice.
-  const pg = useRef({ paginated, controlled: pageControlled, page, pageCount, onPageChange });
-  pg.current = { paginated, controlled: pageControlled, page, pageCount, onPageChange };
+  // Latest page state for the gestures (assigned during render). `page` is the page the state holds, not the one on
+  // screen: uncontrolled with no rows yet (a first load, an empty reload), a sort, a filter or a search still resets
+  // the stored page to 1, like the page index of other table libraries, where the limit to the last page is for
+  // display only. A second gesture in the same batch (`clearFilters`: the filter, then the search) starts from the
+  // page the first one reported, so page 1 is not reported twice. Uncontrolled, that page is written into `page`
+  // (the state follows it). Controlled, the parent may refuse it, so it goes into `reported` instead, which lasts
+  // only until the end of the batch (a microtask) or the next render: the next gesture starts again from the page on
+  // screen, and a refused change is reported again.
+  const pg = useRef({ paginated, controlled: pageControlled, page: statePage, pageCount, onPageChange, reported: null as number | null });
+  pg.current = { paginated, controlled: pageControlled, page: statePage, pageCount, onPageChange, reported: null };
   const emitPage = useCallback((next: number) => {
     const current = pg.current;
-    if (!current.controlled) setInternalPage(next);
-    else emittedPages.current.push(String(next));
-    current.page = next;
+    if (!current.controlled) {
+      setInternalPage(next);
+      current.page = next;
+    } else {
+      emittedPages.current.push(String(next));
+      if (current.reported === null) queueMicrotask(() => { current.reported = null; });
+      current.reported = next;
+    }
     current.onPageChange?.(next);
   }, []);
   /** After a sort, filter or search gesture: back to page 1, in the same batch as the gesture's own callback. */
   const resetPage = useCallback(() => {
     const current = pg.current;
-    if (current.paginated && current.page !== 1) emitPage(1);
+    if (current.paginated && (current.reported ?? current.page) !== 1) emitPage(1);
   }, [emitPage]);
   const setPage = useCallback(
     (next: number) => {
       const current = pg.current;
       if (!current.paginated) return;
       const target = current.pageCount === null ? toPage(next) : Math.min(toPage(next), current.pageCount);
-      if (target !== current.page) emitPage(target);
+      if (target !== (current.reported ?? current.page)) emitPage(target);
     },
     [emitPage],
   );
@@ -510,7 +530,7 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
   const serverCountOnClient = clientPaging && (rowCountOption !== undefined || hasNextPageOption !== undefined);
   const invalidPageSize = pageSizeOption !== undefined && toPageSize(pageSizeOption) === null ? String(pageSizeOption) : null;
   const wholeDataset = manualPagination && rows.length > shownAt.pageSize;
-  const pageBeyondEnd = pageControlled && pageCount !== null && page > pageCount ? page : null;
+  const pageBeyondEnd = pageControlled && !nothingKnown && pageCount !== null && page > pageCount ? page : null;
   useEffect(() => {
     if (process.env.NODE_ENV === 'production') return;
     const warnOnce = (key: string, message: string) => {
