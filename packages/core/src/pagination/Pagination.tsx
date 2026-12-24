@@ -114,8 +114,11 @@ function Arrow({ direction, rtl }: { direction: 'previous' | 'next'; rtl: boolea
 // SSR: useLayoutEffect warns on the server (React 18).
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
-/** Displayed: in the document and laid out (`display: none`, on the element or an ancestor, gives no client rect). */
-const isRendered = (el: Element) => el.isConnected && el.getClientRects().length > 0;
+/**
+ * Displayed: laid out. `display: none` (on the element or an ancestor) gives no client rect, and so does an element no
+ * longer in the document.
+ */
+const isRendered = (el: Element) => el.getClientRects().length > 0;
 
 // Tight horizontal padding (px-0.5) keeps nine slots of a 3-digit control inside 375px.
 // `min-h-8`: the arrow buttons (an svg, no text line box) are as tall as the numeric ones, 32px.
@@ -221,7 +224,6 @@ export const Pagination = /* @__PURE__ */ forwardRef<HTMLElement, PaginationProp
     if (hiddenByHost) {
       if (fixupFrame.current !== null) cancelAnimationFrame(fixupFrame.current);
       fixupFrame.current = requestAnimationFrame(() => {
-        fixupFrame.current = null;
         const active = document.activeElement;
         const current = currentRef.current;
         // Only if the focus is still on nothing: the user may have put it somewhere since. The current page is not

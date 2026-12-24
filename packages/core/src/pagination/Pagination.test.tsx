@@ -637,6 +637,31 @@ describe('Pagination narrow form: a focused slot hidden by the host CSS', () => 
     expect(frame.pending).toBe(0);
   });
 
+  it('two slots hidden one after the other before a frame: one frame, one restore', () => {
+    const frame = frames();
+    render(<Narrow page={1} />);
+    displayed(page(1));
+    page(4).focus();
+    page(4).blur();
+    page(5).focus();
+    page(5).blur();
+    expect(frame.pending).toBe(1);
+    frame.flush();
+    expect(page(1)).toHaveFocus();
+  });
+
+  it('after the restore the current page is the focused slot: removed by a later page change, the focus follows to the new one', () => {
+    const frame = frames();
+    const { rerender } = render(<Narrow page={5} />); // wide [1 … 4 5 6 … 40], narrow [1 … 5 … 40]
+    displayed(page(5));
+    page(4).focus();
+    page(4).blur();
+    frame.flush();
+    expect(page(5)).toHaveFocus();
+    rerender(<Narrow page={10} />); // [1 … 9 10 11 … 40]: Page 5 is gone
+    expect(page(10)).toHaveFocus();
+  });
+
   it('the onBlur of the consumer is still called', () => {
     frames();
     const onBlur = vi.fn();
