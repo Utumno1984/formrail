@@ -109,7 +109,7 @@ export const ClientSidePagination: StoryObj<PaginationArgs> = {
 /** Visual state: the first page, as it opens. */
 export const ClientSidePaginationData: StoryObj<PaginationArgs> = {
   name: 'Client-side pagination: data',
-  tags: ['internal'],
+  tags: ['internal', 'visual'],
   ...clientMeta,
   render: (args) => <ClientDemo {...args} />,
 };
@@ -117,7 +117,7 @@ export const ClientSidePaginationData: StoryObj<PaginationArgs> = {
 /** Visual state: the last page, "9,976–10,000 of 10,000", Next disabled. */
 export const ClientSidePaginationLastPage: StoryObj<PaginationArgs> = {
   name: 'Client-side pagination: last page',
-  tags: ['internal'],
+  tags: ['internal', 'visual'],
   ...clientMeta,
   render: (args) => <ClientDemo {...args} defaultPage={10_000 / args.pageSize} />,
   play: async ({ canvasElement }) => {
@@ -345,20 +345,26 @@ export const ServerSidePaginationRacesNoPlay = fixture({ latencyOf: (q) => (q.pa
 /** Fixture of the e2e suite: a search that the server finds nothing for. */
 export const ServerSidePaginationNoResultsNoPlay = fixture({ latencyOf: instant, defaultSearchQuery: 'nothing-matches', bare: true });
 
+/** The visual states: photographed at desktop, tablet and mobile size, without the Demo bar. */
+const VISUAL = ['internal', 'visual'];
+/** A visual state is photographed once the simulated server has answered. */
+const settled: StoryObj<PaginationArgs>['play'] = ({ canvasElement }) => answered(canvasElement);
+
 /** Visual state: the first page. */
-export const ServerSidePaginationData = { ...fixture({ latencyOf: instant, bare: true }, ['internal']), name: 'Server-side pagination: data' };
+export const ServerSidePaginationData = { ...fixture({ latencyOf: instant, bare: true }, VISUAL), name: 'Server-side pagination: data', play: settled };
 /** Visual state: the first load, before any answer (skeleton rows, controls disabled). */
-export const ServerSidePaginationLoading = { ...fixture({ latencyOf: never, bare: true }, ['internal']), name: 'Server-side pagination: loading' };
+export const ServerSidePaginationLoading = { ...fixture({ latencyOf: never, bare: true }, VISUAL), name: 'Server-side pagination: loading' };
 /** Visual state: a server with no record ("No data", nothing to page). */
-export const ServerSidePaginationEmpty = { ...fixture({ records: [], latencyOf: instant, bare: true }, ['internal']), name: 'Server-side pagination: empty' };
+export const ServerSidePaginationEmpty = { ...fixture({ records: [], latencyOf: instant, bare: true }, VISUAL), name: 'Server-side pagination: empty', play: settled };
 /** Visual state: the request failed (the error strip with Retry, the control still usable). */
-export const ServerSidePaginationError = { ...fixture({ latencyOf: instant, failing: true, defaultPage: 2, bare: true }, ['internal']), name: 'Server-side pagination: error' };
+export const ServerSidePaginationError = { ...fixture({ latencyOf: instant, failing: true, defaultPage: 2, bare: true }, VISUAL), name: 'Server-side pagination: error', play: settled };
 /** Visual state: the last page, "976–1,000 of 1,000". */
 export const ServerSidePaginationLastPage = {
   ...serverMeta,
   name: 'Server-side pagination: last page',
-  tags: ['internal'],
+  tags: VISUAL,
   render: (args) => <ServerDemo {...args} latencyOf={instant} defaultPage={1_000 / args.pageSize} bare />,
+  play: settled,
 } satisfies StoryObj<PaginationArgs>;
 
 // --- Server-side, unknown total: cursor (keyset) paging -------------------------------------------
@@ -436,7 +442,7 @@ function CursorDemo({ pageSize, onPageChange, onSortChange, records = SERVER_REC
   useEffect(() => {
     setRequests((n) => n + 1);
     const limit = query.pageSize ?? pageSize;
-    // Only a page the user reached can be asked for: Previous, Next and the pages already seen all have a cursor.
+    // With no total the control offers only Previous and Next: the page asked for always has a cursor.
     const after = known.current.get(query.page);
     setRequest(`after=${after ?? ''}&limit=${limit}`);
     const { latency: wait, fail: fails, latencyOf: of } = latest.current;
@@ -524,7 +530,7 @@ const cursorMeta = {
  * `after` (the cursor of the previous page, none for the first) and `limit`, sends no total, and reads one row more
  * than asked to tell whether a next page exists. The report gets `rowCount: null` and `hasNextPage`; the range reads
  * "26–50 of more than 50". The story keeps a page → cursor map (page 1 starts at no cursor, each answer gives the
- * cursor of the page after it), so Previous and the pages already seen ask for the right rows; a sort, pill or search
+ * cursor of the page after it), so Previous and Next ask for the right rows; a sort, pill or search
  * gesture starts a new map, as the hook goes back to page 1. A cursor API cannot jump to a page it has not reached.
  * The Demo bar shows the last request and the map. The play function pages forward three times and back once, checks
  * the rows, the range and the map, then searches and checks page 1 and that the map started again.
@@ -575,7 +581,7 @@ export const ServerSidePaginationUnknownTotal: StoryObj<PaginationArgs> = {
 const cursorFixture = (name: string, extra: CursorFixture, play?: StoryObj<PaginationArgs>['play']): StoryObj<PaginationArgs> => ({
   ...cursorMeta,
   name,
-  tags: ['internal'],
+  tags: VISUAL,
   render: (args) => <CursorDemo {...args} {...extra} />,
   ...(play ? { play } : {}),
 });
@@ -587,13 +593,13 @@ export const ServerSidePaginationUnknownTotalNoPlay: StoryObj<PaginationArgs> = 
   render: (args) => <CursorDemo {...args} latencyOf={() => 100} />,
 };
 /** Visual state: the first page, "1–25 of more than 25". */
-export const ServerSidePaginationUnknownTotalData = cursorFixture('Server-side pagination, unknown total: data', { latencyOf: instant, bare: true });
+export const ServerSidePaginationUnknownTotalData = cursorFixture('Server-side pagination, unknown total: data', { latencyOf: instant, bare: true }, settled);
 /** Visual state: the first load, before any answer (skeleton rows, controls disabled). */
 export const ServerSidePaginationUnknownTotalLoading = cursorFixture('Server-side pagination, unknown total: loading', { latencyOf: never, bare: true });
 /** Visual state: a server with no record. */
-export const ServerSidePaginationUnknownTotalEmpty = cursorFixture('Server-side pagination, unknown total: empty', { records: [], latencyOf: instant, bare: true });
+export const ServerSidePaginationUnknownTotalEmpty = cursorFixture('Server-side pagination, unknown total: empty', { records: [], latencyOf: instant, bare: true }, settled);
 /** Visual state: the first request failed (the error state, with Retry). */
-export const ServerSidePaginationUnknownTotalError = cursorFixture('Server-side pagination, unknown total: error', { latencyOf: instant, failing: true, bare: true });
+export const ServerSidePaginationUnknownTotalError = cursorFixture('Server-side pagination, unknown total: error', { latencyOf: instant, failing: true, bare: true }, settled);
 /** Visual state: the last page of 60 records, reached with Next (a cursor API cannot jump to it); Next disabled. */
 export const ServerSidePaginationUnknownTotalLastPage = cursorFixture(
   'Server-side pagination, unknown total: last page',

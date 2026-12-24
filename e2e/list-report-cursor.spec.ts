@@ -55,7 +55,7 @@ test.describe('Floorplans/List Report: cursor pagination (unknown total)', () =>
     await expect(codes(page).last()).toHaveText(code(50));
     await expect(pager(page).getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page');
     // Page 1 again: no cursor.
-    await go(page, 'Page 1');
+    await go(page, 'Previous page');
     await expect(request(page)).toHaveText('after=&limit=25');
     await expect(codes(page).first()).toHaveText(code(1));
     await expectNoA11yViolations(page);
