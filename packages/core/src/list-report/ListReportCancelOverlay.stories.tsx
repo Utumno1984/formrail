@@ -17,7 +17,6 @@ import { Field } from '../field/Field';
 import { Input } from '../input/Input';
 import { makeRecords, type DemoRecord } from '../internal/demo-data';
 import { settleMotion } from '../internal/settle-motion';
-import { docsLazyMount } from '../showcase/docs-lazy-mount';
 import {
   Sheet,
   SheetBody,
@@ -156,8 +155,7 @@ function CancelOverlayDemo({
 
 const meta: Meta<CancelOverlayArgs> = {
   title: 'Floorplans/List Report',
-  decorators: [docsLazyMount],
-  parameters: { layout: 'fullscreen', docsLazyHeight: '100dvh' },
+  parameters: { layout: 'fullscreen', docsLazyMount: true, docsLazyHeight: '100dvh' },
   argTypes: {
     overlay: {
       control: 'radio',

@@ -578,6 +578,9 @@ test.describe('List Report Docs page: stories mounted when they come into view (
     });
   }
 
+  // The copy-paste example, at the top, is rendered as it is: no placeholder, no block around it.
+  const EXAMPLE = 'story--floorplans-list-report--example--primary';
+
   test('at load only the stories near the viewport are mounted, and a story keeps the height of its placeholder', async ({ page }) => {
     test.setTimeout(240_000);
     for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 667 }]) {
@@ -585,28 +588,27 @@ test.describe('List Report Docs page: stories mounted when they come into view (
       const atLoad = await openDocs(page, DOCS);
       expect(atLoad.length).toBeGreaterThan(50);
       expect(atLoad.filter((b) => b.top < viewport.height).every((b) => b.mounted)).toBe(true);
-      expect(atLoad.filter((b) => !near(b, viewport.height) && b.mounted).map((b) => b.id)).toEqual([]);
+      expect(atLoad.filter((b) => !near(b, viewport.height) && b.mounted && b.id !== EXAMPLE).map((b) => b.id)).toEqual([]);
+      expect(atLoad.find((b) => b.id === EXAMPLE)?.mounted).toBe(true);
+      expect(await blockOf(page, EXAMPLE).locator('[data-docs-lazy-mounted]').count()).toBe(0);
       const declared = await declaredHeights(page, atLoad);
       await expectPlaceholders(page, atLoad, declared);
       await release(page);
-      const picked = onePerHeight(atLoad, declared);
+      const picked = onePerHeight(atLoad.filter((b) => b.id !== EXAMPLE), declared);
       expect(picked.length).toBeGreaterThan(8);
       for (const b of picked) {
         const el = blockOf(page, b.id);
         await el.scrollIntoViewIfNeeded();
         await expect.poll(() => mounted(el), { timeout: 60_000 }).toBe(true);
-        // The story's own root, not only its block (whose `min-height` would hide a shorter story): no jump, no gap.
-        // 3px: a demo text that wraps on a phone.
+        // The story's own root, not only its block (whose `min-height` would hide a shorter story): never a gap under it
+        // (3px: a sub-line rounding), and at most one line of a demo text that wraps with the font (24px) more.
         const px = await resolve(page, declared[b.id]!);
-        const read = () =>
-          el.evaluate((node) => {
-            const block = node.querySelector('[data-docs-lazy-mounted]')!;
-            const story = [...block.children].reduce((sum, child) => sum + child.getBoundingClientRect().height, 0);
-            return { block: block.getBoundingClientRect().height, story };
-          });
-        const { block, story } = await stable(read);
-        expect(Math.abs(block - px), `${b.id} at ${viewport.width}px: a ${block}px block, ${declared[b.id]} is ${px}px`).toBeLessThanOrEqual(3);
-        expect(Math.abs(story - px), `${b.id} at ${viewport.width}px: a ${story}px story, ${declared[b.id]} is ${px}px`).toBeLessThanOrEqual(3);
+        const story = await stable(() =>
+          el.evaluate((node) => [...node.querySelector('[data-docs-lazy-mounted]')!.children].reduce((sum, child) => sum + child.getBoundingClientRect().height, 0)),
+        );
+        const what = `${b.id} at ${viewport.width}px: a ${story}px story, ${declared[b.id]} is ${px}px`;
+        expect(px - story, what).toBeLessThanOrEqual(3);
+        expect(story - px, what).toBeLessThanOrEqual(24);
       }
     }
   });

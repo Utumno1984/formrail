@@ -27,9 +27,9 @@ export const LARGE_DATASETS_NOTE = [
       : `[virtualized table of Formrail Pro](${LARGE_DATASET_LINKS.virtualized}).`),
 ].join('\n\n');
 
-/** What `docsLazyMount` changes for the reader of the Docs page: the same sentence as on the showcase pages. */
+/** What `docsLazyMount` changes for the reader of the Docs page: the sentence of the showcase pages. */
 export const LAZY_STORIES_NOTE =
-  "Each story below mounts when it comes near the viewport (or takes the keyboard focus), so the browser's find-in-page does not see the text of a story you have not scrolled to yet.";
+  "Each story below, except the first, mounts when it comes near the viewport (or takes the keyboard focus), so the browser's find-in-page does not see the text of a story you have not scrolled to yet.";
 
 /**
  * `parameters.docs.extractComponentDescription`: the component's TSDoc, then the notes. The links are Storybook pages,

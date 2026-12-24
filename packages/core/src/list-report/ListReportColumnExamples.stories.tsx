@@ -27,7 +27,6 @@ import {
 import { useCaseStory as describeUseCase } from '../internal/story-example';
 import { storyControl } from '../internal/story-docs';
 import { StatusBadge } from '../status-badge/StatusBadge';
-import { docsLazyMount } from '../showcase/docs-lazy-mount';
 import { ColumnsReport } from './ListReport.column-examples';
 import type { ListReportColumn, ListReportSort, ListReportSortDirection } from './types';
 
@@ -41,8 +40,7 @@ import type { ListReportColumn, ListReportSort, ListReportSortDirection } from '
 
 const meta: Meta = {
   title: 'Floorplans/List Report',
-  decorators: [docsLazyMount],
-  parameters: { layout: 'fullscreen', docsLazyHeight: 'min(632px, 100dvh - 72px)' },
+  parameters: { layout: 'fullscreen', docsLazyMount: true, docsLazyHeight: 'min(632px, 100dvh - 72px)' },
 };
 
 export default meta;

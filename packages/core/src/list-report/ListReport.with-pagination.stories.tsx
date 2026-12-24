@@ -6,7 +6,6 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { makeRecords, type DemoRecord } from '../internal/demo-data';
 import { pickFilter } from '../internal/story-filter';
-import { docsLazyMount } from '../showcase/docs-lazy-mount';
 import { ListReport } from './ListReport';
 import { COLUMNS, FILTERS, PAGE, SEARCH_WORD } from './ListReport.stories-data';
 import type { ListReportFilter, ListReportQuery, ListReportSort } from './types';
@@ -358,8 +357,7 @@ export const ServerSidePaginationLastPage = {
 
 const meta: Meta<PaginationArgs> = {
   title: 'Floorplans/List Report',
-  decorators: [docsLazyMount],
-  parameters: { layout: 'fullscreen', docsLazyHeight: '100dvh' },
+  parameters: { layout: 'fullscreen', docsLazyMount: true, docsLazyHeight: '100dvh' },
 };
 
 export default meta;

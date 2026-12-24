@@ -43,6 +43,7 @@ import {
 } from 'react';
 import { focusFirst, isLaidOut } from '../internal/focus';
 import { FOCUS_RING_INSET } from '../internal/focus-ring';
+import { EXAMPLE_TAG } from '../internal/story-example';
 
 /** How far outside the viewport a placeholder starts its story (`IntersectionObserver` `rootMargin`). */
 export const DOCS_LAZY_MARGIN = '200px 0px';
@@ -332,3 +333,14 @@ export const docsLazyMount = (
   const story = Story();
   return createElement(DocsLazyMount, { height: context.parameters?.docsLazyHeight ?? SHOWCASE_STORY_HEIGHT, label: context.name }, story);
 };
+
+/**
+ * The same for a page of the library's own stories, as a decorator of .storybook/preview.ts: only the stories whose meta
+ * asks for it (`parameters.docsLazyMount: true`), every other one is returned as it is. A parameter and not a decorator of
+ * the meta, because a page that opens with a copy-paste example may have none (e2e/docs-source.spec.ts): the example (tag
+ * `example`) is rendered as it is, at once.
+ */
+export const docsLazyMountByParameter = (
+  Story: () => ReactElement,
+  context: Parameters<typeof docsLazyMount>[1] & { tags?: string[]; parameters?: { docsLazyMount?: boolean } },
+): ReactElement => (context.parameters?.docsLazyMount && !context.tags?.includes(EXAMPLE_TAG) ? docsLazyMount(Story, context) : Story());

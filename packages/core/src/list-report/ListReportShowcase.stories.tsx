@@ -25,7 +25,6 @@ import {
 import { useCaseStory as describeUseCase } from '../internal/story-example';
 import { LABELS, PAGE } from './ListReport.stories-data';
 import { repositionAfterMotion, settleMotion } from '../internal/settle-motion';
-import { docsLazyMount } from '../showcase/docs-lazy-mount';
 import {
   Sheet,
   SheetBody,
@@ -230,8 +229,7 @@ function ShowcaseDemo({
 
 const meta: Meta<ShowcaseArgs> = {
   title: 'Floorplans/List Report',
-  decorators: [docsLazyMount],
-  parameters: { layout: 'fullscreen', docsLazyHeight: '100dvh' },
+  parameters: { layout: 'fullscreen', docsLazyMount: true, docsLazyHeight: '100dvh' },
   argTypes: {
     history: {
       control: 'radio',

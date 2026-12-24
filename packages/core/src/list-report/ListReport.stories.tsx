@@ -22,7 +22,6 @@ import type {
 import { useListReport } from './use-list-report';
 import { createMemoryUrlAdapter } from '../internal/memory-url-adapter';
 import { storyControl, withoutControls } from '../internal/story-docs';
-import { docsLazyMount } from '../showcase/docs-lazy-mount';
 import { useListReportScrollRestoration } from './use-list-report-scroll-restoration';
 import { useListReportUrlState } from './use-list-report-url-state';
 
@@ -164,12 +163,12 @@ const meta: Meta<ShowcaseArgs> = {
   // The stories drive the component through a demo wrapper (`Meta<...Args>`): `never` keeps the docs
   // props table of the real component without forcing the wrapper's args to match its props.
   component: ListReport as never,
-  // About eighty live reports on one Docs page: each mounts when it comes near the viewport (#1112). Every file of this
-  // title has the decorator (docs-lazy-mount.test.tsx). `docsLazyHeight` is the height of the story's own root, the
-  // common one here; a story of another height declares its own.
-  decorators: [docsLazyMount],
   parameters: {
     layout: 'fullscreen',
+    // About eighty live reports on one Docs page: each but the example mounts when it comes near the viewport (#1112).
+    // Every file of this title asks for it (docs-lazy-mount.test.tsx). `docsLazyHeight` is the height of the story's own
+    // root, the common one here; a story of another height declares its own.
+    docsLazyMount: true,
     docsLazyHeight: 'min(632px, 100dvh - 72px)',
     // The component's TSDoc, then the note on large datasets.
     docs: { extractComponentDescription: describeWithLargeDatasets },
@@ -270,7 +269,7 @@ const bodyRows = (canvas: ReturnType<typeof within>) => canvas.getAllByRole('row
  */
 export const Example: Story = {
   tags: ['example', '!visual'],
-  ...exampleStory('ListReport.example.tsx', {}, { layout: 'padded', docsLazyHeight: 'min(640px, 100dvh - 64px)' }),
+  ...exampleStory('ListReport.example.tsx', {}, { layout: 'padded' }),
 };
 
 /**
@@ -1085,7 +1084,8 @@ function ServerDataReport({
  */
 export const ServerSideData: StoryObj<ServerDataArgs> = {
   name: 'Server-side sorting and filtering',
-  parameters: { docsLazyHeight: 'min(705px, 100dvh + 21px)' },
+  // The query in the Demo bar may take one more line, with the font: the smaller height, so there is never a gap.
+  parameters: { docsLazyHeight: '681px' },
   argTypes: {
     onSortChange: { control: false },
     onFilterChange: { control: false },
