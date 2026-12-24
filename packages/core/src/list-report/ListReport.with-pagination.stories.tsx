@@ -1,3 +1,6 @@
+// The file name keeps these stories after those of ListReport.stories.tsx and before the use-case files of the same
+// title (ListReportColumnExamples, ListReportShowcase): the index follows the file names, and the use cases go last
+// on the Docs page (e2e/docs-use-cases.spec.ts).
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
