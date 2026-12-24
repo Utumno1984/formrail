@@ -89,7 +89,7 @@ export function useOverflowEdges(containerRef: RefObject<HTMLElement | null>, si
     const measureGeometry = (): OverflowEdgesGeometry | null => {
       if (!overflow) return null;
       const height = el.clientHeight;
-      const table = el.firstElementChild;
+      const table = el.querySelector(':scope > table');
       const tableHeight = table ? table.getBoundingClientRect().height : height;
       // The shades are as tall as the table when it is shorter than the scrollport (they end where the
       // last row ends) and as tall as the scrollport otherwise. Floored: they must never reach past the
@@ -146,7 +146,7 @@ export function useOverflowEdges(containerRef: RefObject<HTMLElement | null>, si
     }
     return {
       target: el,
-      // The table is the first child: its box changes with the columns and the rows.
+      // The table is a child: its box changes with the columns and the rows.
       children: true,
       update: () => {
         lastLeft = el.scrollLeft;

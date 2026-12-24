@@ -365,8 +365,8 @@ function VirtualListReportTableImpl<Row>(props: VirtualListReportTableProps<Row>
  * same props, same `table` (`useListReport`), same DOM per row, same states and same selection, but
  * only the rows in the viewport (+ `overscan`) are mounted, for client-side datasets of 10⁴–10⁵ rows.
  *
- * - Below `virtualizeThreshold` (default 200), with no rows and in the loading/empty/no-results/error
- *   states it **is** the Free table (identical DOM) and no virtualizer is attached.
+ * - Below `virtualizeThreshold` (default 200), with no rows and in the error state it **is** the Free table
+ *   (identical DOM) and no virtualizer is attached. While `loading` with rows it stays virtualized.
  * - A native `<table>` with spacer rows (`<tr aria-hidden data-rop-spacer>`) above/below the mounted
  *   ones: sticky header, `<colgroup>`, widths, horizontal scroll and cells are the Free ones. When
  *   virtualized the `<table>` has `aria-rowcount` (results + 1) and every row `aria-rowindex` (header = 1).

@@ -220,3 +220,13 @@ export const edgeShadowEndClass =
   'motion-safe:[transition-property:opacity,visibility] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)] forced-colors:border-e-2 forced-colors:border-[CanvasText] ' +
   '[&:is([data-rop-overflow-end]>*>*)]:visible [&:is([data-rop-overflow-end]>*>*)]:opacity-100';
+// Reload line (`ListReportTableReload`): a layer before the table, inside the scroller, sticky at the top and at the
+// inline start of the scrollport and 0px tall. One level above the table (which is on the negative sticky level) and
+// still under the focus line of the scroller. It never takes a pointer event.
+export const reloadLayerClass = 'pointer-events-none sticky start-0 top-0 -z-1 h-0';
+// The bar at the bottom edge of the header: 2px that end with it, clear of the focus line of a header cell (drawn further
+// in) and of the first row. Its segment has no stripes (they read as a dashed rule this thin); under reduced motion it is
+// still and as wide as the track. No contour in forced colours: the segment has the system colour of its own.
+export const reloadBarClass =
+  'absolute inset-x-0 top-[calc(var(--rop-list-report-head-height)-2px)] h-0.5 rounded-none [&>div]:[background-image:none] ' +
+  'motion-reduce:[&>div]:w-full forced-colors:[outline-style:none]';
