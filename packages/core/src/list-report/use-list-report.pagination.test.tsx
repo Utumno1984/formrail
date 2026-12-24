@@ -997,6 +997,17 @@ describe('client-side with no rows yet', () => {
     expect(warnings('the controlled `page` 3 is beyond the last page')).toHaveLength(1);
   });
 
+  it('client: no warning for a controlled page while rows are still empty', () => {
+    // `?page=3` from the URL, the rows arriving after the mount: nothing is known until they do.
+    const { result, rerender } = setup({ ...CLIENT, rows: [], page: 3 });
+    rerender({ ...CLIENT, rows: [], page: 3 });
+    expect(result.current.pagination).toMatchObject({ page: 3, rowCount: 0 });
+    expect(warn).not.toHaveBeenCalled();
+    rerender({ ...CLIENT, rows: makeRows(100), page: 3 });
+    expect(result.current.pagination).toMatchObject({ page: 3, firstRow: 21, lastRow: 30 });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it('client: rows with no result is a real end, so the last page is stored', () => {
     const base: Options = { ...CLIENT, rows: makeRows(100) };
     const { result, rerender } = setup({ ...base, searchQuery: '' });
