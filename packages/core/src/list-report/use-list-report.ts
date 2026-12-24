@@ -276,7 +276,8 @@ export function useListReport<Row>(options: UseListReportOptions<Row>): UseListR
   // only until the end of the batch (a microtask) or the next render: the next gesture starts again from the page on
   // screen, and a refused change is reported again.
   const pg = useRef({ paginated, controlled: pageControlled, page: statePage, pageCount, onPageChange, reported: null as number | null });
-  pg.current = { paginated, controlled: pageControlled, page: statePage, pageCount, onPageChange, reported: null };
+  // With nothing known there is no last page to limit `setPage` to: the page asked for waits for the rows.
+  pg.current = { paginated, controlled: pageControlled, page: statePage, pageCount: nothingKnown ? null : pageCount, onPageChange, reported: null };
   const emitPage = useCallback((next: number) => {
     const current = pg.current;
     if (!current.controlled) {
