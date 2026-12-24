@@ -3,6 +3,7 @@ import type { Preview, ReactRenderer } from '@storybook/react-vite';
 // The SAME entry the package compiles into dist/styles.css (not a copy).
 import '../packages/core/src/styles/index.css';
 import './preview-base.css';
+import { docsLazyMountByParameter } from '../packages/core/src/showcase/docs-lazy-mount';
 import { transformSource } from './source-transform';
 import { ropTheme } from './theme';
 
@@ -33,6 +34,8 @@ const preview: Preview = {
   // Every meta gets a Docs tab (description from the JSDoc above the component, props table,
   // "Show code" per story). Internal fixtures opt out with `tags: ['!autodocs']`.
   tags: ['autodocs'],
+  // On the Docs pages that ask for it (`parameters.docsLazyMount`), a story mounts when it comes near the viewport (#1112).
+  decorators: [docsLazyMountByParameter],
   parameters: {
     layout: 'padded',
     docs: {

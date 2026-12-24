@@ -339,7 +339,7 @@ export const ServerSidePaginationNoPlay = { ...fixture({}), tags: ['internal'] }
 /** Fixture of the e2e suite: 60 records (pages of 25, 25 and 10), answered in 0.1 s. */
 export const ServerSidePaginationShortNoPlay = { ...fixture({ records: SHORT_RECORDS, latencyOf: () => 100 }), tags: ['internal'] };
 /** Fixture of the e2e suite: the same in the flow of a taller page (no height: the page scrolls). */
-export const ServerSidePaginationFlowNoPlay = { ...fixture({ records: SHORT_RECORDS, latencyOf: () => 100, flow: true }), tags: ['internal'] };
+export const ServerSidePaginationFlowNoPlay = { ...fixture({ records: SHORT_RECORDS, latencyOf: () => 100, flow: true }), tags: ['internal'], parameters: { docsLazyHeight: '2647px' } };
 /** Fixture of the e2e suite: the answer for page 2 takes 1.5 s, the others 0.1 s, and none is cancelled. */
 export const ServerSidePaginationRacesNoPlay = { ...fixture({ latencyOf: (q) => (q.page === 2 ? 1500 : 100) }), tags: ['internal'] };
 /** Fixture of the e2e suite: a search that the server finds nothing for. */
@@ -765,7 +765,7 @@ export const ServerSidePaginationPublicApi: StoryObj<PaginationArgs> = {
 
 const meta: Meta<PaginationArgs> = {
   title: 'Floorplans/List Report',
-  parameters: { layout: 'fullscreen' },
+  parameters: { layout: 'fullscreen', docsLazyMount: true, docsLazyHeight: '100dvh' },
 };
 
 export default meta;
