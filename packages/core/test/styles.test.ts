@@ -450,6 +450,17 @@ describe('styles.css (compiled)', () => {
     expect(stylesCss).toContain('--color-rop-primary');
   });
 
+  it('the narrow form of the pagination row: under 20rem of row a slot of one form is not displayed, after `.hidden`', () => {
+    const narrow = stylesCss.indexOf('@container list-report-pages (width < 20rem)');
+    expect(narrow).toBeGreaterThan(-1);
+    const rules = stylesCss.slice(narrow, stylesCss.indexOf('\n  }\n', narrow));
+    expect(rules).toMatch(/\.\\@max-\\\[20rem\\\]\\\/list-report-pages\\:hidden \{\s*display: none;/);
+    expect(rules).toMatch(/\.\\@max-\\\[20rem\\\]\\\/list-report-pages\\:list-item \{\s*display: list-item;/);
+    // The default of a slot of the narrow form only (`hidden`) comes first, so the container rule wins over it.
+    expect(stylesCss.indexOf('.hidden {')).toBeGreaterThan(-1);
+    expect(stylesCss.indexOf('.hidden {')).toBeLessThan(narrow);
+  });
+
   it('does NOT contain utilities no source uses (no safelist)', () => {
     expect(stylesCss).not.toContain('skew-x-12');
     // (was `.z-rop-sticky` until the List Report table header, #49, started using it)
