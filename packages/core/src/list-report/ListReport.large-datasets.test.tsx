@@ -3,6 +3,7 @@ import { storyNameFromExport, toId } from 'storybook/internal/csf';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   LARGE_DATASETS_NOTE,
+  LAZY_STORIES_NOTE,
   LARGE_DATASET_LINKS,
   LargeDatasetDemoBar,
   describeWithLargeDatasets,
@@ -55,10 +56,10 @@ describe('large-dataset advice of the List Report stories', () => {
 
   it('is repeated, with the same links, after the component description on the Docs page', () => {
     const description = describeWithLargeDatasets({ __docgenInfo: { description: 'The floorplan.' } });
-    expect(description).toBe(`The floorplan.\n\n${LARGE_DATASETS_NOTE}`);
+    expect(description).toBe(`The floorplan.\n\n${LAZY_STORIES_NOTE}\n\n${LARGE_DATASETS_NOTE}`);
     expect(description).toContain('### Large datasets');
     for (const link of Object.values(LARGE_DATASET_LINKS)) expect(description).toContain(`](${link})`);
-    expect(describeWithLargeDatasets({})).toBe(LARGE_DATASETS_NOTE);
+    expect(describeWithLargeDatasets({})).toBe(`${LAZY_STORIES_NOTE}\n\n${LARGE_DATASETS_NOTE}`);
   });
 
   it('is wired to the List Report stories: the Docs description and the 5,000 and 10,000 dataset sizes', () => {

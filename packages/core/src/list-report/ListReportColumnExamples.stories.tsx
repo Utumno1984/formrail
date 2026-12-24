@@ -40,7 +40,7 @@ import type { ListReportColumn, ListReportSort, ListReportSortDirection } from '
 
 const meta: Meta = {
   title: 'Floorplans/List Report',
-  parameters: { layout: 'fullscreen' },
+  parameters: { layout: 'fullscreen', docsLazyMount: true, docsLazyHeight: 'min(632px, 100dvh - 72px)' },
 };
 
 export default meta;
@@ -538,12 +538,15 @@ const managerName = (e: DemoEmployee): string => (e.managerId ? (EMPLOYEE_BY_ID.
 export const UseCaseHrEmployeeDirectory: StoryObj<DirectoryArgs> = {
   name: 'Example: configured for an HR employee directory (optional columns)',
   tags: ['use-case', 'vertical:hr', 'visual'],
-  ...describeUseCase({
-    vertical: 'hr',
-    problem: 'People pick what they need to see in a directory: some want the manager and the hire date, others only the name and the title.',
-    configuration:
-      'A `Checkbox` group for the optional columns and a memoized `columns` array filtered by it (`useMemo` on the chosen ids). The required columns are always in the array, so with every box unchecked the table keeps its name and title.',
-  }),
+  parameters: {
+    docsLazyHeight: 'min(690px, 100dvh + 26px)',
+    ...describeUseCase({
+      vertical: 'hr',
+      problem: 'People pick what they need to see in a directory: some want the manager and the hire date, others only the name and the title.',
+      configuration:
+        'A `Checkbox` group for the optional columns and a memoized `columns` array filtered by it (`useMemo` on the chosen ids). The required columns are always in the array, so with every box unchecked the table keeps its name and title.',
+    }).parameters,
+  },
   argTypes: {
     visibleColumns: storyControl({
       control: 'check',
