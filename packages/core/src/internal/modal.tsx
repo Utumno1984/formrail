@@ -201,6 +201,7 @@ export function ModalRoot({ open, defaultOpen = false, onOpenChange, keepFocusWh
   // panel's opener would make the other panel's focus trap bounce it back and select its text.
   useReturnFocus({
     open: current || panelMounted,
+    exiting: !current && panelMounted,
     fallbackRef,
     skipWhen: keepFocusWhen ? () => focusIsInOpenModal() || keepFocusWhen() : focusIsInOpenModal,
   });
@@ -335,8 +336,9 @@ export interface ModalContentBaseProps extends Omit<RadixContentProps, 'children
    * Called once the panel has closed and left the DOM (after its exit animation). It does not
    * control the focus: the component returns it itself, to the element that had it before opening
    * (else `returnFocusRef`, else the trigger). So `event.preventDefault()` has no effect, and a focus
-   * moved from here can be overridden by that return, which may run right after this call. Not
-   * called when the panel is reopened before its exit animation ends.
+   * moved from here can be overridden by that return, which may run right after this call. The
+   * exception: after a click into another element during the exit animation, the focus is left there.
+   * Not called when the panel is reopened before its exit animation ends.
    */
   onCloseAutoFocus?: RadixContentProps['onCloseAutoFocus'];
   /**

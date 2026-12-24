@@ -13,15 +13,16 @@ const nextFrame = () => act(() => new Promise<void>((resolve) => requestAnimatio
 
 interface HostProps {
   open: boolean;
+  exiting?: boolean;
   withFallback?: boolean;
   showOpener?: boolean;
   openerDisabled?: boolean;
   autoFocusInside?: boolean;
 }
 
-function Host({ open, withFallback, showOpener = true, openerDisabled, autoFocusInside }: HostProps) {
+function Host({ open, exiting, withFallback, showOpener = true, openerDisabled, autoFocusInside }: HostProps) {
   const fallbackRef = useRef<HTMLButtonElement>(null);
-  useReturnFocus({ open, fallbackRef: withFallback ? fallbackRef : undefined });
+  useReturnFocus({ open, exiting, fallbackRef: withFallback ? fallbackRef : undefined });
   return (
     <>
       {showOpener && (
@@ -337,6 +338,206 @@ describe('useReturnFocus', () => {
     set({ open: true });
     set({ open: false });
     act(() => get('fallback')!.focus());
+    await nextFrame();
+    expect(document.activeElement).toBe(get('opener'));
+  });
+
+  it('a focus the user moves with the pointer during the exit animation is kept', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    act(() => {
+      fireEvent.pointerDown(get('fallback')!);
+      get('fallback')!.focus();
+    });
+    set({ open: false });
+    await nextFrame();
+    expect(document.activeElement).toBe(get('fallback'));
+  });
+
+  it('a pointer pressed during the exit animation that moves the focus after it (a tap) is still the user', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    fireEvent.pointerDown(get('fallback')!);
+    set({ open: false });
+    act(() => get('fallback')!.focus());
+    await nextFrame();
+    expect(document.activeElement).toBe(get('fallback'));
+  });
+
+  it('a focus moved during the exit animation without a pointer press (by a component, or Tab) does not become the opener', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    act(() => {
+      fireEvent.keyDown(document.body, { key: 'Tab' });
+      get('fallback')!.focus();
+    });
+    set({ open: false });
+    await nextFrame();
+    expect(document.activeElement).toBe(get('opener'));
+  });
+
+  it('after a press during the exit, a focus a component moves is taken as the user\'s too, as while a return is pending', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    fireEvent.pointerDown(document.body);
+    act(() => get('fallback')!.focus());
+    set({ open: false });
+    await nextFrame();
+    expect(document.activeElement).toBe(get('fallback'));
+  });
+
+  it('removes the listeners of the exit animation when it ends', () => {
+    const add = vi.spyOn(document, 'addEventListener');
+    const remove = vi.spyOn(document, 'removeEventListener');
+    const { set } = setup({ open: true });
+    add.mockClear();
+    set({ open: true, exiting: true });
+    const added = add.mock.calls.map(([type, listener]) => [type, listener]);
+    expect(added.map(([type]) => type)).toEqual(['pointerdown', 'mousedown', 'focusin']);
+    remove.mockClear();
+    set({ open: true });
+    expect(remove.mock.calls.map(([type, listener]) => [type, listener])).toEqual(added);
+  });
+
+  /** A mouse press as the browser dispatches it: the click count is on `mousedown`, then the focus moves. */
+  const press = (element: HTMLElement, detail: number) => {
+    act(() => {
+      fireEvent.pointerDown(element);
+      fireEvent.mouseDown(element, { detail });
+      element.focus();
+    });
+  };
+
+  it('the second press of a double click that lands on the page during the exit chooses nothing', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    press(get('fallback')!, 2);
+    set({ open: false });
+    await nextFrame();
+    expect(document.activeElement).toBe(get('opener'));
+  });
+
+  it('a double click that starts during the exit keeps the focus it moved with its first press', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    press(get('fallback')!, 1);
+    press(get('fallback')!, 2);
+    set({ open: false });
+    await nextFrame();
+    expect(document.activeElement).toBe(get('fallback'));
+  });
+
+  it('a double click on a field during the exit does not take back the first press: a focus moved after it is kept', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    press(get('fallback')!, 1);
+    press(get('fallback')!, 2);
+    // Tab from the field, before the panel is gone.
+    const other = document.createElement('button');
+    document.body.append(other);
+    act(() => other.focus());
+    set({ open: false });
+    await nextFrame();
+    expect(document.activeElement).toBe(other);
+    other.remove();
+  });
+
+  it('body focused after a press on an empty area during the exit does not become the opener', async () => {
+    document.body.tabIndex = -1;
+    try {
+      const { get, set } = setup({ open: false });
+      act(() => get('opener')!.focus());
+      set({ open: true });
+      set({ open: true, exiting: true });
+      press(document.body, 1);
+      expect(document.activeElement).toBe(document.body);
+      set({ open: false });
+      await nextFrame();
+      expect(document.activeElement).toBe(get('opener'));
+    } finally {
+      document.body.removeAttribute('tabindex');
+    }
+  });
+
+  it('two single presses during one exit: the focus stays on the second element', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    const other = document.createElement('button');
+    document.body.append(other);
+    try {
+      press(get('fallback')!, 1);
+      press(other, 1);
+      set({ open: false });
+      await nextFrame();
+      expect(document.activeElement).toBe(other);
+    } finally {
+      other.remove();
+    }
+  });
+
+  it('the third press of a triple click that lands on the page during the exit chooses nothing either', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    press(get('fallback')!, 2);
+    press(get('fallback')!, 3);
+    // A focus a component moves afterwards is not the user's: none of the presses counted.
+    const other = document.createElement('button');
+    document.body.append(other);
+    try {
+      act(() => other.focus());
+      set({ open: false });
+      await nextFrame();
+      expect(document.activeElement).toBe(get('opener'));
+    } finally {
+      other.remove();
+    }
+  });
+
+  it.each([
+    ['a single press', 1, 'pressed'],
+    ['the second press of a double click', 2, 'opener'],
+  ])('%s on an element that stops the propagation of the press is still seen', async (_case, detail, expected) => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    for (const type of ['pointerdown', 'mousedown']) {
+      get('fallback')!.addEventListener(type, (event) => event.stopPropagation());
+    }
+    press(get('fallback')!, detail);
+    set({ open: false });
+    await nextFrame();
+    expect(document.activeElement).toBe(get(expected === 'opener' ? 'opener' : 'fallback'));
+  });
+
+  it('a press during one exit does not count for the next one', async () => {
+    const { get, set } = setup({ open: false });
+    act(() => get('opener')!.focus());
+    set({ open: true });
+    set({ open: true, exiting: true });
+    fireEvent.pointerDown(document.body);
+    set({ open: true });
+    set({ open: true, exiting: true });
+    act(() => get('fallback')!.focus());
+    set({ open: false });
     await nextFrame();
     expect(document.activeElement).toBe(get('opener'));
   });
