@@ -43,12 +43,17 @@ function ListReportImpl<Row>(props: ListReportProps<Row>, ref: Ref<HTMLDivElemen
  *   the Tab order it is before the table. Its buttons leave with the selection: the focus then goes to the "select all
  *   results" checkbox or, when that is out of view, to the one of the first row in view, and nothing scrolls. The same
  *   when an action empties the selection, or a Dialog opened from the bar (no `returnFocusRef` needed). The bar is a
- *   named group, not a live region: the checkbox that was toggled already says its new state.
+ *   named group, not a live region: the checkbox that was toggled already says its new state. "Select all N results",
+ *   which toggles no checkbox, has the live region of the table say the new count instead ("10,000 selected (9,975 on
+ *   other pages)", the bar's own text), once per use, never for a selection changed from outside.
  *   With pagination the header checkbox is "Select all rows on this page": it selects or clears only the current page,
  *   and the selection is kept by id across pages, so the bar also says the selected rows of the other pages ("3
  *   selected (2 on other pages)", `labels.selectionOtherPages`). With client-side pagination, once every row of the page
  *   is selected while other results are not, the bar offers "Select all 1,234 results" (`labels.selectAllResultsAction`,
- *   "Select all 1,234" below 640px), which selects every page; then the focus goes to the header checkbox. Not
+ *   "Select all 1,234" below 640px), which selects every page; then the focus goes to the header checkbox. Not offered,
+ *   it takes no room from the count; below 640px it has a line of its own at the bottom of the bar, under the count, so
+ *   the count is never cut for it (the bar grows downwards, nothing above it moves, the row just selected stays in
+ *   view). Not
  *   server-side (`manualPagination`): the client does not know the ids of the other pages.
  *
  * - Pagination (`useListReport({ paginated: true })` for rows already in the browser, `manualPagination` for one page

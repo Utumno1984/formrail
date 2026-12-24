@@ -116,14 +116,14 @@ function VirtualListReportImpl<Row>(props: VirtualListReportProps<Row>, ref: Ref
  *   `manualPagination`), here visible in every mode while some but not all of the results are selected (the core's
  *   `ListReport` offers it only with client-side pagination, once the page is whole): it selects every current result
  *   (the core's `toggleAllResults`, on the data — no row is mounted for it), then the focus goes to the header
- *   checkbox. The consumer's `bulkActions` follow it.
+ *   checkbox and the live region of the table says the new count of the bar. The consumer's `bulkActions` follow it.
  * - Below 640px, without pagination and with `manualPagination`, the action is not there (CSS: out of the layout, of
  *   the accessibility tree and of the tab order): the bar is the one of `ListReport`, on one line, and the header
  *   checkbox does the same. Without pagination it selects every result, unmounted rows included, and its description
  *   says so ("All 10,000 results, including those not on screen", `labels.selectAllResultsDescription`). With
  *   client-side pagination (`paginated`) the header checkbox selects only the page ("Select all rows on this page"),
  *   so the action stays at every width, with its short text below 640px ("Select all 10,000",
- *   `labels.selectAllResultsActionShort`): it is the one way to select every page. When the action (or a consumer
+ *   `labels.selectAllResultsActionShort`) on a line of its own under the count: it is the one way to select every page. When the action (or a consumer
  *   action) has the focus and goes away (a viewport resized or a tablet rotated across 640px, `bulkActions` dropped),
  *   the focus goes to the header checkbox.
  * - `scrollerRef` is the table's scroll container, as in `ListReport` (`useListReportScrollRestoration`).

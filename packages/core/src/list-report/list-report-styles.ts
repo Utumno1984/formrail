@@ -91,6 +91,17 @@ export const selectionActionsNarrowClass = 'max-sm:[&>[data-rop-select-all-resul
 // The two texts of the action with client-side pagination: the long one from 640px, the short one below.
 export const selectAllLongClass = 'max-sm:hidden';
 export const selectAllShortClass = 'sm:hidden';
+// With client-side pagination the action is out of the layout while not offered (the `hidden` attribute: it takes no
+// room from the count). Offered below 640px it takes a line of its own at the bottom of the bar, its text under the
+// count's (the ghost button's padding before it), as the "Select all N conversations" line of a mail list: the count
+// keeps the whole first line, the bar grows downwards and nothing above it moves. The slot of the actions lends its
+// children to the bar for that (a box-less `div`, no role), so the consumer's actions stay on the first line. From
+// 640px the line is box-less and the action sits in the slot, on the bar's one line.
+export const selectionBarWrapClass = 'max-sm:flex-wrap';
+export const selectionActionsLentClass = 'max-sm:contents';
+export const selectAllLineClass = 'max-sm:order-last max-sm:flex max-sm:basis-full max-sm:ps-11.5 sm:contents';
+// Not a direct child of the slot, whose rule gives its buttons the touch height: its own.
+export const selectAllInLineClass = 'pointer-coarse:min-h-11';
 // Bulk actions given as data: the room the count leaves, at least that of the button of the menu.
 export const selectionItemsClass = 'min-w-28 flex-1 basis-0';
 export const selectionItemsBarClass = 'justify-end';

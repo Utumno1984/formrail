@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { StrictMode, useState } from 'react';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
@@ -624,16 +624,18 @@ describe('ListReport selection with pagination', () => {
 
   describe('"Select all N results" (client-side pagination)', () => {
     const action = () => document.querySelector<HTMLButtonElement>('[data-rop-select-all-results]');
-    const offered = () => action() !== null && action()!.style.visibility !== 'hidden';
+    // With client-side pagination the action is out of the layout while not offered: its line has the `hidden` attribute.
+    const offered = () => action() !== null && action()!.style.visibility !== 'hidden' && action()!.closest('[hidden]') === null;
 
     it('offered once the whole page is selected and other results are not: it selects every page, at every width', async () => {
       const user = userEvent.setup();
       const onSelectedIdsChange = vi.fn();
       render(<SelectableHost onSelectedIdsChange={onSelectedIdsChange} />);
       await user.click(box('Item 1'));
-      // A part of the page: the box is kept (nothing in the bar moves), the action is not offered.
+      // A part of the page: the action is not offered, and out of the layout (it takes no room from the count).
       expect(action()).not.toBeNull();
       expect(offered()).toBe(false);
+      expect(action()).not.toBeVisible();
       await user.click(header());
       expect(offered()).toBe(true);
       const button = screen.getByRole('button', { name: 'Select all 60 results' });
@@ -641,7 +643,7 @@ describe('ListReport selection with pagination', () => {
       // The bar has an action, though the consumer gave none.
       expect(button.closest('[data-rop-selection-bar]')).toHaveAttribute('data-rop-bulk-actions', 'true');
       // Not hidden below 640px: with pagination the header checkbox selects only the page.
-      expect(button.parentElement?.className).not.toContain('max-sm:[&>[data-rop-select-all-results]]:hidden');
+      expect(button.closest('[data-rop-select-all-line]')?.parentElement?.className).not.toContain('max-sm:[&>[data-rop-select-all-results]]:hidden');
       // A shorter text below 640px; the name stays the long one, which starts with it.
       expect(button.querySelector('.sm\\:hidden')?.textContent).toBe('Select all 60');
       expect(button.querySelector('.max-sm\\:hidden')?.textContent).toBe('Select all 60 results');
@@ -724,6 +726,146 @@ describe('ListReport selection with pagination', () => {
       await user.click(header());
       const button = screen.getByRole('button', { name: 'Select all 1.500 results' });
       expect(button.querySelector('.sm\\:hidden')?.textContent).toBe('Select all 1.500');
+    });
+
+    describe('below 640px, a line of its own: the count keeps the whole first line', () => {
+      const line = () => document.querySelector<HTMLElement>('[data-rop-select-all-line]');
+      const selectionBar = () => document.querySelector<HTMLElement>('[data-rop-selection-bar]')!;
+      const slot = () => line()!.parentElement!;
+
+      it('not offered: out of the layout, the bar on one line; offered: its own line, the bar wraps; after it, one line again', async () => {
+        const user = userEvent.setup();
+        render(<SelectableHost />);
+        await user.click(box('Item 1'));
+        expect(line()).toHaveAttribute('hidden');
+        expect(line()!.className).toBe('');
+        expect(selectionBar().className).not.toContain('max-sm:flex-wrap');
+        expect(slot().className).not.toContain('max-sm:contents');
+        await user.click(header());
+        expect(line()).not.toHaveAttribute('hidden');
+        expect(line()!.className).toContain('max-sm:basis-full');
+        expect(line()!.className).toContain('max-sm:order-last');
+        // Box-less from 640px: the action sits in the slot, on the bar's one line.
+        expect(line()!.className).toContain('sm:contents');
+        expect(selectionBar().className).toContain('max-sm:flex-wrap');
+        // The slot lends its children to the bar: the consumer's actions stay on the first line.
+        expect(slot().className).toContain('max-sm:contents');
+        // Not a direct child of the slot: its own touch height.
+        expect(action()!.className).toContain('pointer-coarse:min-h-11');
+        await user.click(action()!);
+        expect(line()).toHaveAttribute('hidden');
+        expect(selectionBar().className).not.toContain('max-sm:flex-wrap');
+        expect(slot().className).not.toContain('max-sm:contents');
+      });
+
+      it('with consumer actions the line is the slot\u2019s first child, before them', async () => {
+        const user = userEvent.setup();
+        function WithActions() {
+          const table = useListReport<Item>({ rows: ALL, columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', selectable: true, paginated: true });
+          return <ListReport title="Invoices" table={table} bulkActions={() => <button type="button">Archive</button>} />;
+        }
+        render(<WithActions />);
+        await user.click(header());
+        const children = [...slot().children];
+        expect(children).toHaveLength(2);
+        expect(children[0]).toBe(line());
+        expect(children[1]).toHaveTextContent('Archive');
+      });
+    });
+
+    describe('the live region of the table says the new count (the action toggles no checkbox)', () => {
+      const live = () => document.querySelector<HTMLElement>('[aria-live="polite"]')!;
+
+      it('nothing at mount nor for the header checkbox; the count after the action, once', async () => {
+        const user = userEvent.setup();
+        render(<SelectableHost />);
+        expect(document.querySelectorAll('[aria-live]')).toHaveLength(1);
+        expect(live().textContent).toBe('');
+        await user.click(header());
+        expect(live().textContent).toBe('');
+        expect(header()).toBeChecked();
+        await user.click(action()!);
+        // The header checkbox, which gets the focus, was already checked: it says nothing new.
+        expect(header()).toHaveFocus();
+        expect(header()).toBeChecked();
+        expect(live().textContent).toBe('60 selected (35 on other pages)');
+      });
+
+      it('the same count twice in a row is read again; a change of the table replaces it', async () => {
+        const user = userEvent.setup();
+        render(<SelectableHost />);
+        await user.click(header());
+        await user.click(action()!);
+        expect(live().textContent).toBe('60 selected (35 on other pages)');
+        await user.click(box('Item 1'));
+        // A row toggled: its checkbox says it, the region does not change.
+        expect(bar()).toBe('59 selected (35 on other pages)');
+        expect(live().textContent).toBe('60 selected (35 on other pages)');
+        await user.click(screen.getByRole('button', { name: 'Clear selection' }));
+        await user.click(header());
+        expect(live().textContent).toBe('60 selected (35 on other pages)');
+        await user.click(action()!);
+        expect(live().textContent).toBe('60 selected (35 on other pages)\u00a0');
+        await go(user, 'Next page');
+        expect(live().textContent).toBe('Page 2 of 3');
+        await user.click(screen.getByRole('button', { name: 'Clear selection' }));
+        await user.click(header());
+        await user.click(action()!);
+        expect(live().textContent).toBe('60 selected (35 on other pages)');
+      });
+
+      it('in the texts of the report: a custom selectionOtherPages, numbers in its locale', async () => {
+        function German() {
+          const rows = Array.from({ length: 1500 }, (_, i) => ({ id: `g${i}`, name: `G ${i}`, open: true }));
+          const table = useListReport<Item>({ rows, columns: COLUMNS, getRowId: (r) => r.id, locale: 'de-DE', selectable: true, paginated: true, pageSize: 25 });
+          return <ListReport title="Invoices" table={table} labels={{ selectionOtherPages: (n, other) => `${n} ausgewählt (${other} auf anderen Seiten)` }} />;
+        }
+        const user = userEvent.setup();
+        const { unmount } = render(<German />);
+        await user.click(header());
+        await user.click(action()!);
+        expect(live().textContent).toBe('1500 ausgewählt (1475 auf anderen Seiten)');
+        unmount();
+        function GermanDefault() {
+          const rows = Array.from({ length: 1500 }, (_, i) => ({ id: `g${i}`, name: `G ${i}`, open: true }));
+          const table = useListReport<Item>({ rows, columns: COLUMNS, getRowId: (r) => r.id, locale: 'de-DE', selectable: true, paginated: true, pageSize: 25 });
+          return <ListReport title="Invoices" table={table} />;
+        }
+        render(<GermanDefault />);
+        await user.click(header());
+        await user.click(action()!);
+        expect(live().textContent).toBe('1.500 selected (1.475 on other pages)');
+      });
+
+      it('a selection changed from outside says nothing; controlled, the action says the count the parent stored', async () => {
+        const user = userEvent.setup();
+        function Controlled() {
+          const [ids, setIds] = useState<ReadonlySet<string>>(new Set());
+          const table = useListReport<Item>({
+            rows: ALL, columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', selectable: true, paginated: true,
+            selectedIds: ids, onSelectedIdsChange: setIds,
+          });
+          return (
+            <>
+              <button type="button" onClick={() => setIds(new Set(ALL.slice(0, 59).map((r) => r.id)))}>All but one</button>
+              <button type="button" onClick={() => setIds(new Set(ALL.slice(0, 30).map((r) => r.id)))}>Thirty</button>
+              <ListReport title="Invoices" table={table} />
+            </>
+          );
+        }
+        render(<Controlled />);
+        await user.click(screen.getByRole('button', { name: 'All but one' }));
+        expect(bar()).toBe('59 selected (34 on other pages)');
+        // The page is whole, the action offered: changed from outside, nothing said.
+        expect(offered()).toBe(true);
+        expect(live().textContent).toBe('');
+        await user.click(action()!);
+        expect(bar()).toBe('60 selected (35 on other pages)');
+        expect(live().textContent).toBe('60 selected (35 on other pages)');
+        await user.click(screen.getByRole('button', { name: 'Thirty' }));
+        expect(bar()).toBe('30 selected (5 on other pages)');
+        expect(live().textContent).toBe('60 selected (35 on other pages)');
+      });
     });
   });
 });

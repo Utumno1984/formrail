@@ -65,6 +65,11 @@ interface SelectionBarOptions {
   rootRef: RefObject<HTMLElement | null>;
   /** The id of the scroll area of the table. */
   tableId: string;
+  /**
+   * The bar has a line more than its one (the offered "Select all N results" below 640px): when it takes it, the row
+   * just selected stays in view, as when the bar comes.
+   */
+  grown?: boolean;
 }
 
 interface SelectionBar {
@@ -79,9 +84,10 @@ interface SelectionBar {
  * a focus moved with the keyboard never ends up under it, and the focus inside it (or in an overlay opened from it) is
  * not lost when it goes.
  */
-export function useSelectionBar({ shown, rootRef, tableId }: SelectionBarOptions): SelectionBar {
+export function useSelectionBar({ shown, rootRef, tableId, grown = false }: SelectionBarOptions): SelectionBar {
   const ref = useRef<HTMLDivElement | null>(null);
   const wasShown = useRef(shown);
+  const wasGrown = useRef(grown);
   // React is not told that an element it removes loses the focus: the one thing that tells a focus lost with the bar from one that left.
   const hasFocus = useRef(false);
   const focusTarget = useCallback((): Heir => {
@@ -96,10 +102,12 @@ export function useSelectionBar({ shown, rootRef, tableId }: SelectionBarOptions
   useIsomorphicLayoutEffect(() => {
     const before = wasShown.current;
     wasShown.current = shown;
+    const grew = grown && !wasGrown.current;
+    wasGrown.current = grown;
     const bar = ref.current;
     if (bar) setFocusHeir(bar, focusTarget);
     const area = rootRef.current?.querySelector(`[id="${tableId}"]`);
-    if (shown && !before && bar && area) {
+    if (shown && (!before || grew) && bar && area) {
       const row = (el: Element | null | undefined) => (el && area.contains(el) ? el.closest('tbody tr') : null);
       const selected = area.querySelectorAll('tr[data-selected]');
       // A browser that does not focus a checkbox on a click (Safari): the one row that is selected.
@@ -111,7 +119,7 @@ export function useSelectionBar({ shown, rootRef, tableId }: SelectionBarOptions
       const active = document.activeElement;
       if (!active || active === document.body) focusTable();
     }
-  }, [shown, rootRef, tableId, focusTarget, focusTable]);
+  }, [shown, grown, rootRef, tableId, focusTarget, focusTable]);
 
   useEffect(() => {
     const root = rootRef.current;

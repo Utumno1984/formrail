@@ -112,7 +112,9 @@ describe('VirtualListReport with pagination', () => {
   describe('selection across pages', () => {
     const header = () => screen.getByRole('checkbox', { name: 'Select all rows on this page' });
     const bar = () => document.querySelector('[data-rop-selection-count]')?.textContent ?? null;
-    const shown = () => selectAllAction().style.visibility !== 'hidden';
+    // Hidden in its box server-side; out of the layout with client-side pagination (its line has the `hidden` attribute).
+    const shown = () => selectAllAction().style.visibility !== 'hidden' && selectAllAction().closest('[hidden]') === null;
+    const live = () => document.querySelector<HTMLElement>('[aria-live="polite"]')!.textContent;
 
     it('the header checkbox says the same as the free one with manualPagination: the page, and no "all results" description', () => {
       render(<ServerHost pro rows={PAGE_1} threshold={10} />);
@@ -135,8 +137,12 @@ describe('VirtualListReport with pagination', () => {
       expect(shown()).toBe(false);
       act(() => screen.getByRole('checkbox', { name: 'Select Item 26' }).click());
       expect(shown()).toBe(true);
+      // The page that arrived, and nothing for the row toggled.
+      expect(live()).toBe('Page 2 of 40');
       act(() => selectAllAction().click());
       expect(bar()).toBe('26 selected (1 on other pages)');
+      // The header checkbox, mixed before, says checked; the live region of the table says the count too.
+      expect(live()).toBe('26 selected (1 on other pages)');
       expect(shown()).toBe(false);
       act(() => header().click());
       expect(bar()).toBe('1 selected (1 on other pages)');
@@ -153,9 +159,14 @@ describe('VirtualListReport with pagination', () => {
       act(() => within(pager()).getByRole('button', { name: 'Next page' }).click());
       expect(bar()).toBe('25 selected (25 on other pages)');
       expect(shown()).toBe(true);
+      expect(live()).toBe('Page 2 of 3');
       act(() => selectAllAction().click());
       expect(bar()).toBe('60 selected (35 on other pages)');
       expect(header()).toBeChecked();
+      // The header checkbox was already checked: the live region of the table (the core's, one for the floorplan) says it.
+      expect(document.querySelectorAll('[aria-live]')).toHaveLength(1);
+      expect(live()).toBe('60 selected (35 on other pages)');
+      expect(shown()).toBe(false);
     });
   });
 
@@ -167,7 +178,8 @@ describe('VirtualListReport with pagination', () => {
       act(() => screen.getByRole('checkbox', { name: 'Select all rows on this page' }).click());
       const button = screen.getByRole('button', { name: 'Select all 60 results' });
       expect(button).toBe(selectAllAction());
-      expect(button.parentElement?.className).not.toContain(HIDDEN_NARROW);
+      // In its line (box-less from 640px), in the slot that would carry the class.
+      expect(button.closest('[data-rop-select-all-line]')?.parentElement?.className).not.toContain(HIDDEN_NARROW);
       expect(button.querySelector('.sm\\:hidden')?.textContent).toBe('Select all 60');
       // Exactly one action: the Pro does not add its own next to the core one.
       expect(document.querySelectorAll('[data-rop-select-all-results]')).toHaveLength(1);

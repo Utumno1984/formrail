@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -34,6 +35,7 @@ import {
 import { isFilterActive } from './active-filter';
 import { getNumberFormat } from './number-format';
 import { usePagedAnnouncement, type AnnouncedKind } from './paged-announcement';
+import { nextLiveText, SelectionAnnouncementContext, type LiveText } from './selection-announcement';
 import { tableSize } from './list-report-table-layout';
 import {
   captionClass,
@@ -293,6 +295,14 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
     page: () => (labels.pageAnnouncement ?? defaultPageAnnouncement(fmt))(paging?.page ?? 1, paging?.pageCount ?? null),
   });
 
+  // The selection bar of `ListReportFrame` says its new count here after "Select all N results" (one live region for the
+  // floorplan): the newer of the two texts is the one in the region.
+  const selectionSaid = useContext(SelectionAnnouncementContext);
+  const tableText = pagedText ?? announced.text;
+  const [live, setLive] = useState<LiveText>(() => ({ said: selectionSaid, table: tableText, text: tableText }));
+  const nextLive = nextLiveText(live, selectionSaid, tableText);
+  if (nextLive !== live) setLive(nextLive);
+
   // The message of a state sits in the visible part of the scroller: its width goes in a CSS variable
   // set on the element itself (no re-render of the table on every resize).
   useResizeAndMutationEffect(() => {
@@ -437,7 +447,7 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
     {/* Always mounted (a live region inserted already filled is not announced), empty until a state changes.
         A sibling after the container, not a child: inside the `aria-busy` element its changes may be withheld. */}
     <div aria-live="polite" aria-atomic="true" className="sr-only">
-      {pagedText ?? announced.text}
+      {live.text}
     </div>
     </>
   );

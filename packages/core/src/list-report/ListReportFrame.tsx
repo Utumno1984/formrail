@@ -45,7 +45,11 @@ import {
   selectAllLongClass,
   selectAllShortClass,
   selectionActionsClass,
+  selectAllInLineClass,
+  selectAllLineClass,
+  selectionActionsLentClass,
   selectionActionsNarrowClass,
+  selectionBarWrapClass,
   selectionBarClass,
   selectionClearClass,
   selectionClearSlotClass,
@@ -61,6 +65,7 @@ import {
 } from './list-report-styles';
 import type { ListReportRowActions, ListReportSelection, UseListReportReturn } from './types';
 import { useChangeFlash } from './use-change-flash';
+import { SelectionAnnouncementContext, type SelectionAnnouncement } from './selection-announcement';
 import { useSelectionBar } from './use-selection-bar';
 import { getNumberFormat } from './number-format';
 
@@ -86,14 +91,16 @@ export interface ListReportFrameLabels extends ListReportTableLabels {
    * (`selection.selectedResultCount`, `otherPagesSelectedCount`, `hiddenSelectedCount`).
    * Default: "3 selected (2 on other pages)", "3 selected (2 on other pages, 1 hidden by filters)",
    * the numbers formatted in the `locale` of `useListReport`. A custom function receives the raw numbers and formats them itself. Optional, as it has a default.
+   * This text (or `selectionCount`) is also what the live region of the table says after "Select all N results".
    */
   selectionOtherPages?: (selectedCount: number, otherPagesCount: number, hiddenCount: number) => string;
   /**
    * The action of the selection bar that selects every result with client-side pagination (`paginated`), where the header
    * checkbox selects only the rows of the page: offered once every row of the page is selected while some of the other
    * results are not, it selects every current result, the other pages included (`selection.toggleAllResults`; ids hidden
-   * by the filters are not added). Never offered server-side (`manualPagination`): the client does not know the ids of
-   * the other pages. Default: "Select all 1,234 results", the number formatted in the `locale` of `useListReport`. A
+   * by the filters are not added), then the live region of the table says the new count of the bar. Not offered, it
+   * takes no room from the count; offered below 640px, it has a line of its own at the bottom of the bar. Never offered
+   * server-side (`manualPagination`): the client does not know the ids of the other pages. Default: "Select all 1,234 results", the number formatted in the `locale` of `useListReport`. A
    * custom function receives the raw number and formats it itself. Optional, as it has a default.
    */
   selectAllResultsAction?: (resultCount: number) => string;
@@ -295,6 +302,7 @@ export type ListReportFrameProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    * ```
    *
    * The bar is one row: where there is little room the count is cut first (its full text is a tooltip), then the buttons wrap.
+   * With client-side pagination, below 640px, the offered "Select all N results" adds a line of its own under it.
    */
   bulkActions?: (selection: ListReportSelection<Row>) => ReactNode;
   /**
@@ -419,7 +427,21 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
   const tableId = `${baseId}-table`;
   const paging = table.pagination;
   const selected = selection.enabled && selection.selectedResultCount + selection.hiddenSelectedCount > 0;
-  const { bar: selectionBar, focusTable } = useSelectionBar({ shown: selected, rootRef, tableId });
+  // "Select all N results". With client-side pagination the header checkbox selects only the page: once the page is whole
+  // and other results are not selected, the bar offers every result, at every width. Server-side the client does not
+  // know the ids of the other pages: never offered there (the Pro's action on the page aside). With client-side
+  // pagination it is out of the layout while not offered (it takes no room from the count) and, offered below 640px, on
+  // a line of its own; in the Pro's other modes it is hidden, not removed (it keeps its box). Either way it leaves the
+  // tab order.
+  const clientPaged = paging != null && table.manualPagination !== true;
+  const selectAllOffered = selection.enabled && (clientPaged || selectAllWhenPartial !== undefined);
+  const selectAllShown =
+    selectAllWhenPartial !== undefined
+      ? selection.allResultsState === 'indeterminate'
+      : selection.allPageRowsState === true && selection.allResultsState !== true;
+  // The bar with the line of the action (below 640px): taller, so the row just selected is revealed again.
+  const selectAllLine = selectAllOffered && clientPaged && selectAllShown;
+  const { bar: selectionBar, focusTable } = useSelectionBar({ shown: selected, rootRef, tableId, grown: selectAllLine });
   const clearSelection = () => {
     selection.clearSelection();
     focusTable();
@@ -480,17 +502,10 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
   ) : null;
   const clearLabel = labels?.clearSelection ?? 'Clear selection';
   const bulkItems = selected ? bulkActionItems?.(selection) : undefined;
+  // The uses of "Select all N results", and the announcement of the last one (see `countText`).
+  const [selectAllUses, setSelectAllUses] = useState(0);
+  const [selectAllSaid, setSelectAllSaid] = useState<{ uses: number; said: SelectionAnnouncement | null }>({ uses: 0, said: null });
 
-  // "Select all N results". With client-side pagination the header checkbox selects only the page: once the page is whole
-  // and other results are not selected, the bar offers every result, at every width. Server-side the client does not
-  // know the ids of the other pages: never offered there (the Pro's action on the page aside). Hidden, not removed, while
-  // not offered: it keeps its box (nothing in the bar moves) and leaves the tab order.
-  const clientPaged = paging != null && table.manualPagination !== true;
-  const selectAllOffered = selection.enabled && (clientPaged || selectAllWhenPartial !== undefined);
-  const selectAllShown =
-    selectAllWhenPartial !== undefined
-      ? selection.allResultsState === 'indeterminate'
-      : selection.allPageRowsState === true && selection.allResultsState !== true;
   const longSelectAll = labels?.selectAllResultsAction;
   const selectAllText = ((!clientPaged ? selectAllWhenPartial?.label : undefined) ?? longSelectAll ?? defaultSelectAllAction(fmt))(table.resultCount);
   // The short text only where the action stays below 640px, and never the English default next to a custom long text.
@@ -498,6 +513,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
   const selectAllShort = clientPaged ? shortSelectAll?.(table.resultCount) : undefined;
   const selectAllResults = () => {
     selection.toggleAllResults();
+    setSelectAllUses((uses) => uses + 1);
     // The action hides itself (every result is selected): the focus goes to the header checkbox, never to the body.
     scroller.current?.querySelector<HTMLInputElement>('th[data-rop-select] input')?.focus();
   };
@@ -508,7 +524,8 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
       onClick={selectAllResults}
       data-rop-select-all-results=""
       aria-label={selectAllShort === undefined ? undefined : selectAllText}
-      style={selectAllShown ? undefined : { visibility: 'hidden' }}
+      style={clientPaged || selectAllShown ? undefined : { visibility: 'hidden' }}
+      className={clientPaged ? selectAllInLineClass : undefined}
     >
       {selectAllShort === undefined ? (
         selectAllText
@@ -520,6 +537,28 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
       )}
     </Button>
   ) : null;
+  // With client-side pagination, its line (box-less from 640px), out of the layout while not offered.
+  const selectAllSlot =
+    selectAllAction !== null && clientPaged ? (
+      <div hidden={!selectAllShown} data-rop-select-all-line="" className={selectAllShown ? selectAllLineClass : undefined}>
+        {selectAllAction}
+      </div>
+    ) : (
+      selectAllAction
+    );
+
+  // The count of the bar, also said by the live region of the table after "Select all N results": that action toggles no
+  // checkbox (the header one was already checked), so nothing else would say the new count. Once per use, in the render
+  // that has the new selection; never at mount, nor for a selection changed by anything else.
+  const countText =
+    selection.otherPagesSelectedCount > 0
+      ? (labels?.selectionOtherPages ?? defaultSelectionOtherPages(fmt))(
+          selection.selectedResultCount,
+          selection.otherPagesSelectedCount,
+          selection.hiddenSelectedCount,
+        )
+      : (labels?.selectionCount ?? defaultSelectionCount(fmt))(selection.selectedResultCount, selection.hiddenSelectedCount);
+  if (selectAllSaid.uses !== selectAllUses) setSelectAllSaid({ uses: selectAllUses, said: { text: countText } });
 
   return (
     <div {...rest} ref={mergedRef} className={cn(rootClass, className)}>
@@ -549,7 +588,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
           aria-controls={tableId}
           data-rop-selection-bar=""
           data-rop-bulk-actions={bulkActions || selectAllAction || bulkItems?.length ? 'true' : 'false'}
-          className={selectionBarClass}
+          className={cn(selectionBarClass, selectAllLine && selectionBarWrapClass)}
         >
           <span id={`${baseId}-selection`} hidden>
             {labels?.selectionBar ?? 'Selection'}
@@ -562,22 +601,19 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
             </Tooltip>
           </div>
           <TruncatedText className={cn(selectionCountClass, !bulkItems?.length && selectionCountFillClass)} data-rop-selection-count="">
-            {selection.otherPagesSelectedCount > 0
-              ? (labels?.selectionOtherPages ?? defaultSelectionOtherPages(fmt))(
-                  selection.selectedResultCount,
-                  selection.otherPagesSelectedCount,
-                  selection.hiddenSelectedCount,
-                )
-              : (labels?.selectionCount ?? defaultSelectionCount(fmt))(selection.selectedResultCount, selection.hiddenSelectedCount)}
+            {countText}
           </TruncatedText>
           {bulkActions || selectAllAction ? (
-            <div ref={bulkActionsSlotRef} className={cn(selectionActionsClass, !clientPaged && selectionActionsNarrowClass)}>
+            <div
+              ref={bulkActionsSlotRef}
+              className={cn(selectionActionsClass, !clientPaged && selectionActionsNarrowClass, selectAllLine && selectionActionsLentClass)}
+            >
               {/* Without the action the consumer's output is the slot's only child, as before: its nodes are kept when it changes shape. */}
-              {selectAllAction === null ? (
+              {selectAllSlot === null ? (
                 bulkActions?.(selection)
               ) : (
                 <>
-                  {selectAllAction}
+                  {selectAllSlot}
                   {bulkActions?.(selection)}
                 </>
               )}
@@ -595,6 +631,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
           ) : null}
         </div>
       ) : null}
+      <SelectionAnnouncementContext.Provider value={selectAllSaid.said}>
       {renderTable({
         ref: tableRef,
         id: selection.enabled || paging ? tableId : undefined,
@@ -610,6 +647,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
         rowActions,
         rowActionsInline,
       })}
+      </SelectionAnnouncementContext.Provider>
       {narrowed && !selected && !paging ? (
         <div
           data-rop-count=""
