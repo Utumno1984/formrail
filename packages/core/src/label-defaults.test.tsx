@@ -82,7 +82,7 @@ describe('the documented default of a label is what the component does without i
   it('ListReportTableLabels: every text key equals the default of the code (not only the ones rendered by a test)', () => {
     const source = read('list-report/ListReportTableStates.tsx');
     const strings = Object.entries(TABLE_DEFAULT_LABELS).filter(([, v]) => typeof v === 'string') as [string, string][];
-    expect(strings.map(([k]) => k).sort()).toEqual(['clearFilters', 'empty', 'error', 'loading', 'noResults', 'retry', 'rowActionsColumn', 'selectAllResults']);
+    expect(strings.map(([k]) => k).sort()).toEqual(['clearFilters', 'empty', 'error', 'loading', 'noResults', 'retry', 'rowActionsColumn', 'selectAllOnPage', 'selectAllResults']);
     for (const [key, value] of strings) expect(proseDefault(source, key), key).toBe(value);
     // The function keys state what they return, with a placeholder for the argument.
     expect(proseDefault(source, 'selectRow')).toBe('Select <row label>');
@@ -158,7 +158,7 @@ function textOf(el: Element | null | undefined, what: string): string {
  * `ListReportFrame` (the floorplan of `ListReport` and of Pro's `VirtualListReport`, here with no table) in one state: `rowCount` rows, the first `selectedCount` selected, a committed search that keeps the first
  * `resultCount` rows (all of them by default), `en-US`.
  */
-function renderFrame({ rowCount, selectedCount = 0, resultCount = rowCount }: { rowCount: number; selectedCount?: number; resultCount?: number }) {
+function renderFrame({ rowCount, selectedCount = 0, resultCount = rowCount, pageSize }: { rowCount: number; selectedCount?: number; resultCount?: number; pageSize?: number }) {
   interface Row {
     id: string;
     n: string;
@@ -175,6 +175,7 @@ function renderFrame({ rowCount, selectedCount = 0, resultCount = rowCount }: { 
       selectable: true,
       defaultSelectedIds: new Set(rows.slice(0, selectedCount).map((r) => r.id)),
       locale: 'en-US',
+      ...(pageSize === undefined ? {} : { paginated: true, pageSize }),
     });
     return <ListReportFrame table={table} title="Invoices" renderTable={() => null} />;
   }
@@ -191,6 +192,30 @@ function frameSelection(state: Parameters<typeof renderFrame>[0]) {
     selectionBar: textOf(barNameId ? document.getElementById(barNameId) : null, 'name of the selection bar of ListReportFrame'),
     clearSelection: within(group).getByRole('button', { hidden: true }).getAttribute('aria-label') ?? '',
   };
+  unmount();
+  return values;
+}
+
+/** The text of the selection bar of a paginated `ListReportFrame` (pages of one row) with selected rows on other pages. */
+function pagedSelectionCount(state: Parameters<typeof renderFrame>[0]): string {
+  const { container, unmount } = renderFrame(state);
+  const text = textOf(container.querySelector('[data-rop-selection-count]'), 'selection count of a paginated ListReportFrame');
+  unmount();
+  return text;
+}
+
+/**
+ * "Select all N results" of a paginated `ListReportFrame` (client-side), offered once the page is whole: its name (the
+ * long text) and its text below 640px (the short one).
+ */
+function pagedSelectAll(state: Parameters<typeof renderFrame>[0]): { long: string; short: string } {
+  const { container, unmount } = renderFrame(state);
+  const action = container.querySelector('[data-rop-select-all-results]');
+  const values = {
+    long: action?.getAttribute('aria-label') ?? '',
+    short: textOf(action?.querySelector('.sm\\:hidden') ?? null, 'short text of "Select all N results" of ListReportFrame'),
+  };
+  if (!values.long) throw new Error('rendering of a paginated ListReportFrame: no "Select all N results" action');
   unmount();
   return values;
 }
@@ -260,11 +285,20 @@ function pagedControl(): Record<string, string> {
 function frameRendering() {
   const three = frameSelection({ rowCount: 3, selectedCount: 3 });
   const hidden = frameSelection({ rowCount: 1236, selectedCount: 1236, resultCount: 1234 });
+  const selectAll = pagedSelectAll({ rowCount: 1234, selectedCount: 25, pageSize: 25 });
   return {
     values: {
       ...FRAME_DEFAULT_LABELS,
       count: frameCount({ rowCount: 1236, resultCount: 1234 }),
       selectionCount: [three.selectionCount, hidden.selectionCount],
+      // "3 selected (2 on other pages)", "3 selected (2 on other pages, 1 hidden by filters)".
+      selectionOtherPages: [
+        pagedSelectionCount({ rowCount: 3, selectedCount: 3, pageSize: 1 }),
+        pagedSelectionCount({ rowCount: 4, selectedCount: 4, resultCount: 3, pageSize: 1 }),
+      ],
+      // "Select all 1,234 results", "Select all 1,234".
+      selectAllResultsAction: selectAll.long,
+      selectAllResultsActionShort: selectAll.short,
       selectionBar: three.selectionBar,
       clearSelection: three.clearSelection,
       // "26–50 of 1,234", "26–50 of more than 50", "51 of 51".

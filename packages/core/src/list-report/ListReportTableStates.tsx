@@ -10,6 +10,7 @@ import {
   skeletonBarClass,
   stateBoxClass,
   stateCellClass,
+  stateCellTopClass,
   stateStripClass,
 } from './list-report-table-styles';
 import type { ListReportColumn } from './types';
@@ -43,6 +44,12 @@ export interface ListReportTableLabels {
   pageAnnouncement?: (page: number, pageCount: number | null) => string;
   /** Name of the "select all results" checkbox in the header (with `selectable`). Default `Select all results`. */
   selectAllResults: string;
+  /**
+   * Name of the header checkbox with pagination (`paginated` or `manualPagination`, with `selectable`), where it selects
+   * or clears only the rows of the current page (`selection.toggleAllPageRows`). Default `Select all rows on this page`.
+   * Optional, as it has a default.
+   */
+  selectAllOnPage?: string;
   /** Name of the checkbox of a row, from `selection.getRowLabel(row)` (with `selectable`). Keep it distinct per row. Default `Select <row label>`. */
   selectRow: (label: string) => string;
   /**
@@ -82,6 +89,7 @@ export const DEFAULT_LABELS: ListReportTableLabels = {
   resultCount: (count) => defaultResultCount(String)(count),
   pageAnnouncement: (page, pageCount) => defaultPageAnnouncement(String)(page, pageCount),
   selectAllResults: 'Select all results',
+  selectAllOnPage: 'Select all rows on this page',
   selectRow: (label) => `Select ${label}`,
   rowActions: (label) => `Actions for ${label}`,
   rowAction: (actionLabel, rowLabel) => `${actionLabel} ${rowLabel}`,
@@ -134,12 +142,33 @@ export function Filler({ columnCount, rows }: { columnCount: number; rows: numbe
   );
 }
 
-/** One row with one cell across all the columns, at least `rows` tall, holding the state content. */
-export function StateRow({ columnCount, rows, children }: { columnCount: number; rows: number; children: ReactNode }) {
+/**
+ * One row with one cell across all the columns, at least `rows` tall, holding the state content: in the middle of the
+ * first `messageRows` rows. One cell also when the message takes a part of it: no line in the empty space, no other row.
+ */
+export function StateRow({
+  columnCount,
+  rows,
+  messageRows = rows,
+  children,
+}: {
+  columnCount: number;
+  rows: number;
+  messageRows?: number;
+  children: ReactNode;
+}) {
+  const atTop = messageRows < rows;
   return (
     <tr data-rop-state="">
-      <td colSpan={Math.max(1, columnCount)} className={stateCellClass} style={{ height: rowsHeight(rows, 1) }}>
-        <div className={stateBoxClass} style={{ width: 'calc(var(--rop-list-report-view-width, 100%) - 2rem)' }}>
+      <td colSpan={Math.max(1, columnCount)} className={atTop ? stateCellTopClass : stateCellClass} style={{ height: rowsHeight(rows, 1) }}>
+        <div
+          className={stateBoxClass}
+          // Both without the 2rem of its own padding.
+          style={{
+            width: 'calc(var(--rop-list-report-view-width, 100%) - 2rem)',
+            minHeight: atTop ? `calc(${rowsHeight(messageRows, 1)} - 2rem)` : undefined,
+          }}
+        >
           {children}
         </div>
       </td>

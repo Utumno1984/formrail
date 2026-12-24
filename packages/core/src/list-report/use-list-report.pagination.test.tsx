@@ -1159,3 +1159,185 @@ describe('client-side with no rows yet', () => {
     expect(onPageChange).not.toHaveBeenCalled();
   });
 });
+
+describe('selection across pages', () => {
+  // Pages of 2 over the input order: [a, b], [c, d], [e, f], [g].
+  const CLIENT = { paginated: true, pageSize: 2, selectable: true } as const;
+  const page = (result: { current: UseListReportReturn<Invoice> }, n: number) => act(() => result.current.pagination!.setPage(n));
+  const toggle = (result: { current: UseListReportReturn<Invoice> }, ...idList: string[]) => {
+    for (const id of idList) act(() => result.current.selection.toggle(id));
+  };
+  const selected = (result: { current: UseListReportReturn<Invoice> }) => [...result.current.selection.selectedIds].sort();
+
+  it('client-side: kept by id across pages; selectedIds holds every page, getSelectedRows only the page', () => {
+    const onSelectedIdsChange = vi.fn();
+    const { result } = setup({ ...CLIENT, onSelectedIdsChange });
+    toggle(result, 'a', 'b');
+    page(result, 2);
+    expect(selected(result)).toEqual(['a', 'b']);
+    expect(ids(result.current.selection.getSelectedRows())).toEqual([]);
+    expect(result.current.selection.otherPagesSelectedCount).toBe(2);
+    expect(result.current.selection.allPageRowsState).toBe(false);
+    toggle(result, 'c');
+    expect(selected(result)).toEqual(['a', 'b', 'c']);
+    expect(ids(result.current.selection.getSelectedRows())).toEqual(['c']);
+    expect(result.current.selection.selectedResultCount).toBe(3);
+    expect(result.current.selection.otherPagesSelectedCount).toBe(2);
+    expect(result.current.selection.hiddenSelectedCount).toBe(0);
+    expect(result.current.selection.allPageRowsState).toBe('indeterminate');
+    // Every result is still counted: the client has them all.
+    expect(result.current.selection.allResultsState).toBe('indeterminate');
+    onSelectedIdsChange.mockClear();
+    page(result, 1);
+    expect(selected(result)).toEqual(['a', 'b', 'c']);
+    expect(ids(result.current.selection.getSelectedRows())).toEqual(['a', 'b']);
+    expect(result.current.selection.otherPagesSelectedCount).toBe(1);
+    expect(result.current.selection.allPageRowsState).toBe(true);
+    page(result, 4);
+    expect(ids(result.current.selection.getSelectedRows())).toEqual([]);
+    expect(result.current.selection.otherPagesSelectedCount).toBe(3);
+    // A page change is not a selection gesture.
+    expect(onSelectedIdsChange).not.toHaveBeenCalled();
+  });
+
+  it('client-side: sort, filter and search gestures keep it; ids hidden by the filter are not on other pages', () => {
+    const onSelectedIdsChange = vi.fn();
+    const { result } = setup({ ...CLIENT, onSelectedIdsChange });
+    toggle(result, 'a', 'b', 'c');
+    onSelectedIdsChange.mockClear();
+    act(() => result.current.toggleSort('amount'));
+    expect(result.current.pagination!.page).toBe(1);
+    expect(selected(result)).toEqual(['a', 'b', 'c']);
+    // Ascending amount: [b, d], [f, g], [e, c], [a].
+    expect(ids(result.current.selection.getSelectedRows())).toEqual(['b']);
+    expect(result.current.selection.otherPagesSelectedCount).toBe(2);
+    act(() => result.current.setFilter('open'));
+    // Open by amount: [b, d], [g, e]; a and c are hidden by the pill.
+    expect(selected(result)).toEqual(['a', 'b', 'c']);
+    expect(result.current.selection.selectedResultCount).toBe(1);
+    expect(result.current.selection.hiddenSelectedCount).toBe(2);
+    expect(result.current.selection.otherPagesSelectedCount).toBe(0);
+    act(() => result.current.setSearchDraft('Rossi'));
+    act(() => result.current.commitSearch());
+    expect(selected(result)).toEqual(['a', 'b', 'c']);
+    expect(onSelectedIdsChange).not.toHaveBeenCalled();
+  });
+
+  it('server-side: the ids of the other pages are kept and counted, the rows of the page are the page', () => {
+    const onSelectedIdsChange = vi.fn();
+    const pages: Record<number, readonly Invoice[]> = { 1: ROWS.slice(0, 2), 2: ROWS.slice(2, 4) };
+    const server = { manualPagination: true, pageSize: 2, rowCount: 7, selectable: true, onSelectedIdsChange } as const;
+    const { result, rerender } = setup({ ...server, rows: pages[1] });
+    toggle(result, 'a', 'b');
+    page(result, 2);
+    // Loading: the rows of page 1 are still shown.
+    expect(ids(result.current.selection.getSelectedRows())).toEqual(['a', 'b']);
+    rerender({ ...server, rows: pages[2] });
+    expect(selected(result)).toEqual(['a', 'b']);
+    expect(ids(result.current.selection.getSelectedRows())).toEqual([]);
+    expect(result.current.selection.selectedResultCount).toBe(2);
+    expect(result.current.selection.otherPagesSelectedCount).toBe(2);
+    expect(result.current.selection.hiddenSelectedCount).toBe(0);
+    expect(result.current.selection.allPageRowsState).toBe(false);
+    toggle(result, 'c');
+    expect(ids(result.current.selection.getSelectedRows())).toEqual(['c']);
+    expect(result.current.selection.selectedResultCount).toBe(3);
+    expect(result.current.selection.otherPagesSelectedCount).toBe(2);
+    // The results the client has are the page.
+    expect(result.current.selection.allResultsState).toBe('indeterminate');
+    expect(result.current.selection.allPageRowsState).toBe('indeterminate');
+    onSelectedIdsChange.mockClear();
+    act(() => result.current.toggleSort('amount'));
+    act(() => result.current.setFilter('open'));
+    act(() => result.current.setSearchDraft('Rossi'));
+    act(() => result.current.commitSearch());
+    rerender({ ...server, rows: pages[1] });
+    expect(result.current.pagination!.page).toBe(1);
+    expect(selected(result)).toEqual(['a', 'b', 'c']);
+    expect(ids(result.current.selection.getSelectedRows())).toEqual(['a', 'b']);
+    expect(result.current.selection.otherPagesSelectedCount).toBe(1);
+    expect(onSelectedIdsChange).not.toHaveBeenCalled();
+  });
+
+  it('controlled: a page change reports nothing and the selection prop stays the source', () => {
+    const onSelectedIdsChange = vi.fn();
+    const chosen = new Set(['a', 'c']);
+    const { result } = setup({ ...CLIENT, selectedIds: chosen, onSelectedIdsChange });
+    page(result, 2);
+    expect(result.current.selection.selectedIds).toBe(chosen);
+    expect(ids(result.current.selection.getSelectedRows())).toEqual(['c']);
+    expect(result.current.selection.otherPagesSelectedCount).toBe(1);
+    expect(onSelectedIdsChange).not.toHaveBeenCalled();
+  });
+
+  it('toggleAllPageRows selects, then clears, only the rows of the page; the other pages and the hidden ids stay', () => {
+    const onSelectedIdsChange = vi.fn();
+    const { result } = setup({ ...CLIENT, onSelectedIdsChange });
+    toggle(result, 'a');
+    page(result, 2);
+    act(() => result.current.selection.toggleAllPageRows());
+    expect(selected(result)).toEqual(['a', 'c', 'd']);
+    expect(onSelectedIdsChange).toHaveBeenLastCalledWith(new Set(['a', 'c', 'd']));
+    expect(result.current.selection.allPageRowsState).toBe(true);
+    act(() => result.current.selection.toggleAllPageRows());
+    expect(selected(result)).toEqual(['a']);
+    // Partly selected: the page is completed, not cleared.
+    toggle(result, 'd');
+    act(() => result.current.selection.toggleAllPageRows());
+    expect(selected(result)).toEqual(['a', 'c', 'd']);
+    // toggleAllResults still means every result.
+    act(() => result.current.selection.toggleAllResults());
+    expect(selected(result)).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g']);
+  });
+
+  it('toggleAllPageRows server-side and with no row on the page', () => {
+    const onSelectedIdsChange = vi.fn();
+    const server = { manualPagination: true, pageSize: 2, rowCount: 7, selectable: true, onSelectedIdsChange, defaultSelectedIds: new Set(['a']) } as const;
+    const { result, rerender } = setup({ ...server, rows: ROWS.slice(2, 4), defaultPage: 2 });
+    act(() => result.current.selection.toggleAllPageRows());
+    expect(selected(result)).toEqual(['a', 'c', 'd']);
+    act(() => result.current.selection.toggleAllPageRows());
+    expect(selected(result)).toEqual(['a']);
+    onSelectedIdsChange.mockClear();
+    rerender({ ...server, rows: [], defaultPage: 2 });
+    act(() => result.current.selection.toggleAllPageRows());
+    expect(onSelectedIdsChange).not.toHaveBeenCalled();
+    expect(result.current.selection.allPageRowsState).toBe(false);
+  });
+
+  it('without pagination the page is every result', () => {
+    const { result } = setup({ selectable: true });
+    toggle(result, 'a', 'b');
+    expect(result.current.selection.otherPagesSelectedCount).toBe(0);
+    expect(result.current.selection.allPageRowsState).toBe('indeterminate');
+    expect(ids(result.current.selection.getSelectedRows())).toEqual(['a', 'b']);
+    act(() => result.current.selection.toggleAllPageRows());
+    expect(selected(result)).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g']);
+    expect(result.current.selection.allPageRowsState).toBe(true);
+    expect(result.current.selection.allResultsState).toBe(true);
+  });
+
+  it('with `selectable` off the page members are inert', () => {
+    const onSelectedIdsChange = vi.fn();
+    const { result } = setup({ paginated: true, pageSize: 2, onSelectedIdsChange, defaultSelectedIds: new Set(['a']) });
+    act(() => result.current.selection.toggleAllPageRows());
+    expect(onSelectedIdsChange).not.toHaveBeenCalled();
+    expect(result.current.selection.allPageRowsState).toBe(false);
+    expect(result.current.selection.otherPagesSelectedCount).toBe(0);
+    expect(result.current.selection.getSelectedRows()).toEqual([]);
+  });
+
+  it('a change of page walks only the rows of the page: the counts over the results are not computed again', () => {
+    const rows = makeRows(10_000);
+    const { result } = setup({ rows, paginated: true, pageSize: 25, selectable: true, defaultSelectedIds: new Set(ids(rows)) });
+    expect(result.current.selection.otherPagesSelectedCount).toBe(9_975);
+    const has = vi.spyOn(Set.prototype, 'has');
+    page(result, 2);
+    const calls = has.mock.calls.length;
+    has.mockRestore();
+    expect(result.current.selection.otherPagesSelectedCount).toBe(9_975);
+    expect(result.current.selection.allPageRowsState).toBe(true);
+    // The 25 ids of the page, not the 10,000 results (twice: with the results and with the input) once more.
+    expect(calls).toBeLessThan(1_000);
+  });
+});

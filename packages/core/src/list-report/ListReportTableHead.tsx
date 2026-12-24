@@ -5,7 +5,7 @@ import { CapIconSlot } from '../internal/CapIconSlot';
 import { internalIcons } from '../internal/icons';
 import { TruncatedText } from '../truncated-text/TruncatedText';
 import { cn } from '../utils/cn';
-import type { ListReportTableLabels } from './ListReportTableStates';
+import { DEFAULT_LABELS, type ListReportTableLabels } from './ListReportTableStates';
 import { toCss } from './list-report-table-layout';
 import {
   ALIGN_JUSTIFY,
@@ -37,14 +37,16 @@ export interface ListReportTableHeadProps<Row> {
   rowActionsWidth?: string;
   /**
    * Extra attributes of the header "select all results" checkbox (e.g. `aria-describedby` with the id of a node
-   * the caller renders, in `VirtualListReport`). Its name stays `labels.selectAllResults`. Without it the checkbox has none.
+   * the caller renders, in `VirtualListReport`). Its name stays `labels.selectAllResults` (`labels.selectAllOnPage` with
+   * pagination). Without it the checkbox has none.
    */
   selectAllProps?: { 'aria-describedby'?: string };
 }
 
 /**
  * @internal `<colgroup>` + `<thead>` of the List Report table (`ListReportTableShell`'s head): column
- * widths, the optional leading selection column (tri-state "select all results" checkbox), the
+ * widths, the optional leading selection column (tri-state "select all results" checkbox; "select all rows on this
+ * page" with pagination), the
  * sortable column headers and the optional trailing row actions column (a visually hidden name). Exported from `@formrail/core/internal` for
  * `@formrail/pro`; not public API, no semver guarantee, not meant to be used standalone.
  */
@@ -58,6 +60,8 @@ export function ListReportTableHead<Row>({
   selectAllProps,
 }: ListReportTableHeadProps<Row>) {
   const { columns, selection } = table;
+  // Paginated, the header checkbox is the page's: the other pages keep their selection.
+  const paged = table.pagination != null;
   return (
     <>
       <colgroup>
@@ -73,11 +77,11 @@ export function ListReportTableHead<Row>({
             <th scope="col" data-rop-select="" className={selectHeaderCellClass}>
               <div className={selectBoxClass}>
                 <Checkbox
-                  checked={selection.allResultsState}
-                  disabled={table.resultCount === 0}
-                  aria-label={labels.selectAllResults}
+                  checked={paged ? selection.allPageRowsState : selection.allResultsState}
+                  disabled={paged ? table.rows.length === 0 : table.resultCount === 0}
+                  aria-label={paged ? (labels.selectAllOnPage ?? DEFAULT_LABELS.selectAllOnPage) : labels.selectAllResults}
                   aria-describedby={selectAllProps?.['aria-describedby']}
-                  onCheckedChange={selection.toggleAllResults}
+                  onCheckedChange={paged ? selection.toggleAllPageRows : selection.toggleAllResults}
                 />
               </div>
             </th>

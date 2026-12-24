@@ -42,7 +42,17 @@ import {
   filterBarClass,
   headerClass,
   rootClass,
+  selectAllLongClass,
+  selectAllShortClass,
   selectionActionsClass,
+  selectAllInLineClass,
+  selectAllLineClass,
+  selectionActionsPagedClass,
+  selectionActionsNarrowClass,
+  selectionBarRowClass,
+  selectionBarStackedClass,
+  selectionPagedWrapClass,
+  selectionCountPagedClass,
   selectionBarClass,
   selectionClearClass,
   selectionClearSlotClass,
@@ -58,6 +68,7 @@ import {
 } from './list-report-styles';
 import type { ListReportRowActions, ListReportSelection, UseListReportReturn } from './types';
 import { useChangeFlash } from './use-change-flash';
+import { selectAllOutcome, SelectionAnnouncementContext, type SelectionAnnouncement } from './selection-announcement';
 import { useSelectionBar } from './use-selection-bar';
 import { getNumberFormat } from './number-format';
 
@@ -77,6 +88,32 @@ export interface ListReportFrameLabels extends ListReportTableLabels {
    * the numbers formatted in the `locale` of `useListReport`. A custom function receives the raw numbers and formats them itself.
    */
   selectionCount: (selectedCount: number, hiddenCount: number) => string;
+  /**
+   * Text of the selection bar with pagination, instead of `selectionCount`, while some selected rows are on other pages:
+   * the selected rows among the results (every page), those on other pages and those hidden by the filters
+   * (`selection.selectedResultCount`, `otherPagesSelectedCount`, `hiddenSelectedCount`).
+   * Default: "3 selected (2 on other pages)", "3 selected (2 on other pages, 1 hidden by filters)",
+   * the numbers formatted in the `locale` of `useListReport`. A custom function receives the raw numbers and formats them itself. Optional, as it has a default.
+   * This text (or `selectionCount`) is also what the live region of the table says after "Select all N results".
+   */
+  selectionOtherPages?: (selectedCount: number, otherPagesCount: number, hiddenCount: number) => string;
+  /**
+   * The action of the selection bar that selects every result with client-side pagination (`paginated`), where the header
+   * checkbox selects only the rows of the page: offered once every row of the page is selected while some of the other
+   * results are not, it selects every current result, the other pages included (`selection.toggleAllResults`; ids hidden
+   * by the filters are not added), then the live region of the table says the new count of the bar. Not offered, it
+   * takes no room from the count; offered, it has a line of its own at the bottom of the bar. Never offered
+   * server-side (`manualPagination`): the client does not know the ids of the other pages. Default: "Select all 1,234 results", the number formatted in the `locale` of `useListReport`. A
+   * custom function receives the raw number and formats it itself. Optional, as it has a default.
+   */
+  selectAllResultsAction?: (resultCount: number) => string;
+  /**
+   * The text of the same action below 640px, where the bar has little room. The name of the button stays the long text
+   * (`selectAllResultsAction`): keep the short one its start, so the visible text is in the name. Default:
+   * "Select all 1,234". When only `selectAllResultsAction` is passed, its text is the one at every width. Optional, as it
+   * has a default.
+   */
+  selectAllResultsActionShort?: (resultCount: number) => string;
   /** Name, and tooltip, of the icon button of the selection bar that empties the selection (hidden ids included). Default `Clear selection`. */
   clearSelection: string;
   /** Name of the selection bar, followed by the title ("Selection Invoices"). Default `Selection`. */
@@ -118,6 +155,22 @@ const defaultSelectionCount =
     hiddenCount > 0
       ? `${fmt(selectedCount)} selected (${fmt(hiddenCount)} hidden by filters)`
       : `${fmt(selectedCount)} selected`;
+
+// The default texts of "Select all N results" (also those of the Pro `VirtualListReport`).
+const defaultSelectAllAction =
+  (fmt: (n: number) => string) =>
+  (resultCount: number): string =>
+    `Select all ${fmt(resultCount)} ${resultCount === 1 ? 'result' : 'results'}`;
+
+const defaultSelectAllActionShort =
+  (fmt: (n: number) => string) =>
+  (resultCount: number): string =>
+    `Select all ${fmt(resultCount)}`;
+
+const defaultSelectionOtherPages =
+  (fmt: (n: number) => string) =>
+  (selectedCount: number, otherPagesCount: number, hiddenCount: number): string =>
+    `${fmt(selectedCount)} selected (${fmt(otherPagesCount)} on other pages${hiddenCount > 0 ? `, ${fmt(hiddenCount)} hidden by filters` : ''})`;
 
 /** @internal Not public API: exported only for the test of the documented defaults (label-defaults.test.tsx). */
 export const DEFAULT_LABELS = { actions: 'Actions', more: 'More', close: 'Close' };
@@ -237,9 +290,25 @@ export type ListReportFrameProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    * Bulk actions of the selection bar (with `useListReport({ selectable: true })`), as buttons of your own. The bar is
    * there only with a selection, rows hidden by the filters included, so they decide themselves whether to be disabled
    * (`selection.selectedResultCount === 0`). Act on `selection.getSelectedRows()`: only the selected rows the user can
-   * see. To have a menu for the ones that do not fit, use `bulkActionItems`. Never reaches the DOM.
+   * see (with pagination, those of the current page). A server-side action on every selected row, the other pages
+   * included, sends `selection.selectedIds` (client-side, that also holds the ids hidden by the filters or the search,
+   * `selection.hiddenSelectedCount`). To have a menu for the ones that do not fit, use `bulkActionItems`. Never
+   * reaches the DOM.
+   *
+   * @example
+   * ```tsx
+   * bulkActions={(selection) => (
+   *   <Button disabled={selection.selectedResultCount === 0} onClick={() => archiveOnServer([...selection.selectedIds])}>
+   *     Archive
+   *   </Button>
+   * )}
+   * ```
    *
    * The bar is one row: where there is little room the count is cut first (its full text is a tooltip), then the buttons wrap.
+   * With pagination, below 640px, the count is never cut: it has the first line with "Clear selection" (and wraps when it
+   * is wider), and your actions the next one.
+   * With client-side pagination the offered "Select all N results" adds a line of its own at the bottom of the bar, last
+   * in its Tab order: your actions keep their place in the bar.
    */
   bulkActions?: (selection: ListReportSelection<Row>) => ReactNode;
   /**
@@ -271,12 +340,19 @@ export type ListReportFrameProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
  */
 export interface ListReportFrameInternalProps {
   /**
-   * The slot of the bulk actions: the element that wraps what `bulkActions` returns (null while there is none). Only
-   * a ref: the rule "a focused control of the slot hidden or removed hands the focus to the header checkbox" lives
+   * The slot of the bulk actions: the element that wraps what `bulkActions` returns (null while there is none). With
+   * client-side pagination, the selection bar itself: "Select all N results" is outside the slot there. Only a ref: the rule "a focused control of the slot hidden or removed hands the focus to the header checkbox" lives
    * in `@formrail/pro` (`VirtualListReport`), which observes the slot through it, so the Free `ListReport` carries
    * none of that code and runs no observer.
    */
   bulkActionsSlotRef?: Ref<HTMLDivElement>;
+  /**
+   * The Pro's "Select all N results" (`VirtualListReport`): offered in every mode, not only with client-side pagination,
+   * while some but not all of the results the client has are selected (server-side, those of the page). `label` is its
+   * text outside client-side pagination (the Pro's server-side "Select all 25 rows on this page"); without it, and with
+   * client-side pagination, the texts are `labels.selectAllResultsAction` and `labels.selectAllResultsActionShort`.
+   */
+  selectAllWhenPartial?: { label?: (count: number) => string };
 }
 
 // The two pieces with the props only this frame gives them.
@@ -315,6 +391,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
     renderTable,
     className,
     bulkActionsSlotRef,
+    selectAllWhenPartial,
     ...rest
   } = props;
   const baseId = useId();
@@ -356,7 +433,31 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
   const tableId = `${baseId}-table`;
   const paging = table.pagination;
   const selected = selection.enabled && selection.selectedResultCount + selection.hiddenSelectedCount > 0;
-  const { bar: selectionBar, focusTable } = useSelectionBar({ shown: selected, rootRef, tableId });
+  // "Select all N results". With client-side pagination the header checkbox selects only the page: once the page is whole
+  // and other results are not selected, the bar offers every result, at every width. Server-side the client does not
+  // know the ids of the other pages: never offered there (the Pro's action on the page aside). With client-side
+  // pagination it is out of the layout while not offered and, offered, on a line of its own; in the Pro's other modes it is hidden, not removed (it keeps its box). Either way it leaves the
+  // tab order.
+  const clientPaged = paging != null && table.manualPagination !== true;
+  const selectAllOffered = selection.enabled && (clientPaged || selectAllWhenPartial !== undefined);
+  const selectAllShown =
+    selectAllWhenPartial !== undefined
+      ? selection.allResultsState === 'indeterminate'
+      : selection.allPageRowsState === true && selection.allResultsState !== true;
+  // The bar with the line of the action: taller, so the row just selected is revealed again.
+  const selectAllLine = selectAllOffered && clientPaged && selectAllShown;
+  const { bar: selectionBar, focusTable } = useSelectionBar({
+    shown: selected,
+    rootRef,
+    tableId,
+    grown: selectAllLine,
+    selectedIds: selection.selectedIds,
+  });
+  const { ref: selectionBarRef } = selectionBar;
+  const barRef = useMemo(
+    () => composeRefs(selectionBarRef, clientPaged ? bulkActionsSlotRef : undefined),
+    [selectionBarRef, clientPaged, bulkActionsSlotRef],
+  );
   const clearSelection = () => {
     selection.clearSelection();
     focusTable();
@@ -417,6 +518,118 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
   ) : null;
   const clearLabel = labels?.clearSelection ?? 'Clear selection';
   const bulkItems = selected ? bulkActionItems?.(selection) : undefined;
+  // The ids selected when "Select all N results" was used, until its selection comes, and the announcement of the last
+  // one that did (see `countText`).
+  const [selectAllFrom, setSelectAllFrom] = useState<ReadonlySet<string> | null>(null);
+  const [selectAllSaid, setSelectAllSaid] = useState<SelectionAnnouncement | null>(null);
+
+  const longSelectAll = labels?.selectAllResultsAction;
+  const selectAllText = ((!clientPaged ? selectAllWhenPartial?.label : undefined) ?? longSelectAll ?? defaultSelectAllAction(fmt))(table.resultCount);
+  // The short text only where the action stays below 640px, and never the English default next to a custom long text.
+  const shortSelectAll = labels?.selectAllResultsActionShort ?? (longSelectAll === undefined ? defaultSelectAllActionShort(fmt) : undefined);
+  const selectAllShort = clientPaged ? shortSelectAll?.(table.resultCount) : undefined;
+  const selectAllResults = () => {
+    selection.toggleAllResults();
+    // Only where the header checkbox, which gets the focus, was already checked: elsewhere (the Pro's other modes) it goes
+    // from mixed to checked and says the new state itself.
+    if (clientPaged) setSelectAllFrom(selection.selectedIds);
+    // The action hides itself (every result is selected): the focus goes to the header checkbox, never to the body.
+    scroller.current?.querySelector<HTMLInputElement>('th[data-rop-select] input')?.focus();
+  };
+  const selectAllAction = selectAllOffered ? (
+    <Button
+      size="sm"
+      variant="ghost"
+      onClick={selectAllResults}
+      data-rop-select-all-results=""
+      aria-label={selectAllShort === undefined ? undefined : selectAllText}
+      style={selectAllShown ? undefined : { visibility: 'hidden' }}
+      className={clientPaged ? selectAllInLineClass : undefined}
+    >
+      {selectAllShort === undefined ? (
+        selectAllText
+      ) : (
+        <>
+          <span className={selectAllLongClass}>{selectAllText}</span>
+          <span className={selectAllShortClass}>{selectAllShort}</span>
+        </>
+      )}
+    </Button>
+  ) : null;
+  // With client-side pagination it is on the bar's last line, out of the layout while not offered; elsewhere in the slot
+  // of the actions, before those of the consumer.
+  const selectAllInSlot = clientPaged ? null : selectAllAction;
+  const bulkContent = selected ? bulkActions?.(selection) : undefined;
+  const hasBulkContent = hasContent(bulkContent);
+  // No empty slot with client-side pagination, where nothing else is in it.
+  const hasActionsSlot = clientPaged ? hasBulkContent : Boolean(bulkActions) || selectAllInSlot !== null;
+
+  // The count of the bar, also said by the live region of the table after "Select all N results" with client-side
+  // pagination: there the action toggles no checkbox (the header one was already checked), so nothing else would say it. Once per use, in the render
+  // that has every result selected, which a parent that controls the selection may give later; never when it refuses it or
+  // stores another one first, at mount, nor for a selection changed by anything else.
+  const countText =
+    selection.otherPagesSelectedCount > 0
+      ? (labels?.selectionOtherPages ?? defaultSelectionOtherPages(fmt))(
+          selection.selectedResultCount,
+          selection.otherPagesSelectedCount,
+          selection.hiddenSelectedCount,
+        )
+      : (labels?.selectionCount ?? defaultSelectionCount(fmt))(selection.selectedResultCount, selection.hiddenSelectedCount);
+  if (selectAllFrom !== null) {
+    const outcome = selectAllOutcome(selectAllFrom, selection.selectedIds, selection.allResultsState === true);
+    if (outcome !== 'wait') setSelectAllFrom(null);
+    if (outcome === 'say') setSelectAllSaid({ text: countText });
+  }
+
+  // The row of the bar: the button that clears, the count, the actions of the consumer.
+  const barRow = selected ? (
+    <>
+      <div className={selectionClearSlotClass}>
+        <Tooltip content={clearLabel}>
+          <Button size="icon-md" variant="ghost" aria-label={clearLabel} onClick={clearSelection} className={selectionClearClass}>
+            {internalIcons.close}
+          </Button>
+        </Tooltip>
+      </div>
+      <TruncatedText
+        className={cn(
+          selectionCountClass,
+          !bulkItems?.length && selectionCountFillClass,
+          paging != null && selectionCountPagedClass,
+        )}
+        data-rop-selection-count=""
+      >
+        {countText}
+      </TruncatedText>
+      {hasActionsSlot ? (
+        <div
+          ref={clientPaged ? undefined : bulkActionsSlotRef}
+          className={cn(selectionActionsClass, !clientPaged && selectionActionsNarrowClass, paging != null && hasBulkContent && selectionActionsPagedClass)}
+        >
+          {/* Without the action the consumer's output is the slot's only child, as before: its nodes are kept when it changes shape. */}
+          {selectAllInSlot === null ? (
+            bulkContent
+          ) : (
+            <>
+              {selectAllInSlot}
+              {bulkContent}
+            </>
+          )}
+        </div>
+      ) : null}
+      {bulkItems?.length ? (
+        <div className={cn(selectionItemsClass, paging != null && selectionActionsPagedClass)}>
+          <ActionBar
+            aria-label={labels?.selectionBar ?? 'Selection'}
+            actions={bulkItems}
+            labels={{ more: labels?.more ?? DEFAULT_LABELS.more, close }}
+            className={selectionItemsBarClass}
+          />
+        </div>
+      ) : null}
+    </>
+  ) : null;
 
   return (
     <div {...rest} ref={mergedRef} className={cn(rootClass, className)}>
@@ -441,43 +654,32 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
       {selected ? (
         <div
           {...selectionBar}
+          ref={barRef}
           role="group"
           aria-labelledby={`${baseId}-selection ${nameId}`}
           aria-controls={tableId}
           data-rop-selection-bar=""
-          data-rop-bulk-actions={bulkActions || bulkItems?.length ? 'true' : 'false'}
-          className={selectionBarClass}
+          data-rop-bulk-actions={bulkActions || selectAllAction || bulkItems?.length ? 'true' : 'false'}
+          className={cn(selectionBarClass, clientPaged ? selectionBarStackedClass : paging != null && selectionPagedWrapClass)}
         >
           <span id={`${baseId}-selection`} hidden>
             {labels?.selectionBar ?? 'Selection'}
           </span>
-          <div className={selectionClearSlotClass}>
-            <Tooltip content={clearLabel}>
-              <Button size="icon-md" variant="ghost" aria-label={clearLabel} onClick={clearSelection} className={selectionClearClass}>
-                {internalIcons.close}
-              </Button>
-            </Tooltip>
-          </div>
-          <TruncatedText className={cn(selectionCountClass, !bulkItems?.length && selectionCountFillClass)} data-rop-selection-count="">
-            {(labels?.selectionCount ?? defaultSelectionCount(fmt))(selection.selectedResultCount, selection.hiddenSelectedCount)}
-          </TruncatedText>
-          {bulkActions ? (
-            <div ref={bulkActionsSlotRef} className={selectionActionsClass}>
-              {bulkActions(selection)}
-            </div>
-          ) : null}
-          {bulkItems?.length ? (
-            <div className={selectionItemsClass}>
-              <ActionBar
-                aria-label={labels?.selectionBar ?? 'Selection'}
-                actions={bulkItems}
-                labels={{ more: labels?.more ?? DEFAULT_LABELS.more, close }}
-                className={selectionItemsBarClass}
-              />
-            </div>
-          ) : null}
+          {clientPaged ? (
+            <>
+              <div className={cn(selectionBarRowClass, selectionPagedWrapClass)}>{barRow}</div>
+              {selectAllAction !== null ? (
+                <div hidden={!selectAllShown} data-rop-select-all-line="" className={selectAllShown ? selectAllLineClass : undefined}>
+                  {selectAllAction}
+                </div>
+              ) : null}
+            </>
+          ) : (
+            barRow
+          )}
         </div>
       ) : null}
+      <SelectionAnnouncementContext.Provider value={selectAllSaid}>
       {renderTable({
         ref: tableRef,
         id: selection.enabled || paging ? tableId : undefined,
@@ -493,6 +695,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
         rowActions,
         rowActionsInline,
       })}
+      </SelectionAnnouncementContext.Provider>
       {narrowed && !selected && !paging ? (
         <div
           data-rop-count=""

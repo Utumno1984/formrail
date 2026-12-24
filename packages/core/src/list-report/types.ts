@@ -345,6 +345,36 @@ export type ListReportRowActions<Row> = (row: Row) => readonly ListReportRowActi
  * never returned by `getSelectedRows()`, so a bulk action only acts on rows the user can see. Ids no
  * longer in the data are ignored by every count and kept in `selectedIds` (pruning them would be a
  * change that is not a gesture): a consumer that deletes rows updates the selection itself.
+ *
+ * With pagination (`paginated` or `manualPagination`) the selection is kept by id across pages: paging, sorting,
+ * filtering and searching never change it. The page level is apart: `getSelectedRows()`, `allPageRowsState` and
+ * `toggleAllPageRows` see only the rows of the current page, `otherPagesSelectedCount` counts the others.
+ * Server-side (`manualPagination`) the client has only the rows of the page, so every selected id that is not on
+ * it counts as a result on another page (the server filters: nothing is "hidden by filters", and an id the server no
+ * longer returns cannot be told apart from one on another page); `allResultsState` and `toggleAllResults` work on
+ * the page there.
+ *
+ * Bulk actions: a server-side action on every selected row sends `selectedIds`; an action on the rows the user
+ * sees takes `getSelectedRows()`. Client-side `selectedIds` also holds the ids hidden by the filters or the search
+ * (`hiddenSelectedCount`): an action meant for the current results only keeps the ids of `getSelectedRows()` per page, or
+ * filters `selectedIds` itself.
+ *
+ * @example
+ * ```tsx
+ * <ListReport
+ *   table={table}
+ *   bulkActions={(selection) => (
+ *     <>
+ *       <Button disabled={selection.selectedResultCount === 0} onClick={() => archive([...selection.selectedIds])}>
+ *         Archive
+ *       </Button>
+ *       <Button disabled={selection.getSelectedRows().length === 0} onClick={() => print(selection.getSelectedRows())}>
+ *         Print this page's rows
+ *       </Button>
+ *     </>
+ *   )}
+ * />
+ * ```
  */
 export interface ListReportSelection<Row> {
   /** The `selectable` option. */
@@ -364,13 +394,35 @@ export interface ListReportSelection<Row> {
   toggleAllResults: () => void;
   /** Gesture: empties the selection, hidden ids included. No-op when already empty. */
   clearSelection: () => void;
+  /**
+   * Gesture: when every row of the current page is selected, removes them; otherwise adds every row of the page.
+   * The ids of the other pages, and those hidden by the filters, stay as they are. No-op with no row on the page.
+   * Without pagination the page is every current result: the same as `toggleAllResults`.
+   */
+  toggleAllPageRows: () => void;
   /** State of the "select all results" checkbox, over the current results only (`false` with none). */
   allResultsState: boolean | 'indeterminate';
-  /** Selected ids among the current results (filter + search). */
+  /**
+   * State of the header checkbox with pagination ("Select all rows on this page"), over the rows of the current page
+   * only (`false` with none). Without pagination the same as `allResultsState`.
+   */
+  allPageRowsState: boolean | 'indeterminate';
+  /**
+   * Selected ids among the current results (filter + search), on every page. Server-side: every selected id (those
+   * not on the page are on the server's other pages).
+   */
   selectedResultCount: number;
   /** Selected ids present in the data but hidden by the filter or the search. */
   hiddenSelectedCount: number;
-  /** The selected rows among the current results, in the order of `rows`. */
+  /**
+   * Of `selectedResultCount`, the ids that are not on the current page (`0` without pagination): the selection bar
+   * says them ("3 selected (2 on other pages)").
+   */
+  otherPagesSelectedCount: number;
+  /**
+   * The selected rows of the current page (without pagination: among the current results), in the order of `rows`.
+   * Every selected id, the other pages included, is in `selectedIds`.
+   */
   getSelectedRows: () => readonly Row[];
   /** The `getRowLabel` option, resolved (with its default), also when `enabled` is `false`. */
   getRowLabel: (row: Row) => string;

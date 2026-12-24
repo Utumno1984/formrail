@@ -89,6 +89,8 @@ export const ALIGN_JUSTIFY = {
 // visible part of the scroller, so that in a wide, horizontally scrolled table the message stays
 // in view instead of sitting in the middle of the whole table.
 export const stateCellClass = 'border-b border-rop-border px-0 py-px align-middle';
+// A body a page tall: the message is in its first rows, not in the middle of all of them (out of view in a bounded frame).
+export const stateCellTopClass = 'border-b border-rop-border px-0 py-px align-top';
 export const fillerCellClass = 'px-0 py-px';
 export const stateBoxClass =
   'sticky start-0 flex max-w-full flex-col items-center justify-center gap-3 p-4 text-center text-rop-text-muted';
