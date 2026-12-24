@@ -27,3 +27,22 @@ for (const [link, story] of [
     await expect(page).toHaveURL(new RegExp(`\\?path=/story/${story}`));
   });
 }
+
+test('the dataset control offers 5,000 and 10,000 records, and the advice follows the control', async ({ page }) => {
+  await page.goto(`/?path=/story/${PLAYGROUND}`);
+  const control = page.locator('#control-dataset');
+  await expect(control.locator('option').filter({ hasText: /^\d+$/ })).toHaveText(['0', '3', '200', '1200', '5000', '10000']);
+  const advice = page.frameLocator('#storybook-preview-iframe').getByTestId('large-dataset-advice');
+  await expect(advice).toHaveCount(0);
+  await control.selectOption({ label: '5000' });
+  await expect(advice).toBeVisible({ timeout: 30_000 });
+});
+
+test('the Docs page of the List Report shows the "Large datasets" note with its three links', async ({ page }) => {
+  await page.goto('/iframe.html?id=floorplans-list-report--docs&viewMode=docs');
+  const heading = page.getByRole('heading', { name: 'Large datasets' });
+  await expect(heading).toBeVisible({ timeout: 30_000 });
+  const note = heading.locator('xpath=following-sibling::*[1]');
+  await expect(note).toContainText('Above 200 rows the plain table renders every row');
+  await expect(note.getByRole('link')).toHaveText(['client-side', 'server-side', 'virtualized table of Formrail Pro']);
+});
