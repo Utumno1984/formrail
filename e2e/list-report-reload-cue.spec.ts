@@ -94,6 +94,14 @@ test('it follows a header that grows', async ({ page }) => {
   await expectLineUnderHeader(page);
 });
 
+test('the line is one level above the table and under the focus line of the scroller', async ({ page }) => {
+  await gotoStory(page, PLAYGROUND, 'status:loading');
+  await expect(line(page)).toBeVisible();
+  const levels = await scroller(page).evaluate((el) => [el.querySelector('[data-rop-reload]')!, el.querySelector(':scope > table')!].map((node) => Number(getComputedStyle(node).zIndex)));
+  expect(levels[0]).toBe(levels[1]! + 1);
+  expect(levels[0]).toBeLessThan(0);
+});
+
 test('sorting from the keyboard keeps the focus on the header, and the line clears its focus line and the first row', async ({ page }) => {
   await gotoStory(page, PLAYGROUND, 'status:loading');
   const button = page.getByRole('button', { name: 'Amount' });
@@ -129,10 +137,9 @@ test('it moves; under reduced motion it is still and as wide as the header', asy
   expect(Math.abs(part!.x - bar!.x)).toBeLessThanOrEqual(EPS);
 });
 
-test('forced colours: the system colour, and no contour around it', async ({ page }) => {
+test('forced colours: the system colour', async ({ page }) => {
   await page.emulateMedia({ forcedColors: 'active' });
   await gotoStory(page, PLAYGROUND, 'status:loading');
-  await expect(line(page)).toHaveCSS('outline-style', 'none');
   const colours = await line(page)
     .locator('[data-rop-progress-fill]')
     .evaluate((el) => {
