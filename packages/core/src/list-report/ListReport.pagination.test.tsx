@@ -752,6 +752,8 @@ describe('ListReport selection with pagination', () => {
         expect(slot().className).toContain('max-sm:contents');
         // Not a direct child of the slot: its own touch height.
         expect(action()!.className).toContain('pointer-coarse:min-h-11');
+        // Alone on its line, the count wraps below 640px rather than being cut.
+        expect(document.querySelector('[data-rop-selection-count]')!.className).toContain('max-sm:whitespace-normal');
         await user.click(action()!);
         expect(line()).toHaveAttribute('hidden');
         expect(selectionBar().className).not.toContain('max-sm:flex-wrap');
@@ -770,6 +772,8 @@ describe('ListReport selection with pagination', () => {
         expect(children).toHaveLength(2);
         expect(children[0]).toBe(line());
         expect(children[1]).toHaveTextContent('Archive');
+        // Next to actions of the consumer the count is cut first, as before.
+        expect(document.querySelector('[data-rop-selection-count]')!.className).not.toContain('max-sm:whitespace-normal');
       });
     });
 

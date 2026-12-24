@@ -50,6 +50,7 @@ import {
   selectionActionsLentClass,
   selectionActionsNarrowClass,
   selectionBarWrapClass,
+  selectionCountAloneClass,
   selectionBarClass,
   selectionClearClass,
   selectionClearSlotClass,
@@ -302,6 +303,7 @@ export type ListReportFrameProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    * ```
    *
    * The bar is one row: where there is little room the count is cut first (its full text is a tooltip), then the buttons wrap.
+   * Without actions of your own the count is never cut below 640px: it wraps.
    * With client-side pagination, below 640px, the offered "Select all N results" adds a line of its own under it.
    */
   bulkActions?: (selection: ListReportSelection<Row>) => ReactNode;
@@ -600,7 +602,10 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
               </Button>
             </Tooltip>
           </div>
-          <TruncatedText className={cn(selectionCountClass, !bulkItems?.length && selectionCountFillClass)} data-rop-selection-count="">
+          <TruncatedText
+            className={cn(selectionCountClass, !bulkItems?.length && selectionCountFillClass, !bulkActions && !bulkItems?.length && selectionCountAloneClass)}
+            data-rop-selection-count=""
+          >
             {countText}
           </TruncatedText>
           {bulkActions || selectAllAction ? (

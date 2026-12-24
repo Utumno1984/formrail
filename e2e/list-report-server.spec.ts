@@ -528,14 +528,14 @@ test.describe('Floorplans/List Report: selection across pages', () => {
     await gotoStory(page, CLIENT, 'selectable:!true');
     const action = page.getByRole('button', { name: 'Select all 10,000 results' });
     await box(page, 1).check();
-    // A part of the page: the action keeps its box, unseen and out of the tab order.
+    // A part of the page: the action is not offered, out of the layout and of the tab order.
     await expect(action).toBeHidden();
     await pageBox(page).click();
     await expect(bar(page)).toHaveText('25 selected');
     await expect(action).toBeVisible();
     // The short text below 640px; the name stays the long one.
     await expect(action).toHaveText('Select all 10,000', { useInnerText: true });
-    // On the bar's one line, inside the screen.
+    // On a line of its own under the count, inside the screen.
     const box375 = await action.boundingBox();
     expect(box375 && box375.x + box375.width).toBeLessThanOrEqual(375);
     await action.click();
@@ -545,6 +545,116 @@ test.describe('Floorplans/List Report: selection across pages', () => {
     await go(page, 'Next page');
     await expect(checkedOnPage(page)).toHaveCount(25);
     await expectNoA11yViolations(page);
+  });
+
+  // The count of the bar, measured: its whole text in its box (nothing cut, no ellipsis).
+  const countFits = (page: Page) =>
+    bar(page).evaluate((el) => ({ text: el.textContent, scroll: el.scrollWidth, client: el.clientWidth }));
+  const rect = async (l: ReturnType<Page['locator']>) => {
+    const b = await l.boundingBox();
+    if (!b) throw new Error('no box');
+    return b;
+  };
+  const selectionGroup = (page: Page) => page.getByRole('group', { name: 'Selection Records' });
+  const live = (page: Page) => page.locator('[aria-live="polite"]');
+
+  for (const width of [320, 375, 768]) {
+    test(`client-side at ${width}px: the whole count is readable, the action not offered, offered and after it; nothing above the bar moves`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 740 });
+      await gotoStory(page, CLIENT, 'selectable:!true');
+      const action = page.getByRole('button', { name: 'Select all 10,000 results' });
+      await box(page, 1).check();
+      await box(page, 2).check();
+      await go(page, 'Next page');
+      await box(page, 26).check();
+      // Not offered: no room taken from the count.
+      await expect(bar(page)).toHaveText('3 selected (2 on other pages)');
+      await expect(action).toBeHidden();
+      const fits1 = await countFits(page);
+      expect(fits1.scroll, JSON.stringify(fits1)).toBeLessThanOrEqual(fits1.client);
+      const barRest = await rect(selectionGroup(page));
+      const tableTop = (await rect(table(page))).y;
+      const headerBox = await rect(pageBox(page));
+      const pagerRest = await rect(pager(page));
+      // Offered.
+      await pageBox(page).click();
+      await expect(bar(page)).toHaveText('27 selected (2 on other pages)');
+      await expect(action).toBeVisible();
+      const fits2 = await countFits(page);
+      expect(fits2.scroll, JSON.stringify(fits2)).toBeLessThanOrEqual(fits2.client);
+      const count = await rect(bar(page));
+      const offered = await rect(action);
+      const barOffered = await rect(selectionGroup(page));
+      expect(offered.x).toBeGreaterThanOrEqual(0);
+      expect(offered.x + offered.width).toBeLessThanOrEqual(width);
+      expect(offered.y + offered.height).toBeLessThanOrEqual(barOffered.y + barOffered.height);
+      if (width < 640) {
+        // A line of its own, under the count. The story has a bounded height: the bar takes the line from the table, as it
+        // takes its room when it comes; the pagination row under it stays.
+        expect(offered.y).toBeGreaterThanOrEqual(count.y + count.height);
+        expect(barOffered.height).toBeGreaterThanOrEqual(barRest.height + offered.height);
+        expect(Math.abs(barOffered.y + barOffered.height - (barRest.y + barRest.height))).toBeLessThanOrEqual(0.5);
+        expect(Math.abs((await rect(pager(page))).y - pagerRest.y)).toBeLessThanOrEqual(0.5);
+        await expect(action).toHaveText('Select all 10,000', { useInnerText: true });
+      } else {
+        // The bar's one line, as tall as at rest.
+        expect(Math.abs(offered.y + offered.height / 2 - (count.y + count.height / 2))).toBeLessThanOrEqual(2);
+        expect(Math.abs(barOffered.height - barRest.height)).toBeLessThanOrEqual(0.5);
+      }
+      // Nothing above the bar moved: the table and the checkbox just clicked.
+      expect(Math.abs((await rect(table(page))).y - tableTop)).toBeLessThanOrEqual(0.5);
+      const headerAfter = await rect(pageBox(page));
+      expect(Math.abs(headerAfter.y - headerBox.y)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(headerAfter.x - headerBox.x)).toBeLessThanOrEqual(0.5);
+      // After it: the action goes, the bar is back to its one line. Before it the region says the page that came.
+      await expect(live(page)).toHaveText('Page 2 of 400');
+      await action.click();
+      await expect(bar(page)).toHaveText('10,000 selected (9,975 on other pages)');
+      await expect(action).toBeHidden();
+      await expect(pageBox(page)).toBeFocused();
+      const fits3 = await countFits(page);
+      expect(fits3.scroll, JSON.stringify(fits3)).toBeLessThanOrEqual(fits3.client);
+      // The line of the action is gone. Alone on its line the count wraps rather than being cut (at 320px this one is
+      // wider than the line): the bar is as tall as that, taken from the table again; below it nothing moved.
+      const barAfter = await rect(selectionGroup(page));
+      const countAfter = await rect(bar(page));
+      expect(Math.abs(barAfter.height - Math.max(barRest.height, countAfter.height + 16))).toBeLessThanOrEqual(1);
+      expect(Math.abs(barAfter.y + barAfter.height - (barRest.y + barRest.height))).toBeLessThanOrEqual(0.5);
+      expect(Math.abs((await rect(pager(page))).y - pagerRest.y)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs((await rect(table(page))).y - tableTop)).toBeLessThanOrEqual(0.5);
+      // The checkbox that gets the focus was already checked: the live region of the table says the new count.
+      await expect(live(page)).toHaveText('10,000 selected (9,975 on other pages)');
+      await expect(page.locator('[aria-live]')).toHaveCount(1);
+    });
+  }
+
+  test('client-side at 375px: the row that completes the page stays in view when the action takes its line', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 740 });
+    await gotoStory(page, CLIENT, 'selectable:!true');
+    for (let n = 1; n <= 24; n += 1) await box(page, n).check();
+    const last = box(page, 25);
+    const row = last.locator('xpath=ancestor::tr');
+    // The last row of the page at the bottom of the table's scroll area, just above the bar.
+    const scrolled = await last.evaluate((el) => {
+      const tr = el.closest('tr')!;
+      let area: HTMLElement | null = tr.parentElement;
+      while (area && !(area.scrollHeight > area.clientHeight && /auto|scroll/.test(getComputedStyle(area).overflowY))) area = area.parentElement;
+      if (!area) return false;
+      area.scrollTop += tr.getBoundingClientRect().bottom - area.getBoundingClientRect().bottom;
+      return true;
+    });
+    expect(scrolled).toBe(true);
+    const barTop = async () => (await rect(selectionGroup(page))).y;
+    const before = await rect(row);
+    expect(before.y + before.height).toBeLessThanOrEqual((await barTop()) + 1);
+    // Within the line the action will take: it would go under the bar if nothing scrolled.
+    expect(before.y + before.height).toBeGreaterThan((await barTop()) - 30);
+    await last.check();
+    await expect(page.getByRole('button', { name: 'Select all 10,000 results' })).toBeVisible();
+    const after = await rect(row);
+    // Wholly above the grown bar.
+    expect(after.y + after.height).toBeLessThanOrEqual((await barTop()) + 1);
+    await expect(last).toBeChecked();
   });
 
   test('server-side at 375px: no "Select all" action, the ids of the other pages are not known', async ({ page }) => {
