@@ -1150,14 +1150,15 @@ function ScrollRestorationList({
         }
       : undefined,
   });
-  const { query, pagination } = table;
+  const { query } = table;
   useEffect(() => {
     if (paginated && loaded) setResult({ query, page: servePage(query, URL_ROWS, true) });
   }, [paginated, loaded, query]);
   const ready = loaded && (!paginated || result?.query === query);
   // Restored once the rows of the page are on screen, not on the empty table before the first answer.
   const scroll = useListReportScrollRestoration({ ready });
-  const report = (
+  // Paginated, the report renders its own pagination row under the table.
+  return (
     <ListReport
       title="Records"
       table={table}
@@ -1167,19 +1168,6 @@ function ScrollRestorationList({
       searchLabel="Search"
       scrollerRef={scroll.ref}
     />
-  );
-  if (!pagination) return report;
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, height: '100%' }}>
-      <div style={{ flex: 1, minHeight: 0 }}>{report}</div>
-      <Pagination
-        page={pagination.page}
-        pageCount={pagination.pageCount}
-        hasNextPage={pagination.hasNextPage}
-        onPageChange={pagination.setPage}
-        labels={{ navigation: 'Records pages' }}
-      />
-    </div>
   );
 }
 

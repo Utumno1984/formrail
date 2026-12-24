@@ -276,7 +276,7 @@ test.describe('Floorplans/List Report: UrlState', () => {
   test.describe('page in the URL (server-side pages, ScrollRestoration fixture)', () => {
     const PAGED = 'floorplans-list-report--scroll-restoration-no-play';
     const PAGED_ARGS = 'paginated:!true;history:push;loadDelayMs:300';
-    const pages = (page: Page): Locator => page.getByRole('navigation', { name: 'Records pages' });
+    const pages = (page: Page): Locator => page.getByRole('navigation', { name: 'Pagination Records' });
     const pageButton = (page: Page, n: number): Locator => pages(page).getByRole('button', { name: `Page ${n}`, exact: true });
     const pageParam = (page: Page): string | null => new URL(page.url()).searchParams.get('page');
     const scroller = (page: Page): Locator => table(page).locator('..');
