@@ -130,3 +130,62 @@ test.describe('Floorplans/List Report: server-side data', () => {
     });
   });
 });
+
+// The same story with `manualPagination`: the server answers pages of 25 of its 60 records, and a `Pagination`
+// under the report is driven by the hook's `pagination`.
+test.describe('Floorplans/List Report: server-side data with manualPagination', () => {
+  const pager = (page: Page) => page.getByRole('navigation', { name: 'Records pages' });
+  const next = (page: Page) => pager(page).getByRole('button', { name: 'Next page' });
+  const pageButton = (page: Page, n: number) => pager(page).getByRole('button', { name: `Page ${n}` });
+  const sentQuery = async (page: Page) => JSON.parse((await page.getByTestId('server-query').textContent()) ?? '{}');
+  const requestCount = async (page: Page) => Number(/\d+/.exec((await requests(page).textContent()) ?? '')?.[0]);
+  const pagerWidth = (page: Page) => pager(page).evaluate((el) => el.getBoundingClientRect().width);
+
+  async function openPaged(page: Page, args = ''): Promise<void> {
+    await gotoStory(page, FIXTURE, `manualPagination:!true${args}`);
+    await page.getByLabel('Server latency').selectOption('200');
+    await answered(page);
+    await expect(codes(page)).toHaveCount(25);
+  }
+
+  test('a sort gesture on page 3 asks for page 1 in one request', async ({ page }) => {
+    await openPaged(page);
+    await pageButton(page, 3).click();
+    await answered(page);
+    await expect(codes(page)).toHaveCount(10);
+    expect(await sentQuery(page)).toMatchObject({ page: 3, pageSize: 25, offset: 50 });
+    const before = await requestCount(page);
+    await amount(page).click();
+    await expect(requests(page)).toHaveText(`Requests: ${before + 1}`);
+    expect(await sentQuery(page)).toMatchObject({ page: 1, offset: 0, sort: { columnId: 'amount', direction: 'asc' } });
+    await expect(pageButton(page, 1)).toHaveAttribute('aria-current', 'page');
+    await answered(page);
+    await expect(codes(page)).toHaveCount(25);
+    // One gesture, one request: no second one for the page on its own.
+    await expect(requests(page)).toHaveText(`Requests: ${before + 1}`);
+  });
+
+  test('unknown total: Next stays enabled and focused while a page loads, the last page keeps the compact form and its width', async ({ page }) => {
+    await openPaged(page, ';rowCountKnown:!false');
+    await page.getByLabel('Server latency').selectOption('1000');
+    await expect(pager(page).getByRole('button')).toHaveCount(3);
+    const reference = await pagerWidth(page);
+    await next(page).focus();
+    await page.keyboard.press('Enter');
+    // Page 2 is loading: the previous rows stay, Next keeps its state and the focus.
+    await expect(container(page)).toHaveAttribute('aria-busy', 'true');
+    await expect(pageButton(page, 2)).toHaveAttribute('aria-current', 'page');
+    await expect(next(page)).toBeEnabled();
+    await expect(next(page)).toBeFocused();
+    await answered(page);
+    await expect(next(page)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await answered(page);
+    await expect(codes(page)).toHaveCount(10);
+    // The last page: nothing after it, the total still unknown, so Previous / current / Next as before.
+    await expect(next(page)).toBeDisabled();
+    await expect(pageButton(page, 3)).toBeFocused();
+    await expect(pager(page).getByRole('button')).toHaveCount(3);
+    expect(Math.abs((await pagerWidth(page)) - reference)).toBeLessThanOrEqual(0.5);
+  });
+});
