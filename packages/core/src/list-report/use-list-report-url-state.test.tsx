@@ -4,10 +4,12 @@ import { renderToString } from 'react-dom/server';
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryUrlAdapter } from '../internal/memory-url-adapter';
 import { ListReport } from './ListReport';
-import type { ListReportColumn, ListReportFilter, ListReportSort } from './types';
+import type { ListReportColumn, ListReportFilter, ListReportSort, UseListReportReturn } from './types';
 import { useListReport } from './use-list-report';
 import {
+  parsePageParam,
   parseSortParam,
   updateSearch,
   useListReportUrlState,
@@ -645,5 +647,288 @@ describe('lifecycle', () => {
     }
     render(<Probe />);
     expect(seen).toEqual(['closed']);
+  });
+});
+
+describe('page (paginated)', () => {
+  type PagedProps = Partial<Omit<UseListReportUrlStateOptions, 'filters' | 'paginated'>> & {
+    onPageChange?: (page: number) => void;
+    onSortChange?: (s: ListReportSort) => void;
+    onFilterChange?: (id: string) => void;
+    onSearchQueryChange?: (q: string) => void;
+    searchCommitDelay?: number | null;
+  };
+  let table: UseListReportReturn<Row> | undefined;
+  /** A client-side paginated report of one row per page (four pages), with the page in the URL. */
+  function PagedHost({ onPageChange, onSortChange, onFilterChange, onSearchQueryChange, searchCommitDelay = null, ...options }: PagedProps) {
+    const url = useListReportUrlState({ filters: FILTERS, sortableColumnIds: SORTABLE, paginated: true, ...options });
+    table = useListReport<Row>({
+      rows: ROWS,
+      columns: COLUMNS,
+      getRowId: (r) => r.id,
+      filters: FILTERS,
+      searchCommitDelay,
+      paginated: true,
+      pageSize: 1,
+      ...url,
+      onPageChange: (page) => {
+        url.onPageChange!(page);
+        onPageChange?.(page);
+      },
+      onSortChange: (sort) => {
+        url.onSortChange(sort);
+        onSortChange?.(sort);
+      },
+      onFilterChange: (id) => {
+        url.onFilterChange(id);
+        onFilterChange?.(id);
+      },
+      onSearchQueryChange: (q) => {
+        url.onSearchQueryChange(q);
+        onSearchQueryChange?.(q);
+      },
+    });
+    return <ListReport title="Invoices" table={table} searchLabel="Search Invoices" filtersLabel="Filters Invoices" />;
+  }
+  const setPage = (page: number) => act(() => table!.pagination!.setPage(page));
+
+  it('parsePageParam accepts plain digits of at least 1 only', () => {
+    expect(parsePageParam('3')).toBe(3);
+    expect(parsePageParam('120')).toBe(120);
+    for (const bad of ['', '0', '-1', '1.5', '03', '1e3', ' 2', '2 ', 'abc', '+2', '99999999999999999999']) {
+      expect(parsePageParam(bad)).toBeUndefined();
+    }
+  });
+
+  it('page parameter: read at mount, written by a page gesture, page 1 not written', () => {
+    setUrl('?page=3');
+    spyWrites();
+    const onPageChange = vi.fn();
+    render(<PagedHost onPageChange={onPageChange} />);
+    expect(table!.pagination!.page).toBe(3);
+    expect(rowNames()).toEqual(['Verdi']);
+    expect(replaceSpy).not.toHaveBeenCalled(); // reading never writes
+    setPage(2);
+    expect(window.location.search).toBe('?page=2');
+    expect(rowNames()).toEqual(['Bianchi']);
+    setPage(1);
+    expect(window.location.search).toBe(''); // page 1 is the default: no parameter
+    expect(rowNames()).toEqual(['Rossi']);
+    expect(onPageChange.mock.calls).toEqual([[2], [1]]);
+    expect(replaceSpy).toHaveBeenCalledTimes(2);
+    expect(pushSpy).not.toHaveBeenCalled();
+  });
+
+  it('page parameter: an invalid value reads as page 1, with no rewrite; the first valid repetition wins', () => {
+    for (const bad of ['abc', '0', '-1', '1.5', '03', '', '1e3']) {
+      setUrl(`?x=1&page=${bad}`);
+      spyWrites();
+      render(<PagedHost />);
+      expect(table!.pagination!.page).toBe(1);
+      expect(rowNames()).toEqual(['Rossi']);
+      expect(window.location.search).toBe(`?x=1&page=${bad}`);
+      expect(replaceSpy).not.toHaveBeenCalled();
+      cleanup();
+      vi.restoreAllMocks();
+    }
+    setUrl('?page=abc&page=4&page=2');
+    render(<PagedHost />);
+    expect(table!.pagination!.page).toBe(4);
+  });
+
+  it('page parameter: under the prefix and renamable with params, like the others', () => {
+    setUrl('?page=3&inv.p=2');
+    render(<PagedHost prefix="inv" params={{ page: 'p' }} />);
+    expect(table!.pagination!.page).toBe(2); // `page` belongs to someone else
+    setPage(4);
+    expect(window.location.search).toBe('?page=3&inv.p=4');
+    setPage(1);
+    expect(window.location.search).toBe('?page=3');
+  });
+
+  it('without paginated the page is neither read nor written, and the return has no page fields', async () => {
+    setUrl('?page=3');
+    const { result } = renderHook(() => useListReportUrlState({ filters: FILTERS }));
+    expect('page' in result.current).toBe(false);
+    expect('onPageChange' in result.current).toBe(false);
+    const warn = vi.spyOn(console, 'warn');
+    const user = userEvent.setup();
+    render(<Host />);
+    await user.click(pill('Open'));
+    await user.click(screen.getByRole('button', { name: 'Name' }));
+    expect(window.location.search).toBe('?page=3&filter=open&sort=name.asc'); // not this report's parameter
+    expect(warn).not.toHaveBeenCalled(); // no page option reaches useListReport
+  });
+
+  it('onPageChange writes a whole page of at least 1, whatever it is given', () => {
+    const { result } = renderHook(() => useListReportUrlState({ filters: FILTERS, paginated: true }));
+    act(() => result.current.onPageChange!(2.7));
+    expect(window.location.search).toBe('?page=2');
+    expect(result.current.page).toBe(2);
+    act(() => result.current.onPageChange!(-3));
+    expect(window.location.search).toBe('');
+    expect(result.current.page).toBe(1);
+  });
+
+  it('paginated turned on after the mount reads the page, and a gesture then resets it', () => {
+    setUrl('?page=3');
+    const { result, rerender } = renderHook((paginated: boolean) => useListReportUrlState({ filters: FILTERS, paginated }), {
+      initialProps: false,
+    });
+    expect(result.current.page).toBeUndefined();
+    rerender(true);
+    expect(result.current.page).toBe(3);
+    act(() => result.current.onSortChange({ columnId: 'name', direction: 'asc' }));
+    expect(window.location.search).toBe('?sort=name.asc');
+  });
+
+  it('without paginated a navigation that moves only the page does not render the instance again', () => {
+    let renders = 0;
+    renderHook(() => {
+      renders += 1;
+      return useListReportUrlState({ filters: FILTERS });
+    });
+    const before = renders;
+    navigate('?page=2');
+    expect(renders).toBe(before);
+  });
+
+  it('one write for gesture and page reset: sort, pill and committed search on page 3 (push: one entry each)', async () => {
+    const user = userEvent.setup();
+    const onPageChange = vi.fn();
+    const onSortChange = vi.fn();
+    setUrl('?page=3');
+    render(<PagedHost history="push" onPageChange={onPageChange} onSortChange={onSortChange} />);
+    spyWrites();
+    const length = window.history.length;
+
+    await user.click(screen.getByRole('button', { name: 'Name' }));
+    expect(pushSpy).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe('?sort=name.asc');
+    expect(window.history.length).toBe(length + 1);
+    expect(onSortChange).toHaveBeenCalledOnce();
+    expect(onPageChange.mock.calls).toEqual([[1]]);
+    expect(rowNames()).toEqual(['Bianchi']);
+
+    setPage(3);
+    await user.click(pill('Open'));
+    expect(window.location.search).toBe('?sort=name.asc&filter=open');
+    setPage(2);
+    await user.type(searchBox(), 'i{Enter}');
+    expect(window.location.search).toBe('?sort=name.asc&filter=open&q=i');
+    // Five gestures (sort, page 3, pill, page 2, search): five entries, never one for a page reset alone.
+    expect(pushSpy).toHaveBeenCalledTimes(5);
+    expect(window.history.length).toBe(length + 5);
+    expect(replaceSpy).not.toHaveBeenCalled();
+    expect(onPageChange.mock.calls).toEqual([[1], [3], [1], [2], [1]]);
+  });
+
+  it('one write for gesture and page reset: the delayed search commit, and an adapter', () => {
+    vi.useFakeTimers();
+    const writes: string[] = [];
+    const adapter = createMemoryUrlAdapter({ initial: '?page=4', onWrite: (search, mode) => writes.push(`${mode} ${search}`) });
+    render(<PagedHost history="push" adapter={adapter} searchCommitDelay={300} />);
+    expect(table!.pagination!.page).toBe(4);
+    fireEvent.change(searchBox(), { target: { value: 'ross' } });
+    act(() => void vi.advanceTimersByTime(300));
+    expect(writes).toEqual(['push q=ross']);
+    expect(adapter.entries).toEqual(['?page=4', 'q=ross']);
+    expect(table!.pagination!.page).toBe(1);
+    expect(rowNames()).toEqual(['Rossi']);
+  });
+
+  it('a gesture on page 1 writes only its own parameter', async () => {
+    const user = userEvent.setup();
+    setUrl('?x=1');
+    render(<PagedHost history="push" />);
+    spyWrites();
+    await user.click(pill('Closed'));
+    expect(window.location.search).toBe('?x=1&filter=closed');
+    expect(pushSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('back restores the page: Back/Forward set it with no callback and no write', () => {
+    const onPageChange = vi.fn();
+    render(<PagedHost history="push" onPageChange={onPageChange} />);
+    setPage(3);
+    expect(window.location.search).toBe('?page=3');
+    spyWrites();
+    navigate('?page=2');
+    expect(table!.pagination!.page).toBe(2);
+    expect(rowNames()).toEqual(['Bianchi']);
+    navigate('');
+    expect(table!.pagination!.page).toBe(1);
+    navigate('?page=3');
+    expect(rowNames()).toEqual(['Verdi']);
+    expect(onPageChange.mock.calls).toEqual([[3]]); // only the gesture
+    expect(pushSpy).not.toHaveBeenCalled();
+    expect(replaceSpy).toHaveBeenCalledTimes(3); // `navigate` itself
+  });
+
+  it('Back to another page while a search commit is pending drops the commit: nothing is written', () => {
+    vi.useFakeTimers();
+    const onSearchQueryChange = vi.fn();
+    setUrl('?page=3');
+    render(<PagedHost history="push" searchCommitDelay={300} onSearchQueryChange={onSearchQueryChange} />);
+    spyWrites();
+    fireEvent.change(searchBox(), { target: { value: 'ver' } });
+    navigate('?page=2');
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(onSearchQueryChange).not.toHaveBeenCalled();
+    expect(window.location.search).toBe('?page=2');
+    expect(searchBox().value).toBe('ver');
+    expect(pushSpy).not.toHaveBeenCalled();
+  });
+
+  /** Runs `gesture` from page 2 of `search`: one history entry, the URL left is `expected`, page 1. */
+  async function backToPageOne(search: string, gesture: () => Promise<void>, expected: string) {
+    setUrl(search);
+    render(<PagedHost history="push" />);
+    setPage(2);
+    expect(table!.pagination!.page).toBe(2);
+    spyWrites();
+    await gesture();
+    expect(pushSpy).toHaveBeenCalledTimes(1);
+    expect(replaceSpy).not.toHaveBeenCalled();
+    expect(window.location.search).toBe(expected);
+    expect(table!.pagination!.page).toBe(1);
+  }
+
+  it('a gesture back to the default also removes the page: the default pill', async () => {
+    const user = userEvent.setup();
+    await backToPageOne('?filter=open&sort=name.asc', () => user.click(pill('All')), '?sort=name.asc');
+  });
+
+  it('a gesture back to the default also removes the page: the sort removed', async () => {
+    const user = userEvent.setup();
+    await backToPageOne('?sort=name.desc', () => user.click(screen.getByRole('button', { name: 'Name' })), '');
+  });
+
+  it('a gesture back to the default also removes the page: the search emptied', async () => {
+    const user = userEvent.setup();
+    await backToPageOne(
+      '?q=ross',
+      async () => {
+        await user.clear(searchBox());
+        await user.type(searchBox(), '{Enter}');
+      },
+      '',
+    );
+  });
+
+  it.each([
+    ['a prefix', { prefix: 'inv' }, '?page=7&inv.page=3', '?page=7&inv.sort=name.asc'],
+    ['a renamed page key', { params: { page: 'p' } }, '?page=7&p=3', '?page=7&sort=name.asc'],
+  ])("with %s a gesture removes only this report's page, not the app's `page`", async (_, options, search, expected) => {
+    const user = userEvent.setup();
+    setUrl(search);
+    render(<PagedHost history="push" {...options} />);
+    expect(table!.pagination!.page).toBe(3);
+    spyWrites();
+    await user.click(screen.getByRole('button', { name: 'Name' }));
+    expect(pushSpy).toHaveBeenCalledTimes(1);
+    expect(replaceSpy).not.toHaveBeenCalled();
+    expect(window.location.search).toBe(expected);
+    expect(table!.pagination!.page).toBe(1);
   });
 });

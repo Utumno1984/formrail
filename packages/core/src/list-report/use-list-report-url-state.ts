@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { toPage } from './page-state';
 import { listReportParamKeys, type ListReportParamNames } from './param-keys';
 import type { ListReportSort, ListReportSortDirection } from './types';
 
@@ -16,10 +17,16 @@ export interface UseListReportUrlStateOptions {
   defaultSearchQuery?: string;
   /** Default sort. Default `null` (none). */
   defaultSort?: ListReportSort;
-  /** Names of the parameters. Default `filter`, `q`, `sort`. */
+  /** Names of the parameters. Default `filter`, `q`, `sort` (and `page` with `paginated`). */
   params?: ListReportParamNames;
   /** Namespace of the parameters, for two reports in the same page: `'inv'` gives `inv.filter`, `inv.q`, `inv.sort`. */
   prefix?: string;
+  /**
+   * Keeps the page in the URL too, for a report with `paginated` or `manualPagination`: the return then holds
+   * `page` and `onPageChange`. Default `false`: the page parameter is neither read nor written, and the return
+   * has no page fields (`useListReport` warns about page options without pagination).
+   */
+  paginated?: boolean;
   /** How a gesture writes the URL. `'replace'` (default) leaves the history alone; `'push'` adds one entry per gesture. */
   history?: 'replace' | 'push';
   /**
@@ -62,6 +69,10 @@ export interface UseListReportUrlStateReturn {
   sort: ListReportSort;
   /** Writes the sort to the URL (with the `history` mode of the options). */
   onSortChange: (sort: ListReportSort) => void;
+  /** Only with `paginated`: the 1-based page from the URL, or 1. */
+  page?: number;
+  /** Only with `paginated`: writes the page to the URL (with the `history` mode of the options); page 1 removes the parameter. */
+  onPageChange?: (page: number) => void;
 }
 
 type HistoryMode = 'replace' | 'push';
@@ -126,6 +137,13 @@ export function parseSortParam(value: string): ListReportSort | undefined {
 
 export const formatSortParam = (sort: NonNullable<ListReportSort>): string => `${sort.columnId}.${sort.direction}`;
 
+/** `3` -> 3. Only a whole number of at least 1 written in plain digits (`03`, `1.5`, `0`, `-2`, `1e3`: `undefined`). */
+export function parsePageParam(value: string): number | undefined {
+  if (!/^[1-9][0-9]*$/.test(value)) return undefined;
+  const page = Number(value);
+  return Number.isSafeInteger(page) ? page : undefined;
+}
+
 const decodeKey = (part: string): string | undefined => {
   const eq = part.indexOf('=');
   try {
@@ -165,12 +183,12 @@ export function updateSearch(search: string, updates: Readonly<Record<string, st
 const sameSort = (a: ListReportSort, b: ListReportSort): boolean =>
   a === b || (a !== null && b !== null && a.columnId === b.columnId && a.direction === b.direction);
 
-const EMPTY_SNAPSHOT = '[[],[],[]]';
+const EMPTY_SNAPSHOT = '[[],[],[],[]]';
 const getServerSnapshot = (): string => EMPTY_SNAPSHOT;
 
 /**
- * Keeps the active pill, the committed search and the sort of a List Report in the URL, with the
- * browser APIs only (`URLSearchParams`, `history.replaceState`/`pushState`, `popstate`; no router).
+ * Keeps the active pill, the committed search and the sort (and, with `paginated`, the page) of a List
+ * Report in the URL, with the browser APIs only (`URLSearchParams`, `history.replaceState`/`pushState`, `popstate`; no router).
  * Spread the result in the options of `useListReport`:
  *
  * ```tsx
@@ -180,7 +198,8 @@ const getServerSnapshot = (): string => EMPTY_SNAPSHOT;
  *
  * - Format: `filter=<id>`, `q=<committed search>`, `sort=<columnId>.<asc|desc>` (split on the last
  *   `.`), each under `<prefix>.` when `prefix` is given and renamable with `params`. The text being
- *   typed and the scroll position never go in the URL. A later second group of pills will use a new
+ *   typed and the scroll position never go in the URL. With `paginated`, also `page=<n>` (page 1 is not
+ *   written; anything but plain digits of at least 1 reads as page 1, with no rewrite). A later second group of pills will use a new
  *   key (e.g. `filter.<group>=<id>`); `filter=<id>` will keep meaning the current group.
  * - A value equal to its default is not written (the parameter is removed); a missing parameter is
  *   the default. A present but empty `q=`/`sort=` means "no search"/"no sort", which is the default
@@ -191,9 +210,19 @@ const getServerSnapshot = (): string => EMPTY_SNAPSHOT;
  * - A gesture writes only its own parameter: other parameters (of the page, of another prefix), the
  *   hash and `history.state` are untouched, and so is an own parameter that is invalid *for now* (e.g. a
  *   pill id of filters that are still loading: it applies when `filters` contains it, with no callback).
+ * - Pages (`paginated`, for a report with `paginated` or `manualPagination`; spread the result as below and
+ *   `useListReport` gets `page` and `onPageChange` too): a filter, search or sort gesture sets its parameter and
+ *   removes the page in **one** write (one history entry with `push`), since `useListReport` goes back to page 1
+ *   on that gesture; a page gesture writes only the page. A page beyond the last one is kept as it is (the
+ *   controlled `page` of `useListReport`).
+ *
+ *   ```tsx
+ *   const url = useListReportUrlState({ filters: FILTERS, paginated: true, history: 'push' });
+ *   const table = useListReport({ rows, columns, getRowId, filters: FILTERS, paginated: true, ...url });
+ *   ```
  * - Back/Forward (`popstate`) updates the values with no callback of `useListReport` (not a gesture) and
  *   no write. A search typed and not committed stays in the field; when the navigation moves this
- *   report's pill, search or sort, `useListReport` also drops its pending commit, so the entry the user
+ *   report's pill, search, sort or page, `useListReport` also drops its pending commit, so the entry the user
  *   went back to is not rewritten behind them. A navigation that moves none of them (only other
  *   parameters, another prefix, the hash) leaves the pending commit alone: the user's typing goes on.
  * - Next to a router: without `adapter` the hook writes with the History API directly and keeps
@@ -219,20 +248,22 @@ export function useListReportUrlState(options: UseListReportUrlStateOptions): Us
     prefix,
     history = 'replace',
     adapter,
+    paginated = false,
   } = options;
   // Keyed on the adapter's identity: a new object (a different router, or an inline literal) re-subscribes
   // and re-reads, with no write and no callback. Memoize the adapter to avoid the re-subscription.
   const source = useMemo(() => (adapter ? fromAdapter(adapter) : browserSource), [adapter]);
-  const [filterKey, searchKey, sortKey] = listReportParamKeys(prefix, params);
+  const [filterKey, searchKey, sortKey, pageKey] = listReportParamKeys(prefix, params);
 
   // The snapshot is only this instance's raw values: a write of another instance (or of the page) to
   // other parameters gives the same string and no render.
   const getSnapshot = useCallback(() => {
     const query = new URLSearchParams(source.read());
-    return JSON.stringify([query.getAll(filterKey), query.getAll(searchKey), query.getAll(sortKey)]);
-  }, [source, filterKey, searchKey, sortKey]);
+    const pages = paginated ? query.getAll(pageKey) : [];
+    return JSON.stringify([query.getAll(filterKey), query.getAll(searchKey), query.getAll(sortKey), pages]);
+  }, [source, filterKey, searchKey, sortKey, pageKey, paginated]);
   const snapshot = useSyncExternalStore(source.subscribe, getSnapshot, getServerSnapshot);
-  const [rawFilters, rawSearch, rawSort] = JSON.parse(snapshot) as [string[], string[], string[]];
+  const [rawFilters, rawSearch, rawSort, rawPages] = JSON.parse(snapshot) as [string[], string[], string[], string[]];
 
   const filterIds = filters.map((f) => f.id);
   const defaultFilterId = defaultFilter ?? filterIds[0];
@@ -257,9 +288,18 @@ export function useListReportUrlState(options: UseListReportUrlStateOptions): Us
     [sortColumn, sortDirection],
   );
 
+  let page = 1;
+  for (const value of rawPages) {
+    const candidate = parsePageParam(value);
+    if (candidate !== undefined) {
+      page = candidate;
+      break;
+    }
+  }
+
   // Latest inputs for the callbacks, so their identity never changes.
-  const latest = useRef({ filterKey, searchKey, sortKey, defaultFilterId, defaultSearchQuery, defaultSort, history });
-  latest.current = { filterKey, searchKey, sortKey, defaultFilterId, defaultSearchQuery, defaultSort, history };
+  const latest = useRef({ filterKey, searchKey, sortKey, pageKey, paginated, defaultFilterId, defaultSearchQuery, defaultSort, history });
+  latest.current = { filterKey, searchKey, sortKey, pageKey, paginated, defaultFilterId, defaultSearchQuery, defaultSort, history };
 
   // The query written by this instance in the current tick. A router may apply a `write` only at its next
   // render, so `read()` is still the old query when a second write of the same gesture (e.g. "clear
@@ -269,10 +309,18 @@ export function useListReportUrlState(options: UseListReportUrlStateOptions): Us
     written.current = undefined; // another source: nothing written to it yet
   }, [source]);
 
+  /**
+   * Writes one gesture. A filter, search or sort gesture sends `useListReport` back to page 1 (it then calls
+   * `onPageChange(1)`): with `paginated` that gesture already removes the page here, so the gesture and its page
+   * reset are one write (one history entry with `push`) and the `onPageChange(1)` that follows finds nothing to do.
+   */
   const write = useCallback(
-    (key: string, value: string | null) => {
+    (key: string, value: string | null, resetsPage: boolean) => {
       const current = written.current ?? source.read();
-      const next = updateSearch(current, { [key]: value });
+      const { paginated: withPage, pageKey: pageParam } = latest.current;
+      const updates: Record<string, string | null> = { [key]: value };
+      if (resetsPage && withPage) updates[pageParam] = null;
+      const next = updateSearch(current, updates);
       // Nothing changes: no write, and above all no history entry.
       if (next === current || (next === '' && current === '?')) return;
       source.write(next, latest.current.history); // may throw: then nothing is remembered
@@ -287,7 +335,7 @@ export function useListReportUrlState(options: UseListReportUrlStateOptions): Us
   const onFilterChange = useCallback(
     (id: string) => {
       const { filterKey: key, defaultFilterId: fallback } = latest.current;
-      write(key, id === fallback ? null : id);
+      write(key, id === fallback ? null : id, true);
     },
     [write],
   );
@@ -295,7 +343,7 @@ export function useListReportUrlState(options: UseListReportUrlStateOptions): Us
   const onSearchQueryChange = useCallback(
     (query: string) => {
       const { searchKey: key, defaultSearchQuery: fallback } = latest.current;
-      write(key, query === fallback ? null : query);
+      write(key, query === fallback ? null : query, true);
     },
     [write],
   );
@@ -303,10 +351,19 @@ export function useListReportUrlState(options: UseListReportUrlStateOptions): Us
   const onSortChange = useCallback(
     (next: ListReportSort) => {
       const { sortKey: key, defaultSort: fallback } = latest.current;
-      write(key, sameSort(next, fallback) ? null : next === null ? '' : formatSortParam(next));
+      write(key, sameSort(next, fallback) ? null : next === null ? '' : formatSortParam(next), true);
     },
     [write],
   );
 
-  return { filter, onFilterChange, searchQuery, onSearchQueryChange, sort, onSortChange };
+  const onPageChange = useCallback(
+    (next: number) => {
+      const target = toPage(next);
+      write(latest.current.pageKey, target === 1 ? null : String(target), false);
+    },
+    [write],
+  );
+
+  const state = { filter, onFilterChange, searchQuery, onSearchQueryChange, sort, onSortChange };
+  return paginated ? { ...state, page, onPageChange } : state;
 }

@@ -1085,9 +1085,13 @@ export const ServerSideDataEmptyDefaultNoPlay: StoryObj<ServerDataArgs> = {
 interface ScrollRestorationArgs {
   loadDelayMs: number;
   history: 'replace' | 'push';
+  paginated: boolean;
   onOpenDetail: (recordId: string) => void;
   onCancel: () => void;
+  onPageChange: (page: number) => void;
 }
+
+const SCROLL_PAGE_SIZE = 25;
 
 const scrollColumns = (open: (id: string) => void): ListReportColumn<DemoRecord>[] =>
   URL_COLUMNS.map((c) =>
@@ -1111,44 +1115,78 @@ const scrollColumns = (open: (id: string) => void): ListReportColumn<DemoRecord>
 function ScrollRestorationList({
   loadDelayMs,
   history,
+  paginated,
   onOpen,
+  onPageChange,
 }: {
   loadDelayMs: number;
   history: 'replace' | 'push';
+  paginated: boolean;
   onOpen: (recordId: string) => void;
+  onPageChange: (page: number) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setLoaded(true), loadDelayMs);
     return () => clearTimeout(timer);
   }, [loadDelayMs]);
-  const url = useListReportUrlState({ filters: URL_FILTERS, sortableColumnIds: URL_SORTABLE, history });
-  const scroll = useListReportScrollRestoration({ ready: loaded });
+  const url = useListReportUrlState({ filters: URL_FILTERS, sortableColumnIds: URL_SORTABLE, history, paginated });
   const columns = useMemo(() => scrollColumns(onOpen), [onOpen]);
+  // Paginated, the list is a server's: one page of the filtered, searched and sorted records (`servePage`).
+  const [result, setResult] = useState<{ query: ListReportQuery; page: ServerPage } | null>(null);
   const table = useListReport<DemoRecord>({
-    rows: loaded ? URL_ROWS : [],
+    rows: !loaded ? NO_RECORDS : paginated ? (result?.page.rows ?? NO_RECORDS) : URL_ROWS,
     columns,
     getRowId: (r) => r.id,
     filters: URL_FILTERS,
     ...url,
+    manualPagination: paginated,
+    pageSize: paginated ? SCROLL_PAGE_SIZE : undefined,
+    rowCount: paginated ? result?.page.rowCount : undefined,
+    onPageChange: paginated
+      ? (page) => {
+          url.onPageChange?.(page);
+          onPageChange(page);
+        }
+      : undefined,
   });
-  return (
+  const { query, pagination } = table;
+  useEffect(() => {
+    if (paginated && loaded) setResult({ query, page: servePage(query, URL_ROWS, true) });
+  }, [paginated, loaded, query]);
+  const ready = loaded && (!paginated || result?.query === query);
+  // Restored once the rows of the page are on screen, not on the empty table before the first answer.
+  const scroll = useListReportScrollRestoration({ ready });
+  const report = (
     <ListReport
       title="Records"
       table={table}
-      status={loaded ? 'ready' : 'loading'}
+      status={ready ? 'ready' : 'loading'}
       labels={URL_LABELS}
       filtersLabel="Filters"
       searchLabel="Search"
       scrollerRef={scroll.ref}
     />
   );
+  if (!pagination) return report;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, height: '100%' }}>
+      <div style={{ flex: 1, minHeight: 0 }}>{report}</div>
+      <Pagination
+        page={pagination.page}
+        pageCount={pagination.pageCount}
+        hasNextPage={pagination.hasNextPage}
+        onPageChange={pagination.setPage}
+        labels={{ navigation: 'Records pages' }}
+      />
+    </div>
+  );
 }
 
 const readView = (): string | null =>
   typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('view');
 
-function ScrollRestorationDemo({ loadDelayMs, history, onOpenDetail, onCancel }: ScrollRestorationArgs) {
+function ScrollRestorationDemo({ loadDelayMs, history, paginated, onOpenDetail, onCancel, onPageChange }: ScrollRestorationArgs) {
   const [detail, setDetail] = useState(() => readView() === 'detail');
   useEffect(() => {
     const onPop = () => setDetail(readView() === 'detail');
@@ -1183,7 +1221,13 @@ function ScrollRestorationDemo({ loadDelayMs, history, onOpenDetail, onCancel }:
         </div>
       ) : (
         <div style={{ width: 1100, maxWidth: '100%', height: 'min(400px, calc(100dvh - 104px))' }}>
-          <ScrollRestorationList loadDelayMs={loadDelayMs} history={history} onOpen={open} />
+          <ScrollRestorationList
+            loadDelayMs={loadDelayMs}
+            history={history}
+            paginated={paginated}
+            onOpen={open}
+            onPageChange={onPageChange}
+          />
         </div>
       )}
     </div>
@@ -1196,7 +1240,10 @@ function ScrollRestorationDemo({ loadDelayMs, history, onOpenDetail, onCancel }:
  * return). Going to the detail unmounts the list; coming back mounts it with no data and, `loadDelayMs`
  * later, with the data: only then is the table's container scrolled where it was, with the same pill
  * selected. Another pill (another URL) starts at the top. The position lives in `sessionStorage`, never in the URL.
- * Controls: the load delay (a range) and how the pills write the URL (`history`).
+ * With `paginated` the list is server-side (`manualPagination`, 25 records per page) and the page is in the URL too
+ * (`paginated` of `useListReportUrlState`): open a record of page 3, come back, and page 3 is shown at the same
+ * position (the page is part of the scroll key); a pill, search or sort gesture writes the URL once, page reset included.
+ * Controls: the load delay (a range), how the gestures write the URL (`history`) and the server-side pages (`paginated`).
  * The play function picks "Pending", scrolls the table, opens a record, presses Cancel, waits for the data
  * and checks the scroll position and the pill.
  */
@@ -1211,11 +1258,16 @@ export const ScrollRestoration: StoryObj<ScrollRestorationArgs> = {
       options: ['replace', 'push'],
       description: '`history` of `useListReportUrlState`: how a pill writes the URL',
     },
+    paginated: {
+      control: 'boolean',
+      description: 'Server-side pages (`manualPagination`) with the page in the URL (`paginated` of `useListReportUrlState`)',
+    },
     onOpenDetail: { control: false },
     onCancel: { control: false },
+    onPageChange: { control: false },
     ...{ status: HIDDEN, dataset: HIDDEN, searchCommitDelay: HIDDEN, firstSortDirection: HIDDEN, containerWidth: HIDDEN, onRetry: HIDDEN },
   },
-  args: { loadDelayMs: 400, history: 'replace', onOpenDetail: fn(), onCancel: fn() },
+  args: { loadDelayMs: 400, history: 'replace', paginated: false, onOpenDetail: fn(), onCancel: fn(), onPageChange: fn() },
   render: (args) => <ScrollRestorationDemo {...args} />,
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
