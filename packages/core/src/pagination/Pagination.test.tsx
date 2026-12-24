@@ -10,6 +10,13 @@ const buttons = () => within(screen.getByRole('navigation')).getAllByRole('butto
 const names = () => buttons().map((b) => b.getAttribute('aria-label'));
 
 describe('Pagination structure', () => {
+  it('without the internal narrow form, the slots are the range of `siblingCount` and nothing else', () => {
+    const { container } = render(<Pagination page={4} pageCount={40} />);
+    const slots = Array.from(container.querySelectorAll('li'));
+    expect(slots.map((li) => li.textContent)).toEqual(['', '1', '2', '3', '4', '5', '…', '40', '']);
+    expect(slots.every((li) => li.className === 'list-none')).toBe(true);
+  });
+
   it('is a named nav with a list of buttons, the current page has aria-current', () => {
     render(<Pagination page={3} pageCount={10} />);
     expect(screen.getByRole('navigation', { name: 'Pagination' })).toBeInTheDocument();
