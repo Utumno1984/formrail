@@ -416,6 +416,42 @@ test.describe('Floorplans/List Report: pagination row', () => {
     await expect.poll(labels).toEqual(['Previous page', 'Page 1', 'Page 2', 'Page 3', 'Page 4', 'Page 5', 'Page 40', 'Next page']);
   });
 
+  // The narrow form is chosen by a container query: the slots of the wide form only become `display: none` without a
+  // render, and the browser's focus fixup would leave the focus on body (zoom 400%, a side panel, a rotation).
+  test('the row narrowed under 20rem with the focus on a slot of the wide form only: the focus goes to the current page, never body @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await gotoStory(page, id('-data'));
+    await expect(range(page)).toHaveText('1–25 of 1,000');
+    const four = pager(page).getByRole('button', { name: 'Page 4', exact: true });
+    await four.focus();
+    await expect(four).toBeFocused();
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expect(four).toBeHidden();
+    await expect(pager(page).getByRole('button', { name: 'Page 1', exact: true })).toBeFocused();
+    // The keyboard goes on from there: Tab reaches the next displayed slot.
+    await page.keyboard.press('Tab');
+    await expect(pager(page).getByRole('button', { name: 'Page 2', exact: true })).toBeFocused();
+  });
+
+  test('a click outside the row, then the row narrowed: the focus is not pulled back into the control @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await gotoStory(page, id('-data'));
+    await expect(range(page)).toHaveText('1–25 of 1,000');
+    const four = pager(page).getByRole('button', { name: 'Page 4', exact: true });
+    await four.focus();
+    // A click on text that takes no focus: the focus leaves the control (a blur with no related target), the button
+    // is still displayed.
+    await range(page).click();
+    const frames = () => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+    const inPager = () => pager(page).evaluate((nav) => nav.contains(document.activeElement));
+    await frames();
+    expect(await inPager()).toBe(false);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await expect(four).toBeHidden();
+    await frames();
+    expect(await inPager()).toBe(false);
+  });
+
   test('RTL: the range at the start (right), the control at the end (left), the arrows mirrored', async ({ page }) => {
     await gotoStory(page, id('-data'));
     await page.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));

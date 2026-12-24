@@ -114,6 +114,12 @@ function Arrow({ direction, rtl }: { direction: 'previous' | 'next'; rtl: boolea
 // SSR: useLayoutEffect warns on the server (React 18).
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
+/**
+ * Displayed: laid out. `display: none` (on the element or an ancestor) gives no client rect, and so does an element no
+ * longer in the document.
+ */
+const isRendered = (el: Element) => el.getClientRects().length > 0;
+
 // Tight horizontal padding (px-0.5) keeps nine slots of a 3-digit control inside 375px.
 // `min-h-8`: the arrow buttons (an svg, no text line box) are as tall as the numeric ones, 32px.
 const BUTTON_CLASS = 'min-h-8 px-0.5 font-[500] [font-variant-numeric:tabular-nums]';
@@ -193,11 +199,42 @@ export const Pagination = /* @__PURE__ */ forwardRef<HTMLElement, PaginationProp
     lastFocused.current = event.target as HTMLElement;
     onFocus?.(event);
   };
+  // With the narrow form, the host's container query hides the slots of the wide form only (`display: none`) with
+  // no render, so the layout effect below never sees it: the browser's focus fixup moves the focus to body and
+  // reports only a focusout with no related target. The next frame puts the focus on the current page, as React Aria's
+  // FocusScope restores the focus when the focused element goes away.
+  const fixupFrame = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (fixupFrame.current !== null) cancelAnimationFrame(fixupFrame.current);
+    },
+    [],
+  );
+
   const handleBlur = (event: FocusEvent<HTMLElement>) => {
-    // The user left the control (or the focus was moved on): nothing to restore. A button disabled
+    const target = event.target as HTMLElement;
+    // A focusout to nothing from a slot that is no longer displayed: the fixup, not the user (a click outside leaves the
+    // slot displayed; a move to another element has a related target).
+    const hiddenByHost = narrowForm !== undefined && event.relatedTarget === null && !isRendered(target);
+    // Otherwise the user left the control (or the focus was moved on): nothing to restore. A button disabled
     // or removed by a re-render is handled by the layout effect below, which runs before any focus-loss event
-    // the browser may report for it.
-    lastFocused.current = null;
+    // the browser may report for it. A hidden slot stays the last focused one, so a page change rendered before
+    // the next frame (which removes it) restores the focus at once.
+    lastFocused.current = hiddenByHost ? target : null;
+    if (hiddenByHost) {
+      if (fixupFrame.current !== null) cancelAnimationFrame(fixupFrame.current);
+      fixupFrame.current = requestAnimationFrame(() => {
+        const active = document.activeElement;
+        const current = currentRef.current;
+        // Only if the focus is still on nothing: the user may have put it somewhere since. The current page is not
+        // displayed either when the whole row is hidden: then there is nothing to restore.
+        if ((active === null || active === document.body) && current && isRendered(current)) {
+          current.focus({ preventScroll: true });
+        }
+        // Not restored: the hidden slot is no longer a focus to keep (no later render may pull the focus back).
+        if (lastFocused.current === target) lastFocused.current = null;
+      });
+    }
     onBlur?.(event);
   };
 
