@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
@@ -363,6 +363,219 @@ test.describe('Floorplans/List Report: pagination row', () => {
     await answered(page);
     await expect(range(page)).toHaveText('26–50 of 60');
     expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  });
+
+  // The message of a table without rows, in a bounded frame: in the visible part of the scroller, at every width.
+  for (const [width, height] of [[375, 667], [1280, 800]] as const) {
+    /** The visible part of the scroller: under the sticky header, over the line at its foot. */
+    const visiblePart = (page: Page) =>
+      container(page).evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        // The header cells are the sticky ones: the box of `thead` scrolls away with the rows.
+        return { top: el.querySelector('thead th')!.getBoundingClientRect().bottom, bottom: box.top + el.clientTop + el.clientHeight };
+      });
+    const expectInView = async (page: Page, target: Locator, what: string) => {
+      const view = await visiblePart(page);
+      const b = (await target.boundingBox())!;
+      expect(b.y, `${what}: under the header`).toBeGreaterThanOrEqual(view.top);
+      expect(b.y + b.height, `${what}: over the foot`).toBeLessThanOrEqual(view.bottom);
+    };
+    const bodyHeight = (page: Page) => table(page).locator('tbody').evaluate((el) => el.getBoundingClientRect().height);
+    const message = (page: Page, text: string) => table(page).getByText(text);
+    const retry = (page: Page) => table(page).getByRole('button', { name: 'Retry' });
+
+    test(`the message of each state is in view without scrolling, the body keeps its height, at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await gotoStory(page, id('-data'));
+      await expect(codes(page)).toHaveCount(25);
+      const reference = await bodyHeight(page);
+      const frame = await container(page).evaluate((el) => el.clientHeight);
+      expect(frame, 'the frame is shorter than a page of rows').toBeLessThan(reference);
+      await gotoStory(page, id('-loading'));
+      await expect(container(page)).toHaveAttribute('aria-busy', 'true');
+      expect(Math.abs((await bodyHeight(page)) - reference), 'loading').toBeLessThanOrEqual(1);
+      for (const [state, text] of [
+        ['-empty', 'No data'],
+        ['-no-results-no-play', 'No results for the current filters'],
+        ['-error', 'Unable to load data'],
+      ] as const) {
+        await gotoStory(page, id(state));
+        await expect(message(page, text)).toBeVisible();
+        expect(await container(page).evaluate((el) => el.scrollTop), state).toBe(0);
+        await expectInView(page, message(page, text), state);
+        if (state === '-error') await expectInView(page, retry(page), 'Retry');
+        expect(Math.abs((await bodyHeight(page)) - reference), state).toBeLessThanOrEqual(1);
+        // In the middle of the first 5 rows, where a table without pagination has it.
+        const middle = await message(page, text).evaluate((el) => {
+          const content = el.closest('td')!.firstElementChild!.getBoundingClientRect();
+          return (content.top + content.bottom) / 2 - el.closest('td')!.getBoundingClientRect().top;
+        });
+        expect(Math.abs(middle - (reference / 25) * 2.5), `${state}: middle of the first 5 rows`).toBeLessThanOrEqual(1);
+      }
+    });
+
+    test(`an error in a table scrolled down is in view: page change, sort, Retry, at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await gotoStory(page, id('-no-play'));
+      await answered(page);
+      await page.getByLabel('Server latency').selectOption('100');
+      const toBottom = async () => {
+        await container(page).evaluate((el) => (el.scrollTop = el.scrollHeight));
+        expect(await container(page).evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+      };
+      const expectError = async (what: string) => {
+        await expect(retry(page)).toBeVisible();
+        await expectInView(page, message(page, 'Unable to load data'), what);
+        await expectInView(page, retry(page), `${what}, Retry`);
+      };
+      await toBottom();
+      await page.getByLabel('Fail requests').check();
+      await next(page).click();
+      await expectError('page change');
+      // Retry fails again: the button is still where the user has just pressed it.
+      const sent = Number(/\d+/.exec((await requests(page).textContent()) ?? '')?.[0]);
+      await retry(page).click();
+      await expect(requests(page)).toHaveText(`Requests: ${sent + 1}`);
+      await answered(page);
+      await expectError('Retry');
+      await page.getByLabel('Fail requests').uncheck();
+      await retry(page).click();
+      // The previous rows stay while the retry loads: wait for the answer, whose new rows take the scroller to the top.
+      await answered(page);
+      await expect(codes(page)).toHaveCount(25);
+      await toBottom();
+      await page.getByLabel('Fail requests').check();
+      await amount(page).click();
+      await expect(header(page)).toHaveAttribute('aria-sort', 'descending');
+      await expectError('sort');
+    });
+  }
+
+  // In the flow of the page nothing bounds the table: it is the page that scrolls to the message, only when one arrives.
+  test.describe('in the flow of the page', () => {
+    const FLOW = id('-flow-no-play');
+    const retry = (page: Page) => table(page).getByRole('button', { name: 'Retry' });
+    const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
+    /** Clicks without the scrolling Playwright does before a click, then scrolls the page (in the same task) to `then`. */
+    const clickInPlace = (target: Locator, then?: number) =>
+      target.evaluate((el: HTMLElement, y) => {
+        el.click();
+        if (y !== undefined) window.scrollTo(0, y);
+      }, then);
+    const expectOnScreen = async (page: Page, target: Locator, what: string) => {
+      const b = (await target.boundingBox())!;
+      expect(b.y, `${what}: top`).toBeGreaterThanOrEqual(0);
+      expect(b.y + b.height, `${what}: bottom`).toBeLessThanOrEqual(page.viewportSize()!.height);
+    };
+    /** The rows of page 1 are there, and every request fails from now on. */
+    const openFailing = async (page: Page, width: number, args?: string, rows = 25) => {
+      await page.setViewportSize({ width, height: 700 });
+      await gotoStory(page, FLOW, args);
+      await answered(page);
+      await expect(codes(page)).toHaveCount(rows);
+      await page.getByLabel('Fail requests').check();
+    };
+    /** Where the content of the message will be, in the document: the middle of the first 5 rows. */
+    const messageMiddle = (page: Page) =>
+      table(page).locator('tbody').evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return box.top + window.scrollY + (box.height / 25) * 2.5;
+      });
+
+    for (const width of [375, 1280]) {
+      test(`an error after Next at the foot of the table is brought on screen, at ${width}px @engines`, async ({ page }) => {
+        await openFailing(page, width);
+        await next(page).scrollIntoViewIfNeeded();
+        await container(page).evaluate((el) => (el.scrollLeft = 120));
+        const sideways = await container(page).evaluate((el) => el.scrollLeft);
+        const before = await scrollY(page);
+        expect(before).toBeGreaterThan(300);
+        await next(page).focus();
+        await page.keyboard.press('Enter');
+        await expect(retry(page)).toBeVisible();
+        await expectOnScreen(page, table(page).getByText('Unable to load data'), 'message');
+        await expectOnScreen(page, retry(page), 'Retry');
+        expect(await scrollY(page)).toBeLessThan(before);
+        // Only the page moved, up and down: not the focus, not the columns.
+        await expect(next(page)).toBeFocused();
+        expect(await container(page).evaluate((el) => el.scrollLeft)).toBe(sideways);
+        // The page stays where the user scrolls it, whatever renders next.
+        await page.evaluate((y) => window.scrollTo(0, y), before);
+        await clickInPlace(page.getByLabel('Fail requests'));
+        await expect(page.getByLabel('Fail requests')).not.toBeChecked();
+        expect(await scrollY(page)).toBe(before);
+      });
+
+      test(`also after a short page, with Next in the middle of the screen, at ${width}px`, async ({ page }) => {
+        await openFailing(page, width, 'pageSize:10', 10);
+        const y = await next(page).evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          return Math.round((box.top + box.bottom) / 2 + window.scrollY - window.innerHeight / 2);
+        });
+        await clickInPlace(next(page), y);
+        await expect(retry(page)).toBeVisible();
+        await expectOnScreen(page, table(page).getByText('Unable to load data'), 'message');
+        await expectOnScreen(page, retry(page), 'Retry');
+        expect(await scrollY(page)).toBeLessThan(y);
+      });
+
+      test(`"No results" arriving in a table scrolled down is brought on screen, at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 700 });
+        await gotoStory(page, FLOW);
+        await answered(page);
+        await page.getByRole('searchbox', { name: 'Search' }).fill('nothing-matches');
+        // The search is sent and the page scrolled in one task: before the answer.
+        await page.getByRole('searchbox', { name: 'Search' }).evaluate((el) => {
+          el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+          window.scrollTo(0, 800);
+        });
+        await expect(table(page).getByText('No results for the current filters')).toBeVisible();
+        await expectOnScreen(page, table(page).getByText('No results for the current filters'), 'message');
+        await expectOnScreen(page, table(page).getByRole('button', { name: 'Clear filters' }), 'Clear filters');
+      });
+    }
+
+    test('the page does not move for a message already on screen, although the empty space around it is cut', async ({ page }) => {
+      await openFailing(page, 1280);
+      const y = await table(page).locator('tbody').evaluate((el) => Math.round(el.getBoundingClientRect().top + window.scrollY + 40));
+      await clickInPlace(next(page), y);
+      await expect(retry(page)).toBeVisible();
+      await expectOnScreen(page, table(page).getByText('Unable to load data'), 'message');
+      expect(await scrollY(page)).toBe(y);
+    });
+
+    test('the page does not move with the whole table off screen', async ({ page }) => {
+      await openFailing(page, 1280);
+      const under = await container(page).evaluate((el) => Math.ceil(el.getBoundingClientRect().bottom + window.scrollY) + 1);
+      await clickInPlace(next(page), under);
+      await expect(retry(page)).toBeAttached();
+      await expect(live(page)).toHaveText('Unable to load data');
+      expect(await scrollY(page)).toBe(under);
+    });
+
+    test('the page does not move for the error of the first load, under the fold', async ({ page }) => {
+      await page.setViewportSize({ width: 1280, height: 240 });
+      await gotoStory(page, id('-flow-error-no-play'));
+      await expect(retry(page)).toBeAttached();
+      expect((await container(page).boundingBox())!.y, 'a part of the table is on screen').toBeLessThan(240);
+      expect((await retry(page).boundingBox())!.y, 'the message is not').toBeGreaterThan(200);
+      expect(await scrollY(page)).toBe(0);
+    });
+
+    test('a message under the fold stops above the selection bar', async ({ page }) => {
+      await openFailing(page, 1280, 'selectable:!true');
+      await page.getByRole('checkbox', { name: 'Select REC-00001' }).check();
+      const bar = page.locator('[data-rop-selection-bar]');
+      await expect(bar).toBeVisible();
+      // The message would be at the very bottom of the screen, under the bar.
+      const middle = await messageMiddle(page);
+      await page.setViewportSize({ width: 1280, height: Math.round(middle) + 30 });
+      await clickInPlace(next(page), 0);
+      await expect(retry(page)).toBeVisible();
+      await expect(bar).toBeVisible();
+      const b = (await retry(page).boundingBox())!;
+      expect(b.y + b.height).toBeLessThanOrEqual((await bar.boundingBox())!.y);
+    });
   });
 
   test('error on a page: the error replaces the rows, the control stays usable, Retry repeats the same query', async ({ page }) => {

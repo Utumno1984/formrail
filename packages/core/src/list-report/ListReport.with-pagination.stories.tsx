@@ -381,6 +381,8 @@ export const ServerSidePaginationNoPlay = fixture({});
 export const ServerSidePaginationShortNoPlay = fixture({ records: SHORT_RECORDS, latencyOf: () => 100 });
 /** Fixture of the e2e suite: the same in the flow of a taller page (no height: the page scrolls). */
 export const ServerSidePaginationFlowNoPlay = { ...fixture({ records: SHORT_RECORDS, latencyOf: () => 100, flow: true }), parameters: { docsLazyHeight: '2647px' } };
+/** Fixture of the e2e suite: in the flow of a taller page, the first load fails. */
+export const ServerSidePaginationFlowErrorNoPlay = { ...fixture({ latencyOf: instant, failing: true, flow: true }), parameters: { docsLazyHeight: '2647px' } };
 /** Fixture of the e2e suite: the answer for page 2 takes 1.5 s, the others 0.1 s, and none is cancelled. */
 export const ServerSidePaginationRacesNoPlay = fixture({ latencyOf: (q) => (q.page === 2 ? 1500 : 100) });
 /** Fixture of the e2e suite: a search that the server finds nothing for. */

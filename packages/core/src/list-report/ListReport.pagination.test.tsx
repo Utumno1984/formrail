@@ -1,9 +1,9 @@
-import { StrictMode, useState } from 'react';
+import { StrictMode, useState, type ReactElement } from 'react';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ListReport, type ListReportLabels, type ListReportProps } from './ListReport';
 import { defaultRange } from './ListReportPaginationRow';
 import type { ListReportColumn, ListReportFilter } from './types';
@@ -30,6 +30,7 @@ const FILTERS: ListReportFilter<Item>[] = [
 // Server-side pills: no predicate, the server filters.
 const SERVER_FILTERS: ListReportFilter<Item>[] = FILTERS.map(({ id, label }) => ({ id, label }));
 const NONE: Item[] = [];
+const CLOSED = ALL.filter((r) => !r.open);
 // One array per page: server-side a new `rows` is new data.
 const PAGE_1 = ALL.slice(0, 25);
 const PAGE_2 = ALL.slice(25, 50);
@@ -40,6 +41,7 @@ interface FrameProps {
   status?: ListReportTableStatus;
   labels?: Partial<ListReportLabels>;
   loadingRowCount?: number;
+  errorMessage?: string;
 }
 
 function ClientHost({ title = 'Invoices', pageSize = 25, rows = ALL, defaultFilter, ...frame }: FrameProps & { pageSize?: number; rows?: Item[]; defaultFilter?: string }) {
@@ -73,6 +75,11 @@ function ServerHost({ rows, rowCount, hasNextPage, defaultPage, pageSize = 25, d
     hasNextPage,
     selectable,
   });
+  return <ListReport title={title} table={table} {...frame} />;
+}
+
+function PlainHost({ rows, defaultFilter, title = 'Invoices', ...frame }: FrameProps & { rows: Item[]; defaultFilter?: string }) {
+  const table = useListReport<Item>({ rows, columns: COLUMNS, getRowId: (r) => r.id, filters: FILTERS, locale: 'en-US', defaultFilter });
   return <ListReport title={title} table={table} {...frame} />;
 }
 
@@ -997,6 +1004,218 @@ describe('ListReport selection with pagination', () => {
           expect(live().textContent).toBe('');
         });
       });
+    });
+  });
+});
+
+describe('message of a paginated table without rows', () => {
+  const stateRow = () => document.querySelector<HTMLElement>('tr[data-rop-state]')!;
+  const stateCell = () => stateRow().querySelector<HTMLElement>('td')!;
+  const messageBox = () => stateCell().firstElementChild as HTMLElement;
+  /** How many rows a declared height stands for: "calc((<row> + 3px) * N - …)"; none declared: `null`. */
+  const rowsOf = (height: string) => (height === '' ? null : Number(/\* (\d+) -/.exec(height)?.[1]));
+  const footprint = () => ({ rows: rowsOf(stateCell().style.height), messageRows: rowsOf(messageBox().style.minHeight), top: stateCell().className.includes('align-top') });
+  const PAGE_TALL = { rows: 25, messageRows: 5, top: true };
+
+  for (const [state, text, status, narrowed] of [
+    ['empty', 'No data', 'ready', false],
+    ['noResults', 'No results for the current filters', 'ready', true],
+    ['error', 'Unable to load data', 'error', false],
+  ] as const) {
+    const defaultFilter = narrowed ? 'open' : undefined;
+    const clientRows = narrowed ? CLOSED : NONE;
+
+    it(`${state}: in the first 5 rows of a body still a page tall, client-side and server-side`, () => {
+      for (const element of [
+        <ClientHost key="client" rows={clientRows} defaultFilter={defaultFilter} status={status} />,
+        <ServerHost key="server" rows={NONE} rowCount={0} defaultFilter={defaultFilter} status={status} />,
+      ]) {
+        const { unmount } = render(element);
+        expect(messageBox()).toHaveTextContent(text);
+        expect(footprint()).toEqual(PAGE_TALL);
+        // No other row, not even a hidden one: no line in the empty space.
+        expect(stateRow().parentElement!.children).toHaveLength(1);
+        unmount();
+      }
+    });
+
+    it(`${state}: a page of 5 rows or fewer, an explicit loadingRowCount and no pagination keep the message in the middle of the body`, () => {
+      for (const [element, rows] of [
+        [<ServerHost key="3" rows={NONE} rowCount={0} status={status} defaultFilter={defaultFilter} pageSize={3} />, 3],
+        [<ServerHost key="5" rows={NONE} rowCount={0} status={status} defaultFilter={defaultFilter} pageSize={5} />, 5],
+        [<ServerHost key="12" rows={NONE} rowCount={0} status={status} defaultFilter={defaultFilter} loadingRowCount={12} />, 12],
+        [<PlainHost key="plain" rows={clientRows} status={status} defaultFilter={defaultFilter} />, 5],
+      ] as const) {
+        const { unmount } = render(element);
+        expect(messageBox()).toHaveTextContent(text);
+        expect(footprint()).toEqual({ rows, messageRows: null, top: false });
+        unmount();
+      }
+    });
+  }
+
+  it('a page of 6 rows: 5 for the message', () => {
+    render(<ServerHost rows={NONE} rowCount={0} pageSize={6} />);
+    expect(footprint()).toEqual({ rows: 6, messageRows: 5, top: true });
+  });
+
+  const scroller = () => screen.getByRole('table', { name: 'Invoices' }).parentElement!;
+
+  it('a message that replaces the rows of a scrolled table takes it back to the top; loading and the rows do not', () => {
+    const { rerender } = render(<ServerHost rows={PAGE_1} rowCount={60} />);
+    scroller().scrollTop = 400;
+    rerender(<ServerHost rows={PAGE_1} rowCount={60} status="loading" />);
+    expect(scroller().scrollTop).toBe(400);
+    rerender(<ServerHost rows={PAGE_1} rowCount={60} status="error" />);
+    expect(scroller().scrollTop).toBe(0);
+    // The same error still there: a scroll of the user is kept.
+    scroller().scrollTop = 300;
+    rerender(<ServerHost rows={PAGE_1} rowCount={60} status="error" errorMessage="Unable to load data, again" />);
+    expect(scroller().scrollTop).toBe(300);
+    // One message for another.
+    rerender(<ServerHost rows={NONE} rowCount={0} />);
+    expect(scroller().scrollTop).toBe(0);
+    scroller().scrollTop = 200;
+    rerender(<ServerHost rows={PAGE_1} rowCount={60} />);
+    expect(scroller().scrollTop).toBe(200);
+  });
+
+  it('the scroll is left alone where the message is in the middle of the body (explicit loadingRowCount)', () => {
+    const { rerender } = render(<ServerHost rows={PAGE_1} rowCount={60} loadingRowCount={12} />);
+    scroller().scrollTop = 400;
+    rerender(<ServerHost rows={PAGE_1} rowCount={60} loadingRowCount={12} status="error" />);
+    expect(scroller().scrollTop).toBe(400);
+  });
+
+  it('loadingRowCount={0}: a message still has a body one row tall', () => {
+    render(<ServerHost rows={NONE} rowCount={0} loadingRowCount={0} />);
+    expect(footprint()).toEqual({ rows: 1, messageRows: null, top: false });
+  });
+
+  it('the scroll sideways is kept when a message arrives', () => {
+    const { rerender } = render(<ServerHost rows={PAGE_1} rowCount={60} />);
+    scroller().scrollTop = 400;
+    scroller().scrollLeft = 150;
+    rerender(<ServerHost rows={PAGE_1} rowCount={60} status="error" />);
+    expect(scroller().scrollTop).toBe(0);
+    expect(scroller().scrollLeft).toBe(150);
+  });
+
+  describe('in the flow of a page', () => {
+    // jsdom lays nothing out: a screen of 1000 x 700, the table from `top` (1200 tall), the message 100 px under its top.
+    let top = -600;
+    const shown = vi.fn();
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+    beforeEach(() => {
+      top = -600;
+      shown.mockReset();
+      const rect = (y: number, height: number, width = 1000) => new DOMRect(0, y, width, height);
+      vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(700);
+      vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1000);
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (this.matches('[data-rop-state] *')) return rect(top + 100, 50);
+        return rect(top, 1200);
+      });
+      // What a browser does, for the page alone: nothing in view, else the least that brings it there.
+      Element.prototype.scrollIntoView = function (this: Element, options) {
+        shown(this, options);
+        const { top: y, bottom } = this.getBoundingClientRect();
+        if (y < 0) top -= y;
+        else if (bottom > 700) top -= bottom - 700;
+      };
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      if (original) Object.defineProperty(Element.prototype, 'scrollIntoView', original);
+      else delete (Element.prototype as Partial<Element>).scrollIntoView;
+    });
+    const rows = <ServerHost rows={PAGE_1} rowCount={60} />;
+    const failed = <ServerHost rows={PAGE_1} rowCount={60} status="error" />;
+    const moved = () => top !== -600;
+
+    it('a message that replaces the rows is brought in view, once, sideways too by the least', () => {
+      const { rerender } = render(rows);
+      expect(shown).not.toHaveBeenCalled();
+      rerender(failed);
+      expect(moved()).toBe(true);
+      expect(shown.mock.calls.some(([el]) => el === messageBox())).toBe(true);
+      for (const [, options] of shown.mock.calls) expect(options).toEqual({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      // The user scrolls away: a later render leaves the page there.
+      top = -600;
+      shown.mockReset();
+      rerender(<ServerHost rows={PAGE_1} rowCount={60} status="error" errorMessage="Again" />);
+      expect(shown).not.toHaveBeenCalled();
+      // Another message is an arrival.
+      rerender(<ServerHost rows={NONE} rowCount={0} />);
+      expect(moved()).toBe(true);
+    });
+
+    it('also when the rows are dropped while the page loads', () => {
+      const { rerender } = render(rows);
+      rerender(<ServerHost rows={NONE} rowCount={60} status="loading" />);
+      expect(shown).not.toHaveBeenCalled();
+      rerender(<ServerHost rows={NONE} rowCount={60} status="error" />);
+      expect(moved()).toBe(true);
+    });
+
+    it('also when the same request fails again after its message gave way to the loading rows', () => {
+      const { rerender } = render(<ServerHost rows={NONE} rowCount={60} status="error" />);
+      rerender(<ServerHost rows={NONE} rowCount={60} status="loading" />);
+      expect(shown).not.toHaveBeenCalled();
+      rerender(<ServerHost rows={NONE} rowCount={60} status="error" />);
+      expect(moved()).toBe(true);
+    });
+
+    it('never at mount, nor for the outcome of the first load, also in StrictMode', () => {
+      for (const strict of [false, true]) {
+        const wrap = (node: ReactElement) => (strict ? <StrictMode>{node}</StrictMode> : node);
+        const first = render(wrap(failed));
+        first.unmount();
+        const { rerender, unmount } = render(wrap(<ServerHost rows={NONE} status="loading" />));
+        rerender(wrap(<ServerHost rows={NONE} status="error" />));
+        expect(shown).not.toHaveBeenCalled();
+        unmount();
+      }
+    });
+
+    it('never with the table wholly off screen, above or below, touching its edge included', () => {
+      for (const y of [-1200, 700]) {
+        const { rerender, unmount } = render(rows);
+        top = y;
+        rerender(failed);
+        expect(shown).not.toHaveBeenCalled();
+        unmount();
+      }
+    });
+
+    it('not in an area that hides the table, although it is within the screen', () => {
+      const area = (child: ReactElement) => <div data-testid="area" style={{ overflow: 'hidden' }}>{child}</div>;
+      const { rerender } = render(area(rows));
+      const box = screen.getByTestId('area');
+      box.getBoundingClientRect = () => new DOMRect(0, 620, 1000, 80);
+      rerender(area(failed));
+      expect(shown).not.toHaveBeenCalled();
+    });
+
+    it('a message in view asks for no scroll of its box: the empty space around it may be cut', () => {
+      const { rerender } = render(rows);
+      top = -50;
+      rerender(failed);
+      expect(top).toBe(-50);
+      expect(shown.mock.calls.some(([el]) => el === messageBox())).toBe(false);
+    });
+
+    it('a page of 5 rows or fewer, an explicit loadingRowCount and no pagination leave the page alone', () => {
+      for (const host of [
+        (status?: 'error') => <ServerHost rows={PAGE_1.slice(0, 5)} rowCount={60} pageSize={5} status={status} />,
+        (status?: 'error') => <ServerHost rows={PAGE_1} rowCount={60} loadingRowCount={12} status={status} />,
+        (status?: 'error') => <PlainHost rows={PAGE_1} status={status} />,
+      ]) {
+        const { rerender, unmount } = render(host());
+        rerender(host('error'));
+        expect(shown).not.toHaveBeenCalled();
+        unmount();
+      }
     });
   });
 });

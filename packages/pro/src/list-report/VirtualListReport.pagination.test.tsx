@@ -257,4 +257,45 @@ describe('VirtualListReport with pagination', () => {
     rerender(<ServerHost pro rows={PAGE_2} threshold={10} />);
     expect(scroller.scrollTop).toBe(0);
   });
+
+  it('inherits the place of the message: the DOM of the free report, and a scrolled table goes back to the top', () => {
+    const body = () => normalizeIds(screen.getByRole('table', { name: 'Items' }).querySelector('tbody')!.outerHTML);
+    for (const props of [{ rows: [], rowCount: 0 }, { rows: PAGE_1, status: 'error' }] as const) {
+      render(<ServerHost pro={false} {...props} />);
+      const free = body();
+      cleanup();
+      render(<ServerHost pro {...props} />);
+      expect(body()).toBe(free);
+      expect(free).toContain('align-top');
+      cleanup();
+    }
+    // Virtualized: a page of 200 rows, only a range of them mounted.
+    const page = ALL.slice(0, 200);
+    const { rerender } = render(<ServerHost pro rows={page} pageSize={200} threshold={1} />);
+    const scroller = screen.getByRole('table', { name: 'Items' }).parentElement!;
+    act(() => {
+      scroller.scrollTop = 3000;
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+    rerender(<ServerHost pro rows={page} pageSize={200} threshold={1} status="error" />);
+    expect(scroller.scrollTop).toBe(0);
+  });
+
+  it('inherits it in the flow of a page too: virtualized, a message out of view is brought on screen', () => {
+    const page = ALL.slice(0, 200);
+    const shown = vi.fn();
+    const { rerender } = render(<ServerHost pro rows={page} pageSize={200} threshold={1} />);
+    vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(700);
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1000);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -600, 1000, 9000));
+    Element.prototype.scrollIntoView = shown;
+    try {
+      rerender(<ServerHost pro rows={page} pageSize={200} threshold={1} status="error" />);
+      expect(shown).toHaveBeenCalled();
+      expect((shown.mock.contexts[0] as Element).closest('[data-rop-state]')).not.toBeNull();
+    } finally {
+      vi.restoreAllMocks();
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
 });
