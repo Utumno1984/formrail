@@ -16,7 +16,9 @@ const RECORDS = makeRecords(10_000);
 const SAVE_MS = 300;
 const ITEMS = ['Item one', 'Item two', 'Item three'];
 const FIXED = ['Print', 'Share', 'Archive'];
+const LONG_ITEM = 'Request more information';
 const LONG_COUNT = { selectionCount: () => '10,000 selected (9,975 on other pages)' };
+const LONG_MORE = { more: 'Additional actions' };
 
 interface FixtureArgs {
   /** The actions of the consumer: none, one, two, three or seven buttons (`bulkActions`), or two as data (`bulkActionItems`). */
@@ -27,6 +29,10 @@ interface FixtureArgs {
   never: number;
   /** One more action as data that is in the menu at every width (`tone: 'danger'`). */
   danger: boolean;
+  /** One more that may go into the menu, with a long label: on its own there is no menu to go into. */
+  longItem: boolean;
+  /** A long text for the button of the menu (`labels.more`). */
+  longMore: boolean;
   /** A text of the count wider than a phone leaves it, whatever is selected. */
   longCount: boolean;
   /** Client-side pagination; without it, the first 100 records. */
@@ -40,7 +46,7 @@ interface FixtureArgs {
   onAction: (id: string) => void;
 }
 
-function SelectionBarFixture({ actions, items: itemCount, never, danger, longCount, paginated, outside, layout, store, onAction }: FixtureArgs) {
+function SelectionBarFixture({ actions, items: itemCount, never, danger, longItem, longMore, longCount, paginated, outside, layout, store, onAction }: FixtureArgs) {
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set());
   const [rows, setRows] = useState(paginated ? RECORDS : RECORDS.slice(0, 100));
   const table = useListReport<DemoRecord>({
@@ -67,6 +73,7 @@ function SelectionBarFixture({ actions, items: itemCount, never, danger, longCou
   ));
   const fixed = FIXED.slice(0, never).map((label): ActionBarAction => ({ ...action(label), overflow: 'never' }));
   const items = [...fixed, ...[...(actions === 'items' ? labels : []), ...ITEMS.slice(0, itemCount)].map(action)];
+  if (longItem) items.push(action(LONG_ITEM));
   if (danger) items.push({ ...action('Delete'), tone: 'danger' });
   const report = (
     <main style={layout === 'flow' ? { padding: 16, fontFamily: 'var(--font-rop-sans)' } : PAGE}>
@@ -75,7 +82,7 @@ function SelectionBarFixture({ actions, items: itemCount, never, danger, longCou
         table={table}
         bulkActions={actions === 'none' || actions === 'items' ? undefined : () => buttons}
         bulkActionItems={items.length > 0 ? () => items : undefined}
-        labels={longCount ? LONG_COUNT : undefined}
+        labels={longCount || longMore ? { ...(longCount ? LONG_COUNT : {}), ...(longMore ? LONG_MORE : {}) } : undefined}
       />
     </main>
   );
@@ -112,13 +119,15 @@ const meta = {
     items: { control: { type: 'number', min: 0, max: 3 } },
     never: { control: { type: 'number', min: 0, max: 3 } },
     danger: { control: 'boolean' },
+    longItem: { control: 'boolean' },
+    longMore: { control: 'boolean' },
     longCount: { control: 'boolean' },
     paginated: { control: 'boolean' },
     outside: { control: 'boolean' },
     layout: { control: 'radio', options: ['bounded', 'flow'] },
     store: { control: 'radio', options: ['now', 'later'] },
   },
-  args: { actions: 'two', items: 0, never: 0, danger: false, longCount: false, paginated: true, outside: false, layout: 'bounded', store: 'now', onAction: fn() },
+  args: { actions: 'two', items: 0, never: 0, danger: false, longItem: false, longMore: false, longCount: false, paginated: true, outside: false, layout: 'bounded', store: 'now', onAction: fn() },
 } satisfies Meta<FixtureArgs>;
 
 export default meta;

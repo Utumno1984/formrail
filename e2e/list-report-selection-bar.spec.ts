@@ -121,7 +121,7 @@ test.describe('selection bar without pagination, below 640px: `bulkActions` and 
   const data = (page: Page): Locator => bar(page).getByRole('toolbar').getByRole('button');
   const more = (page: Page): Locator => bar(page).getByRole('button', { name: 'More', exact: true });
 
-  /** The box of the actions as data, and how wide its buttons are on one line when nothing stretches them. */
+  /** The box of the actions as data, and how wide its buttons are on one line. */
   const room = (page: Page): Promise<{ width: number; natural: number }> =>
     bar(page).getByRole('toolbar').evaluate((el) => {
       const { width } = el.parentElement!.getBoundingClientRect();
@@ -134,9 +134,10 @@ test.describe('selection bar without pagination, below 640px: `bulkActions` and 
   /**
    * The button that clears at the start of the bar and the count on its line; the actions one next to the other, up to
    * the margin of the bar, on every line. `apart`: whether the last line has only the actions as data;
-   * not said, either way.
+   * not said, either way. Whatever the case, nothing covers anything.
    */
   async function expectGrouped(page: Page, { rtl = false, apart }: { rtl?: boolean; apart?: boolean } = {}): Promise<void> {
+    expect(await covered(page)).toEqual([]);
     const b = await box(bar(page));
     // Distances from the start of the bar, whatever the direction.
     const at = async (l: Locator) => {
@@ -169,10 +170,10 @@ test.describe('selection bar without pagination, below 640px: `bulkActions` and 
         expect(gap, `after button ${n} of the line`).toBeLessThanOrEqual(9);
       }
     }
-    // With no menu nothing is left to measure: no wider than its buttons, or than its minimum (7rem).
+    // With no menu nothing is left to measure: no wider than its buttons.
     if ((await more(page).count()) === 0) {
       const { width, natural } = await room(page);
-      expect(width).toBeLessThanOrEqual(Math.max(natural, 112) + 0.5);
+      expect(width).toBeLessThanOrEqual(natural + 0.5);
     }
     await expectNoHorizontalOverflow(bar(page));
   }
@@ -268,13 +269,40 @@ test.describe('selection bar without pagination, below 640px: `bulkActions` and 
       });
     }
 
+    for (const [what, args, menu] of [
+      ['1 + a long one on its own', `actions:${words[1]};longItem:!true`, false],
+      ['2 + a long one on its own', `actions:${words[2]};longItem:!true`, false],
+      ['1 + 2, a long text for the menu', `actions:${words[1]};items:2;longMore:!true`, true],
+      ['1 + 1 + one always in the menu, a long text for it', `actions:${words[1]};items:1;danger:!true;longMore:!true`, true],
+    ] as const) {
+      test(`${name}, ${what}: nothing covers anything, at any width`, async ({ page }) => {
+        await page.setViewportSize({ width: 320, height: 704 });
+        await gotoStory(page, story, args);
+        await selectFirst(page);
+        for (const rtl of [false, true]) {
+          await page.evaluate((dir) => (document.documentElement.dir = dir), rtl ? 'rtl' : 'ltr');
+          const seen = new Map<number, string[]>();
+          for (const width of [320, 345, 360, 375, 414, 450, 480, 639, 480, 450, 414, 375, 360, 345, 320]) {
+            await page.setViewportSize({ width, height: 704 });
+            await test.step(`${width}px${rtl ? ', RTL' : ''}`, () => expectGrouped(page, { rtl }));
+            const shown = await data(page).allTextContents();
+            if (width === 320) expect(shown.includes('Additional actions')).toBe(menu);
+            if (!menu) expect(shown).toEqual(['Request more information']);
+            expect(shown, `at ${width}px, coming down`).toEqual(seen.get(width) ?? shown);
+            seen.set(width, shown);
+          }
+        }
+      });
+    }
+
     test(`${name}: the actions as data that do not fit are in the menu, and come back when there is room`, async ({ page }) => {
       await page.setViewportSize({ width: 320, height: 704 });
       await gotoStory(page, story, `actions:${words[1]};items:3;longCount:!true`);
       await selectFirst(page, LONG);
       for (let n = 0; n < 2; n += 1) {
         await expect(more(page)).toBeVisible();
-        await expectGrouped(page, { apart: false });
+        // With a menu, on a line of their own.
+        await expectGrouped(page, { apart: true });
         const shown = (await data(page).count()) - 1;
         await more(page).click();
         await expect(page.getByRole('menuitem', { name: /^Item/ })).toHaveCount(3 - shown);
