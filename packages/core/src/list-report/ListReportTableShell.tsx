@@ -314,8 +314,9 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
   const [live, setLive] = useState<LiveText>(() => ({ said: selectionSaid, table: tableText, text: tableText }));
   const nextLive = nextLiveText(live, selectionSaid, tableText);
   if (nextLive !== live) setLive(nextLive);
-  // A wait none of the texts above says: any load of a paginated table, else the one the table was mounted in.
-  const unsaidWait = kind === 'loading' && (paging !== null || announced.text === '');
+  // A wait none of the texts above says: the one the table was mounted in and, paginated (`announced` is never
+  // written then), any load.
+  const unsaidWait = kind === 'loading' && announced.text === '';
 
   // The message of a state sits in the visible part of the scroller: its width goes in a CSS variable
   // set on the element itself (no re-render of the table on every resize).

@@ -335,6 +335,8 @@ describe('the selection announced during a wait', () => {
     expect(said).toEqual([COUNT]);
     advance(1);
     await settle();
+    // 1 second from the start of the wait: the selection did not restart it.
+    expect(said).toEqual([COUNT, 'Loading…']);
     rerender(<Host mode="client" rows={ALL} />);
     advance(5000);
     await settle();
@@ -373,6 +375,24 @@ describe('labels', () => {
     advance(5000);
     await settle();
     expect(said).toEqual(['Second']);
+  });
+
+  it('a new label neither restarts the second of a paginated table nor repeats a load said at once', async () => {
+    const paginated = render(<Host mode="server" labels={{ loading: 'First' }} />);
+    advance(500);
+    paginated.rerender(<Host mode="server" labels={{ loading: 'Second' }} />);
+    advance(500);
+    expect(text()).toBe('Second');
+    paginated.unmount();
+
+    const { rerender } = render(<Host status="ready" labels={{ loading: 'First' }} />);
+    const said = record();
+    rerender(<Host labels={{ loading: 'First' }} />);
+    await settle();
+    rerender(<Host labels={{ loading: 'Second' }} />);
+    advance(5000);
+    await settle();
+    expect(said).toEqual(['First']);
   });
 
   it.each(['', '  '])('an empty label (%j) says nothing and leaves the text of before', async (loading) => {
