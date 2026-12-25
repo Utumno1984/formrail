@@ -108,7 +108,6 @@ export function useSelectionBar({ shown, rootRef, tableId, grown = false, select
     const before = wasShown.current;
     wasShown.current = shown;
     const grew = grown && !wasGrown.current;
-    const shrank = !grown && wasGrown.current;
     wasGrown.current = grown;
     const bar = ref.current;
     if (bar) setFocusHeir(bar, focusTarget);
@@ -125,8 +124,8 @@ export function useSelectionBar({ shown, rootRef, tableId, grown = false, select
       const active = document.activeElement;
       if (!active || active === document.body) focusTable();
     }
-    // The line of the action went, hidden, with the focus still in it: a browser takes it away only later.
-    if (shown && shrank && hasFocus.current && document.activeElement?.closest('[hidden]')) focusTable();
+    // The line of the action went, hidden, with the focus still in it: a browser takes the focus away only later.
+    if (hasFocus.current && document.activeElement?.closest('[hidden]')) focusTable();
   }, [shown, grown, selectedIds, rootRef, tableId, focusTarget, focusTable]);
 
   useEffect(() => {

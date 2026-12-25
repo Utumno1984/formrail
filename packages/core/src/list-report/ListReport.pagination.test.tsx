@@ -737,14 +737,16 @@ describe('ListReport selection with pagination', () => {
 
     describe('the focus when it goes away because of a change from outside', () => {
       const page = (n: number) => ALL.slice(0, n).map((r) => r.id);
-      function Controlled({ ids, rows = ALL, bulkActions = true }: { ids: readonly string[]; rows?: Item[]; bulkActions?: boolean }) {
+      function Controlled({ ids, rows = ALL, outsideHidden }: { ids: readonly string[]; rows?: Item[]; outsideHidden?: boolean }) {
         const table = useListReport<Item>({
           rows, columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', selectable: true, paginated: true, pageSize: 25, selectedIds: new Set(ids),
         });
         return (
           <>
-            <input aria-label="Outside" />
-            <ListReport title="Invoices" table={table} bulkActions={bulkActions ? () => <button type="button">Archive</button> : undefined} />
+            <div hidden={outsideHidden}>
+              <input aria-label="Outside" />
+            </div>
+            <ListReport title="Invoices" table={table} bulkActions={() => <button type="button">Archive</button>} />
           </>
         );
       }
@@ -774,6 +776,15 @@ describe('ListReport selection with pagination', () => {
           expect(el).toHaveFocus();
           rerender(<Controlled ids={page(25)} />);
         }
+      });
+
+      it('the focus on a field of the page that is hidden by the same change: not the business of the report', () => {
+        const { rerender } = render(<Controlled ids={page(25)} />);
+        const field = screen.getByRole('textbox', { name: 'Outside' });
+        act(() => action()!.focus());
+        act(() => field.focus());
+        rerender(<Controlled ids={page(24)} outsideHidden />);
+        expect(field).toHaveFocus();
       });
 
       it('the selection cleared, the whole bar with it: the header checkbox, as before', () => {
