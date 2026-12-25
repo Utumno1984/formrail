@@ -19,8 +19,8 @@
 //     (thread first, then wall) and the results say which (`cpu4xDomain`); when neither scales, the gesture has no
 //     4x number and reads "not scaled". Every page sets its rate before the gesture (1 for the x1 samples) and sets
 //     it back to 1 in a `finally`; every 4x page (calibration and samples), after its reset, reads the loop back on the
-//     same page within RESET_TOLERANCE of its x1 value (no CDP command reads the rate), so a reset that did not happen
-//     fails before the next x1 sample;
+//     same page (no CDP command reads the rate): one of up to RESET_READINGS readings, RESET_WAIT_MS apart, must be
+//     within RESET_TOLERANCE of its x1 value, so a reset that did not happen fails before the next x1 sample;
 //   - Event Timing (`durationThreshold: 16`, `buffered: true`) and Long Tasks (50 ms) report only slow entries: a
 //     sample without an entry is BELOW, a browser without the observer NOT_MEASURED, never 0; the gesture's value is
 //     the median of the samples that have an entry, BELOW when fewer than half have one;
@@ -62,6 +62,13 @@ export const CPU4X_SAMPLES = 3;
 export const SCALE_RANGE = [3, 5] as const;
 /** A 4x page set back to x1 reads the fixed loop within this fraction of its x1 value, both ways. */
 export const RESET_TOLERANCE = 0.2;
+/**
+ * How many times the reset check reads the loop before it fails: a short slowdown of a shared runner puts one reading
+ * outside the window, while a rate that was not reset (3x to 5x) is outside on every one, however many there are.
+ */
+export const RESET_READINGS = 3;
+/** The wait before each further reading (ms): readings back to back would all land in the same slowdown. */
+export const RESET_WAIT_MS = 500;
 export const LOOP_ITERATIONS = 10_000_000;
 /** No Event Timing or Long Tasks entry: the gesture was faster than the observer's threshold. */
 export const BELOW = 'below threshold';
@@ -227,17 +234,24 @@ export interface ResetCheck {
 }
 
 /**
- * After a 4x page: back to x1 with `rates.reset`, then the fixed loop on the same page must read within
- * RESET_TOLERANCE of its x1 value. No CDP command reads the rate back, so this is the proof the reset happened.
+ * After a 4x page: back to x1 with `rates.reset` (once), then the fixed loop on the same page must read within
+ * RESET_TOLERANCE of its x1 value, on the first reading or on one of the next ones, up to RESET_READINGS in all, each
+ * after RESET_WAIT_MS. No CDP command reads the rate back, so this is the proof the reset happened.
  */
 export async function resetAndCheck(page: Page, cdp: CDPSession, rates: Rates, check: ResetCheck): Promise<void> {
   await rates.reset(cdp, 1);
   const d = leakDomain(check.domain);
-  const ms = (await fixedLoop(page, cdp))[`${d}Ms`];
   const ref = check.x1[`${d}Ms`];
-  if (!withinReset(ms, ref)) {
-    throw new Error(`CPU throttling leaked into the x1 series: fixed loop ${ms.toFixed(1)} ms (${d}) against ${ref.toFixed(1)} ms at x1, outside ±${RESET_TOLERANCE * 100}%`);
+  const readings: string[] = [];
+  while (readings.length < RESET_READINGS) {
+    if (readings.length > 0) await page.waitForTimeout(RESET_WAIT_MS);
+    const ms = (await fixedLoop(page, cdp))[`${d}Ms`];
+    if (withinReset(ms, ref)) return;
+    readings.push(ms.toFixed(1));
   }
+  throw new Error(
+    `CPU throttling leaked into the x1 series: fixed loop ${readings.at(-1)} ms (${d}) against ${ref.toFixed(1)} ms at x1, outside ±${RESET_TOLERANCE * 100}% (readings, ms: ${readings.join(', ')})`,
+  );
 }
 
 /** Opens a fresh page at x1 with thread-time metrics on; `run` runs on it, the page is always set back to x1 and closed. */

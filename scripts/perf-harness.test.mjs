@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CDP_RATES, calibrateX1, calibrateX4, fixedLoop, resetAndCheck, scalingDomain } from '../e2e/helpers/perf.ts';
+import { CDP_RATES, RESET_READINGS, RESET_WAIT_MS, calibrateX1, calibrateX4, fixedLoop, resetAndCheck, scalingDomain } from '../e2e/helpers/perf.ts';
 
 // #1112, part 0c: the decisions of the harness that depend on the 4x domain, on a runner where thread time and wall
 // time differ (on the CI runners both scale and agree, so the e2e harness cannot tell them apart).
@@ -13,6 +13,8 @@ function fakeRunner(cost) {
   let taskMs = 0;
   let run = 0;
   const rates = [];
+  /** The fixed-loop runs and the waits of the page, in order: `run` or the ms waited. */
+  const log = [];
   const cdp = {
     async send(method, params) {
       if (method === 'Emulation.setCPUThrottlingRate') {
@@ -29,12 +31,17 @@ function fakeRunner(cost) {
     async evaluate() {
       const t = cost(rate, run++);
       taskMs += t.thread;
+      log.push('run');
       return t.wall;
+    },
+    // Resolves at once: the tests read how long the harness asked to wait, they do not spend it.
+    async waitForTimeout(ms) {
+      log.push(ms);
     },
     async close() {},
   };
   const context = { newPage: async () => page, newCDPSession: async () => cdp };
-  return { page, cdp, context, rates, setRate: (r) => cdp.send('Emulation.setCPUThrottlingRate', { rate: r }) };
+  return { page, cdp, context, rates, log, setRate: (r) => cdp.send('Emulation.setCPUThrottlingRate', { rate: r }) };
 }
 
 // x1: thread 10 ms, wall 30 ms. Only one domain (or none) shows the rate.
@@ -109,6 +116,73 @@ describe('the 4x domain when thread time and wall time differ', () => {
       await reset.setRate(4);
       await expect(resetAndCheck(reset.page, reset.cdp, CDP_RATES, { x1: X1, domain }), domain).resolves.toBeUndefined();
       expect(reset.rates.at(-1), domain).toBe(1);
+    }
+  });
+});
+
+// #1160: a short slowdown of the runner must not read as a rate that was not reset.
+describe('the reset check reads the loop again before it fails', () => {
+  /** A runner whose n-th reading (three runs each) costs `ms[n]` in both domains, the last value from then on. */
+  const reading = (...ms) =>
+    fakeRunner((_, run) => {
+      const v = ms[Math.min(Math.floor(run / 3), ms.length - 1)];
+      return { thread: v, wall: v };
+    });
+  const X1_100 = { threadMs: 100, wallMs: 100 };
+  const RUNS = ['run', 'run', 'run'];
+  const check = (runner, rates = CDP_RATES, domain = 'thread') => resetAndCheck(runner.page, runner.cdp, rates, { x1: X1_100, domain });
+
+  it('has a small fixed number of readings, with a wait between them', () => {
+    expect([RESET_READINGS, RESET_WAIT_MS]).toEqual([3, 500]);
+  });
+
+  it('a first reading inside the window passes, with no other reading and no wait', async () => {
+    for (const ms of [80, 100, 120]) {
+      const runner = reading(ms);
+      await expect(check(runner), `${ms}`).resolves.toBeUndefined();
+      expect(runner.log, `${ms}`).toEqual(RUNS);
+    }
+  });
+
+  it('a later reading inside the window passes, each further one after a wait', async () => {
+    for (const domain of ['thread', 'wall']) {
+      // Slower, then inside; slower, faster, then inside (the last reading allowed, on the edge of the window).
+      const second = reading(131, 100);
+      await expect(check(second, CDP_RATES, domain), domain).resolves.toBeUndefined();
+      expect(second.log, domain).toEqual([...RUNS, RESET_WAIT_MS, ...RUNS]);
+      const last = reading(131, 70, 120);
+      await expect(check(last, CDP_RATES, domain), domain).resolves.toBeUndefined();
+      expect(last.log, domain).toEqual([...RUNS, RESET_WAIT_MS, ...RUNS, RESET_WAIT_MS, ...RUNS]);
+    }
+  });
+
+  it('every reading outside the window, slower or faster, fails with all of them listed', async () => {
+    for (const [values, listed] of [
+      [[131, 125, 120.1], '131.0, 125.0, 120.1'],
+      [[70, 75, 79.9], '70.0, 75.0, 79.9'],
+      [[121, 79, 130], '121.0, 79.0, 130.0'],
+    ]) {
+      // A fourth reading would be inside: it is never taken.
+      const runner = reading(...values, 100);
+      await expect(check(runner), listed).rejects.toThrow(
+        `CPU throttling leaked into the x1 series: fixed loop ${values[2].toFixed(1)} ms (thread) against 100.0 ms at x1, outside ±20% (readings, ms: ${listed})`,
+      );
+      expect(runner.log, listed).toEqual([...RUNS, RESET_WAIT_MS, ...RUNS, RESET_WAIT_MS, ...RUNS]);
+    }
+  });
+
+  it('a rate that is never reset fails on every reading, and the reset is not asked again', async () => {
+    for (const [cost, domain, read] of [
+      [THREAD_ONLY, 'thread', '40.0, 40.0, 40.0'],
+      [WALL_ONLY, 'wall', '120.0, 120.0, 120.0'],
+      [WALL_ONLY, 'not scaled', '120.0, 120.0, 120.0'],
+    ]) {
+      const runner = fakeRunner(cost);
+      await runner.setRate(4);
+      let resets = 0;
+      const rates = { ...CDP_RATES, reset: async () => void resets++ };
+      await expect(resetAndCheck(runner.page, runner.cdp, rates, { x1: X1, domain }), domain).rejects.toThrow(`(readings, ms: ${read})`);
+      expect(resets, domain).toBe(1);
     }
   });
 });
