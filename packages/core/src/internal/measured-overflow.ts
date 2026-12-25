@@ -12,6 +12,9 @@ export const OVERFLOW_MORE = 'data-rop-overflow-more';
 /** On an item of the menu: its index. */
 export const OVERFLOW_INDEX = 'data-rop-overflow-index';
 
+/** The least room the line can do with, on the element of `leastRef`: a length. */
+export const LEAST_ROOM = '--rop-overflow-least';
+
 export interface OverflowRules {
   /** The items that may go, in groups that go together; the first group goes first. */
   order: readonly (readonly number[])[];
@@ -34,19 +37,30 @@ export interface OverflowMeasure {
 /** Sub-pixel noise of the measures, in px. */
 const TOLERANCE = 0.5;
 
-/** The items that go into the menu: as few groups as it takes for the rest, and the trigger, to fit. */
-export function splitToFit({ widths, more, gap, room }: OverflowMeasure, { order, always = [], max = Infinity }: OverflowRules): number[] {
+/** Every split the rules allow, one group more in the menu each time, and how wide its line is. Never empty. */
+function splitsOf({ widths, more, gap }: Omit<OverflowMeasure, 'room'>, { order, always = [], max = Infinity }: OverflowRules) {
   const inMenu = new Set(always);
-  const fits = () => {
+  const splits = [[], ...order].map((group: readonly number[]) => {
+    for (const index of group) inMenu.add(index);
     const out = widths.filter((_, index) => !inMenu.has(index));
     const line = inMenu.size > 0 ? [...out, more] : out;
-    return out.length <= max && line.reduce((sum, width) => sum + width + gap, -gap) <= room + TOLERANCE;
-  };
-  for (const group of order) {
-    if (fits()) break;
-    for (const index of group) inMenu.add(index);
-  }
-  return [...inMenu].sort((a, b) => a - b);
+    return { inMenu: [...inMenu].sort((a, b) => a - b), out: out.length, width: line.reduce((sum, width) => sum + width + gap, -gap) };
+  });
+  return splits.filter(({ out }, index) => out <= max || index === splits.length - 1);
+}
+
+/** The items that go into the menu: as few groups as it takes for the rest, and the trigger, to fit. */
+export function splitToFit({ room, ...measure }: OverflowMeasure, rules: OverflowRules): number[] {
+  const splits = splitsOf(measure, rules);
+  return (splits.find(({ width }) => width <= room + TOLERANCE) ?? splits.at(-1)!).inMenu;
+}
+
+/**
+ * The least room the line can do with: its narrowest split. It depends on the widths of the items alone, never on the
+ * room there is, so a layout that follows it cannot go back and forth.
+ */
+export function leastRoom(measure: Omit<OverflowMeasure, 'room'>, rules: OverflowRules): number {
+  return Math.min(...splitsOf(measure, rules).map(({ width }) => width));
 }
 
 function measure(container: HTMLElement): OverflowMeasure {
@@ -80,33 +94,47 @@ const FOCUSABLE = 'a[href],button:not(:disabled)';
  * Called while every item is on the page, before `next` goes into the menu: a focus that would be lost goes to the
  * trigger (its item goes into the menu) or back to the line (the trigger, or the item of the menu, goes away), never to
  * `primary`: when no other item takes it, it stays on the line itself.
+ *
+ * The focus moves at once. With nothing left in the menu the move is also returned, to be made again if the focus is on
+ * nothing when the menu is gone: a menu that is a panel has a focus trap, which takes back a focus that moves out of it.
+ * A focus that is already on nothing waits for that: the trap would give it to a menu whose item is gone, which fails.
  */
-function keepFocus(container: HTMLElement, menu: HTMLElement | null, next: readonly number[], primary: number): void {
+function keepFocus(container: HTMLElement, menu: HTMLElement | null, next: readonly number[], primary: number): (() => void) | undefined {
   const active = document.activeElement;
-  if (!active || active === document.body) return;
+  // An open menu has the focus: on nothing, it was on an item that is gone (fewer items).
+  const lost = !active || active === document.body;
+  if (lost && !menu) return undefined;
   const items = [...container.children].filter((child) => !child.hasAttribute(OVERFLOW_MORE));
   const trigger = container.querySelector(`[${OVERFLOW_MORE}]`);
   const focusable = (el: Element | null | undefined) => (el?.matches(FOCUSABLE) ? el : el?.querySelector(FOCUSABLE)) as HTMLElement | null | undefined;
-  const focus = (el: Element | null | undefined) => focusable(el)?.focus({ preventScroll: true });
-  if (trigger?.contains(active) || menu?.contains(active)) {
-    const index = active.closest(`[${OVERFLOW_INDEX}]`)?.getAttribute(OVERFLOW_INDEX);
-    if (index && !next.includes(Number(index))) focus(items[Number(index)]);
+  const focus = (el: Element | null | undefined) => () => focusable(el)?.focus({ preventScroll: true });
+  let move: (() => void) | undefined;
+  if (lost || trigger?.contains(active) || menu?.contains(active)) {
+    const index = active?.closest(`[${OVERFLOW_INDEX}]`)?.getAttribute(OVERFLOW_INDEX);
+    if (index && !next.includes(Number(index))) move = focus(items[Number(index)]);
     else if (next.length === 0) {
       const last = items.filter((el, i) => i !== primary && focusable(el)).pop();
-      if (last) return focus(last);
-      container.tabIndex = -1;
-      container.focus({ preventScroll: true });
-      container.addEventListener('focusout', () => container.removeAttribute('tabindex'), { once: true });
+      move = last
+        ? focus(last)
+        : () => {
+            container.tabIndex = -1;
+            container.focus({ preventScroll: true });
+            container.addEventListener('focusout', () => container.removeAttribute('tabindex'), { once: true });
+          };
     }
   } else if (next.some((index) => items[index]?.contains(active))) {
-    focus(trigger);
+    move = focus(trigger);
   }
+  if (!lost) move?.();
+  return next.length === 0 ? move : undefined;
 }
 
 export interface MeasuredOverflowOptions extends OverflowRules {
   /** The line: its children are the items, all of them or the ones out of the menu, and the trigger. */
   containerRef: RefObject<HTMLElement | null>;
   menuRef: RefObject<HTMLElement | null>;
+  /** An element around the line: it gets the least room the line can do with (`LEAST_ROOM`), before the line is split. */
+  leastRef?: RefObject<HTMLElement | null>;
   /** How many items there are. A container with another number of children is never split. */
   count: number;
   /** What the widths depend on, as a text: a new one measures again (an array that is new at every render does not). */
@@ -127,7 +155,7 @@ export interface MeasuredOverflow {
 
 const NONE: readonly number[] = [];
 
-export function useMeasuredOverflow({ containerRef, menuRef, count, signature, initial = NONE, enabled = true, primary = -1, ...rules }: MeasuredOverflowOptions): MeasuredOverflow {
+export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, signature, initial = NONE, enabled = true, primary = -1, ...rules }: MeasuredOverflowOptions): MeasuredOverflow {
   const key = JSON.stringify([signature, count, rules]);
   // `null`: not mounted yet. `key: null`: to be measured again.
   const [split, setSplit] = useState<{ key: string | null; inMenu: readonly number[] } | null>(null);
@@ -138,6 +166,8 @@ export function useMeasuredOverflow({ containerRef, menuRef, count, signature, i
   const full = useRef<{ measure: OverflowMeasure; inMenu: readonly number[] } | null>(null);
   /** Measured after the split: what a later resize is compared with. */
   const settled = useRef<OverflowMeasure | null>(null);
+  /** Gives the focus back to the line, for when the menu is gone (see `keepFocus`). */
+  const refocus = useRef<(() => void) | undefined>(undefined);
 
   useIsomorphicLayoutEffect(() => {
     const container = containerRef.current;
@@ -148,16 +178,25 @@ export function useMeasuredOverflow({ containerRef, menuRef, count, signature, i
     if (split === null) {
       setSplit({ key: null, inMenu: first });
     } else if (measuring) {
-      const all = measure(container);
+      let all = measure(container);
+      if (leastRef?.current) {
+        leastRef.current.style.setProperty(LEAST_ROOM, `${leastRoom(all, current)}px`);
+        // The room can follow it.
+        all = measure(container);
+      }
       const inMenu = all.widths.length === items ? splitToFit(all, current) : NONE;
-      keepFocus(container, menuRef.current, inMenu, main);
+      refocus.current = keepFocus(container, menuRef.current, inMenu, main);
       full.current = { measure: all, inMenu };
       settled.current = null;
       setSplit({ key, inMenu });
     } else {
+      // Not when something else took it in the meantime. Once only: React runs this again, with no new measure, when
+      // hidden content is shown again (Suspense, Activity).
+      if (document.activeElement === document.body) refocus.current?.();
+      refocus.current = undefined;
       settled.current = measure(container);
     }
-  }, [containerRef, menuRef, enabled, split, measuring, key]);
+  }, [containerRef, menuRef, leastRef, enabled, split, measuring, key]);
 
   useResizeAndMutationEffect(() => {
     const container = enabled ? containerRef.current : null;

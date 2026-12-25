@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoHorizontalOverflow } from './helpers/geometry';
 import { gotoStory } from './helpers/story';
 
-// #1161: the selection bar on small screens without pagination, and the focus when "Select all N results" goes away.
+// #1161, #1171: the selection bar on small screens without pagination, and the focus when "Select all N results" goes away.
 const FREE = 'internal-selectionbarfixture--not-paginated';
 const FREE_PAGED = 'internal-selectionbarfixture--paginated';
 const PRO = 'internal-virtualselectionbarfixture--not-paginated';
@@ -27,6 +27,27 @@ const oneRow = (page: Page): Promise<number> =>
     const cs = getComputedStyle(el);
     const edges = [cs.paddingTop, cs.paddingBottom, cs.borderTopWidth, cs.borderBottomWidth].reduce((sum, v) => sum + parseFloat(v), 0);
     return el.querySelector('button')!.getBoundingClientRect().height + edges;
+  });
+
+const LONG = '10,000 selected (9,975 on other pages)';
+const data = (page: Page): Locator => bar(page).getByRole('toolbar').getByRole('button');
+const more = (page: Page): Locator => bar(page).locator('[data-rop-overflow-more]');
+
+/** The buttons and the count that cover each other or are out of the bar, once the menu follows the width. */
+const covered = (page: Page): Promise<string[]> =>
+  bar(page).evaluate(async (el) => {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const parts = [...el.querySelectorAll('button, [data-rop-selection-count]')]
+      .filter((part) => part.getClientRects().length > 0)
+      .map((part) => ({ name: part.textContent || 'Clear selection', rect: part.getBoundingClientRect() }));
+    const edge = el.getBoundingClientRect();
+    return parts.flatMap(({ name, rect: a }, n) => [
+      ...(a.left < edge.left || a.right > edge.right ? [`${name} out of the bar`] : []),
+      ...parts
+        .slice(n + 1)
+        .filter(({ rect: b }) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5)
+        .map((other) => `${name} and ${other.name}`),
+    ]);
   });
 
 test.describe('selection bar without pagination', () => {
@@ -117,10 +138,6 @@ test.describe('selection bar without pagination', () => {
 });
 
 test.describe('selection bar without pagination, below 640px: `bulkActions` and `bulkActionItems` together', () => {
-  const LONG = '10,000 selected (9,975 on other pages)';
-  const data = (page: Page): Locator => bar(page).getByRole('toolbar').getByRole('button');
-  const more = (page: Page): Locator => bar(page).locator('[data-rop-overflow-more]');
-
   /** The box of the actions as data, and how wide its buttons are on one line. */
   const room = (page: Page): Promise<{ width: number; natural: number }> =>
     bar(page).getByRole('toolbar').evaluate((el) => {
@@ -177,23 +194,6 @@ test.describe('selection bar without pagination, below 640px: `bulkActions` and 
     }
     await expectNoHorizontalOverflow(bar(page));
   }
-
-  /** The buttons and the count that cover each other or are out of the bar, once the menu follows the width. */
-  const covered = (page: Page): Promise<string[]> =>
-    bar(page).evaluate(async (el) => {
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const parts = [...el.querySelectorAll('button, [data-rop-selection-count]')]
-        .filter((part) => part.getClientRects().length > 0)
-        .map((part) => ({ name: part.textContent || 'Clear selection', rect: part.getBoundingClientRect() }));
-      const edge = el.getBoundingClientRect();
-      return parts.flatMap(({ name, rect: a }, n) => [
-        ...(a.left < edge.left || a.right > edge.right ? [`${name} out of the bar`] : []),
-        ...parts
-          .slice(n + 1)
-          .filter(({ rect: b }) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5)
-          .map((other) => `${name} and ${other.name}`),
-      ]);
-    });
 
   for (const [name, story, words] of [['free', FREE, ['', 'one', 'two', 'three']], ['Pro', PRO, ['', '1', '2', '3']]] as const) {
     for (const [width, free, items, long, rtl, apart] of [
@@ -313,6 +313,144 @@ test.describe('selection bar without pagination, below 640px: `bulkActions` and 
         await expectGrouped(page, { apart: false });
         await page.setViewportSize({ width: narrow, height: 704 });
       }
+    });
+  }
+});
+
+test.describe('selection bar without pagination, below 640px: `bulkActionItems` only', () => {
+  const WIDTHS = [320, 345, 360, 375, 414, 450, 480, 560, 639];
+  const NONE = [['free', FREE, 'actions:none'], ['Pro', PRO, 'actions:0']] as const;
+
+  for (const [name, story, none] of NONE) {
+    for (const [what, args, first] of [
+      ['a long one on its own', 'longItem:!true', ['Request more information']],
+      ['two never in the menu and one that may be', 'never:2;items:1', ['Print', 'Share']],
+      ['the same, a long text for the menu', 'never:2;items:1;longMore:!true', ['Print', 'Share']],
+      ['three that may be, a long text for the menu', 'items:3;longMore:!true', []],
+      ['two that may be and one always, a long text for the menu', 'items:2;danger:!true;longMore:!true', []],
+      ['two never in the menu and one always', 'never:2;danger:!true', ['Print', 'Share', 'More']],
+    ] as const) {
+      // One test for each direction and length of the count: all of them in one test is too long for a busy machine.
+      for (const [rtl, long] of [[false, false], [false, true], [true, false], [true, true]] as const) {
+        const which = `${rtl ? 'RTL' : 'LTR'}, ${long ? 'long' : 'short'} count`;
+        test(`${name}, ${what}, ${which}: nothing covers anything, at any width`, async ({ page }) => {
+          await page.setViewportSize({ width: 320, height: 704 });
+          await gotoStory(page, story, `${none};${args};longCount:!${long}`);
+          await selectFirst(page, long ? LONG : undefined);
+          await page.evaluate((dir) => (document.documentElement.dir = dir), rtl ? 'rtl' : 'ltr');
+          const seen = new Map<number, string>();
+          // Up and then down: the same at a width whatever the one before.
+          for (const width of [...WIDTHS, ...WIDTHS.slice(0, -1).reverse()]) {
+            await page.setViewportSize({ width, height: 704 });
+            const at = `at ${width}px, ${which}`;
+            expect(await covered(page), at).toEqual([]);
+            const shown = await data(page).allTextContents();
+            expect(shown.slice(0, first.length), at).toEqual(first);
+            const now = `${shown.join()} ${(await box(bar(page))).height}`;
+            if (seen.has(width)) expect(now, `${at}, coming down`).toBe(seen.get(width));
+            seen.set(width, now);
+          }
+        });
+      }
+    }
+
+    test(`${name}: actions that take the next line are at the end of it, and the count stays with the button that clears`, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 704 });
+      await gotoStory(page, story, `${none};never:2;items:1;longMore:!true`);
+      await selectFirst(page);
+      for (const rtl of [false, true]) {
+        await page.evaluate((dir) => (document.documentElement.dir = dir), rtl ? 'rtl' : 'ltr');
+        expect(await covered(page)).toEqual([]);
+        const [b, c, x, last] = [await box(bar(page)), await box(count(page)), await box(bar(page).getByRole('button', { name: 'Clear selection' })), await box(data(page).last())];
+        expect(last.y).toBeGreaterThanOrEqual(c.y + c.height);
+        expect(Math.abs(x.y + x.height / 2 - c.y - c.height / 2)).toBeLessThanOrEqual(2);
+        // From the start of the bar to the button that clears, and to the count; from the last action to the end.
+        const [clear, text, end] = rtl
+          ? [b.x + b.width - x.x - x.width, b.x + b.width - c.x - c.width, last.x - b.x]
+          : [x.x - b.x, c.x - b.x, b.x + b.width - last.x - last.width];
+        expect(Math.abs(clear - 4)).toBeLessThanOrEqual(1);
+        expect(Math.abs(text - 52)).toBeLessThanOrEqual(1);
+        expect(Math.abs(end - 8)).toBeLessThanOrEqual(1);
+      }
+    });
+
+    for (const args of ['items:1', 'items:3', 'items:3;danger:!true', 'items:3;longCount:!true']) {
+      test(`${name}, ${args}: one row at every width, the count not cut before its room ends`, async ({ page }) => {
+        await page.setViewportSize({ width: 320, height: 704 });
+        await gotoStory(page, story, `${none};${args}`);
+        await selectFirst(page, args.includes('longCount') ? LONG : undefined);
+        for (const width of WIDTHS) {
+          await page.setViewportSize({ width, height: 704 });
+          expect(await covered(page), `at ${width}px`).toEqual([]);
+          expect(Math.abs((await box(bar(page))).height - (await oneRow(page))), `at ${width}px`).toBeLessThanOrEqual(1);
+          const text = await count(page).evaluate((el) => ({ cut: el.scrollWidth > el.clientWidth, width: el.getBoundingClientRect().width }));
+          const slot = await box(bar(page).getByRole('toolbar'));
+          // Whole, or with all the room but the least one of the actions (7rem, wider here than any "More").
+          if (text.cut) expect(slot.width, `at ${width}px`).toBeLessThanOrEqual(113);
+          else expect(slot.x, `at ${width}px`).toBeGreaterThanOrEqual((await box(count(page))).x + text.width);
+        }
+      });
+    }
+  }
+
+  test('Pro: the room of its own action, not displayed there, sends no action to the next line', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 704 });
+    await gotoStory(page, PRO, 'actions:0;never:3');
+    await selectFirst(page);
+    expect(await covered(page)).toEqual([]);
+    expect(Math.abs((await box(bar(page))).height - (await oneRow(page)))).toBeLessThanOrEqual(1);
+    const c = await box(count(page));
+    expect((await box(data(page).first())).x - c.x - c.width).toBeGreaterThanOrEqual(7.5);
+  });
+
+  test('two primary actions with the same priority: the first is the primary, and nothing covers anything', async ({ page }) => {
+    await page.setViewportSize({ width: 639, height: 704 });
+    await gotoStory(page, FREE, 'actions:none;twoPrimaries:!true');
+    await selectFirst(page);
+    await expect(data(page)).toHaveText(['Archive', 'Request more information', 'Item one']);
+    for (const width of [480, 414, 375, 360, 345, 320, 360, 480]) {
+      await page.setViewportSize({ width, height: 704 });
+      expect(await covered(page), `at ${width}px`).toEqual([]);
+      const shown = await data(page).allTextContents();
+      // The primary is the last to leave the line, and the others go from the last one.
+      expect([['Archive', 'More', 'Item one'], ['More', 'Item one'], ['More']], `at ${width}px`).toContainEqual(shown);
+      if (width === 360) {
+        await more(page).click();
+        const items = await page.getByRole('menuitem').allTextContents();
+        expect([...items.filter(Boolean), ...shown.filter((text) => text !== 'More')].sort()).toEqual(['Archive', 'Item one', 'Request more information']);
+        await page.keyboard.press('Escape');
+        await expect(more(page)).toBeFocused();
+      }
+    }
+  });
+
+  for (const [what, change, focused] of [
+    ['the bar gets wider', async (page: Page) => page.setViewportSize({ width: 639, height: 704 }), 'Item two'],
+    [
+      'only one action is left',
+      (page: Page) => page.getByRole('button', { name: 'Demo: one action', includeHidden: true }).evaluate((el) => (el as HTMLButtonElement).click()),
+      'Item one',
+    ],
+  ] as const) {
+    test(`the menu goes away while it is open because ${what}: the focus is in the bar, and the keyboard goes on from there @engines`, async ({ page, browserName }) => {
+      await page.setViewportSize({ width: 320, height: 704 });
+      await gotoStory(page, OUTSIDE, 'actions:none;items:2;paginated:!false');
+      await selectFirst(page);
+      await more(page).focus();
+      await page.keyboard.press('Enter');
+      const item = page.getByRole('menuitem', { name: 'Item two' });
+      await expect(page.getByRole('menuitem', { name: 'Item' }).first()).toBeFocused();
+      await page.keyboard.press('End');
+      for (let n = 0; n < 4 && !(await item.evaluate((el) => el === document.activeElement)); n += 1) await page.keyboard.press('ArrowUp');
+      await expect(item).toBeFocused();
+      await change(page);
+      await expect(page.getByRole('menu')).toHaveCount(0);
+      await expect(more(page)).toHaveCount(0);
+      // After the frames and timers in which a menu that closes gives the focus back.
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 50)))));
+      await expect(data(page).filter({ hasText: focused })).toBeFocused();
+      await page.keyboard.press(browserName === 'webkit' ? 'Shift+Alt+Tab' : 'Shift+Tab');
+      await expect(bar(page).getByRole('button', { name: 'Clear selection' })).toBeFocused();
     });
   }
 });
