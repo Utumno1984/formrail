@@ -8,7 +8,7 @@ export interface EmptyValueProps {
 
 /**
  * The dash of an absent value, announced by its `label` and not as "dash". The cell presets render it for
- * `null` and `undefined`; use it in a free `cell` of your own too.
+ * `null` and `undefined` (`numberCell` for `NaN` too); use it in a free `cell` of your own too.
  */
 export function EmptyValue({ label = 'Empty' }: EmptyValueProps) {
   return (

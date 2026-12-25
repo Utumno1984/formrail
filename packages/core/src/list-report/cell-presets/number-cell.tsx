@@ -20,7 +20,9 @@ export interface NumberCellOptions<Row> extends Omit<Intl.NumberFormatOptions, '
  * The `cell` of a number column: `Intl.NumberFormat` with the options given here (decimal, percent, currency,
  * unit), one formatter for all the rows, tabular figures, truncated with the full text in a tooltip when it
  * does not fit. `null`, `undefined` and `NaN` show `EmptyValue`; a value that is not a number, or options that
- * `Intl` refuses (an unknown currency code), show the raw value and warn once in development.
+ * `Intl` refuses (an unknown currency code), show the raw value and warn once in development. A value that is
+ * not a number and has no text (`''`, `[]`) shows `EmptyValue`, with the same warning. `currency` without
+ * `style: 'currency'` has no effect and warns once too.
  *
  * The options are read when `numberCell` is called, and table rows are memoized: a new `locale` reaches the
  * cells only through a new `columns` array, built with the locale as a `useMemo` dependency. The column keeps
@@ -30,7 +32,9 @@ export function numberCell<Row>(options: NumberCellOptions<Row>): (row: Row) => 
   const { value, currency, locale, empty, ...intlOptions } = options;
   const locales = resolveLocales(locale);
   const warn = warnOnce('numberCell');
+  if (currency !== undefined && intlOptions.style !== 'currency') warn("`currency` is ignored without `style: 'currency'`.");
   // One entry per currency of this column, so that a row costs one lookup; `null`: `Intl` refused the options.
+  // On the server without `locale` the shared cache keeps nothing: the formatter is then chosen once per column.
   const formats = new Map<string | undefined, Intl.NumberFormat | null>();
   const formatFor = (code: string | undefined): Intl.NumberFormat | null => {
     let format = formats.get(code);
@@ -54,7 +58,8 @@ export function numberCell<Row>(options: NumberCellOptions<Row>): (row: Row) => 
       text = format ? format.format(number) : String(number);
     } else {
       text = String(number);
-      warn(`value() returned a ${typeof number}, not a number: shown as it is.`);
+      warn(`value() returned a ${typeof number}, not a number: ${text ? 'shown as it is' : 'it has no text, the dash is shown'}.`);
+      if (!text) return <EmptyValue label={empty} />;
     }
     return <TruncatedText className="tabular-nums">{text}</TruncatedText>;
   };

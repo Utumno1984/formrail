@@ -44,6 +44,25 @@ describe('formatter cache', () => {
     expect(built.mock.calls.map((call) => call[1]?.currency)).toEqual(['EUR', 'USD', 'JPY']);
   });
 
+  it('an option set to 0 or false is not the same as an option not set', async () => {
+    const { numberCell } = await fresh();
+    const textOf = (options: Intl.NumberFormatOptions) => {
+      const cell = numberCell<Row>({ ...(options as { useGrouping?: boolean }), value: total, locale: 'en-US' });
+      const { container, unmount } = render(createElement(Fragment, null, cell({ total: 1234.5, currency: 'EUR' }) as null));
+      const text = container.textContent;
+      unmount();
+      return text;
+    };
+    expect([textOf({}), textOf({ maximumFractionDigits: 0 }), textOf({ useGrouping: false })]).toEqual(['1,234.5', '1,235', '1234.5']);
+  });
+
+  it('gives the whole locale list to the constructor', async () => {
+    const { formatterCache } = await import('./format-cache');
+    const make = vi.fn(() => ({}));
+    formatterCache(make)(['de-DE', 'en-US'], {});
+    expect(make).toHaveBeenCalledWith(['de-DE', 'en-US'], {});
+  });
+
   it('an option set to undefined counts as not set', async () => {
     const { optionsKey } = await import('./format-cache');
     expect(optionsKey({ style: 'decimal', currency: undefined })).toBe(optionsKey({ style: 'decimal' }));

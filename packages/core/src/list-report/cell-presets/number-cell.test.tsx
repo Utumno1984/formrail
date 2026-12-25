@@ -78,6 +78,32 @@ describe('numberCell', () => {
     expect(warn).toHaveBeenCalledTimes(2);
   });
 
+  it.each<[string, unknown]>([
+    ['an empty string', ''],
+    ['an empty array', []],
+  ])('%s has no text: the dash, with one warning', (_name, raw) => {
+    const warn = warnings();
+    const cell = numberCell<Row>({ value, empty: 'No amount' });
+    render(<>{cell({ value: raw })}</>);
+    expect(screen.getByRole('img', { name: 'No amount' })).toHaveTextContent('—');
+    expect(textOfCell(cell({ value: raw }))).toBe('—');
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toContain('the dash is shown');
+  });
+
+  it('a currency without the currency style is ignored, with one warning', () => {
+    const warn = warnings();
+    const cell = numberCell<Row>({ value, currency: 'EUR', locale: 'en-US' });
+    expect([textOfCell(cell({ value: 2 })), textOfCell(cell({ value: 3 }))]).toEqual(['2', '3']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toContain('[formrail] numberCell: `currency` is ignored');
+    numberCell<Row>({ value, style: 'percent', currency: () => 'EUR' });
+    expect(warn).toHaveBeenCalledTimes(2);
+    numberCell<Row>({ value, style: 'currency', currency: 'EUR' });
+    numberCell<Row>({ value });
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+
   it.each<[string, Omit<NumberCellOptions<Row>, 'value'>]>([
     ['an invalid currency code', { style: 'currency', currency: 'EURO' }],
     ['a missing currency', { style: 'currency' }],

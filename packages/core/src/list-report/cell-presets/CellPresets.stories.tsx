@@ -91,7 +91,7 @@ const meta: Meta<PresetArgs> = {
   argTypes: {
     label: { control: 'text' },
     style: storyControl({ control: 'radio', options: ['decimal', 'percent', 'currency', 'unit'], description: '`numberCell({ style })`; "unit" shows kilograms' }),
-    currency: storyControl({ control: 'select', options: ['EUR', 'USD', 'JPY', 'CHF'], description: '`numberCell({ currency })`, used with `style: "currency"`' }),
+    currency: storyControl({ control: 'select', options: ['EUR', 'USD', 'JPY', 'CHF'], if: { arg: 'style', eq: 'currency' }, description: '`numberCell({ currency })`, used with `style: "currency"`' }),
     locale: storyControl({ control: 'select', options: ['en-US', 'de-DE', 'ja-JP'], description: '`numberCell({ locale })`' }),
     maximumFractionDigits: storyControl({ control: { type: 'number', min: 0, max: 6 }, description: '`numberCell({ maximumFractionDigits })`; empty = the default of `Intl`' }),
     empty: storyControl({ control: 'text', description: '`numberCell({ empty })`: the accessible name of the dash' }),
@@ -113,6 +113,9 @@ const rowsOf = (canvasElement: HTMLElement) => within(canvasElement).getAllByRol
 const namesOf = (canvasElement: HTMLElement) => rowsOf(canvasElement).map((row) => within(row).getAllByRole('cell')[0]!.textContent);
 const rowNamed = (canvasElement: HTMLElement, name: string) => rowsOf(canvasElement).find((row) => within(row).getAllByRole('cell')[0]!.textContent === name)!;
 
+/** The end of a play: no focus line on the sorted header in the visual baselines. */
+const blurFocus = (canvasElement: HTMLElement) => (canvasElement.ownerDocument.activeElement as HTMLElement | null)?.blur();
+
 /**
  * `numberCell`: a number with the options of `Intl.NumberFormat`, one formatter for all the rows, tabular
  * figures, the full text in a tooltip when it is cut, a named dash for an absent value. Use a free `cell`
@@ -121,6 +124,7 @@ const rowNamed = (canvasElement: HTMLElement, name: string) => rowsOf(canvasElem
 export const Number: Story = {
   tags: ['visual'],
   render: (args) => <NumberDemo {...args} />,
+  parameters: { controls: { include: ['style', 'currency', 'locale', 'maximumFractionDigits', 'empty', 'onSortChange'] } },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     await waitFor(() => expect(rowsOf(canvasElement).length).toBe(ITEMS.length));
@@ -133,6 +137,7 @@ export const Number: Story = {
     await expect(args.onSortChange).toHaveBeenCalled();
     // By the number, not by the text: 9 before 10, 999 before 1,000, the absent ones last.
     await waitFor(() => expect(namesOf(canvasElement)).toEqual(['Grove', 'Harbor', 'Cedar', 'Ember', 'Amber', 'Birch', 'Fjord', 'Delta', 'Indigo', 'Juniper']));
+    blurFocus(canvasElement);
   },
 };
 
@@ -141,6 +146,7 @@ export const AbsentValue: Story = {
   name: 'Empty value',
   tags: ['visual'],
   render: (args) => <EmptyValueDemo {...args} />,
+  parameters: { controls: { include: ['label', 'empty', 'locale', 'onSortChange'] } },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     await waitFor(() => expect(rowsOf(canvasElement).length).toBe(ITEMS.length));
@@ -150,6 +156,7 @@ export const AbsentValue: Story = {
     await expect(args.onSortChange).toHaveBeenCalled();
     // The rows with no owner go last.
     await waitFor(() => expect(namesOf(canvasElement).slice(-3).sort()).toEqual(['Birch', 'Ember', 'Indigo']));
+    blurFocus(canvasElement);
   },
 };
 
