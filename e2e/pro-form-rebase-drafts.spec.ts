@@ -111,10 +111,11 @@ test.describe('A draft in a panel hidden with the focus in the field', { tag: '@
     { control: 'NumberInput', role: 'spinbutton', label: 'Quantity', typed: '42', theirs: '20' },
     { control: 'DatePicker', role: 'textbox', label: 'Due date', typed: '03/15/2026', theirs: '02/20/2026' },
     // In a row the update also moves.
-    { control: 'NumberInput in a row', role: 'spinbutton', label: 'Quantity of row a', typed: '42', theirs: '5' },
+    // The last field of the panel: with the panel hidden and the rows moved, no other field or conflict follows it.
+    { control: 'NumberInput in a row', role: 'spinbutton', label: 'Quantity of row a', typed: '42', theirs: '5', last: true },
   ] as const;
 
-  for (const { control, role, label, typed, theirs } of CONTROLS) {
+  for (const { control, role, label, typed, theirs, ...rest } of CONTROLS) {
     const field = (page: Page) => page.getByRole(role, { name: label, exact: true });
     const type = async (page: Page) => {
       await gotoStory(page, FIXTURE);
@@ -128,6 +129,8 @@ test.describe('A draft in a panel hidden with the focus in the field', { tag: '@
       await expect(field(page)).toHaveValue(typed);
       await field(page).focus();
       await page.keyboard.press('Tab');
+      // The field is left for good: a Tab that does not move the focus fails here, not on the missing conflict.
+      await expect(field(page)).not.toBeFocused();
       await expect(conflictItems(page)).toHaveCount(1);
       await page.getByRole('button', { name: /^Use server value for / }).click();
       await expect(field(page)).toHaveValue(theirs);
@@ -153,11 +156,33 @@ test.describe('A draft in a panel hidden with the focus in the field', { tag: '@
       await type(page);
       await page.keyboard.press('F10');
       await expect(field(page)).toBeHidden();
-      // The browser takes the focus from the hidden field in a later frame. Shown again before that, Firefox ignores the Tab
-      // below: the focus stays in the field, with the text still a draft.
+      // The panel is shown again only once the focus has left the hidden field, as the name of the case says: the browser
+      // takes it in a later frame, with a `blur`, or React moves the row first and it goes with no `blur`. This wait does
+      // not tell the two orders apart: the conflict may be open here, or open on the Tab of `expectConflict`.
       await page.waitForFunction(() => document.activeElement === document.body);
       // (In the row, Chromium may keep the draft: it can take the focus from a row that moves with no event.)
       await expectConflict(page);
     });
+
+    if ('last' in rest) {
+      // The rare order of the case above, forced: the hidden field gets no `blur`, so nothing is committed while hidden
+      // and the Tab of `expectConflict` is what leaves the field, which needs a next stop after it.
+      test(`${control}: hidden with no blur, then shown and left with Tab: a conflict`, async ({ page }) => {
+        await type(page);
+        await field(page).evaluate((input) => {
+          const discard = (event: Event) => {
+            if (event.target === input && input.getClientRects().length === 0) event.stopImmediatePropagation();
+          };
+          window.addEventListener('blur', discard, true);
+          window.addEventListener('focusout', discard, true);
+        });
+        await page.keyboard.press('F10');
+        await expect(field(page)).toBeHidden();
+        await page.waitForFunction(() => document.activeElement === document.body);
+        // The order is forced: no commit, so no conflict yet.
+        await expect(conflictItems(page)).toHaveCount(0);
+        await expectConflict(page);
+      });
+    }
   }
 });
