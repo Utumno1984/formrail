@@ -178,7 +178,8 @@ test.describe('selection bar without pagination, below 640px: `bulkActions` and 
         await more(page).click();
         await expect(page.getByRole('menuitem', { name: /^Item/ })).toHaveCount(3 - shown);
         await page.keyboard.press('Escape');
-        await page.setViewportSize({ width: 414, height: 704 });
+        // Wide enough for the four on their own line, not for the free one beside the count: the fixtures differ in width.
+        await page.setViewportSize({ width: story === FREE ? 414 : 375, height: 704 });
         await expect(data(page)).toHaveText(['Item one', 'Item two', 'Item three']);
         await expectGrouped(page);
         await page.setViewportSize({ width: 320, height: 704 });
