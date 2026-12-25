@@ -112,8 +112,12 @@ describe('<ListReport> selection bar', () => {
     ['an action that never leaves the line', [{ overflow: 'never' }], 'fixed'],
     ['a destructive action that never leaves the line', [{ tone: 'danger', overflow: 'never' }], 'fixed'],
     ['one that never leaves the line and a destructive one', [{ overflow: 'never' }, { tone: 'danger' }], 'fixed'],
-    ['a destructive one and one that comes and goes', [{ tone: 'danger' }, {}], 'shared'],
-    ['a destructive action that may be on the line', [{ tone: 'danger', overflow: 'auto' }], 'shared'],
+    // On its own it has no menu to go into, so it does not come and go.
+    ['a single action', [{}], 'fixed'],
+    ['a single destructive action that may be on the line', [{ tone: 'danger', overflow: 'auto' }], 'fixed'],
+    ['two that come and go', [{}, {}], 'own line'],
+    ['a destructive one and one that comes and goes', [{ tone: 'danger' }, {}], 'own line'],
+    ['two destructive ones, one of which may be on the line', [{ tone: 'danger' }, { tone: 'danger', overflow: 'auto' }], 'own line'],
     ['one that never leaves the line and one that comes and goes', [{ overflow: 'never' }, {}], 'own line'],
     ['the same, the other way round', [{}, { overflow: 'never' }], 'own line'],
     ['one of each', [{ overflow: 'never' }, {}, { tone: 'danger' }], 'own line'],
@@ -121,10 +125,10 @@ describe('<ListReport> selection bar', () => {
     const items = given.map((rest, n) => ({ id: `${n}`, label: `Item ${n}`, onSelect: () => {}, ...rest }));
     const { rerender } = render(<Host selectable defaultSelectedIds={new Set(['a'])} bulkActions={() => <button type="button">Approve</button>} bulkActionItems={() => items} />);
     const box = () => within(bar()).getByRole('toolbar').parentElement!;
-    // As wide as its buttons; the room that is left, filled; a line of its own while there is a menu.
+    // As wide as its buttons, or a line of its own while there is a menu: never counted for less than what is in it.
     expect(box().classList.contains('max-sm:flex-none')).toBe(layout === 'fixed');
-    expect(box().className.includes('max-sm:[&>[role=toolbar]>*]:grow')).toBe(layout === 'shared');
     expect(box().classList.contains('max-sm:basis-full')).toBe(layout === 'own line');
+    expect(box()).toHaveClass('max-sm:min-w-0');
     // On its own, the box has the room the count leaves.
     rerender(<Host selectable bulkActions={undefined} bulkActionItems={() => items} />);
     expect(box().className).not.toMatch(/max-sm:(flex-none|min-w-0|basis-full|\[)/);

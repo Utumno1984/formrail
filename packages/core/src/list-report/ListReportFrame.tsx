@@ -57,7 +57,6 @@ import {
   selectionMixedClearClass,
   selectionMixedCountClass,
   selectionMixedFixedClass,
-  selectionMixedItemsClass,
   selectionMixedOwnLineClass,
   selectionBarClass,
   selectionClearClass,
@@ -592,12 +591,9 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
   // Free actions and actions as data, without pagination: below 640px they share the lines of the bar.
   const mixed = paging == null && hasBulkContent && Boolean(bulkItems?.length);
   // Only the actions passed decide where those as data go there, never a measure: the bar cannot go back and forth.
-  const overflows = bulkItems?.map(overflowOf);
-  const mixedItemsClass = !overflows?.includes('auto')
-    ? selectionMixedFixedClass
-    : overflows.includes('never')
-      ? selectionMixedOwnLineClass
-      : selectionMixedItemsClass;
+  // A single one has no menu to go into (see `ActionBar`).
+  const comesAndGoes = (bulkItems?.length ?? 0) > 1 && bulkItems?.some((action) => overflowOf(action) === 'auto');
+  const mixedItemsClass = comesAndGoes ? selectionMixedOwnLineClass : selectionMixedFixedClass;
 
   // The row of the bar: the button that clears, the count, the actions of the consumer.
   const barRow = selected ? (
