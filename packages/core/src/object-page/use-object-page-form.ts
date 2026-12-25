@@ -104,8 +104,9 @@ export interface UseObjectPageFormReturn<Values extends object> {
    * in flight the reset wins: the later success of that save does not overwrite the new baseline.
    * Stable identity.
    *
-   * A call adds one to `resetCount`: a `NumberInput` or a `DatePicker` that can hold a text it did
-   * not accept needs it as its `key` to drop that text. With `{ keepResetCount: true }` the call does
+   * A call adds one to `resetCount`: a `NumberInput` or a `DatePicker` needs it as its `key` to drop a text
+   * that the form does not hold, typed and not committed yet or not accepted, on a discard and when
+   * another record is loaded. With `{ keepResetCount: true }` the call does
    * all of the above but leaves `resetCount` as it is, so those controls stay mounted: for data that
    * arrives while the user works and must not take the focus or the typing in progress away. A
    * discard by the user never passes it.
@@ -229,7 +230,10 @@ export interface UseObjectPageFormReturn<Values extends object> {
    * It is meant as the React `key` of a control that can show a text its value does not hold. A
    * `NumberInput` or a `DatePicker` keeps a text it did not accept while its value is empty, so a
    * reset to an empty value changes nothing it can see and the text would stay on a clean form.
-   * `<NumberInput key={form.resetCount} ... />` mounts it again and the text goes.
+   * Both also keep a text typed and not committed yet, whatever the reset: left later, or shown again after
+   * `<Activity>` or `<Suspense>` hid it, the field may write that text over the discarded value or in
+   * the record loaded meanwhile. `<NumberInput key={form.resetCount} ... />` mounts it again and the
+   * text goes.
    *
    * - The key goes on the control, on its `Field` or on the element around a group of fields. Two
    *   siblings never take the same key: give each its own (`key={'qty-' + form.resetCount}`).

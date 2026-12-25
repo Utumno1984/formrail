@@ -1,15 +1,22 @@
-import { createContext, useCallback, useInsertionEffect, useRef, type ReactNode } from 'react';
+import { createContext, useInsertionEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { FieldErrors } from '../object-page/field-errors';
 import type { DraftEvent } from './FieldContext';
 
 /** `null` outside a `ValidationProvider`. The value is the `fieldErrors` object itself. */
 export const ValidationContext = /* @__PURE__ */ createContext<FieldErrors | null>(null);
 
+/** Hands a report to the latest `onDraft` of the provider. */
+export interface DraftSink {
+  (name: string, event: DraftEvent): void;
+  /** Whether the provider has an `onDraft` now. */
+  heard: () => boolean;
+}
+
 /**
  * `null` outside a `ValidationProvider`. A function of stable identity that calls the latest `onDraft` of the nearest
  * provider: a new `onDraft` on every render re-renders no Field (it is never part of a context value).
  */
-export const DraftContext = /* @__PURE__ */ createContext<((name: string, event: DraftEvent) => void) | null>(null);
+export const DraftContext = /* @__PURE__ */ createContext<DraftSink | null>(null);
 
 export interface ValidationProviderProps {
   /**
@@ -57,7 +64,10 @@ export function ValidationProvider({ fieldErrors, onDraft, children }: Validatio
   useInsertionEffect(() => {
     latest.current = onDraft;
   });
-  const report = useCallback((name: string, event: DraftEvent) => latest.current?.(name, event), []);
+  const report = useMemo<DraftSink>(
+    () => Object.assign((name: string, event: DraftEvent) => latest.current?.(name, event), { heard: () => latest.current != null }),
+    [],
+  );
   return (
     <DraftContext.Provider value={report}>
       <ValidationContext.Provider value={fieldErrors}>{children}</ValidationContext.Provider>

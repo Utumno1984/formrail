@@ -700,3 +700,24 @@ export const HiddenPanelFixture: Story = {
   tags: ['!autodocs', 'internal', '!visual'],
   render: () => <DraftPanel />,
 };
+
+function SavedPanel({ onSave }: Pick<DemoArgs, 'onSave'>) {
+  const [saved, setSaved] = useState('');
+  return (
+    <>
+      <DraftPanel
+        onSave={(values) => {
+          onSave(values);
+          setSaved(JSON.stringify(values));
+        }}
+      />
+      <output aria-label="Saved record">{saved}</output>
+    </>
+  );
+}
+
+/** Internal fixture: the same panel in an `ObjectPage` with a save bar, and the record it saved. */
+export const HiddenPanelSaveFixture: Story = {
+  tags: ['!autodocs', 'internal', '!visual'],
+  render: ({ onSave }) => <SavedPanel onSave={onSave} />,
+};
