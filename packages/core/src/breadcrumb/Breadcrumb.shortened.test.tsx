@@ -334,6 +334,18 @@ describe('Breadcrumb that does not fit', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
+  it('on a phone, where the menu is a panel, the path gets room while it is open: the focus follows its link to the line', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+    page.resizeTo(10);
+    render(<Path />);
+    act(() => more().focus());
+    await userEvent.keyboard('{Enter}{ArrowDown}');
+    expect(screen.getByRole('menuitem', { name: 'Bbbb' })).toHaveFocus();
+    page.resizeTo(1000);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Bbbb' })).toHaveFocus();
+  });
+
   it('the focus follows its link into the menu and back; a menu that went away does not come back open', async () => {
     render(<Path />);
     act(() => screen.getByRole('link', { name: 'Bbbb' }).focus());

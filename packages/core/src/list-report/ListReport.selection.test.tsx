@@ -102,7 +102,7 @@ describe('<ListReport> selection bar', () => {
     const { rerender } = render(<Host selectable defaultSelectedIds={selected} {...free} {...data} />);
     expect(bar()).toHaveClass('max-sm:flex-wrap', 'max-sm:justify-end', 'max-sm:ps-2');
     for (const props of [free, { ...free, bulkActionItems: () => [] }]) {
-      rerender(<Host selectable bulkActions={undefined} bulkActionItems={undefined} {...props} />);
+      rerender(<Host selectable bulkActionItems={undefined} {...props} />);
       expect(bar().outerHTML).not.toMatch(grouped);
     }
   });
@@ -120,10 +120,13 @@ describe('<ListReport> selection bar', () => {
       expect(box().style.getPropertyValue('--rop-overflow-least')).not.toBe('');
       expect(count()).toHaveClass('max-sm:max-w-max', 'max-sm:basis-[10ch]');
     }
+    // The empty slot of the free actions counts for nothing when the lines are made.
+    expect(box().previousElementSibling).toHaveClass('ms-auto', 'max-sm:-ms-2', 'max-sm:basis-0');
     // Next to free actions, and with pagination, the other rules hold.
     rerender(<Host selectable {...data} bulkActions={() => <button type="button">Approve</button>} />);
     expect(box().className).not.toMatch(least);
     expect(count()).not.toHaveClass('max-sm:max-w-max');
+    expect(box().previousElementSibling).not.toHaveClass('max-sm:-ms-2');
   });
 
   it.each([

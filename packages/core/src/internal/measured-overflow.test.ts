@@ -36,6 +36,8 @@ describe('splitToFit', () => {
   it('`max` caps what stays, however wide the line', () => {
     expect(splitToFit(line(1000), { order, max: 2 })).toEqual([2]);
     expect(splitToFit(line(1000), { order, max: 3 })).toEqual([]);
+    // More than that never go: as few as the rules allow.
+    expect(splitToFit(line(1000), { order: [[2]], max: 1 })).toEqual([2]);
   });
 });
 

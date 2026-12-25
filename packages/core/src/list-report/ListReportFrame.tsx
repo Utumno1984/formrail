@@ -322,6 +322,8 @@ export type ListReportFrameProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
   bulkActions?: (selection: ListReportSelection<Row>) => ReactNode;
   /**
    * The bulk actions as data (see `ActionBar`), after `bulkActions`: the ones that do not fit go into the "More" menu.
+   * Below 640px, without `bulkActions` nor pagination, they stay beside the count, which is cut first, and take the next line
+   * only when what cannot go into the menu, and its button, does not fit there.
    */
   bulkActionItems?: (selection: ListReportSelection<Row>) => readonly ActionBarAction[];
   /**
