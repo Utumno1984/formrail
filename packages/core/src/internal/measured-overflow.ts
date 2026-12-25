@@ -185,7 +185,9 @@ export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, si
         all = measure(container);
       }
       const inMenu = all.widths.length === items ? splitToFit(all, current) : NONE;
-      refocus.current = keepFocus(container, menuRef.current, inMenu, main);
+      // A measure with nothing to move keeps the move of the one before: two can come with no commit between them (a
+      // change from a layout effect of the page).
+      refocus.current = keepFocus(container, menuRef.current, inMenu, main) ?? refocus.current;
       full.current = { measure: all, inMenu };
       settled.current = null;
       setSplit({ key, inMenu });

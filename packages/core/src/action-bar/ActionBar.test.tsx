@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Activity, createRef, Profiler, StrictMode, Suspense, use, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { Activity, createRef, Profiler, StrictMode, Suspense, use, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubLineLayout } from '../../test/helpers/line-layout';
@@ -526,7 +526,7 @@ describe('ActionBar: focus', () => {
 
   it('the menu goes away because of a change that also moves the focus: it stays where the change put it', async () => {
     page.resizeTo(10);
-    const Page = ({ count }: { count: number }) => {
+    const Page = ({ count, hidden = false }: { count: number; hidden?: boolean }) => {
       const field = useRef<HTMLInputElement>(null);
       useLayoutEffect(() => {
         if (count === 1) field.current!.focus();
@@ -534,7 +534,9 @@ describe('ActionBar: focus', () => {
       return (
         <>
           <input ref={field} aria-label="Other" />
-          <Bar actions={three().slice(0, count)} />
+          <Activity mode={hidden ? 'hidden' : 'visible'}>
+            <Bar actions={three().slice(0, count)} />
+          </Activity>
         </>
       );
     };
@@ -544,6 +546,55 @@ describe('ActionBar: focus', () => {
     rerender(<Page count={1} />);
     expect(onLine()).toEqual(['aaaa']);
     expect(screen.getByRole('textbox')).toHaveFocus();
+    // Nor later: the move nobody needed is not kept for when the bar is shown again.
+    act(() => screen.getByRole('textbox').blur());
+    await act(async () => rerender(<Page count={1} hidden />));
+    await act(async () => rerender(<Page count={1} />));
+    expect(document.body).toHaveFocus();
+  });
+
+  // The page answers a change with a second one from a layout effect: two measures with no commit between them.
+  it('a second change before the menu is gone does not drop the focus that was to be given back', async () => {
+    page.resizeTo(10);
+    const Page = ({ wide }: { wide: boolean }) => {
+      const [kept, setKept] = useState(false);
+      useLayoutEffect(() => {
+        if (wide) setKept(true);
+      }, [wide]);
+      const actions = three();
+      if (kept) actions[2] = action('cccc', { overflow: 'always' });
+      return <Bar actions={actions} maxVisible={wide ? undefined : 0} />;
+    };
+    page.layout.room = 1000;
+    const { rerender } = render(<Page wide={false} />);
+    act(() => more().focus());
+    await userEvent.keyboard('{Enter}{ArrowDown}');
+    expect(screen.getByRole('menuitem', { name: 'bbbb' })).toHaveFocus();
+    rerender(<Page wide />);
+    expect(screen.getByRole('button', { name: 'bbbb' })).toHaveFocus();
+  });
+
+  // The second change also takes away what the focus was to go to, and takes the focus off the button of the menu.
+  it.each([
+    ['is gone', []],
+    ['is disabled', [action('cccc', { disabled: true })]],
+  ])('a focus that was to be given back to an action that %s is given to nothing', async (_, third) => {
+    page.resizeTo(10);
+    const Page = ({ wide }: { wide: boolean }) => {
+      const [changed, setChanged] = useState(false);
+      useLayoutEffect(() => {
+        if (!wide) return;
+        (document.activeElement as HTMLElement).blur();
+        setChanged(true);
+      }, [wide]);
+      return <Bar actions={changed ? [...three().slice(0, 2), ...third] : three()} maxVisible={wide ? undefined : 0} />;
+    };
+    page.layout.room = 1000;
+    const { rerender } = render(<Page wide={false} />);
+    act(() => more().focus());
+    rerender(<Page wide />);
+    expect(onLine()).toEqual(['aaaa', 'bbbb', ...third.map(() => 'cccc')]);
+    expect(document.body).toHaveFocus();
   });
 
   it('with the menu closed, a focus that is nowhere stays there', () => {

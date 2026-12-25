@@ -330,28 +330,28 @@ test.describe('selection bar without pagination, below 640px: `bulkActionItems` 
       ['two that may be and one always, a long text for the menu', 'items:2;danger:!true;longMore:!true', []],
       ['two never in the menu and one always', 'never:2;danger:!true', ['Print', 'Share', 'More']],
     ] as const) {
-      test(`${name}, ${what}: nothing covers anything, at any width`, async ({ page }) => {
-        await page.setViewportSize({ width: 320, height: 704 });
-        for (const long of [false, true]) {
+      // One test for each direction and length of the count: all of them in one test is too long for a busy machine.
+      for (const [rtl, long] of [[false, false], [false, true], [true, false], [true, true]] as const) {
+        const which = `${rtl ? 'RTL' : 'LTR'}, ${long ? 'long' : 'short'} count`;
+        test(`${name}, ${what}, ${which}: nothing covers anything, at any width`, async ({ page }) => {
+          await page.setViewportSize({ width: 320, height: 704 });
           await gotoStory(page, story, `${none};${args};longCount:!${long}`);
           await selectFirst(page, long ? LONG : undefined);
-          for (const rtl of [false, true]) {
-            await page.evaluate((dir) => (document.documentElement.dir = dir), rtl ? 'rtl' : 'ltr');
-            const seen = new Map<number, string>();
-            // Up and then down: the same at a width whatever the one before.
-            for (const width of [...WIDTHS, ...WIDTHS.slice(0, -1).reverse()]) {
-              await page.setViewportSize({ width, height: 704 });
-              const at = `at ${width}px${long ? ', long count' : ''}${rtl ? ', RTL' : ''}`;
-              expect(await covered(page), at).toEqual([]);
-              const shown = await data(page).allTextContents();
-              expect(shown.slice(0, first.length), at).toEqual(first);
-              const now = `${shown.join()} ${(await box(bar(page))).height}`;
-              if (seen.has(width)) expect(now, `${at}, coming down`).toBe(seen.get(width));
-              seen.set(width, now);
-            }
+          await page.evaluate((dir) => (document.documentElement.dir = dir), rtl ? 'rtl' : 'ltr');
+          const seen = new Map<number, string>();
+          // Up and then down: the same at a width whatever the one before.
+          for (const width of [...WIDTHS, ...WIDTHS.slice(0, -1).reverse()]) {
+            await page.setViewportSize({ width, height: 704 });
+            const at = `at ${width}px, ${which}`;
+            expect(await covered(page), at).toEqual([]);
+            const shown = await data(page).allTextContents();
+            expect(shown.slice(0, first.length), at).toEqual(first);
+            const now = `${shown.join()} ${(await box(bar(page))).height}`;
+            if (seen.has(width)) expect(now, `${at}, coming down`).toBe(seen.get(width));
+            seen.set(width, now);
           }
-        }
-      });
+        });
+      }
     }
 
     test(`${name}: actions that take the next line are at the end of it, and the count stays with the button that clears`, async ({ page }) => {
