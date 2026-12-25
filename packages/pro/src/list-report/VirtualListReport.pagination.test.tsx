@@ -172,6 +172,43 @@ describe('VirtualListReport with pagination', () => {
     });
   });
 
+  describe('a wait is announced as in the free table, also virtualized', () => {
+    const live = () => document.querySelector<HTMLElement>('[aria-live]')!.textContent;
+    const advance = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    function PlainHost({ status, rows }: { status: ListReportTableStatus; rows: readonly Item[] }) {
+      const table = useListReport<Item>({ rows, columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US' });
+      return <VirtualListReport title="Items" table={table} status={status} virtualizeThreshold={10} />;
+    }
+
+    it.each([
+      ['no rows', []],
+      ['virtualized rows', ALL],
+    ])('without pagination, mounted loading with %s: on the next frame, then the count', (_name, rows) => {
+      const { rerender } = render(<PlainHost status="loading" rows={rows} />);
+      expect(live()).toBe('');
+      advance(20);
+      expect(live()).toBe('Loading…');
+      rerender(<PlainHost status="ready" rows={ALL} />);
+      expect(live()).toBe('1,000 results');
+    });
+
+    it('with pagination: after 1 second, then the page', () => {
+      const { rerender } = render(<ServerHost pro rows={PAGE_1} threshold={10} />);
+      act(() => within(pager()).getByRole('button', { name: 'Next page' }).click());
+      rerender(<ServerHost pro rows={PAGE_1} threshold={10} status="loading" />);
+      advance(999);
+      expect(live()).toBe('');
+      advance(1);
+      expect(live()).toBe('Loading…');
+      rerender(<ServerHost pro rows={PAGE_2} threshold={10} />);
+      expect(live()).toBe('Page 2 of 40');
+      expect(document.querySelectorAll('[aria-live]')).toHaveLength(1);
+    });
+  });
+
   describe('"Select all N results" below 640px', () => {
     const HIDDEN_NARROW = 'max-sm:[&>[data-rop-select-all-results]]:hidden';
 
