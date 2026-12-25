@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Activity, forwardRef, type AnchorHTMLAttributes, type ReactNode } from 'react';
+import { Activity, forwardRef, useLayoutEffect, useState, type AnchorHTMLAttributes, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubLineLayout } from '../../test/helpers/line-layout';
@@ -363,6 +363,41 @@ describe('Breadcrumb that does not fit', () => {
     act(() => link.blur());
     await act(async () => rerender(<Hideable hidden />));
     await act(async () => rerender(<Hideable hidden={false} />));
+    expect(document.body).toHaveFocus();
+  });
+
+  // The page cuts the path to three items, which are never shortened, in answer to the change that empties the menu.
+  // `Cccc` stays in the same place, so its node is still there when the path gets long again.
+  it.each([['menu', true], ['panel', false]])('a path cut short while the focus was to be given back takes no focus when it gets long (%s)', async (_, wide) => {
+    vi.stubGlobal('matchMedia', () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }));
+    page.resizeTo(10);
+    const Short = ({ step }: { step: number }) => {
+      const [cut, setCut] = useState(false);
+      useLayoutEffect(() => setCut(step === 1), [step]);
+      const labels = cut ? ['Aaaa', 'Bbbb', 'Cccc'] : ['Aaaa', 'Bbbb', 'Cccc', 'Dddd', step === 0 ? 'Eeee' : 'Eeee!'];
+      return (
+        <Breadcrumb>
+          {labels.map((label) => (
+            <BreadcrumbItem key={label.slice(0, 4)}>
+              <BreadcrumbLink href={`#${label}`}>{label}</BreadcrumbLink>
+            </BreadcrumbItem>
+          ))}
+        </Breadcrumb>
+      );
+    };
+    const settled = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 20))));
+    const { rerender } = render(<Short step={0} />);
+    act(() => more().focus());
+    await userEvent.keyboard('{Enter}{ArrowDown}');
+    expect(screen.getByRole('menuitem', { name: 'Cccc' })).toHaveFocus();
+    page.layout.room = 1000;
+    rerender(<Short step={1} />);
+    await settled();
+    expect(list()).toHaveLength(3);
+    act(() => (document.activeElement as HTMLElement).blur());
+    rerender(<Short step={2} />);
+    await settled();
+    expect(list()).toHaveLength(5);
     expect(document.body).toHaveFocus();
   });
 

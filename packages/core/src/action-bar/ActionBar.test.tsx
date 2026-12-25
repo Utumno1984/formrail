@@ -574,6 +574,61 @@ describe('ActionBar: focus', () => {
     expect(screen.getByRole('button', { name: 'bbbb' })).toHaveFocus();
   });
 
+  it.each([['menu', true], ['panel', false]])('the focused action gone with a second change: the focus goes to one that is left (%s)', async (_, wide) => {
+    vi.stubGlobal('matchMedia', () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }));
+    page.resizeTo(10);
+    const Page = ({ grown }: { grown: boolean }) => {
+      const [cut, setCut] = useState(false);
+      useLayoutEffect(() => {
+        if (grown) setCut(true);
+      }, [grown]);
+      return <Bar actions={three().filter(({ id }) => !cut || id !== 'bbbb')} maxVisible={grown ? undefined : 0} />;
+    };
+    page.layout.room = 1000;
+    const { rerender } = render(<Page grown={false} />);
+    act(() => more().focus());
+    await userEvent.keyboard('{Enter}{ArrowDown}');
+    expect(screen.getByRole('menuitem', { name: 'bbbb' })).toHaveFocus();
+    rerender(<Page grown />);
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 20))));
+    expect(screen.getByRole('button', { name: 'cccc' })).toHaveFocus();
+  });
+
+  // The action that has just taken the focus back to the line goes into the menu with the second change.
+  it.each(['bbbb', 'cccc'])('%s back into the menu with a second change: the focus goes to the button of the menu', async (back) => {
+    page.resizeTo(10);
+    const Page = ({ grown }: { grown: boolean }) => {
+      const [kept, setKept] = useState(false);
+      useLayoutEffect(() => {
+        if (grown) setKept(true);
+      }, [grown]);
+      const actions = three().map((item) => (kept && item.id === back ? { ...item, overflow: 'always' as const } : item));
+      return <Bar actions={actions} maxVisible={grown ? undefined : 0} />;
+    };
+    page.layout.room = 1000;
+    const { rerender } = render(<Page grown={false} />);
+    act(() => more().focus());
+    await userEvent.keyboard(back === 'bbbb' ? '{Enter}{ArrowDown}' : '{Enter}{ArrowDown}{ArrowDown}');
+    expect(screen.getByRole('menuitem', { name: back })).toHaveFocus();
+    rerender(<Page grown />);
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 20))));
+    expect(more()).toHaveFocus();
+  });
+
+  it('a focus the page takes off the button of the menu, while the menu stays, is not given back', () => {
+    const Page = ({ kept }: { kept: boolean }) => {
+      useLayoutEffect(() => {
+        if (kept) (document.activeElement as HTMLElement).blur();
+      }, [kept]);
+      return <Bar actions={kept ? [action('aaaa', { overflow: 'always' }), ...three().slice(1)] : three()} />;
+    };
+    const { rerender } = render(<Page kept={false} />);
+    act(() => screen.getByRole('button', { name: 'aaaa' }).focus());
+    rerender(<Page kept />);
+    expect(onLine()).toEqual(['bbbb', 'cccc', 'More']);
+    expect(document.body).toHaveFocus();
+  });
+
   // The second change also takes away what the focus was to go to, and takes the focus off the button of the menu.
   it.each([
     ['is gone', []],

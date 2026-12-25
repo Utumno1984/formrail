@@ -95,8 +95,9 @@ const FOCUSABLE = 'a[href],button:not(:disabled)';
  * trigger (its item goes into the menu) or back to the line (the trigger, or the item of the menu, goes away), never to
  * `primary`: when no other item takes it, it stays on the line itself.
  *
- * With nothing left in the menu the move is returned, for when the menu is gone: a menu that is a panel has a focus trap,
- * which takes back a focus that moves out of it.
+ * The focus moves at once. With nothing left in the menu the move is also returned, to be made again if the focus is on
+ * nothing when the menu is gone: a menu that is a panel has a focus trap, which takes back a focus that moves out of it.
+ * A focus that is already on nothing waits for that: the trap would give it to a menu whose item is gone, which fails.
  */
 function keepFocus(container: HTMLElement, menu: HTMLElement | null, next: readonly number[], primary: number): (() => void) | undefined {
   const active = document.activeElement;
@@ -124,9 +125,8 @@ function keepFocus(container: HTMLElement, menu: HTMLElement | null, next: reado
   } else if (next.some((index) => items[index]?.contains(active))) {
     move = focus(trigger);
   }
-  if (next.length === 0) return move;
-  move?.();
-  return undefined;
+  if (!lost) move?.();
+  return next.length === 0 ? move : undefined;
 }
 
 export interface MeasuredOverflowOptions extends OverflowRules {
@@ -185,9 +185,7 @@ export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, si
         all = measure(container);
       }
       const inMenu = all.widths.length === items ? splitToFit(all, current) : NONE;
-      // A measure with nothing to move keeps the move of the one before: two can come with no commit between them (a
-      // change from a layout effect of the page).
-      refocus.current = keepFocus(container, menuRef.current, inMenu, main) ?? refocus.current;
+      refocus.current = keepFocus(container, menuRef.current, inMenu, main);
       full.current = { measure: all, inMenu };
       settled.current = null;
       setSplit({ key, inMenu });
