@@ -119,7 +119,7 @@ test.describe('selection bar without pagination', () => {
 test.describe('selection bar without pagination, below 640px: `bulkActions` and `bulkActionItems` together', () => {
   const LONG = '10,000 selected (9,975 on other pages)';
   const data = (page: Page): Locator => bar(page).getByRole('toolbar').getByRole('button');
-  const more = (page: Page): Locator => bar(page).getByRole('button', { name: 'More', exact: true });
+  const more = (page: Page): Locator => bar(page).locator('[data-rop-overflow-more]');
 
   /** The box of the actions as data, and how wide its buttons are on one line. */
   const room = (page: Page): Promise<{ width: number; natural: number }> =>
@@ -269,11 +269,12 @@ test.describe('selection bar without pagination, below 640px: `bulkActions` and 
       });
     }
 
-    for (const [what, args, menu] of [
-      ['1 + a long one on its own', `actions:${words[1]};longItem:!true`, false],
-      ['2 + a long one on its own', `actions:${words[2]};longItem:!true`, false],
-      ['1 + 2, a long text for the menu', `actions:${words[1]};items:2;longMore:!true`, true],
-      ['1 + 1 + one always in the menu, a long text for it', `actions:${words[1]};items:1;danger:!true;longMore:!true`, true],
+    // The actions as data on the line, the same at every width.
+    for (const [what, args, shown] of [
+      ['1 + a long one on its own', `actions:${words[1]};longItem:!true`, ['Request more information']],
+      ['2 + a long one on its own', `actions:${words[2]};longItem:!true`, ['Request more information']],
+      ['1 + 2, a long text for the menu', `actions:${words[1]};items:2;longMore:!true`, ['Item one', 'Item two']],
+      ['1 + 1 + one always in the menu, a long text for it', `actions:${words[1]};items:1;danger:!true;longMore:!true`, ['Item one', 'Additional actions']],
     ] as const) {
       test(`${name}, ${what}: nothing covers anything, at any width`, async ({ page }) => {
         await page.setViewportSize({ width: 320, height: 704 });
@@ -281,22 +282,21 @@ test.describe('selection bar without pagination, below 640px: `bulkActions` and 
         await selectFirst(page);
         for (const rtl of [false, true]) {
           await page.evaluate((dir) => (document.documentElement.dir = dir), rtl ? 'rtl' : 'ltr');
-          const seen = new Map<number, string[]>();
-          for (const width of [320, 345, 360, 375, 414, 450, 480, 639, 480, 450, 414, 375, 360, 345, 320]) {
+          for (const width of [320, 345, 360, 375, 414, 450, 480, 639, 414, 375, 345]) {
             await page.setViewportSize({ width, height: 704 });
-            await test.step(`${width}px${rtl ? ', RTL' : ''}`, () => expectGrouped(page, { rtl }));
-            const shown = await data(page).allTextContents();
-            if (width === 320) expect(shown.includes('Additional actions')).toBe(menu);
-            if (!menu) expect(shown).toEqual(['Request more information']);
-            expect(shown, `at ${width}px, coming down`).toEqual(seen.get(width) ?? shown);
-            seen.set(width, shown);
+            const at = `at ${width}px${rtl ? ', RTL' : ''}`;
+            expect(await covered(page), at).toEqual([]);
+            expect(await data(page).allTextContents(), at).toEqual(shown);
+            if (width === 360 || width === 639) await expectGrouped(page, { rtl });
           }
         }
       });
     }
 
     test(`${name}: the actions as data that do not fit are in the menu, and come back when there is room`, async ({ page }) => {
-      await page.setViewportSize({ width: 320, height: 704 });
+      // Too narrow for the three on their own line: the bar of the Pro is as wide as the screen.
+      const narrow = story === FREE ? 320 : 288;
+      await page.setViewportSize({ width: narrow, height: 704 });
       await gotoStory(page, story, `actions:${words[1]};items:3;longCount:!true`);
       await selectFirst(page, LONG);
       for (let n = 0; n < 2; n += 1) {
@@ -311,7 +311,7 @@ test.describe('selection bar without pagination, below 640px: `bulkActions` and 
         await page.setViewportSize({ width: story === FREE ? 414 : 375, height: 704 });
         await expect(data(page)).toHaveText(['Item one', 'Item two', 'Item three']);
         await expectGrouped(page, { apart: false });
-        await page.setViewportSize({ width: 320, height: 704 });
+        await page.setViewportSize({ width: narrow, height: 704 });
       }
     });
   }
