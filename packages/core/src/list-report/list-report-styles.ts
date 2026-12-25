@@ -140,6 +140,9 @@ export const selectionMixedOwnLineClass =
 export const selectionItemsLeastClass = 'max-sm:min-w-[max(7rem,var(--rop-overflow-least,0px))]';
 // Its width when the lines are made is the minimum one; it then grows up to its text, and before the box does.
 export const selectionItemsCountClass = 'max-sm:me-auto max-sm:max-w-max max-sm:grow-[999] max-sm:basis-[10ch]';
+// The slot of the free actions, with nothing in it to see (the "Select all" action of the Pro is not displayed here): the
+// gap next to it stays while there is room to spare, before the count grows, and never sends the box to the next line.
+export const selectionItemsEmptySlotClass = 'max-sm:-ms-2 max-sm:max-w-2 max-sm:grow-[9999] max-sm:basis-0';
 
 // Pagination row (with `paginated` or `manualPagination`): under the table, and under the selection bar when there is
 // one (shown last, like the bar; after it in the DOM). It takes the place of the count and closes the table with the

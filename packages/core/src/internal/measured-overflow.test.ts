@@ -40,7 +40,7 @@ describe('splitToFit', () => {
 });
 
 describe('leastRoom', () => {
-  const { room: _, ...widths } = line(0);
+  const widths = line(0);
 
   it('what never goes, and the trigger', () => {
     expect(leastRoom(widths, { order })).toBe(50);

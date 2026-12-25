@@ -393,6 +393,16 @@ test.describe('selection bar without pagination, below 640px: `bulkActionItems` 
     }
   }
 
+  test('Pro: the room of its own action, not displayed there, sends no action to the next line', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 704 });
+    await gotoStory(page, PRO, 'actions:0;never:3');
+    await selectFirst(page);
+    expect(await covered(page)).toEqual([]);
+    expect(Math.abs((await box(bar(page))).height - (await oneRow(page)))).toBeLessThanOrEqual(1);
+    const c = await box(count(page));
+    expect((await box(data(page).first())).x - c.x - c.width).toBeGreaterThanOrEqual(7.5);
+  });
+
   test('two primary actions with the same priority: the first is the primary, and nothing covers anything', async ({ page }) => {
     await page.setViewportSize({ width: 639, height: 704 });
     await gotoStory(page, FREE, 'actions:none;twoPrimaries:!true');

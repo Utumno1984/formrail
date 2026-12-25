@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createRef, Profiler, StrictMode } from 'react';
+import { createRef, Profiler, StrictMode, useLayoutEffect, useRef } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubLineLayout } from '../../test/helpers/line-layout';
@@ -473,6 +473,28 @@ describe('ActionBar: focus', () => {
       await settled();
       expect(screen.getByRole('toolbar')).toHaveFocus();
     });
+  });
+
+  it('the menu goes away because of a change that also moves the focus: it stays where the change put it', async () => {
+    page.resizeTo(10);
+    const Page = ({ count }: { count: number }) => {
+      const field = useRef<HTMLInputElement>(null);
+      useLayoutEffect(() => {
+        if (count === 1) field.current!.focus();
+      }, [count]);
+      return (
+        <>
+          <input ref={field} aria-label="Other" />
+          <Bar actions={three().slice(0, count)} />
+        </>
+      );
+    };
+    const { rerender } = render(<Page count={2} />);
+    act(() => more().focus());
+    await userEvent.keyboard('{Enter}');
+    rerender(<Page count={1} />);
+    expect(onLine()).toEqual(['aaaa']);
+    expect(screen.getByRole('textbox')).toHaveFocus();
   });
 
   it('with the menu closed, a focus that is nowhere stays there', () => {

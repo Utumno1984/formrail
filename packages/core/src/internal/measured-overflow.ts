@@ -190,8 +190,8 @@ export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, si
       settled.current = null;
       setSplit({ key, inMenu });
     } else {
+      // Not when something else took it in the meantime.
       if (document.activeElement === document.body) refocus.current?.();
-      refocus.current = undefined;
       settled.current = measure(container);
     }
   }, [containerRef, menuRef, leastRef, enabled, split, measuring, key]);

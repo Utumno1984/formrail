@@ -66,6 +66,7 @@ import {
   selectionItemsBarClass,
   selectionItemsClass,
   selectionItemsCountClass,
+  selectionItemsEmptySlotClass,
   selectionItemsLeastClass,
   startClass,
   tableClass,
@@ -626,7 +627,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
       {hasActionsSlot ? (
         <div
           ref={clientPaged ? undefined : bulkActionsSlotRef}
-          className={cn(selectionActionsClass, !clientPaged && selectionActionsNarrowClass, paging != null && hasBulkContent && selectionActionsPagedClass)}
+          className={cn(selectionActionsClass, !clientPaged && selectionActionsNarrowClass, paging != null && hasBulkContent && selectionActionsPagedClass, onlyItems && selectionItemsEmptySlotClass)}
         >
           {/* Without the action the consumer's output is the slot's only child, as before: its nodes are kept when it changes shape. */}
           {selectAllInSlot === null ? (
