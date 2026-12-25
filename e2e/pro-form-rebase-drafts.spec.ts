@@ -209,6 +209,27 @@ test.describe('A draft in a panel hidden with the focus in the field', { tag: '@
       await expect(field(page)).toHaveValue(typed);
     });
 
+    // Nothing is forced here. The panel changes places in the update that hides it, so its fields leave the document with
+    // the focus: no engine gives the field a `blur` it hears. Without the commit the save bar never shows.
+    for (const focus of ['nowhere', 'on another element'] as const) {
+      test(`${control}: the panel moved as it is hidden, shown with the focus ${focus}, saved: the value on screen`, async ({ page }) => {
+        await type(page, 'pro-patterns-form-rebase--hidden-panel-save-fixture');
+        await page.keyboard.press('F7');
+        await expect(field(page)).toBeHidden();
+        await page.waitForFunction(() => document.activeElement === document.body);
+        const after = page.getByRole('button', { name: 'After the form' });
+        if (focus === 'on another element') await after.focus();
+        await page.keyboard.press('F8');
+        await expect(field(page)).toHaveValue(typed);
+        if (focus === 'on another element') await expect(after).toBeFocused();
+        else await expect(field(page)).not.toBeFocused();
+        await page.getByRole('button', { name: 'Save', exact: true }).click();
+        await expect(page.getByRole('status', { name: 'Saved record' })).toContainText(savedAs);
+        await expect(field(page)).toHaveValue(typed);
+        await expect(conflictItems(page)).toHaveCount(0);
+      });
+    }
+
     if ('last' in rest) {
       // As above, then in the field again and out of it with the Tab of `expectConflict`, which needs a next stop after it:
       // the text committed when the panel was shown is not committed twice.

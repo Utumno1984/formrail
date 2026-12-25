@@ -196,11 +196,14 @@ function reorderedAs(current: readonly unknown[], theirs: readonly unknown[], id
  *   again), does not end it. A panel hidden by `<Activity>` keeps the text, and its control reports `'resume'`
  *   when shown again: the field is still watched, and an update that comes while it is hidden is watched too (an
  *   unmount loses the text, and the next draft is a new one). Hidden with the focus in the field, there are two orders,
- *   with the same result. The browser fires `blur` after the hiding: the control, whose draft has ended with a
+ *   and an update gives the same conflict in both. The browser fires `blur` after the hiding: the control, whose draft has ended with a
  *   `'cancel'`, commits its text, which is compared as any commit (`'commit'` after `'cancel'`). Or it takes the focus
  *   with no `blur` (the update moves the row of the field first): the text waits, and core's controls commit it as soon
  *   as the panel is shown again without the focus in the field (`'resume'`, then `'commit'`), so a save from then on
- *   has the value on screen. A commit that the parent does not apply leaves the
+ *   has the value on screen. They differ after a reset or another record loaded while the panel is hidden: in the first
+ *   order it replaces the committed text, in the second the text waits and is then committed over it, with no conflict
+ *   (the reset has ended the watch, and the reports do not tell one from the other). With `key={form.resetCount}` the
+ *   text goes. A value written by your own code, with no reset, is overwritten too, with or without the key. A commit that the parent does not apply leaves the
  *   field watched until then: the next change of the field, by code too, is compared, since a save would overwrite
  *   the server value with it. That holds for a new draft also when the field showed the server value before the user
  *   typed it: the reports do not tell whether it did, and in doubt the hook opens a conflict (one click too many,
@@ -209,7 +212,8 @@ function reorderedAs(current: readonly unknown[], theirs: readonly unknown[], id
  * - the same with no reports (no `onDraft`, or a control that does not report): the text stays, and when the user
  *   leaves the field, the value of that text (empty, when it is not accepted) replaces the server's **with no
  *   conflict**. This holds for `DatePicker` as for `NumberInput`, since both keep a draft until the user leaves the
- *   field: pass `onDraft`;
+ *   field: pass `onDraft`. (Hidden, and shown again without the focus, core's controls drop that text instead: the
+ *   server's value shows);
  * - a text being typed, and an edit of that field in the form: the server value is merged with the edit (a conflict,
  *   unless the two are equal), and the text stays;
  * - a text that was not accepted, on a field saved with the empty value of the control (`undefined` for a

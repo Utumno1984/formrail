@@ -19,7 +19,7 @@ import { Calendar, type CalendarLabels } from '../calendar/Calendar';
 import { isIsoDate, limitsConflict, type IsoDate, type Weekday } from '../calendar/date-math';
 import { resolveLocale, toUtcDate } from '../calendar/locale';
 import { FieldContext } from '../field/FieldContext';
-import { useCommitWhenShown, useDraftReport } from '../field/use-draft-report';
+import { useCommitWhenShown, useDraftReport, useFormReset } from '../field/use-draft-report';
 import { useFieldControlProps } from '../field/useFieldControlProps';
 import { Icon } from '../icon/Icon';
 import { Input, type InputSize } from '../input/Input';
@@ -106,9 +106,10 @@ export interface DatePickerProps
    * - Clearing that message. An accepted date clears it from `onValueChange`, but emptying a text
    *   that was not accepted calls nothing (the value already is `null`): clear it in `onBlur`, and in
    *   `onKeyDown` on Enter, when `event.currentTarget.value` is blank. Not whenever the focus leaves:
-   *   a text left as it was is not reported again.
-   * - Discarding a form. With an empty saved value, a reset changes no prop and the text stays: with
-   *   `useObjectPageForm`, pass `key={form.resetCount}` (see `resetCount`).
+   *   a text left as it was is not reported again. `onBlur` is not called for a text committed when a hidden
+   *   field is shown again (see the component): clear the message where you show it.
+   * - Discarding a form. With an empty saved value, a reset changes no prop and the text stays (so does a text not
+   *   committed yet, whatever the saved value): with `useObjectPageForm`, pass `key={form.resetCount}` (see `resetCount`).
    * - Blocking the field, or setting its value from outside. The text goes and nothing is called: clear the
    *   message there too.
    *
@@ -233,7 +234,11 @@ function longDateFormatter(locale: string | undefined): (date: IsoDate) => strin
  * - Hidden with the focus in the field (`<Activity>`, `<Suspense>`): the browser usually fires `focusout` after the hiding, and
  *   the text is committed then. It may take the focus with no event, when the node is moved or detached first: nothing is
  *   called while the field is hidden, and the text is committed by the same rules when it is shown again without the
- *   focus, once and before the paint (`onBlur` is not called). Shown with the focus still in it, the draft goes on.
+ *   focus, once and before the paint (`onBlur` is not called; an `onValueChange` that throws then reaches the error
+ *   boundary). Shown with the focus still in it, the draft goes on. If the value has changed meanwhile (another record, a
+ *   value emptied by the app) and nothing hears the drafts (below), the text is dropped instead, and nothing is called:
+ *   the field shows the new value. A change the field cannot tell (a discard to the same value, or any reset with
+ *   `onDraft` connected) does not drop it: with `useObjectPageForm`, pass `key={form.resetCount}` (see `resetCount`).
  * - Drafts (#1092): inside a `Field` with a `name`, the input reports the text being typed through the Field's
  *   `reportDraft` (see `DraftEvent`), which forwards it to `onDraft` of a `ValidationProvider`: `'start'` when the
  *   user changes the text or starts an IME composition, `'commit'` just before `onValueChange` (a picked date, or the
@@ -244,7 +249,7 @@ function longDateFormatter(locale: string | undefined): (date: IsoDate) => strin
  * - With a `name` (own or the Field's), a hidden native input carries the value (`"2026-03-15"`, `""` when empty)
  *   for `FormData`, the same in every locale; the visible input has no `name`. A `disabled` field sends nothing. A
  *   native form reset restores `defaultValue` without calling `onValueChange` (a controlled field keeps its value),
- *   and drops a text being typed or not accepted. The reset applies on the next task, as the browser resets the
+ *   and drops a text being typed or not accepted, also while the field is hidden. The reset applies on the next task, as the browser resets the
  *   controls after the `reset` event: a submit in the same task as `form.reset()` still finds the field as it was.
  * - With a `name`, a committed text that was not accepted blocks the submit of a native form, which would otherwise
  *   send an empty value in silence: the browser moves the focus to the field and shows `labels.unparsable`,
@@ -433,7 +438,6 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
     composing.current = false;
     commit();
   };
-  useCommitWhenShown(draftReport, inputRef, leave);
 
   // The visible text is not what the hidden input sends (an empty value): the browser's validation is told, as on
   // NumberInput (#1084). From the commit that refused a text until the user types an acceptable one.
@@ -462,29 +466,19 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
     ownMessage.current = message && (input.validationMessage || message);
   });
 
-  const latest = useRef({ controlled, defaultValue });
-  latest.current = { controlled, defaultValue };
-  useEffect(() => {
-    const form = inputRef.current?.form;
-    if (!form) return undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    // `reset` fires before the browser resets the controls: act on the next task. Nothing is called.
-    const onReset = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (!latest.current.controlled) setInner(isIsoDate(latest.current.defaultValue) ? latest.current.defaultValue : null);
-        setDraft(null);
-        setKept(null);
-        setSent(null);
-        draftReport.end('cancel');
-      }, 0);
-    };
-    form.addEventListener('reset', onReset);
-    return () => {
-      form.removeEventListener('reset', onReset);
-      clearTimeout(timer);
-    };
-  }, [rest.form, draftReport]);
+  // Drops the text, typed or not accepted: the field shows its value. Nothing is called.
+  const clear = () => {
+    setDraft(null);
+    setKept(null);
+    setSent(null);
+    draftReport.end('cancel');
+  };
+  // A native form reset, on the next task, also while the field is hidden.
+  const resetting = useFormReset(inputRef, () => {
+    if (!controlled) setInner(isIsoDate(defaultValue) ? defaultValue : null);
+    clear();
+  });
+  useCommitWhenShown(draftReport, inputRef, resetting, { typing: draft !== null, value: selected, sent, composing, commit, clear });
 
   // --- popover ----------------------------------------------------------------------------------
   const [open, setOpen] = useState(false);

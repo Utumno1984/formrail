@@ -29,15 +29,18 @@ let form!: UseObjectPageFormReturn<Order>;
 let rebase!: UseFormRebaseReturn<Order>;
 
 /** `panel`: the Fields inside an `<Activity>` (`'hidden'` keeps their state) or not rendered at all (`'unmounted'`). */
+/** `keyed`: each Field takes `form.resetCount` in its key. */
 /** `refuseEmpty`: the parent ignores the empty value of a text that was not accepted (`(v) => v != null && set(v)`). */
 function Host({
   withDraft,
   panel = 'visible',
   refuseEmpty = false,
+  keyed = false,
 }: {
   withDraft: boolean;
   panel?: 'visible' | 'hidden' | 'unmounted';
   refuseEmpty?: boolean;
+  keyed?: boolean;
 }) {
   form = useObjectPageForm<Order>({ baseline: SAVED });
   rebase = useFormRebase(form);
@@ -45,10 +48,10 @@ function Host({
     <ValidationProvider fieldErrors={NO_ERRORS} onDraft={withDraft ? rebase.reportDraft : undefined}>
       {panel !== 'unmounted' && (
         <Activity mode={panel}>
-          <Field label="Quantity" name="qty">
+          <Field key={keyed ? `qty-${form.resetCount}` : 'qty'} label="Quantity" name="qty">
             <NumberInput locale="en-US" max={100} value={form.values.qty} onValueChange={(qty) => (qty !== undefined || !refuseEmpty) && form.setValue('qty', qty)} />
           </Field>
-          <Field label="Due date" name="due">
+          <Field key={keyed ? `due-${form.resetCount}` : 'due'} label="Due date" name="due">
             <DatePicker locale="en-US" value={form.values.due} onValueChange={(due) => (due !== null || !refuseEmpty) && form.setValue('due', due)} />
           </Field>
         </Activity>
@@ -258,6 +261,56 @@ describe.each([NUMBER, DATE])('$control in a Field under ValidationProvider onDr
     rerender(<Host withDraft panel="visible" />);
     expect(input()).toHaveValue(rejected);
     expect(conflicts()).toEqual([{ path: name, base: SAVED[name], mine: empty, theirs }]);
+  });
+
+  // The form changes with no update of the server while the panel is hidden, the text not committed. The reports do not tell
+  // it from an update, so without the key the text is committed over it: the documented limit.
+  describe.each([false, true])('hidden and the focus lost with no blur, then the form changed (keyed by resetCount: %s)', (keyed) => {
+    async function hideAndChange(change: () => void) {
+      const { rerender } = render(<Host withDraft keyed={keyed} />);
+      await type(typed);
+      const element = input();
+      rerender(<Host withDraft keyed={keyed} panel="hidden" />);
+      loseFocusSilently(element);
+      act(change);
+      rerender(<Host withDraft keyed={keyed} panel="visible" />);
+      expect(conflicts()).toEqual([]);
+    }
+
+    it(`another record: ${keyed ? 'its value' : 'the text, with no conflict'}`, async () => {
+      await hideAndChange(() => form.reset({ ...SAVED, [name]: theirs }));
+      expect(form.values[name]).toBe(keyed ? theirs : value);
+      expect(form.isDirty).toBe(!keyed);
+      expect(input()).toHaveValue(keyed ? theirsText : typed);
+    });
+
+    it(`a discard: ${keyed ? 'the saved value' : 'the text'}`, async () => {
+      await hideAndChange(() => form.reset());
+      expect(form.values[name]).toBe(keyed ? SAVED[name] : value);
+      expect(form.isDirty).toBe(!keyed);
+      expect(input()).toHaveValue(keyed ? (name === 'qty' ? '10' : '01/10/2026') : typed);
+    });
+
+    it('a value emptied by the app, which is no reset: the text', async () => {
+      await hideAndChange(() => form.setValue(name, empty));
+      expect(form.values[name]).toBe(value);
+      expect(input()).toHaveValue(typed);
+    });
+  });
+
+  it('no draft reports, hidden and the focus lost with no blur, an update: the server value shows, the text is dropped', async () => {
+    const { rerender } = render(<Host withDraft={false} />);
+    await type(typed);
+    const element = input();
+    rerender(<Host withDraft={false} panel="hidden" />);
+    loseFocusSilently(element);
+    update(incoming);
+    rerender(<Host withDraft={false} panel="visible" />);
+    expect(input()).toHaveValue(theirsText);
+    expect(form.values[name]).toBe(theirs);
+    expect(form.isDirty).toBe(false);
+    expect(applied()).toEqual([name]);
+    expect(conflicts()).toEqual([]);
   });
 
   it('a refused text whose empty value the form holds, then the server empties the field too: both agree, the text stays, the next commit is no conflict', async () => {

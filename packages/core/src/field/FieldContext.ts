@@ -20,7 +20,8 @@ export type FieldState = 'default' | 'disabled' | 'forced' | 'locked';
  *   receiver that ended something on that `'cancel'` takes it up again; a `'start'` is a new draft, typed from what the
  *   field shows. When the control is shown without the focus (the browser may take it with no event), nothing would end
  *   the draft any more: `NumberInput` and `DatePicker` end it at once, with a `'commit'` or a `'cancel'` as on focus
- *   loss, and a control of your own should too.
+ *   loss, and a control of your own should too. (With no `onDraft` to tell the user, they drop a text whose value has
+ *   changed meanwhile.)
  *
  * A `'commit'` or `'cancel'` with no draft open does nothing.
  */
