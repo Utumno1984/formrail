@@ -256,12 +256,16 @@ describe.each(CONTROLS)('$control, a text typed when its panel is hidden', (fiel
     });
   });
 
-  it('the value the field itself emitted, applied late by the parent, is not another value: the text is committed', () => {
+  it.each([
+    ['the value the field itself emitted, applied late by the parent, is not another value: the text is committed', earlierValue, earlier, [value]],
+    ['another record after the field emitted a value the parent did not apply: the text is dropped', other, otherText, []],
+  ] as const)('%s', (_what, next, text, calls) => {
+    // The parent only records the calls, so a committed text gives way to the value it holds.
     const log: Value[] = [];
     const page = (current: Value, hidden: boolean) => (
       <Panel hidden={hidden}>
         <Field label="Amount">
-          <Control value={current} onValueChange={(next) => log.push(next)} />
+          <Control value={current} onValueChange={(emitted) => log.push(emitted)} />
         </Field>
       </Panel>
     );
@@ -273,9 +277,10 @@ describe.each(CONTROLS)('$control, a text typed when its panel is hidden', (fiel
     const element = input();
     view.rerender(page(saved, true));
     loseFocus(element);
-    view.rerender(page(earlierValue, true));
-    view.rerender(page(earlierValue, false));
-    expect(log).toEqual([earlierValue, value]);
+    view.rerender(page(next, true));
+    view.rerender(page(next, false));
+    expect(input()).toHaveValue(text);
+    expect(log).toEqual([earlierValue, ...calls]);
   });
 
   it('shown with the focus on another element (the button that shows it): the text is committed', () => {
