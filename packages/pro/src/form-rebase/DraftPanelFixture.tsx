@@ -79,6 +79,9 @@ export function DraftPanel() {
         </Activity>
       </ValidationProvider>
       <RebaseNotice applied={applied} conflicts={conflicts} onAcceptTheirs={acceptTheirs} onKeepMine={keepMine} onAcceptAllTheirs={acceptAllTheirs} />
+      {/* Always the last stop of Tab, so that every field has a next one: under Playwright, Firefox does not move the
+          focus (and fires no `blur`) on Tab from the last tabbable element of the page. */}
+      <button type="button">After the form</button>
     </div>
   );
 }
