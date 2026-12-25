@@ -1,5 +1,8 @@
 export interface EmptyValueProps {
-  /** Accessible name of the dash: what is missing (e.g. `'Not assigned'`). Default `'Empty'`. */
+  /**
+   * Accessible name of the dash: what is missing (e.g. `'Not assigned'`).
+   * @default 'Empty'
+   */
   label?: string;
 }
 
