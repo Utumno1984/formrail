@@ -74,9 +74,9 @@ function NumberDemo(args: PresetArgs) {
 function EmptyValueDemo({ label, empty, locale, onSortChange }: PresetArgs) {
   const columns = useMemo<ListReportColumn<Item>[]>(
     () => [
-      { id: 'name', header: 'Name', accessor: (item) => item.name, width: 110 },
-      { id: 'owner', header: 'Owner', accessor: (item) => item.owner, cell: (item) => item.owner ?? <EmptyValue label={label} />, minWidth: 150 },
-      { id: 'amount', header: 'Amount', accessor: amount, cell: numberCell({ value: amount, locale, empty }), align: 'end', width: 110 },
+      { id: 'name', header: 'Name', accessor: (item) => item.name, width: 90 },
+      { id: 'owner', header: 'Owner', accessor: (item) => item.owner, cell: (item) => item.owner ?? <EmptyValue label={label} />, minWidth: 140 },
+      { id: 'amount', header: 'Amount', accessor: amount, cell: numberCell({ value: amount, locale, empty }), align: 'end', width: 100 },
     ],
     [label, empty, locale],
   );
@@ -137,7 +137,7 @@ export const Number: Story = {
 };
 
 /** `EmptyValue` in a free `cell`, with its own `label`, next to a preset with `empty`. */
-const EmptyValueStory: Story = {
+export const AbsentValue: Story = {
   name: 'Empty value',
   tags: ['visual'],
   render: (args) => <EmptyValueDemo {...args} />,
@@ -153,9 +153,6 @@ const EmptyValueStory: Story = {
   },
 };
 
-// The import above has the name of the story, so the story is exported under it here (id `...--empty-value`).
-export { EmptyValueStory as EmptyValue };
-
 /** For the e2e: the stories without their play. */
 export const NumberNoPlay: Story = { ...Number, name: 'Number (no play)', tags: ['internal'], play: undefined };
-export const EmptyValueNoPlay: Story = { ...EmptyValueStory, name: 'Empty value (no play)', tags: ['internal'], play: undefined };
+export const AbsentValueNoPlay: Story = { ...AbsentValue, name: 'Empty value (no play)', tags: ['internal'], play: undefined };

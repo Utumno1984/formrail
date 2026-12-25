@@ -6,9 +6,9 @@ import { MOBILE_VIEWPORT } from './helpers/viewports';
 // Ticket #1144: the ready-made cells of a List Report, on the stories of `Data/Cell presets`.
 
 const NUMBER = 'data-cell-presets--number';
-const EMPTY = 'data-cell-presets--empty-value';
+const EMPTY = 'data-cell-presets--absent-value';
 const NUMBER_NP = 'data-cell-presets--number-no-play';
-const EMPTY_NP = 'data-cell-presets--empty-value-no-play';
+const EMPTY_NP = 'data-cell-presets--absent-value-no-play';
 const ROWS = 10;
 /** The value too long for its column. */
 const LONG = /1,234,567,890,123/;
