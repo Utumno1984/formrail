@@ -29,6 +29,7 @@ export const DOCUMENTED_IN = {
   DescriptionList: ['Data/DescriptionList'],
   DescriptionListItem: ['Data/DescriptionList'],
   DescriptionListStatus: ['Data/DescriptionList'],
+  numberCell: ['Data/Cell presets'],
   useListReport: ['Floorplans/List Report'],
   useListReportScrollRestoration: ['Floorplans/List Report'],
   useListReportUrlState: ['Floorplans/List Report'],
