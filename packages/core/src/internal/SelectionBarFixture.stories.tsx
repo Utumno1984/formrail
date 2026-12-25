@@ -31,6 +31,8 @@ interface FixtureArgs {
   danger: boolean;
   /** One more that may go into the menu, with a long label: on its own there is no menu to go into. */
   longItem: boolean;
+  /** Three more, two of them primary with the same priority. */
+  twoPrimaries: boolean;
   /** A long text for the button of the menu (`labels.more`). */
   longMore: boolean;
   /** A text of the count wider than a phone leaves it, whatever is selected. */
@@ -46,8 +48,10 @@ interface FixtureArgs {
   onAction: (id: string) => void;
 }
 
-function SelectionBarFixture({ actions, items: itemCount, never, danger, longItem, longMore, longCount, paginated, outside, layout, store, onAction }: FixtureArgs) {
+function SelectionBarFixture({ actions, items: itemCount, never, danger, longItem, twoPrimaries, longMore, longCount, paginated, outside, layout, store, onAction }: FixtureArgs) {
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set());
+  /** Only the first action as data is left. */
+  const [fewer, setFewer] = useState(false);
   const [rows, setRows] = useState(paginated ? RECORDS : RECORDS.slice(0, 100));
   const table = useListReport<DemoRecord>({
     rows,
@@ -74,7 +78,9 @@ function SelectionBarFixture({ actions, items: itemCount, never, danger, longIte
   const fixed = FIXED.slice(0, never).map((label): ActionBarAction => ({ ...action(label), overflow: 'never' }));
   const items = [...fixed, ...[...(actions === 'items' ? labels : []), ...ITEMS.slice(0, itemCount)].map(action)];
   if (longItem) items.push(action(LONG_ITEM));
+  if (twoPrimaries) items.push({ ...action('Item one'), emphasis: 'primary' }, action('Archive'), { ...action(LONG_ITEM), emphasis: 'primary' });
   if (danger) items.push({ ...action('Delete'), tone: 'danger' });
+  if (fewer) items.splice(1);
   const report = (
     <main style={layout === 'flow' ? { padding: 16, fontFamily: 'var(--font-rop-sans)' } : PAGE}>
       <ListReport
@@ -102,6 +108,9 @@ function SelectionBarFixture({ actions, items: itemCount, never, danger, longIte
         <button type="button" onClick={() => setIds(new Set())}>
           Demo: clear
         </button>
+        <button type="button" onClick={() => setFewer(true)}>
+          Demo: one action
+        </button>
         <input aria-label="Demo field" />
       </div>
       {report}
@@ -120,6 +129,7 @@ const meta = {
     never: { control: { type: 'number', min: 0, max: 3 } },
     danger: { control: 'boolean' },
     longItem: { control: 'boolean' },
+    twoPrimaries: { control: 'boolean' },
     longMore: { control: 'boolean' },
     longCount: { control: 'boolean' },
     paginated: { control: 'boolean' },
@@ -127,7 +137,7 @@ const meta = {
     layout: { control: 'radio', options: ['bounded', 'flow'] },
     store: { control: 'radio', options: ['now', 'later'] },
   },
-  args: { actions: 'two', items: 0, never: 0, danger: false, longItem: false, longMore: false, longCount: false, paginated: true, outside: false, layout: 'bounded', store: 'now', onAction: fn() },
+  args: { actions: 'two', items: 0, never: 0, danger: false, longItem: false, twoPrimaries: false, longMore: false, longCount: false, paginated: true, outside: false, layout: 'bounded', store: 'now', onAction: fn() },
 } satisfies Meta<FixtureArgs>;
 
 export default meta;

@@ -81,12 +81,13 @@ describe('<ListReport> without selectable', () => {
 describe('<ListReport> selection bar', () => {
   it.each([
     ['bulkActions', { bulkActions: () => <button type="button">Approve</button> }, true],
-    ['bulkActionItems', { bulkActionItems: () => [{ id: 'approve', label: 'Approve', onSelect: () => {} }] }, false],
+    ['bulkActionItems', { bulkActionItems: () => [{ id: 'approve', label: 'Approve', onSelect: () => {} }] }, true],
     ['no action', {}, false],
     ['bulkActions that give nothing', { bulkActions: () => null }, false],
     // As the Pro passes it: its action is in the slot of the free ones, but not displayed below 640px.
-    ['the "Select all" action of the Pro and bulkActionItems', { selectAllWhenPartial: {}, bulkActionItems: () => [{ id: 'approve', label: 'Approve', onSelect: () => {} }] }, false],
-  ])('without pagination, below 640px, it wraps only for free actions (%s)', (_, props, wraps) => {
+    ['the "Select all" action of the Pro and bulkActionItems', { selectAllWhenPartial: {}, bulkActionItems: () => [{ id: 'approve', label: 'Approve', onSelect: () => {} }] }, true],
+    ['bulkActionItems that give nothing', { bulkActionItems: () => [] }, false],
+  ])('without pagination, below 640px, it wraps only with actions (%s)', (_, props, wraps) => {
     render(<Host selectable defaultSelectedIds={new Set(['a'])} {...props} />);
     expect(bar().classList.contains('max-sm:flex-wrap')).toBe(wraps);
     // The actions do not take a line of their own, as with pagination: they stay beside the count when they fit.
@@ -100,10 +101,29 @@ describe('<ListReport> selection bar', () => {
     const selected = new Set(['a']);
     const { rerender } = render(<Host selectable defaultSelectedIds={selected} {...free} {...data} />);
     expect(bar()).toHaveClass('max-sm:flex-wrap', 'max-sm:justify-end', 'max-sm:ps-2');
-    for (const props of [free, data, { ...free, bulkActionItems: () => [] }, { ...data, bulkActions: () => null }]) {
+    for (const props of [free, { ...free, bulkActionItems: () => [] }]) {
       rerender(<Host selectable bulkActions={undefined} bulkActionItems={undefined} {...props} />);
       expect(bar().outerHTML).not.toMatch(grouped);
     }
+  });
+
+  it('without pagination, below 640px, actions as data only: their box counts for the least room they can do with', () => {
+    const data = { bulkActionItems: () => [{ id: 'export', label: 'Export', onSelect: () => {} }] };
+    const least = /--rop-overflow-least/;
+    const box = () => within(bar()).getByRole('toolbar').parentElement!;
+    const count = () => bar().querySelector('[data-rop-selection-count]')!;
+    const { rerender } = render(<Host selectable defaultSelectedIds={new Set(['a'])} {...data} />);
+    for (const props of [data, { ...data, bulkActions: () => null }]) {
+      rerender(<Host selectable bulkActions={undefined} {...props} />);
+      expect(bar()).toHaveClass('max-sm:flex-wrap', 'max-sm:justify-end', 'max-sm:ps-2');
+      expect(box().className).toMatch(least);
+      expect(box().style.getPropertyValue('--rop-overflow-least')).not.toBe('');
+      expect(count()).toHaveClass('max-sm:max-w-max', 'max-sm:basis-[10ch]');
+    }
+    // Next to free actions, and with pagination, the other rules hold.
+    rerender(<Host selectable {...data} bulkActions={() => <button type="button">Approve</button>} />);
+    expect(box().className).not.toMatch(least);
+    expect(count()).not.toHaveClass('max-sm:max-w-max');
   });
 
   it.each([

@@ -7,6 +7,7 @@ import {
   type HTMLAttributes,
   type KeyboardEvent,
   type ReactElement,
+  type RefObject,
   type SVGProps,
 } from 'react';
 import { Button, type ButtonVariant } from '../button/Button';
@@ -90,9 +91,12 @@ export const ActionBar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarPro
   return props.actions.length > 0 ? <Bar {...props} ref={ref} /> : null;
 });
 
-/** @internal Only the List Report passes it: the actions that can leave the line leave it all at once, the primary last. */
+/** @internal Only the List Report passes them. */
 export interface ActionBarInternalProps {
+  /** The actions that can leave the line leave it all at once, the primary last. */
   together?: boolean;
+  /** An element around the bar, told the least room the bar can do with (`LEAST_ROOM`). */
+  leastRef?: RefObject<HTMLElement | null>;
 }
 
 const BAR = 'flex w-full min-w-0 flex-nowrap items-center gap-2';
@@ -113,17 +117,23 @@ const indexesOf = (actions: readonly ActionBarAction[], test: (action: ActionBar
 /** @internal Where an action goes when none is said. Exported for the selection bar of the List Report. */
 export const overflowOf = ({ overflow, tone }: ActionBarAction) => overflow ?? (tone === 'danger' ? 'always' : 'auto');
 
-/** Which actions leave the line and in which order, and which one is the primary (-1: none). */
-function plan(actions: readonly ActionBarAction[], together = false) {
+/** The actions as they are drawn: the primary at the end of the line, whatever is in the menu, so it never moves. `primary`: its index there (-1: none). */
+function primaryLast(given: readonly ActionBarAction[]) {
+  const priority = (index: number) => given[index]!.priority ?? 0;
+  // Chosen here, once, in the order given: among the actions as they are drawn, another one of the same priority would come first.
+  const [chosen] = indexesOf(given, (action) => action.emphasis === 'primary').sort((a, b) => priority(b) - priority(a) || a - b);
+  if (chosen === undefined) return { actions: given, primary: -1 };
+  return { actions: [...given.filter((_, index) => index !== chosen), given[chosen]!], primary: given.length - 1 };
+}
+
+/** Which actions leave the line and in which order, given which one is the primary. */
+function plan(actions: readonly ActionBarAction[], primary: number, together = false) {
   const priority = (index: number) => actions[index]!.priority ?? 0;
-  const primaries = indexesOf(actions, (action) => action.emphasis === 'primary').sort((a, b) => priority(b) - priority(a) || a - b);
-  const primary = primaries[0] ?? -1;
   const order = indexesOf(actions, (action) => overflowOf(action) === 'auto').sort(
     (a, b) => Number(a === primary) - Number(b === primary) || priority(a) - priority(b) || b - a,
   );
   return {
-    primary,
-    others: primaries.slice(1),
+    others: indexesOf(actions, (action) => action.emphasis === 'primary').filter((index) => index !== primary),
     // A menu with one action in it says less than the action itself.
     order: actions.length < 2 ? [] : together ? [order.filter((index) => index !== primary), order.filter((index) => index === primary)] : order.map((index) => [index]),
     always: indexesOf(actions, (action) => overflowOf(action) === 'always'),
@@ -132,25 +142,20 @@ function plan(actions: readonly ActionBarAction[], together = false) {
   };
 }
 
-/** The primary is at the end of the line, whatever is in the menu: it never moves. */
-function primaryLast(actions: readonly ActionBarAction[]) {
-  const { primary } = plan(actions);
-  return primary < 0 ? actions : [...actions.filter((_, index) => index !== primary), actions[primary]!];
-}
-
 const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBarInternalProps>(function Bar(props, ref) {
-  const { actions: given, together, maxVisible, labels, moreIcon, className, onKeyDown, 'aria-label': name, ...rest } = props;
+  const { actions: given, together, leastRef, maxVisible, labels, moreIcon, className, onKeyDown, 'aria-label': name, ...rest } = props;
   const barRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const composed = useMemo(() => composeRefs(ref, barRef), [ref]);
   const [stop, setStop] = useState<string | null>(null);
-  const actions = primaryLast(given);
-  const { primary, others, order, always, initial } = plan(actions, together);
+  const { actions, primary } = primaryLast(given);
+  const { others, order, always, initial } = plan(actions, primary, together);
   const more = labels?.more ?? DEFAULT_LABELS.more;
 
   const { inMenu, measuring } = useMeasuredOverflow({
     containerRef: barRef,
     menuRef,
+    leastRef,
     count: actions.length,
     order,
     always,

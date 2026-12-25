@@ -132,6 +132,14 @@ export const selectionMixedFixedClass = 'max-sm:min-w-0 max-sm:flex-none';
 // that never leave the line and are wider than the bar itself go past its start: they are for the consumer to avoid.
 export const selectionMixedOwnLineClass =
   'max-sm:min-w-0 max-sm:basis-full max-sm:not-has-[[data-rop-overflow-more]]:max-w-max';
+// Actions as data only, without pagination, below 640px: one rule, the box never counts for less than the bar of actions
+// can do with (`LEAST_ROOM`: the actions that never leave the line and the button of the menu, or the only action). That
+// width comes from the texts alone, not from the room, so the line cannot go back and forth. The count yields down to its
+// minimum width before the box takes the next line, and the box takes what is left of its line: when nothing has to give
+// way the row is the one of `selectionItemsClass` and `selectionCountClass`, to the pixel.
+export const selectionItemsLeastClass = 'max-sm:min-w-[max(7rem,var(--rop-overflow-least,0px))]';
+// Its width when the lines are made is the minimum one; it then grows up to its text, and before the box does.
+export const selectionItemsCountClass = 'max-sm:me-auto max-sm:max-w-max max-sm:grow-[999] max-sm:basis-[10ch]';
 
 // Pagination row (with `paginated` or `manualPagination`): under the table, and under the selection bar when there is
 // one (shown last, like the bar; after it in the DOM). It takes the place of the count and closes the table with the

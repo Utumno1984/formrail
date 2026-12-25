@@ -65,6 +65,8 @@ import {
   selectionCountFillClass,
   selectionItemsBarClass,
   selectionItemsClass,
+  selectionItemsCountClass,
+  selectionItemsLeastClass,
   startClass,
   tableClass,
   titleClass,
@@ -404,6 +406,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
   const nameId = `${baseId}-name`;
   const startRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const bulkItemsRef = useRef<HTMLDivElement | null>(null);
   const mergedRef = useMemo(() => composeRefs(ref, rootRef), [ref]);
   const { selection } = table;
   // The default texts format their numbers in the locale of `useListReport`; a custom function gets raw numbers.
@@ -590,6 +593,9 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
 
   // Free actions and actions as data, without pagination: below 640px they share the lines of the bar.
   const mixed = paging == null && hasBulkContent && Boolean(bulkItems?.length);
+  // Actions as data only: they stay beside the count while the narrowest form of their bar fits there.
+  const onlyItems = paging == null && !hasBulkContent && Boolean(bulkItems?.length);
+  const linesShared = mixed || onlyItems;
   // Only the actions passed decide where those as data go there, never a measure: the bar cannot go back and forth.
   // A single one has no menu to go into (see `ActionBar`).
   const comesAndGoes = (bulkItems?.length ?? 0) > 1 && bulkItems?.some((action) => overflowOf(action) === 'auto');
@@ -598,7 +604,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
   // The row of the bar: the button that clears, the count, the actions of the consumer.
   const barRow = selected ? (
     <>
-      <div className={cn(selectionClearSlotClass, mixed && selectionMixedClearClass)}>
+      <div className={cn(selectionClearSlotClass, linesShared && selectionMixedClearClass)}>
         <Tooltip content={clearLabel}>
           <Button size="icon-md" variant="ghost" aria-label={clearLabel} onClick={clearSelection} className={selectionClearClass}>
             {internalIcons.close}
@@ -611,6 +617,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
           !bulkItems?.length && selectionCountFillClass,
           paging != null && selectionCountPagedClass,
           mixed && selectionMixedCountClass,
+          onlyItems && selectionItemsCountClass,
         )}
         data-rop-selection-count=""
       >
@@ -633,8 +640,12 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
         </div>
       ) : null}
       {bulkItems?.length ? (
-        <div className={cn(selectionItemsClass, paging != null && selectionActionsPagedClass, mixed && mixedItemsClass)}>
-          <ActionBar
+        <div
+          ref={bulkItemsRef}
+          className={cn(selectionItemsClass, paging != null && selectionActionsPagedClass, mixed && mixedItemsClass, onlyItems && selectionItemsLeastClass)}
+        >
+          <CommandBar
+            leastRef={bulkItemsRef}
             aria-label={labels?.selectionBar ?? 'Selection'}
             actions={bulkItems}
             labels={{ more: labels?.more ?? DEFAULT_LABELS.more, close }}
@@ -674,7 +685,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
           aria-controls={tableId}
           data-rop-selection-bar=""
           data-rop-bulk-actions={bulkActions || selectAllAction || bulkItems?.length ? 'true' : 'false'}
-          className={cn(selectionBarClass, clientPaged ? selectionBarStackedClass : (paging != null || hasBulkContent) && selectionWrapClass, mixed && selectionMixedBarClass)}
+          className={cn(selectionBarClass, clientPaged ? selectionBarStackedClass : (paging != null || hasBulkContent || onlyItems) && selectionWrapClass, linesShared && selectionMixedBarClass)}
         >
           <span id={`${baseId}-selection`} hidden>
             {labels?.selectionBar ?? 'Selection'}
