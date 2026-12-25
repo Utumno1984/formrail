@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
+import { restingLinkIndex } from './helpers/list-report';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
 // @formrail/pro VirtualListReport (#231), on Storybook ("Pro/Floorplans/Virtual List Report").
@@ -393,11 +394,7 @@ test.describe('scroll restoration (core hook, unchanged)', () => {
     await page.waitForTimeout(300); // the throttled write
     // an invoice link inside the visible body (not under the sticky header)
     const links = page.getByRole('button', { name: /^INV-/ });
-    const area = (await scroller(page).boundingBox())!;
-    const index = await links.evaluateAll(
-      (els, a) => els.findIndex((el) => { const r = el.getBoundingClientRect(); return r.top >= a.y + 60 && r.bottom <= a.y + a.height - 10; }),
-      area,
-    );
+    const index = await restingLinkIndex(scroller(page), links);
     expect(index).toBeGreaterThanOrEqual(0);
     await links.nth(index).click();
     await expect(page.getByText('Invoice detail')).toBeVisible();

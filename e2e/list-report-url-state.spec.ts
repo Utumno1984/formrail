@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { makeRecords } from '../packages/core/src/internal/demo-data';
-import { resultCount } from './helpers/list-report';
+import { restingLinkIndex, resultCount } from './helpers/list-report';
 import { expectNoA11yViolations } from './helpers/a11y';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
@@ -303,15 +303,7 @@ test.describe('Floorplans/List Report: UrlState', () => {
       await page.waitForTimeout(300); // the throttled save of the position
       // A record link already inside the scroller's viewport: a click must not scroll one into view.
       const links = page.getByRole('button', { name: /^REC-/ });
-      const box = await scroller(page).boundingBox();
-      const index = await links.evaluateAll(
-        (els, area) =>
-          els.findIndex((el) => {
-            const r = el.getBoundingClientRect();
-            return area !== null && r.top >= area.y + 60 && r.bottom <= area.y + area.height - 10;
-          }),
-        box,
-      );
+      const index = await restingLinkIndex(scroller(page), links);
       expect(index).toBeGreaterThanOrEqual(0);
       await links.nth(index).click();
       await expect(page.getByText('Record detail')).toBeVisible();
