@@ -437,6 +437,27 @@ describe('a label that is absent', () => {
       expect(said.filter((s) => s !== '' && unmarked(s) !== count)).toEqual([]);
     },
   );
+
+  it.each(absent.flatMap((labels) => (['plain', 'client', 'server'] as const).map((mode) => [mode, labels] as const)))(
+    'arriving during a wait that stays without pagination or turns into %s, after %j: that wait stays silent, the next one is said',
+    async (mode, labels) => {
+      const late = { loading: 'Late' };
+      const { rerender } = render(<Host status="ready" rows={PAGE_1} labels={labels} />);
+      const said = record();
+      rerender(<Host rows={PAGE_1} labels={labels} />);
+      rerender(<Host mode={mode} rows={PAGE_1} labels={late} />);
+      advance(5000);
+      await settle();
+      expect(said.filter((s) => s !== '')).toEqual([]);
+      rerender(<Host mode={mode} status="ready" rows={PAGE_1} labels={late} />);
+      await settle();
+      rerender(<Host mode={mode} rows={PAGE_1} labels={late} />);
+      advance(5000);
+      await settle();
+      expect(said.at(-1)).toBe('Late');
+      expect(said.filter((s) => s === 'Late')).toHaveLength(1);
+    },
+  );
 });
 
 it('the second runs out in the very update that ends the wait: the next wait has its own second', () => {
@@ -563,6 +584,18 @@ describe.each(['client', 'server'] as const)('pagination turned on or off (%s-si
     said.length = 0;
     await step({ mode, status: 'ready' }, 5000);
     await step({ status: 'ready' }, 5000);
+    expect(spoken(said)).toEqual([]);
+  });
+
+  it('off at rest, after the rows changed in number while paginated: nothing is said', async () => {
+    const { said, step } = start({ mode, status: 'ready', rows: ALL });
+    const rows = ALL.slice(0, 50);
+    await step({ mode, status: 'ready', rows });
+    // A page change: the text of the region is no longer the number of results.
+    click('Next page');
+    await settle();
+    said.length = 0;
+    await step({ status: 'ready', rows }, 5000);
     expect(spoken(said)).toEqual([]);
   });
 

@@ -328,31 +328,31 @@ test.describe('Floorplans/List Report: pagination row', () => {
   });
 
   test('a first load that lasts is announced once, after a second', async ({ page }) => {
-    // Every text of the region from its insertion on, with how long the region had been there (ms, on the page's clock).
+    // The page's clock stands still from before the load: the story is mounted and its timer starts at the same
+    // instant, and time passes only with `runFor`. The request of this story is never answered.
+    await page.clock.install({ time: 0 });
+    await page.clock.pauseAt(1000);
+    // Every text of the region, from its insertion on.
     await page.addInitScript(() => {
-      const changes: { text: string; after: number }[] = [];
+      const changes: string[] = [];
       (window as unknown as { __said: typeof changes }).__said = changes;
       let seen: Element | null = null;
-      let mountedAt = 0;
       new MutationObserver((records) => {
         const region = document.querySelector('#storybook-root [aria-live="polite"]');
         if (!region) return;
-        const inserted = region !== seen;
-        if (inserted) mountedAt = performance.now();
-        if (inserted || records.some((r) => region.contains(r.target))) {
-          changes.push({ text: region.textContent ?? '', after: performance.now() - mountedAt });
-        }
+        if (region !== seen || records.some((r) => region.contains(r.target))) changes.push(region.textContent ?? '');
         seen = region;
       }).observe(document, { childList: true, characterData: true, subtree: true });
     });
+    const said = () => page.evaluate(() => (window as unknown as { __said: string[] }).__said);
     await gotoStory(page, id('-loading'));
     await expect(container(page)).toHaveAttribute('aria-busy', 'true');
+    await page.clock.runFor(999);
+    expect(await said()).toEqual(['']);
+    await page.clock.runFor(1);
     await expect(live(page)).toHaveText('Loading…');
-    await page.waitForTimeout(1200);
-    const changes = await page.evaluate(() => (window as unknown as { __said: { text: string; after: number }[] }).__said);
-    expect(changes.map((c) => c.text)).toEqual(['', 'Loading…']);
-    // A lower bound only: a slow machine says it later, never sooner.
-    expect(changes[1]!.after).toBeGreaterThanOrEqual(950);
+    await page.clock.runFor(5000);
+    expect(await said()).toEqual(['', 'Loading…']);
     await expect(page.locator('#storybook-root [aria-live]')).toHaveCount(1);
   });
 
