@@ -328,12 +328,31 @@ test.describe('Floorplans/List Report: pagination row', () => {
   });
 
   test('a first load that lasts is announced once, after a second', async ({ page }) => {
+    // Every text of the region from its insertion on, with how long the region had been there (ms, on the page's clock).
+    await page.addInitScript(() => {
+      const changes: { text: string; after: number }[] = [];
+      (window as unknown as { __said: typeof changes }).__said = changes;
+      let seen: Element | null = null;
+      let mountedAt = 0;
+      new MutationObserver((records) => {
+        const region = document.querySelector('#storybook-root [aria-live="polite"]');
+        if (!region) return;
+        const inserted = region !== seen;
+        if (inserted) mountedAt = performance.now();
+        if (inserted || records.some((r) => region.contains(r.target))) {
+          changes.push({ text: region.textContent ?? '', after: performance.now() - mountedAt });
+        }
+        seen = region;
+      }).observe(document, { childList: true, characterData: true, subtree: true });
+    });
     await gotoStory(page, id('-loading'));
     await expect(container(page)).toHaveAttribute('aria-busy', 'true');
     await expect(live(page)).toHaveText('Loading…');
-    const said = await recordLive(page);
     await page.waitForTimeout(1200);
-    expect(await said()).toEqual([]);
+    const changes = await page.evaluate(() => (window as unknown as { __said: { text: string; after: number }[] }).__said);
+    expect(changes.map((c) => c.text)).toEqual(['', 'Loading…']);
+    // A lower bound only: a slow machine says it later, never sooner.
+    expect(changes[1]!.after).toBeGreaterThanOrEqual(950);
     await expect(page.locator('#storybook-root [aria-live]')).toHaveCount(1);
   });
 
