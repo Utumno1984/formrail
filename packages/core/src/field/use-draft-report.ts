@@ -215,5 +215,13 @@ export function useFormReset(input: RefObject<HTMLInputElement | null>, onReset:
     follow();
   });
   useInsertionEffect(() => stop, [stop]);
+  // React 18 skips that clean-up for a control removed while `<Suspense>` hides it, but runs this one. A hiding, which runs
+  // it too, leaves the node in the document.
+  useEffect(
+    () => () => {
+      if (!node.current?.isConnected) stop();
+    },
+    [stop],
+  );
   return timer;
 }

@@ -99,7 +99,7 @@ export interface NumberInputProps extends Omit<
    *   that was not accepted calls nothing (the value already is `undefined`): clear it in `onBlur`,
    *   and in `onKeyDown` on Enter, when `event.currentTarget.value` is blank. Not
    *   whenever the focus leaves: a text left as it was is not reported again. `onBlur` is not called for a text
-   *   committed when a hidden field is shown again (see the component): clear the message where you show it.
+   *   committed when a hidden field is shown again (see the component): clear the message where you show the field.
    * - Saving a form. In a native form the browser blocks the submit while the text stays (see the
    *   component), unless the form is `noValidate`. Any other save is the consumer's: treat `undefined`
    *   as a value it cannot save.

@@ -107,7 +107,7 @@ export interface DatePickerProps
    *   that was not accepted calls nothing (the value already is `null`): clear it in `onBlur`, and in
    *   `onKeyDown` on Enter, when `event.currentTarget.value` is blank. Not whenever the focus leaves:
    *   a text left as it was is not reported again. `onBlur` is not called for a text committed when a hidden
-   *   field is shown again (see the component): clear the message where you show it.
+   *   field is shown again (see the component): clear the message where you show the field.
    * - Discarding a form. With an empty saved value, a reset changes no prop and the text stays (so does a text not
    *   committed yet, whatever the saved value): with `useObjectPageForm`, pass `key={form.resetCount}` (see `resetCount`).
    * - Blocking the field, or setting its value from outside. The text goes and nothing is called: clear the
