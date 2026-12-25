@@ -2,7 +2,19 @@
 // field: the browsers fire `blur` after the hiding, which jsdom does not. Rendered by the internal story
 // `HiddenPanelFixture` of `FormRebase.stories.tsx`, driven by `e2e/pro-form-rebase-drafts.spec.ts`.
 import { Activity, useEffect, useState } from 'react';
-import { DatePicker, Field, NumberInput, ValidationProvider, useObjectPageForm, type IsoDate } from '@formrail/core';
+import {
+  Button,
+  DatePicker,
+  Field,
+  NumberInput,
+  ObjectPage,
+  ObjectPageFooter,
+  ObjectPageHeader,
+  ObjectPageSection,
+  ValidationProvider,
+  useObjectPageForm,
+  type IsoDate,
+} from '@formrail/core';
 import { RebaseNotice } from './RebaseNotice';
 import { useFormRebase } from './use-form-rebase';
 
@@ -36,7 +48,8 @@ const UPDATE: Order = {
 const NO_ERRORS = {};
 const OPTIONS = { arrayIdKeys: { lines: 'id' } };
 
-export function DraftPanel() {
+/** `onSave`: the panel in an `ObjectPage`, with its save bar; called with the values saved. */
+export function DraftPanel({ onSave }: { onSave?: (values: Order) => void }) {
   const form = useObjectPageForm<Order>({ baseline: ORDER });
   const { rebase, applied, conflicts, acceptTheirs, keepMine, acceptAllTheirs, reportDraft } = useFormRebase(form, OPTIONS);
   const [hidden, setHidden] = useState(false);
@@ -54,7 +67,7 @@ export function DraftPanel() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [rebase]);
 
-  return (
+  const panel = (
     <div style={{ display: 'grid', maxWidth: 520 }}>
       <ValidationProvider fieldErrors={NO_ERRORS} onDraft={reportDraft}>
         <Activity mode={hidden ? 'hidden' : 'visible'}>
@@ -82,6 +95,26 @@ export function DraftPanel() {
       {/* Always the last stop of Tab, so that every field has a next one: under Playwright, Firefox does not move the
           focus (and fires no `blur`) on Tab from the last tabbable element of the page. */}
       <button type="button">After the form</button>
+    </div>
+  );
+  if (!onSave) return panel;
+  const save = async (values: Order) => {
+    onSave(values);
+    return values;
+  };
+  return (
+    <div style={{ height: 720 }}>
+      <ObjectPage>
+        <ObjectPageHeader title="Order" />
+        <ObjectPageFooter visible={form.isDirty} label="Save actions">
+          <Button variant="primary" onClick={() => void form.save(save)}>
+            Save
+          </Button>
+        </ObjectPageFooter>
+        <ObjectPageSection id="general" title="General">
+          {panel}
+        </ObjectPageSection>
+      </ObjectPage>
     </div>
   );
 }

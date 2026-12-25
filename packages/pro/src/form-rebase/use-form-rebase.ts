@@ -195,9 +195,12 @@ function reorderedAs(current: readonly unknown[], theirs: readonly unknown[], id
  *   also a step or a calendar pick. A value with the same content, written by the app (an array or an object computed
  *   again), does not end it. A panel hidden by `<Activity>` keeps the text, and its control reports `'resume'`
  *   when shown again: the field is still watched, and an update that comes while it is hidden is watched too (an
- *   unmount loses the text, and the next draft is a new one). Hidden with the focus in the field, the browser fires
- *   `blur` after the hiding: the control, whose draft has ended with a `'cancel'`, commits its text, which is compared
- *   as any commit (`'commit'` after `'cancel'`). A commit that the parent does not apply leaves the
+ *   unmount loses the text, and the next draft is a new one). Hidden with the focus in the field, there are two orders,
+ *   with the same result. The browser fires `blur` after the hiding: the control, whose draft has ended with a
+ *   `'cancel'`, commits its text, which is compared as any commit (`'commit'` after `'cancel'`). Or it takes the focus
+ *   with no `blur` (the update moves the row of the field first): the text waits, and core's controls commit it as soon
+ *   as the panel is shown again without the focus in the field (`'resume'`, then `'commit'`), so a save from then on
+ *   has the value on screen. A commit that the parent does not apply leaves the
  *   field watched until then: the next change of the field, by code too, is compared, since a save would overwrite
  *   the server value with it. That holds for a new draft also when the field showed the server value before the user
  *   typed it: the reports do not tell whether it did, and in doubt the hook opens a conflict (one click too many,

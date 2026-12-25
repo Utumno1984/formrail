@@ -13,7 +13,7 @@ import {
 } from 'react';
 import { resolveLocale } from '../calendar/locale';
 import { FieldContext } from '../field/FieldContext';
-import { useDraftReport } from '../field/use-draft-report';
+import { useCommitWhenShown, useDraftReport } from '../field/use-draft-report';
 import { useFieldControlProps } from '../field/useFieldControlProps';
 import { Icon } from '../icon/Icon';
 import { CONTROL_INVALID } from '../internal/field-control-styles';
@@ -81,8 +81,8 @@ export interface NumberInputProps extends Omit<
   defaultValue?: number;
   /**
    * Called only for a user gesture, and only when the value really changes: on focus loss and on Enter
-   * for typed text (never per keystroke), at once for ArrowUp/ArrowDown, PageUp/PageDown, Home/End
-   * and the stepper buttons. Emptying the text and leaving the field gives `undefined`. A committed
+   * for typed text (never per keystroke; see the component for a field hidden while typing), at once for
+   * ArrowUp/ArrowDown, PageUp/PageDown, Home/End and the stepper buttons. Emptying the text and leaving the field gives `undefined`. A committed
    * text that is not an acceptable number (not a number, or outside `[min, max]`) also gives
    * `undefined` (the form never keeps a number different from the one the user sees) followed by
    * `onInvalidInput`; the text stays as typed, to be corrected. Never called when `value` or
@@ -214,6 +214,10 @@ const warn = (message: string) => {
  *   committed text outside `[min, max]` or not a number is never corrected: it stays as typed, the
  *   value becomes `undefined` and `onInvalidInput` reports it. A `value` changed from outside while
  *   the user is typing does not replace the draft; without a draft the text follows it at once.
+ * - Hidden with the focus in the field (`<Activity>`, `<Suspense>`): the browser usually fires `focusout` after the hiding, and
+ *   the text is committed then. It may take the focus with no event, when the node is moved or detached first: nothing is
+ *   called while the field is hidden, and the text is committed by the same rules when it is shown again without the
+ *   focus, once and before the paint (`onBlur` is not called). Shown with the focus still in it, the draft goes on.
  * - Drafts (#1092): inside a `Field` with a `name`, the input reports the text being typed through the Field's
  *   `reportDraft` (see `DraftEvent`), which forwards it to `onDraft` of a `ValidationProvider`: `'start'` when the
  *   user changes the text or starts an IME composition, `'commit'` just before `onValueChange` (a step included, and
@@ -441,6 +445,13 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
     emit(parsed.kind === 'number' ? parsed.value : undefined);
   };
 
+  // The focus has left the input. A composition does not survive it (as on DatePicker): the next Enter commits.
+  const leave = () => {
+    composing.current = false;
+    commit();
+  };
+  useCommitWhenShown(draftReport, inputRef, leave);
+
   /**
    * The value a step starts from: the valid draft while typing (an emptied one: none), else the
    * number of a committed text that was not accepted (`150` above `max`), else the current value.
@@ -528,10 +539,8 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
           draftReport.start();
         }}
         onBlur={(event: FocusEvent<HTMLInputElement>) => {
-          // A composition does not survive the focus loss (as on DatePicker): the next Enter commits.
-          composing.current = false;
           onBlur?.(event);
-          commit();
+          leave();
         }}
         onKeyDown={handleKeyDown}
         onCompositionStart={(event) => {

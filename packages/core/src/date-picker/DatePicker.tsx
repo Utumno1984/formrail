@@ -19,7 +19,7 @@ import { Calendar, type CalendarLabels } from '../calendar/Calendar';
 import { isIsoDate, limitsConflict, type IsoDate, type Weekday } from '../calendar/date-math';
 import { resolveLocale, toUtcDate } from '../calendar/locale';
 import { FieldContext } from '../field/FieldContext';
-import { useDraftReport } from '../field/use-draft-report';
+import { useCommitWhenShown, useDraftReport } from '../field/use-draft-report';
 import { useFieldControlProps } from '../field/useFieldControlProps';
 import { Icon } from '../icon/Icon';
 import { Input, type InputSize } from '../input/Input';
@@ -89,8 +89,8 @@ export interface DatePickerProps
   defaultValue?: IsoDate | undefined;
   /**
    * Called **only** for a user gesture that changes the value: a date picked in the calendar, or a
-   * typed text committed (focus leaving the input, Enter) that differs from the value. The empty value is `null`
-   * (emptying the text). A committed text that is not an acceptable date also gives `null` (the form
+   * typed text committed (focus leaving the input, Enter; see the component for a field hidden while typing) that
+   * differs from the value. The empty value is `null` (emptying the text). A committed text that is not an acceptable date also gives `null` (the form
    * never keeps a valid date different from the one the user sees) followed by `onInvalidInput`;
    * the text stays as typed, to be corrected. Never called when `value`, `locale`, `min`, `max` or
    * `isDateDisabled` change from outside, nor when the popover opens or closes. Focus loss and Enter on
@@ -230,6 +230,10 @@ function longDateFormatter(locale: string | undefined): (date: IsoDate) => strin
  *   so that it is acceptable, it is committed (see below). A `locale` with another format rewrites the text with
  *   the value, a text that was not accepted included; a text being typed stays, and is read with the format that
  *   applies when it is committed.
+ * - Hidden with the focus in the field (`<Activity>`, `<Suspense>`): the browser usually fires `focusout` after the hiding, and
+ *   the text is committed then. It may take the focus with no event, when the node is moved or detached first: nothing is
+ *   called while the field is hidden, and the text is committed by the same rules when it is shown again without the
+ *   focus, once and before the paint (`onBlur` is not called). Shown with the focus still in it, the draft goes on.
  * - Drafts (#1092): inside a `Field` with a `name`, the input reports the text being typed through the Field's
  *   `reportDraft` (see `DraftEvent`), which forwards it to `onDraft` of a `ValidationProvider`: `'start'` when the
  *   user changes the text or starts an IME composition, `'commit'` just before `onValueChange` (a picked date, or the
@@ -423,6 +427,14 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
   const inputRef = useRef<HTMLInputElement>(null);
   const composedRef = useMemo(() => composeRefs(inputRef, ref), [ref]);
 
+  // The focus has left the input: a composition does not survive it.
+  const composing = useRef(false);
+  const leave = () => {
+    composing.current = false;
+    commit();
+  };
+  useCommitWhenShown(draftReport, inputRef, leave);
+
   // The visible text is not what the hidden input sends (an empty value): the browser's validation is told, as on
   // NumberInput (#1084). From the commit that refused a text until the user types an acceptable one.
   let message = '';
@@ -475,7 +487,6 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
   }, [rest.form, draftReport]);
 
   // --- popover ----------------------------------------------------------------------------------
-  const composing = useRef(false);
   const [open, setOpen] = useState(false);
   // Never open while it cannot be used: closes at once when the Field becomes disabled/locked.
   if (open && locked) setOpen(false);
@@ -552,8 +563,7 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
               }}
               // Committed first: the consumer's onBlur already sees the committed value (validation on blur).
               onBlur={(event: FocusEvent<HTMLInputElement>) => {
-                composing.current = false;
-                commit();
+                leave();
                 onBlur?.(event);
               }}
               onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {

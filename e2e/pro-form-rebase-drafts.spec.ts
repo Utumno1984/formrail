@@ -108,17 +108,17 @@ test.describe('Pro/Patterns/Form rebase: Typing during an update', () => {
 test.describe('A draft in a panel hidden with the focus in the field', { tag: '@engines' }, () => {
   const FIXTURE = 'pro-patterns-form-rebase--hidden-panel-fixture';
   const CONTROLS = [
-    { control: 'NumberInput', role: 'spinbutton', label: 'Quantity', typed: '42', theirs: '20' },
-    { control: 'DatePicker', role: 'textbox', label: 'Due date', typed: '03/15/2026', theirs: '02/20/2026' },
+    { control: 'NumberInput', role: 'spinbutton', label: 'Quantity', typed: '42', theirs: '20', mine: '42', server: '20', savedAs: '"qty":42,"due"' },
+    { control: 'DatePicker', role: 'textbox', label: 'Due date', typed: '03/15/2026', theirs: '02/20/2026', mine: '2026-03-15', server: '2026-02-20', savedAs: '"due":"2026-03-15"' },
     // In a row the update also moves.
     // The last field of the panel: with the panel hidden and the rows moved, no other field or conflict follows it.
-    { control: 'NumberInput in a row', role: 'spinbutton', label: 'Quantity of row a', typed: '42', theirs: '5', last: true },
+    { control: 'NumberInput in a row', role: 'spinbutton', label: 'Quantity of row a', typed: '42', theirs: '5', mine: '42', server: '5', savedAs: '{"id":"a","qty":42}', last: true },
   ] as const;
 
-  for (const { control, role, label, typed, theirs, ...rest } of CONTROLS) {
+  for (const { control, role, label, typed, theirs, mine, server, savedAs, ...rest } of CONTROLS) {
     const field = (page: Page) => page.getByRole(role, { name: label, exact: true });
-    const type = async (page: Page) => {
-      await gotoStory(page, FIXTURE);
+    const type = async (page: Page, story = FIXTURE) => {
+      await gotoStory(page, story);
       await field(page).click();
       await page.keyboard.press('ControlOrMeta+A');
       await page.keyboard.type(typed);
@@ -158,29 +158,63 @@ test.describe('A draft in a panel hidden with the focus in the field', { tag: '@
       await expect(field(page)).toBeHidden();
       // The panel is shown again only once the focus has left the hidden field, as the name of the case says: the browser
       // takes it in a later frame, with a `blur`, or React moves the row first and it goes with no `blur`. This wait does
-      // not tell the two orders apart: the conflict may be open here, or open on the Tab of `expectConflict`.
+      // not tell the two orders apart: the conflict may be open here, or open when the panel is shown.
       await page.waitForFunction(() => document.activeElement === document.body);
       // (In the row, Chromium may keep the draft: it can take the focus from a row that moves with no event.)
       await expectConflict(page);
     });
 
+    /** The rare order of the case above, forced: the hidden field gets no `blur`, so nothing is committed while hidden. */
+    const hideWithNoBlur = async (page: Page) => {
+      await field(page).evaluate((input) => {
+        const discard = (event: Event) => {
+          if (event.target === input && input.getClientRects().length === 0) event.stopImmediatePropagation();
+        };
+        window.addEventListener('blur', discard, true);
+        window.addEventListener('focusout', discard, true);
+      });
+      await page.keyboard.press('F10');
+      await expect(field(page)).toBeHidden();
+      await page.waitForFunction(() => document.activeElement === document.body);
+      // The order is forced: no commit, so no conflict yet.
+      await expect(conflictItems(page)).toHaveCount(0);
+    };
+
+    test(`${control}: hidden with no blur, then shown: the text is committed without going back in the field, a conflict`, async ({ page }) => {
+      await type(page);
+      await hideWithNoBlur(page);
+      await page.keyboard.press('F8');
+      await expect(field(page)).toHaveValue(typed);
+      await expect(field(page)).not.toBeFocused();
+      await expect(conflictItems(page)).toHaveCount(1);
+      await expect(conflictItems(page)).toContainText(mine);
+      await expect(conflictItems(page)).toContainText(server);
+      // Something else is used: still one conflict, and the field and the form agree on the user's value.
+      await page.getByRole('button', { name: 'After the form' }).click();
+      await expect(conflictItems(page)).toHaveCount(1);
+      await expect(field(page)).toHaveValue(typed);
+      await page.getByRole('button', { name: /^Use server value for / }).click();
+      await expect(field(page)).toHaveValue(theirs);
+      await expect(conflictItems(page)).toHaveCount(0);
+    });
+
+    test(`${control}: hidden with no blur, then shown and saved with the Object Page: the value on screen`, async ({ page }) => {
+      await type(page, 'pro-patterns-form-rebase--hidden-panel-save-fixture');
+      await hideWithNoBlur(page);
+      await page.keyboard.press('F8');
+      await expect(field(page)).toHaveValue(typed);
+      // The text alone makes the form dirty, so the save bar is there.
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByRole('status', { name: 'Saved record' })).toContainText(savedAs);
+      await expect(field(page)).toHaveValue(typed);
+    });
+
     if ('last' in rest) {
-      // The rare order of the case above, forced: the hidden field gets no `blur`, so nothing is committed while hidden
-      // and the Tab of `expectConflict` is what leaves the field, which needs a next stop after it.
+      // As above, then in the field again and out of it with the Tab of `expectConflict`, which needs a next stop after it:
+      // the text committed when the panel was shown is not committed twice.
       test(`${control}: hidden with no blur, then shown and left with Tab: a conflict`, async ({ page }) => {
         await type(page);
-        await field(page).evaluate((input) => {
-          const discard = (event: Event) => {
-            if (event.target === input && input.getClientRects().length === 0) event.stopImmediatePropagation();
-          };
-          window.addEventListener('blur', discard, true);
-          window.addEventListener('focusout', discard, true);
-        });
-        await page.keyboard.press('F10');
-        await expect(field(page)).toBeHidden();
-        await page.waitForFunction(() => document.activeElement === document.body);
-        // The order is forced: no commit, so no conflict yet.
-        await expect(conflictItems(page)).toHaveCount(0);
+        await hideWithNoBlur(page);
         await expectConflict(page);
       });
     }

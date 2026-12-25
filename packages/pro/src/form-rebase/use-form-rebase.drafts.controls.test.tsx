@@ -214,6 +214,52 @@ describe.each([NUMBER, DATE])('$control in a Field under ValidationProvider onDr
     expect(conflicts()).toEqual([]);
   });
 
+  /** The focused node leaves the document and comes back (a row that moves): the focus goes to the body, with no `blur`. */
+  function loseFocusSilently(element: HTMLInputElement) {
+    const { parentNode, nextSibling } = element;
+    element.remove();
+    parentNode!.insertBefore(element, nextSibling);
+    expect(document.body).toHaveFocus();
+  }
+
+  it.each(['before', 'after', 'with'])(
+    'hidden and the focus lost with no blur, an update %s: shown again, a conflict without going back in the field',
+    async (when) => {
+      const { rerender } = render(<Host withDraft />);
+      await type(typed);
+      if (when === 'before') update(incoming);
+      const element = input();
+      rerender(<Host withDraft panel="hidden" />);
+      loseFocusSilently(element);
+      if (when === 'after') update(incoming);
+      expect(conflicts()).toEqual([]);
+      // `with`: the update and the panel shown again in one render.
+      act(() => {
+        if (when === 'with') rebase.rebase(incoming);
+        rerender(<Host withDraft panel="visible" />);
+      });
+      expect(input()).toHaveValue(typed);
+      expect(form.values[name]).toBe(value);
+      expect(conflicts()).toEqual([{ path: name, base: SAVED[name], mine: value, theirs }]);
+      expect(applied()).toEqual([]);
+      act(() => input().focus());
+      leave();
+      expect(conflicts()).toHaveLength(1);
+    },
+  );
+
+  it('hidden and the focus lost with no blur, the text not accepted: shown again, a conflict with the empty value', async () => {
+    const { rerender } = render(<Host withDraft />);
+    await type(rejected);
+    const element = input();
+    rerender(<Host withDraft panel="hidden" />);
+    loseFocusSilently(element);
+    update(incoming);
+    rerender(<Host withDraft panel="visible" />);
+    expect(input()).toHaveValue(rejected);
+    expect(conflicts()).toEqual([{ path: name, base: SAVED[name], mine: empty, theirs }]);
+  });
+
   it('a refused text whose empty value the form holds, then the server empties the field too: both agree, the text stays, the next commit is no conflict', async () => {
     render(<Host withDraft />);
     await type(rejected);
