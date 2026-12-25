@@ -2,8 +2,8 @@ import { useState } from 'react';
 import type { ListReportQuery, UseListReportReturn } from './types';
 
 // The live region of a paginated table (`paginated` / `manualPagination`): one announcement for each arrival of
-// data, never one at the gesture. Without pagination the table keeps its own rule (a change of state, or of the
-// number of results).
+// data, never one at the gesture (a load that lasts is said by `ListReportTableLive`). Without pagination the table
+// keeps its own rule (a change of state, or of the number of results).
 
 /** What the body shows, as the live region names it. */
 export type AnnouncedKind = 'loading' | 'error' | 'empty' | 'noResults' | 'data';
@@ -75,9 +75,9 @@ export function announcementText(prev: PagedSnapshot, next: PagedSnapshot, texts
 
 /**
  * The text of the live region of a paginated table, derived while rendering (no effect, nothing at mount), or `null`
- * without pagination. A load announces nothing (the table is marked busy): the arrival of its data will. The
- * same text twice in a row (two searches with no result) differs by a trailing no-break space, so the region changes
- * and is read again.
+ * without pagination. A load adds nothing here (`ListReportTableLive` says one that lasts): the arrival of its data
+ * will. The same text twice in a row (two searches with no result) differs by a trailing no-break space, so the
+ * region changes and is read again.
  */
 export function usePagedAnnouncement<Row>(table: UseListReportReturn<Row>, kind: AnnouncedKind, texts: PagedTexts): string | null {
   const paging = table.pagination;
@@ -91,7 +91,11 @@ export function usePagedAnnouncement<Row>(table: UseListReportReturn<Row>, kind:
     failedQuery: null,
   };
   const [last, setLast] = useState(() => ({ ...next, text: '', said: '' }));
-  if (paging === null) return null;
+  if (paging === null) {
+    // Pagination may be turned on later: the state is noted and the old text dropped, or it would be said again then.
+    if (last.kind !== kind || last.text !== '') setLast({ ...last, kind, text: '', said: '' });
+    return null;
+  }
   if (kind === 'loading') {
     // Nothing said; noted, so that whatever the request brings back (the same error, the same empty result) is news.
     if (last.kind !== 'loading') setLast({ ...last, kind });

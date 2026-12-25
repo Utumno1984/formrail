@@ -325,7 +325,8 @@ const answered = (canvasElement: HTMLElement) =>
  * Server-side pagination: a simulated server of 1,000 records answers one page at a time. The request is
  * `table.query` (`page`, `pageSize`, `offset`, sort, pill, search); the answer is the rows of the page and the row
  * count (`rowCount`; with `rowCountKnown` off, `null` and `hasNextPage`). While a page loads the previous rows stay,
- * marked busy, and the pagination row does not move; the live region says "Page 3 of 40" when the rows arrive. An
+ * marked busy, and the pagination row does not move; the live region says "Page 3 of 40" when the rows arrive
+ * (and, before it, "Loading…" when the answer takes more than 1 second). An
  * answer that comes back after a newer request was sent is dropped: the last request wins. The Demo bar sets the
  * latency, makes the requests fail (the error state, with Retry) and shows the requests. The selection is kept by id
  * across pages: `selectedIds` holds the ids of every page (what a server-side bulk action sends), the header checkbox

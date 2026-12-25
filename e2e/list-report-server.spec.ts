@@ -200,6 +200,24 @@ test.describe('Floorplans/List Report: pagination row', () => {
   const row = (page: Page) => page.locator('[data-rop-pagination-row]');
   const range = (page: Page) => page.locator('[data-rop-range]');
   const live = (page: Page) => container(page).locator('xpath=following-sibling::div[@aria-live]');
+  /** Every text the live region takes from now on, with how long the table had been busy (ms, on the page's clock). */
+  const recordLive = async (page: Page) => {
+    const log = await container(page).evaluateHandle((el) => {
+      const region = el.nextElementSibling!;
+      const changes: { text: string; busyFor: number }[] = [];
+      let busySince = performance.now();
+      new MutationObserver(() => {
+        if (el.getAttribute('aria-busy') === 'true') busySince = performance.now();
+      }).observe(el, { attributes: true, attributeFilter: ['aria-busy'] });
+      new MutationObserver(() => changes.push({ text: region.textContent ?? '', busyFor: performance.now() - busySince })).observe(region, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+      return changes;
+    });
+    return () => log.jsonValue();
+  };
   const box = async (page: Page) => {
     const b = await row(page).boundingBox();
     expect(b).not.toBeNull();
@@ -278,18 +296,64 @@ test.describe('Floorplans/List Report: pagination row', () => {
     await expect(live(page)).toHaveText('1,000 results');
     await page.getByLabel('Server latency').selectOption('2000');
     const shown = await codes(page).allTextContents();
+    const said = await recordLive(page);
     await next(page).click();
     await expect(container(page)).toHaveAttribute('aria-busy', 'true');
     await expect(pageButton(page, 2)).toHaveAttribute('aria-current', 'page');
     expect(await codes(page).allTextContents()).toEqual(shown);
     await expect(range(page)).toHaveText('1–25 of 1,000');
-    await expect(live(page)).toHaveText('1,000 results');
     await expect(next(page)).toBeEnabled();
     await expect(pageButton(page, 1)).toBeEnabled();
     await answered(page);
     await expect(range(page)).toHaveText('26–50 of 1,000');
     await expect(live(page)).toHaveText('Page 2 of 40');
     await expect(codes(page).first()).toHaveText('REC-00026');
+    // Nothing at the gesture nor in the first second of the wait: "1,000 results" stays until the load is said, once.
+    const changes = await said();
+    expect(changes.map((c) => c.text)).toEqual(['Loading…', 'Page 2 of 40']);
+    expect(changes[0]!.busyFor).toBeGreaterThanOrEqual(950);
+  });
+
+  test('a quick answer: nothing about the load, only the page', async ({ page }) => {
+    await gotoStory(page, id('-short-no-play'));
+    await answered(page);
+    await expect(live(page)).toHaveText('60 results');
+    const said = await recordLive(page);
+    await next(page).click();
+    await expect(range(page)).toHaveText('26–50 of 60');
+    await expect(live(page)).toHaveText('Page 2 of 3');
+    // Past the second a slow load is said after.
+    await page.waitForTimeout(1200);
+    expect((await said()).map((c) => c.text)).toEqual(['Page 2 of 3']);
+  });
+
+  test('a first load that lasts is announced once, after a second', async ({ page }) => {
+    // The page's clock stands still from before the load: the story is mounted and its timer starts at the same
+    // instant, and time passes only with `runFor`. The request of this story is never answered.
+    await page.clock.install({ time: 0 });
+    await page.clock.pauseAt(1000);
+    // Every text of the region, from its insertion on.
+    await page.addInitScript(() => {
+      const changes: string[] = [];
+      (window as unknown as { __said: typeof changes }).__said = changes;
+      let seen: Element | null = null;
+      new MutationObserver((records) => {
+        const region = document.querySelector('#storybook-root [aria-live="polite"]');
+        if (!region) return;
+        if (region !== seen || records.some((r) => region.contains(r.target))) changes.push(region.textContent ?? '');
+        seen = region;
+      }).observe(document, { childList: true, characterData: true, subtree: true });
+    });
+    const said = () => page.evaluate(() => (window as unknown as { __said: string[] }).__said);
+    await gotoStory(page, id('-loading'));
+    await expect(container(page)).toHaveAttribute('aria-busy', 'true');
+    await page.clock.runFor(999);
+    expect(await said()).toEqual(['']);
+    await page.clock.runFor(1);
+    await expect(live(page)).toHaveText('Loading…');
+    await page.clock.runFor(5000);
+    expect(await said()).toEqual(['', 'Loading…']);
+    await expect(page.locator('#storybook-root [aria-live]')).toHaveCount(1);
   });
 
   test('last request wins', async ({ page }) => {

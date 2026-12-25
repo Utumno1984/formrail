@@ -293,6 +293,26 @@ test.describe('announcements', () => {
     await expect(region(page)).toHaveText('No results for the current filters');
   });
 
+  test('a table mounted loading: the region is inserted empty, then says the load, once', async ({ page }) => {
+    // Every text of the region, the one it is inserted with included.
+    await page.addInitScript(() => {
+      const texts: string[] = [];
+      (window as unknown as { __said: string[] }).__said = texts;
+      let seen: Element | null = null;
+      new MutationObserver((changes) => {
+        const live = document.querySelector('#storybook-root [aria-live="polite"]');
+        if (!live) return;
+        if (live !== seen || changes.some((c) => live.contains(c.target))) texts.push(live.textContent ?? '');
+        seen = live;
+      }).observe(document, { childList: true, characterData: true, subtree: true });
+    });
+    await gotoStory(page, STORY('loading'));
+    await expect(region(page)).toHaveText('Loading…');
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => (window as unknown as { __said: string[] }).__said)).toEqual(['', 'Loading…']);
+    await expect(region(page)).toHaveCount(1);
+  });
+
   test('the region is the same node through the whole life of the table', async ({ page }) => {
     await expectPlayToPass(page, PLAYGROUND, 'dataset:3 rows');
     await region(page).evaluate((el) => ((window as unknown as { __live: Element }).__live = el));

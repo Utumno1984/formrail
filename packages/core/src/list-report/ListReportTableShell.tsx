@@ -19,6 +19,7 @@ import { composeRefs } from '../utils/compose-refs';
 import { useResizeAndMutationEffect } from '../utils/use-resize-and-mutation-effect';
 import { ListReportTableEdges } from './ListReportTableEdges';
 import { ListReportTableHead } from './ListReportTableHead';
+import { ListReportTableLive } from './ListReportTableLive';
 import { ListReportTableReload } from './ListReportTableReload';
 import {
   DEFAULT_LABELS,
@@ -269,30 +270,36 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
   const kind: BodyKind = status === 'error' ? 'error' : status === 'loading' ? 'loading' : view === 'rows' ? 'data' : view === 'skeleton' ? 'loading' : view;
   const messageShown = view === 'error' || view === 'empty' || view === 'noResults';
 
-  // The announcement of a change of state, derived while rendering (no effect, no announcement at
-  // mount). The last change wins: the text is replaced, never queued. Inside `data` a change of the
-  // result count (filter, search) is announced too, with the same text as the return from loading;
-  // one derivation covers both, so a change that is both announces once.
+  // The announcement of a change of state, derived while rendering (no effect, nothing here at mount:
+  // a table mounted while it loads is said by `ListReportTableLive`). The last change wins: the text
+  // is replaced, never queued. Inside `data` a change of the result count (filter, search) is announced
+  // too, with the same text as the return from loading; one derivation covers both, so a change that is
+  // both announces once. Paginated, the state is noted without a text (`usePagedAnnouncement` has it), so
+  // that a table whose pagination is turned on or off neither repeats an old text nor misses a wait; only
+  // a wait already said keeps its text until it ends.
   const [announced, setAnnounced] = useState<{ kind: BodyKind; count: number; text: string }>({
     kind,
     count: table.resultCount,
     text: '',
   });
-  if (paging === null && (announced.kind !== kind || (kind === 'data' && announced.count !== table.resultCount))) {
+  const outdated = paging !== null && kind !== 'loading' && announced.text !== '';
+  if (outdated || announced.kind !== kind || (kind === 'data' && announced.count !== table.resultCount)) {
     const text =
-      kind === 'loading'
-        ? labels.loading
-        : kind === 'error'
-          ? textOf(errorMessage).trim() || labels.error
-          : kind === 'empty'
-            ? labels.empty
-            : kind === 'noResults'
-              ? labels.noResults
-              : labels.resultCount(table.resultCount);
+      paging !== null
+        ? ''
+        : kind === 'loading'
+          ? labels.loading
+          : kind === 'error'
+            ? textOf(errorMessage).trim() || labels.error
+            : kind === 'empty'
+              ? labels.empty
+              : kind === 'noResults'
+                ? labels.noResults
+                : labels.resultCount(table.resultCount);
     setAnnounced({ kind, count: table.resultCount, text });
   }
-  // Paginated: once per arrival of data (a load says nothing, the table is busy), the page when
-  // only the page changed, else the number of results the pill and the search leave.
+  // Paginated: once per arrival of data (a load says nothing here: `ListReportTableLive` does, when it
+  // lasts), the page when only the page changed, else the number of results the pill and the search leave.
   const pagedText = usePagedAnnouncement(table, kind, {
     error: () => textOf(errorMessage).trim() || labels.error,
     empty: () => labels.empty,
@@ -309,10 +316,13 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
   // The selection bar of `ListReportFrame` says its new count here after "Select all N results" (one live region for the
   // floorplan): the newer of the two texts is the one in the region.
   const selectionSaid = useContext(SelectionAnnouncementContext);
-  const tableText = pagedText ?? announced.text;
+  const tableText = announced.text || (pagedText ?? '');
   const [live, setLive] = useState<LiveText>(() => ({ said: selectionSaid, table: tableText, text: tableText }));
   const nextLive = nextLiveText(live, selectionSaid, tableText);
   if (nextLive !== live) setLive(nextLive);
+  // A wait none of the texts above says: the one the table was mounted in and any that starts while the table is
+  // paginated (`announced` has no text for it).
+  const unsaidWait = kind === 'loading' && announced.text === '';
 
   // The message of a state sits in the visible part of the scroller: its width goes in a CSS variable
   // set on the element itself (no re-render of the table on every resize).
@@ -471,11 +481,8 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
       </table>
       <ListReportTableEdges ref={edgesRef} rowActionsWidth={hasRowActions ? rowActionsWidth : undefined} inlineCount={inlineCount} />
     </div>
-    {/* Always mounted (a live region inserted already filled is not announced), empty until a state changes.
-        A sibling after the container, not a child: inside the `aria-busy` element its changes may be withheld. */}
-    <div aria-live="polite" aria-atomic="true" className="sr-only">
-      {live.text}
-    </div>
+    {/* A sibling after the container, not a child: inside the `aria-busy` element its changes may be withheld. */}
+    <ListReportTableLive live={live} waiting={unsaidWait} delayed={paging !== null} label={labels.loading} />
     </>
   );
 }
