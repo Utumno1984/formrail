@@ -28,3 +28,25 @@ export async function pickPill(page: Page, name: string | RegExp): Promise<void>
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
 }
+
+/**
+ * Index of the first of `links` that a click leaves where it is: below the `scroll-padding-top` of `scroller` (the band of
+ * the sticky header, read from the DOM) and 10px clear of its bottom. Playwright scrolls a link inside the band before
+ * clicking it, which moves the position a restore test has already read. -1 when no link qualifies.
+ */
+export async function restingLinkIndex(scroller: Locator, links: Locator): Promise<number> {
+  const area = await scroller.evaluate((el) => {
+    const { y, height } = el.getBoundingClientRect();
+    return { y, height, padding: getComputedStyle(el).scrollPaddingTop };
+  });
+  // `auto` or a percentage would read as NaN (no link found) or as a wrong number of pixels.
+  expect(area.padding, 'scroll-padding-top of the scroll area').toMatch(/^\d+(\.\d+)?px$/);
+  return links.evaluateAll(
+    (els, a) =>
+      els.findIndex((el) => {
+        const r = el.getBoundingClientRect();
+        return r.top >= a.y + parseFloat(a.padding) && r.bottom <= a.y + a.height - 10;
+      }),
+    area,
+  );
+}
