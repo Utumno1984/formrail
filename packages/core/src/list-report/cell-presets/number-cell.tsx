@@ -12,7 +12,10 @@ export interface NumberCellOptions<Row> extends Omit<Intl.NumberFormatOptions, '
   value: (row: Row) => number | bigint | null | undefined;
   /** A fixed ISO 4217 code, or one per row (an order in its own currency). Used with `style: 'currency'`. */
   currency?: string | ((row: Row) => string);
-  /** Same resolution as `useListReport({ locale })`: an invalid tag is dropped; absent = the runtime default. */
+  /**
+   * Same resolution as `useListReport({ locale })`: an invalid tag is dropped; absent = the runtime default.
+   * With server rendering pass it, or the text can differ between server and browser (a hydration mismatch).
+   */
   locale?: string | readonly string[];
 }
 
