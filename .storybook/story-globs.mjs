@@ -43,16 +43,15 @@ export function previewAnnotations(env = process.env) {
 }
 
 /**
- * Pro stories that exist in the repo (and in the complete build, where they are developed) but are not
- * public yet: left out of the Pro demo build ONLY, at the glob level, so they are absent from index.json
- * too (the `internal` tag only hides the sidebar, see manager.ts). Remove an entry when its showcase
- * ticket ships (removing the last one is fine: storyGlobs() then emits the plain glob). Folder names
- * directly under packages/pro/src. Done with an extglob `!(a|b)` because Storybook does not resolve a
+ * Folders of Pro stories that are in the repo and in the complete build (dev, e2e) but not in the Pro demo:
+ * left out of that build ONLY, at the glob level, so they are absent from index.json too (the `internal` tag
+ * only hides the sidebar, see manager.ts). `internal` stays here for good: it holds the test fixtures of
+ * packages/pro, which are never public. Any other folder is here only until its showcase ticket ships, then its
+ * entry is removed. Folder names directly under packages/pro/src. Done with an extglob `!(a|b)` because Storybook does not resolve a
  * leading `!` negated glob relative to `.storybook/` (it treats it as a path). An EMPTY extglob `!()`
  * matches NOTHING (not "everything"), which would silently drop every Pro story: hence the empty case below.
- * Empty since #384 (form-rebase, kept out by #421 until its showcase integration, is public now).
  */
-export const PRO_DEMO_NOT_PUBLIC = [];
+export const PRO_DEMO_NOT_PUBLIC = ['internal'];
 
 /** Story globs (and the Pro intro page), relative to `.storybook/`. */
 export function storyGlobs(env = process.env, notPublic = PRO_DEMO_NOT_PUBLIC) {

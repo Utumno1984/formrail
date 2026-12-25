@@ -82,8 +82,9 @@ export const selectionCountClass = 'relative -top-px min-w-[10ch] shrink-[999] p
 // With pagination, below 640px, the button that clears and the count have the first line of the row to themselves, and the
 // actions of the consumer the next one, at its end: whatever the text of the count, so they never change line with it.
 // The count is never cut there: it wraps ("10,000 selected (9,975 on other pages)" is wider than a 320px screen leaves it).
-// Without pagination the bar only wraps: actions that fit beside the count (at its minimum width) stay there, so a bar with
-// one or two short ones keeps its one row; the others take the next line, at the full width of the bar.
+// Without pagination the bar only wraps: actions that fit beside the count stay there, so a bar with one or two short ones
+// keeps its one row; the others take the next line, at the full width of the bar. With free actions only, the count yields
+// first, down to its minimum width; with actions as data too, it keeps its text (see `selectionMixedCountClass`).
 export const selectionWrapClass = 'max-sm:flex-wrap';
 export const selectionCountPagedClass = 'max-sm:grow max-sm:basis-0 max-sm:whitespace-normal';
 export const selectionActionsPagedClass = 'max-sm:basis-full';
@@ -113,6 +114,19 @@ export const selectAllInLineClass = 'pointer-coarse:min-h-11';
 // Bulk actions given as data: the room the count leaves, at least that of the button of the menu.
 export const selectionItemsClass = 'min-w-28 flex-1 basis-0';
 export const selectionItemsBarClass = 'justify-end';
+// Free actions and actions as data together, without pagination, below 640px: every line of the bar ends at its end, the
+// two groups one next to the other.
+// The lines start as far from the edge as they end; the button that clears stays in the column of the checkboxes.
+export const selectionMixedBarClass = 'max-sm:justify-end max-sm:ps-2';
+export const selectionMixedClearClass = 'max-sm:-ms-2';
+// At most what the button that clears leaves on the first line (its 2.25rem, the gap and the padding of the count): the
+// two never part.
+export const selectionMixedCountClass = 'max-sm:me-auto max-sm:max-w-[calc(100%-3rem)]';
+// The box still gets the room the free actions leave, which the bar in it measures. With every action on the line it is
+// no wider than them; with the menu, it keeps that room (to see when they fit again) and the buttons fill it. Which line
+// it is on never depends on the menu: it counts for its minimum width there.
+export const selectionMixedItemsClass =
+  'max-sm:not-has-[[data-rop-overflow-more]]:max-w-max max-sm:[&>[role=toolbar]>*]:grow';
 
 // Pagination row (with `paginated` or `manualPagination`): under the table, and under the selection bar when there is
 // one (shown last, like the bar; after it in the DOM). It takes the place of the count and closes the table with the

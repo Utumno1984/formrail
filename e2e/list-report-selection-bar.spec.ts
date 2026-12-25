@@ -10,16 +10,16 @@ const OUTSIDE = 'internal-selectionbarfixture--changed-from-outside';
 
 const bar = (page: Page): Locator => page.locator('[data-rop-selection-bar]');
 const count = (page: Page): Locator => page.locator('[data-rop-selection-count]');
-const actions = (page: Page): Locator => bar(page).getByRole('button', { name: /^(Action \d|Approve|Export)$/ });
+const actions = (page: Page): Locator => bar(page).getByRole('button', { name: /^(Action \d|Approve|Export|Assign)$/ });
 
 async function box(l: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
   const b = await l.boundingBox();
   if (!b) throw new Error('no bounding box');
   return b;
 }
-async function selectFirst(page: Page): Promise<void> {
+async function selectFirst(page: Page, text = '1 selected'): Promise<void> {
   await page.locator('tbody td input[type="checkbox"]').first().click();
-  await expect(count(page)).toHaveText('1 selected');
+  await expect(count(page)).toHaveText(text);
 }
 /** The height of a bar with one row: the button that clears, plus the padding and the border of the bar. */
 const oneRow = (page: Page): Promise<number> =>
@@ -58,11 +58,13 @@ test.describe('selection bar without pagination', () => {
     }
   }
 
-  for (const [width, args] of [[320, 'one'], [375, 'one'], [375, 'two'], [639, 'one'], [639, 'two']] as const) {
-    test(`at ${width}px, short actions that fit beside the count (${args}): one row`, async ({ page }) => {
+  for (const [width, args] of [[320, 'one'], [375, 'one'], [375, 'two'], [639, 'one'], [639, 'two'], [320, 1], [375, 1], [375, 2], [639, 1], [639, 2]] as const) {
+    const pro = typeof args === 'number';
+    test(`${pro ? 'Pro ' : ''}at ${width}px, short actions that fit beside the count (${args}): one row`, async ({ page }) => {
       await page.setViewportSize({ width, height: 704 });
-      await gotoStory(page, FREE, `actions:${args}`);
+      await gotoStory(page, pro ? PRO : FREE, `actions:${args}`);
       await selectFirst(page);
+      await expect(actions(page)).toHaveCount(args === 'one' || args === 1 ? 1 : 2);
       expect(Math.abs((await box(bar(page))).height - (await oneRow(page)))).toBeLessThanOrEqual(1);
       const c = await box(count(page));
       for (const action of await actions(page).all()) {
@@ -73,43 +75,116 @@ test.describe('selection bar without pagination', () => {
     });
   }
 
-  test('from 640px the actions stay beside the count', async ({ page }) => {
-    await page.setViewportSize({ width: 640, height: 704 });
-    await gotoStory(page, FREE, 'actions:seven');
-    await selectFirst(page);
-    const c = await box(count(page));
-    const slot = await box(actions(page).first().locator('..'));
-    expect(slot.x).toBeGreaterThanOrEqual(c.x + c.width);
-    expect(Math.abs(slot.y + slot.height / 2 - (c.y + c.height / 2))).toBeLessThanOrEqual(2);
-  });
+  for (const [name, story, args] of [['', FREE, 'actions:seven'], ['Pro ', PRO, 'actions:7']] as const) {
+    test(`${name}from 640px the actions stay beside the count`, async ({ page }) => {
+      await page.setViewportSize({ width: 640, height: 704 });
+      await gotoStory(page, story, args);
+      await selectFirst(page);
+      const c = await box(count(page));
+      const slot = await box(actions(page).first().locator('..'));
+      expect(slot.x).toBeGreaterThanOrEqual(c.x + c.width);
+      expect(Math.abs(slot.y + slot.height / 2 - (c.y + c.height / 2))).toBeLessThanOrEqual(2);
+    });
 
-  test('at 320px the focus line of every action on the wrapped lines is fully visible', async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 704 });
-    await gotoStory(page, FREE, 'actions:seven');
-    await selectFirst(page);
-    await bar(page).getByRole('button', { name: 'Clear selection' }).focus();
-    for (let n = 0; n < 7; n += 1) {
-      await page.keyboard.press('Tab');
-      const action = actions(page).nth(n);
-      await expect(action).toBeFocused();
-      const ring = await action.evaluate((el) => {
-        const own = getComputedStyle(el);
-        const reach = Math.max(0, parseFloat(own.outlineWidth) + parseFloat(own.outlineOffset));
-        const r = el.getBoundingClientRect();
-        const cut: string[] = [];
-        for (let up = el.parentElement; up; up = up.parentElement) {
-          if (getComputedStyle(up).overflow === 'visible') continue;
-          const a = up.getBoundingClientRect();
-          if (r.left - reach < a.left || r.right + reach > a.right || r.top - reach < a.top || r.bottom + reach > a.bottom) cut.push(up.className);
-        }
-        // The middle of each side, and nothing painted over it.
-        const over = [[r.left + 1, r.top + r.height / 2], [r.right - 1, r.top + r.height / 2], [r.left + r.width / 2, r.top + 1], [r.left + r.width / 2, r.bottom - 1]]
-          .some(([x, y]) => !el.contains(document.elementFromPoint(x!, y!)));
-        return { shown: own.outlineStyle !== 'none' && parseFloat(own.outlineWidth) > 0, cut, over };
-      });
-      expect(ring).toEqual({ shown: true, cut: [], over: false });
+    test(`${name}at 320px the focus line of every action on the wrapped lines is fully visible`, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 704 });
+      await gotoStory(page, story, args);
+      await selectFirst(page);
+      await bar(page).getByRole('button', { name: 'Clear selection' }).focus();
+      for (let n = 0; n < 7; n += 1) {
+        await page.keyboard.press('Tab');
+        const action = actions(page).nth(n);
+        await expect(action).toBeFocused();
+        const ring = await action.evaluate((el) => {
+          const own = getComputedStyle(el);
+          const reach = Math.max(0, parseFloat(own.outlineWidth) + parseFloat(own.outlineOffset));
+          const r = el.getBoundingClientRect();
+          const cut: string[] = [];
+          for (let up = el.parentElement; up; up = up.parentElement) {
+            if (getComputedStyle(up).overflow === 'visible') continue;
+            const a = up.getBoundingClientRect();
+            if (r.left - reach < a.left || r.right + reach > a.right || r.top - reach < a.top || r.bottom + reach > a.bottom) cut.push(up.className);
+          }
+          // The middle of each side, and nothing painted over it.
+          const over = [[r.left + 1, r.top + r.height / 2], [r.right - 1, r.top + r.height / 2], [r.left + r.width / 2, r.top + 1], [r.left + r.width / 2, r.bottom - 1]]
+            .some(([x, y]) => !el.contains(document.elementFromPoint(x!, y!)));
+          return { shown: own.outlineStyle !== 'none' && parseFloat(own.outlineWidth) > 0, cut, over };
+        });
+        expect(ring).toEqual({ shown: true, cut: [], over: false });
+      }
+    });
+  }
+});
+
+test.describe('selection bar without pagination, below 640px: `bulkActions` and `bulkActionItems` together', () => {
+  const LONG = '10,000 selected (9,975 on other pages)';
+  const data = (page: Page): Locator => bar(page).getByRole('toolbar').getByRole('button');
+  const more = (page: Page): Locator => bar(page).getByRole('button', { name: 'More', exact: true });
+
+  /** The button that clears and the count on one line; the actions one next to the other, up to the margin of the bar. */
+  async function expectGrouped(page: Page, rtl = false): Promise<void> {
+    const b = await box(bar(page));
+    // Distances from the start of the bar, whatever the direction.
+    const at = async (l: Locator) => {
+      const r = await box(l);
+      return { start: rtl ? b.x + b.width - r.x - r.width : r.x - b.x, width: r.width, middle: r.y + r.height / 2 };
+    };
+    const c = await at(count(page));
+    const x = await at(bar(page).getByRole('button', { name: 'Clear selection' }));
+    expect(Math.abs(x.middle - c.middle)).toBeLessThanOrEqual(2);
+    expect(c.start).toBeGreaterThanOrEqual(x.start + x.width);
+    const all = [...(await actions(page).all()), ...(await data(page).all())];
+    const buttons = await Promise.all(all.map(at));
+    const line = buttons.filter((a) => Math.abs(a.middle - buttons.at(-1)!.middle) <= 2);
+    // The free ones and the others share the line: the case is the one it says.
+    expect(line.length).toBeGreaterThan(await data(page).count());
+    expect(line[0]!.start).toBeGreaterThanOrEqual(7.5);
+    for (const [n, a] of line.entries()) {
+      const next = line[n + 1];
+      const gap = (next ? next.start : b.width) - (a.start + a.width);
+      expect(gap, `after button ${n} of the line`).toBeGreaterThanOrEqual(7);
+      expect(gap, `after button ${n} of the line`).toBeLessThanOrEqual(9);
     }
-  });
+    await expectNoHorizontalOverflow(bar(page));
+  }
+
+  for (const [name, story, words] of [['free', FREE, ['', 'one', 'two', 'three']], ['Pro', PRO, ['', '1', '2', '3']]] as const) {
+    for (const [width, free, items, long, rtl] of [
+      [414, 3, 1, true, false],
+      [320, 1, 1, true, false],
+      [375, 1, 1, true, false],
+      [320, 1, 2, true, false],
+      [320, 1, 1, true, true],
+      [414, 3, 1, true, true],
+    ] as const) {
+      test(`${name} at ${width}px, ${free} + ${items}, ${long ? 'long' : 'short'} count${rtl ? ', RTL' : ''}: one group at the end`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 704 });
+        await gotoStory(page, story, `actions:${words[free]};items:${items};longCount:!${long}`);
+        if (rtl) await page.evaluate(() => (document.documentElement.dir = 'rtl'));
+        await selectFirst(page, long ? LONG : undefined);
+        await expect(actions(page)).toHaveCount(free);
+        await expectGrouped(page, rtl);
+      });
+    }
+
+    test(`${name}: the actions as data that do not fit are in the menu, and come back when there is room`, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 704 });
+      await gotoStory(page, story, `actions:${words[1]};items:3;longCount:!true`);
+      await selectFirst(page, LONG);
+      for (let n = 0; n < 2; n += 1) {
+        await expect(more(page)).toBeVisible();
+        await expectGrouped(page);
+        const shown = (await data(page).count()) - 1;
+        await more(page).click();
+        await expect(page.getByRole('menuitem', { name: /^Item/ })).toHaveCount(3 - shown);
+        await page.keyboard.press('Escape');
+        await page.setViewportSize({ width: 414, height: 704 });
+        await expect(data(page)).toHaveText(['Item one', 'Item two', 'Item three']);
+        await expectGrouped(page);
+        await page.setViewportSize({ width: 320, height: 704 });
+      }
+    });
+  }
 });
 
 test.describe('"Select all N results" goes away because of a change from outside', () => {

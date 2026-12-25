@@ -83,11 +83,27 @@ describe('<ListReport> selection bar', () => {
     ['bulkActions', { bulkActions: () => <button type="button">Approve</button> }, true],
     ['bulkActionItems', { bulkActionItems: () => [{ id: 'approve', label: 'Approve', onSelect: () => {} }] }, false],
     ['no action', {}, false],
+    ['bulkActions that give nothing', { bulkActions: () => null }, false],
+    // As the Pro passes it: its action is in the slot of the free ones, but not displayed below 640px.
+    ['the "Select all" action of the Pro and bulkActionItems', { selectAllWhenPartial: {}, bulkActionItems: () => [{ id: 'approve', label: 'Approve', onSelect: () => {} }] }, false],
   ])('without pagination, below 640px, it wraps only for free actions (%s)', (_, props, wraps) => {
     render(<Host selectable defaultSelectedIds={new Set(['a'])} {...props} />);
     expect(bar().classList.contains('max-sm:flex-wrap')).toBe(wraps);
     // The actions do not take a line of their own, as with pagination: they stay beside the count when they fit.
     expect(bar().innerHTML).not.toContain('max-sm:basis-full');
+  });
+
+  it('without pagination, below 640px, free actions and actions as data together: one group, and only together', () => {
+    const free = { bulkActions: () => <button type="button">Approve</button> };
+    const data = { bulkActionItems: () => [{ id: 'export', label: 'Export', onSelect: () => {} }] };
+    const grouped = /max-sm:(justify-end|ps-2|-ms-2|me-auto|max-w-|not-has-)/;
+    const selected = new Set(['a']);
+    const { rerender } = render(<Host selectable defaultSelectedIds={selected} {...free} {...data} />);
+    expect(bar()).toHaveClass('max-sm:flex-wrap', 'max-sm:justify-end', 'max-sm:ps-2');
+    for (const props of [free, data, { ...free, bulkActionItems: () => [] }, { ...data, bulkActions: () => null }]) {
+      rerender(<Host selectable bulkActions={undefined} bulkActionItems={undefined} {...props} />);
+      expect(bar().outerHTML).not.toMatch(grouped);
+    }
   });
 
   // The order of the DOM is the one of the Tab key: shown below the table (see e2e), reached before its rows.

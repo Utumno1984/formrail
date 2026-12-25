@@ -14,10 +14,16 @@ import { makeRecords, type DemoRecord } from './demo-data';
 const RECORDS = makeRecords(10_000);
 /** How long a parent that stores the selection late takes. */
 const SAVE_MS = 300;
+const ITEMS = ['Item one', 'Item two', 'Item three'];
+const LONG_COUNT = { selectionCount: () => '10,000 selected (9,975 on other pages)' };
 
 interface FixtureArgs {
-  /** The actions of the consumer: none, one, two or seven buttons (`bulkActions`), or two as data (`bulkActionItems`). */
-  actions: 'none' | 'one' | 'two' | 'seven' | 'items';
+  /** The actions of the consumer: none, one, two, three or seven buttons (`bulkActions`), or two as data (`bulkActionItems`). */
+  actions: 'none' | 'one' | 'two' | 'three' | 'seven' | 'items';
+  /** How many more actions as data (`bulkActionItems`), next to the buttons. */
+  items: number;
+  /** A text of the count wider than a phone leaves it, whatever is selected. */
+  longCount: boolean;
   /** Client-side pagination; without it, the first 100 records. */
   paginated: boolean;
   /** The buttons that change the selection or the rows from outside the report, and a field, above it (in Strict Mode). */
@@ -29,7 +35,7 @@ interface FixtureArgs {
   onAction: (id: string) => void;
 }
 
-function SelectionBarFixture({ actions, paginated, outside, layout, store, onAction }: FixtureArgs) {
+function SelectionBarFixture({ actions, items: itemCount, longCount, paginated, outside, layout, store, onAction }: FixtureArgs) {
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set());
   const [rows, setRows] = useState(paginated ? RECORDS : RECORDS.slice(0, 100));
   const table = useListReport<DemoRecord>({
@@ -47,19 +53,22 @@ function SelectionBarFixture({ actions, paginated, outside, layout, store, onAct
     },
   });
   const labels = actions === 'seven' ? ['Action 0', 'Action 1', 'Action 2', 'Action 3', 'Action 4', 'Action 5', 'Action 6'] : ['Approve', 'Export'];
-  const items: ActionBarAction[] = labels.map((label) => ({ id: label, label, onSelect: () => onAction(label) }));
-  const buttons = items.slice(0, actions === 'one' ? 1 : undefined).map(({ id, label }) => (
+  if (actions === 'three') labels.push('Assign');
+  const action = (label: string): ActionBarAction => ({ id: label, label, onSelect: () => onAction(label) });
+  const buttons = labels.map(action).slice(0, actions === 'one' ? 1 : undefined).map(({ id, label }) => (
     <Button key={id} size="sm" variant="secondary" onClick={() => onAction(id)}>
       {label}
     </Button>
   ));
+  const items = [...(actions === 'items' ? labels : []), ...ITEMS.slice(0, itemCount)].map(action);
   const report = (
     <main style={layout === 'flow' ? { padding: 16, fontFamily: 'var(--font-rop-sans)' } : PAGE}>
       <ListReport
         title="Records"
         table={table}
-        bulkActions={actions === 'one' || actions === 'two' || actions === 'seven' ? () => buttons : undefined}
-        bulkActionItems={actions === 'items' ? () => items : undefined}
+        bulkActions={actions === 'none' || actions === 'items' ? undefined : () => buttons}
+        bulkActionItems={items.length > 0 ? () => items : undefined}
+        labels={longCount ? LONG_COUNT : undefined}
       />
     </main>
   );
@@ -92,13 +101,15 @@ const meta = {
   tags: ['!autodocs', 'internal', '!visual'],
   parameters: { layout: 'fullscreen' },
   argTypes: {
-    actions: { control: 'select', options: ['none', 'one', 'two', 'seven', 'items'] },
+    actions: { control: 'select', options: ['none', 'one', 'two', 'three', 'seven', 'items'] },
+    items: { control: { type: 'number', min: 0, max: 3 } },
+    longCount: { control: 'boolean' },
     paginated: { control: 'boolean' },
     outside: { control: 'boolean' },
     layout: { control: 'radio', options: ['bounded', 'flow'] },
     store: { control: 'radio', options: ['now', 'later'] },
   },
-  args: { actions: 'two', paginated: true, outside: false, layout: 'bounded', store: 'now', onAction: fn() },
+  args: { actions: 'two', items: 0, longCount: false, paginated: true, outside: false, layout: 'bounded', store: 'now', onAction: fn() },
 } satisfies Meta<FixtureArgs>;
 
 export default meta;

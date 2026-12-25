@@ -737,9 +737,9 @@ describe('ListReport selection with pagination', () => {
 
     describe('the focus when it goes away because of a change from outside', () => {
       const page = (n: number) => ALL.slice(0, n).map((r) => r.id);
-      function Controlled({ ids, rows = ALL, outsideHidden }: { ids: readonly string[]; rows?: Item[]; outsideHidden?: boolean }) {
+      function Controlled({ ids, rows = ALL, outsideHidden }: { ids: readonly string[] | ReadonlySet<string>; rows?: Item[]; outsideHidden?: boolean }) {
         const table = useListReport<Item>({
-          rows, columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', selectable: true, paginated: true, pageSize: 25, selectedIds: new Set(ids),
+          rows, columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', selectable: true, paginated: true, pageSize: 25, selectedIds: ids instanceof Set ? ids : new Set(ids),
         });
         return (
           <>
@@ -762,6 +762,16 @@ describe('ListReport selection with pagination', () => {
         act(() => action()!.focus());
         expect(action()).toHaveFocus();
         rerender(<Controlled {...next} />);
+        expect(line()).toHaveAttribute('hidden');
+        expect(header()).toHaveFocus();
+      });
+
+      it('other rows on the page and the very same `Set` of ids, with the focus on it: the header checkbox of the table', () => {
+        const same: ReadonlySet<string> = new Set(page(25));
+        const { rerender } = render(<Controlled ids={same} />);
+        act(() => action()!.focus());
+        expect(action()).toHaveFocus();
+        rerender(<Controlled ids={same} rows={[...ALL].reverse()} />);
         expect(line()).toHaveAttribute('hidden');
         expect(header()).toHaveFocus();
       });
@@ -907,6 +917,12 @@ describe('ListReport selection with pagination', () => {
           if (props.items) expect(screen.getByRole('toolbar', { name: 'Selection' }).closest('.min-w-28')).toHaveClass('max-sm:basis-full');
           unmount();
         }
+        // Free actions and actions as data together: a line each, never the shared one of the bar without pagination.
+        const { unmount } = render(<WithActions server={server} bulkActions={archive} items />);
+        await user.click(box('Item 1'));
+        expect(selectionBar().querySelectorAll('.max-sm\\:basis-full')).toHaveLength(2);
+        expect(selectionBar().outerHTML).not.toMatch(/max-sm:(justify-end|ps-2|-ms-2|me-auto|max-w-|not-has-)/);
+        unmount();
         // A slot that has nothing in it takes no line.
         render(<WithActions server={server} bulkActions={() => null} />);
         await user.click(box('Item 1'));
