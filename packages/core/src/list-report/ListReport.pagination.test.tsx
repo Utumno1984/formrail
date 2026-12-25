@@ -735,6 +735,85 @@ describe('ListReport selection with pagination', () => {
       expect(button.querySelector('.sm\\:hidden')?.textContent).toBe('Select all 1.500');
     });
 
+    describe('the focus when it goes away because of a change from outside', () => {
+      const page = (n: number) => ALL.slice(0, n).map((r) => r.id);
+      function Controlled({ ids, rows = ALL, outsideHidden }: { ids: readonly string[] | ReadonlySet<string>; rows?: Item[]; outsideHidden?: boolean }) {
+        const table = useListReport<Item>({
+          rows, columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', selectable: true, paginated: true, pageSize: 25, selectedIds: ids instanceof Set ? ids : new Set(ids),
+        });
+        return (
+          <>
+            <div hidden={outsideHidden}>
+              <input aria-label="Outside" />
+            </div>
+            <ListReport title="Invoices" table={table} bulkActions={() => <button type="button">Archive</button>} />
+          </>
+        );
+      }
+      const line = () => document.querySelector<HTMLElement>('[data-rop-select-all-line]');
+      const changes: [string, { ids: readonly string[]; rows?: Item[] }][] = [
+        ['everything selected', { ids: ALL.map((r) => r.id) }],
+        ['a row removed from the selection', { ids: page(24) }],
+        ['other rows on the page', { ids: page(25), rows: [...ALL].reverse() }],
+      ];
+
+      it.each(changes)('%s, with the focus on it: the header checkbox of the table', (_, next) => {
+        const { rerender } = render(<Controlled ids={page(25)} />, { wrapper: StrictMode });
+        act(() => action()!.focus());
+        expect(action()).toHaveFocus();
+        rerender(<Controlled {...next} />);
+        expect(line()).toHaveAttribute('hidden');
+        expect(header()).toHaveFocus();
+      });
+
+      it('other rows on the page and the very same `Set` of ids, with the focus on it: the header checkbox of the table', () => {
+        const same: ReadonlySet<string> = new Set(page(25));
+        const { rerender } = render(<Controlled ids={same} />);
+        act(() => action()!.focus());
+        expect(action()).toHaveFocus();
+        rerender(<Controlled ids={same} rows={[...ALL].reverse()} />);
+        expect(line()).toHaveAttribute('hidden');
+        expect(header()).toHaveFocus();
+      });
+
+      it.each(changes)('%s, with the focus elsewhere: it does not move', (_, next) => {
+        const { rerender } = render(<Controlled ids={page(25)} />);
+        for (const el of [screen.getByRole('button', { name: 'Archive' }), screen.getByRole('textbox', { name: 'Outside' })]) {
+          act(() => action()!.focus());
+          act(() => el.focus());
+          rerender(<Controlled {...next} />);
+          expect(line()).toHaveAttribute('hidden');
+          expect(el).toHaveFocus();
+          rerender(<Controlled ids={page(25)} />);
+        }
+      });
+
+      it('the focus on a field of the page that is hidden by the same change: not the business of the report', () => {
+        const { rerender } = render(<Controlled ids={page(25)} />);
+        const field = screen.getByRole('textbox', { name: 'Outside' });
+        act(() => action()!.focus());
+        act(() => field.focus());
+        rerender(<Controlled ids={page(24)} outsideHidden />);
+        expect(field).toHaveFocus();
+      });
+
+      it('the selection cleared, the whole bar with it: the header checkbox, as before', () => {
+        const { rerender } = render(<Controlled ids={page(25)} />);
+        act(() => action()!.focus());
+        rerender(<Controlled ids={[]} />);
+        expect(line()).toBeNull();
+        expect(header()).toHaveFocus();
+      });
+
+      it('still offered after the change: the focus stays on it', () => {
+        const { rerender } = render(<Controlled ids={page(25)} />);
+        act(() => action()!.focus());
+        rerender(<Controlled ids={page(30)} />);
+        expect(line()).not.toHaveAttribute('hidden');
+        expect(action()).toHaveFocus();
+      });
+    });
+
     describe('a line of its own at the bottom of the bar, at every width', () => {
       const line = () => document.querySelector<HTMLElement>('[data-rop-select-all-line]')!;
       const selectionBar = () => document.querySelector<HTMLElement>('[data-rop-selection-bar]')!;
@@ -808,7 +887,7 @@ describe('ListReport selection with pagination', () => {
         expect(row().lastElementChild).toBe(slot());
       });
 
-      it('without pagination the count and the actions share the one line at every width, as before', async () => {
+      it('without pagination the count and the actions share the one line, which below 640px wraps only when they do not fit (#1161)', async () => {
         const user = userEvent.setup();
         function Unpaged() {
           const table = useListReport<Item>({ rows: PAGE_SMALL, columns: COLUMNS, getRowId: (r) => r.id, selectable: true });
@@ -818,7 +897,9 @@ describe('ListReport selection with pagination', () => {
         await user.click(box('Item 1'));
         expect(count().parentElement).toBe(selectionBar());
         expect(slot().parentElement).toBe(selectionBar());
-        expect(selectionBar().outerHTML).not.toMatch(/max-sm:(flex-wrap|basis-full|whitespace-normal)|flex-col/);
+        expect(selectionBar()).toHaveClass('max-sm:flex-wrap');
+        // Nothing else of the layout with pagination: no part takes a line of its own whatever its width.
+        expect(selectionBar().outerHTML.replace('max-sm:flex-wrap', '')).not.toMatch(/max-sm:(flex-wrap|basis-full|whitespace-normal)|flex-col/);
       });
 
       it.each([
@@ -836,6 +917,12 @@ describe('ListReport selection with pagination', () => {
           if (props.items) expect(screen.getByRole('toolbar', { name: 'Selection' }).closest('.min-w-28')).toHaveClass('max-sm:basis-full');
           unmount();
         }
+        // Free actions and actions as data together: a line each, never the shared one of the bar without pagination.
+        const { unmount } = render(<WithActions server={server} bulkActions={archive} items />);
+        await user.click(box('Item 1'));
+        expect(selectionBar().querySelectorAll('.max-sm\\:basis-full')).toHaveLength(2);
+        expect(selectionBar().outerHTML).not.toMatch(/max-sm:(justify-end|ps-2|-ms-2|me-auto|max-w-|not-has-)/);
+        unmount();
         // A slot that has nothing in it takes no line.
         render(<WithActions server={server} bulkActions={() => null} />);
         await user.click(box('Item 1'));

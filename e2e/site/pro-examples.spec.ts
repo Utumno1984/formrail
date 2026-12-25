@@ -14,9 +14,9 @@ const examples = proExamples(REPO_ROOT);
 const notPublic = PRO_DEMO_NOT_PUBLIC as string[];
 
 test.describe('Pro copy-paste examples per build (#447)', () => {
-  test('the scan is not vacuous: every Pro page has an example; every folder is public since #384 (Form rebase)', () => {
+  test('the scan is not vacuous: every Pro page has an example, in a public folder (only the test fixtures are not)', () => {
     expect(examples.map((example) => example.folder).sort()).toEqual(['change-summary', 'form-rebase', 'form-rebase', 'integrations', 'integrations', 'list-report']);
-    expect(notPublic).toEqual([]);
+    expect(notPublic).toEqual(['internal']);
   });
 
   test('the Free Storybook carries no Pro example text', () => {

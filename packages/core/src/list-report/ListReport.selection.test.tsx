@@ -79,6 +79,61 @@ describe('<ListReport> without selectable', () => {
 });
 
 describe('<ListReport> selection bar', () => {
+  it.each([
+    ['bulkActions', { bulkActions: () => <button type="button">Approve</button> }, true],
+    ['bulkActionItems', { bulkActionItems: () => [{ id: 'approve', label: 'Approve', onSelect: () => {} }] }, false],
+    ['no action', {}, false],
+    ['bulkActions that give nothing', { bulkActions: () => null }, false],
+    // As the Pro passes it: its action is in the slot of the free ones, but not displayed below 640px.
+    ['the "Select all" action of the Pro and bulkActionItems', { selectAllWhenPartial: {}, bulkActionItems: () => [{ id: 'approve', label: 'Approve', onSelect: () => {} }] }, false],
+  ])('without pagination, below 640px, it wraps only for free actions (%s)', (_, props, wraps) => {
+    render(<Host selectable defaultSelectedIds={new Set(['a'])} {...props} />);
+    expect(bar().classList.contains('max-sm:flex-wrap')).toBe(wraps);
+    // The actions do not take a line of their own, as with pagination: they stay beside the count when they fit.
+    expect(bar().innerHTML).not.toContain('max-sm:basis-full');
+  });
+
+  it('without pagination, below 640px, free actions and actions as data together: one group, and only together', () => {
+    const free = { bulkActions: () => <button type="button">Approve</button> };
+    const data = { bulkActionItems: () => [{ id: 'export', label: 'Export', onSelect: () => {} }] };
+    const grouped = /max-sm:(justify-end|ps-2|-ms-2|me-auto|max-w-|not-has-|min-w-0|flex-none)/;
+    const selected = new Set(['a']);
+    const { rerender } = render(<Host selectable defaultSelectedIds={selected} {...free} {...data} />);
+    expect(bar()).toHaveClass('max-sm:flex-wrap', 'max-sm:justify-end', 'max-sm:ps-2');
+    for (const props of [free, data, { ...free, bulkActionItems: () => [] }, { ...data, bulkActions: () => null }]) {
+      rerender(<Host selectable bulkActions={undefined} bulkActionItems={undefined} {...props} />);
+      expect(bar().outerHTML).not.toMatch(grouped);
+    }
+  });
+
+  it.each([
+    ['a destructive action', [{ tone: 'danger' }], 'fixed'],
+    ['an action said to be always there', [{ overflow: 'always' }], 'fixed'],
+    ['an action that never leaves the line', [{ overflow: 'never' }], 'fixed'],
+    ['a destructive action that never leaves the line', [{ tone: 'danger', overflow: 'never' }], 'fixed'],
+    ['one that never leaves the line and a destructive one', [{ overflow: 'never' }, { tone: 'danger' }], 'fixed'],
+    // On its own it has no menu to go into, so it does not come and go.
+    ['a single action', [{}], 'fixed'],
+    ['a single destructive action that may be on the line', [{ tone: 'danger', overflow: 'auto' }], 'fixed'],
+    ['two that come and go', [{}, {}], 'own line'],
+    ['a destructive one and one that comes and goes', [{ tone: 'danger' }, {}], 'own line'],
+    ['two destructive ones, one of which may be on the line', [{ tone: 'danger' }, { tone: 'danger', overflow: 'auto' }], 'own line'],
+    ['one that never leaves the line and one that comes and goes', [{ overflow: 'never' }, {}], 'own line'],
+    ['the same, the other way round', [{}, { overflow: 'never' }], 'own line'],
+    ['one of each', [{ overflow: 'never' }, {}, { tone: 'danger' }], 'own line'],
+  ] as const)('next to free actions, below 640px, what the actions as data can do says how they share the lines (%s)', (_, given, layout) => {
+    const items = given.map((rest, n) => ({ id: `${n}`, label: `Item ${n}`, onSelect: () => {}, ...rest }));
+    const { rerender } = render(<Host selectable defaultSelectedIds={new Set(['a'])} bulkActions={() => <button type="button">Approve</button>} bulkActionItems={() => items} />);
+    const box = () => within(bar()).getByRole('toolbar').parentElement!;
+    // As wide as its buttons, or a line of its own while there is a menu: never counted for less than what is in it.
+    expect(box().classList.contains('max-sm:flex-none')).toBe(layout === 'fixed');
+    expect(box().classList.contains('max-sm:basis-full')).toBe(layout === 'own line');
+    expect(box()).toHaveClass('max-sm:min-w-0');
+    // On its own, the box has the room the count leaves.
+    rerender(<Host selectable bulkActions={undefined} bulkActionItems={() => items} />);
+    expect(box().className).not.toMatch(/max-sm:(flex-none|min-w-0|basis-full|\[)/);
+  });
+
   // The order of the DOM is the one of the Tab key: shown below the table (see e2e), reached before its rows.
   it('sits between the filter bar and the table, named after the title, pointing at the table', () => {
     const { container } = render(<Host selectable defaultSelectedIds={new Set(['a'])} />);

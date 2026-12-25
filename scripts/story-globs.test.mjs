@@ -70,16 +70,26 @@ describe('storyGlobs (#175)', () => {
     const env = { STORYBOOK_EDITION: 'pro' };
 
     it('has only Pro story globs and the Pro introduction page', () => {
-      // Every Pro folder is public since #384: the plain glob (an empty extglob `!()` would match nothing).
-      expect(storyGlobs(env)).toEqual(['../packages/pro/src/**/*.stories.tsx', './ProIntroduction.mdx']);
+      // Every Pro folder but the one of the test fixtures (#1161).
+      expect(storyGlobs(env)).toEqual(['../packages/pro/src/!(internal)/**/*.stories.tsx', './ProIntroduction.mdx']);
       expect(introductionPages(env)).toEqual([]);
     });
 
-    it('excludes nothing in any build since #384 (Form rebase public); an exclusion would only apply to the Pro demo (#421)', () => {
-      expect(PRO_DEMO_NOT_PUBLIC).toEqual([]);
+    it('excludes only the test fixtures, only from the Pro demo (#1161; Form rebase public since #384)', () => {
+      expect(PRO_DEMO_NOT_PUBLIC).toEqual(['internal']);
       for (const mode of [{}, { STORYBOOK_EXCLUDE_PRO: '1' }, env]) {
-        expect(storyGlobs(mode).some((g) => g.includes('form-rebase') || g.includes('!('))).toBe(false);
+        expect(storyGlobs(mode).some((g) => g.includes('form-rebase'))).toBe(false);
       }
+      for (const mode of [{}, { STORYBOOK_EXCLUDE_PRO: '1' }]) expect(storyGlobs(mode).some((g) => g.includes('!('))).toBe(false);
+      // On the stories on disk: the Pro demo has all of them but the fixtures, the complete build every one.
+      const stories = readdirSync(resolve(ROOT, 'packages/pro/src'), { recursive: true, encoding: 'utf8' })
+        .filter((path) => path.endsWith('.stories.tsx'))
+        .map((path) => `packages/pro/src/${path.split(sep).join('/')}`);
+      const fixtures = stories.filter((path) => path.startsWith('packages/pro/src/internal/'));
+      expect(fixtures).toContain('packages/pro/src/internal/SelectionBarFixture.stories.tsx');
+      const inBuild = (mode) => micromatch(stories, storyGlobs(mode).map((g) => g.replace('../', '')));
+      expect(inBuild({}).sort()).toEqual([...stories].sort());
+      expect(inBuild(env).sort()).toEqual(stories.filter((path) => !fixtures.includes(path)).sort());
       // The Form rebase stories are in the Pro demo glob.
       const [proGlob] = storyGlobs(env);
       expect(micromatch.isMatch('packages/pro/src/form-rebase/FormRebase.stories.tsx', proGlob.replace('../', ''))).toBe(true);
@@ -259,7 +269,7 @@ describe('exampleSources (#447)', () => {
     expect(free).toContain("query: '?raw', import: 'default'");
     const complete = exampleSourcesModule(exampleSources({}));
     expect(complete).toContain('root: "packages/pro/src"');
-    expect(exampleSourcesModule(exampleSources(PRO_DEMO))).not.toContain('"!/packages/pro/src/');
+    expect(exampleSourcesModule(exampleSources(PRO_DEMO)).match(/"!\/packages\/pro\/src\/[^"]*"/g)).toEqual(Array(2).fill('"!/packages/pro/src/internal/**"'));
     expect(exampleSourcesModule(exampleSources(PRO_DEMO, ['form-rebase']))).toContain('"!/packages/pro/src/form-rebase/**"');
     expect(exampleSourcesModule(exampleSources(PRO_DEMO))).not.toContain('packages/core');
   });
