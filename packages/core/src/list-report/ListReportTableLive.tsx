@@ -11,8 +11,8 @@ interface ListReportTableLiveProps {
   waiting: boolean;
   /** Paginated: say it after `LOADING_ANNOUNCEMENT_DELAY_MS`. Otherwise on the next frame. */
   delayed: boolean;
-  /** `labels.loading`. */
-  label: string;
+  /** `labels.loading`: absent when the labels hand it so (texts still on their way), and then nothing is said. */
+  label: string | null | undefined;
 }
 
 /** What became of the current wait: nothing yet, its moment has come, or said, in the place of `over`. */
@@ -30,7 +30,7 @@ export const ListReportTableLive = /* @__PURE__ */ memo(function ListReportTable
   if (!waiting) {
     if (wait !== null) setWait(null);
   } else if (wait === 'due') {
-    setWait({ over: live, text: label });
+    setWait({ over: live, text: label ?? '' });
   }
 
   const pending = waiting && wait === null;

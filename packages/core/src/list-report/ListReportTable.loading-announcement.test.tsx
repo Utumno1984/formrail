@@ -93,6 +93,8 @@ function record(): string[] {
   observer.observe(region(), { childList: true, characterData: true, subtree: true });
   return said;
 }
+/** Without the no-break space that makes the same text twice in a row a change of the region. */
+const unmarked = (said: string | null) => (said ?? '').replace(/\u00a0$/, '');
 /** The observer reports in a microtask: after each step, so that two steps are two entries. */
 const settle = () => act(async () => {});
 
@@ -407,6 +409,197 @@ describe('labels', () => {
     expect(said).toEqual([]);
     expect(text()).toBe('Page 2 of 3');
   });
+});
+
+describe('a label that is absent', () => {
+  // The type accepts `undefined`; `null` comes from JavaScript (texts still on their way).
+  const absent = [undefined, null].map((loading) => ({ loading }) as Partial<ListReportTableLabels>);
+
+  it.each((['plain', 'client', 'server'] as const).flatMap((mode) => absent.map((labels) => [mode, labels] as const)))(
+    '%s, %j: the table stays, the region says nothing about the load, then the outcome',
+    async (mode, labels) => {
+      const { rerender } = render(<Host mode={mode} rows={PAGE_1} labels={labels} />);
+      const said = record();
+      advance(5000);
+      await settle();
+      expect(screen.getByRole('table')).toBeInTheDocument();
+      expect(text()).toBe('');
+      const count = mode === 'server' ? '60 results' : '25 results';
+      for (let i = 0; i < 2; i += 1) {
+        rerender(<Host mode={mode} status="ready" rows={PAGE_1} labels={labels} />);
+        await settle();
+        expect(unmarked(text())).toBe(count);
+        rerender(<Host mode={mode} rows={PAGE_1} labels={labels} />);
+        advance(5000);
+        await settle();
+        expect(screen.getByRole('table')).toBeInTheDocument();
+      }
+      expect(said.filter((s) => s !== '' && unmarked(s) !== count)).toEqual([]);
+    },
+  );
+});
+
+it('the second runs out in the very update that ends the wait: the next wait has its own second', () => {
+  const { rerender } = render(<Host mode="server" rows={PAGE_1} />);
+  act(() => {
+    vi.advanceTimersByTime(DELAY);
+    rerender(<Host mode="server" status="ready" rows={PAGE_1} />);
+  });
+  rerender(<Host mode="server" rows={PAGE_1} />);
+  advance(DELAY - 1);
+  expect(text()).toBe('60 results');
+  advance(1);
+  expect(text()).toBe('Loading…');
+});
+
+describe.each(['client', 'server'] as const)('pagination turned on or off (%s-side)', (mode) => {
+  const count = mode === 'client' ? '25 results' : '60 results';
+  /** The texts said: an emptied region is not read. */
+  const spoken = (said: string[]) => said.filter((s) => s !== '').map(unmarked);
+  /** A table, and a step: another render, `ms`, the texts recorded. The region must stay the same node. */
+  function start(first: HostProps) {
+    const { rerender } = render(<Host rows={PAGE_1} {...first} />);
+    const mounted = region();
+    const said = record();
+    const step = async (next: HostProps, ms = 0) => {
+      rerender(<Host rows={PAGE_1} {...next} />);
+      await settle();
+      if (ms > 0) advance(ms);
+      await settle();
+      expect(region()).toBe(mounted);
+      expect(regions()).toHaveLength(1);
+    };
+    return { said, step };
+  }
+
+  it('on at rest, after a load said without pagination: every later wait that lasts is said', async () => {
+    const { said, step } = start({ status: 'ready' });
+    await step({});
+    await step({ status: 'ready' });
+    expect(said).toEqual(['Loading…', '25 results']);
+    await step({ mode, status: 'ready' });
+    said.length = 0;
+    for (const rows of [PAGE_2, PAGE_1]) {
+      await step({ mode }, DELAY - 1);
+      expect(spoken(said)).toEqual([]);
+      await step({ mode }, 1);
+      expect(spoken(said)).toEqual(['Loading…']);
+      await step({ mode, status: 'ready', rows });
+      expect(spoken(said)).toEqual(['Loading…', count]);
+      said.length = 0;
+    }
+  });
+
+  it('on in the update that starts a load: it has its second, then it is said', async () => {
+    const { said, step } = start({ status: 'ready' });
+    await step({});
+    await step({ status: 'ready' });
+    said.length = 0;
+    await step({ mode }, DELAY - 1);
+    expect(spoken(said)).toEqual([]);
+    await step({ mode }, 1);
+    expect(spoken(said)).toEqual(['Loading…']);
+  });
+
+  it('on during a wait already said: not said again, also when turned off and on once more, then the outcome', async () => {
+    const { said, step } = start({ status: 'ready' });
+    await step({});
+    // A new label would show a second announcement of the same wait.
+    const labels = { loading: 'Second' };
+    await step({ mode, labels }, 5000);
+    await step({ labels }, 5000);
+    await step({ mode, labels }, 5000);
+    expect(said).toEqual(['Loading…']);
+    await step({ mode, status: 'ready' });
+    expect(said).toEqual(['Loading…', count]);
+  });
+
+  it('on in the update that ends a wait said without pagination: the outcome is said', async () => {
+    const { said, step } = start({ status: 'ready' });
+    await step({});
+    await step({ mode, status: 'ready' });
+    expect(said).toEqual(['Loading…', count]);
+  });
+
+  it('on before the frame of a table mounted loading: said after a second, once', async () => {
+    const { said, step } = start({});
+    await step({ mode }, DELAY - 1);
+    expect(said).toEqual([]);
+    await step({ mode }, 1);
+    expect(said).toEqual(['Loading…']);
+    await step({}, 5000);
+    await step({ mode }, 5000);
+    expect(said).toEqual(['Loading…']);
+  });
+
+  it('off during a wait not said yet: said on the next frame, once, then the outcome', async () => {
+    const { said, step } = start({ mode });
+    advance(400);
+    await step({}, FRAME);
+    expect(said).toEqual(['Loading…']);
+    await step({}, 5000);
+    expect(said).toEqual(['Loading…']);
+    await step({ status: 'ready' });
+    expect(said).toEqual(['Loading…', '25 results']);
+  });
+
+  it('off during a wait already said, and on again: neither the load nor the text before it is said again', async () => {
+    const { said, step } = start({ mode });
+    await step({ mode, status: 'ready' });
+    await step({ mode }, DELAY);
+    expect(said).toEqual([count, 'Loading…']);
+    await step({}, 5000);
+    await step({ mode }, 5000);
+    expect(spoken(said)).toEqual([count, 'Loading…']);
+    await step({ mode, status: 'ready' });
+    expect(spoken(said)).toEqual([count, 'Loading…', count]);
+  });
+
+  it('on and off at rest: the text said without pagination is not said again', async () => {
+    const { said, step } = start({ status: 'ready' });
+    await step({});
+    await step({ status: 'ready' });
+    expect(said).toEqual(['Loading…', '25 results']);
+    said.length = 0;
+    await step({ mode, status: 'ready' }, 5000);
+    await step({ status: 'ready' }, 5000);
+    expect(spoken(said)).toEqual([]);
+  });
+
+  it('off at rest: nothing is said, and a later load is said at once', async () => {
+    const { said, step } = start({ mode, status: 'ready' });
+    await step({ mode });
+    await step({ mode, status: 'ready' });
+    said.length = 0;
+    await step({ mode: 'plain', status: 'ready' }, 5000);
+    expect(spoken(said)).toEqual([]);
+    said.length = 0;
+    await step({});
+    expect(said).toEqual(['Loading…']);
+  });
+});
+
+it('client-side pagination turned on at rest, after a load said without it: a change of page is said', () => {
+  const { rerender } = render(<Host status="ready" rows={ALL} />);
+  rerender(<Host rows={ALL} />);
+  rerender(<Host status="ready" rows={ALL} />);
+  expect(text()).toBe('60 results');
+  rerender(<Host mode="client" status="ready" rows={ALL} />);
+  click('Next page');
+  expect(text()).toBe('Page 2 of 3');
+});
+
+it('server-side pagination turned off and on at rest: the page said before is not said again', async () => {
+  const { rerender } = render(<Host mode="server" status="ready" rows={PAGE_1} />);
+  click('Next page');
+  rerender(<Host mode="server" status="ready" rows={PAGE_2} />);
+  expect(text()).toBe('Page 2 of 3');
+  rerender(<Host status="ready" rows={PAGE_2} />);
+  const said = record();
+  rerender(<Host mode="server" status="ready" rows={PAGE_2} />);
+  advance(5000);
+  await settle();
+  expect(said).not.toContain('Page 2 of 3');
 });
 
 describe('lifecycle', () => {
