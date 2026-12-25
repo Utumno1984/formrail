@@ -110,7 +110,8 @@ const stopOf = (action: ActionBarAction) => `action:${action.id}`;
 const indexesOf = (actions: readonly ActionBarAction[], test: (action: ActionBarAction) => boolean) =>
   actions.flatMap((action, index) => (test(action) ? [index] : []));
 
-const overflowOf = ({ overflow, tone }: ActionBarAction) => overflow ?? (tone === 'danger' ? 'always' : 'auto');
+/** @internal Where an action goes when none is said. Exported for the selection bar of the List Report. */
+export const overflowOf = ({ overflow, tone }: ActionBarAction) => overflow ?? (tone === 'danger' ? 'always' : 'auto');
 
 /** Which actions leave the line and in which order, and which one is the primary (-1: none). */
 function plan(actions: readonly ActionBarAction[], together = false) {

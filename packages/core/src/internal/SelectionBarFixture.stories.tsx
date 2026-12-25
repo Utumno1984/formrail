@@ -22,6 +22,8 @@ interface FixtureArgs {
   actions: 'none' | 'one' | 'two' | 'three' | 'seven' | 'items';
   /** How many more actions as data (`bulkActionItems`), next to the buttons. */
   items: number;
+  /** One more action as data that is in the menu at every width (`tone: 'danger'`). */
+  danger: boolean;
   /** A text of the count wider than a phone leaves it, whatever is selected. */
   longCount: boolean;
   /** Client-side pagination; without it, the first 100 records. */
@@ -35,7 +37,7 @@ interface FixtureArgs {
   onAction: (id: string) => void;
 }
 
-function SelectionBarFixture({ actions, items: itemCount, longCount, paginated, outside, layout, store, onAction }: FixtureArgs) {
+function SelectionBarFixture({ actions, items: itemCount, danger, longCount, paginated, outside, layout, store, onAction }: FixtureArgs) {
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set());
   const [rows, setRows] = useState(paginated ? RECORDS : RECORDS.slice(0, 100));
   const table = useListReport<DemoRecord>({
@@ -61,6 +63,7 @@ function SelectionBarFixture({ actions, items: itemCount, longCount, paginated, 
     </Button>
   ));
   const items = [...(actions === 'items' ? labels : []), ...ITEMS.slice(0, itemCount)].map(action);
+  if (danger) items.push({ ...action('Delete'), tone: 'danger' });
   const report = (
     <main style={layout === 'flow' ? { padding: 16, fontFamily: 'var(--font-rop-sans)' } : PAGE}>
       <ListReport
@@ -103,13 +106,14 @@ const meta = {
   argTypes: {
     actions: { control: 'select', options: ['none', 'one', 'two', 'three', 'seven', 'items'] },
     items: { control: { type: 'number', min: 0, max: 3 } },
+    danger: { control: 'boolean' },
     longCount: { control: 'boolean' },
     paginated: { control: 'boolean' },
     outside: { control: 'boolean' },
     layout: { control: 'radio', options: ['bounded', 'flow'] },
     store: { control: 'radio', options: ['now', 'later'] },
   },
-  args: { actions: 'two', items: 0, longCount: false, paginated: true, outside: false, layout: 'bounded', store: 'now', onAction: fn() },
+  args: { actions: 'two', items: 0, danger: false, longCount: false, paginated: true, outside: false, layout: 'bounded', store: 'now', onAction: fn() },
 } satisfies Meta<FixtureArgs>;
 
 export default meta;

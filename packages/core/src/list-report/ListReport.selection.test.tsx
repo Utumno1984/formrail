@@ -96,7 +96,7 @@ describe('<ListReport> selection bar', () => {
   it('without pagination, below 640px, free actions and actions as data together: one group, and only together', () => {
     const free = { bulkActions: () => <button type="button">Approve</button> };
     const data = { bulkActionItems: () => [{ id: 'export', label: 'Export', onSelect: () => {} }] };
-    const grouped = /max-sm:(justify-end|ps-2|-ms-2|me-auto|max-w-|not-has-)/;
+    const grouped = /max-sm:(justify-end|ps-2|-ms-2|me-auto|max-w-|not-has-|min-w-0|flex-none)/;
     const selected = new Set(['a']);
     const { rerender } = render(<Host selectable defaultSelectedIds={selected} {...free} {...data} />);
     expect(bar()).toHaveClass('max-sm:flex-wrap', 'max-sm:justify-end', 'max-sm:ps-2');
@@ -104,6 +104,22 @@ describe('<ListReport> selection bar', () => {
       rerender(<Host selectable bulkActions={undefined} bulkActionItems={undefined} {...props} />);
       expect(bar().outerHTML).not.toMatch(grouped);
     }
+  });
+
+  it.each([
+    ['a destructive action', [{ tone: 'danger' }], true],
+    ['an action said to be always there', [{ overflow: 'always' }], true],
+    ['one of each', [{ tone: 'danger' }, {}], false],
+    ['a destructive action that may be on the line', [{ tone: 'danger', overflow: 'auto' }], false],
+  ] as const)('next to free actions, below 640px, the box is as wide as the button of the menu only when nothing else can be in it (%s)', (_, given, fixed) => {
+    const items = given.map((rest, n) => ({ id: `${n}`, label: `Item ${n}`, onSelect: () => {}, ...rest }));
+    const { rerender } = render(<Host selectable defaultSelectedIds={new Set(['a'])} bulkActions={() => <button type="button">Approve</button>} bulkActionItems={() => items} />);
+    const box = () => within(bar()).getByRole('toolbar').parentElement!;
+    expect(box().classList.contains('max-sm:flex-none')).toBe(fixed);
+    expect(box().className.includes('max-sm:[&>[role=toolbar]>*]:grow')).toBe(!fixed);
+    // On its own, the box has the room the count leaves.
+    rerender(<Host selectable bulkActions={undefined} bulkActionItems={() => items} />);
+    expect(box().className).not.toMatch(/max-sm:(flex-none|min-w-0|\[)/);
   });
 
   // The order of the DOM is the one of the Tab key: shown below the table (see e2e), reached before its rows.

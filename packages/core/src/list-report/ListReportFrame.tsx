@@ -12,7 +12,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import { ActionBar, type ActionBarAction, type ActionBarInternalProps, type ActionBarProps } from '../action-bar/ActionBar';
+import { ActionBar, overflowOf, type ActionBarAction, type ActionBarInternalProps, type ActionBarProps } from '../action-bar/ActionBar';
 import type { PaginationLabels } from '../pagination/Pagination';
 import { Button } from '../button/Button';
 import { actionsIcon, internalIcons } from '../internal/icons';
@@ -57,6 +57,7 @@ import {
   selectionMixedClearClass,
   selectionMixedCountClass,
   selectionMixedItemsClass,
+  selectionMixedMenuClass,
   selectionBarClass,
   selectionClearClass,
   selectionClearSlotClass,
@@ -589,6 +590,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
 
   // Free actions and actions as data, without pagination: below 640px they share the lines of the bar.
   const mixed = paging == null && hasBulkContent && Boolean(bulkItems?.length);
+  const mixedItemsClass = bulkItems?.every((item) => overflowOf(item) === 'always') ? selectionMixedMenuClass : selectionMixedItemsClass;
 
   // The row of the bar: the button that clears, the count, the actions of the consumer.
   const barRow = selected ? (
@@ -628,7 +630,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
         </div>
       ) : null}
       {bulkItems?.length ? (
-        <div className={cn(selectionItemsClass, paging != null && selectionActionsPagedClass, mixed && selectionMixedItemsClass)}>
+        <div className={cn(selectionItemsClass, paging != null && selectionActionsPagedClass, mixed && mixedItemsClass)}>
           <ActionBar
             aria-label={labels?.selectionBar ?? 'Selection'}
             actions={bulkItems}

@@ -121,8 +121,22 @@ test.describe('selection bar without pagination, below 640px: `bulkActions` and 
   const data = (page: Page): Locator => bar(page).getByRole('toolbar').getByRole('button');
   const more = (page: Page): Locator => bar(page).getByRole('button', { name: 'More', exact: true });
 
-  /** The button that clears and the count on one line; the actions one next to the other, up to the margin of the bar. */
-  async function expectGrouped(page: Page, rtl = false): Promise<void> {
+  /** The box of the actions as data, and how wide its buttons are on one line when nothing stretches them. */
+  const room = (page: Page): Promise<{ width: number; natural: number }> =>
+    bar(page).getByRole('toolbar').evaluate((el) => {
+      const { width } = el.parentElement!.getBoundingClientRect();
+      el.style.width = 'max-content';
+      const natural = el.getBoundingClientRect().width;
+      el.style.width = '';
+      return { width, natural };
+    });
+
+  /**
+   * The button that clears at the start of the bar and the count on its line; the actions one next to the other, up to
+   * the margin of the bar, on every line. `apart`: whether the last line has only the actions as data;
+   * not said, either way.
+   */
+  async function expectGrouped(page: Page, { rtl = false, apart }: { rtl?: boolean; apart?: boolean } = {}): Promise<void> {
     const b = await box(bar(page));
     // Distances from the start of the bar, whatever the direction.
     const at = async (l: Locator) => {
@@ -133,37 +147,74 @@ test.describe('selection bar without pagination, below 640px: `bulkActions` and 
     const x = await at(bar(page).getByRole('button', { name: 'Clear selection' }));
     expect(Math.abs(x.middle - c.middle)).toBeLessThanOrEqual(2);
     expect(c.start).toBeGreaterThanOrEqual(x.start + x.width);
+    // In the middle of the column of the checkboxes.
+    expect(Math.abs(x.start - 4)).toBeLessThanOrEqual(1);
     const all = [...(await actions(page).all()), ...(await data(page).all())];
     const buttons = await Promise.all(all.map(at));
-    const line = buttons.filter((a) => Math.abs(a.middle - buttons.at(-1)!.middle) <= 2);
-    // The free ones and the others share the line: the case is the one it says.
-    expect(line.length).toBeGreaterThan(await data(page).count());
-    expect(line[0]!.start).toBeGreaterThanOrEqual(7.5);
-    for (const [n, a] of line.entries()) {
-      const next = line[n + 1];
-      const gap = (next ? next.start : b.width) - (a.start + a.width);
-      expect(gap, `after button ${n} of the line`).toBeGreaterThanOrEqual(7);
-      expect(gap, `after button ${n} of the line`).toBeLessThanOrEqual(9);
+    const lines = new Map<number, typeof buttons>();
+    for (const a of buttons) {
+      const middle = [...lines.keys()].find((m) => Math.abs(m - a.middle) <= 2) ?? a.middle;
+      lines.set(middle, [...(lines.get(middle) ?? []), a]);
+    }
+    // The free ones and the others share the last line, or not: the case is the one it says.
+    const last = [...lines.values()].at(-1)!;
+    if (apart) expect(last).toHaveLength(await data(page).count());
+    else if (apart === false) expect(last.length).toBeGreaterThan(await data(page).count());
+    for (const line of lines.values()) {
+      expect(line[0]!.start).toBeGreaterThanOrEqual(7.5);
+      for (const [n, a] of line.entries()) {
+        const next = line[n + 1];
+        const gap = (next ? next.start : b.width) - (a.start + a.width);
+        expect(gap, `after button ${n} of the line`).toBeGreaterThanOrEqual(7);
+        expect(gap, `after button ${n} of the line`).toBeLessThanOrEqual(9);
+      }
+    }
+    // With no menu nothing is left to measure: no wider than its buttons, or than its minimum (7rem).
+    if ((await more(page).count()) === 0) {
+      const { width, natural } = await room(page);
+      expect(width).toBeLessThanOrEqual(Math.max(natural, 112) + 0.5);
     }
     await expectNoHorizontalOverflow(bar(page));
   }
 
   for (const [name, story, words] of [['free', FREE, ['', 'one', 'two', 'three']], ['Pro', PRO, ['', '1', '2', '3']]] as const) {
-    for (const [width, free, items, long, rtl] of [
-      [414, 3, 1, true, false],
-      [320, 1, 1, true, false],
-      [375, 1, 1, true, false],
-      [320, 1, 2, true, false],
-      [320, 1, 1, true, true],
-      [414, 3, 1, true, true],
+    for (const [width, free, items, long, rtl, apart] of [
+      [414, 3, 1, true, false, false],
+      [320, 1, 1, true, false, false],
+      [375, 1, 1, true, false, false],
+      [320, 1, 2, true, false, false],
+      [320, 1, 1, true, true, false],
+      [414, 3, 1, true, true, false],
+      // The free one beside the short count.
+      [320, 1, 2, false, false, true],
     ] as const) {
-      test(`${name} at ${width}px, ${free} + ${items}, ${long ? 'long' : 'short'} count${rtl ? ', RTL' : ''}: one group at the end`, async ({ page }) => {
+      test(`${name} at ${width}px, ${free} + ${items}, ${long ? 'long' : 'short'} count${rtl ? ', RTL' : ''}: ${apart ? 'a group on each line' : 'one group'} at the end`, async ({ page }) => {
         await page.setViewportSize({ width, height: 704 });
         await gotoStory(page, story, `actions:${words[free]};items:${items};longCount:!${long}`);
         if (rtl) await page.evaluate(() => (document.documentElement.dir = 'rtl'));
         await selectFirst(page, long ? LONG : undefined);
         await expect(actions(page)).toHaveCount(free);
-        await expectGrouped(page, rtl);
+        await expectGrouped(page, { rtl, apart });
+      });
+    }
+
+    for (const free of [1, 2, 3] as const) {
+      test(`${name}, ${free} + one that is always in the menu: its button is as wide as its text, next to the free ones`, async ({ page }) => {
+        await gotoStory(page, story, `actions:${words[free]};danger:!true`);
+        await selectFirst(page);
+        for (const rtl of [false, true]) {
+          await page.evaluate((dir) => (document.documentElement.dir = dir), rtl ? 'rtl' : 'ltr');
+          for (const width of [320, 414, 480, 639]) {
+            await page.setViewportSize({ width, height: 704 });
+            await expect(data(page)).toHaveText(['More']);
+            const { natural } = await room(page);
+            expect(Math.abs((await box(more(page))).width - natural), `at ${width}px`).toBeLessThanOrEqual(0.5);
+            // At the widest they are all beside the count; below, the button may be under the free ones, at the end too.
+            await expectGrouped(page, { rtl, apart: width === 639 ? false : undefined });
+          }
+        }
+        await more(page).click();
+        await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeVisible();
       });
     }
 
@@ -173,7 +224,7 @@ test.describe('selection bar without pagination, below 640px: `bulkActions` and 
       await selectFirst(page, LONG);
       for (let n = 0; n < 2; n += 1) {
         await expect(more(page)).toBeVisible();
-        await expectGrouped(page);
+        await expectGrouped(page, { apart: false });
         const shown = (await data(page).count()) - 1;
         await more(page).click();
         await expect(page.getByRole('menuitem', { name: /^Item/ })).toHaveCount(3 - shown);
@@ -181,7 +232,7 @@ test.describe('selection bar without pagination, below 640px: `bulkActions` and 
         // Wide enough for the four on their own line, not for the free one beside the count: the fixtures differ in width.
         await page.setViewportSize({ width: story === FREE ? 414 : 375, height: 704 });
         await expect(data(page)).toHaveText(['Item one', 'Item two', 'Item three']);
-        await expectGrouped(page);
+        await expectGrouped(page, { apart: false });
         await page.setViewportSize({ width: 320, height: 704 });
       }
     });

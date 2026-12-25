@@ -3,7 +3,7 @@
 // of the public Pro demo (`PRO_DEMO_NOT_PUBLIC`).
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn } from 'storybook/test';
-import { Button, useListReport, type ListReportColumn } from '@formrail/core';
+import { Button, useListReport, type ActionBarAction, type ListReportColumn } from '@formrail/core';
 import { makeRecords, type DemoRecord } from '../../../core/src/internal/demo-data';
 import { VirtualListReport } from '../list-report/VirtualListReport';
 
@@ -20,15 +20,18 @@ interface FixtureArgs {
   actions: number;
   /** How many it passes as data (`bulkActionItems`), next to them. */
   items: number;
+  /** One more that is in the menu at every width (`tone: 'danger'`). */
+  danger: boolean;
   /** A text of the count wider than a phone leaves it, whatever is selected. */
   longCount: boolean;
   paginated: boolean;
   onAction: (n: number) => void;
 }
 
-function SelectionBarFixture({ actions, items, longCount, paginated, onAction }: FixtureArgs) {
+function SelectionBarFixture({ actions, items, danger, longCount, paginated, onAction }: FixtureArgs) {
   const table = useListReport<DemoRecord>({ rows: ROWS, columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', selectable: true, paginated });
-  const data = ITEMS.slice(0, items).map((label, n) => ({ id: label, label, onSelect: () => onAction(actions + n) }));
+  const data: ActionBarAction[] = ITEMS.slice(0, items).map((label, n) => ({ id: label, label, onSelect: () => onAction(actions + n) }));
+  if (danger) data.push({ id: 'delete', label: 'Delete', tone: 'danger', onSelect: () => onAction(actions + items) });
   return (
     <main style={{ height: '100dvh', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-rop-sans)' }}>
       <VirtualListReport
@@ -53,8 +56,8 @@ const meta = {
   component: SelectionBarFixture,
   tags: ['!autodocs', 'internal', '!visual'],
   parameters: { layout: 'fullscreen' },
-  argTypes: { actions: { control: { type: 'number', min: 0, max: 10 } }, items: { control: { type: 'number', min: 0, max: 3 } }, longCount: { control: 'boolean' }, paginated: { control: 'boolean' } },
-  args: { actions: 7, items: 0, longCount: false, paginated: false, onAction: fn() },
+  argTypes: { actions: { control: { type: 'number', min: 0, max: 10 } }, items: { control: { type: 'number', min: 0, max: 3 } }, danger: { control: 'boolean' }, longCount: { control: 'boolean' }, paginated: { control: 'boolean' } },
+  args: { actions: 7, items: 0, danger: false, longCount: false, paginated: false, onAction: fn() },
 } satisfies Meta<FixtureArgs>;
 
 export default meta;
