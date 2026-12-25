@@ -67,7 +67,9 @@ function ListReportTableImpl<Row>(props: ListReportTableProps<Row>, ref: Ref<HTM
  *   `"error"` replaces the body with an error strip, and a `ready` table without visible rows says
  *   whether there is no data at all or no result for the current filters. The header, the column
  *   widths and a body of at least `loadingRowCount` rows are the same in every state. A polite live
- *   region, always mounted, announces each change of state (never the first render).
+ *   region, always mounted, announces each change of state, never the state of the first render except
+ *   `loading`: a table mounted while it loads says so on the next frame. With pagination a load is announced
+ *   only when it lasts more than 1 second. Once per wait, and not at all when the wait ends first.
  *
  * - Selection (`useListReport({ selectable: true })`): a leading column, not one of `columns`, as wide as a
  *   row is tall, with a tri-state "select all results" checkbox in the header (over the current results

@@ -17,7 +17,10 @@ import type { ListReportColumn } from './types';
 
 /** Texts of `ListReportTable` (all overridable; the defaults are in English). */
 export interface ListReportTableLabels {
-  /** Announced when the table starts loading. Default `Loading…`. */
+  /**
+   * Announced when the table starts loading, also when it is mounted loading; with `paginated` or
+   * `manualPagination`, only when the load lasts more than 1 second. Default `Loading…`.
+   */
   loading: string;
   /** `status="ready"` and no rows at all. Default `No data`. */
   empty: string;

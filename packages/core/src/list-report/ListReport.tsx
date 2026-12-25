@@ -28,7 +28,7 @@ function ListReportImpl<Row>(props: ListReportProps<Row>, ref: Ref<HTMLDivElemen
  * - The table is named by the title text (`aria-labelledby`, no duplicated text; a title with an icon
  *   still names it by its text). The count ("12 of 40") is there while a pill or the search narrows the list, below
  *   the table, in the place of the selection bar; it is **not** a live region. The only live region is the table's: it announces its changes of state (loading, empty, no
- *   results, error, data back), not a change of the number of results while the data stays on screen.
+ *   results, error, data back) and a first load, not a change of the number of results while the data stays on screen.
  * - "Clear filters" works without wiring (`table.clearFilters()`: back to the default pill and no search; already
  *   there, or when the default pill itself leaves no result, the unfiltered pill), then the focus goes to the search box or the first pill of the bar. It is
  *   shown only when it would change something.
@@ -68,8 +68,8 @@ function ListReportImpl<Row>(props: ListReportProps<Row>, ref: Ref<HTMLDivElemen
  *   (`labels.pagination`) and controls the table. When the rows of another page arrive, the live region of the table
  *   says "Page 3 of 40" (`labels.pageAnnouncement`) and a scroller with a height goes back to the top; a sort, pill
  *   or search gesture announces the number of results instead. Server-side, keep the previous rows with
- *   `status="loading"` while the next page loads: they stay on screen, marked busy, and nothing is announced before the
- *   new ones arrive.
+ *   `status="loading"` while the next page loads: they stay on screen, marked busy. A load that lasts more than 1
+ *   second is announced once (`labels.loading`), a shorter one is not: only the rows that arrive are.
  *
  * The parts stay exported (`ListReportFilterBar`, `ListReportTable`) for other layouts.
  */

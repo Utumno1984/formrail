@@ -19,6 +19,7 @@ import { composeRefs } from '../utils/compose-refs';
 import { useResizeAndMutationEffect } from '../utils/use-resize-and-mutation-effect';
 import { ListReportTableEdges } from './ListReportTableEdges';
 import { ListReportTableHead } from './ListReportTableHead';
+import { ListReportTableLive } from './ListReportTableLive';
 import { ListReportTableReload } from './ListReportTableReload';
 import {
   DEFAULT_LABELS,
@@ -269,8 +270,8 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
   const kind: BodyKind = status === 'error' ? 'error' : status === 'loading' ? 'loading' : view === 'rows' ? 'data' : view === 'skeleton' ? 'loading' : view;
   const messageShown = view === 'error' || view === 'empty' || view === 'noResults';
 
-  // The announcement of a change of state, derived while rendering (no effect, no announcement at
-  // mount). The last change wins: the text is replaced, never queued. Inside `data` a change of the
+  // The announcement of a change of state, derived while rendering (no effect, nothing here at mount:
+  // a table mounted while it loads is said by `ListReportTableLive`). The last change wins: the text is replaced, never queued. Inside `data` a change of the
   // result count (filter, search) is announced too, with the same text as the return from loading;
   // one derivation covers both, so a change that is both announces once.
   const [announced, setAnnounced] = useState<{ kind: BodyKind; count: number; text: string }>({
@@ -291,8 +292,8 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
               : labels.resultCount(table.resultCount);
     setAnnounced({ kind, count: table.resultCount, text });
   }
-  // Paginated: once per arrival of data (a load says nothing, the table is busy), the page when
-  // only the page changed, else the number of results the pill and the search leave.
+  // Paginated: once per arrival of data (a load says nothing here: `ListReportTableLive` does, when it
+  // lasts), the page when only the page changed, else the number of results the pill and the search leave.
   const pagedText = usePagedAnnouncement(table, kind, {
     error: () => textOf(errorMessage).trim() || labels.error,
     empty: () => labels.empty,
@@ -313,6 +314,8 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
   const [live, setLive] = useState<LiveText>(() => ({ said: selectionSaid, table: tableText, text: tableText }));
   const nextLive = nextLiveText(live, selectionSaid, tableText);
   if (nextLive !== live) setLive(nextLive);
+  // A wait none of the texts above says: any load of a paginated table, else the one the table was mounted in.
+  const unsaidWait = kind === 'loading' && (paging !== null || announced.text === '');
 
   // The message of a state sits in the visible part of the scroller: its width goes in a CSS variable
   // set on the element itself (no re-render of the table on every resize).
@@ -471,11 +474,8 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
       </table>
       <ListReportTableEdges ref={edgesRef} rowActionsWidth={hasRowActions ? rowActionsWidth : undefined} inlineCount={inlineCount} />
     </div>
-    {/* Always mounted (a live region inserted already filled is not announced), empty until a state changes.
-        A sibling after the container, not a child: inside the `aria-busy` element its changes may be withheld. */}
-    <div aria-live="polite" aria-atomic="true" className="sr-only">
-      {live.text}
-    </div>
+    {/* A sibling after the container, not a child: inside the `aria-busy` element its changes may be withheld. */}
+    <ListReportTableLive live={live} waiting={unsaidWait} delayed={paging !== null} label={labels.loading} />
     </>
   );
 }
