@@ -237,8 +237,9 @@ function longDateFormatter(locale: string | undefined): (date: IsoDate) => strin
  *   focus, once and before the paint (`onBlur` is not called; an `onValueChange` that throws then reaches the error
  *   boundary). Shown with the focus still in it, the draft goes on. If the value has changed meanwhile (another record, a
  *   value emptied by the app) and nothing hears the drafts (below), the text is dropped instead, and nothing is called:
- *   the field shows the new value. A change the field cannot tell (a discard to the same value, or any reset with
- *   `onDraft` connected) does not drop it: with `useObjectPageForm`, pass `key={form.resetCount}` (see `resetCount`).
+ *   the field shows the new value. A change the field cannot tell (a discard to the same value, another record with the
+ *   same value in this field, such as empty, or any reset with `onDraft` connected) does not drop it, and the text is
+ *   committed there: with `useObjectPageForm`, pass `key={form.resetCount}` (see `resetCount`).
  * - Drafts (#1092): inside a `Field` with a `name`, the input reports the text being typed through the Field's
  *   `reportDraft` (see `DraftEvent`), which forwards it to `onDraft` of a `ValidationProvider`: `'start'` when the
  *   user changes the text or starts an IME composition, `'commit'` just before `onValueChange` (a picked date, or the
