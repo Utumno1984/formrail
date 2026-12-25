@@ -82,7 +82,7 @@ describe('a save that archives the customer (#523)', () => {
     expect(textbox('Name')).toBeDisabled();
     expect(descriptions(textbox('Name'))).toContain(ARCHIVED_REASON);
     expect(within(headerOf()).getByText('Archived')).toBeInTheDocument();
-    expect(announced(`Customer ${stored(store, ACTIVE).code} archived.`)).toBe(true);
+    await waitFor(() => expect(announced(`Customer ${stored(store, ACTIVE).code} archived.`)).toBe(true));
   }, 30_000);
 
   it('scenario b: the status cannot be put back to Active while it runs; afterwards only Restore makes the customer active', async () => {
