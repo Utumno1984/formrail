@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createRef, Profiler, StrictMode, useLayoutEffect, useRef } from 'react';
+import { Activity, createRef, Profiler, StrictMode, Suspense, use, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubLineLayout } from '../../test/helpers/line-layout';
@@ -472,6 +472,55 @@ describe('ActionBar: focus', () => {
       rerender(<Bar actions={[primary]} />);
       await settled();
       expect(screen.getByRole('toolbar')).toHaveFocus();
+    });
+  });
+
+  // The focus that was given back is not given again: not when hidden content is shown again, which runs the layout
+  // effects again with no new measure, and not at a later measure.
+  describe.each([['only focused', false], ['open', true]])('the focus given back after the menu is gone, once (menu %s)', (_, opened) => {
+    const pending = new Promise<never>(() => {});
+    const Suspend = ({ when }: { when: boolean }): ReactNode => {
+      if (when) use(pending);
+      return null;
+    };
+    const widenAndBlur = async () => {
+      act(() => more().focus());
+      if (opened) await userEvent.keyboard('{Enter}');
+      page.resizeTo(1000);
+      await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 20))));
+      expect(onLine()).toContain((document.activeElement as HTMLElement).textContent);
+      act(() => (document.activeElement as HTMLElement).blur());
+    };
+
+    it.each(['Suspense', 'Activity'])('the bar hidden and shown again by <%s>: the focus stays on nothing', async (by) => {
+      page.resizeTo(10);
+      const Hideable = ({ hidden }: { hidden: boolean }) =>
+        by === 'Activity' ? (
+          <Activity mode={hidden ? 'hidden' : 'visible'}>
+            <Bar />
+          </Activity>
+        ) : (
+          <Suspense fallback="Loading">
+            <Bar />
+            <Suspend when={hidden} />
+          </Suspense>
+        );
+      const { rerender } = render(<Hideable hidden={false} />);
+      await widenAndBlur();
+      await act(async () => rerender(<Hideable hidden />));
+      await act(async () => rerender(<Hideable hidden={false} />));
+      expect(onLine()).toEqual(['aaaa', 'bbbb', 'cccc']);
+      expect(document.body).toHaveFocus();
+    });
+
+    it('the line measured again: the focus stays on nothing', async () => {
+      page.resizeTo(10);
+      render(<Bar />);
+      await widenAndBlur();
+      page.resizeTo(100);
+      page.resizeTo(1000);
+      expect(onLine()).toEqual(['aaaa', 'bbbb', 'cccc']);
+      expect(document.body).toHaveFocus();
     });
   });
 

@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { forwardRef, type AnchorHTMLAttributes, type ReactNode } from 'react';
+import { Activity, forwardRef, type AnchorHTMLAttributes, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubLineLayout } from '../../test/helpers/line-layout';
@@ -344,6 +344,26 @@ describe('Breadcrumb that does not fit', () => {
     page.resizeTo(1000);
     expect(screen.queryByRole('menu')).toBeNull();
     expect(screen.getByRole('link', { name: 'Bbbb' })).toHaveFocus();
+  });
+
+  it('the focus given back after the menu is gone is not given again when the path is hidden and shown', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+    page.resizeTo(10);
+    const Hideable = ({ hidden }: { hidden: boolean }) => (
+      <Activity mode={hidden ? 'hidden' : 'visible'}>
+        <Path />
+      </Activity>
+    );
+    const { rerender } = render(<Hideable hidden={false} />);
+    act(() => more().focus());
+    await userEvent.keyboard('{Enter}{ArrowDown}');
+    page.resizeTo(1000);
+    const link = screen.getByRole('link', { name: 'Bbbb' });
+    expect(link).toHaveFocus();
+    act(() => link.blur());
+    await act(async () => rerender(<Hideable hidden />));
+    await act(async () => rerender(<Hideable hidden={false} />));
+    expect(document.body).toHaveFocus();
   });
 
   it('the focus follows its link into the menu and back; a menu that went away does not come back open', async () => {

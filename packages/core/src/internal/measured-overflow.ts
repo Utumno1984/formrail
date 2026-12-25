@@ -190,8 +190,10 @@ export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, si
       settled.current = null;
       setSplit({ key, inMenu });
     } else {
-      // Not when something else took it in the meantime.
+      // Not when something else took it in the meantime. Once only: React runs this again, with no new measure, when
+      // hidden content is shown again (Suspense, Activity).
       if (document.activeElement === document.body) refocus.current?.();
+      refocus.current = undefined;
       settled.current = measure(container);
     }
   }, [containerRef, menuRef, leastRef, enabled, split, measuring, key]);
