@@ -15,6 +15,7 @@ const RECORDS = makeRecords(10_000);
 /** How long a parent that stores the selection late takes. */
 const SAVE_MS = 300;
 const ITEMS = ['Item one', 'Item two', 'Item three'];
+const FIXED = ['Print', 'Share', 'Archive'];
 const LONG_COUNT = { selectionCount: () => '10,000 selected (9,975 on other pages)' };
 
 interface FixtureArgs {
@@ -22,6 +23,8 @@ interface FixtureArgs {
   actions: 'none' | 'one' | 'two' | 'three' | 'seven' | 'items';
   /** How many more actions as data (`bulkActionItems`), next to the buttons. */
   items: number;
+  /** How many more that never go into the menu (`overflow: 'never'`), before them. */
+  never: number;
   /** One more action as data that is in the menu at every width (`tone: 'danger'`). */
   danger: boolean;
   /** A text of the count wider than a phone leaves it, whatever is selected. */
@@ -37,7 +40,7 @@ interface FixtureArgs {
   onAction: (id: string) => void;
 }
 
-function SelectionBarFixture({ actions, items: itemCount, danger, longCount, paginated, outside, layout, store, onAction }: FixtureArgs) {
+function SelectionBarFixture({ actions, items: itemCount, never, danger, longCount, paginated, outside, layout, store, onAction }: FixtureArgs) {
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set());
   const [rows, setRows] = useState(paginated ? RECORDS : RECORDS.slice(0, 100));
   const table = useListReport<DemoRecord>({
@@ -62,7 +65,8 @@ function SelectionBarFixture({ actions, items: itemCount, danger, longCount, pag
       {label}
     </Button>
   ));
-  const items = [...(actions === 'items' ? labels : []), ...ITEMS.slice(0, itemCount)].map(action);
+  const fixed = FIXED.slice(0, never).map((label): ActionBarAction => ({ ...action(label), overflow: 'never' }));
+  const items = [...fixed, ...[...(actions === 'items' ? labels : []), ...ITEMS.slice(0, itemCount)].map(action)];
   if (danger) items.push({ ...action('Delete'), tone: 'danger' });
   const report = (
     <main style={layout === 'flow' ? { padding: 16, fontFamily: 'var(--font-rop-sans)' } : PAGE}>
@@ -106,6 +110,7 @@ const meta = {
   argTypes: {
     actions: { control: 'select', options: ['none', 'one', 'two', 'three', 'seven', 'items'] },
     items: { control: { type: 'number', min: 0, max: 3 } },
+    never: { control: { type: 'number', min: 0, max: 3 } },
     danger: { control: 'boolean' },
     longCount: { control: 'boolean' },
     paginated: { control: 'boolean' },
@@ -113,7 +118,7 @@ const meta = {
     layout: { control: 'radio', options: ['bounded', 'flow'] },
     store: { control: 'radio', options: ['now', 'later'] },
   },
-  args: { actions: 'two', items: 0, danger: false, longCount: false, paginated: true, outside: false, layout: 'bounded', store: 'now', onAction: fn() },
+  args: { actions: 'two', items: 0, never: 0, danger: false, longCount: false, paginated: true, outside: false, layout: 'bounded', store: 'now', onAction: fn() },
 } satisfies Meta<FixtureArgs>;
 
 export default meta;

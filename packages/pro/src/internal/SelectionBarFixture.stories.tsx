@@ -13,6 +13,7 @@ const COLUMNS: ListReportColumn<DemoRecord>[] = [
   { id: 'name', header: 'Name', accessor: (r) => r.name, minWidth: 200 },
 ];
 const ITEMS = ['Item one', 'Item two', 'Item three'];
+const FIXED = ['Print', 'Share', 'Archive'];
 const LONG_COUNT = { selectionCount: () => '10,000 selected (9,975 on other pages)' };
 
 interface FixtureArgs {
@@ -20,6 +21,8 @@ interface FixtureArgs {
   actions: number;
   /** How many it passes as data (`bulkActionItems`), next to them. */
   items: number;
+  /** How many that never go into the menu (`overflow: 'never'`), before them. */
+  never: number;
   /** One more that is in the menu at every width (`tone: 'danger'`). */
   danger: boolean;
   /** A text of the count wider than a phone leaves it, whatever is selected. */
@@ -28,10 +31,12 @@ interface FixtureArgs {
   onAction: (n: number) => void;
 }
 
-function SelectionBarFixture({ actions, items, danger, longCount, paginated, onAction }: FixtureArgs) {
+function SelectionBarFixture({ actions, items, never, danger, longCount, paginated, onAction }: FixtureArgs) {
   const table = useListReport<DemoRecord>({ rows: ROWS, columns: COLUMNS, getRowId: (r) => r.id, locale: 'en-US', selectable: true, paginated });
-  const data: ActionBarAction[] = ITEMS.slice(0, items).map((label, n) => ({ id: label, label, onSelect: () => onAction(actions + n) }));
-  if (danger) data.push({ id: 'delete', label: 'Delete', tone: 'danger', onSelect: () => onAction(actions + items) });
+  const data = [...FIXED.slice(0, never), ...ITEMS.slice(0, items)].map(
+    (label, n): ActionBarAction => ({ id: label, label, overflow: n < never ? 'never' : undefined, onSelect: () => onAction(actions + n) }),
+  );
+  if (danger) data.push({ id: 'delete', label: 'Delete', tone: 'danger', onSelect: () => onAction(actions + data.length) });
   return (
     <main style={{ height: '100dvh', display: 'flex', flexDirection: 'column', fontFamily: 'var(--font-rop-sans)' }}>
       <VirtualListReport
@@ -56,8 +61,8 @@ const meta = {
   component: SelectionBarFixture,
   tags: ['!autodocs', 'internal', '!visual'],
   parameters: { layout: 'fullscreen' },
-  argTypes: { actions: { control: { type: 'number', min: 0, max: 10 } }, items: { control: { type: 'number', min: 0, max: 3 } }, danger: { control: 'boolean' }, longCount: { control: 'boolean' }, paginated: { control: 'boolean' } },
-  args: { actions: 7, items: 0, danger: false, longCount: false, paginated: false, onAction: fn() },
+  argTypes: { actions: { control: { type: 'number', min: 0, max: 10 } }, items: { control: { type: 'number', min: 0, max: 3 } }, never: { control: { type: 'number', min: 0, max: 3 } }, danger: { control: 'boolean' }, longCount: { control: 'boolean' }, paginated: { control: 'boolean' } },
+  args: { actions: 7, items: 0, never: 0, danger: false, longCount: false, paginated: false, onAction: fn() },
 } satisfies Meta<FixtureArgs>;
 
 export default meta;

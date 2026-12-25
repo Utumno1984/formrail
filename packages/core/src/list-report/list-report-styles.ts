@@ -127,9 +127,14 @@ export const selectionMixedCountClass = 'max-sm:me-auto max-sm:max-w-[calc(100%-
 // buttons fill it. Which line it is on never depends on the menu: it counts for its minimum width there.
 export const selectionMixedItemsClass =
   'max-sm:not-has-[[data-rop-overflow-more]]:max-w-max max-sm:[&>[role=toolbar]>*]:grow';
-// With actions that are in the menu at every width and no other, there is nothing to measure: the box is as wide as the
-// button of the menu, next to the free actions.
-export const selectionMixedMenuClass = 'max-sm:min-w-0 max-sm:flex-none';
+// With no action that comes and goes with the room (each one always in the menu, or never), there is nothing to measure: the
+// box is as wide as its buttons, and goes to the next line when they do not fit next to the free actions.
+export const selectionMixedFixedClass = 'max-sm:min-w-0 max-sm:flex-none';
+// With actions that come and go next to others that never leave the line, the minimum width above is not enough: the
+// buttons that stay can be wider, and would cover the free actions and the count. While there is a menu the box has a line
+// of its own, the whole of it to measure; with every action on the line it is as wide as them, and stays next to the free
+// actions when they fit. Buttons that stay and are wider than the bar itself go past its start: they are for the consumer to avoid.
+export const selectionMixedOwnLineClass = 'max-sm:basis-full max-sm:not-has-[[data-rop-overflow-more]]:max-w-max';
 
 // Pagination row (with `paginated` or `manualPagination`): under the table, and under the selection bar when there is
 // one (shown last, like the bar; after it in the DOM). It takes the place of the count and closes the table with the

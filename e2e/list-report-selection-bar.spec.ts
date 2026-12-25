@@ -177,6 +177,23 @@ test.describe('selection bar without pagination, below 640px: `bulkActions` and 
     await expectNoHorizontalOverflow(bar(page));
   }
 
+  /** The buttons and the count that cover each other or are out of the bar, once the menu follows the width. */
+  const covered = (page: Page): Promise<string[]> =>
+    bar(page).evaluate(async (el) => {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const parts = [...el.querySelectorAll('button, [data-rop-selection-count]')]
+        .filter((part) => part.getClientRects().length > 0)
+        .map((part) => ({ name: part.textContent || 'Clear selection', rect: part.getBoundingClientRect() }));
+      const edge = el.getBoundingClientRect();
+      return parts.flatMap(({ name, rect: a }, n) => [
+        ...(a.left < edge.left || a.right > edge.right ? [`${name} out of the bar`] : []),
+        ...parts
+          .slice(n + 1)
+          .filter(({ rect: b }) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5)
+          .map((other) => `${name} and ${other.name}`),
+      ]);
+    });
+
   for (const [name, story, words] of [['free', FREE, ['', 'one', 'two', 'three']], ['Pro', PRO, ['', '1', '2', '3']]] as const) {
     for (const [width, free, items, long, rtl, apart] of [
       [414, 3, 1, true, false, false],
@@ -215,6 +232,39 @@ test.describe('selection bar without pagination, below 640px: `bulkActions` and 
         }
         await more(page).click();
         await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeVisible();
+      });
+    }
+
+    for (const [free, never, items, danger] of [
+      [1, 3, 0, false],
+      [1, 2, 0, true],
+      [1, 2, 1, false],
+      [1, 2, 1, true],
+      [3, 2, 1, false],
+    ] as const) {
+      test(`${name}, ${free} + ${never} never in the menu${items ? ` + ${items} that may be` : ''}${danger ? ' + one always' : ''}: nothing covers anything, at any width`, async ({ page }) => {
+        await page.setViewportSize({ width: 320, height: 704 });
+        await gotoStory(page, story, `actions:${words[free]};never:${never};items:${items};danger:!${danger}`);
+        await selectFirst(page);
+        const fixed = ['Print', 'Share', 'Archive'].slice(0, never);
+        const seen = new Map<number, string[]>();
+        // Up and then down: the same at a width whatever the one before.
+        for (const width of [320, 375, 390, 414, 480, 639, 480, 414, 390, 375, 320]) {
+          await page.setViewportSize({ width, height: 704 });
+          expect(await covered(page), `at ${width}px`).toEqual([]);
+          const shown = await data(page).allTextContents();
+          expect(shown.slice(0, never)).toEqual(fixed);
+          if (seen.has(width)) {
+            expect(shown, `at ${width}px, coming down`).toEqual(seen.get(width));
+          } else {
+            await expectGrouped(page);
+            seen.set(width, shown);
+          }
+        }
+        await page.evaluate(() => (document.documentElement.dir = 'rtl'));
+        await page.setViewportSize({ width: 414, height: 704 });
+        expect(await covered(page), 'RTL').toEqual([]);
+        await expectGrouped(page, { rtl: true });
       });
     }
 

@@ -107,19 +107,27 @@ describe('<ListReport> selection bar', () => {
   });
 
   it.each([
-    ['a destructive action', [{ tone: 'danger' }], true],
-    ['an action said to be always there', [{ overflow: 'always' }], true],
-    ['one of each', [{ tone: 'danger' }, {}], false],
-    ['a destructive action that may be on the line', [{ tone: 'danger', overflow: 'auto' }], false],
-  ] as const)('next to free actions, below 640px, the box is as wide as the button of the menu only when nothing else can be in it (%s)', (_, given, fixed) => {
+    ['a destructive action', [{ tone: 'danger' }], 'fixed'],
+    ['an action said to be always there', [{ overflow: 'always' }], 'fixed'],
+    ['an action that never leaves the line', [{ overflow: 'never' }], 'fixed'],
+    ['a destructive action that never leaves the line', [{ tone: 'danger', overflow: 'never' }], 'fixed'],
+    ['one that never leaves the line and a destructive one', [{ overflow: 'never' }, { tone: 'danger' }], 'fixed'],
+    ['a destructive one and one that comes and goes', [{ tone: 'danger' }, {}], 'shared'],
+    ['a destructive action that may be on the line', [{ tone: 'danger', overflow: 'auto' }], 'shared'],
+    ['one that never leaves the line and one that comes and goes', [{ overflow: 'never' }, {}], 'own line'],
+    ['the same, the other way round', [{}, { overflow: 'never' }], 'own line'],
+    ['one of each', [{ overflow: 'never' }, {}, { tone: 'danger' }], 'own line'],
+  ] as const)('next to free actions, below 640px, what the actions as data can do says how they share the lines (%s)', (_, given, layout) => {
     const items = given.map((rest, n) => ({ id: `${n}`, label: `Item ${n}`, onSelect: () => {}, ...rest }));
     const { rerender } = render(<Host selectable defaultSelectedIds={new Set(['a'])} bulkActions={() => <button type="button">Approve</button>} bulkActionItems={() => items} />);
     const box = () => within(bar()).getByRole('toolbar').parentElement!;
-    expect(box().classList.contains('max-sm:flex-none')).toBe(fixed);
-    expect(box().className.includes('max-sm:[&>[role=toolbar]>*]:grow')).toBe(!fixed);
+    // As wide as its buttons; the room that is left, filled; a line of its own while there is a menu.
+    expect(box().classList.contains('max-sm:flex-none')).toBe(layout === 'fixed');
+    expect(box().className.includes('max-sm:[&>[role=toolbar]>*]:grow')).toBe(layout === 'shared');
+    expect(box().classList.contains('max-sm:basis-full')).toBe(layout === 'own line');
     // On its own, the box has the room the count leaves.
     rerender(<Host selectable bulkActions={undefined} bulkActionItems={() => items} />);
-    expect(box().className).not.toMatch(/max-sm:(flex-none|min-w-0|\[)/);
+    expect(box().className).not.toMatch(/max-sm:(flex-none|min-w-0|basis-full|\[)/);
   });
 
   // The order of the DOM is the one of the Tab key: shown below the table (see e2e), reached before its rows.
