@@ -542,7 +542,8 @@ interface FocusSpot {
   bottom: number;
   scrollerTop: number;
   scrollerBottom: number;
-  barBottom: number;
+  /** The edge the element must be below: the bottom of the pinned area, or the scroller's top for what is part of it. */
+  pinnedBottom: number;
   /** The bottom of what the user sees: the visual viewport (above the virtual keyboard). */
   visibleBottom: number;
   /** The point at the middle of the element hits the element itself: nothing covers it. */
@@ -553,8 +554,9 @@ const focusSpot = (page: Page): Promise<FocusSpot> =>
   page.evaluate(() => {
     const el = document.activeElement as HTMLElement;
     const r = el.getBoundingClientRect();
-    const scroller = document.querySelector('[data-object-page-scroller]')!.getBoundingClientRect();
-    const bar = document.querySelector('[data-object-page-scroller] > nav')!.getBoundingClientRect();
+    const page = document.querySelector<HTMLElement>('[data-object-page-scroller]')!;
+    const scroller = page.getBoundingClientRect();
+    const offset = el.closest('[data-object-page-pinned]') ? 0 : parseFloat(page.style.getPropertyValue('--rop-object-page-sticky-offset'));
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     const vv = window.visualViewport;
     return {
@@ -563,16 +565,16 @@ const focusSpot = (page: Page): Promise<FocusSpot> =>
       bottom: r.bottom,
       scrollerTop: scroller.top,
       scrollerBottom: scroller.bottom,
-      barBottom: bar.bottom,
+      pinnedBottom: scroller.top + offset,
       visibleBottom: vv ? vv.offsetTop + vv.height : window.innerHeight,
       uncovered: !!hit && (hit === el || el.contains(hit)),
       focusVisible: el.matches(':focus-visible'),
     };
   });
 
-/** The focused element is whole in the visible part of the scroller, below the Anchor Bar, and nothing covers it. */
+/** The focused element is whole in the visible part of the scroller, below the pinned area, and nothing covers it. */
 function expectFocusInView(spot: FocusSpot): void {
-  expect(spot.top, `${spot.label}: below the Anchor Bar`).toBeGreaterThanOrEqual(spot.barBottom);
+  expect(spot.top, `${spot.label}: below the pinned area`).toBeGreaterThanOrEqual(spot.pinnedBottom);
   expect(spot.bottom, `${spot.label}: above the bottom of the scroller`).toBeLessThanOrEqual(spot.scrollerBottom);
   expect(spot.bottom, `${spot.label}: above the keyboard`).toBeLessThanOrEqual(spot.visibleBottom);
   expect(spot.uncovered, `${spot.label}: not covered`).toBe(true);
@@ -708,7 +710,7 @@ test.describe('Pro showcase, sales orders: focus not obscured by the notice (WCA
       await page.keyboard.press('Tab');
       await expect(simulate).not.toBeFocused();
       const next = await focusSpot(page);
-      expect(next.bottom, `${next.label}: partly below the Anchor Bar`).toBeGreaterThan(next.barBottom);
+      expect(next.bottom, `${next.label}: partly below the pinned area`).toBeGreaterThan(next.pinnedBottom);
       expect(next.top, `${next.label}: partly above the bottom of the scroller`).toBeLessThan(next.scrollerBottom);
     });
 

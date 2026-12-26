@@ -114,6 +114,24 @@ for (const viewport of [
       });
     });
 
+    test('with the header pinned, the focused field ends below the pinned area and above the keyboard', async ({ page }) => {
+      const scroller = page.locator(SCROLLER);
+      const pinned = () =>
+        scroller.evaluate((el) => ({
+          header: el.firstElementChild!.getAttribute('data-object-page-pinned'),
+          bottom: el.getBoundingClientRect().top + parseFloat(getComputedStyle(el).getPropertyValue('--rop-object-page-sticky-offset')),
+        }));
+      const before = await pinned();
+      expect(before.header).toBe('');
+      await focusLow(page, 'Site name');
+      await setKeyboard(page, keyboard);
+      await expect.poll(async () => (await spot(page)).controlBottom).toBeLessThanOrEqual(viewport.height - keyboard);
+      // The scroller keeps its size under the keyboard: the same arrangement.
+      expect(await pinned()).toEqual(before);
+      const top = await page.evaluate(() => document.activeElement!.getBoundingClientRect().top);
+      expect(top).toBeGreaterThanOrEqual(before.bottom);
+    });
+
     test('the field focused near the bottom lands just above the keyboard, with no gap of the save bar\'s height', async ({ page }) => {
       await focusLow(page, 'Site name');
       await setKeyboard(page, keyboard);

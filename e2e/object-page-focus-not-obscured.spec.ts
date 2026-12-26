@@ -50,8 +50,12 @@ interface Probe {
   /** How far the focus indicator reaches outside the box (outline width + offset; 0 without one). */
   ring: number;
   /** Bottom edge of the Anchor Bar. */
-  barBottom: number;
+  /** Bottom edge of the pinned area (header and Anchor Bar). */
+  pinnedBottom: number;
+  /** Whether the focused control is part of it. */
+  inPinned: boolean;
   /** Bottom edge of the scroller's visible area (the save bar starts there). */
+  scrollerTop: number;
   scrollerBottom: number;
   /** Top edge of the save bar (null when the page has none). */
   footerTop: number | null;
@@ -108,19 +112,21 @@ function probe(page: Page): Promise<Probe> {
       top: box.top,
       bottom: box.bottom,
       ring,
-      barBottom: bar.getBoundingClientRect().bottom,
+      pinnedBottom: scroller.getBoundingClientRect().top + parseFloat(getComputedStyle(scroller).getPropertyValue('--rop-object-page-sticky-offset')),
+      inPinned: !!el.closest('[data-object-page-pinned]'),
+      scrollerTop: scroller.getBoundingClientRect().top,
       scrollerBottom: scroller.getBoundingClientRect().bottom,
       footerTop: footer ? footer.getBoundingClientRect().top : null,
     };
   }, SCROLLER);
 }
 
-/** The focused control, and its focus indicator, sit entirely between the Anchor Bar and the save bar. */
+/** The focused control, and its focus indicator, sit entirely between the pinned area and the save bar. */
 function expectClear(p: Probe, where: string) {
   expect(p.inContent, `${where}: the focus is in the content`).toBe(true);
-  expect(p.top, `${where}: "${p.name}" is below the Anchor Bar`).toBeGreaterThanOrEqual(p.barBottom - 0.5);
-  expect(p.top - p.ring, `${where}: the focus indicator of "${p.name}" is below the Anchor Bar`).toBeGreaterThanOrEqual(
-    p.barBottom - 0.5,
+  expect(p.top, `${where}: "${p.name}" is below the pinned area`).toBeGreaterThanOrEqual(p.pinnedBottom - 0.5);
+  expect(p.top - p.ring, `${where}: the focus indicator of "${p.name}" is below the pinned area`).toBeGreaterThanOrEqual(
+    p.pinnedBottom - 0.5,
   );
   expect(p.bottom + p.ring, `${where}: "${p.name}" is above the end of the scroller`).toBeLessThanOrEqual(
     p.scrollerBottom + 0.5,
@@ -174,7 +180,10 @@ for (const [name, viewport] of VIEWPORTS) {
       await page.keyboard.press('Shift+Tab');
       const header = await probe(page);
       expect(header.name).toBe(HEADER_ACTION);
-      expectClear(header, 'header action');
+      // Part of the pinned area (#791): whole inside it, whatever the scroll position.
+      expect(header.inPinned).toBe(true);
+      expect(header.top - header.ring).toBeGreaterThanOrEqual(header.scrollerTop);
+      expect(header.bottom + header.ring).toBeLessThanOrEqual(header.pinnedBottom);
     });
 
     // The field reached next sits partly under the bar already: inside the scrollport, so only the declared
@@ -210,7 +219,6 @@ for (const [name, viewport] of VIEWPORTS) {
       await scroller.evaluate((el) => (el.scrollTop = 300));
       await page.getByRole('textbox', { name: 'Currency' }).focus();
       const before = await labelTops(page);
-      // The header (and its "Edit") has scrolled away: clicked from script, not with a pointer that would scroll to it.
       await page.getByRole('button', { name: 'Cancel' }).click();
       await expect(page.getByRole('region', { name: 'Save actions' })).toBeHidden();
       expect(await labelTops(page)).toEqual(before);
@@ -329,8 +337,8 @@ test.describe('Object Page: the focus is never under the Anchor Bar nor the virt
     const check = async (where: string) => {
       const p = await probe(page);
       expect(p.inContent, `${where}: the focus is in the content`).toBe(true);
-      expect(p.top - p.ring, `${where}: "${p.name}" and its focus indicator are below the Anchor Bar`).toBeGreaterThanOrEqual(
-        p.barBottom - 0.5,
+      expect(p.top - p.ring, `${where}: "${p.name}" and its focus indicator are below the pinned area`).toBeGreaterThanOrEqual(
+        p.pinnedBottom - 0.5,
       );
       expect(p.bottom + p.ring, `${where}: "${p.name}" is above the keyboard`).toBeLessThanOrEqual(visibleBottom + 0.5);
       expect(await page.evaluate(() => window.scrollY), `${where}: the document did not scroll`).toBe(0);
