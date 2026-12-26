@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Field } from '../field/Field';
 import { Input } from '../input/Input';
+import { linksInView } from '../../test/helpers/links-in-view';
 import { ObjectPageSection } from '../object-page/ObjectPageSection';
 import type { RecordModule, RecordSectionsProps } from './record-module';
 import { createRecordStore } from './record-store';
@@ -270,6 +271,7 @@ describe('RecordCrud (#519): the shell holds no word of a domain', () => {
 
 describe('RecordCrud (#519): a minimal module (two fields, no lines, no creation)', () => {
   it('open a record, edit (save bar), leave (dirty-guard), save, back: the focus on the saved row link', async () => {
+    linksInView();
     const onNavigate = vi.fn();
     const onSaved = vi.fn();
     render(
@@ -360,6 +362,7 @@ describe('RecordCrud (#519): a minimal module (two fields, no lines, no creation
 
 describe('RecordCrud (#519): the module words, with an irregular plural', () => {
   it('"New person", "People", the creation toast and title come from the nouns', async () => {
+    linksInView();
     const onCreated = vi.fn();
     render(<RecordCrud {...props(PEOPLE, { onCreated })} />);
     await listTitle('People');

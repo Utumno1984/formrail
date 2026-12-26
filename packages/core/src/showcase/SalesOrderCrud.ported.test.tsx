@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { setupCrudTests, renderCrud, store, listReady, gate, openCreation, fillValid, createButton, findToast, rowOf } from './modules/sales-orders/crud-test-kit';
+import { linksInView } from '../../test/helpers/links-in-view';
 
 // #527: cases of the CRUD unit tests of the removed showcase (see the table in the pull request) whose sales-order
 // twin left out a step: a third Create while the save runs, the list parameters kept by the URL around a creation
@@ -118,6 +119,7 @@ describe('deleting a sales order from its page: the dialog, the wait and the way
 
 describe('list -> order -> list: the navigations reported (#527)', () => {
   it('one history entry, one report per navigation, a double click on "Back to list" is ONE navigation back, the focus on the opened link', async () => {
+    linksInView();
     window.history.replaceState(null, '', `/${LIST}`);
     const onNavigate = vi.fn();
     // Entries pushed, counted at the source: `history.length` also counts the forward entries an earlier test left.

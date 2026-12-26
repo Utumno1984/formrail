@@ -6,6 +6,7 @@ import { SALES_ORDERS } from './modules/sales-orders/sales-orders-module';
 import { RecordCrud, type RecordCrudProps } from './RecordCrud';
 import type { SalesOrderDraft, StoredSalesOrder } from './sales-order-store';
 import type { SalesOrderValues } from './modules/sales-orders/sales-orders-module';
+import { linksInView } from '../../test/helpers/links-in-view';
 
 // #520: the list of the Sales orders module in the shell: pills by status, search on number and customer, the first
 // click on Total descending, the round to an order and back, the new total in the row after a save.
@@ -104,6 +105,7 @@ describe('Sales orders list (#520)', () => {
 }, 20_000);
 
   it('list -> order -> list: the route has the module, one history entry, the list parameters and the focus come back', async () => {
+    linksInView();
     const onNavigate = vi.fn();
     const entries = window.history.length;
     renderList({ onNavigate });

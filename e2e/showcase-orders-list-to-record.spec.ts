@@ -42,6 +42,49 @@ async function scrollAndPick(page: Page, top: number): Promise<string> {
   return number;
 }
 
+/**
+ * Scrolls the table until the link of the 16th order sits `px` past an edge: its bottom from the bottom edge of the
+ * table, or its top (`top`) or its bottom (`above`) from the sticky header. Returns once the position is stored.
+ */
+async function placeLink(page: Page, edge: 'bottom' | 'top' | 'above' | 'below', px: number): Promise<{ link: Locator; top: number }> {
+  const number = (await page.locator('a[data-record-id]').nth(15).textContent()) ?? '';
+  const link = page.getByRole('link', { name: number, exact: true });
+  await link.evaluate(
+    (el, [side, past]) => {
+      const area = el.closest('table')!.parentElement!;
+      const areaBox = area.getBoundingClientRect();
+      const head = el.closest('table')!.querySelector('th')!.getBoundingClientRect().bottom;
+      const box = el.getBoundingClientRect();
+      area.scrollTop +=
+        side === 'bottom'
+          ? box.bottom - areaBox.bottom - past
+          : side === 'below'
+            ? box.top - areaBox.bottom - past
+            : side === 'top'
+              ? box.top - head - past
+              : box.bottom - head - past;
+    },
+    [edge, px] as const,
+  );
+  // The link is where it was asked to be (a scroll cut short by an end of the table would leave it elsewhere).
+  const offset = await link.evaluate((el, side) => {
+    const areaBox = el.closest('table')!.parentElement!.getBoundingClientRect();
+    const head = el.closest('table')!.querySelector('th')!.getBoundingClientRect().bottom;
+    const box = el.getBoundingClientRect();
+    return side === 'bottom' ? box.bottom - areaBox.bottom : side === 'below' ? box.top - areaBox.bottom : side === 'top' ? box.top - head : box.bottom - head;
+  }, edge);
+  expect(Math.abs(offset - px)).toBeLessThanOrEqual(1);
+  const top = await scrollTop(page);
+  expect(top).toBeGreaterThan(0);
+  // The position is saved throttled.
+  await expect
+    .poll(() =>
+      page.evaluate(() => Object.entries(sessionStorage).find(([k]) => k.startsWith('rop:list-report-scroll:sales-orders#'))?.[1] ?? ''),
+    )
+    .toContain(`"top":${top},`);
+  return { link, top };
+}
+
 async function expectListView(page: Page, scrolled: number): Promise<void> {
   const p = params(page);
   expect(p.get('record')).toBeNull();
@@ -231,6 +274,36 @@ test.describe('Showcase/Record editing, orders: ListToRecord (migrated from Show
     await expect(title(page)).toBeFocused();
     expect(await activeIs(page, 'body')).toBe(false);
   });
+
+  // #1181: the link is 6 px past the bottom edge of the table, or 5 px under the sticky header: a part of it can be clicked.
+  for (const [edge, past, clickAt] of [['bottom', 6, 3], ['top', -5, 9]] as const) {
+    test(`a link cut by the ${edge} edge when the order is opened gets the focus back, the scroll does not move`, async ({ page }) => {
+      await openList(page, LIST_QUERY);
+      const { link, top } = await placeLink(page, edge, past);
+      const at = (await link.boundingBox())!;
+      const number = (await link.textContent()) ?? '';
+      await page.mouse.click(at.x + 10, at.y + clickAt);
+      await expect(page.getByRole('heading', { level: 1, name: number })).toBeVisible();
+      await back(page).click();
+      await expect(link).toBeFocused();
+      await expectListView(page, top);
+    });
+  }
+
+  // #1181: no part of the link in view (under the sticky header, or past the bottom edge).
+  for (const [edge, past] of [['above', -6], ['below', 6]] as const) {
+    test(`a link entirely ${edge} the visible area: the focus goes to the list title, the scroll does not move`, async ({ page }) => {
+      await openList(page, LIST_QUERY);
+      const { link, top } = await placeLink(page, edge, past);
+      const number = (await link.textContent()) ?? '';
+      // Not a pointer click: it would scroll the link into view first.
+      await link.evaluate((el: HTMLElement) => el.click());
+      await expect(page.getByRole('heading', { level: 1, name: number })).toBeVisible();
+      await back(page).click();
+      await expect(title(page)).toBeFocused();
+      await expectListView(page, top);
+    });
+  }
 
   test('a slow list: loading first on return, then the table with the scroll restored and the focus on the link', async ({ page }) => {
     await openList(page, LIST_QUERY, 'listLoadDelayMs:1000');
