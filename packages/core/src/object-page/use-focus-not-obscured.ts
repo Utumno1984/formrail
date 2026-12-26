@@ -73,7 +73,9 @@ export function useFocusNotObscured(scrollerRef: RefObject<HTMLElement | null>):
     const onFocusIn = (event: FocusEvent) => {
       const target = event.target;
       if (!tabbing || !(target instanceof HTMLElement) || target === scroller) return;
-      if (target.closest(`[${PINNED_ATTR}]`)) {
+      const pinned = target.closest(`[${PINNED_ATTR}]`);
+      if (pinned?.matches('nav')) return;
+      if (pinned) {
         // Pinned, so never under the pinned area. All but a link in the subtitle, which is behind the title once
         // scrolled away although the browser finds it in view: the header comes back whole at the top.
         if (target.closest(`[${SUBTITLE_ATTR}]`)) {

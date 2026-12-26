@@ -117,7 +117,7 @@ export const footerToneIconClass = {
 // Condensed (`data-object-page-condensed`, a header too tall for its share of the page, once its title has scrolled
 // away): one row, stuck half the padding below the scroller's edge, in a box that keeps its natural height
 // (`--rop-object-page-header-reserved`). Both parts are as tall as the row (`--rop-object-page-header-row`), so they
-// share a centre line. The subtitle stays above the edge, out of view. The title is cut with an ellipsis, the status
+// share a centre line. The subtitle stays above the edge, out of view (placed from the header: nothing between them is positioned). The title is cut with an ellipsis, the status
 // takes what 5rem of title leave, the actions at most half of the width, in a line that scrolls sideways. On paper it
 // is the natural header.
 export const headerClass =
@@ -127,11 +127,11 @@ export const headerClass =
   'data-object-page-edge:after:absolute data-object-page-edge:after:inset-x-0 data-object-page-edge:after:bottom-0 ' +
   'data-object-page-edge:after:border-b data-object-page-edge:after:border-rop-border relative print:after:hidden! ' +
   'not-print:data-object-page-condensed:box-border not-print:data-object-page-condensed:grid not-print:data-object-page-condensed:h-(--rop-object-page-header-reserved) ' +
-  'not-print:data-object-page-condensed:grid-cols-[minmax(0,1fr)_fit-content(50%)] ' +
+  'not-print:data-object-page-condensed:grid-cols-[minmax(0,1fr)_fit-content(50%)] not-print:data-object-page-condensed:items-stretch ' +
   'flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-4';
 // Side by side the identity block takes the free room but never less than 16rem: below that the actions wrap.
 export const headerIdentityClass =
-  'not-print:[[data-object-page-condensed]_&]:sticky not-print:[[data-object-page-condensed]_&]:-top-2 not-print:[[data-object-page-condensed]_&]:h-[var(--rop-object-page-header-row,min-content)] not-print:[[data-object-page-condensed]_&]:justify-center not-print:[[data-object-page-condensed]_&]:pb-0 not-print:[[data-object-page-condensed]_&:only-child]:col-span-full ' +
+  'not-print:[[data-object-page-condensed]_&]:pb-0 not-print:[[data-object-page-condensed]_&:only-child]:col-span-full ' +
   'flex min-w-0 flex-col gap-1 pb-(--rop-object-page-header-room,0px) sm:flex-[1_1_16rem]';
 // Pinned, an opaque layer behind the title row covers the subtitle under it, in the padding above it (all of it) and in
 // the gap below it. The level is inside the header's own: above anything positioned in the subtitle.
@@ -140,10 +140,10 @@ export const headerTitleRowClass =
   '[&:is([data-object-page-pinned]>*>*)]:before:absolute [&:is([data-object-page-pinned]>*>*)]:before:inset-x-0 ' +
   '[&:is([data-object-page-pinned]>*>*)]:before:-top-4 [&:is([data-object-page-pinned]>*>*)]:before:-bottom-1 ' +
   '[&:is([data-object-page-pinned]>*>*)]:before:-z-rop-sticky [&:is([data-object-page-pinned]>*>*)]:before:bg-rop-surface print:before:hidden! ' +
-  'not-print:[[data-object-page-condensed]_&]:static! not-print:[[data-object-page-condensed]_&]:before:hidden! not-print:[[data-object-page-condensed]_&]:flex-nowrap ' +
+  'not-print:[[data-object-page-condensed]_&]:h-[var(--rop-object-page-header-row,min-content)] not-print:[[data-object-page-condensed]_&]:flex-nowrap not-print:[[data-object-page-condensed]_&>:first-child]:truncate ' +
   'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1';
-// A very long title wraps (it is the identity of the object); only the condensed header cuts it, for the eye.
-export const headerTitleClass = 'min-w-0 [overflow-wrap:anywhere] not-print:[[data-object-page-condensed]_&]:truncate';
+// A very long title wraps (it is the identity of the object); only the condensed row cuts it, for the eye.
+export const headerTitleClass = 'min-w-0 [overflow-wrap:anywhere]';
 export const headerStatusClass =
   'not-print:[[data-object-page-condensed]_&]:max-w-[calc(100%-5.75rem)] not-print:[[data-object-page-condensed]_&]:shrink-0 not-print:[[data-object-page-condensed]_&]:truncate';
 // The title takes the focus when the footer hides with the focus inside it (programmatic, so the

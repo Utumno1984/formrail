@@ -28,6 +28,22 @@ describe('pickArrangement: the first arrangement within 40% of the scroller', ()
   });
 });
 
+describe('pickArrangement: with a condensed header', () => {
+  it.each([
+    // header, bar, scroller, condensed, expected
+    [53, 47, 250, 52, 'both'], // natural and bar at the cap (100): never condensed
+    [96, 47, 247.5, 52, 'condensed-both'], // exactly the cap (99), although the header alone fits too
+    [96, 47, 245, 52, 'header'], // 98: one px over
+    [99, 47, 245, 52, 'condensed'],
+    [96, 47, 130, 52, 'condensed'], // exactly the cap (52)
+    [96, 47, 127.5, 52, 'bar'],
+    [96, 0, 130, 52, 'condensed-both'], // no bar
+    [0, 47, 600, 0, 'bar'], // no header
+  ] as const)('header %d, bar %d in %d, condensed %d: %s', (header, bar, scroller, condensed, expected) => {
+    expect(pickArrangement(header, bar, scroller, condensed)).toBe(expected);
+  });
+});
+
 describe('headerSplit: what scrolls away', () => {
   const sizes = { title: 32, subtitle: 24, actions: 36, gap: 4 };
   it('actions below the title: the subtitle and its gap', () => {
@@ -58,9 +74,15 @@ describe('usePinnedArea', () => {
   let beside: boolean;
   let between: number;
   let observers: Map<() => void, Set<Element>>;
+  /** Height of the title row in the condensed form. By default no window has room for it: what is tested is the natural form. */
+  let condensedRow: number;
+  /** How far the header has scrolled, in px. */
+  let scrolled: number;
 
   beforeEach(() => {
-    heights = { NAV: 47, title: 32, subtitle: 20, actions: 36 };
+    heights = { NAV: 47, H1: 40, title: 32, subtitle: 20, actions: 36 };
+    condensedRow = 9999;
+    scrolled = 0;
     clientHeight = 600;
     noHeight = false;
     asked = [];
@@ -100,7 +122,8 @@ describe('usePinnedArea', () => {
       else if (header) height = 24 + identity + (has('actions') ? between + heights.actions! : 0);
       else if (this.parentElement?.matches(HEADER)) height = this === this.parentElement.firstElementChild ? identity : heights.actions!;
       else if (inner === 'subtitle') height = heights.subtitle!;
-      else if (this.querySelector('h1') && this.parentElement?.parentElement?.matches(HEADER)) height = heights.title!;
+      else if (this.querySelector('h1') && this.parentElement?.parentElement?.matches(HEADER)) height = this.closest('[data-object-page-condensed]') ? condensedRow : heights.title!;
+      if (header) return { ...box(-scrolled, height - scrolled), height };
       return { height, top: 0, bottom: height, left: 0, right: 0, width: 0, x: 0, y: 0, toJSON: () => ({}) };
     });
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
@@ -476,6 +499,199 @@ describe('usePinnedArea', () => {
     const rule = Array.from(scrollerElement().classList).find((name) => name.endsWith(':scroll-mt-[calc(var(--rop-object-page-sticky-offset,0px)+0.5rem)]!'))!;
     const selector = rule.slice('[&_'.length, rule.indexOf(']:scroll-mt')).replaceAll('_', ' ');
     expect(Array.from(scrollerElement().querySelectorAll(selector), (el) => el.getAttribute('data-state'))).toEqual(Object.keys(states));
+  });
+
+  describe('a header too tall for the cap is condensed once its title has scrolled away (#791, part 2)', () => {
+    let watchers: { report: (inView: boolean) => void; margin?: string; root?: unknown; target?: Element; off: boolean }[];
+    beforeEach(() => {
+      condensedRow = 32;
+      // The cap is 96: not 143 (header and bar), nor the header alone at 96 before the condensed one with the bar, at 95.
+      clientHeight = 240;
+      watchers = [];
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          readonly watcher: (typeof watchers)[number];
+          constructor(callback: (entries: { isIntersecting: boolean }[]) => void, options: IntersectionObserverInit) {
+            // The last entry is the news: an older one before it.
+            this.watcher = { report: (inView) => act(() => callback([{ isIntersecting: !inView }, { isIntersecting: inView }])), margin: options.rootMargin, root: options.root, off: false };
+            watchers.push(this.watcher);
+          }
+          observe(element: Element) {
+            this.watcher.target = element;
+          }
+          disconnect() {
+            this.watcher.off = true;
+          }
+        },
+      );
+    });
+    const header = () => screen.getByTestId('header');
+    const isCondensed = () => header().hasAttribute('data-object-page-condensed');
+    const own = () => ['reserved', 'row'].map((name) => header().style.getPropertyValue(`--rop-object-page-header-${name}`));
+
+    it('publishes the height of the row from the start, keeps the natural one, and is condensed when the observer tells', () => {
+      render(<Page />);
+      // 8 + 32 + 8 = 48, and the bar's 47. Natural: 16 + 56 + 12 + 36 + 8 = 128, of which 128 - 8 - 48 scroll away.
+      expect(pinned()).toEqual({ header: '', bar: '', edge: false, offset: '95px' });
+      expect([read('header-height'), read('header-away'), ...own()]).toEqual(['48px', '72px', '128px', '32px']);
+      expect(isCondensed()).toBe(false);
+      // 56px are left under the title when it has gone (gap, actions, padding), and one more.
+      expect(watchers).toMatchObject([{ margin: '-57px 0px 0px', off: false }]);
+      expect([watchers[0]!.root, watchers[0]!.target]).toEqual([scrollerElement(), header()]);
+
+      const style = vi.spyOn(scrollerElement().style, 'setProperty');
+      watchers[0]!.report(false);
+      expect(isCondensed()).toBe(true);
+      watchers[0]!.report(true);
+      expect(isCondensed()).toBe(false);
+      expect(style, 'nothing inherited is written by the switch').not.toHaveBeenCalled();
+      expect(watchers).toHaveLength(1);
+    });
+
+    it('alone when the bar does not fit too; actions taller than the title make the row; nothing fits: the bar', () => {
+      heights.actions = 48;
+      clientHeight = 160;
+      render(<Page />);
+      // 48 less the 8px the row of actions has for the focus lines.
+      expect(pinned()).toEqual({ header: 'alone', bar: null, edge: true, offset: '56px' });
+      expect(own()[1]).toBe('40px');
+      clientHeight = 130;
+      resize();
+      expect(pinned()).toEqual({ header: null, bar: '', edge: false, offset: '47px' });
+      expect([...own(), read('header-away')]).toEqual(['', '', '24px']);
+      expect(watchers.every((w) => w.off)).toBe(true);
+    });
+
+    it('little left under the title: condensed only when the row is all that is left', () => {
+      heights.actions = 10;
+      heights.title = 100;
+      heights.H1 = 108;
+      clientHeight = 240;
+      render(<Page />);
+      // Under the title: 12 + 10 + 8 = 30, less than the 48 of the row.
+      expect(watchers).toMatchObject([{ margin: '-49px 0px 0px' }]);
+    });
+
+    it('a status on a line of its own under the title is still in view when the title has gone', () => {
+      heights.title = 60;
+      render(<Page />);
+      expect(watchers).toMatchObject([{ margin: '-85px 0px 0px' }]);
+    });
+
+    it.each([
+      [71, false],
+      [72, true],
+    ])('mounted scrolled by %dpx: condensed in the first frame is %s', (px, expected) => {
+      scrolled = px;
+      render(<Page />);
+      expect(isCondensed()).toBe(expected);
+    });
+
+    it('a part that changes size keeps the form, whatever the position: only the observer changes it', () => {
+      render(<Page />);
+      watchers[0]!.report(false);
+      const title = header().querySelector('h1')!.parentElement!;
+      resize(title);
+      expect(isCondensed()).toBe(true);
+      expect(watchers).toHaveLength(1);
+      watchers[0]!.report(true);
+      scrolled = 100;
+      resize(title);
+      expect(isCondensed()).toBe(false);
+      // Another height: another strip to watch, the old observer stops.
+      heights.actions = 40;
+      resize(title);
+      expect(watchers).toMatchObject([{ off: true }, { margin: '-61px 0px 0px', off: false }]);
+    });
+
+    it('a hidden page is not a page scrolled away', () => {
+      render(<Page />);
+      clientHeight = 0;
+      watchers[0]!.report(false);
+      expect(isCondensed()).toBe(false);
+    });
+
+    it('room for the natural form again: not condensed, nothing left, nobody watching; too low again: watched again', () => {
+      render(<Page />);
+      watchers[0]!.report(false);
+      clientHeight = 600;
+      resize();
+      expect(pinned().offset).toBe('143px');
+      expect([isCondensed(), ...own(), read('header-away')]).toEqual([false, '', '', '24px']);
+      expect(watchers).toMatchObject([{ off: true }]);
+      clientHeight = 240;
+      resize();
+      expect(watchers).toMatchObject([{ off: true }, { margin: '-57px 0px 0px', off: false }]);
+    });
+
+    it('stops with the page, and leaves nothing on a header that is no longer the pinned one', () => {
+      const page = (first: boolean) => (
+        <ObjectPage>
+          {first ? <ObjectPageHeader key="a" data-testid="header" style={{ paddingTop: 16, paddingBottom: 8 }} title="First" /> : null}
+          <ObjectPageHeader key="b" data-testid="second" style={{ paddingTop: 16, paddingBottom: 8 }} title="Second" />
+          <ObjectPageSection id="a" title="A" />
+          <ObjectPageSection id="b" title="B" />
+        </ObjectPage>
+      );
+      heights.title = 90;
+      const { rerender, unmount } = render(page(false));
+      watchers.at(-1)!.report(false);
+      const second = screen.getByTestId('second');
+      expect(second.hasAttribute('data-object-page-condensed')).toBe(true);
+      rerender(page(true));
+      expect([second.hasAttribute('data-object-page-condensed'), second.style.cssText]).toEqual([false, 'padding-top: 16px; padding-bottom: 8px;']);
+      unmount();
+      expect(watchers.every((w) => w.off)).toBe(true);
+    });
+
+    it('without IntersectionObserver the page works, natural', () => {
+      vi.stubGlobal('IntersectionObserver', undefined);
+      render(<Page />);
+      expect([pinned().offset, isCondensed()]).toEqual(['95px', false]);
+    });
+
+    describe('the focused action is whole in the row', () => {
+      const at = (element: Element, left: number, right: number) => {
+        element.getBoundingClientRect = () => ({ left, right, top: 0, bottom: 36, height: 36, width: right - left, x: left, y: 0, toJSON: () => ({}) });
+      };
+      /** A row from 100 to 300px, scrolled by 50, and an action. */
+      const show = (left: number, right: number) => {
+        render(<Page />);
+        const button = screen.getByRole('button');
+        const row = button.parentElement!;
+        at(row, 100, 300);
+        at(button, left, right);
+        row.scrollLeft = 50;
+        return { button, row };
+      };
+      it.each([
+        ['past the right edge', 250, 340, 94],
+        ['past the left edge', 80, 160, 26],
+        ['whole, 4px from both edges', 104, 296, 50],
+        ['a pixel closer to the right edge', 110, 297, 51],
+        ['a pixel closer to the left edge', 103, 200, 49],
+        ['larger than the row, cut at its start: its start', 90, 400, 36],
+        ['larger than the row, cut at its end: its start', 110, 400, 56],
+      ])('%s', (_name, left, right, expected) => {
+        const { button, row } = show(left, right);
+        act(() => button.focus());
+        expect(row.scrollLeft, 'natural: no row to scroll').toBe(50);
+        watchers[0]!.report(false);
+        expect(row.scrollLeft).toBe(expected);
+        row.scrollLeft = 50;
+        act(() => button.blur());
+        act(() => button.focus());
+        expect(row.scrollLeft).toBe(expected);
+      });
+      it('focus elsewhere: the row stays', () => {
+        const { row } = show(250, 340);
+        watchers[0]!.report(false);
+        expect(row.scrollLeft).toBe(50);
+        act(() => header().querySelector('h1')!.focus());
+        expect(row.scrollLeft).toBe(50);
+      });
+    });
   });
 
   it('leaves nothing behind when the header goes', () => {

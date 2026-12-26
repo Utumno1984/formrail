@@ -159,7 +159,8 @@ export function usePinnedArea(
       const box = active.getBoundingClientRect();
       const row = actions.getBoundingClientRect();
       if (box.left < row.left + 4) actions.scrollLeft += box.left - row.left - 4;
-      else if (box.right > row.right - 4) actions.scrollLeft += box.right - row.right + 4;
+      // One wider than the row shows its start.
+      else if (box.right > row.right - 4) actions.scrollLeft += Math.min(box.right - row.right, box.left - row.left - 8) + 4;
     };
     const condense = (on: boolean) => {
       header?.toggleAttribute(CONDENSED_ATTR, on);
@@ -169,13 +170,14 @@ export function usePinnedArea(
     let strip = 0;
     let switcher: IntersectionObserver | null = null;
     /** Measures and applies. */
-    const measure = () => {
+    const measure = (first?: boolean) => {
       let headerHeight = 0;
       let padding = 0;
       let away = 0;
       let below = 0;
       // The natural form first. It has no row of actions to scroll: the position in it is put back at the end.
       const actionsLeft = actions?.scrollLeft ?? 0;
+      let condensed = !!header?.hasAttribute(CONDENSED_ATTR);
       header?.removeAttribute(CONDENSED_ATTR);
       header?.style.removeProperty(RESERVED_VAR);
       header?.style.removeProperty(ROW_VAR);
@@ -236,7 +238,10 @@ export function usePinnedArea(
       if (header && condenses) {
         // At least one pixel more than what is pinned: a stuck header, whatever the rounding, is always condensed.
         const height = Math.ceil(Math.max(headerHeight, below)) + 1;
-        header.toggleAttribute(CONDENSED_ATTR, header.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top < height);
+        // The position is read only for the first frame. Later the form stays as it was until the observer tells: changed
+        // here, in a call for the title row or the actions, it would change their size again (a loop is reported).
+        if (first) condensed = header.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top < height;
+        header.toggleAttribute(CONDENSED_ATTR, condensed);
         if (actions) actions.scrollLeft = actionsLeft;
         reveal();
         if (height === strip) return;
@@ -269,7 +274,7 @@ export function usePinnedArea(
     };
     // Before paint. The control in use is checked by the observer's first call, once the browser has laid the page out
     // and kept the content in place (scroll anchoring).
-    measure();
+    measure(true);
     const viewport = win.visualViewport;
     viewport?.addEventListener('resize', settle);
     scroller.addEventListener(KEYBOARD_INSET_EVENT, settle, true);

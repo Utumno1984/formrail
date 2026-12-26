@@ -141,16 +141,23 @@ test.describe('Object Page: pinned header (#791)', () => {
     [768, 1024, 'overview', 'both'],
     [1280, 800, 'long-form', 'both'],
     [667, 375, 'long-form', 'both'],
-    [320, 256, 'long-form', 'bar'],
-    [375, 667, 'many-actions', 'bar'],
+    [320, 180, 'long-form', 'bar'],
+    // Condensed: also in e2e/object-page-condensed-header.spec.ts.
+    [320, 256, 'long-form', 'condensed'],
+    [375, 667, 'many-actions', 'condensed-both'],
   ] as const) {
     test(`the pinned area respects the cap: ${story}, ${width}x${height}`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await gotoStory(page, LAYOUT(story));
       await scrollTo(page, END);
       const p = await pinned(page);
-      expect(p.headerPinned).toBe(expected === 'both');
-      if (expected === 'both') {
+      expect(p.headerPinned).toBe(expected !== 'bar');
+      if (expected.startsWith('condensed')) {
+        expect(p.offset).toBeLessThanOrEqual(p.height * 0.4);
+        expect(p.title!.top).toBeGreaterThanOrEqual(0);
+        const bar = p.bar!.bottom - p.bar!.top;
+        expect(p.title!.bottom).toBeLessThanOrEqual(p.offset - (expected === 'condensed' ? 0 : bar));
+      } else if (expected === 'both') {
         expect(p.bar!.bottom).toBeLessThanOrEqual(p.height * 0.4);
         expect(Math.abs(p.bar!.top - p.header!.bottom)).toBeLessThanOrEqual(1);
       } else {
@@ -566,9 +573,9 @@ test.describe('Object Page: pinned header with the virtual keyboard (#791)', () 
     expect(back.controlBelowPinned, JSON.stringify(back)).toBeGreaterThanOrEqual(0);
 
     await setKeyboard(page, 190);
-    expect((await pinned(page)).headerPinned).toBe(false);
+    expect((await pinned(page)).offset).toBe(open.pinned);
     await page.evaluate(() => (document.activeElement as HTMLElement).blur());
-    expect((await pinned(page)).headerPinned, 'the keyboard is still open').toBe(false);
+    expect((await pinned(page)).offset, 'the keyboard is still open').toBe(open.pinned);
     await setKeyboard(page, 0);
     expect((await pinned(page)).headerPinned).toBe(true);
     expect((await pinned(page)).offset).toBe(closed.offset);
@@ -739,12 +746,12 @@ test.describe('Object Page: pinned header with the virtual keyboard (#791)', () 
     await focusLow(page, 'Registry code');
     await setKeyboard(page, 270);
     const before = await strip(page);
-    // The header alone is pinned; the same value written again is no change, any other value passed through is one.
-    expect(await scroller(page).evaluate((el) => el.firstElementChild!.getAttribute('data-object-page-pinned'))).toBe('alone');
+    // The condensed header and the bar are pinned; the same value written again is no change, any other value passed through is one.
+    expect(await scroller(page).evaluate((el) => el.firstElementChild!.getAttribute('data-object-page-pinned'))).toBe('');
     await scroller(page).evaluate((el) => {
       const changes: string[] = [];
       (window as unknown as { __changes: string[] }).__changes = changes;
-      new MutationObserver((records) => changes.push(...records.filter((r) => r.oldValue !== 'alone').map((r) => `${r.attributeName} was ${r.oldValue}`))).observe(el, {
+      new MutationObserver((records) => changes.push(...records.filter((r) => r.oldValue !== '').map((r) => `${r.attributeName} was ${r.oldValue}`))).observe(el, {
         attributes: true,
         attributeOldValue: true,
         subtree: true,

@@ -513,6 +513,22 @@ describe('the pinned header', () => {
     expect(screen.getAllByRole('button', { name: 'Back to list', hidden: true })).toHaveLength(1);
   });
 
+  it('the condensed title keeps its name', () => {
+    const title = 'A record with a name far too long for one line of a phone';
+    render(
+      <ObjectPage>
+        <ObjectPageHeader data-testid="header" title={title} status="Open" />
+        {two}
+      </ObjectPage>,
+    );
+    const heading = screen.getByRole('heading', { level: 1, name: title });
+    // What the hook does once the title has scrolled away: one attribute, the rest is CSS (cut for the eye only).
+    screen.getByTestId('header').setAttribute('data-object-page-condensed', '');
+    expect(screen.getByRole('heading', { level: 1, name: title })).toBe(heading);
+    expect(heading).toHaveTextContent(title);
+    expect(heading.parentElement!.className).toContain('[[data-object-page-condensed]_&>:first-child]:truncate');
+  });
+
   it('keeps the same heading node when the title changes', () => {
     const page = (title: string) => (
       <ObjectPage>
