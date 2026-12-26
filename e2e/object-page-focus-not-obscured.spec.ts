@@ -54,6 +54,8 @@ interface Probe {
   /** Bottom edge of the Anchor Bar. */
   /** Bottom edge of the pinned area (header and Anchor Bar). */
   pinnedBottom: number;
+  /** Bottom edge of the Anchor Bar: lower than the pinned area's while the subtitle has not scrolled away. */
+  barBottom: number;
   /** Whether the focused control is part of it. */
   inPinned: boolean;
   /** Bottom edge of the scroller's visible area (the save bar starts there). */
@@ -115,6 +117,7 @@ function probe(page: Page): Promise<Probe> {
       bottom: box.bottom,
       ring,
       pinnedBottom: scroller.getBoundingClientRect().top + parseFloat(getComputedStyle(scroller).getPropertyValue('--rop-object-page-sticky-offset')),
+      barBottom: bar.getBoundingClientRect().bottom,
       inPinned: !!el.closest('[data-object-page-pinned]'),
       scrollerTop: scroller.getBoundingClientRect().top,
       scrollerBottom: scroller.getBoundingClientRect().bottom,
@@ -143,7 +146,7 @@ function expectInPinned(p: Probe, name: string) {
   expect(p.name).toBe(name);
   expect(p.inPinned, `"${name}" is in the pinned area`).toBe(true);
   expect(p.top - p.ring, `"${name}" is below the top of the scroller`).toBeGreaterThanOrEqual(p.scrollerTop);
-  expect(p.bottom + p.ring, `"${name}" is above the end of the pinned area`).toBeLessThanOrEqual(p.pinnedBottom + 0.5);
+  expect(p.bottom + p.ring, `"${name}" is not past the end of the Anchor Bar`).toBeLessThanOrEqual(p.barBottom + 0.5);
 }
 
 /** Positions of the field labels, relative to the viewport. */
