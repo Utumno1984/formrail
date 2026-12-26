@@ -199,17 +199,27 @@ test.describe('Object Page: pinned header (#791)', () => {
   });
 
   test('overlays open above the pinned header', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+    // Low enough for the list of a Select at the bottom of the scroller to open upwards over the pinned area.
+    await page.setViewportSize({ width: 1280, height: 320 });
     await gotoStory(page, ORDER);
     await expect(back(page)).toBeVisible();
-    await scrollTo(page, END);
-    // A Select of the content, with its list grown over the pinned area.
-    const layers = await page.evaluate((selector) => {
-      const header = document.querySelector(`${selector} > [data-object-page-pinned]`)!;
-      return { header: getComputedStyle(header).zIndex, background: getComputedStyle(header).backgroundColor };
+    const select = page.getByRole('combobox', { name: 'Status' });
+    await select.evaluate((el, selector) => {
+      const box = document.querySelector<HTMLElement>(selector)!;
+      box.scrollTop += el.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom + 4;
     }, SCROLLER);
-    expect(layers.header).toBe('10');
-    expect(layers.background).toMatch(/^rgb\(/);
+    await select.click();
+    const list = page.getByRole('listbox');
+    await expect(list).toBeVisible();
+    const top = await list.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { y: r.top, hit: el.parentElement!.contains(document.elementFromPoint((r.left + r.right) / 2, r.top + 6)) };
+    });
+    expect(top.y).toBeLessThan((await pinned(page)).offset);
+    expect(top.hit, 'the list is over the pinned area').toBe(true);
+    await page.keyboard.press('Escape');
+
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.getByRole('textbox', { name: 'Delivery instructions' }).fill('Ring twice');
     await back(page).click();
     const dialog = page.getByRole('dialog', { name: 'Unsaved changes' });
