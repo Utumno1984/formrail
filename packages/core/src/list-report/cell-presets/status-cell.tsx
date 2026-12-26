@@ -11,6 +11,7 @@ import { warnOnce } from './warn-once';
 export interface StatusCellStatus {
   /** The visible text of the status: the state is never carried by colour alone. */
   label: string;
+  /** The colour of the badge or of the dot; a value outside the union (untyped data) is `neutral`. */
   tone: StatusBadgeTone;
   /** Decorative icon of the `badge` variant (`StatusBadge` `icon`); the `dot` variant shows the dot only. */
   icon?: ReactNode;

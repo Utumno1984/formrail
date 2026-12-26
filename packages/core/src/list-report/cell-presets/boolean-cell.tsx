@@ -12,8 +12,8 @@ export interface BooleanCellOptions<Row> extends CellPresetBase {
   /** The flag of a row. Pass the same function to the column's `accessor`, so that it sorts by the value. */
   value: (row: Row) => boolean | null | undefined;
   /**
-   * The text of each value, and the accessible name of each icon. A blank label falls back to the default.
-   * @default { yes: 'Yes', no: 'No' }
+   * The text of each value, and the accessible name of each icon: `Yes` and `No` when not given. A blank label
+   * falls back to them too.
    */
   labels?: { yes?: string; no?: string };
   /**
