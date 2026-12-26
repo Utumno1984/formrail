@@ -82,8 +82,8 @@ const heightOf = (element: Element | null | undefined): number => element?.getBo
 
 /**
  * Pins the header (without its subtitle) and the Anchor Bar at the top of the scroller, within 40% of its height that
- * fits in the window, less the virtual keyboard, and publishes the pinned height: as {@link STICKY_OFFSET_VAR} for the scroll margins, and in
- * the returned ref for the jumps and the scroll-spy. The sticking itself is CSS (`object-page-styles.ts`): this hook
+ * fits in the window, less the virtual keyboard, and publishes the pinned height: as {@link STICKY_OFFSET_VAR} for the
+ * scroll margins, and in the returned ref for the jumps and the scroll-spy. The sticking itself is CSS (`object-page-styles.ts`): this hook
  * only measures, at the start and when a size changes, never while scrolling. Only heights are read, and none of them
  * depends on the scroll position. A page hidden at mount measures 0 and is measured again when it is shown.
  *
