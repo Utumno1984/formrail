@@ -142,6 +142,34 @@ test('date, status, yes / no: the table does not scroll sideways at 375 px', asy
   }
 });
 
+// A table fills its container, and no column of the preset stories takes half of a wide one.
+for (const [width, height] of [
+  [1280, 720],
+  [768, 1024],
+  [375, 812],
+] as const) {
+  test(`at ${width} px the tables fill their container with balanced columns`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const presets = [NUMBER_NP, EMPTY_NP, DATE_NP, DATE_TIME_NP, STATUS_NP, YES_NO_NP, 'data-cell-presets--status-selectable-no-play'];
+    const others = ['data-cell-presets--example', 'floorplans-list-report--use-case-ecommerce-product-catalogue-no-play'];
+    for (const story of [...presets, ...others]) {
+      await gotoStory(page, story);
+      await expect(rows(page).first()).toBeVisible();
+      const table = page.locator('#storybook-root table');
+      const measured = await table.evaluate((node) => ({
+        table: node.getBoundingClientRect().width,
+        container: node.parentElement!.clientWidth,
+        columns: [...node.querySelectorAll('thead th')].map((th) => th.getBoundingClientRect().width),
+      }));
+      expect(measured.table, `${story}: table width`).toBeGreaterThanOrEqual(measured.container - 1);
+      if (!presets.includes(story)) continue;
+      // The preset stories do not scroll sideways either (on a phone: the column of the preset is in view).
+      expect(await tableOverflow(page), `${story}: overflow`).toBeLessThanOrEqual(0);
+      if (width !== 375) for (const column of measured.columns) expect(column, `${story}: widest column`).toBeLessThan(measured.table / 2);
+    }
+  });
+}
+
 for (const [name, args] of [
   ['badge', 'variant:badge'],
   ['dot', 'variant:dot'],
