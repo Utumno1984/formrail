@@ -52,10 +52,14 @@ describe('DescriptionList', () => {
       return cls;
     };
 
-    it('auto (default): items are stacked, with a subgrid variant on the container query token', () => {
+    it('auto (default): items are a wrapping row, with a subgrid variant on the container query token', () => {
       for (const cls of [itemClass(), itemClass('auto')]) {
         expect(cls).toContain('@rop-description-list:grid-cols-subgrid');
         expect(cls).toContain('grid-cols-[minmax(0,1fr)]');
+        expect(cls.split(' ')).toEqual(expect.arrayContaining(['[--rop-dl-display:flex]', 'flex-wrap', 'justify-between']));
+        expect(cls).toContain('@rop-description-list:[--rop-dl-display:grid]');
+        // A `display` class behind a variant would come after a consumer's `hidden` and undo it.
+        expect(cls).not.toMatch(/:(flex|grid|block)(\s|$)/);
       }
     });
 
@@ -65,6 +69,7 @@ describe('DescriptionList', () => {
       expect(itemClass('stacked')).toContain('grid-cols-[minmax(0,1fr)]');
       expect(itemClass('stacked')).not.toContain('subgrid');
       expect(itemClass('stacked')).not.toContain('@rop-description-list');
+      for (const layout of ['inline', 'stacked'] as const) expect(itemClass(layout)).not.toMatch(/flex|justify/);
     });
 
     it('the <dl> itself is the size container (no wrapper) with two columns; the threshold is a token, not a literal', () => {

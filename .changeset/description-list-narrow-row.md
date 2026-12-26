@@ -1,0 +1,5 @@
+---
+'@formrail/core': minor
+---
+
+`DescriptionList` with `layout="auto"` uses the whole width of a narrow container: below 24rem a value that fits sits at the end of its label's row, and a value that does not fit goes under the label at full width. It is decided per item, in CSS only. From 24rem up, and with `layout="inline"` or `"stacked"`, nothing changes; use `layout="stacked"` to keep every value under its label. A custom value with no width of its own (`width: 100%` content) needs a `min-width` below the threshold.

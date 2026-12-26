@@ -82,7 +82,9 @@ not "go back" on its own (a "committed" value distinct from the value typed in r
 
 Preview panel shown when a row is selected, before opening the full editor. It contains a
 **Description List** (read-only key-value pairs) with two layout modes: inline (value on the right)
-and stacked/responsive (value below, on a narrow container via container query), plus summary rows
+and stacked (value below). The default (`auto`) is inline on a wide container (container query); on a
+narrow one each pair is a wrapping row: the value at the end of the label's row when both fit on one
+line, otherwise under the label at full width (#1185). Plus summary rows
 and a status badge (**Object Status**, e.g. "Archived").
 
 **Known pitfalls of a general class:**

@@ -17,6 +17,8 @@ import { Text } from '../typography/Text';
 import { TruncatedText } from '../truncated-text/TruncatedText';
 import { internalIcons } from '../internal/icons';
 import { storyControl } from '../internal/story-docs';
+import { ProgressBar } from '../progress-bar/ProgressBar';
+import { Skeleton } from '../skeleton/Skeleton';
 import { StatusBadge,type StatusBadgeTone } from '../status-badge/StatusBadge';
 import { DescriptionList, DescriptionListItem, type DescriptionListLayout } from './DescriptionList';
 import { DescriptionListStatus } from './DescriptionListStatus';
@@ -107,7 +109,7 @@ const meta = {
   subcomponents: { DescriptionListItem, DescriptionListStatus },
   parameters: {
     layout: 'padded',
-    docs: { story: { inline: false, height: '360px' }, description: { component: "`DescriptionList` / `DescriptionListItem`: a read-only list of term/value pairs that lays itself out from the width of its own container (inline terms when wide, stacked when narrow), with a placeholder for empty values. `DescriptionListStatus` puts a status badge in a value." } },
+    docs: { story: { inline: false, height: '360px' }, description: { component: "`DescriptionList` / `DescriptionListItem`: a read-only list of term/value pairs that lays itself out from the width of its own container (one column of values when wide; when narrow, a short value ends the row of its term and a long one goes below it), with a placeholder for empty values. `DescriptionListStatus` puts a status badge in a value." } },
   },
   argTypes: {
     layout: { control: 'radio', options: ['auto', 'inline', 'stacked'] satisfies DescriptionListLayout[] },
@@ -142,8 +144,8 @@ export const Example: Story = {
  * the example at the top of the page).
  *
  * Controls: layout, container width (a range), kind of values, empty label. `onOpen` shows in
- * Actions. The play function narrows the container under the threshold, checks the value drops
- * under its label, widens it again and checks the values are back beside the labels in a single
+ * Actions. The play function narrows the container under the threshold, checks a short value
+ * ends the row of its label, narrows it again until the value drops under its label, widens it and checks the values are back beside the labels in a single
  * column (a string row and a custom-node row start at the same x). With the `mixed` values it also
  * clicks the "Open invoice" button, which only that kind of value contains.
  */
@@ -159,7 +161,13 @@ export const Playground: Story = {
     const dt = first.querySelector('dt')!;
     const dd = first.querySelector('dd')!;
 
+    // Below the threshold: a short value ends the row of its label (`auto`).
     container.style.width = '250px';
+    await waitFor(() => expect(Math.abs(rect(dd).right - rect(first).right)).toBeLessThanOrEqual(1));
+    await expect(rect(dd).left).toBeGreaterThanOrEqual(rect(dt).right);
+
+    // Too narrow for both: the value goes under its label, at the start.
+    container.style.width = '128px';
     await waitFor(() => expect(rect(dd).top).toBeGreaterThanOrEqual(rect(dt).bottom - 1));
     await expect(Math.abs(rect(dd).left - rect(dt).left)).toBeLessThanOrEqual(1);
 
@@ -190,7 +198,7 @@ export const StackedMixed: Story = {
   args: { layout: 'stacked', width: 280, valueKind: 'mixed' },
 };
 
-/** `auto` in two containers side by side in the same viewport: the narrow one stacks, the wide one stays inline. */
+/** `auto` in two containers side by side in the same viewport: the wide one has one column of values, in the narrow one each value ends the row of its label. */
 export const AutoSideBySide: Story = {
   tags: ['visual'],
   argTypes: { width: { table: { disable: true } }, layout: { table: { disable: true } } },
@@ -206,7 +214,7 @@ export const AutoSideBySide: Story = {
     </div>
   ),
   play: async ({ canvasElement }) => {
-    // Each list follows ITS container: inline from 24rem (384px) up, stacked below. The boxes
+    // Each list follows ITS container: inline from 24rem (384px) up, value at the end of the row below. The boxes
     // shrink on a narrow viewport (max-width: 100%), so the expectation is read from their width.
     const canvas = within(canvasElement);
     const modes: string[] = [];
@@ -216,12 +224,12 @@ export const AutoSideBySide: Story = {
       const dt = item.querySelector('dt')!;
       const dd = item.querySelector('dd')!;
       const inline = list.getBoundingClientRect().width >= 384;
-      modes.push(inline ? 'inline' : 'stacked');
-      if (inline) await expect(rect(dd).left).toBeGreaterThanOrEqual(rect(dt).right);
-      else await expect(rect(dd).top).toBeGreaterThanOrEqual(rect(dt).bottom - 1);
+      modes.push(inline ? 'inline' : 'row');
+      await expect(rect(dd).left).toBeGreaterThanOrEqual(rect(dt).right);
+      if (!inline) await expect(Math.abs(rect(dd).right - rect(item).right)).toBeLessThanOrEqual(1);
     }
     // At a desktop width the two containers really differ; that is the point of the story.
-    if (window.innerWidth >= 1000) await expect(modes).toEqual(['inline', 'stacked']);
+    if (window.innerWidth >= 1000) await expect(modes).toEqual(['inline', 'row']);
   },
 };
 
@@ -370,6 +378,97 @@ export const EdgeCases: Story = {
   ),
 };
 
+const NARROW_TEXT = 'Related notes are kept in the attachments and in the shared folder, next to the main text.';
+
+/**
+ * `auto` below the threshold, one decision per item: a short value (text, badge, link, button, empty)
+ * ends the row of its label; a value that does not fit goes under it and uses the whole width. The
+ * box follows the window up to 320px.
+ */
+export const NarrowContainer: Story = {
+  tags: ['visual'],
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>
+      {(['ltr', 'rtl'] as const).map((dir) => (
+        <div key={dir} dir={dir} data-testid={`box-${dir}`} style={{ width: 320, maxWidth: '100%', borderBlock: BORDER, paddingBlock: 16 }}>
+          <DescriptionList data-testid={`list-${dir}`}>
+            <DescriptionListItem label="Owner">Antoine Fontaine</DescriptionListItem>
+            <DescriptionListItem label="Status">
+              <StatusBadge tone="warning">To approve</StatusBadge>
+            </DescriptionListItem>
+            <DescriptionListItem label="Description">{NARROW_TEXT}</DescriptionListItem>
+            <DescriptionListItem label="Website">
+              <a href="#acme">acme.example</a>
+            </DescriptionListItem>
+            <DescriptionListItem label="Action">
+              <Button size="inline" variant="ghost">
+                Open record
+              </Button>
+            </DescriptionListItem>
+            <DescriptionListItem label="Address">
+              <div>1 Rome Street</div>
+              <div>20100 Milan</div>
+            </DescriptionListItem>
+            <DescriptionListItem label="Due date">{null}</DescriptionListItem>
+            <DescriptionListItem label="Reference of the original request">REF-135716-2026</DescriptionListItem>
+            <DescriptionListItem label="Net amount">€1,016.39</DescriptionListItem>
+            <DescriptionListItem label="VAT 22%" variant="summary">
+              €223.61
+            </DescriptionListItem>
+            <DescriptionListItem label="Total" variant="summary">
+              €1,240.00
+            </DescriptionListItem>
+          </DescriptionList>
+        </div>
+      ))}
+    </div>
+  ),
+};
+
+/**
+ * Edge cases of the narrow list for the e2e suite (not photographed): unbroken words, values with no
+ * width of their own (bar, skeletons, nested list), a pair resized by the test, a hidden item.
+ */
+export const NarrowEdgeCases: Story = {
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div data-testid="container" style={{ width: 320, maxWidth: '100%' }}>
+      <DescriptionList data-testid="list">
+        <DescriptionListItem label="Pair">
+          <span style={{ display: 'block', width: 100 }}>Fits</span>
+        </DescriptionListItem>
+        <DescriptionListItem label="Long value">{LONG_WORD}</DescriptionListItem>
+        <DescriptionListItem label={LONG_WORD}>Long label</DescriptionListItem>
+        <DescriptionListItem label={LONG_WORD}>{LONG_WORD}</DescriptionListItem>
+        <DescriptionListItem label="Truncated">
+          <TruncatedText>{NARROW_TEXT}</TruncatedText>
+        </DescriptionListItem>
+        <DescriptionListItem label="Progress" data-testid="fluid">
+          <ProgressBar aria-label="Progress" value={40} />
+        </DescriptionListItem>
+        <DescriptionListItem label="Loading" data-testid="fluid">
+          <Skeleton />
+        </DescriptionListItem>
+        <DescriptionListItem label="Loading block" data-testid="fluid">
+          <Skeleton variant="rect" height={20} />
+        </DescriptionListItem>
+        <DescriptionListItem label="Nested" data-testid="fluid">
+          <DescriptionList>
+            <DescriptionListItem label="City">Milan</DescriptionListItem>
+          </DescriptionList>
+        </DescriptionListItem>
+        <DescriptionListItem label="Loading, sized" data-testid="sized">
+          <Skeleton width={80} />
+        </DescriptionListItem>
+        <DescriptionListItem label="Hidden" className="hidden" data-testid="hidden">
+          Never shown
+        </DescriptionListItem>
+      </DescriptionList>
+    </div>
+  ),
+};
+
 type Entity = 'archived with audit' | 'archived without audit' | 'active, no status' | 'detail only';
 const ENTITIES: Entity[] = ['archived with audit', 'archived without audit', 'active, no status', 'detail only'];
 const TONES: StatusBadgeTone[] = ['neutral', 'info', 'success', 'warning', 'error'];
@@ -486,9 +585,11 @@ export const StatusAndSummary: Story = {
       }
     }
     await expect((args as unknown as StatusDemoProps).onSelect).toHaveBeenCalledTimes(ENTITIES.length + 1);
-    // Summary value column = normal value column.
+    // A summary value sits where the normal ones do: one column, or the end of the row in a narrow `auto` list.
+    const { layout } = args as unknown as StatusDemoProps;
+    const edge = layout === 'auto' && rect(list).width < 384 ? 'right' : 'left';
     const dds = Array.from(list.querySelectorAll('dd'));
-    await expect(new Set(dds.map((d) => Math.round(rect(d).left))).size).toBe(1);
+    await expect(new Set(dds.map((d) => Math.round(rect(d)[edge]))).size).toBe(1);
   },
 };
 

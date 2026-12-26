@@ -12,25 +12,42 @@
  * Inline-size containment gives the box NO intrinsic width: `w-full` keeps it from collapsing as a
  * flex item, but in a shrink-to-fit parent (auto-width table cell, `inline-block`, `fit-content`)
  * the parent would size it to 0. `min-w-32` (8rem) is the floor that keeps such a list readable
- * (stacked) instead of one character per line; the parent should still be given a real width.
+ * instead of one character per line; the parent should still be given a real width.
  */
 export const LIST =
   '@container m-0 grid w-full min-w-32 max-w-full grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-4 gap-y-3 p-0';
 
 /**
  * Item: spans the whole row. Inline = subgrid, sharing the list's two tracks, so every value
- * starts on the same vertical line; stacked = its own single column (`dt` above `dd`). `auto` is
- * stacked below the `--container-rop-description-list` threshold and subgrid from it up.
+ * starts on the same vertical line; stacked = its own single column (`dt` above `dd`).
+ *
+ * `auto` is the subgrid from the `--container-rop-description-list` threshold up. Below it the item
+ * is a wrapping row, so each pair decides for itself with nothing measured: when label and value fit
+ * on one line the value sits at the end of the row, otherwise it wraps under the label, at the start
+ * and with the whole width available. Details that are easy to undo by mistake:
+ * - `display` goes through a custom property because a `@rop-description-list:grid` class would come
+ *   after a consumer's `hidden` (or `sm:hidden`) and show the item again from the threshold up;
+ * - the column gap is inherited from the list: on a subgrid that is the list's own gap, whatever the
+ *   consumer set;
+ * - `grid-cols-[minmax(0,1fr)]` does nothing in the wrapping row: it is the fallback, from the
+ *   threshold up, of a browser without subgrid.
  */
 export const ITEM_CLASS = {
   inline: 'rop-dl-item col-span-full grid grid-cols-subgrid items-start gap-y-0.5',
   stacked: 'rop-dl-item col-span-full grid grid-cols-[minmax(0,1fr)] items-start gap-y-0.5',
-  auto: 'rop-dl-item col-span-full grid grid-cols-[minmax(0,1fr)] items-start gap-y-0.5 @rop-description-list:grid-cols-subgrid',
+  auto: 'rop-dl-item col-span-full [display:var(--rop-dl-display)] [--rop-dl-display:flex] @rop-description-list:[--rop-dl-display:grid] flex-wrap justify-between @rop-description-list:justify-normal grid-cols-[minmax(0,1fr)] @rop-description-list:grid-cols-subgrid items-start gap-x-[inherit] gap-y-0.5',
 } as const;
 
 export const TERM =
   'm-0 min-w-0 p-0 font-rop-sans text-rop-body text-start text-rop-text-muted [overflow-wrap:anywhere]';
-export const DETAILS = 'm-0 min-w-0 p-0 font-rop-sans text-rop-body text-start text-rop-text [overflow-wrap:anywhere]';
+/**
+ * The `has-[...]` pair only acts in the wrapping row (it is inert in a grid): a bar, a skeleton or a
+ * nested list that fills its parent has no width of its own, so the row would shrink it to nothing.
+ * It takes the rest of the line instead, or a line of its own when less than 4rem are left. A
+ * skeleton with a fixed width is left alone: it goes to the end like the text it stands for.
+ */
+export const DETAILS =
+  "m-0 min-w-0 p-0 font-rop-sans text-rop-body text-start text-rop-text [overflow-wrap:anywhere] has-[[role=progressbar],dl,[data-rop-skeleton-shape=text]:not([style*=width]),[data-rop-skeleton-shape][style*='%']]:grow has-[[role=progressbar],dl,[data-rop-skeleton-shape=text]:not([style*=width]),[data-rop-skeleton-shape][style*='%']]:basis-16";
 
 /**
  * Status row (a sibling above the `<dl>`). `min-height` is one `body` line taken from the token

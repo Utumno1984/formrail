@@ -11,6 +11,8 @@ const SIDE_BY_SIDE = 'data-descriptionlist--auto-side-by-side';
 const LONG = 'data-descriptionlist--long-and-empty';
 const RTL = 'data-descriptionlist--rtl';
 const EDGES = 'data-descriptionlist--edge-cases';
+const NARROW = 'data-descriptionlist--narrow-container';
+const NARROW_EDGES = 'data-descriptionlist--narrow-edge-cases';
 
 interface Box {
   left: number;
@@ -45,6 +47,22 @@ async function itemsGeometry(list: Locator) {
   );
 }
 
+/**
+ * How the first item of a left-to-right list is laid out: `stacked` (value under the label), `row` (its text
+ * reaches the end of the label's row) or `inline` (its text starts in the value column, short of the end).
+ */
+async function firstItemMode(list: Locator): Promise<'stacked' | 'row' | 'inline'> {
+  return list.evaluate((dl) => {
+    const item = dl.children[0]!;
+    const dt = item.querySelector('dt')!.getBoundingClientRect();
+    const dd = item.querySelector('dd')!;
+    if (dd.getBoundingClientRect().top >= dt.bottom - 1) return 'stacked';
+    const text = document.createRange();
+    text.selectNodeContents(dd);
+    return item.getBoundingClientRect().right - text.getBoundingClientRect().right <= 1 ? 'row' : 'inline';
+  });
+}
+
 /** The message of the Playground play when a forced layout contradicts its resize expectations (`toBeGreaterThanOrEqual`). */
 const PLAY_RESIZE_EXPECTATION = /^expected \d+(\.\d+)? to be greater than or equal to \d+(\.\d+)?/;
 
@@ -55,7 +73,7 @@ const setWidth = (page: Page, width: number) =>
 
 test.describe('Data/DescriptionList', () => {
   test('markup is a real description list and passes axe (mixed, empty, long values)', async ({ page }) => {
-    for (const id of [INLINE, STACKED, SIDE_BY_SIDE, LONG, RTL, EDGES]) {
+    for (const id of [INLINE, STACKED, SIDE_BY_SIDE, LONG, RTL, EDGES, NARROW, NARROW_EDGES]) {
       await gotoStory(page, id);
       await expectNoA11yViolations(page);
     }
@@ -73,7 +91,7 @@ test.describe('Data/DescriptionList', () => {
     await expectPlayToPass(page, 'data-descriptionlist--auto-side-by-side');
   });
 
-  test('auto: same 1280px viewport, 600px container is inline, 280px container is stacked (container query, not media query)', async ({
+  test('auto: same 1280px viewport, 600px container is inline, in the 280px one short values end the row (container query, not media query)', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -84,24 +102,24 @@ test.describe('Data/DescriptionList', () => {
       expect(g.dd.left).toBeGreaterThanOrEqual(g.dt.right);
       expect(Math.abs(g.dd.top - g.dt.top)).toBeLessThanOrEqual(EPS);
     }
+    const end = (await page.getByTestId('list-280').boundingBox())!;
     for (const g of narrow) {
-      expect(g.dd.top).toBeGreaterThanOrEqual(g.dt.bottom - EPS);
-      expect(Math.abs(g.dd.left - g.dt.left)).toBeLessThanOrEqual(EPS);
+      expect(g.dd.left).toBeGreaterThanOrEqual(g.dt.right);
+      expect(Math.abs(g.dd.right - (end.x + end.width))).toBeLessThanOrEqual(EPS);
     }
+    expect(await firstItemMode(page.getByTestId('list-600'))).toBe('inline');
+    expect(await firstItemMode(page.getByTestId('list-280'))).toBe('row');
   });
 
-  test('resizing the container 600 -> 280 -> 600 switches inline/stacked/inline without remounting', async ({ page }) => {
+  test('resizing the container 600 -> 280 -> 600 switches inline/row/inline without remounting', async ({ page }) => {
     await gotoStory(page, PLAYGROUND);
     await page.getByTestId('list').evaluate((dl) => {
       (dl as unknown as { __marker: Element }).__marker = dl.querySelector('dd')!;
     });
-    const state = async () => {
-      const [g] = await itemsGeometry(page.getByTestId('list'));
-      return g!.dd.top >= g!.dt.bottom - EPS ? 'stacked' : 'inline';
-    };
+    const state = () => firstItemMode(page.getByTestId('list'));
     expect(await state()).toBe('inline');
     await setWidth(page, 280);
-    await expect.poll(state).toBe('stacked');
+    await expect.poll(state).toBe('row');
     await setWidth(page, 600);
     await expect.poll(state).toBe('inline');
     const same = await page.getByTestId('list').evaluate((dl) => (dl as unknown as { __marker: Element }).__marker === dl.querySelector('dd'));
@@ -128,18 +146,15 @@ test.describe('Data/DescriptionList', () => {
     }
   });
 
-  test('exactly at the threshold the layout is deterministic (384px inline, 383px stacked)', async ({ page }) => {
+  test('exactly at the threshold the layout is deterministic (384px inline, 383px row) @engines', async ({ page }) => {
     await gotoStory(page, PLAYGROUND, 'width:384');
-    expect((await itemsGeometry(page.getByTestId('list')))[0]!.dd.left).toBeGreaterThanOrEqual(
-      (await itemsGeometry(page.getByTestId('list')))[0]!.dt.right,
-    );
+    const list = page.getByTestId('list');
+    await setWidth(page, 384);
+    await expect.poll(() => firstItemMode(list)).toBe('inline');
+    const lefts = (await itemsGeometry(list)).map((g) => g.dd.left);
+    expect(Math.max(...lefts) - Math.min(...lefts)).toBeLessThanOrEqual(EPS);
     await setWidth(page, 383);
-    await expect
-      .poll(async () => {
-        const [g] = await itemsGeometry(page.getByTestId('list'));
-        return g!.dd.top >= g!.dt.bottom - EPS;
-      })
-      .toBe(true);
+    await expect.poll(() => firstItemMode(list)).toBe('row');
   });
 
   test('the compiled container query condition comes from the theme token (a literal would not match)', async ({
@@ -170,20 +185,17 @@ test.describe('Data/DescriptionList', () => {
     page,
   }) => {
     await gotoStory(page, PLAYGROUND, 'layout:auto;width:800');
-    const state = async () => {
-      const [g] = await itemsGeometry(page.getByTestId('list'));
-      return g!.dd.top >= g!.dt.bottom - EPS ? 'stacked' : 'inline';
-    };
+    const state = () => firstItemMode(page.getByTestId('list'));
     const dl = page.getByTestId('list');
     expect(await state()).toBe('inline');
     // Same outer container (800px): only the <dl> box itself changes.
     await dl.evaluate((el) => (el.style.maxWidth = '300px'));
-    await expect.poll(state).toBe('stacked');
+    await expect.poll(state).toBe('row');
     await dl.evaluate((el) => (el.style.maxWidth = ''));
     await expect.poll(state).toBe('inline');
     // An explicit width on the <dl> is measured too (not the width of its parent).
     await dl.evaluate((el) => (el.style.width = '200px'));
-    await expect.poll(state).toBe('stacked');
+    await expect.poll(state).toBe('row');
     await dl.evaluate((el) => (el.style.width = ''));
     await expect.poll(state).toBe('inline');
     // `display: none` (a `className="hidden"` utility) leaves no box behind.
@@ -214,9 +226,7 @@ test.describe('Data/DescriptionList', () => {
     await expect(sheetList).toBeVisible();
     const width = (await sheetList.boundingBox())!.width;
     expect(width).toBeLessThan(384);
-    for (const g of await itemsGeometry(sheetList)) {
-      expect(g.dd.top).toBeGreaterThanOrEqual(g.dt.bottom - EPS);
-    }
+    expect(await firstItemMode(sheetList)).toBe('row');
     await expectNoHorizontalOverflow(sheetList);
   });
 
@@ -321,7 +331,7 @@ test.describe('Data/DescriptionList', () => {
       const box = await page.getByTestId(id).boundingBox();
       expect(box!.width).toBeGreaterThanOrEqual(128);
       const [g] = await itemsGeometry(page.getByTestId(id));
-      // Stacked, and the label is not broken one character per line (one text line tall).
+      // Under the label (8rem do not hold both), which is not broken one character per line (one text line tall).
       expect(g!.dd.top).toBeGreaterThanOrEqual(g!.dt.bottom - EPS);
       expect(g!.dt.bottom - g!.dt.top).toBeLessThan(24);
     }
@@ -342,5 +352,132 @@ test.describe('Data/DescriptionList', () => {
     await page.setViewportSize({ width: 640, height: 400 });
     await gotoStory(page, PLAYGROUND, 'width:500');
     await expectNoHorizontalOverflow(page.getByTestId('container'));
+  });
+
+  test('narrow auto: a short value ends the row, a long one goes under its label at full width, RTL mirrors it @engines', async ({
+    page,
+  }) => {
+    for (const width of [320, 375]) {
+      await page.setViewportSize({ width, height: 900 });
+      await gotoStory(page, NARROW);
+      for (const dir of ['ltr', 'rtl'] as const) {
+        const list = page.getByTestId(`list-${dir}`);
+        const box = (await list.boundingBox())!;
+        const [listStart, listEnd] = dir === 'ltr' ? [box.x, box.x + box.width] : [box.x + box.width, box.x];
+        const start = (b: Box) => (dir === 'ltr' ? b.left : b.right);
+        const end = (b: Box) => (dir === 'ltr' ? b.right : b.left);
+        const labels = await list.locator('dt').allTextContents();
+        const items = await itemsGeometry(list);
+        const under = ['Description', 'Reference of the original request'];
+        for (const [i, g] of items.entries()) {
+          const where = `${dir} ${width}px, ${labels[i]}`;
+          expect(Math.abs(start(g.dt) - listStart), where).toBeLessThanOrEqual(EPS);
+          if (under.includes(labels[i]!)) {
+            expect(g.dd.top, where).toBeGreaterThanOrEqual(g.dt.bottom);
+            expect(Math.abs(start(g.dd) - listStart), where).toBeLessThanOrEqual(EPS);
+          } else {
+            // Same text line as the label, whatever the value is (text, badge, link, button, blocks, empty).
+            expect(Math.abs(g.ddTop - g.dtTop), where).toBeLessThanOrEqual(2);
+            expect(Math.abs(end(g.dd) - listEnd), where).toBeLessThanOrEqual(EPS);
+            expect(dir === 'ltr' ? g.dd.left - g.dt.right : g.dt.left - g.dd.right, where).toBeGreaterThanOrEqual(15);
+          }
+        }
+        const description = items[labels.indexOf('Description')]!;
+        expect(description.dd.right - description.dd.left).toBeGreaterThanOrEqual(box.width - EPS);
+        // One rhythm: the same space between two items of either kind (the separator adds its own padding inside).
+        const gaps = await list.evaluate((dl) =>
+          Array.from(dl.children)
+            .slice(1)
+            .map((el, i) => el.getBoundingClientRect().top - dl.children[i]!.getBoundingClientRect().bottom),
+        );
+        for (const gap of gaps) expect(Math.abs(gap - 12)).toBeLessThanOrEqual(EPS);
+        await expectNoHorizontalOverflow(page.getByTestId(`box-${dir}`));
+      }
+    }
+  });
+
+  test('narrow auto: the separator is drawn once, across the whole row', async ({ page }) => {
+    await gotoStory(page, NARROW);
+    const list = page.getByTestId('list-ltr');
+    const width = (await list.boundingBox())!.width;
+    const items = await list.evaluate((dl) =>
+      Array.from(dl.children).map((el) => [getComputedStyle(el).borderTopWidth, el.getBoundingClientRect().width] as const),
+    );
+    expect(items.map(([border]) => border)).toEqual([...Array<string>(9).fill('0px'), '1px', '0px']);
+    for (const [, itemWidth] of items) expect(Math.abs(itemWidth - width)).toBeLessThanOrEqual(EPS);
+  });
+
+  test('narrow auto: a pair that fits exactly shares the row, one pixel more and the value wraps @engines', async ({ page }) => {
+    await gotoStory(page, NARROW_EDGES);
+    const list = page.getByTestId('list');
+    const first = list.locator('dd > span').first();
+    const label = (await itemsGeometry(list))[0]!.dt;
+    // The list is 320px wide, the gap 16px: what is left beside the label, to the pixel below and above it.
+    const room = 320 - 16 - (label.right - label.left);
+    await first.evaluate((el, w) => ((el as HTMLElement).style.width = `${w}px`), Math.floor(room));
+    expect(await firstItemMode(list)).toBe('row');
+    await first.evaluate((el, w) => ((el as HTMLElement).style.width = `${w}px`), Math.floor(room) + 1);
+    expect(await firstItemMode(list)).toBe('stacked');
+  });
+
+  test('narrow auto: no horizontal overflow with unbroken words, at 320px and with the text at 200% @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    for (const [story, boxes] of [
+      [NARROW, ['box-ltr', 'box-rtl']],
+      [NARROW_EDGES, ['container']],
+    ] as const) {
+      await gotoStory(page, story);
+      for (const size of ['100%', '200%']) {
+        await page.evaluate((s) => (document.documentElement.style.fontSize = s), size);
+        for (const id of boxes) await expectNoHorizontalOverflow(page.getByTestId(id));
+        const page320 = await page.evaluate(() => document.scrollingElement!.scrollWidth - document.scrollingElement!.clientWidth);
+        expect(page320, `${story} at ${size}`).toBeLessThanOrEqual(0);
+      }
+    }
+  });
+
+  test('narrow auto: a value with no width of its own (bar, skeleton, nested list) fills the row instead of vanishing @engines', async ({
+    page,
+  }) => {
+    await gotoStory(page, NARROW_EDGES);
+    const measure = (id: string) =>
+      page.getByTestId(id).evaluateAll((els) =>
+        els.map((el) => {
+          const dt = el.querySelector('dt')!.getBoundingClientRect();
+          const value = el.querySelector('dd')!.firstElementChild!.getBoundingClientRect();
+          return { room: el.getBoundingClientRect().right - dt.right - 16, value: value.width, end: el.getBoundingClientRect().right - value.right };
+        }),
+      );
+    const fluid = await measure('fluid');
+    expect(fluid).toHaveLength(4);
+    for (const { room, value } of fluid) expect(Math.abs(value - room)).toBeLessThanOrEqual(EPS);
+    // A skeleton with its own width stays that wide, at the end of the row like the text it stands for.
+    const [sized] = await measure('sized');
+    expect(sized!.value).toBe(80);
+    expect(Math.abs(sized!.end)).toBeLessThanOrEqual(EPS);
+  });
+
+  test('a `hidden` class on an item hides it on both sides of the threshold', async ({ page }) => {
+    await gotoStory(page, NARROW_EDGES);
+    await expect(page.getByTestId('hidden')).toBeHidden();
+    await setWidth(page, 600);
+    await expect(page.getByTestId('hidden')).toBeHidden();
+  });
+
+  test('from the threshold up auto is laid out exactly like inline, whatever the column gap of the list', async ({ page }) => {
+    await gotoStory(page, SIDE_BY_SIDE);
+    const list = page.getByTestId('list-600');
+    for (const gap of ['', '40px']) {
+      await list.evaluate((dl, g) => ((dl as HTMLElement).style.columnGap = g), gap);
+      const auto = await itemsGeometry(list);
+      // The classes of `inline`, on the same nodes.
+      const inline = await list.evaluate((dl) => {
+        const before = Array.from(dl.children, (el) => el.className);
+        for (const el of dl.children) el.className = 'rop-dl-item col-span-full grid grid-cols-subgrid items-start gap-y-0.5';
+        return before;
+      });
+      expect(await itemsGeometry(list)).toEqual(auto);
+      await list.evaluate((dl, before) => before.forEach((c, i) => (dl.children[i]!.className = c)), inline);
+    }
   });
 });
