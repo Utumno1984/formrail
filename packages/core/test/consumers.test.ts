@@ -119,6 +119,8 @@ const EXPORTS = [
   'ValidationProvider',
   'cn',
   'composeRefs',
+  'dateCell',
+  'dateTimeCell',
   'defaultComboboxFilter',
   'getErrorSummary',
   'numberCell',

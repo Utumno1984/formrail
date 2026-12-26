@@ -5,6 +5,7 @@ import { exampleStory } from '../../internal/example-story';
 import { storyControl } from '../../internal/story-docs';
 import { ColumnsReport } from '../ListReport.column-examples';
 import type { ListReportColumn, ListReportSort } from '../types';
+import { dateCell, dateTimeCell, type DateTimeCellOptions } from './date-cell';
 import { EmptyValue } from './EmptyValue';
 import { numberCell } from './number-cell';
 
@@ -39,6 +40,9 @@ interface PresetArgs {
   maximumFractionDigits?: number;
   empty: string;
   label: string;
+  dateStyle: NonNullable<DateTimeCellOptions<Item>['dateStyle']>;
+  timeStyle: NonNullable<DateTimeCellOptions<Item>['timeStyle']>;
+  timeZone: string;
   onSortChange: (sort: ListReportSort) => void;
 }
 
@@ -83,6 +87,59 @@ function EmptyValueDemo({ label, empty, locale, onSortChange }: PresetArgs) {
   return <ColumnsReport title="Owners" rows={ITEMS} columns={columns} getRowId={getRowId} onSortChange={onSortChange} />;
 }
 
+interface Ticket {
+  id: string;
+  name: string;
+  /** A calendar date. */
+  due: string | null;
+  /** An instant, as an ISO string. */
+  updated: string | null | undefined;
+}
+
+// Around midnight UTC (another day on either side), both years, the absent values.
+const TICKETS: Ticket[] = [
+  { id: 't1', name: 'Amber', due: '2026-06-12', updated: '2026-06-12T00:30:00Z' },
+  { id: 't2', name: 'Birch', due: '2027-04-02', updated: '2027-04-02T23:30:00Z' },
+  { id: 't3', name: 'Cedar', due: '2025-12-01', updated: '2025-12-01T09:05:00Z' },
+  { id: 't4', name: 'Delta', due: null, updated: null },
+  { id: 't5', name: 'Ember', due: '2026-01-31', updated: '2026-01-31T18:45:00Z' },
+  { id: 't6', name: 'Fjord', due: '2026-09-30', updated: '2026-09-30T12:00:00Z' },
+  { id: 't7', name: 'Grove', due: '2026-03-29', updated: '2026-03-29T01:30:00Z' },
+  { id: 't8', name: 'Harbor', due: '2026-11-18', updated: '2026-11-18T07:15:00Z' },
+  { id: 't9', name: 'Indigo', due: null, updated: undefined },
+  { id: 't10', name: 'Juniper', due: '2027-01-05', updated: '2027-01-05T16:20:00Z' },
+];
+
+const due = (ticket: Ticket) => ticket.due;
+const updated = (ticket: Ticket) => ticket.updated;
+const getTicketId = (ticket: Ticket) => ticket.id;
+const BY_DUE = ['Cedar', 'Ember', 'Grove', 'Amber', 'Fjord', 'Harbor', 'Juniper', 'Birch', 'Delta', 'Indigo'];
+// Short names in the Controls (an IANA name has a slash, which a story URL does not carry).
+const TIME_ZONES = { UTC: 'UTC', 'Los Angeles': 'America/Los_Angeles', Tokyo: 'Asia/Tokyo' };
+
+function DateDemo({ dateStyle, locale, timeZone, empty, onSortChange }: PresetArgs) {
+  const columns = useMemo<ListReportColumn<Ticket>[]>(
+    () => [
+      { id: 'name', header: 'Name', accessor: (ticket) => ticket.name, width: 90 },
+      { id: 'due', header: 'Due', accessor: due, cell: dateCell({ value: due, dateStyle, timeZone, locale, empty }), width: 130 },
+      { id: 'updated', header: 'Updated', accessor: updated, cell: dateCell({ value: updated, dateStyle, timeZone, locale, empty }), minWidth: 130 },
+    ],
+    [dateStyle, timeZone, locale, empty],
+  );
+  return <ColumnsReport title="Due dates" rows={TICKETS} columns={columns} getRowId={getTicketId} onSortChange={onSortChange} />;
+}
+
+function DateTimeDemo({ dateStyle, timeStyle, locale, timeZone, empty, onSortChange }: PresetArgs) {
+  const columns = useMemo<ListReportColumn<Ticket>[]>(
+    () => [
+      { id: 'name', header: 'Name', accessor: (ticket) => ticket.name, width: 90 },
+      { id: 'updated', header: 'Updated', accessor: updated, cell: dateTimeCell({ value: updated, dateStyle, timeStyle, timeZone, locale, empty }), minWidth: 210 },
+    ],
+    [dateStyle, timeStyle, timeZone, locale, empty],
+  );
+  return <ColumnsReport title="Last updates" rows={TICKETS} columns={columns} getRowId={getTicketId} onSortChange={onSortChange} />;
+}
+
 const meta: Meta<PresetArgs> = {
   title: 'Data/Cell presets',
   // The stories drive the presets through a demo wrapper (`Meta<...Args>`); the props table is the one of `EmptyValue`.
@@ -92,12 +149,15 @@ const meta: Meta<PresetArgs> = {
     label: { control: 'text' },
     style: storyControl({ control: 'radio', options: ['decimal', 'percent', 'currency', 'unit'], description: '`numberCell({ style })`; "unit" shows kilograms' }),
     currency: storyControl({ control: 'select', options: ['EUR', 'USD', 'JPY', 'CHF'], if: { arg: 'style', eq: 'currency' }, description: '`numberCell({ currency })`, used with `style: "currency"`' }),
-    locale: storyControl({ control: 'select', options: ['en-US', 'de-DE', 'ja-JP'], description: '`numberCell({ locale })`' }),
+    locale: storyControl({ control: 'select', options: ['en-US', 'de-DE', 'ja-JP'], description: '`locale` of the preset' }),
+    dateStyle: storyControl({ control: 'radio', options: ['full', 'long', 'medium', 'short'], description: '`dateCell({ dateStyle })`' }),
+    timeStyle: storyControl({ control: 'radio', options: ['full', 'long', 'medium', 'short'], description: '`dateTimeCell({ timeStyle })`' }),
+    timeZone: storyControl({ control: 'select', options: Object.keys(TIME_ZONES), mapping: TIME_ZONES, description: '`timeZone` of the preset: moves instants, never a date-only value' }),
     maximumFractionDigits: storyControl({ control: { type: 'number', min: 0, max: 6 }, description: '`numberCell({ maximumFractionDigits })`; empty = the default of `Intl`' }),
-    empty: storyControl({ control: 'text', description: '`numberCell({ empty })`: the accessible name of the dash' }),
+    empty: storyControl({ control: 'text', description: '`empty` of the preset: the accessible name of the dash' }),
     onSortChange: storyControl({ control: false, description: '`useListReport({ onSortChange })`' }),
   },
-  args: { style: 'currency', currency: 'EUR', locale: 'en-US', empty: 'No amount', label: 'Not assigned', onSortChange: fn() },
+  args: { style: 'currency', currency: 'EUR', locale: 'en-US', empty: 'No amount', label: 'Not assigned', dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC', onSortChange: fn() },
 };
 
 export default meta;
@@ -160,6 +220,54 @@ export const AbsentValue: Story = {
   },
 };
 
+/** The text `Intl` writes for one value with the story's arguments. */
+const written = ({ locale, timeZone }: PresetArgs, iso: string, options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat(locale, { timeZone, ...options }).format(new globalThis.Date(iso));
+
+/** Sorts by the column and checks the order of the raw values (not of the texts), then one dash. */
+async function sortByColumn(args: PresetArgs, canvasElement: HTMLElement, column: string) {
+  await userEvent.click(within(canvasElement).getByRole('button', { name: column }));
+  await expect(args.onSortChange).toHaveBeenCalled();
+  await waitFor(() => expect(namesOf(canvasElement)).toEqual(BY_DUE));
+  await expect(within(rowNamed(canvasElement, 'Delta')).getAllByRole('img', { name: args.empty })[0]).toBeVisible();
+  blurFocus(canvasElement);
+}
+
+/**
+ * `dateCell`: a date written by `Intl.DateTimeFormat` in a `<time>`. A date-only value keeps its day in every
+ * time zone; an instant is shown in `timeZone`. Use a free `cell` instead for a relative or computed text.
+ */
+export const Date: Story = {
+  tags: ['visual'],
+  args: { empty: 'No date' },
+  render: (args) => <DateDemo {...args} />,
+  parameters: { controls: { include: ['dateStyle', 'locale', 'timeZone', 'empty', 'onSortChange'] } },
+  play: async ({ args, canvasElement }) => {
+    await waitFor(() => expect(rowsOf(canvasElement).length).toBe(TICKETS.length));
+    const [, dueCell, updatedCell] = within(rowNamed(canvasElement, 'Amber')).getAllByRole('cell');
+    await expect(dueCell!.textContent).toBe(written(args, '2026-06-12', { dateStyle: args.dateStyle, timeZone: 'UTC' }));
+    await expect(updatedCell!.textContent).toBe(written(args, '2026-06-12T00:30:00Z', { dateStyle: args.dateStyle }));
+    await sortByColumn(args, canvasElement, 'Due');
+  },
+};
+
+/** `dateTimeCell`: an instant with its time, in `timeZone`. For a value without a time use `dateCell`. */
+export const DateWithTime: Story = {
+  name: 'Date with time',
+  tags: ['visual'],
+  args: { empty: 'No date' },
+  render: (args) => <DateTimeDemo {...args} />,
+  parameters: { controls: { include: ['dateStyle', 'timeStyle', 'locale', 'timeZone', 'empty', 'onSortChange'] } },
+  play: async ({ args, canvasElement }) => {
+    await waitFor(() => expect(rowsOf(canvasElement).length).toBe(TICKETS.length));
+    const cell = within(rowNamed(canvasElement, 'Amber')).getAllByRole('cell')[1]!;
+    await expect(cell.textContent).toBe(written(args, '2026-06-12T00:30:00Z', { dateStyle: args.dateStyle, timeStyle: args.timeStyle }));
+    await sortByColumn(args, canvasElement, 'Updated');
+  },
+};
+
 /** For the e2e: the stories without their play. */
 export const NumberNoPlay: Story = { ...Number, name: 'Number (no play)', tags: ['internal'], play: undefined };
 export const AbsentValueNoPlay: Story = { ...AbsentValue, name: 'Empty value (no play)', tags: ['internal'], play: undefined };
+export const DateNoPlay: Story = { ...Date, name: 'Date (no play)', tags: ['internal'], play: undefined };
+export const DateWithTimeNoPlay: Story = { ...DateWithTime, name: 'Date with time (no play)', tags: ['internal'], play: undefined };

@@ -384,7 +384,9 @@ backend can legitimately distinguish "emptied" from "not sent".
    `null` and `undefined` (all presets); `NaN` and a value that is not a number and has no text, such as
    `''` or `[]` (number, with a development warning); an invalid `Date`, an unparseable string or an
    epoch out of range (dates); `''` (the text presets: two lines, person, link, code); `[]` (tags). `0`,
-   `false`, `0n` and `' '` are never absent. It is display only: the data keeps its value.
+   `false`, `0n` and `' '` are never absent; for the date presets `' '` is an unparseable string, and "out of
+   range" means a year outside 0001-9999 in UTC, however the date is given. It is display only: the data keeps
+   its value.
 
 Any other collapse is a bug, until it is added to this list with a date and a reason.
 

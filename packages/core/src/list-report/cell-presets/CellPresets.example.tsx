@@ -1,22 +1,32 @@
 import { useMemo } from 'react';
-import { EmptyValue, ListReport, numberCell, useListReport, type ListReportColumn } from '@formrail/core';
+import {
+  dateCell,
+  EmptyValue,
+  ListReport,
+  numberCell,
+  useListReport,
+  type ListReportColumn,
+} from '@formrail/core';
 
 interface Order {
   code: string;
   buyer: string | null;
   total: number | null;
   currency: string;
+  /** A calendar date: the same day in every time zone. */
+  due: string | null;
 }
 
 const orders: Order[] = [
-  { code: 'ORD-001', buyer: 'Ilaria Pellegrini', total: 1250.5, currency: 'EUR' },
-  { code: 'ORD-002', buyer: null, total: 98000, currency: 'JPY' },
-  { code: 'ORD-003', buyer: 'James Brooks', total: null, currency: 'EUR' },
-  { code: 'ORD-004', buyer: 'Ayaka Sasaki', total: 0, currency: 'USD' },
+  { code: 'ORD-001', buyer: 'Ilaria Pellegrini', total: 1250.5, currency: 'EUR', due: '2026-06-12' },
+  { code: 'ORD-002', buyer: null, total: 98000, currency: 'JPY', due: '2026-07-01' },
+  { code: 'ORD-003', buyer: 'James Brooks', total: null, currency: 'EUR', due: null },
+  { code: 'ORD-004', buyer: 'Ayaka Sasaki', total: 0, currency: 'USD', due: '2026-09-30' },
 ];
 
 // One getter for both: the `accessor` sorts by the number, the preset writes it.
 const total = (order: Order) => order.total;
+const due = (order: Order) => order.due;
 
 export function OrderList() {
   // A preset reads its options when it is called: add the locale to the dependencies when it can change.
@@ -30,6 +40,13 @@ export function OrderList() {
         accessor: (order) => order.buyer,
         cell: (order) => order.buyer ?? <EmptyValue label="No buyer" />,
         minWidth: 180,
+      },
+      {
+        id: 'due',
+        header: 'Due',
+        accessor: due,
+        cell: dateCell({ value: due, locale: 'en-GB', empty: 'No due date' }),
+        width: 130,
       },
       {
         id: 'total',

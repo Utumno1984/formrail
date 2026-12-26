@@ -317,6 +317,8 @@ describe('internal icons', () => {
       'ValidationProvider',
       'cn',
       'composeRefs',
+      'dateCell',
+      'dateTimeCell',
       'defaultComboboxFilter',
       'getErrorSummary',
       'numberCell',

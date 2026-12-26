@@ -23,6 +23,35 @@ export function formatterCache<Options extends object, Format>(make: (locales: s
   };
 }
 
+/**
+ * The formatters of one preset instance, over the shared cache: a row costs one lookup, and on the server without
+ * `locale`, where the shared cache keeps nothing, a formatter is still chosen once per column. `null`: `Intl`
+ * refused the options; the preset shows the raw value and warns, and the table stays up.
+ */
+export function presetFormats<Key, Options extends object, Format>(
+  cache: (locales: string[] | undefined, options: Options) => Format,
+  { name, locales, optionsFor, warn }: { name: string; locales: string[] | undefined; optionsFor: (key: Key) => Options; warn: (message: string) => void },
+): (key: Key) => Format | null {
+  const formats = new Map<Key, Format | null>();
+  return (key) => {
+    let format = formats.get(key);
+    if (format === undefined) {
+      try {
+        format = cache(locales, optionsFor(key));
+      } catch (error) {
+        format = null;
+        warn(`${name} refused the options, the raw value is shown: ${String(error)}`);
+      }
+      formats.set(key, format);
+    }
+    return format;
+  };
+}
+
 export const cellNumberFormat = /* @__PURE__ */ formatterCache(
   (locales, options: Intl.NumberFormatOptions) => new Intl.NumberFormat(locales, options),
+);
+
+export const cellDateFormat = /* @__PURE__ */ formatterCache(
+  (locales, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locales, options),
 );
