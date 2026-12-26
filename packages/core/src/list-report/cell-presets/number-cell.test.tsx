@@ -129,6 +129,7 @@ describe('numberCell', () => {
     const warn = warnings();
     const { container } = render(<>{numberCell<Row>({ value })({ value: raw })}</>);
     expect(container.textContent).toBe(expected);
+    expect(container.firstElementChild).toHaveClass('text-ellipsis');
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]![0]).toContain('shown as it is');

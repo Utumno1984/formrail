@@ -88,7 +88,8 @@ function createDateCell<Row>(preset: string, options: DateCellOptions<Row>, { da
  *
  * The options are read when `dateCell` is called, and table rows are memoized: a new `locale` or `timeZone`
  * reaches the cells only through a new `columns` array, built with them as `useMemo` dependencies. The column
- * keeps `accessor` (sort and search).
+ * keeps `accessor` (sort and search). The default sort compares strings as text: with ISO strings of mixed offsets
+ * or precision, have `accessor` return a `Date` or the milliseconds.
  */
 export function dateCell<Row>(options: DateCellOptions<Row>): (row: Row) => ReactNode {
   const { dateStyle = 'medium', empty = 'Empty' } = options;
@@ -97,7 +98,8 @@ export function dateCell<Row>(options: DateCellOptions<Row>): (row: Row) => Reac
 
 /**
  * `dateCell` with the time (`timeStyle`, default `'short'`). A date-only string shows the date only, without an
- * invented midnight, and warns once in development. Everything else is as in `dateCell`.
+ * invented midnight, and warns once in development. Everything else is as in `dateCell`; with ISO strings of mixed
+ * offsets or precision too, have `accessor` return a `Date` or the milliseconds, or they sort as text.
  */
 export function dateTimeCell<Row>(options: DateTimeCellOptions<Row>): (row: Row) => ReactNode {
   const { dateStyle = 'medium', timeStyle = 'short', empty = 'Empty' } = options;

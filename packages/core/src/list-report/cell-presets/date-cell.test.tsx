@@ -63,6 +63,7 @@ describe('dateCell and dateTimeCell', () => {
     ['epoch milliseconds', Date.parse(INSTANT)],
     ['a string with Z', '2026-06-12T00:30Z'],
     ['a string with an offset', '2026-06-12T02:30:00+02:00'],
+    ['a string with a negative offset', '2026-06-11T20:30:00-04:00'],
     ['microseconds', '2026-06-12T00:30:00.000999Z'],
   ])('instant in the given time zone (%s)', (_name, raw) => {
     const [text, iso] = shown(date({ timeZone: 'America/New_York' })({ value: raw }));
@@ -97,6 +98,11 @@ describe('dateCell and dateTimeCell', () => {
     expect(textOf(dateTime({ dateStyle: 'short', timeStyle: 'full', ...utc }), INSTANT)).toBe(
       expected(INSTANT, { dateStyle: 'short', timeStyle: 'full', ...utc }),
     );
+  });
+
+  it('dateCell shows no time, also with a timeStyle that came with a spread', () => {
+    const shared: Options = { timeStyle: 'short', timeZone: 'UTC' };
+    expect(textOf(date(shared), INSTANT)).toBe('Jun 12, 2026');
   });
 
   it('gives the whole locale list to Intl and drops an invalid tag', () => {
@@ -148,6 +154,7 @@ describe('dateCell and dateTimeCell', () => {
     ['a free text', 'June 12, 2026'],
     ['a text before the date', 'on 2026-06-12T10:00Z'],
     ['a text after the time', '2026-06-12T10:00Z today'],
+    ['a space instead of T', '2026-06-12 10:00Z'],
     // Forms an engine reads on its own, outside the accepted ones.
     ['a six-digit year', '+002026-06-12T10:00Z'],
     ['an offset without a colon', '2026-06-12T10:00+0200'],
@@ -172,6 +179,10 @@ describe('dateCell and dateTimeCell', () => {
     const warn = warnings();
     expect(shown(date()({ value: raw }))).toEqual([text, null]);
     expect(warn.mock.calls[0]![0]).toContain(message);
+    if (text !== '—') {
+      const { container } = render(<>{date()({ value: raw })}</>);
+      expect(container.firstElementChild).toHaveClass('text-ellipsis');
+    }
   });
 
   it('date-only value in dateTimeCell', () => {
