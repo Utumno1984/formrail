@@ -851,6 +851,31 @@ test.describe('Pro showcase, sales orders, at 390x500: the notice leaves the edi
     expect(expectFieldsStill(before, await fieldSpots(page))).toBeGreaterThanOrEqual(1);
   });
 
+  test('a wide, low window: the scroller at its 10rem, the header pinned alone, and a whole Field fits below it (#791)', async ({ page }) => {
+    const order = await editFour(page);
+    await blur(page);
+    await page.setViewportSize({ width: 1280, height: 290 });
+    await fourConflicts(page, order);
+    await delivery(page).focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expect(delivery(page)).toBeFocused();
+    await settle(page);
+    const strip = await page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>('[data-object-page-scroller]')!;
+      const box = scroller.getBoundingClientRect();
+      const field = document.activeElement!.closest('[data-state]')!.getBoundingClientRect();
+      const pinned = parseFloat(scroller.style.getPropertyValue('--rop-object-page-sticky-offset'));
+      return { scroller: box.height, pinned, above: field.top - box.top - pinned, below: box.bottom - field.bottom, field: field.height };
+    });
+    expect(strip.scroller, JSON.stringify(strip)).toBeGreaterThanOrEqual(EDITOR_MIN);
+    expect(strip.scroller, JSON.stringify(strip)).toBeLessThanOrEqual(EDITOR_MIN + 8);
+    expect(strip.pinned, JSON.stringify(strip)).toBeLessThanOrEqual(strip.scroller * 0.4);
+    expect(strip.above, JSON.stringify(strip)).toBeGreaterThanOrEqual(0);
+    expect(strip.below, JSON.stringify(strip)).toBeGreaterThanOrEqual(0);
+    expectFocusInView(await focusSpot(page));
+  });
+
   test('keyboard open on Notes, then four long conflicts: the notice keeps the room above the keyboard (110px), the scroller 10rem above the keyboard, Notes stays visible and does not move', async ({ page }) => {
     const order = await editFour(page);
     await focusNotesLow(page);
