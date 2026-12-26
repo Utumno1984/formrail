@@ -104,13 +104,14 @@ export const footerToneIconClass = {
 // row and the actions stick half the padding below that edge, so they stay still while the subtitle slides behind the
 // title row. Both offsets are measured from the scroller's content edge, 1rem below its top. The margins cancel the
 // scroller's padding and the header has its own: the opaque background spans the width. `data-object-page-edge`: the
-// bottom line, drawn without taking height, when no pinned bar draws it. On paper nothing sticks.
+// bottom line, drawn without taking height, when no pinned bar draws it. On paper nothing sticks, and the layers
+// drawn by pseudo-elements go too: with no positioned parent they would cover the whole page.
 export const headerClass =
   '-mx-4 -mt-4 bg-rop-surface px-4 pt-4 pb-2 sm:-mx-6 sm:px-6 ' +
   'data-object-page-pinned:sticky data-object-page-pinned:top-[calc(-1.5rem-var(--rop-object-page-header-away,0px))] ' +
   'data-object-page-pinned:z-rop-sticky print:static! ' +
   'data-object-page-edge:after:absolute data-object-page-edge:after:inset-x-0 data-object-page-edge:after:bottom-0 ' +
-  'data-object-page-edge:after:border-b data-object-page-edge:after:border-rop-border relative ' +
+  'data-object-page-edge:after:border-b data-object-page-edge:after:border-rop-border relative print:after:hidden! ' +
   'flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-4';
 // Side by side the identity block takes the free room but never less than 16rem: below that the actions wrap.
 export const headerIdentityClass =
@@ -121,7 +122,7 @@ export const headerTitleRowClass =
   '[&:is([data-object-page-pinned]>*>*)]:sticky [&:is([data-object-page-pinned]>*>*)]:-top-2 [&:is([data-object-page-pinned]>*>*)]:z-rop-sticky print:static! ' +
   '[&:is([data-object-page-pinned]>*>*)]:before:absolute [&:is([data-object-page-pinned]>*>*)]:before:inset-x-0 ' +
   '[&:is([data-object-page-pinned]>*>*)]:before:-top-4 [&:is([data-object-page-pinned]>*>*)]:before:-bottom-1 ' +
-  '[&:is([data-object-page-pinned]>*>*)]:before:-z-rop-sticky [&:is([data-object-page-pinned]>*>*)]:before:bg-rop-surface ' +
+  '[&:is([data-object-page-pinned]>*>*)]:before:-z-rop-sticky [&:is([data-object-page-pinned]>*>*)]:before:bg-rop-surface print:before:hidden! ' +
   'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1';
 // A very long title wraps; it is never truncated (it is the identity of the object).
 export const headerTitleClass = 'min-w-0 [overflow-wrap:anywhere]';

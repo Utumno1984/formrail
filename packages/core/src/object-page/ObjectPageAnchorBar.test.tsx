@@ -17,6 +17,7 @@ interface Layout {
 }
 
 let layout: Layout;
+let barHeight: number;
 let frames: FrameRequestCallback[];
 
 /** Runs the animation frames requested so far (the spy reads layout in one per scroll burst). */
@@ -32,7 +33,7 @@ function installLayout() {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) });
     if (this.hasAttribute('data-object-page-scroller')) return rect(0, layout.clientHeight);
-    if (this.tagName === 'NAV') return rect(0, BAR_HEIGHT);
+    if (this.tagName === 'NAV') return rect(0, barHeight);
     const top = layout.tops[this.id];
     return top === undefined ? rect(0, 0) : rect(top - layout.scrollTop, 100);
   });
@@ -72,6 +73,7 @@ function Page({ ids = ['a', 'b', 'c'], ...rest }: { ids?: string[]; sectionNavig
 
 beforeEach(() => {
   layout = { tops: { a: 0, b: 500, c: 1000 }, scrollTop: 0, scrollHeight: 1500, clientHeight: 600 };
+  barHeight = BAR_HEIGHT;
   frames = [];
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
   vi.stubGlobal('cancelAnimationFrame', () => {
@@ -305,6 +307,33 @@ describe('Anchor Bar navigation', () => {
     act(() => observers.forEach((notify) => notify()));
     flushFrames();
     expect(current().map((a) => a.textContent)).toEqual(['Sezione A']);
+  });
+
+  it('drops the pin when the pinned area grows over the section after the jump (the section did not move)', () => {
+    const observers: (() => void)[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          observers.push(callback);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    layout.tops = { a: 0, b: 500, c: 540 };
+    const { container } = render(<Page />);
+    const scroller = scrollerOf(container);
+    scroller.scrollTo = vi.fn() as unknown as typeof scroller.scrollTo;
+    fireEvent.click(link('Sezione B'));
+    scrollTo(scroller, 456);
+    expect(current().map((a) => a.textContent)).toEqual(['Sezione B']);
+    // B is 44px from the top, now under the bar; C, at 84px, is the first one below it.
+    barHeight = 80;
+    act(() => observers.forEach((notify) => notify()));
+    flushFrames();
+    expect(current().map((a) => a.textContent)).toEqual(['Sezione C']);
   });
 
   it('drops the pin when the animated scroll stalls before arriving', () => {

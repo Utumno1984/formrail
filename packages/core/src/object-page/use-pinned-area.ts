@@ -19,6 +19,8 @@ export const EDGE_ATTR = 'data-object-page-edge';
 const PINNED_SHARE = 0.4;
 /** Room kept between the pinned area and a focused control: the 0.5rem of the scroll margins. */
 const CLEARANCE_PX = 8;
+/** What holds a focused control that a grown pinned area does not cover: the pinned area itself, a layer over the page. */
+const OVER_PAGE = `[${PINNED_ATTR}], dialog, [role=dialog], [popover]`;
 
 // SSR: useLayoutEffect warns on the server (React 18).
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
@@ -75,6 +77,11 @@ const heightOf = (element: Element | null | undefined): number => element?.getBo
  * at once on {@link KEYBOARD_INSET_EVENT}, sent before a synchronous scroll that reads the margins; in the capture
  * phase, so before `use-bottom-gap.ts`, which scrolls on the same event.
  *
+ * A pinned area that grows (the keyboard closes, the title wraps while it is typed) must not cover the control in use:
+ * all three signals run the same `settle`, which compares with the height of the last `settle`, so it does not matter
+ * which one comes first. It scrolls once, by the least that clears the control, and only a control that was clear
+ * before: one scrolled away by hand stays where it is.
+ *
  * `header` is the header, or null when there is none that can be pinned. `version` changes when its parts do.
  */
 export function usePinnedArea(
@@ -86,6 +93,8 @@ export function usePinnedArea(
   hasSections: boolean,
 ): RefObject<number> {
   const pinnedHeight = useRef(0);
+  // The pinned height the focused control was last checked against (null: never). Kept when the effect runs again.
+  const settled = useRef<number | null>(null);
   useIsomorphicLayoutEffect(() => {
     const scroller = scrollerRef.current;
     const bar = hasBar ? barRef.current : null;
@@ -94,7 +103,8 @@ export function usePinnedArea(
     const [identity, actions] = Array.from(header?.children ?? []);
     const [titleRow, subtitle] = Array.from(identity?.children ?? []);
     const set = (name: string, px: number) => (px ? scroller.style.setProperty(name, `${px}px`) : scroller.style.removeProperty(name));
-    const update = () => {
+    /** Measures and applies; returns the height in view of the scroller. */
+    const measure = (): number => {
       let headerHeight = 0;
       if (header) {
         const style = getComputedStyle(header);
@@ -117,7 +127,8 @@ export function usePinnedArea(
         headerHeight = Math.max(0, heightOf(header) - padding / 2 - away);
       }
       const barHeight = heightOf(bar);
-      const arrangement = pickArrangement(headerHeight, barHeight, scroller.clientHeight - keyboardCover(scroller, win));
+      const inView = scroller.clientHeight - keyboardCover(scroller, win);
+      const arrangement = pickArrangement(headerHeight, barHeight, inView);
       const barPinned = !!bar && arrangement !== 'header';
       if (arrangement === 'bar') headerHeight = 0;
       header?.toggleAttribute(EDGE_ATTR, hasSections && !barPinned);
@@ -127,26 +138,35 @@ export function usePinnedArea(
       pinnedHeight.current = headerHeight + (barPinned ? barHeight : 0);
       set(HEADER_HEIGHT_VAR, headerHeight);
       set(STICKY_OFFSET_VAR, pinnedHeight.current);
+      return inView;
     };
-    // The keyboard closes with the focus still in a field: the header that comes back must not cover it.
-    const onViewportResize = () => {
-      const before = pinnedHeight.current;
-      update();
-      const active = scroller.ownerDocument.activeElement;
-      if (!active || active === scroller || !scroller.contains(active) || active.closest(`[${PINNED_ATTR}]`)) return;
+    const settle = () => {
+      const inView = measure();
+      // Hidden: nothing is in view, and the scroll position is back with the page.
+      if (!scroller.clientHeight) return;
+      const before = settled.current ?? Infinity;
+      const now = (settled.current = pinnedHeight.current);
+      const active = now > before && scroller.ownerDocument.activeElement;
+      if (!active || active === scroller || !scroller.contains(active) || scroller.contains(active.closest(OVER_PAGE))) return;
+      // A title focused by a jump: the jump and the scroll-spy place it.
+      if (active.matches('[tabindex="-1"]')) return;
       const top = active.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-      if (top >= before && top < pinnedHeight.current) scroller.scrollTop -= pinnedHeight.current + CLEARANCE_PX - top;
+      // A control too tall for the room left (a text area) stays put: moving it could push the line being typed out.
+      const fits = now + CLEARANCE_PX + heightOf(active) <= inView;
+      if (fits && top >= before && top < now) scroller.scrollTop -= now + CLEARANCE_PX - top;
     };
-    update();
+    // Before paint. The control in use is checked by the observer's first call, once the browser has laid the page out
+    // and kept the content in place (scroll anchoring).
+    measure();
     const viewport = win.visualViewport;
-    viewport?.addEventListener('resize', onViewportResize);
-    scroller.addEventListener(KEYBOARD_INSET_EVENT, update, true);
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    viewport?.addEventListener('resize', settle);
+    scroller.addEventListener(KEYBOARD_INSET_EVENT, settle, true);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(settle);
     for (const element of [scroller, titleRow, subtitle, actions, bar]) if (element) observer?.observe(element);
     return () => {
       observer?.disconnect();
-      viewport?.removeEventListener('resize', onViewportResize);
-      scroller.removeEventListener(KEYBOARD_INSET_EVENT, update, true);
+      viewport?.removeEventListener('resize', settle);
+      scroller.removeEventListener(KEYBOARD_INSET_EVENT, settle, true);
       pinnedHeight.current = 0;
       for (const name of [STICKY_OFFSET_VAR, HEADER_HEIGHT_VAR, HEADER_AWAY_VAR, HEADER_ROOM_VAR]) scroller.style.removeProperty(name);
       header?.removeAttribute(PINNED_ATTR);
