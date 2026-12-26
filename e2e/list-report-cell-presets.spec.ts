@@ -167,6 +167,12 @@ for (const [width, height] of [
       expect(await tableOverflow(page), `${story}: overflow`).toBeLessThanOrEqual(0);
       if (width !== 375) for (const column of measured.columns) expect(column, `${story}: widest column`).toBeLessThan(measured.table / 2);
     }
+    // With a fixed width for the product name, another column absorbs the free space.
+    await gotoStory(page, 'floorplans-list-report--use-case-ecommerce-product-catalogue-no-play', 'nameWidth:240');
+    const fixed = await page
+      .locator('#storybook-root table')
+      .evaluate((node) => node.getBoundingClientRect().width - node.parentElement!.clientWidth);
+    expect(fixed, 'catalogue with nameWidth 240: table minus container').toBeGreaterThanOrEqual(-1);
   });
 }
 

@@ -57,9 +57,9 @@ test.describe('the six examples: every play passes, with two values of their Con
   const cases: [string, string, string | undefined][] = [
     ['erp, supplier searchable (default)', ERP, undefined],
     ['erp, supplier not searchable', ERP, NUMBER_ONLY],
-    ['e-commerce, nameWidth 240 (default)', CATALOGUE, undefined],
+    ['e-commerce, nameWidth 240', CATALOGUE, 'nameWidth:240'],
     ['e-commerce, nameWidth 18rem', CATALOGUE, 'nameWidth:18rem'],
-    ['e-commerce, nameWidth auto', CATALOGUE, 'nameWidth:auto'],
+    ['e-commerce, nameWidth auto (default)', CATALOGUE, undefined],
     ['e-commerce, truncate off', CATALOGUE, 'truncate:!false;nameWidth:180'],
     ['b2b, EUR en-GB (default)', PRICES, undefined],
     ['b2b, JPY en-GB', PRICES, 'currency:JPY'],
@@ -141,6 +141,40 @@ test.describe('width and truncation (e-commerce)', () => {
     });
   }
 
+  /** For each column, how many of the body's cells have a text cut by the column. */
+  const cutCells = (page: Page) =>
+    rows(page).evaluateAll((trs) => {
+      const cut = [...trs[0]!.children].map(() => 0);
+      for (const tr of trs)
+        [...tr.children].forEach((td, i) => {
+          if ([td, ...td.querySelectorAll('*')].some((node) => node.scrollWidth > node.clientWidth)) cut[i]! += 1;
+        });
+      return cut;
+    });
+  const scrolls = (page: Page) =>
+    page.locator('#storybook-root table').evaluate((table) => table.parentElement!.scrollWidth - table.parentElement!.clientWidth);
+
+  test('by default, at 1280 px the suppliers are whole and at most one name is cut; at 768 px there is no supplier, no scroll and no column cut in every row', async ({ page }) => {
+    await gotoStory(page, CATALOGUE_NP);
+    await expect(header(page, 'Supplier')).toBeVisible();
+    const [sku, name, category, supplier, price] = await cutCells(page);
+    expect([sku, category, supplier, price]).toEqual([0, 0, 0, 0]);
+    // Whole or nearly: at most one of the 40 names is longer than the column.
+    expect(name).toBeLessThanOrEqual(1);
+    expect(await scrolls(page)).toBeLessThanOrEqual(0);
+
+    // 1024 px is the first width with the supplier: its whole text already fits.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await expect(header(page, 'Supplier')).toBeVisible();
+    expect((await cutCells(page))[3]).toBe(0);
+    expect(await scrolls(page)).toBeLessThanOrEqual(0);
+
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await expect(header(page, 'Supplier')).toHaveCount(0);
+    for (const count of await cutCells(page)) expect(count).toBeLessThan(await rows(page).count());
+    expect(await scrolls(page)).toBeLessThanOrEqual(0);
+  });
+
   test('nameWidth px and rem give two different widths', async ({ page }) => {
     const widths: number[] = [];
     for (const value of ['240', '18rem']) {
@@ -151,7 +185,7 @@ test.describe('width and truncation (e-commerce)', () => {
   });
 
   test('truncate on: no tooltip at mount, the full name on a real hover; truncate off: the name wraps and opens none', async ({ page }) => {
-    await gotoStory(page, CATALOGUE_NP);
+    await gotoStory(page, CATALOGUE_NP, 'nameWidth:240');
     await page.waitForTimeout(900);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
     await nameCell(page).locator('span').first().hover();
@@ -170,7 +204,7 @@ test.describe('width and truncation (e-commerce)', () => {
 
   test('at 375px the table scrolls inside its box, the names are cut, and the page does not overflow', async ({ page }) => {
     await page.setViewportSize(MOBILE_VIEWPORT);
-    await gotoStory(page, CATALOGUE_NP);
+    await gotoStory(page, CATALOGUE_NP, 'nameWidth:240');
     // The table scrolls inside its own box: the page does not.
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     const metrics = await nameCell(page).locator('span').first().evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));

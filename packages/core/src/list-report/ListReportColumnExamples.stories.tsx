@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Checkbox } from '../checkbox/Checkbox';
@@ -196,9 +196,11 @@ const PRODUCTS = makeProducts(40);
  * Width and truncation: `width` (a number in px, or a CSS length such as `18rem`; without one the column shares
  * the free space), `minWidth` (counted in the minimum width of the table, so a narrow container scrolls) and
  * `truncate` (one line with an ellipsis, or wrapped). The SKU has a fixed width, the product name is long.
- * Controls: `nameWidth`, `truncate`. The play function checks the header width the Control asked for, then, with
- * `truncate` on, that the name is cut (`scrollWidth > clientWidth`) inside a real `max-width`, with no tooltip at
- * mount and the full text in a tooltip on hover; with `truncate` off, that the name wraps and opens no tooltip.
+ * Controls: `nameWidth`, `truncate`. With `nameWidth: 'auto'` (the default) the play function checks that the
+ * table fills its container, that "Category" is 170 px and that "Product" takes its share of the rest. With a
+ * width, it checks the header width the Control asked for, then, with `truncate` on, that the name is cut
+ * (`scrollWidth > clientWidth`) inside a real `max-width`, with no tooltip at mount and the full text in a tooltip
+ * on hover; with `truncate` off, that the name wraps and opens no tooltip.
  */
 export const UseCaseEcommerceProductCatalogue: StoryObj<CatalogueArgs> = {
   name: 'Example: configured for an e-commerce product catalogue',
@@ -207,7 +209,7 @@ export const UseCaseEcommerceProductCatalogue: StoryObj<CatalogueArgs> = {
     vertical: 'e-commerce',
     problem: 'Product names run past 50 characters while the SKU and the price are short; the table has to keep its rows one line high on a phone.',
     configuration:
-      'The SKU gets a fixed `width` in px, the name a `width` of `240` or `18rem` (or none, to take the free space) with a `minWidth` of 160, and `truncate` (the default) keeps it to one line with a tooltip. `truncate: false` lets the name wrap, and the row grows. The category and the supplier declare no `width` and share the space that is left.',
+      'The SKU and the price get a fixed `width` in px. The name declares none, so it takes free space, with a `minWidth` of 160; `truncate` (the default) keeps it to one line, with a tooltip when it is cut, and `truncate: false` lets it wrap. The category is 170 px. The supplier, shown from a 1024 px viewport, declares no `width` and shares the free space with the name. When the name gets a `width` (`240`, `18rem`), the category drops its own, so the table still fills its container.',
   }),
   argTypes: {
     nameWidth: storyControl({
@@ -218,9 +220,18 @@ export const UseCaseEcommerceProductCatalogue: StoryObj<CatalogueArgs> = {
     truncate: storyControl({ control: 'boolean', description: '`truncate` of the "Product" column: an ellipsis and a tooltip, or wrapped text' }),
     ...SORT_CALLBACK,
   },
-  args: { nameWidth: '240', truncate: true, onSortChange: fn() },
+  args: { nameWidth: 'auto', truncate: true, onSortChange: fn() },
   render: (args) => {
     function ProductCatalogueDemo({ nameWidth, truncate, onSortChange }: CatalogueArgs) {
+      // The supplier is left out below 1024 px: there is no room for its whole name there.
+      const wide = useSyncExternalStore(
+        (onChange) => {
+          const query = window.matchMedia('(min-width: 1024px)');
+          query.addEventListener('change', onChange);
+          return () => query.removeEventListener('change', onChange);
+        },
+        () => window.matchMedia('(min-width: 1024px)').matches,
+      );
       const columns = useMemo<ListReportColumn<DemoProduct>[]>(() => {
         const euro = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'EUR' });
         return [
@@ -237,9 +248,10 @@ export const UseCaseEcommerceProductCatalogue: StoryObj<CatalogueArgs> = {
             // `true` (default): one line with an ellipsis and a tooltip with the full text on hover or focus.
             truncate,
           },
-          // No `width`: these two share what is left, so the table fills its container.
-          { id: 'category', header: 'Category', accessor: (p) => PRODUCT_CATEGORY_LABEL[p.category], minWidth: 120 },
-          { id: 'supplier', header: 'Supplier', accessor: (p) => getSupplier(p.supplierId)?.name ?? p.supplierId, minWidth: 120 },
+          // One column must stay without a `width` for the table to fill its container: the name, or else this one.
+          { id: 'category', header: 'Category', accessor: (p) => PRODUCT_CATEGORY_LABEL[p.category], width: nameWidth === 'auto' ? 170 : undefined, minWidth: 170 },
+          // With the name free, this column is over 260 px from 1024 px up: room for the longest supplier.
+          ...(wide ? [{ id: 'supplier', header: 'Supplier', accessor: (p: DemoProduct) => getSupplier(p.supplierId)?.name ?? p.supplierId, minWidth: 260 }] : []),
           {
             id: 'price',
             header: 'Price',
@@ -251,7 +263,7 @@ export const UseCaseEcommerceProductCatalogue: StoryObj<CatalogueArgs> = {
             width: 120,
           },
         ];
-      }, [nameWidth, truncate]);
+      }, [wide, nameWidth, truncate]);
       return <ColumnsReport title="Products" rows={PRODUCTS} columns={columns} getRowId={(p) => p.id} onSortChange={onSortChange} />;
     }
     return <ProductCatalogueDemo {...args} />;
@@ -269,7 +281,14 @@ export const UseCaseEcommerceProductCatalogue: StoryObj<CatalogueArgs> = {
       const wanted = Number.parseFloat(args.nameWidth) * (args.nameWidth.endsWith('rem') ? rem : 1);
       await expect(Math.abs(width - wanted)).toBeLessThanOrEqual(1);
     } else {
-      await expect(width).toBeGreaterThan(240);
+      const table = canvas.getByRole('table');
+      await expect(table.getBoundingClientRect().width).toBeGreaterThanOrEqual(table.parentElement!.clientWidth - 1);
+      const widthOf = (name: string) => canvas.queryByRole('columnheader', { name })?.getBoundingClientRect().width;
+      await expect(Math.abs(widthOf('Category')! - 170)).toBeLessThanOrEqual(1);
+      // The name and, when it is shown, the supplier share what the three fixed columns leave.
+      const free = table.getBoundingClientRect().width - 130 - 170 - 120;
+      const supplier = widthOf('Supplier');
+      await expect(Math.abs(width - (supplier === undefined ? free : free / 2))).toBeLessThanOrEqual(1);
       return;
     }
     const nameIndex = columnIndex(canvas, 'Product');
