@@ -526,7 +526,7 @@ describe('the pinned header', () => {
     screen.getByTestId('header').setAttribute('data-object-page-condensed', '');
     expect(screen.getByRole('heading', { level: 1, name: title })).toBe(heading);
     expect(heading).toHaveTextContent(title);
-    expect(heading.parentElement!.className).toContain('[[data-object-page-condensed]_&>:first-child]:truncate');
+    expect(heading.parentElement!.className).toContain('[&:is([data-object-page-condensed]_*)>:first-child]:truncate');
   });
 
   it('keeps the same heading node when the title changes', () => {

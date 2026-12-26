@@ -173,6 +173,7 @@ export function usePinnedArea(
     const measure = (first?: boolean) => {
       let headerHeight = 0;
       let padding = 0;
+      let style: CSSStyleDeclaration | undefined;
       let away = 0;
       let below = 0;
       // The natural form first. It has no row of actions to scroll: the position in it is put back at the end.
@@ -182,7 +183,7 @@ export function usePinnedArea(
       header?.style.removeProperty(RESERVED_VAR);
       header?.style.removeProperty(ROW_VAR);
       if (header) {
-        const style = getComputedStyle(header);
+        style = getComputedStyle(header);
         // The header's own spacing scale, read from its top padding (1rem): half of it stays pinned, a quarter is the
         // gap above the subtitle.
         padding = parseFloat(style.paddingTop) || 0;
@@ -210,7 +211,8 @@ export function usePinnedArea(
         // What the header still has under the last line of its title when that leaves the view (the title has half the
         // padding of its own, for its focus line).
         below = natural - padding - heightOf(identity) + (heightOf(titleRow) - heightOf(titleRow?.firstElementChild) + padding / 2);
-        header.style.setProperty(RESERVED_VAR, `${natural}px`);
+        // The value `height` needs, whatever the box-sizing of the application and a border it may give to the header.
+        header.style.setProperty(RESERVED_VAR, `${parseFloat(style?.height ?? '') || natural}px`);
         header.setAttribute(CONDENSED_ATTR, '');
         // The row of actions has half the padding of its own, for the focus lines.
         const row = Math.max(heightOf(titleRow), heightOf(actions) - padding / 2);

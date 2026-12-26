@@ -126,12 +126,12 @@ export const headerClass =
   'data-object-page-pinned:z-rop-sticky print:static! ' +
   'data-object-page-edge:after:absolute data-object-page-edge:after:inset-x-0 data-object-page-edge:after:bottom-0 ' +
   'data-object-page-edge:after:border-b data-object-page-edge:after:border-rop-border relative print:after:hidden! ' +
-  'not-print:data-object-page-condensed:box-border not-print:data-object-page-condensed:grid not-print:data-object-page-condensed:h-(--rop-object-page-header-reserved) ' +
+  'not-print:data-object-page-condensed:grid not-print:data-object-page-condensed:h-(--rop-object-page-header-reserved) ' +
   'not-print:data-object-page-condensed:grid-cols-[minmax(0,1fr)_fit-content(50%)] not-print:data-object-page-condensed:items-stretch ' +
   'flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-4';
 // Side by side the identity block takes the free room but never less than 16rem: below that the actions wrap.
 export const headerIdentityClass =
-  'not-print:[[data-object-page-condensed]_&]:pb-0 not-print:[[data-object-page-condensed]_&:only-child]:col-span-full ' +
+  'not-print:[&:is([data-object-page-condensed]_*)]:pb-0 not-print:[&:is([data-object-page-condensed]_*):only-child]:col-span-full ' +
   'flex min-w-0 flex-col gap-1 pb-(--rop-object-page-header-room,0px) sm:flex-[1_1_16rem]';
 // Pinned, an opaque layer behind the title row covers the subtitle under it, in the padding above it (all of it) and in
 // the gap below it. The level is inside the header's own: above anything positioned in the subtitle.
@@ -140,12 +140,12 @@ export const headerTitleRowClass =
   '[&:is([data-object-page-pinned]>*>*)]:before:absolute [&:is([data-object-page-pinned]>*>*)]:before:inset-x-0 ' +
   '[&:is([data-object-page-pinned]>*>*)]:before:-top-4 [&:is([data-object-page-pinned]>*>*)]:before:-bottom-1 ' +
   '[&:is([data-object-page-pinned]>*>*)]:before:-z-rop-sticky [&:is([data-object-page-pinned]>*>*)]:before:bg-rop-surface print:before:hidden! ' +
-  'not-print:[[data-object-page-condensed]_&]:h-[var(--rop-object-page-header-row,min-content)] not-print:[[data-object-page-condensed]_&]:flex-nowrap not-print:[[data-object-page-condensed]_&>:first-child]:truncate ' +
+  'not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)] not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap not-print:[&:is([data-object-page-condensed]_*)>:first-child]:truncate ' +
   'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1';
 // A very long title wraps (it is the identity of the object); only the condensed row cuts it, for the eye.
 export const headerTitleClass = 'min-w-0 [overflow-wrap:anywhere]';
 export const headerStatusClass =
-  'not-print:[[data-object-page-condensed]_&]:max-w-[calc(100%-5.75rem)] not-print:[[data-object-page-condensed]_&]:shrink-0 not-print:[[data-object-page-condensed]_&]:truncate';
+  'not-print:[&:is([data-object-page-condensed]_*)]:max-w-[calc(100%-5.75rem)] not-print:[&:is([data-object-page-condensed]_*)]:shrink-0 not-print:[&:is([data-object-page-condensed]_*)]:truncate';
 // The title takes the focus when the footer hides with the focus inside it (programmatic, so the
 // focus indicator shows only after a keyboard gesture). 4px of room around it for the line, cancelled by the negative
 // margin: nothing moves.
@@ -153,15 +153,15 @@ export const headerTitleFocusClass = /* @__PURE__ */ (() => '-m-1 rounded-rop-sm
 /** Marks the part of a pinned header that scrolls away. */
 export const SUBTITLE_ATTR = 'data-object-page-subtitle';
 export const headerSubtitleClass =
-  'min-w-0 text-rop-text-muted [overflow-wrap:anywhere] not-print:[[data-object-page-condensed]_&]:absolute not-print:[[data-object-page-condensed]_&]:inset-x-4 not-print:[[data-object-page-condensed]_&]:top-0';
+  'min-w-0 text-rop-text-muted [overflow-wrap:anywhere] not-print:[&:is([data-object-page-condensed]_*)]:absolute not-print:[&:is([data-object-page-condensed]_*)]:inset-x-4 not-print:[&:is([data-object-page-condensed]_*)]:top-0';
 // Beside the identity block the actions keep their max-content width: shrunk to min-content (a Button breaks
 // anywhere) a long title squeezes "Approve" into "Appro" / "ve" at tablet width. They stay flush right when
 // wrapped below, and never exceed the row (their own wrap handles a very long set).
 export const headerActionsClass =
   '[&:is([data-object-page-pinned]>*)]:sticky [&:is([data-object-page-pinned]>*)]:-top-2 print:static! ' +
   // Condensed: 4px of room around the line, cancelled by the margin, so that it does not cut a focus line.
-  'not-print:[[data-object-page-condensed]_&]:-top-3! not-print:[[data-object-page-condensed]_&]:box-content not-print:[[data-object-page-condensed]_&]:h-[var(--rop-object-page-header-row,min-content)] not-print:[[data-object-page-condensed]_&]:-m-1 not-print:[[data-object-page-condensed]_&]:max-w-none not-print:[[data-object-page-condensed]_&]:flex-nowrap ' +
-  'not-print:[[data-object-page-condensed]_&]:overflow-x-auto not-print:[[data-object-page-condensed]_&]:overflow-y-hidden not-print:[[data-object-page-condensed]_&]:p-1 not-print:[[data-object-page-condensed]_&>*]:shrink-0 ' +
+  'not-print:[&:is([data-object-page-condensed]_*)]:-top-3! not-print:[&:is([data-object-page-condensed]_*)]:box-content not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)] not-print:[&:is([data-object-page-condensed]_*)]:-m-1 not-print:[&:is([data-object-page-condensed]_*)]:max-w-none not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap ' +
+  'not-print:[&:is([data-object-page-condensed]_*)]:overflow-x-auto not-print:[&:is([data-object-page-condensed]_*)]:overflow-y-hidden not-print:[&:is([data-object-page-condensed]_*)]:p-1 not-print:[&:is([data-object-page-condensed]_*)>*]:shrink-0 ' +
   'flex min-w-0 flex-wrap items-center gap-2 sm:ml-auto sm:max-w-full sm:shrink-0';
 
 // Sections stop below the pinned area (`use-pinned-area.ts` sets the variable).
