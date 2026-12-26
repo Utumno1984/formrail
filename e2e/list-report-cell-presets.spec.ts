@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
 import { expectPlayToPass, gotoStory } from './helpers/story';
+import { docsPreviewTable, measureTable, type TableMeasure } from './helpers/story-table';
 import { MOBILE_VIEWPORT } from './helpers/viewports';
 
 // Ticket #1144: the ready-made cells of a List Report, on the stories of `Data/Cell presets`.
@@ -142,39 +143,94 @@ test('date, status, yes / no: the table does not scroll sideways at 375 px', asy
   }
 });
 
-// A table fills its container, and no column of the preset stories takes half of a wide one.
-for (const [width, height] of [
-  [1280, 720],
-  [768, 1024],
-  [375, 812],
-] as const) {
-  test(`at ${width} px the tables fill their container with balanced columns`, async ({ page }) => {
-    await page.setViewportSize({ width, height });
-    const presets = [NUMBER_NP, EMPTY_NP, DATE_NP, DATE_TIME_NP, STATUS_NP, YES_NO_NP, 'data-cell-presets--status-selectable-no-play'];
-    const others = ['data-cell-presets--example', 'floorplans-list-report--use-case-ecommerce-product-catalogue-no-play'];
-    for (const story of [...presets, ...others]) {
-      await gotoStory(page, story);
-      await expect(rows(page).first()).toBeVisible();
-      const table = page.locator('#storybook-root table');
-      const measured = await table.evaluate((node) => ({
-        table: node.getBoundingClientRect().width,
-        container: node.parentElement!.clientWidth,
-        columns: [...node.querySelectorAll('thead th')].map((th) => th.getBoundingClientRect().width),
-      }));
-      expect(measured.table, `${story}: table width`).toBeGreaterThanOrEqual(measured.container - 1);
-      if (!presets.includes(story)) continue;
-      // The preset stories do not scroll sideways either (on a phone: the column of the preset is in view).
-      expect(await tableOverflow(page), `${story}: overflow`).toBeLessThanOrEqual(0);
-      if (width !== 375) for (const column of measured.columns) expect(column, `${story}: widest column`).toBeLessThan(measured.table / 2);
+const STATUS_SELECT_NP = 'data-cell-presets--status-selectable-no-play';
+const CATALOGUE_NP = 'floorplans-list-report--use-case-ecommerce-product-catalogue-no-play';
+/** The two values made to be longer than their column: the only texts of the presets that may be cut. */
+const LONGER_THAN_THE_COLUMN = /1,234,567,890,123|^Waiting for the approval/;
+
+/** The table fills its container, does not scroll sideways, and cuts no header and no text (but the two above). */
+function expectWholeAndFull(measured: TableMeasure, where: string) {
+  expect(measured.table, `${where}: table width`).toBeGreaterThanOrEqual(measured.container - 1);
+  expect(measured.overflow, `${where}: overflow`).toBeLessThanOrEqual(0);
+  expect(measured.cut.filter((text) => !LONGER_THAN_THE_COLUMN.test(text)), `${where}: cut texts`).toEqual([]);
+}
+
+// The columns each story shows at each viewport: as many as fit with their whole text.
+const VIEWPORTS_TO_VISIT = [1280, 1024, 768, 641, 375] as const;
+const REQUEST = ['Name', 'Status', 'Requester', 'Team', 'Total'];
+const PAYMENT = ['Name', 'Paid', 'Requester', 'Team', 'Total'];
+const DUE = ['Name', 'Due', 'Updated', 'Owner'];
+const UPDATE = ['Name', 'Updated', 'Owner', 'Team'];
+const AMOUNT = ['Name', 'Team', 'Region', 'Amount'];
+const OWNER = ['Name', 'Owner', 'Team', 'Amount'];
+const SHOWN: Record<string, readonly string[][]> = {
+  [NUMBER_NP]: [AMOUNT, AMOUNT, AMOUNT, AMOUNT, ['Name', 'Amount']],
+  [EMPTY_NP]: [OWNER, OWNER, OWNER, OWNER, ['Name', 'Owner', 'Amount']],
+  [DATE_NP]: [DUE, DUE, DUE, DUE, DUE.slice(0, 3)],
+  [DATE_TIME_NP]: [UPDATE, UPDATE, UPDATE, UPDATE, UPDATE.slice(0, 2)],
+  [STATUS_NP]: [REQUEST, REQUEST, REQUEST, REQUEST.slice(0, 4), REQUEST.slice(0, 2)],
+  [STATUS_SELECT_NP]: [REQUEST, REQUEST, REQUEST.slice(0, 4), REQUEST.slice(0, 3), REQUEST.slice(0, 2)],
+  [YES_NO_NP]: [PAYMENT, PAYMENT, PAYMENT, PAYMENT.slice(0, 4), PAYMENT.slice(0, 2)],
+};
+
+for (const [story, shown] of Object.entries(SHOWN)) {
+  test(`${story}: from 1280 to 375 px the table fills its container, with balanced columns and whole texts`, async ({ page }) => {
+    const table = page.locator('#storybook-root table');
+    for (const [index, width] of VIEWPORTS_TO_VISIT.entries()) {
+      await page.setViewportSize({ width, height: 812 });
+      if (index === 0) await gotoStory(page, story);
+      await expect(rows(page)).toHaveCount(ROWS);
+      // The columns follow the container on a resize, without a reload.
+      await expect.poll(async () => (await measureTable(table)).headers, { message: `${story} at ${width}` }).toEqual(shown[index]);
+      const measured = await measureTable(table);
+      expectWholeAndFull(measured, `${story} at ${width}`);
+      if (width >= 768) expect(measured.widest, `${story} at ${width}: widest column`).toBeLessThan(measured.table / 2);
     }
-    // With a fixed width for the product name, another column absorbs the free space.
-    await gotoStory(page, 'floorplans-list-report--use-case-ecommerce-product-catalogue-no-play', 'nameWidth:240');
-    const fixed = await page
-      .locator('#storybook-root table')
-      .evaluate((node) => node.getBoundingClientRect().width - node.parentElement!.clientWidth);
-    expect(fixed, 'catalogue with nameWidth 240: table minus container').toBeGreaterThanOrEqual(-1);
   });
 }
+
+for (const width of [1280, 768, 641]) {
+  // The preview of a Docs page is much narrower than the window: the columns follow the preview.
+  test(`Docs page at ${width} px: every preset fills its preview, with no scroll and whole texts`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/iframe.html?id=data-cell-presets--docs&viewMode=docs');
+    for (const story of [NUMBER, EMPTY, DATE, DATE_TIME, STATUS, YES_NO, STATUS_SELECT_NP]) {
+      const table = await docsPreviewTable(page.locator(`[id="story--${story}-inner"]`));
+      const measured = await measureTable(table);
+      expect(measured.container, `${story}: preview narrower than the window`).toBeLessThan(width - 100);
+      expect(measured.headers.length, `${story}: columns`).toBeGreaterThanOrEqual(3);
+      expectWholeAndFull(measured, `${story} in Docs at ${width}`);
+    }
+  });
+}
+
+test('the example and the catalogue fill their container at 1280, 768 and 375 px', async ({ page }) => {
+  for (const [story, args] of [['data-cell-presets--example'], [CATALOGUE_NP], [CATALOGUE_NP, 'nameWidth:240']] as const) {
+    await gotoStory(page, story, args);
+    await expect(rows(page).first()).toBeVisible();
+    for (const width of [1280, 768, 375]) {
+      await page.setViewportSize({ width, height: 812 });
+      // With a fixed width for the product name, another column absorbs the free space.
+      await expect
+        .poll(async () => {
+          const { table, container } = await measureTable(page.locator('#storybook-root table'));
+          return table - container;
+        }, { message: `${story} ${args ?? ''} at ${width}: table minus container` })
+        .toBeGreaterThanOrEqual(-1);
+    }
+  }
+});
+
+test('date with time: the longest styles are whole at 1280 and 1024 px, the other columns included', async ({ page }) => {
+  await gotoStory(page, DATE_TIME_NP, 'dateStyle:full;timeStyle:full');
+  for (const width of [1280, 1024]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect.poll(async () => (await measureTable(page.locator('#storybook-root table'))).container).toBe(width - 32);
+    const measured = await measureTable(page.locator('#storybook-root table'));
+    expect(measured.headers).toEqual(UPDATE);
+    expectWholeAndFull(measured, `full styles at ${width}`);
+  }
+});
 
 for (const [name, args] of [
   ['badge', 'variant:badge'],

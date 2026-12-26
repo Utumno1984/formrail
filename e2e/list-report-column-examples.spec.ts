@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectPlayToPass, gotoStory } from './helpers/story';
+import { docsPreviewTable, measureTable } from './helpers/story-table';
 import { MOBILE_VIEWPORT } from './helpers/viewports';
 import {
   getSupplier,
@@ -154,25 +155,62 @@ test.describe('width and truncation (e-commerce)', () => {
   const scrolls = (page: Page) =>
     page.locator('#storybook-root table').evaluate((table) => table.parentElement!.scrollWidth - table.parentElement!.clientWidth);
 
-  test('by default, at 1280 px the suppliers are whole and at most one name is cut; at 768 px there is no supplier, no scroll and no column cut in every row', async ({ page }) => {
+  test('by default, at 1280 px the suppliers and the names are whole; at 1024 and 768 px there is no supplier, no scroll and no cut name', async ({ page }) => {
     await gotoStory(page, CATALOGUE_NP);
     await expect(header(page, 'Supplier')).toBeVisible();
     const [sku, name, category, supplier, price] = await cutCells(page);
     expect([sku, category, supplier, price]).toEqual([0, 0, 0, 0]);
-    // Whole or nearly: at most one of the 40 names is longer than the column.
-    expect(name).toBeLessThanOrEqual(1);
+    expect(name).toBe(0);
     expect(await scrolls(page)).toBeLessThanOrEqual(0);
 
-    // 1024 px is the first width with the supplier: its whole text already fits.
+    // The supplier would leave the names less than their whole text: it is not shown.
     await page.setViewportSize({ width: 1024, height: 768 });
-    await expect(header(page, 'Supplier')).toBeVisible();
-    expect((await cutCells(page))[3]).toBe(0);
+    await expect(header(page, 'Supplier')).toHaveCount(0);
+    await expect(header(page, 'Category')).toBeVisible();
+    for (const count of await cutCells(page)) expect(count).toBe(0);
     expect(await scrolls(page)).toBeLessThanOrEqual(0);
 
     await page.setViewportSize({ width: 768, height: 1024 });
     await expect(header(page, 'Supplier')).toHaveCount(0);
-    for (const count of await cutCells(page)) expect(count).toBeLessThan(await rows(page).count());
+    await expect(header(page, 'Category')).toHaveCount(0);
+    for (const count of await cutCells(page)) expect(count).toBe(0);
     expect(await scrolls(page)).toBeLessThanOrEqual(0);
+  });
+
+  // The supplier appears as soon as the names keep their whole text beside it, and not before.
+  test('the supplier appears at the first width where the names stay whole', async ({ page }) => {
+    await gotoStory(page, CATALOGUE_NP);
+    for (const [room, count] of [[1081, 0], [1082, 1]] as const) {
+      await page.setViewportSize({ width: room + 32, height: 800 });
+      await expect(header(page, 'Supplier')).toHaveCount(count);
+      expect((await measureTable(page.locator('#storybook-root table'))).cut).toEqual([]);
+    }
+  });
+
+  test('in the Docs page the preview shows the columns that leave the names whole, whatever the window', async ({ page }) => {
+    // One load of the Docs page (it renders about 30 live stories, see docs-source.spec.ts); the widths need no reload.
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/iframe.html?id=floorplans-list-report--docs&viewMode=docs');
+    const table = await docsPreviewTable(page.locator(`[id="story--${CATALOGUE}-inner"]`), 90_000);
+    for (const [width, headers] of [
+      [1280, ['SKU', 'Product', 'Category', 'Price']],
+      [1024, ['SKU', 'Product', 'Category', 'Price']],
+      [768, ['SKU', 'Product', 'Price']],
+      [641, ['Product', 'Price']],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect.poll(async () => (await measureTable(table)).headers, { message: `columns at ${width}` }).toEqual(headers);
+      const measured = await measureTable(table);
+      expect(measured.cut, `cut texts at ${width}`).toEqual([]);
+      expect(measured.overflow, `overflow at ${width}`).toBeLessThanOrEqual(0);
+      expect(measured.table, `table width at ${width}`).toBeGreaterThanOrEqual(measured.container - 1);
+    }
+  });
+
+  test('the play passes on a phone, where a name is cut and has its tooltip', async ({ page }) => {
+    await page.setViewportSize(MOBILE_VIEWPORT);
+    await expectPlayToPass(page, CATALOGUE);
   });
 
   test('nameWidth px and rem give two different widths', async ({ page }) => {
