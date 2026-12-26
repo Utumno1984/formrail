@@ -165,7 +165,8 @@ export function usePinnedArea(
     viewport?.addEventListener('resize', settle);
     scroller.addEventListener(KEYBOARD_INSET_EVENT, settle, true);
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(settle);
-    for (const element of [scroller, titleRow, subtitle, actions, ...scroller.children]) if (element) observer?.observe(element);
+    // Not the header: its parts tell, and it grows by the room written here (the observer would report a loop).
+    for (const element of [scroller, titleRow, subtitle, actions, ...scroller.children]) if (element && element !== header) observer?.observe(element);
     // Content added later. The observer forgets by itself what is removed.
     const added = typeof MutationObserver === 'undefined' ? null : new MutationObserver((records) => {
       for (const { addedNodes } of records) for (const node of addedNodes) if (node instanceof win.Element) observer?.observe(node);

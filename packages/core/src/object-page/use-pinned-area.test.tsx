@@ -304,6 +304,13 @@ describe('usePinnedArea', () => {
     expect([read('header-room'), read('header-away'), read('header-height')]).toEqual(['44px', '20px', '96px']);
   });
 
+  it('does not observe the header itself, whose height it changes: the observer would report a loop', () => {
+    render(<Page />);
+    const observed = [...observers].filter(([, targets]) => targets.has(screen.getByTestId('header').children[1]!));
+    expect(observed).toHaveLength(1);
+    expect(observed[0]![1].has(screen.getByTestId('header'))).toBe(false);
+  });
+
   it('observes nothing after the page is gone', () => {
     const { unmount } = render(<Page />);
     const element = scrollerElement();
