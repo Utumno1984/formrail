@@ -4,7 +4,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { exampleStory } from '../../internal/example-story';
 import { internalIcons } from '../../internal/icons';
 import { storyControl } from '../../internal/story-docs';
-import { useStoryRoom } from '../../internal/story-room';
+import { storyTextWidth, useStoryRoom } from '../../internal/story-room';
 import { ColumnsReport } from '../ListReport.column-examples';
 import type { ListReportColumn, ListReportSort } from '../types';
 import { booleanCell, type BooleanCellOptions } from './boolean-cell';
@@ -175,14 +175,18 @@ function DateDemo({ dateStyle, locale, timeZone, empty, onSortChange }: PresetAr
   return <ColumnsReport roomRef={roomRef} title="Due dates" rows={TICKETS} columns={columns} getRowId={getTicketId} onSortChange={onSortChange} />;
 }
 
-type IntlStyle = NonNullable<Intl.DateTimeFormatOptions['dateStyle']>;
-// Room for a date with a short time, and what a longer time adds: the seconds, the time zone, its name in full.
-const DATE_WIDTH: Record<IntlStyle, number> = { short: 160, medium: 190, long: 250, full: 325 };
-const TIME_WIDTH: Record<IntlStyle, number> = { short: 0, medium: 20, long: 65, full: 200 };
+/** The padding of a cell, both sides. */
+const CELL_PADDING = 24;
+
+/** The room of the longest time in the column: it changes with the styles, the language and the time zone. */
+const dateTimeWidth = ({ dateStyle, timeStyle, locale, timeZone }: Pick<PresetArgs, 'dateStyle' | 'timeStyle' | 'locale' | 'timeZone'>): number => {
+  const instants = TICKETS.flatMap((ticket) => ticket.updated ?? []);
+  return Math.max(190, storyTextWidth(instants.map((iso) => written({ locale, timeZone }, iso, { dateStyle, timeStyle }))) + CELL_PADDING);
+};
 
 function DateTimeDemo({ dateStyle, timeStyle, locale, timeZone, empty, onSortChange }: PresetArgs) {
   const [roomRef, room] = useStoryRoom();
-  const width = DATE_WIDTH[dateStyle ?? 'medium'] + TIME_WIDTH[timeStyle ?? 'short'];
+  const width = useMemo(() => dateTimeWidth({ dateStyle, timeStyle, locale, timeZone }), [dateStyle, timeStyle, locale, timeZone]);
   const beside = columnsBeside(width, room);
   // Room for the name alone: the time takes all the rest.
   const narrow = beside < 2;
@@ -387,7 +391,7 @@ export const AbsentValue: Story = {
 };
 
 /** The text `Intl` writes for one value with the story's arguments. */
-const written = ({ locale, timeZone }: PresetArgs, iso: string, options: Intl.DateTimeFormatOptions) =>
+const written = ({ locale, timeZone }: Pick<PresetArgs, 'locale' | 'timeZone'>, iso: string, options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat(locale, { timeZone, ...options }).format(new globalThis.Date(iso));
 
 /** Sorts by the column and checks the order of the raw values (not of the texts), then one dash. */

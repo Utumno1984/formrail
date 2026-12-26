@@ -297,16 +297,24 @@ test('a scrollbar that takes space is not counted as room for the columns', asyn
   }
 });
 
-test('date with time: the longest styles are whole at 1280 and 1024 px, the other columns included', async ({ page }) => {
-  await gotoStory(page, DATE_TIME_NP, 'dateStyle:full;timeStyle:full');
-  for (const width of [1280, 1024]) {
-    await page.setViewportSize({ width, height: 800 });
-    await expect.poll(async () => (await measureTable(page.locator('#storybook-root table'))).container).toBe(width - 32);
-    const measured = await measureTable(page.locator('#storybook-root table'));
-    expect(measured.headers).toEqual(UPDATE);
-    expectWholeAndFull(measured, `full styles at ${width}`);
-  }
-});
+// The language and the time zone change the length too: in German the name of the Los Angeles zone is the longest.
+for (const args of [
+  'dateStyle:full;timeStyle:full',
+  'dateStyle:short;timeStyle:full;locale:de-DE;timeZone:Los Angeles',
+  'dateStyle:full;timeStyle:full;locale:de-DE;timeZone:Los Angeles',
+  'dateStyle:full;timeStyle:full;locale:ja-JP;timeZone:Los Angeles',
+]) {
+  test(`date with time, ${args}: whole at 1280 and 1024 px, the other columns included`, async ({ page }) => {
+    await gotoStory(page, DATE_TIME_NP, args);
+    for (const width of [1280, 1024]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect.poll(async () => (await measureTable(page.locator('#storybook-root table'))).container).toBe(width - 32);
+      const measured = await measureTable(page.locator('#storybook-root table'));
+      expect(measured.headers).toEqual(UPDATE);
+      expectWholeAndFull(measured, `${args} at ${width}`);
+    }
+  });
+}
 
 for (const [name, args] of [
   ['badge', 'variant:badge'],

@@ -25,6 +25,18 @@ export function useStoryRoom(): [ref: RefObject<HTMLDivElement | null>, room: nu
   return [ref, room];
 }
 
+/** Story-only: the width in px of the longest of these texts on one line, in the font of the tables. */
+export function storyTextWidth(texts: readonly string[]): number {
+  const probe = document.createElement('div');
+  probe.className = 'font-rop-sans text-rop-body';
+  probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre';
+  probe.textContent = texts.join('\n');
+  document.body.append(probe);
+  const { width } = probe.getBoundingClientRect();
+  probe.remove();
+  return Math.ceil(width);
+}
+
 /** The space a vertical scrollbar takes from its box: 0 where it is drawn over the content. */
 function scrollbarWidth(): number {
   const probe = document.createElement('div');
