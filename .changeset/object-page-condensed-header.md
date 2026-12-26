@@ -1,0 +1,5 @@
+---
+'@formrail/core': minor
+---
+
+Object Page: a header too tall to stay pinned whole (a long title or many actions on a phone, a very low window, 400% zoom) is now pinned condensed instead of scrolling away. Once its title has left the view it becomes one row: the title on one line with an ellipsis (its accessible name is unchanged), the status, and the actions in a line that scrolls sideways. Title and actions are the same elements, so the focus stays where it is, and the content does not move. `--rop-object-page-sticky-offset` is then the height of that row, with the Anchor Bar when both fit in 40% of the height.

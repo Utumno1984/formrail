@@ -257,7 +257,7 @@ describe('useFocusNotObscured: a Tab is over without its keyup', () => {
 });
 
 describe('useFocusNotObscured: the controls of a pinned header', () => {
-  it('an action is left alone; a link in the subtitle, scrolled away behind the title, brings the header back', () => {
+  it('an action is left alone, unless the top edge cuts it; a link in the subtitle, scrolled away behind the title, brings the header back', () => {
     const { container } = render(
       <ObjectPage>
         <ObjectPageHeader data-testid="header" title="Order" subtitle={<a href="#customer">Customer</a>} actions={<button>Edit</button>} />
@@ -273,6 +273,14 @@ describe('useFocusNotObscured: the controls of a pinned header', () => {
     act(() => screen.getByRole('button', { name: 'Edit' }).focus());
     flushFrames();
     expect(scrollTop).toBe(300);
+    // In a header half scrolled away, cut by the top edge.
+    const edit = screen.getByRole('button', { name: 'Edit' });
+    edit.getBoundingClientRect = () => ({ top: -15, bottom: 21, left: 0, right: 80, width: 80, height: 36, x: 0, y: -15, toJSON: () => ({}) });
+    act(() => edit.blur());
+    pressTab();
+    act(() => edit.focus());
+    flushFrames();
+    expect(scrollTop).toBe(285);
     pressTab(true);
     act(() => screen.getByRole('link', { name: 'Customer' }).focus());
     flushFrames();

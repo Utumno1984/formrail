@@ -592,8 +592,20 @@ describe('usePinnedArea', () => {
       render(<Page />);
       watchers[0]!.report(false);
       const title = header().querySelector('h1')!.parentElement!;
+      // As in a browser: the row of actions loses its position as soon as the header is natural.
+      const row = screen.getByRole('button').parentElement!;
+      let left = 30;
+      Object.defineProperty(row, 'scrollLeft', { configurable: true, get: () => left, set: (px: number) => (left = isCondensed() ? px : 0) });
+      const removeAttribute = header().removeAttribute.bind(header());
+      header().removeAttribute = (name) => {
+        removeAttribute(name);
+        if (name === 'data-object-page-condensed') left = 0;
+      };
+      const style = vi.spyOn(scrollerElement().style, 'setProperty');
       resize(title);
       expect(isCondensed()).toBe(true);
+      expect(left).toBe(30);
+      expect(style, 'the same heights are not written again').not.toHaveBeenCalled();
       expect(watchers).toHaveLength(1);
       watchers[0]!.report(true);
       scrolled = 100;

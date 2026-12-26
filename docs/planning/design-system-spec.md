@@ -133,11 +133,20 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   scrolls; the subtitle scrolls away. The order is header, Anchor Bar, sections, in the DOM and for Tab.
   There is one title and one set of actions (nothing is duplicated or swapped at a threshold), and what is
   pinned takes at most 40% of the scroller's height that fits in the window (a parent may make the scroller
-  taller than the window): header and bar, else the header alone, else the bar alone. With the virtual keyboard
+  taller than the window): header and bar, else the condensed header and the bar, else the header alone, else the
+  condensed header alone, else the bar alone. With the virtual keyboard
   open it is the 40% of that height less the part the keyboard covers, so a whole field still fits in between. The choice depends on sizes, never on the scroll position, and the sticking is CSS: no scroll
   listener. One published value (`--rop-object-page-sticky-offset`) is the pinned height for jumps,
   scroll-spy, scroll margins and focus clearance. The header must be a direct child of the page;
-  with two, the first one in the page is pinned. When what is
+  with two, the first one in the page is pinned.
+  **Condensed header**: only for a header too tall for that share (a long title, many actions, 400% zoom). Once its title
+  has scrolled out of view it becomes one row: title on one line with an ellipsis (whole in the DOM and in the accessible
+  name, and shown whole at the top of the page: no tooltip), status, and actions, at most half of the width, on a line
+  that scrolls sideways; the focused action is always whole in view. The same nodes change form, so the focus stays. The
+  published height is the condensed one from the start and the natural height stays reserved in the flow: the switch
+  changes one attribute of the header, moves nothing and is instant (an `IntersectionObserver` on the header's box, which
+  is the same in both forms, so it cannot oscillate). In a page that does not scroll far enough for the title to leave,
+  the header stays natural. When what is
   pinned grows with the focus in a control (the keyboard closes, the title wraps while it is typed, the actions
   appear), the content scrolls once, by the least that keeps that control clear; a control already scrolled away
   by hand does not move. A control taller than the room left (a text area) is cleared like any other: a line pushed

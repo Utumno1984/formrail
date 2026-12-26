@@ -18,7 +18,7 @@ import {
 } from './object-page-styles';
 
 export type ObjectPageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, 'title' | 'children'> & {
-  /** Identity of the object. Wraps when long, never truncated. */
+  /** Identity of the object. Wraps when long; cut by an ellipsis only in the one-row header of a scrolled, low page. */
   title: ReactNode;
   /** Secondary line under the title (an id, a date, a customer). Wraps when long, never truncated. */
   subtitle?: ReactNode;
@@ -33,7 +33,10 @@ const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : 
 
 /**
  * Identity of the object (title, subtitle, status) and its actions. The title, the status and the actions stay pinned
- * at the top of the page while the content scrolls; the subtitle scrolls away. Must be a direct child of
+ * at the top of the page while the content scrolls; the subtitle scrolls away. Where that would take too much of the page
+ * (a long title or many actions on a phone, 400% zoom) the header becomes one row once the title has scrolled away: the
+ * title is cut by an ellipsis, with its whole text still read by assistive technology, and the actions are in a line
+ * that scrolls sideways. Must be a direct child of
  * `ObjectPage` (a fragment is fine): wrapped in another element, it scrolls away with it.
  */
 export const ObjectPageHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, ObjectPageHeaderProps>(function ObjectPageHeader(
