@@ -1,8 +1,9 @@
-import { forwardRef, useCallback, type HTMLAttributes, type ReactNode } from 'react';
+import { forwardRef, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, type HTMLAttributes, type ReactNode } from 'react';
 import { hasContent } from '../internal/react-nodes';
 import { Text } from '../typography/Text';
 import { Title } from '../typography/Title';
 import { cn } from '../utils/cn';
+import { composeRefs } from '../utils/compose-refs';
 import { useObjectPageContext } from './ObjectPageContext';
 import {
   headerActionsClass,
@@ -12,6 +13,7 @@ import {
   headerTitleClass,
   headerTitleFocusClass,
   headerTitleRowClass,
+  SUBTITLE_ATTR,
 } from './object-page-styles';
 
 export type ObjectPageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, 'title' | 'children'> & {
@@ -25,7 +27,14 @@ export type ObjectPageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, 'title'
   actions?: ReactNode;
 };
 
-/** Identity of the object (title, subtitle, status) and its actions. Scrolls with the content. */
+// SSR: useLayoutEffect warns on the server (React 18).
+const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
+
+/**
+ * Identity of the object (title, subtitle, status) and its actions. The title, the status and the actions stay pinned
+ * at the top of the page while the content scrolls; the subtitle scrolls away. Must be a direct child of
+ * `ObjectPage` (a fragment is fine): wrapped in another element, it scrolls away with it.
+ */
 export const ObjectPageHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, ObjectPageHeaderProps>(function ObjectPageHeader(
   { title, subtitle, status, actions, className, ...rest },
   ref,
@@ -33,8 +42,19 @@ export const ObjectPageHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
   const page = useObjectPageContext('ObjectPageHeader');
   const registerHeaderTitle = page?.registerHeaderTitle;
   const titleRef = useCallback((node: HTMLHeadingElement | null) => registerHeaderTitle?.(node), [registerHeaderTitle]);
-  return (
-    <div {...rest} ref={ref} className={cn(headerClass, className)}>
+  const id = useId();
+  const elementRef = useRef<HTMLDivElement | null>(null);
+  const mergedRef = useMemo(() => composeRefs(ref, elementRef), [ref]);
+  const registerHeader = page?.registerHeader;
+  const withSubtitle = hasContent(subtitle);
+  const withActions = hasContent(actions);
+  // Before paint, so the first frame is already pinned; again when a part comes or goes.
+  useIsomorphicLayoutEffect(
+    () => (elementRef.current ? registerHeader?.(id, elementRef.current) : undefined),
+    [id, registerHeader, withSubtitle, withActions],
+  );
+  const header = (
+    <div {...rest} ref={mergedRef} className={cn(headerClass, className)}>
       <div className={headerIdentityClass}>
         <div className={headerTitleRowClass}>
           <Title ref={titleRef} level={page?.headingLevel ?? 1} tabIndex={-1} className={cn(headerTitleClass, headerTitleFocusClass)}>
@@ -42,9 +62,16 @@ export const ObjectPageHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
           </Title>
           {hasContent(status) ? <div>{status}</div> : null}
         </div>
-        {hasContent(subtitle) ? <Text className={headerSubtitleClass}>{subtitle}</Text> : null}
+        {withSubtitle ? <Text {...{ [SUBTITLE_ATTR]: '' }} className={headerSubtitleClass}>{subtitle}</Text> : null}
       </div>
-      {hasContent(actions) ? <div className={headerActionsClass}>{actions}</div> : null}
+      {withActions ? <div className={headerActionsClass}>{actions}</div> : null}
     </div>
+  );
+  // The bar comes from the page (importing it here would add its code to every use of the header).
+  return (
+    <>
+      {header}
+      {page?.headerId === id ? page.anchorBar : null}
+    </>
   );
 });

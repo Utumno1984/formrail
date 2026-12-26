@@ -1,4 +1,4 @@
-import { createContext, useContext, type RefObject } from 'react';
+import { createContext, useContext, type ReactNode, type RefObject } from 'react';
 import type { TitleLevel } from '../typography/Title';
 
 /** One entry of the section registry: what an Anchor Bar needs to list and reach a section. */
@@ -51,6 +51,11 @@ export interface ObjectPageContextValue {
   claimFooter: (key: string) => () => void;
   /** Hands the header's title element to the page (`null` when the header unmounts). */
   registerHeaderTitle: (element: HTMLElement | null) => void;
+  /** A mounted header registers its element (again when its parts change); returns the release. The first one counts. */
+  registerHeader: (id: string, element: HTMLElement) => () => void;
+  /** The Anchor Bar, for the header with the id `headerId` to render right after itself. */
+  anchorBar: ReactNode;
+  headerId: string | undefined;
   /** Moves the focus (without scrolling) to the header's title, or to the page root when there is no header. */
   focusFallback: () => void;
 }
