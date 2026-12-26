@@ -4,12 +4,14 @@ import { SECTION_GAP_PX } from './object-page-styles';
 interface UseScrollSpyOptions {
   scrollerRef: RefObject<HTMLElement | null>;
   barRef: RefObject<HTMLElement | null>;
+  /** Height pinned at the top of the scroller (header and bar). */
+  pinnedHeight: RefObject<number>;
   /** Section ids in DOM order. */
   ids: readonly string[];
   getElement: (id: string) => HTMLElement | null | undefined;
 }
 
-// A section whose top is within this many px below the bar's bottom edge counts as having passed it
+// A section whose top is within this many px below the pinned area's bottom edge counts as having passed it
 // (sub-pixel positions after a programmatic scroll).
 const TOLERANCE = 2;
 // A scroll that has not moved for this long (ms) without reaching its destination was interrupted.
@@ -29,7 +31,7 @@ interface Pin {
   /** Where the scroller ends up (clamped to what can be scrolled). */
   landing: number;
   arrived: boolean;
-  /** Distance of the section below the bar once arrived: a section that keeps it has not moved. */
+  /** Distance of the section below the pinned area once arrived: a section that keeps it has not moved. */
   gap: number | null;
   /** How to find the landing again, and to scroll to it, when the layout moved. */
   reposition: Reposition;
@@ -42,7 +44,7 @@ export interface Reposition {
 
 /**
  * Scroll-spy of the Anchor Bar. The active section is the last one whose top has passed the bottom
- * edge of the bar; at the end of the scroller it is the last section even when too short to reach the
+ * edge of the pinned area; at the end of the scroller it is the last section even when too short to reach the
  * top. Reads are throttled with `requestAnimationFrame` (at most one layout read per frame, only
  * while scrolling or resizing), not made at every scroll event.
  *
@@ -54,7 +56,7 @@ export interface Reposition {
  * arriving, or when the animation stalls before arriving. If the layout moves on the way (content that
  * grows), the landing is recomputed and the animation re-aimed.
  */
-export function useScrollSpy({ scrollerRef, barRef, ids, getElement }: UseScrollSpyOptions) {
+export function useScrollSpy({ scrollerRef, barRef, pinnedHeight, ids, getElement }: UseScrollSpyOptions) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const pinned = useRef<Pin | null>(null);
   const frame = useRef(0);
@@ -77,16 +79,15 @@ export function useScrollSpy({ scrollerRef, barRef, ids, getElement }: UseScroll
     }, STALL_MS);
   }, []);
 
-  // Distance of a section's top below the bar's bottom edge (null when it cannot be read).
+  // Distance of a section's top below the pinned area (null when it cannot be read).
   const gapOf = useCallback(
     (id: string): number | null => {
       const scroller = scrollerRef.current;
       const element = latest.current.getElement(id);
       if (!scroller || !element) return null;
-      const barHeight = barRef.current?.getBoundingClientRect().height ?? 0;
-      return element.getBoundingClientRect().top - scroller.getBoundingClientRect().top - barHeight;
+      return element.getBoundingClientRect().top - scroller.getBoundingClientRect().top - pinnedHeight.current;
     },
-    [scrollerRef, barRef],
+    [scrollerRef, pinnedHeight],
   );
 
   const measure = useCallback(() => {
@@ -103,7 +104,7 @@ export function useScrollSpy({ scrollerRef, barRef, ids, getElement }: UseScroll
     if (pin) {
       // Content that grew (or a resize) moved the pinned section: where the jump has to land is elsewhere.
       // On its way, the animation is re-aimed at the new place. Once arrived, a section that is still where
-      // it was relative to the bar has not moved (content grew inside it, or below it, or the scroller was
+      // it was relative to the pinned area has not moved (content grew inside it, or below it, or the scroller was
       // already at its end): the pin stays and the landing follows the scroller. Otherwise the scroller that
       // stays put is no longer on the section, and the pin is dropped just below.
       if (changed) {
@@ -135,15 +136,15 @@ export function useScrollSpy({ scrollerRef, barRef, ids, getElement }: UseScroll
     if (atEnd) {
       next = list[list.length - 1] as string;
     } else {
-      // A section that was jumped to sits SECTION_GAP_PX below the bar: it has passed the bar's edge.
-      const edge = scroller.getBoundingClientRect().top + (barRef.current?.getBoundingClientRect().height ?? 0) + SECTION_GAP_PX + TOLERANCE;
+      // A section that was jumped to sits SECTION_GAP_PX below the pinned area: it has passed its edge.
+      const edge = scroller.getBoundingClientRect().top + pinnedHeight.current + SECTION_GAP_PX + TOLERANCE;
       for (const id of list) {
         const element = get(id);
         if (element && element.getBoundingClientRect().top <= edge) next = id;
       }
     }
     setActiveId(next);
-  }, [scrollerRef, barRef, armStall, gapOf]);
+  }, [scrollerRef, pinnedHeight, armStall, gapOf]);
 
   const schedule = useCallback(() => {
     if (frame.current) return;

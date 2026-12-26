@@ -497,3 +497,78 @@ describe('props, className and refs', () => {
     expect(container.querySelector('#pagina')).not.toBeNull();
   });
 });
+
+describe('the pinned header', () => {
+  const header = <ObjectPageHeader title="Order" subtitle="Batch" actions={<button>Back to list</button>} />;
+  const two = ['a', 'b'].map((id) => <ObjectPageSection key={id} id={id} title={id} />);
+
+  it('one heading and one set of actions', () => {
+    render(
+      <ObjectPage>
+        {header}
+        {two}
+      </ObjectPage>,
+    );
+    expect(screen.getAllByRole('heading', { level: 1, hidden: true })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Back to list', hidden: true })).toHaveLength(1);
+  });
+
+  it('keeps the same heading node when the title changes', () => {
+    const page = (title: string) => (
+      <ObjectPage>
+        <ObjectPageHeader title={title} />
+        {two}
+      </ObjectPage>
+    );
+    const { rerender } = render(page('Order'));
+    const before = screen.getByRole('heading', { level: 1 });
+    rerender(page('A much longer title'));
+    expect(screen.getByRole('heading', { level: 1 })).toBe(before);
+  });
+
+  it('adds no scroll listener for the header', () => {
+    const add = vi.spyOn(EventTarget.prototype, 'addEventListener');
+    const scrollListeners = (page: ReactNode) => {
+      add.mockClear();
+      const { unmount } = render(<ObjectPage>{page}</ObjectPage>);
+      const count = add.mock.calls.filter(([type]) => type === 'scroll').length;
+      unmount();
+      return count;
+    };
+    expect(scrollListeners([<div key="h">{header}</div>, two])).toBe(scrollListeners(two));
+    expect(scrollListeners([header, two])).toBe(scrollListeners(two));
+  });
+
+  it('warns when the header is wrapped, and keeps the bar first', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { container, unmount } = render(
+      <ObjectPage>
+        <div>{header}</div>
+        {two}
+      </ObjectPage>,
+    );
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain('cannot stay pinned');
+    expect(container.querySelector('[data-object-page-scroller]')?.firstElementChild).toBe(screen.getByRole('navigation'));
+    unmount();
+    warn.mockClear();
+    render(
+      <ObjectPage>
+        <>{header}</>
+        {two}
+      </ObjectPage>,
+    );
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('two headers do not make two bars', () => {
+    render(
+      <ObjectPage>
+        {header}
+        <ObjectPageHeader title="Second" />
+        {two}
+      </ObjectPage>,
+    );
+    expect(screen.getAllByRole('navigation')).toHaveLength(1);
+  });
+});

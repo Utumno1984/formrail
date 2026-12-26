@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ObjectPage } from './ObjectPage';
+import { ObjectPageHeader } from './ObjectPageHeader';
 import { ObjectPageSection } from './ObjectPageSection';
 import { scrollerClass } from './object-page-styles';
 import { clearanceDelta } from './use-focus-not-obscured';
@@ -198,15 +199,15 @@ describe('useFocusNotObscured (the Tab fallback of ObjectPage)', () => {
 });
 
 describe('the scroller declares the room the browser keeps for a focused control', () => {
-  it('a top margin of the sticky offset and a bottom margin of the keyboard inset, outside the Anchor Bar', () => {
+  it('a top margin of the sticky offset and a bottom margin of the keyboard inset, outside the pinned area', () => {
     expect(scrollerClass).toContain(
-      '[&_:not([data-object-page-anchor-bar]):not([data-object-page-anchor-bar]_*)]:scroll-mt-[calc(var(--rop-object-page-sticky-offset,0px)+0.5rem)]',
+      '[&_:not([data-object-page-pinned]):not([data-object-page-pinned]_*)]:scroll-mt-[calc(var(--rop-object-page-sticky-offset,0px)+0.5rem)]',
     );
     expect(scrollerClass).toContain(
-      '[&_:not([data-object-page-anchor-bar]):not([data-object-page-anchor-bar]_*)]:scroll-mb-[calc(var(--rop-keyboard-inset,0px)+0.5rem)]',
+      '[&_:not([data-object-page-pinned]):not([data-object-page-pinned]_*)]:scroll-mb-[calc(var(--rop-keyboard-inset,0px)+0.5rem)]',
     );
     render(<Page />);
-    expect(screen.getByRole('navigation')).toHaveAttribute('data-object-page-anchor-bar', '');
+    expect(screen.getByRole('navigation')).toHaveAttribute('data-object-page-pinned', '');
   });
 });
 
@@ -252,5 +253,29 @@ describe('useFocusNotObscured: a Tab is over without its keyup', () => {
     unmount();
     for (const call of pointer) expect(removeDoc).toHaveBeenCalledWith(...call);
     for (const call of blur) expect(removeWin).toHaveBeenCalledWith(...call);
+  });
+});
+
+describe('useFocusNotObscured: the controls of a pinned header', () => {
+  it('an action is left alone; a link in the subtitle, scrolled away behind the title, brings the header back', () => {
+    const { container } = render(
+      <ObjectPage>
+        <ObjectPageHeader data-testid="header" title="Order" subtitle={<a href="#customer">Customer</a>} actions={<button>Edit</button>} />
+        <ObjectPageSection id="a" title="A" />
+      </ObjectPage>,
+    );
+    const scroller = container.querySelector('[data-object-page-scroller]') as HTMLElement;
+    Object.defineProperty(scroller, 'scrollTop', { configurable: true, get: () => scrollTop, set: (v: number) => (scrollTop = v) });
+    // jsdom has no sizes, so nothing fits the cap: pinned by hand.
+    screen.getByTestId('header').setAttribute('data-object-page-pinned', '');
+    scrollTop = 300;
+    pressTab();
+    act(() => screen.getByRole('button', { name: 'Edit' }).focus());
+    flushFrames();
+    expect(scrollTop).toBe(300);
+    pressTab(true);
+    act(() => screen.getByRole('link', { name: 'Customer' }).focus());
+    flushFrames();
+    expect(scrollTop).toBe(0);
   });
 });

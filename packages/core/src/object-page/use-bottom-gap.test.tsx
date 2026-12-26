@@ -243,6 +243,35 @@ describe('useBottomGap', () => {
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
   });
 
+  it('a Field too tall for the scroller: its focused control is brought into view after it (#791)', () => {
+    scrollingScroller();
+    window.visualViewport = { height: 400, offsetTop: 0, scale: 1, addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as VisualViewport;
+    const { container } = render(
+      <ObjectPage>
+        <div data-testid="field">
+          <input aria-label="Control" />
+        </div>
+      </ObjectPage>,
+    );
+    const field = screen.getByTestId('field');
+    const control = screen.getByRole('textbox');
+    const scroller = scrollerOf(container);
+    const scrolled: string[] = [];
+    field.scrollIntoView = () => void scrolled.push('field');
+    control.scrollIntoView = () => void scrolled.push('control');
+    act(() => control.focus());
+    const room = scroller.clientHeight;
+    for (const [height, expected] of [
+      [room, ['field']],
+      [room + 1, ['field', 'control']],
+    ] as const) {
+      scrolled.length = 0;
+      vi.spyOn(field, 'getBoundingClientRect').mockReturnValue({ top: -40, bottom: -40 + height } as DOMRect);
+      act(() => void field.dispatchEvent(new Event(KEYBOARD_INSET_EVENT, { bubbles: true })));
+      expect(scrolled).toEqual(expected);
+    }
+  });
+
   it('a field above the scroller top edge when the keyboard opens is brought back into it', () => {
     scrollingScroller();
     window.visualViewport = { height: 400, offsetTop: 0, scale: 1, addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as VisualViewport;

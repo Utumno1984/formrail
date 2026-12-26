@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stickyLayer } from '../overlay/layers';
 import { ObjectPage } from './ObjectPage';
+import { ObjectPageHeader } from './ObjectPageHeader';
 import { ObjectPageSection } from './ObjectPageSection';
 
 const BAR_HEIGHT = 40;
@@ -16,6 +17,7 @@ interface Layout {
 }
 
 let layout: Layout;
+let barHeight: number;
 let frames: FrameRequestCallback[];
 
 /** Runs the animation frames requested so far (the spy reads layout in one per scroll burst). */
@@ -31,7 +33,7 @@ function installLayout() {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) });
     if (this.hasAttribute('data-object-page-scroller')) return rect(0, layout.clientHeight);
-    if (this.tagName === 'NAV') return rect(0, BAR_HEIGHT);
+    if (this.tagName === 'NAV') return rect(0, barHeight);
     const top = layout.tops[this.id];
     return top === undefined ? rect(0, 0) : rect(top - layout.scrollTop, 100);
   });
@@ -71,6 +73,7 @@ function Page({ ids = ['a', 'b', 'c'], ...rest }: { ids?: string[]; sectionNavig
 
 beforeEach(() => {
   layout = { tops: { a: 0, b: 500, c: 1000 }, scrollTop: 0, scrollHeight: 1500, clientHeight: 600 };
+  barHeight = BAR_HEIGHT;
   frames = [];
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
   vi.stubGlobal('cancelAnimationFrame', () => {
@@ -106,11 +109,33 @@ describe('Anchor Bar rendering', () => {
     expect(screen.queryByRole('navigation')).toBeNull();
   });
 
-  it('pins the bar at the top of the scroller on the sticky level of the z-index scale', () => {
+  it('without a header the bar is first, pinned at the top of the scroller on the sticky level of the z-index scale', () => {
     const { container } = render(<Page />);
     const nav = screen.getByRole('navigation');
     expect(container.querySelector('[data-object-page-scroller]')?.firstElementChild).toBe(nav);
     expect(nav).toHaveClass('sticky', '-top-4', stickyLayer);
+  });
+
+  it('the bar follows the header, in the DOM and for Tab', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    const user = userEvent.setup();
+    const { container } = render(
+      <ObjectPage>
+        <ObjectPageHeader data-testid="header" title="Order" actions={<button>Edit</button>} />
+        <ObjectPageSection id="a" title="A">
+          <input aria-label="field a" />
+        </ObjectPageSection>
+        <ObjectPageSection id="b" title="B" />
+      </ObjectPage>,
+    );
+    const nav = screen.getByRole('navigation');
+    expect(screen.getByTestId('header').nextElementSibling).toBe(nav);
+    expect(nav.nextElementSibling).toBe(screen.getByRole('region', { name: 'A' }));
+    const order = [container.querySelector('[data-object-page-scroller]'), screen.getByRole('button'), link('A'), link('B'), screen.getByRole('textbox')];
+    for (const element of order) {
+      await user.tab();
+      expect(element).toHaveFocus();
+    }
   });
 
   it('follows sections added, removed and renamed; a removed active section is recomputed without a crash', async () => {
@@ -284,6 +309,33 @@ describe('Anchor Bar navigation', () => {
     expect(current().map((a) => a.textContent)).toEqual(['Sezione A']);
   });
 
+  it('drops the pin when the pinned area grows over the section after the jump (the section did not move)', () => {
+    const observers: (() => void)[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          observers.push(callback);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    layout.tops = { a: 0, b: 500, c: 540 };
+    const { container } = render(<Page />);
+    const scroller = scrollerOf(container);
+    scroller.scrollTo = vi.fn() as unknown as typeof scroller.scrollTo;
+    fireEvent.click(link('Sezione B'));
+    scrollTo(scroller, 456);
+    expect(current().map((a) => a.textContent)).toEqual(['Sezione B']);
+    // B is 44px from the top, now under the bar; C, at 84px, is the first one below it.
+    barHeight = 80;
+    act(() => observers.forEach((notify) => notify()));
+    flushFrames();
+    expect(current().map((a) => a.textContent)).toEqual(['Sezione C']);
+  });
+
   it('drops the pin when the animated scroll stalls before arriving', () => {
     vi.useFakeTimers();
     try {
@@ -430,7 +482,7 @@ describe('Anchor Bar navigation', () => {
 });
 
 describe('Anchor Bar sticky offset and cleanup', () => {
-  it('publishes the measured height of the bar and removes it with the bar', () => {
+  it('publishes the pinned height (the height of the bar, without a header) and removes it with the bar', () => {
     const { container, rerender } = render(<Page />);
     const scroller = scrollerOf(container);
     expect(scroller.style.getPropertyValue('--rop-object-page-sticky-offset')).toBe(`${BAR_HEIGHT}px`);

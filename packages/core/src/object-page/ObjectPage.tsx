@@ -21,18 +21,19 @@ import {
 import { footerSlotClass, rootClass, rootStyle, scrollerClass, scrollerFrameClass, scrollerStyle } from './object-page-styles';
 import { useBottomGap } from './use-bottom-gap';
 import { useFocusNotObscured } from './use-focus-not-obscured';
+import { usePinnedArea } from './use-pinned-area';
 
 export type ObjectPageProps = HTMLAttributes<HTMLDivElement> & {
   /** Level of the header's title (1-4); the sections' titles get the next one. */
   headingLevel?: 1 | 2 | 3 | 4;
   /**
-   * Navigation between the sections: `anchors` shows an Anchor Bar, sticky at the top of the
-   * scroller, once there are two or more sections; `none` shows nothing.
+   * Navigation between the sections: `anchors` shows an Anchor Bar, sticky below the pinned
+   * header, once there are two or more sections; `none` shows nothing.
    */
   sectionNavigation?: 'anchors' | 'none';
   /** Texts for assistive technology. `anchorBar`: the name of the Anchor Bar's `<nav>` (default "Sections"). */
   labels?: { anchorBar?: string };
-  /** An `ObjectPageHeader` followed by the `ObjectPageSection`s (and an `ObjectPageFooter` if the page has a save-bar). */
+  /** An `ObjectPageHeader` (a direct child, or it cannot stay pinned) followed by the `ObjectPageSection`s (and an `ObjectPageFooter` if the page has a save-bar). */
   children?: ReactNode;
 };
 
@@ -41,9 +42,11 @@ const sameSections = (a: readonly ObjectPageSectionInfo[], b: readonly ObjectPag
 
 /**
  * Root of an Object Page: fills the height of its parent and has ONE scroll container, which holds
- * the header and the sections (the header scrolls away with the content). Below it there is a slot
- * for the footer. Sections register in a registry kept in DOM order. Without a parent height the
- * page grows with its content and the document is the single scroller.
+ * the header, the Anchor Bar and the sections, in this order. The header's title, status and actions
+ * and the bar stay pinned at its top (the subtitle scrolls away), as long as they take at most 40% of
+ * its height; otherwise the header alone, or the bar alone. Below it there is a slot for the footer.
+ * Sections register in a registry kept in DOM order. Without a parent height the page grows with its
+ * content, the document is the single scroller and nothing is pinned.
  */
 export const ObjectPage = /* @__PURE__ */ forwardRef<HTMLDivElement, ObjectPageProps>(function ObjectPage(
   { headingLevel = 1, sectionNavigation = 'anchors', labels, children, className, style, ...rest },
@@ -51,13 +54,16 @@ export const ObjectPage = /* @__PURE__ */ forwardRef<HTMLDivElement, ObjectPageP
 ) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const barRef = useRef<HTMLElement | null>(null);
+  // A new object at each registration: the header's parts are measured again.
+  const [header, setHeader] = useState<{ id: string; element: HTMLElement; direct: boolean } | null>(null);
   const headerTitle = useRef<HTMLElement | null>(null);
   const mergedRef = useMemo(() => composeRefs(ref, rootRef), [ref]);
   const [footerClaims, setFooterClaims] = useState<readonly string[]>([]);
   const [footerSlot, setFooterSlot] = useState<HTMLDivElement | null>(null);
   const entries = useRef(new Map<string, ObjectPageSectionEntry>());
   const [sections, setSections] = useState<readonly ObjectPageSectionInfo[]>([]);
-  // Tab never leaves a control under the sticky Anchor Bar or past the bottom edge (see the scroller's class).
+  // Tab never leaves a control under the pinned area or past the bottom edge (see the scroller's class).
   useFocusNotObscured(scrollerRef);
   // The virtual keyboard covers the save bar first: the scroll margins inside the scroller count it once (#498).
   useBottomGap(scrollerRef);
@@ -117,6 +123,28 @@ export const ObjectPage = /* @__PURE__ */ forwardRef<HTMLDivElement, ObjectPageP
     return () => setFooterClaims((prev) => prev.filter((k) => k !== key));
   }, []);
 
+  const registerHeader = useCallback((id: string, element: HTMLElement) => {
+    // Asked to the DOM: the scroller's own ref is set only after the effects of what is inside it.
+    const direct = !!element.parentElement?.hasAttribute('data-object-page-scroller');
+    if (process.env.NODE_ENV !== 'production' && !direct) {
+      console.warn('ObjectPageHeader: not a direct child of ObjectPage, so it cannot stay pinned while the page scrolls. Remove the element around it.');
+    }
+    setHeader((prev) => (prev && prev.id !== id ? prev : { id, element, direct }));
+    return () => setHeader((prev) => (prev?.id === id ? null : prev));
+  }, []);
+
+  const hasBar = sectionNavigation === 'anchors' && sections.length >= 2;
+  const pinnedHeader = header?.direct ? header : null;
+  const pinnedHeight = usePinnedArea(scrollerRef, barRef, pinnedHeader?.element ?? null, header, hasBar, sections.length > 0);
+  const headerId = pinnedHeader?.id;
+  const barLabel = labels?.anchorBar ?? 'Sections';
+  // Rendered by the header, right after itself; first in the scroller without a header (or with a wrapped one, whose
+  // wrapper would hold the bar back).
+  const anchorBar = useMemo(
+    () => (hasBar ? <ObjectPageAnchorBar label={barLabel} barRef={barRef} pinnedHeight={pinnedHeight} belowHeader={!!headerId} /> : null),
+    [hasBar, barLabel, pinnedHeight, headerId],
+  );
+
   const registerHeaderTitle = useCallback((element: HTMLElement | null) => {
     headerTitle.current = element;
   }, []);
@@ -152,9 +180,12 @@ export const ObjectPage = /* @__PURE__ */ forwardRef<HTMLDivElement, ObjectPageP
       footerClaims,
       claimFooter,
       registerHeaderTitle,
+      registerHeader,
+      anchorBar,
+      headerId,
       focusFallback,
     }),
-    [headingLevel, footerSlot, sections, registerSection, unregisterSection, getSection, footerClaims, claimFooter, registerHeaderTitle, focusFallback],
+    [headingLevel, footerSlot, sections, registerSection, unregisterSection, getSection, footerClaims, claimFooter, registerHeaderTitle, registerHeader, anchorBar, headerId, focusFallback],
   );
 
   return (
@@ -165,9 +196,7 @@ export const ObjectPage = /* @__PURE__ */ forwardRef<HTMLDivElement, ObjectPageP
               It has no role or name: it is one extra Tab stop, announced as a bare group by some screen readers. */}
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
           <div ref={scrollerRef} tabIndex={0} data-object-page-scroller="" data-rop-focus-child="" className={scrollerClass} style={scrollerStyle}>
-            {sectionNavigation === 'anchors' && sections.length >= 2 ? (
-              <ObjectPageAnchorBar label={labels?.anchorBar ?? 'Sections'} />
-            ) : null}
+            {headerId ? null : anchorBar}
             {children}
           </div>
         </div>

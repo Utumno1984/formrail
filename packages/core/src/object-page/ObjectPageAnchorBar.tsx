@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, type MouseEvent } from 'react';
+import { useCallback, useEffect, useRef, type MouseEvent, type RefObject } from 'react';
 import { cn } from '../utils/cn';
-import { useResizeAndMutationEffect } from '../utils/use-resize-and-mutation-effect';
 import { useObjectPageContext } from './ObjectPageContext';
 import {
+  anchorBarBelowHeaderClass,
   anchorBarClass,
   anchorBarItemClass,
   anchorBarLinkActiveClass,
@@ -13,41 +13,31 @@ import {
 } from './object-page-styles';
 import { useScrollSpy } from './use-scroll-spy';
 
-export const STICKY_OFFSET_VAR = '--rop-object-page-sticky-offset';
-
 interface ObjectPageAnchorBarProps {
   label: string;
+  barRef: RefObject<HTMLElement | null>;
+  /** Height pinned at the top of the scroller, this bar included (see `usePinnedArea`). */
+  pinnedHeight: RefObject<number>;
+  /** Rendered right after the header, not first in the scroller. */
+  belowHeader: boolean;
 }
 
 /**
  * The Anchor Bar: a sticky `<nav>` with one link per section (`href="#id"`, so open-in-new-tab and
  * copy-link keep working). A plain click scrolls the page's own scroller instead of the document,
- * leaves the URL alone and moves the focus to the section's title. Rendered by `ObjectPage`.
+ * leaves the URL alone and moves the focus to the section's title. Created by `ObjectPage`, which
+ * hands it to the header to render right after itself.
  */
-export function ObjectPageAnchorBar({ label }: ObjectPageAnchorBarProps) {
+export function ObjectPageAnchorBar({ label, barRef, pinnedHeight, belowHeader }: ObjectPageAnchorBarProps) {
   const page = useObjectPageContext('ObjectPageAnchorBar');
   const scrollerRef = page?.scrollerRef;
   const sections = page?.sections ?? [];
   const getSection = page?.getSection;
-  const barRef = useRef<HTMLElement | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
   const noScroller = useRef<HTMLElement | null>(null);
   const ids = sections.map((s) => s.id);
   const getElement = useCallback((id: string) => getSection?.(id)?.element, [getSection]);
-  const { activeId, pin } = useScrollSpy({ scrollerRef: scrollerRef ?? noScroller, barRef, ids, getElement });
-
-  // Publishes the bar's measured height, which sections use as `scroll-margin-top`; follows resizes
-  // (the viewport width changes the bar's height, and so does a font-size change).
-  useResizeAndMutationEffect(() => {
-    const scroller = scrollerRef?.current;
-    const bar = barRef.current;
-    if (!scroller || !bar) return undefined;
-    return {
-      target: bar,
-      update: () => scroller.style.setProperty(STICKY_OFFSET_VAR, bar.getBoundingClientRect().height + 'px'),
-      cleanup: () => scroller.style.removeProperty(STICKY_OFFSET_VAR),
-    };
-  }, [scrollerRef]);
+  const { activeId, pin } = useScrollSpy({ scrollerRef: scrollerRef ?? noScroller, barRef, pinnedHeight, ids, getElement });
 
   // Keeps the active link centered in the (horizontally scrolling) list. Scrolls the list itself, never
   // `scrollIntoView`, which would also move the vertical scroller.
@@ -73,11 +63,10 @@ export function ObjectPageAnchorBar({ label }: ObjectPageAnchorBarProps) {
     const target = getSection?.(id);
     if (!scroller || !target) return;
     event.preventDefault();
-    // Where the scroller has to be for the section to sit just below the bar (SECTION_GAP_PX of room for
+    // Where the scroller has to be for the section to sit just below the pinned area (SECTION_GAP_PX of room for
     // the title's focus indicator), clamped to what the browser can do: it cannot go past the end.
     const landing = () => {
-      const barHeight = barRef.current?.getBoundingClientRect().height ?? 0;
-      const wanted = target.element.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - barHeight - SECTION_GAP_PX;
+      const wanted = target.element.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - pinnedHeight.current - SECTION_GAP_PX;
       return Math.min(Math.max(0, wanted), Math.max(0, scroller.scrollHeight - scroller.clientHeight));
     };
     const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -92,7 +81,7 @@ export function ObjectPageAnchorBar({ label }: ObjectPageAnchorBarProps) {
   };
 
   return (
-    <nav ref={barRef} aria-label={label} data-object-page-anchor-bar="" className={anchorBarClass}>
+    <nav ref={barRef} aria-label={label} data-object-page-anchor-bar="" className={cn(anchorBarClass, belowHeader && anchorBarBelowHeaderClass)}>
       <ul ref={listRef} className={anchorBarListClass}>
         {sections.map(({ id, title }) => {
           const active = id === activeId;

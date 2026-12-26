@@ -7,8 +7,8 @@ import { FOCUS_RING_INSET, FOCUS_RING_INSET_CHILD, FOCUS_RING_INSET_DEEP, FOCUS_
 // area shrink and scroll instead of pushing the footer slot out.
 export const rootClass = 'flex h-full min-h-0 min-w-0 max-w-full flex-col font-rop-sans text-rop-body text-rop-text';
 
-// The box around the scroller, which does not scroll: its `::after` draws the focus line of the scroller over the Anchor
-// Bar (the sticky level of the overlay scale, later in the tree).
+// The box around the scroller, which does not scroll: its `::after` draws the focus line of the scroller over the pinned
+// area (the sticky level of the overlay scale, later in the tree).
 export const scrollerFrameClass = /* @__PURE__ */ (() =>
   'relative flex min-h-0 min-w-0 flex-1 flex-col after:pointer-events-none after:absolute after:inset-0 after:z-rop-sticky ' +
   FOCUS_RING_INSET_OVER_CHILD)();
@@ -16,20 +16,20 @@ export const scrollerFrameClass = /* @__PURE__ */ (() =>
 // The one scroller: header and sections scroll together inside it. A single-column grid with a zero
 // minimum column width: a wide child scrolls inside its own section, never widens the page.
 //
-// Focus not obscured (WCAG 2.4.12): every element of the scroller outside the Anchor Bar (marked with
-// `data-object-page-anchor-bar`) has a scroll margin, honoured by the browser's own focus scrolling and by
-// `scrollIntoView`: at the top, the bar's published height plus 0.5rem (the focus indicator reaches 4px out,
+// Focus not obscured (WCAG 2.4.12): every element of the scroller outside the pinned header and Anchor Bar (marked
+// with `data-object-page-pinned` while they are pinned) has a scroll margin, honoured by the browser's own focus scrolling and by
+// `scrollIntoView`: at the top, the published pinned height plus 0.5rem (the focus indicator reaches 4px out,
 // and air); at the bottom, the virtual keyboard's height plus the same 0.5rem (the same margins a Field gives
 // itself). Margins on the elements, not padding on the scroller: a scroll padding would add up with the
-// sections' own margin (which already holds the bar's height) and stop a section twice as low. The bar's own
-// links are left out: they are stuck at the top, and a margin there would make the browser scroll the
+// sections' own margin (which already holds the pinned height) and stop a section twice as low. The controls
+// of the pinned area are left out: they are stuck at the top, and a margin there would make the browser scroll the
 // page to "reveal" them. `use-focus-not-obscured.ts` covers the engine that ignores these margins for a
 // control already partly in view.
 export const scrollerClass = /* @__PURE__ */ (() =>
   'grid min-h-0 flex-1 grid-cols-1 content-start gap-6 overflow-y-auto overflow-x-hidden px-4 pt-4 sm:px-6 ' +
   FOCUS_RING_INSET_CHILD + ' ' +
-  '[&_:not([data-object-page-anchor-bar]):not([data-object-page-anchor-bar]_*)]:scroll-mt-[calc(var(--rop-object-page-sticky-offset,0px)+0.5rem)] ' +
-  '[&_:not([data-object-page-anchor-bar]):not([data-object-page-anchor-bar]_*)]:scroll-mb-[calc(var(--rop-keyboard-inset,0px)+0.5rem)]')();
+  '[&_:not([data-object-page-pinned]):not([data-object-page-pinned]_*)]:scroll-mt-[calc(var(--rop-object-page-sticky-offset,0px)+0.5rem)] ' +
+  '[&_:not([data-object-page-pinned]):not([data-object-page-pinned]_*)]:scroll-mb-[calc(var(--rop-keyboard-inset,0px)+0.5rem)]')();
 
 // The virtual keyboard counted once (#498). `--rop-keyboard-inset` (published on the document's root by a
 // focused Field) is the keyboard's height from the bottom of the window, but the scroller ends above the save
@@ -98,27 +98,52 @@ export const footerToneIconClass = {
 // Title (and status) above, actions below on a narrow screen; side by side from 640px.
 // From 640px the row may wrap: when the identity block (at its minimum basis) and the actions at their natural
 // width do not fit together, the actions drop below the identity block instead of being clipped by the scroller.
+//
+// Pinned (`data-object-page-pinned`, set by `use-pinned-area.ts` when it fits): the header sticks with its top edge
+// above the scroller's by half its top padding plus the part that scrolls away (the subtitle), and inside it the title
+// row and the actions stick half the padding below that edge, so they stay still while the subtitle slides behind the
+// title row. Both offsets are measured from the scroller's content edge, 1rem below its top. The margins cancel the
+// scroller's padding and the header has its own: the opaque background spans the width. `data-object-page-edge`: the
+// bottom line, drawn without taking height, when no pinned bar draws it. On paper nothing sticks, and the layers
+// drawn by pseudo-elements go too: with no positioned parent they would cover the whole page.
 export const headerClass =
+  '-mx-4 -mt-4 bg-rop-surface px-4 pt-4 pb-2 sm:-mx-6 sm:px-6 ' +
+  'data-object-page-pinned:sticky data-object-page-pinned:top-[calc(-1.5rem-var(--rop-object-page-header-away,0px))] ' +
+  'data-object-page-pinned:z-rop-sticky print:static! ' +
+  'data-object-page-edge:after:absolute data-object-page-edge:after:inset-x-0 data-object-page-edge:after:bottom-0 ' +
+  'data-object-page-edge:after:border-b data-object-page-edge:after:border-rop-border relative print:after:hidden! ' +
   'flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-4';
 // Side by side the identity block takes the free room but never less than 16rem: below that the actions wrap.
-export const headerIdentityClass = 'flex min-w-0 flex-col gap-1 sm:flex-[1_1_16rem]';
-export const headerTitleRowClass = 'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1';
+export const headerIdentityClass =
+  'flex min-w-0 flex-col gap-1 pb-(--rop-object-page-header-room,0px) sm:flex-[1_1_16rem]';
+// Pinned, an opaque layer behind the title row covers the subtitle under it, in the padding above it (all of it) and in
+// the gap below it. The level is inside the header's own: above anything positioned in the subtitle.
+export const headerTitleRowClass =
+  '[&:is([data-object-page-pinned]>*>*)]:sticky [&:is([data-object-page-pinned]>*>*)]:-top-2 [&:is([data-object-page-pinned]>*>*)]:z-rop-sticky print:static! ' +
+  '[&:is([data-object-page-pinned]>*>*)]:before:absolute [&:is([data-object-page-pinned]>*>*)]:before:inset-x-0 ' +
+  '[&:is([data-object-page-pinned]>*>*)]:before:-top-4 [&:is([data-object-page-pinned]>*>*)]:before:-bottom-1 ' +
+  '[&:is([data-object-page-pinned]>*>*)]:before:-z-rop-sticky [&:is([data-object-page-pinned]>*>*)]:before:bg-rop-surface print:before:hidden! ' +
+  'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1';
 // A very long title wraps; it is never truncated (it is the identity of the object).
 export const headerTitleClass = 'min-w-0 [overflow-wrap:anywhere]';
 // The title takes the focus when the footer hides with the focus inside it (programmatic, so the
 // focus indicator shows only after a keyboard gesture). 4px of room around it for the line, cancelled by the negative
 // margin: nothing moves.
 export const headerTitleFocusClass = /* @__PURE__ */ (() => '-m-1 rounded-rop-sm p-1 ' + FOCUS_RING_INSET)();
+/** Marks the part of a pinned header that scrolls away. */
+export const SUBTITLE_ATTR = 'data-object-page-subtitle';
 export const headerSubtitleClass = 'min-w-0 text-rop-text-muted [overflow-wrap:anywhere]';
 // Beside the identity block the actions keep their max-content width: shrunk to min-content (a Button breaks
 // anywhere) a long title squeezes "Approve" into "Appro" / "ve" at tablet width. They stay flush right when
 // wrapped below, and never exceed the row (their own wrap handles a very long set).
-export const headerActionsClass = 'flex min-w-0 flex-wrap items-center gap-2 sm:ml-auto sm:max-w-full sm:shrink-0';
+export const headerActionsClass =
+  '[&:is([data-object-page-pinned]>*)]:sticky [&:is([data-object-page-pinned]>*)]:-top-2 print:static! ' +
+  'flex min-w-0 flex-wrap items-center gap-2 sm:ml-auto sm:max-w-full sm:shrink-0';
 
-// Sections stop below whatever the Anchor Bar will pin at the top (it sets the variable).
+// Sections stop below the pinned area (`use-pinned-area.ts` sets the variable).
 export const sectionClass = 'flex min-w-0 flex-col gap-3';
-// A section stops this many px below the bar, so the focus line of its title (in the 4px of room around it)
-// is not hidden under the bar.
+// A section stops this many px below the pinned area, so the focus line of its title (in the 4px of room around it)
+// is not hidden under it.
 // A plain literal (not built from the constant): a string built at load time is kept in the bundle of
 // every export; a unit test pins the two together.
 export const SECTION_GAP_PX = 4;
@@ -133,13 +158,17 @@ export const sectionBodyClass = 'min-w-0 -m-1 overflow-x-auto p-1';
 // only when the jump came from the keyboard).
 export const sectionTitleFocusClass = /* @__PURE__ */ (() => '-m-1 rounded-rop-sm p-1 ' + FOCUS_RING_INSET)();
 
-// The Anchor Bar: first child of the scroller, pinned at its top (the negative margins cancel the
+// The Anchor Bar without a header: first child of the scroller, pinned at its top (the negative margins cancel the
 // scroller's padding so it spans the full width and sits flush at the top; a sticky offset is measured
 // from the padding edge of the scroller, hence the negative one). The sticky level is the
 // `stickyLayer` of the overlay scale (a unit test pins the two together). Opaque, or the content
 // would show through while scrolling under it.
 export const anchorBarClass =
-  'sticky -top-4 z-rop-sticky -mx-4 -mt-4 min-w-0 border-b border-rop-border bg-rop-surface sm:-mx-6';
+  'sticky -top-4 z-rop-sticky -mx-4 -mt-4 min-w-0 border-b border-rop-border bg-rop-surface sm:-mx-6 print:static!';
+// After the header: right below it (the margin cancels the grid's gap), pinned under the height the header keeps. With
+// a header pinned alone, for lack of room, the bar scrolls away.
+export const anchorBarBelowHeaderClass =
+  '-mt-6 top-[calc(var(--rop-object-page-header-height,0px)-1rem)] [&:is([data-object-page-pinned=alone]+*)]:static';
 // The list scrolls horizontally on its own (never the page) and never wraps.
 export const anchorBarListClass =
   'm-0 flex min-w-0 list-none flex-nowrap gap-1 overflow-x-auto overflow-y-hidden p-0 px-4 sm:px-6';

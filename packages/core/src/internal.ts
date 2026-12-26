@@ -110,3 +110,9 @@ export type { ListReportResultIndex } from './list-report/use-list-report-result
  * For the focus rule of the Pro selection bar (`VirtualListReport`), the same predicate the core's own focus code uses.
  */
 export { isLaidOut } from './internal/focus';
+
+/**
+ * @internal "Measure again now", dispatched on a scroll container before a synchronous scroll: see
+ * `internal/keyboard-inset.ts`. For the Pro `RebaseNotice`, which scrolls in the commit that resizes the container.
+ */
+export { KEYBOARD_INSET_EVENT } from './internal/keyboard-inset';

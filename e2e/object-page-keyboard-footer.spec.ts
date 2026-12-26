@@ -114,6 +114,27 @@ for (const viewport of [
       });
     });
 
+    test('with the header pinned, the focused field ends below the pinned area and above the keyboard', async ({ page }) => {
+      const scroller = page.locator(SCROLLER);
+      const pinned = () =>
+        scroller.evaluate((el) => ({
+          header: el.firstElementChild!.getAttribute('data-object-page-pinned'),
+          bottom: el.getBoundingClientRect().top + parseFloat(getComputedStyle(el).getPropertyValue('--rop-object-page-sticky-offset')),
+        }));
+      const before = await pinned();
+      expect(before.header).toBe('');
+      await focusLow(page, 'Site name');
+      await setKeyboard(page, keyboard);
+      await expect.poll(async () => (await spot(page)).controlBottom).toBeLessThanOrEqual(viewport.height - keyboard);
+      // Within 40% of what is left above the keyboard: on the low phone the header alone, on the tall one both.
+      const open = await pinned();
+      expect(open.header).toBe(viewport.height === 500 ? 'alone' : '');
+      const room = await scroller.evaluate((el) => window.visualViewport!.height - el.getBoundingClientRect().top);
+      expect(open.bottom).toBeLessThanOrEqual(room * 0.4);
+      const top = await page.evaluate(() => document.activeElement!.getBoundingClientRect().top);
+      expect(top).toBeGreaterThanOrEqual(open.bottom);
+    });
+
     test('the field focused near the bottom lands just above the keyboard, with no gap of the save bar\'s height', async ({ page }) => {
       await focusLow(page, 'Site name');
       await setKeyboard(page, keyboard);

@@ -11,6 +11,7 @@ import {
   type RefObject,
 } from 'react';
 import { Button, MessageStrip, cn, composeRefs } from '@formrail/core';
+import { KEYBOARD_INSET_EVENT } from '@formrail/core/internal';
 import {
   distinctValueTexts,
   formatChangeValueAt,
@@ -417,9 +418,12 @@ function coverBottom(container: Element, x: number, focused: HTMLElement): numbe
 
 /**
  * Brings the focused `active` back into the visible part of `container`, clear of what stays stuck over its top: the
- * container scrolls by the least that shows it whole (`scrollIntoView` first, then below a sticky bar).
+ * container scrolls by the least that shows it whole (`scrollIntoView` first, then below a sticky bar). The notice has
+ * just resized the container, and its `ResizeObserver` has not run yet: an Object Page is asked to measure what it pins
+ * now, or the control would be brought below a header that is about to be released (#791).
  */
 function reveal(active: HTMLElement, container: Element): void {
+  container.dispatchEvent(new Event(KEYBOARD_INSET_EVENT));
   const box = container.getBoundingClientRect();
   let rect = active.getBoundingClientRect();
   if (rect.top < box.top || rect.bottom > box.bottom) {

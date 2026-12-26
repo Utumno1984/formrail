@@ -12,9 +12,11 @@ const VIEWPORTS = [
   ['phone', { width: 390, height: 844 }],
 ] as const;
 
-// Every control of the story, in Tab order: the header action, the fields of each section (the nested
+// Every control of the story, in Tab order: the header action, the links of the Anchor Bar, the fields of each section (the nested
 // "Contact details" section included), and the save bar's actions.
 const HEADER_ACTION = 'Edit';
+/** The links of the Anchor Bar, right after the header's action (#791). */
+const LINKS = ['General', 'Location', 'Contact details', 'Notes'];
 const FIELDS = [
   'Name',
   'Status',
@@ -50,8 +52,14 @@ interface Probe {
   /** How far the focus indicator reaches outside the box (outline width + offset; 0 without one). */
   ring: number;
   /** Bottom edge of the Anchor Bar. */
+  /** Bottom edge of the pinned area (header and Anchor Bar). */
+  pinnedBottom: number;
+  /** Bottom edge of the Anchor Bar: lower than the pinned area's while the subtitle has not scrolled away. */
   barBottom: number;
+  /** Whether the focused control is part of it. */
+  inPinned: boolean;
   /** Bottom edge of the scroller's visible area (the save bar starts there). */
+  scrollerTop: number;
   scrollerBottom: number;
   /** Top edge of the save bar (null when the page has none). */
   footerTop: number | null;
@@ -108,19 +116,22 @@ function probe(page: Page): Promise<Probe> {
       top: box.top,
       bottom: box.bottom,
       ring,
+      pinnedBottom: scroller.getBoundingClientRect().top + parseFloat(getComputedStyle(scroller).getPropertyValue('--rop-object-page-sticky-offset')),
       barBottom: bar.getBoundingClientRect().bottom,
+      inPinned: !!el.closest('[data-object-page-pinned]'),
+      scrollerTop: scroller.getBoundingClientRect().top,
       scrollerBottom: scroller.getBoundingClientRect().bottom,
       footerTop: footer ? footer.getBoundingClientRect().top : null,
     };
   }, SCROLLER);
 }
 
-/** The focused control, and its focus indicator, sit entirely between the Anchor Bar and the save bar. */
+/** The focused control, and its focus indicator, sit entirely between the pinned area and the save bar. */
 function expectClear(p: Probe, where: string) {
   expect(p.inContent, `${where}: the focus is in the content`).toBe(true);
-  expect(p.top, `${where}: "${p.name}" is below the Anchor Bar`).toBeGreaterThanOrEqual(p.barBottom - 0.5);
-  expect(p.top - p.ring, `${where}: the focus indicator of "${p.name}" is below the Anchor Bar`).toBeGreaterThanOrEqual(
-    p.barBottom - 0.5,
+  expect(p.top, `${where}: "${p.name}" is below the pinned area`).toBeGreaterThanOrEqual(p.pinnedBottom - 0.5);
+  expect(p.top - p.ring, `${where}: the focus indicator of "${p.name}" is below the pinned area`).toBeGreaterThanOrEqual(
+    p.pinnedBottom - 0.5,
   );
   expect(p.bottom + p.ring, `${where}: "${p.name}" is above the end of the scroller`).toBeLessThanOrEqual(
     p.scrollerBottom + 0.5,
@@ -128,6 +139,14 @@ function expectClear(p: Probe, where: string) {
   if (p.footerTop !== null) {
     expect(p.bottom + p.ring, `${where}: "${p.name}" is above the save bar`).toBeLessThanOrEqual(p.footerTop + 0.5);
   }
+}
+
+/** A control of the pinned area (the header's action, a link of the bar) is whole inside it, whatever the scroll position. */
+function expectInPinned(p: Probe, name: string) {
+  expect(p.name).toBe(name);
+  expect(p.inPinned, `"${name}" is in the pinned area`).toBe(true);
+  expect(p.top - p.ring, `"${name}" is below the top of the scroller`).toBeGreaterThanOrEqual(p.scrollerTop);
+  expect(p.bottom + p.ring, `"${name}" is not past the end of the Anchor Bar`).toBeLessThanOrEqual(p.barBottom + 0.5);
 }
 
 /** Positions of the field labels, relative to the viewport. */
@@ -153,6 +172,10 @@ for (const [name, viewport] of VIEWPORTS) {
 
     test('Tab from the header action to the save bar: every control is clear of both bars @engines', async ({ page }) => {
       await page.getByRole('button', { name: HEADER_ACTION }).focus();
+      for (const link of LINKS) {
+        await page.keyboard.press('Tab');
+        expectInPinned(await probe(page), link);
+      }
       for (const [i, field] of FIELDS.entries()) {
         await page.keyboard.press('Tab');
         const p = await probe(page);
@@ -171,10 +194,10 @@ for (const [name, viewport] of VIEWPORTS) {
         expect(p.name, `Shift+Tab ${i + 1}`).toBe(field);
         expectClear(p, `Shift+Tab ${i + 1}`);
       }
-      await page.keyboard.press('Shift+Tab');
-      const header = await probe(page);
-      expect(header.name).toBe(HEADER_ACTION);
-      expectClear(header, 'header action');
+      for (const name of [...LINKS.slice().reverse(), HEADER_ACTION]) {
+        await page.keyboard.press('Shift+Tab');
+        expectInPinned(await probe(page), name);
+      }
     });
 
     // The field reached next sits partly under the bar already: inside the scrollport, so only the declared
@@ -210,7 +233,6 @@ for (const [name, viewport] of VIEWPORTS) {
       await scroller.evaluate((el) => (el.scrollTop = 300));
       await page.getByRole('textbox', { name: 'Currency' }).focus();
       const before = await labelTops(page);
-      // The header (and its "Edit") has scrolled away: clicked from script, not with a pointer that would scroll to it.
       await page.getByRole('button', { name: 'Cancel' }).click();
       await expect(page.getByRole('region', { name: 'Save actions' })).toBeHidden();
       expect(await labelTops(page)).toEqual(before);
@@ -329,8 +351,8 @@ test.describe('Object Page: the focus is never under the Anchor Bar nor the virt
     const check = async (where: string) => {
       const p = await probe(page);
       expect(p.inContent, `${where}: the focus is in the content`).toBe(true);
-      expect(p.top - p.ring, `${where}: "${p.name}" and its focus indicator are below the Anchor Bar`).toBeGreaterThanOrEqual(
-        p.barBottom - 0.5,
+      expect(p.top - p.ring, `${where}: "${p.name}" and its focus indicator are below the pinned area`).toBeGreaterThanOrEqual(
+        p.pinnedBottom - 0.5,
       );
       expect(p.bottom + p.ring, `${where}: "${p.name}" is above the keyboard`).toBeLessThanOrEqual(visibleBottom + 0.5);
       expect(await page.evaluate(() => window.scrollY), `${where}: the document did not scroll`).toBe(0);
