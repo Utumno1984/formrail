@@ -126,10 +126,13 @@ for (const viewport of [
       await focusLow(page, 'Site name');
       await setKeyboard(page, keyboard);
       await expect.poll(async () => (await spot(page)).controlBottom).toBeLessThanOrEqual(viewport.height - keyboard);
-      // The scroller keeps its size under the keyboard: the same arrangement.
-      expect(await pinned()).toEqual(before);
+      // Within 40% of what is left above the keyboard: on the low phone the header alone, on the tall one both.
+      const open = await pinned();
+      expect(open.header).toBe(viewport.height === 500 ? 'alone' : '');
+      const room = await scroller.evaluate((el) => window.visualViewport!.height - el.getBoundingClientRect().top);
+      expect(open.bottom).toBeLessThanOrEqual(room * 0.4);
       const top = await page.evaluate(() => document.activeElement!.getBoundingClientRect().top);
-      expect(top).toBeGreaterThanOrEqual(before.bottom);
+      expect(top).toBeGreaterThanOrEqual(open.bottom);
     });
 
     test('the field focused near the bottom lands just above the keyboard, with no gap of the save bar\'s height', async ({ page }) => {

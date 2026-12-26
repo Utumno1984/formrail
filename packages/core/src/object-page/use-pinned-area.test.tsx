@@ -294,6 +294,26 @@ describe('usePinnedArea', () => {
       expect(scroller.scrollTop).toBe(500);
     });
 
+    it('closing with the focus on the scroller of a page with no bar, or outside the page: nothing moves', () => {
+      render(
+        <>
+          <Page sections={1} />
+          <input data-testid="field" aria-label="Outside" />
+        </>,
+      );
+      const scroller = document.querySelector<HTMLElement>('[data-object-page-scroller]')!;
+      fieldTop = 60;
+      for (const target of [scroller, screen.getByTestId('field')]) {
+        act(() => target.focus());
+        keyboard(68 + 400);
+        expect(pinned().offset).toBe('');
+        scroller.scrollTop = 500;
+        keyboard(0);
+        expect(pinned().offset).toBe('96px');
+        expect(scroller.scrollTop).toBe(500);
+      }
+    });
+
     it('listens to nothing after the page is gone, and never to a scroll', () => {
       const add = vi.spyOn(viewport, 'addEventListener');
       const { unmount } = render(<Page />);

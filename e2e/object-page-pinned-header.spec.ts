@@ -249,3 +249,123 @@ test.describe('Object Page: pinned header (#791)', () => {
     await expectNoA11yViolations(page);
   });
 });
+
+// The virtual keyboard is a stand-in for the visual viewport, chromium only, as in e2e/object-page-keyboard-footer.spec.ts.
+test.describe('Object Page: pinned header with the virtual keyboard (#791)', () => {
+  type KeyboardWindow = { __setKeyboard: (px: number) => void };
+  const setKeyboard = (page: Page, px: number) => page.evaluate((n) => (window as unknown as KeyboardWindow).__setKeyboard(n), px);
+  const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true });
+
+  test.use({ hasTouch: true });
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const target = new EventTarget();
+      let keyboard = 0;
+      const vv = Object.defineProperties(target, {
+        offsetTop: { value: 0 },
+        offsetLeft: { value: 0 },
+        pageTop: { value: 0 },
+        pageLeft: { value: 0 },
+        scale: { value: 1 },
+        height: { get: () => window.innerHeight - keyboard },
+        width: { get: () => window.innerWidth },
+      });
+      Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+      (window as unknown as KeyboardWindow).__setKeyboard = (px) => {
+        keyboard = px;
+        target.dispatchEvent(new Event('resize'));
+      };
+    });
+  });
+
+  /** Puts the Field of `name` just above the save bar, where the keyboard will cover it, and focuses it. */
+  async function focusLow(page: Page, name: string): Promise<void> {
+    await field(page, name).evaluate((el, selector) => {
+      const box = document.querySelector<HTMLElement>(selector)!;
+      box.scrollTop += el.closest('[data-state]')!.getBoundingClientRect().bottom - (box.getBoundingClientRect().bottom - 8);
+    }, SCROLLER);
+    await field(page, name).focus();
+  }
+  /** The Field of the focused control against the pinned area and the keyboard, once nothing has moved for two frames. */
+  const strip = (page: Page) =>
+    scroller(page).evaluate(async (el) => {
+      for (let still = 0, last = -1; still < 2; last = el.scrollTop) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        still = el.scrollTop === last ? still + 1 : 0;
+      }
+      const box = el.getBoundingClientRect();
+      const control = document.activeElement!;
+      const whole = (control.closest('[data-state]') ?? control).getBoundingClientRect();
+      const pinned = parseFloat(el.style.getPropertyValue('--rop-object-page-sticky-offset'));
+      const edge = Math.min(box.bottom, window.visualViewport!.height);
+      return {
+        visible: edge - box.top,
+        pinned,
+        fieldBelowPinned: whole.top - box.top - pinned,
+        controlBelowPinned: control.getBoundingClientRect().top - box.top - pinned,
+        fieldAboveEdge: edge - whole.bottom,
+        scrollTop: el.scrollTop,
+      };
+    });
+
+  test('a low phone: the whole field is between the pinned area and the keyboard; the header is back when it closes, also after the focus has gone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 420 });
+    await gotoStory(page, LAYOUT('long-form'));
+    const closed = await pinned(page);
+    expect(closed.headerPinned).toBe(true);
+
+    await focusLow(page, 'Site name');
+    await setKeyboard(page, 190);
+    const open = await strip(page);
+    expect(open.pinned, JSON.stringify(open)).toBeLessThanOrEqual(open.visible * 0.4);
+    expect(open.pinned, JSON.stringify(open)).toBeLessThan(closed.offset);
+    expect(open.fieldBelowPinned, JSON.stringify(open)).toBeGreaterThanOrEqual(0);
+    expect(open.fieldAboveEdge, JSON.stringify(open)).toBeGreaterThanOrEqual(0);
+
+    // The field right below the bar, then the keyboard closes with the focus still there: the header does not cover it.
+    await scrollTo(page, open.scrollTop + open.controlBelowPinned - 4);
+    expect((await strip(page)).controlBelowPinned).toBeLessThanOrEqual(5);
+    await setKeyboard(page, 0);
+    const back = await strip(page);
+    expect(back.pinned).toBe(closed.offset);
+    expect(back.controlBelowPinned, JSON.stringify(back)).toBeGreaterThanOrEqual(0);
+
+    await setKeyboard(page, 190);
+    expect((await pinned(page)).headerPinned).toBe(false);
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    expect((await pinned(page)).headerPinned, 'the keyboard is still open').toBe(false);
+    await setKeyboard(page, 0);
+    expect((await pinned(page)).headerPinned).toBe(true);
+    expect((await pinned(page)).offset).toBe(closed.offset);
+  });
+
+  test('from a field to another one in view with the keyboard open: what is pinned stays, and nothing moves', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 600 });
+    await gotoStory(page, LAYOUT('long-form'));
+    await focusLow(page, 'Site name');
+    await setKeyboard(page, 270);
+    const before = await strip(page);
+    await scroller(page).evaluate((el) => {
+      const changes: string[] = [];
+      (window as unknown as { __changes: string[] }).__changes = changes;
+      new MutationObserver((records) => changes.push(...records.map((r) => r.attributeName!))).observe(el, {
+        attributes: true,
+        subtree: true,
+        attributeFilter: ['data-object-page-pinned', 'data-object-page-edge'],
+      });
+    });
+    const previous = await field(page, 'Site name').evaluate((el, selector) => {
+      const all = [...document.querySelectorAll<HTMLInputElement>(`${selector} input`)];
+      return all[all.indexOf(el as HTMLInputElement) - 1]!.id;
+    }, SCROLLER);
+    // Both ways, by touch: each is in view, so the browser has no reason to scroll.
+    for (const target of [page.locator(`[id="${previous}"]`), field(page, 'Site name')]) {
+      await target.tap();
+      await expect(target).toBeFocused();
+      const after = await strip(page);
+      expect(after.fieldBelowPinned, JSON.stringify(after)).toBeGreaterThanOrEqual(0);
+      expect([after.pinned, after.scrollTop]).toEqual([before.pinned, before.scrollTop]);
+    }
+    expect(await page.evaluate(() => (window as unknown as { __changes: string[] }).__changes)).toEqual([]);
+  });
+});
