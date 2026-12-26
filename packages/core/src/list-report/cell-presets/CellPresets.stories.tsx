@@ -175,13 +175,14 @@ function DateDemo({ dateStyle, locale, timeZone, empty, onSortChange }: PresetAr
   return <ColumnsReport roomRef={roomRef} title="Due dates" rows={TICKETS} columns={columns} getRowId={getTicketId} onSortChange={onSortChange} />;
 }
 
-/** The width of a date with its time: a long style writes the month, the day of the week or the time zone in full. */
-const dateTimeWidth = ({ dateStyle, timeStyle }: Pick<PresetArgs, 'dateStyle' | 'timeStyle'>): number =>
-  [dateStyle, timeStyle].some((style) => style === 'full' || style === 'long') ? 520 : 190;
+type IntlStyle = NonNullable<Intl.DateTimeFormatOptions['dateStyle']>;
+// Room for a date with a short time, and what a longer time adds: the seconds, the time zone, its name in full.
+const DATE_WIDTH: Record<IntlStyle, number> = { short: 160, medium: 190, long: 250, full: 325 };
+const TIME_WIDTH: Record<IntlStyle, number> = { short: 0, medium: 20, long: 65, full: 200 };
 
 function DateTimeDemo({ dateStyle, timeStyle, locale, timeZone, empty, onSortChange }: PresetArgs) {
   const [roomRef, room] = useStoryRoom();
-  const width = dateTimeWidth({ dateStyle, timeStyle });
+  const width = DATE_WIDTH[dateStyle ?? 'medium'] + TIME_WIDTH[timeStyle ?? 'short'];
   const beside = columnsBeside(width, room);
   // Room for the name alone: the time takes all the rest.
   const narrow = beside < 2;
