@@ -2,12 +2,15 @@ import { useMemo } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { exampleStory } from '../../internal/example-story';
+import { internalIcons } from '../../internal/icons';
 import { storyControl } from '../../internal/story-docs';
 import { ColumnsReport } from '../ListReport.column-examples';
 import type { ListReportColumn, ListReportSort } from '../types';
+import { booleanCell, type BooleanCellOptions } from './boolean-cell';
 import { dateCell, dateTimeCell, type DateTimeCellOptions } from './date-cell';
 import { EmptyValue } from './EmptyValue';
 import { numberCell } from './number-cell';
+import { statusCell, type StatusCellStatus } from './status-cell';
 
 interface Item {
   id: string;
@@ -43,6 +46,8 @@ interface PresetArgs {
   dateStyle: NonNullable<DateTimeCellOptions<Item>['dateStyle']>;
   timeStyle: NonNullable<DateTimeCellOptions<Item>['timeStyle']>;
   timeZone: string;
+  variant: 'badge' | 'dot' | 'text' | 'icon';
+  labels: NonNullable<BooleanCellOptions<Item>['labels']>;
   onSortChange: (sort: ListReportSort) => void;
 }
 
@@ -121,8 +126,8 @@ function DateDemo({ dateStyle, locale, timeZone, empty, onSortChange }: PresetAr
   const columns = useMemo<ListReportColumn<Ticket>[]>(
     () => [
       { id: 'name', header: 'Name', accessor: (ticket) => ticket.name, width: 90 },
-      { id: 'due', header: 'Due', accessor: due, cell: dateCell({ value: due, dateStyle, timeZone, locale, empty }), width: 130 },
-      { id: 'updated', header: 'Updated', accessor: updated, cell: dateCell({ value: updated, dateStyle, timeZone, locale, empty }), minWidth: 130 },
+      { id: 'due', header: 'Due', accessor: due, cell: dateCell({ value: due, dateStyle, timeZone, locale, empty }), width: 120 },
+      { id: 'updated', header: 'Updated', accessor: updated, cell: dateCell({ value: updated, dateStyle, timeZone, locale, empty }), minWidth: 120 },
     ],
     [dateStyle, timeZone, locale, empty],
   );
@@ -140,6 +145,76 @@ function DateTimeDemo({ dateStyle, timeStyle, locale, timeZone, empty, onSortCha
   return <ColumnsReport title="Last updates" rows={TICKETS} columns={columns} getRowId={getTicketId} onSortChange={onSortChange} />;
 }
 
+type RequestState = 'approved' | 'draft' | 'rejected' | 'on-hold' | 'submitted';
+
+// One status per tone; the last label is longer than its column.
+const STATUSES: Record<RequestState, StatusCellStatus> = {
+  approved: { label: 'Completed', tone: 'success', icon: internalIcons.success },
+  draft: { label: 'Draft', tone: 'neutral' },
+  rejected: { label: 'Rejected', tone: 'error', icon: internalIcons.error },
+  'on-hold': { label: 'On hold', tone: 'warning', icon: internalIcons.warning },
+  submitted: { label: 'Waiting for the approval of the regional finance team', tone: 'info', icon: internalIcons.info },
+};
+
+interface Request {
+  id: string;
+  name: string;
+  state: RequestState | null | undefined;
+  paid: boolean | null | undefined;
+}
+
+// `archived` stands for a status added by the data after the code was written.
+const REQUESTS: Request[] = [
+  { id: 'q1', name: 'Amber', state: 'submitted', paid: true },
+  { id: 'q2', name: 'Birch', state: 'approved', paid: false },
+  { id: 'q3', name: 'Cedar', state: 'rejected', paid: null },
+  { id: 'q4', name: 'Delta', state: null, paid: true },
+  { id: 'q5', name: 'Ember', state: 'draft', paid: false },
+  { id: 'q6', name: 'Fjord', state: 'on-hold', paid: undefined },
+  { id: 'q7', name: 'Grove', state: 'archived' as RequestState, paid: true },
+  { id: 'q8', name: 'Harbor', state: 'approved', paid: false },
+  { id: 'q9', name: 'Indigo', state: undefined, paid: true },
+  { id: 'q10', name: 'Juniper', state: 'draft', paid: false },
+];
+
+const state = (request: Request) => request.state;
+const paid = (request: Request) => request.paid;
+const getRequestId = (request: Request) => request.id;
+
+function StatusDemo({ variant, empty, onSortChange }: PresetArgs) {
+  const columns = useMemo<ListReportColumn<Request>[]>(
+    () => [
+      { id: 'name', header: 'Name', accessor: (request) => request.name, width: 90 },
+      {
+        id: 'state',
+        header: 'Status',
+        accessor: state,
+        cell: statusCell({ value: state, statuses: STATUSES, variant: variant === 'dot' ? 'dot' : 'badge', empty }),
+        width: 200,
+      },
+    ],
+    [variant, empty],
+  );
+  return <ColumnsReport title="Requests" rows={REQUESTS} columns={columns} getRowId={getRequestId} onSortChange={onSortChange} />;
+}
+
+function YesNoDemo({ variant, labels, empty, onSortChange }: PresetArgs) {
+  const columns = useMemo<ListReportColumn<Request>[]>(
+    () => [
+      { id: 'name', header: 'Name', accessor: (request) => request.name, minWidth: 140 },
+      {
+        id: 'paid',
+        header: 'Paid',
+        accessor: paid,
+        cell: booleanCell({ value: paid, labels, variant: variant === 'icon' ? 'icon' : 'text', empty }),
+        width: 120,
+      },
+    ],
+    [variant, labels, empty],
+  );
+  return <ColumnsReport title="Payments" rows={REQUESTS} columns={columns} getRowId={getRequestId} onSortChange={onSortChange} />;
+}
+
 const meta: Meta<PresetArgs> = {
   title: 'Data/Cell presets',
   // The stories drive the presets through a demo wrapper (`Meta<...Args>`); the props table is the one of `EmptyValue`.
@@ -155,9 +230,11 @@ const meta: Meta<PresetArgs> = {
     timeZone: storyControl({ control: 'select', options: Object.keys(TIME_ZONES), mapping: TIME_ZONES, description: '`timeZone` of the preset: moves instants, never a date-only value' }),
     maximumFractionDigits: storyControl({ control: { type: 'number', min: 0, max: 6 }, description: '`numberCell({ maximumFractionDigits })`; empty = the default of `Intl`' }),
     empty: storyControl({ control: 'text', description: '`empty` of the preset: the accessible name of the dash' }),
+    variant: storyControl({ control: 'radio', options: ['badge', 'dot'], description: '`statusCell({ variant })`' }),
+    labels: storyControl({ control: 'object', description: '`booleanCell({ labels })`' }),
     onSortChange: storyControl({ control: false, description: '`useListReport({ onSortChange })`' }),
   },
-  args: { style: 'currency', currency: 'EUR', locale: 'en-US', empty: 'No amount', label: 'Not assigned', dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC', onSortChange: fn() },
+  args: { style: 'currency', currency: 'EUR', locale: 'en-US', empty: 'No amount', label: 'Not assigned', dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC', variant: 'badge', labels: { yes: 'Yes', no: 'No' }, onSortChange: fn() },
 };
 
 export default meta;
@@ -266,8 +343,61 @@ export const DateWithTime: Story = {
   },
 };
 
+/**
+ * `statusCell`: one label and tone per status, as a badge or a dot, always with its text. Use a free `cell`
+ * instead when the status needs an action or more than one value.
+ */
+export const Status: Story = {
+  tags: ['visual'],
+  args: { empty: 'No status' },
+  render: (args) => <StatusDemo {...args} />,
+  parameters: { controls: { include: ['variant', 'empty', 'onSortChange'] } },
+  play: async ({ args, canvasElement }) => {
+    await waitFor(() => expect(rowsOf(canvasElement).length).toBe(REQUESTS.length));
+    const cellOf = (name: string) => within(rowNamed(canvasElement, name)).getAllByRole('cell')[1]!;
+    await expect(cellOf('Birch').textContent).toBe('Completed');
+    await expect(cellOf('Grove').textContent).toBe('archived');
+    await expect(within(cellOf('Delta')).getByRole('img', { name: args.empty })).toBeVisible();
+
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Status' }));
+    await expect(args.onSortChange).toHaveBeenCalled();
+    // By the value (`approved`, `archived`, `draft`...), not by the label; the absent ones last.
+    await waitFor(() => expect(namesOf(canvasElement)).toEqual(['Birch', 'Harbor', 'Grove', 'Ember', 'Juniper', 'Fjord', 'Cedar', 'Amber', 'Delta', 'Indigo']));
+    blurFocus(canvasElement);
+  },
+};
+
+/** `booleanCell`: yes, no and unknown are three different things. Use a free `cell` instead to let the user change it. */
+export const YesNo: Story = {
+  name: 'Yes / no',
+  tags: ['visual'],
+  args: { variant: 'text', empty: 'Unknown' },
+  argTypes: { variant: storyControl({ control: 'radio', options: ['text', 'icon'], description: '`booleanCell({ variant })`' }) },
+  render: (args) => <YesNoDemo {...args} />,
+  parameters: { controls: { include: ['variant', 'labels', 'empty', 'onSortChange'] } },
+  play: async ({ args, canvasElement }) => {
+    await waitFor(() => expect(rowsOf(canvasElement).length).toBe(REQUESTS.length));
+    const cellOf = (name: string) => within(rowNamed(canvasElement, name)).getAllByRole('cell')[1]!;
+    const expectValue = async (name: string, label: string) => {
+      if (args.variant === 'icon') await expect(within(cellOf(name)).getByRole('img', { name: label })).toBeVisible();
+      else await expect(cellOf(name).textContent).toBe(label);
+    };
+    await expectValue('Amber', args.labels.yes ?? 'Yes');
+    await expectValue('Birch', args.labels.no ?? 'No');
+    await expect(within(cellOf('Cedar')).getByRole('img', { name: args.empty })).toBeVisible();
+
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Paid' }));
+    await expect(args.onSortChange).toHaveBeenCalled();
+    // `false` before `true`, the unknown ones last.
+    await waitFor(() => expect(namesOf(canvasElement)).toEqual(['Birch', 'Ember', 'Harbor', 'Juniper', 'Amber', 'Delta', 'Grove', 'Indigo', 'Cedar', 'Fjord']));
+    blurFocus(canvasElement);
+  },
+};
+
 /** For the e2e: the stories without their play. */
 export const NumberNoPlay: Story = { ...Number, name: 'Number (no play)', tags: ['internal'], play: undefined };
 export const AbsentValueNoPlay: Story = { ...AbsentValue, name: 'Empty value (no play)', tags: ['internal'], play: undefined };
 export const DateNoPlay: Story = { ...Date, name: 'Date (no play)', tags: ['internal'], play: undefined };
 export const DateWithTimeNoPlay: Story = { ...DateWithTime, name: 'Date with time (no play)', tags: ['internal'], play: undefined };
+export const StatusNoPlay: Story = { ...Status, name: 'Status (no play)', tags: ['internal'], play: undefined };
+export const YesNoNoPlay: Story = { ...YesNo, name: 'Yes / no (no play)', tags: ['internal'], play: undefined };

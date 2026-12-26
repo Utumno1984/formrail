@@ -13,6 +13,10 @@ const DATE = 'data-cell-presets--date';
 const DATE_TIME = 'data-cell-presets--date-with-time';
 const DATE_NP = 'data-cell-presets--date-no-play';
 const DATE_TIME_NP = 'data-cell-presets--date-with-time-no-play';
+const STATUS = 'data-cell-presets--status';
+const YES_NO = 'data-cell-presets--yes-no';
+const STATUS_NP = 'data-cell-presets--status-no-play';
+const YES_NO_NP = 'data-cell-presets--yes-no-no-play';
 const ROWS = 10;
 /** The value too long for its column. */
 const LONG = /1,234,567,890,123/;
@@ -48,6 +52,8 @@ for (const [preset, story] of [
   ['empty value', EMPTY_NP],
   ['date', DATE_NP],
   ['date with time', DATE_TIME_NP],
+  ['status', STATUS_NP],
+  ['yes / no', YES_NO_NP],
 ] as const) {
   test(`${preset}: every row has the fixed height`, async ({ page }) => {
     await gotoStory(page, story);
@@ -57,7 +63,7 @@ for (const [preset, story] of [
   });
 }
 
-for (const story of [NUMBER, EMPTY, DATE, DATE_TIME]) {
+for (const story of [NUMBER, EMPTY, DATE, DATE_TIME, STATUS, YES_NO]) {
   test(`${story}: the play passes and there is no accessibility violation`, async ({ page }) => {
     await expectPlayToPass(page, story);
     await expectNoA11yViolations(page);
@@ -121,4 +127,108 @@ test('date: a time zone moves the instant, not the calendar date', async ({ page
   await expect(amber).toHaveText(['Jun 12, 2026', 'Jun 11, 2026']);
   await expect(amber.first()).toHaveAttribute('datetime', '2026-06-12');
   await expect(amber.last()).toHaveAttribute('datetime', '2026-06-12T00:30:00.000Z');
+});
+
+/** How far the table scrolls sideways inside its own scroller. */
+const tableOverflow = (page: Page) =>
+  page.locator('#storybook-root table').evaluate((table) => table.parentElement!.scrollWidth - table.parentElement!.clientWidth);
+
+test('date, status, yes / no: the table does not scroll sideways at 375 px', async ({ page }) => {
+  await page.setViewportSize(MOBILE_VIEWPORT);
+  for (const story of [DATE_NP, STATUS_NP, YES_NO_NP]) {
+    await gotoStory(page, story);
+    await expect(rows(page)).toHaveCount(ROWS);
+    expect(await tableOverflow(page), story).toBeLessThanOrEqual(0);
+  }
+});
+
+for (const [name, args] of [
+  ['badge', 'variant:badge'],
+  ['dot', 'variant:dot'],
+] as const) {
+  test(`status ${name}: a label longer than the column is cut, with a tooltip on hover only`, async ({ page }) => {
+    await gotoStory(page, STATUS_NP, args);
+    await expectFixedRowHeights(page);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    const text = page.getByText(/^Waiting for the approval/);
+    const measured = await text.evaluate((node) => ({
+      cut: node.scrollWidth > node.clientWidth,
+      right: node.getBoundingClientRect().right,
+      cellRight: node.closest('td')!.getBoundingClientRect().right,
+    }));
+    expect(measured.cut).toBe(true);
+    expect(measured.right).toBeLessThanOrEqual(measured.cellRight);
+    await text.hover();
+    await expect(page.getByRole('tooltip')).toHaveText((await text.textContent())!);
+    // The icon (badge) or the dot keeps its box beside the cut label.
+    const mark = rows(page).filter({ hasText: 'Amber' }).locator(name === 'dot' ? '[data-rop-status-dot]' : 'svg');
+    expect((await mark.boundingBox())!.width).toBeGreaterThan(7);
+  });
+}
+
+/** WCAG contrast of each dot against what is painted behind it (row and cell backgrounds, composited). */
+const dotContrasts = (page: Page) =>
+  page.locator('[data-rop-status-dot]').evaluateAll((dots) => {
+    const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+    const paint = (colors: string[]) => {
+      canvas.fillStyle = '#fff';
+      canvas.fillRect(0, 0, 1, 1);
+      for (const color of colors) {
+        canvas.fillStyle = color;
+        canvas.fillRect(0, 0, 1, 1);
+      }
+      return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    };
+    const luminance = (rgb: number[]) => {
+      const [r, g, b] = rgb.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    return dots.map((dot) => {
+      const behind: string[] = [];
+      for (let node = dot.parentElement; node; node = node.parentElement) behind.unshift(getComputedStyle(node).backgroundColor);
+      const [a, b] = [luminance(paint(behind)), luminance(paint([...behind, getComputedStyle(dot).backgroundColor]))];
+      return {
+        tone: dot.getAttribute('data-rop-status-dot')!,
+        ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
+        behind: paint(behind).join(),
+      };
+    });
+  });
+
+test('status: dot contrast', async ({ page }) => {
+  await gotoStory(page, STATUS_NP, 'variant:dot');
+  await expect(rows(page)).toHaveCount(ROWS);
+  const check = async () => {
+    const dots = await dotContrasts(page);
+    expect(new Set(dots.map((dot) => dot.tone))).toEqual(new Set(['neutral', 'info', 'success', 'warning', 'error']));
+    for (const dot of dots) expect(dot.ratio, `${dot.tone} on ${dot.behind}`).toBeGreaterThanOrEqual(3);
+    return dots;
+  };
+  const rest = await check();
+  const first = rows(page).first();
+  await first.hover();
+  await expect.poll(async () => (await dotContrasts(page))[0]!.behind).not.toBe(rest[0]!.behind);
+  await check();
+  // The selected tint, as the table paints it.
+  await first.evaluate((row) => row.setAttribute('aria-selected', 'true'));
+  await page.mouse.move(0, 0);
+  await expect.poll(async () => (await dotContrasts(page))[0]!.behind).not.toBe(rest[0]!.behind);
+  await check();
+});
+
+test('status and yes / no: the dot and the icons stay visible in forced colours; the dot starts the line in RTL', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await gotoStory(page, STATUS_NP, 'variant:dot');
+  for (const dot of await dotContrasts(page)) expect(dot.ratio, dot.tone).toBeGreaterThanOrEqual(3);
+  await page.locator('#storybook-root').evaluate((root) => root.setAttribute('dir', 'rtl'));
+  const amber = rows(page).filter({ hasText: 'Amber' });
+  const dot = (await amber.locator('[data-rop-status-dot]').boundingBox())!;
+  const text = (await amber.getByText(/^Waiting/).boundingBox())!;
+  expect(dot.x).toBeGreaterThanOrEqual(text.x + text.width);
+
+  await gotoStory(page, YES_NO_NP, 'variant:icon');
+  const icon = rows(page).filter({ hasText: 'Amber' }).getByRole('img', { name: 'Yes' });
+  await expect(icon).toBeVisible();
+  const colours = await icon.evaluate((svg) => [getComputedStyle(svg).color, getComputedStyle(svg.closest('td')!).color]);
+  expect(colours[0]).toBe(colours[1]);
 });

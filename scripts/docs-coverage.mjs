@@ -32,6 +32,8 @@ export const DOCUMENTED_IN = {
   numberCell: ['Data/Cell presets'],
   dateCell: ['Data/Cell presets'],
   dateTimeCell: ['Data/Cell presets'],
+  statusCell: ['Data/Cell presets'],
+  booleanCell: ['Data/Cell presets'],
   useListReport: ['Floorplans/List Report'],
   useListReportScrollRestoration: ['Floorplans/List Report'],
   useListReportUrlState: ['Floorplans/List Report'],
