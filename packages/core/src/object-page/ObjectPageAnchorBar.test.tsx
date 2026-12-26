@@ -37,7 +37,14 @@ function installLayout() {
     const top = layout.tops[this.id];
     return top === undefined ? rect(0, 0) : rect(top - layout.scrollTop, 100);
   });
+  // A page with a height from its parent: its scroller scrolls the content (read before `scrollerOf` is called).
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => layout.scrollHeight);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => layout.clientHeight);
+  sheet = document.createElement('style');
+  sheet.textContent = '[data-object-page-scroller] { overflow-y: auto; }';
+  document.head.append(sheet);
 }
+let sheet: HTMLStyleElement;
 
 function scrollerOf(container: HTMLElement): HTMLElement {
   const scroller = container.querySelector('[data-object-page-scroller]') as HTMLElement;
@@ -82,6 +89,7 @@ beforeEach(() => {
   installLayout();
 });
 afterEach(() => {
+  sheet.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });

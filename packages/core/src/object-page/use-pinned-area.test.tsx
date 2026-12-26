@@ -1,4 +1,5 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { cloneElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { KEYBOARD_INSET_EVENT } from '../internal/keyboard-inset';
 import { Dialog, DialogBody, DialogContent, DialogTitle } from '../dialog/Dialog';
@@ -44,8 +45,11 @@ describe('headerSplit: what scrolls away', () => {
 });
 
 describe('usePinnedArea', () => {
+  const HEADER = '[data-testid="header"], [data-testid="second"]';
   let heights: Record<string, number>;
   let clientHeight: number;
+  let scrollHeight: number;
+  let sheet: HTMLStyleElement;
   let scrollerBottom: number;
   let fieldTop: number;
   let fieldHeight: number;
@@ -55,6 +59,7 @@ describe('usePinnedArea', () => {
   beforeEach(() => {
     heights = { NAV: 47, title: 32, subtitle: 20, actions: 36 };
     clientHeight = 600;
+    scrollHeight = 5000;
     scrollerBottom = 600;
     fieldTop = 300;
     fieldHeight = 40;
@@ -83,19 +88,24 @@ describe('usePinnedArea', () => {
       const has = (part: string) => !!document.querySelector(`[data-part="${part}"]`);
       const room = parseFloat(document.querySelector<HTMLElement>('[data-object-page-scroller]')?.style.getPropertyValue('--rop-object-page-header-room') ?? '') || 0;
       const identity = heights.title! + (has('subtitle') ? 4 + heights.subtitle! : 0) + room;
-      const header = this.matches('[data-testid="header"]');
+      const header = this.matches(HEADER);
       const inner = this.querySelector<HTMLElement>(':scope > [data-part]')?.dataset.part;
       let height = heights[this.tagName] ?? 0;
       if (header && beside) height = 24 + Math.max(identity, heights.actions!);
       else if (header) height = 24 + identity + (has('actions') ? 12 + heights.actions! : 0);
-      else if (this.parentElement?.matches('[data-testid="header"]')) height = this === this.parentElement.firstElementChild ? identity : heights.actions!;
+      else if (this.parentElement?.matches(HEADER)) height = this === this.parentElement.firstElementChild ? identity : heights.actions!;
       else if (inner === 'subtitle') height = heights.subtitle!;
-      else if (this.querySelector('h1') && this.parentElement?.parentElement?.matches('[data-testid="header"]')) height = heights.title!;
+      else if (this.querySelector('h1') && this.parentElement?.parentElement?.matches(HEADER)) height = heights.title!;
       return { height, top: 0, bottom: height, left: 0, right: 0, width: 0, x: 0, y: 0, toJSON: () => ({}) };
     });
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => clientHeight);
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => scrollHeight);
+    sheet = document.createElement('style');
+    sheet.textContent = '[data-object-page-scroller] { overflow-y: auto; }';
+    document.head.append(sheet);
   });
   afterEach(() => {
+    sheet.remove();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     Reflect.deleteProperty(window, 'visualViewport');
@@ -204,6 +214,86 @@ describe('usePinnedArea', () => {
     expect(pinned().offset).toBe('191px');
   });
 
+  describe('while the scroller does not scroll its content nothing sticks: the published height is 0', () => {
+    it('no height from the parent, then one, then none again', () => {
+      clientHeight = scrollHeight;
+      render(<Page />);
+      expect(pinned().offset).toBe('');
+      clientHeight = 600;
+      resize();
+      expect(pinned().offset).toBe('143px');
+      clientHeight = scrollHeight;
+      resize();
+      expect(pinned().offset).toBe('');
+    });
+
+    it('content that grows past the scroller, and shrinks again: the scroller keeps its size, a section tells', () => {
+      scrollHeight = 600;
+      render(<Page />);
+      expect(pinned().offset).toBe('');
+      const section = document.getElementById('s1')!;
+      scrollHeight = 601;
+      resize(section);
+      expect(pinned().offset).toBe('143px');
+      scrollHeight = 600;
+      resize(section);
+      expect(pinned().offset).toBe('');
+    });
+
+    it('content added later is observed too, not after the page is gone', async () => {
+      scrollHeight = 600;
+      const { unmount } = render(<Page />);
+      const element = scrollerElement();
+      const late = document.createElement('div');
+      element.append('text', late);
+      await waitFor(() => expect([...observers.values()].some((targets) => targets.has(late))).toBe(true));
+      scrollHeight = 900;
+      resize(late);
+      expect(pinned().offset).toBe('143px');
+      const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
+      unmount();
+      // The registry of the sections, and this one.
+      expect(disconnect).toHaveBeenCalledTimes(2);
+    });
+
+    it('a keyboard that makes short content scroll: the height is back before the page scrolls the field', () => {
+      Object.defineProperty(window, 'visualViewport', { value: new EventTarget(), configurable: true });
+      scrollHeight = 600;
+      render(<Page field />);
+      const offsets: string[] = [];
+      const field = screen.getByTestId('field');
+      field.scrollIntoView = () => void offsets.push(read('sticky-offset'));
+      fieldTop = 590;
+      scrollHeight = 900;
+      act(() => void field.dispatchEvent(new Event(KEYBOARD_INSET_EVENT, { bubbles: true })));
+      expect(offsets).toEqual(['143px']);
+    });
+  });
+
+  it('two headers: the first one is pinned, whatever changes in the second; when it goes the second takes its place, and gives it back', () => {
+    const page = (first: boolean, late: boolean) => (
+      <ObjectPage>
+        {first ? <ObjectPageHeader key="a" data-testid="header" style={{ paddingTop: 16, paddingBottom: 8 }} title="First" subtitle={late ? 'Batch' : undefined} /> : null}
+        <ObjectPageHeader key="b" data-testid="second" style={{ paddingTop: 16, paddingBottom: 8 }} title="Second" subtitle={late ? 'Batch' : undefined} />
+        <ObjectPageSection id="a" title="A" />
+        <ObjectPageSection id="b" title="B" />
+      </ObjectPage>
+    );
+    const isPinned = (id: string) => screen.getByTestId(id).hasAttribute('data-object-page-pinned');
+    const { rerender } = render(page(true, false));
+    expect([isPinned('header'), isPinned('second')]).toEqual([true, false]);
+    // Both register again: the order is the one of the page, not the one of the calls.
+    rerender(page(true, true));
+    expect([isPinned('header'), isPinned('second')]).toEqual([true, false]);
+    rerender(page(false, true));
+    expect(isPinned('second')).toBe(true);
+    expect(screen.getByTestId('second').nextElementSibling).toBe(screen.getByRole('navigation'));
+    // Mounted last, but first in the page.
+    rerender(page(true, true));
+    expect([isPinned('header'), isPinned('second')]).toEqual([true, false]);
+    expect(screen.getByTestId('header').nextElementSibling).toBe(screen.getByRole('navigation'));
+  });
+
   it('actions beside the title and much taller: the room under the subtitle is published, and the header keeps them whole', () => {
     beside = true;
     heights.actions = 80;
@@ -244,7 +334,7 @@ describe('usePinnedArea', () => {
       </ObjectPage>,
     );
     // The rule that raises the margin is on the scroller, for the Fields in it.
-    expect(scrollerElement()).toHaveClass('[&_[data-state]:not([data-object-page-pinned]_*)]:scroll-mt-[calc(var(--rop-object-page-sticky-offset,0px)+0.5rem)]!');
+    expect(scrollerElement()).toHaveClass('[&_[data-state]:not([data-object-page-pinned]_*,[data-rop-own-scroll-margin])]:scroll-mt-[calc(var(--rop-object-page-sticky-offset,0px)+0.5rem)]!');
     const reads = (name: string) => {
       const field = screen.getByLabelText(name).closest('[data-state]')!;
       return [scrollerElement().contains(field), getComputedStyle(field).getPropertyValue('--rop-object-page-sticky-offset')];
@@ -303,18 +393,16 @@ describe('usePinnedArea', () => {
       expect(scrollerElement().scrollTop).toBe(500);
     });
 
-    it('a control that does not fit in the room left stays put, one that just fits is cleared', () => {
+    it.each([
+      ['a control taller than the room left', 600 - 171 - 8 + 1],
+      ['a control taller than the scroller', 900],
+    ] as const)('%s (a text area) is cleared like any other: its first line must not stay under the header', (_name, height) => {
       render(<Page field />);
       laidOut();
       act(() => screen.getByTestId('field').focus());
       scrollerElement().scrollTop = 500;
       fieldTop = 143;
-      fieldHeight = 600 - 171 - 8 + 1;
-      wrap();
-      expect(scrollerElement().scrollTop).toBe(500);
-      heights.title = 32;
-      resize(titleRow());
-      fieldHeight -= 1;
+      fieldHeight = height;
       wrap();
       expect(scrollerElement().scrollTop).toBe(500 - 36);
     });
@@ -387,6 +475,28 @@ describe('usePinnedArea', () => {
         close();
       }
     });
+  });
+
+  it.each([
+    ['a dialog element', <dialog key="l" open />],
+    ['a popover', <div key="l" ref={(node) => node?.setAttribute('popover', 'manual')} style={{ display: 'block' }} />],
+  ] as const)('a control in %s over the page: nothing moves when the pinned area grows', (_name, layer) => {
+    render(
+      <ObjectPage>
+        <ObjectPageHeader data-testid="header" style={{ paddingTop: 16, paddingBottom: 8 }} title="Record" />
+        {cloneElement(layer, {}, <input data-testid="field" aria-label="Field" />)}
+        <ObjectPageSection id="a" title="A" />
+      </ObjectPage>,
+    );
+    resize();
+    act(() => screen.getByTestId('field').focus());
+    expect(screen.getByTestId('field')).toHaveFocus();
+    scrollerElement().scrollTop = 500;
+    fieldTop = 60;
+    heights.title = 60;
+    resize();
+    expect(pinned().offset).toBe('76px');
+    expect(scrollerElement().scrollTop).toBe(500);
   });
 
   describe('measured now: the signal sent before a synchronous scroll (#791)', () => {
@@ -508,7 +618,7 @@ describe('usePinnedArea', () => {
       expect(scrollerElement().scrollTop).toBe(500 - 104);
     });
 
-    it('the room left for the control is what is above the keyboard', () => {
+    it('with the keyboard open, a control taller than the room above it is cleared too', () => {
       render(<Page field />);
       act(() => screen.getByTestId('field').focus());
       keyboard(68 + 100);
@@ -518,7 +628,7 @@ describe('usePinnedArea', () => {
       heights.title = 60;
       resize();
       expect(pinned().offset).toBe('171px');
-      expect(scrollerElement().scrollTop).toBe(500);
+      expect(scrollerElement().scrollTop).toBe(500 - 36);
     });
 
     it.each([

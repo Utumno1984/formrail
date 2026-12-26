@@ -369,6 +369,24 @@ test.describe('Object Page: the pinned area grows with the focus in a field (#79
       expect(after.hit, JSON.stringify(after)).toBe(true);
     });
 
+    test(`the actions appear over a text area taller than the room left: its first line stays clear, ${width}px @engines`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 560 });
+      const story = LAYOUT('playground');
+      await gotoStory(page, story, 'showActions:!false');
+      await scroller(page).evaluate((el) => el.append(Object.assign(document.createElement('div'), { style: 'height: 900px' })));
+      const notes = page.getByRole('textbox', { name: 'Internal notes' });
+      await notes.evaluate((el) => (el.style.height = '520px'));
+      await place(notes, 1);
+      const before = await inUse(page);
+      expect(before.hit, JSON.stringify(before)).toBe(true);
+      await updateArgs(page, story, { showActions: true });
+      await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible();
+      const after = await inUse(page);
+      expect(after.pinned, JSON.stringify(after)).toBeGreaterThan(before.pinned + 2);
+      expect(after.clear, JSON.stringify(after)).toBeCloseTo(8, 0);
+      expect(after.hit, JSON.stringify(after)).toBe(true);
+    });
+
     test(`a field already scrolled away by hand is not brought back, ${width}px @engines`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await gotoStory(page, LAYOUT('long-form'));
@@ -400,6 +418,25 @@ test.describe('Object Page: a field brought back into view (#791)', () => {
     // By the least: the whole Field, label included, 8px below the pinned area.
     const label = await page.getByText('Owner', { exact: true }).evaluate((el, s) => el.closest('[data-state]')!.getBoundingClientRect().top - document.querySelector(s)!.getBoundingClientRect().top, SCROLLER);
     expect(label - back.pinned, JSON.stringify(back)).toBeCloseTo(8, 0);
+  });
+});
+
+test.describe('Object Page: nothing sticks while the scroller does not scroll its content (#791)', () => {
+  const offset = (page: Page) => scroller(page).evaluate((el) => parseFloat(el.style.getPropertyValue('--rop-object-page-sticky-offset')) || 0);
+
+  test('content that grows past the scroller, and shrinks: the published height follows @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await gotoStory(page, LAYOUT('playground'));
+    expect(await scroller(page).evaluate((el) => el.scrollHeight - el.clientHeight), 'the story fits').toBe(0);
+    await expect.poll(() => offset(page)).toBe(0);
+    const section = page.locator(`${SCROLLER} section`).last();
+    await section.evaluate((el) => (el.style.minHeight = '1500px'));
+    await expect.poll(() => offset(page)).toBeGreaterThan(80);
+    await section.evaluate((el) => (el.style.minHeight = ''));
+    await expect.poll(() => offset(page)).toBe(0);
+    // A block that was not there.
+    await scroller(page).evaluate((el) => el.append(Object.assign(document.createElement('div'), { style: 'height: 1500px' })));
+    await expect.poll(() => offset(page)).toBeGreaterThan(80);
   });
 });
 
@@ -535,6 +572,35 @@ test.describe('Object Page: pinned header with the virtual keyboard (#791)', () 
     expect(back.fieldAboveEdge, JSON.stringify(back)).toBeGreaterThanOrEqual(0);
     expect((await inUse(page)).hit).toBe(true);
   });
+
+  for (const [width, height, keyboard] of [
+    [667, 320, 180],
+    [844, 390, 230],
+    [320, 256, 120],
+  ] as const) {
+    for (const from of ['below', 'above'] as const) {
+      test(`no parent height, ${width}x${height}: the field ${from} the window is whole above the keyboard`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await gotoStory(page, LAYOUT('no-parent-height'));
+        const control = scroller(page).getByRole('textbox').last();
+        await control.evaluate((el, where) => {
+          // The document scrolls: room below the page, and the control half out of the window.
+          document.body.append(Object.assign(document.createElement('div'), { style: 'height: 900px' }));
+          const r = el.getBoundingClientRect();
+          window.scrollBy(0, where === 'below' ? r.bottom - window.innerHeight + 10 : r.top + 20);
+          el.focus({ preventScroll: true });
+        }, from);
+        await setKeyboard(page, keyboard);
+        const seen = await control.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return { top: r.top, room: window.visualViewport!.height - r.bottom, hit: document.elementFromPoint(r.left + 20, r.top + 3) === el };
+        });
+        expect(seen.top, JSON.stringify(seen)).toBeGreaterThanOrEqual(0);
+        expect(seen.room, JSON.stringify(seen)).toBeGreaterThanOrEqual(0);
+        expect(seen.hit, JSON.stringify(seen)).toBe(true);
+      });
+    }
+  }
 
   test('a Field taller than the room left: its control is the part in view', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 420 });
