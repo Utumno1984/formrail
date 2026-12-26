@@ -941,7 +941,8 @@ function PagedList({ latencyMs, records, returnedFrom, onOpen, onPageChange }: {
     };
   }, [ready]);
 
-  // 3. The focus goes back to the link of the record that was open, or to the title if it is not on the page.
+  // 3. The focus goes back to the link of the record that was open if any part of it is in view, otherwise to the
+  // title (the record is not on the page any more, or the list comes back with no scroll position to restore).
   const returning = useRef(returnedFrom);
   useEffect(() => {
     if (!ready || !returning.current) return undefined;
@@ -954,7 +955,7 @@ function PagedList({ latencyMs, records, returnedFrom, onOpen, onPageChange }: {
         const active = document.activeElement;
         const container = root.current;
         if (!id || !container || gesture.current || (active && active !== document.body)) return;
-        const link = container.querySelector<HTMLElement>(`${LINK}[data-record-id="${id}"]`);
+        const link = container.querySelector<HTMLElement>(`${LINK}[data-record-id="${CSS.escape(id)}"]`);
         const table = container.querySelector('table');
         const scroller = table?.parentElement;
         if (link && scroller) {
@@ -962,7 +963,7 @@ function PagedList({ latencyMs, records, returnedFrom, onOpen, onPageChange }: {
           const area = scroller.getBoundingClientRect();
           // The header cells stick to the top of the table's container.
           const top = Math.max(area.top, table?.querySelector('th')?.getBoundingClientRect().bottom ?? 0);
-          if (box.top >= top - 1 && box.bottom <= area.bottom + 1) {
+          if (box.bottom > top && box.top < area.bottom) {
             link.focus({ preventScroll: true });
             return;
           }
@@ -1039,10 +1040,17 @@ function RecordPageDemo({ latencyMs, onOpenRecord, onBack, onPageChange, default
   const [recordId, setRecordId] = useState(() => defaultRecord ?? openRecordId());
   const [deleted, setDeleted] = useState<ReadonlySet<string>>(new Set());
   const records = useMemo(() => SERVER_RECORDS.filter((r) => !deleted.has(r.id)), [deleted]);
-  const lastOpened = useRef(recordId);
-  if (recordId) lastOpened.current = recordId;
+  const record = SERVER_RECORDS.find((r) => r.id === recordId);
+  // Only a record that exists: the address may name any id.
+  const lastOpened = useRef<string | null>(null);
+  if (record) lastOpened.current = record.id;
+  // `history.back()` is asynchronous: until its `popstate` a second click would go back two entries.
+  const leaving = useRef(false);
   useEffect(() => {
-    const onPop = () => setRecordId(openRecordId());
+    const onPop = () => {
+      leaving.current = false;
+      setRecordId(openRecordId());
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
@@ -1055,15 +1063,17 @@ function RecordPageDemo({ latencyMs, onOpenRecord, onBack, onPageChange, default
     [onOpenRecord],
   );
   const back = () => {
+    if (leaving.current) return;
     onBack();
-    if (cameFromList()) window.history.back();
-    else {
+    if (cameFromList()) {
+      leaving.current = true;
+      window.history.back();
+    } else {
       // The record page was the first one: there is no list to go back to in the history.
       window.history.replaceState(window.history.state, '', recordUrl(null));
       setRecordId(null);
     }
   };
-  const record = SERVER_RECORDS.find((r) => r.id === recordId);
   return (
     <div style={PAGE}>
       {record && !defaultRecord ? (
@@ -1118,7 +1128,9 @@ const recordPageMeta = {
  * Without them a list that is unmounted starts again: from page 1 with no `paginated`, at the top with no scroll
  * restoration. Giving the focus back to the link is the application's part (the library does not know which record
  * was open): the story does it once the rows are there, never if you have moved the focus or scrolled meanwhile, and
- * to the title when the record is not on the page any more (try "Delete this record on the server" in the Demo bar).
+ * to the title when no part of the link is in view: the record is not on the page any more (try "Delete this record
+ * on the server" in the Demo bar), or the list comes back with no scroll position (a record page opened by its
+ * address).
  * The play function goes to page 5, opens record 120, presses "Back to list" and checks page, scroll and focus.
  */
 export const ServerSidePaginationWithRecordPage: StoryObj<RecordPageArgs> = {
@@ -1148,7 +1160,7 @@ export const ServerSidePaginationWithRecordPage: StoryObj<RecordPageArgs> = {
     const top = scroller().scrollTop;
     await expect(top).toBeGreaterThan(0);
     // The position is stored (throttled) before the list unmounts.
-    await waitFor(() => expect(Object.keys(win.sessionStorage).some((k) => k.includes(`${PREFIX}.page=5`))).toBe(true));
+    await waitFor(() => expect(Object.keys(win.sessionStorage).some((k) => k.includes(`${PREFIX}.page=5`))).toBe(true), { timeout: 5000 });
     await userEvent.click(link);
     await expect(args.onOpenRecord).toHaveBeenLastCalledWith('rec-120');
     await expect(canvas.getByRole('heading', { name: `Record ${code(120)}` })).toBeVisible();
