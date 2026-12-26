@@ -9,6 +9,7 @@ import {
   headerActionsClass,
   headerClass,
   headerIdentityClass,
+  headerStatusClass,
   headerSubtitleClass,
   headerTitleClass,
   headerTitleFocusClass,
@@ -60,7 +61,7 @@ export const ObjectPageHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
           <Title ref={titleRef} level={page?.headingLevel ?? 1} tabIndex={-1} className={cn(headerTitleClass, headerTitleFocusClass)}>
             {title}
           </Title>
-          {hasContent(status) ? <div>{status}</div> : null}
+          {hasContent(status) ? <div className={headerStatusClass}>{status}</div> : null}
         </div>
         {withSubtitle ? <Text {...{ [SUBTITLE_ATTR]: '' }} className={headerSubtitleClass}>{subtitle}</Text> : null}
       </div>

@@ -14,6 +14,12 @@ export const HEADER_ROOM_VAR = '--rop-object-page-header-room';
 export const PINNED_ATTR = 'data-object-page-pinned';
 /** On a header that draws the bottom line, because no pinned bar draws it. */
 export const EDGE_ATTR = 'data-object-page-edge';
+/** On a header too tall for the cap while its condensed form, one row, is shown. */
+export const CONDENSED_ATTR = 'data-object-page-condensed';
+/** Written on such a header (read by nothing else): its natural height, which it keeps in the flow while condensed. */
+export const RESERVED_VAR = '--rop-object-page-header-reserved';
+/** Written on such a header: the height of the one row. */
+export const ROW_VAR = '--rop-object-page-header-row';
 
 /** At most this share of the scroller's height in the window (above the virtual keyboard) is pinned. */
 const PINNED_SHARE = 0.4;
@@ -27,14 +33,23 @@ const OVER_PAGE = '[data-object-page-pinned], dialog, [role=dialog], [popover]';
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
 /**
- * What to pin, in order of preference: the header and the bar, the header alone, the bar alone (0: there is none).
- * The first one within the cap wins. Only sizes decide, never the scroll position. `scroller` is the height the user
- * can see: no more than the window, without the part under the virtual keyboard.
+ * What to pin, in order of preference: the header and the bar, the condensed header and the bar, the header alone, the
+ * condensed header alone, the bar alone (0: there is none). The first one within the cap wins. Only sizes decide, never
+ * the scroll position. `scroller` is the height the user can see: no more than the window, without the part under the
+ * virtual keyboard. `condensed` is the height of the condensed header (left out: not measured, it is not an option).
  */
-export function pickArrangement(header: number, bar: number, scroller: number): 'both' | 'header' | 'bar' {
+export function pickArrangement(
+  header: number,
+  bar: number,
+  scroller: number,
+  condensed = Infinity,
+): 'both' | 'condensed-both' | 'header' | 'condensed' | 'bar' {
   const cap = scroller * PINNED_SHARE;
-  if (header > 0 && header + bar <= cap) return 'both';
-  return header > 0 && header <= cap ? 'header' : 'bar';
+  if (header <= 0) return 'bar';
+  if (header + bar <= cap) return 'both';
+  if (condensed + bar <= cap) return 'condensed-both';
+  if (header <= cap) return 'header';
+  return condensed <= cap ? 'condensed' : 'bar';
 }
 
 /**
@@ -105,6 +120,13 @@ const heightOf = (element: Element | null | undefined): number => element?.getBo
  * that ends up past the bottom edge comes back with the next key (the browser follows the caret), one under the header
  * does not, because the browser takes it for visible.
  *
+ * A header too tall for the cap is pinned condensed: one row ({@link CONDENSED_ATTR}), which takes the place of the
+ * natural header as soon as the title has scrolled out of view. The published height is that of the row from the start,
+ * and the header keeps its natural height in the flow: the switch changes one attribute on the header and nothing else,
+ * so the content does not move and no margin is computed again. An `IntersectionObserver` tells when.
+ * The box it watches is the same in both forms, so the switch cannot undo itself. Both forms are measured in one step,
+ * with the natural height held while the row is measured (a shorter page would lose its scroll position).
+ *
  * `header` is the header, or null when there is none that can be pinned. `version` changes when its parts do.
  */
 export function usePinnedArea(
@@ -125,15 +147,43 @@ export function usePinnedArea(
     if (!scroller || !win) return undefined;
     const [identity, actions] = Array.from(header?.children ?? []);
     const [titleRow, subtitle] = Array.from(identity?.children ?? []);
-    const set = (name: string, px: number) => (px ? scroller.style.setProperty(name, `${px}px`) : scroller.style.removeProperty(name));
+    const set = (name: string, px: number) => {
+      const value = px ? `${px}px` : '';
+      // Every element of the page inherits these: written only when they change.
+      if (scroller.style.getPropertyValue(name) !== value) scroller.style.setProperty(name, value);
+    };
+    /** The focused action is whole in the row of actions, which scrolls sideways (4px of padding for the focus line). */
+    const reveal = () => {
+      const active = scroller.ownerDocument.activeElement;
+      if (!header?.hasAttribute(CONDENSED_ATTR) || !actions || !active || active === actions || !actions.contains(active)) return;
+      const box = active.getBoundingClientRect();
+      const row = actions.getBoundingClientRect();
+      if (box.left < row.left + 4) actions.scrollLeft += box.left - row.left - 4;
+      else if (box.right > row.right - 4) actions.scrollLeft += box.right - row.right + 4;
+    };
+    const condense = (on: boolean) => {
+      header?.toggleAttribute(CONDENSED_ATTR, on);
+      if (on) reveal();
+    };
+    /** The header is condensed while its bottom edge is less than this below the scroller's top (0: never). */
+    let strip = 0;
+    let switcher: IntersectionObserver | null = null;
     /** Measures and applies. */
     const measure = () => {
       let headerHeight = 0;
+      let padding = 0;
+      let away = 0;
+      let below = 0;
+      // The natural form first. It has no row of actions to scroll: the position in it is put back at the end.
+      const actionsLeft = actions?.scrollLeft ?? 0;
+      header?.removeAttribute(CONDENSED_ATTR);
+      header?.style.removeProperty(RESERVED_VAR);
+      header?.style.removeProperty(ROW_VAR);
       if (header) {
         const style = getComputedStyle(header);
         // The header's own spacing scale, read from its top padding (1rem): half of it stays pinned, a quarter is the
         // gap above the subtitle.
-        const padding = parseFloat(style.paddingTop) || 0;
+        padding = parseFloat(style.paddingTop) || 0;
         const sizes = {
           title: heightOf(titleRow),
           subtitle: subtitle ? heightOf(subtitle) + padding / 4 : 0,
@@ -143,15 +193,37 @@ export function usePinnedArea(
         // Below the title, the actions add their height to the header's; beside it, they do not.
         const content = heightOf(header) - padding - (parseFloat(style.paddingBottom) || 0);
         const beside = content < heightOf(identity) + sizes.actions - 0.5;
-        const { away, room } = headerSplit(sizes, beside);
-        set(HEADER_AWAY_VAR, away);
-        set(HEADER_ROOM_VAR, room);
+        const split = headerSplit(sizes, beside);
+        away = split.away;
+        set(HEADER_ROOM_VAR, split.room);
         // Read after the room is in.
         headerHeight = Math.max(0, heightOf(header) - padding / 2 - away);
       }
       const barHeight = heightOf(bar);
-      const arrangement = pickArrangement(headerHeight, barHeight, Math.min(scroller.clientHeight, win.innerHeight) - keyboardCover(scroller, win));
-      const barPinned = !!bar && arrangement !== 'header';
+      const visible = Math.min(scroller.clientHeight, win.innerHeight) - keyboardCover(scroller, win);
+      let arrangement = pickArrangement(headerHeight, barHeight, visible);
+      let condenses = false;
+      if (header && headerHeight && arrangement !== 'both') {
+        const natural = heightOf(header);
+        // What the header still has under the last line of its title when that leaves the view (the title has half the
+        // padding of its own, for its focus line).
+        below = natural - padding - heightOf(identity) + (heightOf(titleRow) - heightOf(titleRow?.firstElementChild) + padding / 2);
+        header.style.setProperty(RESERVED_VAR, `${natural}px`);
+        header.setAttribute(CONDENSED_ATTR, '');
+        // The row of actions has half the padding of its own, for the focus lines.
+        const row = Math.max(heightOf(titleRow), heightOf(actions) - padding / 2);
+        header.removeAttribute(CONDENSED_ATTR);
+        // Between half the padding above and as much below.
+        arrangement = pickArrangement(headerHeight, barHeight, visible, row + padding);
+        condenses = arrangement.startsWith('condensed');
+        if (condenses) {
+          header.style.setProperty(ROW_VAR, `${row}px`);
+          headerHeight = row + padding;
+          away = natural - padding / 2 - headerHeight;
+        } else header.style.removeProperty(RESERVED_VAR);
+      }
+      set(HEADER_AWAY_VAR, away);
+      const barPinned = !!bar && arrangement !== 'header' && arrangement !== 'condensed';
       if (arrangement === 'bar') headerHeight = 0;
       header?.toggleAttribute(EDGE_ATTR, hasSections && !barPinned);
       if (headerHeight) header?.setAttribute(PINNED_ATTR, bar && !barPinned ? 'alone' : '');
@@ -161,6 +233,26 @@ export function usePinnedArea(
       pinnedHeight.current = sticks ? headerHeight + (barPinned ? barHeight : 0) : 0;
       set(HEADER_HEIGHT_VAR, headerHeight);
       set(STICKY_OFFSET_VAR, pinnedHeight.current);
+      if (header && condenses) {
+        // At least one pixel more than what is pinned: a stuck header, whatever the rounding, is always condensed.
+        const height = Math.ceil(Math.max(headerHeight, below)) + 1;
+        header.toggleAttribute(CONDENSED_ATTR, header.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top < height);
+        if (actions) actions.scrollLeft = actionsLeft;
+        reveal();
+        if (height === strip) return;
+        strip = height;
+        switcher?.disconnect();
+        if (typeof IntersectionObserver === 'undefined') return;
+        switcher = new IntersectionObserver(
+          // A hidden page is not a page scrolled away.
+          (entries) => scroller.clientHeight && condense(!entries[entries.length - 1]?.isIntersecting),
+          { root: scroller, rootMargin: `-${height}px 0px 0px` },
+        );
+        switcher.observe(header);
+      } else {
+        switcher?.disconnect();
+        strip = 0;
+      }
     };
     const settle = () => {
       measure();
@@ -181,16 +273,22 @@ export function usePinnedArea(
     const viewport = win.visualViewport;
     viewport?.addEventListener('resize', settle);
     scroller.addEventListener(KEYBOARD_INSET_EVENT, settle, true);
+    header?.addEventListener('focusin', reveal);
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(settle);
     // Not the header: its parts tell, and it grows by the room written here (the observer would report a loop).
     for (const element of [scroller, titleRow, subtitle, actions, bar]) if (element) observer?.observe(element);
     return () => {
       observer?.disconnect();
+      switcher?.disconnect();
+      header?.removeEventListener('focusin', reveal);
       viewport?.removeEventListener('resize', settle);
       scroller.removeEventListener(KEYBOARD_INSET_EVENT, settle, true);
       for (const name of [STICKY_OFFSET_VAR, HEADER_HEIGHT_VAR, HEADER_AWAY_VAR, HEADER_ROOM_VAR]) scroller.style.removeProperty(name);
       header?.removeAttribute(PINNED_ATTR);
       header?.removeAttribute(EDGE_ATTR);
+      header?.removeAttribute(CONDENSED_ATTR);
+      header?.style.removeProperty(RESERVED_VAR);
+      header?.style.removeProperty(ROW_VAR);
     };
   }, [scrollerRef, barRef, header, version, hasBar, hasSections]);
   return pinnedHeight;

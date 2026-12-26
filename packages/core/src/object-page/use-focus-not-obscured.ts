@@ -76,8 +76,11 @@ export function useFocusNotObscured(scrollerRef: RefObject<HTMLElement | null>):
       if (target.closest(`[${PINNED_ATTR}]`)) {
         // Pinned, so never under the pinned area. All but a link in the subtitle, which is behind the title once
         // scrolled away although the browser finds it in view: the header comes back whole at the top.
-        if (target.closest(`[${SUBTITLE_ATTR}]`)) scroller.scrollTop = 0;
-        return;
+        if (target.closest(`[${SUBTITLE_ATTR}]`)) {
+          scroller.scrollTop = 0;
+          return;
+        }
+        // A header too tall to be pinned whole may be half scrolled away, with an action cut by the top edge.
       }
       if (frame) cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => clear(target));
