@@ -129,6 +129,13 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   `disabled`/`aria-disabled`/`aria-describedby` into the arbitrary child control — a plain
   `children: ReactNode` is not enough, because there is no way to "pass in" those properties to a
   generic control.
+- **Pinned header**: the record's title, status and actions stay visible and usable while the content
+  scrolls; the subtitle scrolls away. The order is header, Anchor Bar, sections, in the DOM and for Tab.
+  There is one title and one set of actions (nothing is duplicated or swapped at a threshold), and what is
+  pinned takes at most 40% of the scroller's height: header and bar, else the header alone, else the bar
+  alone. The choice depends on sizes, never on the scroll position, and the sticking is CSS: no scroll
+  listener. One published value (`--rop-object-page-sticky-offset`) is the pinned height for jumps,
+  scroll-spy, scroll margins and focus clearance. The header must be a direct child of the page.
 - **Sticky save-bar**: the height occupied by the footer must be reserved even before it
   appears/disappears (dirty → non-dirty), so as not to make the scrollable content above jump.
 

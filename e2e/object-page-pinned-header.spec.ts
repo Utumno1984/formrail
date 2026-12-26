@@ -1,0 +1,239 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expectNoA11yViolations } from './helpers/a11y';
+import { gotoStory } from './helpers/story';
+
+// #791, part 1: the title, the status and the actions of an Object Page stay pinned while the content scrolls, with
+// the Anchor Bar right below them, within 40% of the scroller's height.
+const LAYOUT = (name: string) => `floorplans-object-page-layout--${name}`;
+const RECORD_PAGE = 'floorplans-list-report--server-side-pagination-record-page';
+const ORDER = 'showcase-record-editing--sales-order-record-page-manual';
+const SCROLLER = '[data-object-page-scroller]';
+
+const scroller = (page: Page): Locator => page.locator(SCROLLER);
+const back = (page: Page): Locator => page.getByRole('button', { name: 'Back to list' });
+const scrollTo = (page: Page, top: number) =>
+  scroller(page).evaluate(async (el, y) => {
+    el.scrollTop = y;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return el.scrollTop;
+  }, top);
+const END = 1_000_000;
+
+/** What is at the top of the scroller, in px from its top edge. */
+const pinned = (page: Page) =>
+  scroller(page).evaluate((el) => {
+    const top = el.getBoundingClientRect().top;
+    const box = (target: Element | null | undefined) => {
+      if (!target) return null;
+      const r = target.getBoundingClientRect();
+      return { top: r.top - top, bottom: r.bottom - top };
+    };
+    const header = [...el.children].find((child) => child.querySelector('h1'));
+    return {
+      header: box(header),
+      title: box(header?.querySelector('h1')),
+      actions: box(header?.children[1]),
+      bar: box(el.querySelector(':scope > nav')),
+      offset: parseFloat(getComputedStyle(el).getPropertyValue('--rop-object-page-sticky-offset')) || 0,
+      height: el.clientHeight,
+      headerPinned: !!header?.hasAttribute('data-object-page-pinned'),
+      scrollHeight: el.scrollHeight,
+    };
+  });
+
+/** The element is whole in the window and is what a pointer at its centre would press. */
+async function expectUsable(target: Locator): Promise<void> {
+  const state = await target.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    return { inside: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth, hit: !!hit && el.contains(hit) };
+  });
+  expect(state).toEqual({ inside: true, hit: true });
+}
+
+test.describe('Object Page: pinned header (#791)', () => {
+  for (const [width, height, short] of [
+    [375, 667, 420],
+    [768, 1024, 420],
+    [1280, 800, 420],
+  ] as const) {
+    test(`Back to list stays usable at the end of the page, ${width}px @engines`, async ({ page }) => {
+      // The record is short: a lower window, so that it scrolls.
+      await page.setViewportSize({ width, height: short });
+      await gotoStory(page, RECORD_PAGE);
+      await expect(back(page)).toBeVisible();
+      expect(await scrollTo(page, END)).toBeGreaterThan(20);
+      await expectUsable(back(page));
+      await expectUsable(page.getByRole('heading', { level: 1 }));
+      await back(page).click();
+      await expect(page.getByRole('table', { name: 'Records' })).toBeVisible();
+
+      await page.setViewportSize({ width, height });
+      await gotoStory(page, ORDER);
+      await expect(back(page)).toBeVisible();
+      expect(await scrollTo(page, END)).toBeGreaterThan(100);
+      await expectUsable(back(page));
+      await expectUsable(page.getByRole('heading', { level: 1 }));
+      await page.getByRole('textbox', { name: 'Delivery instructions' }).fill('Ring twice');
+      await scrollTo(page, END);
+      await back(page).click();
+      await expect(page.getByRole('dialog', { name: 'Unsaved changes' })).toBeVisible();
+    });
+  }
+
+  for (const [width, height] of [
+    [375, 667],
+    [1280, 800],
+  ] as const) {
+    test(`title and actions do not jump while scrolling, and nothing shifts, ${width}px @engines`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await gotoStory(page, LAYOUT('long-form'));
+      const run = await scroller(page).evaluate(async (el) => {
+        const header = [...el.children].find((child) => child.querySelector('h1'))!;
+        const subtitle = header.children[0]!.children[1]!;
+        const parts = [header.querySelector('h1')!, header.children[1]!];
+        const section = el.querySelector('section')!;
+        const top = (target: Element) => target.getBoundingClientRect().top - el.getBoundingClientRect().top;
+        const steps = [];
+        const positions = Array.from({ length: 51 }, (_, i) => i * 4);
+        for (const y of [...positions, ...positions.slice().reverse()]) {
+          el.scrollTop = y;
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          steps.push({
+            y,
+            title: top(parts[0]!),
+            actions: top(parts[1]!),
+            actionsCut: header.getBoundingClientRect().bottom - parts[1]!.getBoundingClientRect().bottom,
+            sectionInContent: top(section) + el.scrollTop,
+            scrollHeight: el.scrollHeight,
+          });
+        }
+        el.scrollTop = 200;
+        const s = subtitle.getBoundingClientRect();
+        const covered = [s.top + 2, s.bottom - 2].map((y) => !subtitle.contains(document.elementFromPoint(s.left + 4, y)));
+        return { steps, covered, below: header.children[1]!.getBoundingClientRect().top > header.children[0]!.children[0]!.getBoundingClientRect().bottom };
+      });
+      expect(run.below).toBe(width < 640);
+      const first = run.steps[0]!;
+      const atRest = run.steps.find((s) => s.y === 8)!;
+      for (const step of run.steps) {
+        const where = `scrolled by ${step.y}`;
+        if (step.y >= 8) expect(Math.abs(step.title - atRest.title), `title, ${where}`).toBeLessThanOrEqual(1);
+        // Below the title, the actions take the place of the subtitle first.
+        if (step.y >= (run.below ? 40 : 8)) {
+          const reference = run.steps.find((s) => s.y === (run.below ? 40 : 8))!;
+          expect(Math.abs(step.actions - reference.actions), `actions, ${where}`).toBeLessThanOrEqual(1);
+        }
+        expect(step.actions, `actions at the top, ${where}`).toBeGreaterThanOrEqual(7);
+        expect(step.actionsCut, `actions inside the header, ${where}`).toBeGreaterThanOrEqual(0);
+        expect(step.scrollHeight, `scrollHeight, ${where}`).toBe(first.scrollHeight);
+        expect(Math.abs(step.sectionInContent - first.sectionInContent), `section, ${where}`).toBeLessThanOrEqual(1);
+      }
+      // The subtitle has gone behind the title: no strip of it is left.
+      expect(run.covered).toEqual([true, true]);
+    });
+  }
+
+  for (const [width, height, story, expected] of [
+    [375, 667, 'long-form', 'both'],
+    [768, 1024, 'overview', 'both'],
+    [1280, 800, 'long-form', 'both'],
+    [667, 375, 'long-form', 'both'],
+    [320, 256, 'long-form', 'bar'],
+    [375, 667, 'many-actions', 'bar'],
+  ] as const) {
+    test(`the pinned area respects the cap: ${story}, ${width}x${height}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await gotoStory(page, LAYOUT(story));
+      await scrollTo(page, END);
+      const p = await pinned(page);
+      expect(p.headerPinned).toBe(expected === 'both');
+      if (expected === 'both') {
+        expect(p.bar!.bottom).toBeLessThanOrEqual(p.height * 0.4);
+        expect(Math.abs(p.bar!.top - p.header!.bottom)).toBeLessThanOrEqual(1);
+      } else {
+        expect(p.header!.bottom).toBeLessThanOrEqual(p.bar!.top + 1);
+        expect(Math.abs(p.bar!.top)).toBeLessThanOrEqual(1);
+      }
+    });
+  }
+
+  test('the offset counts header and bar, and a jump lands 4px below them', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await gotoStory(page, LAYOUT('long-form'));
+    await page.getByRole('link', { name: 'Location' }).click();
+    const p = await pinned(page);
+    expect(Math.abs(p.offset - p.bar!.bottom)).toBeLessThanOrEqual(1);
+    expect(p.offset).toBeGreaterThan(p.bar!.bottom - p.bar!.top + 40);
+    const section = await page.locator('#location').evaluate((el, s) => el.getBoundingClientRect().top - document.querySelector(s)!.getBoundingClientRect().top, SCROLLER);
+    expect(Math.abs(section - p.bar!.bottom - 4)).toBeLessThanOrEqual(2);
+  });
+
+  test('focusing a pinned action does not scroll the page @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await gotoStory(page, LAYOUT('long-form'));
+    const top = await scrollTo(page, 300);
+    // From the page's scroller, the next Tab stop is the header's action.
+    await scroller(page).evaluate((el) => el.focus({ preventScroll: true }));
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Edit' })).toBeFocused();
+    expect(await scrollTo(page, await scroller(page).evaluate((el) => el.scrollTop))).toBe(top);
+  });
+
+  test('the save bar does not move the pinned header', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await gotoStory(page, LAYOUT('long-form'));
+    await scrollTo(page, 300);
+    const before = await pinned(page);
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByRole('region', { name: 'Save actions' })).toBeHidden();
+    expect(await pinned(page)).toEqual(before);
+    await page.getByRole('button', { name: 'Edit' }).click();
+    await expect(page.getByRole('region', { name: 'Save actions' })).toBeVisible();
+    expect(await pinned(page)).toEqual(before);
+    // A lower scroller: the cap is evaluated again, with no scroll.
+    await page.setViewportSize({ width: 1280, height: 280 });
+    await expect.poll(async () => (await pinned(page)).bar!.top).toBeLessThan(0);
+    expect((await pinned(page)).offset).toBeCloseTo(before.header!.bottom, 0);
+  });
+
+  test('overlays open above the pinned header', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await gotoStory(page, ORDER);
+    await expect(back(page)).toBeVisible();
+    await scrollTo(page, END);
+    // A Select of the content, with its list grown over the pinned area.
+    const layers = await page.evaluate((selector) => {
+      const header = document.querySelector(`${selector} > [data-object-page-pinned]`)!;
+      return { header: getComputedStyle(header).zIndex, background: getComputedStyle(header).backgroundColor };
+    }, SCROLLER);
+    expect(layers.header).toBe('10');
+    expect(layers.background).toMatch(/^rgb\(/);
+    await page.getByRole('textbox', { name: 'Delivery instructions' }).fill('Ring twice');
+    await back(page).click();
+    const dialog = page.getByRole('dialog', { name: 'Unsaved changes' });
+    await expect(dialog).toBeVisible();
+    const covered = await page.getByRole('heading', { level: 1, includeHidden: true }).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return !el.contains(document.elementFromPoint(r.left + 8, r.top + r.height / 2));
+    });
+    expect(covered, 'the backdrop is over the header').toBe(true);
+  });
+
+  test('print: nothing is pinned', async ({ page }) => {
+    await gotoStory(page, LAYOUT('long-form'));
+    await page.emulateMedia({ media: 'print' });
+    const positions = await scroller(page).evaluate((el) => {
+      const header = el.querySelector(':scope > [data-object-page-pinned]')!;
+      return [header, header.children[0]!.children[0]!, header.children[1]!, el.querySelector(':scope > nav')!].map((part) => getComputedStyle(part).position);
+    });
+    expect(positions).toEqual(['static', 'static', 'static', 'static']);
+  });
+
+  test('axe is clean with the header pinned', async ({ page }) => {
+    await gotoStory(page, LAYOUT('overview'));
+    await scrollTo(page, END);
+    await expectNoA11yViolations(page);
+  });
+});

@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stickyLayer } from '../overlay/layers';
 import { ObjectPage } from './ObjectPage';
+import { ObjectPageHeader } from './ObjectPageHeader';
 import { ObjectPageSection } from './ObjectPageSection';
 
 const BAR_HEIGHT = 40;
@@ -106,11 +107,33 @@ describe('Anchor Bar rendering', () => {
     expect(screen.queryByRole('navigation')).toBeNull();
   });
 
-  it('pins the bar at the top of the scroller on the sticky level of the z-index scale', () => {
+  it('without a header the bar is first, pinned at the top of the scroller on the sticky level of the z-index scale', () => {
     const { container } = render(<Page />);
     const nav = screen.getByRole('navigation');
     expect(container.querySelector('[data-object-page-scroller]')?.firstElementChild).toBe(nav);
     expect(nav).toHaveClass('sticky', '-top-4', stickyLayer);
+  });
+
+  it('the bar follows the header, in the DOM and for Tab', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    const user = userEvent.setup();
+    const { container } = render(
+      <ObjectPage>
+        <ObjectPageHeader data-testid="header" title="Order" actions={<button>Edit</button>} />
+        <ObjectPageSection id="a" title="A">
+          <input aria-label="field a" />
+        </ObjectPageSection>
+        <ObjectPageSection id="b" title="B" />
+      </ObjectPage>,
+    );
+    const nav = screen.getByRole('navigation');
+    expect(screen.getByTestId('header').nextElementSibling).toBe(nav);
+    expect(nav.nextElementSibling).toBe(screen.getByRole('region', { name: 'A' }));
+    const order = [container.querySelector('[data-object-page-scroller]'), screen.getByRole('button'), link('A'), link('B'), screen.getByRole('textbox')];
+    for (const element of order) {
+      await user.tab();
+      expect(element).toHaveFocus();
+    }
   });
 
   it('follows sections added, removed and renamed; a removed active section is recomputed without a crash', async () => {
@@ -430,7 +453,7 @@ describe('Anchor Bar navigation', () => {
 });
 
 describe('Anchor Bar sticky offset and cleanup', () => {
-  it('publishes the measured height of the bar and removes it with the bar', () => {
+  it('publishes the pinned height (the height of the bar, without a header) and removes it with the bar', () => {
     const { container, rerender } = render(<Page />);
     const scroller = scrollerOf(container);
     expect(scroller.style.getPropertyValue('--rop-object-page-sticky-offset')).toBe(`${BAR_HEIGHT}px`);

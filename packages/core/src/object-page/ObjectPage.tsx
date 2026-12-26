@@ -124,7 +124,8 @@ export const ObjectPage = /* @__PURE__ */ forwardRef<HTMLDivElement, ObjectPageP
   }, []);
 
   const registerHeader = useCallback((id: string, element: HTMLElement) => {
-    const direct = element.parentElement === scrollerRef.current;
+    // Asked to the DOM: the scroller's own ref is set only after the effects of what is inside it.
+    const direct = !!element.parentElement?.hasAttribute('data-object-page-scroller');
     if (process.env.NODE_ENV !== 'production' && !direct) {
       console.warn('ObjectPageHeader: not a direct child of ObjectPage, so it cannot stay pinned while the page scrolls. Remove the element around it.');
     }
