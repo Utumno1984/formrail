@@ -10,7 +10,8 @@ import {
 
 export function RecordPage() {
   // The page fills a parent with a bounded height and scrolls inside itself: the title and the actions stay
-  // in view (the subtitle scrolls away) and the anchor bar jumps between the sections. In a flex or grid layout, give its cell `min-height: 0`.
+  // in view (the subtitle scrolls away) and the anchor bar jumps between the sections. In a flex or grid
+  // layout, give its cell `min-height: 0`.
   return (
     <div style={{ height: 480 }}>
       <ObjectPage>
