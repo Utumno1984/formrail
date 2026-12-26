@@ -399,7 +399,7 @@ export const NarrowContainer: Story = {
             </DescriptionListItem>
             <DescriptionListItem label="Description">{NARROW_TEXT}</DescriptionListItem>
             <DescriptionListItem label="Website">
-              <a href="#acme">acme.example</a>
+              <a href="#record">docs.example</a>
             </DescriptionListItem>
             <DescriptionListItem label="Action">
               <Button size="inline" variant="ghost">
