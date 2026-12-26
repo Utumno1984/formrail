@@ -1,9 +1,10 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
-import { cloneElement } from 'react';
+import { act, render, screen } from '@testing-library/react';
+import { cloneElement, useEffect, useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { KEYBOARD_INSET_EVENT } from '../internal/keyboard-inset';
 import { Dialog, DialogBody, DialogContent, DialogTitle } from '../dialog/Dialog';
 import { Field } from '../field/Field';
+import type { FieldState } from '../field/FieldContext';
 import { Input } from '../input/Input';
 import { ObjectPage } from './ObjectPage';
 import { ObjectPageHeader } from './ObjectPageHeader';
@@ -48,8 +49,7 @@ describe('usePinnedArea', () => {
   const HEADER = '[data-testid="header"], [data-testid="second"]';
   let heights: Record<string, number>;
   let clientHeight: number;
-  let scrollHeight: number;
-  let sheet: HTMLStyleElement;
+  let noHeight: boolean;
   let scrollerBottom: number;
   let fieldTop: number;
   let fieldHeight: number;
@@ -59,7 +59,7 @@ describe('usePinnedArea', () => {
   beforeEach(() => {
     heights = { NAV: 47, title: 32, subtitle: 20, actions: 36 };
     clientHeight = 600;
-    scrollHeight = 5000;
+    noHeight = false;
     scrollerBottom = 600;
     fieldTop = 300;
     fieldHeight = 40;
@@ -98,14 +98,12 @@ describe('usePinnedArea', () => {
       else if (this.querySelector('h1') && this.parentElement?.parentElement?.matches(HEADER)) height = heights.title!;
       return { height, top: 0, bottom: height, left: 0, right: 0, width: 0, x: 0, y: 0, toJSON: () => ({}) };
     });
-    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => clientHeight);
-    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => scrollHeight);
-    sheet = document.createElement('style');
-    sheet.textContent = '[data-object-page-scroller] { overflow-y: auto; }';
-    document.head.append(sheet);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      // Without a height from the parent the scroller is as tall as its content, its own padding included.
+      return clientHeight + (noHeight && this.style.paddingBottom.includes('1px') ? 1 : 0);
+    });
   });
   afterEach(() => {
-    sheet.remove();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     Reflect.deleteProperty(window, 'visualViewport');
@@ -214,59 +212,61 @@ describe('usePinnedArea', () => {
     expect(pinned().offset).toBe('191px');
   });
 
-  describe('while the scroller does not scroll its content nothing sticks: the published height is 0', () => {
-    it('no height from the parent, then one, then none again', () => {
-      clientHeight = scrollHeight;
+  describe('a page without a height from its parent, taller than the window, never sticks: the published height is 0', () => {
+    it.each([
+      ['no height, taller than the window', true, 1, ''],
+      ['no height, as tall as the window', true, 0, '143px'],
+      ['a height taller than the window, whether its content fits or not', false, 1, '143px'],
+    ] as const)('%s', (_name, none, over, offset) => {
+      noHeight = none;
+      clientHeight = window.innerHeight + over;
       render(<Page />);
+      expect(pinned()).toEqual({ header: '', bar: '', edge: false, offset });
+    });
+
+    it('no height from the parent, then one, then none again; what was asked leaves the padding as it was', () => {
+      noHeight = true;
+      clientHeight = 5000;
+      render(<Page />);
+      const padding = scrollerElement().style.paddingBottom;
+      expect(padding).toContain('1rem');
+      expect(padding).not.toContain('1px');
       expect(pinned().offset).toBe('');
+      noHeight = false;
       clientHeight = 600;
       resize();
       expect(pinned().offset).toBe('143px');
-      clientHeight = scrollHeight;
+      noHeight = true;
+      clientHeight = 5000;
       resize();
       expect(pinned().offset).toBe('');
+      expect(scrollerElement().style.paddingBottom).toBe(padding);
     });
 
-    it('content that grows past the scroller, and shrinks again: the scroller keeps its size, a section tells', () => {
-      scrollHeight = 600;
-      render(<Page />);
-      expect(pinned().offset).toBe('');
-      const section = document.getElementById('s1')!;
-      scrollHeight = 601;
-      resize(section);
-      expect(pinned().offset).toBe('143px');
-      scrollHeight = 600;
-      resize(section);
-      expect(pinned().offset).toBe('');
-    });
-
-    it('content added later is observed too, not after the page is gone', async () => {
-      scrollHeight = 600;
-      const { unmount } = render(<Page />);
-      const element = scrollerElement();
-      const late = document.createElement('div');
-      element.append('text', late);
-      await waitFor(() => expect([...observers.values()].some((targets) => targets.has(late))).toBe(true));
-      scrollHeight = 900;
-      resize(late);
-      expect(pinned().offset).toBe('143px');
-      const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
-      unmount();
-      // The registry of the sections, and this one.
-      expect(disconnect).toHaveBeenCalledTimes(2);
-    });
-
-    it('a keyboard that makes short content scroll: the height is back before the page scrolls the field', () => {
-      Object.defineProperty(window, 'visualViewport', { value: new EventTarget(), configurable: true });
-      scrollHeight = 600;
-      render(<Page field />);
+    it.each([
+      ['useEffect', useEffect],
+      ['useLayoutEffect', useLayoutEffect],
+    ] as const)('content added and scrolled to in the same commit (%s): the height is there already, before any observer', (_name, useAfter) => {
       const offsets: string[] = [];
-      const field = screen.getByTestId('field');
-      field.scrollIntoView = () => void offsets.push(read('sticky-offset'));
-      fieldTop = 590;
-      scrollHeight = 900;
-      act(() => void field.dispatchEvent(new Event(KEYBOARD_INSET_EVENT, { bubbles: true })));
-      expect(offsets).toEqual(['143px']);
+      function Loader({ loaded }: { loaded: boolean }) {
+        useAfter(() => {
+          if (loaded) offsets.push(read('sticky-offset'));
+        }, [loaded]);
+        return (
+          <ObjectPage>
+            <ObjectPageHeader data-testid="header" style={{ paddingTop: 16, paddingBottom: 8 }} title="Record" />
+            <form style={{ display: 'contents' }}>
+              <ObjectPageSection id="a" title="A" />
+              <ObjectPageSection id="b" title="B">
+                {loaded ? <p>Loaded</p> : null}
+              </ObjectPageSection>
+            </form>
+          </ObjectPage>
+        );
+      }
+      const { rerender } = render(<Loader loaded={false} />);
+      rerender(<Loader loaded />);
+      expect(offsets).toEqual(['95px']);
     });
   });
 
@@ -292,6 +292,23 @@ describe('usePinnedArea', () => {
     rerender(page(true, true));
     expect([isPinned('header'), isPinned('second')]).toEqual([true, false]);
     expect(screen.getByTestId('header').nextElementSibling).toBe(screen.getByRole('navigation'));
+  });
+
+  it('two headers, the first one wrapped: nothing is pinned but the bar, first in the page; the second does not take its place', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(
+      <ObjectPage>
+        <div>
+          <ObjectPageHeader data-testid="header" title="First" />
+        </div>
+        <ObjectPageHeader data-testid="second" title="Second" />
+        <ObjectPageSection id="a" title="A" />
+        <ObjectPageSection id="b" title="B" />
+      </ObjectPage>,
+    );
+    expect(['header', 'second'].map((id) => screen.getByTestId(id).hasAttribute('data-object-page-pinned'))).toEqual([false, false]);
+    expect(scrollerElement().firstElementChild).toBe(screen.getByRole('navigation'));
+    expect(pinned().offset).toBe('47px');
   });
 
   it('actions beside the title and much taller: the room under the subtitle is published, and the header keeps them whole', () => {
@@ -340,14 +357,35 @@ describe('usePinnedArea', () => {
         </ObjectPageSection>
       </ObjectPage>,
     );
-    // The rule that raises the margin is on the scroller, for the Fields in it.
-    expect(scrollerElement()).toHaveClass('[&_[data-state]:not([data-object-page-pinned]_*,[data-rop-own-scroll-margin])]:scroll-mt-[calc(var(--rop-object-page-sticky-offset,0px)+0.5rem)]!');
     const reads = (name: string) => {
       const field = screen.getByLabelText(name).closest('[data-state]')!;
       return [scrollerElement().contains(field), getComputedStyle(field).getPropertyValue('--rop-object-page-sticky-offset')];
     };
     expect(reads('On the page')).toEqual([true, '48px']);
     expect(reads('In the dialog')).toEqual([false, '']);
+  });
+
+  it('the rule that raises the margin of the Fields reaches every state of a Field, and no other element with a `data-state`', () => {
+    const states = { default: true, disabled: true, forced: true, locked: true } satisfies Record<FieldState, true>;
+    render(
+      <ObjectPage>
+        <ObjectPageSection id="a" title="A">
+          {(Object.keys(states) as FieldState[]).map((state) => (
+            <Field key={state} label={state} {...(state === 'default' ? {} : { state, stateReason: 'Reason' })}>
+              <Input />
+            </Field>
+          ))}
+          <Field label="own" style={{ scrollMarginTop: 200 }}>
+            <Input />
+          </Field>
+          <div data-state="open" />
+          <div data-state="checked" />
+        </ObjectPageSection>
+      </ObjectPage>,
+    );
+    const rule = Array.from(scrollerElement().classList).find((name) => name.endsWith(':scroll-mt-[calc(var(--rop-object-page-sticky-offset,0px)+0.5rem)]!'))!;
+    const selector = rule.slice('[&_'.length, rule.indexOf(']:scroll-mt')).replaceAll('_', ' ');
+    expect(Array.from(scrollerElement().querySelectorAll(selector), (el) => el.getAttribute('data-state'))).toEqual(Object.keys(states));
   });
 
   it('leaves nothing behind when the header goes', () => {

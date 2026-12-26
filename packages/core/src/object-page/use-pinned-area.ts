@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { KEYBOARD_INSET_EVENT } from '../internal/keyboard-inset';
-import { bottomGap, keyboardOverScroller, scrollsItself } from './use-bottom-gap';
+import { bottomGap, keyboardOverScroller } from './use-bottom-gap';
 
 /** Written on the scroller: the height of what is pinned at its top (header and Anchor Bar), in px. */
 export const STICKY_OFFSET_VAR = '--rop-object-page-sticky-offset';
@@ -64,6 +64,20 @@ function keyboardCover(scroller: HTMLElement, win: Window): number {
   return keyboardOverScroller(win.innerHeight - viewport.height, bottomGap(scroller.getBoundingClientRect().bottom, win.innerHeight));
 }
 
+/**
+ * Whether the scroller is as tall as its content (no height from the parent), so that the document scrolls: asked with
+ * one more pixel of content, put back before anything is drawn. Comparing the two heights would not tell it from a
+ * scroller with a height whose content fits for now.
+ */
+function growsWithContent(scroller: HTMLElement): boolean {
+  const height = scroller.clientHeight;
+  const { paddingBottom } = scroller.style;
+  scroller.style.paddingBottom = `calc(${paddingBottom || '0px'} + 1px)`;
+  const grows = scroller.clientHeight > height;
+  scroller.style.paddingBottom = paddingBottom;
+  return grows;
+}
+
 const heightOf = (element: Element | null | undefined): number => element?.getBoundingClientRect().height ?? 0;
 
 /**
@@ -73,9 +87,10 @@ const heightOf = (element: Element | null | undefined): number => element?.getBo
  * only measures, at the start and when a size changes, never while scrolling. Only heights are read, and none of them
  * depends on the scroll position. A page hidden at mount measures 0 and is measured again when it is shown.
  *
- * While the scroller does not scroll its content (no height from the parent, or content that fits) nothing sticks, so
- * the published height is 0. Content that grows changes the answer without changing the scroller's size: every child of
- * the scroller is observed too.
+ * A page taller than the window because its parent gives it no height never sticks: the published height is 0, or a
+ * field would be kept clear of a header that is not there, under the keyboard. In any other page the height is published
+ * even while the content fits: content that grows can be scrolled in the same commit, before any observer, and changes
+ * no size here.
  *
  * The keyboard changes no size here: its opening and closing are the visual viewport's `resize`. It is also measured
  * at once on {@link KEYBOARD_INSET_EVENT}, sent before a synchronous scroll that reads the margins; in the capture
@@ -140,7 +155,7 @@ export function usePinnedArea(
       if (headerHeight) header?.setAttribute(PINNED_ATTR, bar && !barPinned ? 'alone' : '');
       else header?.removeAttribute(PINNED_ATTR);
       bar?.toggleAttribute(PINNED_ATTR, barPinned);
-      const sticks = scrollsItself(getComputedStyle(scroller).overflowY, scroller.scrollHeight, scroller.clientHeight);
+      const sticks = scroller.clientHeight <= win.innerHeight || !growsWithContent(scroller);
       pinnedHeight.current = sticks ? headerHeight + (barPinned ? barHeight : 0) : 0;
       set(HEADER_HEIGHT_VAR, headerHeight);
       set(STICKY_OFFSET_VAR, pinnedHeight.current);
@@ -166,14 +181,8 @@ export function usePinnedArea(
     scroller.addEventListener(KEYBOARD_INSET_EVENT, settle, true);
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(settle);
     // Not the header: its parts tell, and it grows by the room written here (the observer would report a loop).
-    for (const element of [scroller, titleRow, subtitle, actions, ...scroller.children]) if (element && element !== header) observer?.observe(element);
-    // Content added later. The observer forgets by itself what is removed.
-    const added = typeof MutationObserver === 'undefined' ? null : new MutationObserver((records) => {
-      for (const { addedNodes } of records) for (const node of addedNodes) if (node instanceof win.Element) observer?.observe(node);
-    });
-    added?.observe(scroller, { childList: true });
+    for (const element of [scroller, titleRow, subtitle, actions, bar]) if (element) observer?.observe(element);
     return () => {
-      added?.disconnect();
       observer?.disconnect();
       viewport?.removeEventListener('resize', settle);
       scroller.removeEventListener(KEYBOARD_INSET_EVENT, settle, true);

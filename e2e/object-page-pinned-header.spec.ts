@@ -421,22 +421,67 @@ test.describe('Object Page: a field brought back into view (#791)', () => {
   });
 });
 
-test.describe('Object Page: nothing sticks while the scroller does not scroll its content (#791)', () => {
+test.describe('Object Page: the published height does not wait for the content (#791)', () => {
   const offset = (page: Page) => scroller(page).evaluate((el) => parseFloat(el.style.getPropertyValue('--rop-object-page-sticky-offset')) || 0);
+  /** The parent of the page: this height, or none. */
+  const parentHeight = (page: Page, height: string) =>
+    scroller(page).evaluate((el, value) => {
+      for (let node = el.parentElement!.parentElement!.parentElement!; node !== document.documentElement; node = node.parentElement!) node.style.height = value ? 'auto' : '';
+      el.parentElement!.parentElement!.parentElement!.style.height = value;
+    }, height);
 
-  test('content that grows past the scroller, and shrinks: the published height follows @engines', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 1600 });
-    await gotoStory(page, LAYOUT('playground'));
-    expect(await scroller(page).evaluate((el) => el.scrollHeight - el.clientHeight), 'the story fits').toBe(0);
-    await expect.poll(() => offset(page)).toBe(0);
-    const section = page.locator(`${SCROLLER} section`).last();
-    await section.evaluate((el) => (el.style.minHeight = '2500px'));
+  for (const wrapper of ['none', 'form']) {
+    for (const [name, window, parent] of [
+      ['a window the story fits in', 1600, ''],
+      ['a parent taller than the window', 800, '1600px'],
+    ] as const) {
+      test(`${name}, sections in ${wrapper === 'form' ? 'a form with display: contents' : 'the page'}: content added and scrolled to at once ends below the pinned area @engines`, async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: window });
+        await gotoStory(page, LAYOUT('playground'));
+        if (parent) await parentHeight(page, parent);
+        if (wrapper === 'form') {
+          await scroller(page).evaluate((el) => {
+            const form = Object.assign(document.createElement('form'), { style: 'display: contents' });
+            form.append(...el.querySelectorAll(':scope > section'));
+            el.append(form);
+          });
+        }
+        expect(await scroller(page).evaluate((el) => el.scrollHeight - el.clientHeight), 'the content fits').toBe(0);
+        await expect.poll(() => offset(page)).toBeGreaterThan(80);
+        // One task: no observer runs between the content and the scroll.
+        const landed = await scroller(page).evaluate((el) => {
+          const sections = el.querySelectorAll('section');
+          for (const section of sections) section.style.minHeight = '1700px';
+          sections[1]!.scrollIntoView();
+          const edge = (el.querySelector(':scope > nav') as HTMLElement).getBoundingClientRect().bottom;
+          return { scrolled: el.scrollTop, below: sections[1]!.getBoundingClientRect().top - edge };
+        });
+        expect(landed.scrolled).toBeGreaterThan(1000);
+        expect(landed.below, JSON.stringify(landed)).toBeCloseTo(4, 0);
+        // The jump of the bar, once the page is long.
+        await scrollTo(page, 0);
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        const link = scroller(page).locator(':scope > nav a').nth(1);
+        await link.click();
+        await expect(link).toHaveAttribute('aria-current', /.+/);
+        await expect.poll(() => scroller(page).evaluate((el) => Math.round(el.querySelectorAll('section')[1]!.getBoundingClientRect().top - el.querySelector(':scope > nav')!.getBoundingClientRect().bottom))).toBe(4);
+      });
+    }
+  }
+
+  test('no height from the parent, taller than the window: 0; with a height it is published, and back; the padding stays the same @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 500 });
+    await gotoStory(page, LAYOUT('no-parent-height'));
+    const padding = () => scroller(page).evaluate((el) => el.style.paddingBottom);
+    const before = await padding();
+    expect(await scroller(page).evaluate((el) => el.clientHeight - innerHeight)).toBeGreaterThan(0);
+    expect(await offset(page)).toBe(0);
+    await parentHeight(page, '450px');
     await expect.poll(() => offset(page)).toBeGreaterThan(80);
-    await section.evaluate((el) => (el.style.minHeight = ''));
+    await parentHeight(page, '');
     await expect.poll(() => offset(page)).toBe(0);
-    // A block that was not there.
-    await scroller(page).evaluate((el) => el.append(Object.assign(document.createElement('div'), { style: 'height: 2500px' })));
-    await expect.poll(() => offset(page)).toBeGreaterThan(80);
+    expect(await padding()).toBe(before);
+    expect(before).not.toContain('1px');
   });
 });
 

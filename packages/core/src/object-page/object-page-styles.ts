@@ -26,8 +26,9 @@ export const scrollerFrameClass = /* @__PURE__ */ (() =>
 // page to "reveal" them. `use-focus-not-obscured.ts` covers the engine that ignores these margins for a
 // control already partly in view.
 //
-// The last rule: a Field (its root carries `data-state`) has an inline top margin of 0.5rem, which knows nothing of the
-// pinned area; when it brings itself back into view it must land below that, hence the important one. A dialog opened
+// The last rule: a Field has an inline top margin of 0.5rem, which knows nothing of the pinned area; when it brings
+// itself back into view it must land below that, hence the important one. A Field is told by the values of its
+// `data-state`, an attribute other components have too (open, checked): those keep a margin of their own. A dialog opened
 // from the page is mounted outside the scroller: its Fields keep their own. So does a Field given a top scroll margin
 // by the application (`data-rop-own-scroll-margin`).
 export const scrollerClass = /* @__PURE__ */ (() =>
@@ -35,7 +36,7 @@ export const scrollerClass = /* @__PURE__ */ (() =>
   FOCUS_RING_INSET_CHILD + ' ' +
   '[&_:not([data-object-page-pinned]):not([data-object-page-pinned]_*)]:scroll-mt-[calc(var(--rop-object-page-sticky-offset,0px)+0.5rem)] ' +
   '[&_:not([data-object-page-pinned]):not([data-object-page-pinned]_*)]:scroll-mb-[calc(var(--rop-keyboard-inset,0px)+0.5rem)] ' +
-  '[&_[data-state]:not([data-object-page-pinned]_*,[data-rop-own-scroll-margin])]:scroll-mt-[calc(var(--rop-object-page-sticky-offset,0px)+0.5rem)]!')();
+  '[&_:is([data-state=default],[data-state=disabled],[data-state=forced],[data-state=locked]):not([data-object-page-pinned]_*,[data-rop-own-scroll-margin])]:scroll-mt-[calc(var(--rop-object-page-sticky-offset,0px)+0.5rem)]!')();
 
 // The virtual keyboard counted once (#498). `--rop-keyboard-inset` (published on the document's root by a
 // focused Field) is the keyboard's height from the bottom of the window, but the scroller ends above the save
