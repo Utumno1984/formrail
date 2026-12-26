@@ -383,7 +383,7 @@ const NARROW_TEXT = 'Related notes are kept in the attachments and in the shared
 /**
  * `auto` below the threshold, one decision per item: a short value (text, badge, link, button, empty)
  * ends the row of its label; a value that does not fit goes under it and uses the whole width. The
- * box follows the window up to 320px.
+ * box follows the window up to 343px.
  */
 export const NarrowContainer: Story = {
   tags: ['visual'],
@@ -391,7 +391,7 @@ export const NarrowContainer: Story = {
   render: () => (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>
       {(['ltr', 'rtl'] as const).map((dir) => (
-        <div key={dir} dir={dir} data-testid={`box-${dir}`} style={{ width: 320, maxWidth: '100%', borderBlock: BORDER, paddingBlock: 16 }}>
+        <div key={dir} dir={dir} data-testid={`box-${dir}`} style={{ width: 343, maxWidth: '100%', borderBlock: BORDER, paddingBlock: 16 }}>
           <DescriptionList data-testid={`list-${dir}`}>
             <DescriptionListItem label="Owner">Antoine Fontaine</DescriptionListItem>
             <DescriptionListItem label="Status">
@@ -411,7 +411,7 @@ export const NarrowContainer: Story = {
               <div>20100 Milan</div>
             </DescriptionListItem>
             <DescriptionListItem label="Due date">{null}</DescriptionListItem>
-            <DescriptionListItem label="Reference of the original request">REF-135716-2026</DescriptionListItem>
+            <DescriptionListItem label="Reference of the original purchase request">REF-135716-2026</DescriptionListItem>
             <DescriptionListItem label="Net amount">€1,016.39</DescriptionListItem>
             <DescriptionListItem label="VAT 22%" variant="summary">
               €223.61
@@ -453,7 +453,7 @@ export const NarrowEdgeCases: Story = {
         <DescriptionListItem label="Loading block" data-testid="fluid">
           <Skeleton variant="rect" height={20} />
         </DescriptionListItem>
-        <DescriptionListItem label="Nested" data-testid="fluid">
+        <DescriptionListItem label="Nested" data-testid="nested">
           <DescriptionList>
             <DescriptionListItem label="City">Milan</DescriptionListItem>
           </DescriptionList>

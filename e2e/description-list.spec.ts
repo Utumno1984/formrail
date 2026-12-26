@@ -73,7 +73,7 @@ const setWidth = (page: Page, width: number) =>
 
 test.describe('Data/DescriptionList', () => {
   test('markup is a real description list and passes axe (mixed, empty, long values)', async ({ page }) => {
-    for (const id of [INLINE, STACKED, SIDE_BY_SIDE, LONG, RTL, EDGES, NARROW, NARROW_EDGES]) {
+    for (const id of [INLINE, STACKED, SIDE_BY_SIDE, LONG, RTL, EDGES]) {
       await gotoStory(page, id);
       await expectNoA11yViolations(page);
     }
@@ -368,7 +368,7 @@ test.describe('Data/DescriptionList', () => {
         const end = (b: Box) => (dir === 'ltr' ? b.right : b.left);
         const labels = await list.locator('dt').allTextContents();
         const items = await itemsGeometry(list);
-        const under = ['Description', 'Reference of the original request'];
+        const under = ['Description', 'Reference of the original purchase request'];
         for (const [i, g] of items.entries()) {
           const where = `${dir} ${width}px, ${labels[i]}`;
           expect(Math.abs(start(g.dt) - listStart), where).toBeLessThanOrEqual(EPS);
@@ -377,7 +377,9 @@ test.describe('Data/DescriptionList', () => {
             expect(Math.abs(start(g.dd) - listStart), where).toBeLessThanOrEqual(EPS);
           } else {
             // Same text line as the label, whatever the value is (text, badge, link, button, blocks, empty).
-            expect(Math.abs(g.ddTop - g.dtTop), where).toBeLessThanOrEqual(2);
+            // The boxes start together; so does the text, but for the badge, whose smaller text is centred in the line.
+            expect(Math.abs(g.dd.top - g.dt.top), where).toBeLessThanOrEqual(EPS);
+            expect(Math.abs(g.ddTop - g.dtTop), where).toBeLessThanOrEqual(labels[i] === 'Status' ? 3 : EPS);
             expect(Math.abs(end(g.dd) - listEnd), where).toBeLessThanOrEqual(EPS);
             expect(dir === 'ltr' ? g.dd.left - g.dt.right : g.dt.left - g.dd.right, where).toBeGreaterThanOrEqual(15);
           }
@@ -393,6 +395,13 @@ test.describe('Data/DescriptionList', () => {
         for (const gap of gaps) expect(Math.abs(gap - 12)).toBeLessThanOrEqual(EPS);
         await expectNoHorizontalOverflow(page.getByTestId(`box-${dir}`));
       }
+    }
+  });
+
+  test('narrow auto: passes axe', async ({ page }) => {
+    for (const id of [NARROW, NARROW_EDGES]) {
+      await gotoStory(page, id);
+      await expectNoA11yViolations(page);
     }
   });
 
@@ -436,7 +445,7 @@ test.describe('Data/DescriptionList', () => {
     }
   });
 
-  test('narrow auto: a value with no width of its own (bar, skeleton, nested list) fills the row instead of vanishing @engines', async ({
+  test('narrow auto: a value with no width of its own (bar, skeleton, nested list) keeps a width instead of vanishing @engines', async ({
     page,
   }) => {
     await gotoStory(page, NARROW_EDGES);
@@ -449,8 +458,14 @@ test.describe('Data/DescriptionList', () => {
         }),
       );
     const fluid = await measure('fluid');
-    expect(fluid).toHaveLength(4);
+    expect(fluid).toHaveLength(3);
     for (const { room, value } of fluid) expect(Math.abs(value - room)).toBeLessThanOrEqual(EPS);
+    // A nested list goes under its label, with the whole width.
+    const nested = page.getByTestId('nested');
+    const outer = (await nested.boundingBox())!;
+    const inner = (await nested.locator('dl').boundingBox())!;
+    expect(Math.abs(inner.width - outer.width)).toBeLessThanOrEqual(EPS);
+    expect(inner.y).toBeGreaterThan(outer.y + 15);
     // A skeleton with its own width stays that wide, at the end of the row like the text it stands for.
     const [sized] = await measure('sized');
     expect(sized!.value).toBe(80);

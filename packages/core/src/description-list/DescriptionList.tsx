@@ -31,8 +31,8 @@ export interface DescriptionListProps extends HTMLAttributes<HTMLDListElement> {
    * instantaneous.
    *
    * Below the threshold a value is as wide as its content. One with no width of its own (a chart or
-   * a custom bar with `width: 100%`) needs a `min-width`, or `layout="stacked"`; `ProgressBar`,
-   * `Skeleton` and a nested list are handled and fill the rest of the row.
+   * a custom bar with `width: 100%`) needs a `min-width`, or `layout="stacked"`; `ProgressBar`
+   * and `Skeleton` fill the rest of the row, a nested list goes under its label at full width.
    *
    * The threshold is a Tailwind theme token, but a container query condition cannot use `var()`:
    * Tailwind writes its value into the compiled CSS. Change it by redefining

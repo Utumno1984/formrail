@@ -41,13 +41,14 @@ export const ITEM_CLASS = {
 export const TERM =
   'm-0 min-w-0 p-0 font-rop-sans text-rop-body text-start text-rop-text-muted [overflow-wrap:anywhere]';
 /**
- * The `has-[...]` pair only acts in the wrapping row (it is inert in a grid): a bar, a skeleton or a
- * nested list that fills its parent has no width of its own, so the row would shrink it to nothing.
- * It takes the rest of the line instead, or a line of its own when less than 4rem are left. A
- * skeleton with a fixed width is left alone: it goes to the end like the text it stands for.
+ * The `has-[...]` classes only act in the wrapping row (they are inert in a grid): a bar or a skeleton
+ * that fills its parent has no width of its own, so the row would shrink it to nothing. It takes the
+ * rest of the line instead, or a line of its own when less than 4rem are left. A skeleton with a fixed
+ * width is left alone: it goes to the end like the text it stands for. A nested list has no width of
+ * its own either, and a minimum of 8rem that must not stick out: it always takes its own line.
  */
 export const DETAILS =
-  "m-0 min-w-0 p-0 font-rop-sans text-rop-body text-start text-rop-text [overflow-wrap:anywhere] has-[[role=progressbar],dl,[data-rop-skeleton-shape=text]:not([style*=width]),[data-rop-skeleton-shape][style*='%']]:grow has-[[role=progressbar],dl,[data-rop-skeleton-shape=text]:not([style*=width]),[data-rop-skeleton-shape][style*='%']]:basis-16";
+  "m-0 min-w-0 p-0 font-rop-sans text-rop-body text-start text-rop-text [overflow-wrap:anywhere] has-[[role=progressbar],[data-rop-skeleton-shape=text]:not([style*=width]),[data-rop-skeleton-shape][style*='%']]:grow has-[[role=progressbar],[data-rop-skeleton-shape=text]:not([style*=width]),[data-rop-skeleton-shape][style*='%']]:basis-16 has-[dl]:basis-full";
 
 /**
  * Status row (a sibling above the `<dl>`). `min-height` is one `body` line taken from the token
