@@ -346,11 +346,14 @@ test.describe('Object Page: pinned header with the virtual keyboard (#791)', () 
     await focusLow(page, 'Registry code');
     await setKeyboard(page, 270);
     const before = await strip(page);
+    // The header alone is pinned; the same value written again is no change, any other value passed through is one.
+    expect(await scroller(page).evaluate((el) => el.firstElementChild!.getAttribute('data-object-page-pinned'))).toBe('alone');
     await scroller(page).evaluate((el) => {
       const changes: string[] = [];
       (window as unknown as { __changes: string[] }).__changes = changes;
-      new MutationObserver((records) => changes.push(...records.map((r) => r.attributeName!))).observe(el, {
+      new MutationObserver((records) => changes.push(...records.filter((r) => r.oldValue !== 'alone').map((r) => `${r.attributeName} was ${r.oldValue}`))).observe(el, {
         attributes: true,
+        attributeOldValue: true,
         subtree: true,
         attributeFilter: ['data-object-page-pinned', 'data-object-page-edge'],
       });
