@@ -60,17 +60,48 @@ describe('statusCell', () => {
     expect(warn.mock.calls[0]![0]).toContain('statusCell');
   });
 
-  it('a value without text shows the dash, a blank one is written as it is', () => {
+  it('a value with nothing to show is the dash, with one warning per preset', () => {
     const warn = warnings();
-    for (const status of ['', []]) {
-      const container = show(cell({ empty: 'No status' })({ status }));
-      expect(container.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('No status');
+    for (const variant of ['badge', 'dot'] as const) {
+      for (const status of ['', [], ' ', '\t\n', Number.NaN, Object.create(null) as unknown]) {
+        warn.mockClear();
+        const render1 = cell({ empty: 'No status', variant });
+        for (let row = 0; row < 2; row++) {
+          const container = show(render1({ status }));
+          expect(container.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('No status');
+          expect(container.textContent).toBe('—');
+          expect(dot(container)).toBeNull();
+        }
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0]![0]).toContain('the dash is shown');
+      }
     }
-    expect(warn).toHaveBeenCalledTimes(2);
-    // A blank one is not absent: the empty neutral badge keeps the cell from looking empty.
-    const blank = show(cell()({ status: ' ' }));
-    expect(blank.textContent).toBe(' ');
-    expect(blank.firstElementChild!.className).toContain('outline-rop-border');
+  });
+
+  it('only a string looks up `statuses`, and the warning says why', () => {
+    const warn = warnings();
+    const statuses = { ...STATUSES, '1': { label: 'One', tone: 'success' as const } };
+    for (const status of [['open'], 1]) {
+      warn.mockClear();
+      const container = show(cell({ statuses })({ status }));
+      expect(container.textContent).toBe(String(status));
+      expect(container.firstElementChild!.className).toContain('outline-rop-border');
+      expect(warn.mock.calls[0]![0]).toContain(`a value of type ${typeof status}, not a string`);
+    }
+    warn.mockClear();
+    show(cell()({ status: 'archived' }));
+    expect(warn.mock.calls[0]![0]).toContain('a status without a label');
+  });
+
+  it('an entry without a label is a missing one', () => {
+    const warn = warnings();
+    for (const open of [{ tone: 'success' }, { label: null, tone: 'success' }, null]) {
+      const statuses = { ...STATUSES, open: open as never };
+      const container = show(cell({ statuses })({ status: 'open' }));
+      expect(container.textContent).toBe('open');
+      expect(container.firstElementChild!.className).toContain('outline-rop-border');
+    }
+    expect(warn).toHaveBeenCalledTimes(3);
   });
 
   it('a blank label is a missing one; a tone outside the union is neutral', () => {

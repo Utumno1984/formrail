@@ -5,6 +5,7 @@ import { TruncatedText } from '../../truncated-text/TruncatedText';
 import { cn } from '../../utils/cn';
 import { isAbsent } from './absent';
 import { EmptyValue } from './EmptyValue';
+import { shownText } from './shown-text';
 import type { CellPresetBase } from './types';
 import { warnOnce } from './warn-once';
 
@@ -44,8 +45,9 @@ const has = (object: object, key: string) => Object.prototype.hasOwnProperty.cal
  * The `cell` of a status column: the label of the status, as a `StatusBadge` or after a dot of the same tone,
  * truncated with the full label in a tooltip when it does not fit. `null` and `undefined` show `EmptyValue`.
  * A value without an entry in `statuses` (data newer than the code) shows as it is, with the `neutral` tone,
- * and warns once in development; one without text (`''`, `[]`) shows `EmptyValue`, with the same warning. An
- * entry with a blank `label` is treated as a missing one.
+ * and warns once in development; one with nothing to show (`''`, `[]`, spaces only, `NaN`, an object that
+ * `String()` cannot convert) shows `EmptyValue`, with the same warning. An entry without a `label`, or with a
+ * blank one, is treated as a missing one.
  *
  * The options are read when `statusCell` is called, and table rows are memoized: new `statuses` (translated
  * labels) reach the cells only through a new `columns` array, built with them as a `useMemo` dependency. The
@@ -59,10 +61,11 @@ export function statusCell<Row, S extends string>(options: StatusCellOptions<Row
     if (isAbsent(raw)) return <EmptyValue label={empty} />;
     // Own entries only: a value named `toString` or `__proto__` is unknown, not a member of `Object`.
     const entry = typeof raw === 'string' && has(statuses, raw) ? statuses[raw as S] : undefined;
-    const known = entry?.label.trim() ? entry : undefined;
-    const label = known ? known.label : String(raw);
+    const known = typeof entry?.label === 'string' && entry.label.trim() ? entry : undefined;
+    const label = known ? known.label : shownText(raw);
     if (!known) {
-      warn(`value() returned a status without a label in \`statuses\`: ${label ? `shown as it is (${label})` : 'it has no text, the dash is shown'}.`);
+      const what = typeof raw === 'string' ? 'a status without a label in `statuses`' : `a value of type ${typeof raw}, not a string`;
+      warn(`value() returned ${what}: ${label ? `shown as it is (${label})` : 'it has nothing to show, the dash is shown'}.`);
       if (!label) return <EmptyValue label={empty} />;
     }
     const tone: StatusBadgeTone = known && has(DOT_CLASS, known.tone) ? known.tone : 'neutral';

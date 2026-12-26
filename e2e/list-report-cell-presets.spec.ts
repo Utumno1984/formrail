@@ -166,6 +166,25 @@ for (const [name, args] of [
   });
 }
 
+test('yes / no: a label longer than the column is cut, with a tooltip on hover only', async ({ page }) => {
+  const long = 'Paid in full by the customer before the due date';
+  await gotoStory(page, YES_NO_NP, `labels.yes:${long};labels.no:Not paid by the customer yet at all`);
+  await expectFixedRowHeights(page);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  const text = rows(page).filter({ hasText: 'Amber' }).getByText(long);
+  const measured = await text.evaluate((node) => ({
+    cut: node.scrollWidth > node.clientWidth,
+    overflow: getComputedStyle(node).textOverflow,
+    right: node.getBoundingClientRect().right,
+    cellRight: node.closest('td')!.getBoundingClientRect().right,
+  }));
+  expect(measured.cut).toBe(true);
+  expect(measured.overflow).toBe('ellipsis');
+  expect(measured.right).toBeLessThanOrEqual(measured.cellRight);
+  await text.hover();
+  await expect(page.getByRole('tooltip')).toHaveText(long);
+});
+
 /** WCAG contrast of each dot against what is painted behind it (row and cell backgrounds, composited). */
 const dotContrasts = (page: Page) =>
   page.locator('[data-rop-status-dot]').evaluateAll((dots) => {

@@ -5,6 +5,7 @@ import { internalIcons } from '../../internal/icons';
 import { TruncatedText } from '../../truncated-text/TruncatedText';
 import { isAbsent } from './absent';
 import { EmptyValue } from './EmptyValue';
+import { shownText } from './shown-text';
 import type { CellPresetBase } from './types';
 import { warnOnce } from './warn-once';
 
@@ -26,9 +27,9 @@ export interface BooleanCellOptions<Row> extends CellPresetBase {
 /**
  * The `cell` of a yes/no column. `true` and `false` show their label (truncated with a tooltip when it does not
  * fit) or their icon; `null` and `undefined` show `EmptyValue`, so "unknown" never reads as "No". A value that is
- * not a boolean (`'false'`, `0`) shows as it is and warns once in development; one without text (`''`, `[]`)
- * shows `EmptyValue`, with the same warning. A blank label would leave a cell empty or an icon nameless: the
- * default is used, with a warning.
+ * not a boolean (`'false'`, `0`) shows as it is and warns once in development; one with nothing to show (`''`,
+ * `[]`, spaces only, `NaN`, an object that `String()` cannot convert) shows `EmptyValue`, with the same warning.
+ * A blank label would leave a cell empty or an icon nameless: the default is used, with a warning.
  *
  * The options are read when `booleanCell` is called, and table rows are memoized: new `labels` reach the cells
  * only through a new `columns` array, built with them as a `useMemo` dependency. The column keeps `accessor`
@@ -38,8 +39,9 @@ export function booleanCell<Row>(options: BooleanCellOptions<Row>): (row: Row) =
   const { value, labels, variant = 'text', empty } = options;
   const warn = warnOnce('booleanCell');
   const labelOf = (label: string | undefined, fallback: string) => {
-    if (label === undefined || label.trim()) return label ?? fallback;
-    warn(`a blank label is replaced by "${fallback}".`);
+    if (label === undefined) return fallback;
+    if (typeof label === 'string' && label.trim()) return label;
+    warn(`a label that is blank or not a text is replaced by "${fallback}".`);
     return fallback;
   };
   const yes = labelOf(labels?.yes, 'Yes');
@@ -48,8 +50,8 @@ export function booleanCell<Row>(options: BooleanCellOptions<Row>): (row: Row) =
     const flag: unknown = value(row);
     if (isAbsent(flag)) return <EmptyValue label={empty} />;
     if (typeof flag !== 'boolean') {
-      const text = String(flag);
-      warn(`value() returned a ${typeof flag}, not a boolean: ${text ? `shown as it is (${text})` : 'it has no text, the dash is shown'}.`);
+      const text = shownText(flag);
+      warn(`value() returned a value of type ${typeof flag}, not a boolean: ${text ? `shown as it is (${text})` : 'it has nothing to show, the dash is shown'}.`);
       return text ? <TruncatedText>{text}</TruncatedText> : <EmptyValue label={empty} />;
     }
     const label = flag ? yes : no;

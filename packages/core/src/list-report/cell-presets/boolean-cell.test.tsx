@@ -1,5 +1,6 @@
 import { render } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import { internalIcons } from '../../internal/icons';
 import { booleanCell, type BooleanCellOptions } from './boolean-cell';
 
 interface Row {
@@ -42,7 +43,31 @@ describe('booleanCell', () => {
     for (const flag of ['false', 'true', 0, 1]) expect(show(render1({ flag })).textContent).toBe(String(flag));
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]![0]).toContain('booleanCell');
-    expect(named(show(cell({ empty: 'Unknown' })({ flag: '' })))).toBe('Unknown');
+  });
+
+  it('a value with nothing to show is the dash, with one warning per preset', () => {
+    const warn = warnings();
+    for (const variant of ['text', 'icon'] as const) {
+      for (const flag of ['', [], ' ', '\t\n', Number.NaN, Object.create(null) as unknown]) {
+        warn.mockClear();
+        const render1 = cell({ empty: 'Unknown', variant });
+        for (let row = 0; row < 2; row++) {
+          const container = show(render1({ flag }));
+          expect(named(container)).toBe('Unknown');
+          expect(container.textContent).toBe('—');
+        }
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0]![0]).toContain('the dash is shown');
+      }
+    }
+  });
+
+  it('labels that are not a text fall back to the default', () => {
+    const warn = warnings();
+    const render1 = cell({ labels: { yes: null as never, no: 0 as never } });
+    expect(show(render1({ flag: true })).textContent).toBe('Yes');
+    expect(show(render1({ flag: false })).textContent).toBe('No');
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it('icon variant is named and not colour-only', () => {
@@ -52,8 +77,10 @@ describe('booleanCell', () => {
     expect(named(yes)).toBe('Yes');
     expect(named(no)).toBe('Inactive');
     expect(yes.textContent).toBe('');
-    // Two shapes, not one shape in two colours.
-    expect(yes.querySelector('path')!.getAttribute('d')).not.toBe(no.querySelector('path')!.getAttribute('d'));
+    // The check for true and the cross for false: two shapes, not one shape in two colours.
+    const shape = (container: HTMLElement) => container.querySelector('path')!.getAttribute('d');
+    expect(shape(yes)).toBe(shape(show(internalIcons.check)));
+    expect(shape(no)).toBe(shape(show(internalIcons.close)));
     expect(named(show(render1({ flag: null })))).toBe('Empty');
   });
 });
