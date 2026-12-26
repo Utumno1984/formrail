@@ -2,7 +2,7 @@
 // shell. The module gives the columns, the pills and the texts (`RecordModule.list`); this file holds what every
 // list does the same way: it reads its rows from the store, keeps its pill, search and sort in the URL, restores
 // its scroll, turns one cell into a real link to the record page and, back from a page, gives the focus to the
-// link of the record that was open (or to the title). Not exported by the package.
+// link of the record that was open, if any part of it is in view (else to the title). Not exported by the package.
 //
 // RECIPE (documented in `showcase-router.ts`, no new library API): opening a link writes `record=<id>` in the URL
 // and the shell shows the page INSTEAD of the list (the list is unmounted); Back brings the list back with pill,
@@ -67,7 +67,7 @@ export interface RecordListViewProps<T extends { id: string }> {
   module: Pick<RecordModule<T, object, unknown>, 'name' | 'noun' | 'recordName' | 'list'>;
   store: Pick<RecordStore<T, unknown>, 'list'>;
   history: 'replace' | 'push';
-  /** The list is back from a page: focus goes to the opened row's link (or the title) once the data is in. */
+  /** The list is back from a page: once the data is in, focus goes to the opened row's link if any part of it is in view, else to the title. */
   returning: boolean;
   returnedFrom: string | null;
   onOpen: (id: string) => void;
@@ -211,7 +211,8 @@ export function RecordListView<T extends { id: string }>({
           const area = scroller.getBoundingClientRect();
           // The header cells stick to the top of the container (the <thead> itself scrolls away).
           const headBottom = Math.max(area.top, tableEl?.querySelector('th')?.getBoundingClientRect().bottom ?? 0);
-          if (box.top >= headBottom - 1 && box.bottom <= area.bottom + 1) {
+          // Any part of the link in view is enough; `preventScroll` keeps the restored position.
+          if (box.bottom > headBottom && box.top < area.bottom) {
             link.focus({ preventScroll: true });
             return;
           }

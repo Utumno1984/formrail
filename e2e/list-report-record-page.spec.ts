@@ -93,10 +93,12 @@ test.describe('Floorplans/List Report: server-side pagination with a record page
   test('a double click on "Back to list" goes back one entry only, and again after Forward @engines', async ({ page }) => {
     await gotoStory(page, FIXTURE, QUICK);
     const top = await openRecord120(page);
-    await backToList(page).dblclick();
-    // Not the focus: the second click may land on the list already shown, and that gesture wins over the restoring.
-    await loaded(page);
-    await expect(link(page)).toBeAttached();
+    // Two clicks in the same task: nothing that the list shows can take the second one.
+    await backToList(page).evaluate((b: HTMLElement) => {
+      b.click();
+      b.click();
+    });
+    await expectBack(page, top);
     await expect(pageButton(page, 5)).toHaveAttribute('aria-current', 'page');
     // "Back to list" went back in the history, so Forward opens the record again; and it can go back again.
     await page.goForward();
@@ -276,6 +278,32 @@ test.describe('Floorplans/List Report: server-side pagination with a record page
       await expectBack(page, top, code);
     });
   }
+
+  test('a link entirely above the visible area when the record is opened: the focus goes to the title', async ({ page }) => {
+    const code = ALL[104]!.code;
+    await gotoStory(page, FIXTURE, QUICK);
+    await pageButton(page, 5).click();
+    await loaded(page);
+    const target = link(page, code);
+    // The whole link 6 px under the sticky header.
+    await target.evaluate((el) => {
+      const table = el.closest('table')!;
+      table.parentElement!.scrollTop += el.getBoundingClientRect().bottom - table.querySelector('th')!.getBoundingClientRect().bottom + 6;
+    });
+    // The position was not cut short by the end of the table: no part of the link is in view.
+    expect(
+      await target.evaluate((el) => el.getBoundingClientRect().bottom - el.closest('table')!.querySelector('th')!.getBoundingClientRect().bottom),
+    ).toBeLessThan(-4);
+    const top = await scrollTop(page);
+    await stored(page, top);
+    // Not a pointer click: it would scroll the link into view first.
+    await target.evaluate((el: HTMLElement) => el.click());
+    await expect(recordTitle(page, code)).toBeFocused();
+    await backToList(page).click();
+    await loaded(page);
+    await expect(page.getByRole('heading', { name: 'Records' })).toBeFocused();
+    await expect.poll(async () => Math.abs((await scrollTop(page)) - top)).toBeLessThanOrEqual(1);
+  });
 
   test('phone width, keyboard only: Enter opens record 120, Enter goes back to its link @engines', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 700 });
