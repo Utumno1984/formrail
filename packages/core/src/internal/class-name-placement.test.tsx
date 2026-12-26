@@ -750,6 +750,8 @@ const EXCLUSIONS: Record<string, string> = {
   defaultComboboxFilter: FUNCTION,
   getErrorSummary: FUNCTION,
   numberCell: FUNCTION,
+  dateCell: FUNCTION,
+  dateTimeCell: FUNCTION,
   useCombobox: HOOK,
   useConfirmDialog: HOOK,
   useDirtyGuard: HOOK,
