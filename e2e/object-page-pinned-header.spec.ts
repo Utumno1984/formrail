@@ -8,6 +8,8 @@ const LAYOUT = (name: string) => `floorplans-object-page-layout--${name}`;
 const RECORD_PAGE = 'floorplans-list-report--server-side-pagination-record-page';
 const ORDER = 'showcase-record-editing--sales-order-record-page-manual';
 const SCROLLER = '[data-object-page-scroller]';
+// Inside the page: Storybook's own document holds a hidden `h1` too.
+const TITLE = `${SCROLLER} h1`;
 
 const scroller = (page: Page): Locator => page.locator(SCROLLER);
 const back = (page: Page): Locator => page.getByRole('button', { name: 'Back to list' });
@@ -271,6 +273,8 @@ test.describe('Object Page: pinned header (#791)', () => {
           });
           return { seen: seen.length, subtitle: seen.some((part) => part.hasAttribute('data-object-page-subtitle')), covered: covered.map((part) => part.outerHTML.slice(0, 80)) };
         });
+      // The top of the page: a story's play may leave it scrolled, and on paper the header scrolls with it.
+      expect(await scrollTo(page, 0)).toBe(0);
       const top = await inPrint();
       expect(top.covered).toEqual([]);
       expect(top.subtitle).toBe(true);
@@ -329,10 +333,10 @@ test.describe('Object Page: the pinned area grows with the focus in a field (#79
   const WRAPPING = 'North distribution centre of the region '.repeat(3);
   /** Every text of the title from now on is `Record` and what is typed. */
   const titleFollows = (control: Locator) =>
-    control.evaluate((el) => {
-      const text = document.querySelector('h1')!.firstChild as Text;
+    control.evaluate((el, selector) => {
+      const text = document.querySelector(selector)!.firstChild as Text;
       el.addEventListener('input', () => (text.data = `Record ${(el as HTMLInputElement).value}`));
-    });
+    }, TITLE);
 
   for (const width of [390, 768]) {
     test(`the title wraps while it is typed: the field stays clear, ${width}px @engines`, async ({ page }) => {
@@ -371,7 +375,7 @@ test.describe('Object Page: the pinned area grows with the focus in a field (#79
       const name = page.getByRole('textbox', { name: 'Street', exact: true });
       await place(name, -10);
       const before = await inUse(page);
-      await page.evaluate((text) => void ((document.querySelector('h1')!.firstChild as Text).data = text), WRAPPING);
+      await page.evaluate(([selector, text]) => void ((document.querySelector(selector)!.firstChild as Text).data = text), [TITLE, WRAPPING] as const);
       const after = await inUse(page);
       expect(after.pinned, JSON.stringify(after)).toBeGreaterThan(before.pinned + 20);
       // An engine that does not keep the content in place pushes it down with the header, and nothing else moves it.
