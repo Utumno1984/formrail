@@ -125,6 +125,7 @@ export const FREE_AND_PRO: readonly CatalogRow[] = [
       item('ListReportFilterBar', 'Data/ListReportFilterBar', 'ListReportFilterBar'),
       item('DescriptionList', 'Data/DescriptionList', 'DescriptionList', 'DescriptionListItem', 'DescriptionListStatus'),
       item('TruncatedText', 'Data/TruncatedText', 'TruncatedText'),
+      item('Cell presets', 'Data/Cell presets', 'numberCell', 'EmptyValue'),
     ],
     pro: [],
   },

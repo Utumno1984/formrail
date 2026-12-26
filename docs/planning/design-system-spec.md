@@ -379,6 +379,12 @@ backend can legitimately distinguish "emptied" from "not sent".
    `precise: true`; in compact form `from No value to No value`). Accepted behaviour, not a defect:
    the component's default rendering distinguishes them and the data in `ChangeEntry` stays correct.
    A third argument of `renderValue` is not planned.
+5. **List Report cell presets** (entry added on 2026-12-23 by maintainer decision, #1144): the ready-made
+   `cell` functions show the same named dash (`EmptyValue`) for these values, and only for these:
+   `null` and `undefined` (all presets); `NaN` and a value that is not a number and has no text, such as
+   `''` or `[]` (number, with a development warning); an invalid `Date`, an unparseable string or an
+   epoch out of range (dates); `''` (the text presets: two lines, person, link, code); `[]` (tags). `0`,
+   `false`, `0n` and `' '` are never absent. It is display only: the data keeps its value.
 
 Any other collapse is a bug, until it is added to this list with a date and a reason.
 
