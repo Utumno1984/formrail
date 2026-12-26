@@ -425,17 +425,17 @@ test.describe('Object Page: nothing sticks while the scroller does not scroll it
   const offset = (page: Page) => scroller(page).evaluate((el) => parseFloat(el.style.getPropertyValue('--rop-object-page-sticky-offset')) || 0);
 
   test('content that grows past the scroller, and shrinks: the published height follows @engines', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 1000 });
+    await page.setViewportSize({ width: 1280, height: 1600 });
     await gotoStory(page, LAYOUT('playground'));
     expect(await scroller(page).evaluate((el) => el.scrollHeight - el.clientHeight), 'the story fits').toBe(0);
     await expect.poll(() => offset(page)).toBe(0);
     const section = page.locator(`${SCROLLER} section`).last();
-    await section.evaluate((el) => (el.style.minHeight = '1500px'));
+    await section.evaluate((el) => (el.style.minHeight = '2500px'));
     await expect.poll(() => offset(page)).toBeGreaterThan(80);
     await section.evaluate((el) => (el.style.minHeight = ''));
     await expect.poll(() => offset(page)).toBe(0);
     // A block that was not there.
-    await scroller(page).evaluate((el) => el.append(Object.assign(document.createElement('div'), { style: 'height: 1500px' })));
+    await scroller(page).evaluate((el) => el.append(Object.assign(document.createElement('div'), { style: 'height: 2500px' })));
     await expect.poll(() => offset(page)).toBeGreaterThan(80);
   });
 });
