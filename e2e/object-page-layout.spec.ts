@@ -53,8 +53,10 @@ test.describe('Floorplans/Object Page/Layout', () => {
     const scrollerTop = await scroller.evaluate((el) => el.getBoundingClientRect().top);
     expect(await heading.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(scrollerTop);
     await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight));
-    // No sticky or compressing header: after scrolling it has left the visible area.
-    expect(await heading.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThan(scrollerTop);
+    // The header is pinned (#791): after scrolling the title is still at the top of the scroller.
+    const title = await heading.evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect);
+    expect(title.top).toBeGreaterThanOrEqual(scrollerTop);
+    expect(title.top).toBeLessThanOrEqual(scrollerTop + 8);
   });
 
   test('heading hierarchy, regions and axe on the overview', async ({ page }) => {

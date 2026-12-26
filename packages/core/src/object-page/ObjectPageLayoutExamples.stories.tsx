@@ -60,11 +60,11 @@ async function editAndLeave(canvasElement: HTMLElement, field: HTMLElement, type
   const canvas = within(canvasElement);
   const body = within(document.body);
   const scroller = canvasElement.querySelector('[data-object-page-scroller]') as HTMLElement;
-  const title = canvas.getByRole('heading', { level: 1 });
-  // The title's place inside the scrolled content (the scroll offset added back: typing into a field far down
+  const section = scroller.querySelector('section') as HTMLElement;
+  // The first section's place inside the scrolled content (the scroll offset added back: typing into a field far down
   // scrolls it into view, which is not a jump) and the bottom edge of the scroller.
   const placement = () => [
-    Math.round(title.getBoundingClientRect().top + scroller.scrollTop),
+    Math.round(section.getBoundingClientRect().top + scroller.scrollTop),
     Math.round(scroller.getBoundingClientRect().bottom),
   ];
 

@@ -2,7 +2,7 @@ import { useState, type ButtonHTMLAttributes } from 'react';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Input } from '../input/Input';
-import { KEYBOARD_INSET_EVENT } from '../internal/keyboard-inset';
+import { KEYBOARD_INSET_EVENT, scrollFieldIntoView } from '../internal/keyboard-inset';
 import tokensCss from '../styles/tokens.css?raw';
 import { Field } from './Field';
 import type { FieldControlProps } from './FieldContext';
@@ -446,6 +446,72 @@ describe('keyboard-safe focus', () => {
     expect(order).toEqual(['event 0px', 'event 300px', 'scroll', 'scroll']);
   });
 
+  it.each([
+    [484, ['field']],
+    [485, ['field', 'control']],
+  ] as const)('a field %dpx tall in a 500px window, 8px of margin at each side: scrolled %j', (height, expected) => {
+    Object.defineProperty(window, 'innerHeight', { value: 500, configurable: true });
+    installVisualViewport({ height: 500 });
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this instanceof HTMLInputElement ? 'control' : 'field');
+    };
+    render(
+      <Field label="Nome" style={{ scrollMarginTop: '8px', scrollMarginBottom: '8px' }}>
+        <Input />
+      </Field>,
+    );
+    const input = screen.getByRole('textbox');
+    (input.closest('[data-state]') as HTMLElement).getBoundingClientRect = () => ({ top: 100, bottom: 100 + height }) as DOMRect;
+    act(() => input.focus());
+    expect(scrolled).toEqual(expected);
+  });
+
+  it.each([
+    ['as tall as its content, taller than the window', 2000, 485, ['field', 'control']],
+    ['as tall as its content, the field fits in the window', 2000, 484, ['field']],
+    ['lower than the window', 300, 285, ['field', 'control']],
+  ] as const)('in an Object Page %s: the room is the part of it the window can show', (_name, scroller, height, expected) => {
+    Object.defineProperty(window, 'innerHeight', { value: 500, configurable: true });
+    installVisualViewport({ height: 500 });
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this instanceof HTMLInputElement ? 'control' : 'field');
+    };
+    render(
+      <div data-object-page-scroller="" ref={(node) => void (node && Object.defineProperty(node, 'clientHeight', { value: scroller }))}>
+        <Field label="Nome" style={{ scrollMarginTop: '8px', scrollMarginBottom: '8px' }}>
+          <Input />
+        </Field>
+      </div>,
+    );
+    const input = screen.getByRole('textbox');
+    (input.closest('[data-state]') as HTMLElement).getBoundingClientRect = () => ({ top: -10, bottom: height - 10 }) as DOMRect;
+    act(() => input.focus());
+    expect(scrolled).toEqual(expected);
+  });
+
+  it('a field too tall with the focus outside it (a list opened from it): only the field is scrolled', () => {
+    Object.defineProperty(window, 'innerHeight', { value: 500, configurable: true });
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    render(
+      <>
+        <Field label="Name">
+          <Input />
+        </Field>
+        <button>Option</button>
+      </>,
+    );
+    const field = screen.getByRole('textbox').closest('[data-state]') as HTMLElement;
+    field.getBoundingClientRect = () => ({ top: 0, bottom: 900 }) as DOMRect;
+    act(() => screen.getByRole('button').focus());
+    scrollFieldIntoView(field);
+    expect(scrolled).toEqual([field]);
+  });
+
   it('does not scroll a field that is already inside the visual viewport', () => {
     Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
     installVisualViewport({ height: 500 });
@@ -673,5 +739,23 @@ describe('Field message area', () => {
     expect(order.slice(-3)).toEqual([expect.stringMatching(/-reason$/), expect.stringMatching(/-help$/), '']);
     expect(field.children[1]?.contains(screen.getByRole('textbox'))).toBe(true);
     expect(screen.getByRole('textbox')).toHaveAccessibleDescription('Locked. Hint. Bad.');
+  });
+});
+
+describe('scroll margin given by the application (#791)', () => {
+  it.each([
+    ['none', undefined, false],
+    ['another style', { color: 'red', scrollMarginBottom: 4 }, false],
+    ['the top one', { scrollMarginTop: 200 }, true],
+    ['the shorthand', { scrollMargin: 200 }, true],
+    ['the block shorthand', { scrollMarginBlock: 200 }, true],
+    ['the logical one', { scrollMarginBlockStart: 200 }, true],
+  ] as const)('%s: marked on the root only when it is the top one, so that an Object Page leaves it alone', (_name, style, own) => {
+    render(
+      <Field label="Nome" style={style}>
+        <Input />
+      </Field>,
+    );
+    expect(screen.getByRole('textbox').closest('[data-state]')!.hasAttribute('data-rop-own-scroll-margin')).toBe(own);
   });
 });

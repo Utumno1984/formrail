@@ -25,7 +25,7 @@ const settle = (page: Page) =>
   );
 
 test.describe('QA #56: Anchor Bar, uncovered cases', () => {
-  test('resize while spying: sticky offset follows the bar height and the active link stays coherent', async ({ page }) => {
+  test('resize while spying: sticky offset follows the pinned height and the active link stays coherent', async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 600 });
     await gotoStory(page, STORY('scrollable'), 'sectionCount:6');
     await page.getByRole('link', { name: 'Location' }).click();
@@ -35,7 +35,7 @@ test.describe('QA #56: Anchor Bar, uncovered cases', () => {
     const offset = await page
       .locator(SCROLLER)
       .evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue('--rop-object-page-sticky-offset')));
-    const h = await page.locator(BAR).evaluate((el) => el.getBoundingClientRect().height);
+    const h = await page.locator(BAR).evaluate((el) => el.getBoundingClientRect().bottom - el.closest('[data-object-page-scroller]')!.getBoundingClientRect().top);
     expect(Math.abs(offset - h)).toBeLessThanOrEqual(1);
     await page.setViewportSize({ width: 768, height: 900 });
     await page.locator(SCROLLER).evaluate((el) => (el.scrollTop = 0));

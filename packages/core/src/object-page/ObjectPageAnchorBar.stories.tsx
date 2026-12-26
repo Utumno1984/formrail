@@ -184,15 +184,14 @@ export const ManySections: Story = {
     const link = await within(canvasElement).findByRole('link', { name: 'Contacts and responsible people' });
     await userEvent.click(link);
     await waitFor(() => expect(link).toHaveAttribute('aria-current', 'location'));
-    // Wait for the smooth scroll to arrive (the section's top at the bar's bottom edge) so the picture is
+    // Wait for the smooth scroll to arrive (the section's top at the bottom edge of the pinned area) so the picture is
     // steady, however slow the machine is: a "stopped moving" check could fire before it has started.
     const scroller = scrollerOf(canvasElement);
-    const bar = within(canvasElement).getByRole('navigation');
     const section = within(canvasElement).getByRole('region', { name: 'Contacts and responsible people' });
     await waitFor(
       () => {
-        const gap = section.getBoundingClientRect().top - scroller.getBoundingClientRect().top - bar.getBoundingClientRect().height;
-        // The section stops 4px below the bar: room for the focus indicator of its title.
+        const gap = section.getBoundingClientRect().top - scroller.getBoundingClientRect().top - parseFloat(scroller.style.getPropertyValue('--rop-object-page-sticky-offset'));
+        // The section stops 4px below the pinned area: room for the focus indicator of its title.
         expect(Math.abs(gap - 4)).toBeLessThanOrEqual(1);
       },
       { timeout: 8000 },

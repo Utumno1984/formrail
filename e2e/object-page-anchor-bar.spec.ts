@@ -8,6 +8,9 @@ const STORY = (name: string) => `floorplans-object-page-anchor-bar--${name}`;
 const SCROLLER = '[data-object-page-scroller]';
 const BAR = 'nav[aria-label]';
 
+/** Bottom edge of the pinned area (header and bar), once the page has scrolled past the top. */
+const pinnedBottom = (page: Page) =>
+  page.locator(SCROLLER).evaluate((el) => el.getBoundingClientRect().top + parseFloat(getComputedStyle(el).getPropertyValue('--rop-object-page-sticky-offset')));
 const scrollTopOf = (page: Page) => page.locator(SCROLLER).evaluate((el) => el.scrollTop);
 const activeNames = (page: Page) =>
   page.locator(`${BAR} a[aria-current]`).evaluateAll((links) => links.map((a) => a.textContent));
@@ -44,17 +47,21 @@ test.describe('Floorplans/Object Page/Anchor Bar', () => {
     await expect(page.getByRole('navigation', { name: 'Vai a' })).toBeVisible();
   });
 
-  test('the bar is sticky at the top of the scroller and publishes its height as the sticky offset', async ({ page }) => {
+  test('the bar is sticky below the pinned header, and the pinned height is published as the sticky offset', async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 600 });
     await gotoStory(page, STORY('scrollable'));
     const bar = page.locator(BAR);
     const scroller = page.locator(SCROLLER);
+    await scroller.evaluate((el) => (el.scrollTop = 200));
     const top0 = (await bar.boundingBox())!.y;
     await scroller.evaluate((el) => (el.scrollTop = 700));
     const box = (await bar.boundingBox())!;
     expect(Math.abs(box.y - top0)).toBeLessThanOrEqual(1);
     const offset = await scroller.evaluate((el) => getComputedStyle(el).getPropertyValue('--rop-object-page-sticky-offset'));
-    expect(parseFloat(offset)).toBeCloseTo(box.height, 0);
+    const header = (await page.locator(`${SCROLLER} > [data-object-page-pinned]`).first().boundingBox())!;
+    const scrollerTop = (await scroller.boundingBox())!.y;
+    expect(Math.abs(box.y - (header.y + header.height))).toBeLessThanOrEqual(1);
+    expect(Math.abs(parseFloat(offset) - (box.y + box.height - scrollerTop))).toBeLessThanOrEqual(1);
     await expectSingleScroller(page.locator('#storybook-root'));
   });
 
@@ -185,7 +192,7 @@ test.describe('Floorplans/Object Page/Anchor Bar', () => {
     const scroller = page.locator(SCROLLER);
     expect(await activeNames(page)).toEqual(['General']);
 
-    const barBottom = await page.locator(BAR).evaluate((el) => el.getBoundingClientRect().bottom);
+    const barBottom = await pinnedBottom(page);
     for (const title of ['Details', 'Location', 'Items']) {
       const top = await page.getByRole('region', { name: title }).evaluate((el, edge) => {
         const sc = document.querySelector('[data-object-page-scroller]') as HTMLElement;
@@ -313,7 +320,7 @@ test.describe('Floorplans/Object Page/Anchor Bar', () => {
     await page.setViewportSize({ width: 1024, height: 600 });
     await gotoStory(page, STORY('tooltip-over-bar'));
     const button = page.getByRole('button', { name: 'Details' });
-    const barBottom = await page.locator(BAR).evaluate((el) => el.getBoundingClientRect().bottom);
+    const barBottom = await pinnedBottom(page);
     // The button right under the bar: its tooltip (above it) overlaps the bar.
     await page.locator(SCROLLER).evaluate((el, edge) => {
       const b = el.querySelector('button') as HTMLElement;

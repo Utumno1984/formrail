@@ -129,6 +129,26 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   `disabled`/`aria-disabled`/`aria-describedby` into the arbitrary child control — a plain
   `children: ReactNode` is not enough, because there is no way to "pass in" those properties to a
   generic control.
+- **Pinned header**: the record's title, status and actions stay visible and usable while the content
+  scrolls; the subtitle scrolls away. The order is header, Anchor Bar, sections, in the DOM and for Tab.
+  There is one title and one set of actions (nothing is duplicated or swapped at a threshold), and what is
+  pinned takes at most 40% of the scroller's height that fits in the window (a parent may make the scroller
+  taller than the window): header and bar, else the header alone, else the bar alone. With the virtual keyboard
+  open it is the 40% of that height less the part the keyboard covers, so a whole field still fits in between. The choice depends on sizes, never on the scroll position, and the sticking is CSS: no scroll
+  listener. One published value (`--rop-object-page-sticky-offset`) is the pinned height for jumps,
+  scroll-spy, scroll margins and focus clearance. The header must be a direct child of the page;
+  with two, the first one in the page is pinned. When what is
+  pinned grows with the focus in a control (the keyboard closes, the title wraps while it is typed, the actions
+  appear), the content scrolls once, by the least that keeps that control clear; a control already scrolled away
+  by hand does not move. A control taller than the room left (a text area) is cleared like any other: a line pushed
+  past the bottom edge comes back with the next key, one under the header would not. A page
+  taller than the window because its parent gives it no height never sticks, and there the published value is 0; in any
+  other page it is published even while the content fits, so that content added and scrolled to in the same commit lands
+  below what is pinned. In WebKit a page without a height inside a grid keeps the height of its first layout, so it counts as
+  a page with a height: the only effect is some extra scroll margin. Where a `Field` brings itself back into view (the
+  keyboard, a lower window), it lands below what is pinned; if the whole Field does not fit, its control does. A top scroll margin given
+  to a `Field` by the application is kept. In print nothing is pinned and nothing is drawn over the
+  page.
 - **Sticky save-bar**: the height occupied by the footer must be reserved even before it
   appears/disappears (dirty → non-dirty), so as not to make the scrollable content above jump.
 

@@ -226,7 +226,10 @@ export const ManyActions: Story = {
   ),
 };
 
-/** The same page scrolled to the end: the last section and its field, under the header that has scrolled away. */
+/**
+ * The same page scrolled to the end: the last section and its field, under the title, the status and the actions,
+ * which stay pinned. On a phone this title is too tall for that: only the Anchor Bar stays.
+ */
 export const ScrolledToEnd: Story = {
   tags: ['visual', 'edge-case'],
   parameters: NO_CONTROLS,
@@ -235,6 +238,15 @@ export const ScrolledToEnd: Story = {
     const scroller = canvasElement.querySelector('[data-object-page-scroller]') as HTMLElement;
     scroller.scrollTop = scroller.scrollHeight;
     await expect(scroller.scrollTop).toBeGreaterThan(0);
+    // Over 40% of the scroller's height (this title on a phone) the header is not pinned.
+    if (!scroller.querySelector(':scope > [data-object-page-pinned] h1')) return;
+    const { top, bottom } = scroller.getBoundingClientRect();
+    const canvas = within(canvasElement);
+    for (const element of [canvas.getByRole('heading', { level: 1 }), canvas.getByRole('button', { name: 'Approve' })]) {
+      const box = element.getBoundingClientRect();
+      await expect(box.top).toBeGreaterThanOrEqual(top);
+      await expect(box.bottom).toBeLessThanOrEqual(bottom);
+    }
   },
 };
 
@@ -344,17 +356,17 @@ function TextFields({ names }: { names: readonly string[] }) {
   );
 }
 
-/** The scroller's visible strip between the Anchor Bar's bottom edge and its own bottom edge. */
+/** The scroller's visible strip between the pinned area (header and Anchor Bar) and its own bottom edge. */
 function clearStrip(canvasElement: HTMLElement): { top: number; bottom: number } {
   const scroller = canvasElement.querySelector('[data-object-page-scroller]') as HTMLElement;
-  const bar = scroller.querySelector('[data-object-page-anchor-bar]') as HTMLElement;
-  return { top: bar.getBoundingClientRect().bottom, bottom: scroller.getBoundingClientRect().bottom };
+  const { top, bottom } = scroller.getBoundingClientRect();
+  return { top: top + parseFloat(scroller.style.getPropertyValue('--rop-object-page-sticky-offset')), bottom };
 }
 
 /**
  * A form longer than the viewport: header actions, a long section of fields, a section with a nested
  * section, fields at the very end, and a save bar. Every control the keyboard reaches is scrolled
- * clear of the sticky Anchor Bar (and stays above the save bar, which sits below the scroller): WCAG
+ * clear of the pinned header and Anchor Bar (and stays above the save bar, which sits below the scroller): WCAG
  * 2.4.12 Focus Not Obscured (Enhanced).
  *
  * The play function tabs from the first field to the last one of "General", then back up with

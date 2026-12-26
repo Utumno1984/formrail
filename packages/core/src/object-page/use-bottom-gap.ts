@@ -1,5 +1,5 @@
 import { useLayoutEffect, useEffect, type RefObject } from 'react';
-import { KEYBOARD_INSET_EVENT } from '../internal/keyboard-inset';
+import { KEYBOARD_INSET_EVENT, scrollFieldIntoView } from '../internal/keyboard-inset';
 
 /** Written on the scroller: the height of the layout viewport below its bottom edge, in px. */
 export const BOTTOM_GAP_VAR = '--rop-object-page-bottom-gap';
@@ -85,7 +85,7 @@ export function useBottomGap(scrollerRef: RefObject<HTMLElement | null>): void {
       if (!(target instanceof win.Element) || target === scroller) return;
       const box = target.getBoundingClientRect();
       const edge = scroller.getBoundingClientRect();
-      if (box.bottom > edge.bottom || box.top < edge.top) target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (box.bottom > edge.bottom || box.top < edge.top) scrollFieldIntoView(target);
     };
     scroller.addEventListener(KEYBOARD_INSET_EVENT, onKeyboardInset);
     return () => {

@@ -9,10 +9,10 @@ export const NOTICE_CAP_VAR = '--showcase-editor-notice-max';
 export const NOTICE_SHARE = 0.4;
 
 /**
- * The room the page's scroller keeps under the notice, in rem: 10rem (160px at 16px). The sticky Anchor Bar at its top
- * (47px) plus one whole Field (label, control and the one-line message slot every Field reserves, which also holds
+ * The room the page's scroller keeps under the notice, in rem: 10rem (160px at 16px). What stays pinned at its top
+ * (40% of 160px at most: the header with the actions beside the title, 52px, or the Anchor Bar, 47px) plus one whole Field (label, control and the one-line message slot every Field reserves, which also holds
  * the "Changed on the server too." help of a conflict: 90px) plus that Field's own scroll margins above and below
- * (0.5rem each: 16px) make 153px: the field being typed in always fits whole under the Anchor Bar.
+ * (0.5rem each: 16px) make 158px: the field being typed in always fits whole under the pinned area.
  */
 export const EDITOR_MIN_REM = 10;
 
