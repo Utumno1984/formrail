@@ -15,7 +15,10 @@ export interface DateCellOptions<Row> extends CellPresetBase {
    * when it has no `Z` or offset.
    */
   value: (row: Row) => Date | number | string | null | undefined;
-  /** @default 'medium' */
+  /**
+   * Length of the written date, as in `Intl.DateTimeFormat`.
+   * @default 'medium'
+   */
   dateStyle?: 'full' | 'long' | 'medium' | 'short';
   /**
    * IANA time zone of an instant (default: the runtime's). A calendar date ignores it. With server rendering pass
@@ -30,14 +33,18 @@ export interface DateCellOptions<Row> extends CellPresetBase {
 }
 
 export interface DateTimeCellOptions<Row> extends DateCellOptions<Row> {
-  /** @default 'short' */
+  /**
+   * Length of the written time, as in `Intl.DateTimeFormat`.
+   * @default 'short'
+   */
   timeStyle?: 'full' | 'long' | 'medium' | 'short';
 }
 
-type TimeStyle = DateTimeCellOptions<unknown>['timeStyle'];
+/** The options with their defaults resolved: each preset states its own. `timeStyle` only in `dateTimeCell`. */
+type Resolved = Pick<DateTimeCellOptions<unknown>, 'dateStyle' | 'timeStyle' | 'empty'>;
 
-function createDateCell<Row>(preset: string, options: DateCellOptions<Row>, timeStyle?: TimeStyle): (row: Row) => ReactNode {
-  const { value, dateStyle = 'medium', timeZone, locale, empty } = options;
+function createDateCell<Row>(preset: string, options: DateCellOptions<Row>, { dateStyle, timeStyle, empty }: Resolved): (row: Row) => ReactNode {
+  const { value, timeZone, locale } = options;
   const warn = warnOnce(preset);
   const formatFor = presetFormats(cellDateFormat, {
     name: 'Intl.DateTimeFormat',
@@ -84,7 +91,8 @@ function createDateCell<Row>(preset: string, options: DateCellOptions<Row>, time
  * keeps `accessor` (sort and search).
  */
 export function dateCell<Row>(options: DateCellOptions<Row>): (row: Row) => ReactNode {
-  return createDateCell('dateCell', options);
+  const { dateStyle = 'medium', empty = 'Empty' } = options;
+  return createDateCell('dateCell', options, { dateStyle, empty });
 }
 
 /**
@@ -92,6 +100,6 @@ export function dateCell<Row>(options: DateCellOptions<Row>): (row: Row) => Reac
  * invented midnight, and warns once in development. Everything else is as in `dateCell`.
  */
 export function dateTimeCell<Row>(options: DateTimeCellOptions<Row>): (row: Row) => ReactNode {
-  const { timeStyle = 'short' } = options;
-  return createDateCell('dateTimeCell', options, timeStyle);
+  const { dateStyle = 'medium', timeStyle = 'short', empty = 'Empty' } = options;
+  return createDateCell('dateTimeCell', options, { dateStyle, timeStyle, empty });
 }
