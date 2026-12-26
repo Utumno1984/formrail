@@ -18,7 +18,7 @@ export function scrollFieldIntoView(field: Element): void {
   const nearest: ScrollIntoViewOptions = { block: 'nearest', inline: 'nearest' };
   field.scrollIntoView(nearest);
   const { activeElement: active, defaultView: win } = field.ownerDocument;
-  if (!win || !active || active === field || !field.contains(active)) return;
+  if (!win || !active || !field.contains(active)) return;
   const { scrollMarginTop, scrollMarginBottom } = win.getComputedStyle(field);
   // At most the window: the scroller of a page without a height from its parent is as tall as its content.
   const room = Math.min(field.closest('[data-object-page-scroller]')?.clientHeight ?? Infinity, win.innerHeight);

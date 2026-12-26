@@ -140,7 +140,7 @@ export function usePinnedArea(
         };
         // Below the title, the actions add their height to the header's; beside it, they do not.
         const content = heightOf(header) - padding - (parseFloat(style.paddingBottom) || 0);
-        const beside = sizes.actions > 0 && content < heightOf(identity) + sizes.actions - 0.5;
+        const beside = content < heightOf(identity) + sizes.actions - 0.5;
         const { away, room } = headerSplit(sizes, beside);
         set(HEADER_AWAY_VAR, away);
         set(HEADER_ROOM_VAR, room);
@@ -186,7 +186,6 @@ export function usePinnedArea(
       observer?.disconnect();
       viewport?.removeEventListener('resize', settle);
       scroller.removeEventListener(KEYBOARD_INSET_EVENT, settle, true);
-      pinnedHeight.current = 0;
       for (const name of [STICKY_OFFSET_VAR, HEADER_HEIGHT_VAR, HEADER_AWAY_VAR, HEADER_ROOM_VAR]) scroller.style.removeProperty(name);
       header?.removeAttribute(PINNED_ATTR);
       header?.removeAttribute(EDGE_ATTR);

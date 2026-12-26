@@ -2,7 +2,7 @@ import { useState, type ButtonHTMLAttributes } from 'react';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Input } from '../input/Input';
-import { KEYBOARD_INSET_EVENT } from '../internal/keyboard-inset';
+import { KEYBOARD_INSET_EVENT, scrollFieldIntoView } from '../internal/keyboard-inset';
 import tokensCss from '../styles/tokens.css?raw';
 import { Field } from './Field';
 import type { FieldControlProps } from './FieldContext';
@@ -489,6 +489,27 @@ describe('keyboard-safe focus', () => {
     (input.closest('[data-state]') as HTMLElement).getBoundingClientRect = () => ({ top: -10, bottom: height - 10 }) as DOMRect;
     act(() => input.focus());
     expect(scrolled).toEqual(expected);
+  });
+
+  it('a field too tall with the focus outside it (a list opened from it): only the field is scrolled', () => {
+    Object.defineProperty(window, 'innerHeight', { value: 500, configurable: true });
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    render(
+      <>
+        <Field label="Name">
+          <Input />
+        </Field>
+        <button>Option</button>
+      </>,
+    );
+    const field = screen.getByRole('textbox').closest('[data-state]') as HTMLElement;
+    field.getBoundingClientRect = () => ({ top: 0, bottom: 900 }) as DOMRect;
+    act(() => screen.getByRole('button').focus());
+    scrollFieldIntoView(field);
+    expect(scrolled).toEqual([field]);
   });
 
   it('does not scroll a field that is already inside the visual viewport', () => {

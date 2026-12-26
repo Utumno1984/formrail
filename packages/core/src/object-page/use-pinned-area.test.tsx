@@ -54,6 +54,7 @@ describe('usePinnedArea', () => {
   let fieldTop: number;
   let fieldHeight: number;
   let beside: boolean;
+  let between: number;
   let observers: Map<() => void, Set<Element>>;
 
   beforeEach(() => {
@@ -64,6 +65,7 @@ describe('usePinnedArea', () => {
     fieldTop = 300;
     fieldHeight = 40;
     beside = false;
+    between = 12;
     observers = new Map();
     vi.stubGlobal(
       'ResizeObserver',
@@ -92,7 +94,7 @@ describe('usePinnedArea', () => {
       const inner = this.querySelector<HTMLElement>(':scope > [data-part]')?.dataset.part;
       let height = heights[this.tagName] ?? 0;
       if (header && beside) height = 24 + Math.max(identity, heights.actions!);
-      else if (header) height = 24 + identity + (has('actions') ? 12 + heights.actions! : 0);
+      else if (header) height = 24 + identity + (has('actions') ? between + heights.actions! : 0);
       else if (this.parentElement?.matches(HEADER)) height = this === this.parentElement.firstElementChild ? identity : heights.actions!;
       else if (inner === 'subtitle') height = heights.subtitle!;
       else if (this.querySelector('h1') && this.parentElement?.parentElement?.matches(HEADER)) height = heights.title!;
@@ -294,6 +296,21 @@ describe('usePinnedArea', () => {
     expect(screen.getByTestId('header').nextElementSibling).toBe(screen.getByRole('navigation'));
   });
 
+  it('two headers without a bar: the one that gives the place back does not keep the bottom line', () => {
+    const page = (first: boolean) => (
+      <ObjectPage sectionNavigation="none">
+        {first ? <ObjectPageHeader key="a" data-testid="header" title="First" /> : null}
+        <ObjectPageHeader key="b" data-testid="second" title="Second" />
+        <ObjectPageSection id="a" title="A" />
+      </ObjectPage>
+    );
+    const edges = () => ['header', 'second'].map((id) => screen.queryByTestId(id)?.hasAttribute('data-object-page-edge'));
+    const { rerender } = render(page(false));
+    expect(edges()).toEqual([undefined, true]);
+    rerender(page(true));
+    expect(edges()).toEqual([true, false]);
+  });
+
   it('two headers, the first one wrapped: nothing is pinned but the bar, first in the page; the second does not take its place', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     render(
@@ -319,6 +336,12 @@ describe('usePinnedArea', () => {
     // The room is not taken for content the next time.
     resize();
     expect([read('header-room'), read('header-away'), read('header-height')]).toEqual(['44px', '20px', '96px']);
+  });
+
+  it('actions below the title with no gap (a class of the application), a rounding short: still below, so the whole subtitle scrolls away', () => {
+    between = -0.01;
+    render(<Page />);
+    expect([read('header-away'), read('header-room')]).toEqual(['24px', '']);
   });
 
   it('does not observe the header itself, whose height it changes: the observer would report a loop', () => {
@@ -370,11 +393,17 @@ describe('usePinnedArea', () => {
     render(
       <ObjectPage>
         <ObjectPageSection id="a" title="A">
-          {(Object.keys(states) as FieldState[]).map((state) => (
-            <Field key={state} label={state} {...(state === 'default' ? {} : { state, stateReason: 'Reason' })}>
-              <Input />
-            </Field>
-          ))}
+          {(Object.keys(states) as FieldState[]).map((state) =>
+            state === 'default' || state === 'disabled' ? (
+              <Field key={state} label={state} state={state}>
+                <Input />
+              </Field>
+            ) : (
+              <Field key={state} label={state} state={state} stateReason="Reason">
+                <Input />
+              </Field>
+            ),
+          )}
           <Field label="own" style={{ scrollMarginTop: 200 }}>
             <Input />
           </Field>

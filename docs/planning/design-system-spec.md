@@ -141,8 +141,10 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   pinned grows with the focus in a control (the keyboard closes, the title wraps while it is typed, the actions
   appear), the content scrolls once, by the least that keeps that control clear; a control already scrolled away
   by hand does not move. A control taller than the room left (a text area) is cleared like any other: a line pushed
-  past the bottom edge comes back with the next key, one under the header would not. Where the page does not scroll its
-  own content (no height from the parent, or content that fits) nothing sticks and the published value is 0. Where a `Field` brings itself back into view (the
+  past the bottom edge comes back with the next key, one under the header would not. A page
+  taller than the window because its parent gives it no height never sticks, and there the published value is 0; in any
+  other page it is published even while the content fits, so that content added and scrolled to in the same commit lands
+  below what is pinned. Where a `Field` brings itself back into view (the
   keyboard, a lower window), it lands below what is pinned; if the whole Field does not fit, its control does. A top scroll margin given
   to a `Field` by the application is kept. In print nothing is pinned and nothing is drawn over the
   page.

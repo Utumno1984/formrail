@@ -25,6 +25,21 @@ describe('ObjectPage SSR', () => {
     vi.restoreAllMocks();
   });
 
+  it('renders the title and the actions of the header on the server, once, with no errors', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const html = renderToString(
+      <ObjectPage>
+        <ObjectPageHeader title="Order 1042" subtitle="Batch 7" actions={<button>Back to list</button>} />
+        <ObjectPageSection id="a" title="A" />
+        <ObjectPageSection id="b" title="B" />
+      </ObjectPage>,
+    );
+    expect(html.match(/<h1[^>]*>Order 1042<\/h1>/g)).toHaveLength(1);
+    expect(html.match(/<button[^>]*>Back to list<\/button>/g)).toHaveLength(1);
+    expect(error).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
   it('renders a footer on the server as nothing (its slot is not there yet), with no errors', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const html = renderToString(
