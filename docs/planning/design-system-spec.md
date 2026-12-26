@@ -392,8 +392,11 @@ backend can legitimately distinguish "emptied" from "not sent".
    `''` or `[]` (number, with a development warning); an invalid `Date`, an unparseable string or an
    epoch out of range (dates); `''` (the text presets: two lines, person, link, code); `[]` (tags). `0`,
    `false`, `0n` and `' '` are never absent; for the date presets `' '` is an unparseable string, and "out of
-   range" means a year outside 0001-9999 in UTC, however the date is given. It is display only: the data keeps
-   its value.
+   range" means a year outside 0001-9999 in UTC, however the date is given. Added on 2026-12-26, so that a
+   status or yes/no cell is never left blank (#1144): a status without an entry in `statuses` (or whose entry
+   has no label), or a value that is not a boolean (yes/no), when it has nothing to show (`''`, `[]`, a text
+   of spaces only, `NaN`, an object that `String()` cannot convert), with a development warning. There `' '`
+   is still not an absent value: it warns. It is display only: the data keeps its value.
 
 Any other collapse is a bug, until it is added to this list with a date and a reason.
 

@@ -22,7 +22,9 @@ export interface DateCellOptions<Row> extends CellPresetBase {
   dateStyle?: 'full' | 'long' | 'medium' | 'short';
   /**
    * IANA time zone of an instant (default: the runtime's). A calendar date ignores it. With server rendering pass
-   * it, or the text of an instant can differ between server and browser (a hydration mismatch).
+   * it, or the text of an instant can differ between server and browser (a hydration mismatch). That is not enough
+   * for a string without an offset (`'2026-06-12T00:30'`), read as the local time of the machine that runs the
+   * code: pass strings with `Z` or an offset.
    */
   timeZone?: string;
   /**

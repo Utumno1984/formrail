@@ -231,3 +231,8 @@ describe('dateCell and dateTimeCell', () => {
     expect(built.mock.calls.map((call) => call[1]?.timeZone)).toEqual(['Asia/Tokyo', 'UTC']);
   });
 });
+
+it('dateTimeCell names the dash with `empty`', () => {
+  render(<>{dateTime({ empty: 'Never updated' })({ value: null })}</>);
+  expect(screen.getByRole('img', { name: 'Never updated' })).toBeInTheDocument();
+});
