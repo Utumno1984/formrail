@@ -330,7 +330,7 @@ type Story = StoryObj<PresetArgs>;
 /** Copy-paste example: orders with a total in their own currency, and the same dash in a free `cell`. */
 export const Example: Story = {
   tags: ['example', '!visual'],
-  ...exampleStory('CellPresets.example.tsx'),
+  ...exampleStory('CellPresets.example.tsx', {}, { layout: 'padded' }),
 };
 
 const rowsOf = (canvasElement: HTMLElement) => within(canvasElement).getAllByRole('row').slice(1);

@@ -32,7 +32,7 @@ export function OrderList() {
   // A preset reads its options when it is called: add the locale to the dependencies when it can change.
   const columns = useMemo<ListReportColumn<Order>[]>(
     () => [
-      { id: 'code', header: 'Order', accessor: (order) => order.code, width: 120 },
+      { id: 'code', header: 'Order', accessor: (order) => order.code, minWidth: 120 },
       // `EmptyValue` in a free `cell`: the same named dash as the presets.
       {
         id: 'buyer',
@@ -46,7 +46,7 @@ export function OrderList() {
         header: 'Due',
         accessor: due,
         cell: dateCell({ value: due, locale: 'en-GB', empty: 'No due date' }),
-        width: 130,
+        minWidth: 130,
       },
       {
         id: 'total',

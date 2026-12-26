@@ -230,6 +230,21 @@ test('date: at 320 px the dates stay whole, and the table scrolls by a few pixel
   expect(measured.overflow).toBeLessThanOrEqual(8);
 });
 
+test('the example shares its width: from 768 px no column takes half of the table, and no text is cut', async ({ page }) => {
+  await gotoStory(page, 'data-cell-presets--example');
+  await expect(rows(page).first()).toBeVisible();
+  const table = page.locator('#storybook-root table');
+  for (const width of [1280, 768]) {
+    await page.setViewportSize({ width, height: 812 });
+    // The padding of the page: the table does not touch its edges.
+    await expect.poll(async () => (await measureTable(table)).container, { message: `at ${width}` }).toBe(width - 32);
+    const measured = await measureTable(table);
+    expect(measured.widest, `at ${width}: widest column`).toBeLessThan(measured.table / 2);
+    expect(measured.cut, `at ${width}: cut texts`).toEqual([]);
+    expect(measured.overflow, `at ${width}: overflow`).toBeLessThanOrEqual(0);
+  }
+});
+
 test('date with time: the longest styles are whole at 1280 and 1024 px, the other columns included', async ({ page }) => {
   await gotoStory(page, DATE_TIME_NP, 'dateStyle:full;timeStyle:full');
   for (const width of [1280, 1024]) {
