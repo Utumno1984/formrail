@@ -104,6 +104,36 @@ describe('numberCell', () => {
     expect(warn).toHaveBeenCalledTimes(2);
   });
 
+  it.each<[string, string]>([
+    ['an invalid code', 'EURO'],
+    ['an empty code', ''],
+  ])('%s without the currency style does not reach Intl', (_name, currency) => {
+    const warn = warnings();
+    expect(textFor({ currency, locale: 'en-US' }, 1234.5)).toBe('1,234.5');
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not call the currency function without the currency style', () => {
+    const warn = warnings();
+    const currency = vi.fn(() => '');
+    const cell = numberCell<Row>({ value, style: 'percent', currency, locale: 'en-US' });
+    expect([textOfCell(cell({ value: 0.5 })), textOfCell(cell({ value: 0.5 }))]).toEqual(['50%', '50%']);
+    expect(currency).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[unknown, string]>([
+    [' ', ' '],
+    [false, 'false'],
+  ])('a value %j that has a text is shown, not the dash', (raw, expected) => {
+    const warn = warnings();
+    const { container } = render(<>{numberCell<Row>({ value })({ value: raw })}</>);
+    expect(container.textContent).toBe(expected);
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toContain('shown as it is');
+  });
+
   it.each<[string, Omit<NumberCellOptions<Row>, 'value'>]>([
     ['an invalid currency code', { style: 'currency', currency: 'EURO' }],
     ['a missing currency', { style: 'currency' }],
@@ -137,6 +167,10 @@ describe('numberCell', () => {
     expect(textFor({ locale: 'en_US' }, 1234.5)).toBe(fallback);
     expect(textFor({ locale: '' }, 1234.5)).toBe(fallback);
     expect(textFor({ locale: ['!!', 'de-DE'] }, 1234.5)).toBe('1.234,5');
+  });
+
+  it('passes the whole locale list to Intl', () => {
+    expect(textFor({ locale: ['xx', 'de-DE'] }, 1234.5)).toBe('1.234,5');
   });
 
   it('follows a new row object and a new locale', () => {

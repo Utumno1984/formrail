@@ -36,6 +36,8 @@ export function numberCell<Row>(options: NumberCellOptions<Row>): (row: Row) => 
   const locales = resolveLocales(locale);
   const warn = warnOnce('numberCell');
   if (currency !== undefined && intlOptions.style !== 'currency') warn("`currency` is ignored without `style: 'currency'`.");
+  // Without the currency style it must not reach `Intl`, which checks the code whatever the style.
+  const usedCurrency = intlOptions.style === 'currency' ? currency : undefined;
   // One entry per currency of this column, so that a row costs one lookup; `null`: `Intl` refused the options.
   // On the server without `locale` the shared cache keeps nothing: the formatter is then chosen once per column.
   const formats = new Map<string | undefined, Intl.NumberFormat | null>();
@@ -57,7 +59,7 @@ export function numberCell<Row>(options: NumberCellOptions<Row>): (row: Row) => 
     if (isAbsent(number) || Number.isNaN(number)) return <EmptyValue label={empty} />;
     let text: string;
     if (typeof number === 'number' || typeof number === 'bigint') {
-      const format = formatFor(typeof currency === 'function' ? currency(row) : currency);
+      const format = formatFor(typeof usedCurrency === 'function' ? usedCurrency(row) : usedCurrency);
       text = format ? format.format(number) : String(number);
     } else {
       text = String(number);
