@@ -1,15 +1,23 @@
 // The file name keeps these stories after those of ListReport.stories.tsx and before the use-case files of the same
 // title (ListReportColumnExamples, ListReportShowcase): the index follows the file names, and the use cases go last
 // on the Docs page (e2e/docs-use-cases.spec.ts).
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-import { makeRecords, type DemoRecord } from '../internal/demo-data';
+import { Button } from '../button/Button';
+import { DescriptionList, DescriptionListItem } from '../description-list/DescriptionList';
+import { RECORD_CATEGORY_LABEL, RECORD_STATUS_LABEL, RECORD_STATUS_TONE, formatDate, formatMoney, makeRecords, type DemoRecord } from '../internal/demo-data';
 import { pickFilter } from '../internal/story-filter';
 import { ListReport } from './ListReport';
-import { COLUMNS, FILTERS, PAGE, SEARCH_WORD } from './ListReport.stories-data';
+import { ObjectPage } from '../object-page/ObjectPage';
+import { ObjectPageHeader } from '../object-page/ObjectPageHeader';
+import { ObjectPageSection } from '../object-page/ObjectPageSection';
+import { StatusBadge } from '../status-badge/StatusBadge';
+import { COLUMNS, FILTERS, PAGE, SEARCH_WORD, SORTABLE } from './ListReport.stories-data';
 import type { ListReportColumn, ListReportFilter, ListReportQuery, ListReportSort } from './types';
 import { useListReport } from './use-list-report';
+import { useListReportScrollRestoration } from './use-list-report-scroll-restoration';
+import { useListReportUrlState } from './use-list-report-url-state';
 
 // --- Shared ------------------------------------------------------------------------------------
 
@@ -811,6 +819,374 @@ export const ServerSidePaginationPublicApi: StoryObj<PaginationArgs> = {
   tags: ['!test', '!visual'],
   ...cursorMeta,
   render: (args) => <PublicApiDemo {...args} />,
+};
+
+// --- Server-side, with a record page --------------------------------------------------------------
+
+interface RecordPageArgs {
+  latencyMs: number;
+  onOpenRecord: (recordId: string) => void;
+  onBack: () => void;
+  onPageChange: (page: number) => void;
+}
+
+/** Fixtures of the visual baselines. */
+interface RecordPageFixture {
+  defaultRecord?: string;
+}
+
+const PREFIX = 'paged';
+const RECORD_PARAM = `${PREFIX}.record`;
+/** `history.state` key of an entry the list pushed: "Back to list" can then go back in the history. */
+const FROM_LIST = 'ropRecordFromList';
+const LINK = 'a[data-record-id]';
+
+const openRecordId = () => new URLSearchParams(window.location.search).get(RECORD_PARAM);
+const cameFromList = () => Boolean((window.history.state as Record<string, unknown> | null)?.[FROM_LIST]);
+
+/** The current URL with the record page of `id` (`null`: the list), the list's own parameters kept. */
+function recordUrl(id: string | null): string {
+  const params = new URLSearchParams(window.location.search);
+  if (id) params.set(RECORD_PARAM, id);
+  else params.delete(RECORD_PARAM);
+  const search = params.toString();
+  return `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`;
+}
+
+/** The list page: unmounted while a record is open, and mounted again with no data. */
+function PagedList({ latencyMs, records, returnedFrom, onOpen, onPageChange }: {
+  latencyMs: number;
+  records: readonly DemoRecord[];
+  returnedFrom: string | null;
+  onOpen: (recordId: string) => void;
+  onPageChange: (page: number) => void;
+}) {
+  // A focus move or a scroll made while the data is on its way wins: then nothing is restored.
+  const gesture = useRef(false);
+  const storage = useMemo(
+    () => ({
+      getItem: (key: string) => (gesture.current ? null : window.sessionStorage.getItem(key)),
+      setItem: (key: string, value: string) => window.sessionStorage.setItem(key, value),
+      removeItem: (key: string) => window.sessionStorage.removeItem(key),
+    }),
+    [],
+  );
+  // 1. Pill, search, sort and page live in the URL.
+  const url = useListReportUrlState({ filters: SERVER_FILTERS, sortableColumnIds: SORTABLE, prefix: PREFIX, paginated: true });
+  const [response, setResponse] = useState<{ query: ListReportQuery; page: ServerPage } | null>(null);
+  const columns = useMemo(
+    () =>
+      COLUMNS.map((column) =>
+        column.id !== 'code'
+          ? column
+          : {
+              ...column,
+              cell: (r: DemoRecord) => (
+                <a
+                  href={recordUrl(r.id)}
+                  data-record-id={r.id}
+                  style={{ color: 'inherit', outlineOffset: -2 }}
+                  onClick={(event: MouseEvent) => {
+                    // A modified click opens the real href in a new tab.
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    onOpen(r.id);
+                  }}
+                >
+                  {r.code}
+                </a>
+              ),
+            },
+      ),
+    // The `href` keeps the list parameters (read from the URL), so the links are written again when one changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [onOpen, url.filter, url.searchQuery, url.sort, url.page],
+  );
+  const table = useListReport<DemoRecord>({
+    rows: response?.page.rows ?? NO_RECORDS,
+    columns,
+    getRowId: (r) => r.id,
+    filters: SERVER_FILTERS,
+    locale: 'en-US',
+    ...url,
+    manualPagination: true,
+    pageSize: 25,
+    rowCount: response?.page.rowCount,
+    onPageChange: (page) => {
+      url.onPageChange?.(page);
+      onPageChange(page);
+    },
+  });
+  const { query } = table;
+  useEffect(() => {
+    const timer = setTimeout(() => setResponse({ query, page: servePage(query, records, true) }), latencyMs);
+    return () => clearTimeout(timer);
+  }, [query, records, latencyMs]);
+  const ready = response?.query === query;
+  // 2. The scroll of the table comes back with the rows of the page.
+  const scroll = useListReportScrollRestoration({ ready, prefix: PREFIX, storage });
+
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = root.current;
+    if (ready || !node) return undefined;
+    const mark = () => {
+      gesture.current = true;
+    };
+    document.addEventListener('focusin', mark);
+    node.addEventListener('scroll', mark, true);
+    return () => {
+      document.removeEventListener('focusin', mark);
+      node.removeEventListener('scroll', mark, true);
+    };
+  }, [ready]);
+
+  // 3. The focus goes back to the link of the record that was open if any part of it is in view, otherwise to the
+  // title (the record is not on the page any more, or the list comes back with no scroll position to restore).
+  const returning = useRef(returnedFrom);
+  useEffect(() => {
+    if (!ready || !returning.current) return undefined;
+    let second = 0;
+    // After the scroll restoration and the first paint of the rows.
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => {
+        const id = returning.current;
+        returning.current = null;
+        const active = document.activeElement;
+        const container = root.current;
+        if (!id || !container || gesture.current || (active && active !== document.body)) return;
+        const link = container.querySelector<HTMLElement>(`${LINK}[data-record-id="${CSS.escape(id)}"]`);
+        const table = container.querySelector('table');
+        const scroller = table?.parentElement;
+        if (link && scroller) {
+          const box = link.getBoundingClientRect();
+          const area = scroller.getBoundingClientRect();
+          // The header cells stick to the top of the table's container.
+          const top = Math.max(area.top, table?.querySelector('th')?.getBoundingClientRect().bottom ?? 0);
+          if (box.bottom > top && box.top < area.bottom) {
+            link.focus({ preventScroll: true });
+            return;
+          }
+        }
+        const title = container.querySelector<HTMLElement>('h2');
+        if (title) {
+          title.tabIndex = -1;
+          title.focus({ preventScroll: true });
+        }
+      });
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [ready]);
+
+  return (
+    <div ref={root} style={FRAME}>
+      <ListReport
+        title="Records"
+        table={table}
+        status={ready ? 'ready' : 'loading'}
+        filtersLabel="Filters"
+        searchLabel="Search"
+        scrollerRef={scroll.ref}
+      />
+    </div>
+  );
+}
+
+/** The record page: the values of the record that was opened, in an Object Page. */
+function RecordDetails({ record, onBack }: { record: DemoRecord; onBack: () => void }) {
+  const frame = useRef<HTMLDivElement>(null);
+  // Opened from the list, the title takes the focus the link had.
+  useEffect(() => {
+    if (cameFromList()) frame.current?.querySelector('h1')?.focus({ preventScroll: true });
+  }, []);
+  return (
+    <div ref={frame} style={FRAME}>
+      <ObjectPage>
+        <ObjectPageHeader
+          title={`Record ${record.code}`}
+          subtitle={record.name}
+          status={<StatusBadge tone={RECORD_STATUS_TONE[record.status]}>{RECORD_STATUS_LABEL[record.status]}</StatusBadge>}
+          actions={
+            <Button variant="secondary" onClick={onBack}>
+              Back to list
+            </Button>
+          }
+        />
+        <ObjectPageSection id="general" title="General">
+          <DescriptionList>
+            <DescriptionListItem label="Owner">{record.ownerName}</DescriptionListItem>
+            <DescriptionListItem label="Category">{RECORD_CATEGORY_LABEL[record.category]}</DescriptionListItem>
+            <DescriptionListItem label="Created">{formatDate(record.createdOn)}</DescriptionListItem>
+            <DescriptionListItem label="Due date">{record.dueOn ? formatDate(record.dueOn) : '—'}</DescriptionListItem>
+          </DescriptionList>
+        </ObjectPageSection>
+        <ObjectPageSection id="details" title="Details">
+          <DescriptionList>
+            <DescriptionListItem label="Description">{record.description}</DescriptionListItem>
+            <DescriptionListItem label="Quantity">{record.quantity}</DescriptionListItem>
+            <DescriptionListItem label="Amount">{formatMoney(record.amountMinor, record.currency)}</DescriptionListItem>
+          </DescriptionList>
+        </ObjectPageSection>
+      </ObjectPage>
+    </div>
+  );
+}
+
+/** A two-page router: `paged.record` in the URL shows the record page in place of the list. */
+function RecordPageDemo({ latencyMs, onOpenRecord, onBack, onPageChange, defaultRecord }: RecordPageArgs & RecordPageFixture) {
+  const [recordId, setRecordId] = useState(() => defaultRecord ?? openRecordId());
+  const [deleted, setDeleted] = useState<ReadonlySet<string>>(new Set());
+  const records = useMemo(() => SERVER_RECORDS.filter((r) => !deleted.has(r.id)), [deleted]);
+  const record = SERVER_RECORDS.find((r) => r.id === recordId);
+  // Only a record that exists: the address may name any id.
+  const lastOpened = useRef<string | null>(null);
+  if (record) lastOpened.current = record.id;
+  // `history.back()` is asynchronous: until its `popstate` a second click would go back two entries.
+  const leaving = useRef(false);
+  useEffect(() => {
+    const onPop = () => {
+      leaving.current = false;
+      setRecordId(openRecordId());
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  const open = useCallback(
+    (id: string) => {
+      window.history.pushState({ ...window.history.state, [FROM_LIST]: true }, '', recordUrl(id));
+      setRecordId(id);
+      onOpenRecord(id);
+    },
+    [onOpenRecord],
+  );
+  const back = () => {
+    if (leaving.current) return;
+    onBack();
+    if (cameFromList()) {
+      leaving.current = true;
+      window.history.back();
+    } else {
+      // The record page was the first one: there is no list to go back to in the history.
+      window.history.replaceState(window.history.state, '', recordUrl(null));
+      setRecordId(null);
+    }
+  };
+  return (
+    <div style={PAGE}>
+      {record && !defaultRecord ? (
+        <div role="group" aria-label="Demo" style={DEMO_BAR}>
+          <span>Demo</span>
+          <button type="button" disabled={deleted.has(record.id)} onClick={() => setDeleted((ids) => new Set(ids).add(record.id))}>
+            Delete this record on the server
+          </button>
+        </div>
+      ) : null}
+      {record ? (
+        <RecordDetails key={record.id} record={record} onBack={back} />
+      ) : (
+        <PagedList
+          latencyMs={latencyMs}
+          records={records}
+          returnedFrom={lastOpened.current}
+          onOpen={open}
+          onPageChange={onPageChange}
+        />
+      )}
+    </div>
+  );
+}
+
+const recordPageMeta = {
+  argTypes: {
+    latencyMs: { control: { type: 'range', min: 0, max: 3000, step: 100 }, description: 'Time the simulated server takes to answer, in ms.' },
+    onOpenRecord: { control: false, description: 'Demo: a record was opened.' },
+    onBack: { control: false, description: 'Demo: "Back to list" was pressed.' },
+    onPageChange: hookCallback('onPageChange'),
+  },
+  args: { latencyMs: 500, onOpenRecord: fn(), onBack: fn(), onPageChange: fn() },
+  parameters: { controls: { include: ['latencyMs', 'onOpenRecord', 'onBack', 'onPageChange'] } },
+} satisfies Partial<StoryObj<RecordPageArgs>>;
+
+/**
+ * Open a record of page 5, come back, and the list is where you left it: same page, same scroll position, the focus
+ * on the link of that record. The record opens as a page of its own (the list is unmounted), and you come back with
+ * "Back to list" or with the browser's Back. Two hooks do it, and **both are opt-in**:
+ *
+ * - `useListReportUrlState({ paginated: true })` keeps the pill, the search, the sort and the page in the URL.
+ * - `useListReportScrollRestoration({ ready })` keeps the scroll position of the table.
+ *
+ * ```tsx
+ * const url = useListReportUrlState({ filters, sortableColumnIds, paginated: true });
+ * const table = useListReport({ rows, columns, getRowId, filters, ...url, manualPagination: true, pageSize: 25, rowCount });
+ * const scroll = useListReportScrollRestoration({ ready }); // true once the rows of `table.query` are on screen
+ * return <ListReport title="Records" table={table} status={ready ? 'ready' : 'loading'} scrollerRef={scroll.ref} />;
+ * ```
+ *
+ * Without them a list that is unmounted starts again: from page 1 with no `paginated`, at the top with no scroll
+ * restoration. Giving the focus back to the link is the application's part (the library does not know which record
+ * was open): the story does it once the rows are there, never if you have moved the focus or scrolled meanwhile, and
+ * to the title when no part of the link is in view: the record is not on the page any more (try "Delete this record
+ * on the server" in the Demo bar), or the list comes back with no scroll position (a record page opened by its
+ * address).
+ * The play function goes to page 5, opens record 120, presses "Back to list" and checks page, scroll and focus.
+ */
+export const ServerSidePaginationWithRecordPage: StoryObj<RecordPageArgs> = {
+  name: 'Server-side pagination with a record page',
+  ...recordPageMeta,
+  render: (args) => <RecordPageDemo {...args} />,
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const win = canvasElement.ownerDocument.defaultView;
+    if (!win) throw new Error('No window');
+    // Start clean: the first page of the list, nothing stored by an earlier run.
+    for (const key of Object.keys(win.sessionStorage)) {
+      if (key.startsWith(`rop:list-report-scroll:${PREFIX}#`)) win.sessionStorage.removeItem(key);
+    }
+    const clean = new URL(win.location.href);
+    for (const key of [...clean.searchParams.keys()]) if (key.startsWith(`${PREFIX}.`)) clean.searchParams.delete(key);
+    win.history.replaceState(null, '', clean);
+    win.dispatchEvent(new PopStateEvent('popstate'));
+
+    const scroller = () => canvas.getByRole('table', { name: 'Records' }).parentElement as HTMLElement;
+    await answered(canvasElement);
+    await userEvent.click(within(pager(canvas)).getByRole('button', { name: 'Page 5' }));
+    await expect(args.onPageChange).toHaveBeenLastCalledWith(5);
+    await answered(canvasElement);
+    const link = canvas.getByRole('link', { name: code(120) });
+    link.scrollIntoView({ block: 'center' });
+    const top = scroller().scrollTop;
+    await expect(top).toBeGreaterThan(0);
+    // The position is stored (throttled) before the list unmounts.
+    await waitFor(() => expect(Object.keys(win.sessionStorage).some((k) => k.includes(`${PREFIX}.page=5`))).toBe(true), { timeout: 5000 });
+    await userEvent.click(link);
+    await expect(args.onOpenRecord).toHaveBeenLastCalledWith('rec-120');
+    await expect(canvas.getByRole('heading', { name: `Record ${code(120)}` })).toBeVisible();
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Back to list' }));
+    await expect(args.onBack).toHaveBeenCalledOnce();
+    // The focus line on the link is what the story shows: it is left there on purpose.
+    await waitFor(() => expect(canvas.getByRole('link', { name: code(120) })).toHaveFocus(), { timeout: 5000 });
+    await expect(Math.abs(scroller().scrollTop - top)).toBeLessThanOrEqual(1);
+    await expect(within(pager(canvas)).getByRole('button', { name: 'Page 5' })).toHaveAttribute('aria-current', 'page');
+  },
+};
+
+/** Fixture of the e2e suite: the same without the play function. */
+export const ServerSidePaginationWithRecordPageNoPlay: StoryObj<RecordPageArgs> = {
+  ...recordPageMeta,
+  tags: ['internal'],
+  render: (args) => <RecordPageDemo {...args} />,
+};
+
+/** Visual state: the record page of record 120. */
+export const ServerSidePaginationRecordPage: StoryObj<RecordPageArgs> = {
+  ...recordPageMeta,
+  name: 'Server-side pagination with a record page: record',
+  tags: ['internal', 'visual'],
+  render: (args) => <RecordPageDemo {...args} defaultRecord="rec-120" />,
 };
 
 const meta: Meta<PaginationArgs> = {
