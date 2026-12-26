@@ -418,6 +418,14 @@
       "baseline": 201,
       "limit": 222
     },
+    "dateCell": {
+      "baseline": 34373,
+      "limit": 37811
+    },
+    "dateTimeCell": {
+      "baseline": 34384,
+      "limit": 37823
+    },
     "defaultComboboxFilter": {
       "baseline": 169,
       "limit": 189
