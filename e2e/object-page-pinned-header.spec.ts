@@ -342,7 +342,8 @@ test.describe('Object Page: pinned header with the virtual keyboard (#791)', () 
   test('from a field to another one in view with the keyboard open: what is pinned stays, and nothing moves', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 600 });
     await gotoStory(page, LAYOUT('long-form'));
-    await focusLow(page, 'Site name');
+    // The second field of its section: the first one, right above it, is whole in view too.
+    await focusLow(page, 'Registry code');
     await setKeyboard(page, 270);
     const before = await strip(page);
     await scroller(page).evaluate((el) => {
@@ -354,12 +355,8 @@ test.describe('Object Page: pinned header with the virtual keyboard (#791)', () 
         attributeFilter: ['data-object-page-pinned', 'data-object-page-edge'],
       });
     });
-    const previous = await field(page, 'Site name').evaluate((el, selector) => {
-      const all = [...document.querySelectorAll<HTMLInputElement>(`${selector} input`)];
-      return all[all.indexOf(el as HTMLInputElement) - 1]!.id;
-    }, SCROLLER);
     // Both ways, by touch: each is in view, so the browser has no reason to scroll.
-    for (const target of [page.locator(`[id="${previous}"]`), field(page, 'Site name')]) {
+    for (const target of [field(page, 'Site name'), field(page, 'Registry code')]) {
       await target.tap();
       await expect(target).toBeFocused();
       const after = await strip(page);
