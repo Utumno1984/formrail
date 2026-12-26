@@ -152,8 +152,10 @@ test.describe('Object Page: pinned header (#791)', () => {
         expect(p.bar!.bottom).toBeLessThanOrEqual(p.height * 0.4);
         expect(Math.abs(p.bar!.top - p.header!.bottom)).toBeLessThanOrEqual(1);
       } else {
+        // Only the bar is pinned (a page that ends before the header has gone keeps it below the top).
         expect(p.header!.bottom).toBeLessThanOrEqual(p.bar!.top + 1);
-        expect(Math.abs(p.bar!.top)).toBeLessThanOrEqual(1);
+        expect(p.bar!.top).toBeGreaterThanOrEqual(-1);
+        expect(Math.abs(p.offset - (p.bar!.bottom - p.bar!.top))).toBeLessThanOrEqual(1);
       }
     });
   }
@@ -224,7 +226,7 @@ test.describe('Object Page: pinned header (#791)', () => {
     await back(page).click();
     const dialog = page.getByRole('dialog', { name: 'Unsaved changes' });
     await expect(dialog).toBeVisible();
-    const covered = await page.getByRole('heading', { level: 1, includeHidden: true }).evaluate((el) => {
+    const covered = await scroller(page).locator('h1').evaluate((el) => {
       const r = el.getBoundingClientRect();
       return !el.contains(document.elementFromPoint(r.left + 8, r.top + r.height / 2));
     });

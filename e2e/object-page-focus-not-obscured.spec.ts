@@ -12,9 +12,11 @@ const VIEWPORTS = [
   ['phone', { width: 390, height: 844 }],
 ] as const;
 
-// Every control of the story, in Tab order: the header action, the fields of each section (the nested
+// Every control of the story, in Tab order: the header action, the links of the Anchor Bar, the fields of each section (the nested
 // "Contact details" section included), and the save bar's actions.
 const HEADER_ACTION = 'Edit';
+/** The links of the Anchor Bar, right after the header's action (#791). */
+const LINKS = ['General', 'Location', 'Contact details', 'Notes'];
 const FIELDS = [
   'Name',
   'Status',
@@ -136,6 +138,14 @@ function expectClear(p: Probe, where: string) {
   }
 }
 
+/** A control of the pinned area (the header's action, a link of the bar) is whole inside it, whatever the scroll position. */
+function expectInPinned(p: Probe, name: string) {
+  expect(p.name).toBe(name);
+  expect(p.inPinned, `"${name}" is in the pinned area`).toBe(true);
+  expect(p.top - p.ring, `"${name}" is below the top of the scroller`).toBeGreaterThanOrEqual(p.scrollerTop);
+  expect(p.bottom + p.ring, `"${name}" is above the end of the pinned area`).toBeLessThanOrEqual(p.pinnedBottom + 0.5);
+}
+
 /** Positions of the field labels, relative to the viewport. */
 const labelTops = (page: Page) =>
   page.locator(SCROLLER).evaluate((el) =>
@@ -159,6 +169,10 @@ for (const [name, viewport] of VIEWPORTS) {
 
     test('Tab from the header action to the save bar: every control is clear of both bars @engines', async ({ page }) => {
       await page.getByRole('button', { name: HEADER_ACTION }).focus();
+      for (const link of LINKS) {
+        await page.keyboard.press('Tab');
+        expectInPinned(await probe(page), link);
+      }
       for (const [i, field] of FIELDS.entries()) {
         await page.keyboard.press('Tab');
         const p = await probe(page);
@@ -177,13 +191,10 @@ for (const [name, viewport] of VIEWPORTS) {
         expect(p.name, `Shift+Tab ${i + 1}`).toBe(field);
         expectClear(p, `Shift+Tab ${i + 1}`);
       }
-      await page.keyboard.press('Shift+Tab');
-      const header = await probe(page);
-      expect(header.name).toBe(HEADER_ACTION);
-      // Part of the pinned area (#791): whole inside it, whatever the scroll position.
-      expect(header.inPinned).toBe(true);
-      expect(header.top - header.ring).toBeGreaterThanOrEqual(header.scrollerTop);
-      expect(header.bottom + header.ring).toBeLessThanOrEqual(header.pinnedBottom);
+      for (const name of [...LINKS.slice().reverse(), HEADER_ACTION]) {
+        await page.keyboard.press('Shift+Tab');
+        expectInPinned(await probe(page), name);
+      }
     });
 
     // The field reached next sits partly under the bar already: inside the scrollport, so only the declared
