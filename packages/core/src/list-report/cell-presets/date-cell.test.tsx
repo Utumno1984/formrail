@@ -148,6 +148,9 @@ describe('dateCell and dateTimeCell', () => {
     ['a free text', 'June 12, 2026'],
     ['a text before the date', 'on 2026-06-12T10:00Z'],
     ['a text after the time', '2026-06-12T10:00Z today'],
+    // Forms an engine reads on its own, outside the accepted ones.
+    ['a six-digit year', '+002026-06-12T10:00Z'],
+    ['an offset without a colon', '2026-06-12T10:00+0200'],
     ['an empty string', ''],
     ['a blank', ' '],
   ])('invalid dates: %s shows the dash and warns once', (_name, raw) => {

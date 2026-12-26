@@ -1,5 +1,12 @@
 import { useMemo } from 'react';
-import { dateCell, EmptyValue, ListReport, numberCell, useListReport, type ListReportColumn } from '@formrail/core';
+import {
+  dateCell,
+  EmptyValue,
+  ListReport,
+  numberCell,
+  useListReport,
+  type ListReportColumn,
+} from '@formrail/core';
 
 interface Order {
   code: string;
@@ -34,7 +41,13 @@ export function OrderList() {
         cell: (order) => order.buyer ?? <EmptyValue label="No buyer" />,
         minWidth: 180,
       },
-      { id: 'due', header: 'Due', accessor: due, cell: dateCell({ value: due, locale: 'en-GB', empty: 'No due date' }), width: 130 },
+      {
+        id: 'due',
+        header: 'Due',
+        accessor: due,
+        cell: dateCell({ value: due, locale: 'en-GB', empty: 'No due date' }),
+        width: 130,
+      },
       {
         id: 'total',
         header: 'Total',

@@ -103,14 +103,15 @@ for (const [preset, story, args] of [
   test(`${preset}: no tooltip before a real hover or focus, fixed height with the longest text`, async ({ page }) => {
     await gotoStory(page, story, args);
     await expectFixedRowHeights(page);
+    // On the narrow screen both texts are cut (on the desktop one the time column has room to grow).
+    await page.setViewportSize(MOBILE_VIEWPORT);
+    await expectFixedRowHeights(page);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
     const text = rows(page).first().locator('time').first();
     const cut = await text.evaluate((node) => node.parentElement!.scrollWidth > node.parentElement!.clientWidth);
     expect(cut).toBe(true);
     await text.hover();
     await expect(page.getByRole('tooltip')).toHaveText((await text.textContent())!);
-    await page.setViewportSize(MOBILE_VIEWPORT);
-    await expectFixedRowHeights(page);
   });
 }
 
