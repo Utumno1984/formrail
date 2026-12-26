@@ -290,8 +290,7 @@ export const OpenWithGroups: Story = {
   ),
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
-    const menu = await body.findByRole('menu', { name: 'More actions' });
-    await waitFor(() => expect(menu).toBeVisible());
+    await expect(await body.findByRole('menu', { name: 'More actions' })).toBeVisible();
     await expect(body.getByRole('menuitem', { name: 'Archive' })).toHaveAttribute('aria-disabled', 'true');
   },
 };
@@ -574,8 +573,7 @@ export const InsideDialogOpen: Story = {
     const trigger = await body.findByRole('button', { name: 'More actions' });
     await waitFor(() => expect(body.getByRole('dialog', { name: 'Record' })).toBeVisible());
     await userEvent.click(trigger);
-    const menu = await body.findByRole('menu');
-    await waitFor(() => expect(menu).toBeVisible());
+    await expect(await body.findByRole('menu')).toBeVisible();
   },
 };
 
@@ -963,8 +961,7 @@ export const NavigationItemsOpen: StoryObj<NavigationArgs> = {
   render: (args) => <NavigationMenu args={args} defaultOpen />,
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
-    const menu = await body.findByRole('menu', { name: 'Switch workspace' });
-    await waitFor(() => expect(menu).toBeVisible());
+    await expect(await body.findByRole('menu', { name: 'Switch workspace' })).toBeVisible();
     await expect(body.getByRole('menuitem', { name: 'Billing' })).not.toHaveAttribute('href');
   },
 };
