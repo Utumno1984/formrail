@@ -249,7 +249,7 @@ test('the example shares its width: equal columns beside the total, no cut text,
   }
 });
 
-for (const args of ['dateStyle:long', 'timeStyle:long', 'dateStyle:long;timeStyle:long']) {
+for (const args of ['dateStyle:short', 'timeStyle:medium', 'dateStyle:long', 'timeStyle:long', 'dateStyle:long;timeStyle:long']) {
   test(`date with time, ${args}: the column is as wide as its texts need, and the other columns stay`, async ({ page }) => {
     await gotoStory(page, DATE_TIME_NP, args);
     const table = page.locator('#storybook-root table');
@@ -276,6 +276,21 @@ test('a scrollbar that takes space is not counted as room for the columns', asyn
     expect(measured.container, 'the scrollbar takes space').toBeLessThan(1082);
     expect(measured.headers).not.toContain('Supplier');
     expect(measured.cut).toEqual([]);
+
+    // Just above the first width with the category (820 px): "fasteners" finds 18 rows with that column and one
+    // without it, so columns chosen on the presence of the scrollbar would come and go at every frame.
+    await page.setViewportSize({ width: 827 + 32, height: 800 });
+    await page.locator('#storybook-root input').first().fill('fasteners');
+    await expect(rows(page)).toHaveCount(1);
+    const seen = await page.evaluate(async () => {
+      const headers = new Set<string>();
+      for (let frame = 0; frame < 60; frame += 1) {
+        await new Promise(requestAnimationFrame);
+        headers.add([...document.querySelectorAll('#storybook-root thead th')].map((th) => th.textContent).join('|'));
+      }
+      return [...headers];
+    });
+    expect(seen, 'the columns stay the same').toHaveLength(1);
   } finally {
     await browser.close();
   }
