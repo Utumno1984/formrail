@@ -49,6 +49,8 @@ describe('usePinnedArea', () => {
   const HEADER = '[data-testid="header"], [data-testid="second"]';
   let heights: Record<string, number>;
   let clientHeight: number;
+  /** The bottom padding the scroller had each time it was asked whether it grows with its content. */
+  let asked: string[];
   let noHeight: boolean;
   let scrollerBottom: number;
   let fieldTop: number;
@@ -61,6 +63,7 @@ describe('usePinnedArea', () => {
     heights = { NAV: 47, title: 32, subtitle: 20, actions: 36 };
     clientHeight = 600;
     noHeight = false;
+    asked = [];
     scrollerBottom = 600;
     fieldTop = 300;
     fieldHeight = 40;
@@ -102,7 +105,9 @@ describe('usePinnedArea', () => {
     });
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
       // Without a height from the parent the scroller is as tall as its content, its own padding included.
-      return clientHeight + (noHeight && this.style.paddingBottom.includes('1px') ? 1 : 0);
+      const probed = this.style.paddingBottom.includes('1px');
+      if (probed) asked.push(this.style.paddingBottom);
+      return clientHeight + (noHeight && probed ? 1 : 0);
     });
   });
   afterEach(() => {
@@ -233,6 +238,8 @@ describe('usePinnedArea', () => {
       const padding = scrollerElement().style.paddingBottom;
       expect(padding).toContain('1rem');
       expect(padding).not.toContain('1px');
+      // One pixel more than the padding already there, not one pixel in all: that could make the content shorter.
+      expect(asked.at(-1)).toContain('1rem');
       expect(pinned().offset).toBe('');
       noHeight = false;
       clientHeight = 600;
@@ -336,6 +343,60 @@ describe('usePinnedArea', () => {
     // The room is not taken for content the next time.
     resize();
     expect([read('header-room'), read('header-away'), read('header-height')]).toEqual(['44px', '20px', '96px']);
+  });
+
+  it('the room goes with the header: wrapped by the application, it is no longer pinned', () => {
+    beside = true;
+    heights.actions = 80;
+    const page = (wrapped: boolean) => {
+      const header = <ObjectPageHeader data-testid="header" style={{ paddingTop: 16, paddingBottom: 8 }} title="Record" actions={<button data-part="actions">Edit</button>} subtitle={<span data-part="subtitle">Batch</span>} />;
+      return (
+        <ObjectPage>
+          {wrapped ? <div>{header}</div> : header}
+          <ObjectPageSection id="a" title="A" />
+          <ObjectPageSection id="b" title="B" />
+        </ObjectPage>
+      );
+    };
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { rerender } = render(page(false));
+    expect(read('header-room')).toBe('44px');
+    rerender(page(true));
+    expect(read('header-room')).toBe('');
+  });
+
+  describe('the cap is of the height that fits in the window, not of a scroller taller than it', () => {
+    const height = window.innerHeight;
+    const setWindow = (px: number) => Object.defineProperty(window, 'innerHeight', { value: px, configurable: true, writable: true });
+    afterEach(() => setWindow(height));
+
+    it.each([
+      // 143px need 357.5px, the header's 96px need 240px: the scroller's 1000px would take both.
+      [358, { header: '', bar: '', edge: false, offset: '143px' }],
+      [357, { header: 'alone', bar: null, edge: true, offset: '96px' }],
+      [239, { header: null, bar: '', edge: false, offset: '47px' }],
+    ] as const)('window of %dpx', (window_, expected) => {
+      setWindow(window_);
+      clientHeight = 1000;
+      scrollerBottom = 1000;
+      render(<Page />);
+      expect(pinned()).toEqual(expected);
+    });
+
+    it('less the virtual keyboard', () => {
+      setWindow(600);
+      clientHeight = 1000;
+      scrollerBottom = 1000;
+      const viewport = Object.assign(new EventTarget(), { height: 600 - 242, offsetTop: 0, scale: 1 });
+      Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true });
+      render(<Page />);
+      expect(pinned().offset).toBe('143px');
+      act(() => {
+        viewport.height = 600 - 243;
+        viewport.dispatchEvent(new Event('resize'));
+      });
+      expect(pinned()).toEqual({ header: 'alone', bar: null, edge: true, offset: '96px' });
+    });
   });
 
   it('actions below the title with no gap (a class of the application), a rounding short: still below, so the whole subtitle scrolls away', () => {

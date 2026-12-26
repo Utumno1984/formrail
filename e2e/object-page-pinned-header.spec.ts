@@ -647,6 +647,43 @@ test.describe('Object Page: pinned header with the virtual keyboard (#791)', () 
     }
   }
 
+  // The page is 600px tall in a window of 320: the cap is of what fits in the window, not of the page.
+  for (const [width, height, keyboard] of [
+    [568, 320, 180],
+    [667, 375, 200],
+    [844, 390, 230],
+  ] as const) {
+    for (const title of ['', 'Framework agreement for the maintenance of the northern sites and of the Milan warehouse, second renewal, 2027']) {
+      test(`a parent taller than the window, ${width}x${height}, ${title ? 'a long title' : 'the title'} and actions: the focused field is not covered @engines`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await gotoStory(page, LAYOUT('long-form'));
+        await scroller(page).evaluate((el, text) => {
+          let frame = el.parentElement!;
+          while (!frame.style.height) frame = frame.parentElement!;
+          frame.style.height = '600px';
+          if (text) el.querySelector('h1')!.textContent = text;
+        }, title);
+        for (const name of ['Name', 'Street', 'City']) {
+          const control = field(page, name);
+          await control.click();
+          await setKeyboard(page, keyboard);
+          await expect
+            .poll(
+              () =>
+                control.evaluate((el) => {
+                  const r = el.getBoundingClientRect();
+                  return r.bottom <= window.visualViewport!.height + 0.5 && document.elementFromPoint(r.left + 20, r.top + 3) === el && document.elementFromPoint(r.left + 20, r.bottom - 3) === el;
+                }),
+              { message: name },
+            )
+            .toBe(true);
+          await control.blur();
+          await setKeyboard(page, 0);
+        }
+      });
+    }
+  }
+
   test('a Field taller than the room left: its control is the part in view', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 420 });
     await gotoStory(page, LAYOUT('long-form'));

@@ -15,7 +15,7 @@ export const PINNED_ATTR = 'data-object-page-pinned';
 /** On a header that draws the bottom line, because no pinned bar draws it. */
 export const EDGE_ATTR = 'data-object-page-edge';
 
-/** At most this share of the scroller's height (above the virtual keyboard) is pinned. */
+/** At most this share of the scroller's height in the window (above the virtual keyboard) is pinned. */
 const PINNED_SHARE = 0.4;
 /** Room kept between the pinned area and a focused control: the 0.5rem of the scroll margins. */
 const CLEARANCE_PX = 8;
@@ -29,7 +29,7 @@ const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : 
 /**
  * What to pin, in order of preference: the header and the bar, the header alone, the bar alone (0: there is none).
  * The first one within the cap wins. Only sizes decide, never the scroll position. `scroller` is the height the user
- * sees: without the part under the virtual keyboard.
+ * can see: no more than the window, without the part under the virtual keyboard.
  */
 export function pickArrangement(header: number, bar: number, scroller: number): 'both' | 'header' | 'bar' {
   const cap = scroller * PINNED_SHARE;
@@ -81,8 +81,8 @@ function growsWithContent(scroller: HTMLElement): boolean {
 const heightOf = (element: Element | null | undefined): number => element?.getBoundingClientRect().height ?? 0;
 
 /**
- * Pins the header (without its subtitle) and the Anchor Bar at the top of the scroller, within 40% of its height above
- * the virtual keyboard, and publishes the pinned height: as {@link STICKY_OFFSET_VAR} for the scroll margins, and in
+ * Pins the header (without its subtitle) and the Anchor Bar at the top of the scroller, within 40% of its height that
+ * fits in the window, less the virtual keyboard, and publishes the pinned height: as {@link STICKY_OFFSET_VAR} for the scroll margins, and in
  * the returned ref for the jumps and the scroll-spy. The sticking itself is CSS (`object-page-styles.ts`): this hook
  * only measures, at the start and when a size changes, never while scrolling. Only heights are read, and none of them
  * depends on the scroll position. A page hidden at mount measures 0 and is measured again when it is shown.
@@ -148,7 +148,7 @@ export function usePinnedArea(
         headerHeight = Math.max(0, heightOf(header) - padding / 2 - away);
       }
       const barHeight = heightOf(bar);
-      const arrangement = pickArrangement(headerHeight, barHeight, scroller.clientHeight - keyboardCover(scroller, win));
+      const arrangement = pickArrangement(headerHeight, barHeight, Math.min(scroller.clientHeight, win.innerHeight) - keyboardCover(scroller, win));
       const barPinned = !!bar && arrangement !== 'header';
       if (arrangement === 'bar') headerHeight = 0;
       header?.toggleAttribute(EDGE_ATTR, hasSections && !barPinned);

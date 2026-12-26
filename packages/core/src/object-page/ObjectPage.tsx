@@ -44,7 +44,8 @@ const sameSections = (a: readonly ObjectPageSectionInfo[], b: readonly ObjectPag
  * Root of an Object Page: fills the height of its parent and has ONE scroll container, which holds
  * the header, the Anchor Bar and the sections, in this order. The header's title, status and actions
  * and the bar stay pinned at its top (the subtitle scrolls away), as long as they take at most 40% of
- * its height; otherwise the header alone, or the bar alone. Below it there is a slot for the footer.
+ * its height that fits in the window, less the virtual keyboard; otherwise the header alone, or the bar
+ * alone. Below it there is a slot for the footer.
  * Sections register in a registry kept in DOM order. Without a parent height the page grows with its
  * content, the document is the single scroller and nothing is pinned.
  */
