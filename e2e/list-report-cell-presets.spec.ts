@@ -195,7 +195,8 @@ for (const width of [1280, 768, 641]) {
   test(`Docs page at ${width} px: every preset fills its preview, with no scroll and whole texts`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/iframe.html?id=data-cell-presets--docs&viewMode=docs');
-    for (const story of [EXAMPLE, NUMBER, EMPTY, DATE, DATE_TIME, STATUS, YES_NO, STATUS_SELECT_NP]) {
+    // The first story of a Docs page has an id of its own.
+    for (const story of [`${EXAMPLE}--primary`, NUMBER, EMPTY, DATE, DATE_TIME, STATUS, YES_NO, STATUS_SELECT_NP]) {
       const table = await docsPreviewTable(page.locator(`[id="story--${story}-inner"]`));
       const measured = await measureTable(table);
       expect(measured.container, `${story}: preview narrower than the window`).toBeLessThan(width - 100);
