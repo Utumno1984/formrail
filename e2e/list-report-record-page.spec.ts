@@ -140,6 +140,18 @@ test.describe('Floorplans/List Report: server-side pagination with a record page
     await expect(page.locator('body')).toBeFocused();
   });
 
+  test('the focus moved after the rows arrived, before it is given back: it stays where the user put it', async ({ page }) => {
+    await returnToSlowList(page);
+    // The clock stands still: the rows arrive and are painted, the frames that give the focus back do not run yet.
+    await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1_000));
+    await page.clock.runFor(60_000);
+    await loaded(page);
+    const search = page.getByRole('searchbox', { name: 'Search' });
+    await search.focus();
+    await page.clock.runFor(1_000);
+    await expect(search).toBeFocused();
+  });
+
   test('a scroll before the data arrives: nothing is moved', async ({ page }) => {
     await returnToSlowList(page);
     await scroller(page).evaluate((el) => new Promise<void>((done) => {
