@@ -110,7 +110,7 @@ for (const [preset, story, args] of [
   test(`${preset}: no tooltip before a real hover or focus, fixed height with the longest text`, async ({ page }) => {
     await gotoStory(page, story, args);
     await expectFixedRowHeights(page);
-    // On the narrow screen both texts are cut (on the desktop one the time column has room to grow).
+    // On the narrow screen both texts are cut (on the desktop one the time column has room for it: see the test of the longest styles).
     await page.setViewportSize(MOBILE_VIEWPORT);
     await expectFixedRowHeights(page);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
@@ -219,6 +219,15 @@ test('the example and the catalogue fill their container at 1280, 768 and 375 px
         .toBeGreaterThanOrEqual(-1);
     }
   }
+});
+
+test('date: at 320 px the dates stay whole, and the table scrolls by a few pixels at most', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await gotoStory(page, DATE_NP);
+  await expect(rows(page)).toHaveCount(ROWS);
+  const measured = await measureTable(page.locator('#storybook-root table'));
+  expect(measured.cut).toEqual([]);
+  expect(measured.overflow).toBeLessThanOrEqual(8);
 });
 
 test('date with time: the longest styles are whole at 1280 and 1024 px, the other columns included', async ({ page }) => {

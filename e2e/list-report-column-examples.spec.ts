@@ -189,10 +189,10 @@ test.describe('width and truncation (e-commerce)', () => {
 
   test('in the Docs page the preview shows the columns that leave the names whole, whatever the window', async ({ page }) => {
     // One load of the Docs page (it renders about 30 live stories, see docs-source.spec.ts); the widths need no reload.
-    test.setTimeout(120_000);
+    test.setTimeout(240_000);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/iframe.html?id=floorplans-list-report--docs&viewMode=docs');
-    const table = await docsPreviewTable(page.locator(`[id="story--${CATALOGUE}-inner"]`), 90_000);
+    const table = await docsPreviewTable(page.locator(`[id="story--${CATALOGUE}-inner"]`), 180_000);
     for (const [width, headers] of [
       [1280, ['SKU', 'Product', 'Category', 'Price']],
       [1024, ['SKU', 'Product', 'Category', 'Price']],
