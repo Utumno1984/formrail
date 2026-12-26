@@ -55,8 +55,8 @@ export const ObjectPage = /* @__PURE__ */ forwardRef<HTMLDivElement, ObjectPageP
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const barRef = useRef<HTMLElement | null>(null);
-  // A new object at each registration: the header's parts are measured again.
-  const [header, setHeader] = useState<{ id: string; element: HTMLElement; direct: boolean } | null>(null);
+  // In DOM order; the first one counts. A new object at each registration: the header's parts are measured again.
+  const [headers, setHeaders] = useState<readonly { id: string; element: HTMLElement; direct: boolean }[]>([]);
   const headerTitle = useRef<HTMLElement | null>(null);
   const mergedRef = useMemo(() => composeRefs(ref, rootRef), [ref]);
   const [footerClaims, setFooterClaims] = useState<readonly string[]>([]);
@@ -129,11 +129,12 @@ export const ObjectPage = /* @__PURE__ */ forwardRef<HTMLDivElement, ObjectPageP
     if (process.env.NODE_ENV !== 'production' && !direct) {
       console.warn('ObjectPageHeader: not a direct child of ObjectPage, so it cannot stay pinned while the page scrolls. Remove the element around it.');
     }
-    setHeader((prev) => (prev && prev.id !== id ? prev : { id, element, direct }));
-    return () => setHeader((prev) => (prev?.id === id ? null : prev));
+    setHeaders((prev) => [...prev, { id, element, direct }].sort((a, b) => compareDocumentOrder(a.element, b.element)));
+    return () => setHeaders((prev) => prev.filter((h) => h.id !== id));
   }, []);
 
   const hasBar = sectionNavigation === 'anchors' && sections.length >= 2;
+  const header = headers[0];
   const pinnedHeader = header?.direct ? header : null;
   const pinnedHeight = usePinnedArea(scrollerRef, barRef, pinnedHeader?.element ?? null, header, hasBar, sections.length > 0);
   const headerId = pinnedHeader?.id;

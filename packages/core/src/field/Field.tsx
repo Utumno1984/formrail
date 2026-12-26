@@ -85,8 +85,9 @@ export type FieldProps = Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'id'>
 
 // Full literals (Tailwind scan). The scroll margin (inline: it reads a runtime variable) lets
 // scrollIntoView stop above the virtual keyboard. The scroller of an Object Page raises the top one of the Fields in it
-// by what it keeps pinned (`object-page-styles.ts`).
+// by what it keeps pinned (`object-page-styles.ts`), unless the application gave the Field its own (marked on the root).
 const ROOT = 'flex min-w-0 flex-col font-rop-sans';
+const OWN_SCROLL_MARGIN = /^scrollMargin(Top|Block|BlockStart)?$/;
 const SCROLL_MARGIN = { scrollMarginTop: '0.5rem', scrollMarginBottom: 'calc(var(--rop-keyboard-inset, 0px) + 0.5rem)' };
 // Messages under the control, in this order: state reason, help, error (#729). The first one sits
 // `--space-rop-field-message-offset` under the control, the next ones `--space-rop-field-message-gap`
@@ -250,6 +251,7 @@ export function Field(props: FieldProps) {
         {...rest}
         ref={rootRef}
         data-state={state}
+        data-rop-own-scroll-margin={style && Object.keys(style).some((key) => OWN_SCROLL_MARGIN.test(key)) ? '' : undefined}
         className={cn(
           ROOT,
           reserveMessageSpace && FIELD_GAP,

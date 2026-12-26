@@ -51,7 +51,7 @@ export interface ObjectPageContextValue {
   claimFooter: (key: string) => () => void;
   /** Hands the header's title element to the page (`null` when the header unmounts). */
   registerHeaderTitle: (element: HTMLElement | null) => void;
-  /** A mounted header registers its element (again when its parts change); returns the release. The first one counts. */
+  /** A mounted header registers its element (again when its parts change); returns the release. The first one in the DOM counts. */
   registerHeader: (id: string, element: HTMLElement) => () => void;
   /** The Anchor Bar, for the header with the id `headerId` to render right after itself. */
   anchorBar: ReactNode;

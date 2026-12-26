@@ -20,7 +20,8 @@ export function scrollFieldIntoView(field: Element): void {
   const { activeElement: active, defaultView: win } = field.ownerDocument;
   if (!win || !active || active === field || !field.contains(active)) return;
   const { scrollMarginTop, scrollMarginBottom } = win.getComputedStyle(field);
-  const room = field.closest('[data-object-page-scroller]')?.clientHeight ?? win.innerHeight;
+  // At most the window: the scroller of a page without a height from its parent is as tall as its content.
+  const room = Math.min(field.closest('[data-object-page-scroller]')?.clientHeight ?? Infinity, win.innerHeight);
   const { top, bottom } = field.getBoundingClientRect();
   const needed = bottom - top + (parseFloat(scrollMarginTop) || 0) + (parseFloat(scrollMarginBottom) || 0);
   if (needed > room) active.scrollIntoView(nearest);
