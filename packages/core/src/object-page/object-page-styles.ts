@@ -25,11 +25,16 @@ export const scrollerFrameClass = /* @__PURE__ */ (() =>
 // of the pinned area are left out: they are stuck at the top, and a margin there would make the browser scroll the
 // page to "reveal" them. `use-focus-not-obscured.ts` covers the engine that ignores these margins for a
 // control already partly in view.
+//
+// The last rule: a Field (its root carries `data-state`) has an inline top margin of 0.5rem, which knows nothing of the
+// pinned area; when it brings itself back into view it must land below that, hence the important one. A dialog opened
+// from the page is mounted outside the scroller: its Fields keep their own.
 export const scrollerClass = /* @__PURE__ */ (() =>
   'grid min-h-0 flex-1 grid-cols-1 content-start gap-6 overflow-y-auto overflow-x-hidden px-4 pt-4 sm:px-6 ' +
   FOCUS_RING_INSET_CHILD + ' ' +
   '[&_:not([data-object-page-pinned]):not([data-object-page-pinned]_*)]:scroll-mt-[calc(var(--rop-object-page-sticky-offset,0px)+0.5rem)] ' +
-  '[&_:not([data-object-page-pinned]):not([data-object-page-pinned]_*)]:scroll-mb-[calc(var(--rop-keyboard-inset,0px)+0.5rem)]')();
+  '[&_:not([data-object-page-pinned]):not([data-object-page-pinned]_*)]:scroll-mb-[calc(var(--rop-keyboard-inset,0px)+0.5rem)] ' +
+  '[&_[data-state]:not([data-object-page-pinned]_*)]:scroll-mt-[calc(var(--rop-object-page-sticky-offset,0px)+0.5rem)]!')();
 
 // The virtual keyboard counted once (#498). `--rop-keyboard-inset` (published on the document's root by a
 // focused Field) is the keyboard's height from the bottom of the window, but the scroller ends above the save

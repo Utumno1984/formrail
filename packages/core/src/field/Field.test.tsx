@@ -446,16 +446,6 @@ describe('keyboard-safe focus', () => {
     expect(order).toEqual(['event 0px', 'event 300px', 'scroll', 'scroll']);
   });
 
-  it('stops below what an Object Page pins at the top (#791)', () => {
-    render(
-      <Field label="Nome">
-        <Input />
-      </Field>,
-    );
-    const field = screen.getByRole('textbox').closest('[data-state]') as HTMLElement;
-    expect(field.style.scrollMarginTop).toBe('calc(var(--rop-object-page-sticky-offset, 0px) + 0.5rem)');
-  });
-
   it.each([
     [484, ['field']],
     [485, ['field', 'control']],

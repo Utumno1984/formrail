@@ -20,7 +20,8 @@ const PINNED_SHARE = 0.4;
 /** Room kept between the pinned area and a focused control: the 0.5rem of the scroll margins. */
 const CLEARANCE_PX = 8;
 /** What holds a focused control that a grown pinned area does not cover: the pinned area itself, a layer over the page. */
-const OVER_PAGE = `[${PINNED_ATTR}], dialog, [role=dialog], [popover]`;
+// A plain literal: a string built at load time is kept in the bundle of every export.
+const OVER_PAGE = '[data-object-page-pinned], dialog, [role=dialog], [popover]';
 
 // SSR: useLayoutEffect warns on the server (React 18).
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;

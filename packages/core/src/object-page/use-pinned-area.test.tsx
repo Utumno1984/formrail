@@ -243,9 +243,14 @@ describe('usePinnedArea', () => {
         </ObjectPageSection>
       </ObjectPage>,
     );
-    const inherited = (name: string) => getComputedStyle(screen.getByLabelText(name)).getPropertyValue('--rop-object-page-sticky-offset');
-    expect(inherited('On the page')).toBe('48px');
-    expect(inherited('In the dialog')).toBe('');
+    // The rule that raises the margin is on the scroller, for the Fields in it.
+    expect(scrollerElement()).toHaveClass('[&_[data-state]:not([data-object-page-pinned]_*)]:scroll-mt-[calc(var(--rop-object-page-sticky-offset,0px)+0.5rem)]!');
+    const reads = (name: string) => {
+      const field = screen.getByLabelText(name).closest('[data-state]')!;
+      return [scrollerElement().contains(field), getComputedStyle(field).getPropertyValue('--rop-object-page-sticky-offset')];
+    };
+    expect(reads('On the page')).toEqual([true, '48px']);
+    expect(reads('In the dialog')).toEqual([false, '']);
   });
 
   it('leaves nothing behind when the header goes', () => {

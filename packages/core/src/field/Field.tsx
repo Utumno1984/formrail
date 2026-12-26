@@ -84,10 +84,10 @@ export type FieldProps = Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'id'>
   };
 
 // Full literals (Tailwind scan). The scroll margin (inline: it reads a runtime variable) lets
-// scrollIntoView stop above the virtual keyboard and, inside an Object Page, below its pinned header and Anchor Bar (the
-// height its scroller publishes; not set anywhere else, a dialog opened from the page included).
+// scrollIntoView stop above the virtual keyboard. The scroller of an Object Page raises the top one of the Fields in it
+// by what it keeps pinned (`object-page-styles.ts`).
 const ROOT = 'flex min-w-0 flex-col font-rop-sans';
-const SCROLL_MARGIN = { scrollMarginTop: 'calc(var(--rop-object-page-sticky-offset, 0px) + 0.5rem)', scrollMarginBottom: 'calc(var(--rop-keyboard-inset, 0px) + 0.5rem)' };
+const SCROLL_MARGIN = { scrollMarginTop: '0.5rem', scrollMarginBottom: 'calc(var(--rop-keyboard-inset, 0px) + 0.5rem)' };
 // Messages under the control, in this order: state reason, help, error (#729). The first one sits
 // `--space-rop-field-message-offset` under the control, the next ones `--space-rop-field-message-gap`
 // under the previous one. Reason and help describe the field and keep their place whether an error
