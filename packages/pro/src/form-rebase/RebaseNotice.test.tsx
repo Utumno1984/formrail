@@ -3,6 +3,7 @@ import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { KEYBOARD_INSET_EVENT } from '@formrail/core/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChangeEntry } from '../change-summary/types';
 import { RebaseNotice, snapListHeight, type RebaseNoticeProps } from './RebaseNotice';
@@ -870,6 +871,7 @@ describe('<RebaseNotice />: focus not obscured (WCAG 2.4.11, #470): a field bein
   }
 
   function setup() {
+    let barHeight = BAR;
     const view = render(<Page conflicts={[]} />);
     const scroller = document.querySelector<HTMLElement>('[data-scroller]')!;
     const bar = document.querySelector<HTMLElement>('[data-bar]')!;
@@ -877,7 +879,7 @@ describe('<RebaseNotice />: focus not obscured (WCAG 2.4.11, #470): a field bein
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       if (this.matches('[data-page]')) return rect(top(), 400);
       if (this === scroller) return rect(top(), 200);
-      if (this === bar || this.matches('[data-bar] a')) return rect(top(), BAR);
+      if (this === bar || this.matches('[data-bar] a')) return rect(top(), barHeight);
       if (this.matches('button')) return rect(top() + 40 - scroller.scrollTop, 20);
       if (this.matches('[aria-label="Top field"]')) return rect(top() + 70 - scroller.scrollTop, 20);
       if (this.matches('[aria-label="Due date"]')) return rect(top() + 150 - scroller.scrollTop, 20);
@@ -891,10 +893,10 @@ describe('<RebaseNotice />: focus not obscured (WCAG 2.4.11, #470): a field bein
     const link = bar.querySelector('a')!;
     Object.defineProperty(document, 'elementFromPoint', {
       configurable: true,
-      value: vi.fn((_x: number, y: number) => (y < top() + BAR ? link : scroller)),
+      value: vi.fn((_x: number, y: number) => (y < top() + barHeight ? link : scroller)),
     });
     window.dispatchEvent(new Event('resize'));
-    return { view, scroller, scrollIntoView, link };
+    return { view, scroller, scrollIntoView, link, setBar: (px: number) => void (barHeight = px) };
   }
 
   afterEach(() => {
@@ -934,6 +936,24 @@ describe('<RebaseNotice />: focus not obscured (WCAG 2.4.11, #470): a field bein
     view.rerender(<Page conflicts={[DUE]} />);
     expect(field.getBoundingClientRect().top).toBe(STRIP + BAR + 8);
     expect(scroller.scrollTop).toBe(32);
+  });
+
+  it('a container that pins less once the notice has shortened it (an Object Page) is asked to measure first, only it: the field lands below what stays pinned', () => {
+    const { view, scroller, scrollIntoView, setBar } = setup();
+    const asked = vi.fn(() => {
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      setBar(10);
+    });
+    const outside = vi.fn();
+    scroller.addEventListener(KEYBOARD_INSET_EVENT, asked);
+    document.addEventListener(KEYBOARD_INSET_EVENT, outside);
+    const field = screen.getByRole('textbox', { name: 'Top field' });
+    field.focus();
+    view.rerender(<Page conflicts={[DUE]} />);
+    document.removeEventListener(KEYBOARD_INSET_EVENT, outside);
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(outside).not.toHaveBeenCalled();
+    expect(field.getBoundingClientRect().top).toBe(STRIP + 10 + 8);
   });
 
   it('a focused control outside the strip, or inside the sticky bar itself, moves nothing', () => {
