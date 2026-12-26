@@ -4,6 +4,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { exampleStory } from '../../internal/example-story';
 import { internalIcons } from '../../internal/icons';
 import { storyControl } from '../../internal/story-docs';
+import { storyTextWidth, useStoryRoom } from '../../internal/story-room';
 import { ColumnsReport } from '../ListReport.column-examples';
 import type { ListReportColumn, ListReportSort } from '../types';
 import { booleanCell, type BooleanCellOptions } from './boolean-cell';
@@ -16,25 +17,36 @@ interface Item {
   id: string;
   name: string;
   owner: string | null;
+  team: string;
+  region: string;
   amount: number | null | undefined;
 }
 
 // Negative, zero, around a thousand, one value too long for its column and the three absent ones.
 const ITEMS: Item[] = [
-  { id: 'r1', name: 'Amber', owner: 'Ilaria Pellegrini', amount: 999 },
-  { id: 'r2', name: 'Birch', owner: null, amount: 1000 },
-  { id: 'r3', name: 'Cedar', owner: 'James Brooks', amount: 9 },
-  { id: 'r4', name: 'Delta', owner: 'Ayaka Sasaki', amount: null },
-  { id: 'r5', name: 'Ember', owner: null, amount: 10 },
-  { id: 'r6', name: 'Fjord', owner: 'Charlotte Sullivan', amount: 1234567890123.45 },
-  { id: 'r7', name: 'Grove', owner: 'James Foster', amount: -45.5 },
-  { id: 'r8', name: 'Harbor', owner: 'Élodie Martin', amount: 0 },
-  { id: 'r9', name: 'Indigo', owner: null, amount: undefined },
-  { id: 'r10', name: 'Juniper', owner: 'Ilaria Pellegrini', amount: NaN },
+  { id: 'r1', name: 'Amber', owner: 'Ilaria Pellegrini', team: 'Purchasing', region: 'Northern Europe', amount: 999 },
+  { id: 'r2', name: 'Birch', owner: null, team: 'Logistics', region: 'Iberia', amount: 1000 },
+  { id: 'r3', name: 'Cedar', owner: 'James Brooks', team: 'Finance', region: 'Central Europe', amount: 9 },
+  { id: 'r4', name: 'Delta', owner: 'Ayaka Sasaki', team: 'Sales', region: 'Asia Pacific', amount: null },
+  { id: 'r5', name: 'Ember', owner: null, team: 'Support', region: 'Northern Europe', amount: 10 },
+  { id: 'r6', name: 'Fjord', owner: 'Charlotte Sullivan', team: 'Purchasing', region: 'North America', amount: 1234567890123.45 },
+  { id: 'r7', name: 'Grove', owner: 'James Foster', team: 'Finance', region: 'Iberia', amount: -45.5 },
+  { id: 'r8', name: 'Harbor', owner: 'Élodie Martin', team: 'Logistics', region: 'Central Europe', amount: 0 },
+  { id: 'r9', name: 'Indigo', owner: null, team: 'Sales', region: 'Asia Pacific', amount: undefined },
+  { id: 'r10', name: 'Juniper', owner: 'Ilaria Pellegrini', team: 'Support', region: 'North America', amount: NaN },
 ];
 
 const amount = (item: Item) => item.amount;
 const getRowId = (item: Item) => item.id;
+
+/** Room for the longest text of the columns beside the preset ("Charlotte Sullivan"), and for their headers. */
+const COLUMN_ROOM = 138;
+
+/**
+ * How many columns fit beside the one of the preset. That one has the width its content needs, the others share the
+ * rest equally: a column is shown only when each of them still has the room for its whole text.
+ */
+const columnsBeside = (presetWidth: number, room: number): number => Math.floor((room - presetWidth) / COLUMN_ROOM);
 
 interface PresetArgs {
   style: 'decimal' | 'percent' | 'currency' | 'unit';
@@ -61,40 +73,58 @@ function intlOptions({ style, currency, maximumFractionDigits }: PresetArgs): In
   };
 }
 
+const ITEM_DETAILS: ListReportColumn<Item>[] = [
+  { id: 'team', header: 'Team', accessor: (item) => item.team },
+  { id: 'region', header: 'Region', accessor: (item) => item.region },
+];
+
+/** Narrower than the longest amount: the cell cuts it and offers the tooltip. */
+const AMOUNT_WIDTH = 140;
+
 function NumberDemo(args: PresetArgs) {
   const { style, currency, locale, maximumFractionDigits, empty, onSortChange } = args;
+  const [roomRef, room] = useStoryRoom();
+  const beside = columnsBeside(AMOUNT_WIDTH, room);
   const columns = useMemo<ListReportColumn<Item>[]>(
     () => [
-      { id: 'name', header: 'Name', accessor: (item) => item.name, minWidth: 140 },
+      { id: 'name', header: 'Name', accessor: (item) => item.name },
+      ...ITEM_DETAILS.slice(0, Math.max(0, beside - 1)),
       {
         id: 'amount',
         header: 'Amount',
         accessor: amount,
         cell: numberCell({ value: amount, ...intlOptions({ style, currency, maximumFractionDigits } as PresetArgs), locale, empty }),
         align: 'end',
-        width: 140,
+        width: AMOUNT_WIDTH,
       },
     ],
-    [style, currency, locale, maximumFractionDigits, empty],
+    [beside, style, currency, locale, maximumFractionDigits, empty],
   );
-  return <ColumnsReport title="Amounts" rows={ITEMS} columns={columns} getRowId={getRowId} onSortChange={onSortChange} />;
+  return <ColumnsReport roomRef={roomRef} title="Amounts" rows={ITEMS} columns={columns} getRowId={getRowId} onSortChange={onSortChange} />;
 }
 
 function EmptyValueDemo({ label, empty, locale, onSortChange }: PresetArgs) {
+  const [roomRef, room] = useStoryRoom();
+  const beside = columnsBeside(AMOUNT_WIDTH, room);
+  // Too narrow for the name and the owner to share the rest: the name and the amount keep to what they need.
+  const narrow = beside < 2;
   const columns = useMemo<ListReportColumn<Item>[]>(
     () => [
-      { id: 'name', header: 'Name', accessor: (item) => item.name, width: 90 },
-      { id: 'owner', header: 'Owner', accessor: (item) => item.owner, cell: (item) => item.owner ?? <EmptyValue label={label} />, minWidth: 140 },
-      { id: 'amount', header: 'Amount', accessor: amount, cell: numberCell({ value: amount, locale, empty }), align: 'end', width: 100 },
+      { id: 'name', header: 'Name', accessor: (item) => item.name, width: narrow ? 90 : undefined },
+      { id: 'owner', header: 'Owner', accessor: (item) => item.owner, cell: (item) => item.owner ?? <EmptyValue label={label} />, minWidth: 98 },
+      ...ITEM_DETAILS.slice(0, beside >= 3 ? 1 : 0),
+      { id: 'amount', header: 'Amount', accessor: amount, cell: numberCell({ value: amount, locale, empty }), align: 'end', width: narrow ? 100 : AMOUNT_WIDTH },
     ],
-    [label, empty, locale],
+    [beside, narrow, label, empty, locale],
   );
-  return <ColumnsReport title="Owners" rows={ITEMS} columns={columns} getRowId={getRowId} onSortChange={onSortChange} />;
+  return <ColumnsReport roomRef={roomRef} title="Owners" rows={ITEMS} columns={columns} getRowId={getRowId} onSortChange={onSortChange} />;
 }
 
 interface Ticket {
   id: string;
   name: string;
+  owner: string;
+  team: string;
   /** A calendar date. */
   due: string | null;
   /** An instant, as an ISO string. */
@@ -103,16 +133,16 @@ interface Ticket {
 
 // Around midnight UTC (another day on either side), both years, the absent values.
 const TICKETS: Ticket[] = [
-  { id: 't1', name: 'Amber', due: '2026-06-12', updated: '2026-06-12T00:30:00Z' },
-  { id: 't2', name: 'Birch', due: '2027-04-02', updated: '2027-04-02T23:30:00Z' },
-  { id: 't3', name: 'Cedar', due: '2025-12-01', updated: '2025-12-01T09:05:00Z' },
-  { id: 't4', name: 'Delta', due: null, updated: null },
-  { id: 't5', name: 'Ember', due: '2026-01-31', updated: '2026-01-31T18:45:00Z' },
-  { id: 't6', name: 'Fjord', due: '2026-09-30', updated: '2026-09-30T12:00:00Z' },
-  { id: 't7', name: 'Grove', due: '2026-03-29', updated: '2026-03-29T01:30:00Z' },
-  { id: 't8', name: 'Harbor', due: '2026-11-18', updated: '2026-11-18T07:15:00Z' },
-  { id: 't9', name: 'Indigo', due: null, updated: undefined },
-  { id: 't10', name: 'Juniper', due: '2027-01-05', updated: '2027-01-05T16:20:00Z' },
+  { id: 't1', name: 'Amber', owner: 'Ilaria Pellegrini', team: 'Purchasing', due: '2026-06-12', updated: '2026-06-12T00:30:00Z' },
+  { id: 't2', name: 'Birch', owner: 'James Brooks', team: 'Logistics', due: '2027-04-02', updated: '2027-04-02T23:30:00Z' },
+  { id: 't3', name: 'Cedar', owner: 'Ayaka Sasaki', team: 'Finance', due: '2025-12-01', updated: '2025-12-01T09:05:00Z' },
+  { id: 't4', name: 'Delta', owner: 'Charlotte Sullivan', team: 'Sales', due: null, updated: null },
+  { id: 't5', name: 'Ember', owner: 'James Foster', team: 'Support', due: '2026-01-31', updated: '2026-01-31T18:45:00Z' },
+  { id: 't6', name: 'Fjord', owner: 'Élodie Martin', team: 'Purchasing', due: '2026-09-30', updated: '2026-09-30T12:00:00Z' },
+  { id: 't7', name: 'Grove', owner: 'Ayaka Sasaki', team: 'Finance', due: '2026-03-29', updated: '2026-03-29T01:30:00Z' },
+  { id: 't8', name: 'Harbor', owner: 'Ilaria Pellegrini', team: 'Logistics', due: '2026-11-18', updated: '2026-11-18T07:15:00Z' },
+  { id: 't9', name: 'Indigo', owner: 'James Brooks', team: 'Sales', due: null, updated: undefined },
+  { id: 't10', name: 'Juniper', owner: 'Charlotte Sullivan', team: 'Support', due: '2027-01-05', updated: '2027-01-05T16:20:00Z' },
 ];
 
 const due = (ticket: Ticket) => ticket.due;
@@ -122,27 +152,60 @@ const BY_DUE = ['Cedar', 'Ember', 'Grove', 'Amber', 'Fjord', 'Harbor', 'Juniper'
 // Short names in the Controls (an IANA name has a slash, which a story URL does not carry).
 const TIME_ZONES = { UTC: 'UTC', 'Los Angeles': 'America/Los_Angeles', Tokyo: 'Asia/Tokyo' };
 
+/** The columns that follow the ones of the preset, as many as fit. */
+const TICKET_DETAILS: ListReportColumn<Ticket>[] = [
+  { id: 'owner', header: 'Owner', accessor: (ticket) => ticket.owner },
+  { id: 'team', header: 'Team', accessor: (ticket) => ticket.team },
+];
+
 function DateDemo({ dateStyle, locale, timeZone, empty, onSortChange }: PresetArgs) {
+  const [roomRef, room] = useStoryRoom();
+  // A date needs no more than any other column: the four of them share the room.
+  const fits = columnsBeside(0, room);
+  const narrow = fits < 3;
   const columns = useMemo<ListReportColumn<Ticket>[]>(
     () => [
-      { id: 'name', header: 'Name', accessor: (ticket) => ticket.name, width: 90 },
-      { id: 'due', header: 'Due', accessor: due, cell: dateCell({ value: due, dateStyle, timeZone, locale, empty }), width: 120 },
-      { id: 'updated', header: 'Updated', accessor: updated, cell: dateCell({ value: updated, dateStyle, timeZone, locale, empty }), minWidth: 120 },
+      { id: 'name', header: 'Name', accessor: (ticket) => ticket.name, width: narrow ? 80 : undefined },
+      { id: 'due', header: 'Due', accessor: due, cell: dateCell({ value: due, dateStyle, timeZone, locale, empty }), minWidth: 108 },
+      { id: 'updated', header: 'Updated', accessor: updated, cell: dateCell({ value: updated, dateStyle, timeZone, locale, empty }), minWidth: 108 },
+      ...TICKET_DETAILS.slice(0, fits >= 4 ? 1 : 0),
     ],
-    [dateStyle, timeZone, locale, empty],
+    [fits, narrow, dateStyle, timeZone, locale, empty],
   );
-  return <ColumnsReport title="Due dates" rows={TICKETS} columns={columns} getRowId={getTicketId} onSortChange={onSortChange} />;
+  return <ColumnsReport roomRef={roomRef} title="Due dates" rows={TICKETS} columns={columns} getRowId={getTicketId} onSortChange={onSortChange} />;
 }
 
+/** The padding of a cell, both sides. */
+const CELL_PADDING = 24;
+
+/** The room of the longest time in the column: it changes with the styles, the language and the time zone. */
+const dateTimeWidth = ({ dateStyle, timeStyle, locale, timeZone }: Pick<PresetArgs, 'dateStyle' | 'timeStyle' | 'locale' | 'timeZone'>): number => {
+  const instants = TICKETS.flatMap((ticket) => ticket.updated ?? []);
+  return Math.max(190, storyTextWidth(instants.map((iso) => written({ locale, timeZone }, iso, { dateStyle, timeStyle }))) + CELL_PADDING);
+};
+
 function DateTimeDemo({ dateStyle, timeStyle, locale, timeZone, empty, onSortChange }: PresetArgs) {
+  const [roomRef, room] = useStoryRoom();
+  const width = useMemo(() => dateTimeWidth({ dateStyle, timeStyle, locale, timeZone }), [dateStyle, timeStyle, locale, timeZone]);
+  const beside = columnsBeside(width, room);
+  // Room for the name alone: the time takes all the rest.
+  const narrow = beside < 2;
   const columns = useMemo<ListReportColumn<Ticket>[]>(
     () => [
-      { id: 'name', header: 'Name', accessor: (ticket) => ticket.name, width: 90 },
-      { id: 'updated', header: 'Updated', accessor: updated, cell: dateTimeCell({ value: updated, dateStyle, timeStyle, timeZone, locale, empty }), minWidth: 210 },
+      { id: 'name', header: 'Name', accessor: (ticket) => ticket.name, width: narrow ? 90 : undefined },
+      {
+        id: 'updated',
+        header: 'Updated',
+        accessor: updated,
+        cell: dateTimeCell({ value: updated, dateStyle, timeStyle, timeZone, locale, empty }),
+        width: narrow ? undefined : width,
+        minWidth: 180,
+      },
+      ...TICKET_DETAILS.slice(0, Math.max(0, beside - 1)),
     ],
-    [dateStyle, timeStyle, timeZone, locale, empty],
+    [beside, narrow, width, dateStyle, timeStyle, timeZone, locale, empty],
   );
-  return <ColumnsReport title="Last updates" rows={TICKETS} columns={columns} getRowId={getTicketId} onSortChange={onSortChange} />;
+  return <ColumnsReport roomRef={roomRef} title="Last updates" rows={TICKETS} columns={columns} getRowId={getTicketId} onSortChange={onSortChange} />;
 }
 
 type RequestState = 'approved' | 'draft' | 'rejected' | 'on-hold' | 'submitted';
@@ -161,58 +224,87 @@ interface Request {
   name: string;
   state: RequestState | null | undefined;
   paid: boolean | null | undefined;
+  requester: string;
+  team: string;
+  /** Whole euros. */
+  total: number;
 }
 
 // `archived` stands for a status added by the data after the code was written.
 const REQUESTS: Request[] = [
-  { id: 'q1', name: 'Amber', state: 'submitted', paid: true },
-  { id: 'q2', name: 'Birch', state: 'approved', paid: false },
-  { id: 'q3', name: 'Cedar', state: 'rejected', paid: null },
-  { id: 'q4', name: 'Delta', state: null, paid: true },
-  { id: 'q5', name: 'Ember', state: 'draft', paid: false },
-  { id: 'q6', name: 'Fjord', state: 'on-hold', paid: undefined },
-  { id: 'q7', name: 'Grove', state: 'archived' as RequestState, paid: true },
-  { id: 'q8', name: 'Harbor', state: 'approved', paid: false },
-  { id: 'q9', name: 'Indigo', state: undefined, paid: true },
-  { id: 'q10', name: 'Juniper', state: 'draft', paid: false },
+  { id: 'q1', name: 'Amber', state: 'submitted', paid: true, requester: 'Ilaria Pellegrini', team: 'Purchasing', total: 12400 },
+  { id: 'q2', name: 'Birch', state: 'approved', paid: false, requester: 'James Brooks', team: 'Logistics', total: 860 },
+  { id: 'q3', name: 'Cedar', state: 'rejected', paid: null, requester: 'Ayaka Sasaki', team: 'Finance', total: 3150 },
+  { id: 'q4', name: 'Delta', state: null, paid: true, requester: 'Charlotte Sullivan', team: 'Sales', total: 540 },
+  { id: 'q5', name: 'Ember', state: 'draft', paid: false, requester: 'James Foster', team: 'Support', total: 7200 },
+  { id: 'q6', name: 'Fjord', state: 'on-hold', paid: undefined, requester: 'Élodie Martin', team: 'Purchasing', total: 1980 },
+  { id: 'q7', name: 'Grove', state: 'archived' as RequestState, paid: true, requester: 'Ayaka Sasaki', team: 'Finance', total: 430 },
+  { id: 'q8', name: 'Harbor', state: 'approved', paid: false, requester: 'Ilaria Pellegrini', team: 'Logistics', total: 9600 },
+  { id: 'q9', name: 'Indigo', state: undefined, paid: true, requester: 'James Brooks', team: 'Sales', total: 2750 },
+  { id: 'q10', name: 'Juniper', state: 'draft', paid: false, requester: 'Charlotte Sullivan', team: 'Support', total: 610 },
 ];
 
 const state = (request: Request) => request.state;
 const paid = (request: Request) => request.paid;
 const getRequestId = (request: Request) => request.id;
+const total = (request: Request) => request.total;
+const euros = numberCell({ value: total, style: 'currency', currency: 'EUR', maximumFractionDigits: 0, locale: 'en-US' });
+/** The columns that follow the one of the preset, as many as fit. */
+const REQUEST_DETAILS: ListReportColumn<Request>[] = [
+  { id: 'requester', header: 'Requester', accessor: (request) => request.requester },
+  { id: 'team', header: 'Team', accessor: (request) => request.team },
+  { id: 'total', header: 'Total', accessor: total, cell: euros, align: 'end' },
+];
+
+/** Room for every label but the longest: the cell cuts that one and offers the tooltip. */
+const STATUS_WIDTH = 180;
+/** The checkbox column of a selectable table (the height of a row). */
+const SELECTION_WIDTH = 44;
 
 function StatusDemo({ variant, empty, onSortChange, selectable }: PresetArgs & { selectable?: boolean }) {
+  const [roomRef, room] = useStoryRoom();
+  const beside = columnsBeside(STATUS_WIDTH, room - (selectable ? SELECTION_WIDTH : 0));
+  // Room for the name alone: the status takes all the rest.
+  const narrow = beside < 2;
   const columns = useMemo<ListReportColumn<Request>[]>(
     () => [
-      { id: 'name', header: 'Name', accessor: (request) => request.name, width: 90 },
+      { id: 'name', header: 'Name', accessor: (request) => request.name, width: narrow ? 90 : undefined },
       {
         id: 'state',
         header: 'Status',
         accessor: state,
         cell: statusCell({ value: state, statuses: STATUSES, variant: variant === 'dot' ? 'dot' : 'badge', empty }),
-        width: 200,
+        width: narrow ? undefined : STATUS_WIDTH,
+        minWidth: 150,
       },
+      ...REQUEST_DETAILS.slice(0, Math.max(0, beside - 1)),
     ],
-    [variant, empty],
+    [beside, narrow, variant, empty],
   );
-  return <ColumnsReport title="Requests" rows={REQUESTS} columns={columns} getRowId={getRequestId} onSortChange={onSortChange} selectable={selectable} />;
+  return <ColumnsReport roomRef={roomRef} title="Requests" rows={REQUESTS} columns={columns} getRowId={getRequestId} onSortChange={onSortChange} selectable={selectable} />;
 }
 
+/** Room for "Yes", "No" and the header. */
+const PAID_WIDTH = 100;
+
 function YesNoDemo({ variant, labels, empty, onSortChange }: PresetArgs) {
+  const [roomRef, room] = useStoryRoom();
+  const beside = columnsBeside(PAID_WIDTH, room);
   const columns = useMemo<ListReportColumn<Request>[]>(
     () => [
-      { id: 'name', header: 'Name', accessor: (request) => request.name, minWidth: 140 },
+      { id: 'name', header: 'Name', accessor: (request) => request.name },
       {
         id: 'paid',
         header: 'Paid',
         accessor: paid,
         cell: booleanCell({ value: paid, labels, variant: variant === 'icon' ? 'icon' : 'text', empty }),
-        width: 120,
+        width: PAID_WIDTH,
       },
+      ...REQUEST_DETAILS.slice(0, Math.max(0, beside - 1)),
     ],
-    [variant, labels, empty],
+    [beside, variant, labels, empty],
   );
-  return <ColumnsReport title="Payments" rows={REQUESTS} columns={columns} getRowId={getRequestId} onSortChange={onSortChange} />;
+  return <ColumnsReport roomRef={roomRef} title="Payments" rows={REQUESTS} columns={columns} getRowId={getRequestId} onSortChange={onSortChange} />;
 }
 
 const meta: Meta<PresetArgs> = {
@@ -243,7 +335,7 @@ type Story = StoryObj<PresetArgs>;
 /** Copy-paste example: orders with a total in their own currency, and the same dash in a free `cell`. */
 export const Example: Story = {
   tags: ['example', '!visual'],
-  ...exampleStory('CellPresets.example.tsx'),
+  ...exampleStory('CellPresets.example.tsx', {}, { layout: 'padded' }),
 };
 
 const rowsOf = (canvasElement: HTMLElement) => within(canvasElement).getAllByRole('row').slice(1);
@@ -266,7 +358,8 @@ export const Number: Story = {
     const canvas = within(canvasElement);
     await waitFor(() => expect(rowsOf(canvasElement).length).toBe(ITEMS.length));
     const format = new Intl.NumberFormat(args.locale, intlOptions(args));
-    const cellOf = (name: string) => within(rowNamed(canvasElement, name)).getAllByRole('cell')[1]!;
+    // The amount is the last column, whatever the screen shows before it.
+    const cellOf = (name: string) => within(rowNamed(canvasElement, name)).getAllByRole('cell').at(-1)!;
     await expect(cellOf('Birch').textContent).toBe(format.format(1000));
     await expect(within(cellOf('Delta')).getByRole('img', { name: args.empty })).toBeVisible();
 
@@ -298,7 +391,7 @@ export const AbsentValue: Story = {
 };
 
 /** The text `Intl` writes for one value with the story's arguments. */
-const written = ({ locale, timeZone }: PresetArgs, iso: string, options: Intl.DateTimeFormatOptions) =>
+const written = ({ locale, timeZone }: Pick<PresetArgs, 'locale' | 'timeZone'>, iso: string, options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat(locale, { timeZone, ...options }).format(new globalThis.Date(iso));
 
 /** Sorts by the column and checks the order of the raw values (not of the texts), then one dash. */
