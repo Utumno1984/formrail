@@ -410,6 +410,10 @@
       "baseline": 262,
       "limit": 289
     },
+    "booleanCell": {
+      "baseline": 34127,
+      "limit": 37540
+    },
     "cn": {
       "baseline": 11046,
       "limit": 12151
@@ -437,6 +441,10 @@
     "numberCell": {
       "baseline": 33608,
       "limit": 36969
+    },
+    "statusCell": {
+      "baseline": 34040,
+      "limit": 37444
     },
     "useCombobox": {
       "baseline": 1864,
