@@ -446,6 +446,37 @@ describe('keyboard-safe focus', () => {
     expect(order).toEqual(['event 0px', 'event 300px', 'scroll', 'scroll']);
   });
 
+  it('stops below what an Object Page pins at the top (#791)', () => {
+    render(
+      <Field label="Nome">
+        <Input />
+      </Field>,
+    );
+    const field = screen.getByRole('textbox').closest('[data-state]') as HTMLElement;
+    expect(field.style.scrollMarginTop).toBe('calc(var(--rop-object-page-sticky-offset, 0px) + 0.5rem)');
+  });
+
+  it.each([
+    [484, ['field']],
+    [485, ['field', 'control']],
+  ] as const)('a field %dpx tall in a 500px window, 8px of margin at each side: scrolled %j', (height, expected) => {
+    Object.defineProperty(window, 'innerHeight', { value: 500, configurable: true });
+    installVisualViewport({ height: 500 });
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this instanceof HTMLInputElement ? 'control' : 'field');
+    };
+    render(
+      <Field label="Nome" style={{ scrollMarginTop: '8px', scrollMarginBottom: '8px' }}>
+        <Input />
+      </Field>,
+    );
+    const input = screen.getByRole('textbox');
+    (input.closest('[data-state]') as HTMLElement).getBoundingClientRect = () => ({ top: 100, bottom: 100 + height }) as DOMRect;
+    act(() => input.focus());
+    expect(scrolled).toEqual(expected);
+  });
+
   it('does not scroll a field that is already inside the visual viewport', () => {
     Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
     installVisualViewport({ height: 500 });

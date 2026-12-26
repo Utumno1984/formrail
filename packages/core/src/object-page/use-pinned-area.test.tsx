@@ -1,6 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { KEYBOARD_INSET_EVENT } from '../internal/keyboard-inset';
+import { Dialog, DialogBody, DialogContent, DialogTitle } from '../dialog/Dialog';
 import { Field } from '../field/Field';
 import { Input } from '../input/Input';
 import { ObjectPage } from './ObjectPage';
@@ -219,6 +220,32 @@ describe('usePinnedArea', () => {
     unmount();
     resize(element);
     expect(element.style.getPropertyValue('--rop-object-page-sticky-offset')).toBe('');
+  });
+
+  it('a Field reads the pinned height for its scroll margin; not in a dialog opened from the page, which has nothing pinned', () => {
+    render(
+      <ObjectPage>
+        <ObjectPageHeader data-testid="header" style={{ paddingTop: 16, paddingBottom: 8 }} title="Record" />
+        <ObjectPageSection id="a" title="A">
+          <Field label="On the page">
+            <Input />
+          </Field>
+          <Dialog open>
+            <DialogContent>
+              <DialogTitle>Note</DialogTitle>
+              <DialogBody>
+                <Field label="In the dialog">
+                  <Input />
+                </Field>
+              </DialogBody>
+            </DialogContent>
+          </Dialog>
+        </ObjectPageSection>
+      </ObjectPage>,
+    );
+    const inherited = (name: string) => getComputedStyle(screen.getByLabelText(name)).getPropertyValue('--rop-object-page-sticky-offset');
+    expect(inherited('On the page')).toBe('48px');
+    expect(inherited('In the dialog')).toBe('');
   });
 
   it('leaves nothing behind when the header goes', () => {

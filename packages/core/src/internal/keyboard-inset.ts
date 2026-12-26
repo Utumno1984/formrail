@@ -9,3 +9,19 @@
  * (not bubbling), before it scrolls in the same commit that resized that container (#791).
  */
 export const KEYBOARD_INSET_EVENT = 'rop-keyboard-inset';
+
+/**
+ * Brings `field` into view by the least, within its scroll margins (the pinned area of an Object Page, the keyboard).
+ * A field taller than the room between them cannot be whole in view: then its focused control is, rather than its label.
+ */
+export function scrollFieldIntoView(field: Element): void {
+  const nearest: ScrollIntoViewOptions = { block: 'nearest', inline: 'nearest' };
+  field.scrollIntoView(nearest);
+  const { activeElement: active, defaultView: win } = field.ownerDocument;
+  if (!win || !active || active === field || !field.contains(active)) return;
+  const { scrollMarginTop, scrollMarginBottom } = win.getComputedStyle(field);
+  const room = field.closest('[data-object-page-scroller]')?.clientHeight ?? win.innerHeight;
+  const { top, bottom } = field.getBoundingClientRect();
+  const needed = bottom - top + (parseFloat(scrollMarginTop) || 0) + (parseFloat(scrollMarginBottom) || 0);
+  if (needed > room) active.scrollIntoView(nearest);
+}

@@ -264,7 +264,10 @@ test.describe('Object Page: pinned header (#791)', () => {
           const covered = seen.filter((part) => {
             const r = part.getBoundingClientRect();
             const hit = document.elementFromPoint(r.left + 6, (r.top + r.bottom) / 2);
-            return !hit || !part.contains(hit);
+            if (!hit) return true;
+            if (part.contains(hit)) return false;
+            // Firefox lets the pointer through the controls of a printed page: what holds the control is hit instead.
+            return !(part.matches('button, input') && hit.contains(part) && !hit.matches('[data-object-page-scroller], [data-object-page-scroller] > *'));
           });
           return { seen: seen.length, subtitle: seen.some((part) => part.hasAttribute('data-object-page-subtitle')), covered: covered.map((part) => part.outerHTML.slice(0, 80)) };
         });
@@ -376,6 +379,24 @@ test.describe('Object Page: the pinned area grows with the focus in a field (#79
       expect(Math.abs(after.top - before.top - (anchored ? 0 : after.headerHeight - before.headerHeight)), JSON.stringify([before, after])).toBeLessThanOrEqual(1);
     });
   }
+});
+
+test.describe('Object Page: a field brought back into view (#791)', () => {
+  test('the window gets lower with the field scrolled away: it comes back whole below the pinned area @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 500 });
+    await gotoStory(page, LAYOUT('long-form'));
+    await page.getByRole('textbox', { name: 'Owner', exact: true }).focus();
+    const away = await scroller(page).evaluate((el) => (el.scrollTop += 700));
+    expect(away).toBeGreaterThan(600);
+    await page.setViewportSize({ width: 1280, height: 480 });
+    await expect.poll(async () => (await inUse(page)).hit).toBe(true);
+    const back = await inUse(page);
+    expect(back.control).toBe('INPUT');
+    expect(back.clear, JSON.stringify(back)).toBeGreaterThanOrEqual(0);
+    // By the least: the whole Field, label included, 8px below the pinned area.
+    const label = await page.getByText('Owner', { exact: true }).evaluate((el, s) => el.closest('[data-state]')!.getBoundingClientRect().top - document.querySelector(s)!.getBoundingClientRect().top, SCROLLER);
+    expect(label - back.pinned, JSON.stringify(back)).toBeCloseTo(8, 0);
+  });
 });
 
 // The virtual keyboard is a stand-in for the visual viewport, chromium only, as in e2e/object-page-keyboard-footer.spec.ts.
@@ -495,6 +516,38 @@ test.describe('Object Page: pinned header with the virtual keyboard (#791)', () 
       }
     });
   }
+
+  test('the keyboard closes with the field scrolled away: the whole control is below the pinned header', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await gotoStory(page, LAYOUT('long-form'));
+    await field(page, 'Owner').focus();
+    await setKeyboard(page, 300);
+    await scroller(page).evaluate((el) => (el.scrollTop += 500));
+    expect((await strip(page)).controlBelowPinned).toBeLessThan(-100);
+    await setKeyboard(page, 0);
+    const back = await strip(page);
+    expect(back.pinned).toBeGreaterThan(100);
+    expect(back.fieldBelowPinned, JSON.stringify(back)).toBeGreaterThanOrEqual(0);
+    expect(back.fieldAboveEdge, JSON.stringify(back)).toBeGreaterThanOrEqual(0);
+    expect((await inUse(page)).hit).toBe(true);
+  });
+
+  test('a Field taller than the room left: its control is the part in view', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 420 });
+    await gotoStory(page, LAYOUT('long-form'));
+    const control = field(page, 'Street');
+    // A long help above the control.
+    await control.evaluate((el) => el.closest('[data-state]')!.prepend(Object.assign(document.createElement('div'), { style: 'height: 300px' })));
+    await control.focus();
+    await setKeyboard(page, 190);
+    // Scrolled back to the top: the Field is below, and its top edge would be the one brought into view.
+    await scrollTo(page, 0);
+    await setKeyboard(page, 0);
+    const back = await strip(page);
+    expect(back.scrollTop).toBeGreaterThan(100);
+    expect(back.controlBelowPinned, JSON.stringify(back)).toBeGreaterThanOrEqual(0);
+    expect((await inUse(page)).hit).toBe(true);
+  });
 
   test('from a field to another one in view with the keyboard open: what is pinned stays, and nothing moves', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 600 });

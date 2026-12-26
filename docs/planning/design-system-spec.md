@@ -136,7 +136,12 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   alone. With the virtual keyboard open the 40% is of what is left above it, so a whole field still fits
   in between. The choice depends on sizes, never on the scroll position, and the sticking is CSS: no scroll
   listener. One published value (`--rop-object-page-sticky-offset`) is the pinned height for jumps,
-  scroll-spy, scroll margins and focus clearance. The header must be a direct child of the page.
+  scroll-spy, scroll margins and focus clearance. The header must be a direct child of the page. When what is
+  pinned grows with the focus in a control (the keyboard closes, the title wraps while it is typed, the actions
+  appear), the content scrolls once, by the least that keeps that control clear; a control already scrolled away
+  by hand, or too tall for the room left, does not move. Where a `Field` brings itself back into view (the
+  keyboard, a lower window), it lands below what is pinned; if the whole Field does not fit, its control does. In print nothing is pinned and nothing is drawn over the
+  page.
 - **Sticky save-bar**: the height occupied by the footer must be reserved even before it
   appears/disappears (dirty → non-dirty), so as not to make the scrollable content above jump.
 

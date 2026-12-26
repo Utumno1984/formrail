@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type HTMLAttributes, type ReactNode, type RefObject } from 'react';
 import { FieldMessage } from '../field-message/FieldMessage';
 import { defineHidden } from '../internal/define-hidden';
-import { KEYBOARD_INSET_EVENT } from '../internal/keyboard-inset';
+import { KEYBOARD_INSET_EVENT, scrollFieldIntoView } from '../internal/keyboard-inset';
 import { hasContent } from '../internal/react-nodes';
 import { errorAt } from '../object-page/field-errors';
 import { cn } from '../utils/cn';
@@ -84,9 +84,10 @@ export type FieldProps = Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'id'>
   };
 
 // Full literals (Tailwind scan). The scroll margin (inline: it reads a runtime variable) lets
-// scrollIntoView stop above the virtual keyboard.
+// scrollIntoView stop above the virtual keyboard and, inside an Object Page, below its pinned header and Anchor Bar (the
+// height its scroller publishes; not set anywhere else, a dialog opened from the page included).
 const ROOT = 'flex min-w-0 flex-col font-rop-sans';
-const SCROLL_MARGIN = { scrollMarginTop: '0.5rem', scrollMarginBottom: 'calc(var(--rop-keyboard-inset, 0px) + 0.5rem)' };
+const SCROLL_MARGIN = { scrollMarginTop: 'calc(var(--rop-object-page-sticky-offset, 0px) + 0.5rem)', scrollMarginBottom: 'calc(var(--rop-keyboard-inset, 0px) + 0.5rem)' };
 // Messages under the control, in this order: state reason, help, error (#729). The first one sits
 // `--space-rop-field-message-offset` under the control, the next ones `--space-rop-field-message-gap`
 // under the previous one. Reason and help describe the field and keep their place whether an error
@@ -141,7 +142,7 @@ function useKeyboardSafe(active: boolean, ref: RefObject<HTMLElement | null>, on
       }
       const rect = el.getBoundingClientRect();
       if (rect.top < vv.offsetTop || rect.bottom > vv.offsetTop + vv.height) {
-        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        scrollFieldIntoView(el);
       }
     };
     ensureVisible();
