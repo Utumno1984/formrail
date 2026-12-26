@@ -1,11 +1,15 @@
 import type { ListReportColumn } from '../types';
+import { booleanCell } from './boolean-cell';
 import { dateCell, dateTimeCell } from './date-cell';
 import { numberCell } from './number-cell';
+import { statusCell } from './status-cell';
 
 interface Order {
   name: string;
   total: number | null;
   currency: string;
+  state: 'open' | 'done';
+  paid: boolean | null;
 }
 
 // The assertions are the typecheck (`tsconfig.test.json`): a `@ts-expect-error` that stops erroring fails it.
@@ -45,6 +49,25 @@ describe('cell preset types', () => {
       header: 'Missing',
       // @ts-expect-error `o` is an `Order`, not `any`
       cell: dateTimeCell({ value: (o) => o.missing }),
+    };
+    expect([...cells, wrongField]).toHaveLength(5);
+  });
+
+  it('checks that `statuses` is exhaustive and the getter of a yes/no is a boolean', () => {
+    const open = { label: 'Open', tone: 'info' } as const;
+    const cells: ListReportColumn<Order>['cell'][] = [
+      statusCell({ value: (o) => o.state, statuses: { open, done: open } }),
+      booleanCell({ value: (o) => o.paid }),
+      // @ts-expect-error the entry of `done` is missing
+      statusCell({ value: (o) => o.state, statuses: { open } }),
+      // @ts-expect-error a string is not a boolean
+      booleanCell({ value: (o) => o.name }),
+    ];
+    const wrongField: ListReportColumn<Order> = {
+      id: 'missing',
+      header: 'Missing',
+      // @ts-expect-error `o` is an `Order`, not `any`
+      cell: statusCell({ value: (o) => o.missing, statuses: { open } }),
     };
     expect([...cells, wrongField]).toHaveLength(5);
   });
