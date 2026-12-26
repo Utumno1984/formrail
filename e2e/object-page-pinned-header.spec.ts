@@ -647,6 +647,37 @@ test.describe('Object Page: pinned header with the virtual keyboard (#791)', () 
     }
   }
 
+  // WebKit gives such a page a height in a grid: it keeps the one of the first layout, and the rest scrolls inside.
+  // The pinned height is published there, and the cap on what fits in the window keeps the field in view.
+  for (const [width, height, keyboard] of [
+    [667, 320, 180],
+    [844, 390, 230],
+    [320, 256, 120],
+  ] as const) {
+    test(`no parent height in a grid, ${width}x${height}: the focused field is whole above the keyboard @engines`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await gotoStory(page, LAYOUT('long-form'));
+      await scroller(page).evaluate((el) => {
+        let frame = el.parentElement!;
+        while (!frame.style.height) frame = frame.parentElement!;
+        Object.assign(frame.style, { height: '', display: 'grid' });
+        document.body.append(Object.assign(document.createElement('div'), { style: 'height: 900px' }));
+      });
+      const control = field(page, 'City');
+      await control.focus();
+      await setKeyboard(page, keyboard);
+      await expect
+        .poll(() =>
+          control.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            const hit = (y: number) => document.elementFromPoint(r.left + 20, y) === el;
+            return r.top >= 0 && r.bottom <= window.visualViewport!.height + 0.5 && hit(r.top + 3) && hit(r.bottom - 3);
+          }),
+        )
+        .toBe(true);
+    });
+  }
+
   // The page is 600px tall in a window of 320: the cap is of what fits in the window, not of the page.
   for (const [width, height, keyboard] of [
     [568, 320, 180],

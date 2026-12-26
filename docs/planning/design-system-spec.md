@@ -144,7 +144,8 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   past the bottom edge comes back with the next key, one under the header would not. A page
   taller than the window because its parent gives it no height never sticks, and there the published value is 0; in any
   other page it is published even while the content fits, so that content added and scrolled to in the same commit lands
-  below what is pinned. Where a `Field` brings itself back into view (the
+  below what is pinned. In WebKit a page without a height inside a grid keeps the height of its first layout, so it counts as
+  a page with a height: the only effect is some extra scroll margin. Where a `Field` brings itself back into view (the
   keyboard, a lower window), it lands below what is pinned; if the whole Field does not fit, its control does. A top scroll margin given
   to a `Field` by the application is kept. In print nothing is pinned and nothing is drawn over the
   page.

@@ -67,7 +67,8 @@ function keyboardCover(scroller: HTMLElement, win: Window): number {
 /**
  * Whether the scroller is as tall as its content (no height from the parent), so that the document scrolls: asked with
  * one more pixel of content, put back before anything is drawn. Comparing the two heights would not tell it from a
- * scroller with a height whose content fits for now.
+ * scroller with a height whose content fits for now. WebKit keeps the first height of a page without one in a grid: there
+ * the answer is no, and the pinned height is published.
  */
 function growsWithContent(scroller: HTMLElement): boolean {
   const height = scroller.clientHeight;
@@ -83,9 +84,10 @@ const heightOf = (element: Element | null | undefined): number => element?.getBo
 /**
  * Pins the header (without its subtitle) and the Anchor Bar at the top of the scroller, within 40% of its height that
  * fits in the window, less the virtual keyboard, and publishes the pinned height: as {@link STICKY_OFFSET_VAR} for the
- * scroll margins, and in the returned ref for the jumps and the scroll-spy. The sticking itself is CSS (`object-page-styles.ts`): this hook
- * only measures, at the start and when a size changes, never while scrolling. Only heights are read, and none of them
- * depends on the scroll position. A page hidden at mount measures 0 and is measured again when it is shown.
+ * scroll margins, and in the returned ref for the jumps and the scroll-spy. The sticking itself is CSS
+ * (`object-page-styles.ts`): this hook only measures, at the start and when a size changes, never while scrolling. Only
+ * heights are read, and none of them depends on the scroll position. A page hidden at mount measures 0 and is measured
+ * again when it is shown.
  *
  * A page taller than the window because its parent gives it no height never sticks: the published height is 0, or a
  * field would be kept clear of a header that is not there, under the keyboard. In any other page the height is published
