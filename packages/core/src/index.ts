@@ -110,6 +110,8 @@ export { EmptyValue } from './list-report/cell-presets/EmptyValue';
 export type { EmptyValueProps } from './list-report/cell-presets/EmptyValue';
 export { numberCell } from './list-report/cell-presets/number-cell';
 export type { NumberCellOptions } from './list-report/cell-presets/number-cell';
+export { dateCell, dateTimeCell } from './list-report/cell-presets/date-cell';
+export type { DateCellOptions, DateTimeCellOptions } from './list-report/cell-presets/date-cell';
 export type { CellPresetBase } from './list-report/cell-presets/types';
 export { PageLayout } from './page-layout/PageLayout';
 export type { PageLayoutProps } from './page-layout/PageLayout';

@@ -9,6 +9,10 @@ const NUMBER = 'data-cell-presets--number';
 const EMPTY = 'data-cell-presets--absent-value';
 const NUMBER_NP = 'data-cell-presets--number-no-play';
 const EMPTY_NP = 'data-cell-presets--absent-value-no-play';
+const DATE = 'data-cell-presets--date';
+const DATE_TIME = 'data-cell-presets--date-with-time';
+const DATE_NP = 'data-cell-presets--date-no-play';
+const DATE_TIME_NP = 'data-cell-presets--date-with-time-no-play';
 const ROWS = 10;
 /** The value too long for its column. */
 const LONG = /1,234,567,890,123/;
@@ -42,6 +46,8 @@ async function expectFixedRowHeights(page: Page): Promise<void> {
 for (const [preset, story] of [
   ['number', NUMBER_NP],
   ['empty value', EMPTY_NP],
+  ['date', DATE_NP],
+  ['date with time', DATE_TIME_NP],
 ] as const) {
   test(`${preset}: every row has the fixed height`, async ({ page }) => {
     await gotoStory(page, story);
@@ -51,7 +57,7 @@ for (const [preset, story] of [
   });
 }
 
-for (const story of [NUMBER, EMPTY]) {
+for (const story of [NUMBER, EMPTY, DATE, DATE_TIME]) {
   test(`${story}: the play passes and there is no accessibility violation`, async ({ page }) => {
     await expectPlayToPass(page, story);
     await expectNoA11yViolations(page);
@@ -88,4 +94,30 @@ test('number: the Controls change the currency and the locale of the cells', asy
     page.evaluate((value) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'JPY' }).format(value), number);
   await expect(amountOf(page, 'Birch')).toHaveText(await written(1000));
   await expect(amountOf(page, 'Delta').getByRole('img', { name: 'No amount' })).toHaveText('—');
+});
+
+for (const [preset, story, args] of [
+  ['date', DATE_NP, 'dateStyle:full'],
+  ['date with time', DATE_TIME_NP, 'dateStyle:full;timeStyle:full'],
+] as const) {
+  test(`${preset}: no tooltip before a real hover or focus, fixed height with the longest text`, async ({ page }) => {
+    await gotoStory(page, story, args);
+    await expectFixedRowHeights(page);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    const text = rows(page).first().locator('time').first();
+    const cut = await text.evaluate((node) => node.parentElement!.scrollWidth > node.parentElement!.clientWidth);
+    expect(cut).toBe(true);
+    await text.hover();
+    await expect(page.getByRole('tooltip')).toHaveText((await text.textContent())!);
+    await page.setViewportSize(MOBILE_VIEWPORT);
+    await expectFixedRowHeights(page);
+  });
+}
+
+test('date: a time zone moves the instant, not the calendar date', async ({ page }) => {
+  await gotoStory(page, DATE_NP, 'timeZone:Los Angeles');
+  const amber = rows(page).filter({ hasText: 'Amber' }).locator('time');
+  await expect(amber).toHaveText(['Jun 12, 2026', 'Jun 11, 2026']);
+  await expect(amber.first()).toHaveAttribute('datetime', '2026-06-12');
+  await expect(amber.last()).toHaveAttribute('datetime', '2026-06-12T00:30:00.000Z');
 });

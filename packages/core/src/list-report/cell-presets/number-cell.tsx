@@ -3,7 +3,7 @@ import { TruncatedText } from '../../truncated-text/TruncatedText';
 import { resolveLocales } from '../number-format';
 import { isAbsent } from './absent';
 import { EmptyValue } from './EmptyValue';
-import { cellNumberFormat } from './format-cache';
+import { cellNumberFormat, presetFormats } from './format-cache';
 import type { CellPresetBase } from './types';
 import { warnOnce } from './warn-once';
 
@@ -38,22 +38,12 @@ export function numberCell<Row>(options: NumberCellOptions<Row>): (row: Row) => 
   if (currency !== undefined && intlOptions.style !== 'currency') warn("`currency` is ignored without `style: 'currency'`.");
   // Without the currency style it must not reach `Intl`, which checks the code whatever the style.
   const usedCurrency = intlOptions.style === 'currency' ? currency : undefined;
-  // One entry per currency of this column, so that a row costs one lookup; `null`: `Intl` refused the options.
-  // On the server without `locale` the shared cache keeps nothing: the formatter is then chosen once per column.
-  const formats = new Map<string | undefined, Intl.NumberFormat | null>();
-  const formatFor = (code: string | undefined): Intl.NumberFormat | null => {
-    let format = formats.get(code);
-    if (format === undefined) {
-      try {
-        format = cellNumberFormat(locales, { ...intlOptions, currency: code });
-      } catch (error) {
-        format = null;
-        warn(`Intl.NumberFormat refused the options, the raw value is shown: ${String(error)}`);
-      }
-      formats.set(code, format);
-    }
-    return format;
-  };
+  const formatFor = presetFormats(cellNumberFormat, {
+    name: 'Intl.NumberFormat',
+    locales,
+    optionsFor: (code: string | undefined) => ({ ...intlOptions, currency: code }),
+    warn,
+  });
   return (row) => {
     const number: unknown = value(row);
     if (isAbsent(number) || Number.isNaN(number)) return <EmptyValue label={empty} />;
