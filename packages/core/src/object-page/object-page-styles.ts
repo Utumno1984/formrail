@@ -118,10 +118,10 @@ export const headerIdentityClass =
 // Pinned, an opaque layer behind the title row covers the subtitle under it, in the padding above it (all of it) and in
 // the gap below it. The level is inside the header's own: above anything positioned in the subtitle.
 export const headerTitleRowClass =
-  '[[data-object-page-pinned]>*>&]:sticky [[data-object-page-pinned]>*>&]:-top-2 [[data-object-page-pinned]>*>&]:z-rop-sticky print:static! ' +
-  '[[data-object-page-pinned]>*>&]:before:absolute [[data-object-page-pinned]>*>&]:before:inset-x-0 ' +
-  '[[data-object-page-pinned]>*>&]:before:-top-4 [[data-object-page-pinned]>*>&]:before:-bottom-1 ' +
-  '[[data-object-page-pinned]>*>&]:before:-z-rop-sticky [[data-object-page-pinned]>*>&]:before:bg-rop-surface ' +
+  '[&:is([data-object-page-pinned]>*>*)]:sticky [&:is([data-object-page-pinned]>*>*)]:-top-2 [&:is([data-object-page-pinned]>*>*)]:z-rop-sticky print:static! ' +
+  '[&:is([data-object-page-pinned]>*>*)]:before:absolute [&:is([data-object-page-pinned]>*>*)]:before:inset-x-0 ' +
+  '[&:is([data-object-page-pinned]>*>*)]:before:-top-4 [&:is([data-object-page-pinned]>*>*)]:before:-bottom-1 ' +
+  '[&:is([data-object-page-pinned]>*>*)]:before:-z-rop-sticky [&:is([data-object-page-pinned]>*>*)]:before:bg-rop-surface ' +
   'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1';
 // A very long title wraps; it is never truncated (it is the identity of the object).
 export const headerTitleClass = 'min-w-0 [overflow-wrap:anywhere]';
@@ -136,7 +136,7 @@ export const headerSubtitleClass = 'min-w-0 text-rop-text-muted [overflow-wrap:a
 // anywhere) a long title squeezes "Approve" into "Appro" / "ve" at tablet width. They stay flush right when
 // wrapped below, and never exceed the row (their own wrap handles a very long set).
 export const headerActionsClass =
-  '[[data-object-page-pinned]>&]:sticky [[data-object-page-pinned]>&]:-top-2 print:static! ' +
+  '[&:is([data-object-page-pinned]>*)]:sticky [&:is([data-object-page-pinned]>*)]:-top-2 print:static! ' +
   'flex min-w-0 flex-wrap items-center gap-2 sm:ml-auto sm:max-w-full sm:shrink-0';
 
 // Sections stop below the pinned area (`use-pinned-area.ts` sets the variable).
@@ -167,7 +167,7 @@ export const anchorBarClass =
 // After the header: right below it (the margin cancels the grid's gap), pinned under the height the header keeps. With
 // a header pinned alone, for lack of room, the bar scrolls away.
 export const anchorBarBelowHeaderClass =
-  '-mt-6 top-[calc(var(--rop-object-page-header-height,0px)-1rem)] [[data-object-page-pinned=alone]+&]:static';
+  '-mt-6 top-[calc(var(--rop-object-page-header-height,0px)-1rem)] [&:is([data-object-page-pinned=alone]+*)]:static';
 // The list scrolls horizontally on its own (never the page) and never wraps.
 export const anchorBarListClass =
   'm-0 flex min-w-0 list-none flex-nowrap gap-1 overflow-x-auto overflow-y-hidden p-0 px-4 sm:px-6';
