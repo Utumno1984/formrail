@@ -181,7 +181,7 @@ const state = (request: Request) => request.state;
 const paid = (request: Request) => request.paid;
 const getRequestId = (request: Request) => request.id;
 
-function StatusDemo({ variant, empty, onSortChange }: PresetArgs) {
+function StatusDemo({ variant, empty, onSortChange, selectable }: PresetArgs & { selectable?: boolean }) {
   const columns = useMemo<ListReportColumn<Request>[]>(
     () => [
       { id: 'name', header: 'Name', accessor: (request) => request.name, width: 90 },
@@ -195,7 +195,7 @@ function StatusDemo({ variant, empty, onSortChange }: PresetArgs) {
     ],
     [variant, empty],
   );
-  return <ColumnsReport title="Requests" rows={REQUESTS} columns={columns} getRowId={getRequestId} onSortChange={onSortChange} />;
+  return <ColumnsReport title="Requests" rows={REQUESTS} columns={columns} getRowId={getRequestId} onSortChange={onSortChange} selectable={selectable} />;
 }
 
 function YesNoDemo({ variant, labels, empty, onSortChange }: PresetArgs) {
@@ -401,3 +401,5 @@ export const DateNoPlay: Story = { ...Date, name: 'Date (no play)', tags: ['inte
 export const DateWithTimeNoPlay: Story = { ...DateWithTime, name: 'Date with time (no play)', tags: ['internal'], play: undefined };
 export const StatusNoPlay: Story = { ...Status, name: 'Status (no play)', tags: ['internal'], play: undefined };
 export const YesNoNoPlay: Story = { ...YesNo, name: 'Yes / no (no play)', tags: ['internal'], play: undefined };
+/** Selectable rows, for the contrast of the dots on a hovered and a selected row. */
+export const StatusSelectableNoPlay: Story = { ...StatusNoPlay, name: 'Status, selectable (no play)', render: (args) => <StatusDemo {...args} selectable /> };

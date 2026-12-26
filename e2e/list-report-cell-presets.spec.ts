@@ -196,7 +196,7 @@ const dotContrasts = (page: Page) =>
   });
 
 test('status: dot contrast', async ({ page }) => {
-  await gotoStory(page, STATUS_NP, 'variant:dot');
+  await gotoStory(page, 'data-cell-presets--status-selectable-no-play', 'variant:dot');
   await expect(rows(page)).toHaveCount(ROWS);
   const check = async () => {
     const dots = await dotContrasts(page);
@@ -209,8 +209,7 @@ test('status: dot contrast', async ({ page }) => {
   await first.hover();
   await expect.poll(async () => (await dotContrasts(page))[0]!.behind).not.toBe(rest[0]!.behind);
   await check();
-  // The selected tint, as the table paints it.
-  await first.evaluate((row) => row.setAttribute('aria-selected', 'true'));
+  await first.getByRole('checkbox').check();
   await page.mouse.move(0, 0);
   await expect.poll(async () => (await dotContrasts(page))[0]!.behind).not.toBe(rest[0]!.behind);
   await check();
