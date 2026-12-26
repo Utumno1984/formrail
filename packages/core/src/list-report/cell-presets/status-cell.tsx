@@ -76,8 +76,6 @@ export function statusCell<Row, S extends string>(options: StatusCellOptions<Row
         </span>
       );
     }
-    // `StatusBadge` renders nothing for a blank text: a blank raw value is written as it is (it is not absent).
-    if (!label.trim()) return text;
     return (
       <StatusBadge tone={tone} icon={known?.icon}>
         {text}

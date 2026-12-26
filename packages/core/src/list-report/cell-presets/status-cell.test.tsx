@@ -67,7 +67,10 @@ describe('statusCell', () => {
       expect(container.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('No status');
     }
     expect(warn).toHaveBeenCalledTimes(2);
-    expect(show(cell()({ status: ' ' })).textContent).toBe(' ');
+    // A blank one is not absent: the empty neutral badge keeps the cell from looking empty.
+    const blank = show(cell()({ status: ' ' }));
+    expect(blank.textContent).toBe(' ');
+    expect(blank.firstElementChild!.className).toContain('outline-rop-border');
   });
 
   it('a blank label is a missing one; a tone outside the union is neutral', () => {
