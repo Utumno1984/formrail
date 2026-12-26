@@ -207,7 +207,7 @@ export const UseCaseEcommerceProductCatalogue: StoryObj<CatalogueArgs> = {
     vertical: 'e-commerce',
     problem: 'Product names run past 50 characters while the SKU and the price are short; the table has to keep its rows one line high on a phone.',
     configuration:
-      'The SKU gets a fixed `width` in px, the name a `width` of `240` or `18rem` (or none, to take the free space) with a `minWidth` of 160, and `truncate` (the default) keeps it to one line with a tooltip. `truncate: false` lets the name wrap, and the row grows.',
+      'The SKU gets a fixed `width` in px, the name a `width` of `240` or `18rem` (or none, to take the free space) with a `minWidth` of 160, and `truncate` (the default) keeps it to one line with a tooltip. `truncate: false` lets the name wrap, and the row grows. The category and the supplier declare no `width` and share the space that is left.',
   }),
   argTypes: {
     nameWidth: storyControl({
@@ -237,7 +237,9 @@ export const UseCaseEcommerceProductCatalogue: StoryObj<CatalogueArgs> = {
             // `true` (default): one line with an ellipsis and a tooltip with the full text on hover or focus.
             truncate,
           },
-          { id: 'category', header: 'Category', accessor: (p) => PRODUCT_CATEGORY_LABEL[p.category], width: 170 },
+          // No `width`: these two share what is left, so the table fills its container.
+          { id: 'category', header: 'Category', accessor: (p) => PRODUCT_CATEGORY_LABEL[p.category], minWidth: 120 },
+          { id: 'supplier', header: 'Supplier', accessor: (p) => getSupplier(p.supplierId)?.name ?? p.supplierId, minWidth: 120 },
           {
             id: 'price',
             header: 'Price',
