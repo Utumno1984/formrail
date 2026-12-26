@@ -844,7 +844,8 @@ export const SalesOrderCrud: StoryObj<CrudArgs> = {
     await expect(listSize(canvasElement)).toBe(201);
     await expect(canvas.getByRole('columnheader', { name: /Total/ })).toHaveAttribute('aria-sort', 'descending');
     await waitFor(() => expect(canvas.getByRole('link', { name: 'SO-NEW-0201' })).toHaveFocus());
-    await expect(await within(document.body).findByText('Sales order SO-NEW-0201 created')).toBeVisible();
+    const created = await within(document.body).findByText('Sales order SO-NEW-0201 created');
+    await waitFor(() => expect(created).toBeVisible());
     await expect(within(document.body).queryByRole('dialog')).toBeNull();
   },
 };
