@@ -4,7 +4,7 @@
     "list-20-simple": {
       "counters": {
         "components": 176,
-        "nodes": 427,
+        "nodes": 338,
         "nodesPerRow": 9,
         "classBytesPerRow": 922,
         "firstFrame": 176
@@ -17,7 +17,7 @@
     "list-50-simple": {
       "counters": {
         "components": 326,
-        "nodes": 697,
+        "nodes": 608,
         "nodesPerRow": 9,
         "classBytesPerRow": 922,
         "firstFrame": 326
@@ -30,7 +30,7 @@
     "list-200-simple": {
       "counters": {
         "components": 1076,
-        "nodes": 2047,
+        "nodes": 1958,
         "nodesPerRow": 9,
         "classBytesPerRow": 922,
         "firstFrame": 1076
@@ -43,7 +43,7 @@
     "list-20-full": {
       "counters": {
         "components": 382,
-        "nodes": 1025,
+        "nodes": 933,
         "nodesPerRow": 38,
         "classBytesPerRow": 3353,
         "firstFrame": 382
@@ -56,7 +56,7 @@
     "list-50-full": {
       "counters": {
         "components": 832,
-        "nodes": 2165,
+        "nodes": 2073,
         "nodesPerRow": 38,
         "classBytesPerRow": 3353,
         "firstFrame": 832
@@ -69,7 +69,7 @@
     "list-200-full": {
       "counters": {
         "components": 3082,
-        "nodes": 7865,
+        "nodes": 7773,
         "nodesPerRow": 38,
         "classBytesPerRow": 3353,
         "firstFrame": 3082
@@ -82,7 +82,7 @@
     "showcase-tab-orders-to-customers": {
       "counters": {
         "components": 2623,
-        "nodes": 5662
+        "nodes": 5573
       },
       "time": {
         "threshold": 200,
@@ -92,7 +92,7 @@
     "showcase-tab-customers-to-orders": {
       "counters": {
         "components": 2708,
-        "nodes": 6714
+        "nodes": 6622
       },
       "time": {
         "threshold": 200,
@@ -102,7 +102,7 @@
     "showcase-open-order": {
       "counters": {
         "components": 322,
-        "nodes": 432
+        "nodes": 343
       },
       "time": {
         "threshold": 200,
@@ -112,7 +112,7 @@
     "showcase-back-to-list": {
       "counters": {
         "components": 2702,
-        "nodes": 6714
+        "nodes": 6622
       },
       "time": {
         "threshold": 200,
@@ -122,7 +122,7 @@
     "showcase-keystroke-so-15": {
       "counters": {
         "components": 194,
-        "nodes": 390
+        "nodes": 301
       },
       "time": {
         "threshold": 200,
@@ -132,7 +132,7 @@
     "showcase-keystroke-so-27": {
       "counters": {
         "components": 802,
-        "nodes": 1062
+        "nodes": 973
       },
       "time": {
         "threshold": 200,
@@ -142,7 +142,7 @@
     "showcase-sort": {
       "counters": {
         "components": 58,
-        "nodes": 6714
+        "nodes": 6622
       },
       "time": {
         "threshold": 200,
@@ -152,7 +152,7 @@
     "showcase-search": {
       "counters": {
         "components": 178,
-        "nodes": 6622
+        "nodes": 6530
       },
       "time": {
         "threshold": 200,
@@ -164,7 +164,7 @@
         "nodes"
       ],
       "counters": {
-        "nodes": 8385
+        "nodes": 8291
       },
       "time": {
         "threshold": 2657
@@ -173,7 +173,7 @@
     "showcase-docs-tab-orders-to-customers": {
       "counters": {
         "components": 2625,
-        "nodes": 7335
+        "nodes": 7242
       },
       "time": {
         "threshold": 299
@@ -182,7 +182,7 @@
     "list-page-next-50": {
       "counters": {
         "components": 338,
-        "nodes": 733
+        "nodes": 640
       },
       "time": {
         "threshold": 200,
@@ -192,7 +192,7 @@
     "list-page-next-client-10000": {
       "counters": {
         "components": 314,
-        "nodes": 742
+        "nodes": 649
       },
       "time": {
         "threshold": 200,
@@ -202,7 +202,7 @@
     "list-sort-client-10000": {
       "counters": {
         "components": 309,
-        "nodes": 742
+        "nodes": 649
       },
       "time": {
         "threshold": 200,
@@ -212,7 +212,7 @@
     "list-search-client-10000": {
       "counters": {
         "components": 381,
-        "nodes": 745
+        "nodes": 652
       },
       "time": {
         "threshold": 200,
@@ -222,7 +222,7 @@
     "list-filter-client-10000": {
       "counters": {
         "components": 341,
-        "nodes": 742
+        "nodes": 649
       },
       "time": {
         "threshold": 200,
