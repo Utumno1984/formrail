@@ -505,7 +505,7 @@ const OWN_WIDTH_CASES: [string, ReactNode, ReactNode][] = [
   ['skeleton-percent', 'Label', <Skeleton key="v" width="40%" />],
   ['skeleton-style-percent', 'Label', <Skeleton key="v" style={{ width: '40%' }} />],
   ['skeleton-style-width', 'Label', <Skeleton key="v" style={{ width: 80 }} />],
-  ['skeleton-class', 'Label', <Skeleton key="v" className="w-20" />],
+  ['skeleton-class', 'Label', <Skeleton key="v" className="w-12" />],
   ['skeleton-radius', 'Label', <Skeleton key="v" variant="rect" width={80} height={20} style={{ borderRadius: '50%' }} />],
   ['skeleton-circle', 'Label', <Skeleton key="v" variant="circle" />],
   ['skeleton-circle-percent', 'Label', <Skeleton key="v" variant="circle" width="40%" />],
@@ -525,7 +525,7 @@ export const NarrowOwnWidth: Story = {
   parameters: { controls: { disable: true } },
   render: () => (
     <div data-testid="container" style={{ width: 320, maxWidth: '100%' }}>
-      <DescriptionList>
+      <DescriptionList data-testid="list">
         {OWN_WIDTH_CASES.map(([id, label, value]) => (
           <DescriptionListItem key={id} label={label} data-testid={id}>
             {value}

@@ -561,7 +561,7 @@ test.describe('Data/DescriptionList', () => {
     await gotoStory(page, OWN_WIDTH);
     for (const [id, own] of [
       ['skeleton-style-width', 80],
-      ['skeleton-class', 80],
+      ['skeleton-class', 48],
       ['skeleton-radius', 80],
       ['skeleton-circle', 40],
       ['bar-width', 60],
@@ -589,6 +589,25 @@ test.describe('Data/DescriptionList', () => {
     await expect(page.getByTestId('hidden')).toBeHidden();
     await setWidth(page, 600);
     await expect(page.getByTestId('hidden')).toBeHidden();
+  });
+
+  test('from the threshold up auto is laid out exactly like inline for labels and values with no width of their own too @engines', async ({
+    page,
+  }) => {
+    await gotoStory(page, OWN_WIDTH);
+    await setWidth(page, 384);
+    const rects = () =>
+      page.getByTestId('list').evaluate((dl) =>
+        Array.from(dl.querySelectorAll('*'), (el) => {
+          const r = el.getBoundingClientRect();
+          return [r.x, r.y, r.width, r.height];
+        }),
+      );
+    const auto = await rects();
+    await page.getByTestId('list').evaluate((dl) => {
+      for (const el of dl.children) el.className = 'rop-dl-item col-span-full grid grid-cols-subgrid items-start gap-y-0.5';
+    });
+    expect(await rects()).toEqual(auto);
   });
 
   test('from the threshold up auto is laid out exactly like inline, whatever the column gap of the list', async ({ page }) => {
