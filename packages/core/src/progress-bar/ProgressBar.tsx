@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useId, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
+import { fluidWidth } from '../internal/fluid-width';
 import { splitHostClasses } from '../internal/margin-classes';
 import { cn } from '../utils/cn';
 
@@ -101,6 +102,7 @@ export const ProgressBar = /* @__PURE__ */ forwardRef<HTMLDivElement, ProgressBa
       {...rest}
       ref={ref}
       role="progressbar"
+      data-rop-fluid={fluidWidth(rest.style?.width)}
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledby ?? (hasLabel ? labelId : undefined)}
       aria-valuemin={determinate ? min : undefined}

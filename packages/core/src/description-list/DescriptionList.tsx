@@ -23,10 +23,30 @@ export interface DescriptionListProps extends HTMLAttributes<HTMLDListElement> {
    * label. `auto`: decided by a CSS container query on the content width of the `<dl>`
    * itself (so a `className`/`style` that changes its width is taken into account; padding would
    * too, but see the note on padding below),
-   * not of the window: inline from `--container-rop-description-list` (24rem) up, stacked below
-   * it (a container exactly at the threshold is inline; the query is a plain `min-width`, so
-   * there is no flicker around it). No JavaScript measures anything and there is no transition:
-   * the switch is instantaneous.
+   * not of the window: inline from `--container-rop-description-list` (24rem) up (a container
+   * exactly at the threshold is inline; the query is a plain `min-width`, so there is no flicker
+   * around it). Below it each item decides for itself: the value sits at the end of the label's
+   * row when both fit on one line, otherwise it goes under the label, start-aligned, with the whole
+   * width available. No JavaScript measures anything and there is no transition: the switch is
+   * instantaneous.
+   *
+   * Below the threshold a value is as wide as its content, so a block that fills its parent elsewhere
+   * (`Card`, `MessageStrip`) shrinks to its text. One with no width of its own (a chart or a custom bar
+   * with `width: 100%`) would shrink to nothing, and text in a box with a percentage width would break into
+   * pieces, because the percentage is of its own content: give it a `min-width`, or use `layout="stacked"`.
+   * `ProgressBar`, `Skeleton` and a horizontal `Divider` are handled, also inside a wrapper (not one sized by
+   * its content, `fit-content`): without a
+   * width they fill the rest of the row (or a row of their own when less than 4rem are left), with one they
+   * keep it, at the end of the row. A percentage, a `maxWidth`, a width set with a class and a wrapper with
+   * a width of its own keep their size too, but still ask for at least 4rem, and when they have to go under
+   * the label they sit at the end there as well, while text under a label is at the start. An inline box
+   * (`inline-block`, `inline-flex`: a `circle` skeleton with a percentage, a `StatusBadge` around a skeleton)
+   * sits at the start of the room beside the label, not at its end, and so does a
+   * percentage, a `maxWidth` or a width set with a class on a skeleton or a bar inside a wrapper that has no width of its own. Give that
+   * skeleton a width in pixels. A nested
+   * list always goes under its label at full width. All of this needs CSS `:has()` (Chrome 105,
+   * Firefox 121, Safari 15.4): on an older browser a bar, a skeleton or a divider shrinks to nothing
+   * below the threshold.
    *
    * The threshold is a Tailwind theme token, but a container query condition cannot use `var()`:
    * Tailwind writes its value into the compiled CSS. Change it by redefining
@@ -36,7 +56,7 @@ export interface DescriptionListProps extends HTMLAttributes<HTMLDListElement> {
    *
    * This is the only control over the columns: do not pass `grid-cols-*` classes to the list or to
    * an item (a variant-qualified rule of the component, e.g. the `auto` inline one, would still win
-   * above the threshold). Inline mode needs CSS subgrid (Chrome 117, Firefox 71, Safari 16); on an
+   * from the threshold up). Inline mode needs CSS subgrid (Chrome 117, Firefox 71, Safari 16); on an
    * older browser the value stays under its label.
    */
   layout?: DescriptionListLayout;
@@ -52,8 +72,8 @@ export interface DescriptionListProps extends HTMLAttributes<HTMLDListElement> {
  *
  * Sizing: the list fills the width of its parent. A container-query element has no intrinsic
  * width, so give a shrink-to-fit parent (auto-width table cell, `inline-block`,
- * `width: fit-content`) a real width; without one the list falls back to a minimum of 8rem and is
- * stacked. Below 8rem of available width it overflows rather than shrinks. Like every box of the
+ * `width: fit-content`) a real width; without one the list falls back to a minimum of 8rem.
+ * Below 8rem of available width it overflows rather than shrinks. Like every box of the
  * library it is `content-box` (no box-sizing reset): put padding on a parent, not on the list
  * (`width: 100%` plus padding would stick out of the parent). Empty values (`null`, `undefined`, `false`, `''`, an empty fragment or array) show a
  * placeholder; `0` and `NaN` are values.

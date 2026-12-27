@@ -360,6 +360,8 @@ describe('styles.css (compiled)', () => {
         // The text controls' and Button's width cap (#909): the container's stretch size, set only under
         // `@supports` of that value, read by one `max-w-*` class with `100%` as its fallback.
         name !== '--rop-fill-max-w' &&
+        // The `display` of a DescriptionList item in `auto` (#1185), set and read by the item itself.
+        name !== '--rop-dl-display' &&
         !name.startsWith('--rop-list-report-') &&
         name !== '--rop-object-page-footer-height',
     );

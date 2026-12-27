@@ -31,15 +31,23 @@ test.describe('DescriptionListStatus QA — mobile 375px', () => {
       .toBe(true);
   });
 
-  test('summaries stacked on mobile: dd flush with dt, status row contained in the container', async ({ page }) => {
+  test('summaries on mobile: every value ends its row beside the dt, status row contained in the container', async ({ page }) => {
     await expectPlayToPass(page, PLAY, 'width:280;layout:auto');
     const status = (await page.getByTestId('status').boundingBox())!;
     const container = (await page.getByTestId('container').boundingBox())!;
     expect(status.x + status.width).toBeLessThanOrEqual(container.x + container.width + 0.5);
     const pairs = await page.getByTestId('list').locator('> div').evaluateAll((items) =>
-      items.map((i) => [i.querySelector('dt')!.getBoundingClientRect().left, i.querySelector('dd')!.getBoundingClientRect().left]),
+      items.map((i) => ({
+        end: i.getBoundingClientRect().right,
+        dt: i.querySelector('dt')!.getBoundingClientRect(),
+        dd: i.querySelector('dd')!.getBoundingClientRect(),
+      })),
     );
-    for (const [dt, dd] of pairs) expect(Math.abs(dd! - dt!)).toBeLessThanOrEqual(1);
+    expect(pairs).toHaveLength(5);
+    for (const { end, dt, dd } of pairs) {
+      expect(dd.left).toBeGreaterThanOrEqual(dt.right);
+      expect(Math.abs(dd.right - end)).toBeLessThanOrEqual(1);
+    }
   });
 });
 
