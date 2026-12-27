@@ -703,6 +703,8 @@ describe('usePinnedArea', () => {
         ['condensed', true],
         ['natural', false],
       ])('%s, the same sizes: nothing is written on the header, which never changes form, and nothing is left of the copy', async (_name, condensed) => {
+        // Two lines of title in the natural form, one in the row.
+        heights.title = 60;
         render(<Page />);
         if (condensed) watchers[0]!.report(false);
         const written: (string | null)[] = [];
@@ -716,6 +718,16 @@ describe('usePinnedArea', () => {
         expect(isCondensed()).toBe(condensed);
         expect([scrollerElement().children.length, document.querySelectorAll('form').length]).toEqual([before, 0]);
         log.disconnect();
+      });
+
+      it('a header that fits as it is: no copy', async () => {
+        clientHeight = 600;
+        const copy = vi.spyOn(HTMLElement.prototype, 'cloneNode');
+        render(<Page />);
+        resize();
+        await change(() => (screen.getByRole('button').firstChild!.nodeValue = 'Send'));
+        expect(pinned().offset).toBe('143px');
+        expect(copy).not.toHaveBeenCalled();
       });
 
       it('a checked radio button in the header stays checked: its copy is in another form', async () => {
@@ -805,6 +817,16 @@ describe('usePinnedArea', () => {
         at(button, 120, 298);
         resize();
         expect(row.scrollLeft).toBe(56);
+      });
+      it('brought into view, then longer: whole again, from where it has been brought', () => {
+        const { button, row } = show(250, 340);
+        watchers[0]!.report(false);
+        act(() => button.focus());
+        expect(row.scrollLeft).toBe(94);
+        // Where the scroll has brought it, 10px longer.
+        at(button, 206, 306);
+        resize();
+        expect(row.scrollLeft).toBe(104);
       });
       it('whole already: the position is not written, which would end a smooth scroll', () => {
         const { button, row } = show(110, 250);
