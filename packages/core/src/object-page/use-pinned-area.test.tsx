@@ -785,6 +785,29 @@ describe('usePinnedArea', () => {
         expect(watchers.at(-1)).toMatchObject({ margin: '-101px 0px 0px', off: false });
       });
 
+      it('natural again before the position is corrected: a new observer, on the same strip, tells the form at the final position', async () => {
+        // As much under the last line of the title with either name.
+        Object.assign(heights, { title: 92, H1: 100 });
+        render(<Page />);
+        watchers[0]!.report(false);
+        Object.assign(heights, { title: 60, H1: 68 });
+        await change(() => (header().querySelector('h1')!.firstChild!.nodeValue = 'Record with a shorter name'));
+        expect(watchers).toHaveLength(1);
+        // 188px, of which 60 were in view; 32 less now, and 28 are not enough: the position has not followed yet.
+        scrolled = 128;
+        watchers[0]!.report(true);
+        expect([own()[0], isCondensed()]).toEqual(['156px', true]);
+        expect(watchers).toMatchObject([{ off: true }, { margin: '-57px 0px 0px', off: false }]);
+        // Corrected: its first call finds the header in view.
+        scrolled = 96;
+        watchers[1]!.report(true);
+        expect(isCondensed()).toBe(false);
+        // Natural: that observer goes on, and at rest nothing is measured any more.
+        const measured = measures();
+        watchers[1]!.report(true);
+        expect([watchers.length, watchers[1]!.off, measured()]).toEqual([2, false, 0]);
+      });
+
       it('another height of the page, or the keyboard: the natural sizes are the remembered ones', () => {
         render(<Page />);
         watchers[0]!.report(false);

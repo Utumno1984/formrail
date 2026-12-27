@@ -80,6 +80,13 @@ const setText = (page: Page, selector: string, text: string) =>
     while (walker.nextNode()) if ((walker.currentNode as Text).data.trim()) break;
     (walker.currentNode as Text).data = value;
   }, text);
+/** As in a browser that has no scroll anchoring. Only Firefox lets a page take the property away. */
+const withoutScrollAnchoring = (page: Page) =>
+  page.addInitScript(() => {
+    for (let proto = Object.getPrototypeOf(document.documentElement.style) as object | null; proto; proto = Object.getPrototypeOf(proto) as object | null) {
+      Reflect.deleteProperty(proto, 'overflowAnchor');
+    }
+  });
 
 test.describe('Object Page: condensed header (#791)', () => {
   for (const [name, story, width, height, condensed] of [
@@ -333,14 +340,7 @@ test.describe('Object Page: condensed header (#791)', () => {
     ['shorter, without scroll anchoring', 'Record 42 is a name that takes only a few of the lines it had', false],
   ] as const) {
     test(`condensed, a title ${name}: the content stays where it is while the page is scrolled back, and the title is whole @engines`, async ({ page }) => {
-      if (!anchoring) {
-        // As in a browser that has none.
-        await page.addInitScript(() => {
-          for (let proto = Object.getPrototypeOf(document.documentElement.style) as object | null; proto; proto = Object.getPrototypeOf(proto) as object | null) {
-            Reflect.deleteProperty(proto, 'overflowAnchor');
-          }
-        });
-      }
+      if (!anchoring) await withoutScrollAnchoring(page);
       await page.setViewportSize({ width: 375, height: 600 });
       await gotoStory(page, LAYOUT('playground'), LONG_TITLE_PAGE);
       if (!anchoring) {
@@ -378,6 +378,68 @@ test.describe('Object Page: condensed header (#791)', () => {
       expect(s.cut).toBe(false);
       expect(s.title.top).toBeGreaterThanOrEqual(0);
       if (title === 'Record 42') expect(s.offset).toBeGreaterThanOrEqual(s.header.bottom - 24);
+    });
+  }
+
+  for (const [name, anchoring, smooth] of [
+    ['in small steps, without scroll anchoring', 'no property', false],
+    ['in small steps, with `overflow-anchor: none`', 'none', false],
+    ['smoothly, with `overflow-anchor: none`', 'none', true],
+    ['smoothly', 'auto', true],
+  ] as const) {
+    test(`condensed, a title one line shorter, still too tall, then back to the top ${name}: natural there, the title is whole @engines`, async ({ page, browserName }) => {
+      if (anchoring === 'no property') await withoutScrollAnchoring(page);
+      await page.setViewportSize({ width: 375, height: 500 });
+      await gotoStory(page, LAYOUT('playground'), LONG_TITLE_PAGE);
+      if (anchoring === 'no property') {
+        test.skip(await page.evaluate(() => 'overflowAnchor' in document.documentElement.style), 'this engine does not let the property go');
+      }
+      if (anchoring !== 'auto') await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' });
+      // The story scrolls when it opens.
+      await scrollTo(page, 0);
+      await expectCondensed(page, false);
+      await twoFrames(page);
+      const tall = (await state(page)).title;
+      const strip = () => header(page).evaluate((el) => el.style.getPropertyValue('--rop-object-page-header-row'));
+      const row = await strip();
+      // Not from the end: the switch comes while the page is still moving.
+      await scrollTo(page, 450);
+      await expectCondensed(page);
+      await setText(page, `${SCROLLER} h1`, 'Record with a name that takes quite a few lines of a phone as it is the');
+      await twoFrames(page);
+      await expectCondensed(page);
+      const scrolls = await scroller(page).evaluate(async (el, smoothly) => {
+        const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0))));
+        if (!smoothly) {
+          for (let i = 0; i < 200 && el.scrollTop > 0; i += 1) {
+            el.scrollTop -= 7;
+            await frame();
+          }
+          return 1;
+        }
+        let count = 0;
+        while (el.scrollTop > 0 && count < 3) {
+          count += 1;
+          el.scrollTo({ top: 0, behavior: 'smooth' });
+          // Until it rests: the same position for 300ms.
+          for (let last = -1, since = performance.now(); performance.now() - since < 300; await frame()) {
+            if (el.scrollTop !== last) [last, since] = [el.scrollTop, performance.now()];
+          }
+        }
+        return count;
+      }, smooth);
+      expect(await scroller(page).evaluate((el) => el.scrollTop)).toBe(0);
+      // The scroll anchoring of WebKit ends a smooth scroll: the next one goes on.
+      expect(scrolls).toBeLessThanOrEqual(browserName === 'webkit' && anchoring === 'auto' ? 2 : 1);
+      await expectCondensed(page, false);
+      await twoFrames(page);
+      const s = await state(page);
+      expect(s.cut).toBe(false);
+      expect(s.title.top).toBeGreaterThanOrEqual(0);
+      const lost = tall.bottom - tall.top - (s.title.bottom - s.title.top);
+      expect(lost, 'one line less').toBeGreaterThan(20);
+      expect(lost, 'one line less').toBeLessThan(45);
+      expect([await strip(), s.offset < s.header.bottom - 24], 'still too tall for the cap, with the same row').toEqual([row, true]);
     });
   }
 

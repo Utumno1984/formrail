@@ -142,8 +142,13 @@ const heightOf = (element: Element | null | undefined): number => element?.getBo
  * of actions would not be a scroller any more and the browser would end the gesture of who is scrolling it. The natural
  * sizes are then those of the last time, so a title that changes meanwhile moves nothing. They are read again when the
  * header is natural again: if its height is another one, the content below stays where it is (scroll anchoring, or
- * `scrollTop` written here where the browser has none). Only another width, an action or a subtitle that comes or goes, or
- * a page that seems to have room for the natural header, makes a condensed one natural to be measured.
+ * `scrollTop` written here where the browser has none). Only another width, a subtitle or the whole group of actions that
+ * appears or disappears, or a page that seems to have room for the natural header, makes a condensed one natural to be
+ * measured; one action more or less in the group has only the row measured again.
+ *
+ * Known limit, in every browser: after a title that became longer while the header was condensed, the Home key or a scroll
+ * to a position that is not instant stops before the top by the difference of height, because the content is kept in place
+ * while the page scrolls. A second one arrives at the top.
  *
  * `header` is the header, or null when there is none that can be pinned. `version` changes when its parts do.
  */
@@ -285,7 +290,9 @@ export function usePinnedArea(
       const moved = before && end() - before;
       if (moved && scroller.scrollTop && !('overflowAnchor' in scroller.style)) scroller.scrollTop += moved;
       reveal(place);
-      if (height === strip) return;
+      // Condensed by the position read above, which may still be corrected (here, or by the browser): the old observer has
+      // already told that the header is in view and would not tell it again. A new one does.
+      if (height === strip && (!place || !isCondensed())) return;
       strip = height;
       switcher?.disconnect();
       if (!height || typeof IntersectionObserver === 'undefined') return;
