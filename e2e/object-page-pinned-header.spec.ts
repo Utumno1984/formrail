@@ -83,13 +83,15 @@ test.describe('Object Page: pinned header (#791)', () => {
     });
   }
 
-  for (const [width, height] of [
-    [375, 667],
-    [1280, 800],
+  // On a phone one action is beside the title, two are under it (#1185).
+  for (const [width, height, where, story, args] of [
+    [375, 667, 'beside', 'long-form', undefined],
+    [375, 667, 'under', 'playground', 'sectionCount:8'],
+    [1280, 800, 'beside', 'long-form', undefined],
   ] as const) {
-    test(`title and actions do not jump while scrolling, and nothing shifts, ${width}px @engines`, async ({ page }) => {
+    test(`title and actions do not jump while scrolling, and nothing shifts, ${width}px, actions ${where} the title @engines`, async ({ page }) => {
       await page.setViewportSize({ width, height });
-      await gotoStory(page, LAYOUT('long-form'));
+      await gotoStory(page, LAYOUT(story), args);
       const run = await scroller(page).evaluate(async (el) => {
         const header = [...el.children].find((child) => child.querySelector('h1'))!;
         const subtitle = header.children[0]!.children[1]!;
@@ -115,7 +117,7 @@ test.describe('Object Page: pinned header (#791)', () => {
         const covered = [s.top + 2, s.bottom - 2].map((y) => !subtitle.contains(document.elementFromPoint(s.left + 4, y)));
         return { steps, covered, below: header.children[1]!.getBoundingClientRect().top > header.children[0]!.children[0]!.getBoundingClientRect().bottom };
       });
-      expect(run.below).toBe(width < 640);
+      expect(run.below).toBe(where === 'under');
       const first = run.steps[0]!;
       const atRest = run.steps.find((s) => s.y === 8)!;
       for (const step of run.steps) {

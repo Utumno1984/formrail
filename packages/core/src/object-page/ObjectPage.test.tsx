@@ -233,15 +233,17 @@ describe('ObjectPageHeader', () => {
     expect(container.querySelectorAll('p')).toHaveLength(0);
   });
 
-  it('stacks the actions under the title and puts them beside it from 640px', () => {
+  // Where they are at each width is CSS: e2e/object-page-header-phone.spec.ts and e2e/object-page-layout.spec.ts.
+  it('lets the actions wrap under the title, and wrap among themselves', () => {
     render(
       <ObjectPage>
         <ObjectPageHeader title="Fattura" actions={<button>Approva</button>} />
       </ObjectPage>,
     );
     const header = screen.getByRole('heading', { level: 1 }).closest('div')?.parentElement?.parentElement as HTMLElement;
-    expect(header).toHaveClass('flex-col', 'sm:flex-row');
-    expect(screen.getByRole('button', { name: 'Approva' }).parentElement).toHaveClass('flex-wrap');
+    expect(header).toHaveClass('flex', 'flex-wrap');
+    expect(header.children[0]).toHaveClass('rop-op-header-identity');
+    expect(screen.getByRole('button', { name: 'Approva' }).parentElement).toHaveClass('rop-op-header-actions', 'flex-wrap');
   });
 });
 
@@ -526,7 +528,8 @@ describe('the pinned header', () => {
     screen.getByTestId('header').setAttribute('data-object-page-condensed', '');
     expect(screen.getByRole('heading', { level: 1, name: title })).toBe(heading);
     expect(heading).toHaveTextContent(title);
-    expect(heading.parentElement!.className).toContain('[&:is([data-object-page-condensed]_*)>:first-child]:truncate');
+    // The rule that cuts it is in this class (pinned by button/component-classes.test.ts).
+    expect(heading.parentElement!).toHaveClass('rop-op-header-row');
   });
 
   it('keeps the same heading node when the title changes', () => {

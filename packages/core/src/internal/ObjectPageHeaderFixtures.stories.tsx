@@ -1,5 +1,5 @@
 // Internal fixture for the condensed header of the Object Page (e2e/object-page-condensed-header.spec.ts): the popups
-// opened from the `status` of the header. Not exported from the package, not a documented story, not photographed.
+// opened from the `status` of the header; and for the header of a phone (e2e/object-page-header-phone.spec.ts). Not exported from the package, not a documented story, not photographed.
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ReactNode } from 'react';
 import { Button } from '../button/Button';
@@ -121,5 +121,58 @@ export const RadioInStatus: Story = {
         )}
       </form>
     </>
+  ),
+};
+
+interface PhoneArgs {
+  headingLevel: 1 | 2 | 3 | 4;
+  title: string;
+  actions: 'none' | 'icon' | 'one' | 'two' | 'many';
+}
+
+const more = (
+  <Button size="icon-md" variant="secondary" aria-label="More actions">
+    <svg viewBox="0 0 16 16" fill="currentColor">
+      <circle cx="3" cy="8" r="1.5" />
+      <circle cx="8" cy="8" r="1.5" />
+      <circle cx="13" cy="8" r="1.5" />
+    </svg>
+  </Button>
+);
+const PHONE_ACTIONS: Record<PhoneArgs['actions'], ReactNode> = {
+  none: undefined,
+  icon: more,
+  one: <Button variant="secondary">Back to list</Button>,
+  two: (
+    <>
+      <Button variant="secondary">Reject</Button>
+      <Button variant="primary">Approve</Button>
+    </>
+  ),
+  many: (
+    <>
+      <Button variant="secondary">Request more information</Button>
+      <Button variant="secondary">Put on hold</Button>
+      <Button variant="secondary">Reject</Button>
+      <Button variant="primary">Approve and schedule payment</Button>
+      {more}
+    </>
+  ),
+};
+
+/** The size of the title and the place of the actions: the test chooses the level, the title and the actions. */
+export const Phone: StoryObj<PhoneArgs> = {
+  args: { headingLevel: 1, title: 'SO-2026-14207', actions: 'one' },
+  render: ({ headingLevel, title, actions }) => (
+    <div style={{ height: '100dvh' }}>
+      <ObjectPage headingLevel={headingLevel}>
+        <ObjectPageHeader title={title} subtitle="Northwind Traders" actions={PHONE_ACTIONS[actions]} />
+        {['General', 'Details', 'Notes'].map((name) => (
+          <ObjectPageSection key={name} id={name.toLowerCase()} title={name}>
+            <div style={{ height: 400 }}>{name}</div>
+          </ObjectPageSection>
+        ))}
+      </ObjectPage>
+    </div>
   ),
 };
