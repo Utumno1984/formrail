@@ -615,6 +615,8 @@ test.describe('Object Page: pinned header with the virtual keyboard (#791)', () 
   test('the keyboard closes with the field scrolled away: the whole control is below the pinned header', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 });
     await gotoStory(page, LAYOUT('long-form'));
+    // A title of two lines: with one, beside its action (#1185), the pinned area is 99px.
+    await page.locator(TITLE).evaluate((el) => ((el.firstChild as Text).data = 'North distribution centre of the whole region'));
     await field(page, 'Owner').focus();
     await setKeyboard(page, 300);
     await scroller(page).evaluate((el) => (el.scrollTop += 500));
