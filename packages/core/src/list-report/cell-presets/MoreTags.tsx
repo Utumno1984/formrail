@@ -8,9 +8,10 @@ import { TooltipInternal } from '../../tooltip/Tooltip';
 const TRIGGER_EVENTS = ['onPointerMove', 'onPointerLeave', 'onPointerDown', 'onFocus', 'onBlur', 'onClick'] as const;
 
 // Full literals (Tailwind scan). One ink for the border and the text on a surface of its own, so the contrast does not
-// depend on the row (hovered, selected). 24px at least on both sides, with any pointer (WCAG 2.5.8).
+// depend on the row (hovered, selected). 24px at least on both sides, with any pointer (WCAG 2.5.8). The 1px
+// margins keep the focus line clear of the edge where the cell cuts its content.
 const MORE = /* @__PURE__ */ (() =>
-  'inline-flex h-6 min-w-6 shrink-0 cursor-pointer select-none items-center justify-center rounded-rop-sm border border-current ' +
+  'my-px me-px inline-flex h-6 min-w-6 shrink-0 cursor-pointer select-none items-center justify-center rounded-rop-sm border border-current ' +
   'bg-rop-surface px-1 py-0 font-rop-sans text-rop-caption text-rop-control-ink tabular-nums ' +
   'rop-hover:bg-rop-surface-subtle active:bg-rop-surface-pressed ' +
   FOCUS_RING_INSET)();
