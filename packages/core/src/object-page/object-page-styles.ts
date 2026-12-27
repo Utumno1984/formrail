@@ -119,8 +119,9 @@ export const footerToneIconClass = {
 // (`--rop-object-page-header-reserved`). Both parts are as tall as the row (`--rop-object-page-header-row`), so they
 // share a centre line. The subtitle stays above the edge, out of view (placed from the header: nothing between them is positioned). The title is cut with an ellipsis, the status
 // takes what 5rem of title leave, the actions at most half of the width, in a line that scrolls sideways. Below 640px the
-// title comes first: the status is out of sight, still in the accessibility tree, unless the focus is in it. On paper it is
-// the natural header.
+// title comes first: the status is out of sight, still in the accessibility tree, unless the focus is in it or a popup
+// opened from it (a menu, which takes the focus and is placed from its trigger) is open. A disclosure left open (expanded, with no
+// popup) does not count: it would keep the title short for good. On paper it is the natural header.
 export const headerClass =
   '-mx-4 -mt-4 bg-rop-surface px-4 pt-4 pb-2 sm:-mx-6 sm:px-6 ' +
   'data-object-page-pinned:sticky data-object-page-pinned:top-[calc(-1.5rem-var(--rop-object-page-header-away,0px))] ' +
@@ -146,7 +147,7 @@ export const headerTitleRowClass =
 // A very long title wraps (it is the identity of the object); only the condensed row cuts it, for the eye.
 export const headerTitleClass = 'min-w-0 [overflow-wrap:anywhere]';
 export const headerStatusClass =
-  'not-print:max-sm:[&:is([data-object-page-condensed]_*):not(:focus-within)]:sr-only not-print:[&:is([data-object-page-condensed]_*)]:max-w-[calc(100%-5.75rem)] not-print:[&:is([data-object-page-condensed]_*)]:shrink-0 not-print:[&:is([data-object-page-condensed]_*)]:truncate';
+  'not-print:max-sm:[&:is([data-object-page-condensed]_*):not(:focus-within,:has([aria-haspopup][aria-expanded=true]))]:sr-only not-print:[&:is([data-object-page-condensed]_*)]:max-w-[calc(100%-5.75rem)] not-print:[&:is([data-object-page-condensed]_*)]:shrink-0 not-print:[&:is([data-object-page-condensed]_*)]:truncate';
 // The title takes the focus when the footer hides with the focus inside it (programmatic, so the
 // focus indicator shows only after a keyboard gesture). 4px of room around it for the line, cancelled by the negative
 // margin: nothing moves.
@@ -191,9 +192,9 @@ export const sectionTitleFocusClass = /* @__PURE__ */ (() => '-m-1 rounded-rop-s
 export const anchorBarClass =
   'sticky -top-4 z-rop-sticky -mx-4 -mt-4 min-w-0 border-b border-rop-border bg-rop-surface sm:-mx-6 print:static!';
 // After the header: right below it (the margin cancels the grid's gap), pinned under the height the header keeps. With
-// a header pinned alone, for lack of room, the bar scrolls away.
+// a header pinned alone, for lack of room, the bar scrolls away, under it: a grid item keeps its level without a position.
 export const anchorBarBelowHeaderClass =
-  '-mt-6 top-[calc(var(--rop-object-page-header-height,0px)-1rem)] [&:is([data-object-page-pinned=alone]+*)]:static';
+  '-mt-6 top-[calc(var(--rop-object-page-header-height,0px)-1rem)] [&:is([data-object-page-pinned=alone]+*)]:static [&:is([data-object-page-pinned=alone]+*)]:z-auto';
 // The list scrolls horizontally on its own (never the page) and never wraps.
 export const anchorBarListClass =
   'm-0 flex min-w-0 list-none flex-nowrap gap-1 overflow-x-auto overflow-y-hidden p-0 px-4 sm:px-6';

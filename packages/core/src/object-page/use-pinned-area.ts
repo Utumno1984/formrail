@@ -114,7 +114,7 @@ const heightOf = (element: Element | null | undefined): number => element?.getBo
  * phase, so before `use-bottom-gap.ts`, which scrolls on the same event.
  *
  * A pinned area that grows (the keyboard closes, the title wraps while it is typed) must not cover the control in use:
- * all three signals run the same `settle`, which compares with the height of the last `settle`, so it does not matter
+ * all these signals run the same `settle`, which compares with the height of the last `settle`, so it does not matter
  * which one comes first. It scrolls once, by the least that clears the control, and only a control that was clear
  * before: one scrolled away by hand stays where it is. A control taller than the room left moves like any other: a line
  * that ends up past the bottom edge comes back with the next key (the browser follows the caret), one under the header
@@ -126,6 +126,8 @@ const heightOf = (element: Element | null | undefined): number => element?.getBo
  * so the content does not move and no margin is computed again. An `IntersectionObserver` tells when.
  * The box it watches is the same in both forms, so the switch cannot undo itself. Both forms are measured in one step,
  * with the natural height held while the row is measured (a shorter page would lose its scroll position).
+ * In that form the parts have a fixed size, so a longer label or title changes none: a `MutationObserver` on the content of
+ * the header (typing in the rest of the page does not reach it) has both forms measured again.
  *
  * `header` is the header, or null when there is none that can be pinned. `version` changes when its parts do.
  */
@@ -155,16 +157,12 @@ export function usePinnedArea(
     /** The focused action is whole in the row of actions, which scrolls sideways (4px of padding for the focus line). */
     const reveal = () => {
       const active = scroller.ownerDocument.activeElement;
-      if (!header?.hasAttribute(CONDENSED_ATTR) || !actions || !active || active === actions || !actions.contains(active)) return;
+      if (!active || active === actions || !actions?.contains(active) || !header?.hasAttribute(CONDENSED_ATTR)) return;
       const box = active.getBoundingClientRect();
       const row = actions.getBoundingClientRect();
       if (box.left < row.left + 4) actions.scrollLeft += box.left - row.left - 4;
       // One wider than the row shows its start.
       else if (box.right > row.right - 4) actions.scrollLeft += Math.min(box.right - row.right, box.left - row.left - 8) + 4;
-    };
-    const condense = (on: boolean) => {
-      header?.toggleAttribute(CONDENSED_ATTR, on);
-      if (on) reveal();
     };
     /** The header is condensed while its bottom edge is less than this below the scroller's top (0: never). */
     let strip = 0;
@@ -252,22 +250,27 @@ export function usePinnedArea(
         if (typeof IntersectionObserver === 'undefined') return;
         switcher = new IntersectionObserver(
           // A hidden page is not a page scrolled away.
-          (entries) => scroller.clientHeight && condense(!entries[entries.length - 1]?.isIntersecting),
+          (entries) => {
+            if (!scroller.clientHeight) return;
+            header.toggleAttribute(CONDENSED_ATTR, !entries[entries.length - 1]?.isIntersecting);
+            reveal();
+          },
           { root: scroller, rootMargin: `-${height}px 0px 0px` },
         );
         switcher.observe(header);
-      } else {
-        switcher?.disconnect();
-        strip = 0;
+        return;
       }
+      switcher?.disconnect();
+      strip = 0;
     };
     const settle = () => {
       measure();
       // Hidden: nothing is in view, and the scroll position is back with the page.
       if (!scroller.clientHeight) return;
+      const active = scroller.ownerDocument.activeElement;
       const before = settled.current ?? Infinity;
       const now = (settled.current = pinnedHeight.current);
-      const active = now > before && scroller.ownerDocument.activeElement;
+      if (now <= before) return;
       if (!active || active === scroller || !scroller.contains(active) || scroller.contains(active.closest(OVER_PAGE))) return;
       // A title focused by a jump: the jump and the scroll-spy place it.
       if (active.matches('[tabindex="-1"]')) return;
@@ -284,7 +287,12 @@ export function usePinnedArea(
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(settle);
     // Not the header: its parts tell, and it grows by the room written here (the observer would report a loop).
     for (const element of [scroller, titleRow, subtitle, actions, bar]) if (element) observer?.observe(element);
+    // The parts of a condensed header have the size of the row whatever is in them: its content tells. Only attributes are
+    // written here, so a measure is never the reason of another one.
+    const content = new MutationObserver(settle);
+    if (header) content.observe(header, { childList: true, characterData: true, subtree: true });
     return () => {
+      content.disconnect();
       observer?.disconnect();
       switcher?.disconnect();
       header?.removeEventListener('focusin', reveal);

@@ -657,6 +657,59 @@ describe('usePinnedArea', () => {
       expect(watchers.every((w) => w.off)).toBe(true);
     });
 
+    describe('its content changes, which changes no size of a condensed header', () => {
+      /** How many times the header has been measured. */
+      const measures = () => {
+        const remove = vi.spyOn(header(), 'removeAttribute');
+        return () => remove.mock.calls.filter(([name]) => name === 'data-object-page-condensed').length;
+      };
+      const change = (write: () => void) =>
+        act(async () => {
+          write();
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+
+      it('a longer label: the row and the natural height are measured again, and the form stays', async () => {
+        render(<Page />);
+        watchers[0]!.report(false);
+        heights.actions = 56;
+        await change(() => (screen.getByRole('button').firstChild!.nodeValue = 'Edit the whole record'));
+        // 56 less 8 of the row's own padding, and 20px more in the natural header.
+        expect([...own(), pinned().offset]).toEqual(['148px', '48px', '64px']);
+        expect(isCondensed()).toBe(true);
+      });
+
+      it('a longer title: its height is reserved', async () => {
+        render(<Page />);
+        watchers[0]!.report(false);
+        heights.title = 60;
+        await change(() => (header().querySelector('h1')!.firstChild!.nodeValue = 'Record with a longer name'));
+        expect([...own(), pinned().offset]).toEqual(['156px', '32px', '95px']);
+      });
+
+      it('an action more: measured once, not again for what the measure writes; nothing for what changes elsewhere', async () => {
+        render(<Page />);
+        watchers[0]!.report(false);
+        const count = measures();
+        heights.actions = 56;
+        await change(() => screen.getByRole('button').parentElement!.append(document.createElement('button')));
+        expect(own()[1]).toBe('48px');
+        // Once to read the natural form, once after the row has been read.
+        expect(count()).toBe(2);
+        await change(() => (document.querySelector('section h2')!.firstChild!.nodeValue = 'Another section'));
+        expect(count()).toBe(2);
+      });
+
+      it('stops with the page', async () => {
+        const { unmount } = render(<Page />);
+        const element = header();
+        const button = screen.getByRole('button');
+        unmount();
+        await change(() => button.append('!'));
+        expect(element.hasAttribute('data-object-page-pinned')).toBe(false);
+      });
+    });
+
     it('without IntersectionObserver the page works, natural', () => {
       vi.stubGlobal('IntersectionObserver', undefined);
       render(<Page />);
@@ -695,6 +748,23 @@ describe('usePinnedArea', () => {
         act(() => button.blur());
         act(() => button.focus());
         expect(row.scrollLeft).toBe(expected);
+      });
+      it('measured again (a longer label, a narrower page): the focused action is brought back whole', () => {
+        const { button, row } = show(110, 250);
+        watchers[0]!.report(false);
+        act(() => button.focus());
+        expect(row.scrollLeft).toBe(50);
+        at(button, 250, 340);
+        resize();
+        expect(row.scrollLeft).toBe(94);
+      });
+      it('the focus on the row itself (a Tab stop in Firefox): it stays where it was scrolled', () => {
+        const { row } = show(250, 340);
+        watchers[0]!.report(false);
+        row.tabIndex = 0;
+        act(() => row.focus());
+        expect(row).toHaveFocus();
+        expect(row.scrollLeft).toBe(50);
       });
       it('focus elsewhere: the row stays', () => {
         const { row } = show(250, 340);

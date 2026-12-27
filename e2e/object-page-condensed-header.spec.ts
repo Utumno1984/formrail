@@ -65,7 +65,168 @@ const focused = (page: Page) =>
     };
   });
 
+/** What the change of form must not touch: the height of the content, and where the second section is in it. */
+const content = (page: Page) =>
+  scroller(page).evaluate((el) => ({
+    scrollHeight: el.scrollHeight,
+    section: Math.round(el.querySelectorAll('section')[1]!.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop),
+  }));
+const FIRST_ACTION = `${SCROLLER} > :has(h1) > :nth-child(2) button`;
+const LONG_TITLE_PAGE = 'title:Record+with+a+name+that+takes+quite+a+few+lines+of+a+phone+as+it+is+the+name+of+the+whole+group;sectionCount:8';
+/** Another text in the same element, as React writes it. */
+const setText = (page: Page, selector: string, text: string) =>
+  page.locator(selector).first().evaluate((el, value) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) if ((walker.currentNode as Text).data.trim()) break;
+    (walker.currentNode as Text).data = value;
+  }, text);
+
 test.describe('Object Page: condensed header (#791)', () => {
+  for (const [name, story, width, height, condensed] of [
+    ['condensed', ORDER, 320, 256, true],
+    ['natural', LAYOUT('long-form'), 1280, 230, false],
+  ] as const) {
+    test(`a header pinned alone, ${name}: the bar scrolls away under it, never over the title and the actions @engines`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await gotoStory(page, story);
+      await expect(header(page)).toHaveAttribute('data-object-page-pinned', 'alone');
+      const sweep = () =>
+        scroller(page).evaluate(async (el) => {
+          const head = el.querySelector(':scope > :has(h1)')!;
+          const bar = el.querySelector(':scope > nav')!;
+          const { top } = el.getBoundingClientRect();
+          const covered: string[] = [];
+          let crossed = 0;
+          let form = false;
+          const gone = Math.ceil(bar.getBoundingClientRect().bottom - top + el.scrollTop) + 8;
+          const down = Array.from({ length: Math.ceil(gone / 4) }, (_, i) => i * 4);
+          for (const y of [...down, ...down.slice().reverse()]) {
+            el.scrollTop = y;
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0))));
+            form ||= head.hasAttribute('data-object-page-condensed');
+            const b = bar.getBoundingClientRect();
+            const h = head.getBoundingClientRect();
+            if (b.top < h.bottom - 1 && b.bottom > top) crossed += 1;
+            for (const target of [head.querySelector('h1')!, ...head.querySelectorAll(':scope > :nth-child(2) button')]) {
+              const r = target.getBoundingClientRect();
+              for (const at of [r.top + 6, (r.top + r.bottom) / 2, r.bottom - 6]) {
+                if (at < top) continue;
+                const hit = document.elementFromPoint((r.left + r.right) / 2, at);
+                if (!hit || !target.contains(hit)) covered.push(`${y}: ${target.textContent} at ${Math.round(at - top)} is under ${hit?.textContent?.slice(0, 20)}`);
+              }
+            }
+          }
+          return { covered, crossed, form };
+        });
+      const run = await sweep();
+      expect(run.covered).toEqual([]);
+      expect(run.form).toBe(condensed);
+      expect(run.crossed, 'the bar has crossed the header').toBeGreaterThan(5);
+      await page.locator(FIRST_ACTION).first().evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
+      expect((await sweep()).covered, 'with the focus on an action').toEqual([]);
+      await expect(page.locator(FIRST_ACTION).first()).toBeFocused();
+    });
+  }
+
+  test('a menu opened from the status of a phone stays at its trigger, which stays in view, and gives the focus back @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await gotoStory(page, 'internal-objectpageheaderfixtures--menu-in-status');
+    await scrollTo(page, END);
+    await expectCondensed(page);
+    const trigger = header(page).locator('[aria-haspopup=menu]');
+    const width = async () => (await state(page)).status!.right - (await state(page)).status!.left;
+    expect(await width()).toBeLessThanOrEqual(1);
+    await row(page).getByRole('button').first().focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(trigger).toBeFocused();
+    const at = (await trigger.boundingBox())!;
+    await page.keyboard.press('Enter');
+    const menu = page.getByRole('menu');
+    await expect(menu).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Approve' })).toBeFocused();
+    await expectCondensed(page);
+    expect(await width()).toBeGreaterThan(30);
+    expect(await trigger.boundingBox()).toEqual(at);
+    await expect
+      .poll(async () => {
+        const box = (await menu.boundingBox())!;
+        return Math.abs(box.x - at.x) <= 2 && box.y >= at.y + at.height - 1 && box.y <= at.y + at.height + 12;
+      })
+      .toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    expect(await trigger.boundingBox()).toEqual(at);
+    // A disclosure left open in it is not a menu: the title has the room again once the focus is elsewhere.
+    await page.keyboard.press('Tab');
+    expect(await width()).toBeLessThanOrEqual(1);
+    await trigger.evaluate((el) => {
+      el.removeAttribute('aria-haspopup');
+      el.setAttribute('aria-expanded', 'true');
+    });
+    expect(await width()).toBeLessThanOrEqual(1);
+  });
+
+  test('condensed: a label that becomes longer makes the row taller, and the action is whole when focused @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await gotoStory(page, LAYOUT('overview'));
+    await scrollTo(page, END);
+    await expectCondensed(page);
+    // The row overflows already: neither its width nor its height is the content's.
+    expect(await row(page).evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const before = (await state(page)).offset;
+    await setText(page, FIRST_ACTION, 'Reject and tell the supplier why');
+    await twoFrames(page);
+    await expectCondensed(page);
+    expect((await state(page)).offset).toBeGreaterThan(before);
+    await scroller(page).evaluate((el) => el.focus({ preventScroll: true }));
+    await page.keyboard.press('Tab');
+    if ((await focused(page)).scrolls) await page.keyboard.press('Tab');
+    expect(await focused(page)).toMatchObject({ name: 'Reject and tell the supplier why', whole: true, hit: true });
+    const cut = await page.locator(FIRST_ACTION).first().evaluate((el) => {
+      const [button, line] = [el.getBoundingClientRect(), el.closest('[data-object-page-condensed] > *')!.getBoundingClientRect()];
+      return Math.max(line.top - button.top, button.bottom - line.bottom);
+    });
+    expect(cut).toBeLessThanOrEqual(0);
+    expect(errors).toEqual([]);
+  });
+
+  for (const change of ['a longer title', 'a shorter title', 'one more action'] as const) {
+    test(`condensed: after ${change} the page is as tall as its natural form, so the switch moves nothing @engines`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 600 });
+      await gotoStory(page, LAYOUT('playground'), LONG_TITLE_PAGE);
+      await scrollTo(page, END);
+      await expectCondensed(page);
+      const before = await content(page);
+      if (change === 'one more action') {
+        await row(page).evaluate((el) => {
+          const button = el.querySelector('button')!.cloneNode(true) as HTMLElement;
+          button.textContent = 'Request more information';
+          el.append(button);
+        });
+      } else {
+        await setText(
+          page,
+          `${SCROLLER} h1`,
+          change === 'a longer title'
+            ? 'Record with another name, longer than the first one, that takes many more lines of a phone than the name it had before, and then some more words to be sure'
+            : 'Record 42',
+        );
+      }
+      await twoFrames(page);
+      const after = await content(page);
+      expect(after.scrollHeight - before.scrollHeight, 'the reserved height follows the content')[change === 'a shorter title' ? 'toBeLessThan' : 'toBeGreaterThan'](0);
+      await scrollTo(page, 0);
+      await expectCondensed(page, false);
+      await twoFrames(page);
+      const top = await content(page);
+      expect(top.scrollHeight).toBe(after.scrollHeight);
+      expect(Math.abs(top.section - after.section)).toBeLessThanOrEqual(1);
+    });
+  }
+
   for (const [story, width, height] of [
     ['many-actions', 375, 667],
     ['overview', 320, 640],
@@ -344,7 +505,7 @@ test.describe('Object Page: condensed header (#791)', () => {
   test('condensed: a title typed longer and actions that come and go keep the form, the height and the content in place', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 600 });
     const story = LAYOUT('playground');
-    await gotoStory(page, story, 'title:Record+with+a+name+that+takes+quite+a+few+lines+of+a+phone+as+it+is+the+name+of+the+whole+group;sectionCount:8');
+    await gotoStory(page, story, LONG_TITLE_PAGE);
     const update = (updatedArgs: Record<string, unknown>) =>
       page.evaluate(
         ([storyId, args]) => {
@@ -356,11 +517,16 @@ test.describe('Object Page: condensed header (#791)', () => {
     await scrollTo(page, END);
     await expectCondensed(page);
     const before = await state(page);
+    const old = await content(page);
     await update({ title: 'Record with another name, longer than the first one, that takes many more lines of a phone than the name it had before' });
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Record with another name/);
     await twoFrames(page);
     await expectCondensed(page);
     expect(await state(page)).toMatchObject({ offset: before.offset, title: { top: before.title.top, bottom: before.title.bottom } });
+    // The longer title has its height reserved at once, not when the page is back at the top.
+    const longer = await content(page);
+    expect(longer.scrollHeight).toBeGreaterThan(old.scrollHeight);
+    expect(longer.section - old.section).toBe(longer.scrollHeight - old.scrollHeight);
     await update({ showActions: false });
     await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
     await twoFrames(page);
@@ -372,9 +538,11 @@ test.describe('Object Page: condensed header (#791)', () => {
     await twoFrames(page);
     await expectCondensed(page);
     expect((await state(page)).offset).toBe(before.offset);
+    expect(await content(page)).toEqual(longer);
     // The new title is whole at the top of the page.
     await scrollTo(page, 0);
     await expectCondensed(page, false);
+    expect(await content(page)).toEqual(longer);
     expect((await state(page)).cut).toBe(false);
   });
 

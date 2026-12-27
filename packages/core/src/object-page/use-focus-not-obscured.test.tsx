@@ -257,6 +257,22 @@ describe('useFocusNotObscured: a Tab is over without its keyup', () => {
 });
 
 describe('useFocusNotObscured: the controls of a pinned header', () => {
+  it('a link in the subtitle of a header that is not pinned (nothing covers it): the page is not sent to the top', () => {
+    const { container } = render(
+      <ObjectPage>
+        <ObjectPageHeader data-testid="header" title="Order" subtitle={<a href="#customer">Customer</a>} />
+      </ObjectPage>,
+    );
+    const scroller = container.querySelector('[data-object-page-scroller]') as HTMLElement;
+    Object.defineProperty(scroller, 'scrollTop', { configurable: true, get: () => scrollTop, set: (v: number) => (scrollTop = v) });
+    expect(screen.getByTestId('header')).not.toHaveAttribute('data-object-page-pinned');
+    scrollTop = 30;
+    pressTab(true);
+    act(() => screen.getByRole('link', { name: 'Customer' }).focus());
+    flushFrames();
+    expect(scrollTop).toBe(30);
+  });
+
   it('an action is left alone, unless the top edge cuts it; a link in the subtitle, scrolled away behind the title, brings the header back', () => {
     const { container } = render(
       <ObjectPage>
