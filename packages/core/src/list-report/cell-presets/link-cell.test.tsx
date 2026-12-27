@@ -45,6 +45,13 @@ describe('linkCell', () => {
       ' DATA:text/html,x',
       'vbscript:msgbox(1)',
       'VBScript:msgbox(1)',
+      // The URL parser refuses these: the scheme is read from the text.
+      'javascript://[/%0aalert(1)',
+      'JavaScript://[/%0aalert(1)',
+      '\u0001\u001f javascript://[/%0aalert(1)',
+      'java\nscr\tipt\r://[/%0aalert(1)',
+      'data://[/',
+      'vbscript://[/',
     ];
     for (const href of unsafe) {
       expect(isUnsafeHref(href), JSON.stringify(href)).toBe(true);
@@ -65,7 +72,7 @@ describe('linkCell', () => {
 
   it('every other address is passed on as it is', () => {
     const warn = warnings();
-    for (const href of ['orders/1', '/orders/1', '?q=data:', '#javascript:', './javascript:x', '//cdn.example/x', 'https://a.example', 'mailto:a@b.example', 'tel:+39012', 'myapp:open', 'http://[']) {
+    for (const href of ['orders/1', '/orders/1', '?q=data:', '#javascript:', './javascript:x', '//cdn.example/x', 'https://a.example', 'mailto:a@b.example', 'tel:+39012', 'myapp:open', 'http://[', 'http://[/javascript:', 'myjavascript://[']) {
       const link = show(cell()({ text: 'Aster', href })).querySelector('a')!;
       expect(link.getAttribute('href')).toBe(href);
     }
@@ -137,14 +144,14 @@ describe('linkCell', () => {
 
   it('a render that returns no element does not leave the cell empty', () => {
     const warn = warnings();
-    for (const nothing of [null, undefined, false, '']) {
+    for (const nothing of [null, undefined, false, '', true, [], ' ']) {
       expect(show(cell({ render: () => nothing })({ text: 'Aster', href: '/aster' })).textContent).toBe('Aster');
     }
-    expect(warn).toHaveBeenCalledTimes(4);
+    expect(warn).toHaveBeenCalledTimes(7);
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(show(cell({ render: () => 'As text' })({ text: 'Aster', href: '/aster' })).textContent).toBe('As text');
     expect(show(cell({ render: (props) => <><b>1</b><a {...props}>{props.children}</a></> })({ text: 'Aster', href: '/aster' })).textContent).toBe('1Aster');
-    expect(warn).toHaveBeenCalledTimes(4);
+    expect(warn).toHaveBeenCalledTimes(7);
     // A fragment takes no props: it is returned as it is, never given the ones of the tooltip.
     expect(error).not.toHaveBeenCalled();
   });

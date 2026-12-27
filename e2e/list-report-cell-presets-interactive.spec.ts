@@ -152,6 +152,18 @@ for (const [name, story, target] of [
   }
 }
 
+test('link: a text of one character keeps a target 24px wide @engines', async ({ page }) => {
+  await open(page, LINK);
+  const widths = await row(page, 'Birch').getByRole('link').evaluate((node) => {
+    node.textContent = 'I';
+    const text = document.createRange();
+    text.selectNodeContents(node);
+    return { text: text.getBoundingClientRect().width, link: node.getBoundingClientRect().width };
+  });
+  expect(widths.text).toBeLessThan(12);
+  expect(widths.link).toBeGreaterThanOrEqual(24);
+});
+
 test('tags: +N on hover, focus and click, never at mount @engines', async ({ page }) => {
   await open(page, TAGS);
   await expect(page.locator('[data-radix-popper-content-wrapper]')).toHaveCount(0);
@@ -202,6 +214,52 @@ test('tags: Escape closes and the focus stays on the chip @engines', async ({ pa
   const line = await button.evaluate((node) => ({ style: getComputedStyle(node).outlineStyle, offset: parseFloat(getComputedStyle(node).outlineOffset) }));
   // Drawn inside the button, so nothing cuts it.
   expect(line).toEqual({ style: 'solid', offset: -2 });
+});
+
+for (const button of ['right', 'middle'] as const) {
+  test(`tags: after a press of the ${button} button, Escape and Tab still close the panel @engines`, async ({ page }) => {
+    await open(page, TAGS);
+    for (const key of ['Escape', 'Tab']) {
+      await page.mouse.move(0, 0);
+      await row(page, 'Amber').getByRole('checkbox').focus();
+      await page.keyboard.press('Tab');
+      await expect(tooltip(page)).toHaveText(HIDDEN);
+      // The pointer stays on the button: its leaving would close the panel, or end the press, by itself.
+      await more(page).click({ button });
+      await page.keyboard.press(key);
+      await expect(tooltip(page), key).toHaveCount(0);
+    }
+    // The panel of another row is the only one.
+    await more(page, 'Ember').hover();
+    await expect(tooltip(page)).toHaveText('Export');
+  });
+}
+
+test('tags: a press dragged out of the button and released there leaves nothing stuck @engines', async ({ page }) => {
+  await open(page, TAGS);
+  const button = more(page);
+  await button.click();
+  await expect(tooltip(page)).toHaveText(HIDDEN);
+  await page.mouse.down();
+  await page.mouse.move(2, 2, { steps: 10 });
+  await page.mouse.up();
+  await page.keyboard.press('Escape');
+  await expect(tooltip(page)).toHaveCount(0);
+  await button.click();
+  await expect(tooltip(page)).toHaveText(HIDDEN);
+  await button.click();
+  await expect(tooltip(page)).toHaveCount(0);
+});
+
+test('tags: Enter on the chip closes the tooltip of the cut tag under the pointer @engines', async ({ page }) => {
+  await open(page, TAGS);
+  const ember = row(page, 'Ember');
+  await more(page, 'Ember').focus();
+  await ember.getByText('Needs the approval').hover();
+  await expect(tooltip(page)).toHaveText('Needs the approval of the regional team');
+  await page.keyboard.press('Enter');
+  await expect(tooltip(page)).toHaveCount(1);
+  await expect(tooltip(page)).toHaveText('Export');
 });
 
 test('tags: a tap opens the panel, a second one closes it, a tap outside closes it @touch', async ({ page }) => {
@@ -287,6 +345,30 @@ test('tags: right to left, the "+N" is on the left of the tags and the panel sta
   await expectAnchored(page, await shown(page, HIDDEN), button);
   // A right-to-left tag has its own direction, in either page.
   expect(await row(page, 'Harbor').getByText('قابل للكسر').evaluate((node) => getComputedStyle(node).direction)).toBe('rtl');
+});
+
+test('tags: right to left, the tags in the panel read from the right @engines', async ({ page }) => {
+  await open(page, TAGS);
+  await page.locator('html').evaluate((html) => html.setAttribute('dir', 'rtl'));
+  await more(page).click();
+  const panel = await shown(page, HIDDEN);
+  // The position of each word, whatever element holds it: two Latin tags are one left-to-right run unless isolated.
+  const lefts = await panel.evaluate((node, words) => {
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    const found: number[] = [];
+    while (walker.nextNode() && found.length < words.length) {
+      const text = walker.currentNode;
+      const at = text.textContent!.indexOf(words[found.length]!);
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(text, at);
+      range.setEnd(text, at + words[found.length]!.length);
+      found.push(range.getBoundingClientRect().left);
+    }
+    return found;
+  }, HIDDEN.split(', '));
+  expect(lefts).toHaveLength(2);
+  expect(lefts[0]).toBeGreaterThan(lefts[1]!);
 });
 
 /** The WCAG contrast of the text of each node against everything painted behind it. */

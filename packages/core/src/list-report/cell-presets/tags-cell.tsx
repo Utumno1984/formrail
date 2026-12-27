@@ -27,6 +27,8 @@ const DEFAULT_MAX = 2;
  * button that names the others and shows them on hover, on keyboard focus, and on a click or a tap. `null`, `undefined`
  * and `[]` show `EmptyValue`.
  *
+ * It is made for a few tags a row: the panel of the hidden ones does not scroll, so tens of them can go past the window.
+ *
  * A blank tag is left out, a tag that is not a string shows as it is, and so does a value that is not an array; each
  * warns once in development. When nothing is left to show, the cell shows `EmptyValue`.
  *

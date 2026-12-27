@@ -57,12 +57,15 @@ const LINK = /* @__PURE__ */ (() =>
  * platform reads: any case, without leading spaces and control characters, nor the tabs and line breaks inside it.
  */
 export function isUnsafeHref(href: string): boolean {
+  let scheme: string;
   try {
-    return /^(javascript|data|vbscript):$/.test(new URL(href, 'https://localhost').protocol);
+    scheme = new URL(href, 'https://localhost').protocol;
   } catch {
-    // An address no browser can open (`http://[`): the link leads nowhere, and runs nothing.
-    return false;
+    // An address the parser refuses (`http://[`, `javascript://[/`): its scheme is read from the text, cleaned as the parser does.
+    // eslint-disable-next-line no-control-regex -- the characters the parser drops
+    scheme = href.replace(/^[\u0000-\u0020]+|[\t\n\r]/g, '').toLowerCase();
   }
+  return /^(javascript|data|vbscript):/.test(scheme);
 }
 
 /**

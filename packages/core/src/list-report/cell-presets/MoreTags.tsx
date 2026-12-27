@@ -2,6 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FocusEvent
 import { TriggerStandIn, useDeferredTrigger, type GestureHandler } from '../../internal/deferred-trigger';
 import { FOCUS_RING_INSET } from '../../internal/focus-ring';
 import { isKeyboardNavigating, now, trackKeyboardNavigation } from '../../internal/keyboard-navigation';
+import { closeOtherTooltips } from '../../internal/tooltip-coordination';
 import { TooltipInternal } from '../../tooltip/Tooltip';
 
 /** The trigger handlers of the tooltip, as in `TruncatedText`. */
@@ -33,8 +34,15 @@ export function MoreTags({ hidden, label }: { hidden: readonly string[]; label: 
   const [open, setOpen] = useState(false);
   /** The panel was opened, or kept, by a click. */
   const clicked = useRef(false);
-  /** The button is pressed with the panel open: the click decides, not the press, which closes a tooltip. */
+  /**
+   * The primary button of the pointer is down with the panel open: the click decides, not the press, which closes a
+   * tooltip, nor the blur that follows it in Safari. Over with the press, also when no click comes (the pointer went
+   * away, the press was cancelled or opened the context menu): from then on Escape and a blur close the panel.
+   */
   const pressed = useRef(false);
+  const release = () => {
+    pressed.current = false;
+  };
   const { sink, queue, relay } = useDeferredTrigger(() => setArmed(true));
 
   // Each focus is judged when it happens: the one that mounts the tooltip reaches it later (see `TruncatedText`).
@@ -50,13 +58,14 @@ export function MoreTags({ hidden, label }: { hidden: readonly string[]; label: 
     setOpen(next);
   };
   const click = (event: SyntheticEvent<HTMLElement>) => {
-    pressed.current = false;
     // `detail` is 0 for a click from the keyboard.
     const keep = open && !clicked.current && (event as MouseEvent<HTMLElement>).detail > 0;
     // The tooltip's own handler, which runs next, closes it.
     if (open && !keep) return;
     // Prevented, that handler does nothing.
     event.preventDefault();
+    // Opened here and not by Radix, which would have closed the tooltip of another element (a cut text under the pointer).
+    if (!open) closeOtherTooltips();
     clicked.current = true;
     setOpen(true);
   };
@@ -69,12 +78,13 @@ export function MoreTags({ hidden, label }: { hidden: readonly string[]; label: 
         aria-label={label}
         className={MORE}
         onPointerMove={relay('onPointerMove', undefined, (event) => (event as PointerEvent<HTMLElement>).pointerType !== 'touch')}
-        onPointerLeave={relay('onPointerLeave', () => {
-          pressed.current = false;
+        onPointerLeave={relay('onPointerLeave', release)}
+        onPointerDown={relay('onPointerDown', (event) => {
+          pressed.current = open && (event as PointerEvent<HTMLElement>).button === 0;
         })}
-        onPointerDown={relay('onPointerDown', () => {
-          pressed.current = open;
-        })}
+        onPointerUp={release}
+        onPointerCancel={release}
+        onContextMenu={release}
         onFocus={relay(
           'onFocus',
           (event) => {

@@ -167,6 +167,81 @@ describe('the "+N" button', () => {
     expect(tooltip()).toBeNull();
   });
 
+  // A press without a click: the panel must not stay deaf to what closes it. The pointer never leaves the button.
+  for (const [name, button, end] of [
+    ['the right button', 2, 'contextMenu'],
+    ['the right button, before its menu', 2, null],
+    ['the middle button', 1, 'pointerUp'],
+    ['a press that opens the context menu', 0, 'contextMenu'],
+    ['a cancelled press', 0, 'pointerCancel'],
+    ['a press released without a click', 0, 'pointerUp'],
+  ] as const) {
+    for (const close of ['Escape', 'blur'] as const) {
+      it(`${name}: ${close} still closes the panel`, () => {
+        const more = mount();
+        fireEvent.keyDown(document.body, { key: 'Tab' });
+        act(() => more.focus());
+        expect(tooltip()).not.toBeNull();
+        fireEvent.pointerDown(more, { button, pointerType: 'mouse' });
+        if (end) fireEvent[end](more, { button });
+        if (close === 'Escape') fireEvent.keyDown(document.body, { key: 'Escape' });
+        else act(() => more.blur());
+        expect(tooltip()).toBeNull();
+      });
+    }
+  }
+
+  it('a press on the closed panel does not hold open the one the hover opens during it', () => {
+    vi.useFakeTimers();
+    try {
+      const more = mount();
+      fireEvent.pointerMove(more, { pointerType: 'mouse' });
+      fireEvent.pointerDown(more, { button: 0, pointerType: 'mouse' });
+      act(() => void vi.advanceTimersByTime(600));
+      expect(tooltip()).not.toBeNull();
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(tooltip()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the blur of a press (Safari does not focus a pressed button) leaves the panel to the click', () => {
+    const more = mount();
+    act(() => more.focus());
+    press(more, 0);
+    expect(tooltip()).not.toBeNull();
+    fireEvent.pointerDown(more, { button: 0, pointerType: 'mouse' });
+    act(() => more.blur());
+    expect(tooltip()).not.toBeNull();
+    fireEvent.pointerUp(more, { button: 0, pointerType: 'mouse' });
+    fireEvent.click(more, { detail: 1 });
+    expect(tooltip()).toBeNull();
+  });
+
+  it('opened from the keyboard, it closes the tooltip of the cut tag under the pointer', () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(300);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(100);
+    vi.useFakeTimers();
+    try {
+      const more = mount();
+      fireEvent.pointerMove(screen.getByText('a'), { pointerType: 'mouse' });
+      act(() => void vi.advanceTimersByTime(600));
+      expect(tooltip()).toHaveTextContent(/^a$/);
+      press(more, 0);
+      expect(screen.getAllByRole('tooltip')).toHaveLength(1);
+      expect(tooltip()).toHaveTextContent('c, d');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('each tag of the panel keeps its own direction', () => {
+    const more = mount();
+    press(more, 1);
+    expect([...tooltip()!.querySelectorAll('bdi')].map((tag) => tag.textContent)).toEqual(['c', 'd']);
+  });
+
   it('the keyboard focus opens it, Enter closes it, a focus moved by a script opens nothing', () => {
     const button = mount();
     act(() => button.focus());
