@@ -93,7 +93,8 @@ test.describe('Object Page: pinned header (#791)', () => {
       const run = await scroller(page).evaluate(async (el) => {
         const header = [...el.children].find((child) => child.querySelector('h1'))!;
         const subtitle = header.children[0]!.children[1]!;
-        const parts = [header.querySelector('h1')!, header.children[1]!];
+        // A button, not the row of actions: condensed, the row has room of its own around them.
+        const parts = [header.querySelector('h1')!, header.children[1]!.querySelector('button')!];
         const section = el.querySelector('section')!;
         const top = (target: Element) => target.getBoundingClientRect().top - el.getBoundingClientRect().top;
         const steps = [];
