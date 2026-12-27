@@ -370,3 +370,15 @@ test('tags: no violation with the panel open, and no panel left behind when the 
   await expect(tooltip(page)).toHaveCount(0);
   await expect(page.locator('[data-radix-popper-content-wrapper]')).toHaveCount(0);
 });
+
+test('tags: at the same height in every row, with and without the "+N"', async ({ page }) => {
+  await open(page, TAGS);
+  const middles = await page.locator('#storybook-root tbody td > div > span > span:first-child').evaluateAll((lists) =>
+    lists.map((list) => {
+      const [tags, tr] = [list.getBoundingClientRect(), list.closest('tr')!.getBoundingClientRect()];
+      return tags.top + tags.height / 2 - tr.top - tr.height / 2;
+    }),
+  );
+  expect(middles).toHaveLength(7);
+  for (const middle of middles) expect(Math.abs(middle)).toBeLessThanOrEqual(0.5);
+});
