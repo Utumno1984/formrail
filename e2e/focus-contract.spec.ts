@@ -186,6 +186,15 @@ test('a table without :has(): each control draws its own line', async ({ page })
   }
 });
 
+test('a link of linkCell without :has(): it draws its own line, inside its box', async ({ page }) => {
+  await gotoStory(page, 'data-cell-presets--link-no-play');
+  await dropRules(page, 'has');
+  const link = page.locator('tbody tr:nth-child(2) a');
+  await keyboardFocus(page, link);
+  expect(await ringOf(link)).toMatchObject({ style: 'solid', offset: '-2px' });
+  expect((await ringOf(page.locator('tbody tr:nth-child(2) td:has(> div > a)'), '::after')).style).toBe('none');
+});
+
 for (const name of ['Tabs', 'Anchor Bar link', 'Tabs panel', 'Accordion', 'Table, sort button', 'Table, link', 'Table scroller', 'Object Page scroller', 'AppShell main', 'Dialog body']) {
   test(`${name}: the line has corners, and the box without the focus has its own`, async ({ page }) => {
     const row = FOCUS_ROWS.find((r) => r.name === name)!;
