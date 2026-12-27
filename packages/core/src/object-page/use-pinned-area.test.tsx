@@ -715,6 +715,7 @@ describe('usePinnedArea', () => {
         await change(() => (screen.getByRole('button').firstChild!.nodeValue = 'Send'));
         expect(count()).toBe(1);
         expect(written).toEqual([]);
+        expect(watchers, 'the same strip is watched').toHaveLength(1);
         expect(isCondensed()).toBe(condensed);
         expect([scrollerElement().children.length, document.querySelectorAll('form').length]).toEqual([before, 0]);
         log.disconnect();
@@ -802,7 +803,7 @@ describe('usePinnedArea', () => {
         at(button, left + row.scrollLeft - to, right + row.scrollLeft - to);
         row.scrollLeft = to;
       };
-      it('measured again after the row has been moved by hand: it stays, until the action is in view again', () => {
+      it('measured again after the row has been moved by hand: it stays, until the focus arrives again', () => {
         const shown = show(110, 250);
         const { button, row } = shown;
         watchers[0]!.report(false);
@@ -812,10 +813,9 @@ describe('usePinnedArea', () => {
         expect(row.scrollLeft).toBe(120);
         resize();
         expect(row.scrollLeft).toBe(120);
-        // By hand still, back where it is whole; then its label is longer.
-        move(shown, 54);
-        at(button, 120, 298);
-        resize();
+        // Now at 40px, 64 short of the place where it is whole in the row.
+        act(() => button.blur());
+        act(() => button.focus());
         expect(row.scrollLeft).toBe(56);
       });
       it('brought into view, then longer: whole again, from where it has been brought', () => {

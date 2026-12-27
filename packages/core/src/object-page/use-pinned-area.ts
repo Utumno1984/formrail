@@ -157,41 +157,33 @@ export function usePinnedArea(
       // Every element of the page inherits those of the scroller: written only when they change.
       if (target.style.getPropertyValue(name) !== value) target.style.setProperty(name, value);
     };
-    /** A hidden copy of the header, in its natural form and as wide, to be removed with `closest('form')`. */
+    /** A hidden copy of the header, in its natural form and as wide, to be removed with its parent. */
     const copyOf = (source: HTMLElement) => {
       // In a form of its own: a checked radio button in the copy would clear the one it is a copy of.
-      const form = source.ownerDocument.createElement('form');
-      form.style.cssText = 'position:absolute;visibility:hidden';
+      const form = document.createElement('form');
+      form.className = 'invisible absolute';
       const copy = source.cloneNode(true) as HTMLElement;
       copy.removeAttribute(CONDENSED_ATTR);
       copy.style.removeProperty(ROW_VAR);
       copy.style.width = getComputedStyle(source).width;
-      form.append(copy);
-      scroller.append(form);
-      return copy;
+      return scroller.appendChild(form).appendChild(copy);
     };
-    /** How far a row this wide has to scroll to show the whole of an action in it (its start, if it is wider), 4px from the edges. */
-    const missing = (left: number, right: number, width: number) =>
-      left < 4 ? left - 4 : Math.max(0, Math.min(right, left + width - 8) - width + 4);
-    /** The focused action when it was last looked at: its edges, the width of the row and the position in it. */
-    let last = [0, 0, 0, 0];
+    /** Where the row of actions was when the focused action was last brought into view. */
+    let left = 0;
     /**
-     * The focused action is whole in the row of actions, which scrolls sideways. After a measure, only if it was before
-     * it: a row moved by hand stays where it is.
+     * The focused action is whole in the row of actions, which scrolls sideways (4px of padding for the focus line): when
+     * the focus arrives or the form changes (`always`), and after a measure unless the row has been moved by hand since.
      */
-    const reveal = (always?: boolean) => {
+    const reveal = (always?: unknown) => {
       const active = scroller.ownerDocument.activeElement;
       if (!active || active === actions || !actions?.contains(active) || !header?.hasAttribute(CONDENSED_ATTR)) return;
-      const row = actions.getBoundingClientRect();
+      if (!always && actions.scrollLeft !== left) return;
       const box = active.getBoundingClientRect();
-      const width = row.right - row.left;
-      const moved = actions.scrollLeft - last[3]!;
-      const from = actions.scrollLeft;
-      if (always || Math.abs(missing(last[0]! - moved, last[1]! - moved, last[2]!)) < 1) {
-        const by = missing(box.left - row.left, box.right - row.left, width);
-        if (by) actions.scrollLeft += by;
-      }
-      last = [box.left - row.left, box.right - row.left, width, from];
+      const row = actions.getBoundingClientRect();
+      if (box.left < row.left + 4) actions.scrollLeft += box.left - row.left - 4;
+      // One wider than the row shows its start.
+      else if (box.right > row.right - 4) actions.scrollLeft += Math.min(box.right - row.right, box.left - row.left - 8) + 4;
+      left = actions.scrollLeft;
     };
     /** The header is condensed while its bottom edge is less than this below the scroller's top (0: never). */
     let strip = 0;
@@ -199,19 +191,18 @@ export function usePinnedArea(
     /** Measures and applies. */
     const measure = (first?: boolean) => {
       let headerHeight = 0;
-      let natural = 0;
       let reserved = 0;
       let row = 0;
       let away = 0;
       let below = 0;
       const barHeight = heightOf(bar);
       const visible = Math.min(scroller.clientHeight, win.innerHeight) - keyboardCover(scroller, win);
-      let arrangement = pickArrangement(0, barHeight, visible);
+      let arrangement: ReturnType<typeof pickArrangement> = 'bar';
       if (header) {
-        let copy = header.hasAttribute(CONDENSED_ATTR) ? copyOf(header) : null;
-        const [identity, buttons] = Array.from((copy ?? header).children);
+        let form = header.hasAttribute(CONDENSED_ATTR) ? copyOf(header) : header;
+        const [identity, buttons] = Array.from(form.children);
         const [titleRow, subtitle] = Array.from(identity?.children ?? []);
-        const style = getComputedStyle(copy ?? header);
+        const style = getComputedStyle(form);
         // The header's own spacing scale, read from its top padding (1rem): half of it stays pinned, a quarter is the
         // gap above the subtitle.
         const padding = parseFloat(style.paddingTop) || 0;
@@ -222,25 +213,24 @@ export function usePinnedArea(
           gap: padding / 4,
         };
         // Below the title, the actions add their height to the header's; beside it, they do not.
-        const content = heightOf(copy ?? header) - padding - (parseFloat(style.paddingBottom) || 0);
-        const beside = content < heightOf(identity) + sizes.actions - 0.5;
-        const split = headerSplit(sizes, beside);
+        const content = heightOf(form) - padding - (parseFloat(style.paddingBottom) || 0);
+        const split = headerSplit(sizes, content < heightOf(identity) + sizes.actions - 0.5);
         away = split.away;
         set(HEADER_ROOM_VAR, split.room);
         // Read after the room is in.
-        natural = heightOf(copy ?? header);
+        const natural = heightOf(form);
         headerHeight = Math.max(0, natural - padding / 2 - away);
         arrangement = pickArrangement(headerHeight, barHeight, visible);
         if (headerHeight && arrangement !== 'both') {
           // What the header still has under the last line of its title when that leaves the view (the title has half the
           // padding of its own, for its focus line).
-          below = natural - padding - heightOf(identity) + (heightOf(titleRow) - heightOf(titleRow?.firstElementChild) + padding / 2);
+          below = natural - padding - heightOf(identity) + (sizes.title - heightOf(titleRow?.firstElementChild) + padding / 2);
           // The value `height` needs, whatever the box-sizing of the application and a border it may give to the header.
           reserved = parseFloat(style.height) || natural;
-          copy ??= copyOf(header);
-          copy.setAttribute(CONDENSED_ATTR, '');
+          if (form === header) form = copyOf(header);
+          form.setAttribute(CONDENSED_ATTR, '');
           // The row of actions has half the padding of its own, for the focus lines.
-          row = Math.max(heightOf(copy.firstElementChild?.firstElementChild), heightOf(copy.children[1]) - padding / 2);
+          row = Math.max(heightOf(form.children[0]?.children[0]), heightOf(form.children[1]) - padding / 2);
           // Between half the padding above and as much below.
           arrangement = pickArrangement(headerHeight, barHeight, visible, row + padding);
           if (arrangement.startsWith('condensed')) {
@@ -248,7 +238,7 @@ export function usePinnedArea(
             away = natural - padding / 2 - headerHeight;
           } else row = 0;
         }
-        copy?.parentElement?.remove();
+        if (form !== header) form.parentElement?.remove();
         set(RESERVED_VAR, row && reserved, header);
         set(ROW_VAR, row, header);
       }
@@ -308,8 +298,7 @@ export function usePinnedArea(
     const viewport = win.visualViewport;
     viewport?.addEventListener('resize', settle);
     scroller.addEventListener(KEYBOARD_INSET_EVENT, settle, true);
-    const onFocus = () => reveal(true);
-    header?.addEventListener('focusin', onFocus);
+    header?.addEventListener('focusin', reveal);
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(settle);
     // Not the header: its parts tell, and it grows by the room written here (the observer would report a loop).
     for (const element of [scroller, ...(header?.firstElementChild?.children ?? []), actions, bar]) if (element) observer?.observe(element);
@@ -321,15 +310,14 @@ export function usePinnedArea(
       content.disconnect();
       observer?.disconnect();
       switcher?.disconnect();
-      header?.removeEventListener('focusin', onFocus);
+      header?.removeEventListener('focusin', reveal);
       viewport?.removeEventListener('resize', settle);
       scroller.removeEventListener(KEYBOARD_INSET_EVENT, settle, true);
       for (const name of [STICKY_OFFSET_VAR, HEADER_HEIGHT_VAR, HEADER_AWAY_VAR, HEADER_ROOM_VAR]) scroller.style.removeProperty(name);
+      for (const name of [RESERVED_VAR, ROW_VAR]) header?.style.removeProperty(name);
       header?.removeAttribute(PINNED_ATTR);
       header?.removeAttribute(EDGE_ATTR);
       header?.removeAttribute(CONDENSED_ATTR);
-      header?.style.removeProperty(RESERVED_VAR);
-      header?.style.removeProperty(ROW_VAR);
     };
   }, [scrollerRef, barRef, header, version, hasBar, hasSections]);
   return pinnedHeight;
