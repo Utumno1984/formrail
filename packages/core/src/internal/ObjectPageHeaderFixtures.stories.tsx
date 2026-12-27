@@ -167,7 +167,7 @@ export const Phone: StoryObj<PhoneArgs> = {
   render: ({ headingLevel, title, actions, status }) => (
     <div style={{ height: '100dvh' }}>
       <ObjectPage headingLevel={headingLevel}>
-        <ObjectPageHeader title={title} subtitle="Northwind Traders" status={status ? 'Waiting for approval' : undefined} actions={PHONE_ACTIONS[actions]} />
+        <ObjectPageHeader title={title} subtitle="Riverside warehouse" status={status ? 'Waiting for approval' : undefined} actions={PHONE_ACTIONS[actions]} />
         {['General', 'Details', 'Notes'].map((name) => (
           <ObjectPageSection key={name} id={name.toLowerCase()} title={name}>
             <div style={{ height: 400 }}>{name}</div>
