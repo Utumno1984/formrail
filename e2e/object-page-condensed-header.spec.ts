@@ -184,7 +184,7 @@ test.describe('Object Page: condensed header (#791)', () => {
       expect(await width()).toBeLessThanOrEqual(1);
       await trigger.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
       const at = (await trigger.boundingBox())!;
-      await page.keyboard.press(name === 'combobox' ? 'ArrowDown' : 'Enter');
+      await page.keyboard.press(role === 'combobox' && name !== 'select' ? 'ArrowDown' : 'Enter');
       await expect(trigger).toHaveAttribute('aria-expanded', 'true');
       await twoFrames(page);
       await expectCondensed(page);
@@ -316,6 +316,30 @@ test.describe('Object Page: condensed header (#791)', () => {
       expect(Math.abs(top.section - after.section)).toBeLessThanOrEqual(1);
     });
   }
+
+  test('condensed: the height reserved for a new title is the one it has at the top of the page, wherever it wraps @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 600 });
+    await gotoStory(page, LAYOUT('playground'), LONG_TITLE_PAGE);
+    const titles = Array.from({ length: 24 }, (_, i) => `${LONG_TITLE_PAGE.slice(6, 100).replaceAll('+', ' ')} ${'i'.repeat(i * 3)}`);
+    const heights = async () => {
+      const found: number[] = [];
+      for (const title of titles) {
+        await setText(page, `${SCROLLER} h1`, title);
+        await twoFrames(page);
+        found.push(await header(page).evaluate((el) => parseFloat(getComputedStyle(el).height)));
+      }
+      return found;
+    };
+    await scrollTo(page, END);
+    await expectCondensed(page);
+    const reserved = await heights();
+    await expectCondensed(page);
+    await scrollTo(page, 0);
+    await expectCondensed(page, false);
+    const natural = await heights();
+    expect(new Set(natural).size, 'the title wraps on more than one number of lines').toBeGreaterThan(1);
+    reserved.forEach((height, i) => expect(Math.abs(height - natural[i]!), `title ${i}`).toBeLessThanOrEqual(0.5));
+  });
 
   for (const [story, width, height] of [
     ['many-actions', 375, 667],
