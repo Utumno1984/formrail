@@ -22,7 +22,7 @@ export type ObjectPageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, 'title'
   title: ReactNode;
   /** Secondary line under the title (an id, a date, a customer). Wraps when long, never truncated. */
   subtitle?: ReactNode;
-  /** Next to the title (a status badge, say). */
+  /** Next to the title (a status badge, say). Out of sight, still read aloud, in the one-row header of a phone, unless focused. */
   status?: ReactNode;
   /** Buttons for the object (below the title on a narrow screen). */
   actions?: ReactNode;
@@ -36,7 +36,8 @@ const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : 
  * at the top of the page while the content scrolls; the subtitle scrolls away. Where that would take too much of the page
  * (a long title or many actions on a phone, 400% zoom) the header becomes one row once the title has scrolled away: the
  * title is cut by an ellipsis, with its whole text still read by assistive technology, and the actions are in a line
- * that scrolls sideways. Must be a direct child of
+ * that scrolls sideways. On a phone the status leaves its room to the title there: only assistive technology reads it,
+ * until the page is back at the top or the focus is in it. Must be a direct child of
  * `ObjectPage` (a fragment is fine): wrapped in another element, it scrolls away with it.
  */
 export const ObjectPageHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, ObjectPageHeaderProps>(function ObjectPageHeader(

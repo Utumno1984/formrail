@@ -233,7 +233,7 @@ export const ManyActions: Story = {
 /**
  * The same page scrolled to the end: the last section and its field, under the title, the status and the actions,
  * which stay pinned. On a phone this title is too tall for that: the header is condensed to one row, with the title cut
- * by an ellipsis (whole at the top of the page).
+ * by an ellipsis and the status read only by assistive technology (both whole at the top of the page).
  */
 export const ScrolledToEnd: Story = {
   tags: ['visual', 'edge-case'],

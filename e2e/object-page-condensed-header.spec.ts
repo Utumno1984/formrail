@@ -79,14 +79,13 @@ test.describe('Object Page: condensed header (#791)', () => {
       // One row: the parts share a centre line, side by side, in the height that is published; the cap is respected.
       const bar = s.bar!.bottom - s.bar!.top;
       expect(s.offset).toBeLessThanOrEqual(s.height * 0.4);
-      for (const part of [s.title, s.status!, s.actions!]) {
+      for (const part of [s.title, s.actions!]) {
         expect(Math.abs(part.middle - (s.offset - bar) / 2)).toBeLessThanOrEqual(1);
         expect(part.top).toBeGreaterThanOrEqual(0);
         expect(part.bottom).toBeLessThanOrEqual(s.offset - bar);
       }
-      expect(s.title.right - s.title.left).toBeGreaterThanOrEqual(80);
-      expect(s.title.right).toBeLessThanOrEqual(s.status!.left);
-      expect(s.status!.right).toBeLessThanOrEqual(s.actions!.left);
+      expect(s.title.right - s.title.left).toBeGreaterThanOrEqual(128);
+      expect(s.title.right).toBeLessThanOrEqual(s.actions!.left);
       expect(s.actions!.right).toBeLessThanOrEqual(width);
       expect(s.subtitle!.bottom, 'the subtitle is out of view').toBeLessThanOrEqual(0);
       expect(s.cut).toBe(true);
@@ -112,6 +111,60 @@ test.describe('Object Page: condensed header (#791)', () => {
       await expectNoA11yViolations(page);
     });
   }
+
+  for (const [story, status] of [
+    [LAYOUT('overview'), 'Pending'],
+    ['pro-showcase-record-editing-integrity--sales-order-conflicts', 'Shipped'],
+    ['pro-showcase-record-editing-integrity--customer-archived-notice', 'Archived'],
+  ] as const) {
+    test(`on a phone the condensed title comes before the status, still read by assistive technology: ${story} @engines`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 667 });
+      await gotoStory(page, story);
+      await expect(header(page)).toContainText(status);
+      await scrollTo(page, END);
+      await expectCondensed(page);
+      const s = await state(page);
+      expect(s.title.right - s.title.left).toBeGreaterThanOrEqual(128);
+      expect(s.status!.right - s.status!.left, 'the status takes no room').toBeLessThanOrEqual(1);
+      expect(await header(page).ariaSnapshot()).toContain(status);
+      // Back at the top of the page it is there for the eye too.
+      await scrollTo(page, 0);
+      await expectCondensed(page, false);
+      const top = await state(page);
+      expect(top.status!.right - top.status!.left).toBeGreaterThan(30);
+    });
+  }
+
+  test('a link in the status is never focused out of sight on a phone @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await gotoStory(page, LAYOUT('overview'));
+    await page.getByRole('heading', { level: 1 }).evaluate((el) => {
+      const link = document.createElement('a');
+      link.href = '#approval';
+      link.textContent = 'Approval';
+      el.nextElementSibling!.replaceChildren(link);
+    });
+    await scrollTo(page, END);
+    await expectCondensed(page);
+    const top = await scroller(page).evaluate((el) => el.scrollTop);
+    const width = async () => {
+      const { status } = await state(page);
+      return status!.right - status!.left;
+    };
+    expect(await width()).toBeLessThanOrEqual(1);
+    await row(page).getByRole('button').first().focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.getByRole('link', { name: 'Approval' })).toBeFocused();
+    expect(await focused(page)).toMatchObject({ whole: true, hit: true });
+    expect(await width()).toBeGreaterThan(30);
+    const s = await state(page);
+    expect(s.title.right - s.title.left).toBeGreaterThanOrEqual(80);
+    expect(s.title.right).toBeLessThanOrEqual(s.status!.left);
+    expect(s.status!.right).toBeLessThanOrEqual(s.actions!.left);
+    expect(await scroller(page).evaluate((el) => el.scrollTop)).toBe(top);
+    await page.keyboard.press('Tab');
+    expect(await width()).toBeLessThanOrEqual(1);
+  });
 
   test('the row of actions scrolls sideways by touch, and keeps its position when the page is measured again', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'touch events are sent through CDP');
@@ -334,6 +387,9 @@ test.describe('Object Page: condensed header (#791)', () => {
     expect(s.offset).toBeLessThanOrEqual(s.height * 0.4);
     for (const part of [s.title, s.actions!]) expect(Math.abs(part.middle - (s.offset - bar) / 2)).toBeLessThanOrEqual(1);
     expect(s.title.right - s.title.left).toBeGreaterThan(250);
+    expect(s.status!.right - s.status!.left, 'the status stays in the row').toBeGreaterThan(30);
+    expect(s.title.right).toBeLessThanOrEqual(s.status!.left);
+    expect(s.status!.right).toBeLessThanOrEqual(s.actions!.left);
   });
 
   test('right to left: the actions are at the other end and each one is whole when focused @engines', async ({ page }) => {
@@ -359,7 +415,7 @@ test.describe('Object Page: condensed header (#791)', () => {
     await page.emulateMedia({ media: 'print' });
     await expect.poll(async () => (await state(page)).cut).toBe(false);
     const printed = await state(page);
-    const size = (s: typeof printed) => [s.header, s.title, s.subtitle!, s.actions!].map((b) => Math.round(b.bottom - b.top));
+    const size = (s: typeof printed) => [s.header, s.title, s.status!, s.subtitle!, s.actions!].map((b) => Math.round(b.bottom - b.top));
     expect(size(printed)).toEqual(size(natural));
     expect(printed.subtitle!.top).toBeGreaterThanOrEqual(printed.title.bottom - 8);
     expect(printed.actions!.top).toBeGreaterThanOrEqual(printed.subtitle!.bottom);

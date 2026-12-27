@@ -142,7 +142,9 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   **Condensed header**: only for a header too tall for that share (a long title, many actions, 400% zoom). Once its title
   has scrolled out of view it becomes one row: title on one line with an ellipsis (whole in the DOM and in the accessible
   name, and shown whole at the top of the page: no tooltip), status, and actions, at most half of the width, on a line
-  that scrolls sideways; the focused action is always whole in view. The same nodes change form, so the focus stays. The
+  that scrolls sideways; the focused action is always whole in view. Below 640px the title comes before the status: the
+  status is visually hidden (still in the accessibility tree), and visible again at the top of the page or while the focus
+  is in it (a link in the status is never focused out of sight). The same nodes change form, so the focus stays. The
   published height is the condensed one from the start and the natural height stays reserved in the flow: the switch
   changes one attribute of the header, moves nothing and is instant (an `IntersectionObserver` on the header's box, which
   is the same in both forms, so it cannot oscillate). In a page that does not scroll far enough for the title to leave,
