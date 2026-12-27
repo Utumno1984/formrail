@@ -802,9 +802,21 @@ describe('usePinnedArea', () => {
         expect(row.scrollLeft).toBe(120);
         // By hand still, back where it is whole; then its label is longer.
         move(shown, 54);
-        at(button, 104, 298);
+        at(button, 120, 298);
         resize();
         expect(row.scrollLeft).toBe(56);
+      });
+      it('whole already: the position is not written, which would end a smooth scroll', () => {
+        const { button, row } = show(110, 250);
+        watchers[0]!.report(false);
+        const write = vi.fn();
+        Object.defineProperty(row, 'scrollLeft', { configurable: true, get: () => 50, set: write });
+        act(() => button.focus());
+        resize();
+        expect(write).not.toHaveBeenCalled();
+        at(button, 110, 299);
+        resize();
+        expect(write).toHaveBeenCalledWith(53);
       });
       it('an action wider than the row, at its start: its start is kept in view', () => {
         const { button, row } = show(110, 400);
