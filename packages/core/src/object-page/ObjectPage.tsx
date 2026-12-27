@@ -46,6 +46,7 @@ const sameSections = (a: readonly ObjectPageSectionInfo[], b: readonly ObjectPag
  * and the bar stay pinned at its top (the subtitle scrolls away), as long as they take at most 40% of
  * its height that fits in the window, less the virtual keyboard. Otherwise the first of these that fits:
  * the header condensed to one row and the bar, the header alone, the condensed header alone, the bar alone.
+ * On a phone (below 640px) the condensed header takes the place of any header taller than its row.
  * Below it there is a slot for the footer.
  * Sections register in a registry kept in DOM order. Without a parent height the page grows with its
  * content, the document is the single scroller and nothing is pinned.

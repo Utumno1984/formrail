@@ -137,7 +137,8 @@ test.describe('Object Page: pinned header (#791)', () => {
   }
 
   for (const [width, height, story, expected] of [
-    [375, 667, 'long-form', 'both'],
+    // On a phone the row takes the place of a header that would fit too.
+    [375, 667, 'long-form', 'condensed-both'],
     [768, 1024, 'overview', 'both'],
     [1280, 800, 'long-form', 'both'],
     [667, 375, 'long-form', 'both'],

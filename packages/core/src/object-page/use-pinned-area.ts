@@ -14,7 +14,7 @@ export const HEADER_ROOM_VAR = '--rop-object-page-header-room';
 export const PINNED_ATTR = 'data-object-page-pinned';
 /** On a header that draws the bottom line, because no pinned bar draws it. */
 export const EDGE_ATTR = 'data-object-page-edge';
-/** On a header too tall for the cap while its condensed form, one row, is shown. */
+/** On a header while its condensed form, one row, is shown. */
 export const CONDENSED_ATTR = 'data-object-page-condensed';
 /** Written on such a header (read by nothing else): its last natural height, which it keeps in the flow while condensed. */
 export const RESERVED_VAR = '--rop-object-page-header-reserved';
@@ -131,7 +131,7 @@ const heightOf = (element: Element | null | undefined): number => element?.getBo
  * that ends up past the bottom edge comes back with the next key (the browser follows the caret), one under the header
  * does not, because the browser takes it for visible.
  *
- * A header too tall for the cap is pinned condensed: one row ({@link CONDENSED_ATTR}), which takes the place of the
+ * A header too tall for the cap, and on a phone every header taller than the row, is pinned condensed: one row ({@link CONDENSED_ATTR}), which takes the place of the
  * natural header as soon as the title has scrolled out of view. The published height is that of the row from the start,
  * and the header keeps its natural height in the flow: the switch changes one attribute on the header and nothing else,
  * so the content does not move and no margin is computed again. An `IntersectionObserver` tells when.
