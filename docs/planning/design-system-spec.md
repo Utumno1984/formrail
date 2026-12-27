@@ -143,8 +143,11 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   has scrolled out of view it becomes one row: title on one line with an ellipsis (whole in the DOM and in the accessible
   name, and shown whole at the top of the page: no tooltip), status, and actions, at most half of the width, on a line
   that scrolls sideways; the focused action is always whole in view. Below 640px the title comes before the status: the
-  status is visually hidden (still in the accessibility tree), and visible again at the top of the page or while the focus
-  is in it (a link in the status is never focused out of sight). The same nodes change form, so the focus stays. The
+  status is visually hidden (still in the accessibility tree), and visible again at the top of the page, while the focus
+  is in it (a link in the status is never focused out of sight) or while a popup opened from it is open (a menu takes the
+  focus and is placed from its trigger; a disclosure left open does not count). A header pinned without the bar, condensed
+  or natural, is above the bar, which scrolls away under it. The same nodes change form, so the focus stays. A label, a
+  title or an action that changes while condensed is measured again (the content of the header is observed, not the page). The
   published height is the condensed one from the start and the natural height stays reserved in the flow: the switch
   changes one attribute of the header, moves nothing and is instant (an `IntersectionObserver` on the header's box, which
   is the same in both forms, so it cannot oscillate). In a page that does not scroll far enough for the title to leave,

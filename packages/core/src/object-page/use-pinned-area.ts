@@ -270,10 +270,10 @@ export function usePinnedArea(
       const active = scroller.ownerDocument.activeElement;
       const before = settled.current ?? Infinity;
       const now = (settled.current = pinnedHeight.current);
-      if (now <= before) return;
       if (!active || active === scroller || !scroller.contains(active) || scroller.contains(active.closest(OVER_PAGE))) return;
       // A title focused by a jump: the jump and the scroll-spy place it.
       if (active.matches('[tabindex="-1"]')) return;
+      // Grown: clear before, not any more.
       const top = active.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
       if (top >= before && top < now) scroller.scrollTop -= now + CLEARANCE_PX - top;
     };
