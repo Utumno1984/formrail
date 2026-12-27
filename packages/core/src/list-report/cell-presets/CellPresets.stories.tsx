@@ -315,29 +315,29 @@ function YesNoDemo({ variant, labels, empty, onSortChange }: PresetArgs) {
 interface Account {
   id: string;
   name: string;
-  supplier: string | null | undefined;
+  company: string | null | undefined;
   site: string | null | undefined;
   tags: readonly string[] | null | undefined;
   owner: string;
   team: string;
 }
 
-// The supplier: one longer than its column, one without an address, one with an address that is never a link, the absent
+// The company: one longer than its column, one without an address, one with an address that is never a link, the absent
 // ones. The tags: none, one, as many as `max`, more, one longer than its box, a right-to-left one.
 const ACCOUNTS: Account[] = [
-  { id: 'a1', name: 'Amber', supplier: 'Pellegrini Packaging and Industrial Logistics Ltd', site: '#pellegrini', tags: ['Urgent', 'Export', 'Fragile', 'Insured'], owner: 'Ilaria Pellegrini', team: 'Purchasing' },
-  { id: 'a2', name: 'Birch', supplier: 'Brooks Timber', site: '#brooks', tags: ['Export'], owner: 'James Brooks', team: 'Logistics' },
-  { id: 'a3', name: 'Cedar', supplier: 'Sasaki Optics', site: 'mailto:orders@sasaki.example', tags: ['Fragile', 'Insured'], owner: 'Ayaka Sasaki', team: 'Finance' },
-  { id: 'a4', name: 'Delta', supplier: null, site: '#delta', tags: null, owner: 'Charlotte Sullivan', team: 'Sales' },
-  { id: 'a5', name: 'Ember', supplier: 'Foster Foods', site: null, tags: ['VIP', 'Needs the approval of the regional team', 'Export'], owner: 'James Foster', team: 'Support' },
-  { id: 'a6', name: 'Fjord', supplier: 'Martin Marine', site: '#martin', tags: [], owner: 'Élodie Martin', team: 'Purchasing' },
-  { id: 'a7', name: 'Grove', supplier: 'Unsafe Imports', site: ' JavaScript:alert(1)', tags: ['Urgent', 'Export', 'Urgent'], owner: 'Ayaka Sasaki', team: 'Finance' },
-  { id: 'a8', name: 'Harbor', supplier: 'Aster Glass', site: '#aster', tags: ['قابل للكسر', 'Export', 'تأمين'], owner: 'Ilaria Pellegrini', team: 'Logistics' },
-  { id: 'a9', name: 'Indigo', supplier: undefined, site: undefined, tags: undefined, owner: 'James Brooks', team: 'Sales' },
-  { id: 'a10', name: 'Juniper', supplier: 'Nordic Paper', site: '#nordic', tags: ['Export', 'Insured', 'Fragile'], owner: 'Charlotte Sullivan', team: 'Support' },
+  { id: 'a1', name: 'Amber', company: 'Pellegrini Packaging and Industrial Logistics Ltd', site: '#pellegrini', tags: ['Urgent', 'Export', 'Fragile', 'Insured'], owner: 'Ilaria Pellegrini', team: 'Purchasing' },
+  { id: 'a2', name: 'Birch', company: 'Brooks Timber', site: '#brooks', tags: ['Export'], owner: 'James Brooks', team: 'Logistics' },
+  { id: 'a3', name: 'Cedar', company: 'Sasaki Optics', site: 'mailto:orders@sasaki.example', tags: ['Fragile', 'Insured'], owner: 'Ayaka Sasaki', team: 'Finance' },
+  { id: 'a4', name: 'Delta', company: null, site: '#delta', tags: null, owner: 'Charlotte Sullivan', team: 'Sales' },
+  { id: 'a5', name: 'Ember', company: 'Foster Foods', site: null, tags: ['VIP', 'Needs the approval of the regional team', 'Export'], owner: 'James Foster', team: 'Support' },
+  { id: 'a6', name: 'Fjord', company: 'Martin Marine', site: '#martin', tags: [], owner: 'Élodie Martin', team: 'Purchasing' },
+  { id: 'a7', name: 'Grove', company: 'Unsafe Imports', site: ' JavaScript:alert(1)', tags: ['Urgent', 'Export', 'Urgent'], owner: 'Ayaka Sasaki', team: 'Finance' },
+  { id: 'a8', name: 'Harbor', company: 'Aster Glass', site: '#aster', tags: ['قابل للكسر', 'Export', 'تأمين'], owner: 'Ilaria Pellegrini', team: 'Logistics' },
+  { id: 'a9', name: 'Indigo', company: undefined, site: undefined, tags: undefined, owner: 'James Brooks', team: 'Sales' },
+  { id: 'a10', name: 'Juniper', company: 'Nordic Paper', site: '#nordic', tags: ['Export', 'Insured', 'Fragile'], owner: 'Charlotte Sullivan', team: 'Support' },
 ];
 
-const supplier = (account: Account) => account.supplier;
+const company = (account: Account) => account.company;
 const tagsOf = (account: Account) => account.tags;
 const getAccountId = (account: Account) => account.id;
 const ACCOUNT_DETAILS: ListReportColumn<Account>[] = [
@@ -345,7 +345,7 @@ const ACCOUNT_DETAILS: ListReportColumn<Account>[] = [
   { id: 'team', header: 'Team', accessor: (account) => account.team },
 ];
 
-/** Room for every supplier but the longest. */
+/** Room for every company but the longest. */
 const LINK_WIDTH = 200;
 
 function LinkDemo({ external, empty, onClick, onSortChange }: PresetArgs) {
@@ -356,11 +356,11 @@ function LinkDemo({ external, empty, onClick, onSortChange }: PresetArgs) {
     () => [
       { id: 'name', header: 'Name', accessor: (account) => account.name, width: narrow ? 90 : undefined },
       {
-        id: 'supplier',
-        header: 'Supplier',
-        accessor: supplier,
+        id: 'company',
+        header: 'Company',
+        accessor: company,
         cell: linkCell({
-          value: supplier,
+          value: company,
           href: (account) => account.site,
           external,
           empty,
@@ -385,7 +385,7 @@ function LinkDemo({ external, empty, onClick, onSortChange }: PresetArgs) {
     ],
     [beside, narrow, external, empty, onClick],
   );
-  return <ColumnsReport roomRef={roomRef} title="Suppliers" rows={ACCOUNTS} columns={columns} getRowId={getAccountId} onSortChange={onSortChange} selectable />;
+  return <ColumnsReport roomRef={roomRef} title="Companies" rows={ACCOUNTS} columns={columns} getRowId={getAccountId} onSortChange={onSortChange} selectable />;
 }
 
 /** Room for two tags and the "+N" button. */
@@ -607,7 +607,7 @@ const accountNames = (canvasElement: HTMLElement) => rowsOf(canvasElement).map((
  */
 export const Link: Story = {
   tags: ['visual'],
-  args: { empty: 'No supplier' },
+  args: { empty: 'No company' },
   render: (args) => <LinkDemo {...args} />,
   parameters: { controls: { include: ['external', 'empty', 'onClick', 'onSortChange'] } },
   play: async ({ args, canvasElement }) => {
@@ -619,7 +619,7 @@ export const Link: Story = {
     await expect(within(accountRow(canvasElement, 'Grove')).queryByRole('link')).toBeNull();
     await expect(within(accountRow(canvasElement, 'Delta')).getByRole('img', { name: args.empty })).toBeVisible();
 
-    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Supplier' }));
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Company' }));
     await expect(args.onSortChange).toHaveBeenCalled();
     await waitFor(() => expect(accountNames(canvasElement)).toEqual(['Harbor', 'Birch', 'Ember', 'Fjord', 'Juniper', 'Amber', 'Cedar', 'Grove', 'Delta', 'Indigo']));
     blurFocus(canvasElement);

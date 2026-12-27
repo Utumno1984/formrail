@@ -166,7 +166,7 @@ function expectWholeAndFull(measured: TableMeasure, where: string) {
 const VIEWPORTS_TO_VISIT = [1280, 1024, 768, 641, 375] as const;
 const REQUEST = ['Name', 'Status', 'Requester', 'Team', 'Total'];
 const PAYMENT = ['Name', 'Paid', 'Requester', 'Team', 'Total'];
-const SUPPLIER = ['Name', 'Supplier', 'Owner', 'Team'];
+const COMPANY = ['Name', 'Company', 'Owner', 'Team'];
 const TAGGED = ['Name', 'Tags', 'Owner', 'Team'];
 const DUE = ['Name', 'Due', 'Updated', 'Owner'];
 const UPDATE = ['Name', 'Updated', 'Owner', 'Team'];
@@ -180,7 +180,7 @@ const SHOWN: Record<string, readonly string[][]> = {
   [STATUS_NP]: [REQUEST, REQUEST, REQUEST, REQUEST.slice(0, 4), REQUEST.slice(0, 2)],
   [STATUS_SELECT_NP]: [REQUEST, REQUEST, REQUEST.slice(0, 4), REQUEST.slice(0, 3), REQUEST.slice(0, 2)],
   [YES_NO_NP]: [PAYMENT, PAYMENT, PAYMENT, PAYMENT.slice(0, 4), PAYMENT.slice(0, 2)],
-  [LINK_NP]: [SUPPLIER, SUPPLIER, SUPPLIER, SUPPLIER.slice(0, 3), SUPPLIER.slice(0, 2)],
+  [LINK_NP]: [COMPANY, COMPANY, COMPANY, COMPANY.slice(0, 3), COMPANY.slice(0, 2)],
   [TAGS_NP]: [TAGGED, TAGGED, TAGGED, TAGGED.slice(0, 3), TAGGED.slice(0, 2)],
 };
 

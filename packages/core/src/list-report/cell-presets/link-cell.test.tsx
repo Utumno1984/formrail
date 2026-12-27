@@ -17,12 +17,12 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('linkCell', () => {
   it('underlined link with the cell focus style', () => {
-    const container = show(cell()({ text: 'Acme', href: '/acme' }));
-    const link = screen.getByRole('link', { name: 'Acme' });
+    const container = show(cell()({ text: 'Aster', href: '/aster' }));
+    const link = screen.getByRole('link', { name: 'Aster' });
     // The link is the only element of the cell: the selector of the cell's focus line (`> div > a:only-child`).
     expect(container.children).toHaveLength(1);
     expect(container.firstElementChild).toBe(link);
-    expect(link.getAttribute('href')).toBe('/acme');
+    expect(link.getAttribute('href')).toBe('/aster');
     expect(link.classList).toContain('underline');
     expect(link.classList).toContain('rop-focus-inset');
     // The truncation is the link's own.
@@ -52,8 +52,8 @@ describe('linkCell', () => {
       const renderLink = vi.fn();
       const render1 = cell({ render: renderLink });
       for (let row = 0; row < 2; row++) {
-        const container = show(render1({ text: 'Acme', href }));
-        expect(container.textContent).toBe('Acme');
+        const container = show(render1({ text: 'Aster', href }));
+        expect(container.textContent).toBe('Aster');
         expect(container.querySelector('a, [href]')).toBeNull();
       }
       expect(renderLink).not.toHaveBeenCalled();
@@ -66,7 +66,7 @@ describe('linkCell', () => {
   it('every other address is passed on as it is', () => {
     const warn = warnings();
     for (const href of ['orders/1', '/orders/1', '?q=data:', '#javascript:', './javascript:x', '//cdn.example/x', 'https://a.example', 'mailto:a@b.example', 'tel:+39012', 'myapp:open', 'http://[']) {
-      const link = show(cell()({ text: 'Acme', href })).querySelector('a')!;
+      const link = show(cell()({ text: 'Aster', href })).querySelector('a')!;
       expect(link.getAttribute('href')).toBe(href);
     }
     expect(warn).not.toHaveBeenCalled();
@@ -75,20 +75,20 @@ describe('linkCell', () => {
   it('without an address the text is plain', () => {
     const warn = warnings();
     for (const href of [null, undefined, '', ' ']) {
-      const container = show(cell()({ text: 'Acme', href }));
-      expect(container.textContent).toBe('Acme');
+      const container = show(cell()({ text: 'Aster', href }));
+      expect(container.textContent).toBe('Aster');
       expect(container.querySelector('a')).toBeNull();
     }
     expect(warn).not.toHaveBeenCalled();
-    const container = show(cell()({ text: 'Acme', href: 12 }));
-    expect(container.textContent).toBe('Acme');
+    const container = show(cell()({ text: 'Aster', href: 12 }));
+    expect(container.textContent).toBe('Aster');
     expect(container.querySelector('a')).toBeNull();
     expect(warn.mock.calls[0]![0]).toContain('href() returned a value of type number');
   });
 
   it('external link', () => {
-    show(cell({ external: true })({ text: 'Acme', href: '/acme' }));
-    const link = screen.getByRole('link', { name: 'Acme (opens in a new tab)' });
+    show(cell({ external: true })({ text: 'Aster', href: '/aster' }));
+    const link = screen.getByRole('link', { name: 'Aster (opens in a new tab)' });
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     expect(link.querySelector('.sr-only')!.textContent).toBe('(opens in a new tab)');
@@ -122,8 +122,8 @@ describe('linkCell', () => {
       seen.push(props);
       return <RouterLink {...props} />;
     };
-    const container = show(cell({ render: renderLink, external: (row) => row.external === true })({ text: 'Acme', href: '/acme' }));
-    const link = screen.getByRole('link', { name: 'Acme' });
+    const container = show(cell({ render: renderLink, external: (row) => row.external === true })({ text: 'Aster', href: '/aster' }));
+    const link = screen.getByRole('link', { name: 'Aster' });
     expect(container.firstElementChild).toBe(link);
     expect(link.hasAttribute('data-router')).toBe(true);
     expect(link.classList).toContain('underline');
@@ -138,12 +138,12 @@ describe('linkCell', () => {
   it('a render that returns no element does not leave the cell empty', () => {
     const warn = warnings();
     for (const nothing of [null, undefined, false, '']) {
-      expect(show(cell({ render: () => nothing })({ text: 'Acme', href: '/acme' })).textContent).toBe('Acme');
+      expect(show(cell({ render: () => nothing })({ text: 'Aster', href: '/aster' })).textContent).toBe('Aster');
     }
     expect(warn).toHaveBeenCalledTimes(4);
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    expect(show(cell({ render: () => 'As text' })({ text: 'Acme', href: '/acme' })).textContent).toBe('As text');
-    expect(show(cell({ render: (props) => <><b>1</b><a {...props}>{props.children}</a></> })({ text: 'Acme', href: '/acme' })).textContent).toBe('1Acme');
+    expect(show(cell({ render: () => 'As text' })({ text: 'Aster', href: '/aster' })).textContent).toBe('As text');
+    expect(show(cell({ render: (props) => <><b>1</b><a {...props}>{props.children}</a></> })({ text: 'Aster', href: '/aster' })).textContent).toBe('1Aster');
     expect(warn).toHaveBeenCalledTimes(4);
     // A fragment takes no props: it is returned as it is, never given the ones of the tooltip.
     expect(error).not.toHaveBeenCalled();
@@ -152,8 +152,8 @@ describe('linkCell', () => {
   it('absent text is the dash, with an address too', () => {
     const warn = warnings();
     for (const text of [null, undefined, '']) {
-      const container = show(cell({ empty: 'No supplier' })({ text, href: '/acme' }));
-      expect(container.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('No supplier');
+      const container = show(cell({ empty: 'No company' })({ text, href: '/aster' }));
+      expect(container.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('No company');
       expect(container.querySelector('a')).toBeNull();
     }
     expect(warn).not.toHaveBeenCalled();
