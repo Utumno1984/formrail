@@ -305,7 +305,7 @@ contextual keyboard, touch targets with scroll isolation, immediate feedback), s
   during code review of every PR that touches their logic, without additional dependencies (§1.13.2).
 - **Performance gate on real gestures** (CI job `perf`, #1112): the production Storybook, gestures performed with
   real input (open a List Report, switch a tab, type, sort, search), measured against the versioned
-  `perf-budget.json` (`scripts/perf-budget.mjs`). Counters (React components rendered, DOM nodes) are exact and
+  `perf-budget.json` (`scripts/perf-budget.mjs`). Counters (React components rendered, DOM nodes: the elements inside `body`) are exact and
   pass up to the budget **+1% (at least +10)**; two readings that differ fail as non-deterministic. The list gestures
   (those that open a list, `list-<rows>-…`) also budget `firstFrame`, the React components rendered between the event that starts a list gesture and the first
   animation frame after it: the work done before the first frame the user sees, which can change while the total

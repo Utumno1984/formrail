@@ -549,7 +549,8 @@ function readPage({ rowSelector, start }: { rowSelector: string | null; start: n
     rendered: w.__perfHook.rendered,
     mounted: w.__perfHook.mounted,
     commits: w.__perfHook.commits,
-    nodes: document.getElementsByTagName('*').length,
+    // Inside `body` only: the head holds one preload link per chunk, so it grows with how the bundler splits.
+    nodes: document.body.getElementsByTagName('*').length,
     rowCount: rows.length,
     nodesPerRow: per(all.length),
     classBytesPerRow: per(classBytes),

@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
 import { expectPlayToPass, gotoStory } from './helpers/story';
+import { docsPreviewTable, measureTable, type TableMeasure } from './helpers/story-table';
 import { MOBILE_VIEWPORT } from './helpers/viewports';
 
 // Ticket #1144: the ready-made cells of a List Report, on the stories of `Data/Cell presets`.
@@ -109,7 +110,7 @@ for (const [preset, story, args] of [
   test(`${preset}: no tooltip before a real hover or focus, fixed height with the longest text`, async ({ page }) => {
     await gotoStory(page, story, args);
     await expectFixedRowHeights(page);
-    // On the narrow screen both texts are cut (on the desktop one the time column has room to grow).
+    // On the narrow screen both texts are cut (on the desktop one the time column has room for it: see the test of the longest styles).
     await page.setViewportSize(MOBILE_VIEWPORT);
     await expectFixedRowHeights(page);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
@@ -141,6 +142,179 @@ test('date, status, yes / no: the table does not scroll sideways at 375 px', asy
     expect(await tableOverflow(page), story).toBeLessThanOrEqual(0);
   }
 });
+
+const STATUS_SELECT_NP = 'data-cell-presets--status-selectable-no-play';
+const EXAMPLE = 'data-cell-presets--example';
+const CATALOGUE_NP = 'floorplans-list-report--use-case-ecommerce-product-catalogue-no-play';
+/** The two values made to be longer than their column: the only texts of the presets that may be cut. */
+const LONGER_THAN_THE_COLUMN = /1,234,567,890,123|^Waiting for the approval/;
+
+/** The table fills its container, does not scroll sideways, and cuts no header and no text (but the two above). */
+function expectWholeAndFull(measured: TableMeasure, where: string) {
+  expect(measured.table, `${where}: table width`).toBeGreaterThanOrEqual(measured.container - 1);
+  expect(measured.overflow, `${where}: overflow`).toBeLessThanOrEqual(0);
+  expect(measured.cut.filter((text) => !LONGER_THAN_THE_COLUMN.test(text)), `${where}: cut texts`).toEqual([]);
+}
+
+// The columns each story shows at each viewport: as many as fit with their whole text.
+const VIEWPORTS_TO_VISIT = [1280, 1024, 768, 641, 375] as const;
+const REQUEST = ['Name', 'Status', 'Requester', 'Team', 'Total'];
+const PAYMENT = ['Name', 'Paid', 'Requester', 'Team', 'Total'];
+const DUE = ['Name', 'Due', 'Updated', 'Owner'];
+const UPDATE = ['Name', 'Updated', 'Owner', 'Team'];
+const AMOUNT = ['Name', 'Team', 'Region', 'Amount'];
+const OWNER = ['Name', 'Owner', 'Team', 'Amount'];
+const SHOWN: Record<string, readonly string[][]> = {
+  [NUMBER_NP]: [AMOUNT, AMOUNT, AMOUNT, AMOUNT, ['Name', 'Amount']],
+  [EMPTY_NP]: [OWNER, OWNER, OWNER, OWNER, ['Name', 'Owner', 'Amount']],
+  [DATE_NP]: [DUE, DUE, DUE, DUE, DUE.slice(0, 3)],
+  [DATE_TIME_NP]: [UPDATE, UPDATE, UPDATE, UPDATE, UPDATE.slice(0, 2)],
+  [STATUS_NP]: [REQUEST, REQUEST, REQUEST, REQUEST.slice(0, 4), REQUEST.slice(0, 2)],
+  [STATUS_SELECT_NP]: [REQUEST, REQUEST, REQUEST.slice(0, 4), REQUEST.slice(0, 3), REQUEST.slice(0, 2)],
+  [YES_NO_NP]: [PAYMENT, PAYMENT, PAYMENT, PAYMENT.slice(0, 4), PAYMENT.slice(0, 2)],
+};
+
+for (const [story, shown] of Object.entries(SHOWN)) {
+  test(`${story}: from 1280 to 375 px the table fills its container, with balanced columns and whole texts`, async ({ page }) => {
+    const table = page.locator('#storybook-root table');
+    for (const [index, width] of VIEWPORTS_TO_VISIT.entries()) {
+      await page.setViewportSize({ width, height: 812 });
+      if (index === 0) await gotoStory(page, story);
+      await expect(rows(page)).toHaveCount(ROWS);
+      // The columns follow the container on a resize, without a reload.
+      await expect.poll(async () => (await measureTable(table)).headers, { message: `${story} at ${width}` }).toEqual(shown[index]);
+      const measured = await measureTable(table);
+      expectWholeAndFull(measured, `${story} at ${width}`);
+      if (width >= 768) expect(measured.widest, `${story} at ${width}: widest column`).toBeLessThan(measured.table / 2);
+    }
+  });
+}
+
+for (const width of [1280, 768, 641]) {
+  // The preview of a Docs page is much narrower than the window: the columns follow the preview.
+  test(`Docs page at ${width} px: every preset fills its preview, with no scroll and whole texts`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/iframe.html?id=data-cell-presets--docs&viewMode=docs');
+    // The first story of a Docs page has an id of its own.
+    for (const story of [`${EXAMPLE}--primary`, NUMBER, EMPTY, DATE, DATE_TIME, STATUS, YES_NO, STATUS_SELECT_NP]) {
+      const table = await docsPreviewTable(page.locator(`[id="story--${story}-inner"]`));
+      const measured = await measureTable(table);
+      expect(measured.container, `${story}: preview narrower than the window`).toBeLessThan(width - 100);
+      expect(measured.headers.length, `${story}: columns`).toBeGreaterThanOrEqual(3);
+      expectWholeAndFull(measured, `${story} in Docs at ${width}`);
+    }
+  });
+}
+
+test('the example and the catalogue fill their container at 1280, 768 and 375 px', async ({ page }) => {
+  for (const [story, args] of [[EXAMPLE], [CATALOGUE_NP], [CATALOGUE_NP, 'nameWidth:240']] as const) {
+    await gotoStory(page, story, args);
+    await expect(rows(page).first()).toBeVisible();
+    for (const width of [1280, 768, 375]) {
+      await page.setViewportSize({ width, height: 812 });
+      // With a fixed width for the product name, another column absorbs the free space.
+      await expect
+        .poll(async () => {
+          const { table, container } = await measureTable(page.locator('#storybook-root table'));
+          return table - container;
+        }, { message: `${story} ${args ?? ''} at ${width}: table minus container` })
+        .toBeGreaterThanOrEqual(-1);
+    }
+  }
+});
+
+test('date: at 320 px the dates stay whole, and the table scrolls by a few pixels at most', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await gotoStory(page, DATE_NP);
+  await expect(rows(page)).toHaveCount(ROWS);
+  const measured = await measureTable(page.locator('#storybook-root table'));
+  expect(measured.cut).toEqual([]);
+  expect(measured.overflow).toBeLessThanOrEqual(8);
+});
+
+test('the example shares its width: equal columns beside the total, no cut text, and no scroll down to 500 px', async ({ page }) => {
+  await gotoStory(page, EXAMPLE);
+  await expect(rows(page).first()).toBeVisible();
+  const table = page.locator('#storybook-root table');
+  for (const width of [1280, 768, 641, 500, 375]) {
+    await page.setViewportSize({ width, height: 812 });
+    // The padding of the page: the table does not touch its edges.
+    await expect.poll(async () => (await measureTable(table)).container, { message: `at ${width}` }).toBe(width - 32);
+    const [order, buyer, due] = await table.locator('thead th').evaluateAll((ths) => ths.map((th) => th.getBoundingClientRect().width));
+    expect(Math.abs(order! - buyer!), `at ${width}: Order and Buyer`).toBeLessThanOrEqual(1);
+    expect(Math.abs(due! - buyer!), `at ${width}: Due and Buyer`).toBeLessThanOrEqual(1);
+    const measured = await measureTable(table);
+    expect(measured.cut, `at ${width}: cut texts`).toEqual([]);
+    // Four columns do not fit on a phone: the table scrolls there.
+    if (width >= 500) expect(measured.overflow, `at ${width}: overflow`).toBeLessThanOrEqual(0);
+  }
+});
+
+for (const args of ['dateStyle:short', 'timeStyle:medium', 'dateStyle:long', 'timeStyle:long', 'dateStyle:long;timeStyle:long']) {
+  test(`date with time, ${args}: the column is as wide as its texts need, and the other columns stay`, async ({ page }) => {
+    await gotoStory(page, DATE_TIME_NP, args);
+    const table = page.locator('#storybook-root table');
+    for (const width of [1280, 768]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect.poll(async () => (await measureTable(table)).container).toBe(width - 32);
+      const measured = await measureTable(table);
+      expect(measured.headers, `at ${width}`).toEqual(UPDATE);
+      expectWholeAndFull(measured, `${args} at ${width}`);
+      expect(measured.widest, `at ${width}: widest column`).toBeLessThan(measured.table / 2);
+    }
+  });
+}
+
+test('a scrollbar that takes space is not counted as room for the columns', async ({ playwright, browserName, baseURL }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium has a switch for the scrollbars that take space');
+  const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
+  try {
+    // 1082 px, the first width with the supplier, less the scrollbar.
+    const page = await browser.newPage({ baseURL, viewport: { width: 1082 + 32, height: 800 } });
+    await gotoStory(page, CATALOGUE_NP);
+    await expect(rows(page).first()).toBeVisible();
+    const measured = await measureTable(page.locator('#storybook-root table'));
+    expect(measured.container, 'the scrollbar takes space').toBeLessThan(1082);
+    expect(measured.headers).not.toContain('Supplier');
+    expect(measured.cut).toEqual([]);
+
+    // Just above the first width with the category (820 px): "fasteners" finds 18 rows with that column and one
+    // without it, so columns chosen on the presence of the scrollbar would come and go at every frame.
+    await page.setViewportSize({ width: 827 + 32, height: 800 });
+    await page.locator('#storybook-root input').first().fill('fasteners');
+    await expect(rows(page)).toHaveCount(1);
+    const seen = await page.evaluate(async () => {
+      const headers = new Set<string>();
+      for (let frame = 0; frame < 60; frame += 1) {
+        await new Promise(requestAnimationFrame);
+        headers.add([...document.querySelectorAll('#storybook-root thead th')].map((th) => th.textContent).join('|'));
+      }
+      return [...headers];
+    });
+    expect(seen, 'the columns stay the same').toHaveLength(1);
+  } finally {
+    await browser.close();
+  }
+});
+
+// The language and the time zone change the length too: in German the name of the Los Angeles zone is the longest.
+for (const args of [
+  'dateStyle:full;timeStyle:full',
+  'dateStyle:short;timeStyle:full;locale:de-DE;timeZone:Los Angeles',
+  'dateStyle:full;timeStyle:full;locale:de-DE;timeZone:Los Angeles',
+  'dateStyle:full;timeStyle:full;locale:ja-JP;timeZone:Los Angeles',
+]) {
+  test(`date with time, ${args}: whole at 1280 and 1024 px, the other columns included`, async ({ page }) => {
+    await gotoStory(page, DATE_TIME_NP, args);
+    for (const width of [1280, 1024]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect.poll(async () => (await measureTable(page.locator('#storybook-root table'))).container).toBe(width - 32);
+      const measured = await measureTable(page.locator('#storybook-root table'));
+      expect(measured.headers).toEqual(UPDATE);
+      expectWholeAndFull(measured, `${args} at ${width}`);
+    }
+  });
+}
 
 for (const [name, args] of [
   ['badge', 'variant:badge'],
