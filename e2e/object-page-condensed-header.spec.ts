@@ -195,12 +195,19 @@ test.describe('Object Page: condensed header (#791)', () => {
 
   for (const change of ['a longer title', 'a shorter title', 'one more action'] as const) {
     test(`condensed: after ${change} the page is as tall as its natural form, so the switch moves nothing @engines`, async ({ page }) => {
-      await page.setViewportSize({ width: 375, height: 600 });
-      await gotoStory(page, LAYOUT('playground'), LONG_TITLE_PAGE);
+      if (change === 'one more action') {
+        // A row that overflows already: one more action does not change its size.
+        await page.setViewportSize({ width: 320, height: 640 });
+        await gotoStory(page, LAYOUT('overview'));
+      } else {
+        await page.setViewportSize({ width: 375, height: 600 });
+        await gotoStory(page, LAYOUT('playground'), LONG_TITLE_PAGE);
+      }
       await scrollTo(page, END);
       await expectCondensed(page);
       const before = await content(page);
       if (change === 'one more action') {
+        expect(await row(page).evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
         await row(page).evaluate((el) => {
           const button = el.querySelector('button')!.cloneNode(true) as HTMLElement;
           button.textContent = 'Request more information';
