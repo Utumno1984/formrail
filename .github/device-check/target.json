@@ -1,0 +1,6 @@
+{
+  "url": "https://formrail.dev/storybook/iframe.html?id=floorplans-object-page-layout--overview&viewMode=story",
+  "ref": "",
+  "story": "floorplans-object-page-layout--overview",
+  "devices": ["iphone-small", "iphone-large", "android-tall"]
+}

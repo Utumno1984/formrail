@@ -1,0 +1,281 @@
+// Temporary check of one page in real mobile browsers: Safari in the iOS Simulator, Chrome in the Android emulator.
+// No dependencies: WebDriver (safaridriver) and the DevTools protocol (Chrome over adb) are spoken directly.
+// The job fails only when the device or the page does not load; the measured layout state is reported, not judged.
+import { execFileSync, spawn } from 'node:child_process';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+
+const [device, url] = process.argv.slice(2);
+const out = `out/${device}`;
+mkdirSync(out, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', maxBuffer: 64e6, timeout: 180000, ...opts });
+
+const STATE = `(() => {
+  const s = document.querySelector('[data-object-page-scroller]');
+  const h1 = document.querySelector('h1');
+  let header = h1;
+  while (header && header.parentElement !== s) header = header.parentElement;
+  const max = s ? s.scrollHeight - s.clientHeight : 0;
+  return {
+    h1: !!h1, scroller: !!s,
+    innerWidth, innerHeight,
+    visualViewportHeight: Math.round(visualViewport.height * 10) / 10,
+    condensed: !!document.querySelector('[data-object-page-condensed]'),
+    pinned: !!document.querySelector('[data-object-page-pinned]'),
+    headerHeight: header ? Math.round(header.getBoundingClientRect().height * 10) / 10 : null,
+    stickyOffset: s ? s.style.getPropertyValue('--rop-object-page-sticky-offset') : null,
+    scrollTop: s ? Math.round(s.scrollTop) : 0,
+    scrollMax: Math.round(max),
+    scrollerHeight: s ? s.clientHeight : null,
+    canScrollDown: !!s && s.scrollTop < max - 1,
+    canScrollUp: !!s && s.scrollTop > 1,
+    windowScrollY: Math.round(scrollY)
+  };
+})()`;
+
+// ---- Android: Chrome in an already booted emulator ----
+async function android() {
+  const adb = (...args) => sh('adb', args);
+  const shell = (cmd) => adb('shell', cmd);
+  shell('settings put global hide_error_dialogs 1');
+  shell(`echo '_ --disable-fre --no-first-run --no-default-browser-check --disable-notifications' > /data/local/tmp/chrome-command-line`);
+  shell('am set-debug-app --persistent com.android.chrome');
+  try { shell('pm grant com.android.chrome android.permission.POST_NOTIFICATIONS'); } catch { /* older image */ }
+  shell('settings put system accelerometer_rotation 0');
+  shell('settings put system user_rotation 0');
+  if (url.startsWith('http://localhost:')) adb('reverse', 'tcp:8080', 'tcp:8080');
+  const open = () => shell(`am start -W -a android.intent.action.VIEW -d '${url}' com.android.chrome`);
+  open();
+  await sleep(8000);
+  adb('forward', 'tcp:9222', 'localabstract:chrome_devtools_remote');
+
+  let ws, id = 0;
+  const pending = new Map();
+  const send = (method, params = {}) =>
+    new Promise((resolve, reject) => {
+      const n = ++id;
+      const timer = setTimeout(() => reject(new Error(`timeout: ${method}`)), 30000);
+      pending.set(n, (msg) => { clearTimeout(timer); msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result); });
+      ws.send(JSON.stringify({ id: n, method, params }));
+    });
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const targets = await (await fetch('http://127.0.0.1:9222/json/list')).json();
+      const page = targets.find((t) => t.type === 'page' && t.url.includes('iframe.html'));
+      if (!page) throw new Error(`page not open: ${JSON.stringify(targets.map((t) => t.url))}`);
+      ws = new WebSocket(page.webSocketDebuggerUrl);
+      await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(new Error('websocket error')); });
+      break;
+    } catch (error) {
+      console.log(`waiting for Chrome: ${error.message}`);
+      if (attempt > 20) { writeFileSync(`${out}/failure.png`, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 64e6 })); throw error; }
+      if (attempt % 5 === 4) open();
+      await sleep(3000);
+    }
+  }
+  ws.onmessage = (event) => { const msg = JSON.parse(event.data); pending.get(msg.id)?.(msg); pending.delete(msg.id); };
+  const evaluate = async (expression) => {
+    const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
+    return r.result.value;
+  };
+  const size = () => {
+    const [w, h] = shell('wm size').match(/(\d+)x(\d+)/).slice(1).map(Number);
+    return /mCurrentRotation=ROTATION_(90|270)|mRotation=(1|3)\b/.test(shell('dumpsys window displays')) ? [h, w] : [w, h];
+  };
+  const version = shell('dumpsys package com.android.chrome').match(/versionName=(\S+)/)?.[1];
+  return {
+    info: {
+      browser: `Chrome ${version}`,
+      os: `Android ${shell('getprop ro.build.version.release').trim()} (API ${shell('getprop ro.build.version.sdk').trim()})`,
+      device: `emulator, profile ${process.env.AVD_PROFILE}, ${shell('wm size').trim()}, ${shell('wm density').trim()}`
+    },
+    evaluate,
+    screenshot: async (file) => writeFileSync(file, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 64e6 })),
+    swipeMethod: 'real touch (adb input swipe)',
+    // Positive distance (CSS px) scrolls down: the finger moves up. Slow, so there is little fling.
+    swipe: async (distance) => {
+      const [w, h] = size();
+      const dpr = await evaluate('devicePixelRatio');
+      const px = Math.round(Math.sign(distance) * Math.min(Math.abs(distance) * dpr + 25, h * 0.45));
+      const from = Math.round(h * 0.55 + px / 2);
+      shell(`input swipe ${Math.round(w / 2)} ${from} ${Math.round(w / 2)} ${from - px} ${Math.max(300, Math.abs(px))}`);
+    },
+    rotate: async () => { shell('settings put system user_rotation 1'); },
+    close: async () => ws.close()
+  };
+}
+
+// ---- iOS: Safari in a Simulator, driven by safaridriver ----
+function pickSimulator(kind) {
+  const list = JSON.parse(sh('xcrun', ['simctl', 'list', '-j', 'devices', 'runtimes', 'devicetypes']));
+  const runtimes = list.runtimes.filter((r) => r.isAvailable && r.identifier.includes('.iOS-'));
+  runtimes.sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }));
+  console.log('iOS runtimes:', runtimes.map((r) => r.version).join(', '));
+  const wanted = kind === 'iphone-small' ? [/^iPhone SE/] : [/^iPhone \d+ Pro Max$/];
+  for (const pattern of wanted) {
+    for (const runtime of runtimes) {
+      const found = (list.devices[runtime.identifier] ?? []).filter((d) => d.isAvailable && pattern.test(d.name));
+      found.sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }));
+      if (found.length) return { udid: found[0].udid, name: found[0].name, ios: runtime.version };
+      const type = (runtime.supportedDeviceTypes ?? []).filter((t) => pattern.test(t.name)).pop();
+      if (type) {
+        const udid = sh('xcrun', ['simctl', 'create', `check ${type.name}`, type.identifier, runtime.identifier]).trim();
+        return { udid, name: type.name, ios: runtime.version };
+      }
+    }
+  }
+  throw new Error(`no simulator for ${kind}`);
+}
+
+async function ios() {
+  const sim = pickSimulator(device);
+  console.log('simulator', sim);
+  sh('xcrun', ['simctl', 'boot', sim.udid]);
+  sh('xcrun', ['simctl', 'bootstatus', sim.udid, '-b'], { timeout: 600000 });
+  try { sh('sudo', ['safaridriver', '--enable']); } catch (error) { console.log(`safaridriver --enable: ${error.message}`); }
+  const driver = spawn('safaridriver', ['-p', '4444'], { stdio: 'inherit' });
+  const wd = async (method, path, body) => {
+    const res = await fetch(`http://127.0.0.1:4444${path}`, {
+      method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(240000)
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(`${path}: ${JSON.stringify(json.value).slice(0, 400)}`);
+    return json.value;
+  };
+  let session;
+  for (let attempt = 1; !session; attempt++) {
+    try {
+      await sleep(3000);
+      session = await wd('POST', '/session', {
+        capabilities: { alwaysMatch: { browserName: 'safari', platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': sim.udid } }
+      });
+    } catch (error) {
+      console.log(`session attempt ${attempt}: ${error.message}`);
+      if (attempt >= 4) { driver.kill(); throw error; }
+      await sleep(15000);
+    }
+  }
+  const s = `/session/${session.sessionId}`;
+  await wd('POST', `${s}/url`, { url });
+  const evaluate = (expression) => wd('POST', `${s}/execute/sync`, { script: `return ${expression};`, args: [] });
+  return {
+    info: { browser: `Safari ${session.capabilities.browserVersion}`, os: `iOS ${sim.ios}`, device: `Simulator, ${sim.name}` },
+    evaluate,
+    screenshot: async (file) => { sh('xcrun', ['simctl', 'io', sim.udid, 'screenshot', file]); },
+    swipeMethod: 'real touch (WebDriver touch actions)',
+    swipe: async (distance) => {
+      const { w, h } = await evaluate('({ w: innerWidth, h: innerHeight })');
+      const px = Math.round(Math.sign(distance) * Math.min(Math.abs(distance) + 10, h * 0.5));
+      const x = Math.round(w / 2);
+      const from = Math.round(h / 2 + px / 2);
+      const move = (y, duration) => ({ type: 'pointerMove', duration, x, y, origin: 'viewport' });
+      await wd('POST', `${s}/actions`, {
+        actions: [{ type: 'pointer', id: 'finger', parameters: { pointerType: 'touch' }, actions: [
+          move(from, 0), { type: 'pointerDown', button: 0 }, move(from - px, 700), { type: 'pause', duration: 250 }, { type: 'pointerUp', button: 0 }
+        ] }]
+      });
+    },
+    // simctl cannot rotate. The Simulator's menu shortcut needs UI scripting; if the runner refuses it, the step is skipped.
+    rotate: async () => {
+      sh('open', ['-a', 'Simulator', '--args', '-CurrentDeviceUDID', sim.udid]);
+      await sleep(8000);
+      sh('osascript', ['-e', 'tell application "Simulator" to activate', '-e', 'delay 1', '-e', 'tell application "System Events" to key code 123 using command down'], { timeout: 30000 });
+    },
+    close: async () => { try { await wd('DELETE', s); } finally { driver.kill(); } }
+  };
+}
+
+const settle = async (b) => {
+  let last;
+  for (let i = 0; i < 20; i++) {
+    await sleep(600);
+    const state = await b.evaluate(STATE);
+    if (last && state.scrollTop === last.scrollTop && state.headerHeight === last.headerHeight) return state;
+    last = state;
+  }
+  return last;
+};
+
+// Swipes towards the target; scrolls by script only when the gesture does not move the scroller, and says so.
+async function scrollTo(b, where) {
+  const goal = (st) => (where === 'top' ? 0 : where === 'end' ? st.scrollMax : Math.round(st.scrollMax / 2));
+  let state = await settle(b);
+  let stuck = 0, swipes = 0, method = b.swipeMethod, error;
+  while (swipes < 25 && stuck < 2 && Math.abs(goal(state) - state.scrollTop) > (where === 'middle' ? 60 : 1)) {
+    const delta = goal(state) - state.scrollTop;
+    try { await b.swipe(Math.abs(delta) < 40 ? Math.sign(delta) * 40 : delta); } catch (e) { error = e.message; break; }
+    swipes++;
+    const next = await settle(b);
+    stuck = next.scrollTop === state.scrollTop ? stuck + 1 : 0;
+    state = next;
+  }
+  if (Math.abs(goal(state) - state.scrollTop) > (where === 'middle' ? 60 : 1)) {
+    method = `script (swipe did not get there${error ? `: ${error.slice(0, 200)}` : ''})`;
+    await b.evaluate(`(document.querySelector('[data-object-page-scroller]').scrollTop = ${goal(state)})`);
+    state = await settle(b);
+  }
+  return { ...state, method: swipes || method !== b.swipeMethod ? method : 'none needed', swipes };
+}
+
+const result = { device, url, stops: [], notes: [] };
+let browser;
+try {
+  browser = await (device.startsWith('iphone') ? ios() : android());
+  Object.assign(result, browser.info);
+  let state;
+  for (let i = 0; i < 90; i++) {
+    state = await browser.evaluate(STATE).catch((e) => ({ error: e.message }));
+    if (state.h1 && state.scroller) break;
+    await sleep(2000);
+  }
+  if (!state.h1 || !state.scroller) {
+    await browser.screenshot(`${out}/failure.png`);
+    throw new Error(`page did not load: ${JSON.stringify(state)}`);
+  }
+  await sleep(4000);
+  result.userAgent = await browser.evaluate('navigator.userAgent');
+  result.fullVersion = await browser.evaluate(`navigator.userAgentData ? navigator.userAgentData.getHighEntropyValues(['uaFullVersion']).then((v) => v.uaFullVersion) : null`).catch(() => null);
+  result.screen = await browser.evaluate('({ width: screen.width, height: screen.height, devicePixelRatio })');
+
+  const stop = async (name, data) => {
+    await browser.screenshot(`${out}/${name}.png`);
+    result.stops.push({ stop: name, ...data });
+  };
+  await stop('1-top', { ...(await settle(browser)), method: 'load' });
+  await stop('2-middle', await scrollTo(browser, 'middle'));
+  await stop('3-end', await scrollTo(browser, 'end'));
+  await stop('4-back-top', await scrollTo(browser, 'top'));
+
+  try {
+    await browser.rotate();
+    await sleep(4000);
+    const state = await settle(browser);
+    if (state.innerWidth <= state.innerHeight) throw new Error('the viewport did not turn');
+    await stop('5-landscape-top', { ...state, method: 'rotation' });
+    await stop('6-landscape-middle', await scrollTo(browser, 'middle'));
+    await stop('7-landscape-end', await scrollTo(browser, 'end'));
+  } catch (error) {
+    result.notes.push(`landscape skipped: ${error.message.slice(0, 300)}`);
+  }
+} catch (error) {
+  result.error = error.stack;
+  process.exitCode = 1;
+} finally {
+  writeFileSync(`${out}/result.json`, JSON.stringify(result, null, 2));
+  const rows = [
+    `### ${device}: ${result.browser ?? '?'}, ${result.os ?? '?'}, ${result.device ?? '?'}`,
+    `UA: ${result.userAgent}${result.fullVersion ? ` (full version ${result.fullVersion})` : ''}`,
+    '',
+    '| stop | viewport | visual h | condensed | pinned | header h | offset | scrollTop/max | can down/up | window y | method |',
+    '|---|---|---|---|---|---|---|---|---|---|---|',
+    ...result.stops.map((s) => `| ${s.stop} | ${s.innerWidth}x${s.innerHeight} | ${s.visualViewportHeight} | ${s.condensed} | ${s.pinned} | ${s.headerHeight} | ${s.stickyOffset} | ${s.scrollTop}/${s.scrollMax} | ${s.canScrollDown}/${s.canScrollUp} | ${s.windowScrollY} | ${s.method} (${s.swipes ?? 0}) |`),
+    '',
+    ...result.notes,
+    result.error ?? ''
+  ].join('\n');
+  console.log(rows);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${rows}\n`);
+  await browser?.close().catch(() => {});
+  process.exit(process.exitCode ?? 0);
+}
