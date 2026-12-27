@@ -279,7 +279,7 @@ test.describe('Object Page: condensed header (#791)', () => {
   });
 
   for (const change of ['a longer title', 'a shorter title', 'one more action'] as const) {
-    test(`condensed: after ${change} the page is as tall as its natural form, so the switch moves nothing @engines`, async ({ page }) => {
+    test(`condensed: after ${change} nothing moves; then the page is as tall as its natural form, so the switch moves nothing @engines`, async ({ page }) => {
       if (change === 'one more action') {
         // A row that overflows already: one more action does not change its size.
         await page.setViewportSize({ width: 320, height: 640 });
@@ -308,39 +308,263 @@ test.describe('Object Page: condensed header (#791)', () => {
         );
       }
       await twoFrames(page);
-      const after = await content(page);
-      expect(after.scrollHeight - before.scrollHeight, 'the reserved height follows the content')[change === 'a shorter title' ? 'toBeLessThan' : 'toBeGreaterThan'](0);
+      expect(await content(page), 'nothing moves while it is condensed').toEqual(before);
+      // Natural, with its new height, and condensed again: the page is as tall in both forms.
       await scrollTo(page, 0);
       await expectCondensed(page, false);
       await twoFrames(page);
       const top = await content(page);
-      expect(top.scrollHeight).toBe(after.scrollHeight);
+      expect(top.scrollHeight - before.scrollHeight, 'the height follows the content')[change === 'a shorter title' ? 'toBeLessThan' : 'toBeGreaterThan'](0);
+      if (change === 'a shorter title') return;
+      await scrollTo(page, END);
+      await expectCondensed(page);
+      const after = await content(page);
+      expect(after.scrollHeight).toBe(top.scrollHeight);
       expect(Math.abs(top.section - after.section)).toBeLessThanOrEqual(1);
     });
   }
 
-  test('condensed: the height reserved for a new title is the one it has at the top of the page, wherever it wraps @engines', async ({ page }) => {
+  const LONGER = 'Record with another name, longer than the first one, that takes many more lines of a phone than the name it had before, and then some more words to be sure';
+  for (const [name, title, anchoring] of [
+    ['longer', LONGER, true],
+    ['shorter', 'Record 42 is a name that takes only a few of the lines it had', true],
+    ['so short that the whole header fits', 'Record 42', true],
+    ['longer, without scroll anchoring', LONGER, false],
+    ['shorter, without scroll anchoring', 'Record 42 is a name that takes only a few of the lines it had', false],
+  ] as const) {
+    test(`condensed, a title ${name}: the content stays where it is while the page is scrolled back, and the title is whole @engines`, async ({ page }) => {
+      if (!anchoring) {
+        // As in a browser that has none.
+        await page.addInitScript(() => {
+          for (let proto = Object.getPrototypeOf(document.documentElement.style) as object | null; proto; proto = Object.getPrototypeOf(proto) as object | null) {
+            Reflect.deleteProperty(proto, 'overflowAnchor');
+          }
+        });
+      }
+      await page.setViewportSize({ width: 375, height: 600 });
+      await gotoStory(page, LAYOUT('playground'), LONG_TITLE_PAGE);
+      if (!anchoring) {
+        test.skip(await page.evaluate(() => 'overflowAnchor' in document.documentElement.style), 'this engine does not let the property go');
+        await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' });
+      }
+      await scrollTo(page, END);
+      await expectCondensed(page);
+      await setText(page, `${SCROLLER} h1`, title);
+      await twoFrames(page);
+      const run = await scroller(page).evaluate(async (el) => {
+        const head = el.querySelector(':scope > :has(h1)')!;
+        const section = el.querySelectorAll('section')[1]!;
+        const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0))));
+        const isCondensed = () => head.hasAttribute('data-object-page-condensed');
+        el.scrollTop = head.getBoundingClientRect().height + 20;
+        await frame();
+        const moved: number[] = [];
+        let switches = 0;
+        let last = isCondensed();
+        for (let i = 0; i < 200 && el.scrollTop > 0; i += 1) {
+          el.scrollTop -= 7;
+          // At the very top nothing can stay where it is.
+          const atTop = el.scrollTop === 0;
+          const at = section.getBoundingClientRect().top;
+          await frame();
+          if (!atTop && Math.abs(section.getBoundingClientRect().top - at) > 1) moved.push(section.getBoundingClientRect().top - at);
+          if (isCondensed() !== last) switches += 1;
+          last = isCondensed();
+        }
+        return { moved, switches, last, top: el.scrollTop };
+      });
+      expect(run).toEqual({ moved: [], switches: 1, last: false, top: 0 });
+      const s = await state(page);
+      expect(s.cut).toBe(false);
+      expect(s.title.top).toBeGreaterThanOrEqual(0);
+      if (title === 'Record 42') expect(s.offset).toBeGreaterThanOrEqual(s.header.bottom - 24);
+    });
+  }
+
+  test('condensed, a longer title, then a jump to the top of the page: the title is whole there @engines', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 600 });
     await gotoStory(page, LAYOUT('playground'), LONG_TITLE_PAGE);
-    const titles = Array.from({ length: 24 }, (_, i) => `${LONG_TITLE_PAGE.slice(6, 100).replaceAll('+', ' ')} ${'i'.repeat(i * 3)}`);
-    const heights = async () => {
-      const found: number[] = [];
-      for (const title of titles) {
-        await setText(page, `${SCROLLER} h1`, title);
-        await twoFrames(page);
-        found.push(await header(page).evaluate((el) => parseFloat(getComputedStyle(el).height)));
-      }
-      return found;
-    };
+    for (const title of Array.from({ length: 8 }, (_, i) => `${LONGER} ${'i'.repeat(i * 9)}`)) {
+      await scrollTo(page, END);
+      await expectCondensed(page);
+      await setText(page, `${SCROLLER} h1`, title);
+      await scrollTo(page, 0);
+      await expectCondensed(page, false);
+      await twoFrames(page);
+      const s = await state(page);
+      expect(s.cut).toBe(false);
+      expect(Math.abs(s.header.top)).toBeLessThanOrEqual(0.5);
+      expect(s.title.top).toBeGreaterThanOrEqual(0);
+      expect(await scroller(page).evaluate((el) => el.scrollTop)).toBe(0);
+      // Condensed again, it keeps that height.
+      const natural = await content(page);
+      await scrollTo(page, END);
+      await expectCondensed(page);
+      expect(await content(page)).toEqual(natural);
+    }
+  });
+
+  for (const [name, height] of [
+    ['a web component that draws itself late', 667],
+    ['a web component that draws itself late', 500],
+    ['an open disclosure of a group', 667],
+    ['a field that grows with the focus', 667],
+  ] as const) {
+    test(`${name} in the header, ${height}px: at rest the form never changes, wherever the page is @engines`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height });
+      await gotoStory(page, LAYOUT('overview'));
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      const run = await scroller(page).evaluate(async (el, kind) => {
+        const head = el.querySelector(':scope > :has(h1)')!;
+        const status = head.querySelector('h1')!.nextElementSibling!;
+        const frame = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+        if (kind.startsWith('a web')) {
+          customElements.define(
+            'late-button',
+            class extends HTMLElement {
+              connectedCallback() {
+                const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' });
+                queueMicrotask(() => (root.innerHTML = '<span style="display:block;padding:0 12px;border:1px solid;line-height:46px"><slot></slot></span>'));
+              }
+            },
+          );
+          for (const label of ['Escalate', 'Archive']) {
+            const button = document.createElement('late-button');
+            button.textContent = label;
+            head.children[1]!.append(button);
+          }
+        } else if (kind.startsWith('an open')) {
+          status.insertAdjacentHTML('beforeend', '<details name="more" open><summary>Waiting</summary>for the<br>second approval</details>');
+        } else {
+          status.insertAdjacentHTML('beforeend', '<style>#grow { width: 60px; height: 20px } #grow:focus { height: 60px }</style><input id="grow" aria-label="Filter">');
+          document.getElementById('grow')!.focus({ preventScroll: true });
+        }
+        await frame();
+        await frame();
+        const restless: string[] = [];
+        const forms = new Set<boolean>();
+        const end = Math.ceil(head.getBoundingClientRect().height);
+        for (let y = 0; y <= end; y += 8) {
+          el.scrollTop = y;
+          for (let i = 0; i < 4; i += 1) await frame();
+          const at = `${head.hasAttribute('data-object-page-condensed')} ${el.scrollTop} ${el.scrollHeight}`;
+          for (let i = 0; i < 4; i += 1) {
+            await frame();
+            const now = `${head.hasAttribute('data-object-page-condensed')} ${el.scrollTop} ${el.scrollHeight}`;
+            if (now !== at) restless.push(`${y}: ${at} > ${now}`);
+          }
+          forms.add(head.hasAttribute('data-object-page-condensed'));
+        }
+        return { restless, forms: [...forms] };
+      }, name);
+      expect(run).toEqual({ restless: [], forms: [false, true] });
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test('radio buttons in the header keep their choice: when mounted, condensed, measured again and natural again @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await gotoStory(page, 'internal-objectpageheaderfixtures--radio-in-status');
+    const chosen = () =>
+      page.evaluate(() => ['elsewhere', 'around'].map((id) => Object.fromEntries(new FormData(document.getElementById(id) as HTMLFormElement))));
+    const expected = [{ priority: 'high' }, { channel: 'high' }];
+    await twoFrames(page);
+    expect(await chosen()).toEqual(expected);
     await scrollTo(page, END);
     await expectCondensed(page);
-    const reserved = await heights();
-    await expectCondensed(page);
+    await setText(page, `${SCROLLER} h1`, LONGER);
+    await twoFrames(page);
+    expect(await chosen()).toEqual(expected);
     await scrollTo(page, 0);
     await expectCondensed(page, false);
-    const natural = await heights();
-    expect(new Set(natural).size, 'the title wraps on more than one number of lines').toBeGreaterThan(1);
-    reserved.forEach((height, i) => expect(Math.abs(height - natural[i]!), `title ${i}`).toBeLessThanOrEqual(0.5));
+    expect(await chosen()).toEqual(expected);
+  });
+
+  test('a frame in the header is loaded once @engines', async ({ page }) => {
+    let requests = 0;
+    await page.route('**/frame-in-header', async (route) => {
+      requests += 1;
+      await route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Map</title>' });
+    });
+    await page.setViewportSize({ width: 375, height: 667 });
+    await gotoStory(page, LAYOUT('overview'));
+    await header(page).locator('h1 + *').evaluate(
+      (el) =>
+        new Promise((resolve) => {
+          const frame = document.createElement('iframe');
+          frame.onload = resolve;
+          frame.src = '/frame-in-header';
+          frame.style.cssText = 'width: 60px; height: 24px';
+          el.append(frame);
+        }),
+    );
+    for (const title of ['Record 1 with a name that takes quite a few lines of a phone, as it is the name of a group', LONGER]) {
+      await scrollTo(page, END);
+      await expectCondensed(page);
+      await setText(page, `${SCROLLER} h1`, title);
+      await twoFrames(page);
+      await scrollTo(page, 0);
+      await expectCondensed(page, false);
+    }
+    await page.waitForLoadState('networkidle');
+    expect(requests).toBe(1);
+  });
+
+  test('the phone is turned while the header is condensed, and back: the height is the natural one of each width @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await gotoStory(page, LAYOUT('overview'));
+    const portrait = await content(page);
+    await page.setViewportSize({ width: 667, height: 375 });
+    await twoFrames(page);
+    const landscape = await content(page);
+    await scrollTo(page, END);
+    await expectCondensed(page);
+    for (const [width, height, natural] of [
+      [375, 667, portrait],
+      [667, 375, landscape],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await twoFrames(page);
+      await expectCondensed(page);
+      expect(await content(page)).toEqual(natural);
+    }
+  });
+
+  test('a narrower window with the focus on an action: still condensed, still focused, whole in view @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await gotoStory(page, LAYOUT('many-actions'));
+    await scrollTo(page, END);
+    await expectCondensed(page);
+    const last = row(page).getByRole('button').last();
+    await last.focus();
+    await page.setViewportSize({ width: 330, height: 667 });
+    await twoFrames(page);
+    await expectCondensed(page);
+    await expect(last).toBeFocused();
+    expect(await focused(page)).toMatchObject({ whole: true, hit: true });
+  });
+
+  test('a page hidden and shown again is condensed from its first frame @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await gotoStory(page, LAYOUT('overview'));
+    await scrollTo(page, 600);
+    await expectCondensed(page);
+    const frames = await page.evaluate(async () => {
+      const root = document.getElementById('storybook-root')!;
+      const frame = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      root.style.display = 'none';
+      await frame();
+      await frame();
+      root.style.display = '';
+      const seen: boolean[] = [];
+      for (let i = 0; i < 4; i += 1) {
+        await frame();
+        seen.push(root.querySelector('[data-object-page-scroller] > :has(h1)')!.hasAttribute('data-object-page-condensed'));
+      }
+      return seen;
+    });
+    expect(frames).toEqual([true, true, true, true]);
   });
 
   for (const [story, width, height] of [
@@ -518,10 +742,11 @@ test.describe('Object Page: condensed header (#791)', () => {
       if (focus) await page.locator(FIRST_ACTION).first().evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
       await header(page).evaluate((el) => {
         const text = document.createTreeWalker(el.querySelector('h1')!.nextElementSibling!, NodeFilter.SHOW_TEXT).nextNode() as Text;
-        const log = { ticks: 0, written: 0 };
+        const log = { ticks: 0, natural: 0 };
         (window as unknown as { __log: typeof log }).__log = log;
-        // What is written on the header by a change that has the same sizes for it: nothing.
-        new MutationObserver((records) => (log.written += records.length)).observe(el, { attributes: true, subtree: true });
+        // Natural even for an instant, the row would not be a scroller, and the gesture would end.
+        const name = 'data-object-page-condensed';
+        new MutationObserver((records) => (log.natural += records.filter((record) => record.oldValue === null).length)).observe(el, { attributeFilter: [name], attributeOldValue: true });
         const tick = () => {
           log.ticks += 1;
           text.data = `Pending ${'1'.repeat(log.ticks % 7)}`;
@@ -529,7 +754,7 @@ test.describe('Object Page: condensed header (#791)', () => {
         };
         tick();
       });
-      const log = () => page.evaluate(() => (window as unknown as { __log: { ticks: number; written: number } }).__log);
+      const log = () => page.evaluate(() => (window as unknown as { __log: { ticks: number; natural: number } }).__log);
       const box = (await row(page).boundingBox())!;
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.wheel(150, 0);
@@ -537,7 +762,7 @@ test.describe('Object Page: condensed header (#791)', () => {
       const { ticks } = await log();
       await expect.poll(async () => (await log()).ticks).toBeGreaterThan(ticks + 10);
       expect(await rowLeft(page)).toBe(150);
-      expect((await log()).written).toBe(0);
+      expect((await log()).natural).toBe(0);
     });
   }
 
@@ -684,7 +909,7 @@ test.describe('Object Page: condensed header (#791)', () => {
     expect(await focused(page)).toMatchObject({ whole: true, hit: true });
   });
 
-  test('condensed: a title typed longer and actions that come and go keep the form, the height and the content in place', async ({ page }) => {
+  test('condensed: a title typed longer and actions that come and go keep the form and the published height', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 600 });
     const story = LAYOUT('playground');
     await gotoStory(page, story, LONG_TITLE_PAGE);
@@ -705,10 +930,8 @@ test.describe('Object Page: condensed header (#791)', () => {
     await twoFrames(page);
     await expectCondensed(page);
     expect(await state(page)).toMatchObject({ offset: before.offset, title: { top: before.title.top, bottom: before.title.bottom } });
-    // The longer title has its height reserved at once, not when the page is back at the top.
-    const longer = await content(page);
-    expect(longer.scrollHeight).toBeGreaterThan(old.scrollHeight);
-    expect(longer.section - old.section).toBe(longer.scrollHeight - old.scrollHeight);
+    // The longer title takes its height when the header is natural again: nothing moves meanwhile.
+    expect(await content(page)).toEqual(old);
     await update({ showActions: false });
     await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
     await twoFrames(page);
@@ -720,7 +943,10 @@ test.describe('Object Page: condensed header (#791)', () => {
     await twoFrames(page);
     await expectCondensed(page);
     expect((await state(page)).offset).toBe(before.offset);
-    expect(await content(page)).toEqual(longer);
+    // The actions that come and go have it measured again.
+    const longer = await content(page);
+    expect(longer.scrollHeight).toBeGreaterThan(old.scrollHeight);
+    expect(longer.section - old.section).toBe(longer.scrollHeight - old.scrollHeight);
     // The new title is whole at the top of the page.
     await scrollTo(page, 0);
     await expectCondensed(page, false);

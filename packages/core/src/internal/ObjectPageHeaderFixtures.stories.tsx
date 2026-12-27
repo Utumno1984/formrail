@@ -95,3 +95,31 @@ export const DialogInStatus: Story = {
       </Dialog>,
     ),
 };
+
+const choice = (name: string, form?: string) => (
+  <fieldset style={{ display: 'flex', margin: 0, border: 0, padding: 0 }}>
+    {['low', 'high'].map((value) => (
+      <label key={value}>
+        <input type="radio" name={name} value={value} form={form} defaultChecked={value === 'high'} />
+        {value}
+      </label>
+    ))}
+  </fieldset>
+);
+
+/** Native choices already made when the page is mounted: of a form elsewhere in the page, and of the form the page is in. */
+export const RadioInStatus: Story = {
+  render: () => (
+    <>
+      <form id="elsewhere" />
+      <form id="around">
+        {page(
+          <>
+            {choice('priority', 'elsewhere')}
+            {choice('channel')}
+          </>,
+        )}
+      </form>
+    </>
+  ),
+};

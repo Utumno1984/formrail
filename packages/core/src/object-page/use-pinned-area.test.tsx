@@ -78,11 +78,16 @@ describe('usePinnedArea', () => {
   let condensedRow: number;
   /** How far the header has scrolled, in px. */
   let scrolled: number;
+  let width: number;
+  /** Times something was read with a condensed header that had not its natural height reserved: a page at its end would jump. */
+  let unreserved: number;
 
   beforeEach(() => {
     heights = { NAV: 47, H1: 40, title: 32, subtitle: 20, actions: 36 };
     condensedRow = 9999;
     scrolled = 0;
+    width = 375;
+    unreserved = 0;
     clientHeight = 600;
     noHeight = false;
     asked = [];
@@ -107,6 +112,13 @@ describe('usePinnedArea', () => {
         }
       },
     );
+    /** The natural height a condensed header keeps in the flow. */
+    const reservedOf = (element: Element) => {
+      if (!element.hasAttribute('data-object-page-condensed')) return null;
+      const reserved = parseFloat((element as HTMLElement).style.getPropertyValue('--rop-object-page-header-reserved')) || 0;
+      if (!reserved) unreserved += 1;
+      return reserved;
+    };
     // jsdom has no layout: actions below the title, 12px apart, in a header with 1rem and 0.5rem of padding.
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const box = (top: number, bottom: number) => ({ height: bottom - top, top, bottom, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) });
@@ -123,9 +135,16 @@ describe('usePinnedArea', () => {
       else if (this.parentElement?.matches(HEADER)) height = this === this.parentElement.firstElementChild ? identity : heights.actions!;
       else if (inner === 'subtitle') height = heights.subtitle!;
       else if (this.querySelector('h1') && this.parentElement?.parentElement?.matches(HEADER)) height = this.closest('[data-object-page-condensed]') ? condensedRow : heights.title!;
+      if (header) height = reservedOf(this) ?? height;
       if (header) return { ...box(-scrolled, height - scrolled), height };
       return { height, top: 0, bottom: height, left: 0, right: 0, width: 0, x: 0, y: 0, toJSON: () => ({}) };
     });
+    // A page of 2000px under the header.
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function (this: Element) {
+      const header = this.querySelector(HEADER);
+      return this.matches('[data-object-page-scroller]') ? 2000 + (header?.getBoundingClientRect().height ?? 0) : 0;
+    });
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => width);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
       // Without a height from the parent the scroller is as tall as its content, its own padding included.
       const probed = this.style.paddingBottom.includes('1px');
@@ -136,6 +155,7 @@ describe('usePinnedArea', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    expect(unreserved).toBe(0);
     Reflect.deleteProperty(window, 'visualViewport');
   });
 
@@ -658,10 +678,15 @@ describe('usePinnedArea', () => {
     });
 
     describe('its content changes, which changes no size of a condensed header', () => {
-      /** How many times the header has been measured: once a copy. */
+      /** How many times the header has been measured, and what form it had each time it was given one. */
       const measures = () => {
-        const copy = vi.spyOn(header(), 'cloneNode');
-        return () => copy.mock.calls.length;
+        const set = vi.spyOn(header(), 'setAttribute');
+        return () => set.mock.calls.filter(([, value]) => value === 'measured').length;
+      };
+      /** Whether the header has left its condensed form, even for an instant. */
+      const left = () => {
+        const [remove, toggle] = [vi.spyOn(header(), 'removeAttribute'), vi.spyOn(header(), 'toggleAttribute')];
+        return () => [...remove.mock.calls, ...toggle.mock.calls.filter(([, force]) => !force)].some(([name]) => name === 'data-object-page-condensed');
       };
       const change = (write: () => void) =>
         act(async () => {
@@ -669,28 +694,141 @@ describe('usePinnedArea', () => {
           await new Promise((resolve) => setTimeout(resolve, 0));
         });
 
-      it('a longer label: the row and the natural height are measured again, and the form stays', async () => {
+      it('a longer label: the row is measured again in place; the natural height when the header is natural again', async () => {
         render(<Page />);
         watchers[0]!.report(false);
+        const gone = left();
+        // 95.2px at most: the bar no longer fits with a taller row, nor does the natural header alone, at 96.
+        clientHeight = 238;
         heights.actions = 56;
         await change(() => (screen.getByRole('button').firstChild!.nodeValue = 'Edit the whole record'));
-        // 56 less 8 of the row's own padding, and 20px more in the natural header.
+        // 56 less 8 of the row's own padding.
+        expect([...own(), pinned().offset]).toEqual(['128px', '48px', '64px']);
+        expect([isCondensed(), gone()]).toEqual([true, false]);
+        watchers.at(-1)!.report(true);
+        // 20px more in the natural header.
         expect([...own(), pinned().offset]).toEqual(['148px', '48px', '64px']);
-        expect(isCondensed()).toBe(true);
+        expect(isCondensed()).toBe(false);
       });
 
-      it('a longer title: its height is reserved', async () => {
+      const longer = async (top: number, anchoring = false) => {
+        render(<Page />);
+        // jsdom has every property, as a browser with scroll anchoring.
+        const { style } = scrollerElement();
+        if (!anchoring) Object.defineProperty(scrollerElement(), 'style', { value: new Proxy(style, { has: (target, name) => name !== 'overflowAnchor' && name in target, get: (target, name) => { const value: unknown = Reflect.get(target, name); return typeof value === 'function' ? value.bind(target) : value; } }) });
+        watchers[0]!.report(false);
+        heights.title = 60;
+        scrollerElement().scrollTop = 500;
+        await change(() => (header().querySelector('h1')!.firstChild!.nodeValue = 'Record with a longer name'));
+        expect([...own(), pinned().offset]).toEqual(['128px', '32px', '95px']);
+        expect(scrollerElement().scrollTop, 'nothing moves while it is condensed').toBe(500);
+        scrollerElement().scrollTop = top;
+        watchers.at(-1)!.report(true);
+        expect([...own(), pinned().offset, isCondensed()]).toEqual(['156px', '32px', '95px', false]);
+      };
+
+      it('a longer title: its height is taken when the header is natural again, and the content stays where it is', async () => {
+        await longer(40);
+        expect(scrollerElement().scrollTop).toBe(68);
+      });
+
+      it('a longer title, back at the top of the page: the title is whole, nothing is scrolled', async () => {
+        await longer(0);
+        expect(scrollerElement().scrollTop).toBe(0);
+      });
+
+      it('a longer title, in a browser with scroll anchoring: nothing is written, which would end a smooth scroll', async () => {
+        await longer(40, true);
+        expect(scrollerElement().scrollTop).toBe(40);
+      });
+
+      it('the same content, natural again: the position is not written', () => {
+        render(<Page />);
+        watchers[0]!.report(false);
+        const write = vi.fn();
+        Object.defineProperty(scrollerElement(), 'scrollTop', { configurable: true, get: () => 40, set: write });
+        watchers[0]!.report(true);
+        expect(isCondensed()).toBe(false);
+        expect(write).not.toHaveBeenCalled();
+      });
+
+      it('natural again with more under the title than is in view: the row stays, chosen in the same step', async () => {
+        render(<Page />);
+        watchers[0]!.report(false);
+        heights.actions = 80;
+        await change(() => (screen.getByRole('button').firstChild!.nodeValue = 'Edit the whole record'));
+        // 172px natural, of which 82 are in view: 100 are under the title.
+        scrolled = 90;
+        watchers.at(-1)!.report(true);
+        expect([own()[0], isCondensed()]).toEqual(['172px', true]);
+        expect(watchers.at(-1)).toMatchObject({ margin: '-101px 0px 0px', off: false });
+      });
+
+      it('another height of the page, or the keyboard: the natural sizes are the remembered ones', () => {
+        render(<Page />);
+        watchers[0]!.report(false);
+        const gone = left();
+        heights.title = 60;
+        clientHeight = 250;
+        resize();
+        expect([...own(), isCondensed(), gone()]).toEqual(['128px', '32px', true, false]);
+      });
+
+      it('another width: the natural sizes are read at once, and the form stays', () => {
         render(<Page />);
         watchers[0]!.report(false);
         heights.title = 60;
-        await change(() => (header().querySelector('h1')!.firstChild!.nodeValue = 'Record with a longer name'));
-        expect([...own(), pinned().offset]).toEqual(['156px', '32px', '95px']);
+        width = 320;
+        resize();
+        expect([...own(), isCondensed()]).toEqual(['156px', '32px', true]);
+        const gone = left();
+        resize();
+        expect(gone(), 'the same width').toBe(false);
+      });
+
+      it('a page that has room for the natural header it remembers, not for the one it has: read again, still condensed', () => {
+        render(<Page />);
+        watchers[0]!.report(false);
+        heights.title = 100;
+        // 143px need 357.5; with the new title, 211 need 527.5.
+        clientHeight = 400;
+        resize();
+        expect([...own(), pinned().offset, isCondensed()]).toEqual(['196px', '32px', '95px', true]);
+        clientHeight = 600;
+        resize();
+        expect([...own(), pinned().offset, isCondensed()]).toEqual(['', '', '211px', false]);
+      });
+
+      it('a shorter title that would fit: condensed until it is natural again, then pinned whole', async () => {
+        heights.title = 100;
+        clientHeight = 400;
+        render(<Page />);
+        watchers[0]!.report(false);
+        heights.title = 32;
+        await change(() => (header().querySelector('h1')!.firstChild!.nodeValue = 'R'));
+        expect([own()[0], pinned().offset, isCondensed()]).toEqual(['196px', '95px', true]);
+        watchers[0]!.report(true);
+        expect([...own(), pinned().offset, isCondensed()]).toEqual(['', '', '143px', false]);
+        expect(watchers.every((w) => w.off)).toBe(true);
+      });
+
+      it('hidden and shown again: condensed all along', () => {
+        render(<Page />);
+        watchers[0]!.report(false);
+        const gone = left();
+        [clientHeight, width] = [0, 0];
+        resize();
+        expect([...own(), pinned().offset]).toEqual(['128px', '32px', '95px']);
+        [clientHeight, width] = [240, 375];
+        resize();
+        expect([...own(), pinned().offset, isCondensed(), gone()]).toEqual(['128px', '32px', '95px', true, false]);
       });
 
       it('an action more: measured once, not again for what the measure writes; nothing for what changes elsewhere', async () => {
         render(<Page />);
         watchers[0]!.report(false);
         const count = measures();
+        clientHeight = 238;
         heights.actions = 56;
         await change(() => screen.getByRole('button').parentElement!.append(document.createElement('button')));
         expect(own()[1]).toBe('48px');
@@ -702,36 +840,43 @@ describe('usePinnedArea', () => {
       it.each([
         ['condensed', true],
         ['natural', false],
-      ])('%s, the same sizes: nothing is written on the header, which never changes form, and nothing is left of the copy', async (_name, condensed) => {
+      ])('%s, the same sizes: the form, the row and the strip to watch stay as they are', async (_name, condensed) => {
         // Two lines of title in the natural form, one in the row.
         heights.title = 60;
         render(<Page />);
         if (condensed) watchers[0]!.report(false);
-        const written: (string | null)[] = [];
-        const log = new MutationObserver((records) => written.push(...records.map((record) => record.attributeName)));
-        log.observe(header(), { attributes: true, subtree: true });
-        const count = measures();
-        const before = scrollerElement().children.length;
+        const before = header().outerHTML;
+        const [count, gone] = [measures(), left()];
         await change(() => (screen.getByRole('button').firstChild!.nodeValue = 'Send'));
         expect(count()).toBe(1);
-        expect(written).toEqual([]);
+        expect(header().outerHTML).toBe(before.replace('Edit', 'Send'));
         expect(watchers, 'the same strip is watched').toHaveLength(1);
-        expect(isCondensed()).toBe(condensed);
-        expect([scrollerElement().children.length, document.querySelectorAll('form').length]).toEqual([before, 0]);
-        log.disconnect();
+        if (condensed) expect(gone()).toBe(false);
       });
 
-      it('a header that fits as it is: no copy', async () => {
-        clientHeight = 600;
-        const copy = vi.spyOn(HTMLElement.prototype, 'cloneNode');
+      it('in place: while the row is read it has no height of its own', async () => {
         render(<Page />);
-        resize();
+        watchers[0]!.report(false);
+        const rows: string[] = [];
+        const set = header().setAttribute.bind(header());
+        header().setAttribute = (name, value) => {
+          set(name, value);
+          if (value === 'measured') rows.push(own()[1]!);
+        };
         await change(() => (screen.getByRole('button').firstChild!.nodeValue = 'Send'));
-        expect(pinned().offset).toBe('143px');
+        expect(rows).toEqual(['']);
+      });
+
+      it('the content of the header is never copied, nor moved', async () => {
+        const copy = vi.spyOn(Node.prototype, 'cloneNode');
+        render(<Page />);
+        watchers[0]!.report(false);
+        await change(() => (screen.getByRole('button').firstChild!.nodeValue = 'Send'));
+        watchers[0]!.report(true);
         expect(copy).not.toHaveBeenCalled();
       });
 
-      it('a checked radio button in the header stays checked: its copy is in another form', async () => {
+      it('a checked radio button in the header stays checked', async () => {
         render(<Page />);
         watchers[0]!.report(false);
         await change(() => screen.getByRole('button').insertAdjacentHTML('afterend', '<input type="radio" name="view" checked>'));
@@ -856,7 +1001,9 @@ describe('usePinnedArea', () => {
         watchers[0]!.report(false);
         act(() => shown.button.focus());
         move(shown, 120);
-        heights.actions = 40;
+        // A taller row: 60px, and its 16px of padding. The natural header alone, at 96, is just over the cap.
+        clientHeight = 238;
+        condensedRow = 60;
         resize();
         expect(watchers).toHaveLength(2);
         watchers[1]!.report(false);
@@ -966,7 +1113,7 @@ describe('usePinnedArea', () => {
       laidOut();
       clientHeight = 0;
       resize();
-      expect(pinned().header).toBeNull();
+      expect(pinned().offset, 'what was measured is kept').toBe('143px');
       clientHeight = 600;
       resize();
       expect(pinned().offset).toBe('143px');

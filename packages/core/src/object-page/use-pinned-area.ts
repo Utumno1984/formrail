@@ -16,7 +16,7 @@ export const PINNED_ATTR = 'data-object-page-pinned';
 export const EDGE_ATTR = 'data-object-page-edge';
 /** On a header too tall for the cap while its condensed form, one row, is shown. */
 export const CONDENSED_ATTR = 'data-object-page-condensed';
-/** Written on such a header (read by nothing else): its natural height, which it keeps in the flow while condensed. */
+/** Written on such a header (read by nothing else): its last natural height, which it keeps in the flow while condensed. */
 export const RESERVED_VAR = '--rop-object-page-header-reserved';
 /** Written on such a header: the height of the one row. */
 export const ROW_VAR = '--rop-object-page-header-row';
@@ -94,6 +94,13 @@ function growsWithContent(scroller: HTMLElement): boolean {
   return grows;
 }
 
+/**
+ * What is read of a header in its natural form. `inset`: half of its top padding, which stays pinned; `pinned`: the height
+ * it keeps when pinned; `below`: what it still has under the last line of its title when that leaves the view; `reserved`:
+ * the value `height` needs to keep it as tall.
+ */
+type Natural = [width: number, inset: number, height: number, pinned: number, below: number, reserved: number];
+
 const heightOf = (element: Element | null | undefined): number => element?.getBoundingClientRect().height ?? 0;
 
 /**
@@ -126,12 +133,17 @@ const heightOf = (element: Element | null | undefined): number => element?.getBo
  * so the content does not move and no margin is computed again. An `IntersectionObserver` tells when.
  * The box it watches is the same in both forms, so the switch cannot undo itself. In that form the parts have a fixed
  * size, so a longer label or title changes none: a `MutationObserver` on the content of the header (typing in the rest of
- * the page does not reach it) has both forms measured again.
+ * the page does not reach it) has it measured again.
  *
- * The form that is not on screen is measured on a hidden copy of the header, there only for the time of the measure. The
- * header itself never changes form to be measured: a row that stops scrolling, even for an instant that is never drawn,
- * ends the gesture of who is scrolling it. A measure writes only what has changed, so one that finds the same sizes
- * leaves the header as it is.
+ * Only the header itself is measured, never a copy: a copy is not faithful (a custom element draws later, a radio button
+ * takes the choice from the original, the focus is elsewhere), and two heights that disagree make the form flicker. While
+ * the header is natural the row is read by giving it the condensed form for an instant that is never drawn: nothing
+ * scrolls in it, so no gesture ends. While it is condensed only the row is read, in place: natural for an instant, the row
+ * of actions would not be a scroller any more and the browser would end the gesture of who is scrolling it. The natural
+ * sizes are then those of the last time, so a title that changes meanwhile moves nothing. They are read again when the
+ * header is natural again: if its height is another one, the content below stays where it is (scroll anchoring, or
+ * `scrollTop` written here where the browser has none). Only another width, or a page that seems to have room for the
+ * natural header, makes a condensed one natural to be measured.
  *
  * `header` is the header, or null when there is none that can be pinned. `version` changes when its parts do.
  */
@@ -146,6 +158,8 @@ export function usePinnedArea(
   const pinnedHeight = useRef(0);
   // The pinned height the focused control was last checked against (null: never). Kept when the effect runs again.
   const settled = useRef<number | null>(null);
+  // The sizes of the natural header, read while it is on screen: used as they are while it is condensed.
+  const natural = useRef<Natural | null>(null);
   useIsomorphicLayoutEffect(() => {
     const scroller = scrollerRef.current;
     const bar = hasBar ? barRef.current : null;
@@ -157,17 +171,9 @@ export function usePinnedArea(
       // Every element of the page inherits those of the scroller: written only when they change.
       if (target.style.getPropertyValue(name) !== value) target.style.setProperty(name, value);
     };
-    /** A hidden copy of the header, in its natural form and as wide, to be removed with its parent. */
-    const copyOf = (source: HTMLElement) => {
-      // In a form of its own: a checked radio button in the copy would clear the one it is a copy of.
-      const form = document.createElement('form');
-      form.className = 'invisible absolute';
-      const copy = source.cloneNode(true) as HTMLElement;
-      copy.removeAttribute(CONDENSED_ATTR);
-      copy.style.removeProperty(ROW_VAR);
-      copy.style.width = getComputedStyle(source).width;
-      return scroller.appendChild(form).appendChild(copy);
-    };
+    /** How far the end of the content is: a condensed header that takes another height must not move it. */
+    const end = () => scroller.scrollHeight - scroller.scrollTop;
+    const isCondensed = () => header?.hasAttribute(CONDENSED_ATTR);
     /** Where the row of actions was when the focused action was last brought into view. */
     let left = 0;
     /**
@@ -176,7 +182,7 @@ export function usePinnedArea(
      */
     const reveal = (always?: unknown) => {
       const active = scroller.ownerDocument.activeElement;
-      if (!active || active === actions || !actions?.contains(active) || !header?.hasAttribute(CONDENSED_ATTR)) return;
+      if (!active || active === actions || !actions?.contains(active) || !isCondensed()) return;
       if (!always && actions.scrollLeft !== left) return;
       const box = active.getBoundingClientRect();
       const row = actions.getBoundingClientRect();
@@ -188,101 +194,121 @@ export function usePinnedArea(
     /** The header is condensed while its bottom edge is less than this below the scroller's top (0: never). */
     let strip = 0;
     let switcher: IntersectionObserver | null = null;
-    /** Measures and applies. */
-    const measure = (first?: boolean) => {
-      let headerHeight = 0;
-      let reserved = 0;
-      let row = 0;
-      let away = 0;
-      let below = 0;
+    /**
+     * Measures and applies. `place`: the header is natural (again), and its form is chosen here, from the position.
+     * `before`: where the end of the content was, for a header that was condensed (0: it was not).
+     */
+    const measure = (place?: boolean, before = isCondensed() && end()): void => {
       const barHeight = heightOf(bar);
       const visible = Math.min(scroller.clientHeight, win.innerHeight) - keyboardCover(scroller, win);
-      let arrangement: ReturnType<typeof pickArrangement> = 'bar';
+      let arrangement = 'bar' as ReturnType<typeof pickArrangement>;
+      let headerHeight = 0;
+      let away = 0;
+      let row = 0;
+      let height = 0;
       if (header) {
-        let form = header.hasAttribute(CONDENSED_ATTR) ? copyOf(header) : header;
-        const [identity, buttons] = Array.from(form.children);
+        const identity = header.firstElementChild;
         const [titleRow, subtitle] = Array.from(identity?.children ?? []);
-        const style = getComputedStyle(form);
-        // The header's own spacing scale, read from its top padding (1rem): half of it stays pinned, a quarter is the
-        // gap above the subtitle.
-        const padding = parseFloat(style.paddingTop) || 0;
-        const sizes = {
-          title: heightOf(titleRow),
-          subtitle: subtitle ? heightOf(subtitle) + padding / 4 : 0,
-          actions: heightOf(buttons),
-          gap: padding / 4,
-        };
-        // Below the title, the actions add their height to the header's; beside it, they do not.
-        const content = heightOf(form) - padding - (parseFloat(style.paddingBottom) || 0);
-        const split = headerSplit(sizes, content < heightOf(identity) + sizes.actions - 0.5);
-        away = split.away;
-        set(HEADER_ROOM_VAR, split.room);
-        // Read after the room is in.
-        const natural = heightOf(form);
-        headerHeight = Math.max(0, natural - padding / 2 - away);
-        arrangement = pickArrangement(headerHeight, barHeight, visible);
-        if (headerHeight && arrangement !== 'both') {
-          // What the header still has under the last line of its title when that leaves the view (the title has half the
-          // padding of its own, for its focus line).
-          below = natural - padding - heightOf(identity) + (sizes.title - heightOf(titleRow?.firstElementChild) + padding / 2);
-          // The value `height` needs, whatever the box-sizing of the application and a border it may give to the header.
-          reserved = parseFloat(style.height) || natural;
-          if (form === header) form = copyOf(header);
-          // Not the value of the one on screen: here the status is never hidden, so the row has room for it when it shows.
-          form.setAttribute(CONDENSED_ATTR, 'copy');
-          // The row of actions has half the padding of its own, for the focus lines.
-          row = Math.max(heightOf(form.children[0]?.children[0]), heightOf(form.children[1]) - padding / 2);
-          // Between half the padding above and as much below.
-          arrangement = pickArrangement(headerHeight, barHeight, visible, row + padding);
-          if (arrangement.startsWith('condensed')) {
-            headerHeight = row + padding;
-            away = natural - padding / 2 - headerHeight;
-          } else row = 0;
+        // The sizes of a condensed header are the remembered ones, unless it is natural again or has another width.
+        const fresh = place || !isCondensed() || header.clientWidth !== natural.current?.[0];
+        if (fresh) {
+          header.removeAttribute(CONDENSED_ATTR);
+          const style = getComputedStyle(header);
+          // The header's own spacing scale, read from its top padding (1rem): half of it stays pinned, a quarter is the
+          // gap above the subtitle.
+          const inset = (parseFloat(style.paddingTop) || 0) / 2;
+          const gap = inset / 2;
+          const title = heightOf(titleRow);
+          const sizes = { title, subtitle: subtitle ? heightOf(subtitle) + gap : 0, actions: heightOf(actions), gap };
+          // Below the title, the actions add their height to the header's; beside it, they do not.
+          const content = heightOf(header) - 2 * inset - (parseFloat(style.paddingBottom) || 0);
+          const split = headerSplit(sizes, content < heightOf(identity) + sizes.actions - 0.5);
+          set(HEADER_ROOM_VAR, split.room);
+          // Read after the room is in.
+          const tall = heightOf(header);
+          natural.current = [
+            header.clientWidth,
+            inset,
+            tall,
+            tall - inset - split.away,
+            // The title has half the padding of its own, for its focus line.
+            tall - inset - heightOf(identity) + title - heightOf(titleRow?.firstElementChild),
+            // It depends on the box-sizing of the application and on a border it may give to the header.
+            parseFloat(style.height) || tall,
+          ];
         }
-        if (form !== header) form.parentElement?.remove();
+        const [, inset, tall, whole, below, reserved] = natural.current!;
+        headerHeight = whole;
+        arrangement = pickArrangement(whole, barHeight, visible);
+        if (whole > 0 && arrangement !== 'both') {
+          // First its height, or the page would be shorter for an instant, and one at its end would be scrolled.
+          set(RESERVED_VAR, reserved, header);
+          set(ROW_VAR, 0, header);
+          // Not the value of the one on screen: here the status is never hidden, so the row has room for it when it shows.
+          header.setAttribute(CONDENSED_ATTR, 'measured');
+          // The row of actions has half the padding of its own, for the focus lines.
+          row = Math.max(heightOf(titleRow), heightOf(actions) - inset);
+          // Between half the padding above and as much below.
+          arrangement = pickArrangement(whole, barHeight, visible, row + 2 * inset);
+          if (arrangement.startsWith('condensed')) headerHeight = row + 2 * inset;
+          else row = 0;
+        }
+        away = tall - inset - headerHeight;
+        // It seems to fit: measured in its natural form, which it is about to take.
+        if (!row && !fresh) {
+          header.removeAttribute(CONDENSED_ATTR);
+          return measure(false, before);
+        }
         set(RESERVED_VAR, row && reserved, header);
         set(ROW_VAR, row, header);
+        // At least one pixel more than what is pinned: a stuck header, whatever the rounding, is always condensed.
+        height = row && Math.ceil(Math.max(headerHeight, below)) + 1;
+        // The position is read only for the first frame and when the observer calls. Otherwise the form stays as it was:
+        // changed here, in a call for the title row or the actions, it would change their size again (a loop is reported).
+        if (row && (place ? header.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top < height : before)) {
+          header.setAttribute(CONDENSED_ATTR, '');
+        } else header.removeAttribute(CONDENSED_ATTR);
       }
       set(HEADER_AWAY_VAR, away);
       const barPinned = !!bar && arrangement !== 'header' && arrangement !== 'condensed';
       if (arrangement === 'bar') headerHeight = 0;
       header?.toggleAttribute(EDGE_ATTR, hasSections && !barPinned);
-      const pinned = bar && !barPinned ? 'alone' : '';
-      if (!headerHeight) header?.removeAttribute(PINNED_ATTR);
-      else if (header?.getAttribute(PINNED_ATTR) !== pinned) header?.setAttribute(PINNED_ATTR, pinned);
+      if (headerHeight) header?.setAttribute(PINNED_ATTR, bar && !barPinned ? 'alone' : '');
+      else header?.removeAttribute(PINNED_ATTR);
       bar?.toggleAttribute(PINNED_ATTR, barPinned);
       const sticks = scroller.clientHeight <= win.innerHeight || !growsWithContent(scroller);
       pinnedHeight.current = sticks ? headerHeight + (barPinned ? barHeight : 0) : 0;
       set(HEADER_HEIGHT_VAR, headerHeight);
       set(STICKY_OFFSET_VAR, pinnedHeight.current);
-      // At least one pixel more than what is pinned: a stuck header, whatever the rounding, is always condensed.
-      const height = row && Math.ceil(Math.max(headerHeight, below)) + 1;
-      // The position is read only for the first frame. Later the form stays as it was until the observer tells: changed
-      // here, in a call for the title row or the actions, it would change their size again (a loop is reported).
-      if (header && (first || !row)) {
-        header.toggleAttribute(CONDENSED_ATTR, !!row && header.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top < height);
+      // A browser with scroll anchoring does it by itself, and a write would end a smooth scroll. At the top of the page
+      // nobody does: the title is whole there.
+      if (before && scroller.scrollTop && !('overflowAnchor' in scroller.style)) {
+        const moved = end() - before;
+        if (moved) scroller.scrollTop += moved;
       }
-      reveal(first);
+      reveal(place);
       if (height === strip) return;
       strip = height;
       switcher?.disconnect();
-      if (!header || !row || typeof IntersectionObserver === 'undefined') return;
+      if (!header || !height || typeof IntersectionObserver === 'undefined') return;
       switcher = new IntersectionObserver(
         (entries) => {
-          const condensed = !entries[entries.length - 1]?.isIntersecting;
+          const gone = !entries[entries.length - 1]?.isIntersecting;
           // A hidden page is not a page scrolled away. The first call of a new observer often changes nothing.
-          if (!scroller.clientHeight || condensed === header.hasAttribute(CONDENSED_ATTR)) return;
-          header.toggleAttribute(CONDENSED_ATTR, condensed);
-          reveal(true);
+          if (!scroller.clientHeight || gone === isCondensed()) return;
+          if (gone) {
+            header.setAttribute(CONDENSED_ATTR, '');
+            reveal(true);
+          } else settle(true);
         },
         { root: scroller, rootMargin: `-${height}px 0px 0px` },
       );
       switcher.observe(header);
     };
-    const settle = () => {
-      measure();
+    const settle = (place?: unknown) => {
       // Hidden: nothing is in view, and the scroll position is back with the page.
       if (!scroller.clientHeight) return;
+      measure(place === true);
       const active = scroller.ownerDocument.activeElement;
       const before = settled.current ?? Infinity;
       const now = (settled.current = pinnedHeight.current);
@@ -295,7 +321,7 @@ export function usePinnedArea(
     };
     // Before paint. The control in use is checked by the observer's first call, once the browser has laid the page out
     // and kept the content in place (scroll anchoring).
-    measure(true);
+    measure(!isCondensed());
     const viewport = win.visualViewport;
     viewport?.addEventListener('resize', settle);
     scroller.addEventListener(KEYBOARD_INSET_EVENT, settle, true);
@@ -304,7 +330,7 @@ export function usePinnedArea(
     // Not the header: its parts tell, and it grows by the room written here (the observer would report a loop).
     for (const element of [scroller, ...(header?.firstElementChild?.children ?? []), actions, bar]) if (element) observer?.observe(element);
     // The parts of a condensed header have the size of the row whatever is in them: its content tells. A measure writes only
-    // attributes on the header, and its copy is outside it, so it is never the reason of another one.
+    // attributes on the header, so it is never the reason of another one.
     const content = new MutationObserver(settle);
     if (header) content.observe(header, { childList: true, characterData: true, subtree: true });
     return () => {
