@@ -147,8 +147,8 @@ const heightOf = (element: Element | null | undefined): number => element?.getBo
  * measured; one action more or less in the group has only the row measured again.
  *
  * Known limit, in every browser: after a title that became longer while the header was condensed, the Home key or a scroll
- * to a position that is not instant stops before the top by the difference of height, because the content is kept in place
- * while the page scrolls. A second one arrives at the top.
+ * to a position that is not instant stops before the top, because the content is kept in place while the page scrolls. A
+ * second one arrives at the top.
  *
  * `header` is the header, or null when there is none that can be pinned. `version` changes when its parts do.
  */
@@ -199,6 +199,11 @@ export function usePinnedArea(
     /** The header is condensed while its bottom edge is less than this below the scroller's top (0: never). */
     let strip = 0;
     let switcher: IntersectionObserver | null = null;
+    /**
+     * The form has been chosen from the position since the header last went out of view: the observer is right from now on.
+     * In a page made smaller by CSS (`zoom`, `scale`) the two disagree by some pixels, and would take turns without end.
+     */
+    let placed: boolean | undefined;
     /**
      * Measures and applies. `place`: the header is natural (again), and its form is chosen here, from the position.
      * `before`: where the end of the content was, for a header that was condensed (0: it was not).
@@ -268,11 +273,12 @@ export function usePinnedArea(
         set(ROW_VAR, row, header);
         // At least one pixel more than what is pinned: a stuck header, whatever the rounding, is always condensed.
         height = row && Math.ceil(Math.max(headerHeight, below)) + 1;
-        // The position is read only for the first frame and when the observer calls. Otherwise the form stays as it was:
-        // changed here, in a call for the title row or the actions, it would change their size again (a loop is reported).
-        if (row && (place ? header.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top < height : before)) {
+        // The position is read only for the first frame and when the observer calls, once. Otherwise the form stays as it
+        // was: changed here, in a call for the title row or the actions, it would change their size again (a loop is reported).
+        if (row && (place ? !placed && header.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top < height : before)) {
           header.setAttribute(CONDENSED_ATTR, '');
         } else header.removeAttribute(CONDENSED_ATTR);
+        placed ||= place;
       }
       set(HEADER_AWAY_VAR, away);
       const barPinned = !!bar && arrangement !== 'header' && arrangement !== 'condensed';
@@ -299,6 +305,7 @@ export function usePinnedArea(
       switcher = new IntersectionObserver(
         (entries) => {
           const gone = !entries[entries.length - 1]?.isIntersecting;
+          placed &&= !gone;
           // A hidden page is not a page scrolled away. The first call of a new observer often changes nothing.
           if (!scroller.clientHeight || gone === isCondensed()) return;
           if (gone) {

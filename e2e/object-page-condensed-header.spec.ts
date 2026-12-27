@@ -453,6 +453,46 @@ test.describe('Object Page: condensed header (#791)', () => {
     });
   }
 
+  // The observer reads the pixels of the page, `getBoundingClientRect` those of the screen: for some positions they
+  // disagree on whether the header is in view. Not in Firefox, which had no loop: there the test keeps it so.
+  for (const css of ['zoom: 0.9', 'transform: scale(0.9)']) {
+    test(`a page made smaller by \`${css}\`: at rest nothing is written on the header, wherever the page is, and it is natural at the top @engines`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 500 });
+      await gotoStory(page, LAYOUT('playground'), LONG_TITLE_PAGE);
+      await page.addStyleTag({ content: `#storybook-root { ${css}; }` });
+      await scrollTo(page, 0);
+      await twoFrames(page);
+      const run = await scroller(page).evaluate(async (el) => {
+        const head = el.querySelector<HTMLElement>(':scope > :has(h1)')!;
+        const frames = async (count: number) => {
+          for (let i = 0; i < count; i += 1) await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+        };
+        const isCondensed = () => head.hasAttribute('data-object-page-condensed');
+        let written = 0;
+        new MutationObserver((records) => (written += records.length)).observe(head, { attributes: true });
+        const restless: string[] = [];
+        const forms = new Set<boolean>();
+        const tall = head.offsetHeight;
+        // From a header out of view to one half in view: the switch is in between.
+        for (let y = tall - 20; y > tall / 2; y -= 2) {
+          el.scrollTop = 450;
+          await frames(3);
+          if (!isCondensed()) restless.push(`${y}: natural at 450`);
+          el.scrollTop = y;
+          await frames(4);
+          written = 0;
+          await frames(3);
+          if (written) restless.push(`${y}: ${written} written`);
+          forms.add(isCondensed());
+        }
+        el.scrollTop = 0;
+        await frames(3);
+        return { restless, forms: [...forms], condensedAtTop: isCondensed() };
+      });
+      expect(run).toEqual({ restless: [], forms: [true, false], condensedAtTop: false });
+    });
+  }
+
   test('condensed, a longer title, then a jump to the top of the page: the title is whole there @engines', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 600 });
     await gotoStory(page, LAYOUT('playground'), LONG_TITLE_PAGE);

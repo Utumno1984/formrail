@@ -808,6 +808,41 @@ describe('usePinnedArea', () => {
         expect([watchers.length, watchers[1]!.off, measured()]).toEqual([2, false, 0]);
       });
 
+      it('in view for the observer, not for the position (a page made smaller by CSS): asked once more, then believed', () => {
+        render(<Page />);
+        watchers[0]!.report(false);
+        const measured = measures();
+        // 38px of 128 in view, of the 57 that are needed.
+        scrolled = 90;
+        watchers[0]!.report(true);
+        expect([watchers.length, isCondensed(), measured()]).toEqual([2, true, 1]);
+        // As in a browser: the parts have changed size twice, and tell.
+        resize();
+        // Another height this time: a header that changes it at each measure must rest too.
+        Object.assign(heights, { title: 60, H1: 68 });
+        scrolled = 118;
+        watchers[1]!.report(true);
+        expect([own()[0], isCondensed()]).toEqual(['156px', false]);
+        expect([watchers.length, measured()]).toEqual([2, 3]);
+        // The observer was late, and the page is scrolled away: it tells at its next look.
+        watchers[1]!.report(false);
+        expect(isCondensed()).toBe(true);
+      });
+
+      it.each([
+        ['agrees with the position', false],
+        ['does not', true],
+      ])('asked once more, the observer %s: the next time the position is read again', (_, inView) => {
+        render(<Page />);
+        watchers[0]!.report(false);
+        scrolled = 90;
+        watchers[0]!.report(true);
+        watchers[1]!.report(inView);
+        watchers[1]!.report(false);
+        watchers[1]!.report(true);
+        expect([watchers.length, isCondensed()]).toEqual([3, true]);
+      });
+
       it('another height of the page, or the keyboard: the natural sizes are the remembered ones', () => {
         render(<Page />);
         watchers[0]!.report(false);
