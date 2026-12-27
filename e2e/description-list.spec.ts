@@ -71,7 +71,7 @@ const setWidth = (page: Page, width: number) =>
 
 const containerWidth = (page: Page) => page.getByTestId('container').evaluate((el) => (el as HTMLElement).style.width);
 
-/** Widths and positions of a pair of `NarrowOwnWidth`, from the start of its row. */
+/** Widths and positions of a pair of `NarrowOwnWidth`, from the start of its row (its right side in a right-to-left list). */
 const pair = (page: Page, id: string) =>
   page.getByTestId(id).evaluate((item) => {
     const row = item.getBoundingClientRect();
@@ -79,13 +79,14 @@ const pair = (page: Page, id: string) =>
     const dd = item.querySelector('dd')!;
     const label = (dt.firstElementChild ?? dt).getBoundingClientRect();
     const value = (dd.firstElementChild ?? dd).getBoundingClientRect();
+    const rtl = getComputedStyle(item).direction === 'rtl';
     return {
       row: row.width,
       dt: dt.getBoundingClientRect().width,
       label: label.width,
       value: value.width,
-      valueStart: value.left - row.left,
-      endGap: row.right - value.right,
+      valueStart: rtl ? row.right - value.right : value.left - row.left,
+      endGap: rtl ? value.left - row.left : row.right - value.right,
       under: dd.getBoundingClientRect().top >= dt.getBoundingClientRect().bottom,
       overflow: item.scrollWidth - item.clientWidth,
     };
@@ -499,7 +500,7 @@ test.describe('Data/DescriptionList', () => {
 
   test('narrow auto: a nested list is always under its label at full width, whatever it holds @engines', async ({ page }) => {
     await gotoStory(page, OWN_WIDTH);
-    for (const width of [260, 320]) {
+    for (const width of [260, 320, 375, 383]) {
       await setWidth(page, width);
       for (const id of ['nested-text', 'nested-skeleton', 'nested-bar', 'nested-skeleton-long', 'nested-bar-long']) {
         const p = await pair(page, id);
@@ -515,7 +516,7 @@ test.describe('Data/DescriptionList', () => {
     page,
   }) => {
     await gotoStory(page, OWN_WIDTH);
-    for (const width of [260, 320]) {
+    for (const width of [260, 320, 375, 383]) {
       await setWidth(page, width);
       const at = async (id: string) => ({ ...(await pair(page, id)), where: `${id} at ${width}px` });
       // They fill what the label leaves.
@@ -536,7 +537,11 @@ test.describe('Data/DescriptionList', () => {
         if (id !== 'skeleton-circle-percent') {
           expect(Math.abs(p.endGap), p.where).toBeLessThanOrEqual(EPS);
           expect(Math.abs(p.value - (share === null ? 120 : room * share)), p.where).toBeLessThanOrEqual(EPS);
-        } else expect(Math.abs(p.value - room * 0.4), p.where).toBeLessThanOrEqual(EPS);
+        } else {
+          // Known limit (documented on `layout`): an inline box stays at the start of the room.
+          expect(Math.abs(p.value - room * 0.4), p.where).toBeLessThanOrEqual(EPS);
+          expect(Math.abs(p.valueStart - (p.dt + 16)), p.where).toBeLessThanOrEqual(EPS);
+        }
         expect(p.under, p.where).toBe(false);
       }
       // As a label: the skeleton takes what the value leaves (or a share of it), and the value ends the row.
@@ -571,6 +576,97 @@ test.describe('Data/DescriptionList', () => {
       expect(Math.abs(p.endGap), id).toBeLessThanOrEqual(EPS);
       expect(p.under, id).toBe(false);
     }
+  });
+
+  for (const dir of ['ltr', 'rtl'] as const) {
+    test(`narrow auto: a value around a skeleton or a bar sits where its text will be, ${dir} @engines`, async ({ page }) => {
+      await gotoStory(page, OWN_WIDTH);
+      await page.getByTestId('container').evaluate((el, d) => el.setAttribute('dir', d), dir);
+      for (const width of [260, 320, 375, 383]) {
+        await setWidth(page, width);
+        const at = async (id: string) => ({ ...(await pair(page, id)), where: `${id} at ${width}px, ${dir}` });
+        // A box with a width of its own: same place while it loads and with the text in it, at the end of the row.
+        for (const [loading, loaded, own] of [
+          ['wrapper-skeleton', 'wrapper-text', 120],
+          ['flex-bar', 'flex-text', 160],
+        ] as const) {
+          const before = await at(loading);
+          const after = await at(loaded);
+          expect(before.under, before.where).toBe(false);
+          expect(Math.abs(before.value - own), before.where).toBeLessThanOrEqual(EPS);
+          expect(Math.abs(before.endGap), before.where).toBeLessThanOrEqual(EPS);
+          expect(Math.abs(before.valueStart - after.valueStart), before.where).toBeLessThanOrEqual(EPS);
+        }
+        // The same for a cap, a percentage and a width set by a class.
+        for (const [id, own] of [
+          ['wrapper-max-width', 120],
+          ['skeleton-max-width', 120],
+          ['skeleton-percent', null],
+          ['skeleton-class', 48],
+        ] as const) {
+          const p = await at(id);
+          expect(p.under, p.where).toBe(false);
+          expect(Math.abs(p.value - (own ?? (p.row - p.dt - 16) * 0.4)), p.where).toBeLessThanOrEqual(EPS);
+          expect(Math.abs(p.endGap), p.where).toBeLessThanOrEqual(EPS);
+        }
+        // A nested list narrower than the row has its own line, where text is at the start.
+        for (const id of ['nested-narrow-skeleton', 'nested-narrow-text']) {
+          const p = await at(id);
+          expect(p.under, p.where).toBe(true);
+          expect(Math.abs(p.value - 200), p.where).toBeLessThanOrEqual(EPS);
+          expect(Math.abs(p.valueStart), p.where).toBeLessThanOrEqual(EPS);
+        }
+      }
+    });
+  }
+
+  test('narrow auto: a skeleton or bar deeper in the value fills the room, and text beside a divider stays at its start @engines', async ({
+    page,
+  }) => {
+    await gotoStory(page, OWN_WIDTH);
+    for (const width of [260, 320, 375, 383]) {
+      await setWidth(page, width);
+      // The first fluid element of the value, and the first text in it, from the start of the row.
+      const at = (id: string) =>
+        page.getByTestId(id).evaluate((item) => {
+          const row = item.getBoundingClientRect();
+          const dt = item.querySelector('dt')!.getBoundingClientRect();
+          const dd = item.querySelector('dd')!;
+          const fluid = dd.querySelector('[data-rop-fluid]')!.getBoundingClientRect();
+          const texts: number[] = [];
+          const walker = document.createTreeWalker(dd, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            texts.push(range.getBoundingClientRect().left - row.left);
+          }
+          return { start: dt.width + 16, room: row.width - dt.width - 16, fluid: fluid.width, fluidStart: fluid.left - row.left, texts };
+        });
+      for (const id of ['wrapper-full', 'bar-label', 'link-skeleton', 'blocks-divider', 'text-divider']) {
+        const p = await at(id);
+        const where = `${id} at ${width}px`;
+        expect(Math.abs(p.fluid - p.room), where).toBeLessThanOrEqual(EPS);
+        expect(Math.abs(p.fluidStart - p.start), where).toBeLessThanOrEqual(EPS);
+        for (const text of p.texts) expect(Math.abs(text - p.start), where).toBeLessThanOrEqual(EPS);
+        expect(p.texts, where).toHaveLength({ 'bar-label': 1, 'blocks-divider': 2, 'text-divider': 2 }[id] ?? 0);
+      }
+    }
+  });
+
+  test('narrow auto: known limits of a value around a skeleton, an inline box starts the room and a wrapped one ends its line @engines', async ({
+    page,
+  }) => {
+    await gotoStory(page, OWN_WIDTH);
+    const badge = await pair(page, 'badge-skeleton');
+    expect(badge.under).toBe(false);
+    expect(Math.abs(badge.valueStart - (badge.dt + 16))).toBeLessThanOrEqual(EPS);
+    // The documented way out: the skeleton in it has a width.
+    const sized = await pair(page, 'badge-skeleton-width');
+    expect(sized.value).toBeGreaterThanOrEqual(48);
+    expect(Math.abs(sized.endGap)).toBeLessThanOrEqual(EPS);
+    const wrapped = await pair(page, 'wrapper-skeleton-long');
+    expect(wrapped.under).toBe(true);
+    expect(Math.abs(wrapped.endGap)).toBeLessThanOrEqual(EPS);
   });
 
   test('narrow auto: a skeleton needs 4rem beside its label, with one pixel less it goes under it @engines', async ({ page }) => {

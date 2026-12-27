@@ -489,6 +489,13 @@ const nestedList = (value: ReactNode) => (
   </DescriptionList>
 );
 
+const flexValue = (value: ReactNode) => (
+  <div style={{ display: 'flex', alignItems: 'center', gap: 8, width: 160 }}>
+    <span style={{ flex: 'none' }}>40%</span>
+    {value}
+  </div>
+);
+
 /** [test id, label, value] of the pairs of `NarrowOwnWidth`. */
 const OWN_WIDTH_CASES: [string, ReactNode, ReactNode][] = [
   ['nested-text', 'Label', nestedList('Milan')],
@@ -496,6 +503,8 @@ const OWN_WIDTH_CASES: [string, ReactNode, ReactNode][] = [
   ['nested-bar', 'Label', nestedList(<ProgressBar aria-label="Progress" value={40} />)],
   ['nested-skeleton-long', LONG_LABEL, nestedList(<Skeleton />)],
   ['nested-bar-long', LONG_LABEL, nestedList(<ProgressBar aria-label="Progress" value={40} />)],
+  ['nested-narrow-skeleton', 'Label', <div key="v" style={{ width: 200 }}>{nestedList(<Skeleton />)}</div>],
+  ['nested-narrow-text', 'Label', <div key="v" style={{ width: 200 }}>{nestedList('Milan')}</div>],
   ['label-skeleton', <Skeleton key="s" />, 'Value'],
   ['label-skeleton-percent', <Skeleton key="s" width="40%" />, 'Value'],
   ['both-skeleton', <Skeleton key="s" />, <Skeleton key="v" />],
@@ -513,6 +522,20 @@ const OWN_WIDTH_CASES: [string, ReactNode, ReactNode][] = [
   ['bar-percent', 'Label', <ProgressBar key="v" aria-label="Progress" value={40} style={{ width: '50%' }} />],
   ['divider', 'Label', <Divider key="v" />],
   ['divider-decorative', 'Label', <Divider key="v" decorative />],
+  // The fluid element is deeper than the value: `-skeleton` / `-bar` and `-text` are the same box before and after.
+  ['wrapper-skeleton', 'Label', <div key="v" style={{ width: 120 }}><Skeleton /></div>],
+  ['wrapper-text', 'Label', <div key="v" style={{ width: 120 }}>Milan</div>],
+  ['flex-bar', 'Label', flexValue(<ProgressBar aria-label="Progress" value={40} />)],
+  ['flex-text', 'Label', flexValue('done')],
+  ['wrapper-max-width', 'Label', <div key="v" style={{ maxWidth: 120 }}><ProgressBar aria-label="Progress" value={40} /></div>],
+  ['wrapper-full', 'Label', <div key="v"><Skeleton /></div>],
+  ['bar-label', 'Label', <ProgressBar key="v" label="Done" value={40} />],
+  ['link-skeleton', 'Label', <a key="v" href="#record" aria-label="Record"><Skeleton /></a>],
+  ['badge-skeleton', 'Label', <StatusBadge key="v"><Skeleton /></StatusBadge>],
+  ['badge-skeleton-width', 'Label', <StatusBadge key="v"><Skeleton width={48} /></StatusBadge>],
+  ['wrapper-skeleton-long', LONG_LABEL, <div key="v" style={{ width: 160 }}><Skeleton /></div>],
+  ['blocks-divider', 'Label', <><div>One</div><Divider /><div>Two</div></>],
+  ['text-divider', 'Label', <>One<Divider />Two</>],
   ['fluid-exact', <span key="s" style={{ display: 'block', width: 'calc(100cqi - 80px)' }}>Label</span>, <Skeleton key="v" />],
   ['fluid-under', <span key="s" style={{ display: 'block', width: 'calc(100cqi - 79px)' }}>Label</span>, <Skeleton key="v" />],
 ];
