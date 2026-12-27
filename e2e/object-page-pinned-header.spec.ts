@@ -100,7 +100,8 @@ test.describe('Object Page: pinned header (#791)', () => {
         const positions = Array.from({ length: 51 }, (_, i) => i * 4);
         for (const y of [...positions, ...positions.slice().reverse()]) {
           el.scrollTop = y;
-          await new Promise((resolve) => requestAnimationFrame(resolve));
+          // The observer that changes the form is called after the frame of the scroll.
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0))));
           steps.push({
             y,
             condensed: header.hasAttribute('data-object-page-condensed'),
