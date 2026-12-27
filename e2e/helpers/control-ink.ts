@@ -218,7 +218,7 @@ export const CONTROL_INK_CASES: readonly ControlInkCase[] = [
   {
     name: '"+N" of tagsCell',
     story: 'data-cell-presets--tags-no-play',
-    target: (page) => page.locator('tbody button').first(),
+    target: (page) => page.locator('#storybook-root tbody button').first(),
   },
   {
     name: 'Pro RebaseNotice per-field button',

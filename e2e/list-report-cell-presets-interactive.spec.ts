@@ -137,9 +137,14 @@ for (const [name, story, target] of [
         nodes.map((node) => {
           node.scrollIntoView({ block: 'center' });
           const [r, c] = [node.getBoundingClientRect(), node.closest('td')!.getBoundingClientRect()];
-          // What really answers at the corners of the 24px box.
-          const hit = [2, 22].every((y) => node.contains(document.elementFromPoint(r.left + 3, r.top + y)));
-          return { width: r.width, height: r.height, inside: r.top >= c.top && r.bottom <= c.bottom && r.right <= c.right, hit };
+          // What really answers, from the centre up and down near the start edge: the hit area of "+N" is taller than its box.
+          const answers = (y: number) => node.contains(document.elementFromPoint(r.left + 3, (r.top + r.bottom) / 2 + y));
+          let [up, down] = [0, 0];
+          while (up < 40 && answers(-up - 0.5)) up += 0.5;
+          while (down < 40 && answers(down + 0.5)) down += 0.5;
+          const hit = answers(-10) && answers(10);
+          // The last half pixel on each side is the edge itself.
+          return { width: r.width, height: up + down + 1, inside: r.top >= c.top && r.bottom <= c.bottom && r.right <= c.right, hit };
         }),
       );
       expect(sizes.length).toBeGreaterThanOrEqual(4);

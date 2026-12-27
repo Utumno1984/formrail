@@ -42,6 +42,12 @@ describe('tagsCell', () => {
     }
   });
 
+  it('only the cell with the "+N" takes the room of its hit area', () => {
+    const room = (tags: string[]) => show(cell()({ tags })).firstElementChild!.className.includes('min-h-');
+    expect(room(['a', 'b', 'c'])).toBe(true);
+    expect(room(['a', 'b'])).toBe(false);
+  });
+
   it('no tags: the dash, without a warning', () => {
     const warn = warnings();
     for (const tags of [null, undefined, []]) {
