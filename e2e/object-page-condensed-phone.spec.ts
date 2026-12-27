@@ -98,32 +98,35 @@ test.describe('Object Page: the header is condensed on every phone (#791)', () =
     }
   });
 
-  test('640px crossed both ways while scrolled: the right form, changed once, and the content moves by no more than the header in the flow @engines', async ({ page }) => {
-    await page.setViewportSize({ width: 700, height: 1000 });
-    await gotoStory(page, LAYOUT('playground'), SHORT);
-    await scrollTo(page, 500);
-    await settled(page);
-    await expectCondensed(page, false);
-    const watch = await watchForm(page);
-    const place = () => scroller(page).evaluate((el) => [el.querySelectorAll('section')[3]!.getBoundingClientRect().top, el.querySelector(':scope > :has(h1)')!.getBoundingClientRect().height] as const);
-    let before = await place();
-    for (const [width, phone] of [
-      [600, true],
-      [700, false],
-      [600, true],
-    ] as const) {
-      await page.setViewportSize({ width, height: 1000 });
-      await expectCondensed(page, phone);
+  // The browser keeps the content in place (scroll anchoring), unless the box of the page changes its padding at the
+  // breakpoint: hence the grid track of `scrollerClass`. Without that, every round trip added the growth of the header.
+  for (const [name, story, args, wide, phone, forms] of [
+    ['resized', 'playground', SHORT, [700, 1000], [600, 1000], [true, false, true, false]],
+    ['a phone turned', 'playground', SHORT, [915, 412], [412, 915], [true, false, true, false]],
+    // Low, the window condenses the long title too.
+    ['a phone turned, a long title', 'overview', '', [915, 412], [412, 915], []],
+  ] as const) {
+    test(`640px crossed both ways while scrolled, ${name}: the right form, changed once, and the content does not move @engines`, async ({ page }) => {
+      const resize = ([width, height]: readonly [number, number]) => page.setViewportSize({ width, height });
+      await resize(wide);
+      await gotoStory(page, LAYOUT(story), args || undefined);
+      await scrollTo(page, 500);
       await settled(page);
-      await expectCondensed(page, phone);
-      // The styles of the page change its padding at the breakpoint: no engine keeps the content in place across that.
-      const now = await place();
-      expect(Math.abs(now[0] - before[0]), `at ${width}px`).toBeLessThanOrEqual(Math.abs(now[1] - before[1]) + 1);
-      before = now;
-    }
-    expect(await watch.forms()).toEqual([true, false, true]);
-    expect(watch.errors).toEqual([]);
-  });
+      await expectCondensed(page, !forms.length);
+      const watch = await watchForm(page);
+      const place = () => scroller(page).evaluate((el) => el.querySelectorAll('section')[3]!.getBoundingClientRect().top);
+      const start = await place();
+      for (const size of [phone, wide, phone, wide]) {
+        await resize(size);
+        await expectCondensed(page, size === phone || !forms.length);
+        await settled(page);
+        await expectCondensed(page, size === phone || !forms.length);
+        expect(Math.abs((await place()) - start), `at ${size[0]}px`).toBeLessThanOrEqual(1);
+      }
+      expect(await watch.forms()).toEqual(forms);
+      expect(watch.errors).toEqual([]);
+    });
+  }
 
   test('the height of the window changes while scrolled (the bar of the browser): same form, and nothing moves @engines', async ({ page }) => {
     await page.setViewportSize({ width: 412, height: 780 });

@@ -26,13 +26,18 @@ export const scrollerFrameClass = /* @__PURE__ */ (() =>
 // page to "reveal" them. `use-focus-not-obscured.ts` covers the engine that ignores these margins for a
 // control already partly in view.
 //
+// From 640px the 0.5rem more at each side comes from the grid track, not from the padding: a scroller that changes its
+// padding makes the browser give up keeping the content in place (scroll anchoring) for that layout, and a phone turned
+// while scrolled moved it by the growth of the header.
+//
 // The last rule: a Field has an inline top margin of 0.5rem, which knows nothing of the pinned area; when it brings
 // itself back into view it must land below that, hence the important one. A Field is told by the values of its
 // `data-state`, an attribute other components have too (open, checked): those keep a margin of their own. A dialog opened
 // from the page is mounted outside the scroller: its Fields keep their own. So does a Field given a top scroll margin
 // by the application (`data-rop-own-scroll-margin`).
 export const scrollerClass = /* @__PURE__ */ (() =>
-  'grid min-h-0 flex-1 grid-cols-1 content-start gap-6 overflow-y-auto overflow-x-hidden px-4 pt-4 sm:px-6 ' +
+  'grid min-h-0 flex-1 grid-cols-1 content-start gap-6 overflow-y-auto overflow-x-hidden px-4 pt-4 ' +
+  'sm:grid-cols-[calc(100%-1rem)] sm:justify-center ' +
   FOCUS_RING_INSET_CHILD + ' ' +
   '[&_:not([data-object-page-pinned]):not([data-object-page-pinned]_*)]:scroll-mt-[calc(var(--rop-object-page-sticky-offset,0px)+0.5rem)] ' +
   '[&_:not([data-object-page-pinned]):not([data-object-page-pinned]_*)]:scroll-mb-[calc(var(--rop-keyboard-inset,0px)+0.5rem)] ' +
@@ -114,8 +119,8 @@ export const footerToneIconClass = {
 // bottom line, drawn without taking height, when no pinned bar draws it. On paper nothing sticks, and the layers
 // drawn by pseudo-elements go too: with no positioned parent they would cover the whole page.
 //
-// Condensed (`data-object-page-condensed`, a header too tall for its share of the page, once its title has scrolled
-// away): one row, stuck half the padding below the scroller's edge, in a box that keeps its natural height
+// Condensed (`data-object-page-condensed`, once the title has scrolled away: below 640px every header taller than the
+// row, from 640px one too tall for its share of the page): one row, stuck half the padding below the scroller's edge, in a box that keeps its natural height
 // (`--rop-object-page-header-reserved`). Both parts are as tall as the row (`--rop-object-page-header-row`), so they
 // share a centre line. The subtitle stays above the edge, out of view (placed from the header: nothing between them is positioned). The title is cut with an ellipsis, the status
 // takes what 5rem of title leave and never less than half of the room (text at 200% would leave it none), the actions at most half of the width, in a line that scrolls sideways. Below 640px the
