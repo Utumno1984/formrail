@@ -32,14 +32,18 @@ export interface DescriptionListProps extends HTMLAttributes<HTMLDListElement> {
    *
    * Below the threshold a value is as wide as its content, so a block that fills its parent elsewhere
    * (`Card`, `MessageStrip`) shrinks to its text. One with no width of its own (a chart or a custom bar
-   * with `width: 100%`) would shrink to nothing: give it a `min-width`, or use `layout="stacked"`.
-   * `ProgressBar`, `Skeleton` and a horizontal `Divider` are handled, also inside a wrapper: without a
+   * with `width: 100%`) would shrink to nothing, and text in a box with a percentage width would break into
+   * pieces, because the percentage is of its own content: give it a `min-width`, or use `layout="stacked"`.
+   * `ProgressBar`, `Skeleton` and a horizontal `Divider` are handled, also inside a wrapper (not one sized by
+   * its content, `fit-content`): without a
    * width they fill the rest of the row (or a row of their own when less than 4rem are left), with one they
    * keep it, at the end of the row. A percentage, a `maxWidth`, a width set with a class and a wrapper with
    * a width of its own keep their size too, but still ask for at least 4rem, and when they have to go under
    * the label they sit at the end there as well, while text under a label is at the start. An inline box
    * (`inline-block`, `inline-flex`: a `circle` skeleton with a percentage, a `StatusBadge` around a skeleton)
-   * sits at the start of the room beside the label, not at its end: give that skeleton a width in pixels. A nested
+   * sits at the start of the room beside the label, not at its end, and so does a
+   * percentage or a `maxWidth` on a skeleton or a bar inside a wrapper that has no width of its own. Give that
+   * skeleton a width in pixels. A nested
    * list always goes under its label at full width. All of this needs CSS `:has()` (Chrome 105,
    * Firefox 121, Safari 15.4): on an older browser a bar, a skeleton or a divider shrinks to nothing
    * below the threshold.
