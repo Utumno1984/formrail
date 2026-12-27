@@ -113,15 +113,27 @@ export const footerToneIconClass = {
 // scroller's padding and the header has its own: the opaque background spans the width. `data-object-page-edge`: the
 // bottom line, drawn without taking height, when no pinned bar draws it. On paper nothing sticks, and the layers
 // drawn by pseudo-elements go too: with no positioned parent they would cover the whole page.
+//
+// Condensed (`data-object-page-condensed`, a header too tall for its share of the page, once its title has scrolled
+// away): one row, stuck half the padding below the scroller's edge, in a box that keeps its natural height
+// (`--rop-object-page-header-reserved`). Both parts are as tall as the row (`--rop-object-page-header-row`), so they
+// share a centre line. The subtitle stays above the edge, out of view (placed from the header: nothing between them is positioned). The title is cut with an ellipsis, the status
+// takes what 5rem of title leave and never less than half of the room (text at 200% would leave it none), the actions at most half of the width, in a line that scrolls sideways. Below 640px the
+// title comes first: the status is out of sight, still in the accessibility tree, unless the focus is in it or a popup
+// opened from it (a menu, a list, a calendar, which takes the focus and is placed from its trigger) is open: a trigger that says it has
+// one, or a combobox (a Select says no more than its role). A disclosure left open (expanded, with no popup) does not count: it would keep the title short for good. On paper it is the natural header.
 export const headerClass =
   '-mx-4 -mt-4 bg-rop-surface px-4 pt-4 pb-2 sm:-mx-6 sm:px-6 ' +
   'data-object-page-pinned:sticky data-object-page-pinned:top-[calc(-1.5rem-var(--rop-object-page-header-away,0px))] ' +
   'data-object-page-pinned:z-rop-sticky print:static! ' +
   'data-object-page-edge:after:absolute data-object-page-edge:after:inset-x-0 data-object-page-edge:after:bottom-0 ' +
   'data-object-page-edge:after:border-b data-object-page-edge:after:border-rop-border relative print:after:hidden! ' +
+  'not-print:data-object-page-condensed:grid not-print:data-object-page-condensed:h-(--rop-object-page-header-reserved) ' +
+  'not-print:data-object-page-condensed:grid-cols-[minmax(0,1fr)_fit-content(50%)] not-print:data-object-page-condensed:items-stretch ' +
   'flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-4';
 // Side by side the identity block takes the free room but never less than 16rem: below that the actions wrap.
 export const headerIdentityClass =
+  'not-print:[&:is([data-object-page-condensed]_*)]:pb-0 not-print:[&:is([data-object-page-condensed]_*):only-child]:col-span-full ' +
   'flex min-w-0 flex-col gap-1 pb-(--rop-object-page-header-room,0px) sm:flex-[1_1_16rem]';
 // Pinned, an opaque layer behind the title row covers the subtitle under it, in the padding above it (all of it) and in
 // the gap below it. The level is inside the header's own: above anything positioned in the subtitle.
@@ -130,21 +142,28 @@ export const headerTitleRowClass =
   '[&:is([data-object-page-pinned]>*>*)]:before:absolute [&:is([data-object-page-pinned]>*>*)]:before:inset-x-0 ' +
   '[&:is([data-object-page-pinned]>*>*)]:before:-top-4 [&:is([data-object-page-pinned]>*>*)]:before:-bottom-1 ' +
   '[&:is([data-object-page-pinned]>*>*)]:before:-z-rop-sticky [&:is([data-object-page-pinned]>*>*)]:before:bg-rop-surface print:before:hidden! ' +
+  'not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)] not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap not-print:[&:is([data-object-page-condensed]_*)>:first-child]:truncate ' +
   'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1';
-// A very long title wraps; it is never truncated (it is the identity of the object).
+// A very long title wraps (it is the identity of the object); only the condensed row cuts it, for the eye.
 export const headerTitleClass = 'min-w-0 [overflow-wrap:anywhere]';
+export const headerStatusClass =
+  "not-print:max-sm:[&:is([data-object-page-condensed='']_*):not(:focus-within,:has(:is([aria-haspopup],[role=combobox])[aria-expanded=true]))]:sr-only not-print:[&:is([data-object-page-condensed]_*)]:max-w-[max(50%,100%-5.75rem)] not-print:[&:is([data-object-page-condensed]_*)]:shrink-0 not-print:[&:is([data-object-page-condensed]_*)]:truncate";
 // The title takes the focus when the footer hides with the focus inside it (programmatic, so the
 // focus indicator shows only after a keyboard gesture). 4px of room around it for the line, cancelled by the negative
 // margin: nothing moves.
 export const headerTitleFocusClass = /* @__PURE__ */ (() => '-m-1 rounded-rop-sm p-1 ' + FOCUS_RING_INSET)();
 /** Marks the part of a pinned header that scrolls away. */
 export const SUBTITLE_ATTR = 'data-object-page-subtitle';
-export const headerSubtitleClass = 'min-w-0 text-rop-text-muted [overflow-wrap:anywhere]';
+export const headerSubtitleClass =
+  'min-w-0 text-rop-text-muted [overflow-wrap:anywhere] not-print:[&:is([data-object-page-condensed]_*)]:absolute not-print:[&:is([data-object-page-condensed]_*)]:inset-x-4 not-print:[&:is([data-object-page-condensed]_*)]:top-0';
 // Beside the identity block the actions keep their max-content width: shrunk to min-content (a Button breaks
 // anywhere) a long title squeezes "Approve" into "Appro" / "ve" at tablet width. They stay flush right when
 // wrapped below, and never exceed the row (their own wrap handles a very long set).
 export const headerActionsClass =
   '[&:is([data-object-page-pinned]>*)]:sticky [&:is([data-object-page-pinned]>*)]:-top-2 print:static! ' +
+  // Condensed: 4px of room around the line, cancelled by the margin, so that it does not cut a focus line.
+  'not-print:[&:is([data-object-page-condensed]_*)]:-top-3! not-print:[&:is([data-object-page-condensed]_*)]:box-content not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)] not-print:[&:is([data-object-page-condensed]_*)]:-m-1 not-print:[&:is([data-object-page-condensed]_*)]:max-w-none not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap ' +
+  'not-print:[&:is([data-object-page-condensed]_*)]:overflow-x-auto not-print:[&:is([data-object-page-condensed]_*)]:overflow-y-hidden not-print:[&:is([data-object-page-condensed]_*)]:p-1 not-print:[&:is([data-object-page-condensed]_*)>*]:shrink-0 ' +
   'flex min-w-0 flex-wrap items-center gap-2 sm:ml-auto sm:max-w-full sm:shrink-0';
 
 // Sections stop below the pinned area (`use-pinned-area.ts` sets the variable).
@@ -171,11 +190,13 @@ export const sectionTitleFocusClass = /* @__PURE__ */ (() => '-m-1 rounded-rop-s
 // `stickyLayer` of the overlay scale (a unit test pins the two together). Opaque, or the content
 // would show through while scrolling under it.
 export const anchorBarClass =
-  'sticky -top-4 z-rop-sticky -mx-4 -mt-4 min-w-0 border-b border-rop-border bg-rop-surface sm:-mx-6 print:static!';
+  'sticky -top-4 -mx-4 -mt-4 min-w-0 border-b border-rop-border bg-rop-surface sm:-mx-6 print:static!';
 // After the header: right below it (the margin cancels the grid's gap), pinned under the height the header keeps. With
-// a header pinned alone, for lack of room, the bar scrolls away.
+// a header pinned alone, for lack of room, the bar scrolls away, under it: a grid item keeps its level
+// without a position, so it has one only while it is pinned.
+export const anchorBarFirstClass = 'z-rop-sticky';
 export const anchorBarBelowHeaderClass =
-  '-mt-6 top-[calc(var(--rop-object-page-header-height,0px)-1rem)] [&:is([data-object-page-pinned=alone]+*)]:static';
+  '-mt-6 top-[calc(var(--rop-object-page-header-height,0px)-1rem)] [&:is([data-object-page-pinned=alone]+*)]:static data-object-page-pinned:z-rop-sticky';
 // The list scrolls horizontally on its own (never the page) and never wraps.
 export const anchorBarListClass =
   'm-0 flex min-w-0 list-none flex-nowrap gap-1 overflow-x-auto overflow-y-hidden p-0 px-4 sm:px-6';

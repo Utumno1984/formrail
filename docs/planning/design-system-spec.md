@@ -138,11 +138,36 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   scrolls; the subtitle scrolls away. The order is header, Anchor Bar, sections, in the DOM and for Tab.
   There is one title and one set of actions (nothing is duplicated or swapped at a threshold), and what is
   pinned takes at most 40% of the scroller's height that fits in the window (a parent may make the scroller
-  taller than the window): header and bar, else the header alone, else the bar alone. With the virtual keyboard
+  taller than the window): header and bar, else the condensed header and the bar, else the header alone, else the
+  condensed header alone, else the bar alone. With the virtual keyboard
   open it is the 40% of that height less the part the keyboard covers, so a whole field still fits in between. The choice depends on sizes, never on the scroll position, and the sticking is CSS: no scroll
   listener. One published value (`--rop-object-page-sticky-offset`) is the pinned height for jumps,
   scroll-spy, scroll margins and focus clearance. The header must be a direct child of the page;
-  with two, the first one in the page is pinned. When what is
+  with two, the first one in the page is pinned.
+  **Condensed header**: only for a header too tall for that share (a long title, many actions, 400% zoom). Once its title
+  has scrolled out of view it becomes one row: title on one line with an ellipsis (whole in the DOM and in the accessible
+  name, and shown whole at the top of the page: no tooltip), status, and actions, at most half of the width, on a line
+  that scrolls sideways; the focused action is always whole in view. Below 640px the title comes before the status: the
+  status is visually hidden (still in the accessibility tree), and visible again at the top of the page, while the focus
+  is in it (a link in the status is never focused out of sight) or while a popup opened from it is open (a menu, a list or a
+  calendar takes the focus and is placed from its trigger; a disclosure left open does not count). Shown there, it has at
+  least half of the room beside the actions, also with text at 200%, and the row is always as tall as it needs. A header pinned without the bar, condensed
+  or natural, is above the bar, which scrolls away under it. The same nodes change form, so the focus stays. A label, a
+  title or an action that changes while condensed has the row measured again (the content of the header is observed, not the
+  page), in place: only the header itself is measured, never a copy of it, which is not faithful (web components, radio
+  buttons, the focus). A condensed header does not leave its form for a measure, which would end a sideways scroll of the
+  actions, unless its width changes, the subtitle or the whole group of actions appears or disappears (one action more or
+  less in the group has only the row measured again), or it seems to fit; a row moved by hand is not
+  brought back to the focused action. The natural height is the last one that was on screen: it is read again when the
+  header is natural again, and if it is another one the content below stays where it is (scroll anchoring, or the scroll
+  position corrected where the browser has none), except at the very top, where the title is whole. Known limit, in every
+  browser: after a title that became longer while the header was condensed, the Home key or a scroll to a position that is
+  not instant stops before the top (the content is kept in place while the page scrolls); a second one
+  arrives at the top. The
+  published height is the condensed one from the start and the natural height stays reserved in the flow: the switch
+  changes one attribute of the header, moves nothing and is instant (an `IntersectionObserver` on the header's box, which
+  is the same in both forms, so it cannot oscillate). In a page that does not scroll far enough for the title to leave,
+  the header stays natural. When what is
   pinned grows with the focus in a control (the keyboard closes, the title wraps while it is typed, the actions
   appear), the content scrolls once, by the least that keeps that control clear; a control already scrolled away
   by hand does not move. A control taller than the room left (a text area) is cleared like any other: a line pushed

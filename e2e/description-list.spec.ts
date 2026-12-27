@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { expectNoA11yViolations } from './helpers/a11y';
+import { expectNoA11yViolations, settleMotion } from './helpers/a11y';
 import { expectNoHorizontalOverflow } from './helpers/geometry';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
@@ -258,6 +258,8 @@ test.describe('Data/DescriptionList', () => {
     await gotoStory(page, 'data-descriptionlist--in-narrow-sheet');
     const sheetList = page.getByTestId('sheet-list');
     await expect(sheetList).toBeVisible();
+    // The Sheet slides in: two reads during the slide are of two different positions.
+    await settleMotion(page);
     const width = (await sheetList.boundingBox())!.width;
     expect(width).toBeLessThan(384);
     // Every pair, not only the first: at the end of its label's row.

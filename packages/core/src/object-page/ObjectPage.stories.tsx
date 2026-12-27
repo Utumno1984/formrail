@@ -200,7 +200,11 @@ export const Overview: Story = {
   ),
 };
 
-/** Many and long action labels: the actions wrap below the title instead of being clipped (e2e covers 640-900px). */
+/**
+ * Many and long action labels: the actions wrap below the title instead of being clipped (e2e covers 640-900px). Where
+ * header and bar would take more than 40% of the height (a phone), the header is condensed once the title has scrolled
+ * away: one row, with the actions in a line that scrolls sideways.
+ */
 export const ManyActions: Story = {
   tags: ['edge-case'],
   parameters: NO_CONTROLS,
@@ -228,7 +232,8 @@ export const ManyActions: Story = {
 
 /**
  * The same page scrolled to the end: the last section and its field, under the title, the status and the actions,
- * which stay pinned. On a phone this title is too tall for that: only the Anchor Bar stays.
+ * which stay pinned. On a phone this title is too tall for that: the header is condensed to one row, with the title cut
+ * by an ellipsis and the status read only by assistive technology (both whole at the top of the page).
  */
 export const ScrolledToEnd: Story = {
   tags: ['visual', 'edge-case'],
@@ -238,14 +243,15 @@ export const ScrolledToEnd: Story = {
     const scroller = canvasElement.querySelector('[data-object-page-scroller]') as HTMLElement;
     scroller.scrollTop = scroller.scrollHeight;
     await expect(scroller.scrollTop).toBeGreaterThan(0);
-    // Over 40% of the scroller's height (this title on a phone) the header is not pinned.
-    if (!scroller.querySelector(':scope > [data-object-page-pinned] h1')) return;
     const { top, bottom } = scroller.getBoundingClientRect();
     const canvas = within(canvasElement);
     for (const element of [canvas.getByRole('heading', { level: 1 }), canvas.getByRole('button', { name: 'Approve' })]) {
-      const box = element.getBoundingClientRect();
-      await expect(box.top).toBeGreaterThanOrEqual(top);
-      await expect(box.bottom).toBeLessThanOrEqual(bottom);
+      // The condensed form comes a frame after the scroll.
+      await waitFor(() => {
+        const box = element.getBoundingClientRect();
+        expect(box.top).toBeGreaterThanOrEqual(top);
+        expect(box.bottom).toBeLessThanOrEqual(bottom);
+      });
     }
   },
 };

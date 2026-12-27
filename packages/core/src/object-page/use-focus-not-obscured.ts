@@ -73,12 +73,13 @@ export function useFocusNotObscured(scrollerRef: RefObject<HTMLElement | null>):
     const onFocusIn = (event: FocusEvent) => {
       const target = event.target;
       if (!tabbing || !(target instanceof HTMLElement) || target === scroller) return;
-      if (target.closest(`[${PINNED_ATTR}]`)) {
-        // Pinned, so never under the pinned area. All but a link in the subtitle, which is behind the title once
-        // scrolled away although the browser finds it in view: the header comes back whole at the top.
-        if (target.closest(`[${SUBTITLE_ATTR}]`)) scroller.scrollTop = 0;
-        return;
-      }
+      const pinned = target.closest(`[${PINNED_ATTR}]`);
+      // The bar is stuck at the top with its links. So is the header with its actions, but one too tall to be pinned
+      // whole may be half scrolled away, with an action cut by the top edge: that one is brought back.
+      if (pinned?.matches('nav')) return;
+      // A link in the subtitle is behind the title once scrolled away, although the browser finds it in view: the
+      // header comes back whole at the top.
+      if (pinned && target.closest(`[${SUBTITLE_ATTR}]`)) scroller.scrollTop = 0;
       if (frame) cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => clear(target));
     };

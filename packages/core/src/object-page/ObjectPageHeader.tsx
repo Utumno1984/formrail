@@ -9,6 +9,7 @@ import {
   headerActionsClass,
   headerClass,
   headerIdentityClass,
+  headerStatusClass,
   headerSubtitleClass,
   headerTitleClass,
   headerTitleFocusClass,
@@ -17,13 +18,16 @@ import {
 } from './object-page-styles';
 
 export type ObjectPageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, 'title' | 'children'> & {
-  /** Identity of the object. Wraps when long, never truncated. */
+  /** Identity of the object. Wraps when long; cut by an ellipsis only in the one-row header of a scrolled, low page. */
   title: ReactNode;
   /** Secondary line under the title (an id, a date, a customer). Wraps when long, never truncated. */
   subtitle?: ReactNode;
-  /** Next to the title (a status badge, say). */
+  /** Next to the title (a status badge, say). Out of sight, still read aloud, in the one-row header of a phone, unless focused or with a menu, a list or a calendar open. */
   status?: ReactNode;
-  /** Buttons for the object (below the title on a narrow screen). */
+  /**
+   * Buttons for the object (below the title on a narrow screen). In the one-row header they are in a line that scrolls
+   * sideways and cuts what leaves it: a menu opened from here must be rendered in a portal, as `Menu` does.
+   */
   actions?: ReactNode;
 };
 
@@ -32,7 +36,11 @@ const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : 
 
 /**
  * Identity of the object (title, subtitle, status) and its actions. The title, the status and the actions stay pinned
- * at the top of the page while the content scrolls; the subtitle scrolls away. Must be a direct child of
+ * at the top of the page while the content scrolls; the subtitle scrolls away. Where that would take too much of the page
+ * (a long title or many actions on a phone, 400% zoom) the header becomes one row once the title has scrolled away: the
+ * title is cut by an ellipsis, with its whole text still read by assistive technology, and the actions are in a line
+ * that scrolls sideways. On a phone the status leaves its room to the title there: only assistive technology reads it,
+ * until the page is back at the top, the focus is in it or a popup opened from it (a menu, a `Select`, a calendar) is open. Must be a direct child of
  * `ObjectPage` (a fragment is fine): wrapped in another element, it scrolls away with it.
  */
 export const ObjectPageHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, ObjectPageHeaderProps>(function ObjectPageHeader(
@@ -60,7 +68,7 @@ export const ObjectPageHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
           <Title ref={titleRef} level={page?.headingLevel ?? 1} tabIndex={-1} className={cn(headerTitleClass, headerTitleFocusClass)}>
             {title}
           </Title>
-          {hasContent(status) ? <div>{status}</div> : null}
+          {hasContent(status) ? <div className={headerStatusClass}>{status}</div> : null}
         </div>
         {withSubtitle ? <Text {...{ [SUBTITLE_ATTR]: '' }} className={headerSubtitleClass}>{subtitle}</Text> : null}
       </div>
