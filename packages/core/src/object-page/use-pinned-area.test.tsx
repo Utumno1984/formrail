@@ -658,10 +658,10 @@ describe('usePinnedArea', () => {
     });
 
     describe('its content changes, which changes no size of a condensed header', () => {
-      /** How many times the header has been measured. */
+      /** How many times the header has been measured: once a copy. */
       const measures = () => {
-        const remove = vi.spyOn(header(), 'removeAttribute');
-        return () => remove.mock.calls.filter(([name]) => name === 'data-object-page-condensed').length;
+        const copy = vi.spyOn(header(), 'cloneNode');
+        return () => copy.mock.calls.length;
       };
       const change = (write: () => void) =>
         act(async () => {
@@ -694,10 +694,36 @@ describe('usePinnedArea', () => {
         heights.actions = 56;
         await change(() => screen.getByRole('button').parentElement!.append(document.createElement('button')));
         expect(own()[1]).toBe('48px');
-        // Once to read the natural form, once after the row has been read.
-        expect(count()).toBe(2);
+        expect(count()).toBe(1);
         await change(() => (document.querySelector('section h2')!.firstChild!.nodeValue = 'Another section'));
-        expect(count()).toBe(2);
+        expect(count()).toBe(1);
+      });
+
+      it.each([
+        ['condensed', true],
+        ['natural', false],
+      ])('%s, the same sizes: nothing is written on the header, which never changes form, and nothing is left of the copy', async (_name, condensed) => {
+        render(<Page />);
+        if (condensed) watchers[0]!.report(false);
+        const written: (string | null)[] = [];
+        const log = new MutationObserver((records) => written.push(...records.map((record) => record.attributeName)));
+        log.observe(header(), { attributes: true, subtree: true });
+        const count = measures();
+        const before = scrollerElement().children.length;
+        await change(() => (screen.getByRole('button').firstChild!.nodeValue = 'Send'));
+        expect(count()).toBe(1);
+        expect(written).toEqual([]);
+        expect(isCondensed()).toBe(condensed);
+        expect([scrollerElement().children.length, document.querySelectorAll('form').length]).toEqual([before, 0]);
+        log.disconnect();
+      });
+
+      it('a checked radio button in the header stays checked: its copy is in another form', async () => {
+        render(<Page />);
+        watchers[0]!.report(false);
+        await change(() => screen.getByRole('button').insertAdjacentHTML('afterend', '<input type="radio" name="view" checked>'));
+        await change(() => (screen.getByRole('button').firstChild!.nodeValue = 'Send'));
+        expect(screen.getByRole('radio')).toBeChecked();
       });
 
       it('stops with the page', async () => {
@@ -757,6 +783,50 @@ describe('usePinnedArea', () => {
         at(button, 250, 340);
         resize();
         expect(row.scrollLeft).toBe(94);
+      });
+      /** The row scrolled by hand: the action moves with it. */
+      const move = ({ button, row }: ReturnType<typeof show>, to: number) => {
+        const { left, right } = button.getBoundingClientRect();
+        at(button, left + row.scrollLeft - to, right + row.scrollLeft - to);
+        row.scrollLeft = to;
+      };
+      it('measured again after the row has been moved by hand: it stays, until the action is in view again', () => {
+        const shown = show(110, 250);
+        const { button, row } = shown;
+        watchers[0]!.report(false);
+        act(() => button.focus());
+        move(shown, 120);
+        resize();
+        expect(row.scrollLeft).toBe(120);
+        resize();
+        expect(row.scrollLeft).toBe(120);
+        // By hand still, back where it is whole; then its label is longer.
+        move(shown, 54);
+        at(button, 104, 298);
+        resize();
+        expect(row.scrollLeft).toBe(56);
+      });
+      it('an action wider than the row, at its start: its start is kept in view', () => {
+        const { button, row } = show(110, 400);
+        watchers[0]!.report(false);
+        act(() => button.focus());
+        expect(row.scrollLeft).toBe(56);
+        at(button, 104, 394);
+        resize();
+        at(button, 90, 500);
+        resize();
+        expect(row.scrollLeft).toBe(42);
+      });
+      it('another strip to watch: the first call of the new observer, which changes nothing, leaves the row', () => {
+        const shown = show(110, 250);
+        watchers[0]!.report(false);
+        act(() => shown.button.focus());
+        move(shown, 120);
+        heights.actions = 40;
+        resize();
+        expect(watchers).toHaveLength(2);
+        watchers[1]!.report(false);
+        expect(shown.row.scrollLeft).toBe(120);
       });
       it('the focus on the row itself (a Tab stop in Firefox): it stays where it was scrolled', () => {
         const { row } = show(250, 340);

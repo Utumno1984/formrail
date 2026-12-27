@@ -167,6 +167,89 @@ test.describe('Object Page: condensed header (#791)', () => {
     expect(await width()).toBeLessThanOrEqual(1);
   });
 
+  for (const [name, role] of [
+    ['select', 'combobox'],
+    ['multi-select', 'combobox'],
+    ['combobox', 'combobox'],
+    ['date-picker', 'button'],
+    ['dialog', 'button'],
+  ] as const) {
+    test(`a ${name} opened from the status of a phone: its trigger stays in view, where it was @engines`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 667 });
+      await gotoStory(page, `internal-objectpageheaderfixtures--${name}-in-status`);
+      await scrollTo(page, END);
+      await expectCondensed(page);
+      const trigger = header(page).locator('h1 + *').getByRole(role, { includeHidden: true }).first();
+      const width = async () => (await state(page)).status!.right - (await state(page)).status!.left;
+      expect(await width()).toBeLessThanOrEqual(1);
+      await trigger.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
+      const at = (await trigger.boundingBox())!;
+      await page.keyboard.press(name === 'combobox' ? 'ArrowDown' : 'Enter');
+      await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      await twoFrames(page);
+      await expectCondensed(page);
+      expect(await width()).toBeGreaterThan(30);
+      expect(await trigger.boundingBox()).toEqual(at);
+      await page.keyboard.press('Escape');
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      // Closed and with the focus elsewhere, the title has the room again.
+      await row(page).getByRole('button').first().focus();
+      expect(await width()).toBeLessThanOrEqual(1);
+    });
+  }
+
+  for (const [width, height, zoom] of [
+    [320, 500, 100],
+    [320, 800, 200],
+    [375, 800, 200],
+  ] as const) {
+    test(`a control focused in the status has room at ${width}px with text at ${zoom}%, and so has the title @engines`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await gotoStory(page, 'internal-objectpageheaderfixtures--menu-in-status');
+      await page.evaluate((size) => (document.documentElement.style.fontSize = `${size}%`), zoom);
+      await scrollTo(page, END);
+      await expectCondensed(page);
+      await header(page).locator('[aria-haspopup=menu]').evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
+      const s = await state(page);
+      const [title, status] = [s.title, s.status!].map((part) => part.right - part.left) as [number, number];
+      expect(status).toBeGreaterThanOrEqual(48);
+      expect(title).toBeGreaterThanOrEqual(40);
+      expect(s.status!.right).toBeLessThanOrEqual(s.actions!.left);
+    });
+  }
+
+  for (const [name, story, width, height] of [
+    ['natural', LAYOUT('long-form'), 1280, 800],
+    ['condensed', LAYOUT('overview'), 375, 667],
+  ] as const) {
+    test(`${name} header and bar pinned: content with a level of its own passes under both @engines`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await gotoStory(page, story);
+      const run = await scroller(page).evaluate(async (el) => {
+        for (const body of el.querySelectorAll<HTMLElement>(':scope > section > *')) Object.assign(body.style, { position: 'relative', zIndex: '5' });
+        const bar = el.querySelector(':scope > nav')!;
+        const head = el.querySelector(':scope > :has(h1)')!;
+        const covered: string[] = [];
+        let under = 0;
+        for (let y = 0; y < Math.min(1200, el.scrollHeight - el.clientHeight); y += 12) {
+          el.scrollTop = y;
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0))));
+          const b = bar.getBoundingClientRect();
+          if ([...el.querySelectorAll(':scope > section > *')].some((body) => body.getBoundingClientRect().top < b.bottom && body.getBoundingClientRect().bottom > b.top)) under += 1;
+          for (const [part, box] of [[bar, b], [head, head.querySelector('h1')!.getBoundingClientRect()]] as const) {
+            const at = (box.top + box.bottom) / 2;
+            if (at < el.getBoundingClientRect().top) continue;
+            if (!part.contains(document.elementFromPoint(box.left + 24, at))) covered.push(`${y}: ${part.tagName}`);
+          }
+        }
+        return { covered, under, pinned: [head, bar].map((part) => part.getAttribute('data-object-page-pinned')) };
+      });
+      expect(run.pinned).toEqual(['', '']);
+      expect(run.under, 'the content has passed under the bar').toBeGreaterThan(3);
+      expect(run.covered).toEqual([]);
+    });
+  }
+
   test('condensed: a label that becomes longer makes the row taller, and the action is whole when focused @engines', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await gotoStory(page, LAYOUT('overview'));
@@ -365,6 +448,72 @@ test.describe('Object Page: condensed header (#791)', () => {
     await expectCondensed(page);
     expect(await inRow()).toBe(true);
   });
+
+  /** A counter in the status, which changes by itself: another width each time. */
+  const count = (page: Page, n: number) => setText(page, `${SCROLLER} h1 + *`, `Pending ${'1'.repeat(n % 7)}`);
+  const rowLeft = (page: Page) => row(page).evaluate((el) => Math.round(el.scrollLeft));
+
+  for (const focus of [false, true]) {
+    for (const [cadence, every] of [
+      ['at each move', 1],
+      ['once in a while', 12],
+    ] as const) {
+      test(`a drag of the actions is followed to its end while a counter in the status changes ${cadence}${focus ? ', with the focus on an action' : ''}`, async ({ page, browserName }) => {
+        test.skip(browserName !== 'chromium', 'touch events are sent through CDP');
+        await page.setViewportSize({ width: 375, height: 667 });
+        await gotoStory(page, LAYOUT('many-actions'));
+        await scrollTo(page, END);
+        await expectCondensed(page);
+        if (focus) await page.locator(FIRST_ACTION).first().evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
+        const box = (await row(page).boundingBox())!;
+        const point = { x: box.x + box.width - 10, y: box.y + box.height / 2 };
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+        for (let i = 1; i <= 40; i += 1) {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...point, x: point.x - 4 * i }] });
+          if (i % every === 0) await count(page, i);
+          await twoFrames(page);
+        }
+        // 160px, less what the browser waits for before it takes the gesture for a scroll.
+        const dragged = await rowLeft(page);
+        expect(dragged).toBeGreaterThan(130);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await count(page, 3);
+        await twoFrames(page);
+        expect(await rowLeft(page)).toBeGreaterThanOrEqual(dragged);
+      });
+    }
+
+    test(`the wheel moves the actions sideways while a counter in the status changes, and they stay there${focus ? ', with the focus on an action' : ''} @engines`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 667 });
+      await gotoStory(page, LAYOUT('many-actions'));
+      await scrollTo(page, END);
+      await expectCondensed(page);
+      if (focus) await page.locator(FIRST_ACTION).first().evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
+      await header(page).evaluate((el) => {
+        const text = document.createTreeWalker(el.querySelector('h1')!.nextElementSibling!, NodeFilter.SHOW_TEXT).nextNode() as Text;
+        const log = { ticks: 0, written: 0 };
+        (window as unknown as { __log: typeof log }).__log = log;
+        // What is written on the header by a change that has the same sizes for it: nothing.
+        new MutationObserver((records) => (log.written += records.length)).observe(el, { attributes: true, subtree: true });
+        const tick = () => {
+          log.ticks += 1;
+          text.data = `Pending ${'1'.repeat(log.ticks % 7)}`;
+          requestAnimationFrame(tick);
+        };
+        tick();
+      });
+      const log = () => page.evaluate(() => (window as unknown as { __log: { ticks: number; written: number } }).__log);
+      const box = (await row(page).boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(150, 0);
+      await expect.poll(() => rowLeft(page)).toBe(150);
+      const { ticks } = await log();
+      await expect.poll(async () => (await log()).ticks).toBeGreaterThan(ticks + 10);
+      expect(await rowLeft(page)).toBe(150);
+      expect((await log()).written).toBe(0);
+    });
+  }
 
   test('Tab and Shift+Tab: every control of a condensed page is whole and clear @engines', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 500 });

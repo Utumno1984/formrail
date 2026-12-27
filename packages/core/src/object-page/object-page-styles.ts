@@ -118,10 +118,10 @@ export const footerToneIconClass = {
 // away): one row, stuck half the padding below the scroller's edge, in a box that keeps its natural height
 // (`--rop-object-page-header-reserved`). Both parts are as tall as the row (`--rop-object-page-header-row`), so they
 // share a centre line. The subtitle stays above the edge, out of view (placed from the header: nothing between them is positioned). The title is cut with an ellipsis, the status
-// takes what 5rem of title leave, the actions at most half of the width, in a line that scrolls sideways. Below 640px the
+// takes what 5rem of title leave and never less than half of the room (text at 200% would leave it none), the actions at most half of the width, in a line that scrolls sideways. Below 640px the
 // title comes first: the status is out of sight, still in the accessibility tree, unless the focus is in it or a popup
-// opened from it (a menu, which takes the focus and is placed from its trigger) is open. A disclosure left open (expanded, with no
-// popup) does not count: it would keep the title short for good. On paper it is the natural header.
+// opened from it (a menu, a list, a calendar, which takes the focus and is placed from its trigger) is open: a trigger that says it has
+// one, or a combobox (a Select says no more than its role). A disclosure left open (expanded, with no popup) does not count: it would keep the title short for good. On paper it is the natural header.
 export const headerClass =
   '-mx-4 -mt-4 bg-rop-surface px-4 pt-4 pb-2 sm:-mx-6 sm:px-6 ' +
   'data-object-page-pinned:sticky data-object-page-pinned:top-[calc(-1.5rem-var(--rop-object-page-header-away,0px))] ' +
@@ -147,7 +147,7 @@ export const headerTitleRowClass =
 // A very long title wraps (it is the identity of the object); only the condensed row cuts it, for the eye.
 export const headerTitleClass = 'min-w-0 [overflow-wrap:anywhere]';
 export const headerStatusClass =
-  'not-print:max-sm:[&:is([data-object-page-condensed]_*):not(:focus-within,:has([aria-haspopup][aria-expanded=true]))]:sr-only not-print:[&:is([data-object-page-condensed]_*)]:max-w-[calc(100%-5.75rem)] not-print:[&:is([data-object-page-condensed]_*)]:shrink-0 not-print:[&:is([data-object-page-condensed]_*)]:truncate';
+  'not-print:max-sm:[&:is([data-object-page-condensed]_*):not(:focus-within,:has(:is([aria-haspopup],[role=combobox])[aria-expanded=true]))]:sr-only not-print:[&:is([data-object-page-condensed]_*)]:max-w-[max(50%,100%-5.75rem)] not-print:[&:is([data-object-page-condensed]_*)]:shrink-0 not-print:[&:is([data-object-page-condensed]_*)]:truncate';
 // The title takes the focus when the footer hides with the focus inside it (programmatic, so the
 // focus indicator shows only after a keyboard gesture). 4px of room around it for the line, cancelled by the negative
 // margin: nothing moves.
