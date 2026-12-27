@@ -383,7 +383,7 @@ test.describe('Object Page: condensed header (#791)', () => {
 
   for (const [name, anchoring, smooth] of [
     ['in small steps, without scroll anchoring', 'no property', false],
-    ['in small steps, with `overflow-anchor: none`', 'none', false],
+    ['in small steps, the page moved again in the frame of the measure', 'none', false],
     ['smoothly, with `overflow-anchor: none`', 'none', true],
     ['smoothly', 'auto', true],
   ] as const) {
@@ -408,9 +408,19 @@ test.describe('Object Page: condensed header (#791)', () => {
       await setText(page, `${SCROLLER} h1`, 'Record with a name that takes quite a few lines of a phone as it is the');
       await twoFrames(page);
       await expectCondensed(page);
-      const scrolls = await scroller(page).evaluate(async (el, smoothly) => {
+      const scrolls = await scroller(page).evaluate(async (el, [smoothly, again]) => {
         const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0))));
         if (!smoothly) {
+          // The next step of a scroll can come between the measure and the next look of the observer: here it always does.
+          const head = el.querySelector<HTMLElement>(':scope > :has(h1)')!;
+          const reserved = () => head.style.getPropertyValue('--rop-object-page-header-reserved');
+          const old = reserved();
+          const measured = new MutationObserver(() => {
+            if (reserved() === old) return;
+            measured.disconnect();
+            el.scrollTop -= 40;
+          });
+          if (again) measured.observe(head, { attributeFilter: ['style'] });
           for (let i = 0; i < 200 && el.scrollTop > 0; i += 1) {
             el.scrollTop -= 7;
             await frame();
@@ -427,7 +437,7 @@ test.describe('Object Page: condensed header (#791)', () => {
           }
         }
         return count;
-      }, smooth);
+      }, [smooth, anchoring === 'none'] as const);
       expect(await scroller(page).evaluate((el) => el.scrollTop)).toBe(0);
       // The scroll anchoring of WebKit ends a smooth scroll: the next one goes on.
       expect(scrolls).toBeLessThanOrEqual(browserName === 'webkit' && anchoring === 'auto' ? 2 : 1);
