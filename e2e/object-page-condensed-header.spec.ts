@@ -124,7 +124,8 @@ test.describe('Object Page: condensed header (#791)', () => {
       await scrollTo(page, END);
       await expectCondensed(page);
       const s = await state(page);
-      expect(s.title.right - s.title.left).toBeGreaterThanOrEqual(128);
+      // At least 8rem, or the whole of a shorter title.
+      if (s.cut) expect(s.title.right - s.title.left).toBeGreaterThanOrEqual(128);
       expect(s.status!.right - s.status!.left, 'the status takes no room').toBeLessThanOrEqual(1);
       expect(await header(page).ariaSnapshot()).toContain(status);
       // Back at the top of the page it is there for the eye too.
