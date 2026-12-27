@@ -126,11 +126,10 @@ for (const viewport of [
       await focusLow(page, 'Site name');
       await setKeyboard(page, keyboard);
       await expect.poll(async () => (await spot(page)).controlBottom).toBeLessThanOrEqual(viewport.height - keyboard);
-      // Within 40% of what is left above the keyboard: the header and the bar, on the low phone with the header condensed.
+      // Within 40% of what is left above the keyboard: the condensed header and the bar, as without the keyboard.
       const open = await pinned();
       expect(open.header).toBe('');
-      if (viewport.height === 500) expect(open.bottom).toBeLessThan(before.bottom);
-      else expect(open.bottom).toBe(before.bottom);
+      expect(open.bottom).toBe(before.bottom);
       const room = await scroller.evaluate((el) => window.visualViewport!.height - el.getBoundingClientRect().top);
       expect(open.bottom).toBeLessThanOrEqual(room * 0.4);
       const top = await page.evaluate(() => document.activeElement!.getBoundingClientRect().top);

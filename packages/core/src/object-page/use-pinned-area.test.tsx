@@ -659,6 +659,14 @@ describe('usePinnedArea', () => {
         expect([...own(), watchers.length]).toEqual(['', '', 0]);
       });
 
+      it('on a wider window a header that fits is never given the other form, not even to be measured', () => {
+        phone = false;
+        const written = vi.spyOn(Element.prototype, 'setAttribute');
+        render(<Page />);
+        expect(pinned().offset).toBe('143px');
+        expect(written.mock.calls.filter(([name]) => name === 'data-object-page-condensed')).toEqual([]);
+      });
+
       it('another height, or the keyboard, while condensed: the same form, and nothing is watched again', () => {
         render(<Page />);
         watchers[0]!.report(false);

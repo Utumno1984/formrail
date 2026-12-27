@@ -33,14 +33,14 @@ async function watchForm(page: Page) {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await header(page).evaluate((el) => {
-    const forms: boolean[] = [];
+    const forms = [el.hasAttribute('data-object-page-condensed')];
     Object.assign(window, { __forms: forms });
     new MutationObserver(() => {
       const now = el.hasAttribute('data-object-page-condensed');
-      if (now !== (forms.at(-1) ?? !now)) forms.push(now);
+      if (now !== forms.at(-1)) forms.push(now);
     }).observe(el, { attributeFilter: ['data-object-page-condensed'] });
   });
-  return { errors, forms: () => page.evaluate(() => (window as unknown as { __forms: boolean[] }).__forms) };
+  return { errors, forms: () => page.evaluate(() => (window as unknown as { __forms: boolean[] }).__forms.slice(1)) };
 }
 const SHORT = 'sectionCount:8';
 
@@ -98,15 +98,15 @@ test.describe('Object Page: the header is condensed on every phone (#791)', () =
     }
   });
 
-  test('640px crossed both ways while scrolled: the right form, changed once, and the content stays @engines', async ({ page, browserName }) => {
+  test('640px crossed both ways while scrolled: the right form, changed once, and the content moves by no more than the header in the flow @engines', async ({ page }) => {
     await page.setViewportSize({ width: 700, height: 1000 });
     await gotoStory(page, LAYOUT('playground'), SHORT);
     await scrollTo(page, 500);
     await settled(page);
     await expectCondensed(page, false);
     const watch = await watchForm(page);
-    const section = () => scroller(page).evaluate((el) => el.querySelectorAll('section')[3]!.getBoundingClientRect().top);
-    const at = await section();
+    const place = () => scroller(page).evaluate((el) => [el.querySelectorAll('section')[3]!.getBoundingClientRect().top, el.querySelector(':scope > :has(h1)')!.getBoundingClientRect().height] as const);
+    let before = await place();
     for (const [width, phone] of [
       [600, true],
       [700, false],
@@ -116,8 +116,10 @@ test.describe('Object Page: the header is condensed on every phone (#791)', () =
       await expectCondensed(page, phone);
       await settled(page);
       await expectCondensed(page, phone);
-      // WebKit has no scroll anchoring for a header that is natural before it is measured.
-      if (browserName !== 'webkit') expect(Math.abs((await section()) - at), `at ${width}px`).toBeLessThanOrEqual(1);
+      // The styles of the page change its padding at the breakpoint: no engine keeps the content in place across that.
+      const now = await place();
+      expect(Math.abs(now[0] - before[0]), `at ${width}px`).toBeLessThanOrEqual(Math.abs(now[1] - before[1]) + 1);
+      before = now;
     }
     expect(await watch.forms()).toEqual([true, false, true]);
     expect(watch.errors).toEqual([]);

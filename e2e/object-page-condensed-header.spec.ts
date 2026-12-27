@@ -341,7 +341,8 @@ test.describe('Object Page: condensed header (#791)', () => {
   ] as const) {
     test(`condensed, a title ${name}: the content stays where it is while the page is scrolled back, and the title is whole @engines`, async ({ page }) => {
       if (!anchoring) await withoutScrollAnchoring(page);
-      await page.setViewportSize({ width: 375, height: 600 });
+      // On a phone a header with its actions below the title is never pinned whole: a low, wider window for that one.
+      await page.setViewportSize(title === 'Record 42' ? { width: 700, height: 300 } : { width: 375, height: 600 });
       await gotoStory(page, LAYOUT('playground'), LONG_TITLE_PAGE);
       if (!anchoring) {
         test.skip(await page.evaluate(() => 'overflowAnchor' in document.documentElement.style), 'this engine does not let the property go');
