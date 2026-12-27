@@ -37,15 +37,19 @@ const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : 
  * condensed header alone, the bar alone (0: there is none). The first one within the cap wins. Only sizes decide, never
  * the scroll position. `scroller` is the height the user can see: no more than the window, without the part under the
  * virtual keyboard. `condensed` is the height of the condensed header (left out: not measured, it is not an option).
+ * On a `phone` a header that the condensed form makes shorter is never pinned whole, however tall the window is (by more
+ * than a pixel: the two heights are sums of fractions).
  */
 export function pickArrangement(
   header: number,
   bar: number,
   scroller: number,
   condensed = Infinity,
+  phone = false,
 ): 'both' | 'condensed-both' | 'header' | 'condensed' | 'bar' {
   const cap = scroller * PINNED_SHARE;
   if (header <= 0) return 'bar';
+  if (phone && condensed + 1 < header) header = Infinity;
   if (header + bar <= cap) return 'both';
   if (condensed + bar <= cap) return 'condensed-both';
   if (header <= cap) return 'header';
@@ -250,7 +254,9 @@ export function usePinnedArea(
         const [, inset, tall, whole, below, reserved] = natural.current!;
         headerHeight = whole;
         arrangement = pickArrangement(whole, barHeight, visible);
-        if (whole > 0 && arrangement !== 'both') {
+        // The `sm` breakpoint of the styles, in the same unit: a larger text or a zoom moves the two together.
+        const phone = win.matchMedia?.('(width < 40rem)').matches;
+        if (whole > 0 && (phone || arrangement !== 'both')) {
           // First its height, or the page would be shorter for an instant, and one at its end would be scrolled.
           set(RESERVED_VAR, reserved, header);
           set(ROW_VAR, 0, header);
@@ -259,7 +265,7 @@ export function usePinnedArea(
           // The row of actions has half the padding of its own, for the focus lines.
           row = Math.max(heightOf(titleRow), heightOf(actions) - inset);
           // Between half the padding above and as much below.
-          arrangement = pickArrangement(whole, barHeight, visible, row + 2 * inset);
+          arrangement = pickArrangement(whole, barHeight, visible, row + 2 * inset, phone);
           if (arrangement.startsWith('condensed')) headerHeight = row + 2 * inset;
           else row = 0;
         }
