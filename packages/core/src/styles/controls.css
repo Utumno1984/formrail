@@ -1,5 +1,5 @@
 /*
- * Component classes of Button and Checkbox (#1112, part 6b): their state and variant utilities (hover, pressed, open,
+ * Component classes of Button and Checkbox (#1112, part 6b), of the List Report cells and of the Object Page header: their state and variant utilities (hover, pressed, open,
  * disabled, unavailable, read-only, invalid, forced colours, motion), applied with `@apply` as the components listed them,
  * so every rule keeps its selector, its specificity and its order among the others of the same class. An element
  * carries a few class names instead of some 1.3 KB per button and 2 KB per checkbox.
@@ -99,7 +99,7 @@
  * box a consumer `className` may override (padding, background, gap) stays plain utilities on the header.
  */
 
-/* Object Page header (#791, #1185; the reasons are in object-page/object-page-styles.ts): pinned, with its bottom line, and condensed to one row. */
+/* The header: pinned, with its bottom line, and condensed to one row. The reasons are in object-page/object-page-styles.ts. */
 @utility rop-op-header {
   @apply data-object-page-pinned:sticky data-object-page-pinned:top-[calc(-1.5rem-var(--rop-object-page-header-away,0px))] data-object-page-pinned:z-rop-sticky print:static! data-object-page-edge:after:absolute data-object-page-edge:after:inset-x-0 data-object-page-edge:after:bottom-0 data-object-page-edge:after:border-b data-object-page-edge:after:border-rop-border print:after:hidden! not-print:data-object-page-condensed:grid not-print:data-object-page-condensed:h-(--rop-object-page-header-reserved) not-print:data-object-page-condensed:grid-cols-[minmax(0,1fr)_fit-content(50%)] not-print:data-object-page-condensed:items-stretch;
 }

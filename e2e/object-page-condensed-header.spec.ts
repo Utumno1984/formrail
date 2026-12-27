@@ -465,8 +465,9 @@ test.describe('Object Page: condensed header (#791)', () => {
   // The observer reads the pixels of the page, `getBoundingClientRect` those of the screen: for some positions they
   // disagree on whether the header is in view. Not in Firefox, which had no loop: there the test keeps it so.
   for (const css of ['zoom: 0.9', 'transform: scale(0.9)']) {
+    // 340px wide: made smaller, the page is still too narrow for the two actions beside the title.
     test(`a page made smaller by \`${css}\`: at rest nothing is written on the header, wherever the page is, and it is natural at the top @engines`, async ({ page }) => {
-      await page.setViewportSize({ width: 375, height: LOWER });
+      await page.setViewportSize({ width: 340, height: LOWER });
       await gotoStory(page, LAYOUT('playground'), LONG_TITLE_PAGE);
       await page.addStyleTag({ content: `#storybook-root { ${css}; }` });
       await scrollTo(page, 0);
@@ -1031,7 +1032,7 @@ test.describe('Object Page: condensed header (#791)', () => {
   });
 
   test('condensed: a title typed longer and actions that come and go keep the form and the published height', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: LOW });
+    await page.setViewportSize({ width: 375, height: LOWER });
     const story = LAYOUT('playground');
     await gotoStory(page, story, LONG_TITLE_PAGE);
     const update = (updatedArgs: Record<string, unknown>) =>

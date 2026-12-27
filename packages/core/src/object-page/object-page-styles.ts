@@ -102,7 +102,15 @@ export const footerToneIconClass = {
   error: 'text-rop-error',
 } as const;
 
-// Title (and status) above, actions below on a narrow screen; side by side from 640px.
+// The rules that depend on a state (pinned, condensed) or on the width are component classes in styles/controls.css
+// (`rop-op-header*`); the box of the header, which a consumer `className` may override, is the utilities here.
+//
+// Below 640px (#1185): the actions sit at the end of the title row when they leave 12rem to the title and the subtitle,
+// otherwise under them, filling the row. Only a fixed basis and the width of the actions decide, never the length of the
+// title nor a height, so nothing that is measured can change the choice. Beside, the title takes all the free room (its
+// share is 9999 to 1); under it, the actions grow. An icon-only action stays square. The title row has 4px above and
+// below, so that its 28px line is level with a 36px button; none in the condensed row, whose height is set (it would
+// add up or not with the `box-sizing` of the application).
 // From 640px the row may wrap: when the identity block (at its minimum basis) and the actions at their natural
 // width do not fit together, the actions drop below the identity block instead of being clipped by the scroller.
 //
@@ -122,13 +130,15 @@ export const footerToneIconClass = {
 // title comes first: the status is out of sight, still in the accessibility tree, unless the focus is in it or a popup
 // opened from it (a menu, a list, a calendar, which takes the focus and is placed from its trigger) is open: a trigger that says it has
 // one, or a combobox (a Select says no more than its role). A disclosure left open (expanded, with no popup) does not count: it would keep the title short for good. On paper it is the natural header.
+// The line of actions has 4px of room around it, cancelled by the margin, so that it does not cut a focus line.
 export const headerClass = 'rop-op-header relative -mx-4 -mt-4 bg-rop-surface px-4 pt-4 pb-2 sm:-mx-6 sm:px-6 flex min-w-0 flex-wrap items-start gap-3 sm:justify-between sm:gap-4';
-// Side by side the identity block takes the free room but never less than 16rem: below that the actions wrap.
+// From 640px the identity block takes the free room but never less than 16rem: below that the actions wrap.
 export const headerIdentityClass = 'rop-op-header-identity flex min-w-0 flex-col gap-1 pb-(--rop-object-page-header-room,0px)';
 // Pinned, an opaque layer behind the title row covers the subtitle under it, in the padding above it (all of it) and in
 // the gap below it. The level is inside the header's own: above anything positioned in the subtitle.
 export const headerTitleRowClass = 'rop-op-header-row flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1';
 // A very long title wraps (it is the identity of the object); only the condensed row cuts it, for the eye.
+// On a phone a level 1 title is 20px instead of 24px, and any title 16px in the condensed row: two fixed sizes.
 export const headerTitleClass = 'rop-op-header-title min-w-0 [overflow-wrap:anywhere]';
 export const headerStatusClass = 'rop-op-header-status';
 // The title takes the focus when the footer hides with the focus inside it (programmatic, so the

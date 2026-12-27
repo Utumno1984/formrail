@@ -25,7 +25,7 @@ export type ObjectPageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, 'title'
   /** Next to the title (a status badge, say). Out of sight, still read aloud, in the one-row header of a phone, unless focused or with a menu, a list or a calendar open. */
   status?: ReactNode;
   /**
-   * Buttons for the object (below the title on a narrow screen). In the one-row header they are in a line that scrolls
+   * Buttons for the object. On a phone they are at the end of the title row when they are short enough (one button), otherwise under it, filling the row. In the one-row header they are in a line that scrolls
    * sideways and cuts what leaves it: a menu opened from here must be rendered in a portal, as `Menu` does.
    */
   actions?: ReactNode;
