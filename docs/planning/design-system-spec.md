@@ -153,9 +153,13 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   calendar takes the focus and is placed from its trigger; a disclosure left open does not count). Shown there, it has at
   least half of the room beside the actions, also with text at 200%, and the row is always as tall as it needs. A header pinned without the bar, condensed
   or natural, is above the bar, which scrolls away under it. The same nodes change form, so the focus stays. A label, a
-  title or an action that changes while condensed is measured again (the content of the header is observed, not the page), on
-  a hidden copy: the header on screen never leaves its form for a measure, which would end a sideways scroll of the
-  actions, and a row moved by hand is not brought back to the focused action. The
+  title or an action that changes while condensed has the row measured again (the content of the header is observed, not the
+  page), in place: only the header itself is measured, never a copy of it, which is not faithful (web components, radio
+  buttons, the focus). A condensed header does not leave its form for a measure, which would end a sideways scroll of the
+  actions, unless its width changes, an action or the subtitle comes or goes, or it seems to fit; a row moved by hand is not
+  brought back to the focused action. The natural height is the last one that was on screen: it is read again when the
+  header is natural again, and if it is another one the content below stays where it is (scroll anchoring, or the scroll
+  position corrected where the browser has none), except at the very top, where the title is whole. The
   published height is the condensed one from the start and the natural height stays reserved in the flow: the switch
   changes one attribute of the header, moves nothing and is instant (an `IntersectionObserver` on the header's box, which
   is the same in both forms, so it cannot oscillate). In a page that does not scroll far enough for the title to leave,

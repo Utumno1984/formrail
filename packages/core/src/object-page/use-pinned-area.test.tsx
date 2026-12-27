@@ -681,7 +681,7 @@ describe('usePinnedArea', () => {
       /** How many times the header has been measured, and what form it had each time it was given one. */
       const measures = () => {
         const set = vi.spyOn(header(), 'setAttribute');
-        return () => set.mock.calls.filter(([, value]) => value === 'measured').length;
+        return () => set.mock.calls.filter(([, value]) => value === 'row').length;
       };
       /** Whether the header has left its condensed form, even for an instant. */
       const left = () => {
@@ -861,7 +861,7 @@ describe('usePinnedArea', () => {
         const set = header().setAttribute.bind(header());
         header().setAttribute = (name, value) => {
           set(name, value);
-          if (value === 'measured') rows.push(own()[1]!);
+          if (value === 'row') rows.push(own()[1]!);
         };
         await change(() => (screen.getByRole('button').firstChild!.nodeValue = 'Send'));
         expect(rows).toEqual(['']);

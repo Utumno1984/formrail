@@ -142,8 +142,8 @@ const heightOf = (element: Element | null | undefined): number => element?.getBo
  * of actions would not be a scroller any more and the browser would end the gesture of who is scrolling it. The natural
  * sizes are then those of the last time, so a title that changes meanwhile moves nothing. They are read again when the
  * header is natural again: if its height is another one, the content below stays where it is (scroll anchoring, or
- * `scrollTop` written here where the browser has none). Only another width, or a page that seems to have room for the
- * natural header, makes a condensed one natural to be measured.
+ * `scrollTop` written here where the browser has none). Only another width, an action or a subtitle that comes or goes, or
+ * a page that seems to have room for the natural header, makes a condensed one natural to be measured.
  *
  * `header` is the header, or null when there is none that can be pinned. `version` changes when its parts do.
  */
@@ -207,8 +207,8 @@ export function usePinnedArea(
       let row = 0;
       let height = 0;
       if (header) {
-        const identity = header.firstElementChild;
-        const [titleRow, subtitle] = Array.from(identity?.children ?? []);
+        const identity = header.firstElementChild!;
+        const [titleRow, subtitle] = Array.from(identity.children);
         // The sizes of a condensed header are the remembered ones, unless it is natural again or has another width.
         const fresh = place || !isCondensed() || header.clientWidth !== natural.current?.[0];
         if (fresh) {
@@ -222,15 +222,15 @@ export function usePinnedArea(
           const sizes = { title, subtitle: subtitle ? heightOf(subtitle) + gap : 0, actions: heightOf(actions), gap };
           // Below the title, the actions add their height to the header's; beside it, they do not.
           const content = heightOf(header) - 2 * inset - (parseFloat(style.paddingBottom) || 0);
-          const split = headerSplit(sizes, content < heightOf(identity) + sizes.actions - 0.5);
-          set(HEADER_ROOM_VAR, split.room);
+          const { away: scrolls, room } = headerSplit(sizes, content < heightOf(identity) + sizes.actions - 0.5);
+          set(HEADER_ROOM_VAR, room);
           // Read after the room is in.
           const tall = heightOf(header);
           natural.current = [
             header.clientWidth,
             inset,
             tall,
-            tall - inset - split.away,
+            tall - inset - scrolls,
             // The title has half the padding of its own, for its focus line.
             tall - inset - heightOf(identity) + title - heightOf(titleRow?.firstElementChild),
             // It depends on the box-sizing of the application and on a border it may give to the header.
@@ -245,7 +245,7 @@ export function usePinnedArea(
           set(RESERVED_VAR, reserved, header);
           set(ROW_VAR, 0, header);
           // Not the value of the one on screen: here the status is never hidden, so the row has room for it when it shows.
-          header.setAttribute(CONDENSED_ATTR, 'measured');
+          header.setAttribute(CONDENSED_ATTR, 'row');
           // The row of actions has half the padding of its own, for the focus lines.
           row = Math.max(heightOf(titleRow), heightOf(actions) - inset);
           // Between half the padding above and as much below.
@@ -282,28 +282,26 @@ export function usePinnedArea(
       set(STICKY_OFFSET_VAR, pinnedHeight.current);
       // A browser with scroll anchoring does it by itself, and a write would end a smooth scroll. At the top of the page
       // nobody does: the title is whole there.
-      if (before && scroller.scrollTop && !('overflowAnchor' in scroller.style)) {
-        const moved = end() - before;
-        if (moved) scroller.scrollTop += moved;
-      }
+      const moved = before && end() - before;
+      if (moved && scroller.scrollTop && !('overflowAnchor' in scroller.style)) scroller.scrollTop += moved;
       reveal(place);
       if (height === strip) return;
       strip = height;
       switcher?.disconnect();
-      if (!header || !height || typeof IntersectionObserver === 'undefined') return;
+      if (!height || typeof IntersectionObserver === 'undefined') return;
       switcher = new IntersectionObserver(
         (entries) => {
           const gone = !entries[entries.length - 1]?.isIntersecting;
           // A hidden page is not a page scrolled away. The first call of a new observer often changes nothing.
           if (!scroller.clientHeight || gone === isCondensed()) return;
           if (gone) {
-            header.setAttribute(CONDENSED_ATTR, '');
+            header!.setAttribute(CONDENSED_ATTR, '');
             reveal(true);
           } else settle(true);
         },
         { root: scroller, rootMargin: `-${height}px 0px 0px` },
       );
-      switcher.observe(header);
+      switcher.observe(header!);
     };
     const settle = (place?: unknown) => {
       // Hidden: nothing is in view, and the scroll position is back with the page.
