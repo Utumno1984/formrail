@@ -191,6 +191,28 @@ describe('the "+N" button', () => {
     }
   }
 
+  it('a click made before the hover delay ends opens the panel, and the next click, after it, closes it', () => {
+    vi.useFakeTimers();
+    try {
+      const more = mount();
+      for (let round = 0; round < 2; round++) {
+        fireEvent.pointerMove(more, { pointerType: 'mouse' });
+        act(() => void vi.advanceTimersByTime(100));
+        press(more, 1);
+        expect(tooltip()).not.toBeNull();
+        // The delay of the hover ends with the panel already open.
+        act(() => void vi.advanceTimersByTime(1000));
+        expect(tooltip()).not.toBeNull();
+        press(more, 1);
+        expect(tooltip()).toBeNull();
+        fireEvent.pointerLeave(more, { pointerType: 'mouse' });
+        act(() => void vi.advanceTimersByTime(1000));
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a press on the closed panel does not hold open the one the hover opens during it', () => {
     vi.useFakeTimers();
     try {

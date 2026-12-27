@@ -32,8 +32,14 @@ export function MoreTags({ hidden, label }: { hidden: readonly string[]; label: 
   const button = useRef<HTMLElement | null>(null);
   const [armed, setArmed] = useState(false);
   const [open, setOpen] = useState(false);
-  /** The panel was opened, or kept, by a click. */
+  /**
+   * The panel was opened, or kept, by a click. Forgotten when it is really closed, not at each request to close: a hover
+   * whose delay ends after the click asks to close and to open again at once, and the next click must still close it.
+   */
   const clicked = useRef(false);
+  useIsomorphicLayoutEffect(() => {
+    if (!open) clicked.current = false;
+  }, [open]);
   /**
    * The primary button of the pointer is down with the panel open: the click decides, not the press, which closes a
    * tooltip, nor the loss of focus that follows it in Safari. Over with the press, also when no click comes (the pointer went
@@ -54,7 +60,6 @@ export function MoreTags({ hidden, label }: { hidden: readonly string[]; label: 
 
   const change = (next: boolean) => {
     if (!next && pressed.current) return;
-    if (!next) clicked.current = false;
     setOpen(next);
   };
   const click = (event: SyntheticEvent<HTMLElement>) => {

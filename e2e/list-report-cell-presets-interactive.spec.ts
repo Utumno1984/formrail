@@ -235,6 +235,16 @@ for (const button of ['right', 'middle'] as const) {
   });
 }
 
+test('tags: a click at once opens the panel, and the next one closes it also after the hover delay @engines', async ({ page }) => {
+  await open(page, TAGS);
+  const button = more(page);
+  await button.click();
+  await page.waitForTimeout(700);
+  await expect(tooltip(page)).toHaveText(HIDDEN);
+  await button.click();
+  await expect(tooltip(page)).toHaveCount(0);
+});
+
 test('tags: a press dragged out of the button and released there leaves nothing stuck @engines', async ({ page }) => {
   await open(page, TAGS);
   const button = more(page);
