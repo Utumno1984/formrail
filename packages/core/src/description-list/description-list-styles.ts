@@ -31,24 +31,28 @@ export const LIST =
  *   consumer set;
  * - `grid-cols-[minmax(0,1fr)]` does nothing in the wrapping row: it is the fallback, from the
  *   threshold up, of a browser without subgrid.
+ *
+ * The `@max-rop-description-list:` classes are for what has no width of its own, which a wrapping row
+ * would shrink to nothing. They read `data-rop-fluid`, which the component itself declares
+ * (`internal/fluid-width.ts`), never its styles:
+ * - a label or a value that holds a fluid element takes the rest of the line, at least 4rem of it, or a
+ *   line of its own. A minimum and not a basis: other content beside the fluid element (a paragraph and a
+ *   divider) still counts for the wrap;
+ * - a fluid element that is a value and ends up narrower than that room (a percentage, a `max-width`, a
+ *   width set by a class) goes to the end of it, like the text it stands for;
+ * - a nested list has a minimum of 8rem that must not stick out: it always takes its own line. It is a
+ *   different property from the one above, so what the nested list holds makes no difference.
  */
 export const ITEM_CLASS = {
   inline: 'rop-dl-item col-span-full grid grid-cols-subgrid items-start gap-y-0.5',
   stacked: 'rop-dl-item col-span-full grid grid-cols-[minmax(0,1fr)] items-start gap-y-0.5',
-  auto: 'rop-dl-item col-span-full [display:var(--rop-dl-display)] [--rop-dl-display:flex] @rop-description-list:[--rop-dl-display:grid] flex-wrap justify-between @rop-description-list:justify-normal grid-cols-[minmax(0,1fr)] @rop-description-list:grid-cols-subgrid items-start gap-x-[inherit] gap-y-0.5',
+  auto: 'rop-dl-item col-span-full [display:var(--rop-dl-display)] [--rop-dl-display:flex] @rop-description-list:[--rop-dl-display:grid] flex-wrap justify-between grid-cols-[minmax(0,1fr)] @rop-description-list:grid-cols-subgrid items-start gap-x-[inherit] gap-y-0.5 @max-rop-description-list:[&>:has([data-rop-fluid])]:grow @max-rop-description-list:[&>:has([data-rop-fluid])]:min-w-16 @max-rop-description-list:[&>dd>[data-rop-fluid]]:ms-auto @max-rop-description-list:[&>:has(dl)]:basis-full',
 } as const;
 
 export const TERM =
   'm-0 min-w-0 p-0 font-rop-sans text-rop-body text-start text-rop-text-muted [overflow-wrap:anywhere]';
-/**
- * The `has-[...]` classes only act in the wrapping row (they are inert in a grid): a bar or a skeleton
- * that fills its parent has no width of its own, so the row would shrink it to nothing. It takes the
- * rest of the line instead, or a line of its own when less than 4rem are left. A skeleton with a fixed
- * width is left alone: it goes to the end like the text it stands for. A nested list has no width of
- * its own either, and a minimum of 8rem that must not stick out: it always takes its own line.
- */
 export const DETAILS =
-  "m-0 min-w-0 p-0 font-rop-sans text-rop-body text-start text-rop-text [overflow-wrap:anywhere] has-[[role=progressbar],[data-rop-skeleton-shape=text]:not([style*=width]),[data-rop-skeleton-shape][style*='%']]:grow has-[[role=progressbar],[data-rop-skeleton-shape=text]:not([style*=width]),[data-rop-skeleton-shape][style*='%']]:basis-16 has-[dl]:basis-full";
+  'm-0 min-w-0 p-0 font-rop-sans text-rop-body text-start text-rop-text [overflow-wrap:anywhere]';
 
 /**
  * Status row (a sibling above the `<dl>`). `min-height` is one `body` line taken from the token

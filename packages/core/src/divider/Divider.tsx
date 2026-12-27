@@ -1,4 +1,5 @@
 import { forwardRef, type HTMLAttributes } from 'react';
+import { fluidWidth } from '../internal/fluid-width';
 import { cn } from '../utils/cn';
 
 export type DividerOrientation = 'horizontal' | 'vertical';
@@ -57,11 +58,14 @@ export const Divider = /* @__PURE__ */ forwardRef<HTMLElement, DividerProps>(fun
     className,
   );
 
+  // A vertical line is 1px wide by itself.
+  const fluid = vertical ? undefined : fluidWidth(rest.style?.width);
+
   if (decorative) {
-    return <div {...rest} ref={ref as never} aria-hidden="true" className={classes} />;
+    return <div {...rest} data-rop-fluid={fluid} ref={ref as never} aria-hidden="true" className={classes} />;
   }
   if (vertical) {
     return <div {...rest} ref={ref as never} role="separator" aria-orientation="vertical" className={classes} />;
   }
-  return <hr {...rest} ref={ref as never} className={classes} />;
+  return <hr {...rest} data-rop-fluid={fluid} ref={ref as never} className={classes} />;
 });

@@ -80,7 +80,8 @@ describe('DescriptionList', () => {
       expect(dl?.className).toContain('grid-cols-[fit-content(40%)_minmax(0,1fr)]');
       // The only threshold in the classes is the token variant: no px/rem literal in a query.
       expect(itemClass('auto')).not.toMatch(/\d+(px|rem)/);
-      expect(itemClass('auto')).not.toMatch(/@\[|@min-\[|@max-/);
+      const queries = itemClass('auto').match(/@[^\s:]*(?=:)/g)!;
+      expect([...new Set(queries)].sort()).toEqual(['@max-rop-description-list', '@rop-description-list']);
     });
 
     it('measures nothing with JavaScript: no ResizeObserver, no resize listener', () => {

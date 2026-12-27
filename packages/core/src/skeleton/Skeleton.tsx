@@ -1,4 +1,5 @@
 import { forwardRef, type CSSProperties, type HTMLAttributes } from 'react';
+import { fluidWidth } from '../internal/fluid-width';
 import { cn } from '../utils/cn';
 
 export type SkeletonVariant = 'text' | 'rect' | 'circle';
@@ -90,6 +91,7 @@ export const Skeleton = /* @__PURE__ */ forwardRef<HTMLDivElement, SkeletonProps
         aria-hidden="true"
         ref={ref}
         data-rop-skeleton-shape="text"
+        data-rop-fluid={fluidWidth(rootStyle.width)}
         className={cn('flex w-full min-w-0 max-w-full flex-col', className)}
         style={rootStyle}
       >
@@ -125,6 +127,7 @@ export const Skeleton = /* @__PURE__ */ forwardRef<HTMLDivElement, SkeletonProps
         aria-hidden="true"
         ref={ref}
         data-rop-skeleton-shape="circle"
+        data-rop-fluid={fluidWidth(circleStyle.width)}
         className={cn('inline-block aspect-square shrink-0 rounded-full align-middle', BAR, className)}
         style={circleStyle}
       />
@@ -143,6 +146,7 @@ export const Skeleton = /* @__PURE__ */ forwardRef<HTMLDivElement, SkeletonProps
       aria-hidden="true"
       ref={ref}
       data-rop-skeleton-shape="rect"
+      data-rop-fluid={fluidWidth(rectStyle.width)}
       className={cn('block max-w-full rounded-[4px]', BAR, className)}
       style={rectStyle}
     />

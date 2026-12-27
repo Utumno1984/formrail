@@ -84,7 +84,9 @@ Preview panel shown when a row is selected, before opening the full editor. It c
 **Description List** (read-only key-value pairs) with two layout modes: inline (value on the right)
 and stacked (value below). The default (`auto`) is inline on a wide container (container query); on a
 narrow one each pair is a wrapping row: the value at the end of the label's row when both fit on one
-line, otherwise under the label at full width (#1185). Plus summary rows
+line, otherwise under the label at full width (#1185). There a component with no width of its own
+(`Skeleton`, `ProgressBar`, `Divider`) declares it with the internal `data-rop-fluid` attribute, and
+the pair gives it the rest of the row; a nested list always goes under its label. Plus summary rows
 and a status badge (**Object Status**, e.g. "Archived").
 
 **Known pitfalls of a general class:**

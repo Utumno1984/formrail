@@ -30,9 +30,16 @@ export interface DescriptionListProps extends HTMLAttributes<HTMLDListElement> {
    * width available. No JavaScript measures anything and there is no transition: the switch is
    * instantaneous.
    *
-   * Below the threshold a value is as wide as its content. One with no width of its own (a chart or
-   * a custom bar with `width: 100%`) needs a `min-width`, or `layout="stacked"`; `ProgressBar`
-   * and `Skeleton` fill the rest of the row, a nested list goes under its label at full width.
+   * Below the threshold a value is as wide as its content, so a block that fills its parent elsewhere
+   * (`Card`, `MessageStrip`) shrinks to its text. One with no width of its own (a chart or a custom bar
+   * with `width: 100%`) would shrink to nothing: give it a `min-width`, or use `layout="stacked"`.
+   * `ProgressBar`, `Skeleton` and a horizontal `Divider` are handled: without a width they fill the rest
+   * of the row (or a row of their own when less than 4rem are left), with one they keep it, at the end of
+   * the row. A width set with a class is not known in advance: the element keeps it, but still asks for
+   * at least 4rem, and when it has to go under the label it sits at the end there too. A nested
+   * list always goes under its label at full width. All of this needs CSS `:has()` (Chrome 105,
+   * Firefox 121, Safari 15.4): on an older browser a bar, a skeleton or a divider shrinks to nothing
+   * below the threshold.
    *
    * The threshold is a Tailwind theme token, but a container query condition cannot use `var()`:
    * Tailwind writes its value into the compiled CSS. Change it by redefining

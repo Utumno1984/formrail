@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
 import { expectNoHorizontalOverflow } from './helpers/geometry';
-import { expectPlayToFail, expectPlayToPass, gotoStory } from './helpers/story';
+import { expectPlayToPass, gotoStory } from './helpers/story';
 
 const EPS = 1;
 const PLAYGROUND = 'data-descriptionlist--playground';
@@ -13,6 +13,7 @@ const RTL = 'data-descriptionlist--rtl';
 const EDGES = 'data-descriptionlist--edge-cases';
 const NARROW = 'data-descriptionlist--narrow-container';
 const NARROW_EDGES = 'data-descriptionlist--narrow-edge-cases';
+const OWN_WIDTH = 'data-descriptionlist--narrow-own-width';
 
 interface Box {
   left: number;
@@ -63,13 +64,32 @@ async function firstItemMode(list: Locator): Promise<'stacked' | 'row' | 'inline
   });
 }
 
-/** The message of the Playground play when a forced layout contradicts its resize expectations (`toBeGreaterThanOrEqual`). */
-const PLAY_RESIZE_EXPECTATION = /^expected \d+(\.\d+)? to be greater than or equal to \d+(\.\d+)?/;
-
 const setWidth = (page: Page, width: number) =>
   page.getByTestId('container').evaluate((el, w) => {
     (el as HTMLElement).style.width = `${w}px`;
   }, width);
+
+const containerWidth = (page: Page) => page.getByTestId('container').evaluate((el) => (el as HTMLElement).style.width);
+
+/** Widths and positions of a pair of `NarrowOwnWidth`, from the start of its row. */
+const pair = (page: Page, id: string) =>
+  page.getByTestId(id).evaluate((item) => {
+    const row = item.getBoundingClientRect();
+    const dt = item.querySelector('dt')!;
+    const dd = item.querySelector('dd')!;
+    const label = (dt.firstElementChild ?? dt).getBoundingClientRect();
+    const value = (dd.firstElementChild ?? dd).getBoundingClientRect();
+    return {
+      row: row.width,
+      dt: dt.getBoundingClientRect().width,
+      label: label.width,
+      value: value.width,
+      valueStart: value.left - row.left,
+      endGap: row.right - value.right,
+      under: dd.getBoundingClientRect().top >= dt.getBoundingClientRect().bottom,
+      overflow: item.scrollWidth - item.clientWidth,
+    };
+  });
 
 test.describe('Data/DescriptionList', () => {
   test('markup is a real description list and passes axe (mixed, empty, long values)', async ({ page }) => {
@@ -128,17 +148,14 @@ test.describe('Data/DescriptionList', () => {
 
   test('forced layouts hold at 280px and 600px', async ({ page }) => {
     for (const width of [280, 600]) {
-      // The Playground play fails by design with a forced layout, on its first resize expectation
-      // (the value does not drop under / sit beside its label as the play expects): declare it, and
-      // wait for it to end, before the test drives the same container.
-      await expectPlayToFail(page, PLAYGROUND, `layout:inline;width:${width}`, PLAY_RESIZE_EXPECTATION);
-      // The play resizes the container itself and leaves it wherever it stopped: measure at the declared width.
-      await setWidth(page, width);
+      // The play resizes the container and gives it back its declared width, with every layout.
+      await expectPlayToPass(page, PLAYGROUND, `layout:inline;width:${width}`);
+      expect(await containerWidth(page)).toBe(`${width}px`);
       for (const g of await itemsGeometry(page.getByTestId('list'))) {
         expect(g.dd.left).toBeGreaterThanOrEqual(g.dt.right);
       }
-      await expectPlayToFail(page, PLAYGROUND, `layout:stacked;width:${width}`, PLAY_RESIZE_EXPECTATION);
-      await setWidth(page, width);
+      await expectPlayToPass(page, PLAYGROUND, `layout:stacked;width:${width}`);
+      expect(await containerWidth(page)).toBe(`${width}px`);
       for (const g of await itemsGeometry(page.getByTestId('list'))) {
         expect(g.dd.top).toBeGreaterThanOrEqual(g.dt.bottom - EPS);
         expect(Math.abs(g.dd.left - g.dt.left)).toBeLessThanOrEqual(EPS);
@@ -226,7 +243,15 @@ test.describe('Data/DescriptionList', () => {
     await expect(sheetList).toBeVisible();
     const width = (await sheetList.boundingBox())!.width;
     expect(width).toBeLessThan(384);
-    expect(await firstItemMode(sheetList)).toBe('row');
+    // Every pair, not only the first: at the end of its label's row.
+    const end = await sheetList.evaluate((dl) => dl.getBoundingClientRect().right);
+    const items = await itemsGeometry(sheetList);
+    expect(items.length).toBeGreaterThan(1);
+    for (const g of items) {
+      expect(g.dd.left).toBeGreaterThanOrEqual(g.dt.right);
+      expect(Math.abs(g.dd.top - g.dt.top)).toBeLessThanOrEqual(EPS);
+      expect(Math.abs(g.dd.right - end)).toBeLessThanOrEqual(EPS);
+    }
     await expectNoHorizontalOverflow(sheetList);
   });
 
@@ -470,6 +495,93 @@ test.describe('Data/DescriptionList', () => {
     const [sized] = await measure('sized');
     expect(sized!.value).toBe(80);
     expect(Math.abs(sized!.end)).toBeLessThanOrEqual(EPS);
+  });
+
+  test('narrow auto: a nested list is always under its label at full width, whatever it holds @engines', async ({ page }) => {
+    await gotoStory(page, OWN_WIDTH);
+    for (const width of [260, 320]) {
+      await setWidth(page, width);
+      for (const id of ['nested-text', 'nested-skeleton', 'nested-bar', 'nested-skeleton-long', 'nested-bar-long']) {
+        const p = await pair(page, id);
+        const where = `${id} at ${width}px`;
+        expect(p.under, where).toBe(true);
+        expect(Math.abs(p.value - width), where).toBeLessThanOrEqual(EPS);
+        expect(p.overflow, where).toBeLessThanOrEqual(0);
+      }
+    }
+  });
+
+  test('narrow auto: a skeleton, bar or divider without a width of its own never vanishes, as value or as label @engines', async ({
+    page,
+  }) => {
+    await gotoStory(page, OWN_WIDTH);
+    for (const width of [260, 320]) {
+      await setWidth(page, width);
+      const at = async (id: string) => ({ ...(await pair(page, id)), where: `${id} at ${width}px` });
+      // They fill what the label leaves.
+      for (const id of ['skeleton-min-width', 'divider', 'divider-decorative']) {
+        const p = await at(id);
+        expect(Math.abs(p.value - (p.row - p.dt - 16)), p.where).toBeLessThanOrEqual(EPS);
+      }
+      // A cap or a percentage makes them shorter: at the end of the row, like the text they stand for.
+      for (const [id, share] of [
+        ['skeleton-max-width', null],
+        ['skeleton-percent', 0.4],
+        ['skeleton-style-percent', 0.4],
+        ['skeleton-circle-percent', null],
+        ['bar-percent', 0.5],
+      ] as const) {
+        const p = await at(id);
+        const room = p.row - p.dt - 16;
+        if (id !== 'skeleton-circle-percent') {
+          expect(Math.abs(p.endGap), p.where).toBeLessThanOrEqual(EPS);
+          expect(Math.abs(p.value - (share === null ? 120 : room * share)), p.where).toBeLessThanOrEqual(EPS);
+        } else expect(Math.abs(p.value - room * 0.4), p.where).toBeLessThanOrEqual(EPS);
+        expect(p.under, p.where).toBe(false);
+      }
+      // As a label: the skeleton takes what the value leaves (or a share of it), and the value ends the row.
+      for (const [id, share] of [['label-skeleton', 1], ['label-skeleton-percent', 0.4]] as const) {
+        const p = await at(id);
+        expect(p.label, p.where).toBeGreaterThanOrEqual(64);
+        expect(Math.abs(p.label - p.dt * share), p.where).toBeLessThanOrEqual(EPS);
+        expect(Math.abs(p.endGap), p.where).toBeLessThanOrEqual(EPS);
+        expect(p.under, p.where).toBe(false);
+      }
+      const both = await at('both-skeleton');
+      expect(Math.abs(both.label - both.value), both.where).toBeLessThanOrEqual(EPS);
+      expect(Math.abs(both.label - (width - 16) / 2), both.where).toBeLessThanOrEqual(EPS);
+      // A minimum wider than what is left sends it under the label instead of out of the list.
+      const long = await at('skeleton-min-width-long');
+      expect(long.overflow, long.where).toBeLessThanOrEqual(0);
+      expect(long.value, long.where).toBeGreaterThanOrEqual(120);
+    }
+  });
+
+  test('narrow auto: a skeleton or bar with a width of its own keeps it, at the end of the row @engines', async ({ page }) => {
+    await gotoStory(page, OWN_WIDTH);
+    for (const [id, own] of [
+      ['skeleton-style-width', 80],
+      ['skeleton-class', 80],
+      ['skeleton-radius', 80],
+      ['skeleton-circle', 40],
+      ['bar-width', 60],
+    ] as const) {
+      const p = await pair(page, id);
+      expect(Math.abs(p.value - own), id).toBeLessThanOrEqual(EPS);
+      expect(Math.abs(p.endGap), id).toBeLessThanOrEqual(EPS);
+      expect(p.under, id).toBe(false);
+    }
+  });
+
+  test('narrow auto: a skeleton needs 4rem beside its label, with one pixel less it goes under it @engines', async ({ page }) => {
+    await gotoStory(page, OWN_WIDTH);
+    // The label leaves exactly 64px after the gap, then 63px.
+    const exact = await pair(page, 'fluid-exact');
+    expect(exact.under).toBe(false);
+    expect(Math.abs(exact.value - 64)).toBeLessThanOrEqual(0.5);
+    const under = await pair(page, 'fluid-under');
+    expect(under.under).toBe(true);
+    expect(Math.abs(under.value - under.row)).toBeLessThanOrEqual(EPS);
   });
 
   test('a `hidden` class on an item hides it on both sides of the threshold', async ({ page }) => {

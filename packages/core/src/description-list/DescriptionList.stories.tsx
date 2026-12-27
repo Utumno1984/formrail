@@ -17,6 +17,7 @@ import { Text } from '../typography/Text';
 import { TruncatedText } from '../truncated-text/TruncatedText';
 import { internalIcons } from '../internal/icons';
 import { storyControl } from '../internal/story-docs';
+import { Divider } from '../divider/Divider';
 import { ProgressBar } from '../progress-bar/ProgressBar';
 import { Skeleton } from '../skeleton/Skeleton';
 import { StatusBadge,type StatusBadgeTone } from '../status-badge/StatusBadge';
@@ -144,9 +145,11 @@ export const Example: Story = {
  * the example at the top of the page).
  *
  * Controls: layout, container width (a range), kind of values, empty label. `onOpen` shows in
- * Actions. The play function narrows the container under the threshold, checks a short value
- * ends the row of its label, narrows it again until the value drops under its label, widens it and checks the values are back beside the labels in a single
- * column (a string row and a custom-node row start at the same x). With the `mixed` values it also
+ * Actions. With `auto` the play function narrows the container under the threshold, checks a short
+ * value ends the row of its label, and narrows it again until the value drops under its label. With
+ * every layout it then widens the container, checks the values start on a single vertical line (a
+ * string row and a custom-node row alike), beside the labels or, with `stacked`, under them, and
+ * restores the width of the Controls. With the `mixed` values it also
  * clicks the "Open invoice" button, which only that kind of value contains.
  */
 export const Playground: Story = {
@@ -161,28 +164,38 @@ export const Playground: Story = {
     const dt = first.querySelector('dt')!;
     const dd = first.querySelector('dd')!;
 
-    // Below the threshold: a short value ends the row of its label (`auto`).
-    container.style.width = '250px';
-    await waitFor(() => expect(Math.abs(rect(dd).right - rect(first).right)).toBeLessThanOrEqual(1));
-    await expect(rect(dd).left).toBeGreaterThanOrEqual(rect(dt).right);
+    try {
+      if (args.layout === 'auto') {
+        // Below the threshold: a short value ends the row of its label.
+        container.style.width = '250px';
+        await waitFor(() => expect(Math.abs(rect(dd).right - rect(first).right)).toBeLessThanOrEqual(1));
+        await expect(rect(dd).left).toBeGreaterThanOrEqual(rect(dt).right);
 
-    // Too narrow for both: the value goes under its label, at the start.
-    container.style.width = '128px';
-    await waitFor(() => expect(rect(dd).top).toBeGreaterThanOrEqual(rect(dt).bottom - 1));
-    await expect(Math.abs(rect(dd).left - rect(dt).left)).toBeLessThanOrEqual(1);
+        // Too narrow for both: the value goes under its label, at the start.
+        container.style.width = '128px';
+        await waitFor(() => expect(rect(dd).top).toBeGreaterThanOrEqual(rect(dt).bottom - 1));
+        await expect(Math.abs(rect(dd).left - rect(dt).left)).toBeLessThanOrEqual(1);
+      }
 
-    container.style.width = '600px';
-    await waitFor(() => expect(rect(dd).left).toBeGreaterThanOrEqual(rect(dt).right));
-    await expect(Math.abs(rect(dd).top - rect(dt).top)).toBeLessThanOrEqual(1);
-    const lefts = dds.map((d) => Math.round(rect(d).left));
-    await expect(new Set(lefts).size).toBe(1);
+      container.style.width = '600px';
+      if (args.layout === 'stacked') {
+        await waitFor(() => expect(rect(dd).top).toBeGreaterThanOrEqual(rect(dt).bottom - 1));
+      } else {
+        await waitFor(() => expect(rect(dd).left).toBeGreaterThanOrEqual(rect(dt).right));
+        await expect(Math.abs(rect(dd).top - rect(dt).top)).toBeLessThanOrEqual(1);
+      }
+      const lefts = dds.map((d) => Math.round(rect(d).left));
+      await expect(new Set(lefts).size).toBe(1);
+    } finally {
+      // Whatever happened, the list goes back to the width of the Controls.
+      container.style.width = original;
+    }
 
     // The button is part of the `mixed` values only: with `strings` / `with-empties` there is nothing to click.
     if (args.valueKind === 'mixed') {
       await userEvent.click(canvas.getByRole('button', { name: 'Open invoice' }));
       await expect(args.onOpen).toHaveBeenCalledTimes(1);
     }
-    container.style.width = original;
   },
 };
 
@@ -464,6 +477,60 @@ export const NarrowEdgeCases: Story = {
         <DescriptionListItem label="Hidden" className="hidden" data-testid="hidden">
           Never shown
         </DescriptionListItem>
+      </DescriptionList>
+    </div>
+  ),
+};
+
+const LONG_LABEL = 'Purchase request reference';
+const nestedList = (value: ReactNode) => (
+  <DescriptionList>
+    <DescriptionListItem label="City">{value}</DescriptionListItem>
+  </DescriptionList>
+);
+
+/** [test id, label, value] of the pairs of `NarrowOwnWidth`. */
+const OWN_WIDTH_CASES: [string, ReactNode, ReactNode][] = [
+  ['nested-text', 'Label', nestedList('Milan')],
+  ['nested-skeleton', 'Label', nestedList(<Skeleton />)],
+  ['nested-bar', 'Label', nestedList(<ProgressBar aria-label="Progress" value={40} />)],
+  ['nested-skeleton-long', LONG_LABEL, nestedList(<Skeleton />)],
+  ['nested-bar-long', LONG_LABEL, nestedList(<ProgressBar aria-label="Progress" value={40} />)],
+  ['label-skeleton', <Skeleton key="s" />, 'Value'],
+  ['label-skeleton-percent', <Skeleton key="s" width="40%" />, 'Value'],
+  ['both-skeleton', <Skeleton key="s" />, <Skeleton key="v" />],
+  ['skeleton-max-width', 'Label', <Skeleton key="v" style={{ maxWidth: 120 }} />],
+  ['skeleton-min-width', 'Label', <Skeleton key="v" style={{ minWidth: 40 }} />],
+  ['skeleton-min-width-long', LONG_LABEL, <Skeleton key="v" style={{ minWidth: 120 }} />],
+  ['skeleton-percent', 'Label', <Skeleton key="v" width="40%" />],
+  ['skeleton-style-percent', 'Label', <Skeleton key="v" style={{ width: '40%' }} />],
+  ['skeleton-style-width', 'Label', <Skeleton key="v" style={{ width: 80 }} />],
+  ['skeleton-class', 'Label', <Skeleton key="v" className="w-20" />],
+  ['skeleton-radius', 'Label', <Skeleton key="v" variant="rect" width={80} height={20} style={{ borderRadius: '50%' }} />],
+  ['skeleton-circle', 'Label', <Skeleton key="v" variant="circle" />],
+  ['skeleton-circle-percent', 'Label', <Skeleton key="v" variant="circle" width="40%" />],
+  ['bar-width', 'Label', <ProgressBar key="v" aria-label="Progress" value={40} style={{ width: 60 }} />],
+  ['bar-percent', 'Label', <ProgressBar key="v" aria-label="Progress" value={40} style={{ width: '50%' }} />],
+  ['divider', 'Label', <Divider key="v" />],
+  ['divider-decorative', 'Label', <Divider key="v" decorative />],
+  ['fluid-exact', <span key="s" style={{ display: 'block', width: 'calc(100cqi - 80px)' }}>Label</span>, <Skeleton key="v" />],
+  ['fluid-under', <span key="s" style={{ display: 'block', width: 'calc(100cqi - 79px)' }}>Label</span>, <Skeleton key="v" />],
+];
+
+/**
+ * Values and labels with and without a width of their own, for the e2e suite (not photographed): loading
+ * placeholders, bars, dividers and nested lists, each in a pair of its own.
+ */
+export const NarrowOwnWidth: Story = {
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div data-testid="container" style={{ width: 320, maxWidth: '100%' }}>
+      <DescriptionList>
+        {OWN_WIDTH_CASES.map(([id, label, value]) => (
+          <DescriptionListItem key={id} label={label} data-testid={id}>
+            {value}
+          </DescriptionListItem>
+        ))}
       </DescriptionList>
     </div>
   ),
