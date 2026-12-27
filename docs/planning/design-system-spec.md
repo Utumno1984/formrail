@@ -163,7 +163,8 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   position corrected where the browser has none), except at the very top, where the title is whole. Known limit, in every
   browser: after a title that became longer while the header was condensed, the Home key or a scroll to a position that is
   not instant stops before the top (the content is kept in place while the page scrolls); a second one
-  arrives at the top. The published height is the condensed one from the start and the natural height stays reserved in the flow: the switch
+  arrives at the top. The
+  published height is the condensed one from the start and the natural height stays reserved in the flow: the switch
   changes one attribute of the header, moves nothing and is instant (an `IntersectionObserver` on the header's box, which
   is the same in both forms, so it cannot oscillate). In a page that does not scroll far enough for the title to leave,
   the header stays natural. When what is
