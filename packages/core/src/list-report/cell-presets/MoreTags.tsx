@@ -1,0 +1,107 @@
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent, type RefObject, type SyntheticEvent } from 'react';
+import { TriggerStandIn, useDeferredTrigger, type GestureHandler } from '../../internal/deferred-trigger';
+import { FOCUS_RING_INSET } from '../../internal/focus-ring';
+import { isKeyboardNavigating, now, trackKeyboardNavigation } from '../../internal/keyboard-navigation';
+import { TooltipInternal } from '../../tooltip/Tooltip';
+
+/** The trigger handlers of the tooltip, as in `TruncatedText`. */
+const TRIGGER_EVENTS = ['onPointerMove', 'onPointerLeave', 'onPointerDown', 'onFocus', 'onBlur', 'onClick'] as const;
+
+// Full literals (Tailwind scan). One ink for the border and the text on a surface of its own, so the contrast does not
+// depend on the row (hovered, selected). 24px at least on both sides, with any pointer (WCAG 2.5.8).
+const MORE = /* @__PURE__ */ (() =>
+  'inline-flex h-6 min-w-6 shrink-0 cursor-pointer select-none items-center justify-center rounded-rop-sm border border-current ' +
+  'bg-rop-surface px-1 py-0 font-rop-sans text-rop-caption text-rop-control-ink tabular-nums ' +
+  'rop-hover:bg-rop-surface-subtle active:bg-rop-surface-pressed ' +
+  FOCUS_RING_INSET)();
+
+const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
+
+/**
+ * The "+N" button of `tagsCell`: one panel, the library's tooltip, for every gesture. It opens on hover and keyboard
+ * focus as every tooltip does, and a click, a tap, Enter or Space toggles it (the public `Tooltip` closes on a click and
+ * never opens on a tap). A mouse click on the panel the hover has just opened keeps it: closing it there would make it
+ * flash, as the two gestures come together.
+ *
+ * The tooltip mounts at the first gesture (`internal/deferred-trigger`), and is not referenced by the button, whose
+ * name already holds the same tags.
+ */
+export function MoreTags({ hidden, label }: { hidden: readonly string[]; label: string }) {
+  const button = useRef<HTMLElement | null>(null);
+  const [armed, setArmed] = useState(false);
+  const [open, setOpen] = useState(false);
+  /** The panel was opened, or kept, by a click. */
+  const clicked = useRef(false);
+  /** The button is pressed with the panel open: the click decides, not the press, which closes a tooltip. */
+  const pressed = useRef(false);
+  const { sink, queue, relay } = useDeferredTrigger(() => setArmed(true));
+
+  // Each focus is judged when it happens: the one that mounts the tooltip reaches it later (see `TruncatedText`).
+  const mountedAt = useRef<number | null>(null);
+  mountedAt.current ??= now();
+  const userFocus = useRef<SyntheticEvent<HTMLElement> | null>(null);
+  const isUserFocus = (event: SyntheticEvent<HTMLElement>) => event === userFocus.current;
+  useIsomorphicLayoutEffect(() => trackKeyboardNavigation(), []);
+
+  const change = (next: boolean) => {
+    if (!next && pressed.current) return;
+    if (!next) clicked.current = false;
+    setOpen(next);
+  };
+  const click = (event: SyntheticEvent<HTMLElement>) => {
+    pressed.current = false;
+    // `detail` is 0 for a click from the keyboard.
+    const keep = open && !clicked.current && (event as MouseEvent<HTMLElement>).detail > 0;
+    // The tooltip's own handler, which runs next, closes it.
+    if (open && !keep) return;
+    // Prevented, that handler does nothing.
+    event.preventDefault();
+    clicked.current = true;
+    setOpen(true);
+  };
+
+  return (
+    <>
+      <button
+        ref={button as RefObject<HTMLButtonElement | null>}
+        type="button"
+        aria-label={label}
+        className={MORE}
+        onPointerMove={relay('onPointerMove', undefined, (event) => (event as PointerEvent<HTMLElement>).pointerType !== 'touch')}
+        onPointerLeave={relay('onPointerLeave', () => {
+          pressed.current = false;
+        })}
+        onPointerDown={relay('onPointerDown', () => {
+          pressed.current = open;
+        })}
+        onFocus={relay(
+          'onFocus',
+          (event) => {
+            userFocus.current = isKeyboardNavigating(mountedAt.current ?? 0) ? event : null;
+          },
+          isUserFocus,
+        )}
+        onBlur={relay('onBlur')}
+        onClick={relay('onClick', click as GestureHandler, () => true)}
+      >
+        +{hidden.length}
+      </button>
+      {armed ? (
+        <TooltipInternal
+          // Each tag keeps its own direction inside the list.
+          content={hidden.map((tag, index) => (
+            <Fragment key={index}>
+              {index > 0 ? ', ' : null}
+              <bdi>{tag}</bdi>
+            </Fragment>
+          ))}
+          open={open}
+          onOpenChange={change}
+          isUserFocus={isUserFocus as (event: FocusEvent<HTMLElement>) => boolean}
+        >
+          <TriggerStandIn target={button} sink={sink} queue={queue} events={TRIGGER_EVENTS} />
+        </TooltipInternal>
+      ) : null}
+    </>
+  );
+}

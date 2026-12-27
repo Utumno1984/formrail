@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type MouseEvent } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { exampleStory } from '../../internal/example-story';
@@ -10,8 +10,10 @@ import type { ListReportColumn, ListReportSort } from '../types';
 import { booleanCell, type BooleanCellOptions } from './boolean-cell';
 import { dateCell, dateTimeCell, type DateTimeCellOptions } from './date-cell';
 import { EmptyValue } from './EmptyValue';
+import { linkCell } from './link-cell';
 import { numberCell } from './number-cell';
 import { statusCell, type StatusCellStatus } from './status-cell';
+import { tagsCell } from './tags-cell';
 
 interface Item {
   id: string;
@@ -60,6 +62,9 @@ interface PresetArgs {
   timeZone: string;
   variant: 'badge' | 'dot' | 'text' | 'icon';
   labels: NonNullable<BooleanCellOptions<Item>['labels']>;
+  external: boolean;
+  max: number;
+  onClick: (event: MouseEvent<HTMLAnchorElement>) => void;
   onSortChange: (sort: ListReportSort) => void;
 }
 
@@ -307,6 +312,108 @@ function YesNoDemo({ variant, labels, empty, onSortChange }: PresetArgs) {
   return <ColumnsReport roomRef={roomRef} title="Payments" rows={REQUESTS} columns={columns} getRowId={getRequestId} onSortChange={onSortChange} />;
 }
 
+interface Account {
+  id: string;
+  name: string;
+  supplier: string | null | undefined;
+  site: string | null | undefined;
+  tags: readonly string[] | null | undefined;
+  owner: string;
+  team: string;
+}
+
+// The supplier: one longer than its column, one without an address, one with an address that is never a link, the absent
+// ones. The tags: none, one, as many as `max`, more, one longer than its box, a right-to-left one.
+const ACCOUNTS: Account[] = [
+  { id: 'a1', name: 'Amber', supplier: 'Pellegrini Packaging and Industrial Logistics Ltd', site: '#pellegrini', tags: ['Urgent', 'Export', 'Fragile', 'Insured'], owner: 'Ilaria Pellegrini', team: 'Purchasing' },
+  { id: 'a2', name: 'Birch', supplier: 'Brooks Timber', site: '#brooks', tags: ['Export'], owner: 'James Brooks', team: 'Logistics' },
+  { id: 'a3', name: 'Cedar', supplier: 'Sasaki Optics', site: 'mailto:orders@sasaki.example', tags: ['Fragile', 'Insured'], owner: 'Ayaka Sasaki', team: 'Finance' },
+  { id: 'a4', name: 'Delta', supplier: null, site: '#delta', tags: null, owner: 'Charlotte Sullivan', team: 'Sales' },
+  { id: 'a5', name: 'Ember', supplier: 'Foster Foods', site: null, tags: ['VIP', 'Needs the approval of the regional team', 'Export'], owner: 'James Foster', team: 'Support' },
+  { id: 'a6', name: 'Fjord', supplier: 'Martin Marine', site: '#martin', tags: [], owner: 'Élodie Martin', team: 'Purchasing' },
+  { id: 'a7', name: 'Grove', supplier: 'Unsafe Imports', site: ' JavaScript:alert(1)', tags: ['Urgent', 'Export', 'Urgent'], owner: 'Ayaka Sasaki', team: 'Finance' },
+  { id: 'a8', name: 'Harbor', supplier: 'Aster Glass', site: '#aster', tags: ['قابل للكسر', 'Export', 'تأمين'], owner: 'Ilaria Pellegrini', team: 'Logistics' },
+  { id: 'a9', name: 'Indigo', supplier: undefined, site: undefined, tags: undefined, owner: 'James Brooks', team: 'Sales' },
+  { id: 'a10', name: 'Juniper', supplier: 'Nordic Paper', site: '#nordic', tags: ['Export', 'Insured', 'Fragile'], owner: 'Charlotte Sullivan', team: 'Support' },
+];
+
+const supplier = (account: Account) => account.supplier;
+const tagsOf = (account: Account) => account.tags;
+const getAccountId = (account: Account) => account.id;
+const ACCOUNT_DETAILS: ListReportColumn<Account>[] = [
+  { id: 'owner', header: 'Owner', accessor: (account) => account.owner },
+  { id: 'team', header: 'Team', accessor: (account) => account.team },
+];
+
+/** Room for every supplier but the longest. */
+const LINK_WIDTH = 200;
+
+function LinkDemo({ external, empty, onClick, onSortChange }: PresetArgs) {
+  const [roomRef, room] = useStoryRoom();
+  const beside = columnsBeside(LINK_WIDTH, room - SELECTION_WIDTH);
+  const narrow = beside < 2;
+  const columns = useMemo<ListReportColumn<Account>[]>(
+    () => [
+      { id: 'name', header: 'Name', accessor: (account) => account.name, width: narrow ? 90 : undefined },
+      {
+        id: 'supplier',
+        header: 'Supplier',
+        accessor: supplier,
+        cell: linkCell({
+          value: supplier,
+          href: (account) => account.site,
+          external,
+          empty,
+          // The link of a router, which navigates without leaving the page.
+          render: (props) => (
+            <a
+              {...props}
+              href={props.href}
+              onClick={(event) => {
+                event.preventDefault();
+                onClick(event);
+              }}
+            >
+              {props.children}
+            </a>
+          ),
+        }),
+        width: narrow ? undefined : LINK_WIDTH,
+        minWidth: 150,
+      },
+      ...ACCOUNT_DETAILS.slice(0, Math.max(0, beside - 1)),
+    ],
+    [beside, narrow, external, empty, onClick],
+  );
+  return <ColumnsReport roomRef={roomRef} title="Suppliers" rows={ACCOUNTS} columns={columns} getRowId={getAccountId} onSortChange={onSortChange} selectable />;
+}
+
+/** Room for two tags and the "+N" button. */
+const TAGS_WIDTH = 230;
+
+function TagsDemo({ max, empty, onSortChange }: PresetArgs) {
+  const [roomRef, room] = useStoryRoom();
+  const beside = columnsBeside(TAGS_WIDTH, room - SELECTION_WIDTH);
+  const narrow = beside < 2;
+  const columns = useMemo<ListReportColumn<Account>[]>(
+    () => [
+      { id: 'name', header: 'Name', accessor: (account) => account.name, width: narrow ? 90 : undefined },
+      {
+        id: 'tags',
+        header: 'Tags',
+        // A text to sort and search by; a row without tags goes last.
+        accessor: (account) => account.tags?.join(', ') || null,
+        cell: tagsCell({ value: tagsOf, max, empty }),
+        width: narrow ? undefined : TAGS_WIDTH,
+        minWidth: 150,
+      },
+      ...ACCOUNT_DETAILS.slice(0, Math.max(0, beside - 1)),
+    ],
+    [beside, narrow, max, empty],
+  );
+  return <ColumnsReport roomRef={roomRef} title="Shipments" rows={ACCOUNTS} columns={columns} getRowId={getAccountId} onSortChange={onSortChange} selectable />;
+}
+
 const meta: Meta<PresetArgs> = {
   title: 'Data/Cell presets',
   // The stories drive the presets through a demo wrapper (`Meta<...Args>`); the props table is the one of `EmptyValue`.
@@ -324,9 +431,12 @@ const meta: Meta<PresetArgs> = {
     empty: storyControl({ control: 'text', description: '`empty` of the preset: the accessible name of the dash' }),
     variant: storyControl({ control: 'radio', options: ['badge', 'dot'], description: '`statusCell({ variant })`' }),
     labels: storyControl({ control: 'object', description: '`booleanCell({ labels })`' }),
+    external: storyControl({ control: 'boolean', description: '`linkCell({ external })`' }),
+    max: storyControl({ control: { type: 'number', min: 1, max: 5 }, description: '`tagsCell({ max })`: the tags before "+N"' }),
+    onClick: storyControl({ control: false, description: 'The click on the link that `linkCell({ render })` returns' }),
     onSortChange: storyControl({ control: false, description: '`useListReport({ onSortChange })`' }),
   },
-  args: { style: 'currency', currency: 'EUR', locale: 'en-US', empty: 'No amount', label: 'Not assigned', dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC', variant: 'badge', labels: { yes: 'Yes', no: 'No' }, onSortChange: fn() },
+  args: { style: 'currency', currency: 'EUR', locale: 'en-US', empty: 'No amount', label: 'Not assigned', dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC', variant: 'badge', labels: { yes: 'Yes', no: 'No' }, external: false, max: 2, onClick: fn(), onSortChange: fn() },
 };
 
 export default meta;
@@ -487,6 +597,68 @@ export const YesNo: Story = {
   },
 };
 
+/** The rows of a selectable table: the first cell is the checkbox. */
+const accountRow = (canvasElement: HTMLElement, name: string) => rowsOf(canvasElement).find((row) => within(row).getAllByRole('cell')[1]!.textContent === name)!;
+const accountNames = (canvasElement: HTMLElement) => rowsOf(canvasElement).map((row) => within(row).getAllByRole('cell')[1]!.textContent);
+
+/**
+ * `linkCell`: a link to the record or to a site, here through the link of a router (`render`). An address that would run a
+ * script ("Unsafe Imports") is plain text. Use a free `cell` instead for a link with an icon or two links.
+ */
+export const Link: Story = {
+  tags: ['visual'],
+  args: { empty: 'No supplier' },
+  render: (args) => <LinkDemo {...args} />,
+  parameters: { controls: { include: ['external', 'empty', 'onClick', 'onSortChange'] } },
+  play: async ({ args, canvasElement }) => {
+    await waitFor(() => expect(rowsOf(canvasElement).length).toBe(ACCOUNTS.length));
+    const link = within(accountRow(canvasElement, 'Birch')).getByRole('link', { name: args.external ? 'Brooks Timber (opens in a new tab)' : 'Brooks Timber' });
+    await userEvent.click(link);
+    await expect(args.onClick).toHaveBeenCalledTimes(1);
+    await expect(within(accountRow(canvasElement, 'Birch')).getByRole('checkbox')).not.toBeChecked();
+    await expect(within(accountRow(canvasElement, 'Grove')).queryByRole('link')).toBeNull();
+    await expect(within(accountRow(canvasElement, 'Delta')).getByRole('img', { name: args.empty })).toBeVisible();
+
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Supplier' }));
+    await expect(args.onSortChange).toHaveBeenCalled();
+    await waitFor(() => expect(accountNames(canvasElement)).toEqual(['Harbor', 'Birch', 'Ember', 'Fjord', 'Juniper', 'Amber', 'Cedar', 'Grove', 'Delta', 'Indigo']));
+    blurFocus(canvasElement);
+  },
+};
+
+/**
+ * `tagsCell`: the first tags, then a "+N" button that names the others and shows them on hover, on keyboard focus, and on
+ * a click or a tap. Use a free `cell` instead for tags with a colour of their own or that can be removed.
+ */
+export const Tags: Story = {
+  tags: ['visual'],
+  args: { empty: 'No tags' },
+  render: (args) => <TagsDemo {...args} />,
+  parameters: { controls: { include: ['max', 'empty', 'onSortChange'] } },
+  play: async ({ args, canvasElement }) => {
+    await waitFor(() => expect(rowsOf(canvasElement).length).toBe(ACCOUNTS.length));
+    const page = within(canvasElement.ownerDocument.body);
+    const hidden = ACCOUNTS[0]!.tags!.slice(args.max);
+    if (hidden.length > 0) {
+      const more = within(accountRow(canvasElement, 'Amber')).getByRole('button', { name: `${hidden.length} more: ${hidden.join(', ')}` });
+      await expect(page.queryByRole('tooltip')).toBeNull();
+      within(accountRow(canvasElement, 'Amber')).getByRole('checkbox').focus();
+      await userEvent.tab();
+      await expect(more).toHaveFocus();
+      await waitFor(() => expect(page.getByRole('tooltip')).toHaveTextContent(hidden.join(', ')));
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(page.queryByRole('tooltip')).toBeNull());
+      await expect(more).toHaveFocus();
+    }
+    await expect(within(accountRow(canvasElement, 'Fjord')).getByRole('img', { name: args.empty })).toBeVisible();
+
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Tags' }));
+    await expect(args.onSortChange).toHaveBeenCalled();
+    await waitFor(() => expect(accountNames(canvasElement).slice(-3)).toEqual(['Delta', 'Fjord', 'Indigo']));
+    blurFocus(canvasElement);
+  },
+};
+
 /** For the e2e: the stories without their play. */
 export const NumberNoPlay: Story = { ...Number, name: 'Number (no play)', tags: ['internal'], play: undefined };
 export const AbsentValueNoPlay: Story = { ...AbsentValue, name: 'Empty value (no play)', tags: ['internal'], play: undefined };
@@ -496,3 +668,5 @@ export const StatusNoPlay: Story = { ...Status, name: 'Status (no play)', tags: 
 export const YesNoNoPlay: Story = { ...YesNo, name: 'Yes / no (no play)', tags: ['internal'], play: undefined };
 /** Selectable rows, for the contrast of the dots on a hovered and a selected row. */
 export const StatusSelectableNoPlay: Story = { ...StatusNoPlay, name: 'Status, selectable (no play)', render: (args) => <StatusDemo {...args} selectable /> };
+export const LinkNoPlay: Story = { ...Link, name: 'Link (no play)', tags: ['internal'], play: undefined };
+export const TagsNoPlay: Story = { ...Tags, name: 'Tags (no play)', tags: ['internal'], play: undefined };
