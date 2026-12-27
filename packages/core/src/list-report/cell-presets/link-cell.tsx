@@ -11,10 +11,15 @@ import { warnOnce } from './warn-once';
 
 /** What `render` of `linkCell` receives: everything the link needs, `target` and `rel` only when it is external. */
 export interface LinkCellRenderProps {
+  /** The address, already checked. */
   href: string;
+  /** The look of the link: add your own classes to it, do not replace it. */
   className: string;
+  /** The text, with the hidden "opens in a new tab" of an external link. */
   children: ReactNode;
+  /** `'_blank'` for an external link. */
   target?: '_blank';
+  /** `'noopener noreferrer'` for an external link. */
   rel?: string;
 }
 
@@ -23,11 +28,14 @@ export interface LinkCellOptions<Row> extends CellPresetBase {
   value: (row: Row) => string | number | null | undefined;
   /** The address of a row. Without one (`null`, `undefined`, a blank string) the text is plain. */
   href: (row: Row) => string | null | undefined;
-  /** Opens in a new tab, with `rel="noopener noreferrer"` and `labels.newTab` in the accessible name. */
+  /**
+   * Opens in a new tab, with `rel="noopener noreferrer"` and `labels.newTab` in the accessible name.
+   * @default false
+   */
   external?: boolean | ((row: Row) => boolean);
   /**
    * The link component of your router: return one element that takes these props. It must spread its props and
-   * forward its `ref` onto the `<a>`, or a cut text has no tooltip. Default: `<a {...props} />`.
+   * forward its `ref` onto the `<a>`, or a cut text has no tooltip. Without it the cell renders an `<a>` with the same props.
    */
   render?: (props: LinkCellRenderProps) => ReactNode;
   /** `newTab`: read after the text of an external link, in brackets; `opens in a new tab` when not given or blank. */
