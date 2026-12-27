@@ -36,8 +36,8 @@ export function MoreTags({ hidden, label }: { hidden: readonly string[]; label: 
   const clicked = useRef(false);
   /**
    * The primary button of the pointer is down with the panel open: the click decides, not the press, which closes a
-   * tooltip, nor the blur that follows it in Safari. Over with the press, also when no click comes (the pointer went
-   * away, the press was cancelled or opened the context menu): from then on Escape and a blur close the panel.
+   * tooltip, nor the loss of focus that follows it in Safari. Over with the press, also when no click comes (the pointer went
+   * away, the press was cancelled or opened the context menu): from then on Escape and leaving the button close it.
    */
   const pressed = useRef(false);
   const release = () => {

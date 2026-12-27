@@ -170,8 +170,8 @@ describe('the "+N" button', () => {
   // A press without a click: the panel must not stay deaf to what closes it. The pointer never leaves the button.
   for (const [name, button, end] of [
     ['the right button', 2, 'contextMenu'],
-    ['the right button, before its menu', 2, null],
-    ['the middle button', 1, 'pointerUp'],
+    ['the right button, still down', 2, null],
+    ['the middle button, still down', 1, null],
     ['a press that opens the context menu', 0, 'contextMenu'],
     ['a cancelled press', 0, 'pointerCancel'],
     ['a press released without a click', 0, 'pointerUp'],
