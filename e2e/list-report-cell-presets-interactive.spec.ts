@@ -135,6 +135,7 @@ for (const [name, story, target] of [
       await open(page, story);
       const sizes = await target(page).evaluateAll((nodes) =>
         nodes.map((node) => {
+          node.scrollIntoView({ block: 'center' });
           const [r, c] = [node.getBoundingClientRect(), node.closest('td')!.getBoundingClientRect()];
           // What really answers at the corners of the 24px box.
           const hit = [2, 22].every((y) => node.contains(document.elementFromPoint(r.left + 3, r.top + y)));
@@ -172,7 +173,7 @@ test('tags: +N on hover, focus and click, never at mount @engines', async ({ pag
   await expect(tooltip(page)).toHaveCount(0);
   await button.click();
   await expect(tooltip(page)).toHaveCount(1);
-  await page.mouse.move(0, 0);
+  await page.mouse.move(0, 0, { steps: 10 });
   await expect(tooltip(page)).toHaveCount(0);
 
   // Keyboard: the focus opens it, Enter and Space toggle it, leaving closes it.

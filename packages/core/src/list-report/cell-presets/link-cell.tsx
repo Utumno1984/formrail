@@ -35,11 +35,12 @@ export interface LinkCellOptions<Row> extends CellPresetBase {
 }
 
 // Full literals (Tailwind scan). 2px of padding above and below a 20px line: a 24px target inside the row (WCAG 2.5.8).
+// One step darker than the other links: on a selected row under the pointer `primary` is at 4.04:1, below AA.
 // `relative`: the hidden "new tab" text stays inside the box, and does not widen the scroll area of the table. In a table
 // the line of the keyboard focus is the cell's (FOCUS_RING_CELL_LINK, already on it), which removes this one.
 const LINK = /* @__PURE__ */ (() =>
-  'relative inline-block min-w-6 max-w-full py-0.5 align-top text-rop-primary underline underline-offset-2 ' +
-  'rop-hover:text-rop-primary-hover active:text-rop-primary-active ' +
+  'relative inline-block min-w-6 max-w-full py-0.5 align-top text-rop-primary-hover underline underline-offset-2 ' +
+  'rop-hover:text-rop-primary-active active:text-rop-primary-active ' +
   FOCUS_RING_INSET)();
 
 /**

@@ -389,7 +389,7 @@ function LinkDemo({ external, empty, onClick, onSortChange }: PresetArgs) {
 }
 
 /** Room for two tags and the "+N" button. */
-const TAGS_WIDTH = 230;
+const TAGS_WIDTH = 200;
 
 function TagsDemo({ max, empty, onSortChange }: PresetArgs) {
   const [roomRef, room] = useStoryRoom();

@@ -73,6 +73,8 @@ describe('tagsCell', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(show(cell({ empty: 'No tags' })({ tags: [null, ' '] })).textContent).toBe('—');
     expect(warn).toHaveBeenCalledTimes(2);
+    expect(shownTags(show(cell()({ tags: ['a', ' '] })))).toEqual(['a']);
+    expect(warn).toHaveBeenCalledTimes(3);
   });
 
   it('a value that is not an array is shown as it is, never letter by letter', () => {
@@ -145,6 +147,12 @@ describe('the "+N" button', () => {
       // Closed for good: no delayed opening is left behind.
       act(() => void vi.advanceTimersByTime(2000));
       expect(tooltip()).toBeNull();
+      // The next hover starts again: its panel is kept by the first click.
+      fireEvent.pointerLeave(button, { pointerType: 'mouse' });
+      fireEvent.pointerMove(button, { pointerType: 'mouse' });
+      act(() => void vi.advanceTimersByTime(600));
+      press(button, 1);
+      expect(tooltip()).not.toBeNull();
     } finally {
       vi.useRealTimers();
     }

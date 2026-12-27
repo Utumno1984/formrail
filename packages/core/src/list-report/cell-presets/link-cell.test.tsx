@@ -141,9 +141,12 @@ describe('linkCell', () => {
       expect(show(cell({ render: () => nothing })({ text: 'Acme', href: '/acme' })).textContent).toBe('Acme');
     }
     expect(warn).toHaveBeenCalledTimes(4);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(show(cell({ render: () => 'As text' })({ text: 'Acme', href: '/acme' })).textContent).toBe('As text');
     expect(show(cell({ render: (props) => <><b>1</b><a {...props}>{props.children}</a></> })({ text: 'Acme', href: '/acme' })).textContent).toBe('1Acme');
     expect(warn).toHaveBeenCalledTimes(4);
+    // A fragment takes no props: it is returned as it is, never given the ones of the tooltip.
+    expect(error).not.toHaveBeenCalled();
   });
 
   it('absent text is the dash, with an address too', () => {

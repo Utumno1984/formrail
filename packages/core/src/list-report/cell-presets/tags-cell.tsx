@@ -58,8 +58,7 @@ export function tagsCell<Row>(options: TagsCellOptions<Row>): (row: Row) => Reac
       warn(`value() returned a value of type ${typeof raw}, not an array: ${text ? `shown as it is (${text})` : 'it has nothing to show, the dash is shown'}.`);
       return text ? <TruncatedText>{text}</TruncatedText> : <EmptyValue label={empty} />;
     }
-    // `Array.from`: a hole of a sparse array is a tag with nothing to show, not one that is skipped in silence.
-    const all: unknown[] = Array.from(raw);
+    const all: unknown[] = raw;
     if (all.some((tag) => typeof tag !== 'string' || !tag.trim())) {
       warn('value() returned a tag that is blank or not a string: a blank one is left out, any other shows as it is.');
     }
