@@ -1,0 +1,336 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { gotoStory } from './helpers/story';
+
+// #1196: `StatusBadge` and the "+N" of `tagsCell` are 20px tall, no line, row or header grows for them, and the hit area
+// of "+N" is larger than its drawing.
+const BADGE = 'primitives-statusbadge--overview';
+const TAGS = 'data-cell-presets--tags-no-play';
+const STATUS = 'data-cell-presets--status-no-play';
+const TONES = ['neutral', 'info', 'success', 'warning', 'error'];
+/** The row pitch of the table: 44px of content, 2px of cell padding, the 1px line. */
+const PITCH = 47;
+const AREA_FINE = 24;
+const AREA_COARSE = 44;
+
+const rows = (page: Page): Locator => page.locator('#storybook-root tbody tr:not([data-rop-filler])');
+const row = (page: Page, name: string): Locator => rows(page).filter({ hasText: name });
+const more = (page: Page, name = 'Amber'): Locator => row(page, name).getByRole('button');
+const tooltip = (page: Page): Locator => page.getByRole('tooltip');
+const heightOf = (locator: Locator) => locator.evaluate((el) => el.getBoundingClientRect().height);
+
+async function openTable(page: Page, story = TAGS): Promise<void> {
+  await gotoStory(page, story);
+  await expect(rows(page)).toHaveCount(10);
+}
+const setRowHeight = (page: Page, value: string) =>
+  page.locator('#storybook-root table').evaluate((table, v) => table.parentElement!.style.setProperty('--rop-list-report-row-height', v), value);
+const setRootFont = (page: Page, px: number) => page.evaluate((v) => void (document.documentElement.style.fontSize = `${v}px`), px);
+
+/** Whether the point at (dx, dy) from the centre of "+N" belongs to it; `edge` starts from a side of its box instead. */
+const hits = (button: Locator, dx: number, dy: number, edge: 'centre' | 'left' | 'right' = 'centre') =>
+  button.evaluate(
+    (el, p) => {
+      const r = el.getBoundingClientRect();
+      const x = p.edge === 'left' ? r.left : p.edge === 'right' ? r.right : (r.left + r.right) / 2;
+      const hit = document.elementFromPoint(x + p.dx, (r.top + r.bottom) / 2 + p.dy);
+      return !!hit && el.contains(hit);
+    },
+    { dx, dy, edge },
+  );
+
+test('every badge is 20px tall @engines', async ({ page }) => {
+  await gotoStory(page, BADGE);
+  for (const id of TONES.flatMap((tone) => [`tone-${tone}`, `tone-icon-${tone}`]).concat('line-badge', 'narrow-badge', 'dl-badge-inline', 'dl-badge-stacked')) {
+    expect(Math.abs((await heightOf(page.getByTestId(id))) - 20), id).toBeLessThanOrEqual(0.1);
+  }
+  // A text that changes after the mount: the same height.
+  const badge = page.getByTestId('tone-info');
+  await badge.evaluate((el) => void (el.lastElementChild!.textContent = 'Waiting for a second approval'));
+  expect(Math.abs((await heightOf(badge)) - 20)).toBeLessThanOrEqual(0.1);
+});
+
+/**
+ * A copy of the body line of the story with a badge in it, and its height without the badge. `trunc` is a badge that holds
+ * a `TruncatedText`, with its classes.
+ */
+const inLine = (page: Page, badge: string, style = '') =>
+  page.getByTestId('line-plain').evaluate(
+    (plain, { badge, style }) => {
+      const line = plain.cloneNode(false) as HTMLElement;
+      line.style.cssText = style;
+      line.textContent = 'Record H ';
+      plain.after(line);
+      const before = line.getBoundingClientRect().height;
+      const copy = document.querySelector(`[data-testid="${badge === 'trunc' ? 'tone-info' : badge}"]`)!.cloneNode(true) as HTMLElement;
+      if (badge === 'trunc') copy.lastElementChild!.innerHTML = '<span class="block min-w-0 max-w-full overflow-hidden text-ellipsis whitespace-nowrap">Active</span>';
+      line.append(copy);
+      const capital = document.createElement('span');
+      capital.style.cssText = 'display: inline-block; width: 1px; height: 1cap';
+      line.append(capital);
+      const middle = (el: Element) => (el.getBoundingClientRect().top + el.getBoundingClientRect().bottom) / 2;
+      const result = { before, after: line.getBoundingClientRect().height, offset: middle(copy) - middle(capital) };
+      line.remove();
+      return result;
+    },
+    { badge, style },
+  );
+
+test('a badge does not lengthen its line @engines', async ({ page }) => {
+  await gotoStory(page, BADGE);
+  for (const badge of ['tone-info', 'tone-icon-warning', 'trunc']) {
+    const { before, after } = await inLine(page, badge);
+    expect(before, badge).toBe(20);
+    expect(Math.abs(after - before), badge).toBeLessThanOrEqual(0.5);
+  }
+  for (const layout of ['inline', 'stacked']) {
+    const [text, status] = await page.getByTestId(`dl-${layout}`).locator('dd').evaluateAll((all) => all.map((dd) => dd.getBoundingClientRect().height));
+    expect(Math.abs(status! - text!), layout).toBeLessThanOrEqual(0.5);
+  }
+  await gotoStory(page, 'data-descriptionlist--status-and-summary-visual');
+  const [full, empty] = [await heightOf(page.getByTestId('status-full')), await heightOf(page.getByTestId('status-empty'))];
+  expect(empty).toBe(20);
+  expect(Math.abs(full - empty)).toBeLessThanOrEqual(0.5);
+});
+
+test('a badge in a title line @engines', async ({ page }) => {
+  await gotoStory(page, BADGE);
+  for (const badge of ['tone-info', 'tone-icon-warning']) {
+    const { before, after, offset } = await inLine(page, badge, 'font-size: 1.25rem; line-height: 1.75rem; font-weight: 600');
+    expect(before).toBe(28);
+    expect(Math.abs(after - before), badge).toBeLessThanOrEqual(0.1);
+    expect(Math.abs(offset), badge).toBeLessThanOrEqual(2);
+  }
+});
+
+test('+N is as tall as the tags @engines', async ({ page }) => {
+  await openTable(page);
+  for (const name of ['Amber', 'Ember', 'Harbor']) {
+    const boxes = await more(page, name).evaluate((button) =>
+      [button, ...button.closest('td')!.querySelectorAll('[dir="auto"]')].map((el, index) => {
+        // A tag is the badge around its text.
+        const r = (index === 0 ? el : el.parentElement!.parentElement!).getBoundingClientRect();
+        return { height: r.height, middle: (r.top + r.bottom) / 2, width: r.width };
+      }),
+    );
+    expect(boxes).toHaveLength(3);
+    for (const { height, middle } of boxes) {
+      expect(Math.abs(height - 20), name).toBeLessThanOrEqual(0.1);
+      expect(Math.abs(middle - boxes[0]!.middle), name).toBeLessThanOrEqual(0.5);
+    }
+    expect(boxes[0]!.width).toBeGreaterThanOrEqual(24);
+  }
+});
+
+test('+N reads as a button beside the tags', async ({ page }) => {
+  await openTable(page);
+  const look = await more(page).evaluate((button) => {
+    const tag = button.closest('td')!.querySelector('[dir="auto"]')!.parentElement!.parentElement!;
+    const [b, t] = [getComputedStyle(button), getComputedStyle(tag)];
+    return { weight: Number(b.fontWeight), tagWeight: Number(t.fontWeight), radius: parseFloat(b.borderTopLeftRadius), tagRadius: t.borderTopLeftRadius };
+  });
+  expect(look.weight).toBe(400);
+  expect(look.weight).toBeLessThan(look.tagWeight);
+  expect(look.radius).toBeGreaterThanOrEqual(10);
+  expect(look.tagRadius).toBe('4px');
+});
+
+test('+N reads +N right to left @engines', async ({ page }) => {
+  await openTable(page);
+  await page.locator('html').evaluate((html) => html.setAttribute('dir', 'rtl'));
+  const lefts = await more(page).evaluate((button) => {
+    const found: Record<string, number> = {};
+    const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const text = walker.currentNode as Text;
+      for (let i = 0; i < text.data.length; i++) {
+        const range = document.createRange();
+        range.setStart(text, i);
+        range.setEnd(text, i + 1);
+        found[text.data[i]!] = range.getBoundingClientRect().left;
+      }
+    }
+    return found;
+  });
+  expect(Object.keys(lefts).sort()).toEqual(['+', '2']);
+  expect(lefts['+']!).toBeLessThan(lefts['2']!);
+});
+
+test('focus line of +N not cut @engines', async ({ page }) => {
+  await openTable(page);
+  await page.keyboard.press('Shift');
+  await more(page).focus();
+  const boxes = await more(page).evaluate((button) => {
+    const b = button.getBoundingClientRect();
+    const out: { whole: boolean; scrolls: boolean }[] = [];
+    for (let el = button.parentElement!; el.tagName !== 'TR'; el = el.parentElement!) {
+      const r = el.getBoundingClientRect();
+      out.push({
+        whole: b.top >= r.top && b.bottom <= r.bottom && b.left >= r.left && b.right <= r.right,
+        scrolls: el.scrollHeight !== el.clientHeight || el.scrollWidth !== el.clientWidth,
+      });
+    }
+    // The line is drawn inside the button.
+    const style = getComputedStyle(button);
+    return { out, inside: parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth) <= 0, line: style.outlineStyle };
+  });
+  expect(boxes.line).toBe('solid');
+  expect(boxes.inside).toBe(true);
+  expect(boxes.out.length).toBeGreaterThanOrEqual(3);
+  for (const box of boxes.out) expect(box).toEqual({ whole: true, scrolls: false });
+});
+
+test('text at 200% @engines', async ({ page }) => {
+  const uncut = (locator: Locator) => locator.evaluateAll((all) => all.every((el) => el.scrollHeight <= el.clientHeight));
+  await gotoStory(page, BADGE);
+  await setRootFont(page, 32);
+  for (const id of ['tone-info', 'tone-icon-warning']) expect(await heightOf(page.getByTestId(id)), id).toBeGreaterThanOrEqual(40);
+  expect(await uncut(page.locator('[data-testid^="tone-"] > :last-child'))).toBe(true);
+  await openTable(page);
+  await setRootFont(page, 32);
+  expect(await heightOf(more(page))).toBeGreaterThanOrEqual(40);
+  expect(await uncut(page.locator('tbody button, tbody [dir="auto"]'))).toBe(true);
+  // In a row too low for them, the row grows.
+  await setRowHeight(page, '20px');
+  const [cell, button] = [await heightOf(more(page).locator('xpath=ancestor::td')), await heightOf(more(page))];
+  expect(cell).toBeGreaterThanOrEqual(button);
+});
+
+async function expectRowHeights(page: Page): Promise<void> {
+  for (const story of [TAGS, STATUS]) {
+    await openTable(page, story);
+    const heights = () => rows(page).evaluateAll((all) => all.map((tr) => tr.getBoundingClientRect().height));
+    for (const height of await heights()) expect(Math.abs(height - PITCH), story).toBeLessThanOrEqual(0.1);
+    await setRowHeight(page, '2rem');
+    for (const height of await heights()) expect(Math.abs(height - (PITCH - 12)), `${story}, 2rem`).toBeLessThanOrEqual(0.1);
+  }
+}
+
+/** Opens and closes the panel with a real press at a point of the hit area. */
+async function expectOpens(page: Page, x: number, y: number, press: (x: number, y: number) => Promise<void>): Promise<void> {
+  await press(x, y);
+  await expect(tooltip(page), `${x}, ${y}`).toHaveText('Fragile, Insured');
+  await page.keyboard.press('Escape');
+  await expect(tooltip(page)).toHaveCount(0);
+  await page.mouse.move(2, 2);
+}
+
+async function expectHitArea(page: Page, area: number, press: (x: number, y: number) => Promise<void>): Promise<void> {
+  const b = (await more(page).boundingBox())!;
+  const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+  for (const [px, py] of [[x, y - area / 2 + 1], [x, y + area / 2 - 1], [b.x + 1, y], [b.x + b.width - 1, y]] as const) await expectOpens(page, px, py, press);
+}
+
+async function expectNothingElse(page: Page, area: number): Promise<void> {
+  const button = more(page);
+  expect(await hits(button, 0, 0), 'the centre').toBe(true);
+  for (const dy of [0, area / 2 - 1, 1 - area / 2]) {
+    expect(await hits(button, -2, dy, 'left'), 'the gap').toBe(false);
+    expect(await hits(button, -8, dy, 'left'), 'the last tag').toBe(false);
+    expect(await hits(button, 2, dy, 'right'), 'after it').toBe(false);
+  }
+  for (const dy of [area / 2 + 1, -area / 2 - 1]) expect(await hits(button, 0, dy), 'above and below').toBe(false);
+  // The cell beside it, the checkbox and the rows above and below answer for themselves.
+  const taken = await button.evaluate((el) => {
+    const tr = el.closest('tr')!;
+    const near = [...tr.querySelectorAll('input, td'), ...(tr.nextElementSibling?.children ?? [])].filter((node) => !node.contains(el));
+    return near.filter((node) => {
+      const r = node.getBoundingClientRect();
+      const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+      return !!hit && el.contains(hit);
+    }).length;
+  });
+  expect(taken).toBe(0);
+}
+
+test('row height unchanged @engines', async ({ page }) => {
+  await expectRowHeights(page);
+});
+
+test('the hit area of +N, fine pointer @engines', async ({ page }) => {
+  await openTable(page);
+  await expectHitArea(page, AREA_FINE, (x, y) => page.mouse.click(x, y));
+});
+
+test('the hit area of +N covers nothing else, fine pointer @engines', async ({ page }) => {
+  await openTable(page);
+  await expectNothingElse(page, AREA_FINE);
+});
+
+test.describe('coarse pointer', () => {
+  // `hasTouch` alone does not make the pointer coarse.
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 412, height: 830 } });
+  test.beforeEach(async ({ page }) => {
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'precondition').toBe(true);
+  });
+
+  test('row height unchanged', async ({ page }) => {
+    await expectRowHeights(page);
+  });
+
+  test('the hit area of +N, over the height of the row', async ({ page }) => {
+    await openTable(page);
+    await expectHitArea(page, AREA_COARSE, (x, y) => page.touchscreen.tap(x, y));
+    await setRowHeight(page, '2rem');
+    await expectHitArea(page, 32, (x, y) => page.touchscreen.tap(x, y));
+    // Never under 24px, however low the row is.
+    await setRowHeight(page, '1rem');
+    await expectHitArea(page, AREA_FINE, (x, y) => page.touchscreen.tap(x, y));
+    await expect(rows(page).locator('input:checked')).toHaveCount(0);
+  });
+
+  test('the hit area of +N covers nothing else', async ({ page }) => {
+    await openTable(page);
+    await expectNothingElse(page, AREA_COARSE);
+    // A tap on the last tag: no panel of hidden tags. A tap on the checkbox still selects.
+    await row(page, 'Amber').getByText('Export').tap();
+    await expect(tooltip(page)).toHaveCount(0);
+    await row(page, 'Amber').getByRole('checkbox').tap();
+    await expect(row(page, 'Amber').getByRole('checkbox')).toBeChecked();
+  });
+});
+
+/** The height of `box` with the badge as it is and as it was (18px, centred on the x-height), and whether it is whole. */
+const againstBefore = (box: Locator, badge: string) =>
+  box.evaluate((el, selector) => {
+    const target = el.querySelector<HTMLElement>(selector)!;
+    const r = target.getBoundingClientRect();
+    let whole = true;
+    for (let up = target.parentElement; up; up = up.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(up);
+      const c = up.getBoundingClientRect();
+      if (overflowY !== 'visible' && (r.top < c.top - 0.1 || r.bottom > c.bottom + 0.1)) whole = false;
+      if (overflowX !== 'visible' && (r.left < c.left - 0.1 || r.right > c.right + 0.1)) whole = false;
+    }
+    const after = el.getBoundingClientRect().height;
+    target.style.cssText = 'padding-block: 1px; vertical-align: middle';
+    const before = el.getBoundingClientRect().height;
+    const old = target.getBoundingClientRect().height;
+    target.style.cssText = '';
+    return { after, before, height: r.height, old, whole };
+  }, badge);
+
+for (const [width, height] of [[1280, 500], [768, 500], [375, 600]] as const) {
+  test(`badge in the Object Page header, ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await gotoStory(page, 'floorplans-object-page-layout--overview');
+    const scroller = page.locator('[data-object-page-scroller]');
+    const header = scroller.locator('> :has(h1)');
+    for (const form of ['natural', 'condensed'] as const) {
+      if (form === 'condensed') {
+        await scroller.evaluate((el) => void (el.scrollTop = 1_000_000));
+        await expect(header).toHaveAttribute('data-object-page-condensed', '');
+      }
+      const read = await againstBefore(header, 'h1 + * [class*="outline-rop-"]');
+      expect(read, form).toMatchObject({ height: 20, old: 18, whole: true });
+      expect(Math.abs(read.after - read.before), form).toBeLessThanOrEqual(0.1);
+    }
+  });
+}
+
+test('badge in an AppLauncher tile: the tile is as tall as before', async ({ page }) => {
+  await gotoStory(page, 'navigation-applauncher--with-extra-group');
+  const tile = page.locator('[data-rop-app-id]:has([class*="outline-rop-"]), [data-rop-app-launcher-item-id]:has([class*="outline-rop-"])').first();
+  const read = await againstBefore(tile, '[class*="outline-rop-"]');
+  expect(read).toMatchObject({ height: 20, old: 18, whole: true });
+  expect(Math.abs(read.after - read.before)).toBeLessThanOrEqual(0.1);
+});

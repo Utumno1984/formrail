@@ -17,7 +17,7 @@ const TRIGGER_EVENTS = ['onPointerMove', 'onPointerLeave', 'onPointerDown', 'onF
 // cuts its content.
 const MORE = /* @__PURE__ */ (() =>
   'relative me-px inline-flex min-w-[max(1.5rem,24px)] shrink-0 cursor-pointer select-none items-center justify-center rounded-full border border-current ' +
-  "before:absolute before:inset-x-0 before:top-1/2 before:h-(--rop-more-area) before:-translate-y-1/2 before:content-[''] " +
+  "before:absolute before:inset-x-0 before:top-1/2 before:h-(--rop-list-report-more-area) before:[translate:0_-50%] before:content-[''] " +
   'bg-rop-surface px-1 py-[calc(0.125rem-1px)] font-rop-sans text-rop-caption text-rop-control-ink tabular-nums ' +
   'rop-hover:bg-rop-surface-subtle active:bg-rop-surface-pressed ' +
   FOCUS_RING_INSET)();
@@ -28,8 +28,8 @@ const MORE = /* @__PURE__ */ (() =>
  * row when it is less, so that the row never grows for it.
  */
 export const MORE_ROOM =
-  'min-h-(--rop-more-area) [--rop-more-area:max(1.5rem,24px)] ' +
-  'pointer-coarse:[--rop-more-area:max(24px,min(2.75rem,var(--rop-list-report-row-height,2.75rem)))]';
+  'min-h-(--rop-list-report-more-area) [--rop-list-report-more-area:max(1.5rem,24px)] ' +
+  'pointer-coarse:[--rop-list-report-more-area:max(24px,min(2.75rem,var(--rop-list-report-row-height,2.75rem)))]';
 
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 

@@ -216,6 +216,11 @@ export const CONTROL_INK_CASES: readonly ControlInkCase[] = [
     target: (page) => page.locator('[data-object-page-footer-panel-close]'),
   },
   {
+    name: '"+N" of tagsCell',
+    story: 'data-cell-presets--tags-no-play',
+    target: (page) => page.locator('tbody button').first(),
+  },
+  {
     name: 'Pro RebaseNotice per-field button',
     story: 'pro-rebasenotice--three-conflicts',
     target: (page) => page.locator('[data-rebase-action="theirs"]').first(),
