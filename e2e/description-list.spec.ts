@@ -71,26 +71,42 @@ const setWidth = (page: Page, width: number) =>
 
 const containerWidth = (page: Page) => page.getByTestId('container').evaluate((el) => (el as HTMLElement).style.width);
 
-/** Widths and positions of a pair of `NarrowOwnWidth`, from the start of its row (its right side in a right-to-left list). */
-const pair = (page: Page, id: string) =>
-  page.getByTestId(id).evaluate((item) => {
-    const row = item.getBoundingClientRect();
-    const dt = item.querySelector('dt')!;
-    const dd = item.querySelector('dd')!;
-    const label = (dt.firstElementChild ?? dt).getBoundingClientRect();
-    const value = (dd.firstElementChild ?? dd).getBoundingClientRect();
-    const rtl = getComputedStyle(item).direction === 'rtl';
-    return {
-      row: row.width,
-      dt: dt.getBoundingClientRect().width,
-      label: label.width,
-      value: value.width,
-      valueStart: rtl ? row.right - value.right : value.left - row.left,
-      endGap: rtl ? value.left - row.left : row.right - value.right,
-      under: dd.getBoundingClientRect().top >= dt.getBoundingClientRect().bottom,
-      overflow: item.scrollWidth - item.clientWidth,
+/**
+ * Widths and positions of every pair of `NarrowOwnWidth` by test id, from the start of its row (its right side in a
+ * right-to-left list). All in one call: one round trip per pair is slow enough to reach the test timeout.
+ */
+const readPairs = (page: Page) =>
+  page.getByTestId('list').evaluate((dl) => {
+    const measure = (item: Element) => {
+      const row = item.getBoundingClientRect();
+      const dt = item.querySelector('dt')!;
+      const dd = item.querySelector('dd')!;
+      const label = (dt.firstElementChild ?? dt).getBoundingClientRect();
+      const value = (dd.firstElementChild ?? dd).getBoundingClientRect();
+      const rtl = getComputedStyle(item).direction === 'rtl';
+      return {
+        row: row.width,
+        dt: dt.getBoundingClientRect().width,
+        label: label.width,
+        value: value.width,
+        valueStart: rtl ? row.right - value.right : value.left - row.left,
+        endGap: rtl ? value.left - row.left : row.right - value.right,
+        under: dd.getBoundingClientRect().top >= dt.getBoundingClientRect().bottom,
+        overflow: item.scrollWidth - item.clientWidth,
+      };
     };
+    return Object.fromEntries(Array.from(dl.children, (item) => [item.getAttribute('data-testid')!, measure(item)]));
   });
+
+/** Reads the pairs once; the function it returns looks one up and fails on an unknown test id. */
+const pairReader = async (page: Page) => {
+  const pairs = await readPairs(page);
+  return (id: string) => {
+    const found = pairs[id];
+    if (!found) throw new Error(`no pair "${id}" in the story`);
+    return found;
+  };
+};
 
 test.describe('Data/DescriptionList', () => {
   test('markup is a real description list and passes axe (mixed, empty, long values)', async ({ page }) => {
@@ -502,8 +518,9 @@ test.describe('Data/DescriptionList', () => {
     await gotoStory(page, OWN_WIDTH);
     for (const width of [260, 320, 375, 383]) {
       await setWidth(page, width);
+      const pair = await pairReader(page);
       for (const id of ['nested-text', 'nested-skeleton', 'nested-bar', 'nested-skeleton-long', 'nested-bar-long']) {
-        const p = await pair(page, id);
+        const p = pair(id);
         const where = `${id} at ${width}px`;
         expect(p.under, where).toBe(true);
         expect(Math.abs(p.value - width), where).toBeLessThanOrEqual(EPS);
@@ -518,10 +535,11 @@ test.describe('Data/DescriptionList', () => {
     await gotoStory(page, OWN_WIDTH);
     for (const width of [260, 320, 375, 383]) {
       await setWidth(page, width);
-      const at = async (id: string) => ({ ...(await pair(page, id)), where: `${id} at ${width}px` });
+      const pair = await pairReader(page);
+      const at = (id: string) => ({ ...pair(id), where: `${id} at ${width}px` });
       // They fill what the label leaves.
       for (const id of ['skeleton-min-width', 'divider', 'divider-decorative']) {
-        const p = await at(id);
+        const p = at(id);
         expect(Math.abs(p.value - (p.row - p.dt - 16)), p.where).toBeLessThanOrEqual(EPS);
       }
       // A cap or a percentage makes them shorter: at the end of the row, like the text they stand for.
@@ -532,7 +550,7 @@ test.describe('Data/DescriptionList', () => {
         ['skeleton-circle-percent', null],
         ['bar-percent', 0.5],
       ] as const) {
-        const p = await at(id);
+        const p = at(id);
         const room = p.row - p.dt - 16;
         if (id !== 'skeleton-circle-percent') {
           expect(Math.abs(p.endGap), p.where).toBeLessThanOrEqual(EPS);
@@ -546,17 +564,17 @@ test.describe('Data/DescriptionList', () => {
       }
       // As a label: the skeleton takes what the value leaves (or a share of it), and the value ends the row.
       for (const [id, share] of [['label-skeleton', 1], ['label-skeleton-percent', 0.4]] as const) {
-        const p = await at(id);
+        const p = at(id);
         expect(p.label, p.where).toBeGreaterThanOrEqual(64);
         expect(Math.abs(p.label - p.dt * share), p.where).toBeLessThanOrEqual(EPS);
         expect(Math.abs(p.endGap), p.where).toBeLessThanOrEqual(EPS);
         expect(p.under, p.where).toBe(false);
       }
-      const both = await at('both-skeleton');
+      const both = at('both-skeleton');
       expect(Math.abs(both.label - both.value), both.where).toBeLessThanOrEqual(EPS);
       expect(Math.abs(both.label - (width - 16) / 2), both.where).toBeLessThanOrEqual(EPS);
       // A minimum wider than what is left sends it under the label instead of out of the list.
-      const long = await at('skeleton-min-width-long');
+      const long = at('skeleton-min-width-long');
       expect(long.overflow, long.where).toBeLessThanOrEqual(0);
       expect(long.value, long.where).toBeGreaterThanOrEqual(120);
     }
@@ -564,6 +582,7 @@ test.describe('Data/DescriptionList', () => {
 
   test('narrow auto: a skeleton or bar with a width of its own keeps it, at the end of the row @engines', async ({ page }) => {
     await gotoStory(page, OWN_WIDTH);
+    const pair = await pairReader(page);
     for (const [id, own] of [
       ['skeleton-style-width', 80],
       ['skeleton-class', 48],
@@ -571,7 +590,7 @@ test.describe('Data/DescriptionList', () => {
       ['skeleton-circle', 40],
       ['bar-width', 60],
     ] as const) {
-      const p = await pair(page, id);
+      const p = pair(id);
       expect(Math.abs(p.value - own), id).toBeLessThanOrEqual(EPS);
       expect(Math.abs(p.endGap), id).toBeLessThanOrEqual(EPS);
       expect(p.under, id).toBe(false);
@@ -584,14 +603,15 @@ test.describe('Data/DescriptionList', () => {
       await page.getByTestId('container').evaluate((el, d) => el.setAttribute('dir', d), dir);
       for (const width of [260, 320, 375, 383]) {
         await setWidth(page, width);
-        const at = async (id: string) => ({ ...(await pair(page, id)), where: `${id} at ${width}px, ${dir}` });
+        const pair = await pairReader(page);
+        const at = (id: string) => ({ ...pair(id), where: `${id} at ${width}px, ${dir}` });
         // A box with a width of its own: same place while it loads and with the text in it, at the end of the row.
         for (const [loading, loaded, own] of [
           ['wrapper-skeleton', 'wrapper-text', 120],
           ['flex-bar', 'flex-text', 160],
         ] as const) {
-          const before = await at(loading);
-          const after = await at(loaded);
+          const before = at(loading);
+          const after = at(loaded);
           expect(before.under, before.where).toBe(false);
           expect(Math.abs(before.value - own), before.where).toBeLessThanOrEqual(EPS);
           expect(Math.abs(before.endGap), before.where).toBeLessThanOrEqual(EPS);
@@ -604,14 +624,14 @@ test.describe('Data/DescriptionList', () => {
           ['skeleton-percent', null],
           ['skeleton-class', 48],
         ] as const) {
-          const p = await at(id);
+          const p = at(id);
           expect(p.under, p.where).toBe(false);
           expect(Math.abs(p.value - (own ?? (p.row - p.dt - 16) * 0.4)), p.where).toBeLessThanOrEqual(EPS);
           expect(Math.abs(p.endGap), p.where).toBeLessThanOrEqual(EPS);
         }
         // A nested list narrower than the row has its own line, where text is at the start.
         for (const id of ['nested-narrow-skeleton', 'nested-narrow-text']) {
-          const p = await at(id);
+          const p = at(id);
           expect(p.under, p.where).toBe(true);
           expect(Math.abs(p.value - 200), p.where).toBeLessThanOrEqual(EPS);
           expect(Math.abs(p.valueStart), p.where).toBeLessThanOrEqual(EPS);
@@ -627,8 +647,8 @@ test.describe('Data/DescriptionList', () => {
     for (const width of [260, 320, 375, 383]) {
       await setWidth(page, width);
       // The first fluid element of the value, and the first text in it, from the start of the row.
-      const at = (id: string) =>
-        page.getByTestId(id).evaluate((item) => {
+      const pairs = await page.getByTestId('list').evaluate((dl) => {
+        const measure = (item: Element) => {
           const row = item.getBoundingClientRect();
           const dt = item.querySelector('dt')!.getBoundingClientRect();
           const dd = item.querySelector('dd')!;
@@ -641,14 +661,17 @@ test.describe('Data/DescriptionList', () => {
             texts.push(range.getBoundingClientRect().left - row.left);
           }
           return { start: dt.width + 16, room: row.width - dt.width - 16, fluid: fluid.width, fluidStart: fluid.left - row.left, texts };
-        });
-      for (const id of ['wrapper-full', 'bar-label', 'link-skeleton', 'blocks-divider', 'text-divider']) {
-        const p = await at(id);
-        const where = `${id} at ${width}px`;
+        };
+        const ids = ['wrapper-full', 'bar-label', 'link-skeleton', 'blocks-divider', 'text-divider'];
+        return ids.map((id) => ({ id, ...measure(dl.querySelector(`[data-testid="${id}"]`)!) }));
+      });
+      expect(pairs).toHaveLength(5);
+      for (const p of pairs) {
+        const where = `${p.id} at ${width}px`;
         expect(Math.abs(p.fluid - p.room), where).toBeLessThanOrEqual(EPS);
         expect(Math.abs(p.fluidStart - p.start), where).toBeLessThanOrEqual(EPS);
         for (const text of p.texts) expect(Math.abs(text - p.start), where).toBeLessThanOrEqual(EPS);
-        expect(p.texts, where).toHaveLength({ 'bar-label': 1, 'blocks-divider': 2, 'text-divider': 2 }[id] ?? 0);
+        expect(p.texts, where).toHaveLength({ 'bar-label': 1, 'blocks-divider': 2, 'text-divider': 2 }[p.id] ?? 0);
       }
     }
   });
@@ -657,26 +680,28 @@ test.describe('Data/DescriptionList', () => {
     page,
   }) => {
     await gotoStory(page, OWN_WIDTH);
-    const badge = await pair(page, 'badge-skeleton');
+    const pair = await pairReader(page);
+    const badge = pair('badge-skeleton');
     expect(badge.under).toBe(false);
     expect(Math.abs(badge.valueStart - (badge.dt + 16))).toBeLessThanOrEqual(EPS);
     // The documented way out: the skeleton in it has a width.
-    const sized = await pair(page, 'badge-skeleton-width');
+    const sized = pair('badge-skeleton-width');
     expect(sized.value).toBeGreaterThanOrEqual(48);
     expect(Math.abs(sized.endGap)).toBeLessThanOrEqual(EPS);
-    const wrapped = await pair(page, 'wrapper-skeleton-long');
+    const wrapped = pair('wrapper-skeleton-long');
     expect(wrapped.under).toBe(true);
     expect(Math.abs(wrapped.endGap)).toBeLessThanOrEqual(EPS);
   });
 
   test('narrow auto: a skeleton needs 4rem beside its label, with one pixel less it goes under it @engines', async ({ page }) => {
     await gotoStory(page, OWN_WIDTH);
+    const pair = await pairReader(page);
     // The label leaves exactly 64px after the gap, then 63px.
-    const exact = await pair(page, 'fluid-exact');
+    const exact = pair('fluid-exact');
     expect(exact.under).toBe(false);
     expect(Math.abs(exact.value - 64)).toBeLessThanOrEqual(0.5);
     for (const id of ['fluid-under', 'fluid-deeper-under']) {
-      const under = await pair(page, id);
+      const under = pair(id);
       expect(under.under, id).toBe(true);
       expect(Math.abs(under.value - under.row), id).toBeLessThanOrEqual(EPS);
     }
