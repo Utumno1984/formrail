@@ -224,9 +224,13 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
       const s = subtitle.getBoundingClientRect();
       const visible: number[] = [];
       for (let y = Math.max(top, s.top) + 0.5; y < s.bottom; y += 1) if (subtitle.contains(document.elementFromPoint(s.left + 4, y))) visible.push(Math.round(y - s.top));
-      return { visible, moved: tops.filter((at) => at.some((value, i) => Math.abs(value - tops[0]![i]!) > 1)).length, pinned: head.hasAttribute('data-object-page-pinned'), below: head.getBoundingClientRect().bottom - s.bottom };
+      // What covers it is the opaque layer of the title row; a pointer hits the row itself, which is transparent.
+      const row = title.parentElement!;
+      const layer = getComputedStyle(row, '::before');
+      const strip = Math.max(0, s.bottom - (row.getBoundingClientRect().bottom - parseFloat(layer.bottom)));
+      return { strip: Math.round(strip), opaque: layer.backgroundColor === getComputedStyle(head).backgroundColor, visible, moved: tops.filter((at) => at.some((value, i) => Math.abs(value - tops[0]![i]!) > 1)).length, pinned: head.hasAttribute('data-object-page-pinned'), below: head.getBoundingClientRect().bottom - s.bottom };
     });
-    expect(run).toMatchObject({ visible: [], moved: 0, pinned: true });
+    expect(run).toMatchObject({ strip: 0, opaque: true, visible: [], moved: 0, pinned: true });
     // Behind the title row, not only above the edge of the page.
     expect(run.below).toBeGreaterThan(0);
   });
