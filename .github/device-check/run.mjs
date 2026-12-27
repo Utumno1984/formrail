@@ -1,8 +1,9 @@
 // Temporary check of one page in real mobile browsers: Safari in the iOS Simulator, Chrome in the Android emulator.
-// No dependencies: WebDriver (safaridriver) and the DevTools protocol (Chrome over adb) are spoken directly.
+// No package dependencies: WebDriver (an Appium server with its XCUITest driver) and the DevTools protocol (Chrome over adb) are spoken directly.
 // The job fails only when the device or the page does not load; the measured layout state is reported, not judged.
 import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
 
 const [device, url] = process.argv.slice(2);
 const out = `out/${device}`;
@@ -13,7 +14,7 @@ const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8',
 const STATE = `(() => {
   const s = document.querySelector('[data-object-page-scroller]');
   const h1 = document.querySelector('h1');
-  let header = h1;
+  let header = s && s.querySelector('h1, h2');
   while (header && header.parentElement !== s) header = header.parentElement;
   const max = s ? s.scrollHeight - s.clientHeight : 0;
   return {
@@ -133,56 +134,53 @@ async function ios() {
   console.log('simulator', sim);
   sh('xcrun', ['simctl', 'boot', sim.udid]);
   sh('xcrun', ['simctl', 'bootstatus', sim.udid, '-b'], { timeout: 600000 });
-  try { sh('sudo', ['safaridriver', '--enable']); } catch (error) { console.log(`safaridriver --enable: ${error.message}`); }
-  const driver = spawn('safaridriver', ['-p', '4444'], { stdio: 'inherit' });
-  const wd = async (method, path, body) => {
-    const res = await fetch(`http://127.0.0.1:4444${path}`, {
-      method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(240000)
-    });
-    const json = await res.json();
-    if (!res.ok) throw new Error(`${path}: ${JSON.stringify(json.value).slice(0, 400)}`);
-    return json.value;
-  };
-  let session;
-  for (let attempt = 1; !session; attempt++) {
-    try {
-      await sleep(3000);
-      session = await wd('POST', '/session', {
-        capabilities: { alwaysMatch: { browserName: 'safari', platformName: 'iOS', 'safari:useSimulator': true, 'safari:deviceUDID': sim.udid } }
+  const server = spawn('appium', ['--port', '4723', '--log-level', 'warn'], { stdio: 'inherit' });
+  // node:http, not fetch: building WebDriverAgent can take longer than fetch waits for response headers.
+  const wd = (method, path, body) =>
+    new Promise((resolve, reject) => {
+      const req = request({ host: '127.0.0.1', port: 4723, method, path, headers: { 'content-type': 'application/json' } }, (res) => {
+        let text = '';
+        res.on('data', (chunk) => { text += chunk; });
+        res.on('end', () => {
+          const { value } = JSON.parse(text);
+          res.statusCode < 300 ? resolve(value) : reject(new Error(`${path}: ${JSON.stringify(value).slice(0, 600)}`));
+        });
       });
-    } catch (error) {
-      console.log(`session attempt ${attempt}: ${error.message}`);
-      if (attempt >= 4) { driver.kill(); throw error; }
-      await sleep(15000);
-    }
+      req.setTimeout(900000, () => req.destroy(new Error(`timeout: ${path}`)));
+      req.on('error', reject);
+      req.end(body ? JSON.stringify(body) : undefined);
+    });
+  for (let i = 0; ; i++) {
+    try { await wd('GET', '/status'); break; } catch (error) { if (i > 60) throw error; await sleep(2000); }
   }
+  const session = await wd('POST', '/session', {
+    capabilities: { alwaysMatch: {
+      platformName: 'iOS', browserName: 'Safari', 'appium:automationName': 'XCUITest', 'appium:udid': sim.udid,
+      'appium:wdaLaunchTimeout': 600000, 'appium:wdaConnectionTimeout': 600000, 'appium:webviewConnectTimeout': 60000,
+      'appium:newCommandTimeout': 600
+    } }
+  });
   const s = `/session/${session.sessionId}`;
   await wd('POST', `${s}/url`, { url });
-  const evaluate = (expression) => wd('POST', `${s}/execute/sync`, { script: `return ${expression};`, args: [] });
+  const execute = (script, args = []) => wd('POST', `${s}/execute/sync`, { script, args });
+  const evaluate = (expression) => execute(`return ${expression};`);
   return {
-    info: { browser: `Safari ${session.capabilities.browserVersion}`, os: `iOS ${sim.ios}`, device: `Simulator, ${sim.name}` },
+    info: { browser: `Safari ${sim.ios} (version in the user agent)`, os: `iOS ${sim.ios}`, device: `Simulator, ${sim.name}` },
     evaluate,
     screenshot: async (file) => { sh('xcrun', ['simctl', 'io', sim.udid, 'screenshot', file]); },
-    swipeMethod: 'real touch (WebDriver touch actions)',
+    swipeMethod: 'real touch (XCUITest drag)',
+    // Native coordinates are screen points. The hold at the end stops the fling.
     swipe: async (distance) => {
-      const { w, h } = await evaluate('({ w: innerWidth, h: innerHeight })');
-      const px = Math.round(Math.sign(distance) * Math.min(Math.abs(distance) + 10, h * 0.5));
-      const x = Math.round(w / 2);
-      const from = Math.round(h / 2 + px / 2);
-      const move = (y, duration) => ({ type: 'pointerMove', duration, x, y, origin: 'viewport' });
-      await wd('POST', `${s}/actions`, {
-        actions: [{ type: 'pointer', id: 'finger', parameters: { pointerType: 'touch' }, actions: [
-          move(from, 0), { type: 'pointerDown', button: 0 }, move(from - px, 700), { type: 'pause', duration: 250 }, { type: 'pointerUp', button: 0 }
-        ] }]
-      });
+      const { w, h } = await evaluate('({ w: screen.width, h: screen.height })');
+      const landscape = await evaluate('innerWidth > innerHeight');
+      const [width, height] = landscape ? [Math.max(w, h), Math.min(w, h)] : [w, h];
+      const px = Math.round(Math.sign(distance) * Math.min(Math.abs(distance) + 10, height * 0.4));
+      const fromY = Math.round(height / 2 + px / 2);
+      const x = Math.round(width / 2);
+      await execute('mobile: dragFromToWithVelocity', [{ pressDuration: 0.05, holdDuration: 0.3, velocity: 400, fromX: x, fromY, toX: x, toY: fromY - px }]);
     },
-    // simctl cannot rotate. The Simulator's menu shortcut needs UI scripting; if the runner refuses it, the step is skipped.
-    rotate: async () => {
-      sh('open', ['-a', 'Simulator', '--args', '-CurrentDeviceUDID', sim.udid]);
-      await sleep(8000);
-      sh('osascript', ['-e', 'tell application "Simulator" to activate', '-e', 'delay 1', '-e', 'tell application "System Events" to key code 123 using command down'], { timeout: 30000 });
-    },
-    close: async () => { try { await wd('DELETE', s); } finally { driver.kill(); } }
+    rotate: async () => { await wd('POST', `${s}/orientation`, { orientation: 'LANDSCAPE' }); },
+    close: async () => { try { await wd('DELETE', s); } finally { server.kill(); } }
   };
 }
 
@@ -235,6 +233,7 @@ try {
   }
   await sleep(4000);
   result.userAgent = await browser.evaluate('navigator.userAgent');
+  result.safariVersion = (result.userAgent.match(/Version\/([\d.]+)/) || [])[1];
   result.fullVersion = await browser.evaluate(`navigator.userAgentData ? navigator.userAgentData.getHighEntropyValues(['uaFullVersion']).then((v) => v.uaFullVersion) : null`).catch(() => null);
   result.screen = await browser.evaluate('({ width: screen.width, height: screen.height, devicePixelRatio })');
 

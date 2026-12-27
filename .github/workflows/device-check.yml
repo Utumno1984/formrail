@@ -79,6 +79,10 @@ jobs:
         with:
           name: storybook
           path: ${{ runner.temp }}/storybook
+      - name: install Appium
+        run: |
+          npm install --global appium@3
+          appium driver install xcuitest
       - name: check the page
         env:
           TARGET_URL: ${{ needs.target.outputs.url }}
