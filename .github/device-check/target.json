@@ -1,6 +1,6 @@
 {
   "url": "https://formrail.dev/storybook/iframe.html?id=floorplans-object-page-layout--overview&viewMode=story",
-  "ref": "",
+  "ref": "fix/791-condense-tall-phones",
   "story": "floorplans-object-page-layout--overview",
-  "devices": ["iphone-small"]
+  "devices": ["android-tall"]
 }
