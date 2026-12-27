@@ -164,6 +164,18 @@ async function ios() {
   await wd('POST', `${s}/url`, { url });
   const execute = (script, args = []) => wd('POST', `${s}/execute/sync`, { script, args });
   const evaluate = (expression) => execute(`return ${expression};`);
+  // A first-run tip of Safari can cover the lower half of a small screen and swallow the swipes: close it.
+  try {
+    await sleep(5000);
+    const web = await wd('GET', `${s}/context`);
+    await wd('POST', `${s}/context`, { name: 'NATIVE_APP' });
+    const close = await wd('POST', `${s}/elements`, { using: '-ios predicate string', value: "type == 'XCUIElementTypeButton' AND (name ==[c] 'close' OR label ==[c] 'close' OR name ==[c] 'xmark')" });
+    console.log(`Safari tips to close: ${close.length}`);
+    for (const element of close) await wd('POST', `${s}/element/${Object.values(element)[0]}/click`, {});
+    await wd('POST', `${s}/context`, { name: web });
+  } catch (error) {
+    console.log(`closing the Safari tip: ${error.message.slice(0, 300)}`);
+  }
   return {
     info: { browser: `Safari ${sim.ios} (version in the user agent)`, os: `iOS ${sim.ios}`, device: `Simulator, ${sim.name}` },
     evaluate,
