@@ -184,6 +184,8 @@ test.describe('Object Page: condensed header (#791)', () => {
       expect(await width()).toBeLessThanOrEqual(1);
       await trigger.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
       const at = (await trigger.boundingBox())!;
+      // Whole in the row, also one taller than the title (a multi-select with a value).
+      expect((await state(page)).status!.top).toBeGreaterThanOrEqual(0);
       await page.keyboard.press(role === 'combobox' && name !== 'select' ? 'ArrowDown' : 'Enter');
       await expect(trigger).toHaveAttribute('aria-expanded', 'true');
       await twoFrames(page);

@@ -146,7 +146,7 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   status is visually hidden (still in the accessibility tree), and visible again at the top of the page, while the focus
   is in it (a link in the status is never focused out of sight) or while a popup opened from it is open (a menu, a list or a
   calendar takes the focus and is placed from its trigger; a disclosure left open does not count). Shown there, it has at
-  least half of the room beside the actions, also with text at 200%. A header pinned without the bar, condensed
+  least half of the room beside the actions, also with text at 200%, and the row is always as tall as it needs. A header pinned without the bar, condensed
   or natural, is above the bar, which scrolls away under it. The same nodes change form, so the focus stays. A label, a
   title or an action that changes while condensed is measured again (the content of the header is observed, not the page), on
   a hidden copy: the header on screen never leaves its form for a measure, which would end a sideways scroll of the

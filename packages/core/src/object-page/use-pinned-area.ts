@@ -228,7 +228,8 @@ export function usePinnedArea(
           // The value `height` needs, whatever the box-sizing of the application and a border it may give to the header.
           reserved = parseFloat(style.height) || natural;
           if (form === header) form = copyOf(header);
-          form.setAttribute(CONDENSED_ATTR, '');
+          // Not the value of the one on screen: here the status is never hidden, so the row has room for it when it shows.
+          form.setAttribute(CONDENSED_ATTR, 'copy');
           // The row of actions has half the padding of its own, for the focus lines.
           row = Math.max(heightOf(form.children[0]?.children[0]), heightOf(form.children[1]) - padding / 2);
           // Between half the padding above and as much below.
