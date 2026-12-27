@@ -157,7 +157,7 @@ async function ios() {
     capabilities: { alwaysMatch: {
       platformName: 'iOS', browserName: 'Safari', 'appium:automationName': 'XCUITest', 'appium:udid': sim.udid,
       'appium:wdaLaunchTimeout': 600000, 'appium:wdaConnectionTimeout': 600000, 'appium:webviewConnectTimeout': 60000,
-      'appium:newCommandTimeout': 600
+      'appium:newCommandTimeout': 600, 'appium:isHeadless': true, 'appium:simulatorStartupTimeout': 600000
     } }
   });
   const s = `/session/${session.sessionId}`;
