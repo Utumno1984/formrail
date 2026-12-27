@@ -538,6 +538,7 @@ const OWN_WIDTH_CASES: [string, ReactNode, ReactNode][] = [
   ['text-divider', 'Label', <>One<Divider />Two</>],
   ['fluid-exact', <span key="s" style={{ display: 'block', width: 'calc(100cqi - 80px)' }}>Label</span>, <Skeleton key="v" />],
   ['fluid-under', <span key="s" style={{ display: 'block', width: 'calc(100cqi - 79px)' }}>Label</span>, <Skeleton key="v" />],
+  ['fluid-deeper-under', <span key="s" style={{ display: 'block', width: 'calc(100cqi - 79px)' }}>Label</span>, <div key="v"><Skeleton /></div>],
 ];
 
 /**

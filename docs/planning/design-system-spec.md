@@ -86,7 +86,8 @@ and stacked (value below). The default (`auto`) is inline on a wide container (c
 narrow one each pair is a wrapping row: the value at the end of the label's row when both fit on one
 line, otherwise under the label at full width (#1185). There a component with no width of its own
 (`Skeleton`, `ProgressBar`, `Divider`) declares it with the internal `data-rop-fluid` attribute, and
-the pair gives it the rest of the row; a nested list always goes under its label. Plus summary rows
+the pair gives it the rest of the row (a block narrower than that, also a wrapper around it, goes to the
+end); a nested list always goes under its label. Plus summary rows
 and a status badge (**Object Status**, e.g. "Archived").
 
 **Known pitfalls of a general class:**

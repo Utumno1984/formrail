@@ -675,9 +675,11 @@ test.describe('Data/DescriptionList', () => {
     const exact = await pair(page, 'fluid-exact');
     expect(exact.under).toBe(false);
     expect(Math.abs(exact.value - 64)).toBeLessThanOrEqual(0.5);
-    const under = await pair(page, 'fluid-under');
-    expect(under.under).toBe(true);
-    expect(Math.abs(under.value - under.row)).toBeLessThanOrEqual(EPS);
+    for (const id of ['fluid-under', 'fluid-deeper-under']) {
+      const under = await pair(page, id);
+      expect(under.under, id).toBe(true);
+      expect(Math.abs(under.value - under.row), id).toBeLessThanOrEqual(EPS);
+    }
   });
 
   test('a `hidden` class on an item hides it on both sides of the threshold', async ({ page }) => {
