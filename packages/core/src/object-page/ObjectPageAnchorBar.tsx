@@ -4,6 +4,7 @@ import { useObjectPageContext } from './ObjectPageContext';
 import {
   anchorBarBelowHeaderClass,
   anchorBarClass,
+  anchorBarFirstClass,
   anchorBarItemClass,
   anchorBarLinkActiveClass,
   anchorBarLinkClass,
@@ -81,7 +82,7 @@ export function ObjectPageAnchorBar({ label, barRef, pinnedHeight, belowHeader }
   };
 
   return (
-    <nav ref={barRef} aria-label={label} data-object-page-anchor-bar="" className={cn(anchorBarClass, belowHeader && anchorBarBelowHeaderClass)}>
+    <nav ref={barRef} aria-label={label} data-object-page-anchor-bar="" className={cn(anchorBarClass, belowHeader ? anchorBarBelowHeaderClass : anchorBarFirstClass)}>
       <ul ref={listRef} className={anchorBarListClass}>
         {sections.map(({ id, title }) => {
           const active = id === activeId;

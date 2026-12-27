@@ -190,11 +190,13 @@ export const sectionTitleFocusClass = /* @__PURE__ */ (() => '-m-1 rounded-rop-s
 // `stickyLayer` of the overlay scale (a unit test pins the two together). Opaque, or the content
 // would show through while scrolling under it.
 export const anchorBarClass =
-  'sticky -top-4 z-rop-sticky -mx-4 -mt-4 min-w-0 border-b border-rop-border bg-rop-surface sm:-mx-6 print:static!';
+  'sticky -top-4 -mx-4 -mt-4 min-w-0 border-b border-rop-border bg-rop-surface sm:-mx-6 print:static!';
 // After the header: right below it (the margin cancels the grid's gap), pinned under the height the header keeps. With
-// a header pinned alone, for lack of room, the bar scrolls away, under it: a grid item keeps its level without a position.
+// a header pinned alone, for lack of room, the bar scrolls away, under it: a grid item keeps its level
+// without a position, so it has one only while it is pinned.
+export const anchorBarFirstClass = 'z-rop-sticky';
 export const anchorBarBelowHeaderClass =
-  '-mt-6 top-[calc(var(--rop-object-page-header-height,0px)-1rem)] [&:is([data-object-page-pinned=alone]+*)]:static [&:is([data-object-page-pinned=alone]+*)]:z-auto';
+  '-mt-6 top-[calc(var(--rop-object-page-header-height,0px)-1rem)] [&:is([data-object-page-pinned=alone]+*)]:static data-object-page-pinned:z-rop-sticky';
 // The list scrolls horizontally on its own (never the page) and never wraps.
 export const anchorBarListClass =
   'm-0 flex min-w-0 list-none flex-nowrap gap-1 overflow-x-auto overflow-y-hidden p-0 px-4 sm:px-6';
