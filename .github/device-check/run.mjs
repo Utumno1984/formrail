@@ -179,7 +179,11 @@ async function ios() {
   return {
     info: { browser: `Safari ${sim.ios} (version in the user agent)`, os: `iOS ${sim.ios}`, device: `Simulator, ${sim.name}` },
     evaluate,
-    screenshot: async (file) => { sh('xcrun', ['simctl', 'io', sim.udid, 'screenshot', file]); },
+    screenshot: async (file) => {
+      sh('xcrun', ['simctl', 'io', sim.udid, 'screenshot', file]);
+      // The Simulator's framebuffer stays upright: turn a landscape shot.
+      if (await evaluate('innerWidth > innerHeight')) sh('sips', ['-r', '270', file]);
+    },
     swipeMethod: 'real touch (XCUITest drag)',
     // Native coordinates are screen points. The hold at the end stops the fling.
     swipe: async (distance) => {
