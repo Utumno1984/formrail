@@ -134,6 +134,25 @@ test('the counters come from the production renderer', async ({ page }) => {
   await counting.close();
 });
 
+test('the node counter counts the elements inside body, not those of the head', async ({ context }) => {
+  // Storybook adds a modulepreload link to the head for every chunk a story needs: not something that is rendered.
+  const nodesWith = async (parent: 'head' | 'body', added: number) => {
+    const gesture = calibration();
+    const prepare: Gesture['prepare'] = async (page) => {
+      const ctx = await gesture.prepare(page);
+      await page.evaluate(([parent, added]) => {
+        for (let i = 0; i < added; i++) document[parent].append(document.createElement('meta'));
+      }, [parent, added] as const);
+      return ctx;
+    };
+    return (await measureOnce(context, { ...gesture, prepare }, 'count')).nodes;
+  };
+  const plain = await nodesWith('head', 0);
+  expect(await nodesWith('head', 5)).toBe(plain);
+  expect(await nodesWith('body', 1)).toBe(plain + 1);
+  expect(await nodesWith('body', 5)).toBe(plain + 5);
+});
+
 /** Runs scripts/perf-budget.mjs check on a budget built from `base` and results from `measured`. */
 function check(name: string, base: { rendered: number; nodes: number }, measured: { rendered: number; nodes: number }) {
   const dir = mkdtempSync(join(tmpdir(), 'perf-probe-'));
