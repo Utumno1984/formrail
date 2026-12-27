@@ -128,6 +128,7 @@ interface PhoneArgs {
   headingLevel: 1 | 2 | 3 | 4;
   title: string;
   actions: 'none' | 'icon' | 'one' | 'two' | 'many';
+  status: boolean;
 }
 
 const more = (
@@ -162,11 +163,11 @@ const PHONE_ACTIONS: Record<PhoneArgs['actions'], ReactNode> = {
 
 /** The size of the title and the place of the actions: the test chooses the level, the title and the actions. */
 export const Phone: StoryObj<PhoneArgs> = {
-  args: { headingLevel: 1, title: 'SO-2026-14207', actions: 'one' },
-  render: ({ headingLevel, title, actions }) => (
+  args: { headingLevel: 1, title: 'SO-2026-14207', actions: 'one', status: false },
+  render: ({ headingLevel, title, actions, status }) => (
     <div style={{ height: '100dvh' }}>
       <ObjectPage headingLevel={headingLevel}>
-        <ObjectPageHeader title={title} subtitle="Northwind Traders" actions={PHONE_ACTIONS[actions]} />
+        <ObjectPageHeader title={title} subtitle="Northwind Traders" status={status ? 'Waiting for approval' : undefined} actions={PHONE_ACTIONS[actions]} />
         {['General', 'Details', 'Notes'].map((name) => (
           <ObjectPageSection key={name} id={name.toLowerCase()} title={name}>
             <div style={{ height: 400 }}>{name}</div>

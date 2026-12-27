@@ -109,8 +109,11 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
   ] as const) {
     test(`actions "${actions}" at ${width}px are ${expected} the title, whatever its length @engines`, async ({ page }) => {
       const seen: number[] = [];
+      await open(page, width, 800, `actions:${actions}`);
       for (const count of [1, 3, 5, 7, 9, 12]) {
-        await open(page, width, 800, `actions:${actions};title:${words(count)}`);
+        // Another text in the same element, as React writes it.
+        await page.locator(`${SCROLLER} h1`).evaluate((el, text) => ((el.firstChild as Text).data = text), words(count).replaceAll('+', ' '));
+        await twoFrames(page);
         const s = await look(page);
         seen.push(s.lines);
         expect(place(s), `${s.lines} lines`).toBe(expected);
@@ -229,9 +232,8 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
   });
 
   test('SO-2026-14207 is whole in the condensed row beside a two-word action @engines', async ({ page }) => {
-    await open(page, 375, 667, 'title:SO-2026-14207');
-    // Low enough for the condensed row, whatever the height of the natural header is.
-    await page.setViewportSize({ width: 375, height: 170 });
+    // A status that goes under the title makes the natural header taller than the row, too tall for this window.
+    await open(page, 375, 290, 'title:SO-2026-14207;status:!true');
     await condense(page);
     const s = await look(page);
     expect(s.cut).toBe(false);
