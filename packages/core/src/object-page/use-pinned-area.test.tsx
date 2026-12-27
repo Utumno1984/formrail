@@ -115,13 +115,13 @@ describe('usePinnedArea', () => {
     /** The natural height a condensed header keeps in the flow. */
     const reservedOf = (element: Element) => {
       if (!element.hasAttribute('data-object-page-condensed')) return null;
-      const reserved = parseFloat((element as HTMLElement).style.getPropertyValue('--rop-object-page-header-reserved')) || 0;
-      if (!reserved) unreserved += 1;
-      return reserved;
+      return parseFloat((element as HTMLElement).style.getPropertyValue('--rop-object-page-header-reserved')) || 0;
     };
     // jsdom has no layout: actions below the title, 12px apart, in a header with 1rem and 0.5rem of padding.
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const box = (top: number, bottom: number) => ({ height: bottom - top, top, bottom, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) });
+      const condensed = document.querySelector<HTMLElement>('[data-object-page-condensed]');
+      if (condensed && clientHeight && !condensed.style.getPropertyValue('--rop-object-page-header-reserved')) unreserved += 1;
       if (this.matches('[data-object-page-scroller]')) return box(0, scrollerBottom);
       if (this.matches('[data-testid="field"]')) return box(fieldTop, fieldTop + fieldHeight);
       const has = (part: string) => !!document.querySelector(`[data-part="${part}"]`);
@@ -711,11 +711,22 @@ describe('usePinnedArea', () => {
         expect(isCondensed()).toBe(false);
       });
 
+      /** jsdom has every property, as a browser with scroll anchoring: here the scroller has not that one. */
+      const withoutAnchoring = () => {
+        const { style } = scrollerElement();
+        const value = new Proxy(style, {
+          has: (target, name) => name !== 'overflowAnchor' && name in target,
+          get: (target, name) => {
+            const found: unknown = Reflect.get(target, name);
+            return typeof found === 'function' ? (found.bind(target) as unknown) : found;
+          },
+        });
+        Object.defineProperty(scrollerElement(), 'style', { value });
+      };
+
       const longer = async (top: number, anchoring = false) => {
         render(<Page />);
-        // jsdom has every property, as a browser with scroll anchoring.
-        const { style } = scrollerElement();
-        if (!anchoring) Object.defineProperty(scrollerElement(), 'style', { value: new Proxy(style, { has: (target, name) => name !== 'overflowAnchor' && name in target, get: (target, name) => { const value: unknown = Reflect.get(target, name); return typeof value === 'function' ? value.bind(target) : value; } }) });
+        if (!anchoring) withoutAnchoring();
         watchers[0]!.report(false);
         heights.title = 60;
         scrollerElement().scrollTop = 500;
@@ -745,11 +756,21 @@ describe('usePinnedArea', () => {
       it('the same content, natural again: the position is not written', () => {
         render(<Page />);
         watchers[0]!.report(false);
+        withoutAnchoring();
         const write = vi.fn();
         Object.defineProperty(scrollerElement(), 'scrollTop', { configurable: true, get: () => 40, set: write });
         watchers[0]!.report(true);
         expect(isCondensed()).toBe(false);
         expect(write).not.toHaveBeenCalled();
+      });
+
+      it('a title that wraps while the header is natural: it pushes the content, as in any page', () => {
+        render(<Page />);
+        withoutAnchoring();
+        scrollerElement().scrollTop = 40;
+        heights.title = 60;
+        resize();
+        expect([own()[0], isCondensed(), scrollerElement().scrollTop]).toEqual(['156px', false, 40]);
       });
 
       it('natural again with more under the title than is in view: the row stays, chosen in the same step', async () => {
