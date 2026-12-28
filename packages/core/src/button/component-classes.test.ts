@@ -68,7 +68,7 @@ const expected: Record<string, string> = {
     'rop-hover:bg-rop-surface-subtle active:bg-rop-surface-subtle ' +
     'data-selected:bg-rop-primary-subtle data-selected:rop-hover:bg-rop-primary-subtle-hover data-selected:active:bg-rop-primary-subtle-hover',
   'rop-list-node': 'has-[label>:only-child_input:focus-visible]:overflow-visible',
-  // The Object Page header (#1185): its pinned, condensed and phone rules.
+  // The Object Page header (#1185): its pinned, condensed and phone rules, and the title of a section.
   'rop-op-header':
     'data-object-page-pinned:sticky data-object-page-pinned:top-[calc(-1.5rem-var(--rop-object-page-header-away,0px))] ' +
     'data-object-page-pinned:z-rop-sticky print:static! data-object-page-edge:after:absolute ' +
@@ -78,15 +78,16 @@ const expected: Record<string, string> = {
     'not-print:data-object-page-condensed:grid-cols-[minmax(0,1fr)_fit-content(50%)] ' +
     'not-print:data-object-page-condensed:items-stretch',
   'rop-op-header-identity':
-    'flex-[9999_1_12rem] sm:flex-[1_1_16rem] not-print:[&:is([data-object-page-condensed]_*)]:pb-0 ' +
+    'flex-[9999_1_auto] sm:flex-[1_1_16rem] not-print:[&:is([data-object-page-condensed]_*)]:pb-0 ' +
     'not-print:[&:is([data-object-page-condensed]_*):only-child]:col-span-full',
   'rop-op-header-row':
-    'max-sm:[&:is(:not(:only-child)>*)]:py-1 max-sm:not-print:[&:is([data-object-page-condensed]>*>*)]:py-0 ' +
-    'not-print:max-sm:[&:is([data-object-page-condensed]_*)]:min-h-7 ' +
-    '[&:is([data-object-page-pinned]>*>*)]:sticky [&:is([data-object-page-pinned]>*>*)]:-top-2 ' +
-    '[&:is([data-object-page-pinned]>*>*)]:z-rop-sticky print:static! [&:is([data-object-page-pinned]>*>*)]:before:absolute ' +
+    'max-sm:[&:is(:not(:only-child)>*)]:pt-1 max-sm:not-print:[&:is([data-object-page-condensed]>*>*)]:pt-0 ' +
+    'not-print:max-sm:[&:is([data-object-page-condensed]_*)]:min-h-7 [&:is([data-object-page-pinned]>*>*)]:sticky ' +
+    '[&:is([data-object-page-pinned]>*>*)]:-top-2 [&:is([data-object-page-pinned]>*>*)]:z-rop-sticky ' +
+    'print:static! [&:is([data-object-page-pinned]>*>*)]:before:absolute ' +
     '[&:is([data-object-page-pinned]>*>*)]:before:inset-x-0 [&:is([data-object-page-pinned]>*>*)]:before:-top-4 ' +
-    '[&:is([data-object-page-pinned]>*>*)]:before:-bottom-1 [&:is([data-object-page-pinned]>*>*)]:before:-z-rop-sticky ' +
+    '[&:is([data-object-page-pinned]>*>*)]:before:-bottom-1 ' +
+    '[&:is([data-object-page-pinned]>*>*)]:before:-z-rop-sticky ' +
     '[&:is([data-object-page-pinned]>*>*)]:before:bg-rop-surface print:before:hidden! ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)] ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap ' +
@@ -94,23 +95,30 @@ const expected: Record<string, string> = {
   'rop-op-header-title':
     'max-sm:[&:is(h1)]:text-rop-title-md max-sm:not-print:[&:is([data-object-page-condensed]_*)]:text-rop-title-sm',
   'rop-op-header-status':
-    '' +
     "not-print:max-sm:[&:is([data-object-page-condensed='']_*):not(:focus-within,:has(:is([aria-haspopup],[role=combobox])[aria-expanded=true]))]:sr-only " +
     'not-print:[&:is([data-object-page-condensed]_*)]:max-w-[max(50%,100%-5.75rem)] ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:shrink-0 not-print:[&:is([data-object-page-condensed]_*)]:truncate',
   'rop-op-header-subtitle':
-    'not-print:[&:is([data-object-page-condensed]_*)]:absolute not-print:[&:is([data-object-page-condensed]_*)]:inset-x-4 ' +
+    'max-sm:[contain:inline-size] max-sm:[contain-intrinsic-inline-size:12rem] ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:absolute ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:inset-x-4 ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:top-0',
   'rop-op-header-actions':
-    'flex-[1_0_auto] max-w-full max-sm:[&>:not(:is([aria-label],[aria-labelledby]):has(>svg:only-child))]:grow sm:ml-auto ' +
-    'sm:flex-none [&:is([data-object-page-pinned]>*)]:sticky [&:is([data-object-page-pinned]>*)]:-top-2 print:static! ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:-top-3! not-print:[&:is([data-object-page-condensed]_*)]:box-content ' +
+    'flex-[1_0_auto] max-w-full ' +
+    'max-sm:[&>:not(:is([aria-label],[aria-labelledby]):has(>svg):not(:has(>:not(svg,[hidden]))))]:grow ' +
+    'sm:ml-auto sm:flex-none [&:is([data-object-page-pinned]>*)]:sticky ' +
+    '[&:is([data-object-page-pinned]>*)]:-top-2 print:static! ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:-top-3! ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:box-content ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)] ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:-m-1 not-print:[&:is([data-object-page-condensed]_*)]:max-w-none ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:-m-1 ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:max-w-none ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:overflow-x-auto ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:overflow-y-hidden not-print:[&:is([data-object-page-condensed]_*)]:p-1 ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:overflow-y-hidden ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:p-1 ' +
     'not-print:[&:is([data-object-page-condensed]_*)>*]:shrink-0',
+  'rop-op-section-title': 'max-sm:[&:is(h2)]:text-rop-title-sm',
 };
 
 describe('the component classes of Button and Checkbox (styles/controls.css)', () => {

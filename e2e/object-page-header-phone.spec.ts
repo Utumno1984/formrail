@@ -1,7 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { gotoStory } from './helpers/story';
 
-// #1185, part 2a: below 640px the title is smaller, and the actions sit at the end of its row or fill the row under it.
+// #1185, part 2a: below 640px the title is smaller, and the actions sit beside it only when it fits
+// on one line there, under it otherwise.
 const STORY = 'internal-objectpageheaderfixtures--phone';
 const SCROLLER = '[data-object-page-scroller]';
 const CONDENSED = 'data-object-page-condensed';
@@ -10,6 +11,23 @@ const END = 1_000_000;
 const words = (count: number) => Array.from({ length: count }, () => 'Record+name').join('+');
 
 const header = (page: Page): Locator => page.locator(`${SCROLLER} > :first-child`);
+/** The width of the page inside a window of 639px: the same breakpoint, any width. */
+const pageWidth = async (page: Page, width: number) => {
+  await page.locator(SCROLLER).evaluate((el, w) => {
+    const frame = el.closest<HTMLElement>('[style*="100dvh"]')!;
+    frame.style.width = `${w}px`;
+  }, width);
+  await twoFrames(page);
+};
+/** Updates the args of the story the way the Controls panel does (no remount). */
+const setArgs = (page: Page, updatedArgs: Record<string, unknown>) =>
+  page.evaluate((args) => {
+    const w = window as unknown as {
+      __STORYBOOK_ADDONS_CHANNEL__: { emit: (e: string, p: unknown) => void };
+      __STORYBOOK_PREVIEW__: { currentRender: { id: string } };
+    };
+    w.__STORYBOOK_ADDONS_CHANNEL__.emit('updateStoryArgs', { storyId: w.__STORYBOOK_PREVIEW__.currentRender.id, updatedArgs: args });
+  }, updatedArgs);
 const twoFrames = (page: Page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 const scrollTo = async (page: Page, top: number) => {
   await page.locator(SCROLLER).evaluate((el, y) => (el.scrollTop = y), top);
@@ -99,41 +117,268 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
     });
   }
 
-  for (const [width, actions, expected] of [
-    [375, 'one', 'beside'],
-    [320, 'one', 'under'],
-    [375, 'two', 'under'],
-    [500, 'two', 'beside'],
-    [320, 'icon', 'beside'],
-    [375, 'many', 'under'],
+  // Measured on the layout before #1185 (title of 24px, actions always below): the header is never taller than it was.
+  const LONG = 'title:Record+with+a+name+that+takes+a+few+lines+of+a+phone';
+  for (const [story, args, before] of [
+    ['floorplans-object-page-layout--overview', '', 312],
+    ['floorplans-object-page-layout--many-actions', '', 356],
+    ['floorplans-object-page-layout--long-form', '', 128],
+    ['showcase-record-editing--customer-record-open', '', 128],
+    ['showcase-record-editing--sales-order-record-open', '', 128],
+    ['floorplans-list-report--server-side-pagination-record-page', '', 128],
+    ['floorplans-object-page-layout--use-case-erp-purchase-order-no-play', '', 184],
+    ['floorplans-object-page-layout--use-case-hr-employee-no-play', '', 128],
+    ['floorplans-object-page-layout--use-case-elearning-course-no-play', '', 128],
+    ['floorplans-object-page-layout--playground', '', 128],
+    ['floorplans-object-page-layout--playground', 'showStatus:!false', 128],
+    ['floorplans-object-page-layout--playground', 'showActions:!false', 80],
+    ['floorplans-object-page-layout--playground', LONG, 184],
+    ['floorplans-object-page-layout--playground', `${LONG};showStatus:!false`, 160],
+    ['floorplans-object-page-layout--playground', `${LONG};showActions:!false`, 136],
+    ['floorplans-object-page-layout--playground', `${LONG};showActions:!false;showStatus:!false`, 112],
   ] as const) {
-    test(`actions "${actions}" at ${width}px are ${expected} the title, whatever its length @engines`, async ({ page }) => {
-      const seen: number[] = [];
-      await open(page, width, 800, `actions:${actions}`);
-      for (const count of [1, 3, 5, 7, 9, 12]) {
-        // Another text in the same element, as React writes it.
-        await page.locator(`${SCROLLER} h1`).evaluate((el, text) => ((el.firstChild as Text).data = text), words(count).replaceAll('+', ' '));
-        await twoFrames(page);
-        const s = await look(page);
-        seen.push(s.lines);
-        expect(place(s), `${s.lines} lines`).toBe(expected);
-        const [first, last] = [s.buttons[0]!, s.buttons.at(-1)!];
-        // The page has 16px on each side.
-        if (expected === 'beside') {
-          near(last.right, width - 16);
-          near(s.identity.left, 16);
-          near(first.left - s.identity.right, 12);
-          near((first.top + first.bottom) / 2, s.firstLine);
-        } else {
-          near(first.left, 16);
-          near(s.identity.right, width - 16);
-          // Every line of actions is filled, but for the square of an icon.
-          if (actions !== 'many') near(last.right, width - 16);
-        }
-        expect(s.broken).toBe(0);
+    test(`never taller than ${before}px, its height before the smaller title: ${story.replace(/.*--/, '')} ${args} @engines`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 667 });
+      await gotoStory(page, story, args || undefined);
+      for (const [width, height] of [[375, 667], [412, 830], [412, 915]] as const) {
+        await page.setViewportSize({ width, height });
+        await scrollTo(page, 0);
+        const pinned = page.locator(`${SCROLLER} > :has(h1)`);
+        await expect(pinned).not.toHaveAttribute(CONDENSED);
+        expect(await pinned.evaluate((el) => el.getBoundingClientRect().height), `${width}x${height}`).toBeLessThanOrEqual(before + 0.5);
       }
-      expect(Math.min(...seen)).toBe(1);
-      expect(Math.max(...seen)).toBeGreaterThanOrEqual(4);
+    });
+  }
+
+  for (const [width, actions, title, status, expected] of [
+    [375, 'one', 'SO-2026-14207', false, 'beside'],
+    // The status counts: with it on the same line the action does not fit.
+    [375, 'one', 'SO-2026-14207', true, 'under'],
+    [500, 'one', 'SO-2026-14207', true, 'beside'],
+    [320, 'one', 'SO-2026-14207', false, 'under'],
+    [375, 'one', words(3), false, 'under'],
+    [375, 'one', words(9), false, 'under'],
+    [375, 'two', 'SO-2026-14207', false, 'under'],
+    [500, 'two', 'SO-2026-14207', false, 'beside'],
+    [500, 'two', words(4), false, 'under'],
+    [320, 'icon', 'SO-2026-14207', false, 'beside'],
+    [320, 'icon', words(5), false, 'under'],
+    [375, 'many', 'SO-2026-14207', false, 'under'],
+  ] as const) {
+    test(`at ${width}px, actions "${actions}", title "${title.replaceAll('+', ' ')}"${status ? ' and a status' : ''}: ${expected} @engines`, async ({ page }) => {
+      await open(page, width, 800, `actions:${actions};title:${title};status:!${status}`);
+      const s = await look(page);
+      expect(place(s)).toBe(expected);
+      expect(s.broken).toBe(0);
+      const [first, last] = [s.buttons[0]!, s.buttons.at(-1)!];
+      // The page has 16px on each side.
+      near(s.identity.left, 16);
+      if (expected === 'beside') {
+        expect(s.lines).toBe(1);
+        near(last.right, width - 16);
+        near(first.left - s.identity.right, 12);
+        near((first.top + first.bottom) / 2, s.firstLine);
+      } else {
+        near(s.identity.right, width - 16);
+        near(first.left, 16);
+        near(first.top - s.identity.bottom, 12);
+        // They fill the row, one or more, but for the square of an icon.
+        if (actions === 'one' || actions === 'two') near(last.right, width - 16);
+        if (actions === 'icon') near(first.width, 36);
+      }
+    });
+  }
+
+  // Any single action, secondary or primary: its own width beside a short title, the whole row under a long one.
+  for (const [actions, name] of [['edit', 'Edit'], ['approve', 'Approve']] as const) {
+    test(`"${name}" alone: at its own width beside a short title, as wide as the row under a long one @engines`, async ({ page }) => {
+      await open(page, 412, 830, `actions:${actions}`);
+      const button = page.getByRole('button', { name, exact: true });
+      const own = await button.evaluate((el) => {
+        const copy = document.body.appendChild(el.cloneNode(true) as HTMLElement);
+        copy.style.cssText = 'position: absolute; width: max-content';
+        const { width } = copy.getBoundingClientRect();
+        copy.remove();
+        return width;
+      });
+      const short = await look(page);
+      expect(place(short)).toBe('beside');
+      expect(short.lines).toBe(1);
+      near(short.buttons[0]!.width, own);
+      near(short.buttons[0]!.right, 412 - 16);
+      near((short.buttons[0]!.top + short.buttons[0]!.bottom) / 2, short.firstLine);
+      await open(page, 412, 830, `actions:${actions};title:${words(8)}`);
+      const long = await look(page);
+      expect(place(long)).toBe('under');
+      near(long.buttons[0]!.left, 16);
+      near(long.buttons[0]!.right, 412 - 16);
+      near(long.buttons[0]!.height, short.buttons[0]!.height);
+    });
+  }
+
+  for (const [level, gap] of [[1, 12], [2, 8], [3, 8], [4, 8]] as const) {
+    test(`under a level ${level} title the actions are ${gap}px below the subtitle @engines`, async ({ page }) => {
+      await open(page, 375, 800, `headingLevel:${level};title:${words(8)}`);
+      const s = await look(page);
+      expect(place(s)).toBe('under');
+      near(s.buttons[0]!.top - s.identity.bottom, gap, 0.5);
+    });
+  }
+
+  for (const [actions, status] of [['one', false], ['one', true], ['two', false], ['two', true], ['icon', true]] as const) {
+    test(`from 300 to 639px the actions "${actions}"${status ? ' with a status' : ''} go from under to beside once, and beside only a title on one line @engines`, async ({ page }) => {
+      await open(page, 639, 800, `actions:${actions};status:!${status}`);
+      const run = await page.locator(SCROLLER).evaluate((el) => {
+        const frame = el.closest<HTMLElement>('[style*="100dvh"]')!;
+        const [identity, group] = [...el.children[0]!.children] as HTMLElement[];
+        const [title, badge] = [...identity!.children[0]!.children] as HTMLElement[];
+        const places: string[] = [];
+        const wrong: number[] = [];
+        for (let width = 300; width <= 639; width += 1) {
+          frame.style.width = `${width}px`;
+          const [t, b, i, g] = [title!, badge, identity!, group!].map((part) => part?.getBoundingClientRect());
+          const at = g!.left >= i!.right ? 'beside' : 'under';
+          if (places.at(-1) !== at) places.push(at);
+          if (at === 'beside' && (t!.height > 40 || (b && b.top >= t!.bottom))) wrong.push(width);
+        }
+        return { places, wrong };
+      });
+      expect(run).toEqual({ places: ['under', 'beside'], wrong: [] });
+    });
+  }
+
+  test('a long subtitle wraps beside the action: it does not send it under @engines', async ({ page }) => {
+    await open(page, 375, 800, '');
+    const subtitle = page.locator('[data-object-page-subtitle]');
+    await subtitle.evaluate((el) => (el.textContent = 'Riverside warehouse, second delivery of the framework agreement signed in March'));
+    await twoFrames(page);
+    const s = await look(page);
+    expect(place(s)).toBe('beside');
+    expect(await subtitle.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(30);
+  });
+
+  for (const actions of ['icon', 'many'] as const) {
+    test(`an icon-only action, actions "${actions}": the reason it is unavailable for, coming and going, changes no width @engines`, async ({ page }) => {
+      await open(page, 320, 800, `actions:${actions};title:${words(5)}`);
+      const icon = page.getByRole('button', { name: 'More actions' });
+      const boxes = async () => (await look(page)).buttons.map((b) => [b.left, b.top, b.width, b.height].map(Math.round));
+      const before = await boxes();
+      expect(before.at(-1)!.slice(2)).toEqual([36, 36]);
+      await setArgs(page, { reason: 'The order is locked' });
+      await expect(icon).toHaveAttribute('aria-disabled', 'true');
+      await expect(icon.locator('[data-rop-disabled-reason]')).toHaveCount(1);
+      expect(await boxes()).toEqual(before);
+      await setArgs(page, { reason: '' });
+      await expect(icon).not.toHaveAttribute('aria-disabled', 'true');
+      expect(await boxes()).toEqual(before);
+    });
+  }
+
+  test('an icon-only action named by `aria-labelledby` stays square; one with no name of that kind is widened @engines', async ({ page }) => {
+    await open(page, 375, 800, `actions:many;title:${words(4)}`);
+    const icon = page.getByRole('button', { name: 'More actions' });
+    const width = () => header(page).locator('button').last().evaluate((el) => el.getBoundingClientRect().width);
+    await icon.evaluate((el) => {
+      el.setAttribute('aria-labelledby', 'general');
+      el.removeAttribute('aria-label');
+    });
+    near(await width(), 36);
+    // With a text of its own it is an action like the others.
+    await header(page).locator('button').last().evaluate((el) => el.insertAdjacentHTML('beforeend', '<span>More</span>'));
+    expect(await width()).toBeGreaterThan(100);
+  });
+
+  test('from 640px the actions under the title keep their own width @engines', async ({ page }) => {
+    await open(page, 639, 800, `actions:many;title:${words(20)}`);
+    const right = async () => (await look(page)).buttons.filter((b, _i, all) => b.top === all[0]!.top).at(-1)!.right;
+    near(await right(), 639 - 16);
+    const label = (await look(page)).buttons[0]!.width;
+    await page.setViewportSize({ width: 640, height: 800 });
+    await twoFrames(page);
+    const s = await look(page);
+    expect(place(s)).toBe('under');
+    expect(s.buttons[0]!.width).toBeLessThan(label);
+  });
+
+  test('the condensed row without actions is 28px, the line of the natural title @engines', async ({ page }) => {
+    await open(page, 375, 667, `actions:none;title:${words(5)}`);
+    await condense(page);
+    const s = await look(page);
+    near(s.row.height, 28, 0.5);
+  });
+
+  for (const [level, phone] of [[1, '16px'], [2, '16px']] as const) {
+    test(`page title of level ${level}: the section titles are smaller than it, ${phone}, below 640px @engines`, async ({ page }) => {
+      await open(page, 639, 800, `headingLevel:${level}`);
+      const section = page.locator(`${SCROLLER} > section h${level + 1}`).first();
+      await expect(section).toHaveCSS('font-size', phone);
+      expect((await look(page)).size).toBe('20px');
+      await page.setViewportSize({ width: 640, height: 800 });
+      await expect(section).toHaveCSS('font-size', level === 1 ? '20px' : '16px');
+    });
+  }
+
+  test('a `flex-col` of the application is a column on a phone only, and never a header as tall as its basis @engines', async ({ page }) => {
+    await open(page, 1024, 800, '');
+    const height = () => header(page).evaluate((el) => el.getBoundingClientRect().height);
+    for (const [width, by] of [[1024, 0], [375, 60]] as const) {
+      await page.setViewportSize({ width, height: 800 });
+      await header(page).evaluate((el) => el.classList.remove('flex-col'));
+      await twoFrames(page);
+      const before = await height();
+      await header(page).evaluate((el) => el.classList.add('flex-col'));
+      await twoFrames(page);
+      // On a phone: the action below, with its 36px and the gap.
+      expect((await height()) - before).toBeGreaterThanOrEqual(0);
+      expect((await height()) - before).toBeLessThanOrEqual(by);
+    }
+  });
+
+  for (const [width, actions, title] of [
+    [375, 'one', 'SO-2026-14207'],
+    [320, 'one', 'SO-2026-14207'],
+    [375, 'one', words(6)],
+    [412, 'two', words(6)],
+    [320, 'icon', words(6)],
+    [412, 'many', words(6)],
+  ] as const) {
+    test(`scrolled down and back at ${width}px, actions "${actions}", title "${title.replaceAll('+', ' ')}": the content follows the scroll, one change of form each way @engines`, async ({ page }) => {
+      await open(page, 639, 830, `actions:${actions};title:${title}`);
+      await pageWidth(page, width);
+      const run = await page.locator(SCROLLER).evaluate(async (el, attribute) => {
+        const frame = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+        const [head, section] = [el.children[0]!, el.querySelector('section')!];
+        const at = () => section.getBoundingClientRect().top + el.scrollTop;
+        const [start, height] = [at(), el.scrollHeight];
+        let moved = 0;
+        const forms = { down: 0, up: 0 };
+        let last = head.hasAttribute(attribute);
+        const natural = [!last];
+        for (const way of ['down', 'up'] as const) {
+          for (let i = 0; i <= 40; i += 1) {
+            el.scrollTop = way === 'down' ? i * 8 : 320 - i * 8;
+            await frame();
+            const now = head.hasAttribute(attribute);
+            if (now !== last) forms[way] += 1;
+            last = now;
+            moved = Math.max(moved, Math.abs(at() - start), Math.abs(el.scrollHeight - height));
+          }
+        }
+        natural.push(!last);
+        // At rest nothing is written on the header.
+        el.scrollTop = 160;
+        for (let i = 0; i < 4; i += 1) await frame();
+        let writes = 0;
+        const observer = new MutationObserver((records) => (writes += records.length));
+        observer.observe(head, { attributes: true });
+        for (let i = 0; i < 10; i += 1) await frame();
+        observer.disconnect();
+        return { moved, forms, natural, writes };
+      }, CONDENSED);
+      expect(run.moved).toBeLessThanOrEqual(1);
+      // A title with its action beside is as short as the row, and never changes.
+      const changes = width === 375 && title === 'SO-2026-14207' ? 0 : 1;
+      expect(run).toMatchObject({ forms: { down: changes, up: changes }, natural: [true, true], writes: 0 });
     });
   }
 
@@ -157,14 +402,14 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
     });
   }
 
-  test('an icon-only action alone under the title stays square @engines', async ({ page }) => {
-    await open(page, 320, 800, 'actions:icon');
-    // Text at 200%: the title keeps 12rem of it, and the actions go under it.
+  test('text at 200%: an icon-only action alone under the title stays square, and the page does not scroll sideways @engines', async ({ page }) => {
+    await open(page, 320, 800, `actions:icon;title:${words(3)}`);
     await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
     await twoFrames(page);
     const s = await look(page);
     expect(place(s)).toBe('under');
     near(s.buttons[0]!.width, s.buttons[0]!.height);
+    expect([s.page, s.scroller]).toEqual([0, 0]);
   });
 
   test('right to left: the action is at the other end of the title row @engines', async ({ page }) => {
@@ -175,6 +420,13 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
     near(s.buttons[0]!.left, 16);
     near(s.identity.right, 375 - 16);
     near((s.buttons[0]!.top + s.buttons[0]!.bottom) / 2, s.firstLine);
+    // Under it, it fills the row.
+    await page.setViewportSize({ width: 320, height: 800 });
+    await twoFrames(page);
+    const under = await look(page);
+    expect(place(under)).toBe('under');
+    near(under.buttons[0]!.right, 320 - 16);
+    near(under.buttons[0]!.left, 16);
   });
 
   for (const actions of ['one', 'two', 'none'] as const) {

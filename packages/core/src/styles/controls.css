@@ -129,7 +129,7 @@
   @apply max-sm:[contain:inline-size] max-sm:[contain-intrinsic-inline-size:12rem] not-print:[&:is([data-object-page-condensed]_*)]:absolute not-print:[&:is([data-object-page-condensed]_*)]:inset-x-4 not-print:[&:is([data-object-page-condensed]_*)]:top-0;
 }
 
-/* The actions at their own width. On a phone, alone in their row, they fill it (an icon-only one stays square). */
+/* The actions at their own width. On a phone, in a row of their own, they fill it (an icon-only one stays square, also with the hidden reason it is unavailable for). */
 @utility rop-op-header-actions {
   @apply flex-[1_0_auto] max-w-full max-sm:[&>:not(:is([aria-label],[aria-labelledby]):has(>svg):not(:has(>:not(svg,[hidden]))))]:grow sm:ml-auto sm:flex-none [&:is([data-object-page-pinned]>*)]:sticky [&:is([data-object-page-pinned]>*)]:-top-2 print:static! not-print:[&:is([data-object-page-condensed]_*)]:-top-3! not-print:[&:is([data-object-page-condensed]_*)]:box-content not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)] not-print:[&:is([data-object-page-condensed]_*)]:-m-1 not-print:[&:is([data-object-page-condensed]_*)]:max-w-none not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap not-print:[&:is([data-object-page-condensed]_*)]:overflow-x-auto not-print:[&:is([data-object-page-condensed]_*)]:overflow-y-hidden not-print:[&:is([data-object-page-condensed]_*)]:p-1 not-print:[&:is([data-object-page-condensed]_*)>*]:shrink-0;
 }

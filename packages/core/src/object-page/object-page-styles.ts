@@ -132,6 +132,8 @@ export const footerToneIconClass = {
 // one, or a combobox (a Select says no more than its role). A disclosure left open (expanded, with no popup) does not count: it would keep the title short for good. On paper it is the natural header.
 // The line of actions has 4px of room around it, cancelled by the margin, so that it does not cut a focus line.
 export const headerClass = 'rop-op-header relative -mx-4 -mt-4 bg-rop-surface px-4 pt-4 pb-2 sm:-mx-6 sm:px-6 flex min-w-0 flex-wrap items-start gap-x-3 gap-y-2 sm:flex-row sm:justify-between sm:gap-4';
+// Below 640px, under a level 1 title (which is smaller there), the actions keep 12px above them.
+export const headerFirstLevelClass = 'gap-y-3';
 // From 640px the identity block takes the free room but never less than 16rem: below that the actions wrap.
 export const headerIdentityClass = 'rop-op-header-identity flex min-w-0 flex-col gap-1 pb-(--rop-object-page-header-room,0px)';
 // Pinned, an opaque layer behind the title row covers the subtitle under it, in the padding above it (all of it) and in

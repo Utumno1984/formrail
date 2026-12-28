@@ -127,12 +127,14 @@ export const RadioInStatus: Story = {
 interface PhoneArgs {
   headingLevel: 1 | 2 | 3 | 4;
   title: string;
-  actions: 'none' | 'icon' | 'one' | 'two' | 'many';
+  actions: 'none' | 'icon' | 'one' | 'edit' | 'approve' | 'two' | 'many';
   status: boolean;
+  /** Why the icon-only action is unavailable; empty when it is available. */
+  reason: string;
 }
 
-const more = (
-  <Button size="icon-md" variant="secondary" aria-label="More actions">
+const more = (reason: string) => (
+  <Button size="icon-md" variant="secondary" aria-label="More actions" disabledReason={reason || undefined}>
     <svg viewBox="0 0 16 16" fill="currentColor">
       <circle cx="3" cy="8" r="1.5" />
       <circle cx="8" cy="8" r="1.5" />
@@ -140,10 +142,12 @@ const more = (
     </svg>
   </Button>
 );
-const PHONE_ACTIONS: Record<PhoneArgs['actions'], ReactNode> = {
+const phoneActions = (reason: string): Record<PhoneArgs['actions'], ReactNode> => ({
   none: undefined,
-  icon: more,
+  icon: more(reason),
   one: <Button variant="secondary">Back to list</Button>,
+  edit: <Button variant="secondary">Edit</Button>,
+  approve: <Button variant="primary">Approve</Button>,
   two: (
     <>
       <Button variant="secondary">Reject</Button>
@@ -156,18 +160,18 @@ const PHONE_ACTIONS: Record<PhoneArgs['actions'], ReactNode> = {
       <Button variant="secondary">Put on hold</Button>
       <Button variant="secondary">Reject</Button>
       <Button variant="primary">Approve and schedule payment</Button>
-      {more}
+      {more(reason)}
     </>
   ),
-};
+});
 
 /** The size of the title and the place of the actions: the test chooses the level, the title and the actions. */
 export const Phone: StoryObj<PhoneArgs> = {
-  args: { headingLevel: 1, title: 'SO-2026-14207', actions: 'one', status: false },
-  render: ({ headingLevel, title, actions, status }) => (
+  args: { headingLevel: 1, title: 'SO-2026-14207', actions: 'one', status: false, reason: '' },
+  render: ({ headingLevel, title, actions, status, reason }) => (
     <div style={{ height: '100dvh' }}>
       <ObjectPage headingLevel={headingLevel}>
-        <ObjectPageHeader title={title} subtitle="Riverside warehouse" status={status ? 'Waiting for approval' : undefined} actions={PHONE_ACTIONS[actions]} />
+        <ObjectPageHeader title={title} subtitle="Riverside warehouse" status={status ? 'Waiting for approval' : undefined} actions={phoneActions(reason)[actions]} />
         {['General', 'Details', 'Notes'].map((name) => (
           <ObjectPageSection key={name} id={name.toLowerCase()} title={name}>
             <div style={{ height: 400 }}>{name}</div>

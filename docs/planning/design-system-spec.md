@@ -146,8 +146,12 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   scroll-spy, scroll margins and focus clearance. The header must be a direct child of the page;
   with two, the first one in the page is pinned.
   **Header of a phone** (below 640px, #1185): a level 1 title is 20px instead of 24px, and any title 16px in the condensed row.
-  The actions sit at the end of the title row when they leave it 12rem, otherwise under it, where they fill the row. A fixed
-  basis and the width of the actions decide, never the length of the title: nothing that is measured changes the choice.
+  A section title is 16px there, below the 20px of the page title. The actions sit at the end of the title row only when the
+  title and the status fit on one line beside them; otherwise the title has the whole width and the actions are under it, where
+  they fill the row (an icon-only one stays square). CSS decides, from the natural width of the title row: nothing is measured,
+  and in the condensed row, a grid, that width plays no part. The subtitle counts as 12rem, so a long one wraps beside the actions.
+  Known limits: a subtitle of more than about 190 characters beside an action takes one more line; an action whose label grows
+  can go from beside the title to under it, and moves the content.
   **Condensed header**: from 640px up only for a header too tall for that share (a long title, many actions, 400% zoom);
   below 640px for every header taller than the row (a title on several lines, or a status or actions below it). Once its title
   has scrolled out of view it becomes one row: title on one line with an ellipsis (whole in the DOM and in the accessible
