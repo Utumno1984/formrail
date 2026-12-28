@@ -257,6 +257,147 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
     expect(await subtitle.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(30);
   });
 
+  // The height the header has with the actions under the title is the one it had before #1185, with a title on one line.
+  const TEXT =
+    'Riverside warehouse, second delivery of the framework agreement signed in March with the northern suppliers group, to be checked by the quality office before the goods leave the harbour of Trieste on Friday';
+  for (const [width, actions] of [
+    [375, 'one'],
+    [375, 'two'],
+    [430, 'two'],
+    [480, 'three'],
+    [560, 'three'],
+    [560, 'four'],
+    [600, 'four'],
+  ] as const) {
+    test(`a subtitle from 0 to 200 characters at ${width}px, actions "${actions}": never taller than with the actions under it, beside while it is short @engines`, async ({ page }) => {
+      await open(page, 639, 800, `actions:${actions};title:Order+14207`);
+      await pageWidth(page, width);
+      const run = await page.locator(SCROLLER).evaluate((el, text) => {
+        const head = el.children[0]!;
+        const [identity, group] = [...head.children] as HTMLElement[];
+        const subtitle = identity!.children[1]!;
+        const places: string[] = [];
+        const taller: string[] = [];
+        let lines = 0;
+        for (let length = 1; length <= 200; length += 3) {
+          subtitle.textContent = text.slice(0, length);
+          const at = group!.getBoundingClientRect().left >= identity!.getBoundingClientRect().right ? 'beside' : 'under';
+          if (places.at(-1) !== at) places.push(at);
+          const { height } = head.getBoundingClientRect();
+          if (at === 'beside') lines = Math.max(lines, Math.round(subtitle.getBoundingClientRect().height / 20));
+          identity!.style.flexBasis = '100%';
+          const under = head.getBoundingClientRect().height;
+          identity!.style.flexBasis = '';
+          if (height > under + 0.5) taller.push(`${length}: ${height}, ${under}`);
+        }
+        return { places, taller, lines, sideways: el.scrollWidth - el.clientWidth };
+      }, TEXT);
+      expect(run).toMatchObject({ places: ['beside', 'under'], taller: [], sideways: 0 });
+      // It wraps beside them before it sends them down, but it is not a tall narrow column.
+      expect(run.lines).toBeGreaterThanOrEqual(2);
+      expect(run.lines).toBeLessThanOrEqual(4);
+    });
+  }
+
+  test('beside the actions the subtitle has 12rem at least @engines', async ({ page }) => {
+    await open(page, 639, 800, 'actions:three;title:A1;subtitle:Batch');
+    const run = await page.locator(SCROLLER).evaluate((el) => {
+      const frame = el.closest<HTMLElement>('[style*="100dvh"]')!;
+      const [identity, group] = [...el.children[0]!.children] as HTMLElement[];
+      const widths: number[] = [];
+      for (let width = 639; width >= 320; width -= 1) {
+        frame.style.width = `${width}px`;
+        if (group!.getBoundingClientRect().left >= identity!.getBoundingClientRect().right) widths.push(identity!.getBoundingClientRect().width);
+      }
+      return Math.min(...widths);
+    });
+    near(run, 192);
+  });
+
+  test('a long subtitle in the condensed row: out of view, and the page does not scroll sideways @engines', async ({ page }) => {
+    await open(page, 375, 667, `title:${words(6)}`);
+    await page.locator('[data-object-page-subtitle]').evaluate((el, text) => (el.textContent = text), TEXT);
+    await twoFrames(page);
+    expect((await look(page)).scroller).toBe(0);
+    await condense(page);
+    const s = await look(page);
+    expect([s.page, s.scroller]).toEqual([0, 0]);
+    // As wide as the page without its padding.
+    expect(await page.locator('[data-object-page-subtitle]').evaluate((el) => el.getBoundingClientRect().width)).toBeLessThanOrEqual(375 - 32);
+  });
+
+  // The room under the subtitle is measured from the actions: as tall as the header, they would make it grow for ever.
+  // The class name as the application gives it, then the rules such classes have, written after the library's.
+  const CLASSES: readonly (readonly [name: string, header: string, children?: string])[] = [
+    ['items-end', 'align-items: flex-end'],
+    ['items-stretch', 'align-items: stretch'],
+    ['items-center', 'align-items: center'],
+    ['content-stretch items-stretch', 'align-content: stretch; align-items: stretch'],
+    ['h-full items-stretch', 'height: 100%; align-items: stretch'],
+    ['p-12 items-stretch', 'padding: 3rem; align-items: stretch'],
+    ['flex-nowrap items-stretch', 'flex-wrap: nowrap; align-items: stretch'],
+    ['flex-col items-stretch', 'flex-direction: column; align-items: stretch'],
+    ['grid grid-cols-2', 'display: grid; grid-template-columns: 1fr auto; align-items: stretch'],
+    ['*:self-stretch', '', 'align-self: stretch'],
+    ['*:h-full', '', 'height: 100%'],
+    ['*:min-h-full', '', 'min-height: 100%'],
+    ['grid *:h-full', 'display: grid; grid-template-columns: 1fr auto', 'height: 100%'],
+    ['grid *:min-h-full', 'display: grid; grid-template-columns: 1fr auto', 'min-height: 100%'],
+  ];
+  for (const [width, actions] of [[375, 'one'], [600, 'three'], [1280, 'one'], [1280, 'three']] as const) {
+    test(`at ${width}px, actions "${actions}": no class of the application makes the header grow without end @engines`, async ({ page }) => {
+      await open(page, width, 800, `actions:${actions}`);
+      const run = () =>
+        header(page).evaluate(async (el) => {
+          const heights: number[] = [];
+          for (let i = 0; i < 8; i += 1) {
+            await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+            heights.push(Math.round(el.getBoundingClientRect().height));
+          }
+          const group = el.children[1]!.getBoundingClientRect();
+          return { heights: [...new Set(heights.slice(3))], group: Math.round(group.height), top: Math.round(group.top - el.getBoundingClientRect().top) };
+        });
+      const plain = await run();
+      for (const [name, own, children] of CLASSES) {
+        for (const written of [false, true]) {
+          await setArgs(page, { className: name });
+          await expect(header(page)).toHaveClass(new RegExp(`(^| )${name.split(' ').at(-1)!.replace('*', '\\*')}( |$)`));
+          const style = written
+            ? await page.addStyleTag({ content: `@layer utilities { .added { ${own} } :is(.added > *) { ${children ?? ''} } }` })
+            : undefined;
+          if (style) await setArgs(page, { className: `${name} added` });
+          await twoFrames(page);
+          const now = await run();
+          const which = `${name}${written ? ', with its rules' : ''}`;
+          expect(now.heights, which).toHaveLength(1);
+          expect(now.group, which).toBe(plain.group);
+          // An alignment never moves the actions.
+          if (/^(items-|\*)/.test(name)) expect(now, which).toEqual(plain);
+          await style?.evaluate((el) => (el as Element).remove());
+        }
+        await setArgs(page, { className: '' });
+      }
+    });
+  }
+
+  test('a separator between the actions keeps its width where they fill the row @engines', async ({ page }) => {
+    await open(page, 375, 800, `actions:divided;title:${words(6)}`);
+    const { buttons } = await look(page);
+    expect(buttons).toHaveLength(4);
+    near(buttons[1]!.width, 1, 0.5);
+    near(buttons[2]!.width, 1, 0.5);
+    near(buttons[0]!.left, 16);
+    near(buttons[3]!.right, 375 - 16);
+    expect(buttons[0]!.width).toBeGreaterThan(100);
+  });
+
+  test('an icon-only action with an image stays square @engines', async ({ page }) => {
+    await open(page, 320, 800, `actions:image;title:${words(5)}`);
+    const s = await look(page);
+    expect(place(s)).toBe('under');
+    near(s.buttons[0]!.width, 36);
+  });
+
   for (const actions of ['icon', 'many'] as const) {
     test(`an icon-only action, actions "${actions}": the reason it is unavailable for, coming and going, changes no width @engines`, async ({ page }) => {
       await open(page, 320, 800, `actions:${actions};title:${words(5)}`);
@@ -349,6 +490,25 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
       expect((await height()) - before).toBeLessThanOrEqual(by);
     }
   });
+
+  for (const [width, actions] of [[375, 'one'], [480, 'three']] as const) {
+    test(`a \`flex-col\` of the application at ${width}px: a long subtitle has the whole width, as with the actions under it @engines`, async ({ page }) => {
+      await open(page, 639, 800, `actions:${actions}`);
+      await pageWidth(page, width);
+      await page.locator('[data-object-page-subtitle]').evaluate((el, text) => (el.textContent = text), TEXT);
+      await twoFrames(page);
+      const before = await look(page);
+      expect(place(before)).toBe('under');
+      await setArgs(page, { className: 'flex-col' });
+      await expect(header(page)).toHaveCSS('flex-direction', 'column');
+      await page.locator('[data-object-page-subtitle]').evaluate((el, text) => (el.textContent = text), TEXT);
+      await twoFrames(page);
+      const now = await look(page);
+      expect(place(now)).toBe('under');
+      near(now.identity.width, before.identity.width);
+      near(now.identity.height, before.identity.height);
+    });
+  }
 
   for (const [width, actions, title] of [
     [375, 'one', 'SO-2026-14207'],

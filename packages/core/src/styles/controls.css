@@ -104,9 +104,9 @@
   @apply data-object-page-pinned:sticky data-object-page-pinned:top-[calc(-1.5rem-var(--rop-object-page-header-away,0px))] data-object-page-pinned:z-rop-sticky print:static! data-object-page-edge:after:absolute data-object-page-edge:after:inset-x-0 data-object-page-edge:after:bottom-0 data-object-page-edge:after:border-b data-object-page-edge:after:border-rop-border print:after:hidden! not-print:data-object-page-condensed:grid not-print:data-object-page-condensed:h-(--rop-object-page-header-reserved) not-print:data-object-page-condensed:grid-cols-[minmax(0,1fr)_fit-content(50%)] not-print:data-object-page-condensed:items-stretch;
 }
 
-/* The title row and the subtitle. Below 640px their natural width is the title and the status on one line: when it does not fit beside the actions, those go under it. */
+/* The title row and the subtitle. Below 640px their natural width is the title and the status on one line: when it does not fit beside the actions, those go under it. The basis is the content and not the width, which is there for a header made a column by the application: as wide as the header. */
 @utility rop-op-header-identity {
-  @apply flex-[9999_1_auto] sm:flex-[1_1_16rem] not-print:[&:is([data-object-page-condensed]_*)]:pb-0 not-print:[&:is([data-object-page-condensed]_*):only-child]:col-span-full;
+  @apply flex-[9999_1_content] max-sm:w-full sm:flex-[1_1_16rem] not-print:[&:is([data-object-page-condensed]_*)]:pb-0 not-print:[&:is([data-object-page-condensed]_*):only-child]:col-span-full;
 }
 
 /* The title and the status. On a phone 4px above it, so that a title of 28px a line is level with a 36px button beside it. Condensed, never lower than the 28px line of the natural title: a title on one line without actions gains nothing from the other form, and keeps its size and its status. */
@@ -124,14 +124,25 @@
   @apply not-print:max-sm:[&:is([data-object-page-condensed='']_*):not(:focus-within,:has(:is([aria-haspopup],[role=combobox])[aria-expanded=true]))]:sr-only not-print:[&:is([data-object-page-condensed]_*)]:max-w-[max(50%,100%-5.75rem)] not-print:[&:is([data-object-page-condensed]_*)]:shrink-0 not-print:[&:is([data-object-page-condensed]_*)]:truncate;
 }
 
-/* The subtitle. On a phone it counts as 12rem in the natural width above, whatever its length: a long one wraps beside the actions and does not send them down. In the condensed row: above the edge, out of view. */
+/*
+ * The subtitle. On a phone its text counts in the natural width above for 20rem less than its length (the negative margin;
+ * the maximum width, which plays no part in a natural width, gives the room back), and never for less than 12rem (the
+ * empty block of 32rem). So beside the actions it takes at most about three lines, never more height than the row of
+ * actions it saves; a longer one sends them down. The margin is an important one: the text has a zero margin of its own. In the condensed row: above the edge, out of view.
+ */
 @utility rop-op-header-subtitle {
-  @apply max-sm:[contain:inline-size] max-sm:[contain-intrinsic-inline-size:12rem] not-print:[&:is([data-object-page-condensed]_*)]:absolute not-print:[&:is([data-object-page-condensed]_*)]:inset-x-4 not-print:[&:is([data-object-page-condensed]_*)]:top-0;
+  @apply max-sm:-me-80! max-sm:max-w-full max-sm:before:block max-sm:before:w-128 max-sm:before:max-w-full max-sm:before:content-[''] not-print:[&:is([data-object-page-condensed]_*)]:absolute not-print:[&:is([data-object-page-condensed]_*)]:inset-x-4 not-print:[&:is([data-object-page-condensed]_*)]:me-0! not-print:[&:is([data-object-page-condensed]_*)]:top-0;
 }
 
-/* The actions at their own width. On a phone, in a row of their own, they fill it (an icon-only one stays square, also with the hidden reason it is unavailable for). */
+/*
+ * The actions at their own width. On a phone, in a row of their own, they fill it, but for a line between them and an
+ * icon-only one, which stays square (also with the hidden reason it is unavailable for).
+ * Their height is their content's, whatever alignment or height a class of the application asks of the header or of its
+ * children: the room under the subtitle is measured from it, and actions as tall as the header would make the header
+ * grow without end.
+ */
 @utility rop-op-header-actions {
-  @apply flex-[1_0_auto] max-w-full max-sm:[&>:not(:is([aria-label],[aria-labelledby]):has(>svg):not(:has(>:not(svg,[hidden]))))]:grow sm:ml-auto sm:flex-none [&:is([data-object-page-pinned]>*)]:sticky [&:is([data-object-page-pinned]>*)]:-top-2 print:static! not-print:[&:is([data-object-page-condensed]_*)]:-top-3! not-print:[&:is([data-object-page-condensed]_*)]:box-content not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)] not-print:[&:is([data-object-page-condensed]_*)]:-m-1 not-print:[&:is([data-object-page-condensed]_*)]:max-w-none not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap not-print:[&:is([data-object-page-condensed]_*)]:overflow-x-auto not-print:[&:is([data-object-page-condensed]_*)]:overflow-y-hidden not-print:[&:is([data-object-page-condensed]_*)]:p-1 not-print:[&:is([data-object-page-condensed]_*)>*]:shrink-0;
+  @apply flex-[1_0_auto] max-w-full self-start! h-auto! min-h-0! max-sm:[&>:not(hr,[role=separator],[aria-hidden=true],:is([aria-label],[aria-labelledby]):has(>svg,>img):not(:has(>:not(svg,img,[hidden]))))]:grow sm:ml-auto sm:flex-none [&:is([data-object-page-pinned]>*)]:sticky [&:is([data-object-page-pinned]>*)]:-top-2 print:static! not-print:[&:is([data-object-page-condensed]_*)]:-top-3! not-print:[&:is([data-object-page-condensed]_*)]:box-content not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)]! not-print:[&:is([data-object-page-condensed]_*)]:-m-1 not-print:[&:is([data-object-page-condensed]_*)]:max-w-none not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap not-print:[&:is([data-object-page-condensed]_*)]:overflow-x-auto not-print:[&:is([data-object-page-condensed]_*)]:overflow-y-hidden not-print:[&:is([data-object-page-condensed]_*)]:p-1 not-print:[&:is([data-object-page-condensed]_*)>*]:shrink-0;
 }
 
 /* The title of a section: on a phone one step below the 20px of the page title. */

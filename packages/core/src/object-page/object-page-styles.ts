@@ -107,9 +107,12 @@ export const footerToneIconClass = {
 //
 // Below 640px (#1185): the actions sit at the end of the title row only when the title and the status fit on one line
 // beside them, otherwise under them, filling the row, and the title has the whole width. The natural width of the title
-// row decides (a flex basis of its content), in CSS alone; the subtitle counts as 12rem, never as its text. The condensed
+// row decides (a flex basis of its content), in CSS alone; the subtitle counts for its length less
+// 20rem and at least 12rem: a longer one, which would be a tall narrow column beside them, sends them under it. The condensed
 // row is a grid, where that width plays no part: a cut title keeps its actions beside. Beside, the title takes all the
-// free room (its share is 9999 to 1); under it, the actions grow. An icon-only action stays square. The title row has
+// free room (its share is 9999 to 1); under it, the actions grow. An icon-only action stays square. At every width the
+// actions are as tall as their content, whatever alignment or height a `className` asks for: the room under the subtitle
+// is measured from them, and as tall as the header they would make it grow without end. The title row has
 // 4px above, so that its 28px line is level with a 36px button.
 // From 640px the row may wrap: when the identity block (at its minimum basis) and the actions at their natural
 // width do not fit together, the actions drop below the identity block instead of being clipped by the scroller.

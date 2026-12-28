@@ -8,6 +8,7 @@ import { DatePicker } from '../date-picker/DatePicker';
 import { Dialog, DialogBody, DialogContent, DialogTitle, DialogTrigger } from '../dialog/Dialog';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../menu/Menu';
 import { MultiSelect } from '../multi-select/MultiSelect';
+import { Divider } from '../divider/Divider';
 import { ObjectPage } from '../object-page/ObjectPage';
 import { ObjectPageHeader } from '../object-page/ObjectPageHeader';
 import { ObjectPageSection } from '../object-page/ObjectPageSection';
@@ -127,7 +128,10 @@ export const RadioInStatus: Story = {
 interface PhoneArgs {
   headingLevel: 1 | 2 | 3 | 4;
   title: string;
-  actions: 'none' | 'icon' | 'one' | 'edit' | 'approve' | 'two' | 'many';
+  subtitle: string;
+  /** The `className` of the header. */
+  className: string;
+  actions: 'none' | 'icon' | 'one' | 'edit' | 'approve' | 'two' | 'three' | 'four' | 'divided' | 'image' | 'many';
   status: boolean;
   /** Why the icon-only action is unavailable; empty when it is available. */
   reason: string;
@@ -154,6 +158,34 @@ const phoneActions = (reason: string): Record<PhoneArgs['actions'], ReactNode> =
       <Button variant="primary">Approve</Button>
     </>
   ),
+  three: (
+    <>
+      <Button variant="secondary">Edit</Button>
+      <Button variant="secondary">Duplicate</Button>
+      <Button variant="primary">Approve</Button>
+    </>
+  ),
+  four: (
+    <>
+      <Button variant="secondary">Edit</Button>
+      <Button variant="secondary">Duplicate</Button>
+      <Button variant="secondary">Reject</Button>
+      <Button variant="primary">Approve</Button>
+    </>
+  ),
+  divided: (
+    <>
+      <Button variant="secondary">Edit</Button>
+      <Divider orientation="vertical" spacing="none" />
+      <Divider orientation="vertical" spacing="none" decorative />
+      <Button variant="primary">Approve</Button>
+    </>
+  ),
+  image: (
+    <Button size="icon-md" variant="secondary" aria-label="More actions">
+      <img alt="" width="16" height="16" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" />
+    </Button>
+  ),
   many: (
     <>
       <Button variant="secondary">Request more information</Button>
@@ -167,11 +199,17 @@ const phoneActions = (reason: string): Record<PhoneArgs['actions'], ReactNode> =
 
 /** The size of the title and the place of the actions: the test chooses the level, the title and the actions. */
 export const Phone: StoryObj<PhoneArgs> = {
-  args: { headingLevel: 1, title: 'SO-2026-14207', actions: 'one', status: false, reason: '' },
-  render: ({ headingLevel, title, actions, status, reason }) => (
+  args: { headingLevel: 1, title: 'SO-2026-14207', subtitle: 'Riverside warehouse', className: '', actions: 'one', status: false, reason: '' },
+  render: ({ headingLevel, title, subtitle, className, actions, status, reason }) => (
     <div style={{ height: '100dvh' }}>
       <ObjectPage headingLevel={headingLevel}>
-        <ObjectPageHeader title={title} subtitle="Riverside warehouse" status={status ? 'Waiting for approval' : undefined} actions={phoneActions(reason)[actions]} />
+        <ObjectPageHeader
+          className={className}
+          title={title}
+          subtitle={subtitle}
+          status={status ? 'Waiting for approval' : undefined}
+          actions={phoneActions(reason)[actions]}
+        />
         {['General', 'Details', 'Notes'].map((name) => (
           <ObjectPageSection key={name} id={name.toLowerCase()} title={name}>
             <div style={{ height: 400 }}>{name}</div>

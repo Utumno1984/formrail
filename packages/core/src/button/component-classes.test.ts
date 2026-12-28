@@ -78,7 +78,7 @@ const expected: Record<string, string> = {
     'not-print:data-object-page-condensed:grid-cols-[minmax(0,1fr)_fit-content(50%)] ' +
     'not-print:data-object-page-condensed:items-stretch',
   'rop-op-header-identity':
-    'flex-[9999_1_auto] sm:flex-[1_1_16rem] not-print:[&:is([data-object-page-condensed]_*)]:pb-0 ' +
+    'flex-[9999_1_content] max-sm:w-full sm:flex-[1_1_16rem] not-print:[&:is([data-object-page-condensed]_*)]:pb-0 ' +
     'not-print:[&:is([data-object-page-condensed]_*):only-child]:col-span-full',
   'rop-op-header-row':
     'max-sm:[&:is(:not(:only-child)>*)]:pt-1 max-sm:not-print:[&:is([data-object-page-condensed]>*>*)]:pt-0 ' +
@@ -99,18 +99,19 @@ const expected: Record<string, string> = {
     'not-print:[&:is([data-object-page-condensed]_*)]:max-w-[max(50%,100%-5.75rem)] ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:shrink-0 not-print:[&:is([data-object-page-condensed]_*)]:truncate',
   'rop-op-header-subtitle':
-    'max-sm:[contain:inline-size] max-sm:[contain-intrinsic-inline-size:12rem] ' +
+    "max-sm:-me-80! max-sm:max-w-full max-sm:before:block max-sm:before:w-128 max-sm:before:max-w-full max-sm:before:content-[''] " +
     'not-print:[&:is([data-object-page-condensed]_*)]:absolute ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:inset-x-4 ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:me-0! ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:top-0',
   'rop-op-header-actions':
-    'flex-[1_0_auto] max-w-full ' +
-    'max-sm:[&>:not(:is([aria-label],[aria-labelledby]):has(>svg):not(:has(>:not(svg,[hidden]))))]:grow ' +
+    'flex-[1_0_auto] max-w-full self-start! h-auto! min-h-0! ' +
+    'max-sm:[&>:not(hr,[role=separator],[aria-hidden=true],:is([aria-label],[aria-labelledby]):has(>svg,>img):not(:has(>:not(svg,img,[hidden]))))]:grow ' +
     'sm:ml-auto sm:flex-none [&:is([data-object-page-pinned]>*)]:sticky ' +
     '[&:is([data-object-page-pinned]>*)]:-top-2 print:static! ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:-top-3! ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:box-content ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)] ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)]! ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:-m-1 ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:max-w-none ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap ' +

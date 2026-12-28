@@ -147,11 +147,13 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   with two, the first one in the page is pinned.
   **Header of a phone** (below 640px, #1185): a level 1 title is 20px instead of 24px, and any title 16px in the condensed row.
   A section title is 16px there, below the 20px of the page title. The actions sit at the end of the title row only when the
-  title and the status fit on one line beside them; otherwise the title has the whole width and the actions are under it, where
+  title and the status fit on one line beside them, and the subtitle on about three; otherwise the title has the whole width and the actions are under it, where
   they fill the row (an icon-only one stays square). CSS decides, from the natural width of the title row: nothing is measured,
-  and in the condensed row, a grid, that width plays no part. The subtitle counts as 12rem, so a long one wraps beside the actions.
-  Known limits: a subtitle of more than about 190 characters beside an action takes one more line; an action whose label grows
-  can go from beside the title to under it, and moves the content.
+  and in the condensed row, a grid, that width plays no part. The subtitle counts for its length less 20rem, and at least 12rem:
+  one of a few lines wraps beside the actions, a longer one sends them under it. So the header is never taller than with the
+  actions always below. The actions are as tall as their content whatever the `className` of the header: the room under the subtitle is measured from them.
+  Known limit: an action whose label grows, or that comes or goes, can move the actions from beside the title to under it,
+  and moves the content.
   **Condensed header**: from 640px up only for a header too tall for that share (a long title, many actions, 400% zoom);
   below 640px for every header taller than the row (a title on several lines, or a status or actions below it). Once its title
   has scrolled out of view it becomes one row: title on one line with an ellipsis (whole in the DOM and in the accessible
