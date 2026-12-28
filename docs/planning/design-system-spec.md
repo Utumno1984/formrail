@@ -169,8 +169,9 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   published height is the condensed one from the start and the natural height stays reserved in the flow: the switch
   changes one attribute of the header, moves nothing and is instant (an `IntersectionObserver` on the header's box, which
   is the same in both forms, so it cannot oscillate). In a page that does not scroll far enough for the title to leave,
-  the header stays natural. Known limit: crossing 640px while scrolled (a phone turned) moves the content by the height the
-  header gains on the phone (48px with a short title) in Chromium and WebKit, and it adds up at every round trip: the
+  the header stays natural. Known limit: crossing 640px while scrolled (a phone turned), when the header is natural on the
+  wide side, moves the content by the height the header gains on the phone (48px with a short title) in Chromium and
+  WebKit, and it adds up at every round trip: the
   scroller changes its padding there, and the browser skips scroll anchoring for that layout. When what is
   pinned grows with the focus in a control (the keyboard closes, the title wraps while it is typed, the actions
   appear), the content scrolls once, by the least that keeps that control clear; a control already scrolled away
