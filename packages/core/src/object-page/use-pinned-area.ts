@@ -131,8 +131,8 @@ const heightOf = (element: Element | null | undefined): number => element?.getBo
  * that ends up past the bottom edge comes back with the next key (the browser follows the caret), one under the header
  * does not, because the browser takes it for visible.
  *
- * A header too tall for the cap, and on a phone every header taller than the row, is pinned condensed: one row ({@link CONDENSED_ATTR}), which takes the place of the
- * natural header as soon as the title has scrolled out of view. The published height is that of the row from the start,
+ * A header too tall for the cap, and on a phone every header taller than the row, is pinned condensed: one row
+ * ({@link CONDENSED_ATTR}), which takes the place of the natural header as soon as the title has scrolled out of view. The published height is that of the row from the start,
  * and the header keeps its natural height in the flow: the switch changes one attribute on the header and nothing else,
  * so the content does not move and no margin is computed again. An `IntersectionObserver` tells when.
  * The box it watches is the same in both forms, so the switch cannot undo itself. In that form the parts have a fixed
@@ -255,7 +255,7 @@ export function usePinnedArea(
         headerHeight = whole;
         arrangement = pickArrangement(whole, barHeight, visible);
         // The `sm` breakpoint of the styles, in the same unit: a larger text or a zoom moves the two together.
-        const phone = win.matchMedia?.('(width < 40rem)').matches;
+        const phone = win.matchMedia?.('(width < 40rem)')?.matches;
         if (whole > 0 && (phone || arrangement !== 'both')) {
           // First its height, or the page would be shorter for an instant, and one at its end would be scrolled.
           set(RESERVED_VAR, reserved, header);

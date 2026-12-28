@@ -667,6 +667,22 @@ describe('usePinnedArea', () => {
         expect(written.mock.calls.filter(([name]) => name === 'data-object-page-condensed')).toEqual([]);
       });
 
+      it('on a wider window a header that fits alone, but not with the bar, is measured and stays whole', () => {
+        phone = false;
+        // 36px of row and 16 of padding, 52, less than the header's 96: a phone would take the row. The cap is 98.
+        condensedRow = 36;
+        clientHeight = 245;
+        render(<Page />);
+        expect(pinned()).toEqual({ header: 'alone', bar: null, edge: true, offset: '96px' });
+        expect([isCondensed(), ...own(), watchers.length]).toEqual([false, '', '', 0]);
+      });
+
+      it('a `matchMedia` that answers nothing (a mock) counts as a wider window', () => {
+        vi.stubGlobal('matchMedia', () => undefined);
+        render(<Page />);
+        expect(pinned().offset).toBe('143px');
+      });
+
       it('another height, or the keyboard, while condensed: the same form, and nothing is watched again', () => {
         render(<Page />);
         watchers[0]!.report(false);
