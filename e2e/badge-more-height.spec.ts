@@ -242,10 +242,12 @@ async function expectOpens(page: Page, x: number, y: number, press: (x: number, 
   await page.mouse.move(2, 2);
 }
 
-async function expectHitArea(page: Page, area: number, press: (x: number, y: number) => Promise<void>): Promise<void> {
+async function expectHitArea(page: Page, area: number, press: (x: number, y: number) => Promise<void>, below = 0): Promise<void> {
   const b = (await more(page).boundingBox())!;
   const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
-  expect(Math.abs((await more(page).evaluate(hitHeight)) - area), `${area}px high`).toBeLessThanOrEqual(0.5);
+  const height = await more(page).evaluate(hitHeight);
+  expect(height, `${area}px high`).toBeGreaterThanOrEqual(area - below);
+  expect(height, `${area}px high`).toBeLessThanOrEqual(area + 0.5);
   for (const [px, py] of [[x, y - area / 2 + 1], [x, y + area / 2 - 1], [b.x + 1, y], [b.x + b.width - 1, y]] as const) {
     // Chromium moves a tap to the nearest control, so the point is also read as it is.
     expect(await hits(more(page), px - x, py - y), `${area}px: ${px - x}, ${py - y} from the centre`).toBe(true);
@@ -316,7 +318,8 @@ test('the hit area of +N is 24px also with a small root font @engines', async ({
   await openTable(page);
   for (const px of [10, 12]) {
     await setRootFont(page, px);
-    await expectHitArea(page, AREA_FINE, (x, y) => page.mouse.click(x, y));
+    // The rows sit at fractions of a pixel here, where Firefox reads half a pixel less.
+    await expectHitArea(page, AREA_FINE, (x, y) => page.mouse.click(x, y), 0.5);
     const { width } = (await more(page).boundingBox())!;
     expect(Math.abs(width - 24), `${px}px root font`).toBeLessThanOrEqual(0.1);
   }
