@@ -1,7 +1,9 @@
 // Internal fixture for the condensed header of the Object Page (e2e/object-page-condensed-header.spec.ts): the popups
-// opened from the `status` of the header; and for the header of a phone (e2e/object-page-header-phone.spec.ts). Not exported from the package, not a documented story, not photographed.
+// opened from the `status` of the header; for the header of a phone (e2e/object-page-header-phone.spec.ts); and pages
+// with one to four actions in the header and no footer, whatever the documented stories show (#1201). Not exported from the package, not a documented story, not photographed.
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ReactNode } from 'react';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Button } from '../button/Button';
 import { Combobox } from '../combobox/Combobox';
 import { DatePicker } from '../date-picker/DatePicker';
@@ -9,10 +11,14 @@ import { Dialog, DialogBody, DialogContent, DialogTitle, DialogTrigger } from '.
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../menu/Menu';
 import { MultiSelect } from '../multi-select/MultiSelect';
 import { Divider } from '../divider/Divider';
+import { Field } from '../field/Field';
+import { Input } from '../input/Input';
+import { RECORD_STATUS_LABEL, RECORD_STATUS_TONE, getRecordDetail } from './demo-data';
 import { ObjectPage } from '../object-page/ObjectPage';
 import { ObjectPageHeader } from '../object-page/ObjectPageHeader';
 import { ObjectPageSection } from '../object-page/ObjectPageSection';
 import { Select } from '../select/Select';
+import { StatusBadge } from '../status-badge/StatusBadge';
 
 const meta = {
   title: 'Internal/ObjectPageHeaderFixtures',
@@ -219,4 +225,141 @@ export const Phone: StoryObj<PhoneArgs> = {
       </ObjectPage>
     </div>
   ),
+};
+
+const RECORD = getRecordDetail('rec-42');
+const LONG_TITLE = `Record ${RECORD.code}: a deliberately long name that wraps over several lines because a title is never truncated, kept by its owner for the whole group`;
+const LONG_SUBTITLE = `Owner: ${RECORD.ownerName} · Due ${RECORD.dueOn}`;
+const SECTION_TITLES = ['General', 'Details', 'Location', 'Items', 'Tags', 'Attachments', 'Notes', 'History'];
+const statusBadge = <StatusBadge tone={RECORD_STATUS_TONE[RECORD.status]}>{RECORD_STATUS_LABEL[RECORD.status]}</StatusBadge>;
+
+/** Sections of different heights; the last one holds a Field. */
+const sections = (count: number) =>
+  SECTION_TITLES.slice(0, count).map((title, i) => (
+    <ObjectPageSection key={title} id={`section-${i + 1}`} title={title}>
+      <div style={{ height: 80 + (i % 4) * 90, background: 'var(--color-rop-blue-50, #eef5fc)', borderRadius: 8, padding: 12, boxSizing: 'border-box' }}>
+        Content of {title}
+      </div>
+      {i === count - 1 ? (
+        <div style={{ marginTop: 12 }}>
+          <Field label="Internal notes" help="Visible to the team only.">
+            <Input />
+          </Field>
+        </div>
+      ) : null}
+    </ObjectPageSection>
+  ));
+
+const FRAME = { height: '100dvh', boxSizing: 'border-box', background: 'var(--color-rop-surface, #fff)' } as const;
+
+/** A long title, a status and two actions in the header; six sections, no footer. */
+export const TwoActions: Story = {
+  render: () => (
+    <div style={FRAME}>
+      <ObjectPage>
+        <ObjectPageHeader
+          title={LONG_TITLE}
+          subtitle={LONG_SUBTITLE}
+          status={statusBadge}
+          actions={
+            <>
+              <Button variant="secondary">Export</Button>
+              <Button variant="primary">Archive</Button>
+            </>
+          }
+        />
+        {sections(6)}
+      </ObjectPage>
+    </div>
+  ),
+};
+
+/** Four actions with long labels in the header: more than a row of a phone holds. */
+export const ManyActions: Story = {
+  render: () => (
+    <div style={FRAME}>
+      <ObjectPage>
+        <ObjectPageHeader
+          title={LONG_TITLE}
+          subtitle={LONG_SUBTITLE}
+          status={statusBadge}
+          actions={
+            <>
+              <Button variant="secondary">Request more information</Button>
+              <Button variant="secondary">Put on hold</Button>
+              <Button variant="secondary">Export</Button>
+              <Button variant="primary">Archive and schedule a review</Button>
+            </>
+          }
+        />
+        {sections(2)}
+      </ObjectPage>
+    </div>
+  ),
+};
+
+interface ChangingArgs {
+  headingLevel: 1 | 2 | 3 | 4;
+  sectionCount: number;
+  title: string;
+  subtitle: string;
+  showActions: boolean;
+  showStatus: boolean;
+  onExport: () => void;
+  onArchive: () => void;
+}
+
+/** The test changes the title, the subtitle, the status, the two actions and the number of sections. The play leaves the page scrolled to its last field. */
+export const ChangingHeader: StoryObj<ChangingArgs> = {
+  args: {
+    headingLevel: 1,
+    sectionCount: 4,
+    title: `Record ${RECORD.code}`,
+    subtitle: RECORD.name,
+    showActions: true,
+    showStatus: true,
+    onExport: fn(),
+    onArchive: fn(),
+  },
+  render: ({ headingLevel, sectionCount, title, subtitle, showActions, showStatus, onExport, onArchive }) => (
+    <div style={FRAME}>
+      <ObjectPage headingLevel={headingLevel}>
+        <ObjectPageHeader
+          title={title}
+          subtitle={subtitle}
+          status={showStatus ? statusBadge : undefined}
+          actions={
+            showActions ? (
+              <>
+                <Button variant="secondary" onClick={onExport}>
+                  Export
+                </Button>
+                <Button variant="primary" onClick={onArchive}>
+                  Archive
+                </Button>
+              </>
+            ) : undefined
+          }
+        />
+        {sections(sectionCount)}
+      </ObjectPage>
+    </div>
+  ),
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const scroller = canvasElement.querySelector('[data-object-page-scroller]') as HTMLElement;
+    const field = canvas.getByRole('textbox', { name: 'Internal notes' });
+    await userEvent.click(field);
+    await expect(field).toHaveFocus();
+    await waitFor(() => {
+      const box = field.getBoundingClientRect();
+      const area = scroller.getBoundingClientRect();
+      expect(box.top).toBeGreaterThanOrEqual(area.top);
+      expect(box.bottom).toBeLessThanOrEqual(area.bottom);
+    });
+    if (args.showActions) {
+      await userEvent.click(canvas.getByRole('button', { name: 'Archive' }));
+      await expect(args.onArchive).toHaveBeenCalledTimes(1);
+    }
+  },
 };

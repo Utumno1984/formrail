@@ -123,6 +123,13 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
     ['floorplans-object-page-layout--overview', '', 312],
     ['floorplans-object-page-layout--many-actions', '', 356],
     ['floorplans-object-page-layout--long-form', '', 128],
+    // The same headers with their actions in them, which the stories above no longer have (#1201).
+    ['internal-objectpageheaderfixtures--two-actions', '', 312],
+    ['internal-objectpageheaderfixtures--many-actions', '', 356],
+    ['internal-objectpageheaderfixtures--changing-header', '', 128],
+    ['internal-objectpageheaderfixtures--changing-header', 'showStatus:!false', 128],
+    ['internal-objectpageheaderfixtures--changing-header', LONG, 184],
+    ['internal-objectpageheaderfixtures--changing-header', `${LONG};showStatus:!false`, 160],
     ['showcase-record-editing--customer-record-open', '', 128],
     ['showcase-record-editing--sales-order-record-open', '', 128],
     ['floorplans-list-report--server-side-pagination-record-page', '', 128],

@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Button } from '../button/Button';
+import { useConfirmDialog, type ConfirmOptions } from '../confirm-dialog/use-confirm-dialog';
 import { Field } from '../field/Field';
 import { Input } from '../input/Input';
 import { RECORD_STATUS_LABEL, RECORD_STATUS_TONE, getRecordDetail } from '../internal/demo-data';
@@ -31,6 +32,22 @@ type RecordValues = typeof BASELINE;
 const SAVE_ERROR = 'The changes could not be saved. Try again.';
 const EDITING_REASON = 'The record is already being edited: save or cancel the changes first.';
 const BLOCKED_REASON = 'Only the owner of the record can approve it.';
+// Neither decision can be undone, so each one is confirmed. "Cancel" has the first focus in both: a key pressed twice
+// on the button of the footer does not confirm.
+const DECISIONS = {
+  approve: {
+    title: 'Approve this record?',
+    description: 'The owner is notified at once. This cannot be undone.',
+    confirmLabel: 'Approve record',
+    initialFocus: 'cancel',
+  },
+  reject: {
+    title: 'Reject this record?',
+    description: 'The owner is notified at once. This cannot be undone.',
+    confirmLabel: 'Reject record',
+    tone: 'danger',
+  },
+} satisfies Record<string, ConfirmOptions>;
 
 interface EditOrApproveArgs {
   title: string;
@@ -58,9 +75,12 @@ const errorText = (error: unknown) => (error === null ? undefined : error instan
  * unavailable during the edit. The focus goes to the first field on "Edit" and back to "Edit" after "Cancel" or a
  * successful save; when the save fails the bar stays, with its message.
  *
+ * "Reject" takes the place of "Cancel", and "Approve" the place of "Save". A decision cannot be undone, so each one asks
+ * for confirmation: a second press on the same spot opens the question at most, and decides nothing.
+ *
  * Controls: `title`, `approvalBlocked` ("Approve" stays focusable and says why), `saveOutcome` and `saveDelay`.
- * Actions: `onApprove`, `onReject`, `onSave`. The play function edits a field, cancels, and checks the actions, the
- * focus and that nothing moved.
+ * Actions: `onApprove`, `onReject`, `onSave`. The play function opens the question of "Reject" and leaves it, approves,
+ * then edits a field, cancels, and checks the actions, the focus and that nothing moved.
  */
 export const EditOrApprove: StoryObj<EditOrApproveArgs> = {
   tags: ['visual'],
@@ -69,8 +89,8 @@ export const EditOrApprove: StoryObj<EditOrApproveArgs> = {
     approvalBlocked: { control: 'boolean', description: 'The user may not approve this record: "Approve" is unavailable, with its reason.' },
     saveOutcome: { control: 'radio', options: ['success', 'error'], description: 'How the save answers: the values are stored, or the save is rejected with an error.' },
     saveDelay: { control: { type: 'range', min: 0, max: 3000, step: 100 }, description: 'How long the save takes, in milliseconds.' },
-    onApprove: { control: false, description: 'The footer\'s "Approve" button.' },
-    onReject: { control: false, description: 'The footer\'s "Reject" button.' },
+    onApprove: { control: false, description: 'The footer\'s "Approve" button, once confirmed.' },
+    onReject: { control: false, description: 'The footer\'s "Reject" button, once confirmed.' },
     onSave: { control: false, description: 'Called with the values sent, when "Save" is pressed (whatever the outcome).' },
   }),
   args: {
@@ -85,6 +105,7 @@ export const EditOrApprove: StoryObj<EditOrApproveArgs> = {
   render: (args) => {
     function EditOrApproveDemo({ title, approvalBlocked, saveOutcome, saveDelay, onApprove, onReject, onSave }: EditOrApproveArgs) {
       const form = useObjectPageForm({ baseline: BASELINE });
+      const [confirm, confirmDialog] = useConfirmDialog();
       const [editing, setEditing] = useState(false);
       const editRef = useRef<HTMLButtonElement>(null);
       const firstFieldRef = useRef<HTMLInputElement>(null);
@@ -102,6 +123,11 @@ export const EditOrApprove: StoryObj<EditOrApproveArgs> = {
       const leaveEditing = () => {
         flushSync(() => setEditing(false));
         editRef.current?.focus();
+      };
+      const decide = async (decision: keyof typeof DECISIONS) => {
+        if (!(await confirm(DECISIONS[decision]))) return;
+        if (decision === 'approve') onApprove();
+        else onReject();
       };
       const save = async () => {
         if (form.isSaving) return;
@@ -172,16 +198,17 @@ export const EditOrApprove: StoryObj<EditOrApproveArgs> = {
                 </>
               ) : (
                 <>
-                  <Button key="reject" variant="secondary" onClick={onReject}>
+                  <Button key="reject" variant="secondary" onClick={() => void decide('reject')}>
                     Reject
                   </Button>
-                  <Button key="approve" variant="primary" disabledReason={approvalBlocked ? BLOCKED_REASON : undefined} onClick={onApprove}>
+                  <Button key="approve" variant="primary" disabledReason={approvalBlocked ? BLOCKED_REASON : undefined} onClick={() => void decide('approve')}>
                     Approve
                   </Button>
                 </>
               )}
             </ObjectPageFooter>
           </ObjectPage>
+          {confirmDialog}
         </div>
       );
     }
@@ -198,6 +225,23 @@ export const EditOrApprove: StoryObj<EditOrApproveArgs> = {
     const placement = () => [Math.round(name.getBoundingClientRect().top + scroller.scrollTop), Math.round(scroller.getBoundingClientRect().bottom), bar.offsetHeight];
     const before = placement();
     await expect(labels()).toEqual(['Reject', 'Approve']);
+
+    const body = within(canvasElement.ownerDocument.body);
+    const reject = within(bar).getByRole('button', { name: 'Reject' });
+    await userEvent.click(reject);
+    await userEvent.click(await body.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(reject).toHaveFocus());
+    await expect(args.onReject).not.toHaveBeenCalled();
+    if (!args.approvalBlocked) {
+      const approve = within(bar).getByRole('button', { name: 'Approve' });
+      await userEvent.click(approve);
+      await expect(args.onApprove).not.toHaveBeenCalled();
+      await userEvent.click(await body.findByRole('button', { name: 'Approve record' }));
+      await waitFor(() => expect(args.onApprove).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(approve).toHaveFocus());
+    }
+    // The panel has gone: nothing is left over the page.
+    await waitFor(() => expect(body.queryByRole('dialog')).toBeNull());
 
     await userEvent.click(edit);
     await expect(labels()).toEqual(['Cancel', 'Save']);

@@ -5,6 +5,8 @@ import { gotoStory } from './helpers/story';
 // #791, part 1: the title, the status and the actions of an Object Page stay pinned while the content scrolls, with
 // the Anchor Bar right below them, within 40% of the scroller's height.
 const LAYOUT = (name: string) => `floorplans-object-page-layout--${name}`;
+// The documented stories have the decisions in the footer (#1201): these pages keep the actions in the header.
+const HEADER = (name: string) => `internal-objectpageheaderfixtures--${name}`;
 const RECORD_PAGE = 'floorplans-list-report--server-side-pagination-record-page';
 const ORDER = 'showcase-record-editing--sales-order-record-page-manual';
 const SCROLLER = '[data-object-page-scroller]';
@@ -85,13 +87,13 @@ test.describe('Object Page: pinned header (#791)', () => {
 
   // On a phone one action is beside the title, two are under it (#1185).
   for (const [width, height, where, story, args] of [
-    [375, 667, 'beside', 'long-form', undefined],
-    [375, 667, 'under', 'playground', 'sectionCount:8'],
-    [1280, 800, 'beside', 'long-form', undefined],
+    [375, 667, 'beside', LAYOUT('long-form'), undefined],
+    [375, 667, 'under', HEADER('changing-header'), 'sectionCount:8'],
+    [1280, 800, 'beside', LAYOUT('long-form'), undefined],
   ] as const) {
     test(`title and actions do not jump while scrolling, and nothing shifts, ${width}px, actions ${where} the title @engines`, async ({ page }) => {
       await page.setViewportSize({ width, height });
-      await gotoStory(page, LAYOUT(story), args);
+      await gotoStory(page, story, args);
       const run = await scroller(page).evaluate(async (el) => {
         const header = [...el.children].find((child) => child.querySelector('h1'))!;
         const subtitle = header.children[0]!.children[1]!;
@@ -147,18 +149,18 @@ test.describe('Object Page: pinned header (#791)', () => {
 
   for (const [width, height, story, expected] of [
     // On a phone the row takes the place of a header that would fit too.
-    [375, 667, 'long-form', 'condensed-both'],
-    [768, 1024, 'overview', 'both'],
-    [1280, 800, 'long-form', 'both'],
-    [667, 375, 'long-form', 'both'],
-    [320, 180, 'long-form', 'bar'],
+    [375, 667, LAYOUT('long-form'), 'condensed-both'],
+    [768, 1024, HEADER('two-actions'), 'both'],
+    [1280, 800, LAYOUT('long-form'), 'both'],
+    [667, 375, LAYOUT('long-form'), 'both'],
+    [320, 180, LAYOUT('long-form'), 'bar'],
     // Condensed: also in e2e/object-page-condensed-header.spec.ts.
-    [320, 256, 'long-form', 'condensed'],
-    [375, 667, 'many-actions', 'condensed-both'],
+    [320, 256, LAYOUT('long-form'), 'condensed'],
+    [375, 667, HEADER('many-actions'), 'condensed-both'],
   ] as const) {
-    test(`the pinned area respects the cap: ${story}, ${width}x${height}`, async ({ page }) => {
+    test(`the pinned area respects the cap: ${story.replace(/.*--/, '')}, ${width}x${height}`, async ({ page }) => {
       await page.setViewportSize({ width, height });
-      await gotoStory(page, LAYOUT(story));
+      await gotoStory(page, story);
       await scrollTo(page, END);
       const p = await pinned(page);
       expect(p.headerPinned).toBe(expected !== 'bar');
@@ -264,7 +266,7 @@ test.describe('Object Page: pinned header (#791)', () => {
 
   for (const [name, story, args] of [
     ['with a bar', LAYOUT('long-form'), undefined],
-    ['without a bar', LAYOUT('playground'), 'sectionCount:1'],
+    ['without a bar', HEADER('changing-header'), 'sectionCount:1'],
   ] as const) {
     test(`print: nothing covers the content, ${name} @engines`, async ({ page }) => {
       await page.setViewportSize({ width: 1000, height: 600 });
@@ -305,7 +307,7 @@ test.describe('Object Page: pinned header (#791)', () => {
   }
 
   test('axe is clean with the header pinned', async ({ page }) => {
-    await gotoStory(page, LAYOUT('overview'));
+    await gotoStory(page, HEADER('two-actions'));
     await scrollTo(page, END);
     await expectNoA11yViolations(page);
   });
@@ -375,13 +377,13 @@ test.describe('Object Page: the pinned area grows with the focus in a field (#79
 
     test(`the actions appear: the field stays clear, ${width}px @engines`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
-      const story = LAYOUT('playground');
+      const story = HEADER('changing-header');
       await gotoStory(page, story, 'showActions:!false');
       await scroller(page).evaluate((el) => el.append(Object.assign(document.createElement('div'), { style: 'height: 900px' })));
       await place(page.getByRole('textbox', { name: 'Internal notes' }), 1);
       const before = await inUse(page);
       await updateArgs(page, story, { showActions: true });
-      await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Archive' })).toBeVisible();
       const after = await inUse(page);
       expect(after.pinned, JSON.stringify(after)).toBeGreaterThan(before.pinned + 2);
       expect(after.clear, JSON.stringify(after)).toBeGreaterThanOrEqual(0);
@@ -390,7 +392,7 @@ test.describe('Object Page: the pinned area grows with the focus in a field (#79
 
     test(`the actions appear over a text area taller than the room left: its first line stays clear, ${width}px @engines`, async ({ page }) => {
       await page.setViewportSize({ width, height: 560 });
-      const story = LAYOUT('playground');
+      const story = HEADER('changing-header');
       await gotoStory(page, story, 'showActions:!false');
       await scroller(page).evaluate((el) => el.append(Object.assign(document.createElement('div'), { style: 'height: 900px' })));
       const notes = page.getByRole('textbox', { name: 'Internal notes' });
@@ -399,7 +401,7 @@ test.describe('Object Page: the pinned area grows with the focus in a field (#79
       const before = await inUse(page);
       expect(before.hit, JSON.stringify(before)).toBe(true);
       await updateArgs(page, story, { showActions: true });
-      await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Archive' })).toBeVisible();
       const after = await inUse(page);
       expect(after.pinned, JSON.stringify(after)).toBeGreaterThan(before.pinned + 2);
       expect(after.clear, JSON.stringify(after)).toBeCloseTo(8, 0);
@@ -457,7 +459,7 @@ test.describe('Object Page: the published height does not wait for the content (
     ] as const) {
       test(`${name}, sections in ${wrapper === 'form' ? 'a form with display: contents' : 'the page'}: content added and scrolled to at once ends below the pinned area @engines`, async ({ page }) => {
         await page.setViewportSize({ width: 1280, height: window });
-        await gotoStory(page, LAYOUT('playground'));
+        await gotoStory(page, HEADER('changing-header'));
         if (parent) await parentHeight(page, parent);
         if (wrapper === 'form') {
           await scroller(page).evaluate((el) => {
@@ -597,7 +599,7 @@ test.describe('Object Page: pinned header with the virtual keyboard (#791)', () 
   for (const width of [390, 768]) {
     test(`the subtitle and the actions appear with the keyboard open: closing it leaves the field clear, ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 420 });
-      const story = LAYOUT('playground');
+      const story = HEADER('changing-header');
       await gotoStory(page, story, 'showActions:!false;subtitle:');
       await scroller(page).evaluate((el) => el.append(Object.assign(document.createElement('div'), { style: 'height: 900px' })));
       const notes = page.getByRole('textbox', { name: 'Internal notes' });
@@ -608,7 +610,7 @@ test.describe('Object Page: pinned header with the virtual keyboard (#791)', () 
         await notes.focus();
         await setKeyboard(page, 240);
         await updateArgs(page, story, { showActions: true, subtitle: 'Main warehouse' });
-        await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Archive' })).toBeVisible();
         await place(notes, gap);
         const before = await inUse(page);
         expect(before.pinned).toBeLessThan(60);
@@ -618,7 +620,7 @@ test.describe('Object Page: pinned header with the virtual keyboard (#791)', () 
         if (clear) expect(after, JSON.stringify(after)).toMatchObject({ clear: 8, hit: true });
         else expect(after.top, 'scrolled away by hand: not brought back').toBeCloseTo(before.top, 0);
         await updateArgs(page, story, { showActions: false, subtitle: '' });
-        await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Archive' })).toHaveCount(0);
       }
     });
   }

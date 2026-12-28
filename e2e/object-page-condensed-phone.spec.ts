@@ -4,7 +4,8 @@ import { gotoStory } from './helpers/story';
 // #791: on a phone (below the `sm` breakpoint) the header is condensed once its title has scrolled away, however tall the
 // window is; from 640px up only a header too tall for 40% of the page is. The choice over the whole range of sizes is
 // covered by packages/core/src/object-page/use-pinned-area.test.tsx: here a few sizes, in the real layout.
-const LAYOUT = (name: string) => `floorplans-object-page-layout--${name}`;
+// The documented stories have the decisions in the footer (#1201): these pages keep the actions in the header.
+const HEADER = (name: string) => `internal-objectpageheaderfixtures--${name}`;
 const SCROLLER = '[data-object-page-scroller]';
 const END = 1_000_000;
 
@@ -56,7 +57,7 @@ test.describe('Object Page: the header is condensed on every phone (#791)', () =
   ] as const) {
     test(`a long title, ${width}x${height}: natural at the top, one row at the end @engines`, async ({ page }) => {
       await page.setViewportSize({ width, height });
-      await gotoStory(page, LAYOUT('overview'));
+      await gotoStory(page, HEADER('two-actions'));
       await settled(page);
       await expectCondensed(page, false);
       const top = await sizes(page);
@@ -75,10 +76,10 @@ test.describe('Object Page: the header is condensed on every phone (#791)', () =
   test('a title on one line: with its actions below it is condensed; without them it is as short as the row, and natural @engines', async ({ page }) => {
     // At 375px the two actions are below the title.
     await page.setViewportSize({ width: 375, height: 830 });
-    await gotoStory(page, LAYOUT('playground'), SHORT);
+    await gotoStory(page, HEADER('changing-header'), SHORT);
     await scrollTo(page, END);
     await expectCondensed(page);
-    await gotoStory(page, LAYOUT('playground'), `${SHORT};showActions:!false`);
+    await gotoStory(page, HEADER('changing-header'), `${SHORT};showActions:!false`);
     await scrollTo(page, END);
     await settled(page);
     await expectCondensed(page, false);
@@ -93,7 +94,7 @@ test.describe('Object Page: the header is condensed on every phone (#791)', () =
       [641, false],
     ] as const) {
       await page.setViewportSize({ width, height: 1000 });
-      await gotoStory(page, LAYOUT('overview'));
+      await gotoStory(page, HEADER('two-actions'));
       await scrollTo(page, END);
       await settled(page);
       await expectCondensed(page, phone);
@@ -104,15 +105,15 @@ test.describe('Object Page: the header is condensed on every phone (#791)', () =
   // Only the form is checked: the page changes its padding at the breakpoint, so Chromium and WebKit do not keep the content
   // in place there (a known limit, in the specification).
   for (const [name, story, args, wide, phone, forms] of [
-    ['resized', 'playground', LONG, [700, 1000], [600, 1000], [true, false, true, false]],
-    ['a phone turned', 'playground', SHORT, [915, 412], [412, 915], [true, false, true, false]],
+    ['resized', 'changing-header', LONG, [700, 1000], [600, 1000], [true, false, true, false]],
+    ['a phone turned', 'changing-header', SHORT, [915, 412], [412, 915], [true, false, true, false]],
     // Low, the window condenses the long title too.
-    ['a phone turned, a long title', 'overview', '', [915, 412], [412, 915], []],
+    ['a phone turned, a long title', 'two-actions', '', [915, 412], [412, 915], []],
   ] as const) {
     test(`640px crossed both ways while scrolled, ${name}: the right form, changed once @engines`, async ({ page }) => {
       const resize = ([width, height]: readonly [number, number]) => page.setViewportSize({ width, height });
       await resize(wide);
-      await gotoStory(page, LAYOUT(story), args || undefined);
+      await gotoStory(page, HEADER(story), args || undefined);
       await scrollTo(page, 500);
       await settled(page);
       await expectCondensed(page, !forms.length);
@@ -130,7 +131,7 @@ test.describe('Object Page: the header is condensed on every phone (#791)', () =
 
   test('the height of the window changes while scrolled (the bar of the browser): same form, and nothing moves @engines', async ({ page }) => {
     await page.setViewportSize({ width: 412, height: 780 });
-    await gotoStory(page, LAYOUT('overview'));
+    await gotoStory(page, HEADER('two-actions'));
     await scrollTo(page, 500);
     await expectCondensed(page);
     const watch = await watchForm(page);
@@ -148,7 +149,7 @@ test.describe('Object Page: the header is condensed on every phone (#791)', () =
 
   test('a page whose content fits stays natural @engines', async ({ page }) => {
     await page.setViewportSize({ width: 412, height: 915 });
-    await gotoStory(page, LAYOUT('playground'), 'sectionCount:1');
+    await gotoStory(page, HEADER('changing-header'), 'sectionCount:1');
     expect(await scroller(page).evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
     await scrollTo(page, END);
     await settled(page);
@@ -174,7 +175,7 @@ test.describe('Object Page: the header is condensed on every phone (#791)', () =
       });
     });
     await page.setViewportSize({ width: 412, height: 830 });
-    await gotoStory(page, LAYOUT('overview'));
+    await gotoStory(page, HEADER('two-actions'));
     await scrollTo(page, END);
     await expectCondensed(page);
     const watch = await watchForm(page);
