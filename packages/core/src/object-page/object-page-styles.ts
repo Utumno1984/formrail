@@ -11,10 +11,11 @@ export const rootClass = 'flex h-full min-h-0 min-w-0 max-w-full flex-col font-r
 // area (the sticky level of the overlay scale, later in the tree).
 //
 // Its `::before` is the other half of the scroller's grid track (below): a percentage counts as nothing while a page as
-// wide as its content is being measured, and that page came out 1rem too narrow. The padding of the `::before` is that
-// 1rem while measuring, and nothing in the final layout.
+// wide as its content is being measured, and that page came out 1rem too narrow. The 1rem of the `::before` counts in
+// that measure; in the layout the scroller takes the whole row and the `::before` shrinks to nothing. It is there at
+// every width: one that comes and goes at 640px makes Firefox rebuild the scroller and lose the place of the content.
 export const scrollerFrameClass = /* @__PURE__ */ (() =>
-  'relative flex min-h-0 min-w-0 flex-1 sm:before:ps-[max(0px,1rem-100%)] after:pointer-events-none after:absolute after:inset-0 after:z-rop-sticky ' +
+  "relative flex min-h-0 min-w-0 flex-1 before:content-[''] sm:before:w-4 after:pointer-events-none after:absolute after:inset-0 after:z-rop-sticky " +
   FOCUS_RING_INSET_OVER_CHILD)();
 
 // The one scroller: header and sections scroll together inside it. A single-column grid with a zero
@@ -44,7 +45,7 @@ export const scrollerFrameClass = /* @__PURE__ */ (() =>
 // from the page is mounted outside the scroller: its Fields keep their own. So does a Field given a top scroll margin
 // by the application (`data-rop-own-scroll-margin`).
 export const scrollerClass = /* @__PURE__ */ (() =>
-  'grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start justify-center gap-6 overflow-y-auto overflow-x-hidden px-4 pt-4 ' +
+  'box-border grid min-h-0 flex-[0_0_100%] grid-cols-[minmax(0,1fr)] content-start justify-center gap-6 overflow-y-auto overflow-x-hidden px-4 pt-4 ' +
   'sm:grid-cols-[minmax(0,calc(100%-1rem))] ' +
   FOCUS_RING_INSET_CHILD + ' ' +
   '[&_:not([data-object-page-pinned]):not([data-object-page-pinned]_*)]:scroll-mt-[calc(var(--rop-object-page-sticky-offset,0px)+0.5rem)] ' +

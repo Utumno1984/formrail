@@ -58,7 +58,7 @@ test.describe('Object Page: the side padding in the layouts of an application (#
     });
   }
 
-  test('in a flex child with no minimum width of its own, wide content scrolls or is cut inside the page, which does not grow @engines', async ({ page }) => {
+  test('in a flex child with no minimum width of its own, wide content scrolls inside the page, which does not grow @engines', async ({ page }) => {
     await open(page, 1000);
     await page.locator(SCROLLER).evaluate((el) => {
       const root = el.parentElement!.parentElement!;
@@ -70,11 +70,16 @@ test.describe('Object Page: the side padding in the layouts of an application (#
       main.append(root);
     });
     const before = (await boxes(page)).page;
-    await addWide(page, 1500);
+    // A child of the application, with no minimum width set, that holds a wide table.
+    await page.locator(SCROLLER).evaluate((el) => {
+      const child = document.createElement('div');
+      child.innerHTML = '<div style="overflow-x:auto"><div style="width:1500px;height:20px"></div></div>';
+      el.append(child);
+    });
     const got = await boxes(page);
     expect(got.page).toBe(before);
     expect(got.page).toBeLessThanOrEqual(1000);
-    expect(got.header).toEqual({ start: 0, end: 0 });
+    expectWhole(got);
   });
 
   // An application on Tailwind that imports `styles.css` first: its own copies of these classes come later and win.

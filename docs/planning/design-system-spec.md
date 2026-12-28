@@ -170,8 +170,11 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   changes one attribute of the header, moves nothing and is instant (an `IntersectionObserver` on the header's box, which
   is the same in both forms, so it cannot oscillate). In a page that does not scroll far enough for the title to leave,
   the header stays natural. Crossing 640px while scrolled (a phone turned) keeps the content in place: the padding of the
-  scroller is the same at every width and the 0.5rem more at each side comes from its grid track, because a scroller that
-  changes its padding makes the browser skip scroll anchoring for that layout. When what is
+  scroller is the same at every width and the 0.5rem more at each side comes from its single grid track
+  (`minmax(0, 100% - 1rem)`, centred), because a scroller that changes its padding makes the browser skip scroll anchoring
+  for that layout. A percentage counts as nothing while a page as wide as its content is measured, so the frame around the
+  scroller adds the missing 1rem to that measure only (a `::before` of 1rem beside it, which shrinks to nothing in the
+  layout). When what is
   pinned grows with the focus in a control (the keyboard closes, the title wraps while it is typed, the actions
   appear), the content scrolls once, by the least that keeps that control clear; a control already scrolled away
   by hand does not move. A control taller than the room left (a text area) is cleared like any other: a line pushed
