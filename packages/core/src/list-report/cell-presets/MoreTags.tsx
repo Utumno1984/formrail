@@ -10,13 +10,13 @@ const TRIGGER_EVENTS = ['onPointerMove', 'onPointerLeave', 'onPointerDown', 'onF
 
 // Full literals (Tailwind scan). One ink for the border and the text on a surface of its own, so the contrast does not
 // depend on the row (hovered, selected). As tall as the tags beside it (20px: a caption line, the border and the padding;
-// the 1px of the border comes out of a rem padding, so that both grow alike with the root font). The ends are fully
-// rounded, against the 4px corners of a tag: the shape, not more weight or colour, tells the control from the labels.
+// the 1px of the border comes out of a rem padding, so that both grow alike with the root font), and with the same corners:
+// the contour in the ink of its text, on a plain surface, tells the control from the tinted labels.
 // The `before:` box is the hit area, taller than the drawing and never wider (the tags are 4px away): its height, and the
 // room for it, come from the wrapper (`MORE_ROOM`). The 1px margin keeps the focus line clear of the edge where the cell
 // cuts its content.
 const MORE = /* @__PURE__ */ (() =>
-  'relative me-px inline-flex min-w-[max(1.5rem,24px)] shrink-0 cursor-pointer select-none items-center justify-center rounded-full border border-current ' +
+  'relative me-px inline-flex min-w-[max(1.5rem,24px)] shrink-0 cursor-pointer select-none items-center justify-center rounded-rop-sm border border-current ' +
   "before:absolute before:inset-x-0 before:top-1/2 before:h-(--rop-list-report-more-area) before:[translate:0_-50%] before:content-[''] " +
   'bg-rop-surface px-1 py-[calc(0.125rem-1px)] font-rop-sans text-rop-caption text-rop-control-ink tabular-nums ' +
   'rop-hover:bg-rop-surface-subtle active:bg-rop-surface-pressed ' +

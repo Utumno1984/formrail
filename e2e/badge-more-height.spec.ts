@@ -129,15 +129,28 @@ test('+N is as tall as the tags @engines', async ({ page }) => {
 
 test('+N reads as a button beside the tags', async ({ page }) => {
   await openTable(page);
-  const look = await more(page).evaluate((button) => {
-    const tag = button.closest('td')!.querySelector('[dir="auto"]')!.parentElement!.parentElement!;
-    const [b, t] = [getComputedStyle(button), getComputedStyle(tag)];
-    return { weight: Number(b.fontWeight), tagWeight: Number(t.fontWeight), radius: parseFloat(b.borderTopLeftRadius), tagRadius: t.borderTopLeftRadius };
-  });
+  const read = () =>
+    more(page).evaluate((button) => {
+      const tag = button.closest('td')!.querySelector('[dir="auto"]')!.parentElement!.parentElement!;
+      const [b, t] = [getComputedStyle(button), getComputedStyle(tag)];
+      return { weight: Number(b.fontWeight), tagWeight: Number(t.fontWeight), radius: b.borderRadius, tagRadius: t.borderRadius };
+    });
+  const look = await read();
   expect(look.weight).toBe(400);
   expect(look.weight).toBeLessThan(look.tagWeight);
-  expect(look.radius).toBeGreaterThanOrEqual(10);
-  expect(look.tagRadius).toBe('4px');
+  // The corners of the tags, in every state: the focus line follows them.
+  const corners = { radius: '4px', tagRadius: '4px' };
+  expect(look).toMatchObject(corners);
+  await more(page).hover();
+  expect(await read(), 'hovered').toMatchObject(corners);
+  await page.mouse.down();
+  expect(await read(), 'pressed').toMatchObject(corners);
+  await page.mouse.up();
+  await page.keyboard.press('Shift');
+  await more(page).focus();
+  expect(await read(), 'focused').toMatchObject(corners);
+  await page.emulateMedia({ forcedColors: 'active' });
+  expect(await read(), 'forced colours').toMatchObject(corners);
 });
 
 test('+N reads +N right to left @engines', async ({ page }) => {
