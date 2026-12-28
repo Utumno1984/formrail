@@ -99,7 +99,8 @@ const expected: Record<string, string> = {
     'not-print:[&:is([data-object-page-condensed]_*)]:max-w-[max(50%,100%-5.75rem)] ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:shrink-0 not-print:[&:is([data-object-page-condensed]_*)]:truncate',
   'rop-op-header-subtitle':
-    "max-sm:-me-80! max-sm:max-w-full max-sm:before:block max-sm:before:w-128 max-sm:before:max-w-full max-sm:before:content-[''] " +
+    "max-sm:max-w-full max-sm:[&:not(:has(*))]:-me-80! max-sm:before:block max-sm:before:w-48 max-sm:before:max-w-full max-sm:before:content-[''] " +
+    'max-sm:[&:not(:has(*))]:before:w-128 ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:absolute ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:inset-x-4 ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:me-0! ' +

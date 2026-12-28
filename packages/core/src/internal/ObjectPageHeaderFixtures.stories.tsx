@@ -178,6 +178,7 @@ const phoneActions = (reason: string): Record<PhoneArgs['actions'], ReactNode> =
       <Button variant="secondary">Edit</Button>
       <Divider orientation="vertical" spacing="none" />
       <Divider orientation="vertical" spacing="none" decorative />
+      <Divider spacing="none" className="w-6" />
       <Button variant="primary">Approve</Button>
     </>
   ),

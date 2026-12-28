@@ -27,13 +27,15 @@ export type ObjectPageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, 'title'
   status?: ReactNode;
   /**
    * Buttons for the object. Below 640px they are at the end of the title row when the title and the status fit on one
-   * line beside them and the subtitle on about three, otherwise under the title, where they fill the row. A label that
-   * grows ("Save", then "Saving changes...") or an action that comes or goes can move them under the title, and the
-   * content down: give a label room for its longest text, and keep an action that is not available for now in its place,
-   * disabled. An icon-only action is not widened: one with an `aria-label` or `aria-labelledby` and nothing in it but an
-   * `<svg>` or an `<img>`. An icon in another element, or beside a counter or a visually hidden text, is widened as a
-   * text is; a bare text beside an icon in an action with an `aria-label` is not seen: put it in an element. In the one-row header they are in a line that scrolls sideways and cuts what leaves it: a menu
-   * opened from here must be rendered in a portal, as `Menu` does.
+   * line beside them and the subtitle on two or three, fewer the wider the row (one with an element in it: when none
+   * of its lines wraps there), otherwise under the title, where they fill the row. A label that grows ("Save", then
+   * "Saving changes...") or an action that comes or goes can move them under the title, and the content down: give a
+   * label room for its longest text, and keep an action that is not available for now in its place, disabled. An
+   * icon-only action is not widened: one with an `aria-label` or `aria-labelledby` and nothing in it but an `<svg>` or
+   * an `<img>`. An icon in another element, or beside a counter or a visually hidden text, is widened as a text is; a
+   * bare text beside an icon in an action with an `aria-label` is not seen: put it in an element. In the one-row
+   * header they are in a line that scrolls sideways and cuts what leaves it: a menu opened from here must be rendered
+   * in a portal, as `Menu` does.
    */
   actions?: ReactNode;
 };

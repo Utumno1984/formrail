@@ -125,13 +125,18 @@
 }
 
 /*
- * The subtitle. On a phone its text counts in the natural width above for 20rem less than its length (the negative margin;
- * the maximum width, which plays no part in a natural width, gives the room back), and never for less than 12rem (the
- * empty block of 32rem). So beside the actions it takes at most about three lines, never more height than the row of
- * actions it saves; a longer one sends them down. The margin is an important one: the text has a zero margin of its own. In the condensed row: above the edge, out of view.
+ * The subtitle. On a phone a plain text counts in the natural width above for 20rem less than its length (the negative
+ * margin; the maximum width, which plays no part in a natural width, gives the room back), and never for less than 12rem
+ * (the empty block of 32rem). So beside the actions it takes two or three lines at most, fewer the wider the row, never
+ * more height than the row of actions it saves; a longer one sends them down.
+ * One with an element in it counts for its whole length, and for 12rem at least: the element may start a new line (a line
+ * break, a block, a column), each line would wrap on its own, and the natural width tells only the longest. Beside the
+ * actions it has then the lines it has without them. Lines made by `white-space` on a plain text are not seen: only there
+ * can the header be taller than with the actions below.
+ * The margin is an important one: the text has a zero margin of its own. In the condensed row: above the edge, out of view.
  */
 @utility rop-op-header-subtitle {
-  @apply max-sm:-me-80! max-sm:max-w-full max-sm:before:block max-sm:before:w-128 max-sm:before:max-w-full max-sm:before:content-[''] not-print:[&:is([data-object-page-condensed]_*)]:absolute not-print:[&:is([data-object-page-condensed]_*)]:inset-x-4 not-print:[&:is([data-object-page-condensed]_*)]:me-0! not-print:[&:is([data-object-page-condensed]_*)]:top-0;
+  @apply max-sm:max-w-full max-sm:[&:not(:has(*))]:-me-80! max-sm:before:block max-sm:before:w-48 max-sm:before:max-w-full max-sm:before:content-[''] max-sm:[&:not(:has(*))]:before:w-128 not-print:[&:is([data-object-page-condensed]_*)]:absolute not-print:[&:is([data-object-page-condensed]_*)]:inset-x-4 not-print:[&:is([data-object-page-condensed]_*)]:me-0! not-print:[&:is([data-object-page-condensed]_*)]:top-0;
 }
 
 /*

@@ -298,8 +298,56 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
     });
   }
 
-  test('beside the actions the subtitle has 12rem at least @engines', async ({ page }) => {
+  // Lines of the application's own: the natural width of the subtitle is the one of the longest.
+  const ADDRESS = ['Northgate Logistics Ltd, Harbour Road 12', '34121 Trieste, Italy, Building C, dock 4', 'Contact: Maria Rossi, +39 040 555 0142', 'Contract: framework agreement of 2026'];
+  const SHORT = ['Northgate Ltd', 'Harbour Road 12', '34121 Trieste', 'Italy'];
+  const each = (lines: string[], open: string) => lines.map((line) => `${open}${line}</span>`).join('');
+  const LINES: Record<string, (lines: string[]) => string> = {
+    'line breaks': (lines) => lines.join('<br>'),
+    blocks: (lines) => each(lines, '<span style="display:block">'),
+    'a column': (lines) => `<span style="display:flex;flex-direction:column">${each(lines, '<span>')}</span>`,
+    'an element with `pre-line`': (lines) => `<span style="white-space:pre-line">${lines.join('\n')}</span>`,
+  };
+  for (const [name, html] of Object.entries(LINES)) {
+    test(`a subtitle of two to four lines made by ${name}: never taller than with the actions under it, beside when no line wraps @engines`, async ({ page }) => {
+      for (const actions of ['one', 'two']) {
+        await open(page, 639, 800, `actions:${actions};title:Order+14207`);
+        const run = await page.locator(SCROLLER).evaluate(
+          (el, { long, short }) => {
+            const frame = el.closest<HTMLElement>('[style*="100dvh"]')!;
+            const head = el.children[0]!;
+            const [identity, group] = [...head.children] as HTMLElement[];
+            const subtitle = identity!.children[1]!;
+            const beside = () => group!.getBoundingClientRect().left >= identity!.getBoundingClientRect().right;
+            const taller: string[] = [];
+            const under: string[] = [];
+            let wide = 0;
+            for (const width of [320, 360, 375, 412, 430, 560, 639]) {
+              frame.style.width = `${width}px`;
+              for (const content of [...long, ...short]) {
+                subtitle.innerHTML = content;
+                const { height } = head.getBoundingClientRect();
+                const at = beside();
+                if (at && long.includes(content)) wide += 1;
+                if (!at && short.includes(content) && width >= 430) under.push(`${width}: ${content}`);
+                identity!.style.flexBasis = '100%';
+                const below = head.getBoundingClientRect().height;
+                identity!.style.flexBasis = '';
+                if (height > below + 0.5) taller.push(`${width}: ${height}, ${below}, ${content}`);
+              }
+            }
+            return { taller, under, beside: wide > 0, sideways: el.scrollWidth - el.clientWidth };
+          },
+          { long: [2, 3, 4].map((n) => html(ADDRESS.slice(0, n))), short: [2, 3, 4].map((n) => html(SHORT.slice(0, n))) },
+        );
+        expect(run, actions).toEqual({ taller: [], under: [], beside: true, sideways: 0 });
+      }
+    });
+  }
+
+  for (const subtitle of ['Batch', '<span>Batch</span>']) test(`beside the actions the subtitle "${subtitle}" has 12rem at least @engines`, async ({ page }) => {
     await open(page, 639, 800, 'actions:three;title:A1;subtitle:Batch');
+    await page.locator('[data-object-page-subtitle]').evaluate((el, html) => (el.innerHTML = html), subtitle);
     const run = await page.locator(SCROLLER).evaluate((el) => {
       const frame = el.closest<HTMLElement>('[style*="100dvh"]')!;
       const [identity, group] = [...el.children[0]!.children] as HTMLElement[];
@@ -382,11 +430,13 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
   test('a separator between the actions keeps its width where they fill the row @engines', async ({ page }) => {
     await open(page, 375, 800, `actions:divided;title:${words(6)}`);
     const { buttons } = await look(page);
-    expect(buttons).toHaveLength(4);
+    expect(buttons).toHaveLength(5);
     near(buttons[1]!.width, 1, 0.5);
     near(buttons[2]!.width, 1, 0.5);
+    // The horizontal one (an `hr`) has a width of 24px given by the application.
+    near(buttons[3]!.width, 24, 0.5);
     near(buttons[0]!.left, 16);
-    near(buttons[3]!.right, 375 - 16);
+    near(buttons[4]!.right, 375 - 16);
     expect(buttons[0]!.width).toBeGreaterThan(100);
   });
 

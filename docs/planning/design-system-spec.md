@@ -147,11 +147,14 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   with two, the first one in the page is pinned.
   **Header of a phone** (below 640px, #1185): a level 1 title is 20px instead of 24px, and any title 16px in the condensed row.
   A section title is 16px there, below the 20px of the page title. The actions sit at the end of the title row only when the
-  title and the status fit on one line beside them, and the subtitle on about three; otherwise the title has the whole width and the actions are under it, where
+  title and the status fit on one line beside them, and the subtitle on two or three, fewer the wider the row; otherwise the title has the whole width and the actions are under it, where
   they fill the row (an icon-only one stays square). CSS decides, from the natural width of the title row: nothing is measured,
-  and in the condensed row, a grid, that width plays no part. The subtitle counts for its length less 20rem, and at least 12rem:
-  one of a few lines wraps beside the actions, a longer one sends them under it. So the header is never taller than with the
-  actions always below. The actions are as tall as their content whatever the `className` of the header: the room under the subtitle is measured from them.
+  and in the condensed row, a grid, that width plays no part. A plain text subtitle counts for its length less 20rem, and at
+  least 12rem: one of a few lines wraps beside the actions, a longer one sends them under it. One with an element in it (a line
+  break, blocks, but also a link) counts for its whole length: the actions are beside it only when none of its lines wraps there.
+  So the header is never taller than with the actions always below, but in one case CSS cannot see: a plain text broken into
+  lines by an inherited `white-space: pre-line` (up to 32px measured with four lines; put that class on an element of the
+  subtitle). The actions are as tall as their content whatever the `className` of the header: the room under the subtitle is measured from them.
   Known limit: an action whose label grows, or that comes or goes, can move the actions from beside the title to under it,
   and moves the content.
   **Condensed header**: from 640px up only for a header too tall for that share (a long title, many actions, 400% zoom);
