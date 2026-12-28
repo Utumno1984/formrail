@@ -12,10 +12,11 @@ export const rootClass = 'flex h-full min-h-0 min-w-0 max-w-full flex-col font-r
 //
 // Its `::before` is the other half of the scroller's grid track (below): a percentage counts as nothing while a page as
 // wide as its content is being measured, and that page came out 1rem too narrow. The 1rem of the `::before` counts in
-// that measure; in the layout the scroller takes the whole row and the `::before` shrinks to nothing. It is there at
-// every width: one that comes and goes at 640px makes Firefox rebuild the scroller and lose the place of the content.
+// that measure; in the layout the scroller asks for the whole row and the `::before`, which gives way first (hence the
+// number), shrinks to nothing. It is there at every width: one that comes and goes at 640px makes Firefox rebuild the
+// scroller and lose the place of the content.
 export const scrollerFrameClass = /* @__PURE__ */ (() =>
-  "relative flex min-h-0 min-w-0 flex-1 before:content-[''] sm:before:w-4 after:pointer-events-none after:absolute after:inset-0 after:z-rop-sticky " +
+  'relative flex min-h-0 min-w-0 flex-1 before:shrink-9999999 sm:before:w-4 after:pointer-events-none after:absolute after:inset-0 after:z-rop-sticky ' +
   FOCUS_RING_INSET_OVER_CHILD)();
 
 // The one scroller: header and sections scroll together inside it. A single-column grid with a zero
@@ -37,7 +38,7 @@ export const scrollerFrameClass = /* @__PURE__ */ (() =>
 // an element without a box of its own (a form that only groups) cannot be given a column, and would land in the first. A zero minimum:
 // with the percentage alone, wide content would widen a flex parent that has no minimum width of its own.
 // No class here has a plain name that another width overrides: in an application with the same utilities in a later
-// layer, its copy would win at every width.
+// layer, its copy would win at every width (the basis is important for the same reason: `flex-1` sets one too).
 //
 // The last rule: a Field has an inline top margin of 0.5rem, which knows nothing of the pinned area; when it brings
 // itself back into view it must land below that, hence the important one. A Field is told by the values of its
@@ -45,7 +46,7 @@ export const scrollerFrameClass = /* @__PURE__ */ (() =>
 // from the page is mounted outside the scroller: its Fields keep their own. So does a Field given a top scroll margin
 // by the application (`data-rop-own-scroll-margin`).
 export const scrollerClass = /* @__PURE__ */ (() =>
-  'box-border grid min-h-0 flex-[0_0_100%] grid-cols-[minmax(0,1fr)] content-start justify-center gap-6 overflow-y-auto overflow-x-hidden px-4 pt-4 ' +
+  'grid min-h-0 flex-1 basis-full! grid-cols-[minmax(0,1fr)] content-start justify-center gap-6 overflow-y-auto overflow-x-hidden px-4 pt-4 ' +
   'sm:grid-cols-[minmax(0,calc(100%-1rem))] ' +
   FOCUS_RING_INSET_CHILD + ' ' +
   '[&_:not([data-object-page-pinned]):not([data-object-page-pinned]_*)]:scroll-mt-[calc(var(--rop-object-page-sticky-offset,0px)+0.5rem)] ' +

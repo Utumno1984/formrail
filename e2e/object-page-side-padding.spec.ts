@@ -93,6 +93,7 @@ test.describe('Object Page: the side padding in the layouts of an application (#
       await page.addStyleTag({
         content: `@layer rop-e2e-app {
           .grid-cols-1 { grid-template-columns: repeat(1, minmax(0, 1fr)) }
+          .flex-1 { flex: 1 }
           .px-4 { padding-inline: 1rem }
           @media (width >= 40rem) { .sm\\:px-6 { padding-inline: 1.5rem } }
         }`,
