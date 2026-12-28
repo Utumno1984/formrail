@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations, settleMotion } from './helpers/a11y';
 import { contrastRatio } from './helpers/colour';
+import { hitHeight } from './helpers/hit-height';
 import { gotoStory } from './helpers/story';
 import { MOBILE_VIEWPORT } from './helpers/viewports';
 
@@ -137,21 +138,17 @@ for (const [name, story, target] of [
         nodes.map((node) => {
           node.scrollIntoView({ block: 'center' });
           const [r, c] = [node.getBoundingClientRect(), node.closest('td')!.getBoundingClientRect()];
-          // What really answers, from the centre up and down near the start edge: the hit area of "+N" is taller than its box.
-          const answers = (y: number) => node.contains(document.elementFromPoint(r.left + 3, (r.top + r.bottom) / 2 + y));
-          let [up, down] = [0, 0];
-          while (up < 40 && answers(-up - 0.5)) up += 0.5;
-          while (down < 40 && answers(down + 0.5)) down += 0.5;
-          const hit = answers(-10) && answers(10);
-          // The last half pixel on each side is the edge itself.
-          return { width: r.width, height: up + down + 1, inside: r.top >= c.top && r.bottom <= c.bottom && r.right <= c.right, hit };
+          return { width: r.width, inside: r.top >= c.top && r.bottom <= c.bottom && r.right <= c.right };
         }),
       );
       expect(sizes.length).toBeGreaterThanOrEqual(4);
-      for (const size of sizes) {
+      for (const [index, size] of sizes.entries()) {
         expect(size.width).toBeGreaterThanOrEqual(24);
-        expect(size.height).toBeGreaterThanOrEqual(24);
-        expect(size).toMatchObject({ inside: true, hit: true });
+        expect(size.inside).toBe(true);
+        // What really answers: the hit area of "+N" is taller than its box.
+        const node = target(page).nth(index);
+        await node.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        expect(await node.evaluate(hitHeight)).toBeGreaterThanOrEqual(24);
       }
     });
   }

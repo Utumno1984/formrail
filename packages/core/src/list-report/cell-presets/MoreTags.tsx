@@ -24,12 +24,14 @@ const MORE = /* @__PURE__ */ (() =>
 
 /**
  * For the wrapper of the "+N": the height of its hit area, and the room for it. The cell cuts its content, and a hit area
- * taller than the wrapper would be cut with it. 24px with a mouse (WCAG 2.5.8); with a finger 44px, or the height of the
- * row when it is less, so that the row never grows for it.
+ * taller than the wrapper would be cut with it. 24px with a mouse (WCAG 2.5.8); with a finger 44px, or the room of the row
+ * when it is less, never under 24px. That room is the row height less the 3px of padding and line of a body cell
+ * (`ROW_PITCH_EXTRA_PX`, which a class literal cannot interpolate; a unit test pins the two together): an app that sets
+ * `box-sizing: border-box` on every element counts them inside the row height, and the row would grow by them.
  */
 export const MORE_ROOM =
   'min-h-(--rop-list-report-more-area) [--rop-list-report-more-area:max(1.5rem,24px)] ' +
-  'pointer-coarse:[--rop-list-report-more-area:max(24px,min(2.75rem,var(--rop-list-report-row-height,2.75rem)))]';
+  'pointer-coarse:[--rop-list-report-more-area:max(24px,min(2.75rem,calc(var(--rop-list-report-row-height,2.75rem)-3px)))]';
 
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 

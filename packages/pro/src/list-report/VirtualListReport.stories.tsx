@@ -4,6 +4,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import {
   Button,
   ListReport,
+  tagsCell,
   useListReport,
   useListReportScrollRestoration,
   useListReportUrlState,
@@ -453,6 +454,29 @@ export const FreeReference: Story = {
             searchLabel="Search invoices"
             className={rowHeight === '3rem' ? REM3_CLASS : undefined}
           />
+        </div>
+      </div>
+    );
+  },
+};
+
+const TAGS = ['Fragile', 'Insured', 'Export', 'Urgent'];
+const tagsOf = (row: DemoRow) => TAGS.slice(0, Number(row.id.slice(4)) % 2 ? 4 : 2);
+const TAG_COLUMNS: ListReportColumn<DemoRow>[] = [
+  COLUMNS[0]!,
+  { id: 'tags', header: 'Tags', accessor: (r) => tagsOf(r).join(', '), cell: tagsCell({ value: tagsOf }), width: 220 },
+];
+
+/** Fixture of the e2e suite: a `tagsCell` column, with the "+N" button in every other row (rows of one height). */
+export const TagsColumn: Story = {
+  tags: ['internal', '!autodocs'],
+  args: { rowCount: 1000 },
+  render: function TagsColumnStory({ rowCount }) {
+    const table = useListReport<DemoRow>({ rows: makeDemoRows(rowCount), columns: TAG_COLUMNS, getRowId: (r) => r.id });
+    return (
+      <div style={PAGE}>
+        <div style={BOX}>
+          <VirtualListReport title="Invoices" table={table} />
         </div>
       </div>
     );

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { hitHeight } from './helpers/hit-height';
 import { gotoStory } from './helpers/story';
 
 // #1196: `StatusBadge` and the "+N" of `tagsCell` are 20px tall, no line, row or header grows for them, and the hit area
@@ -9,8 +10,11 @@ const STATUS = 'data-cell-presets--status-no-play';
 const TONES = ['neutral', 'info', 'success', 'warning', 'error'];
 /** The row pitch of the table: 44px of content, 2px of cell padding, the 1px line. */
 const PITCH = 47;
+/** What of it an app with `box-sizing: border-box` on every element counts inside the row height. */
+const CELL_EXTRA = 3;
 const AREA_FINE = 24;
-const AREA_COARSE = 44;
+/** Under a finger: the row height (44px) less `CELL_EXTRA`. */
+const AREA_COARSE = 41;
 
 const rows = (page: Page): Locator => page.locator('#storybook-root tbody tr:not([data-rop-filler])');
 const row = (page: Page, name: string): Locator => rows(page).filter({ hasText: name });
@@ -24,6 +28,8 @@ async function openTable(page: Page, story = TAGS): Promise<void> {
 }
 const setRowHeight = (page: Page, value: string) =>
   page.locator('#storybook-root table').evaluate((table, v) => table.parentElement!.style.setProperty('--rop-list-report-row-height', v), value);
+/** The reset of most CSS frameworks, in the app around the library. */
+const resetBoxes = (page: Page) => page.addStyleTag({ content: '*, *::before, *::after { box-sizing: border-box }' });
 const setRootFont = (page: Page, px: number) => page.evaluate((v) => void (document.documentElement.style.fontSize = `${v}px`), px);
 
 /** Whether the point at (dx, dy) from the centre of "+N" belongs to it; `edge` starts from a side of its box instead. */
@@ -202,13 +208,15 @@ test('text at 200% @engines', async ({ page }) => {
   expect(cell).toBeGreaterThanOrEqual(button);
 });
 
-async function expectRowHeights(page: Page): Promise<void> {
+async function expectRowHeights(page: Page, reset = false): Promise<void> {
+  const pitch = reset ? PITCH - CELL_EXTRA : PITCH;
   for (const story of [TAGS, STATUS]) {
     await openTable(page, story);
+    if (reset) await resetBoxes(page);
     const heights = () => rows(page).evaluateAll((all) => all.map((tr) => tr.getBoundingClientRect().height));
-    for (const height of await heights()) expect(Math.abs(height - PITCH), story).toBeLessThanOrEqual(0.1);
+    for (const height of await heights()) expect(Math.abs(height - pitch), story).toBeLessThanOrEqual(0.1);
     await setRowHeight(page, '2rem');
-    for (const height of await heights()) expect(Math.abs(height - (PITCH - 12)), `${story}, 2rem`).toBeLessThanOrEqual(0.1);
+    for (const height of await heights()) expect(Math.abs(height - (pitch - 12)), `${story}, 2rem`).toBeLessThanOrEqual(0.1);
   }
 }
 
@@ -224,6 +232,7 @@ async function expectOpens(page: Page, x: number, y: number, press: (x: number, 
 async function expectHitArea(page: Page, area: number, press: (x: number, y: number) => Promise<void>): Promise<void> {
   const b = (await more(page).boundingBox())!;
   const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+  expect(Math.abs((await more(page).evaluate(hitHeight)) - area), `${area}px high`).toBeLessThanOrEqual(0.5);
   for (const [px, py] of [[x, y - area / 2 + 1], [x, y + area / 2 - 1], [b.x + 1, y], [b.x + b.width - 1, y]] as const) {
     // Chromium moves a tap to the nearest control, so the point is also read as it is.
     expect(await hits(more(page), px - x, py - y), `${area}px: ${px - x}, ${py - y} from the centre`).toBe(true);
@@ -253,8 +262,75 @@ async function expectNothingElse(page: Page, area: number): Promise<void> {
   expect(taken).toBe(0);
 }
 
+/** The virtual List Report (Pro) with a `tagsCell` column, the "+N" in every other row: one height for all, also after scrolling. */
+async function expectVirtualRows(page: Page, reset: boolean): Promise<void> {
+  await gotoStory(page, 'pro-floorplans-virtual-list-report--tags-column');
+  if (reset) await resetBoxes(page);
+  const table = page.getByRole('table', { name: 'Invoices' });
+  for (const [rowHeight, content] of [['2.75rem', 44], ['2rem', 32]] as const) {
+    const pitch = content + (reset ? 0 : CELL_EXTRA);
+    await table.evaluate((el, v) => el.parentElement!.style.setProperty('--rop-list-report-row-height', v), rowHeight);
+    for (const index of [0, 500, 989]) {
+      await table.evaluate((el, top) => void (el.parentElement!.scrollTop = top), index * pitch);
+      await expect(table.locator(`tbody > tr[aria-rowindex="${index + 2}"]`)).toBeInViewport();
+      const read = await table.locator('tbody > tr[aria-rowindex]').evaluateAll((all) => ({
+        heights: all.map((tr) => tr.getBoundingClientRect().height),
+        more: all.filter((tr) => tr.querySelector('td button[aria-label*=" more: "]')).length,
+      }));
+      expect(read.more, 'rows with "+N"').toBeGreaterThan(3);
+      expect(read.more, 'rows without').toBeLessThan(read.heights.length - 3);
+      for (const height of read.heights) expect(Math.abs(height - pitch), `${rowHeight}, row ${index}`).toBeLessThanOrEqual(0.1);
+    }
+  }
+}
+
 test('row height unchanged @engines', async ({ page }) => {
   await expectRowHeights(page);
+});
+
+test('row height unchanged, border-box in the app @engines', async ({ page }) => {
+  await expectRowHeights(page, true);
+});
+
+for (const reset of [false, true]) {
+  test(`virtual rows of one height${reset ? ', border-box in the app' : ''} @engines`, async ({ page }) => {
+    await expectVirtualRows(page, reset);
+  });
+}
+
+// The floor in px is for an app with a smaller root font: 1.5rem would be 15px and 18px here.
+test('the hit area of +N is 24px also with a small root font @engines', async ({ page }) => {
+  await openTable(page);
+  for (const px of [10, 12]) {
+    await setRootFont(page, px);
+    await expectHitArea(page, AREA_FINE, (x, y) => page.mouse.click(x, y));
+    const { width } = (await more(page).boundingBox())!;
+    expect(Math.abs(width - 24), `${px}px root font`).toBeLessThanOrEqual(0.1);
+  }
+});
+
+test('+12 is whole in a very narrow column @engines', async ({ page }) => {
+  await openTable(page);
+  const read = await more(page).evaluate((button) => {
+    button.firstElementChild!.lastChild!.textContent = '12';
+    const natural = button.getBoundingClientRect().width;
+    const td = button.closest('td')!;
+    button.closest('table')!.querySelectorAll('col')[td.cellIndex]!.style.width = '80px';
+    const text = document.createRange();
+    text.selectNodeContents(button);
+    const [t, b, c] = [text.getBoundingClientRect(), button.getBoundingClientRect(), td.getBoundingClientRect()];
+    return {
+      cell: c.width,
+      shrunk: natural - b.width,
+      whole: t.left > b.left && t.right < b.right && b.left > c.left && b.right <= c.right - parseFloat(getComputedStyle(td).paddingRight),
+      tagsCut: [...td.querySelectorAll('[dir="auto"]')].every((tag) => tag.scrollWidth > tag.clientWidth),
+      more: natural > 24,
+    };
+  });
+  expect(read.cell).toBeLessThanOrEqual(81);
+  expect(Math.abs(read.shrunk)).toBeLessThanOrEqual(0.1);
+  // Wider than the 24px floor, so the floor alone would not keep it whole.
+  expect(read).toMatchObject({ whole: true, tagsCut: true, more: true });
 });
 
 test('the hit area of +N, fine pointer @engines', async ({ page }) => {
@@ -278,11 +354,28 @@ test.describe('coarse pointer', () => {
     await expectRowHeights(page);
   });
 
+  test('row height unchanged, border-box in the app', async ({ page }) => {
+    await expectRowHeights(page, true);
+  });
+
+  for (const reset of [false, true]) {
+    test(`virtual rows of one height${reset ? ', border-box in the app' : ''}`, async ({ page }) => {
+      await expectVirtualRows(page, reset);
+    });
+  }
+
+  test('the hit area of +N stops at 44px in a taller row', async ({ page }) => {
+    await openTable(page);
+    await setRowHeight(page, '7.5rem');
+    await expectHitArea(page, 44, (x, y) => page.touchscreen.tap(x, y));
+    for (const dy of [-23, 23]) expect(await hits(more(page), 0, dy), `${dy}px from the centre`).toBe(false);
+  });
+
   test('the hit area of +N, over the height of the row', async ({ page }) => {
     await openTable(page);
     await expectHitArea(page, AREA_COARSE, (x, y) => page.touchscreen.tap(x, y));
     await setRowHeight(page, '2rem');
-    await expectHitArea(page, 32, (x, y) => page.touchscreen.tap(x, y));
+    await expectHitArea(page, 32 - CELL_EXTRA, (x, y) => page.touchscreen.tap(x, y));
     // Never under 24px, however low the row is.
     await setRowHeight(page, '1rem');
     await expectHitArea(page, AREA_FINE, (x, y) => page.touchscreen.tap(x, y));

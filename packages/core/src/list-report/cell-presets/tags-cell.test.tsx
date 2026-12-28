@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import { ROW_PITCH_EXTRA_PX } from '../list-report-table-styles';
+import { MORE_ROOM } from './MoreTags';
 import { tagsCell, type TagsCellOptions } from './tags-cell';
 
 interface Row {
@@ -46,6 +48,10 @@ describe('tagsCell', () => {
     const room = (tags: string[]) => show(cell()({ tags })).firstElementChild!.className.includes('min-h-');
     expect(room(['a', 'b', 'c'])).toBe(true);
     expect(room(['a', 'b'])).toBe(false);
+  });
+
+  it('under a finger, the room of the hit area leaves out the padding and the line of the cell', () => {
+    expect(MORE_ROOM).toContain(`calc(var(--rop-list-report-row-height,2.75rem)-${ROW_PITCH_EXTRA_PX}px)`);
   });
 
   it('no tags: the dash, without a warning', () => {
