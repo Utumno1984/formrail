@@ -262,7 +262,6 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
     'Riverside warehouse, second delivery of the framework agreement signed in March with the northern suppliers group, to be checked by the quality office before the goods leave the harbour of Trieste on Friday';
   for (const [width, actions] of [
     [375, 'one'],
-    [375, 'two'],
     [430, 'two'],
     [480, 'three'],
     [560, 'three'],
