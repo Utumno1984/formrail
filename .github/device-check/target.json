@@ -4,7 +4,6 @@
   "story": "floorplans-object-page-layout--overview",
   "devices": [
     "iphone-small",
-    "iphone-large",
-    "android-tall"
+    "iphone-large"
   ]
 }

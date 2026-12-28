@@ -63,7 +63,7 @@ jobs:
     name: ${{ matrix.device }}
     needs: [target, build]
     if: ${{ !cancelled() && needs.target.result == 'success' && needs.build.result != 'failure' && needs.target.outputs.ios != '[]' }}
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
     strategy:
       fail-fast: false
