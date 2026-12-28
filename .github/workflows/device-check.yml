@@ -60,12 +60,16 @@ jobs:
           retention-days: 3
 
   ios:
-    # Every iPhone in one job, one after the other: one free Mac is enough.
-    name: iphones
+    # Every iPhone in one job, one after the other, asked of two kinds of Mac: one free Mac is enough.
+    name: iphones-${{ matrix.image }}
     needs: [target, build]
     if: ${{ !cancelled() && needs.target.result == 'success' && needs.build.result != 'failure' && needs.target.outputs.ios != '[]' }}
-    runs-on: macos-26
+    runs-on: ${{ matrix.image }}
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [macos-26, macos-15]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -101,7 +105,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: iphones
+          name: iphones-${{ matrix.image }}
           path: out
           retention-days: 7
 
