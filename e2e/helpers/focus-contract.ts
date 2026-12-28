@@ -186,6 +186,8 @@ export const FOCUS_ROWS: FocusRow[] = [
   { ...CELL, name: 'Table, sort button', target: css('thead th button'), owner: css('thead th:has(button)'), sides: true },
   { ...CELL, name: 'Table, sort button in a narrow table', story: 'data-listreporttable--narrow-container', viewport: NARROW, target: (page) => root(page).locator('thead th button').nth(1), owner: (page) => root(page).locator('thead th:has(button)').nth(1), sides: true },
   { ...CELL, name: 'Table, link', story: 'showcase-record-editing--customer-list', target: css('tbody a[data-record-id]'), owner: css('tbody td:has(> div > a)'), pointer: pressDown },
+  { ...CELL, name: 'Table, link of linkCell', files: ['list-report/cell-presets/link-cell.tsx'], story: 'data-cell-presets--link-no-play', target: css('tbody tr:nth-child(2) a'), owner: css('tbody tr:nth-child(2) td:has(> div > a)'), sides: true },
+  { ...FIELD, name: 'Table, "+N" of tagsCell', files: ['list-report/cell-presets/MoreTags.tsx'], story: 'data-cell-presets--tags-no-play', target: css('tbody button'), sides: true },
   { ...ACTION, name: 'Row action', target: css('[data-rop-row-actions-form="wide"] button'), sides: true },
   { ...ACTION, name: 'Row action, danger', target: css('[data-rop-row-actions-form="wide"] button.text-rop-error') },
   { ...ACTION, name: 'Row action menu, narrow', viewport: NARROW, target: css('[data-rop-row-actions-form="narrow"] button') },

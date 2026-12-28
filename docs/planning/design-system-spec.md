@@ -446,7 +446,10 @@ backend can legitimately distinguish "emptied" from "not sent".
    status or yes/no cell is never left blank (#1144): a status without an entry in `statuses` (or whose entry
    has no label), or a value that is not a boolean (yes/no), when it has nothing to show (`''`, `[]`, a text
    of spaces only, `NaN`, an object that `String()` cannot convert), with a development warning. There `' '`
-   is still not an absent value: it warns. It is display only: the data keeps its value.
+   is still not an absent value: it warns. The same holds, from 2026-12-27, for the text of a link and for a list
+   of tags that has nothing to show (`[' ']`, a value that is not an array and has no text): the dash, with a
+   development warning. The text of a link that is absent shows the dash also when the row has an address, because
+   a link needs a name. It is display only: the data keeps its value.
 
 Any other collapse is a bug, until it is added to this list with a date and a reason.
 

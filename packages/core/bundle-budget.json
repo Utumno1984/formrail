@@ -438,6 +438,10 @@
       "baseline": 201,
       "limit": 222
     },
+    "linkCell": {
+      "baseline": 33897,
+      "limit": 37287
+    },
     "numberCell": {
       "baseline": 33608,
       "limit": 36969
@@ -445,6 +449,10 @@
     "statusCell": {
       "baseline": 34040,
       "limit": 37444
+    },
+    "tagsCell": {
+      "baseline": 34783,
+      "limit": 38262
     },
     "useCombobox": {
       "baseline": 1864,

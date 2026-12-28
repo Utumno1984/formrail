@@ -754,6 +754,8 @@ const EXCLUSIONS: Record<string, string> = {
   dateTimeCell: FUNCTION,
   statusCell: FUNCTION,
   booleanCell: FUNCTION,
+  linkCell: FUNCTION,
+  tagsCell: FUNCTION,
   useCombobox: HOOK,
   useConfirmDialog: HOOK,
   useDirtyGuard: HOOK,
