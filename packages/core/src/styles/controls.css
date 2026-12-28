@@ -131,8 +131,9 @@
  * more height than the row of actions it saves; a longer one sends them down.
  * One with an element in it counts for its whole length, and for 12rem at least: the element may start a new line (a line
  * break, a block, a column), each line would wrap on its own, and the natural width tells only the longest. Beside the
- * actions it has then the lines it has without them. Lines made by `white-space` on a plain text are not seen: only there
- * can the header be taller than with the actions below.
+ * actions it has then the lines it has without them. CSS cannot see two cases, where the header can be taller than with the
+ * actions below: lines made by `white-space` on a plain text, and an element whose parts take a share of the width
+ * (`flex: 1`, `width: 50%`), narrower beside the actions than their natural width.
  * The margin is an important one: the text has a zero margin of its own. In the condensed row: above the edge, out of view.
  */
 @utility rop-op-header-subtitle {

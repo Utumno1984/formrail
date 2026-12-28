@@ -260,6 +260,23 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
   // The height the header has with the actions under the title is the one it had before #1185, with a title on one line.
   const TEXT =
     'Riverside warehouse, second delivery of the framework agreement signed in March with the northern suppliers group, to be checked by the quality office before the goods leave the harbour of Trieste on Friday';
+
+  test('a subtitle of 56 characters is beside the action as a text, and sends it under with an inline element in it @engines', async ({ page }) => {
+    await open(page, 375, 800, 'title:Order+14207');
+    const text = TEXT.slice(0, 56);
+    for (const [html, expected] of [
+      [text, 'beside'],
+      [`<a href="#x">${text}</a>`, 'under'],
+      [`<time>${text}</time>`, 'under'],
+      [`<svg width="0" height="0"></svg>${text}`, 'under'],
+      [text, 'beside'],
+    ] as const) {
+      await page.locator('[data-object-page-subtitle]').evaluate((el, content) => (el.innerHTML = content), html);
+      await twoFrames(page);
+      expect(place(await look(page)), html).toBe(expected);
+    }
+  });
+
   for (const [width, actions] of [
     [375, 'one'],
     [430, 'two'],
