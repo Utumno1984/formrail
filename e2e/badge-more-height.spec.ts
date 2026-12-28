@@ -224,7 +224,11 @@ async function expectOpens(page: Page, x: number, y: number, press: (x: number, 
 async function expectHitArea(page: Page, area: number, press: (x: number, y: number) => Promise<void>): Promise<void> {
   const b = (await more(page).boundingBox())!;
   const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
-  for (const [px, py] of [[x, y - area / 2 + 1], [x, y + area / 2 - 1], [b.x + 1, y], [b.x + b.width - 1, y]] as const) await expectOpens(page, px, py, press);
+  for (const [px, py] of [[x, y - area / 2 + 1], [x, y + area / 2 - 1], [b.x + 1, y], [b.x + b.width - 1, y]] as const) {
+    // Chromium moves a tap to the nearest control, so the point is also read as it is.
+    expect(await hits(more(page), px - x, py - y), `${area}px: ${px - x}, ${py - y} from the centre`).toBe(true);
+    await expectOpens(page, px, py, press);
+  }
 }
 
 async function expectNothingElse(page: Page, area: number): Promise<void> {
