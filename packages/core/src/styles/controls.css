@@ -151,6 +151,27 @@
   @apply flex-[1_0_auto] max-w-full self-start! h-auto! min-h-0! max-sm:[&>:not(hr,[role=separator],[aria-hidden=true],:is([aria-label],[aria-labelledby]):has(>svg,>img):not(:has(>:not(svg,img,[hidden]))))]:grow sm:ml-auto sm:flex-none [&:is([data-object-page-pinned]>*)]:sticky [&:is([data-object-page-pinned]>*)]:-top-2 print:static! not-print:[&:is([data-object-page-condensed]_*)]:-top-3! not-print:[&:is([data-object-page-condensed]_*)]:box-content not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)]! not-print:[&:is([data-object-page-condensed]_*)]:-m-1 not-print:[&:is([data-object-page-condensed]_*)]:max-w-none not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap not-print:[&:is([data-object-page-condensed]_*)]:overflow-x-auto not-print:[&:is([data-object-page-condensed]_*)]:overflow-y-hidden not-print:[&:is([data-object-page-condensed]_*)]:p-1 not-print:[&:is([data-object-page-condensed]_*)>*]:shrink-0;
 }
 
+/* The actions of the footer (#1201). As long as they fit at their natural width they are one row, in the declared height
+   of the bar; otherwise they wrap in the order of the DOM and the bar grows. The vertical padding is what a wrapped row
+   keeps from the edges, small enough for a row of 44px buttons to stay in the declared height.
+   Below 640px: equal parts of the row. The zero basis makes them equal, the smallest width (the natural one, at most the
+   bar's) decides when they wrap: words stay whole, and a label wider than the bar wraps inside its button. A button with
+   only an icon and a separator keep their size, as in the header.
+   From 640px: natural widths, at the end of the row, also when the message takes the row above. */
+@utility rop-op-footer-actions {
+  @apply box-border flex min-w-0 flex-wrap items-center gap-2 py-1.5 max-sm:min-h-(--rop-object-page-footer-height) max-sm:shrink-0 max-sm:[&>*]:min-w-fit max-sm:[&>:not(hr,[role=separator],[aria-hidden=true],:is([aria-label],[aria-labelledby]):has(>svg,>img):not(:has(>:not(svg,img,[hidden]))))]:flex-1 sm:ms-auto sm:justify-end sm:[&>*]:min-w-0;
+}
+
+/* The message beside the actions, from 640px. It asks for its natural width, up to 17rem (the icon and two lines of about
+   20 characters beside "Show details"): with less room than that, the actions go to the row below and it takes the whole
+   bar. How it is made: a percentage in a smallest width counts as zero while the natural width is computed, so there the
+   17rem apply, and as the whole width in the final layout, where it wins over them. With "Show details" the basis is
+   those same 17rem: the control only appears on a text longer than that, so its arrival never moves the message to
+   another row (which would make it useless, and hide it again). */
+@utility rop-op-footer-message {
+  @apply sm:flex-auto sm:[&:has(>button)]:basis-68 sm:[&:not(:has(>button))>*]:min-w-full sm:[&:not(:has(>button))>*]:max-w-68;
+}
+
 /* The title of a section: on a phone one step below the 20px of the page title. */
 @utility rop-op-section-title {
   @apply max-sm:[&:is(h2)]:text-rop-title-sm;

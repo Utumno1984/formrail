@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectNoA11yViolations } from './helpers/a11y';
+import { expectNoA11yViolations, settleMotion } from './helpers/a11y';
 import { expectNoHorizontalOverflow } from './helpers/geometry';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
@@ -277,3 +277,294 @@ for (const [name, viewport] of [
     }
   });
 }
+
+// #1201: actions that do not fit in one row wrap inside the bar; the ones that fit look as before.
+test.describe('Object Page footer: actions that do not fit', () => {
+  const FIXTURE = 'internal-objectpagefooterfixtures--actions';
+  const LONG_MESSAGE = Array.from({ length: 60 }, (_, i) => `word${i + 1}`).join('+');
+
+  const open = async (page: Page, width: number, height: number, args: string, zoom = 1) => {
+    await page.setViewportSize({ width, height });
+    await gotoStory(page, FIXTURE, args);
+    // The text size of the browser: every size of the library is in rem.
+    if (zoom !== 1) await page.evaluate((z) => (document.documentElement.style.fontSize = `${16 * z}px`), zoom);
+    await settleMotion(page);
+  };
+
+  const measure = (page: Page) =>
+    page.evaluate(
+      async ([footerSel, scrollerSel]) => {
+        const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+        const bar = document.querySelector(footerSel!)!;
+        await frame();
+        await frame();
+        const heights: number[] = [];
+        for (let i = 0; i < 5; i++) {
+          heights.push(bar.getBoundingClientRect().height);
+          await frame();
+        }
+        const rect = (el: Element | Range) => {
+          const { left, right, top, bottom, width, height } = el.getBoundingClientRect();
+          return { left, right, top, bottom, width, height };
+        };
+        const splitWords: string[] = [];
+        const actions = [...document.querySelector('[data-object-page-footer-actions]')!.children].filter((el) => (el as HTMLElement).offsetWidth > 0);
+        for (const action of actions) {
+          const walker = document.createTreeWalker(action, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (node.parentElement!.closest('[hidden]')) continue;
+            for (const match of node.textContent!.matchAll(/\S+/g)) {
+              const range = document.createRange();
+              range.setStart(node, match.index);
+              range.setEnd(node, match.index + match[0].length);
+              if (new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1) splitWords.push(match[0]);
+            }
+          }
+        }
+        const content = actions.map((action) => {
+          const range = document.createRange();
+          range.selectNodeContents(action);
+          return rect(range);
+        });
+        const text = bar.querySelector('[data-object-page-footer-message] > :last-child');
+        return {
+          bar: rect(bar),
+          heights: [...new Set(heights)],
+          actions: actions.map(rect),
+          content,
+          splitWords,
+          text: text ? rect(text) : null,
+          details: !!bar.querySelector('[data-object-page-footer-details]'),
+          scrollerBottom: document.querySelector(scrollerSel!)!.getBoundingClientRect().bottom,
+          sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          viewport: { width: innerWidth, height: innerHeight },
+        };
+      },
+      [FOOTER, SCROLLER],
+    );
+  type Measured = Awaited<ReturnType<typeof measure>>;
+
+  /** Nothing cut, whole words, no sideways scroll, no overlap, the bar at the bottom with the page right above it. */
+  const expectSound = (m: Measured, at: string) => {
+    expect(m.heights, `${at}: the bar keeps one height`).toHaveLength(1);
+    expect(m.sideways, `${at}: sideways scroll`).toBe(0);
+    expect(m.splitWords, `${at}: words broken`).toEqual([]);
+    m.actions.forEach((a, i) => {
+      expect(a.top, `${at}: action ${i} top`).toBeGreaterThanOrEqual(m.bar.top);
+      expect(a.bottom, `${at}: action ${i} bottom`).toBeLessThanOrEqual(m.bar.bottom + 0.5);
+      expect(a.left, `${at}: action ${i} left`).toBeGreaterThanOrEqual(m.bar.left);
+      expect(a.right, `${at}: action ${i} right`).toBeLessThanOrEqual(m.bar.right + 0.5);
+      expect(m.content[i]!.left, `${at}: label ${i} left`).toBeGreaterThanOrEqual(a.left - 1);
+      expect(m.content[i]!.right, `${at}: label ${i} right`).toBeLessThanOrEqual(a.right + 1);
+      const next = m.actions[i + 1];
+      // Visual order = DOM order: the next one is beside or under.
+      if (next) expect(next.left >= a.right || next.top >= a.bottom, `${at}: order of ${i} and ${i + 1}`).toBe(true);
+      if (m.text) expect(m.text.bottom <= a.top || m.text.right <= a.left, `${at}: message and action ${i}`).toBe(true);
+    });
+    expect(Math.abs(m.bar.bottom - m.viewport.height), `${at}: bar at the bottom`).toBeLessThanOrEqual(1);
+    expect(Math.abs(m.scrollerBottom - m.bar.top), `${at}: page right above the bar`).toBeLessThanOrEqual(1);
+  };
+  const rows = (m: Measured) => new Set(m.actions.map((a) => Math.round(a.top + a.height / 2))).size;
+
+  test('labels that fit: one row of equal parts below 640px, the bar in its declared height @engines', async ({ page }) => {
+    for (const width of [320, 412, 560]) {
+      for (const [set, count] of [['one', 1], ['two', 2], ['three', 3], ['large', 2]] as const) {
+        await open(page, width, 700, `actions:${set}`);
+        const m = await measure(page);
+        const at = `${set} at ${width}px`;
+        expectSound(m, at);
+        expect(m.bar.height, at).toBe(57);
+        const part = (width - 32 - 8 * (count - 1)) / count;
+        for (const a of m.actions) expect(Math.abs(a.width - part), at).toBeLessThanOrEqual(1);
+        // Centred in the row, under the 1px border.
+        expect(Math.abs(m.actions[0]!.top - m.bar.top - 1 - (m.bar.bottom - m.actions[0]!.bottom)), at).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
+  test('a label wider than its equal part, in a row that fits: one row, on one line, the others share the rest @engines', async ({ page }) => {
+    await open(page, 375, 667, 'actions:long');
+    const m = await measure(page);
+    expectSound(m, '375px');
+    expect(m.bar.height).toBe(57);
+    expect(rows(m)).toBe(1);
+    expect(m.actions[1]!.width).toBeGreaterThan(m.actions[0]!.width);
+    expect(m.actions[1]!.height).toBe(36);
+    expect(Math.abs(m.actions[1]!.right - (375 - 16))).toBeLessThanOrEqual(1);
+  });
+
+  test('labels that do not fit at 320px: each fills its row, the last action at the bottom; a longer one wraps in its button @engines', async ({ page }) => {
+    for (const set of ['long', 'longer']) {
+      await open(page, 320, 568, `actions:${set}`);
+      const m = await measure(page);
+      expectSound(m, set);
+      expect(rows(m)).toBe(2);
+      for (const a of m.actions) expect(Math.abs(a.width - 288), set).toBeLessThanOrEqual(1);
+      expect(m.bar.height).toBeGreaterThan(57);
+      expect(m.actions[1]!.height > 36, set).toBe(set === 'longer');
+    }
+  });
+
+  test('text at 200%: whole words, nothing cut, no sideways scroll @engines', async ({ page }) => {
+    for (const [width, height, set] of [
+      [320, 568, 'two'],
+      [320, 568, 'long'],
+      [412, 915, 'three'],
+      [667, 375, 'long'],
+      [768, 1024, 'five'],
+      [1280, 800, 'five'],
+    ] as const) {
+      await open(page, width, height, `actions:${set}`, 2);
+      expectSound(await measure(page), `${set} at ${width}px`);
+    }
+  });
+
+  test('from 640px without a message: at the end of the bar, wrapped inside it, centred when they fill one row @engines', async ({ page }) => {
+    for (const [width, set, count] of [
+      [667, 'five', 2],
+      [768, 'five', 1],
+      [1280, 'long', 1],
+    ] as const) {
+      await open(page, width, 700, `actions:${set}`);
+      const m = await measure(page);
+      const at = `${set} at ${width}px`;
+      expectSound(m, at);
+      expect(rows(m), at).toBe(count);
+      expect(Math.abs(m.actions.at(-1)!.right - (width - 24)), at).toBeLessThanOrEqual(1);
+      if (count === 1) expect(m.bar.height, at).toBe(57);
+      const above = Math.min(...m.actions.map((a) => a.top)) - m.bar.top - 1;
+      const below = m.bar.bottom - Math.max(...m.actions.map((a) => a.bottom));
+      expect(Math.abs(above - below), at).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test('from 640px with a message: beside the actions while it stays readable, otherwise above them on the whole bar @engines', async ({ page }) => {
+    for (const [width, set, message, tone, above] of [
+      [667, 'three', '3+invalid+fields', 'error', false],
+      [768, 'long', '3+invalid+fields', 'error', false],
+      [667, 'long', LONG_MESSAGE, 'error', false],
+      [768, 'three', LONG_MESSAGE, 'info', false],
+      [768, 'five', '3+invalid+fields', 'error', true],
+      [768, 'five', LONG_MESSAGE, 'error', true],
+      [768, 'five', LONG_MESSAGE, 'info', true],
+      [667, 'longer', LONG_MESSAGE, 'error', true],
+    ] as const) {
+      await open(page, width, 700, `actions:${set};messageTone:${tone};message:${message}`);
+      const m = await measure(page);
+      const at = `${set}, ${tone} ${message.slice(0, 9)} at ${width}px`;
+      expectSound(m, at);
+      expect(m.text!.bottom <= Math.min(...m.actions.map((a) => a.top)), at).toBe(above);
+      expect(Math.abs(m.actions.at(-1)!.right - (width - 24)), at).toBeLessThanOrEqual(1);
+      if (!above) expect(m.bar.height, at).toBe(57);
+      if (message === LONG_MESSAGE) {
+        expect(m.details, at).toBe(tone === 'error');
+        expect(m.text!.width, at).toBeGreaterThan(above ? width * 0.6 : 130);
+      }
+    }
+  });
+
+  test('"Show details" never makes the message change row again: one height at every width', async ({ page }) => {
+    await open(page, 640, 700, `actions:long;message:${LONG_MESSAGE.split('+').slice(0, 14).join('+')}`);
+    for (let width = 640; width <= 860; width += 10) {
+      await page.setViewportSize({ width, height: 700 });
+      expectSound(await measure(page), `${width}px`);
+    }
+  });
+
+  test('hidden, it keeps the room of its wrapped actions', async ({ page }) => {
+    await open(page, 320, 568, 'actions:long');
+    const shown = await measure(page);
+    await open(page, 320, 568, 'actions:long;visible:!false');
+    await expect(page.getByRole('region', { name: 'Save actions' })).toHaveCount(0);
+    const hidden = await measure(page);
+    expect(hidden.bar).toEqual(shown.bar);
+    expect(hidden.actions).toEqual(shown.actions);
+  });
+
+  test('Tab follows the rows, and the last field is never under the grown bar', async ({ page }) => {
+    await open(page, 320, 568, 'actions:long');
+    const field = page.getByRole('textbox', { name: 'Last field' });
+    await field.focus();
+    const bottom = await field.evaluate((el) => el.getBoundingClientRect().bottom);
+    expect(bottom).toBeLessThanOrEqual((await measure(page)).bar.top);
+    await page.getByRole('button', { name: 'Reject' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Approve and schedule payment' })).toBeFocused();
+    await expectNoA11yViolations(page);
+  });
+
+  test('links, a reason, an icon-only action: the icon keeps its size, the others fill the rows @engines', async ({ page }) => {
+    for (const width of [320, 412, 768]) {
+      await open(page, width, 700, 'actions:mixed');
+      const m = await measure(page);
+      expectSound(m, `${width}px`);
+      expect(m.actions).toHaveLength(4);
+      expect([m.actions[2]!.width, m.actions[2]!.height], `${width}px`).toEqual([36, 36]);
+    }
+  });
+
+  test('right to left, a border-box reset, a taller declared height and print keep the same rules @engines', async ({ page }) => {
+    await open(page, 667, 700, 'actions:five');
+    await page.evaluate(() => (document.documentElement.dir = 'rtl'));
+    const rtl = await measure(page);
+    expect(rtl.sideways).toBe(0);
+    expect(Math.abs(rtl.actions.at(-1)!.left - 24)).toBeLessThanOrEqual(1);
+    expect(rtl.actions[1]!.right).toBeLessThanOrEqual(rtl.actions[0]!.left);
+
+    await open(page, 320, 568, 'actions:long');
+    await page.addStyleTag({ content: '*, ::before, ::after { box-sizing: border-box; }' });
+    expectSound(await measure(page), 'border-box');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    // The declared height holds the border too under that reset.
+    expect((await measure(page)).bar.height).toBe(56);
+
+    for (const width of [412, 1280]) {
+      await open(page, width, 700, 'actions:two');
+      await page.locator(FOOTER).evaluate((el) => (el as HTMLElement).style.setProperty('--rop-object-page-footer-height', '5rem'));
+      expect((await measure(page)).bar.height).toBe(81);
+    }
+
+    await open(page, 320, 568, 'actions:long');
+    const screen = await measure(page);
+    await page.emulateMedia({ media: 'print' });
+    const print = await measure(page);
+    expect(print.bar.height).toBe(screen.bar.height);
+    expect(print.splitWords).toEqual([]);
+  });
+});
+
+test.describe('Object Page footer with wrapped actions and the virtual keyboard', () => {
+  test.use({ viewport: { width: 320, height: 568 }, hasTouch: true });
+
+  test('the focused field ends above the keyboard, the grown bar counted once', async ({ page }) => {
+    await page.addInitScript(() => {
+      const target = new EventTarget();
+      let keyboard = 0;
+      const vv = Object.defineProperties(target, {
+        offsetTop: { value: 0 },
+        offsetLeft: { value: 0 },
+        pageTop: { value: 0 },
+        pageLeft: { value: 0 },
+        scale: { value: 1 },
+        height: { get: () => window.innerHeight - keyboard },
+        width: { get: () => window.innerWidth },
+      });
+      Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+      (window as unknown as KeyboardWindow).__setKeyboard = (px) => {
+        keyboard = px;
+        target.dispatchEvent(new Event('resize'));
+      };
+    });
+    await gotoStory(page, 'internal-objectpagefooterfixtures--actions', 'actions:long');
+    const bar = (await page.locator(FOOTER).boundingBox())!;
+    expect(bar.height).toBeGreaterThan(57);
+    const field = page.getByRole('textbox', { name: 'Last field' });
+    await field.focus();
+    await page.evaluate(() => (window as unknown as KeyboardWindow).__setKeyboard(250));
+    const gap = () => field.evaluate((el) => 568 - 250 - el.closest('[data-state]')!.getBoundingClientRect().bottom);
+    // The Field keeps 8px over the keyboard; with the bar counted twice it would be its height more.
+    await expect.poll(gap).toBeGreaterThanOrEqual(0);
+    expect(await gap()).toBeLessThan(bar.height / 2);
+    expect(await page.evaluate((sel) => document.querySelector(sel)!.getBoundingClientRect().bottom, SCROLLER)).toBeCloseTo(bar.y, 0);
+  });
+});

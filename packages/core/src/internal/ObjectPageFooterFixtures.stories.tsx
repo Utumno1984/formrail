@@ -1,0 +1,94 @@
+// Internal fixture for the actions of the Object Page footer (e2e/object-page-footer.spec.ts): labels that do and
+// do not fit the bar, children that are not buttons, a message. Not exported from the package, not a documented story,
+// not photographed.
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import type { ReactNode } from 'react';
+import { Button } from '../button/Button';
+import { Field } from '../field/Field';
+import { Input } from '../input/Input';
+import { ObjectPage } from '../object-page/ObjectPage';
+import { ObjectPageFooter } from '../object-page/ObjectPageFooter';
+import { ObjectPageHeader } from '../object-page/ObjectPageHeader';
+import { ObjectPageSection } from '../object-page/ObjectPageSection';
+
+const buttons = (...labels: string[]) =>
+  labels.map((label, i) => (
+    <Button key={label} variant={i === labels.length - 1 ? 'primary' : 'secondary'}>
+      {label}
+    </Button>
+  ));
+
+const SETS: Record<string, ReactNode> = {
+  one: buttons('Submit'),
+  two: buttons('Reject', 'Approve'),
+  three: buttons('Skip', 'Reject', 'Approve'),
+  large: (
+    <>
+      <Button size="lg" variant="secondary">
+        Reject
+      </Button>
+      <Button size="lg">Approve</Button>
+    </>
+  ),
+  uneven: buttons('No', 'Approve and pay'),
+  long: buttons('Reject', 'Approve and schedule payment'),
+  longer: buttons('Reject', 'Approve this record and schedule its payment for the next working day'),
+  five: buttons('Request more information', 'Put on hold', 'Reject', 'Forward', 'Approve and schedule payment'),
+  mixed: (
+    <>
+      <a href="#terms">Terms of the agreement</a>
+      <Button variant="secondary" disabledReason="Only the owner can reject this record">
+        Reject this record
+      </Button>
+      <Button variant="secondary" size="icon-md" aria-label="More">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <circle cx="8" cy="8" r="2" />
+        </svg>
+      </Button>
+      <Button>Approve and pay</Button>
+    </>
+  ),
+  none: null,
+};
+
+interface Args {
+  actions: string;
+  visible: boolean;
+  message: string;
+  messageTone: 'error' | 'info';
+}
+
+const meta = {
+  title: 'Internal/ObjectPageFooterFixtures',
+  // Test fixture, not a documented component: no Docs page; `internal`: hidden from the public sidebar (#296).
+  tags: ['!autodocs', 'internal', '!visual'],
+  parameters: { layout: 'fullscreen' },
+  argTypes: {
+    actions: { control: 'select', options: Object.keys(SETS) },
+    visible: { control: 'boolean' },
+    message: { control: 'text' },
+    messageTone: { control: 'radio', options: ['error', 'info'] },
+  },
+} satisfies Meta<Args>;
+
+export default meta;
+
+export const Actions: StoryObj<Args> = {
+  args: { actions: 'long', visible: true, message: '', messageTone: 'error' },
+  render: ({ actions, visible, message, messageTone }) => (
+    <div style={{ height: '100dvh' }}>
+      <ObjectPage>
+        <ObjectPageHeader title="Record 42" />
+        <ObjectPageFooter visible={visible} message={message} messageTone={messageTone}>
+          {SETS[actions]}
+        </ObjectPageFooter>
+        <ObjectPageSection id="general" title="General">
+          <div style={{ height: 900 }}>General</div>
+          <Field label="Last field">
+            <Input />
+          </Field>
+        </ObjectPageSection>
+      </ObjectPage>
+    </div>
+  ),
+};

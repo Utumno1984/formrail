@@ -120,6 +120,12 @@ const expected: Record<string, string> = {
     'not-print:[&:is([data-object-page-condensed]_*)]:overflow-y-hidden ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:p-1 ' +
     'not-print:[&:is([data-object-page-condensed]_*)>*]:shrink-0',
+  'rop-op-footer-actions':
+    'box-border flex min-w-0 flex-wrap items-center gap-2 py-1.5 ' +
+    'max-sm:min-h-(--rop-object-page-footer-height) max-sm:shrink-0 max-sm:[&>*]:min-w-fit max-sm:[&>:not(hr,[role=separator],[aria-hidden=true],:is([aria-label],[aria-labelledby]):has(>svg,>img):not(:has(>:not(svg,img,[hidden]))))]:flex-1 sm:ms-auto sm:justify-end sm:[&>*]:min-w-0',
+  'rop-op-footer-message':
+    'sm:flex-auto sm:[&:has(>button)]:basis-68 ' +
+    'sm:[&:not(:has(>button))>*]:min-w-full sm:[&:not(:has(>button))>*]:max-w-68',
   'rop-op-section-title': 'max-sm:[&:is(h2)]:text-rop-title-sm',
 };
 

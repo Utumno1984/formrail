@@ -60,34 +60,34 @@ export const footerSlotClass = 'shrink-0';
 
 // The footer is always there (hidden, it only turns invisible), so the room below the scroller never
 // changes. The component-owned variable `--rop-object-page-footer-height` (3.5rem, declared on the footer
-// itself, overridable with a `className`) is the declared height of the actions row; the 1px border
+// itself, overridable with a `className`) is the smallest height of the actions row; the 1px border
 // comes on top of it (the library sets no box-sizing). From 640px the row is the whole footer;
 // below it a message row (no height without a message, #789) sits above the actions, which share the row in equal
-// columns.
+// parts. Actions that do not fit in one row wrap and the bar grows upward (#1201): the scroller above it shrinks by as
+// much, so nothing is covered. The rules of the actions and of the message beside them are component classes in
+// styles/controls.css (`rop-op-footer-*`).
 export const footerClass = /* @__PURE__ */ (() =>
   '[--rop-object-page-footer-height:3.5rem] flex min-w-0 flex-col border-t border-rop-border bg-rop-surface px-4 ' +
   'font-rop-sans text-rop-body text-rop-text ' +
-  'sm:h-(--rop-object-page-footer-height) sm:flex-row sm:items-center sm:gap-4 sm:px-6 ' +
+  'sm:min-h-(--rop-object-page-footer-height) sm:flex-row sm:flex-wrap sm:content-center sm:items-center sm:gap-x-4 sm:px-6 ' +
   // The region takes the focus by program when the details control goes away with no message left.
   FOCUS_RING_INSET)();
 export const footerHiddenClass = 'invisible';
 // The message row. Below 640px it takes no height without a message: the bar grows upward when one arrives (the
 // content being read does not move; the bottom gap follows the bar), with the details control (2rem) under the text.
 // From 640px the 3.5rem footer row already holds two lines, with the control beside the text.
-export const footerMessageClass = 'flex min-w-0 flex-col sm:h-auto sm:flex-1 sm:flex-row sm:items-center sm:gap-2';
+export const footerMessageClass = 'rop-op-footer-message flex min-w-0 flex-col sm:flex-row sm:items-center sm:gap-2';
 // The live region inside the row: the icon, the tone name and the text, never the "Show details" control (a
 // sibling), so the control is not announced as part of the message.
-export const footerStatusClass = 'flex min-w-0 items-center gap-2 sm:h-auto sm:flex-1';
-export const footerStatusErrorClass = 'flex min-w-0 items-start gap-2 sm:h-auto sm:flex-[0_1_auto]';
+export const footerStatusClass = 'flex min-w-0 items-center gap-2 sm:flex-1';
+export const footerStatusErrorClass = 'flex min-w-0 items-start gap-2 sm:flex-[0_1_auto]';
 // The control sits under the text below 640px (a column beside it would squeeze the message to four words per line).
 // On a coarse pointer its hit area is 44px tall (a pseudo-element: the 2rem row does not grow).
 export const footerDetailsButtonClass =
   // Phone: indented to the start of the text (the icon and its gap), 4px under it; the 44px band (30 + 5 + 9, from the padding box) sits
   // between the text and the actions row, covering neither.
   "mt-1 mb-[9px] ms-[calc(var(--icon-rop-md)+0.5rem-0.6875rem)] sm:mb-0 sm:ms-0 sm:mt-0 shrink-0 self-start sm:self-auto pointer-coarse:relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-top-[5px] pointer-coarse:after:-bottom-[9px] pointer-coarse:after:content-['']";
-export const footerActionsClass =
-  'grid h-(--rop-object-page-footer-height) shrink-0 auto-cols-fr grid-flow-col items-center gap-2 [&>*]:min-w-0 ' +
-  'sm:flex sm:h-auto sm:shrink-0 sm:justify-end';
+export const footerActionsClass = 'rop-op-footer-actions';
 // 4px of room on each side (cancelled by the negative margin), so the focus line does not cross the first letter.
 export const footerTruncatedClass = /* @__PURE__ */ (() => '-mx-1 px-1 ' + FOCUS_RING_INSET)();
 // An error message wraps (two lines, then the details control); the full text stays in the DOM, only the
