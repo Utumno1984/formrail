@@ -44,6 +44,51 @@ describe('pickArrangement: with a condensed header', () => {
   });
 });
 
+describe('pickArrangement: on a phone the row takes the place of a taller header, however tall the window is', () => {
+  it.each([
+    // header, bar, scroller, condensed, expected
+    [280, 47, 830, 52, 'condensed-both'], // within the cap (332) with the bar: natural on a wider window
+    [96, 47, 2000, 52, 'condensed-both'], // a title on one line, its actions below
+    [96, 47, 245, 52, 'condensed'], // the header alone fits too: still the row
+    [96, 47, 127.5, 52, 'bar'], // the cap still limits the row
+    [53.5, 47, 800, 52, 'condensed-both'],
+    [53, 47, 800, 52, 'both'], // a pixel is not worth another form
+    [52, 47, 800, 52, 'both'],
+    [52, 47, 245, 52, 'header'],
+    [280, 47, 830, undefined, 'both'], // the row not measured
+    [0, 47, 830, 0, 'bar'], // no header
+  ] as const)('header %d, bar %d in %d, condensed %d: %s', (header, bar, scroller, condensed, expected) => {
+    expect(pickArrangement(header, bar, scroller, condensed, true)).toBe(expected);
+  });
+
+  it('over the whole range of sizes: never a header taller than the row, never more than the cap, never less than what fits', () => {
+    const wrong: string[] = [];
+    let tried = 0;
+    const heights = [...Array.from({ length: 91 }, (_, i) => 100 + i * 10), 479, 481, 731, 829, 830, 831, 915, 999, 1001];
+    for (const scroller of heights) {
+      for (const header of [48, 52, 52.4, 60, 84, 96, 120, 168, 240, 280, 330, 480]) {
+        for (const row of [48, 52, 72, 104]) {
+          for (const bar of [0, 47, 94]) {
+            for (const phone of [true, false]) {
+              tried += 1;
+              const got = pickArrangement(header, bar, scroller, row, phone);
+              const cap = scroller * 0.4;
+              const natural = got === 'both' || got === 'header';
+              const pinned = got === 'bar' ? 0 : (natural ? header : row) + (got.endsWith('both') ? bar : 0);
+              const least = phone && row + 1 < header ? row : Math.min(header, row);
+              if (pinned > cap || (phone && natural && header > row + 1) || (got === 'bar' && least <= cap) || (!phone && header + bar <= cap && got !== 'both')) {
+                wrong.push(`${header} + ${bar} in ${scroller}, row ${row}, ${phone ? 'phone' : 'wide'}: ${got}`);
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+    expect(tried).toBeGreaterThan(25_000);
+  });
+});
+
 describe('headerSplit: what scrolls away', () => {
   const sizes = { title: 32, subtitle: 24, actions: 36, gap: 4 };
   it('actions below the title: the subtitle and its gap', () => {
@@ -581,6 +626,89 @@ describe('usePinnedArea', () => {
       expect(pinned()).toEqual({ header: null, bar: '', edge: false, offset: '47px' });
       expect([...own(), read('header-away')]).toEqual(['', '', '24px']);
       expect(watchers.every((w) => w.off)).toBe(true);
+    });
+
+    describe('on a phone, whatever the height of the window', () => {
+      let phone: boolean;
+      let asked: string[];
+      beforeEach(() => {
+        phone = true;
+        asked = [];
+        clientHeight = 600;
+        vi.stubGlobal('matchMedia', (query: string) => {
+          asked.push(query);
+          return { matches: phone };
+        });
+      });
+
+      it('the row is measured and published also when the natural header and the bar fit', () => {
+        render(<Page />);
+        // Natural, 96 + 47 in a cap of 240.
+        expect(pinned()).toEqual({ header: '', bar: '', edge: false, offset: '95px' });
+        expect(own()).toEqual(['128px', '32px']);
+        expect(isCondensed()).toBe(false);
+        watchers[0]!.report(false);
+        expect(isCondensed()).toBe(true);
+        // The breakpoint of the `sm:` and `max-sm:` classes, in their own unit.
+        expect(new Set(asked)).toEqual(new Set(['(width < 40rem)']));
+      });
+
+      it('a header as short as the row stays natural, and nobody watches it', () => {
+        render(<Page actions={false} />);
+        expect(pinned()).toEqual({ header: '', bar: '', edge: false, offset: '95px' });
+        expect([...own(), watchers.length]).toEqual(['', '', 0]);
+      });
+
+      it('on a wider window a header that fits is never given the other form, not even to be measured', () => {
+        phone = false;
+        const written = vi.spyOn(Element.prototype, 'setAttribute');
+        render(<Page />);
+        expect(pinned().offset).toBe('143px');
+        expect(written.mock.calls.filter(([name]) => name === 'data-object-page-condensed')).toEqual([]);
+      });
+
+      it('on a wider window a header that fits alone, but not with the bar, is measured and stays whole', () => {
+        phone = false;
+        // 36px of row and 16 of padding, 52, less than the header's 96: a phone would take the row. The cap is 98.
+        condensedRow = 36;
+        clientHeight = 245;
+        render(<Page />);
+        expect(pinned()).toEqual({ header: 'alone', bar: null, edge: true, offset: '96px' });
+        expect([isCondensed(), ...own(), watchers.length]).toEqual([false, '', '', 0]);
+      });
+
+      it('a `matchMedia` that answers nothing (a mock) counts as a wider window', () => {
+        vi.stubGlobal('matchMedia', () => undefined);
+        render(<Page />);
+        expect(pinned().offset).toBe('143px');
+      });
+
+      it('another height, or the keyboard, while condensed: the same form, and nothing is watched again', () => {
+        render(<Page />);
+        watchers[0]!.report(false);
+        const removed = vi.spyOn(header(), 'removeAttribute');
+        for (clientHeight of [915, 830, 480, 380, 1000]) {
+          resize();
+          expect([isCondensed(), pinned().offset]).toEqual([true, '95px']);
+        }
+        expect(removed).not.toHaveBeenCalledWith('data-object-page-condensed');
+        expect(watchers).toHaveLength(1);
+      });
+
+      it('wider, then a phone again, while scrolled: natural and pinned whole, then condensed', () => {
+        scrolled = 400;
+        render(<Page />);
+        expect(isCondensed()).toBe(true);
+        [phone, width] = [false, 700];
+        resize();
+        expect([isCondensed(), pinned().offset, ...own()]).toEqual([false, '143px', '', '']);
+        [phone, width] = [true, 375];
+        resize();
+        expect([pinned().offset, ...own()]).toEqual(['95px', '128px', '32px']);
+        watchers.at(-1)!.report(false);
+        expect(isCondensed()).toBe(true);
+        expect(watchers.filter((w) => !w.off)).toHaveLength(1);
+      });
     });
 
     it('little left under the title: condensed only when the row is all that is left', () => {

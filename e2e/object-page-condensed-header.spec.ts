@@ -72,12 +72,6 @@ const content = (page: Page) =>
     section: Math.round(el.querySelectorAll('section')[1]!.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop),
   }));
 const FIRST_ACTION = `${SCROLLER} > :has(h1) > :nth-child(2) button`;
-/**
- * Low windows of a phone: with a title of 20px (#1185) a header of 3 to 5 lines fits in 40% of a higher one, and would never be
- * condensed. In the lower one it is too tall also with one line less.
- */
-const LOW = 500;
-const LOWER = 420;
 const LONG_TITLE_PAGE = 'title:Record+with+a+name+that+takes+quite+a+few+lines+of+a+phone+as+it+is+the+name+of+the+whole+group;sectionCount:8';
 /** Another text in the same element, as React writes it. */
 const setText = (page: Page, selector: string, text: string) =>
@@ -142,7 +136,7 @@ test.describe('Object Page: condensed header (#791)', () => {
   }
 
   test('a menu opened from the status of a phone stays at its trigger, which stays in view, and gives the focus back @engines', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: LOW });
+    await page.setViewportSize({ width: 375, height: 667 });
     await gotoStory(page, 'internal-objectpageheaderfixtures--menu-in-status');
     await scrollTo(page, END);
     await expectCondensed(page);
@@ -188,7 +182,7 @@ test.describe('Object Page: condensed header (#791)', () => {
     ['dialog', 'button'],
   ] as const) {
     test(`a ${name} opened from the status of a phone: its trigger stays in view, where it was @engines`, async ({ page }) => {
-      await page.setViewportSize({ width: 375, height: LOW });
+      await page.setViewportSize({ width: 375, height: 667 });
       await gotoStory(page, `internal-objectpageheaderfixtures--${name}-in-status`);
       await scrollTo(page, END);
       await expectCondensed(page);
@@ -301,7 +295,7 @@ test.describe('Object Page: condensed header (#791)', () => {
         await page.setViewportSize({ width: 320, height: 640 });
         await gotoStory(page, LAYOUT('overview'));
       } else {
-        await page.setViewportSize({ width: 375, height: LOW });
+        await page.setViewportSize({ width: 375, height: 600 });
         await gotoStory(page, LAYOUT('playground'), LONG_TITLE_PAGE);
       }
       await scrollTo(page, END);
@@ -350,7 +344,8 @@ test.describe('Object Page: condensed header (#791)', () => {
   ] as const) {
     test(`condensed, a title ${name}: the content stays where it is while the page is scrolled back, and the title is whole @engines`, async ({ page }) => {
       if (!anchoring) await withoutScrollAnchoring(page);
-      await page.setViewportSize({ width: 375, height: LOW });
+      // On a phone a header with its actions below the title is never pinned whole: a low, wider window for that one.
+      await page.setViewportSize(title === 'Record 42' ? { width: 700, height: 300 } : { width: 375, height: 600 });
       await gotoStory(page, LAYOUT('playground'), LONG_TITLE_PAGE);
       if (!anchoring) {
         test.skip(await page.evaluate(() => 'overflowAnchor' in document.documentElement.style), 'this engine does not let the property go');
@@ -398,7 +393,7 @@ test.describe('Object Page: condensed header (#791)', () => {
   ] as const) {
     test(`condensed, a title one line shorter, still too tall, then back to the top ${name}: natural there, the title is whole @engines`, async ({ page, browserName }) => {
       if (anchoring === 'no property') await withoutScrollAnchoring(page);
-      await page.setViewportSize({ width: 375, height: LOWER });
+      await page.setViewportSize({ width: 375, height: 500 });
       await gotoStory(page, LAYOUT('playground'), LONG_TITLE_PAGE);
       if (anchoring === 'no property') {
         test.skip(await page.evaluate(() => 'overflowAnchor' in document.documentElement.style), 'this engine does not let the property go');
@@ -465,9 +460,8 @@ test.describe('Object Page: condensed header (#791)', () => {
   // The observer reads the pixels of the page, `getBoundingClientRect` those of the screen: for some positions they
   // disagree on whether the header is in view. Not in Firefox, which had no loop: there the test keeps it so.
   for (const css of ['zoom: 0.9', 'transform: scale(0.9)']) {
-    // 340px wide: made smaller, the page is still too narrow for the two actions beside the title.
     test(`a page made smaller by \`${css}\`: at rest nothing is written on the header, wherever the page is, and it is natural at the top @engines`, async ({ page }) => {
-      await page.setViewportSize({ width: 340, height: LOWER });
+      await page.setViewportSize({ width: 375, height: 500 });
       await gotoStory(page, LAYOUT('playground'), LONG_TITLE_PAGE);
       await page.addStyleTag({ content: `#storybook-root { ${css}; }` });
       await scrollTo(page, 0);
@@ -504,7 +498,7 @@ test.describe('Object Page: condensed header (#791)', () => {
   }
 
   test('condensed, a longer title, then a jump to the top of the page: the title is whole there @engines', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: LOW });
+    await page.setViewportSize({ width: 375, height: 600 });
     await gotoStory(page, LAYOUT('playground'), LONG_TITLE_PAGE);
     for (const title of Array.from({ length: 8 }, (_, i) => `${LONGER} ${'i'.repeat(i * 9)}`)) {
       await scrollTo(page, END);
@@ -586,7 +580,7 @@ test.describe('Object Page: condensed header (#791)', () => {
   }
 
   test('radio buttons in the header keep their choice: when mounted, condensed, measured again and natural again @engines', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: LOW });
+    await page.setViewportSize({ width: 375, height: 667 });
     await gotoStory(page, 'internal-objectpageheaderfixtures--radio-in-status');
     const chosen = () =>
       page.evaluate(() => ['elsewhere', 'around'].map((id) => Object.fromEntries(new FormData(document.getElementById(id) as HTMLFormElement))));
@@ -609,7 +603,7 @@ test.describe('Object Page: condensed header (#791)', () => {
       requests += 1;
       await route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Map</title>' });
     });
-    await page.setViewportSize({ width: 375, height: LOW });
+    await page.setViewportSize({ width: 375, height: 667 });
     await gotoStory(page, LAYOUT('overview'));
     await header(page).locator('h1 + *').evaluate(
       (el) =>
@@ -1032,7 +1026,7 @@ test.describe('Object Page: condensed header (#791)', () => {
   });
 
   test('condensed: a title typed longer and actions that come and go keep the form and the published height', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: LOWER });
+    await page.setViewportSize({ width: 375, height: 600 });
     const story = LAYOUT('playground');
     await gotoStory(page, story, LONG_TITLE_PAGE);
     const update = (updatedArgs: Record<string, unknown>) =>

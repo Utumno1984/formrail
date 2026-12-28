@@ -1,8 +1,10 @@
 import type { ListReportColumn } from '../types';
 import { booleanCell } from './boolean-cell';
 import { dateCell, dateTimeCell } from './date-cell';
+import { linkCell } from './link-cell';
 import { numberCell } from './number-cell';
 import { statusCell } from './status-cell';
+import { tagsCell } from './tags-cell';
 
 interface Order {
   name: string;
@@ -10,6 +12,7 @@ interface Order {
   currency: string;
   state: 'open' | 'done';
   paid: boolean | null;
+  tags: readonly string[];
 }
 
 // The assertions are the typecheck (`tsconfig.test.json`): a `@ts-expect-error` that stops erroring fails it.
@@ -70,5 +73,25 @@ describe('cell preset types', () => {
       cell: statusCell({ value: (o) => o.missing, statuses: { open } }),
     };
     expect([...cells, wrongField]).toHaveLength(5);
+  });
+
+  it('infers the row of the link and of the tags and checks the getters', () => {
+    const cells: ListReportColumn<Order>['cell'][] = [
+      linkCell({ value: (o) => o.name, href: (o) => `/orders/${o.name}`, external: (o) => o.paid === true }),
+      tagsCell({ value: (o) => o.tags, max: 3 }),
+      // @ts-expect-error a boolean is not the text of a link
+      linkCell({ value: (o) => o.paid, href: (o) => o.name }),
+      // @ts-expect-error `href` is needed
+      linkCell({ value: (o) => o.name }),
+      // @ts-expect-error a string is not a list of tags
+      tagsCell({ value: (o) => o.name }),
+    ];
+    const wrongField: ListReportColumn<Order> = {
+      id: 'missing',
+      header: 'Missing',
+      // @ts-expect-error `o` is an `Order`, not `any`
+      cell: tagsCell({ value: (o) => o.missing }),
+    };
+    expect([...cells, wrongField]).toHaveLength(6);
   });
 });

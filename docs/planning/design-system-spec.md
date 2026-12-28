@@ -139,12 +139,14 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   There is one title and one set of actions (nothing is duplicated or swapped at a threshold), and what is
   pinned takes at most 40% of the scroller's height that fits in the window (a parent may make the scroller
   taller than the window): header and bar, else the condensed header and the bar, else the header alone, else the
-  condensed header alone, else the bar alone. With the virtual keyboard
+  condensed header alone, else the bar alone. Below 640px (`sm`) the natural header is an option only when it is no
+  taller than the condensed one: on a phone the form does not depend on how tall the window is. With the virtual keyboard
   open it is the 40% of that height less the part the keyboard covers, so a whole field still fits in between. The choice depends on sizes, never on the scroll position, and the sticking is CSS: no scroll
   listener. One published value (`--rop-object-page-sticky-offset`) is the pinned height for jumps,
   scroll-spy, scroll margins and focus clearance. The header must be a direct child of the page;
   with two, the first one in the page is pinned.
-  **Condensed header**: only for a header too tall for that share (a long title, many actions, 400% zoom). Once its title
+  **Condensed header**: from 640px up only for a header too tall for that share (a long title, many actions, 400% zoom);
+  below 640px for every header taller than the row (a title on several lines, or actions below it). Once its title
   has scrolled out of view it becomes one row: title on one line with an ellipsis (whole in the DOM and in the accessible
   name, and shown whole at the top of the page: no tooltip), status, and actions, at most half of the width, on a line
   that scrolls sideways; the focused action is always whole in view. Below 640px the title comes before the status: the
@@ -167,7 +169,10 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   published height is the condensed one from the start and the natural height stays reserved in the flow: the switch
   changes one attribute of the header, moves nothing and is instant (an `IntersectionObserver` on the header's box, which
   is the same in both forms, so it cannot oscillate). In a page that does not scroll far enough for the title to leave,
-  the header stays natural. When what is
+  the header stays natural. Known limit: crossing 640px while scrolled (a phone turned), when the header is natural on the
+  wide side, moves the content by the height the header gains on the phone (48px with a short title) in Chromium and
+  WebKit, and it adds up at every round trip: the
+  scroller changes its padding there, and the browser skips scroll anchoring for that layout. When what is
   pinned grows with the focus in a control (the keyboard closes, the title wraps while it is typed, the actions
   appear), the content scrolls once, by the least that keeps that control clear; a control already scrolled away
   by hand does not move. A control taller than the room left (a text area) is cleared like any other: a line pushed
@@ -439,7 +444,10 @@ backend can legitimately distinguish "emptied" from "not sent".
    status or yes/no cell is never left blank (#1144): a status without an entry in `statuses` (or whose entry
    has no label), or a value that is not a boolean (yes/no), when it has nothing to show (`''`, `[]`, a text
    of spaces only, `NaN`, an object that `String()` cannot convert), with a development warning. There `' '`
-   is still not an absent value: it warns. It is display only: the data keeps its value.
+   is still not an absent value: it warns. The same holds, from 2026-12-27, for the text of a link and for a list
+   of tags that has nothing to show (`[' ']`, a value that is not an array and has no text): the dash, with a
+   development warning. The text of a link that is absent shows the dash also when the row has an address, because
+   a link needs a name. It is display only: the data keeps its value.
 
 Any other collapse is a bug, until it is added to this list with a date and a reason.
 

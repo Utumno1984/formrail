@@ -18,6 +18,10 @@ const STATUS = 'data-cell-presets--status';
 const YES_NO = 'data-cell-presets--yes-no';
 const STATUS_NP = 'data-cell-presets--status-no-play';
 const YES_NO_NP = 'data-cell-presets--yes-no-no-play';
+const LINK = 'data-cell-presets--link';
+const TAGS = 'data-cell-presets--tags';
+const LINK_NP = 'data-cell-presets--link-no-play';
+const TAGS_NP = 'data-cell-presets--tags-no-play';
 const ROWS = 10;
 /** The value too long for its column. */
 const LONG = /1,234,567,890,123/;
@@ -55,6 +59,8 @@ for (const [preset, story] of [
   ['date with time', DATE_TIME_NP],
   ['status', STATUS_NP],
   ['yes / no', YES_NO_NP],
+  ['link', LINK_NP],
+  ['tags', TAGS_NP],
 ] as const) {
   test(`${preset}: every row has the fixed height`, async ({ page }) => {
     await gotoStory(page, story);
@@ -64,7 +70,7 @@ for (const [preset, story] of [
   });
 }
 
-for (const story of [NUMBER, EMPTY, DATE, DATE_TIME, STATUS, YES_NO]) {
+for (const story of [NUMBER, EMPTY, DATE, DATE_TIME, STATUS, YES_NO, LINK, TAGS]) {
   test(`${story}: the play passes and there is no accessibility violation`, async ({ page }) => {
     await expectPlayToPass(page, story);
     await expectNoA11yViolations(page);
@@ -134,9 +140,9 @@ test('date: a time zone moves the instant, not the calendar date', async ({ page
 const tableOverflow = (page: Page) =>
   page.locator('#storybook-root table').evaluate((table) => table.parentElement!.scrollWidth - table.parentElement!.clientWidth);
 
-test('date, status, yes / no: the table does not scroll sideways at 375 px', async ({ page }) => {
+test('date, status, yes / no, link, tags: the table does not scroll sideways at 375 px', async ({ page }) => {
   await page.setViewportSize(MOBILE_VIEWPORT);
-  for (const story of [DATE_NP, STATUS_NP, YES_NO_NP]) {
+  for (const story of [DATE_NP, STATUS_NP, YES_NO_NP, LINK_NP, TAGS_NP]) {
     await gotoStory(page, story);
     await expect(rows(page)).toHaveCount(ROWS);
     expect(await tableOverflow(page), story).toBeLessThanOrEqual(0);
@@ -146,10 +152,10 @@ test('date, status, yes / no: the table does not scroll sideways at 375 px', asy
 const STATUS_SELECT_NP = 'data-cell-presets--status-selectable-no-play';
 const EXAMPLE = 'data-cell-presets--example';
 const CATALOGUE_NP = 'floorplans-list-report--use-case-ecommerce-product-catalogue-no-play';
-/** The two values made to be longer than their column: the only texts of the presets that may be cut. */
-const LONGER_THAN_THE_COLUMN = /1,234,567,890,123|^Waiting for the approval/;
+/** The values made to be longer than their column or their box: the only texts of the presets that may be cut. */
+const LONGER_THAN_THE_COLUMN = /1,234,567,890,123|^Waiting for the approval|^Pellegrini Packaging|Needs the approval of the regional team/;
 
-/** The table fills its container, does not scroll sideways, and cuts no header and no text (but the two above). */
+/** The table fills its container, does not scroll sideways, and cuts no header and no text (but the ones above). */
 function expectWholeAndFull(measured: TableMeasure, where: string) {
   expect(measured.table, `${where}: table width`).toBeGreaterThanOrEqual(measured.container - 1);
   expect(measured.overflow, `${where}: overflow`).toBeLessThanOrEqual(0);
@@ -160,6 +166,8 @@ function expectWholeAndFull(measured: TableMeasure, where: string) {
 const VIEWPORTS_TO_VISIT = [1280, 1024, 768, 641, 375] as const;
 const REQUEST = ['Name', 'Status', 'Requester', 'Team', 'Total'];
 const PAYMENT = ['Name', 'Paid', 'Requester', 'Team', 'Total'];
+const COMPANY = ['Name', 'Company', 'Owner', 'Team'];
+const TAGGED = ['Name', 'Tags', 'Owner', 'Team'];
 const DUE = ['Name', 'Due', 'Updated', 'Owner'];
 const UPDATE = ['Name', 'Updated', 'Owner', 'Team'];
 const AMOUNT = ['Name', 'Team', 'Region', 'Amount'];
@@ -172,6 +180,8 @@ const SHOWN: Record<string, readonly string[][]> = {
   [STATUS_NP]: [REQUEST, REQUEST, REQUEST, REQUEST.slice(0, 4), REQUEST.slice(0, 2)],
   [STATUS_SELECT_NP]: [REQUEST, REQUEST, REQUEST.slice(0, 4), REQUEST.slice(0, 3), REQUEST.slice(0, 2)],
   [YES_NO_NP]: [PAYMENT, PAYMENT, PAYMENT, PAYMENT.slice(0, 4), PAYMENT.slice(0, 2)],
+  [LINK_NP]: [COMPANY, COMPANY, COMPANY, COMPANY.slice(0, 3), COMPANY.slice(0, 2)],
+  [TAGS_NP]: [TAGGED, TAGGED, TAGGED, TAGGED.slice(0, 3), TAGGED.slice(0, 2)],
 };
 
 for (const [story, shown] of Object.entries(SHOWN)) {
@@ -196,7 +206,7 @@ for (const width of [1280, 768, 641]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/iframe.html?id=data-cell-presets--docs&viewMode=docs');
     // The first story of a Docs page has an id of its own.
-    for (const story of [`${EXAMPLE}--primary`, NUMBER, EMPTY, DATE, DATE_TIME, STATUS, YES_NO, STATUS_SELECT_NP]) {
+    for (const story of [`${EXAMPLE}--primary`, NUMBER, EMPTY, DATE, DATE_TIME, STATUS, YES_NO, LINK, TAGS, STATUS_SELECT_NP]) {
       const table = await docsPreviewTable(page.locator(`[id="story--${story}-inner"]`));
       const measured = await measureTable(table);
       expect(measured.container, `${story}: preview narrower than the window`).toBeLessThan(width - 100);

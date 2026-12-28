@@ -14,7 +14,7 @@ export const HEADER_ROOM_VAR = '--rop-object-page-header-room';
 export const PINNED_ATTR = 'data-object-page-pinned';
 /** On a header that draws the bottom line, because no pinned bar draws it. */
 export const EDGE_ATTR = 'data-object-page-edge';
-/** On a header too tall for the cap while its condensed form, one row, is shown. */
+/** On a header while its condensed form, one row, is shown. */
 export const CONDENSED_ATTR = 'data-object-page-condensed';
 /** Written on such a header (read by nothing else): its last natural height, which it keeps in the flow while condensed. */
 export const RESERVED_VAR = '--rop-object-page-header-reserved';
@@ -37,15 +37,19 @@ const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : 
  * condensed header alone, the bar alone (0: there is none). The first one within the cap wins. Only sizes decide, never
  * the scroll position. `scroller` is the height the user can see: no more than the window, without the part under the
  * virtual keyboard. `condensed` is the height of the condensed header (left out: not measured, it is not an option).
+ * On a `phone` a header that the condensed form makes shorter is never pinned whole, however tall the window is (by more
+ * than a pixel: the two heights are sums of fractions).
  */
 export function pickArrangement(
   header: number,
   bar: number,
   scroller: number,
   condensed = Infinity,
+  phone = false,
 ): 'both' | 'condensed-both' | 'header' | 'condensed' | 'bar' {
   const cap = scroller * PINNED_SHARE;
   if (header <= 0) return 'bar';
+  if (phone && condensed + 1 < header) header = Infinity;
   if (header + bar <= cap) return 'both';
   if (condensed + bar <= cap) return 'condensed-both';
   if (header <= cap) return 'header';
@@ -127,8 +131,8 @@ const heightOf = (element: Element | null | undefined): number => element?.getBo
  * that ends up past the bottom edge comes back with the next key (the browser follows the caret), one under the header
  * does not, because the browser takes it for visible.
  *
- * A header too tall for the cap is pinned condensed: one row ({@link CONDENSED_ATTR}), which takes the place of the
- * natural header as soon as the title has scrolled out of view. The published height is that of the row from the start,
+ * A header too tall for the cap, and on a phone every header taller than the row, is pinned condensed: one row
+ * ({@link CONDENSED_ATTR}), which takes the place of the natural header as soon as the title has scrolled out of view. The published height is that of the row from the start,
  * and the header keeps its natural height in the flow: the switch changes one attribute on the header and nothing else,
  * so the content does not move and no margin is computed again. An `IntersectionObserver` tells when.
  * The box it watches is the same in both forms, so the switch cannot undo itself. In that form the parts have a fixed
@@ -250,7 +254,9 @@ export function usePinnedArea(
         const [, inset, tall, whole, below, reserved] = natural.current!;
         headerHeight = whole;
         arrangement = pickArrangement(whole, barHeight, visible);
-        if (whole > 0 && arrangement !== 'both') {
+        // The `sm` breakpoint of the styles, in the same unit: a larger text or a zoom moves the two together.
+        const phone = win.matchMedia?.('(width < 40rem)')?.matches;
+        if (whole > 0 && (phone || arrangement !== 'both')) {
           // First its height, or the page would be shorter for an instant, and one at its end would be scrolled.
           set(RESERVED_VAR, reserved, header);
           set(ROW_VAR, 0, header);
@@ -259,7 +265,7 @@ export function usePinnedArea(
           // The row of actions has half the padding of its own, for the focus lines.
           row = Math.max(heightOf(titleRow), heightOf(actions) - inset);
           // Between half the padding above and as much below.
-          arrangement = pickArrangement(whole, barHeight, visible, row + 2 * inset);
+          arrangement = pickArrangement(whole, barHeight, visible, row + 2 * inset, phone);
           if (arrangement.startsWith('condensed')) headerHeight = row + 2 * inset;
           else row = 0;
         }
