@@ -3,6 +3,7 @@ import {
   DescriptionList,
   DescriptionListItem,
   ObjectPage,
+  ObjectPageFooter,
   ObjectPageHeader,
   ObjectPageSection,
   StatusBadge,
@@ -19,12 +20,7 @@ export function RecordPage() {
           title="Record REC-00042"
           subtitle="Ångström Batch"
           status={<StatusBadge tone="info">Pending</StatusBadge>}
-          actions={
-            <>
-              <Button variant="secondary">Reject</Button>
-              <Button variant="primary">Approve</Button>
-            </>
-          }
+          actions={<Button variant="secondary">Edit</Button>}
         />
         <ObjectPageSection id="general" title="General">
           <DescriptionList>
@@ -39,6 +35,11 @@ export function RecordPage() {
             <DescriptionListItem label="Amount">€ 8,674.60</DescriptionListItem>
           </DescriptionList>
         </ObjectPageSection>
+        {/* The actions that close the work on the record go in the footer, the primary one last. */}
+        <ObjectPageFooter visible label="Decision actions">
+          <Button variant="secondary">Reject</Button>
+          <Button variant="primary">Approve</Button>
+        </ObjectPageFooter>
       </ObjectPage>
     </div>
   );

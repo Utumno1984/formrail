@@ -23,6 +23,8 @@ interface PlaygroundArgs {
   subtitle: string;
   showActions: boolean;
   showStatus: boolean;
+  showDecisions: boolean;
+  onEdit: () => void;
   onApprove: () => void;
   onReject: () => void;
 }
@@ -39,10 +41,12 @@ const meta: Meta<PlaygroundArgs> = {
     title: storyControl({ control: 'text', description: 'Prop of `ObjectPageHeader` (see its tab): the record title.' }),
     subtitle: storyControl({ control: 'text', description: 'Prop of `ObjectPageHeader` (see its tab): the line under the title.' }),
     sectionCount: storyControl({ control: { type: 'range', min: 1, max: 8, step: 1 }, description: 'How many `ObjectPageSection`s the demo renders.' }),
-    showActions: storyControl({ control: 'boolean', description: 'Gives the header `actions` (Approve / Reject buttons).' }),
+    showActions: storyControl({ control: 'boolean', description: 'Gives the header `actions` (an "Edit" button).' }),
     showStatus: storyControl({ control: 'boolean', description: 'Gives the header a status badge.' }),
-    onApprove: storyControl({ control: false, description: 'The header\'s "Approve" button.' }),
-    onReject: storyControl({ control: false, description: 'The header\'s "Reject" button.' }),
+    showDecisions: storyControl({ control: 'boolean', description: 'Gives the page an `ObjectPageFooter` with the decisions on the record (Reject / Approve).' }),
+    onEdit: storyControl({ control: false, description: 'The header\'s "Edit" button.' }),
+    onApprove: storyControl({ control: false, description: 'The footer\'s "Approve" button.' }),
+    onReject: storyControl({ control: false, description: 'The footer\'s "Reject" button.' }),
   },
   args: {
     headingLevel: 1,
@@ -51,6 +55,8 @@ const meta: Meta<PlaygroundArgs> = {
     subtitle: RECORD.name,
     showActions: true,
     showStatus: true,
+    showDecisions: true,
+    onEdit: fn(),
     onApprove: fn(),
     onReject: fn(),
   },
@@ -101,7 +107,8 @@ const RECORD_STATUS = RECORD_STATUS_LABEL[RECORD.status];
 const statusBadge = <StatusBadge tone={RECORD_STATUS_TONE[RECORD.status]}>{RECORD_STATUS}</StatusBadge>;
 
 /**
- * Copy-paste example: a read-only record page (header with status and actions, two sections) in a parent with a bounded height.
+ * Copy-paste example: a read-only record page (header with status and "Edit", two sections, the decisions in the
+ * footer) in a parent with a bounded height.
  */
 export const Example: Story = {
   tags: ['example', '!visual'],
@@ -112,14 +119,14 @@ export const Example: Story = {
  * Demo code: "Show code" prints this story's demo wrapper with the live Controls, not code to paste (see
  * the example at the top of the page).
  *
- * Controls: heading level, number of sections (1-8), title, subtitle, status and actions. The play
+ * Controls: heading level, number of sections (1-8), title, subtitle, status, header action and decisions. The play
  * function checks the heading hierarchy and the name of every region, focuses the field of the last
- * section and checks that it ends up inside the visible area of the (only) scroller, then clicks an
- * action of the header (Actions panel).
+ * section and checks that it ends up inside the visible area of the (only) scroller, then clicks the
+ * action of the header and a decision of the footer (Actions panel).
  */
 export const Playground: Story = {
   tags: ['playground'],
-  render: ({ headingLevel, sectionCount, title, subtitle, showActions, showStatus, onApprove, onReject }) => (
+  render: ({ headingLevel, sectionCount, title, subtitle, showActions, showStatus, showDecisions, onEdit, onApprove, onReject }) => (
     <div style={FRAME}>
       <ObjectPage headingLevel={headingLevel}>
         <ObjectPageHeader
@@ -128,18 +135,23 @@ export const Playground: Story = {
           status={showStatus ? statusBadge : undefined}
           actions={
             showActions ? (
-              <>
-                <Button variant="secondary" onClick={onReject}>
-                  Reject
-                </Button>
-                <Button variant="primary" onClick={onApprove}>
-                  Approve
-                </Button>
-              </>
+              <Button variant="secondary" onClick={onEdit}>
+                Edit
+              </Button>
             ) : undefined
           }
         />
         <Sections count={sectionCount} />
+        {showDecisions ? (
+          <ObjectPageFooter visible label="Decision actions">
+            <Button variant="secondary" onClick={onReject}>
+              Reject
+            </Button>
+            <Button variant="primary" onClick={onApprove}>
+              Approve
+            </Button>
+          </ObjectPageFooter>
+        ) : null}
       </ObjectPage>
     </div>
   ),
@@ -164,6 +176,10 @@ export const Playground: Story = {
     });
 
     if (args.showActions) {
+      await userEvent.click(canvas.getByRole('button', { name: 'Edit' }));
+      await expect(args.onEdit).toHaveBeenCalledTimes(1);
+    }
+    if (args.showDecisions) {
       await userEvent.click(canvas.getByRole('button', { name: 'Approve' }));
       await expect(args.onApprove).toHaveBeenCalledTimes(1);
     }
@@ -174,8 +190,8 @@ const LONG_TITLE = `Record ${RECORD.code}: a deliberately long name that wraps o
 const LONG_SUBTITLE = `Owner: ${RECORD.ownerName} · Due ${RECORD.dueOn}`;
 
 /**
- * Visual matrix: a header with status and actions, a very long title that wraps (never truncated), six
- * sections of different heights. Photographed at mobile, tablet and desktop widths.
+ * Visual matrix: a header with status, a very long title that wraps (never truncated), six sections of different
+ * heights, and the decisions on the record in the footer, always in view. Photographed at mobile, tablet and desktop widths.
  */
 export const Overview: Story = {
   tags: ['visual'],
@@ -187,21 +203,19 @@ export const Overview: Story = {
           title={LONG_TITLE}
           subtitle={LONG_SUBTITLE}
           status={statusBadge}
-          actions={
-            <>
-              <Button variant="secondary">Reject</Button>
-              <Button variant="primary">Approve</Button>
-            </>
-          }
         />
         <Sections count={6} />
+        <ObjectPageFooter visible label="Decision actions">
+          <Button variant="secondary">Reject</Button>
+          <Button variant="primary">Approve</Button>
+        </ObjectPageFooter>
       </ObjectPage>
     </div>
   ),
 };
 
 /**
- * Many and long action labels: the actions wrap below the title instead of being clipped (e2e covers 640-900px). On a phone,
+ * Many and long action labels, in the header and in the footer: the actions of the header wrap below the title instead of being clipped (e2e covers 640-900px). On a phone,
  * and where header and bar would take more than 40% of the height, the header is condensed once the title has scrolled
  * away: one row, with the actions in a line that scrolls sideways.
  */
@@ -219,20 +233,24 @@ export const ManyActions: Story = {
             <>
               <Button variant="secondary">Request more information</Button>
               <Button variant="secondary">Put on hold</Button>
-              <Button variant="secondary">Reject</Button>
-              <Button variant="primary">Approve and schedule payment</Button>
+              <Button variant="secondary">Duplicate</Button>
+              <Button variant="secondary">Print the summary sheet</Button>
             </>
           }
         />
         <Sections count={2} />
+        <ObjectPageFooter visible label="Decision actions">
+          <Button variant="secondary">Reject</Button>
+          <Button variant="primary">Approve and schedule payment</Button>
+        </ObjectPageFooter>
       </ObjectPage>
     </div>
   ),
 };
 
 /**
- * The same page scrolled to the end: the last section and its field, under the title, the status and the actions,
- * which stay pinned. On a phone the header is condensed to one row, with the title cut
+ * The same page scrolled to the end: the last section and its field, between the title and the status, which stay
+ * pinned, and the decisions in the footer, which never cover the content. On a phone the header is condensed to one row, with the title cut
  * by an ellipsis and the status read only by assistive technology (both whole at the top of the page).
  */
 export const ScrolledToEnd: Story = {
@@ -245,14 +263,16 @@ export const ScrolledToEnd: Story = {
     await expect(scroller.scrollTop).toBeGreaterThan(0);
     const { top, bottom } = scroller.getBoundingClientRect();
     const canvas = within(canvasElement);
-    for (const element of [canvas.getByRole('heading', { level: 1 }), canvas.getByRole('button', { name: 'Approve' })]) {
-      // The condensed form comes a frame after the scroll.
-      await waitFor(() => {
-        const box = element.getBoundingClientRect();
-        expect(box.top).toBeGreaterThanOrEqual(top);
-        expect(box.bottom).toBeLessThanOrEqual(bottom);
-      });
-    }
+    // The condensed form comes a frame after the scroll.
+    await waitFor(() => {
+      const title = canvas.getByRole('heading', { level: 1 }).getBoundingClientRect();
+      expect(title.top).toBeGreaterThanOrEqual(top);
+      expect(title.bottom).toBeLessThanOrEqual(bottom);
+    });
+    // The footer is below the scroller, whole in the window.
+    const approve = canvas.getByRole('button', { name: 'Approve' }).getBoundingClientRect();
+    await expect(approve.top).toBeGreaterThanOrEqual(bottom);
+    await expect(approve.bottom).toBeLessThanOrEqual(window.innerHeight);
   },
 };
 
