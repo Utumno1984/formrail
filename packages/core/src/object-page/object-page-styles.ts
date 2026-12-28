@@ -114,9 +114,9 @@ export const footerToneIconClass = {
 // bottom line, drawn without taking height, when no pinned bar draws it. On paper nothing sticks, and the layers
 // drawn by pseudo-elements go too: with no positioned parent they would cover the whole page.
 //
-// Condensed (`data-object-page-condensed`, a header too tall for its share of the page, once its title has scrolled
-// away): one row, stuck half the padding below the scroller's edge, in a box that keeps its natural height
-// (`--rop-object-page-header-reserved`). Both parts are as tall as the row (`--rop-object-page-header-row`), so they
+// Condensed (`data-object-page-condensed`, once the title has scrolled away: below 640px every header taller than the
+// row, from 640px one too tall for its share of the page): one row, stuck half the padding below the scroller's edge, in
+// a box that keeps its natural height (`--rop-object-page-header-reserved`). Both parts are as tall as the row (`--rop-object-page-header-row`), so they
 // share a centre line. The subtitle stays above the edge, out of view (placed from the header: nothing between them is positioned). The title is cut with an ellipsis, the status
 // takes what 5rem of title leave and never less than half of the room (text at 200% would leave it none), the actions at most half of the width, in a line that scrolls sideways. Below 640px the
 // title comes first: the status is out of sight, still in the accessibility tree, unless the focus is in it or a popup

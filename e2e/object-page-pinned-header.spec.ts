@@ -93,16 +93,19 @@ test.describe('Object Page: pinned header (#791)', () => {
       const run = await scroller(page).evaluate(async (el) => {
         const header = [...el.children].find((child) => child.querySelector('h1'))!;
         const subtitle = header.children[0]!.children[1]!;
-        const parts = [header.querySelector('h1')!, header.children[1]!];
+        // A button, not the row of actions: condensed, the row has room of its own around them.
+        const parts = [header.querySelector('h1')!, header.children[1]!.querySelector('button')!];
         const section = el.querySelector('section')!;
         const top = (target: Element) => target.getBoundingClientRect().top - el.getBoundingClientRect().top;
         const steps = [];
         const positions = Array.from({ length: 51 }, (_, i) => i * 4);
         for (const y of [...positions, ...positions.slice().reverse()]) {
           el.scrollTop = y;
-          await new Promise((resolve) => requestAnimationFrame(resolve));
+          // The observer that changes the form is called after the frame of the scroll.
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0))));
           steps.push({
             y,
+            condensed: header.hasAttribute('data-object-page-condensed'),
             title: top(parts[0]!),
             actions: top(parts[1]!),
             actionsCut: header.getBoundingClientRect().bottom - parts[1]!.getBoundingClientRect().bottom,
@@ -117,14 +120,18 @@ test.describe('Object Page: pinned header (#791)', () => {
       });
       expect(run.below).toBe(width < 640);
       const first = run.steps[0]!;
-      const atRest = run.steps.find((s) => s.y === 8)!;
+      // On a phone (the actions are below the title) the row takes the place of the header once the title has gone.
+      expect(run.steps.some((s) => s.condensed)).toBe(run.below);
+      const resting = (s: (typeof run.steps)[number]) => (run.below ? s.condensed : s.y >= 8);
+      const atRest = run.steps.find(resting)!;
       for (const step of run.steps) {
         const where = `scrolled by ${step.y}`;
-        if (step.y >= 8) expect(Math.abs(step.title - atRest.title), `title, ${where}`).toBeLessThanOrEqual(1);
-        // Below the title, the actions take the place of the subtitle first.
-        if (step.y >= (run.below ? 40 : 8)) {
-          const reference = run.steps.find((s) => s.y === (run.below ? 40 : 8))!;
-          expect(Math.abs(step.actions - reference.actions), `actions, ${where}`).toBeLessThanOrEqual(1);
+        if (resting(step)) {
+          expect(Math.abs(step.title - atRest.title), `title, ${where}`).toBeLessThanOrEqual(1);
+          expect(Math.abs(step.actions - atRest.actions), `actions, ${where}`).toBeLessThanOrEqual(1);
+          expect(step.title, `title in view, ${where}`).toBeGreaterThanOrEqual(0);
+        } else if (run.below) {
+          expect(step.title, `not the row yet: the title is in view, ${where}`).toBeGreaterThan(-40);
         }
         expect(step.actions, `actions at the top, ${where}`).toBeGreaterThanOrEqual(7);
         expect(step.actionsCut, `actions inside the header, ${where}`).toBeGreaterThanOrEqual(0);
@@ -137,7 +144,8 @@ test.describe('Object Page: pinned header (#791)', () => {
   }
 
   for (const [width, height, story, expected] of [
-    [375, 667, 'long-form', 'both'],
+    // On a phone the row takes the place of a header that would fit too.
+    [375, 667, 'long-form', 'condensed-both'],
     [768, 1024, 'overview', 'both'],
     [1280, 800, 'long-form', 'both'],
     [667, 375, 'long-form', 'both'],
@@ -356,7 +364,9 @@ test.describe('Object Page: the pinned area grows with the focus in a field (#79
       expect(before).toMatchObject({ control: 'INPUT', hit: true });
       await name.pressSequentially(WRAPPING.slice(0, width === 390 ? 40 : 90));
       const after = await inUse(page);
-      expect(after.pinned, JSON.stringify(after)).toBeGreaterThan(before.pinned + 20);
+      // On a phone what is pinned is one row, whatever the title.
+      if (width === 390) expect(after.pinned, JSON.stringify(after)).toBe(before.pinned);
+      else expect(after.pinned, JSON.stringify(after)).toBeGreaterThan(before.pinned + 20);
       expect(after.clear, JSON.stringify(after)).toBeGreaterThanOrEqual(0);
       expect(after.hit, JSON.stringify(after)).toBe(true);
     });
@@ -402,7 +412,8 @@ test.describe('Object Page: the pinned area grows with the focus in a field (#79
       const before = await inUse(page);
       await page.evaluate(([selector, text]) => void ((document.querySelector(selector)!.firstChild as Text).data = text), [TITLE, WRAPPING] as const);
       const after = await inUse(page);
-      expect(after.pinned, JSON.stringify(after)).toBeGreaterThan(before.pinned + 20);
+      if (width === 390) expect(after.pinned, JSON.stringify(after)).toBe(before.pinned);
+      else expect(after.pinned, JSON.stringify(after)).toBeGreaterThan(before.pinned + 20);
       // An engine that does not keep the content in place pushes it down with the header, and nothing else moves it.
       const anchored = await page.evaluate(() => CSS.supports('overflow-anchor', 'auto'));
       expect(Math.abs(after.top - before.top - (anchored ? 0 : after.headerHeight - before.headerHeight)), JSON.stringify([before, after])).toBeLessThanOrEqual(1);
@@ -616,10 +627,11 @@ test.describe('Object Page: pinned header with the virtual keyboard (#791)', () 
     await field(page, 'Owner').focus();
     await setKeyboard(page, 300);
     await scroller(page).evaluate((el) => (el.scrollTop += 500));
-    expect((await strip(page)).controlBelowPinned).toBeLessThan(-100);
+    const open = await strip(page);
+    expect(open.controlBelowPinned).toBeLessThan(-100);
     await setKeyboard(page, 0);
     const back = await strip(page);
-    expect(back.pinned).toBeGreaterThan(100);
+    expect(back.pinned, 'one row and the bar, with the keyboard or without').toBe(open.pinned);
     expect(back.fieldBelowPinned, JSON.stringify(back)).toBeGreaterThanOrEqual(0);
     expect(back.fieldAboveEdge, JSON.stringify(back)).toBeGreaterThanOrEqual(0);
     expect((await inUse(page)).hit).toBe(true);
