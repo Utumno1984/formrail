@@ -292,12 +292,28 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
     await open(page, 639, 800, `actions:many;title:${words(20)}`);
     const right = async () => (await look(page)).buttons.filter((b, _i, all) => b.top === all[0]!.top).at(-1)!.right;
     near(await right(), 639 - 16);
-    const label = (await look(page)).buttons[0]!.width;
     await page.setViewportSize({ width: 640, height: 800 });
     await twoFrames(page);
     const s = await look(page);
     expect(place(s)).toBe('under');
-    expect(s.buttons[0]!.width).toBeLessThan(label);
+    const own = await header(page).locator('button').evaluateAll((all) =>
+      all.map((el) => {
+        const copy = document.body.appendChild(el.cloneNode(true) as HTMLElement);
+        copy.style.cssText = 'position: absolute; width: max-content';
+        const { width } = copy.getBoundingClientRect();
+        copy.remove();
+        return width;
+      }),
+    );
+    // The last one is the square of an icon.
+    s.buttons.forEach((b, i) => near(b.width, i === own.length - 1 ? 36 : own[i]!));
+  });
+
+  test('without actions the title is at the top of the header, with no room for a button @engines', async ({ page }) => {
+    await open(page, 375, 667, 'actions:none');
+    const s = await look(page);
+    near(s.title.top + 4, 16, 0.5);
+    near(s.row.height, 28, 0.5);
   });
 
   test('the condensed row without actions is 28px, the line of the natural title @engines', async ({ page }) => {

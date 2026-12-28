@@ -648,14 +648,15 @@ test.describe('Object Page: condensed header (#791)', () => {
     }
   });
 
+  // `many-actions` is a short page: with the lower header of a phone (#1185) its title leaves the view only in a window of 640px.
   test('a narrower window with the focus on an action: still condensed, still focused, whole in view @engines', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 667 });
+    await page.setViewportSize({ width: 375, height: 640 });
     await gotoStory(page, LAYOUT('many-actions'));
     await scrollTo(page, END);
     await expectCondensed(page);
     const last = row(page).getByRole('button').last();
     await last.focus();
-    await page.setViewportSize({ width: 330, height: 667 });
+    await page.setViewportSize({ width: 330, height: 640 });
     await twoFrames(page);
     await expectCondensed(page);
     await expect(last).toBeFocused();
@@ -685,7 +686,7 @@ test.describe('Object Page: condensed header (#791)', () => {
   });
 
   for (const [story, width, height] of [
-    ['many-actions', 375, 667],
+    ['many-actions', 375, 640],
     ['overview', 320, 640],
   ] as const) {
     test(`condensed header: every action is reachable, ${story}, ${width}px @engines`, async ({ page }) => {
@@ -852,7 +853,7 @@ test.describe('Object Page: condensed header (#791)', () => {
     }
 
     test(`the wheel moves the actions sideways while a counter in the status changes, and they stay there${focus ? ', with the focus on an action' : ''} @engines`, async ({ page }) => {
-      await page.setViewportSize({ width: 375, height: 667 });
+      await page.setViewportSize({ width: 375, height: 640 });
       await gotoStory(page, LAYOUT('many-actions'));
       await scrollTo(page, END);
       await expectCondensed(page);
@@ -972,7 +973,7 @@ test.describe('Object Page: condensed header (#791)', () => {
   });
 
   test('focus survives condensing: the same action, whole in view, and back @engines', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 667 });
+    await page.setViewportSize({ width: 375, height: 640 });
     await gotoStory(page, LAYOUT('many-actions'));
     const last = row(page).getByRole('button').last();
     await last.focus();
@@ -1087,7 +1088,7 @@ test.describe('Object Page: condensed header (#791)', () => {
   });
 
   test('right to left: the actions are at the other end and each one is whole when focused @engines', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 667 });
+    await page.setViewportSize({ width: 375, height: 640 });
     await gotoStory(page, LAYOUT('many-actions'));
     await page.evaluate(() => (document.documentElement.dir = 'rtl'));
     await scrollTo(page, END);
