@@ -145,8 +145,11 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   listener. One published value (`--rop-object-page-sticky-offset`) is the pinned height for jumps,
   scroll-spy, scroll margins and focus clearance. The header must be a direct child of the page;
   with two, the first one in the page is pinned.
+  **Header of a phone** (below 640px, #1185): a level 1 title is 20px instead of 24px, and any title 16px in the condensed row.
+  The actions sit at the end of the title row when they leave it 12rem, otherwise under it, where they fill the row. A fixed
+  basis and the width of the actions decide, never the length of the title: nothing that is measured changes the choice.
   **Condensed header**: from 640px up only for a header too tall for that share (a long title, many actions, 400% zoom);
-  below 640px for every header taller than the row (a title on several lines, or actions below it). Once its title
+  below 640px for every header taller than the row (a title on several lines, or a status or actions below it). Once its title
   has scrolled out of view it becomes one row: title on one line with an ellipsis (whole in the DOM and in the accessible
   name, and shown whole at the top of the page: no tooltip), status, and actions, at most half of the width, on a line
   that scrolls sideways; the focused action is always whole in view. Below 640px the title comes before the status: the

@@ -43,6 +43,8 @@ async function watchForm(page: Page) {
   return { errors, forms: () => page.evaluate(() => (window as unknown as { __forms: boolean[] }).__forms.slice(1)) };
 }
 const SHORT = 'sectionCount:8';
+/** Three lines at 600px beside two actions: with one, the header is as short as the row (#1185). */
+const LONG = `title:${Array.from({ length: 10 }, () => 'Record+name').join('+')};${SHORT}`;
 
 test.describe('Object Page: the header is condensed on every phone (#791)', () => {
   for (const [width, height] of [
@@ -71,7 +73,8 @@ test.describe('Object Page: the header is condensed on every phone (#791)', () =
   }
 
   test('a title on one line: with its actions below it is condensed; without them it is as short as the row, and natural @engines', async ({ page }) => {
-    await page.setViewportSize({ width: 412, height: 830 });
+    // At 375px the two actions are below the title.
+    await page.setViewportSize({ width: 375, height: 830 });
     await gotoStory(page, LAYOUT('playground'), SHORT);
     await scrollTo(page, END);
     await expectCondensed(page);
@@ -101,7 +104,7 @@ test.describe('Object Page: the header is condensed on every phone (#791)', () =
   // Only the form is checked: the page changes its padding at the breakpoint, so Chromium and WebKit do not keep the content
   // in place there (a known limit, in the specification).
   for (const [name, story, args, wide, phone, forms] of [
-    ['resized', 'playground', SHORT, [700, 1000], [600, 1000], [true, false, true, false]],
+    ['resized', 'playground', LONG, [700, 1000], [600, 1000], [true, false, true, false]],
     ['a phone turned', 'playground', SHORT, [915, 412], [412, 915], [true, false, true, false]],
     // Low, the window condenses the long title too.
     ['a phone turned, a long title', 'overview', '', [915, 412], [412, 915], []],

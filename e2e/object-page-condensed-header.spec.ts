@@ -461,7 +461,8 @@ test.describe('Object Page: condensed header (#791)', () => {
   // disagree on whether the header is in view. Not in Firefox, which had no loop: there the test keeps it so.
   for (const css of ['zoom: 0.9', 'transform: scale(0.9)']) {
     test(`a page made smaller by \`${css}\`: at rest nothing is written on the header, wherever the page is, and it is natural at the top @engines`, async ({ page }) => {
-      await page.setViewportSize({ width: 375, height: 500 });
+      // Made smaller, the page has room for the two actions beside the title at 375px (#1185); at 340px they are below it.
+      await page.setViewportSize({ width: 340, height: 500 });
       await gotoStory(page, LAYOUT('playground'), LONG_TITLE_PAGE);
       await page.addStyleTag({ content: `#storybook-root { ${css}; }` });
       await scrollTo(page, 0);

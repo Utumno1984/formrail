@@ -82,6 +82,7 @@ const expected: Record<string, string> = {
     'not-print:[&:is([data-object-page-condensed]_*):only-child]:col-span-full',
   'rop-op-header-row':
     'max-sm:[&:is(:not(:only-child)>*)]:py-1 max-sm:not-print:[&:is([data-object-page-condensed]>*>*)]:py-0 ' +
+    'not-print:max-sm:[&:is([data-object-page-condensed]_*)]:min-h-7 ' +
     '[&:is([data-object-page-pinned]>*>*)]:sticky [&:is([data-object-page-pinned]>*>*)]:-top-2 ' +
     '[&:is([data-object-page-pinned]>*>*)]:z-rop-sticky print:static! [&:is([data-object-page-pinned]>*>*)]:before:absolute ' +
     '[&:is([data-object-page-pinned]>*>*)]:before:inset-x-0 [&:is([data-object-page-pinned]>*>*)]:before:-top-4 ' +
