@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
 import { StatusBadge } from '../../status-badge/StatusBadge';
 import { TruncatedText } from '../../truncated-text/TruncatedText';
+import { cn } from '../../utils/cn';
 import { isAbsent } from './absent';
 import { EmptyValue } from './EmptyValue';
-import { MoreTags } from './MoreTags';
+import { MORE_ROOM, MoreTags } from './MoreTags';
 import { shownText } from './shown-text';
 import type { CellPresetBase } from './types';
 import { warnOnce } from './warn-once';
@@ -69,9 +70,8 @@ export function tagsCell<Row>(options: TagsCellOptions<Row>): (row: Row) => Reac
     const hidden = tags.slice(shown);
     return (
       // Only the tags give way in a narrow column: the "+N" keeps its box. The grid hands the room out evenly up to the
-      // width of each tag, so a short tag stays whole beside a long one. As tall as a line of text, which the tags are not:
-      // without the "+N" they would sit above the middle of the row.
-      <span className="inline-flex min-h-5 max-w-full items-center gap-1 align-top">
+      // width of each tag, so a short tag stays whole beside a long one. The "+N" also takes the room of its hit area.
+      <span className={cn('inline-flex max-w-full items-center gap-1 align-top', hidden.length > 0 && MORE_ROOM)}>
         <span className="grid min-w-0 auto-cols-[minmax(0,max-content)] grid-flow-col gap-1 overflow-hidden">
           {tags.slice(0, shown).map((tag, index) => (
             // `dir="auto"`: a right-to-left tag is cut at its own end.

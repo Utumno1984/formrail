@@ -71,11 +71,19 @@ export interface StatusBadgeProps extends Omit<HTMLAttributes<HTMLSpanElement>, 
   children: ReactNode;
 }
 
+// One height, 20px (a caption line and 2px above and below, all in rem: it grows with the root font), as tall as a `body`
+// line. That leaves no slack: centred on the x-height or on the baseline the box sticks out of the line and lengthens it
+// by about 1px; raised by 1px it fits, in the three engines, with the font of the library (its fallbacks have other metrics).
+
 /**
  * Record status label: tone + text, presentational and static (no live role, so mounting a list of
- * rows does not make a screen reader announce every badge). It is a one-line inline box no taller
- * than a `body` text line; text too long for its container is cut with an ellipsis (the whole text
+ * rows does not make a screen reader announce every badge). It is a one-line inline box, 20px tall, no
+ * taller than a `body` text line; text too long for its container is cut with an ellipsis (the whole text
  * stays in the DOM). Wrap it in `TruncatedText` if you want a tooltip.
+ *
+ * In a line of text it sits 1px above the baseline, which keeps a `body` line at its height with the font of the library;
+ * with another font the line can grow by 1px. Beside larger text it sits low (4px under the centre of the capitals in a
+ * 24px/32px title): put the two in a flex container that centres them, or pass `className="align-middle"`.
  *
  * Like every box of the library it is `content-box` (no box-sizing reset) and its root has no
  * padding or border, so `max-width: 100%` is its real outer width. A `className` that adds padding
@@ -98,7 +106,7 @@ export const StatusBadge = /* @__PURE__ */ forwardRef<HTMLSpanElement, StatusBad
       {...rest}
       ref={ref}
       className={cn(
-        'inline-flex max-w-full min-w-0 items-center rounded-rop-sm py-px align-middle font-rop-sans text-rop-caption font-[500] text-rop-text -outline-offset-1 [outline-style:solid] [outline-width:1px]',
+        'inline-flex max-w-full min-w-0 items-center rounded-rop-sm py-0.5 align-[1px] font-rop-sans text-rop-caption font-[500] text-rop-text -outline-offset-1 [outline-style:solid] [outline-width:1px]',
         toneClass,
         className,
       )}

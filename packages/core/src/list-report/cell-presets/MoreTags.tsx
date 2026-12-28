@@ -9,13 +9,29 @@ import { TooltipInternal } from '../../tooltip/Tooltip';
 const TRIGGER_EVENTS = ['onPointerMove', 'onPointerLeave', 'onPointerDown', 'onFocus', 'onBlur', 'onClick'] as const;
 
 // Full literals (Tailwind scan). One ink for the border and the text on a surface of its own, so the contrast does not
-// depend on the row (hovered, selected). 24px at least on both sides, with any pointer (WCAG 2.5.8). The 1px
-// margins keep the focus line clear of the edge where the cell cuts its content.
+// depend on the row (hovered, selected). As tall as the tags beside it (20px: a caption line, the border and the padding;
+// the 1px of the border comes out of a rem padding, so that both grow alike with the root font), and with the same corners:
+// the contour in the ink of its text, on a plain surface, tells the control from the tinted labels.
+// The `before:` box is the hit area, taller than the drawing and never wider (the tags are 4px away): its height, and the
+// room for it, come from the wrapper (`MORE_ROOM`). The 1px margin keeps the focus line clear of the edge where the cell
+// cuts its content.
 const MORE = /* @__PURE__ */ (() =>
-  'my-px me-px inline-flex h-6 min-w-6 shrink-0 cursor-pointer select-none items-center justify-center rounded-rop-sm border border-current ' +
-  'bg-rop-surface px-1 py-0 font-rop-sans text-rop-caption text-rop-control-ink tabular-nums ' +
+  'relative me-px inline-flex min-w-[max(1.5rem,24px)] shrink-0 cursor-pointer select-none items-center justify-center rounded-rop-sm border border-current ' +
+  "before:absolute before:inset-x-0 before:top-1/2 before:h-(--rop-list-report-more-area) before:[translate:0_-50%] before:content-[''] " +
+  'bg-rop-surface px-1 py-[calc(0.125rem-1px)] font-rop-sans text-rop-caption text-rop-control-ink tabular-nums ' +
   'rop-hover:bg-rop-surface-subtle active:bg-rop-surface-pressed ' +
   FOCUS_RING_INSET)();
+
+/**
+ * For the wrapper of the "+N": the height of its hit area, and the room for it. The cell cuts its content, and a hit area
+ * taller than the wrapper would be cut with it. 24px with a mouse (WCAG 2.5.8); with a finger 44px, or the room of the row
+ * when it is less, never under 24px. That room is the row height less the 3px of padding and line of a body cell
+ * (`ROW_PITCH_EXTRA_PX`, which a class literal cannot interpolate; a unit test pins the two together): an app that sets
+ * `box-sizing: border-box` on every element counts them inside the row height, and the row would grow by them.
+ */
+export const MORE_ROOM =
+  'min-h-(--rop-list-report-more-area) [--rop-list-report-more-area:max(1.5rem,24px)] ' +
+  'pointer-coarse:[--rop-list-report-more-area:max(24px,min(2.75rem,calc(var(--rop-list-report-row-height,2.75rem)-3px)))]';
 
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -100,7 +116,8 @@ export function MoreTags({ hidden, label }: { hidden: readonly string[]; label: 
         onBlur={relay('onBlur')}
         onClick={relay('onClick', click as GestureHandler, () => true)}
       >
-        +{hidden.length}
+        {/* "+2" has no letter to take a direction from: in a right-to-left page it would read "2+". */}
+        <span dir="ltr">+{hidden.length}</span>
       </button>
       {armed ? (
         <TooltipInternal

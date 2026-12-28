@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations, settleMotion } from './helpers/a11y';
 import { contrastRatio } from './helpers/colour';
+import { hitHeight } from './helpers/hit-height';
 import { gotoStory } from './helpers/story';
 import { MOBILE_VIEWPORT } from './helpers/viewports';
 
@@ -137,16 +138,17 @@ for (const [name, story, target] of [
         nodes.map((node) => {
           node.scrollIntoView({ block: 'center' });
           const [r, c] = [node.getBoundingClientRect(), node.closest('td')!.getBoundingClientRect()];
-          // What really answers at the corners of the 24px box.
-          const hit = [2, 22].every((y) => node.contains(document.elementFromPoint(r.left + 3, r.top + y)));
-          return { width: r.width, height: r.height, inside: r.top >= c.top && r.bottom <= c.bottom && r.right <= c.right, hit };
+          return { width: r.width, inside: r.top >= c.top && r.bottom <= c.bottom && r.right <= c.right };
         }),
       );
       expect(sizes.length).toBeGreaterThanOrEqual(4);
-      for (const size of sizes) {
+      for (const [index, size] of sizes.entries()) {
         expect(size.width).toBeGreaterThanOrEqual(24);
-        expect(size.height).toBeGreaterThanOrEqual(24);
-        expect(size).toMatchObject({ inside: true, hit: true });
+        expect(size.inside).toBe(true);
+        // What really answers: the hit area of "+N" is taller than its box.
+        const node = target(page).nth(index);
+        await node.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        expect(await node.evaluate(hitHeight)).toBeGreaterThanOrEqual(24);
       }
     });
   }
