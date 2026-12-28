@@ -490,17 +490,18 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
     }
   });
 
-  for (const [width, actions] of [[375, 'one'], [480, 'three']] as const) {
-    test(`a \`flex-col\` of the application at ${width}px: a long subtitle has the whole width, as with the actions under it @engines`, async ({ page }) => {
+  // The last one is short enough for its natural width, less 20rem, to be narrower than the page.
+  for (const [width, actions, length] of [[375, 'one', 200], [480, 'three', 200], [375, 'two', 70]] as const) {
+    test(`a \`flex-col\` of the application at ${width}px: a subtitle of ${length} characters has the whole width, as with the actions under it @engines`, async ({ page }) => {
       await open(page, 639, 800, `actions:${actions}`);
       await pageWidth(page, width);
-      await page.locator('[data-object-page-subtitle]').evaluate((el, text) => (el.textContent = text), TEXT);
+      await page.locator('[data-object-page-subtitle]').evaluate((el, text) => (el.textContent = text), TEXT.slice(0, length));
       await twoFrames(page);
       const before = await look(page);
       expect(place(before)).toBe('under');
       await setArgs(page, { className: 'flex-col' });
       await expect(header(page)).toHaveCSS('flex-direction', 'column');
-      await page.locator('[data-object-page-subtitle]').evaluate((el, text) => (el.textContent = text), TEXT);
+      await page.locator('[data-object-page-subtitle]').evaluate((el, text) => (el.textContent = text), TEXT.slice(0, length));
       await twoFrames(page);
       const now = await look(page);
       expect(place(now)).toBe('under');
@@ -660,6 +661,16 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
     expect(run).toMatchObject({ strip: 0, opaque: true, visible: [], moved: 0, pinned: true });
     // Behind the title row, not only above the edge of the page.
     expect(run.below).toBeGreaterThan(0);
+  });
+
+  test('an action lower than the title is level with it in the condensed row @engines', async ({ page }) => {
+    await open(page, 375, 667, `title:${words(6)}`);
+    await header(page).locator('button').evaluate((el) => (el.style.cssText = 'height: 16px; min-height: 0; padding-block: 0; font-size: 10px; line-height: 1'));
+    await twoFrames(page);
+    await condense(page);
+    const s = await look(page);
+    expect(s.buttons[0]!.height).toBeLessThan(20);
+    near((s.title.top + s.title.bottom) / 2, (s.buttons[0]!.top + s.buttons[0]!.bottom) / 2);
   });
 
   test('SO-2026-14207 is whole in the condensed row beside a two-word action @engines', async ({ page }) => {
