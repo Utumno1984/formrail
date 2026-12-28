@@ -83,13 +83,15 @@ test.describe('Object Page: pinned header (#791)', () => {
     });
   }
 
-  for (const [width, height] of [
-    [375, 667],
-    [1280, 800],
+  // On a phone one action is beside the title, two are under it (#1185).
+  for (const [width, height, where, story, args] of [
+    [375, 667, 'beside', 'long-form', undefined],
+    [375, 667, 'under', 'playground', 'sectionCount:8'],
+    [1280, 800, 'beside', 'long-form', undefined],
   ] as const) {
-    test(`title and actions do not jump while scrolling, and nothing shifts, ${width}px @engines`, async ({ page }) => {
+    test(`title and actions do not jump while scrolling, and nothing shifts, ${width}px, actions ${where} the title @engines`, async ({ page }) => {
       await page.setViewportSize({ width, height });
-      await gotoStory(page, LAYOUT('long-form'));
+      await gotoStory(page, LAYOUT(story), args);
       const run = await scroller(page).evaluate(async (el) => {
         const header = [...el.children].find((child) => child.querySelector('h1'))!;
         const subtitle = header.children[0]!.children[1]!;
@@ -118,7 +120,7 @@ test.describe('Object Page: pinned header (#791)', () => {
         const covered = [s.top + 2, s.bottom - 2].map((y) => !subtitle.contains(document.elementFromPoint(s.left + 4, y)));
         return { steps, covered, below: header.children[1]!.getBoundingClientRect().top > header.children[0]!.children[0]!.getBoundingClientRect().bottom };
       });
-      expect(run.below).toBe(width < 640);
+      expect(run.below).toBe(where === 'under');
       const first = run.steps[0]!;
       // On a phone (the actions are below the title) the row takes the place of the header once the title has gone.
       expect(run.steps.some((s) => s.condensed)).toBe(run.below);
@@ -624,6 +626,8 @@ test.describe('Object Page: pinned header with the virtual keyboard (#791)', () 
   test('the keyboard closes with the field scrolled away: the whole control is below the pinned header', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 });
     await gotoStory(page, LAYOUT('long-form'));
+    // A title of two lines: with one, beside its action (#1185), the pinned area is 99px.
+    await page.locator(TITLE).evaluate((el) => ((el.firstChild as Text).data = 'North distribution centre of the whole region'));
     await field(page, 'Owner').focus();
     await setKeyboard(page, 300);
     await scroller(page).evaluate((el) => (el.scrollTop += 500));

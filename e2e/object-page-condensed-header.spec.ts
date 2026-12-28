@@ -235,6 +235,7 @@ test.describe('Object Page: condensed header (#791)', () => {
       await page.setViewportSize({ width, height });
       await gotoStory(page, story);
       const run = await scroller(page).evaluate(async (el) => {
+        let condensed = false;
         for (const body of el.querySelectorAll<HTMLElement>(':scope > section > *')) Object.assign(body.style, { position: 'relative', zIndex: '5' });
         const bar = el.querySelector(':scope > nav')!;
         const head = el.querySelector(':scope > :has(h1)')!;
@@ -243,6 +244,7 @@ test.describe('Object Page: condensed header (#791)', () => {
         for (let y = 0; y < Math.min(1200, el.scrollHeight - el.clientHeight); y += 12) {
           el.scrollTop = y;
           await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0))));
+          condensed ||= head.hasAttribute('data-object-page-condensed');
           const b = bar.getBoundingClientRect();
           if ([...el.querySelectorAll(':scope > section > *')].some((body) => body.getBoundingClientRect().top < b.bottom && body.getBoundingClientRect().bottom > b.top)) under += 1;
           for (const [part, box] of [[bar, b], [head, head.querySelector('h1')!.getBoundingClientRect()]] as const) {
@@ -251,9 +253,10 @@ test.describe('Object Page: condensed header (#791)', () => {
             if (!part.contains(document.elementFromPoint(box.left + 24, at))) covered.push(`${y}: ${part.tagName}`);
           }
         }
-        return { covered, under, pinned: [head, bar].map((part) => part.getAttribute('data-object-page-pinned')) };
+        return { condensed, covered, under, pinned: [head, bar].map((part) => part.getAttribute('data-object-page-pinned')) };
       });
       expect(run.pinned).toEqual(['', '']);
+      expect(run.condensed).toBe(name === 'condensed');
       expect(run.under, 'the content has passed under the bar').toBeGreaterThan(3);
       expect(run.covered).toEqual([]);
     });
@@ -458,7 +461,8 @@ test.describe('Object Page: condensed header (#791)', () => {
   // disagree on whether the header is in view. Not in Firefox, which had no loop: there the test keeps it so.
   for (const css of ['zoom: 0.9', 'transform: scale(0.9)']) {
     test(`a page made smaller by \`${css}\`: at rest nothing is written on the header, wherever the page is, and it is natural at the top @engines`, async ({ page }) => {
-      await page.setViewportSize({ width: 375, height: 500 });
+      // Made smaller, the page has room for the two actions beside the title at 375px (#1185); at 340px they are below it.
+      await page.setViewportSize({ width: 340, height: 500 });
       await gotoStory(page, LAYOUT('playground'), LONG_TITLE_PAGE);
       await page.addStyleTag({ content: `#storybook-root { ${css}; }` });
       await scrollTo(page, 0);
@@ -644,14 +648,15 @@ test.describe('Object Page: condensed header (#791)', () => {
     }
   });
 
+  // `many-actions` is a short page: with the lower header of a phone (#1185) its title leaves the view only in a window of 640px.
   test('a narrower window with the focus on an action: still condensed, still focused, whole in view @engines', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 667 });
+    await page.setViewportSize({ width: 375, height: 640 });
     await gotoStory(page, LAYOUT('many-actions'));
     await scrollTo(page, END);
     await expectCondensed(page);
     const last = row(page).getByRole('button').last();
     await last.focus();
-    await page.setViewportSize({ width: 330, height: 667 });
+    await page.setViewportSize({ width: 330, height: 640 });
     await twoFrames(page);
     await expectCondensed(page);
     await expect(last).toBeFocused();
@@ -681,7 +686,7 @@ test.describe('Object Page: condensed header (#791)', () => {
   });
 
   for (const [story, width, height] of [
-    ['many-actions', 375, 667],
+    ['many-actions', 375, 640],
     ['overview', 320, 640],
   ] as const) {
     test(`condensed header: every action is reachable, ${story}, ${width}px @engines`, async ({ page }) => {
@@ -848,7 +853,7 @@ test.describe('Object Page: condensed header (#791)', () => {
     }
 
     test(`the wheel moves the actions sideways while a counter in the status changes, and they stay there${focus ? ', with the focus on an action' : ''} @engines`, async ({ page }) => {
-      await page.setViewportSize({ width: 375, height: 667 });
+      await page.setViewportSize({ width: 375, height: 640 });
       await gotoStory(page, LAYOUT('many-actions'));
       await scrollTo(page, END);
       await expectCondensed(page);
@@ -968,7 +973,7 @@ test.describe('Object Page: condensed header (#791)', () => {
   });
 
   test('focus survives condensing: the same action, whole in view, and back @engines', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 667 });
+    await page.setViewportSize({ width: 375, height: 640 });
     await gotoStory(page, LAYOUT('many-actions'));
     const last = row(page).getByRole('button').last();
     await last.focus();
@@ -1083,7 +1088,7 @@ test.describe('Object Page: condensed header (#791)', () => {
   });
 
   test('right to left: the actions are at the other end and each one is whole when focused @engines', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 667 });
+    await page.setViewportSize({ width: 375, height: 640 });
     await gotoStory(page, LAYOUT('many-actions'));
     await page.evaluate(() => (document.documentElement.dir = 'rtl'));
     await scrollTo(page, END);

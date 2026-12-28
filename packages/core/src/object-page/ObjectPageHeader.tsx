@@ -8,6 +8,7 @@ import { useObjectPageContext } from './ObjectPageContext';
 import {
   headerActionsClass,
   headerClass,
+  headerFirstLevelClass,
   headerIdentityClass,
   headerStatusClass,
   headerSubtitleClass,
@@ -25,8 +26,16 @@ export type ObjectPageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, 'title'
   /** Next to the title (a status badge, say). Out of sight, still read aloud, in the one-row header of a phone, unless focused or with a menu, a list or a calendar open. */
   status?: ReactNode;
   /**
-   * Buttons for the object (below the title on a narrow screen). In the one-row header they are in a line that scrolls
-   * sideways and cuts what leaves it: a menu opened from here must be rendered in a portal, as `Menu` does.
+   * Buttons for the object. Below 640px they are at the end of the title row when the title and the status fit on one
+   * line beside them and the subtitle on two or three, fewer the wider the row (one with an element in it: when none
+   * of its lines wraps there), otherwise under the title, where they fill the row. A label that grows ("Save", then
+   * "Saving changes...") or an action that comes or goes can move them under the title, and the content down: give a
+   * label room for its longest text, and keep an action that is not available for now in its place, disabled. An
+   * icon-only action is not widened: one with an `aria-label` or `aria-labelledby` and nothing in it but an `<svg>` or
+   * an `<img>`. An icon in another element, or beside a counter or a visually hidden text, is widened as a text is; a
+   * bare text beside an icon in an action with an `aria-label` is not seen: put it in an element. In the one-row
+   * header they are in a line that scrolls sideways and cuts what leaves it: a menu opened from here must be rendered
+   * in a portal, as `Menu` does.
    */
   actions?: ReactNode;
 };
@@ -51,6 +60,7 @@ export const ObjectPageHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
   const registerHeaderTitle = page?.registerHeaderTitle;
   const titleRef = useCallback((node: HTMLHeadingElement | null) => registerHeaderTitle?.(node), [registerHeaderTitle]);
   const id = useId();
+  const level = page?.headingLevel ?? 1;
   const elementRef = useRef<HTMLDivElement | null>(null);
   const mergedRef = useMemo(() => composeRefs(ref, elementRef), [ref]);
   const registerHeader = page?.registerHeader;
@@ -62,10 +72,10 @@ export const ObjectPageHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
     [id, registerHeader, withSubtitle, withActions],
   );
   const header = (
-    <div {...rest} ref={mergedRef} className={cn(headerClass, className)}>
+    <div {...rest} ref={mergedRef} className={cn(headerClass, level === 1 && headerFirstLevelClass, className)}>
       <div className={headerIdentityClass}>
         <div className={headerTitleRowClass}>
-          <Title ref={titleRef} level={page?.headingLevel ?? 1} tabIndex={-1} className={cn(headerTitleClass, headerTitleFocusClass)}>
+          <Title ref={titleRef} level={level} tabIndex={-1} className={cn(headerTitleClass, headerTitleFocusClass)}>
             {title}
           </Title>
           {hasContent(status) ? <div className={headerStatusClass}>{status}</div> : null}

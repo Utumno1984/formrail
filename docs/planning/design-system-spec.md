@@ -145,8 +145,21 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   listener. One published value (`--rop-object-page-sticky-offset`) is the pinned height for jumps,
   scroll-spy, scroll margins and focus clearance. The header must be a direct child of the page;
   with two, the first one in the page is pinned.
+  **Header of a phone** (below 640px, #1185): a level 1 title is 20px instead of 24px, and any title 16px in the condensed row.
+  A section title is 16px there, below the 20px of the page title. The actions sit at the end of the title row only when the
+  title and the status fit on one line beside them, and the subtitle on two or three, fewer the wider the row; otherwise the title has the whole width and the actions are under it, where
+  they fill the row (an icon-only one stays square). CSS decides, from the natural width of the title row: nothing is measured,
+  and in the condensed row, a grid, that width plays no part. A plain text subtitle counts for its length less 20rem, and at
+  least 12rem: one of a few lines wraps beside the actions, a longer one sends them under it. One with an element in it (a line
+  break, blocks, but also a link) counts for its whole length: the actions are beside it only when none of its lines wraps there.
+  So the header is not taller than with the actions always below, but in two cases CSS cannot see: a plain text broken into
+  lines by an inherited `white-space: pre-line` (up to 32px measured with four lines; put that class on an element of the
+  subtitle), and an element whose parts take a share of the width, `flex: 1` or `width: 50%` (up to 32px measured with four
+  lines; none with a grid or a table). The actions are as tall as their content whatever the `className` of the header: the room under the subtitle is measured from them.
+  Known limit: an action whose label grows, or that comes or goes, or an element (a link, an icon) added to the subtitle, can
+  move the actions from beside the title to under it, and moves the content.
   **Condensed header**: from 640px up only for a header too tall for that share (a long title, many actions, 400% zoom);
-  below 640px for every header taller than the row (a title on several lines, or actions below it). Once its title
+  below 640px for every header taller than the row (a title on several lines, or a status or actions below it). Once its title
   has scrolled out of view it becomes one row: title on one line with an ellipsis (whole in the DOM and in the accessible
   name, and shown whole at the top of the page: no tooltip), status, and actions, at most half of the width, on a line
   that scrolls sideways; the focused action is always whole in view. Below 640px the title comes before the status: the

@@ -42,7 +42,7 @@ test.describe('core + pro stylesheets (README order)', () => {
   test('at 1024px the Object Page header is a row (core sm: variants are not overridden by pro)', async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 600 });
     await gotoStory(page, 'floorplans-object-page-layout--overview');
-    const header = page.locator('[class~="sm:flex-row"]').filter({ has: page.getByRole('heading', { level: 1 }) }).last();
+    const header = page.locator('[class~="sm:gap-4"]').filter({ has: page.getByRole('heading', { level: 1 }) }).last();
     await expect(header).toHaveCSS('flex-direction', 'row');
     await expect(header).toHaveCSS('column-gap', '16px'); // sm:gap-4, not the base gap-3
   });
