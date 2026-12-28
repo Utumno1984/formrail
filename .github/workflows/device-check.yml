@@ -60,15 +60,12 @@ jobs:
           retention-days: 3
 
   ios:
-    name: ${{ matrix.device }}
+    # Every iPhone in one job, one after the other: one free Mac is enough.
+    name: iphones
     needs: [target, build]
     if: ${{ !cancelled() && needs.target.result == 'success' && needs.build.result != 'failure' && needs.target.outputs.ios != '[]' }}
     runs-on: macos-26
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        device: ${{ fromJSON(needs.target.outputs.ios) }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -86,6 +83,7 @@ jobs:
       - name: check the page
         env:
           TARGET_URL: ${{ needs.target.outputs.url }}
+          DEVICES: ${{ join(fromJSON(needs.target.outputs.ios), ' ') }}
           TARGET_REF: ${{ needs.target.outputs.ref }}
         run: |
           if [ -n "$TARGET_REF" ]; then
@@ -93,11 +91,17 @@ jobs:
             server=$!
             trap 'kill $server' EXIT
           fi
-          node .github/device-check/run.mjs "${{ matrix.device }}" "$TARGET_URL"
+          failed=0
+          for device in $DEVICES; do
+            node .github/device-check/run.mjs "$device" "$TARGET_URL" || failed=1
+            lsof -ti tcp:4723 | xargs kill 2>/dev/null || true
+            xcrun simctl shutdown all || true
+          done
+          exit "$failed"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ${{ matrix.device }}
+          name: iphones
           path: out
           retention-days: 7
 

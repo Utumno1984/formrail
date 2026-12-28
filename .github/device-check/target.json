@@ -3,6 +3,7 @@
   "ref": "9d55afd70e414e2018c915f1ba154129bc110f2b",
   "story": "floorplans-object-page-layout--overview",
   "devices": [
+    "android-tall",
     "iphone-small",
     "iphone-large"
   ]
