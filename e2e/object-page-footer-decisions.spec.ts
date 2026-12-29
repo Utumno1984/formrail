@@ -51,6 +51,24 @@ async function watchFocus(page: Page): Promise<() => Promise<number>> {
   return () => page.evaluate(() => (window as unknown as { __lost: number }).__lost);
 }
 
+/**
+ * Holds the answer of the saves: the story waits `HELD` milliseconds (its `saveDelay`), and that wait ends only when
+ * `release` is called. `pending`: how many saves have not had their answer.
+ */
+const HELD = 2900;
+async function holdSaves(page: Page) {
+  await page.evaluate((held) => {
+    const w = window as unknown as { __saves: (() => void)[]; setTimeout: (cb: () => void, ms?: number, ...rest: unknown[]) => unknown };
+    const original = w.setTimeout.bind(window);
+    w.__saves = [];
+    w.setTimeout = (cb, ms, ...rest) => (ms === held ? w.__saves.push(cb) : original(cb, ms, ...rest));
+  }, HELD);
+  return {
+    pending: () => page.evaluate(() => (window as unknown as { __saves: unknown[] }).__saves.length),
+    release: () => page.evaluate(() => (window as unknown as { __saves: (() => void)[] }).__saves.splice(0).forEach((answer) => answer())),
+  };
+}
+
 /** What must not change between the two sets: the bar, the scroller, and every section in the scrolled content. */
 const placement = async (page: Page) => {
   await settleMotion(page);
@@ -78,6 +96,7 @@ const ready = async (page: Page, args?: string) => {
 
 test.describe('Object Page: decisions in the footer (#1201)', () => {
   for (const [story, others] of [
+    ['example', ['Edit']],
     ['overview', []],
     ['playground', ['Edit']],
     ['edit-or-approve', ['Edit']],
@@ -173,7 +192,9 @@ test.describe('Object Page: decisions in the footer (#1201)', () => {
     await button(page, 'Save').focus();
     await page.keyboard.press('Enter');
     const message = footer(page).getByRole('status');
-    await expect(message).toContainText('The changes could not be saved. Try again.');
+    // The tone, in words and in the colour of the icon.
+    await expect(message).toHaveText(/^Error: The changes could not be saved\. Try again\./);
+    await expect(message.locator('svg').first().locator('xpath=ancestor-or-self::*[contains(@class, "text-rop-error")]')).not.toHaveCount(0);
     await expectSet(page, ['Cancel', 'Save']);
     await expect(button(page, 'Save')).toBeFocused();
     await expect(button(page, 'Save')).not.toHaveAttribute('aria-disabled');
@@ -186,6 +207,103 @@ test.describe('Object Page: decisions in the footer (#1201)', () => {
     await expect(name).toHaveValue(saved);
     await expect(edit(page)).toBeFocused();
     expect(await lost()).toBe(0);
+  });
+
+  test('while a save is in flight "Cancel" and "Save" are unavailable: "Cancel" drops nothing and a second "Save" sends nothing @engines', async ({ page }) => {
+    await ready(page, `saveDelay:${HELD}`);
+    const calls = await recordCalls(page);
+    const saves = await holdSaves(page);
+    await edit(page).click();
+    const name = page.getByRole('textbox', { name: 'Name' });
+    await name.fill('Another name');
+    await button(page, 'Save').click();
+    await expect.poll(saves.pending).toBe(1);
+    for (const action of ['Cancel', 'Save']) {
+      await expect(button(page, action)).toHaveAttribute('aria-disabled', 'true');
+      await button(page, action).click({ force: true });
+      await button(page, action).focus();
+      await page.keyboard.press('Enter');
+      await expectSet(page, ['Cancel', 'Save']);
+      await expect(name).toHaveValue('Another name');
+      await expect(name).toBeEditable();
+      expect(await saves.pending()).toBe(1);
+    }
+    await saves.release();
+    await expectSet(page, ['Reject', 'Approve']);
+    await expect(name).toHaveValue('Another name');
+    await expect(edit(page)).toBeFocused();
+    await expect.poll(calls).toEqual(['onSave']);
+  });
+
+  for (const end of ['Save', 'Cancel'] as const) {
+    test(`a text typed while a save is in flight is not saved, so the edit goes on until "${end}" @engines`, async ({ page }) => {
+      await ready(page, `saveDelay:${HELD}`);
+      const calls = await recordCalls(page);
+      const saves = await holdSaves(page);
+      await edit(page).click();
+      const name = page.getByRole('textbox', { name: 'Name' });
+      const before = await name.inputValue();
+      await page.keyboard.press('End');
+      await page.keyboard.type(' v2');
+      await button(page, 'Save').click();
+      await expect.poll(saves.pending).toBe(1);
+      await name.click();
+      await page.keyboard.press('End');
+      await page.keyboard.type(' late');
+      await saves.release();
+      // The save has ended: the header has what was saved, the field what was typed, still editable and with the focus.
+      await expect(header(page).getByText(`${before} v2`, { exact: true })).toBeVisible();
+      await expect(button(page, 'Save')).not.toHaveAttribute('aria-disabled');
+      await expectSet(page, ['Cancel', 'Save']);
+      await expect(name).toHaveValue(`${before} v2 late`);
+      await expect(name).toBeEditable();
+      await expect(name).toBeFocused();
+      await button(page, end).click();
+      if (end === 'Save') {
+        await expect.poll(saves.pending).toBe(1);
+        await saves.release();
+      }
+      await expectSet(page, ['Reject', 'Approve']);
+      const last = end === 'Save' ? `${before} v2 late` : `${before} v2`;
+      await expect(name).toHaveValue(last);
+      await expect(name).not.toBeEditable();
+      await expect(header(page).getByText(last, { exact: true })).toBeVisible();
+      await expect(edit(page)).toBeFocused();
+      await expect.poll(calls).toEqual(end === 'Save' ? ['onSave', 'onSave'] : ['onSave']);
+    });
+  }
+
+  test('when a save ends the focus stays on the field the user has moved to, and goes to "Edit" when it is on nothing @engines', async ({ page }) => {
+    await ready(page, `saveDelay:${HELD}`);
+    const saves = await holdSaves(page);
+    const notes = page.getByRole('textbox', { name: 'Notes' });
+    for (const moved of [true, false]) {
+      await edit(page).click();
+      await page.keyboard.type('New ');
+      await button(page, 'Save').click();
+      await expect.poll(saves.pending).toBe(1);
+      await notes.focus();
+      if (!moved) await notes.blur();
+      await saves.release();
+      await expectSet(page, ['Reject', 'Approve']);
+      await expect(notes).not.toBeEditable();
+      await expect(moved ? notes : edit(page)).toBeFocused();
+    }
+  });
+
+  test('a new value in the Controls does not drop the edit', async ({ page }) => {
+    await ready(page);
+    await edit(page).click();
+    const name = page.getByRole('textbox', { name: 'Name' });
+    await name.fill('Another name');
+    await page.evaluate((storyId) => {
+      const { __STORYBOOK_ADDONS_CHANNEL__: channel } = window as unknown as { __STORYBOOK_ADDONS_CHANNEL__: { emit: (event: string, payload: unknown) => void } };
+      channel.emit('updateStoryArgs', { storyId, updatedArgs: { title: 'Another title' } });
+    }, STORY);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Another title');
+    await expectSet(page, ['Cancel', 'Save']);
+    await expect(name).toHaveValue('Another name');
+    await expect(name).toBeEditable();
   });
 
   test('a decision that is not available stays focusable, says why and asks nothing @engines', async ({ page }) => {
