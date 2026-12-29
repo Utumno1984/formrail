@@ -94,7 +94,7 @@ const expected: Record<string, string> = {
     '[&:is([data-object-page-pinned]>*>*)]:before:-z-rop-sticky ' +
     '[&:is([data-object-page-pinned]>*>*)]:before:bg-rop-surface print:before:hidden! ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)] ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap',
+    'not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap not-print:[&:has(>.rop-op-header-lead)]:ps-8',
   'rop-op-header-title':
     'max-sm:[&:is(h1)]:text-rop-title-md ' +
     'max-sm:not-print:[&:is([data-object-page-condensed]_*)]:text-rop-title-sm ' +
@@ -102,17 +102,17 @@ const expected: Record<string, string> = {
     'not-print:[&:is([data-object-page-condensed]_*)]:pointer-events-none ' +
     'not-print:[&:is([data-object-page-condensed]_*)_:is(a,button,input,select,textarea,summary,[tabindex])]:pointer-events-auto',
   'rop-op-header-lead':
-    'relative box-content -m-1 flex min-w-0 p-1 not-print:ps-9 ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:min-h-7 ' +
+    'relative box-content -m-1 flex min-w-0 p-1 not-print:[&:is([data-object-page-condensed]_*)]:min-h-7 ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:items-center ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:pointer-events-none',
   'rop-op-header-back':
-    'pointer-events-auto absolute -start-1 top-0.5 m-0 flex size-9 cursor-pointer items-center justify-center ' +
+    'pointer-events-auto absolute -start-9 top-0.5 m-0 flex size-9 cursor-pointer items-center justify-center ' +
     'rounded-rop-md border-0 bg-transparent p-0 text-rop-text no-underline rop-hover:bg-rop-surface-subtle ' +
     'active:bg-rop-surface-pressed after:absolute after:-inset-1 max-sm:top-0 [&:has(+h2)]:top-0 ' +
     '[&:has(+:is(h3,h4))]:-top-0.5 not-print:[&:is([data-object-page-condensed]_*)]:inset-y-0 ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:my-auto [&>svg]:size-5 ' +
-    '[&:dir(rtl)>svg]:[transform:scaleX(-1)] print:hidden motion-safe:[transition-property:background-color] ' +
+    '[[dir=rtl]_&:not([dir=rtl]_[dir=ltr]_*)>svg]:[transform:scaleX(-1)] print:hidden ' +
+    'motion-safe:[transition-property:background-color] ' +
     'motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
     'motion-safe:ease-[var(--motion-rop-feedback-easing)]',
   'rop-op-header-top':
@@ -122,7 +122,6 @@ const expected: Record<string, string> = {
   'rop-op-header-status':
     "not-print:max-sm:[&:is([data-object-page-condensed='']_*):not(:focus-within,:has(:is([aria-haspopup],[role=combobox])[aria-expanded=true]))]:sr-only " +
     'not-print:[&:is([data-object-page-condensed]_*)]:max-w-[max(50%,100%-5.75rem)] ' +
-    'not-print:[[data-object-page-condensed]_.rop-op-header-lead~&]:max-w-[max(50%,100%-7.75rem)] ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:shrink-0 ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:truncate',
   'rop-op-header-subtitle':

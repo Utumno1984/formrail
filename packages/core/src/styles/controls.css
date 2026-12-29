@@ -111,7 +111,7 @@
 
 /* The title and the status. On a phone 4px above it, so that a title of 28px a line is level with a 36px button beside it. Condensed, never lower than the 28px line of the natural title: a title on one line without actions gains nothing from the other form, and keeps its size and its status. */
 @utility rop-op-header-row {
-  @apply max-sm:[&:is(:not(:only-child)>*)]:pt-1 max-sm:not-print:[&:is([data-object-page-condensed]>*>*)]:pt-0 not-print:max-sm:[&:is([data-object-page-condensed]_*)]:min-h-7 [&:is([data-object-page-pinned]>*>*)]:sticky [&:is([data-object-page-pinned]>*>*)]:-top-2 [&:is([data-object-page-pinned]>*>*)]:z-rop-sticky print:static! [&:is([data-object-page-pinned]>*>*)]:before:absolute [&:is([data-object-page-pinned]>*>*)]:before:inset-x-0 [&:is([data-object-page-pinned]>*>*)]:before:-top-4 [&:is([data-object-page-pinned]>*>*)]:before:-bottom-1 [&:is([data-object-page-pinned]>*>*)]:before:-z-rop-sticky [&:is([data-object-page-pinned]>*>*)]:before:bg-rop-surface print:before:hidden! not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)] not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap;
+  @apply max-sm:[&:is(:not(:only-child)>*)]:pt-1 max-sm:not-print:[&:is([data-object-page-condensed]>*>*)]:pt-0 not-print:max-sm:[&:is([data-object-page-condensed]_*)]:min-h-7 [&:is([data-object-page-pinned]>*>*)]:sticky [&:is([data-object-page-pinned]>*>*)]:-top-2 [&:is([data-object-page-pinned]>*>*)]:z-rop-sticky print:static! [&:is([data-object-page-pinned]>*>*)]:before:absolute [&:is([data-object-page-pinned]>*>*)]:before:inset-x-0 [&:is([data-object-page-pinned]>*>*)]:before:-top-4 [&:is([data-object-page-pinned]>*>*)]:before:-bottom-1 [&:is([data-object-page-pinned]>*>*)]:before:-z-rop-sticky [&:is([data-object-page-pinned]>*>*)]:before:bg-rop-surface print:before:hidden! not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)] not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap not-print:[&:has(>.rop-op-header-lead)]:ps-8;
 }
 
 /* On a phone a level 1 title takes the size of a level 2, and any title the smallest one in the condensed row. There it is
@@ -122,19 +122,20 @@
 
 /*
  * The way back and the title: one part of the title row, as tall as the title, with the 4px around it that the title has.
- * The room for the arrow is its padding, so a long title wraps beside the arrow and never under it. In the condensed row it
+ * The room for the arrow is the padding of the row, so a long title, and a status under it, wrap beside the arrow. In the condensed row it
  * is as tall as the area of the arrow asks (28px and the padding of the row), whatever the title and the width.
  */
 @utility rop-op-header-lead {
-  @apply relative box-content -m-1 flex min-w-0 p-1 not-print:ps-9 not-print:[&:is([data-object-page-condensed]_*)]:min-h-7 not-print:[&:is([data-object-page-condensed]_*)]:items-center not-print:[&:is([data-object-page-condensed]_*)]:pointer-events-none;
+  @apply relative box-content -m-1 flex min-w-0 p-1 not-print:[&:is([data-object-page-condensed]_*)]:min-h-7 not-print:[&:is([data-object-page-condensed]_*)]:items-center not-print:[&:is([data-object-page-condensed]_*)]:pointer-events-none;
 }
 
 /*
  * The arrow: a 20px drawing at the edge of the content, in a plate of 36px as an icon-only button, in an area of 44px. It has
- * no height in the row; its middle is the one of the first line of the title (32px, 28px, 24px), or of the condensed row.
+ * no height in the row; mirrored right to left (by the `dir` attribute: the CSS build turns `:dir()` into a list of languages);
+ * its middle is the one of the first line of the title (32px, 28px, 24px), or of the condensed row.
  */
 @utility rop-op-header-back {
-  @apply pointer-events-auto absolute -start-1 top-0.5 m-0 flex size-9 cursor-pointer items-center justify-center rounded-rop-md border-0 bg-transparent p-0 text-rop-text no-underline rop-hover:bg-rop-surface-subtle active:bg-rop-surface-pressed after:absolute after:-inset-1 max-sm:top-0 [&:has(+h2)]:top-0 [&:has(+:is(h3,h4))]:-top-0.5 not-print:[&:is([data-object-page-condensed]_*)]:inset-y-0 not-print:[&:is([data-object-page-condensed]_*)]:my-auto [&>svg]:size-5 [&:dir(rtl)>svg]:[transform:scaleX(-1)] print:hidden motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] motion-safe:ease-[var(--motion-rop-feedback-easing)];
+  @apply pointer-events-auto absolute -start-9 top-0.5 m-0 flex size-9 cursor-pointer items-center justify-center rounded-rop-md border-0 bg-transparent p-0 text-rop-text no-underline rop-hover:bg-rop-surface-subtle active:bg-rop-surface-pressed after:absolute after:-inset-1 max-sm:top-0 [&:has(+h2)]:top-0 [&:has(+:is(h3,h4))]:-top-0.5 not-print:[&:is([data-object-page-condensed]_*)]:inset-y-0 not-print:[&:is([data-object-page-condensed]_*)]:my-auto [&>svg]:size-5 [[dir=rtl]_&:not([dir=rtl]_[dir=ltr]_*)>svg]:[transform:scaleX(-1)] print:hidden motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] motion-safe:ease-[var(--motion-rop-feedback-easing)];
 }
 
 /*
@@ -148,7 +149,7 @@
 
 /* The status, in the condensed row only. */
 @utility rop-op-header-status {
-  @apply not-print:max-sm:[&:is([data-object-page-condensed='']_*):not(:focus-within,:has(:is([aria-haspopup],[role=combobox])[aria-expanded=true]))]:sr-only not-print:[&:is([data-object-page-condensed]_*)]:max-w-[max(50%,100%-5.75rem)] not-print:[[data-object-page-condensed]_.rop-op-header-lead~&]:max-w-[max(50%,100%-7.75rem)] not-print:[&:is([data-object-page-condensed]_*)]:shrink-0 not-print:[&:is([data-object-page-condensed]_*)]:truncate;
+  @apply not-print:max-sm:[&:is([data-object-page-condensed='']_*):not(:focus-within,:has(:is([aria-haspopup],[role=combobox])[aria-expanded=true]))]:sr-only not-print:[&:is([data-object-page-condensed]_*)]:max-w-[max(50%,100%-5.75rem)] not-print:[&:is([data-object-page-condensed]_*)]:shrink-0 not-print:[&:is([data-object-page-condensed]_*)]:truncate;
 }
 
 /*

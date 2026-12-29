@@ -20,7 +20,8 @@ const scrollTo = async (page: Page, top: number) => {
 const scrollTop = (page: Page) => page.locator(SCROLLER).evaluate((el) => el.scrollTop);
 const open = async (page: Page, width: number, height: number, args: string) => {
   await page.setViewportSize({ width, height });
-  await gotoStory(page, PHONE, args);
+  // The default action of the story has the name of the arrow.
+  await gotoStory(page, PHONE, args.includes('actions:') ? args : `actions:edit;${args}`);
 };
 const condense = async (page: Page) => {
   await scrollTo(page, END);
@@ -50,11 +51,11 @@ const look = (page: Page) =>
       arrow: area,
       subtitle: box(el.querySelector('[data-object-page-subtitle]')),
       actions: box(el.children[1]),
-      // The corners of a 44px square around the middle of the arrow.
+      // The corners of a 44px square around the middle of the arrow, a pixel inside (a point is rounded to one).
       corners: area
         ? [-1, 1].flatMap((x) =>
             [-1, 1].map((y) => {
-              const hit = document.elementFromPoint((area.left + area.right) / 2 + x * 21.5, (area.top + area.bottom) / 2 + y * 21.5);
+              const hit = document.elementFromPoint((area.left + area.right) / 2 + x * 21, (area.top + area.bottom) / 2 + y * 21);
               return !!hit && back!.contains(hit);
             }),
           )
@@ -76,7 +77,7 @@ test.describe('Object Page: the way back (#1185)', () => {
       await open(page, width, 800, args);
       const { height } = (await look(page)).header;
       for (const css of ['', '*, *::before, *::after { box-sizing: border-box }']) {
-        await open(page, width, 800, `${args};${BACK}`);
+        await open(page, width, 800, `${BACK};${args}`);
         if (css) await page.addStyleTag({ content: css });
         await twoFrames(page);
         const short = await look(page);
@@ -89,13 +90,18 @@ test.describe('Object Page: the way back (#1185)', () => {
         near(short.title.left + 4, edge + 32, 0.5);
         near(short.subtitle!.left, edge + 32, 0.5);
       }
-      await open(page, width, 800, `${args};${BACK};title:${words(20)};subtitle:${words(20)}`);
+      await open(page, width, 800, `${BACK};${args};title:${words(20)};subtitle:${words(20)}`);
       const long = await look(page);
       expect(long.lines).toBeGreaterThan(1);
       near((long.arrow!.top + long.arrow!.bottom) / 2, long.firstLine, 0.5);
       near(long.title.left + 4, edge + 32, 0.5);
       expect(long.subtitle!.right).toBeLessThanOrEqual(width - edge + 0.5);
       expect(long.corners).toEqual(ALL);
+      // A status that wraps under the title starts where the title does.
+      await open(page, width, 800, `${BACK};${args};title:${words(20)};status:!true`);
+      const status = (await header(page).locator('.rop-op-header-status').boundingBox())!;
+      expect(status.y).toBeGreaterThan((await look(page)).title.bottom - 8);
+      near(status.x, edge + 32, 0.5);
     });
   }
 
@@ -118,7 +124,7 @@ test.describe('Object Page: the way back (#1185)', () => {
   ] as const) {
     test(`condensed, ${width}x${height}, level ${level}: in view, never covered, also without actions @engines`, async ({ page }) => {
       for (const actions of ['none', 'three']) {
-        await open(page, width, height, `headingLevel:${level};actions:${actions};${BACK};title:${words(40)}`);
+        await open(page, width, height, `headingLevel:${level};${BACK};actions:${actions};title:${words(40)}`);
         await condense(page);
         const s = await look(page);
         expect(s.corners).toEqual(ALL);
@@ -132,7 +138,7 @@ test.describe('Object Page: the way back (#1185)', () => {
     await open(page, 641, 800, `actions:three;title:${words(12)}`);
     const without = await look(page);
     expect(without.actions!.top).toBeLessThan(without.title.bottom);
-    await open(page, 641, 800, `actions:three;title:${words(12)};${BACK}`);
+    await open(page, 641, 800, `${BACK};actions:three;title:${words(12)}`);
     const s = await look(page);
     expect(s.actions!.top).toBeGreaterThanOrEqual(s.title.bottom - 4);
     await page.setViewportSize({ width: 800, height: 800 });
@@ -142,7 +148,7 @@ test.describe('Object Page: the way back (#1185)', () => {
   });
 
   test('from 640px, condensed: a long status leaves 5rem to the title beside the arrow @engines', async ({ page }) => {
-    await open(page, 700, 200, `actions:none;status:!true;title:${words(20)};${BACK}`);
+    await open(page, 700, 200, `${BACK};actions:none;status:!true;title:${words(20)}`);
     await header(page).locator('.rop-op-header-status').evaluate((el) => (el.textContent = 'Waiting for approval '.repeat(12)));
     await condense(page);
     const s = await look(page);
@@ -150,11 +156,11 @@ test.describe('Object Page: the way back (#1185)', () => {
   });
 
   test('a link: Ctrl opens another tab and the page stays', async ({ page, context }) => {
-    await open(page, 1280, 800, `${BACK};href:iframe.html`);
+    await open(page, 1280, 800, `${BACK};href:orders`);
     const link = page.getByRole('link', { name: 'Back to list' });
     const url = page.url();
     const [tab] = await Promise.all([context.waitForEvent('page'), link.click({ modifiers: ['ControlOrMeta'] })]);
-    expect(tab.url()).toContain('iframe.html');
+    expect(tab.url()).toContain('orders');
     await link.click();
     expect(page.url()).toBe(url);
   });
@@ -163,6 +169,8 @@ test.describe('Object Page: the way back (#1185)', () => {
     await page.setViewportSize({ width: 375, height: 667 });
     await gotoStory(page, 'floorplans-object-page-layout--use-case-hr-employee-no-play');
     await page.getByRole('textbox', { name: 'Job title' }).fill('Buyer');
+    // A title on one line without actions has no condensed form: nothing to gain.
+    await page.getByRole('heading', { level: 1 }).evaluate((el) => (el.firstChild!.nodeValue = 'Employee '.repeat(12)));
     await condense(page);
     await arrow(page).click();
     const dialog = page.getByRole('dialog', { name: 'Unsaved changes' });
@@ -174,7 +182,7 @@ test.describe('Object Page: the way back (#1185)', () => {
   });
 
   test('at rest nothing is written on the header, natural or condensed @engines', async ({ page }) => {
-    await open(page, 375, 667, `actions:two;${BACK};title:${words(8)}`);
+    await open(page, 375, 667, `${BACK};actions:two;title:${words(8)}`);
     for (const top of [0, 60, 120, 200, END]) {
       await scrollTo(page, top);
       await twoFrames(page);
@@ -197,7 +205,7 @@ test.describe('Object Page: the way back (#1185)', () => {
   });
 
   test('text at 200%, 375px: no label of the condensed row is broken inside a word, and the arrow is whole @engines', async ({ page }) => {
-    await open(page, 375, 667, `actions:three;${BACK};title:${words(3)}`);
+    await open(page, 375, 667, `${BACK};actions:three;title:${words(3)}`);
     await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
     await condense(page);
     const broken = await header(page).evaluate((el) =>
@@ -257,7 +265,7 @@ test.describe('Object Page: "Scroll to top" (#1185)', () => {
   });
 
   test('a link in the condensed title is still the one that is pressed @engines', async ({ page }) => {
-    await open(page, 375, 667, `${BACK};link:!true;title:Record`);
+    await open(page, 375, 667, `${BACK};actions:three;link:!true;title:Record`);
     await condense(page);
     expect(
       await page.getByRole('link', { name: 'Details' }).evaluate((el) => {
