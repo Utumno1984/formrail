@@ -201,7 +201,7 @@ test.describe('Object Page: the way back (#1185)', () => {
   test('actions that render nothing take no room', async ({ page }) => {
     await open(page, 375, 667, BACK);
     await header(page).evaluate((el) => el.children[1]!.replaceChildren());
-    await expect(header(page).locator('> :nth-child(2)')).toBeHidden();
+    await expect(header(page).locator('> :nth-child(2)')).toHaveCSS('display', 'none');
   });
 
   test('text at 200%, 375px: no label of the condensed row is broken inside a word, and the arrow is whole @engines', async ({ page }) => {
