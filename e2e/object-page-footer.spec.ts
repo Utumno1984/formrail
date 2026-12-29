@@ -423,6 +423,8 @@ test.describe('Object Page footer: actions that do not fit', () => {
     for (const [width, set, count] of [
       [667, 'five', 2],
       [768, 'five', 1],
+      // They fit the bar, but not beside the 16px gap of the empty message: that one is a row with no height.
+      [760, 'five', 1],
       [1280, 'long', 1],
     ] as const) {
       await open(page, width, 700, `actions:${set}`);
