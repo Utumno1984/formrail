@@ -123,6 +123,13 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
     ['floorplans-object-page-layout--overview', '', 312],
     ['floorplans-object-page-layout--many-actions', '', 356],
     ['floorplans-object-page-layout--long-form', '', 128],
+    // The same headers with their actions in them, which the stories above no longer have (#1201).
+    ['internal-objectpageheaderfixtures--two-actions', '', 312],
+    ['internal-objectpageheaderfixtures--many-actions', '', 356],
+    ['internal-objectpageheaderfixtures--changing-header', '', 128],
+    ['internal-objectpageheaderfixtures--changing-header', 'showStatus:!false', 128],
+    ['internal-objectpageheaderfixtures--changing-header', LONG, 184],
+    ['internal-objectpageheaderfixtures--changing-header', `${LONG};showStatus:!false`, 160],
     ['showcase-record-editing--customer-record-open', '', 128],
     ['showcase-record-editing--sales-order-record-open', '', 128],
     ['floorplans-list-report--server-side-pagination-record-page', '', 128],
@@ -137,7 +144,7 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
     ['floorplans-object-page-layout--playground', `${LONG};showActions:!false`, 136],
     ['floorplans-object-page-layout--playground', `${LONG};showActions:!false;showStatus:!false`, 112],
   ] as const) {
-    test(`never taller than ${before}px, its height before the smaller title: ${story.replace(/.*--/, '')} ${args} @engines`, async ({ page }) => {
+    test(`never taller than ${before}px, its height before the smaller title: ${story.replace(/^internal-.*--/, 'fixture ').replace(/.*--/, '')} ${args} @engines`, async ({ page }) => {
       await page.setViewportSize({ width: 375, height: 667 });
       await gotoStory(page, story, args || undefined);
       for (const [width, height] of [[375, 667], [412, 830], [412, 915]] as const) {

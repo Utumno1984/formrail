@@ -679,6 +679,17 @@ set by one pair of tokens, so the order filled primary > outlined secondary > gh
 - **Footer action order.** In a footer, the primary action sits at the inline end of the row, with the secondary
   actions before it. The visual order matches the DOM order, so the Tab order is predictable (maintainer decision,
   2026-11-28).
+- **Footer or header of a record page.** The footer (`ObjectPageFooter`) holds the actions that close the work on the
+  record: Approve and Reject, Save and Cancel, Submit. The header (`actions` of `ObjectPageHeader`) holds the way back,
+  Edit and the other actions on the record. One set at a time: while the record is being edited the footer holds Save
+  and Cancel, and the decisions come back afterwards in the same room. At most one primary action across the header and
+  the footer. A single light action, such as Edit, does not justify a fixed bar. On a page
+  without decisions, when Edit opens another page there is no footer; when Edit changes the record in place, the footer
+  is mounted from the start but not visible (`visible={false}`): its room is reserved, so nothing moves when Save and
+  Cancel appear. The
+  application chooses the place: the library never moves an action by itself. The two sets share the same room, so a
+  second press on "Cancel" or "Save" can land on "Reject" or "Approve": a decision that cannot be undone asks for
+  confirmation first, as in [principle 5](#5-fast-reversibility-instead-of-blocking-modals).
 - **Visual weight follows importance.** Size, position, colour, border and presence in the heading are given in
   proportion to the importance of each element for the main task. Secondary information (metadata, counts,
   timestamps, status details) never competes with the title and with the actions.
@@ -699,6 +710,12 @@ set by one pair of tokens, so the order filled primary > outlined secondary > gh
   description equal to its reason, and does nothing on Enter or Space.
 - Footer order, at 1280 px in a left-to-right layout: the left edges of the footer buttons increase in DOM order,
   the primary is the last one, and the Tab order equals the DOM order.
+- Footer or header, on a record page: no button that approves, rejects, saves, cancels or submits is inside the header,
+  and the header and the footer together have at most one primary button. A page whose only action is an Edit that
+  opens another page has no footer; one whose Edit works in place has a hidden footer with its room reserved. Entering
+  and leaving the edit changes neither the height of the footer nor the position of the content, and the focus is on a
+  control that exists after each change. A double click on Cancel or on Save records no decision. Shown by
+  `Floorplans/Object Page/Layout`, "Edit Or Approve" and, for a page without decisions, "Long Form".
 - An action taken from the overflow menu calls the same handler as the inline button and carries its disabled state
   (`aria-disabled="true"`, as the precedents below check today). Its reason, reachable as the accessible description,
   is planned in [#775](https://github.com/Utumno1984/formrail/issues/775) and checked once it lands.

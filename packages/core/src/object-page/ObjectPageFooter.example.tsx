@@ -26,11 +26,11 @@ export function EditInvoice() {
         <ObjectPageHeader title="Invoice INV-0142" />
         {/* The save bar shows while there are unsaved changes; its space is reserved, so nothing jumps. */}
         <ObjectPageFooter visible={form.isDirty} label="Save actions">
-          <Button variant="primary" onClick={() => void form.save(async (values) => values)}>
-            Save
-          </Button>
           <Button variant="secondary" onClick={() => form.reset()}>
             Discard changes
+          </Button>
+          <Button variant="primary" onClick={() => void form.save(async (values) => values)}>
+            Save
           </Button>
         </ObjectPageFooter>
         <ObjectPageSection id="general" title="General">

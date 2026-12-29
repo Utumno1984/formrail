@@ -4,6 +4,8 @@ import { expectFocusRingVisible, expectNoHorizontalOverflow, expectSingleScrolle
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
 const STORY = (name: string) => `floorplans-object-page-layout--${name}`;
+// The stories have the decisions in the footer (#1201): these pages keep their actions in the header.
+const HEADER = (name: string) => `internal-objectpageheaderfixtures--${name}`;
 const SCROLLER = '[data-object-page-scroller]';
 
 type KeyboardWindow = { __setKeyboard: (px: number) => void };
@@ -12,8 +14,8 @@ test.describe('Floorplans/Object Page/Layout', () => {
   for (const width of [640, 700, 768, 900]) {
     test(`header action labels never break mid-word at ${width}px with a long title (#310)`, async ({ page }) => {
       await page.setViewportSize({ width, height: 1024 });
-      await gotoStory(page, STORY('overview'));
-      for (const name of ['Approve', 'Reject']) {
+      await gotoStory(page, HEADER('two-actions'));
+      for (const name of ['Archive', 'Export']) {
         const button = page.getByRole('button', { name });
         // One line: as tall as a single md button (36px), not two wrapped lines.
         expect((await button.boundingBox())?.height).toBeLessThanOrEqual(40);
@@ -26,9 +28,9 @@ test.describe('Floorplans/Object Page/Layout', () => {
   for (const width of [640, 700, 768, 900]) {
     test(`many long header actions are never clipped by the scroller at ${width}px (#310)`, async ({ page }) => {
       await page.setViewportSize({ width, height: 1024 });
-      await gotoStory(page, STORY('many-actions'));
+      await gotoStory(page, HEADER('many-actions'));
       const scroller = await page.locator(SCROLLER).boundingBox();
-      for (const name of ['Request more information', 'Put on hold', 'Reject', 'Approve and schedule payment']) {
+      for (const name of ['Request more information', 'Put on hold', 'Export', 'Archive and schedule a review']) {
         const button = page.getByRole('button', { name });
         const box = await button.boundingBox();
         expect(box!.x).toBeGreaterThanOrEqual(scroller!.x);
@@ -62,13 +64,15 @@ test.describe('Floorplans/Object Page/Layout', () => {
   test('heading hierarchy, regions and axe on the overview', async ({ page }) => {
     await gotoStory(page, STORY('overview'));
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
-    await expect(page.getByRole('region')).toHaveCount(6);
+    // Six sections and the footer.
+    await expect(page.getByRole('region')).toHaveCount(7);
+    await expect(page.getByRole('region', { name: 'Decision actions' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Items' })).toBeVisible();
     await expectNoA11yViolations(page);
   });
 
   test('the story play functions pass', async ({ page }) => {
-    for (const id of ['playground', 'scrolled-to-end']) {
+    for (const id of ['playground', 'scrolled-to-end', 'edit-or-approve']) {
       await expectPlayToPass(page, STORY(id));
     }
   });
@@ -88,12 +92,12 @@ test.describe('Floorplans/Object Page/Layout', () => {
 
   test('at 320px the actions sit under the title, nothing overflows horizontally and a long title wraps', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
-    await gotoStory(page, STORY('overview'));
+    await gotoStory(page, HEADER('two-actions'));
     const heading = page.getByRole('heading', { level: 1 });
-    const approve = page.getByRole('button', { name: 'Approve' });
+    const archive = page.getByRole('button', { name: 'Archive' });
     const headingBox = (await heading.boundingBox())!;
-    const approveBox = (await approve.boundingBox())!;
-    expect(approveBox.y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
+    const archiveBox = (await archive.boundingBox())!;
+    expect(archiveBox.y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height);
     // Wrapped on several lines (not cut): taller than one line and as wide as the column allows.
     expect(headingBox.height).toBeGreaterThan(60);
     expect(await heading.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);

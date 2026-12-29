@@ -49,8 +49,10 @@ export type ObjectPageFooterProps = Omit<HTMLAttributes<HTMLDivElement>, 'childr
    */
   visible: boolean;
   /**
-   * The actions (Save, Cancel...), aligned to the end of the row (below 640px they share it). Actions that do not fit
-   * in one row wrap, in the same order, and the bar grows. The footer creates no buttons of its own.
+   * The actions that close the work on the record (Approve and Reject, Save and Cancel, Submit), one set at a time, the
+   * primary one last. Edit and the other actions on the record go in the `actions` of `ObjectPageHeader`. The footer
+   * aligns its actions to the end of the row (below 640px they share it). Actions that do not fit in one row wrap, in
+   * the same order, and the bar grows. The footer creates no buttons of its own.
    */
   children?: ReactNode;
   /**
@@ -128,7 +130,8 @@ function useVisualViewportHeight(active: boolean): number {
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 /**
- * The save-bar of an `ObjectPage`. Render it anywhere inside the page: it goes to the slot below
+ * The bar at the bottom of an `ObjectPage`, for the actions that close the work on the record: Save and Cancel, Approve
+ * and Reject, Submit (the others go in the `actions` of `ObjectPageHeader`). Render it anywhere inside the page: it goes to the slot below
  * the scroller, so it never covers the content. A presentational component: the consumer decides
  * when it is `visible` and what the actions do. It always occupies the same space, so showing or
  * hiding it moves nothing; hidden, it is `inert` and invisible. If the focus is inside it when it

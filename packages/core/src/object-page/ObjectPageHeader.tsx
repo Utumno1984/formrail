@@ -26,7 +26,8 @@ export type ObjectPageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, 'title'
   /** Next to the title (a status badge, say). Out of sight, still read aloud, in the one-row header of a phone, unless focused or with a menu, a list or a calendar open. */
   status?: ReactNode;
   /**
-   * Buttons for the object. Below 640px they are at the end of the title row when the title and the status fit on one
+   * Buttons for the object: the way back, Edit and the other actions on it. The actions that close the work on it
+   * (Approve and Reject, Save and Cancel, Submit) go in `ObjectPageFooter`. Below 640px they are at the end of the title row when the title and the status fit on one
    * line beside them and the subtitle on two or three, fewer the wider the row (one with an element in it: when none
    * of its lines wraps there), otherwise under the title, where they fill the row. A label that grows ("Save", then
    * "Saving changes...") or an action that comes or goes can move them under the title, and the content down: give a
