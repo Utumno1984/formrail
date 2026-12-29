@@ -35,7 +35,8 @@ const state = (page: Page) =>
     return {
       title: box(h1)!,
       cut: h1.scrollWidth > h1.clientWidth,
-      status: box(h1.nextElementSibling),
+      status: box(head.querySelector('.rop-op-header-status')),
+      back: box(head.querySelector('.rop-op-header-back')),
       subtitle: box(head.querySelector('[data-object-page-subtitle]')),
       actions: box(head.children[1]),
       header: box(head)!,
@@ -116,7 +117,7 @@ test.describe('Object Page: condensed header (#791)', () => {
             const b = bar.getBoundingClientRect();
             const h = head.getBoundingClientRect();
             if (b.top < h.bottom - 1 && b.bottom > top) crossed += 1;
-            for (const target of [head.querySelector('h1')!, ...head.querySelectorAll(':scope > :nth-child(2) button')]) {
+            for (const target of [head.querySelector('h1')!, ...head.querySelectorAll(':scope > :nth-child(2) button, .rop-op-header-back')]) {
               const r = target.getBoundingClientRect();
               for (const at of [r.top + 6, (r.top + r.bottom) / 2, r.bottom - 6]) {
                 if (at < top) continue;
@@ -133,9 +134,11 @@ test.describe('Object Page: condensed header (#791)', () => {
       expect(run.covered).toEqual([]);
       expect(run.form).toBe(condensed);
       expect(run.crossed, 'the bar has crossed the header').toBeGreaterThan(5);
-      await page.locator(FIRST_ACTION).first().evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
-      expect((await sweep()).covered, 'with the focus on an action').toEqual([]);
-      await expect(page.locator(FIRST_ACTION).first()).toBeFocused();
+      // The way back, or the first action of a header without one.
+      const control = page.locator(`.rop-op-header-back, ${FIRST_ACTION}`).first();
+      await control.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
+      expect((await sweep()).covered, 'with the focus on a control').toEqual([]);
+      await expect(control).toBeFocused();
     });
   }
 
@@ -284,6 +287,9 @@ test.describe('Object Page: condensed header (#791)', () => {
     await expectCondensed(page);
     expect((await state(page)).offset).toBeGreaterThan(before);
     await scroller(page).evaluate((el) => el.focus({ preventScroll: true }));
+    // First the control behind the title, then the actions.
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Scroll to top' })).toBeFocused();
     await page.keyboard.press('Tab');
     if ((await focused(page)).scrolls) await page.keyboard.press('Tab');
     expect(await focused(page)).toMatchObject({ name: 'Export and tell the supplier why', whole: true, hit: true });
@@ -541,7 +547,7 @@ test.describe('Object Page: condensed header (#791)', () => {
       page.on('pageerror', (error) => errors.push(error.message));
       const run = await scroller(page).evaluate(async (el, kind) => {
         const head = el.querySelector(':scope > :has(h1)')!;
-        const status = head.querySelector('h1')!.nextElementSibling!;
+        const status = head.querySelector('.rop-op-header-status')!;
         const frame = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
         if (kind.startsWith('a web')) {
           customElements.define(
@@ -725,6 +731,9 @@ test.describe('Object Page: condensed header (#791)', () => {
         await page.keyboard.press(key);
         if ((await focused(page)).scrolls) await page.keyboard.press(key);
       };
+      // First the control behind the title, then the actions.
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('button', { name: 'Scroll to top' })).toBeFocused();
       for (const name of names) {
         await press('Tab');
         expect(await focused(page)).toMatchObject({ name, whole: true, hit: true });
@@ -769,7 +778,7 @@ test.describe('Object Page: condensed header (#791)', () => {
       const link = document.createElement('a');
       link.href = '#approval';
       link.textContent = 'Approval';
-      el.nextElementSibling!.replaceChildren(link);
+      el.parentElement!.querySelector('.rop-op-header-status')!.replaceChildren(link);
     });
     await scrollTo(page, END);
     await expectCondensed(page);
@@ -866,7 +875,7 @@ test.describe('Object Page: condensed header (#791)', () => {
       await expectCondensed(page);
       if (focus) await page.locator(FIRST_ACTION).first().evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
       await header(page).evaluate((el) => {
-        const text = document.createTreeWalker(el.querySelector('h1')!.nextElementSibling!, NodeFilter.SHOW_TEXT).nextNode() as Text;
+        const text = document.createTreeWalker(el.querySelector('.rop-op-header-status')!, NodeFilter.SHOW_TEXT).nextNode() as Text;
         const log = { ticks: 0, natural: 0 };
         (window as unknown as { __log: typeof log }).__log = log;
         // Natural even for an instant, the row would not be a scroller, and the gesture would end.
@@ -919,7 +928,7 @@ test.describe('Object Page: condensed header (#791)', () => {
     await scrollTo(page, END);
     await expectCondensed(page);
     const s = await state(page);
-    expect(Math.abs(s.title.middle - s.actions!.middle)).toBeLessThanOrEqual(1);
+    expect(Math.abs(s.title.middle - s.back!.middle)).toBeLessThanOrEqual(1);
     expect(s.bar!.bottom, 'the bar has scrolled away').toBeLessThan(0);
     expect(Math.abs(s.header.bottom - s.offset)).toBeLessThanOrEqual(1);
     expect(s.offset).toBeLessThanOrEqual(s.height * 0.4);

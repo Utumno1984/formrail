@@ -147,7 +147,8 @@ interface PhoneArgs {
   href: string;
   /** A link at the end of the title. */
   link: boolean;
-  dir: 'ltr' | 'rtl';
+  /** Left out: the direction of the document. */
+  dir?: 'rtl';
   onNavigate: () => void;
 }
 
@@ -214,7 +215,7 @@ const phoneActions = (reason: string): Record<PhoneArgs['actions'], ReactNode> =
 
 /** The size of the title and the place of the actions: the test chooses the level, the title and the actions. */
 export const Phone: StoryObj<PhoneArgs> = {
-  args: { headingLevel: 1, title: 'SO-2026-14207', subtitle: 'Riverside warehouse', className: '', actions: 'one', status: false, reason: '', back: '', href: '', link: false, dir: 'ltr', onNavigate: fn() },
+  args: { headingLevel: 1, title: 'SO-2026-14207', subtitle: 'Riverside warehouse', className: '', actions: 'one', status: false, reason: '', back: '', href: '', link: false, onNavigate: fn() },
   render: ({ headingLevel, title, subtitle, className, actions, status, reason, back, href, link, dir, onNavigate }) => (
     <div dir={dir} style={{ height: '100dvh' }}>
       <ObjectPage headingLevel={headingLevel}>

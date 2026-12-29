@@ -133,7 +133,6 @@ export const ObjectPageHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
           ) : (
             heading
           )}
-          {hasContent(status) ? <div className={headerStatusClass}>{status}</div> : null}
           {/* The stylesheet shows it, in the condensed row only. */}
           <button
             type="button"
@@ -142,6 +141,7 @@ export const ObjectPageHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
             style={{ display: 'none' }}
             onClick={scrollToTop}
           />
+          {hasContent(status) ? <div className={headerStatusClass}>{status}</div> : null}
         </div>
         {withSubtitle ? <Text {...{ [SUBTITLE_ATTR]: '' }} className={headerSubtitleClass}>{subtitle}</Text> : null}
       </div>

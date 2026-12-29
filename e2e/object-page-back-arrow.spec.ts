@@ -210,8 +210,9 @@ test.describe('Object Page: the way back (#1185)', () => {
     await condense(page);
     const broken = await header(page).evaluate((el) =>
       [...el.querySelectorAll(':scope > :nth-child(2) button')].filter((button) => {
+        // Every label is one word: more than one line of its text is a word cut in two.
         const range = document.createRange();
-        range.selectNodeContents(button);
+        range.selectNodeContents(document.createTreeWalker(button, NodeFilter.SHOW_TEXT).nextNode()!);
         return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1;
       }).map((button) => button.textContent),
     );
@@ -268,7 +269,7 @@ test.describe('Object Page: "Scroll to top" (#1185)', () => {
     await open(page, 375, 667, `${BACK};actions:three;link:!true;title:Record`);
     await condense(page);
     expect(
-      await page.getByRole('link', { name: 'Details' }).evaluate((el) => {
+      await page.getByRole('heading', { level: 1 }).getByRole('link', { name: 'Details' }).evaluate((el) => {
         const r = el.getBoundingClientRect();
         return document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2) === el;
       }),
