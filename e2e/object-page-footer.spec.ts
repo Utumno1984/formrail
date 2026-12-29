@@ -484,18 +484,18 @@ test.describe('Object Page footer: actions that do not fit', () => {
   test('from 640px a full width action with a width from a later breakpoint takes its natural width until it @engines', async ({ page }) => {
     await open(page, 1280, 700, 'actions:two');
     const natural = (await measure(page)).actions.map((a) => a.width);
-    // Both sides of every breakpoint: below it the natural widths, from it on the width the app asked for.
-    for (const [name, from] of [['sm', 640], ['md', 768], ['lg', 1024], ['xl', 1280], ['2xl', 1536]] as const) {
-      for (const width of [from - 1, from]) {
+    // Below its breakpoint the natural widths; from it on, at every later breakpoint too, the width the app asked for.
+    const starts = { sm: 640, md: 768, lg: 1024, xl: 1280, '2xl': 1536 };
+    for (const [name, from] of Object.entries(starts)) {
+      for (const width of [from - 1, ...Object.values(starts).filter((start) => start >= from)]) {
         // Below 640px the actions share the row: another rule.
         if (width < 640) continue;
         await open(page, width, 700, `actions:full-${name}`);
         const m = await measure(page);
         const at = `${name}:w-40 at ${width}px`;
         expectSound(m, at);
-        expect(rows(m), at).toBe(1);
-        expect(m.actions.map((a) => a.width), at).toEqual(width < from ? natural : [160, 160]);
-        if (width < from) expect(m.bar.height, at).toBe(57);
+        expect(m.bar.height, at).toBe(57);
+        expect(m.actions.map((a) => a.width), at).toEqual(width < from ? natural : [160, natural[1]]);
       }
     }
     await open(page, 1280, 700, 'actions:xlFirst');

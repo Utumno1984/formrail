@@ -64,9 +64,10 @@ const SETS: Record<string, ReactNode> = {
   // Widths of the app's own.
   full: sized(['w-full', 'w-full'], 'Reject', 'Approve and schedule payment'),
   fullPhoneOnly: sized(['w-full sm:w-40', 'w-full sm:w-auto'], 'Reject', 'Approve'),
-  // `w-full` below a breakpoint, a fixed width from it on (`full-sm` to `full-2xl`).
+  // The first action: `w-full` below a breakpoint, a fixed width from it on (`full-sm` to `full-2xl`). Beside a plain
+  // `w-full` one: two actions with the same width would get it also with the rule wrongly applied to both.
   ...Object.fromEntries(
-    Object.keys(BREAKPOINTS).map((name) => [`full-${name}`, sized([`w-full ${name}:w-40`, `w-full ${name}:w-40`], 'Reject', 'Approve')]),
+    Object.keys(BREAKPOINTS).map((name) => [`full-${name}`, sized([`w-full ${name}:w-40`, 'w-full'], 'Reject', 'Approve')]),
   ),
   fullMdAuto: sized(['w-full md:w-auto', 'w-full md:w-auto'], 'Reject', 'Approve and schedule payment'),
   fullLonger: sized(['w-full', 'w-full'], 'Reject', 'Approve this record and schedule its payment for the next working day'),
@@ -76,7 +77,9 @@ const SETS: Record<string, ReactNode> = {
       <a href="#terms" className="xl:w-40 w-full">
         Terms
       </a>
-      <Button variant="primary">Approve</Button>
+      <Button className="w-full" variant="primary">
+        Approve
+      </Button>
     </>
   ),
   fixed: sized(['w-40', 'min-w-32'], 'Reject', 'Approve'),
