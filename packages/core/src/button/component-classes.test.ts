@@ -76,14 +76,15 @@ const expected: Record<string, string> = {
     'data-object-page-edge:after:border-rop-border print:after:hidden! not-print:data-object-page-condensed:grid ' +
     'not-print:data-object-page-condensed:h-(--rop-object-page-header-reserved) ' +
     'not-print:data-object-page-condensed:grid-cols-[minmax(0,1fr)_fit-content(50%)] ' +
-    'not-print:data-object-page-condensed:items-stretch',
+    'not-print:data-object-page-condensed:items-stretch ' +
+    '[&:has(>*+:not(:empty))]:[--rop-object-page-header-lead:--spacing(1)]',
   'rop-op-header-identity':
     'flex-[9999_1_content] max-sm:w-full sm:flex-[1_1_16rem] ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:pb-0 ' +
     'not-print:[&:is([data-object-page-condensed]_*):not(:has(+:not(:empty)))]:col-span-full ' +
     'sm:[&:has(>*>.rop-op-header-lead)]:basis-88',
   'rop-op-header-row':
-    'max-sm:[&:is(:has(+:not(:empty))>*)]:pt-1 max-sm:not-print:[&:is([data-object-page-condensed]>*>*)]:pt-0 ' +
+    'max-sm:pt-(--rop-object-page-header-lead,0px) max-sm:not-print:[&:is([data-object-page-condensed]>*>*)]:pt-0 ' +
     'not-print:max-sm:[&:is([data-object-page-condensed]_*)]:min-h-7 ' +
     '[&:is([data-object-page-pinned]>*>*)]:sticky [&:is([data-object-page-pinned]>*>*)]:-top-2 ' +
     '[&:is([data-object-page-pinned]>*>*)]:z-rop-sticky print:static! ' +
@@ -114,8 +115,8 @@ const expected: Record<string, string> = {
     'pointer-events-auto absolute -start-9 max-sm:[&:not([data-object-page-condensed]_*)]:-start-1 top-0.5 m-0 ' +
     'flex size-9 cursor-pointer items-center justify-center rounded-rop-md border-0 bg-transparent p-0 ' +
     'text-rop-text no-underline active:bg-rop-surface-pressed after:absolute after:-inset-1 ' +
-    'max-sm:[&:is(:has(+:not(:empty))>*>*>*):not([data-object-page-condensed]_*)]:after:-top-2 ' +
-    'max-sm:[&:is(:has(+:not(:empty))>*>*>*):not([data-object-page-condensed]_*)]:after:bottom-0 max-sm:top-0 ' +
+    'max-sm:[&:not([data-object-page-condensed]_*)]:after:top-[calc(-0.25rem-var(--rop-object-page-header-lead,0px))] ' +
+    'max-sm:[&:not([data-object-page-condensed]_*)]:after:bottom-[calc(-0.25rem+var(--rop-object-page-header-lead,0px))] max-sm:top-0 ' +
     '[&:has(+h2)]:top-0 [&:has(+:is(h3,h4))]:-top-0.5 ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:inset-y-0 ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:my-auto [&>svg]:size-5 ' +

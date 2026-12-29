@@ -174,46 +174,62 @@ test.describe('Object Page: the way back (#1185)', () => {
   };
   for (const [width, dir] of [[375, ''], [375, ';dir:rtl'], [600, '']] as const) {
     test(`${width}px${dir}: every kind of title is beside the arrow, and a short one takes the lines it takes without it @engines`, async ({ page }) => {
-      const titles = async (back: string, each: (said: string, html: string, hanging: boolean, long: boolean, room: number) => Promise<void>) => {
+      const cases = Object.entries(TITLES).flatMap(([name, [html, hanging]]) =>
+        [false, true].map((long) => ({ name: `${name}, ${long ? 'long' : 'short'}`, html: html(long ? LONG : 'SO-1420'), hanging, long })),
+      );
+      /** Every title written in the header in turn: its height, how far from the edge its lines start, how near they come to its ends. */
+      const titles = async (back: string, size: string) => {
         await open(page, width, 800, `${back}actions:edit;title:Record${dir}`);
-        for (const [size, room] of [['100%', 32], ['200%', 64]] as const) {
-          await page.evaluate((value) => (document.documentElement.style.fontSize = value), size);
-          for (const [name, [html, hanging]] of Object.entries(TITLES)) {
-            for (const long of [false, true]) {
-              const written = html(long ? LONG : 'SO-1420');
-              await header(page).locator('h1').evaluate((el, value) => (el.innerHTML = value), written);
-              await twoFrames(page);
-              await each(`${name}, ${long ? 'long' : 'short'}, ${size}`, written, hanging, long, room);
+        await page.evaluate((value) => (document.documentElement.style.fontSize = value), size);
+        await twoFrames(page);
+        return header(page).evaluate((el, htmls) => {
+          const title = el.querySelector('h1')!;
+          return htmls.map((html) => {
+            title.innerHTML = html;
+            const edge = el.querySelector('[data-object-page-subtitle]')!.getBoundingClientRect();
+            const rtl = getComputedStyle(el).direction === 'rtl';
+            const box = title.getBoundingClientRect();
+            const line = parseFloat(getComputedStyle(title).lineHeight);
+            const rows: number[] = [];
+            let inside = true;
+            const texts = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+            while (texts.nextNode()) {
+              const range = document.createRange();
+              range.selectNodeContents(texts.currentNode);
+              for (const r of range.getClientRects()) {
+                if (r.width < 1) continue;
+                const row = Math.floor(((r.top + r.bottom) / 2 - box.top - 4) / line);
+                rows[row] = Math.min(rows[row] ?? Infinity, rtl ? edge.right - r.right : r.left - edge.left);
+                inside &&= r.left >= 15 && r.right <= innerWidth - 15;
+              }
             }
-          }
-        }
-      };
-      const without: Record<string, number> = {};
-      await titles('', async (said) => void (without[said] = (await look(page)).title.height));
-      await titles(`${BACK};`, async (said, html, hanging, long, room) => {
-        const s = await look(page);
-        if (!long) near(s.title.height, without[said]!, 0.5);
-        const starts = s.rows.map((row) => (dir ? s.subtitle!.right - row.right : row.left - s.subtitle!.left));
-        if (long && !html.includes('ellipsis')) expect(s.rows.length, said).toBeGreaterThan(1);
-        // The icon of a title comes before its text.
-        expect(starts[0], said).toBeGreaterThanOrEqual(room - 1);
-        for (const start of starts.slice(1)) {
-          if (hanging) expect(Math.abs(start), said).toBeLessThanOrEqual(1);
-          else expect(start, said).toBeGreaterThanOrEqual(room - 1);
-        }
-        for (const row of html.includes('ellipsis') ? [] : s.rows) {
-          expect(row.left, said).toBeGreaterThanOrEqual(15);
-          expect(row.right, said).toBeLessThanOrEqual(width - 15);
-        }
-        expect(
-          await header(page).locator('h1').evaluate((el) =>
-            [...el.querySelectorAll('a')].flatMap((a) =>
+            const links = [...title.querySelectorAll('a')].flatMap((a) =>
               [...a.getClientRects()].map((r) => a.contains(document.elementFromPoint(r.left + 2, r.top + 1)) && a.contains(document.elementFromPoint(r.right - 2, r.bottom - 2))),
-            ),
-          ),
-          said,
-        ).not.toContain(false);
-      });
+            );
+            return { height: box.height, rows: rows.filter((row) => row !== undefined), inside, links };
+          });
+        }, cases.map(({ html }) => html));
+      };
+      for (const [size, room] of [['100%', 32], ['200%', 64]] as const) {
+        const without = await titles('', size);
+        const beside = await titles(`${BACK};`, size);
+        cases.forEach(({ name, html, hanging, long }, i) => {
+          const said = `${name}, ${size}`;
+          const { height, rows, inside, links } = beside[i]!;
+          const cut = html.includes('ellipsis');
+          if (!long) expect(Math.abs(height - without[i]!.height), said).toBeLessThanOrEqual(0.5);
+          else if (!cut) expect(rows.length, said).toBeGreaterThan(1);
+          // The icon of a title comes before its text.
+          expect(rows[0], said).toBeGreaterThanOrEqual(room - 1);
+          for (const start of rows.slice(1)) {
+            if (hanging) expect(Math.abs(start), said).toBeLessThanOrEqual(1);
+            else expect(start, said).toBeGreaterThanOrEqual(room - 1);
+          }
+          // The text of a line cut by an ellipsis is longer than what is seen of it.
+          if (!cut) expect(inside, said).toBe(true);
+          expect(links, said).not.toContain(false);
+        });
+      }
     });
   }
 
@@ -358,7 +374,8 @@ test.describe('Object Page: the way back (#1185)', () => {
             else {
               const { top: before, end: after } = seen[size] as { top: typeof top; end: typeof end };
               // The room above the title is there with any actions that render something: CSS cannot tell that it has no height.
-              near(top.header.height, before.header.height + 4 * scale, 0.5);
+              // With a title and a status that fill the row they also go under it, one gap lower.
+              if (!status || size === '100%') near(top.header.height, before.header.height + 4 * scale, 0.5);
               near(top.title.top, before.title.top + 4 * scale, 0.5);
               expect({ condensed: end.condensed, size: end.size, status: end.status }, said).toEqual({ condensed: after.condensed, size: after.size, status: after.status });
             }
@@ -367,6 +384,18 @@ test.describe('Object Page: the way back (#1185)', () => {
       }
     });
   }
+
+  test('condensed, a component that renders nothing among the actions leaves the title its whole width @engines', async ({ page }) => {
+    for (const [width, height] of [[375, 667], [1280, 200]] as const) {
+      const seen: unknown[] = [];
+      for (const actions of ['none', 'nothing']) {
+        await open(page, width, height, `${BACK};actions:${actions};title:${words(40)}`);
+        await condense(page);
+        seen.push({ ...(await look(page)), actions: undefined });
+      }
+      expect(seen[1]).toEqual(seen[0]);
+    }
+  });
 
   for (const width of [375, 1280]) {
     test(`${width}px: actions that render nothing at first, then come, leave the header as if they had always been there`, async ({ page }) => {
