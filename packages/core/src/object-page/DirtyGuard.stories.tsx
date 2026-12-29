@@ -12,6 +12,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../dialog/Dialog';
+import { ObjectPage } from './ObjectPage';
+import { ObjectPageHeader } from './ObjectPageHeader';
+import { ObjectPageSection } from './ObjectPageSection';
 import { useDirtyGuard } from './use-dirty-guard';
 
 interface DemoArgs {
@@ -58,16 +61,17 @@ type Story = StoryObj<DemoArgs>;
 function Demo({ when, title, description, stay, leave, close, action }: DemoArgs) {
   const { guard, dialog } = useDirtyGuard({ when, labels: { title, description, stay, leave, close } });
   return (
-    <main style={{ padding: 24, fontFamily: 'var(--font-rop-sans)', fontSize: 14, minHeight: 360, boxSizing: 'border-box' }}>
-      <h1 style={{ margin: '0 0 8px', fontSize: 20 }}>Supplier ACME</h1>
-      <p style={{ margin: '0 0 16px', maxWidth: 480 }}>
-        {when
-          ? 'There are unsaved changes: reloading the page asks the browser for confirmation.'
-          : 'No changes: leaving is immediate and the browser does not ask for confirmation.'}
-      </p>
-      <Button variant="secondary" onClick={() => guard(action)}>
-        Back to list
-      </Button>
+    <main style={{ height: '100dvh', minHeight: 360, boxSizing: 'border-box' }}>
+      <ObjectPage sectionNavigation="none">
+        <ObjectPageHeader title="Supplier ACME" back={{ label: 'Back to list', onNavigate: () => guard(action) }} />
+        <ObjectPageSection id="general" title="General">
+          <p style={{ margin: 0, maxWidth: 480 }}>
+            {when
+              ? 'There are unsaved changes: reloading the page asks the browser for confirmation.'
+              : 'No changes: leaving is immediate and the browser does not ask for confirmation.'}
+          </p>
+        </ObjectPageSection>
+      </ObjectPage>
       {dialog}
     </main>
   );

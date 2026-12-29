@@ -551,11 +551,9 @@ export function RecordEditor<T extends { id: string }, V extends object, D>({
             // neither a subtitle nor a status yet.
             subtitle={record ? definition.subtitle?.(form.baseline) : undefined}
             status={record ? definition.status?.(form.baseline) : undefined}
+            back={{ label: 'Back to list', onNavigate: leave }}
             actions={
               <>
-                <Button variant="secondary" onClick={leave}>
-                  Back to list
-                </Button>
                 {record && onDelete ? (
                   <Button variant="secondary" onClick={remove} aria-disabled={form.isSaving || deleteBusy || undefined}>
                     Delete

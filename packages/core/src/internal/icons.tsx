@@ -93,6 +93,14 @@ export const navMenuIcon = /* @__PURE__ */ (() => (
   </svg>
 ))();
 
+// Kept apart for the same reason: only the header of the Object Page uses it. An arrow to where the page was opened from;
+// decorative (the control has a name), and mirrored right to left by the header.
+export const backIcon = /* @__PURE__ */ (() => (
+  <svg {...stroke} aria-hidden="true">
+    <path d="M20 12H4m7-7-7 7 7 7" />
+  </svg>
+))();
+
 // Kept apart for the same reason: the search box of the List Report, and the mark of a dangerous item of a menu.
 export const searchIcon = /* @__PURE__ */ (() => (
   <svg {...stroke}>

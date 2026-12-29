@@ -1,4 +1,6 @@
-import { forwardRef, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, type HTMLAttributes, type ReactNode } from 'react';
+import { forwardRef, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
+import { handleNavigationClick, hasNavigableHref } from '../internal/navigation';
+import { backIcon } from '../internal/icons';
 import { hasContent } from '../internal/react-nodes';
 import { Text } from '../typography/Text';
 import { Title } from '../typography/Title';
@@ -7,16 +9,33 @@ import { composeRefs } from '../utils/compose-refs';
 import { useObjectPageContext } from './ObjectPageContext';
 import {
   headerActionsClass,
+  headerBackClass,
   headerClass,
   headerFirstLevelClass,
   headerIdentityClass,
+  headerLeadClass,
   headerStatusClass,
   headerSubtitleClass,
   headerTitleClass,
   headerTitleFocusClass,
   headerTitleRowClass,
+  headerTopClass,
   SUBTITLE_ATTR,
 } from './object-page-styles';
+
+/** The way back of an `ObjectPageHeader`. */
+export interface ObjectPageHeaderBack {
+  /** The accessible name of the arrow: where it leads ("Back to orders"), in the language of the app. */
+  label: string;
+  /** Where the arrow leads. With it the arrow is a link, without it (or empty) a button. */
+  href?: string | undefined;
+  /**
+   * Called once on a plain click or Enter, for the app's own router (the browser's navigation is cancelled). A click with a
+   * modifier or the middle button on a link belongs to the browser. With unsaved changes, call the guard of
+   * `useDirtyGuard` here: `onNavigate: () => guard(leave)`.
+   */
+  onNavigate?: ((event: MouseEvent<HTMLElement>) => void) | undefined;
+}
 
 export type ObjectPageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, 'title' | 'children'> & {
   /** Identity of the object. Wraps when long; cut by an ellipsis only in the one-row header of a scrolled, low page. */
@@ -26,7 +45,12 @@ export type ObjectPageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, 'title'
   /** Next to the title (a status badge, say). Out of sight, still read aloud, in the one-row header of a phone, unless focused or with a menu, a list or a calendar open. */
   status?: ReactNode;
   /**
-   * Buttons for the object: the way back, Edit and the other actions on it. The actions that close the work on it
+   * The way back to where the page was opened from (a list): an arrow before the title, at every width, always in view
+   * while the header is pinned. It takes no room among the `actions`.
+   */
+  back?: ObjectPageHeaderBack | undefined;
+  /**
+   * Buttons for the object: Edit and the other actions on it. The way back goes in `back`. The actions that close the work on it
    * (Approve and Reject, Save and Cancel, Submit) go in `ObjectPageFooter`. Below 640px they are at the end of the title row when the title and the status fit on one
    * line beside them and the subtitle on two or three, fewer the wider the row (one with an element in it: when none
    * of its lines wraps there), otherwise under the title, where they fill the row. A label that grows ("Save", then
@@ -39,6 +63,8 @@ export type ObjectPageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, 'title'
    * in a portal, as `Menu` does.
    */
   actions?: ReactNode;
+  /** Texts for assistive technology. `scrollToTop`: the control behind the title of the one-row header (default "Scroll to top"). */
+  labels?: { scrollToTop?: string | undefined } | undefined;
 };
 
 // SSR: useLayoutEffect warns on the server (React 18).
@@ -50,11 +76,13 @@ const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : 
  * (a long title or many actions on a phone, 400% zoom) the header becomes one row once the title has scrolled away: the
  * title is cut by an ellipsis, with its whole text still read by assistive technology, and the actions are in a line
  * that scrolls sideways. On a phone the status leaves its room to the title there: only assistive technology reads it,
- * until the page is back at the top, the focus is in it or a popup opened from it (a menu, a `Select`, a calendar) is open. Must be a direct child of
+ * until the page is back at the top, the focus is in it or a popup opened from it (a menu, a `Select`, a calendar) is open.
+ * In that row a click on the title, or the "Scroll to top" control behind it, goes to the top of the page and gives the
+ * title the focus. Must be a direct child of
  * `ObjectPage` (a fragment is fine): wrapped in another element, it scrolls away with it.
  */
 export const ObjectPageHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, ObjectPageHeaderProps>(function ObjectPageHeader(
-  { title, subtitle, status, actions, className, ...rest },
+  { title, subtitle, status, back, actions, labels, className, ...rest },
   ref,
 ) {
   const page = useObjectPageContext('ObjectPageHeader');
@@ -72,14 +100,48 @@ export const ObjectPageHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
     () => (elementRef.current ? registerHeader?.(id, elementRef.current) : undefined),
     [id, registerHeader, withSubtitle, withActions],
   );
+  const heading = (
+    <Title ref={titleRef} level={level} tabIndex={-1} className={cn(headerTitleClass, headerTitleFocusClass)}>
+      {title}
+    </Title>
+  );
+  const native = hasNavigableHref(back?.href);
+  // One element for both: the attributes tell the link from the button.
+  const Back = (native ? 'a' : 'button') as 'a';
+  const scrollToTop = () => {
+    // The focus first: the control goes away with the condensed row. At once, not smoothly: the content is kept in place
+    // while the header changes form, and a smooth scroll can stop before the top.
+    elementRef.current?.querySelector<HTMLElement>(`h${level}`)?.focus({ preventScroll: true });
+    elementRef.current?.parentElement?.scrollTo({ top: 0, behavior: 'instant' });
+  };
   const header = (
     <div {...rest} ref={mergedRef} className={cn(headerClass, level === 1 && headerFirstLevelClass, className)}>
       <div className={headerIdentityClass}>
         <div className={headerTitleRowClass}>
-          <Title ref={titleRef} level={level} tabIndex={-1} className={cn(headerTitleClass, headerTitleFocusClass)}>
-            {title}
-          </Title>
+          {back ? (
+            <div className={headerLeadClass}>
+              <Back
+                {...(native ? { href: back.href } : ({ type: 'button' } as object))}
+                aria-label={back.label}
+                className={headerBackClass}
+                onClick={(event) => handleNavigationClick(event, back.onNavigate, { native })}
+              >
+                {backIcon}
+              </Back>
+              {heading}
+            </div>
+          ) : (
+            heading
+          )}
           {hasContent(status) ? <div className={headerStatusClass}>{status}</div> : null}
+          {/* The stylesheet shows it, in the condensed row only. */}
+          <button
+            type="button"
+            aria-label={labels?.scrollToTop ?? 'Scroll to top'}
+            className={headerTopClass}
+            style={{ display: 'none' }}
+            onClick={scrollToTop}
+          />
         </div>
         {withSubtitle ? <Text {...{ [SUBTITLE_ATTR]: '' }} className={headerSubtitleClass}>{subtitle}</Text> : null}
       </div>

@@ -121,6 +121,8 @@ test.describe('Object Page: condensed header (#791)', () => {
               for (const at of [r.top + 6, (r.top + r.bottom) / 2, r.bottom - 6]) {
                 if (at < top) continue;
                 const hit = document.elementFromPoint((r.left + r.right) / 2, at);
+                // Condensed, the title lets the pointer through to its own control, "Scroll to top" (#1185).
+                if (hit?.matches('.rop-op-header-top') && target.matches('h1')) continue;
                 if (!hit || !target.contains(hit)) covered.push(`${y}: ${target.textContent} at ${Math.round(at - top)} is under ${hit?.textContent?.slice(0, 20)}`);
               }
             }

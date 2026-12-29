@@ -141,6 +141,14 @@ interface PhoneArgs {
   status: boolean;
   /** Why the icon-only action is unavailable; empty when it is available. */
   reason: string;
+  /** The name of the way back; empty: none. */
+  back: string;
+  /** Where it leads; empty: a button. */
+  href: string;
+  /** A link at the end of the title. */
+  link: boolean;
+  dir: 'ltr' | 'rtl';
+  onNavigate: () => void;
 }
 
 const more = (reason: string) => (
@@ -206,13 +214,22 @@ const phoneActions = (reason: string): Record<PhoneArgs['actions'], ReactNode> =
 
 /** The size of the title and the place of the actions: the test chooses the level, the title and the actions. */
 export const Phone: StoryObj<PhoneArgs> = {
-  args: { headingLevel: 1, title: 'SO-2026-14207', subtitle: 'Riverside warehouse', className: '', actions: 'one', status: false, reason: '' },
-  render: ({ headingLevel, title, subtitle, className, actions, status, reason }) => (
-    <div style={{ height: '100dvh' }}>
+  args: { headingLevel: 1, title: 'SO-2026-14207', subtitle: 'Riverside warehouse', className: '', actions: 'one', status: false, reason: '', back: '', href: '', link: false, dir: 'ltr', onNavigate: fn() },
+  render: ({ headingLevel, title, subtitle, className, actions, status, reason, back, href, link, dir, onNavigate }) => (
+    <div dir={dir} style={{ height: '100dvh' }}>
       <ObjectPage headingLevel={headingLevel}>
         <ObjectPageHeader
           className={className}
-          title={title}
+          back={back ? { label: back, href, onNavigate } : undefined}
+          title={
+            link ? (
+              <>
+                {title} <a href="#details">Details</a>
+              </>
+            ) : (
+              title
+            )
+          }
           subtitle={subtitle}
           status={status ? 'Waiting for approval' : undefined}
           actions={phoneActions(reason)[actions]}
