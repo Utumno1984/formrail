@@ -48,7 +48,10 @@ export type ObjectPageFooterProps = Omit<HTMLAttributes<HTMLDivElement>, 'childr
    * not visible, cannot be reached with Tab or clicked (`inert`) and is out of the accessibility tree.
    */
   visible: boolean;
-  /** The actions (Save, Cancel...), aligned to the end of the row. The footer creates no buttons of its own. */
+  /**
+   * The actions (Save, Cancel...), aligned to the end of the row (below 640px they share it). Actions that do not fit
+   * in one row wrap, in the same order, and the bar grows. The footer creates no buttons of its own.
+   */
   children?: ReactNode;
   /**
    * A status message for the whole form, at the start of the row. `info` and `success`: ONE line, a long
@@ -309,7 +312,7 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
           role="status"
           aria-live="polite"
           data-object-page-footer-message=""
-          className={cn(isError ? footerStatusErrorClass : footerStatusClass, hasMessage && 'pt-2 sm:pt-0')}
+          className={cn(isError ? footerStatusErrorClass : footerStatusClass, hasMessage && 'pt-2 sm:py-1.5')}
         >
           {hasMessage ? (
             <>
