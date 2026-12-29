@@ -327,12 +327,13 @@ test.describe('Object Page: the way back (#1185)', () => {
     }
   });
 
-  // `nothing`: a component that renders null; `silent`: a status that only assistive technology reads.
+  // `nothing`: a component that renders null; `silent`: a status that only assistive technology reads; `hollow`: an empty
+  // `span`; `hidden` and `gone`: a button with `hidden`, and with `display: none`.
   for (const [width, height] of [[375, 667], [412, 830]] as const) {
     test(`${width}x${height}: actions with nothing to see change neither the form of the scrolled header nor its status and title @engines`, async ({ page }) => {
       for (const status of [true, false]) {
         const seen: Record<string, unknown> = {};
-        for (const actions of ['none', 'nothing', 'silent']) {
+        for (const actions of ['none', 'nothing', 'silent', 'hollow', 'hidden', 'gone']) {
           await open(page, width, height, `${BACK};actions:${actions};title:Record;status:!${status}`);
           for (const [size, scale] of [['100%', 1], ['125%', 1.25], ['200%', 2]] as const) {
             await page.evaluate((value) => (document.documentElement.style.fontSize = value), size);
@@ -358,6 +359,7 @@ test.describe('Object Page: the way back (#1185)', () => {
               const { top: before, end: after } = seen[size] as { top: typeof top; end: typeof end };
               // The room above the title is there with any actions that render something: CSS cannot tell that it has no height.
               near(top.header.height, before.header.height + 4 * scale, 0.5);
+              near(top.title.top, before.title.top + 4 * scale, 0.5);
               expect({ condensed: end.condensed, size: end.size, status: end.status }, said).toEqual({ condensed: after.condensed, size: after.size, status: after.status });
             }
           }

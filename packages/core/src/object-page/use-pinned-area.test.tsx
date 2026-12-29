@@ -671,6 +671,17 @@ describe('usePinnedArea', () => {
         expect([...own(), watchers.length]).toEqual(['', '', 0]);
       });
 
+      it('a header taller than the row by no more than the room above the title (a quarter of the padding) and a pixel stays natural', () => {
+        // 48 pinned, with a title of 32; the row and the padding are 43, a gain of 5.
+        condensedRow = 27;
+        const { unmount } = render(<Page actions={false} />);
+        expect([pinned().offset, ...own(), watchers.length]).toEqual(['95px', '', '', 0]);
+        unmount();
+        condensedRow = 26.5;
+        render(<Page actions={false} />);
+        expect([pinned().offset, own()[1]]).toEqual(['89.5px', '26.5px']);
+      });
+
       it('on a wider window a header that fits is never given the other form, not even to be measured', () => {
         phone = false;
         const written = vi.spyOn(Element.prototype, 'setAttribute');
