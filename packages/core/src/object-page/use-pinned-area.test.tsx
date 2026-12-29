@@ -63,11 +63,12 @@ describe('pickArrangement: on a phone the row takes the place of a taller header
 
   it.each([
     // header, condensed, gain, expected
-    [56, 52, 5, 'both'], // the room above the title
-    [57, 52, 5, 'both'], // exactly the gain
-    [57.1, 52, 5, 'condensed-both'],
-    [112, 104, 9, 'both'], // the same with text at 200%
-    [114, 104, 9, 'condensed-both'],
+    [56, 52, 17, 'both'], // the room above the title
+    [68, 52, 17, 'both'], // and the gap above actions with nothing to see
+    [69, 52, 17, 'both'], // exactly the gain
+    [69.1, 52, 17, 'condensed-both'],
+    [136, 104, 33, 'both'], // the same with text at 200%
+    [138, 104, 33, 'condensed-both'],
     [330, 52, undefined, 'both'], // not a phone: the cap (332) alone
   ] as const)('header %d, condensed %d, worth more than %s: %s', (header, condensed, gain, expected) => {
     expect(pickArrangement(header, 0, 830, condensed, gain)).toBe(expected);
@@ -671,15 +672,15 @@ describe('usePinnedArea', () => {
         expect([...own(), watchers.length]).toEqual(['', '', 0]);
       });
 
-      it('a header taller than the row by no more than the room above the title (a quarter of the padding) and a pixel stays natural', () => {
-        // 48 pinned, with a title of 32; the row and the padding are 43, a gain of 5.
-        condensedRow = 27;
+      it('a header taller than the row by no more than the padding, the room of actions with nothing to see, and a pixel stays natural', () => {
+        // 48 pinned, with a title of 32; the row and the padding are 43, a gain of 17.
+        condensedRow = 15;
         const { unmount } = render(<Page actions={false} />);
         expect([pinned().offset, ...own(), watchers.length]).toEqual(['95px', '', '', 0]);
         unmount();
-        condensedRow = 26.5;
+        condensedRow = 14.5;
         render(<Page actions={false} />);
-        expect([pinned().offset, own()[1]]).toEqual(['89.5px', '26.5px']);
+        expect([pinned().offset, own()[1]]).toEqual(['77.5px', '14.5px']);
       });
 
       it('on a wider window a header that fits is never given the other form, not even to be measured', () => {

@@ -263,10 +263,10 @@ export function usePinnedArea(
           header.setAttribute(CONDENSED_ATTR, 'row');
           // The row of actions has half the padding of its own, for the focus lines.
           row = Math.max(heightOf(titleRow), heightOf(actions) - inset);
-          // Between half the padding above and as much below. On a phone the room that actions add above the title (a quarter
-          // of the padding), even with nothing to see in them, is not worth the size of the title and its status; a pixel
-          // more, as the heights are sums of fractions.
-          arrangement = pickArrangement(whole, barHeight, visible, row + 2 * inset, phone ? inset / 2 + 1 : Infinity);
+          // Between half the padding above and as much below. On a phone the room that actions with nothing to see still
+          // add (4px above the title, a gap of 12px when they go under it: the padding, 1rem) is not worth the size of the
+          // title and its status; a pixel more, as the heights are sums of fractions. A second line is more than that.
+          arrangement = pickArrangement(whole, barHeight, visible, row + 2 * inset, phone ? 1 + 2 * inset : Infinity);
           if (arrangement.startsWith('condensed')) headerHeight = row + 2 * inset;
           else row = 0;
         }

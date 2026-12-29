@@ -351,7 +351,7 @@ test.describe('Object Page: the way back (#1185)', () => {
       test(`${width}x${height}, ${status ? 'a' : 'no'} status, ${nothing.join(', ')}: actions with nothing to see change neither the form of the scrolled header nor its status and title @engines`, async ({ page }) => {
         const seen: Record<string, unknown> = {};
         for (const actions of ['none', ...nothing]) {
-          await open(page, width, height, `${BACK};actions:${actions};title:Record;status:!${status}`);
+          await open(page, width, height, `${BACK};actions:${actions};title:Record;${status ? 'status:!true' : `subtitle:${words(4)}`}`);
           for (const [size, scale] of [['100%', 1], ['125%', 1.25], ['200%', 2]] as const) {
             await page.evaluate((value) => (document.documentElement.style.fontSize = value), size);
             const state = async () => {
@@ -375,8 +375,9 @@ test.describe('Object Page: the way back (#1185)', () => {
             else {
               const { top: before, end: after } = seen[size] as { top: typeof top; end: typeof end };
               // The room above the title is there with any actions that render something: CSS cannot tell that it has no height.
-              // With a title and a status that fill the row they also go under it, one gap lower.
-              if (!status || size === '100%') near(top.header.height, before.header.height + 4 * scale, 0.5);
+              // With a title or a subtitle that fills the row they also go under it, a gap of 12px lower.
+              const more = (top.header.height - before.header.height) / scale;
+              expect(Math.min(Math.abs(more - 4), Math.abs(more - 16)), `${said}: ${more}`).toBeLessThanOrEqual(0.5);
               near(top.title.top, before.title.top + 4 * scale, 0.5);
               expect({ condensed: end.condensed, size: end.size, status: end.status }, said).toEqual({ condensed: after.condensed, size: after.size, status: after.status });
             }
