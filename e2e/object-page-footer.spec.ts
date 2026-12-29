@@ -467,6 +467,32 @@ test.describe('Object Page footer: actions that do not fit', () => {
     }
   });
 
+  test('from 640px an action made full width for the phone takes its natural width, on the one row @engines', async ({ page }) => {
+    for (const width of [768, 1280]) {
+      await open(page, width, 700, 'actions:long');
+      const natural = (await measure(page)).actions.map((a) => a.width);
+      await open(page, width, 700, 'actions:full');
+      const m = await measure(page);
+      expectSound(m, `${width}px`);
+      expect(rows(m), `${width}px`).toBe(1);
+      expect(m.bar.height, `${width}px`).toBe(57);
+      expect(m.actions.map((a) => a.width), `${width}px`).toEqual(natural);
+    }
+  });
+
+  test('from 640px a width of its own stays: from a breakpoint on a full width action, or on any action @engines', async ({ page }) => {
+    await open(page, 1280, 700, 'actions:long');
+    const natural = (await measure(page)).actions[1]!.width;
+    await open(page, 1280, 700, 'actions:fullPhoneOnly');
+    const phoneOnly = await measure(page);
+    expect(phoneOnly.bar.height).toBe(57);
+    expect(phoneOnly.actions.map((a) => a.width)).toEqual([160, natural]);
+    await open(page, 1280, 700, 'actions:fixed');
+    const fixed = await measure(page);
+    expect(fixed.bar.height).toBe(57);
+    expect(fixed.actions.map((a) => a.width)).toEqual([160, 128]);
+  });
+
   test('"Show details" never makes the message change row again: one height at every width', async ({ page }) => {
     await open(page, 640, 700, `actions:long;message:${LONG_MESSAGE.split('+').slice(0, 14).join('+')}`);
     for (let width = 640; width <= 860; width += 10) {
@@ -485,7 +511,7 @@ test.describe('Object Page footer: actions that do not fit', () => {
     expect(hidden.actions).toEqual(shown.actions);
   });
 
-  test('Tab follows the rows, and the last field is never under the grown bar', async ({ page }) => {
+  test('Tab follows the rows, and the last field, focused, ends above the grown bar', async ({ page }) => {
     await open(page, 320, 568, 'actions:long');
     const field = page.getByRole('textbox', { name: 'Last field' });
     await field.focus();

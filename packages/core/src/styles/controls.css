@@ -155,11 +155,14 @@
    of the bar; otherwise they wrap in the order of the DOM and the bar grows. The vertical padding is what a wrapped row
    keeps from the edges, small enough for a row of 44px buttons to stay in the declared height; the declared height counts it.
    Below 640px: equal parts of the row. The zero basis makes them equal, the smallest width (the natural one, at most the
-   bar's) decides when they wrap: words stay whole, and a label wider than the bar wraps inside its button. A button with
+   bar's) decides when they wrap: words stay whole (but one wider than the bar), and a label wider than
+   the bar wraps inside its button. A button with
    only an icon and a separator keep their size, as in the header.
-   From 640px: natural widths, at the end of the row, also when the message takes the row above. */
+   From 640px: natural widths, at the end of the row, also when the message takes the row above. An action the app made
+   full width (for the phone) would take a row of its own there: it takes its natural width instead, like the others. One
+   with a width of its own from a breakpoint keeps it. */
 @utility rop-op-footer-actions {
-  @apply box-content flex min-w-0 flex-wrap items-center gap-2 py-1.5 max-sm:min-h-[calc(var(--rop-object-page-footer-height)-0.75rem)] max-sm:shrink-0 max-sm:[&>*]:min-w-fit max-sm:[&>:not(hr,[role=separator],[aria-hidden=true],:is([aria-label],[aria-labelledby]):has(>svg,>img):not(:has(>:not(svg,img,[hidden]))))]:flex-1 sm:ms-auto sm:justify-end sm:[&>*]:min-w-0;
+  @apply box-content flex min-w-0 flex-wrap items-center gap-2 py-1.5 max-sm:min-h-[calc(var(--rop-object-page-footer-height)-0.75rem)] max-sm:shrink-0 max-sm:[&>*]:min-w-fit max-sm:[&>:not(hr,[role=separator],[aria-hidden=true],:is([aria-label],[aria-labelledby]):has(>svg,>img):not(:has(>:not(svg,img,[hidden]))))]:flex-1 sm:ms-auto sm:justify-end sm:[&>*]:min-w-0 sm:[&>.w-full:not([class*=':w-'])]:w-auto;
 }
 
 /* The message beside the actions, from 640px. It asks for its natural width, up to 17rem (the icon and two lines of about

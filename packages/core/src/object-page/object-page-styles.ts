@@ -64,8 +64,8 @@ export const footerSlotClass = 'shrink-0';
 // comes on top of it (the library sets no box-sizing). From 640px the row is the whole footer;
 // below it a message row (no height without a message, #789) sits above the actions, which share the row in equal
 // parts. Actions that do not fit in one row wrap and the bar grows upward (#1201): the scroller above it shrinks by as
-// much, so nothing is covered. The rules of the actions and of the message beside them are component classes in
-// styles/controls.css (`rop-op-footer-*`).
+// much, so the content below the edge is reached by scrolling (nothing scrolls by itself, a focused field included). The
+// rules of the actions and of the message beside them are component classes in styles/controls.css (`rop-op-footer-*`).
 export const footerClass = /* @__PURE__ */ (() =>
   '[--rop-object-page-footer-height:3.5rem] flex min-w-0 flex-col border-t border-rop-border bg-rop-surface px-4 ' +
   'font-rop-sans text-rop-body text-rop-text ' +

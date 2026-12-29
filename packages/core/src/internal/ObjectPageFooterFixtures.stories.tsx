@@ -11,12 +11,20 @@ import { ObjectPageFooter } from '../object-page/ObjectPageFooter';
 import { ObjectPageHeader } from '../object-page/ObjectPageHeader';
 import { ObjectPageSection } from '../object-page/ObjectPageSection';
 
-const buttons = (...labels: string[]) =>
+const buttons = (...labels: string[]) => sized([], ...labels);
+
+/** The same, each button with the `className` an app gives it (by position). */
+const sized = (classNames: string[], ...labels: string[]) =>
   labels.map((label, i) => (
-    <Button key={label} variant={i === labels.length - 1 ? 'primary' : 'secondary'}>
+    <Button key={label} className={classNames[i]} variant={i === labels.length - 1 ? 'primary' : 'secondary'}>
       {label}
     </Button>
   ));
+
+// The app's own utilities: the stylesheet of the library has none of them (stories are not scanned).
+const APP_CSS =
+  '@layer utilities { .w-40 { width: 10rem } ' +
+  '@media (min-width: 40rem) { .sm\\:w-40 { width: 10rem } .sm\\:w-auto { width: auto } } }';
 
 const SETS: Record<string, ReactNode> = {
   one: buttons('Submit'),
@@ -30,7 +38,6 @@ const SETS: Record<string, ReactNode> = {
       <Button size="lg" variant="primary">Approve</Button>
     </>
   ),
-  uneven: buttons('No', 'Approve and pay'),
   long: buttons('Reject', 'Approve and schedule payment'),
   longer: buttons('Reject', 'Approve this record and schedule its payment for the next working day'),
   five: buttons('Request more information', 'Put on hold', 'Reject', 'Forward', 'Approve and schedule payment'),
@@ -48,7 +55,10 @@ const SETS: Record<string, ReactNode> = {
       <Button variant="primary">Approve and pay</Button>
     </>
   ),
-  none: null,
+  // Widths of the app's own.
+  full: sized(['w-full', 'w-full'], 'Reject', 'Approve and schedule payment'),
+  fullPhoneOnly: sized(['w-full sm:w-40', 'w-full sm:w-auto'], 'Reject', 'Approve and schedule payment'),
+  fixed: sized(['w-40', 'min-w-32'], 'Reject', 'Approve'),
 };
 
 interface Args {
@@ -77,6 +87,7 @@ export const Actions: StoryObj<Args> = {
   args: { actions: 'long', visible: true, message: '', messageTone: 'error' },
   render: ({ actions, visible, message, messageTone }) => (
     <div style={{ height: '100dvh' }}>
+      <style>{APP_CSS}</style>
       <ObjectPage>
         <ObjectPageHeader title="Record 42" />
         <ObjectPageFooter visible={visible} message={message} messageTone={messageTone}>
