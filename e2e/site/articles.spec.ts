@@ -213,7 +213,8 @@ test.describe('article page', () => {
       if (m.preScrolls) {
         await page.locator('pre').focus();
         for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
-        expect(await page.locator('pre').evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+        // The browser scrolls on a frame after the key press: wait for it.
+        await expect.poll(() => page.locator('pre').evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
         expect(await page.evaluate(() => document.documentElement.scrollLeft)).toBe(0);
       }
     });
