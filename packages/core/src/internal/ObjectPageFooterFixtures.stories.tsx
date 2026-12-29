@@ -70,7 +70,7 @@ const SETS: Record<string, ReactNode> = {
   // A child of the app's own that truncates its text: it needs to be narrower than that text.
   truncated: (
     <>
-      <div className="max-w-full">
+      <div>
         <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {'Last saved by the night import. '.repeat(6)}
         </span>
