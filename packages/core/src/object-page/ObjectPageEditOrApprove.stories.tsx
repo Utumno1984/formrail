@@ -218,13 +218,19 @@ export const EditOrApprove: StoryObj<EditOrApproveArgs> = {
     const canvas = within(canvasElement);
     const scroller = canvasElement.querySelector('[data-object-page-scroller]') as HTMLElement;
     const bar = canvasElement.querySelector('[data-object-page-footer]') as HTMLElement;
-    const labels = () => within(bar).getAllByRole('button').map((button) => button.textContent);
+    // By name: a button that is not available holds the text of its reason too.
+    const expectSet = async (first: string, last: string) => {
+      const buttons = within(bar).getAllByRole('button');
+      await expect(buttons).toHaveLength(2);
+      await expect(buttons[0]).toHaveAccessibleName(first);
+      await expect(buttons[1]).toHaveAccessibleName(last);
+    };
     const name = canvas.getByRole('textbox', { name: 'Name' });
     const edit = canvas.getByRole('button', { name: 'Edit' });
     // The place of the first field in the scrolled content, and the room of the footer.
     const placement = () => [Math.round(name.getBoundingClientRect().top + scroller.scrollTop), Math.round(scroller.getBoundingClientRect().bottom), bar.offsetHeight];
     const before = placement();
-    await expect(labels()).toEqual(['Reject', 'Approve']);
+    await expectSet('Reject', 'Approve');
 
     const body = within(canvasElement.ownerDocument.body);
     const reject = within(bar).getByRole('button', { name: 'Reject' });
@@ -244,14 +250,14 @@ export const EditOrApprove: StoryObj<EditOrApproveArgs> = {
     await waitFor(() => expect(body.queryByRole('dialog')).toBeNull());
 
     await userEvent.click(edit);
-    await expect(labels()).toEqual(['Cancel', 'Save']);
+    await expectSet('Cancel', 'Save');
     await expect(name).toHaveFocus();
     await expect(edit).toHaveAttribute('aria-disabled', 'true');
     await expect(placement()).toEqual(before);
 
     await userEvent.type(name, ' (revised)');
     await userEvent.click(within(bar).getByRole('button', { name: 'Cancel' }));
-    await expect(labels()).toEqual(['Reject', 'Approve']);
+    await expectSet('Reject', 'Approve');
     await expect(name).toHaveValue(BASELINE.name);
     await waitFor(() => expect(edit).toHaveFocus());
     await expect(placement()).toEqual(before);

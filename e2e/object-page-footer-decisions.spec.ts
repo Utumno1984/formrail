@@ -19,7 +19,12 @@ const footer = (page: Page): Locator => page.locator('[data-object-page-footer]'
 const button = (page: Page, name: string): Locator => footer(page).getByRole('button', { name, exact: true });
 const edit = (page: Page): Locator => header(page).getByRole('button', { name: 'Edit' });
 const question = (page: Page): Locator => page.getByRole('dialog', { name: /this record\?$/ });
-const expectSet = (page: Page, names: string[]) => expect(footer(page).getByRole('button')).toHaveText(names);
+/** By name: a button that is not available holds the text of its reason too. */
+const expectSet = async (page: Page, names: string[]) => {
+  const buttons = footer(page).getByRole('button');
+  for (const [i, name] of names.entries()) await expect(buttons.nth(i)).toHaveAccessibleName(name);
+  await expect(buttons).toHaveCount(names.length);
+};
 
 /** The calls of `onApprove`, `onReject` and `onSave` from now on, as the Actions panel gets them. */
 async function recordCalls(page: Page): Promise<() => Promise<string[]>> {
@@ -279,10 +284,12 @@ test.describe('Object Page: decisions in the footer (#1201)', () => {
     ] as const) {
       await edit(page).click();
       await button(page, name).dblclick();
-      await expectSet(page, ['Reject', 'Approve']);
-      // Where the second click came before the change of the buttons there is no question, otherwise it is left here.
+      // Not by role: with the question open the bar is out of the accessibility tree.
+      await expect(footer(page).locator('button')).toHaveText(['Reject', 'Approve']);
+      // No question where the second click came before the change of the buttons; otherwise it is left here.
       if (await question(page).count()) await page.keyboard.press('Escape');
       await expect(question(page)).toHaveCount(0);
+      await expectSet(page, ['Reject', 'Approve']);
       expect(await recorded()).toEqual(calls);
       await expect(page.locator('body')).not.toBeFocused();
     }

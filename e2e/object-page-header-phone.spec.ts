@@ -144,7 +144,7 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
     ['floorplans-object-page-layout--playground', `${LONG};showActions:!false`, 136],
     ['floorplans-object-page-layout--playground', `${LONG};showActions:!false;showStatus:!false`, 112],
   ] as const) {
-    test(`never taller than ${before}px, its height before the smaller title: ${story.replace(/.*--/, '')} ${args} @engines`, async ({ page }) => {
+    test(`never taller than ${before}px, its height before the smaller title: ${story.replace(/^internal-.*--/, 'fixture ').replace(/.*--/, '')} ${args} @engines`, async ({ page }) => {
       await page.setViewportSize({ width: 375, height: 667 });
       await gotoStory(page, story, args || undefined);
       for (const [width, height] of [[375, 667], [412, 830], [412, 915]] as const) {
