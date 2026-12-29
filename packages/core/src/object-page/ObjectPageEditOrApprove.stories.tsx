@@ -69,12 +69,131 @@ export default meta;
 
 const errorText = (error: unknown) => (error === null ? undefined : error instanceof Error ? error.message : String(error));
 
+// Outside `render`: a new argument from the Controls must not mount the page again and drop the edit.
+function EditOrApproveDemo({ title, approvalBlocked, saveOutcome, saveDelay, onApprove, onReject, onSave }: EditOrApproveArgs) {
+  const form = useObjectPageForm({ baseline: BASELINE });
+  const [confirm, confirmDialog] = useConfirmDialog();
+  const [editing, setEditing] = useState(false);
+  const editRef = useRef<HTMLButtonElement>(null);
+  const firstFieldRef = useRef<HTMLInputElement>(null);
+  const text = (name: keyof RecordValues, label: string, ref?: typeof firstFieldRef) => (
+    <Field label={label} name={name}>
+      <Input ref={ref} readOnly={!editing} value={form.values[name]} onChange={(event) => form.setValue(name, event.target.value)} />
+    </Field>
+  );
+  // `flushSync`: the control that takes the focus is already in its new state (the field editable, so a phone opens
+  // its keyboard; "Edit" available, so its reason does not show).
+  const enterEditing = () => {
+    flushSync(() => setEditing(true));
+    firstFieldRef.current?.focus();
+  };
+  // The buttons of the bar go away with the edit, and the focus with them: it goes to "Edit". A focus elsewhere (on a
+  // field, during a save) stays where the user put it.
+  const leaveEditing = () => {
+    flushSync(() => setEditing(false));
+    if (!document.activeElement || document.activeElement === document.body) editRef.current?.focus();
+  };
+  const decide = async (decision: keyof typeof DECISIONS) => {
+    if (!(await confirm(DECISIONS[decision]))) return;
+    if (decision === 'approve') onApprove();
+    else onReject();
+  };
+  const save = async () => {
+    // Does nothing while another save is in flight.
+    const saved = await form.save(async (values) => {
+      onSave(values);
+      await new Promise((resolve) => setTimeout(resolve, saveDelay));
+      if (saveOutcome === 'error') throw new Error(SAVE_ERROR);
+      return values;
+    });
+    if (!saved) return;
+    // The fields stay editable during the save: what was typed meanwhile is not saved, so the edit goes on with it. Read
+    // from the form, not from this render, which is the one of the press on "Save".
+    const { values, baseline } = form.getLatest();
+    if (values === baseline) leaveEditing();
+  };
+  return (
+    <div style={{ height: '100dvh' }}>
+      <ObjectPage>
+        <ObjectPageHeader
+          title={title}
+          subtitle={form.baseline.name}
+          status={<StatusBadge tone={RECORD_STATUS_TONE[RECORD.status]}>{RECORD_STATUS_LABEL[RECORD.status]}</StatusBadge>}
+          actions={
+            <Button
+              ref={editRef}
+              variant="secondary"
+              disabledReason={editing ? EDITING_REASON : undefined}
+              onClick={enterEditing}
+            >
+              Edit
+            </Button>
+          }
+        />
+        <ObjectPageSection id="general" title="General">
+          <div style={{ display: 'grid', maxWidth: 420 }}>
+            {text('name', 'Name', firstFieldRef)}
+            {text('ownerName', 'Owner')}
+            {text('dueOn', 'Due date')}
+          </div>
+        </ObjectPageSection>
+        <ObjectPageSection id="details" title="Details">
+          <div style={{ display: 'grid', maxWidth: 420 }}>
+            {text('reference', 'Reference')}
+            {text('notes', 'Notes')}
+          </div>
+        </ObjectPageSection>
+        {/* One footer, always visible: only its actions change. The keys give each set its own buttons, so the
+            focus on "Cancel" never becomes a focus on "Reject". */}
+        <ObjectPageFooter
+          visible
+          label={editing ? 'Save actions' : 'Decision actions'}
+          message={editing ? errorText(form.saveError) : undefined}
+          messageTone="error"
+        >
+          {editing ? (
+            <>
+              <Button
+                key="cancel"
+                variant="secondary"
+                aria-disabled={form.isSaving || undefined}
+                onClick={() => {
+                  if (form.isSaving) return;
+                  form.reset();
+                  leaveEditing();
+                }}
+              >
+                Cancel
+              </Button>
+              <Button key="save" variant="primary" aria-disabled={form.isSaving || undefined} onClick={() => void save()}>
+                Save
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button key="reject" variant="secondary" onClick={() => void decide('reject')}>
+                Reject
+              </Button>
+              <Button key="approve" variant="primary" disabledReason={approvalBlocked ? BLOCKED_REASON : undefined} onClick={() => void decide('approve')}>
+                Approve
+              </Button>
+            </>
+          )}
+        </ObjectPageFooter>
+      </ObjectPage>
+      {confirmDialog}
+    </div>
+  );
+}
+
 /**
  * Edit or approve: a record that can be both edited and approved. The footer holds one set of actions at a time:
  * "Reject" and "Approve", then "Cancel" and "Save" while the record is being edited, then the decisions again. The bar
  * is always there, so the content does not move. "Edit" stays in the header, in its place, and says why it is
  * unavailable during the edit. The focus goes to the first field on "Edit" and back to "Edit" after "Cancel" or a
- * successful save; when the save fails the bar stays, with its message.
+ * successful save, unless the user has moved it to a field meanwhile; when the save fails the bar stays, with its
+ * message. The fields stay editable during a save: a change made meanwhile is kept, and the edit goes on until it is
+ * saved or cancelled too.
  *
  * "Reject" takes the place of "Cancel", and "Approve" the place of "Save". A decision cannot be undone, so each one asks
  * for confirmation: a second press on the same spot opens the question at most, and decides nothing.
@@ -103,118 +222,7 @@ export const EditOrApprove: StoryObj<EditOrApproveArgs> = {
     onReject: fn(),
     onSave: fn(),
   },
-  render: (args) => {
-    function EditOrApproveDemo({ title, approvalBlocked, saveOutcome, saveDelay, onApprove, onReject, onSave }: EditOrApproveArgs) {
-      const form = useObjectPageForm({ baseline: BASELINE });
-      const [confirm, confirmDialog] = useConfirmDialog();
-      const [editing, setEditing] = useState(false);
-      const editRef = useRef<HTMLButtonElement>(null);
-      const firstFieldRef = useRef<HTMLInputElement>(null);
-      const text = (name: keyof RecordValues, label: string, ref?: typeof firstFieldRef) => (
-        <Field label={label} name={name}>
-          <Input ref={ref} readOnly={!editing} value={form.values[name]} onChange={(event) => form.setValue(name, event.target.value)} />
-        </Field>
-      );
-      // `flushSync`: the control that takes the focus is already in its new state (the field editable, so a phone opens
-      // its keyboard; "Edit" available, so its reason does not show).
-      const enterEditing = () => {
-        flushSync(() => setEditing(true));
-        firstFieldRef.current?.focus();
-      };
-      const leaveEditing = () => {
-        flushSync(() => setEditing(false));
-        editRef.current?.focus();
-      };
-      const decide = async (decision: keyof typeof DECISIONS) => {
-        if (!(await confirm(DECISIONS[decision]))) return;
-        if (decision === 'approve') onApprove();
-        else onReject();
-      };
-      const save = async () => {
-        if (form.isSaving) return;
-        const saved = await form.save(async (values) => {
-          onSave(values);
-          await new Promise((resolve) => setTimeout(resolve, saveDelay));
-          if (saveOutcome === 'error') throw new Error(SAVE_ERROR);
-          return values;
-        });
-        if (saved) leaveEditing();
-      };
-      return (
-        <div style={{ height: '100dvh' }}>
-          <ObjectPage>
-            <ObjectPageHeader
-              title={title}
-              subtitle={form.baseline.name}
-              status={<StatusBadge tone={RECORD_STATUS_TONE[RECORD.status]}>{RECORD_STATUS_LABEL[RECORD.status]}</StatusBadge>}
-              actions={
-                <Button
-                  ref={editRef}
-                  variant="secondary"
-                  disabledReason={editing ? EDITING_REASON : undefined}
-                  onClick={enterEditing}
-                >
-                  Edit
-                </Button>
-              }
-            />
-            <ObjectPageSection id="general" title="General">
-              <div style={{ display: 'grid', maxWidth: 420 }}>
-                {text('name', 'Name', firstFieldRef)}
-                {text('ownerName', 'Owner')}
-                {text('dueOn', 'Due date')}
-              </div>
-            </ObjectPageSection>
-            <ObjectPageSection id="details" title="Details">
-              <div style={{ display: 'grid', maxWidth: 420 }}>
-                {text('reference', 'Reference')}
-                {text('notes', 'Notes')}
-              </div>
-            </ObjectPageSection>
-            {/* One footer, always visible: only its actions change. The keys give each set its own buttons, so the
-                focus on "Cancel" never becomes a focus on "Reject". */}
-            <ObjectPageFooter
-              visible
-              label={editing ? 'Save actions' : 'Decision actions'}
-              message={editing ? errorText(form.saveError) : undefined}
-              messageTone="error"
-            >
-              {editing ? (
-                <>
-                  <Button
-                    key="cancel"
-                    variant="secondary"
-                    aria-disabled={form.isSaving || undefined}
-                    onClick={() => {
-                      if (form.isSaving) return;
-                      form.reset();
-                      leaveEditing();
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                  <Button key="save" variant="primary" aria-disabled={form.isSaving || undefined} onClick={() => void save()}>
-                    Save
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <Button key="reject" variant="secondary" onClick={() => void decide('reject')}>
-                    Reject
-                  </Button>
-                  <Button key="approve" variant="primary" disabledReason={approvalBlocked ? BLOCKED_REASON : undefined} onClick={() => void decide('approve')}>
-                    Approve
-                  </Button>
-                </>
-              )}
-            </ObjectPageFooter>
-          </ObjectPage>
-          {confirmDialog}
-        </div>
-      );
-    }
-    return <EditOrApproveDemo {...args} />;
-  },
+  render: (args) => <EditOrApproveDemo {...args} />,
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     const scroller = canvasElement.querySelector('[data-object-page-scroller]') as HTMLElement;
