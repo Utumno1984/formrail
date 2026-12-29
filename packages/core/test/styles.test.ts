@@ -248,7 +248,7 @@ describe('styles.css (compiled)', () => {
     expect(names).toEqual(
       expect.arrayContaining(['rop-btn', 'rop-checkbox', 'rop-checkbox-dash', 'rop-focus-cell', 'rop-focus-cell-choice', 'rop-focus-content', 'rop-focus-labelled-box', 'rop-focus-inset', 'rop-focus-disabled', 'rop-focus-fill-link', 'rop-list-row-select', 'rop-list-node']),
     );
-    expect(names).toHaveLength(38);
+    expect(names).toHaveLength(40);
     const missing = names.filter((name) => !new RegExp(`\\.${name}(?![\\w-])`).test(utilities));
     expect(missing).toEqual([]);
   });

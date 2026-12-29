@@ -149,7 +149,12 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
       await gotoStory(page, story, args || undefined);
       for (const [width, height] of [[375, 667], [412, 830], [412, 915]] as const) {
         await page.setViewportSize({ width, height });
-        await scrollTo(page, 0);
+        // The play of the Playground can leave a field focused, and a Field brings itself back into view when the
+        // viewport is resized: that can arrive after the first scroll to the top.
+        await expect(async () => {
+          await scrollTo(page, 0);
+          expect(await page.locator(SCROLLER).evaluate((el) => el.scrollTop)).toBe(0);
+        }).toPass();
         const pinned = page.locator(`${SCROLLER} > :has(h1)`);
         await expect(pinned).not.toHaveAttribute(CONDENSED);
         expect(await pinned.evaluate((el) => el.getBoundingClientRect().height), `${width}x${height}`).toBeLessThanOrEqual(before + 0.5);

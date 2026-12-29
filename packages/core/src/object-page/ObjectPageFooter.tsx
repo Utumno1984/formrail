@@ -51,7 +51,8 @@ export type ObjectPageFooterProps = Omit<HTMLAttributes<HTMLDivElement>, 'childr
   /**
    * The actions that close the work on the record (Approve and Reject, Save and Cancel, Submit), one set at a time, the
    * primary one last. Edit and the other actions on the record go in the `actions` of `ObjectPageHeader`. The footer
-   * creates no buttons of its own.
+   * aligns its actions to the end of the row (below 640px they share it). Actions that do not fit in one row wrap, in
+   * the same order, and the bar grows. The footer creates no buttons of its own.
    */
   children?: ReactNode;
   /**
@@ -314,7 +315,7 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
           role="status"
           aria-live="polite"
           data-object-page-footer-message=""
-          className={cn(isError ? footerStatusErrorClass : footerStatusClass, hasMessage && 'pt-2 sm:pt-0')}
+          className={cn(isError ? footerStatusErrorClass : footerStatusClass, hasMessage && 'pt-2 sm:py-1.5')}
         >
           {hasMessage ? (
             <>
