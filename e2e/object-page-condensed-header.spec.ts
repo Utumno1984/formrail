@@ -193,7 +193,7 @@ test.describe('Object Page: condensed header (#791)', () => {
       await gotoStory(page, `internal-objectpageheaderfixtures--${name}-in-status`);
       await scrollTo(page, END);
       await expectCondensed(page);
-      const trigger = header(page).locator('.rop-op-header-status h1 + *').getByRole(role, { includeHidden: true }).first();
+      const trigger = header(page).locator('.rop-op-header-status').getByRole(role, { includeHidden: true }).first();
       const width = async () => (await state(page)).status!.right - (await state(page)).status!.left;
       expect(await width()).toBeLessThanOrEqual(1);
       await trigger.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
