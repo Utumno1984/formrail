@@ -422,34 +422,45 @@ test.describe('Object Page: decisions in the footer (#1201)', () => {
     }
   }
 
-  // Safari does not focus a button on click: `click()` on the element does not either.
-  test('a press that does not focus the decision: the focus still ends on the title @engines', async ({ page }) => {
+  // Safari does not focus a button on click: `click()` on the element does not either. The question then has no opener to
+  // give the focus back to, and the title takes it.
+  test('a press that does not focus the decision: the focus ends on the title, never on the page body @engines', async ({ page }) => {
     await ready(page);
-    await button(page, 'Approve').evaluate((el) => (el as HTMLButtonElement).click());
+    const press = () => button(page, 'Approve').evaluate((el) => (el as HTMLButtonElement).click());
+    const title = page.getByRole('heading', { level: 1 });
+    await press();
+    await question(page).getByRole('button', { name: 'Cancel' }).click();
+    await expect(question(page)).toHaveCount(0);
+    await expect(title).toBeFocused();
+    await expect(header(page).getByRole('status')).toHaveText('Pending');
+    await press();
     await question(page).getByRole('button', { name: 'Approve record' }).click();
     await expect(header(page).getByRole('status')).toHaveText('Approved');
-    await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+    await expect(title).toBeFocused();
   });
 
-  // The bar is still there while the question closes: a press on it then must not ask again.
-  test('a second press on the decision while the question closes asks nothing more', async ({ page }) => {
+  test('a second press where the decision was, while the question closes, asks nothing more @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
     await ready(page);
     const calls = await recordCalls(page);
+    const at = (await button(page, 'Approve').boundingBox())!;
     await button(page, 'Approve').click();
-    await question(page)
+    // Read just after the confirmation, the panel still on its way out: the decisions are gone already.
+    const closing = await question(page)
       .getByRole('button', { name: 'Approve record' })
-      .evaluate((confirmButton) => {
-        const approve = [...document.querySelectorAll<HTMLButtonElement>('[data-object-page-footer] button')].at(-1)!;
-        const edit = [...document.querySelectorAll('button')].find((el) => el.textContent === 'Edit')!;
+      .evaluate(async (confirmButton) => {
         (confirmButton as HTMLButtonElement).click();
-        queueMicrotask(() => {
-          approve.click();
-          edit.click();
-        });
+        await new Promise((resolve) => setTimeout(resolve));
+        return {
+          question: !!document.querySelector('[role="dialog"]'),
+          decisions: document.querySelectorAll('[data-object-page-footer] button').length,
+        };
       });
-    await expect(header(page).getByRole('status')).toHaveText('Approved');
+    expect(closing).toEqual({ question: true, decisions: 0 });
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
     await expect(question(page)).toHaveCount(0);
-    await expect(page.getByRole('textbox', { name: 'Name' })).not.toBeEditable();
+    await expect(header(page).getByRole('status')).toHaveText('Approved');
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
     await expect.poll(calls).toEqual(['onApprove']);
   });
 

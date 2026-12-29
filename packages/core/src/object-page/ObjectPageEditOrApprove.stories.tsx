@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
@@ -79,10 +79,8 @@ function EditOrApproveDemo({ title, approvalBlocked, saveOutcome, saveDelay, onA
   const form = useObjectPageForm({ baseline: BASELINE });
   const [confirm, confirmDialog] = useConfirmDialog();
   const [editing, setEditing] = useState(false);
-  // `confirmed`: the decision is taken. `decision`: the page shows it, once the question has gone.
-  const confirmed = useRef<Decision | null>(null);
   const [decision, setDecision] = useState<Decision | null>(null);
-  const [answered, setAnswered] = useState(false);
+  const headerRef = useRef<HTMLDivElement>(null);
   const editRef = useRef<HTMLButtonElement>(null);
   const firstFieldRef = useRef<HTMLInputElement>(null);
   const text = (name: keyof RecordValues, label: string, ref?: typeof firstFieldRef) => (
@@ -93,7 +91,6 @@ function EditOrApproveDemo({ title, approvalBlocked, saveOutcome, saveDelay, onA
   // `flushSync`: the control that takes the focus is already in its new state (the field editable, so a phone opens
   // its keyboard; "Edit" available, so its reason does not show).
   const enterEditing = () => {
-    if (confirmed.current) return;
     flushSync(() => setEditing(true));
     firstFieldRef.current?.focus();
   };
@@ -103,29 +100,15 @@ function EditOrApproveDemo({ title, approvalBlocked, saveOutcome, saveDelay, onA
     flushSync(() => setEditing(false));
     if (!document.activeElement || document.activeElement === document.body) editRef.current?.focus();
   };
-  const decide = async (choice: Decision, button: HTMLElement) => {
-    if (confirmed.current) return;
-    // The question gives the focus back to the button that opened it, and Safari does not focus a pressed button.
-    button.focus({ preventScroll: true });
-    if (!(await confirm(DECISIONS[choice]))) return;
-    confirmed.current = choice;
-    setAnswered(true);
+  const decide = async (choice: Decision) => {
+    // Once confirmed, the decisions go away, and with them the button that opened the question: the focus then goes to
+    // the title, the `returnFocusRef`. Safari does not focus a pressed button, so it may get the focus on "Cancel" too.
+    const returnFocusRef = { current: headerRef.current?.querySelector('h1') ?? null };
+    if (!(await confirm({ ...DECISIONS[choice], returnFocusRef }))) return;
+    setDecision(choice);
     if (choice === 'approve') onApprove();
     else onReject();
   };
-  // The bar hides only once the question has gone and given the focus back to its button: hiding, the bar moves it to
-  // the title. Hidden any sooner, the button could no longer take it, and the focus would stay where it happened to be
-  // (on the page under the question, after a double click) or be lost.
-  useEffect(() => {
-    if (!answered) return;
-    let gone = 0;
-    let frame = requestAnimationFrame(function wait() {
-      // Two frames after the panel has left the page: the focus returns in the first one.
-      if (document.querySelector('[role="dialog"]') || ++gone < 3) frame = requestAnimationFrame(wait);
-      else setDecision(confirmed.current);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [answered]);
   const save = async () => {
     // Does nothing while another save is in flight.
     const saved = await form.save(async (values) => {
@@ -144,6 +127,7 @@ function EditOrApproveDemo({ title, approvalBlocked, saveOutcome, saveDelay, onA
     <div style={{ height: '100dvh' }}>
       <ObjectPage>
         <ObjectPageHeader
+          ref={headerRef}
           title={title}
           subtitle={form.baseline.name}
           status={
@@ -178,7 +162,8 @@ function EditOrApproveDemo({ title, approvalBlocked, saveOutcome, saveDelay, onA
             {text('notes', 'Notes')}
           </div>
         </ObjectPageSection>
-        {/* One footer: its actions change with the edit, and it hides once the record is decided, keeping its room.
+        {/* One footer: its actions change with the edit, and once the record is decided it has none and hides,
+            keeping its room.
             The keys give each set its own buttons, so the focus on "Cancel" never becomes a focus on "Reject". */}
         <ObjectPageFooter
           visible={!decision}
@@ -204,12 +189,12 @@ function EditOrApproveDemo({ title, approvalBlocked, saveOutcome, saveDelay, onA
                 Save
               </Button>
             </>
-          ) : (
+          ) : decision ? null : (
             <>
-              <Button key="reject" variant="secondary" onClick={(event) => void decide('reject', event.currentTarget)}>
+              <Button key="reject" variant="secondary" onClick={() => void decide('reject')}>
                 Reject
               </Button>
-              <Button key="approve" variant="primary" disabledReason={approvalBlocked ? BLOCKED_REASON : undefined} onClick={(event) => void decide('approve', event.currentTarget)}>
+              <Button key="approve" variant="primary" disabledReason={approvalBlocked ? BLOCKED_REASON : undefined} onClick={() => void decide('approve')}>
                 Approve
               </Button>
             </>
