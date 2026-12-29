@@ -27,7 +27,7 @@ const SETS: Record<string, ReactNode> = {
       <Button size="lg" variant="secondary">
         Reject
       </Button>
-      <Button size="lg">Approve</Button>
+      <Button size="lg" variant="primary">Approve</Button>
     </>
   ),
   uneven: buttons('No', 'Approve and pay'),
@@ -45,7 +45,7 @@ const SETS: Record<string, ReactNode> = {
           <circle cx="8" cy="8" r="2" />
         </svg>
       </Button>
-      <Button>Approve and pay</Button>
+      <Button variant="primary">Approve and pay</Button>
     </>
   ),
   none: null,

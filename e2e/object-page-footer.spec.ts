@@ -456,6 +456,8 @@ test.describe('Object Page footer: actions that do not fit', () => {
       expect(m.text!.bottom <= Math.min(...m.actions.map((a) => a.top)), at).toBe(above);
       expect(Math.abs(m.actions.at(-1)!.right - (width - 24)), at).toBeLessThanOrEqual(1);
       if (!above) expect(m.bar.height, at).toBe(57);
+      // On a row of its own the message keeps the same distance from the edge as the actions.
+      else expect(m.text!.top - m.bar.top, at).toBeGreaterThanOrEqual(6);
       if (message === LONG_MESSAGE) {
         expect(m.details, at).toBe(tone === 'error');
         expect(m.text!.width, at).toBeGreaterThan(above ? width * 0.6 : 130);
