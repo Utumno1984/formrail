@@ -149,7 +149,8 @@ export const headerTitleClass = 'rop-op-header-title min-w-0 [overflow-wrap:anyw
 // With a way back: the arrow and the title are one part of the title row, still its first child, so the page measures the
 // title as it does without the arrow.
 export const headerLeadClass = 'rop-op-header-lead';
-export const headerBackClass = /* @__PURE__ */ (() => 'rop-op-header-back ' + FOCUS_RING_CONTENT)();
+// Under the pointer it is as a ghost button.
+export const headerBackClass = /* @__PURE__ */ (() => 'rop-op-header-back rop-btn-ghost ' + FOCUS_RING_CONTENT)();
 export const headerTopClass = /* @__PURE__ */ (() => 'rop-op-header-top ' + FOCUS_RING_INSET)();
 export const headerStatusClass = 'rop-op-header-status';
 // The title takes the focus when the footer hides with the focus inside it (programmatic, so the

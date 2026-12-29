@@ -141,8 +141,8 @@ describe('form.HeaderActions (#523)', () => {
     await waitFor(() => expect(links()).toContain('Bucket'));
     await userEvent.click(screen.getByRole('link', { name: 'Anvil' }));
     const close = await screen.findByRole('button', { name: 'Close it' });
-    const header = screen.getByRole('heading', { level: 1 }).parentElement!.parentElement!.parentElement!;
-    expect(within(header).getAllByRole('button').map((b) => b.textContent)).toEqual(['Back to list', 'Delete', 'Close it', 'Add-on action']);
+    const header = screen.getByRole('heading', { level: 1 }).closest<HTMLElement>('.rop-op-header')!;
+    expect(within(header).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Back to list', 'Delete', 'Close it', 'Add-on action']);
     const props = seen.at(-1)!;
     expect(props.record).toEqual(SEED[0]);
     expect(props.form.values).toEqual({ label: 'Anvil', place: 'Hamburg', state: 'open' });

@@ -107,11 +107,11 @@ const expected: Record<string, string> = {
     'not-print:[&:is([data-object-page-condensed]_*)]:pointer-events-none',
   'rop-op-header-back':
     'pointer-events-auto absolute -start-9 top-0.5 m-0 flex size-9 cursor-pointer items-center justify-center ' +
-    'rounded-rop-md border-0 bg-transparent p-0 text-rop-text no-underline rop-hover:bg-rop-surface-subtle ' +
+    'rounded-rop-md border-0 bg-transparent p-0 text-rop-text no-underline ' +
     'active:bg-rop-surface-pressed after:absolute after:-inset-1 max-sm:top-0 [&:has(+h2)]:top-0 ' +
     '[&:has(+:is(h3,h4))]:-top-0.5 not-print:[&:is([data-object-page-condensed]_*)]:inset-y-0 ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:my-auto [&>svg]:size-5 ' +
-    '[[dir=rtl]_&:not([dir=rtl]_[dir=ltr]_*)>svg]:[transform:scaleX(-1)] print:hidden ' +
+    '[&:is([dir=rtl]_*):not([dir=rtl]_[dir=ltr]_*)>svg]:[transform:scaleX(-1)] print:hidden ' +
     'motion-safe:[transition-property:background-color] ' +
     'motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
     'motion-safe:ease-[var(--motion-rop-feedback-easing)]',
@@ -130,8 +130,8 @@ const expected: Record<string, string> = {
     'not-print:[&:is([data-object-page-condensed]_*)]:absolute ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:inset-x-4 ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:me-0! ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:top-0 not-print:[:has(>.rop-op-header-lead)+&]:ms-8! ' +
-    'max-sm:not-print:[:has(>.rop-op-header-lead)+&]:max-w-[calc(100%-2rem)]',
+    'not-print:[&:is([data-object-page-condensed]_*)]:top-0 not-print:[&:is(:has(>.rop-op-header-lead)+*)]:ms-8! ' +
+    'max-sm:not-print:[&:is(:has(>.rop-op-header-lead)+*)]:max-w-[calc(100%-2rem)]',
   'rop-op-header-actions':
     'empty:hidden flex-[1_0_auto] max-w-full self-start! h-auto! min-h-0! ' +
     'max-sm:[&>:not(hr,[role=separator],[aria-hidden=true],:is([aria-label],[aria-labelledby]):has(>svg,>img):not(:has(>:not(svg,img,[hidden]))))]:grow ' +
