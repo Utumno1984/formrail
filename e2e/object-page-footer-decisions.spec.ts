@@ -206,6 +206,15 @@ test.describe('Object Page: decisions in the footer (#1201)', () => {
     await expect(footer(page)).not.toContainText('could not be saved');
     await expect(name).toHaveValue(saved);
     await expect(edit(page)).toBeFocused();
+    // With nothing changed too: a save that failed does not end the edit.
+    await page.keyboard.press('Enter');
+    await expect(name).toBeFocused();
+    await button(page, 'Save').focus();
+    await page.keyboard.press('Enter');
+    await expect(message).toHaveText(/^Error: The changes could not be saved\. Try again\./);
+    await expectSet(page, ['Cancel', 'Save']);
+    await expect(name).toBeEditable();
+    await expect(button(page, 'Save')).toBeFocused();
     expect(await lost()).toBe(0);
   });
 

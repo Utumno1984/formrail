@@ -683,9 +683,10 @@ set by one pair of tokens, so the order filled primary > outlined secondary > gh
   record: Approve and Reject, Save and Cancel, Submit. The header (`actions` of `ObjectPageHeader`) holds the way back,
   Edit and the other actions on the record. One set at a time: while the record is being edited the footer holds Save
   and Cancel, and the decisions come back afterwards in the same room. At most one primary action across the header and
-  the footer. A single light action, such as Edit, does not justify a fixed bar. When Edit opens another page, the page
-  has no footer. When Edit changes the record in place and there are no decisions, the footer is mounted from the start
-  but not visible (`visible={false}`): its room is reserved, so nothing moves when Save and Cancel appear. The
+  the footer. A single light action, such as Edit, does not justify a fixed bar. On a page
+  without decisions, when Edit opens another page there is no footer; when Edit changes the record in place, the footer
+  is mounted from the start but not visible (`visible={false}`): its room is reserved, so nothing moves when Save and
+  Cancel appear. The
   application chooses the place: the library never moves an action by itself. The two sets share the same room, so a
   second press on "Cancel" or "Save" can land on "Reject" or "Approve": a decision that cannot be undone asks for
   confirmation first, as in [principle 5](#5-fast-reversibility-instead-of-blocking-modals).

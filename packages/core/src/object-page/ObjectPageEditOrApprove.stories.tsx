@@ -245,6 +245,8 @@ export const EditOrApprove: StoryObj<EditOrApproveArgs> = {
     const reject = within(bar).getByRole('button', { name: 'Reject' });
     await userEvent.click(reject);
     await userEvent.click(await body.findByRole('button', { name: 'Cancel' }));
+    // The focus comes back after the exit animation of the panel.
+    await waitFor(() => expect(body.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(reject).toHaveFocus());
     await expect(args.onReject).not.toHaveBeenCalled();
     if (!args.approvalBlocked) {
@@ -253,6 +255,7 @@ export const EditOrApprove: StoryObj<EditOrApproveArgs> = {
       await expect(args.onApprove).not.toHaveBeenCalled();
       await userEvent.click(await body.findByRole('button', { name: 'Approve record' }));
       await waitFor(() => expect(args.onApprove).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(body.queryByRole('dialog')).toBeNull());
       await waitFor(() => expect(approve).toHaveFocus());
     }
     // The panel has gone: nothing is left over the page.
