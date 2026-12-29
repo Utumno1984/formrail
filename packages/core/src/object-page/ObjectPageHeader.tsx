@@ -46,7 +46,8 @@ export type ObjectPageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, 'title'
   status?: ReactNode;
   /**
    * The way back to where the page was opened from (a list): an arrow before the title, at every width, always in view
-   * while the header is pinned. It takes no room among the `actions`.
+   * while the header is pinned. It takes no room among the `actions`. Below 640px a long title wraps under it: write the
+   * title as text, with a link or an icon at most, since one with elements inside an element stays beside it on every line.
    */
   back?: ObjectPageHeaderBack | undefined;
   /**

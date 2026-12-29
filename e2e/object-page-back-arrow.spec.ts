@@ -81,10 +81,10 @@ const look = (page: Page) =>
     };
   });
 const ALL = [true, true, true, true];
-/** The whole 44px area is there and takes the pointer. */
-const pressable = (s: Awaited<ReturnType<typeof look>>) => {
-  near(s.area!.right - s.area!.left, 44, 0.1);
-  near(s.area!.bottom - s.area!.top, 44, 0.1);
+/** The whole 44px area (88px with text at 200%) is there and takes the pointer. */
+const pressable = (s: Awaited<ReturnType<typeof look>>, size = 44) => {
+  near(s.area!.right - s.area!.left, size, 0.1);
+  near(s.area!.bottom - s.area!.top, size, 0.1);
   expect(s.corners).toEqual(ALL);
 };
 
@@ -122,8 +122,6 @@ test.describe('Object Page: the way back (#1185)', () => {
       near(long.rows[0]!.left, edge + 32, 1);
       for (const row of long.rows.slice(1)) near(row.left, under, 1);
       near(long.subtitle!.left, under, 0.5);
-      // The area reaches the next line no more than the plate does.
-      if (width < 640) expect(long.area!.bottom).toBeLessThanOrEqual(long.title.top + 4 + (level === 1 ? 28 : 24) + 8);
       expect(long.subtitle!.right).toBeLessThanOrEqual(width - edge + 0.5);
       pressable(long);
       // A status that wraps under the title starts where its other lines do.
@@ -184,7 +182,7 @@ test.describe('Object Page: the way back (#1185)', () => {
           expect(
             await header(page).locator('h1').evaluate((el) =>
               [...el.querySelectorAll('a')].flatMap((a) =>
-                [...a.getClientRects()].map((r) => a.contains(document.elementFromPoint(r.left + 2, r.top + 2)) && a.contains(document.elementFromPoint(r.right - 2, r.bottom - 2))),
+                [...a.getClientRects()].map((r) => a.contains(document.elementFromPoint(r.left + 2, r.top + 1)) && a.contains(document.elementFromPoint(r.right - 2, r.bottom - 2))),
               ),
             ),
             said,
@@ -230,6 +228,15 @@ test.describe('Object Page: the way back (#1185)', () => {
       }
     });
   }
+
+  test('375px, scrolled, a title on one line without actions: natural, and the whole area is in view @engines', async ({ page }) => {
+    await open(page, 375, 667, `${BACK};actions:none;title:Record`);
+    await scrollTo(page, END);
+    await expect(header(page)).not.toHaveAttribute('data-object-page-condensed');
+    const s = await look(page);
+    pressable(s);
+    expect(s.area!.top).toBeGreaterThanOrEqual(0);
+  });
 
   test('from 640px a title with an arrow keeps 20rem beside the actions, or they go under it', async ({ page }) => {
     await open(page, 641, 800, `actions:three;title:${words(12)}`);
@@ -329,6 +336,8 @@ test.describe('Object Page: the way back (#1185)', () => {
     await twoFrames(page);
     const s = await look(page);
     near(s.subtitle!.left, 16, 0.5);
+    // The area ends with the plate: it reaches 4px into the line under it, not 8.
+    near(s.area!.bottom, s.arrow!.bottom, 0.1);
     pressable(s);
     expect(
       await header(page).locator('[data-object-page-subtitle] a').evaluate((el) => {
@@ -351,7 +360,7 @@ test.describe('Object Page: the way back (#1185)', () => {
       }).map((button) => button.textContent),
     );
     expect(broken).toEqual([]);
-    pressable(await look(page));
+    pressable(await look(page), 88);
   });
 });
 
