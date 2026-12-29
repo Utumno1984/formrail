@@ -23,9 +23,14 @@ const sized = (classNames: string[], ...labels: string[]) =>
 
 // The app's own utilities, in the `utilities` layer of a Tailwind app, after the layers of the library. The stylesheet
 // of the library has no class that only a story uses (stories are not scanned).
-const APP_CSS =
-  '@layer utilities { .w-40 { width: 10rem } .w-full { width: 100% } ' +
-  '@media (min-width: 40rem) { .sm\\:w-40 { width: 10rem } .sm\\:w-auto { width: auto } } }';
+const BREAKPOINTS = { sm: '40rem', md: '48rem', lg: '64rem', xl: '80rem', '2xl': '96rem' };
+const APP_CSS = `@layer utilities { .w-40 { width: 10rem } .w-full { width: 100% } ${Object.entries(BREAKPOINTS)
+  .map(([name, min]) => {
+    // A class that starts with a digit is escaped by its code point.
+    const prefix = name.replace(/^2/, '\\32 ');
+    return `@media (min-width: ${min}) { .${prefix}\\:w-40 { width: 10rem } .${prefix}\\:w-auto { width: auto } }`;
+  })
+  .join(' ')} }`;
 
 const SETS: Record<string, ReactNode> = {
   one: buttons('Submit'),
@@ -59,6 +64,21 @@ const SETS: Record<string, ReactNode> = {
   // Widths of the app's own.
   full: sized(['w-full', 'w-full'], 'Reject', 'Approve and schedule payment'),
   fullPhoneOnly: sized(['w-full sm:w-40', 'w-full sm:w-auto'], 'Reject', 'Approve'),
+  // `w-full` below a breakpoint, a fixed width from it on (`full-sm` to `full-2xl`).
+  ...Object.fromEntries(
+    Object.keys(BREAKPOINTS).map((name) => [`full-${name}`, sized([`w-full ${name}:w-40`, `w-full ${name}:w-40`], 'Reject', 'Approve')]),
+  ),
+  fullMdAuto: sized(['w-full md:w-auto', 'w-full md:w-auto'], 'Reject', 'Approve and schedule payment'),
+  fullLonger: sized(['w-full', 'w-full'], 'Reject', 'Approve this record and schedule its payment for the next working day'),
+  // The breakpoint width first in the class list, on a child that is not a button.
+  xlFirst: (
+    <>
+      <a href="#terms" className="xl:w-40 w-full">
+        Terms
+      </a>
+      <Button variant="primary">Approve</Button>
+    </>
+  ),
   fixed: sized(['w-40', 'min-w-32'], 'Reject', 'Approve'),
   // A child of the app's own that truncates its text: it needs to be narrower than that text.
   truncated: (

@@ -366,8 +366,9 @@ test.describe('Object Page footer: actions that do not fit', () => {
   };
   const rows = (m: Measured) => new Set(m.actions.map((a) => Math.round(a.top + a.height / 2))).size;
 
-  test('labels that fit: one row of equal parts below 640px, the bar in its declared height @engines', async ({ page }) => {
-    for (const width of [320, 412, 560]) {
+  // One test for each width: in one, they take most of the time limit in Firefox.
+  for (const width of [320, 412, 560]) {
+    test(`labels that fit: one row of equal parts below 640px, the bar in its declared height, at ${width}px @engines`, async ({ page }) => {
       for (const [set, count] of [['one', 1], ['two', 2], ['three', 3], ['large', 2]] as const) {
         await open(page, width, 700, `actions:${set}`);
         const m = await measure(page);
@@ -379,8 +380,8 @@ test.describe('Object Page footer: actions that do not fit', () => {
         // Centred in the row, under the 1px border.
         expect(Math.abs(m.actions[0]!.top - m.bar.top - 1 - (m.bar.bottom - m.actions[0]!.bottom)), at).toBeLessThanOrEqual(1);
       }
-    }
-  });
+    });
+  }
 
   test('a label wider than its equal part, in a row that fits: one row, on one line, the others share the rest @engines', async ({ page }) => {
     await open(page, 375, 667, 'actions:long');
@@ -468,7 +469,7 @@ test.describe('Object Page footer: actions that do not fit', () => {
   });
 
   test('from 640px an action made full width for the phone takes its natural width, on the one row @engines', async ({ page }) => {
-    for (const width of [768, 1280]) {
+    for (const width of [640, 768, 1024, 1280, 1536]) {
       await open(page, width, 700, 'actions:long');
       const natural = (await measure(page)).actions.map((a) => a.width);
       await open(page, width, 700, 'actions:full');
@@ -478,6 +479,45 @@ test.describe('Object Page footer: actions that do not fit', () => {
       expect(m.bar.height, `${width}px`).toBe(57);
       expect(m.actions.map((a) => a.width), `${width}px`).toEqual(natural);
     }
+  });
+
+  test('from 640px a full width action with a width from a later breakpoint takes its natural width until it @engines', async ({ page }) => {
+    await open(page, 1280, 700, 'actions:two');
+    const natural = (await measure(page)).actions.map((a) => a.width);
+    // Both sides of every breakpoint: below it the natural widths, from it on the width the app asked for.
+    for (const [name, from] of [['sm', 640], ['md', 768], ['lg', 1024], ['xl', 1280], ['2xl', 1536]] as const) {
+      for (const width of [from - 1, from]) {
+        // Below 640px the actions share the row: another rule.
+        if (width < 640) continue;
+        await open(page, width, 700, `actions:full-${name}`);
+        const m = await measure(page);
+        const at = `${name}:w-40 at ${width}px`;
+        expectSound(m, at);
+        expect(rows(m), at).toBe(1);
+        expect(m.actions.map((a) => a.width), at).toEqual(width < from ? natural : [160, 160]);
+        if (width < from) expect(m.bar.height, at).toBe(57);
+      }
+    }
+    await open(page, 1280, 700, 'actions:xlFirst');
+    expect((await measure(page)).actions[0]!.width, 'xl:w-40 as the first class').toBe(160);
+  });
+
+  test('from 640px `w-full md:w-auto` is one row at the natural widths, below and from its breakpoint @engines', async ({ page }) => {
+    for (const width of [640, 700, 768]) {
+      await open(page, width, 700, 'actions:long');
+      const natural = (await measure(page)).actions.map((a) => a.width);
+      await open(page, width, 700, 'actions:fullMdAuto');
+      const m = await measure(page);
+      expectSound(m, `${width}px`);
+      expect(rows(m), `${width}px`).toBe(1);
+      expect(m.bar.height, `${width}px`).toBe(57);
+      expect(m.actions.map((a) => a.width), `${width}px`).toEqual(natural);
+    }
+  });
+
+  test('from 640px a full width action with a label wider than the bar wraps inside it @engines', async ({ page }) => {
+    await open(page, 640, 700, 'actions:fullLonger', 2);
+    expectSound(await measure(page), '640px, text at 200%');
   });
 
   test('from 640px a width of its own stays: from a breakpoint on a full width action, or on any action @engines', async ({ page }) => {

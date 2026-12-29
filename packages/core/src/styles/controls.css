@@ -161,9 +161,17 @@
    From 640px: natural widths, at the end of the row, also when the message takes the row above. An action the app made
    full width (for the phone) would take a row of its own there: it takes its natural width instead. Through the flex
    basis, which beats a width: the app's `w-full` comes from its own stylesheet, in a later layer than this one. One with
-   a width of its own from a breakpoint keeps it. */
+   a width of its own from a breakpoint (`md:w-40`) keeps it from that breakpoint on, and takes its natural width below:
+   one range for each breakpoint, each excluding the widths already active in it (`xl:w-` is also inside `2xl:w-`, so in
+   the range of `xl` only the whole class name counts). Only the names of the Tailwind breakpoints are recognised. The
+   fallback of each `theme()` keeps the build of an app that removed that breakpoint. */
 @utility rop-op-footer-actions {
-  @apply box-content flex min-w-0 flex-wrap items-center gap-2 py-1.5 max-sm:min-h-[calc(var(--rop-object-page-footer-height)-0.75rem)] max-sm:shrink-0 max-sm:[&>*]:min-w-fit max-sm:[&>:not(hr,[role=separator],[aria-hidden=true],:is([aria-label],[aria-labelledby]):has(>svg,>img):not(:has(>:not(svg,img,[hidden]))))]:flex-1 sm:ms-auto sm:justify-end sm:[&>*]:min-w-0 sm:[&>.w-full:not([class*=':w-'])]:flex-[1_1_0] sm:[&>.w-full:not([class*=':w-'])]:min-w-fit;
+  @apply box-content flex min-w-0 flex-wrap items-center gap-2 py-1.5 max-sm:min-h-[calc(var(--rop-object-page-footer-height)-0.75rem)] max-sm:shrink-0 max-sm:[&>*]:min-w-fit max-sm:[&>:not(hr,[role=separator],[aria-hidden=true],:is([aria-label],[aria-labelledby]):has(>svg,>img):not(:has(>:not(svg,img,[hidden]))))]:flex-1 sm:ms-auto sm:justify-end sm:[&>*]:min-w-0
+    sm:max-[theme(--breakpoint-md,48rem)]:[&>.w-full:not([class*='sm:w-'])]:flex-[1_1_0] sm:max-[theme(--breakpoint-md,48rem)]:[&>.w-full:not([class*='sm:w-'])]:min-w-fit
+    min-[theme(--breakpoint-md,48rem)]:max-[theme(--breakpoint-lg,64rem)]:[&>.w-full:not([class*='sm:w-'],[class*='md:w-'])]:flex-[1_1_0] min-[theme(--breakpoint-md,48rem)]:max-[theme(--breakpoint-lg,64rem)]:[&>.w-full:not([class*='sm:w-'],[class*='md:w-'])]:min-w-fit
+    min-[theme(--breakpoint-lg,64rem)]:max-[theme(--breakpoint-xl,80rem)]:[&>.w-full:not([class*='sm:w-'],[class*='md:w-'],[class*='lg:w-'])]:flex-[1_1_0] min-[theme(--breakpoint-lg,64rem)]:max-[theme(--breakpoint-xl,80rem)]:[&>.w-full:not([class*='sm:w-'],[class*='md:w-'],[class*='lg:w-'])]:min-w-fit
+    min-[theme(--breakpoint-xl,80rem)]:max-[theme(--breakpoint-2xl,96rem)]:[&>.w-full:not([class*='sm:w-'],[class*='md:w-'],[class*='lg:w-'],[class^='xl:w-'],[class*='_xl:w-'])]:flex-[1_1_0] min-[theme(--breakpoint-xl,80rem)]:max-[theme(--breakpoint-2xl,96rem)]:[&>.w-full:not([class*='sm:w-'],[class*='md:w-'],[class*='lg:w-'],[class^='xl:w-'],[class*='_xl:w-'])]:min-w-fit
+    min-[theme(--breakpoint-2xl,96rem)]:[&>.w-full:not([class*='sm:w-'],[class*='md:w-'],[class*='lg:w-'],[class*='xl:w-'])]:flex-[1_1_0] min-[theme(--breakpoint-2xl,96rem)]:[&>.w-full:not([class*='sm:w-'],[class*='md:w-'],[class*='lg:w-'],[class*='xl:w-'])]:min-w-fit;
 }
 
 /* The message beside the actions, from 640px. It asks for its natural width, up to 17rem (the icon and two lines of about

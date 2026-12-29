@@ -123,7 +123,11 @@ const expected: Record<string, string> = {
   'rop-op-footer-actions':
     'box-content flex min-w-0 flex-wrap items-center gap-2 py-1.5 ' +
     'max-sm:min-h-[calc(var(--rop-object-page-footer-height)-0.75rem)] max-sm:shrink-0 max-sm:[&>*]:min-w-fit max-sm:[&>:not(hr,[role=separator],[aria-hidden=true],:is([aria-label],[aria-labelledby]):has(>svg,>img):not(:has(>:not(svg,img,[hidden]))))]:flex-1 sm:ms-auto sm:justify-end sm:[&>*]:min-w-0 ' +
-    'sm:[&>.w-full:not([class*=\':w-\'])]:flex-[1_1_0] sm:[&>.w-full:not([class*=\':w-\'])]:min-w-fit',
+    'sm:max-[theme(--breakpoint-md,48rem)]:[&>.w-full:not([class*=\'sm:w-\'])]:flex-[1_1_0] sm:max-[theme(--breakpoint-md,48rem)]:[&>.w-full:not([class*=\'sm:w-\'])]:min-w-fit ' +
+    'min-[theme(--breakpoint-md,48rem)]:max-[theme(--breakpoint-lg,64rem)]:[&>.w-full:not([class*=\'sm:w-\'],[class*=\'md:w-\'])]:flex-[1_1_0] min-[theme(--breakpoint-md,48rem)]:max-[theme(--breakpoint-lg,64rem)]:[&>.w-full:not([class*=\'sm:w-\'],[class*=\'md:w-\'])]:min-w-fit ' +
+    'min-[theme(--breakpoint-lg,64rem)]:max-[theme(--breakpoint-xl,80rem)]:[&>.w-full:not([class*=\'sm:w-\'],[class*=\'md:w-\'],[class*=\'lg:w-\'])]:flex-[1_1_0] min-[theme(--breakpoint-lg,64rem)]:max-[theme(--breakpoint-xl,80rem)]:[&>.w-full:not([class*=\'sm:w-\'],[class*=\'md:w-\'],[class*=\'lg:w-\'])]:min-w-fit ' +
+    'min-[theme(--breakpoint-xl,80rem)]:max-[theme(--breakpoint-2xl,96rem)]:[&>.w-full:not([class*=\'sm:w-\'],[class*=\'md:w-\'],[class*=\'lg:w-\'],[class^=\'xl:w-\'],[class*=\'_xl:w-\'])]:flex-[1_1_0] min-[theme(--breakpoint-xl,80rem)]:max-[theme(--breakpoint-2xl,96rem)]:[&>.w-full:not([class*=\'sm:w-\'],[class*=\'md:w-\'],[class*=\'lg:w-\'],[class^=\'xl:w-\'],[class*=\'_xl:w-\'])]:min-w-fit ' +
+    'min-[theme(--breakpoint-2xl,96rem)]:[&>.w-full:not([class*=\'sm:w-\'],[class*=\'md:w-\'],[class*=\'lg:w-\'],[class*=\'xl:w-\'])]:flex-[1_1_0] min-[theme(--breakpoint-2xl,96rem)]:[&>.w-full:not([class*=\'sm:w-\'],[class*=\'md:w-\'],[class*=\'lg:w-\'],[class*=\'xl:w-\'])]:min-w-fit',
   'rop-op-footer-message':
     'sm:flex-auto sm:[&:has(>button)]:basis-68 ' +
     'sm:[&:not(:has(>button))>*]:min-w-full sm:[&:not(:has(>button))>*]:max-w-68',
