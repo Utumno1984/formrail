@@ -94,22 +94,35 @@ const expected: Record<string, string> = {
     '[&:is([data-object-page-pinned]>*>*)]:before:-z-rop-sticky ' +
     '[&:is([data-object-page-pinned]>*>*)]:before:bg-rop-surface print:before:hidden! ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)] ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap not-print:[&:has(>.rop-op-header-lead)]:ps-8',
+    'not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap ' +
+    'sm:not-print:[&:has(>.rop-op-header-lead)]:ps-8 ' +
+    'max-sm:not-print:[&:is([data-object-page-condensed]_*):has(>.rop-op-header-lead)]:ps-8',
   'rop-op-header-title':
     'max-sm:[&:is(h1)]:text-rop-title-md ' +
     'max-sm:not-print:[&:is([data-object-page-condensed]_*)]:text-rop-title-sm ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:truncate ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:pointer-events-none ' +
-    'not-print:[&:is([data-object-page-condensed]_*)_:is(a,button,input,select,textarea,summary,[tabindex])]:pointer-events-auto',
+    'not-print:[&:is([data-object-page-condensed]_*)_:is(a,button,input,select,textarea,summary,[tabindex])]:pointer-events-auto ' +
+    'max-sm:not-print:[&:is(.rop-op-header-lead>*):not([data-object-page-condensed]_*,:has(>:not(svg,img)))]:indent-8 ' +
+    'max-sm:not-print:[&:is(.rop-op-header-lead>*):has(>:not(svg,img)):not([data-object-page-condensed]_*,:has(>:not(svg)>*))]:before:float-start ' +
+    'max-sm:not-print:[&:is(.rop-op-header-lead>*):has(>:not(svg,img)):not([data-object-page-condensed]_*,:has(>:not(svg)>*))]:before:h-6 ' +
+    'max-sm:not-print:[&:is(.rop-op-header-lead>*):has(>:not(svg,img)):not([data-object-page-condensed]_*,:has(>:not(svg)>*))]:before:w-8 ' +
+    "max-sm:not-print:[&:is(.rop-op-header-lead>*):has(>:not(svg,img)):not([data-object-page-condensed]_*,:has(>:not(svg)>*))]:before:content-[''] " +
+    'max-sm:not-print:[&:is(.rop-op-header-lead>*):has(>:not(svg,img)):not([data-object-page-condensed]_*,:has(>:not(svg)>*))>*]:max-w-[calc(100%-2rem)] ' +
+    'max-sm:not-print:[&:is(.rop-op-header-lead>*):has(>:not(svg)>*):not([data-object-page-condensed]_*)]:ps-9 ' +
+    'max-sm:[&:is(.rop-op-header-lead>*):not([data-object-page-condensed]_*)_:is(a,button,input,select,textarea,summary,[tabindex])]:relative',
   'rop-op-header-lead':
     'relative box-content -m-1 flex min-w-0 p-1 not-print:[&:is([data-object-page-condensed]_*)]:min-h-7 ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:items-center ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:pointer-events-none',
   'rop-op-header-back':
-    'pointer-events-auto absolute -start-9 top-0.5 m-0 flex size-9 cursor-pointer items-center justify-center ' +
-    'rounded-rop-md border-0 bg-transparent p-0 text-rop-text no-underline ' +
-    'active:bg-rop-surface-pressed after:absolute after:-inset-1 max-sm:top-0 [&:has(+h2)]:top-0 ' +
-    '[&:has(+:is(h3,h4))]:-top-0.5 not-print:[&:is([data-object-page-condensed]_*)]:inset-y-0 ' +
+    'pointer-events-auto absolute -start-9 max-sm:[&:not([data-object-page-condensed]_*)]:-start-1 top-0.5 m-0 ' +
+    'flex size-9 cursor-pointer items-center justify-center rounded-rop-md border-0 bg-transparent p-0 ' +
+    'text-rop-text no-underline active:bg-rop-surface-pressed after:absolute after:-inset-1 ' +
+    'max-sm:[&:is(:not(:only-child)>*>*>*):not([data-object-page-condensed]_*)]:after:-top-2 ' +
+    'max-sm:[&:is(:not(:only-child)>*>*>*):not([data-object-page-condensed]_*)]:after:bottom-0 max-sm:top-0 ' +
+    '[&:has(+h2)]:top-0 [&:has(+:is(h3,h4))]:-top-0.5 ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:inset-y-0 ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:my-auto [&>svg]:size-5 ' +
     '[&:is([dir=rtl]_*):not([dir=rtl]_[dir=ltr]_*)>svg]:[transform:scaleX(-1)] print:hidden ' +
     'motion-safe:[transition-property:background-color] ' +
@@ -130,8 +143,8 @@ const expected: Record<string, string> = {
     'not-print:[&:is([data-object-page-condensed]_*)]:absolute ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:inset-x-4 ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:me-0! ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:top-0 not-print:[&:is(:has(>.rop-op-header-lead)+*)]:ms-8! ' +
-    'max-sm:not-print:[&:is(:has(>.rop-op-header-lead)+*)]:max-w-[calc(100%-2rem)]',
+    'not-print:[&:is([data-object-page-condensed]_*)]:top-0 ' +
+    'sm:not-print:[&:is(:has(>.rop-op-header-lead)+*)]:ms-8!',
   'rop-op-header-actions':
     'empty:hidden flex-[1_0_auto] max-w-full self-start! h-auto! min-h-0! ' +
     'max-sm:[&>:not(hr,[role=separator],[aria-hidden=true],:is([aria-label],[aria-labelledby]):has(>svg,>img):not(:has(>:not(svg,img,[hidden]))))]:grow ' +

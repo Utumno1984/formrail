@@ -39,23 +39,41 @@ const look = (page: Page) =>
       return { left, right, top, bottom, width, height };
     };
     const area = box(back);
+    // The area is the layer of the arrow (its insets are from the 36px plate).
+    const layer = back && getComputedStyle(back, '::after');
+    const target = area && { left: area.left + parseFloat(layer!.left), right: area.right - parseFloat(layer!.right), top: area.top + parseFloat(layer!.top), bottom: area.bottom - parseFloat(layer!.bottom) };
     const line = parseFloat(getComputedStyle(title).lineHeight);
+    // Where each line of the text of the title starts and ends.
+    const rows = new Map<number, { left: number; right: number }>();
+    const texts = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const range = document.createRange();
+      range.selectNodeContents(texts.currentNode);
+      for (const r of range.getClientRects()) {
+        if (r.width < 1) continue;
+        const row = Math.floor(((r.top + r.bottom) / 2 - title.getBoundingClientRect().top - 4) / line);
+        const known = rows.get(row);
+        rows.set(row, { left: Math.min(r.left, known?.left ?? r.left), right: Math.max(r.right, known?.right ?? r.right) });
+      }
+    }
     return {
       header: box(el)!,
       title: box(title)!,
       lines: Math.round((title.getBoundingClientRect().height - 8) / line),
       // The middle of the first line of the title (4px of room above it).
       firstLine: title.getBoundingClientRect().top + 4 + line / 2,
+      rows: [...rows.entries()].sort(([a], [b]) => a - b).map(([, row]) => row),
       icon: box(back?.querySelector('svg')),
       flip: back && getComputedStyle(back.querySelector('svg')!).transform,
       arrow: area,
       subtitle: box(el.querySelector('[data-object-page-subtitle]')),
       actions: box(el.children[1]),
-      // The corners of a 44px square around the middle of the arrow, a pixel inside (a point is rounded to one).
-      corners: area
-        ? [-1, 1].flatMap((x) =>
-            [-1, 1].map((y) => {
-              const hit = document.elementFromPoint((area.left + area.right) / 2 + x * 21, (area.top + area.bottom) / 2 + y * 21);
+      area: target,
+      // The corners of the area, a pixel inside (a point is rounded to one).
+      corners: target
+        ? [target.left + 1, target.right - 1].flatMap((x) =>
+            [target.top + 1, target.bottom - 1].map((y) => {
+              const hit = document.elementFromPoint(x, y);
               return !!hit && back!.contains(hit);
             }),
           )
@@ -63,6 +81,12 @@ const look = (page: Page) =>
     };
   });
 const ALL = [true, true, true, true];
+/** The whole 44px area is there and takes the pointer. */
+const pressable = (s: Awaited<ReturnType<typeof look>>) => {
+  near(s.area!.right - s.area!.left, 44, 0.1);
+  near(s.area!.bottom - s.area!.top, 44, 0.1);
+  expect(s.corners).toEqual(ALL);
+};
 
 test.describe('Object Page: the way back (#1185)', () => {
   for (const [width, level, edge] of [
@@ -76,6 +100,8 @@ test.describe('Object Page: the way back (#1185)', () => {
       const args = `headingLevel:${level};actions:none`;
       await open(page, width, 800, args);
       const { height } = (await look(page)).header;
+      // On a phone only the first line of the title gives room to the arrow; what is under it starts at the edge.
+      const under = width < 640 ? edge : edge + 32;
       for (const css of ['', '*, *::before, *::after { box-sizing: border-box }']) {
         await open(page, width, 800, `${BACK};${args}`);
         if (css) await page.addStyleTag({ content: css });
@@ -85,23 +111,26 @@ test.describe('Object Page: the way back (#1185)', () => {
         near(short.arrow!.width, 36, 0.1);
         near(short.icon!.left, edge, 0.5);
         near(short.icon!.width, 20, 0.1);
-        expect(short.corners).toEqual(ALL);
-        // The text of the title (4px inside its box) and the subtitle start at the same place.
-        near(short.title.left + 4, edge + 32, 0.5);
-        near(short.subtitle!.left, edge + 32, 0.5);
+        pressable(short);
+        near(short.rows[0]!.left, edge + 32, 1);
+        near(short.subtitle!.left, under, 0.5);
       }
       await open(page, width, 800, `${BACK};${args};title:${words(20)};subtitle:${words(20)}`);
       const long = await look(page);
       expect(long.lines).toBeGreaterThan(1);
       near((long.arrow!.top + long.arrow!.bottom) / 2, long.firstLine, 0.5);
-      near(long.title.left + 4, edge + 32, 0.5);
+      near(long.rows[0]!.left, edge + 32, 1);
+      for (const row of long.rows.slice(1)) near(row.left, under, 1);
+      near(long.subtitle!.left, under, 0.5);
+      // The area reaches the next line no more than the plate does.
+      if (width < 640) expect(long.area!.bottom).toBeLessThanOrEqual(long.title.top + 4 + (level === 1 ? 28 : 24) + 8);
       expect(long.subtitle!.right).toBeLessThanOrEqual(width - edge + 0.5);
-      expect(long.corners).toEqual(ALL);
-      // A status that wraps under the title starts where the title does.
+      pressable(long);
+      // A status that wraps under the title starts where its other lines do.
       await open(page, width, 800, `${BACK};${args};title:${words(20)};status:!true`);
       const status = (await header(page).locator('.rop-op-header-status').boundingBox())!;
       expect(status.y).toBeGreaterThan((await look(page)).title.bottom - 8);
-      near(status.x, edge + 32, 0.5);
+      near(status.x, under, 0.5);
     });
   }
 
@@ -111,9 +140,77 @@ test.describe('Object Page: the way back (#1185)', () => {
     await open(page, 375, 800, `${BACK};dir:rtl`);
     const s = await look(page);
     near(s.icon!.right, 375 - 16, 0.5);
-    near(s.title.right - 4, 375 - 16 - 32, 0.5);
+    near(s.rows[0]!.right, 375 - 16 - 32, 1);
     expect(s.flip).toBe('matrix(-1, 0, 0, 1, 0, 0)');
-    expect(s.corners).toEqual(ALL);
+    pressable(s);
+  });
+
+  // How an application may write the title: the first line is beside the arrow, never under it, and nothing leaves the row.
+  const LONG = 'Order 14207 for Riverside Building Supplies, spring delivery to the north warehouse';
+  const DRAWING = '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M0 0h16v16H0z"/></svg>';
+  const TITLES: Record<string, [html: string, hanging: boolean]> = {
+    'plain text': [LONG, true],
+    'one word wider than the row': ['W'.repeat(60), true],
+    'an icon and a text': [`${DRAWING} ${LONG}`, true],
+    'a block': [`<div>${LONG}</div>`, true],
+    'an inline-block': [`<span style="display:inline-block">${LONG}</span>`, false],
+    'an inline-flex with an icon': [`<span style="display:inline-flex;gap:4px">${DRAWING}<span>${LONG}</span></span>`, false],
+    'a link': [`<a href="#details">${LONG}</a>`, true],
+    'a link after some words': [`Order for Riverside Building Supplies <a href="#details">spring delivery to the north warehouse</a>`, true],
+    'an inline-block in a link': [`<a href="#details"><span style="display:inline-block">${LONG}</span></a>`, false],
+  };
+  test('375px: every kind of title has its first line beside the arrow, at 100% and 200%, in both directions @engines', async ({ page }) => {
+    for (const dir of ['', ';dir:rtl']) {
+      await open(page, 375, 800, `${BACK};actions:edit;title:Record${dir}`);
+      for (const [size, room] of [['100%', 32], ['200%', 64]] as const) {
+        await page.evaluate((value) => (document.documentElement.style.fontSize = value), size);
+        for (const [name, [html, hanging]] of Object.entries(TITLES)) {
+          await header(page).locator('h1').evaluate((el, value) => (el.innerHTML = value), html);
+          await twoFrames(page);
+          const s = await look(page);
+          const said = `${name}, ${size}${dir}`;
+          const starts = s.rows.map((row) => (dir ? s.subtitle!.right - row.right : row.left - s.subtitle!.left));
+          expect(s.rows.length, said).toBeGreaterThan(1);
+          // The icon of a title comes before its text.
+          expect(starts[0], said).toBeGreaterThanOrEqual(room - 1);
+          for (const start of starts.slice(1)) {
+            if (hanging) expect(Math.abs(start), said).toBeLessThanOrEqual(1);
+            else expect(start, said).toBeGreaterThanOrEqual(room - 1);
+          }
+          for (const row of s.rows) {
+            expect(row.left, said).toBeGreaterThanOrEqual(15);
+            expect(row.right, said).toBeLessThanOrEqual(375 - 15);
+          }
+          expect(
+            await header(page).locator('h1').evaluate((el) =>
+              [...el.querySelectorAll('a')].flatMap((a) =>
+                [...a.getClientRects()].map((r) => a.contains(document.elementFromPoint(r.left + 2, r.top + 2)) && a.contains(document.elementFromPoint(r.right - 2, r.bottom - 2))),
+              ),
+            ),
+            said,
+          ).not.toContain(false);
+        }
+      }
+    }
+  });
+
+  test('375px: the arrow counts in the width that sends the actions under the title @engines', async ({ page }) => {
+    // A title 16px narrower than the room beside "Edit": it fits alone, not with the 32px of an arrow.
+    const place = async (args: string) => {
+      await open(page, 375, 800, `${args}title:Record+name;subtitle:Site`);
+      // Beside, the actions are at their natural width.
+      const free = await header(page).evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el.querySelector('h1')!);
+        return el.clientWidth - 32 - 12 - el.children[1]!.getBoundingClientRect().width - range.getBoundingClientRect().width;
+      });
+      await header(page).locator('h1').evaluate((el, space) => (el.style.wordSpacing = `${space}px`), free - 16);
+      await twoFrames(page);
+      const s = await look(page);
+      return s.actions!.top < s.title.bottom - 4 ? 'beside' : 'under';
+    };
+    expect(await place('')).toBe('beside');
+    expect(await place(`${BACK};`)).toBe('under');
   });
 
   for (const [width, height, level] of [
@@ -127,7 +224,7 @@ test.describe('Object Page: the way back (#1185)', () => {
         await open(page, width, height, `headingLevel:${level};${BACK};actions:${actions};title:${words(40)}`);
         await condense(page);
         const s = await look(page);
-        expect(s.corners).toEqual(ALL);
+        pressable(s);
         near((s.arrow!.top + s.arrow!.bottom) / 2, (s.title.top + s.title.bottom) / 2);
         expect(s.arrow!.top).toBeGreaterThanOrEqual(0);
       }
@@ -178,7 +275,7 @@ test.describe('Object Page: the way back (#1185)', () => {
     await expect(dialog).toHaveCount(0);
     await expect(arrow(page)).toBeFocused();
     await expect(header(page)).toHaveAttribute('data-object-page-condensed', '');
-    expect((await look(page)).corners).toEqual(ALL);
+    pressable(await look(page));
   });
 
   test('at rest nothing is written on the header, natural or condensed @engines', async ({ page }) => {
@@ -204,6 +301,43 @@ test.describe('Object Page: the way back (#1185)', () => {
     await expect(header(page).locator('> :nth-child(2)')).toHaveCSS('display', 'none');
   });
 
+  for (const width of [375, 1280]) {
+    test(`${width}px: actions that render nothing at first, then come, leave the header as if they had always been there`, async ({ page }) => {
+      await open(page, width, 667, `${BACK};actions:two;title:${words(8)}`);
+      const measure = async () => {
+        await twoFrames(page);
+        const { header: box, title, actions } = await look(page);
+        const published = await page.locator(SCROLLER).evaluate((el) => el.style.getPropertyValue('--rop-object-page-header-height'));
+        return { box, title, actions, published };
+      };
+      const always = await measure();
+      await header(page).evaluate((el) => {
+        const actions = el.children[1]!;
+        const parts = [...actions.childNodes];
+        actions.replaceChildren();
+        (window as unknown as { fill: () => void }).fill = () => actions.replaceChildren(...parts);
+      });
+      expect((await measure()).box.height).toBeLessThanOrEqual(always.box.height);
+      await page.evaluate(() => (window as unknown as { fill: () => void }).fill());
+      await expect.poll(measure).toEqual(always);
+    });
+  }
+
+  test('375px: a link right under the arrow, in the subtitle, is the one that is pressed @engines', async ({ page }) => {
+    await open(page, 375, 667, `${BACK};actions:edit;title:Record`);
+    await header(page).locator('[data-object-page-subtitle]').evaluate((el) => (el.innerHTML = '<a href="#details">Riverside warehouse</a>'));
+    await twoFrames(page);
+    const s = await look(page);
+    near(s.subtitle!.left, 16, 0.5);
+    pressable(s);
+    expect(
+      await header(page).locator('[data-object-page-subtitle] a').evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return [r.top + 1, r.bottom - 1].map((y) => document.elementFromPoint(r.left + 4, y) === el);
+      }),
+    ).toEqual([true, true]);
+  });
+
   test('text at 200%, 375px: no label of the condensed row is broken inside a word, and the arrow is whole @engines', async ({ page }) => {
     await open(page, 375, 667, `${BACK};actions:three;title:${words(3)}`);
     await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
@@ -217,7 +351,7 @@ test.describe('Object Page: the way back (#1185)', () => {
       }).map((button) => button.textContent),
     );
     expect(broken).toEqual([]);
-    expect((await look(page)).corners).toEqual(ALL);
+    pressable(await look(page));
   });
 });
 

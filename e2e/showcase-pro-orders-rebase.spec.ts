@@ -662,7 +662,7 @@ test.describe('Pro showcase, sales orders: a scroll made in the same task as a c
     await page.locator('[data-object-page-scroller]').evaluate((el) => void (el.scrollTop = el.scrollHeight));
     // A callback that moves the focus itself (the documented "a callback that moves the focus itself wins").
     await page.evaluate(() => {
-      const back = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Back to list')!;
+      const back = document.querySelector<HTMLButtonElement>('button[aria-label="Back to list"]')!;
       document.querySelector('[aria-label="Keep mine for Requested delivery"]')!.addEventListener('click', () => back.focus());
     });
     await page.getByRole('button', { name: 'Keep mine for Requested delivery' }).click();

@@ -323,7 +323,7 @@ test.describe('Floorplans/Object Page/Anchor Bar', () => {
     const barBottom = await pinnedBottom(page);
     // The button right under the bar: its tooltip (above it) overlaps the bar.
     await page.locator(SCROLLER).evaluate((el, edge) => {
-      const b = el.querySelector('button') as HTMLElement;
+      const b = el.querySelector('section button') as HTMLElement;
       el.scrollTop += b.getBoundingClientRect().top - el.getBoundingClientRect().top - edge - 4;
     }, barBottom);
     await button.hover();
