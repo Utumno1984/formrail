@@ -72,4 +72,9 @@ describe('ObjectPageHeader "Scroll to top"', () => {
     show({ labels: { scrollToTop: 'Torna su' } });
     expect(screen.getByLabelText('Torna su')).toHaveAttribute('type', 'button');
   });
+
+  it.each([undefined, {}, { scrollToTop: undefined }, { scrollToTop: '' }])('has its default name with %j: never none', (labels) => {
+    show({ labels });
+    expect(screen.getByLabelText('Scroll to top')).toHaveAttribute('type', 'button');
+  });
 });

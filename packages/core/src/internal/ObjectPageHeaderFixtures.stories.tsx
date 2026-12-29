@@ -137,7 +137,7 @@ interface PhoneArgs {
   subtitle: string;
   /** The `className` of the header. */
   className: string;
-  actions: 'none' | 'icon' | 'one' | 'edit' | 'approve' | 'two' | 'three' | 'four' | 'divided' | 'image' | 'many';
+  actions: 'none' | 'icon' | 'one' | 'edit' | 'approve' | 'two' | 'three' | 'four' | 'divided' | 'image' | 'many' | 'nothing' | 'silent';
   status: boolean;
   /** Why the icon-only action is unavailable; empty when it is available. */
   reason: string;
@@ -161,6 +161,7 @@ const more = (reason: string) => (
     </svg>
   </Button>
 );
+const Nothing = () => null;
 const phoneActions = (reason: string): Record<PhoneArgs['actions'], ReactNode> => ({
   none: undefined,
   icon: more(reason),
@@ -211,6 +212,9 @@ const phoneActions = (reason: string): Record<PhoneArgs['actions'], ReactNode> =
       {more(reason)}
     </>
   ),
+  nothing: <Nothing />,
+  // Nothing to see: a status for assistive technology alone.
+  silent: <span role="status" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Saved</span>,
 });
 
 /** The size of the title and the place of the actions: the test chooses the level, the title and the actions. */

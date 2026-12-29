@@ -80,10 +80,10 @@ const expected: Record<string, string> = {
   'rop-op-header-identity':
     'flex-[9999_1_content] max-sm:w-full sm:flex-[1_1_16rem] ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:pb-0 ' +
-    'not-print:[&:is([data-object-page-condensed]_*):only-child]:col-span-full ' +
+    'not-print:[&:is([data-object-page-condensed]_*):not(:has(+:not(:empty)))]:col-span-full ' +
     'sm:[&:has(>*>.rop-op-header-lead)]:basis-88',
   'rop-op-header-row':
-    'max-sm:[&:is(:not(:only-child)>*)]:pt-1 max-sm:not-print:[&:is([data-object-page-condensed]>*>*)]:pt-0 ' +
+    'max-sm:[&:is(:has(+:not(:empty))>*)]:pt-1 max-sm:not-print:[&:is([data-object-page-condensed]>*>*)]:pt-0 ' +
     'not-print:max-sm:[&:is([data-object-page-condensed]_*)]:min-h-7 ' +
     '[&:is([data-object-page-pinned]>*>*)]:sticky [&:is([data-object-page-pinned]>*>*)]:-top-2 ' +
     '[&:is([data-object-page-pinned]>*>*)]:z-rop-sticky print:static! ' +
@@ -103,13 +103,8 @@ const expected: Record<string, string> = {
     'not-print:[&:is([data-object-page-condensed]_*)]:truncate ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:pointer-events-none ' +
     'not-print:[&:is([data-object-page-condensed]_*)_:is(a,button,input,select,textarea,summary,[tabindex])]:pointer-events-auto ' +
-    'max-sm:not-print:[&:is(.rop-op-header-lead>*):not([data-object-page-condensed]_*,:has(>:not(svg,img)))]:indent-8 ' +
-    'max-sm:not-print:[&:is(.rop-op-header-lead>*):has(>:not(svg,img)):not([data-object-page-condensed]_*,:has(>:not(svg)>*))]:before:float-start ' +
-    'max-sm:not-print:[&:is(.rop-op-header-lead>*):has(>:not(svg,img)):not([data-object-page-condensed]_*,:has(>:not(svg)>*))]:before:h-6 ' +
-    'max-sm:not-print:[&:is(.rop-op-header-lead>*):has(>:not(svg,img)):not([data-object-page-condensed]_*,:has(>:not(svg)>*))]:before:w-8 ' +
-    "max-sm:not-print:[&:is(.rop-op-header-lead>*):has(>:not(svg,img)):not([data-object-page-condensed]_*,:has(>:not(svg)>*))]:before:content-[''] " +
-    'max-sm:not-print:[&:is(.rop-op-header-lead>*):has(>:not(svg,img)):not([data-object-page-condensed]_*,:has(>:not(svg)>*))>*]:max-w-[calc(100%-2rem)] ' +
-    'max-sm:not-print:[&:is(.rop-op-header-lead>*):has(>:not(svg)>*):not([data-object-page-condensed]_*)]:ps-9 ' +
+    'max-sm:not-print:[&:is(.rop-op-header-lead>*):not([data-object-page-condensed]_*,:has(>:not(svg,img,br,wbr)))]:indent-8 ' +
+    'max-sm:not-print:[&:is(.rop-op-header-lead>*):has(>:not(svg,img,br,wbr)):not([data-object-page-condensed]_*)]:ps-9 ' +
     'max-sm:[&:is(.rop-op-header-lead>*):not([data-object-page-condensed]_*)_:is(a,button,input,select,textarea,summary,[tabindex])]:relative',
   'rop-op-header-lead':
     'relative box-content -m-1 flex min-w-0 p-1 not-print:[&:is([data-object-page-condensed]_*)]:min-h-7 ' +
@@ -119,8 +114,8 @@ const expected: Record<string, string> = {
     'pointer-events-auto absolute -start-9 max-sm:[&:not([data-object-page-condensed]_*)]:-start-1 top-0.5 m-0 ' +
     'flex size-9 cursor-pointer items-center justify-center rounded-rop-md border-0 bg-transparent p-0 ' +
     'text-rop-text no-underline active:bg-rop-surface-pressed after:absolute after:-inset-1 ' +
-    'max-sm:[&:is(:not(:only-child)>*>*>*):not([data-object-page-condensed]_*)]:after:-top-2 ' +
-    'max-sm:[&:is(:not(:only-child)>*>*>*):not([data-object-page-condensed]_*)]:after:bottom-0 max-sm:top-0 ' +
+    'max-sm:[&:is(:has(+:not(:empty))>*>*>*):not([data-object-page-condensed]_*)]:after:-top-2 ' +
+    'max-sm:[&:is(:has(+:not(:empty))>*>*>*):not([data-object-page-condensed]_*)]:after:bottom-0 max-sm:top-0 ' +
     '[&:has(+h2)]:top-0 [&:has(+:is(h3,h4))]:-top-0.5 ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:inset-y-0 ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:my-auto [&>svg]:size-5 ' +

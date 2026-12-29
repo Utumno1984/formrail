@@ -46,7 +46,7 @@ describe('pickArrangement: with a condensed header', () => {
 
 describe('pickArrangement: on a phone the row takes the place of a taller header, however tall the window is', () => {
   it.each([
-    // header, bar, scroller, condensed, expected
+    // header, bar, scroller, condensed, expected; a gain of more than a pixel
     [280, 47, 830, 52, 'condensed-both'], // within the cap (332) with the bar: natural on a wider window
     [96, 47, 2000, 52, 'condensed-both'], // a title on one line, its actions below
     [96, 47, 245, 52, 'condensed'], // the header alone fits too: still the row
@@ -58,7 +58,19 @@ describe('pickArrangement: on a phone the row takes the place of a taller header
     [280, 47, 830, undefined, 'both'], // the row not measured
     [0, 47, 830, 0, 'bar'], // no header
   ] as const)('header %d, bar %d in %d, condensed %d: %s', (header, bar, scroller, condensed, expected) => {
-    expect(pickArrangement(header, bar, scroller, condensed, true)).toBe(expected);
+    expect(pickArrangement(header, bar, scroller, condensed, 1)).toBe(expected);
+  });
+
+  it.each([
+    // header, condensed, gain, expected
+    [56, 52, 5, 'both'], // the room above the title
+    [57, 52, 5, 'both'], // exactly the gain
+    [57.1, 52, 5, 'condensed-both'],
+    [112, 104, 9, 'both'], // the same with text at 200%
+    [114, 104, 9, 'condensed-both'],
+    [330, 52, undefined, 'both'], // not a phone: the cap (332) alone
+  ] as const)('header %d, condensed %d, worth more than %s: %s', (header, condensed, gain, expected) => {
+    expect(pickArrangement(header, 0, 830, condensed, gain)).toBe(expected);
   });
 
   it('over the whole range of sizes: never a header taller than the row, never more than the cap, never less than what fits', () => {
@@ -71,7 +83,7 @@ describe('pickArrangement: on a phone the row takes the place of a taller header
           for (const bar of [0, 47, 94]) {
             for (const phone of [true, false]) {
               tried += 1;
-              const got = pickArrangement(header, bar, scroller, row, phone);
+              const got = pickArrangement(header, bar, scroller, row, phone ? 1 : undefined);
               const cap = scroller * 0.4;
               const natural = got === 'both' || got === 'header';
               const pinned = got === 'bar' ? 0 : (natural ? header : row) + (got.endsWith('both') ? bar : 0);

@@ -9,6 +9,7 @@ const END = 1_000_000;
 const words = (count: number) => Array.from({ length: count }, () => 'Record+name').join('+');
 const BACK = 'back:Back+to+list';
 
+const scroller = (page: Page) => page.locator(SCROLLER);
 const header = (page: Page) => page.locator(`${SCROLLER} > :first-child`);
 const arrow = (page: Page) => page.getByRole('button', { name: 'Back to list' });
 const toTop = (page: Page) => page.getByRole('button', { name: 'Scroll to top' });
@@ -141,56 +142,80 @@ test.describe('Object Page: the way back (#1185)', () => {
     near(s.rows[0]!.right, 375 - 16 - 32, 1);
     expect(s.flip).toBe('matrix(-1, 0, 0, 1, 0, 0)');
     pressable(s);
+    // A page left to right in a document right to left.
+    await scroller(page).evaluate((el) => {
+      document.documentElement.dir = 'rtl';
+      el.parentElement!.dir = 'ltr';
+    });
+    expect((await look(page)).flip).toBe('none');
   });
 
-  // How an application may write the title: the first line is beside the arrow, never under it, and nothing leaves the row.
-  const LONG = 'Order 14207 for Riverside Building Supplies, spring delivery to the north warehouse';
+  // How an application may write the title. `hanging`: a title of text, whose lines after the first start at the edge; with any
+  // other element in it every line is beside the arrow.
+  const LONG = 'Order 14207 for Riverside Building Supplies, spring delivery to the north warehouse and then to the depot';
   const DRAWING = '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M0 0h16v16H0z"/></svg>';
-  const TITLES: Record<string, [html: string, hanging: boolean]> = {
-    'plain text': [LONG, true],
-    'one word wider than the row': ['W'.repeat(60), true],
-    'an icon and a text': [`${DRAWING} ${LONG}`, true],
-    'a block': [`<div>${LONG}</div>`, true],
-    'an inline-block': [`<span style="display:inline-block">${LONG}</span>`, false],
-    'an inline-flex with an icon': [`<span style="display:inline-flex;gap:4px">${DRAWING}<span>${LONG}</span></span>`, false],
-    'a link': [`<a href="#details">${LONG}</a>`, true],
-    'a link after some words': [`Order for Riverside Building Supplies <a href="#details">spring delivery to the north warehouse</a>`, true],
-    'an inline-block in a link': [`<a href="#details"><span style="display:inline-block">${LONG}</span></a>`, false],
+  const IMAGE = '<img alt="" width="16" height="16" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==">';
+  const TITLES: Record<string, [html: (text: string) => string, hanging: boolean]> = {
+    'plain text': [(text) => text, true],
+    'one word': [(text) => text.replaceAll(/\W/g, ''), true],
+    'an icon and a text': [(text) => `${DRAWING} ${text}`, true],
+    'an image and a text': [(text) => `${IMAGE} ${text}`, true],
+    'a text with line breaks': [(text) => `${text}<br>${text.replaceAll(' ', ' <wbr>')}`, true],
+    'a block': [(text) => `<div>${text}</div>`, false],
+    'two blocks': [(text) => `<div>${text}</div><div>${text}</div>`, false],
+    'a block with an ellipsis': [(text) => `<div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${text}</div>`, false],
+    'an inline-block': [(text) => `<span style="display:inline-block">${text}</span>`, false],
+    'a flex': [(text) => `<div style="display:flex">${text}</div>`, false],
+    'an inline-flex with an icon': [(text) => `<span style="display:inline-flex;gap:4px">${DRAWING}<span>${text}</span></span>`, false],
+    'a link': [(text) => `<a href="#details">${text}</a>`, false],
+    'a link of one word': [(text) => `<a href="#details">${text.replaceAll(/\W/g, '')}</a>`, false],
+    'a link after some words': [(text) => `Order <a href="#details">${text}</a>`, false],
+    'an inline-block in a link': [(text) => `<a href="#details"><span style="display:inline-block">${text}</span></a>`, false],
   };
-  test('375px: every kind of title has its first line beside the arrow, at 100% and 200%, in both directions @engines', async ({ page }) => {
-    for (const dir of ['', ';dir:rtl']) {
-      await open(page, 375, 800, `${BACK};actions:edit;title:Record${dir}`);
-      for (const [size, room] of [['100%', 32], ['200%', 64]] as const) {
-        await page.evaluate((value) => (document.documentElement.style.fontSize = value), size);
-        for (const [name, [html, hanging]] of Object.entries(TITLES)) {
-          await header(page).locator('h1').evaluate((el, value) => (el.innerHTML = value), html);
-          await twoFrames(page);
-          const s = await look(page);
-          const said = `${name}, ${size}${dir}`;
-          const starts = s.rows.map((row) => (dir ? s.subtitle!.right - row.right : row.left - s.subtitle!.left));
-          expect(s.rows.length, said).toBeGreaterThan(1);
-          // The icon of a title comes before its text.
-          expect(starts[0], said).toBeGreaterThanOrEqual(room - 1);
-          for (const start of starts.slice(1)) {
-            if (hanging) expect(Math.abs(start), said).toBeLessThanOrEqual(1);
-            else expect(start, said).toBeGreaterThanOrEqual(room - 1);
+  for (const [width, dir] of [[375, ''], [375, ';dir:rtl'], [600, '']] as const) {
+    test(`${width}px${dir}: every kind of title is beside the arrow, and a short one takes the lines it takes without it @engines`, async ({ page }) => {
+      const titles = async (back: string, each: (said: string, html: string, hanging: boolean, long: boolean, room: number) => Promise<void>) => {
+        await open(page, width, 800, `${back}actions:edit;title:Record${dir}`);
+        for (const [size, room] of [['100%', 32], ['200%', 64]] as const) {
+          await page.evaluate((value) => (document.documentElement.style.fontSize = value), size);
+          for (const [name, [html, hanging]] of Object.entries(TITLES)) {
+            for (const long of [false, true]) {
+              const written = html(long ? LONG : 'SO-1420');
+              await header(page).locator('h1').evaluate((el, value) => (el.innerHTML = value), written);
+              await twoFrames(page);
+              await each(`${name}, ${long ? 'long' : 'short'}, ${size}`, written, hanging, long, room);
+            }
           }
-          for (const row of s.rows) {
-            expect(row.left, said).toBeGreaterThanOrEqual(15);
-            expect(row.right, said).toBeLessThanOrEqual(375 - 15);
-          }
-          expect(
-            await header(page).locator('h1').evaluate((el) =>
-              [...el.querySelectorAll('a')].flatMap((a) =>
-                [...a.getClientRects()].map((r) => a.contains(document.elementFromPoint(r.left + 2, r.top + 1)) && a.contains(document.elementFromPoint(r.right - 2, r.bottom - 2))),
-              ),
-            ),
-            said,
-          ).not.toContain(false);
         }
-      }
-    }
-  });
+      };
+      const without: Record<string, number> = {};
+      await titles('', async (said) => void (without[said] = (await look(page)).title.height));
+      await titles(`${BACK};`, async (said, html, hanging, long, room) => {
+        const s = await look(page);
+        if (!long) near(s.title.height, without[said]!, 0.5);
+        const starts = s.rows.map((row) => (dir ? s.subtitle!.right - row.right : row.left - s.subtitle!.left));
+        if (long && !html.includes('ellipsis')) expect(s.rows.length, said).toBeGreaterThan(1);
+        // The icon of a title comes before its text.
+        expect(starts[0], said).toBeGreaterThanOrEqual(room - 1);
+        for (const start of starts.slice(1)) {
+          if (hanging) expect(Math.abs(start), said).toBeLessThanOrEqual(1);
+          else expect(start, said).toBeGreaterThanOrEqual(room - 1);
+        }
+        for (const row of html.includes('ellipsis') ? [] : s.rows) {
+          expect(row.left, said).toBeGreaterThanOrEqual(15);
+          expect(row.right, said).toBeLessThanOrEqual(width - 15);
+        }
+        expect(
+          await header(page).locator('h1').evaluate((el) =>
+            [...el.querySelectorAll('a')].flatMap((a) =>
+              [...a.getClientRects()].map((r) => a.contains(document.elementFromPoint(r.left + 2, r.top + 1)) && a.contains(document.elementFromPoint(r.right - 2, r.bottom - 2))),
+            ),
+          ),
+          said,
+        ).not.toContain(false);
+      });
+    });
+  }
 
   test('375px: the arrow counts in the width that sends the actions under the title @engines', async ({ page }) => {
     // A title 16px narrower than the room beside "Edit": it fits alone, not with the 32px of an arrow.
@@ -302,11 +327,44 @@ test.describe('Object Page: the way back (#1185)', () => {
     }
   });
 
-  test('actions that render nothing take no room', async ({ page }) => {
-    await open(page, 375, 667, BACK);
-    await header(page).evaluate((el) => el.children[1]!.replaceChildren());
-    await expect(header(page).locator('> :nth-child(2)')).toHaveCSS('display', 'none');
-  });
+  // `nothing`: a component that renders null; `silent`: a status that only assistive technology reads.
+  for (const [width, height] of [[375, 667], [412, 830]] as const) {
+    test(`${width}x${height}: actions with nothing to see change neither the form of the scrolled header nor its status and title @engines`, async ({ page }) => {
+      for (const status of [true, false]) {
+        const seen: Record<string, unknown> = {};
+        for (const actions of ['none', 'nothing', 'silent']) {
+          await open(page, width, height, `${BACK};actions:${actions};title:Record;status:!${status}`);
+          for (const [size, scale] of [['100%', 1], ['125%', 1.25], ['200%', 2]] as const) {
+            await page.evaluate((value) => (document.documentElement.style.fontSize = value), size);
+            const state = async () => {
+              return {
+                ...(await look(page)),
+                actions: undefined,
+                condensed: await header(page).getAttribute('data-object-page-condensed'),
+                size: await header(page).locator('h1').evaluate((el) => getComputedStyle(el).fontSize),
+                status: await header(page).locator('.rop-op-header-status').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().width)),
+              };
+            };
+            await scrollTo(page, 0);
+            const top = await state();
+            await scrollTo(page, END);
+            const end = await state();
+            const said = `${actions}, ${size}, status ${status}`;
+            // Without a status, and with one that is on the line of the title, there is nothing to gain.
+            if (!status || size === '100%') expect([end.condensed, end.size], said).toEqual([null, `${20 * scale}px`]);
+            if (actions === 'none') seen[size] = { top, end };
+            else if (actions === 'nothing') expect({ top, end }, said).toEqual(seen[size]);
+            else {
+              const { top: before, end: after } = seen[size] as { top: typeof top; end: typeof end };
+              // The room above the title is there with any actions that render something: CSS cannot tell that it has no height.
+              near(top.header.height, before.header.height + 4 * scale, 0.5);
+              expect({ condensed: end.condensed, size: end.size, status: end.status }, said).toEqual({ condensed: after.condensed, size: after.size, status: after.status });
+            }
+          }
+        }
+      }
+    });
+  }
 
   for (const width of [375, 1280]) {
     test(`${width}px: actions that render nothing at first, then come, leave the header as if they had always been there`, async ({ page }) => {
@@ -365,6 +423,25 @@ test.describe('Object Page: the way back (#1185)', () => {
 });
 
 test.describe('Object Page: "Scroll to top" (#1185)', () => {
+  test('44px tall at least, from the arrow (or the edge) to the end of the title row @engines', async ({ page }) => {
+    for (const [width, height, edge] of [[375, 667, 16], [1280, 200, 24]] as const) {
+      for (const back of ['', `${BACK};`]) {
+        for (const actions of ['none', 'edit']) {
+          await open(page, width, height, `${back}actions:${actions};title:${words(40)}`);
+          await condense(page);
+          const box = (await toTop(page).boundingBox())!;
+          const row = (await header(page).locator('.rop-op-header-row').boundingBox())!;
+          const s = await look(page);
+          expect(box.height).toBeGreaterThanOrEqual(44 - 0.1);
+          near(box.height, row.height + 16, 0.5);
+          near(box.x, back ? s.arrow!.right : edge - 4, 0.5);
+          near(box.x + box.width, row.x + row.width, 0.5);
+          if (actions === 'none') near(box.x + box.width, width - edge, 0.5);
+        }
+      }
+    }
+  });
+
   test('a press on the condensed title goes to the top: natural, the title has the focus, the first section is the current one @engines', async ({ page }) => {
     await open(page, 375, 667, `${BACK};title:${words(8)}`);
     const heading = page.getByRole('heading', { level: 1 });

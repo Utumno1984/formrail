@@ -46,8 +46,9 @@ export type ObjectPageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, 'title'
   status?: ReactNode;
   /**
    * The way back to where the page was opened from (a list): an arrow before the title, at every width, always in view
-   * while the header is pinned. It takes no room among the `actions`. Below 640px a long title wraps under it: write the
-   * title as text, with a link or an icon at most, since one with elements inside an element stays beside it on every line.
+   * while the header is pinned. It takes no room among the `actions`. Below 640px a long title of text, with or without
+   * icons, wraps under it; one with any other element in it (a link, a block) stays beside it on every line, and may take one
+   * line more. Give it from the first render: when it comes or goes the title is mounted again.
    */
   back?: ObjectPageHeaderBack | undefined;
   /**
@@ -64,7 +65,7 @@ export type ObjectPageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, 'title'
    * in a portal, as `Menu` does.
    */
   actions?: ReactNode;
-  /** Texts for assistive technology. `scrollToTop`: the control behind the title of the one-row header (default "Scroll to top"). */
+  /** Texts for assistive technology. `scrollToTop`: the control behind the title of the one-row header (default, also when empty: "Scroll to top"). */
   labels?: { scrollToTop?: string | undefined } | undefined;
 };
 
@@ -137,7 +138,7 @@ export const ObjectPageHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
           {/* The stylesheet shows it, in the condensed row only. */}
           <button
             type="button"
-            aria-label={labels?.scrollToTop ?? 'Scroll to top'}
+            aria-label={labels?.scrollToTop || 'Scroll to top'}
             className={headerTopClass}
             style={{ display: 'none' }}
             onClick={scrollToTop}
