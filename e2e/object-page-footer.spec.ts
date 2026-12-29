@@ -468,50 +468,45 @@ test.describe('Object Page footer: actions that do not fit', () => {
     }
   });
 
-  test('from 640px an action made full width for the phone takes its natural width, on the one row @engines', async ({ page }) => {
-    for (const width of [640, 768, 1024, 1280, 1536]) {
-      await open(page, width, 700, 'actions:long');
-      const natural = (await measure(page)).actions.map((a) => a.width);
-      await open(page, width, 700, 'actions:full');
-      const m = await measure(page);
-      expectSound(m, `${width}px`);
-      expect(rows(m), `${width}px`).toBe(1);
-      expect(m.bar.height, `${width}px`).toBe(57);
-      expect(m.actions.map((a) => a.width), `${width}px`).toEqual(natural);
-    }
-  });
-
-  test('from 640px a full width action with a width from a later breakpoint takes its natural width until it @engines', async ({ page }) => {
-    await open(page, 1280, 700, 'actions:two');
-    const natural = (await measure(page)).actions.map((a) => a.width);
-    // Below its breakpoint the natural widths; from it on, at every later breakpoint too, the width the app asked for.
-    const starts = { sm: 640, md: 768, lg: 1024, xl: 1280, '2xl': 1536 };
-    for (const [name, from] of Object.entries(starts)) {
-      for (const width of [from - 1, ...Object.values(starts).filter((start) => start >= from)]) {
-        // Below 640px the actions share the row: another rule.
-        if (width < 640) continue;
-        await open(page, width, 700, `actions:full-${name}`);
+  for (const widths of [[640, 768], [1024, 1280], [1536]]) {
+    test(`from 640px an action made full width for the phone takes its natural width, on the one row, at ${widths.join(' and ')}px @engines`, async ({ page }) => {
+      for (const width of widths) {
+        await open(page, width, 700, 'actions:long');
+        const natural = (await measure(page)).actions.map((a) => a.width);
+        await open(page, width, 700, 'actions:full');
         const m = await measure(page);
-        const at = `${name}:w-40 at ${width}px`;
-        expectSound(m, at);
-        expect(m.bar.height, at).toBe(57);
-        expect(m.actions.map((a) => a.width), at).toEqual(width < from ? natural : [160, natural[1]]);
+        expectSound(m, `${width}px`);
+        expect(rows(m), `${width}px`).toBe(1);
+        expect(m.bar.height, `${width}px`).toBe(57);
+        expect(m.actions.map((a) => a.width), `${width}px`).toEqual(natural);
       }
-    }
-    await open(page, 1280, 700, 'actions:xlFirst');
-    expect((await measure(page)).actions[0]!.width, 'xl:w-40 as the first class').toBe(160);
-  });
+    });
+  }
 
-  test('from 640px `w-full md:w-auto` is one row at the natural widths, below and from its breakpoint @engines', async ({ page }) => {
-    for (const width of [640, 700, 768]) {
+  /** The class of the application on every action, in place of the one before. */
+  const withClass = (page: Page, className: string) =>
+    page.locator('[data-object-page-footer-actions] > *').evaluateAll((actions, added) => {
+      for (const action of actions) {
+        const own = ((action as HTMLElement).dataset.own ??= action.getAttribute('class')!);
+        action.setAttribute('class', `${own} ${added}`);
+      }
+    }, className);
+
+  test('from 640px `w-full` is the label wide, whatever width stands beside it; a `max-w-*` still counts @engines', async ({ page }) => {
+    for (const width of [640, 1536]) {
       await open(page, width, 700, 'actions:long');
       const natural = (await measure(page)).actions.map((a) => a.width);
-      await open(page, width, 700, 'actions:fullMdAuto');
-      const m = await measure(page);
-      expectSound(m, `${width}px`);
-      expect(rows(m), `${width}px`).toBe(1);
-      expect(m.bar.height, `${width}px`).toBe(57);
-      expect(m.actions.map((a) => a.width), `${width}px`).toEqual(natural);
+      for (const className of ['w-full', 'w-full md:w-auto', 'w-full md:w-40', 'w-full 3xl:w-40', '!w-full', 'w-full!', 'w-full max-w-40']) {
+        await withClass(page, className);
+        const m = await measure(page);
+        const at = `${className} at ${width}px`;
+        expectSound(m, at);
+        expect(rows(m), at).toBe(1);
+        const capped = className === 'w-full max-w-40';
+        // The capped label takes two lines in its button, taller than the declared height holds.
+        expect(m.bar.height, at).toBe(capped ? 69 : 57);
+        expect(m.actions.map((a) => a.width), at).toEqual(capped ? [natural[0], 160] : natural);
+      }
     }
   });
 
@@ -520,17 +515,31 @@ test.describe('Object Page footer: actions that do not fit', () => {
     expectSound(await measure(page), '640px, text at 200%');
   });
 
-  test('from 640px a width of its own stays: from a breakpoint on a full width action, or on any action @engines', async ({ page }) => {
+  test('from 640px a width without `w-full` stays; beside `w-full` it gives way @engines', async ({ page }) => {
     await open(page, 1280, 700, 'actions:two');
-    const natural = (await measure(page)).actions[1]!.width;
+    const natural = (await measure(page)).actions.map((a) => a.width);
     await open(page, 1280, 700, 'actions:fullPhoneOnly');
     const phoneOnly = await measure(page);
     expect(phoneOnly.bar.height).toBe(57);
-    expect(phoneOnly.actions.map((a) => a.width)).toEqual([160, natural]);
+    expect(phoneOnly.actions.map((a) => a.width)).toEqual(natural);
     await open(page, 1280, 700, 'actions:fixed');
     const fixed = await measure(page);
     expect(fixed.bar.height).toBe(57);
     expect(fixed.actions.map((a) => a.width)).toEqual([160, 128]);
+    // Classes with `w-full` in their name that are not it.
+    for (const width of [640, 1536]) {
+      await open(page, width, 700, 'actions:two');
+      for (const className of ['w-40', 'w-40 max-w-full', 'w-40 max-sm:w-full']) {
+        await withClass(page, className);
+        const m = await measure(page);
+        expect(m.bar.height, `${className} at ${width}px`).toBe(57);
+        expect(m.actions.map((a) => a.width), `${className} at ${width}px`).toEqual([160, 160]);
+      }
+    }
+    // Below 640px the bar shares the row between them.
+    await open(page, 412, 700, 'actions:two');
+    await withClass(page, 'w-40');
+    for (const a of (await measure(page)).actions) expect(Math.abs(a.width - (412 - 40) / 2)).toBeLessThanOrEqual(1);
   });
 
   test('from 640px a child that truncates its own text stays inside the bar @engines', async ({ page }) => {

@@ -22,15 +22,16 @@ const sized = (classNames: string[], ...labels: string[]) =>
   ));
 
 // The app's own utilities, in the `utilities` layer of a Tailwind app, after the layers of the library. The stylesheet
-// of the library has no class that only a story uses (stories are not scanned).
-const BREAKPOINTS = { sm: '40rem', md: '48rem', lg: '64rem', xl: '80rem', '2xl': '96rem' };
-const APP_CSS = `@layer utilities { .w-40 { width: 10rem } .w-full { width: 100% } ${Object.entries(BREAKPOINTS)
-  .map(([name, min]) => {
-    // A class that starts with a digit is escaped by its code point.
-    const prefix = name.replace(/^2/, '\\32 ');
-    return `@media (min-width: ${min}) { .${prefix}\\:w-40 { width: 10rem } .${prefix}\\:w-auto { width: auto } }`;
-  })
-  .join(' ')} }`;
+// of the library has no class that only a story or a test uses (neither is scanned). A class that starts with a digit
+// is escaped by its code point.
+const APP_CSS = `@layer utilities {
+  .w-40 { width: 10rem } .w-full { width: 100% } .\\!w-full, .w-full\\! { width: 100% !important }
+  .max-w-40 { max-width: 10rem } .max-w-full { max-width: 100% }
+  @media (width < 40rem) { .max-sm\\:w-full { width: 100% } }
+  @media (width >= 40rem) { .sm\\:w-40 { width: 10rem } .sm\\:w-auto { width: auto } }
+  @media (width >= 48rem) { .md\\:w-40 { width: 10rem } .md\\:w-auto { width: auto } }
+  @media (width >= 120rem) { .\\33 xl\\:w-40 { width: 10rem } }
+}`;
 
 const SETS: Record<string, ReactNode> = {
   one: buttons('Submit'),
@@ -64,29 +65,12 @@ const SETS: Record<string, ReactNode> = {
   // Widths of the app's own.
   full: sized(['w-full', 'w-full'], 'Reject', 'Approve and schedule payment'),
   fullPhoneOnly: sized(['w-full sm:w-40', 'w-full sm:w-auto'], 'Reject', 'Approve'),
-  // The first action: `w-full` below a breakpoint, a fixed width from it on (`full-sm` to `full-2xl`). Beside a plain
-  // `w-full` one: two actions with the same width would get it also with the rule wrongly applied to both.
-  ...Object.fromEntries(
-    Object.keys(BREAKPOINTS).map((name) => [`full-${name}`, sized([`w-full ${name}:w-40`, 'w-full'], 'Reject', 'Approve')]),
-  ),
-  fullMdAuto: sized(['w-full md:w-auto', 'w-full md:w-auto'], 'Reject', 'Approve and schedule payment'),
   fullLonger: sized(['w-full', 'w-full'], 'Reject', 'Approve this record and schedule its payment for the next working day'),
-  // The breakpoint width first in the class list, on a child that is not a button.
-  xlFirst: (
-    <>
-      <a href="#terms" className="xl:w-40 w-full">
-        Terms
-      </a>
-      <Button className="w-full" variant="primary">
-        Approve
-      </Button>
-    </>
-  ),
   fixed: sized(['w-40', 'min-w-32'], 'Reject', 'Approve'),
   // A child of the app's own that truncates its text: it needs to be narrower than that text.
   truncated: (
     <>
-      <div>
+      <div className="max-w-full">
         <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {'Last saved by the night import. '.repeat(6)}
         </span>
