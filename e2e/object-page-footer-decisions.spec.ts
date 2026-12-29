@@ -6,7 +6,8 @@ import { expectPlayToPass, gotoStory } from './helpers/story';
 // #1201: the decisions on a record are in the footer, the other actions in the header; while the record is edited the
 // footer holds "Cancel" and "Save" in the same room.
 const LAYOUT = (name: string) => `floorplans-object-page-layout--${name}`;
-const STORY = LAYOUT('edit-or-approve');
+// Without the play: the play of `edit-or-approve` ends with the record decided, and the bar gone.
+const STORY = LAYOUT('edit-or-approve-no-play');
 const SCROLLER = '[data-object-page-scroller]';
 const SIZES = [
   [375, 667],
@@ -99,7 +100,7 @@ test.describe('Object Page: decisions in the footer (#1201)', () => {
     ['example', ['Edit']],
     ['overview', []],
     ['playground', ['Edit']],
-    ['edit-or-approve', ['Edit']],
+    ['edit-or-approve-no-play', ['Edit']],
     ['many-actions', ['Request more information', 'Put on hold', 'Duplicate', 'Print the summary sheet']],
   ] as const) {
     for (const dir of ['ltr', 'rtl'] as const) {
@@ -334,14 +335,15 @@ test.describe('Object Page: decisions in the footer (#1201)', () => {
     expect(await calls()).toEqual([]);
   });
 
-  for (const [name, confirmLabel, call] of [
-    ['Approve', 'Approve record', 'onApprove'],
-    ['Reject', 'Reject record', 'onReject'],
+  for (const [name, confirmLabel] of [
+    ['Approve', 'Approve record'],
+    ['Reject', 'Reject record'],
   ] as const) {
-    test(`"${name}" asks first: leaving the question decides nothing, confirming decides once, and the focus comes back @engines`, async ({ page }) => {
+    test(`"${name}" asks first: leaving the question decides nothing and the focus comes back @engines`, async ({ page }) => {
       await ready(page);
       const calls = await recordCalls(page);
       const decision = button(page, name);
+      const status = header(page).getByRole('status');
       for (const leave of ['Escape', 'Enter'] as const) {
         await decision.click();
         await expect(question(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
@@ -353,15 +355,103 @@ test.describe('Object Page: decisions in the footer (#1201)', () => {
       await page.keyboard.press('Enter');
       await page.keyboard.press('Enter');
       await expect(question(page)).toHaveCount(0);
-      expect(await calls()).toEqual([]);
-      await decision.click();
-      await expectNoA11yViolations(page);
-      await question(page).getByRole('button', { name: confirmLabel }).click();
-      await expect.poll(calls).toEqual([call]);
-      await expect(question(page)).toHaveCount(0);
       await expect(decision).toBeFocused();
+      expect(await calls()).toEqual([]);
+      await expect(status).toHaveText('Pending');
+      await expect(edit(page)).not.toHaveAttribute('aria-disabled');
+      await decision.click();
+      await expect(question(page).getByRole('button', { name: confirmLabel })).toBeVisible();
+      await expectNoA11yViolations(page);
     });
   }
+
+  for (const [width, height] of [
+    [375, 667],
+    [1280, 800],
+  ] as const) {
+    for (const [name, confirmLabel, call, outcome, tone] of [
+      ['Approve', 'Approve record', 'onApprove', 'Approved', 'success'],
+      ['Reject', 'Reject record', 'onReject', 'Rejected', 'error'],
+    ] as const) {
+      for (const by of ['pointer', 'keyboard'] as const) {
+        test(`"${name}" confirmed by ${by}, ${width}px: the status, no decision left, "Edit" unavailable, the focus on the title @engines`, async ({ page }) => {
+          await page.setViewportSize({ width, height });
+          await ready(page);
+          const calls = await recordCalls(page);
+          const status = header(page).getByRole('status');
+          await expect(status).toHaveText('Pending');
+          const announcer = (await status.elementHandle())!;
+          const before = await placement(page);
+          const editBox = await edit(page).boundingBox();
+          const decision = button(page, name);
+          if (by === 'pointer') {
+            // The second press of the double click finds the question closing, or gone.
+            await decision.click();
+            await question(page).getByRole('button', { name: confirmLabel }).dblclick();
+          } else {
+            await decision.focus();
+            await page.keyboard.press('Enter');
+            // "Approve" is confirmed by the button with the first focus on "Cancel": Tab to it.
+            const confirmButton = question(page).getByRole('button', { name: confirmLabel });
+            await expect(question(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
+            await page.keyboard.press('Tab');
+            await expect(confirmButton).toBeFocused();
+            await page.keyboard.press('Enter');
+            await page.keyboard.press('Enter');
+          }
+          await expect(status).toHaveText(outcome);
+          // The same region as before, so the change is announced.
+          expect(await announcer.evaluate((el) => el.isConnected)).toBe(true);
+          await expect(status.locator(':scope > span')).toHaveClass(new RegExp(`outline-rop-${tone}`));
+          await expect(question(page)).toHaveCount(0);
+          await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+          await expect(page.locator('[data-object-page-footer]')).toBeHidden();
+          await expect(page.getByRole('button', { name: /^(Approve|Reject)/ })).toHaveCount(0);
+          await expect(edit(page)).toHaveAttribute('aria-disabled', 'true');
+          await expect(edit(page)).toHaveAccessibleDescription(`The record has been ${outcome.toLowerCase()}: it can no longer be edited.`);
+          // Nothing moves: the hidden bar keeps its room.
+          expect(await placement(page)).toEqual(before);
+          expect(await edit(page).boundingBox()).toEqual(editBox);
+          await expectNoHorizontalOverflow(page.locator(SCROLLER));
+          await edit(page).click({ force: true });
+          await expect(page.getByRole('textbox', { name: 'Name' })).not.toBeEditable();
+          await expect.poll(calls).toEqual([call]);
+          await expectNoA11yViolations(page);
+        });
+      }
+    }
+  }
+
+  // Safari does not focus a button on click: `click()` on the element does not either.
+  test('a press that does not focus the decision: the focus still ends on the title @engines', async ({ page }) => {
+    await ready(page);
+    await button(page, 'Approve').evaluate((el) => (el as HTMLButtonElement).click());
+    await question(page).getByRole('button', { name: 'Approve record' }).click();
+    await expect(header(page).getByRole('status')).toHaveText('Approved');
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  });
+
+  // The bar is still there while the question closes: a press on it then must not ask again.
+  test('a second press on the decision while the question closes asks nothing more', async ({ page }) => {
+    await ready(page);
+    const calls = await recordCalls(page);
+    await button(page, 'Approve').click();
+    await question(page)
+      .getByRole('button', { name: 'Approve record' })
+      .evaluate((confirmButton) => {
+        const approve = [...document.querySelectorAll<HTMLButtonElement>('[data-object-page-footer] button')].at(-1)!;
+        const edit = [...document.querySelectorAll('button')].find((el) => el.textContent === 'Edit')!;
+        (confirmButton as HTMLButtonElement).click();
+        queueMicrotask(() => {
+          approve.click();
+          edit.click();
+        });
+      });
+    await expect(header(page).getByRole('status')).toHaveText('Approved');
+    await expect(question(page)).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Name' })).not.toBeEditable();
+    await expect.poll(calls).toEqual(['onApprove']);
+  });
 
   for (const [width, height] of SIZES) {
     // `saveDelay:0`: the decisions are back before the second press, the worst case.
