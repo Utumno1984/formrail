@@ -216,7 +216,7 @@ const phoneActions = (reason: string): Record<PhoneArgs['actions'], ReactNode> =
   // Nothing to see: a status for assistive technology alone, an empty element, an action hidden in the two ways.
   silent: <span role="status" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Saved</span>,
   hollow: <span />,
-  hidden: <Button hidden>Edit</Button>,
+  hidden: <button hidden>Edit</button>,
   gone: <Button style={{ display: 'none' }}>Edit</Button>,
 });
 

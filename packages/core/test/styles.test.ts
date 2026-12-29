@@ -362,6 +362,8 @@ describe('styles.css (compiled)', () => {
         name !== '--rop-fill-max-w' &&
         // The `display` of a DescriptionList item in `auto` (#1185), set and read by the item itself.
         name !== '--rop-dl-display' &&
+        // The room above the title of an ObjectPageHeader with actions (#1185), set by the header and read by its parts.
+        name !== '--rop-object-page-header-lead' &&
         !name.startsWith('--rop-list-report-') &&
         name !== '--rop-object-page-footer-height',
     );
