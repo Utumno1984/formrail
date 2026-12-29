@@ -203,6 +203,9 @@ test.describe('Object Page: condensed header (#791)', () => {
       expect(await trigger.boundingBox()).toEqual(at);
       await page.keyboard.press('Escape');
       await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      // A dialog gives the focus back after its exit animation: a focus moved before that would be taken back.
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(trigger).toBeFocused();
       // Closed and with the focus elsewhere, the title has the room again.
       await row(page).getByRole('button').first().focus();
       expect(await width()).toBeLessThanOrEqual(1);
